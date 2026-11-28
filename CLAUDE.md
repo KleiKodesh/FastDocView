@@ -12,7 +12,7 @@ Read first: [REFERENCES.md](REFERENCES.md) (the authoritative sources, in order 
 not available; Microsoft's Open Specifications are the closest), [NOTES.md](NOTES.md) (design,
 measurements, limitations) and
 [LEARNINGS.md](LEARNINGS.md) (what we found out the hard way — append, never rewrite history).
-Naming and style follow `KitveiHakodesh/.kiro/steering/` (full words, siblings share a prefix,
+Naming and style: full words, siblings share a prefix,
 one concept one name, no `utils`, a name must match its contents).
 
 ## The paradigm — never break it
