@@ -344,7 +344,7 @@ public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumen
                         matcher.Reset();
                         if (_index.ToratEmet is not null && _index.Kind == MarkupSourceKind.PlainText)
                         {
-                            if (block > 0 || !_index.ToratEmet.HasHead) matcher.FeedHtml(ToratEmetFormat.WithoutMark(content));     // block 0 is the hidden metadata head
+                            if (block > 0 || !_index.ToratEmet.HasHead) matcher.Feed(ToratEmetFormat.ShownText(content).AsSpan());     // the drawn text: a "<" or ">" that is no tag is text, as drawn     // block 0 is the hidden metadata head
                         }
                         else if (_index.Kind == MarkupSourceKind.PlainText) matcher.Feed(content.AsSpan());
                         else
@@ -411,6 +411,13 @@ public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumen
 
     /// <summary>The characters of one block: its bytes, without the note lines of a Torat Emet book that lie in them (the header shows those; the scanner gave them no block).</summary>
     private string DecodeBlock(byte[] text, long textStart, int block)
+    {
+        string content = DecodeBlockBytes(text, textStart, block);
+        return _index.ToratEmet is not null && _index.Kind == MarkupSourceKind.PlainText && (block > 0 || !_index.ToratEmet.HasHead)
+            ? ToratEmetFormat.CollapseBracketRuns(content, _index.ToratEmet.RuleBrackets) : content;     // runs of one bracket show one (drawing, search and text read this)
+    }
+
+    private string DecodeBlockBytes(byte[] text, long textStart, int block)
     {
         long blockStart = _table.BlockStart(block), blockEnd = _table.BlockEnd(block);
         int from = (int)(blockStart - textStart);

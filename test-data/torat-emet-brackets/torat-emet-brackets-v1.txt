@@ -1,0 +1,16 @@
+&UniqueId=1&PutNewLinesAsIs=0&LastLevelIndex=1&ForcedBookName=B
+$ T((it))le
+# Sec [[x]] {{{y}}}
+p1 a((b)) c(((d))) e((((f))))
+p2 [[g]] [[[h]]] {{i}} {{{{j}}}}
+p3 << k >> <<<ג>>> x<<b>bold</b>>>y <<k>>
+p4 ﴾﴾m﴿﴿ （（n））） ［［o］］ ｛｛p｝｝ ＜＜q＞＞
+p5 ([{< r >}]) (s) [t] {u} )( ][ א((ב))
+p6 ((<b>(</b>v)) <90>w<SZ:150%%> <i>z</i>
+p7 ((
+p8 ))tail
+~ ((h)) 1
+! {{v}}
+w((x))
+! {y}
+z[[1]]

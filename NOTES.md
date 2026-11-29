@@ -2428,6 +2428,21 @@ archives open on demand from 2 MB: the open returns in 5-7 ms, the first window 
 - Heading gap: the page gives every `.text-line` a zero-width-space `::after` (an empty run keeps a line's height). After a block-level heading it made a whole
   extra line (about 25 css px) - the "empty line after a heading". Torat Emet heading wrappers switch it off; the heading's own bottom margin is `.2em`.
 
+## Torat Emet bracket runs (2026-11-29, index format 19)
+
+- User: a run of one bracket shows ONE bracket: `((`/`(((` -> `(`, also `)) [[ ]] {{ }} << >>` and the ornate / full-width forms (U+FD3E/F, U+FF08/9, FF3B/D, FF5B/D, FF1C/E).
+  `ToratEmetFormat.CollapseBracketRuns`, applied in `MarkupWindowedDocument.DecodeBlock` (the one block text: drawing, search, GetText) and on the heading text in the
+  scanner (contents). Per block, a copy only when the block has a run. Tags / comments / macros are copied as they are (same tag test as `RenderInline`): a `<` that opens
+  a tag is syntax, so `<<k>>` stays "<" + dropped tag + ">" as before; a tag between two brackets does not end a run (the heading text has no tags).
+- NOT collapsed: brackets the book's own CosmeticsType `#repN=` display rules name as a run (`#rep={{=  _nbsp;(^^}}=)`: the original program shows `{{` as " (";
+  `#rep2=[[[=   (^^]]]=)`, `{{{{=BB^^}}}}=EE`, `<<<<=` (removed) ...): those runs are the book's markup (`ToratEmetHead.RuleBrackets`); the rules themselves are not applied (open item).
+- Corpus (Books + MyBooks, 3,076 .txt, text outside tags): runs of ( 29k, [ 186k, { 144k, < 6k. In books with a rule for that bracket: ( 17k / 43 files,
+  [ 148k / 223, { 85k / 141, < 5.6k / 22 (kept). Without a rule: ( 12k / 139 files, [ 38k / 106, { 59k / 53, < 614 / 2 (collapsed). No ornate / full-width /
+  guillemet brackets in any file. Runs reach 5-6 (`[[[[[`, `(((((`).
+- Untouched: the line marks (`$ # @ ^ ~ !` are no brackets), a leading `! {verse}` label (copied as written), the head / option line (block 0). Interleave merge: call `CollapseBracketRuns(line, sourceHead.RuleBrackets)` on each source book line, never on the merge file's Prefix / Suffix HTML or INI lines.
+- Search for a Torat Emet block now matches `ToratEmetFormat.ShownText` (the drawn text): a literal `<` / `>` (no tag) is text, as drawn (FeedHtml on the raw markup skipped it).
+- Check: `--torat-brackets` (also in `--fidelity`), fixtures `test-data/torat-emet-brackets/` (written by Python with \u escapes).
+
 ## Emphasis marks, underline colour, borders and shading in .doc / RTF / ODT (2026-11-09)
 
 - Emphasis marks: .doc sprmCKcd 0x2A34 (kcd 1 dot, 2 comma, 3 circle, 4 under dot), RTF `\accdot` `\acccomma` `\acccircle` `\accunderdot` `\accnone`

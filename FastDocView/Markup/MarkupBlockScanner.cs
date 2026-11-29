@@ -114,6 +114,7 @@ public sealed class MarkupBlockScanner
 
     // Torat Emet text (.txt book files): the metadata head (text before _toratEmetHeadEnd) is ONE block, a line that starts with a mark and a
     // space is a heading (its text recorded without the mark), and only the formatting whitelist is kept on the element stack.
+    private readonly string _toratEmetRuleBrackets = "";       // Torat Emet: brackets whose runs are the book's markup (never collapsed)
     private readonly long _toratEmetHeadEnd = -1;            // >= 0: Torat Emet text; where its head ends
     private readonly ToratEmetNote[] _notes = [];            // the note lines (hidden: no block, no text), in text order
     private int _noteCursor;                                 // the first note not yet passed
@@ -132,6 +133,7 @@ public sealed class MarkupBlockScanner
         if (toratEmet is not null && mode == MarkupBlockMode.Lines && unitSize == 1)
         {
             _toratEmetHeadEnd = toratEmet.HeadEndOffset;
+            _toratEmetRuleBrackets = toratEmet.RuleBrackets;
             _notes = toratEmet.Notes.ToArray();
             _isDroppingBlankLines = !toratEmet.IsNewLinesAsIs;
             _isTildeInContents = !toratEmet.HasHead || toratEmet.LastLevelIndex >= 1;
@@ -720,7 +722,9 @@ public sealed class MarkupBlockScanner
 
     private void FinishHeading()
     {
-        string text = WebUtility.HtmlDecode(_encoding.GetString(_headingBytes.ToArray()));
+        string raw = _encoding.GetString(_headingBytes.ToArray());
+        if (_toratEmetHeadEnd >= 0) raw = ToratEmetFormat.CollapseBracketRuns(raw, _toratEmetRuleBrackets, hasTags: false);   // as the line shows it (collapsed before entities are read, as the block text is)
+        string text = WebUtility.HtmlDecode(raw);
         text = string.Join(" ", text.Split([' ', '\t', '\r', '\n', ' '], StringSplitOptions.RemoveEmptyEntries));
                bool isHiddenTilde = _isMarkHeading && _headingLevel == 4 && !_isTildeInContents;     // LastLevelIndex 0: the lowest level is not in the index
         if (text.Length > 0 && isHiddenTilde) _hiddenTildeHeadings.Add(new WordDocumentHeading(_headingBlock, _headingLevel, text));

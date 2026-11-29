@@ -53,6 +53,33 @@ public sealed class ToratEmetHead
     public bool HiddenFromIndex => Flag("HiddenFromIndex", false);
     public bool MixedDisplay => Flag("MixedDisplay", false);
     public string? CosmeticsType => NonEmpty(Get("CosmeticsType"));
+
+    /// <summary>
+    /// The brackets whose doubled runs are the book's own markup: CosmeticsType "#repN=" display rules name a run of one bracket ("[[", "{{{", "&lt;&lt;" ...)
+    /// as a FROM ("#rep=[[=  (^^]]=)": the original program shows "[[" as " ("). Runs of these brackets are never collapsed (their rules are not applied).
+    /// </summary>
+    public string RuleBrackets => _ruleBrackets ??= ReadRuleBrackets(CosmeticsType);
+    private string? _ruleBrackets;
+
+    private static string ReadRuleBrackets(string? cosmetics)
+    {
+        if (cosmetics is null) return "";
+        var brackets = new StringBuilder();
+        foreach (string option in cosmetics.Split('#'))
+        {
+            if (!option.StartsWith("rep", StringComparison.OrdinalIgnoreCase)) continue;
+            int at = option.IndexOf('=');
+            if (at < 0) continue;
+            foreach (string rule in option.Substring(at + 1).Split(["^^"], StringSplitOptions.None))
+            {
+                if (rule.Length < 2) continue;
+                int equals = rule.IndexOf('=', 1);
+                string from = equals < 0 ? rule : rule.Substring(0, equals);
+                if (from.Length >= 2 && ToratEmetFormat.IsCollapsedBracket(from[0]) && from.Trim(from[0]).Length == 0 && brackets.ToString().IndexOf(from[0]) < 0) brackets.Append(from[0]);
+            }
+        }
+        return brackets.ToString();
+    }
     public string? Haskamot => NonEmpty(Get("Haskamot"));
     public string? FilesGotFrom => NonEmpty(Get("FilesGotFrom"));
     public string? Comments => NonEmpty(Get("Comments"));
@@ -326,6 +353,19 @@ public static class ToratEmetFormat
         return HasMark(line, out int level) ? (level < 0 ? MergeLabelBreak(line.Substring(2)) : line.Substring(2)) : line;
     }
 
+    /// <summary>The text a line shows (what search and GetText read): the mark removed, tags and macros dropped as <see cref="RenderInline"/> drops them, a "&lt;" or "&gt;" that is no tag kept.</summary>
+    public static string ShownText(string line)
+    {
+        string html = RenderInline("", WithoutMark(line));
+        var text = new StringBuilder(html.Length);
+        for (int i = 0; i < html.Length; i++)
+        {
+            if (html[i] == '<') { int close = html.IndexOf('>', i); if (close > i) { i = close; continue; } }    // only the whitelist tags RenderInline writes
+            text.Append(html[i]);
+        }
+        return System.Net.WebUtility.HtmlDecode(text.ToString());
+    }
+
     /// <summary>A block that absorbed blank lines after its text (PutNewLinesAsIs=0, or a label waiting for its text) loses them: the trailing white space goes when a line break is inside the block's text.</summary>
     private static string TrimBlankTail(string content)
     {
@@ -346,6 +386,70 @@ public static class ToratEmetFormat
         int after = at;
         while (after < content.Length && content[after] is '\r' or '\n' or ' ' or '\t') after++;     // blank lines between the label and its text collapse too
         return content.Substring(0, at) + " " + content.Substring(after);
+    }
+
+    /// <summary>The bracket characters whose runs collapse to one (user, 2026-11-29): ASCII ( ) [ ] { } &lt; &gt; and the ornate / full-width forms.</summary>
+    private const string CollapsedBrackets = "()[]{}<>﴾﴿（）［］｛｝＜＞";
+
+    /// <summary>
+    /// A run of the same bracket in the text becomes one bracket: "((" or "(((" shows "(" (also [ ] { } and &lt; &gt; used as text). Tags,
+    /// comments and macros are copied as they are (a "&lt;" that opens a tag is syntax, never part of a run), with the same tag test as
+    /// <see cref="RenderInline"/>. A leading "! {verse}" label is copied as is. The line marks ($ # @ ^ ~ !) are no brackets. A bracket in <paramref name="ruleBrackets"/> (<see cref="ToratEmetHead.RuleBrackets"/>: the book's own markup) keeps its runs. Used by the one text path of a Torat Emet block (drawing, search, text) and on heading text; per block. Standalone (text in, text out) so a merge of several books (interleave) can call it on each source line with that source book's <see cref="ToratEmetHead.RuleBrackets"/> - never on the merge file's own Prefix / Suffix HTML or option lines.
+    /// </summary>
+    public static string CollapseBracketRuns(string text, string ruleBrackets, bool hasTags = true)
+    {
+        if (!HasBracketRun(text)) return text;
+        var result = new StringBuilder(text.Length);
+        char last = ' ';                                  // the last literal character written
+        int i = 0;
+        if (text.StartsWith("! {", StringComparison.Ordinal))      // a "! {verse}" label: the label is the format's syntax (also for the interleave merge), copied as is
+        {
+            int close = text.IndexOf('}', 3);
+            while (close >= 0 && close + 1 < text.Length && text[close + 1] == '}') close++;
+            if (close >= 0) { result.Append(text, 0, close + 1); i = close + 1; }
+        }
+        while (i < text.Length)
+        {
+            char c = text[i];
+            if (hasTags && c == '<' && TagEnd(text, i) is int tagEnd and >= 0)
+            {
+                result.Append(text, i, tagEnd - i);
+                i = tagEnd;                                   // a tag between two brackets does not end the run: "(<b>(" shows one, as the heading text (tags dropped) does
+                continue;
+            }
+            if (c == last && CollapsedBrackets.IndexOf(c) >= 0 && ruleBrackets.IndexOf(c) < 0) { i++; continue; }
+            result.Append(c); last = c; i++;
+        }
+        return result.ToString();
+    }
+
+    internal static bool IsCollapsedBracket(char c) => CollapsedBrackets.IndexOf(c) >= 0;
+
+    private static bool HasBracketRun(string text)
+    {
+        for (int i = 1; i < text.Length; i++) if (text[i] == text[i - 1] && CollapsedBrackets.IndexOf(text[i]) >= 0) return true;
+        return false;
+    }
+
+    /// <summary>Where the tag, comment or macro starting at <paramref name="i"/> ends (exclusive), as <see cref="RenderInline"/> reads it; -1 = a literal "&lt;".</summary>
+    private static int TagEnd(string text, int i)
+    {
+        char d = i + 1 < text.Length ? text[i + 1] : ' ';
+        if (d == '!' && string.CompareOrdinal(text, i, "<!--", 0, 4) == 0)
+        {
+            int close = text.IndexOf("-->", i + 4, Math.Min(text.Length - i - 4, MarkupBlockScanner.MaximumCommentBytes + 3), StringComparison.Ordinal);
+            if (close < 0 && text.Length - i - 4 > MarkupBlockScanner.MaximumCommentBytes) return -1;
+            return close < 0 ? text.Length : close + 3;
+        }
+        if (d == '!' || d == '?')
+        {
+            int close = text.IndexOf('>', i + 2, Math.Min(text.Length - i - 2, MarkupBlockScanner.MaximumCommentBytes + 1));
+            if (close < 0 && text.Length - i - 2 > MarkupBlockScanner.MaximumCommentBytes) return -1;
+            return close < 0 ? text.Length : close + 1;
+        }
+        char first = d == '/' ? (i + 2 < text.Length ? text[i + 2] : ' ') : d;
+        int tagEnd = IsTagStart(first) ? FindTagEnd(text, i) : -1;
+        return tagEnd < 0 ? -1 : tagEnd + 1;
     }
 
     internal static string RenderInline(string openTags, string content)
