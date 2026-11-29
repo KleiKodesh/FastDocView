@@ -19,6 +19,7 @@ const css = [
   'tr.r::before { content:"Rowgen "; color:#7030A0; } table.t::after { content:"Tablegen"; }',
   'colgroup::before { content:"Colgen"; } optgroup::before { content:"Groupgen"; }',
   'div.sc { color:#00B0F0; }',
+  'p.gp::before { content:"Ghostpre "; display:none; } p.gv::before { content:"Ghostvis "; visibility:hidden; }',
 ]
 const body = [
   '<p class=z>Paragraph one of the zebra test</p>',
@@ -30,10 +31,12 @@ const body = [
   '<div class=clear><span style="float:left">floated</span></div><p>after the clearfix</p>',
   '<table class=t border=1><colgroup><col></colgroup><tr class=r><td>rowgen cell</td></tr></table>',
   '<p>before group <optgroup label=g>grouped</optgroup></p>',
+  '<p class=gp>lead <span style="display:none">ghostly</span> then ghostly</p>',
+  '<p class=gv>visible after an invisible box</p>',
   '<div class="sc"/>selfclosed text<p>inside the self-closed div</p>',
 ]
 const boundary = '----=_NextPart_01DB0000.00000005'
-const archive = path.resolve(folder, 'generated-content-live-v1.mht')
+const archive = path.resolve(folder, 'generated-content-live-v2.mht')
 fs.writeFileSync(archive, [`MIME-Version: 1.0`, `Content-Type: multipart/related; boundary="${boundary}"`, ``, `--${boundary}`,
   `Content-Location: file:///C:/generated-content-live.htm`, `Content-Transfer-Encoding: 8bit`, `Content-Type: text/html; charset="us-ascii"`, ``,
   `<html>`, `<head>`, `<style>`, `<!--`, ...css, `-->`, `</style>`, `</head>`, `<body>`, ...body, `</body>`, `</html>`, ``, `--${boundary}--`, ``].join('\r\n'))
@@ -132,6 +135,9 @@ await waitFor(() => !!document.querySelector('.search-bar input'))
 await page.fill('.search-bar input', 'zebra para')
 await waitFor(() => { const s = window.__fastDocViewTest.state().search; return !s.isSearching && s.matchCount > 0 }, null, 30_000)
 const s0 = (await state()).search
+const top0 = (await state()).firstVisible
+check(top0?.index === 0 && top0.offsetWithinRow === 0 && s0.currentMatch === 0,
+  `the archive opens at its top, not at the place the tab's previous file was left (${JSON.stringify(top0)}; nearest match ${s0.currentMatch})`)
 check(s0.matchCount === 2, `the count is 2 (${s0.matchCount})`)
 const seen = []
 for (let i = 0; i < 3; i++) {
@@ -150,7 +156,8 @@ for (let i = 0; i < 3; i++) {
 }
 for (const e of seen) console.log(`  ${show(JSON.stringify(e))}`)
 check(seen.every(e => e.head === 'Zebra ' && e.inBefore && e.continued.join('') === 'Para'), 'the current mark is on the ::before text, continued into the paragraph')
-check(seen[0].paragraph !== seen[1].paragraph && seen[2].paragraph === seen[0].paragraph && seen[0].index !== seen[1].index, 'Enter steps match by match (one to the other and back; where it starts depends on the window)')
+check(seen.map(e => e.index).join() === '0,1,0' && seen[0].paragraph.includes('one') && seen[1].paragraph.includes('two') && seen[2].paragraph.includes('one'),
+  'Enter steps match by match: match 0 (one), match 1 (two), back to match 0 (one)')
 check(seen.every(e => e.label === `${e.index + 1} / 2`), 'the label follows every step')
 const markCount = await page.evaluate(() => document.querySelectorAll('.word-document mark.search-match').length)
 check(markCount === 2, `two marks on the page = the count (${markCount})`)
@@ -183,6 +190,26 @@ for (const [query, count] of [['rowgen', 2], ['tablegen', 1], ['colgen', 0], ['g
     inCell: document.querySelectorAll('.word-document td[data-wa-cell] mark.search-match').length }))
   check(r.count === count && r.marks === count && (count === 0 || r.inCell === 1), `search "${query}": count ${r.count} = marks ${r.marks} (want ${count}; in an anonymous cell ${r.inCell})`)
 }
+
+step('hidden text: neither found nor marked (display:none element, ::before display:none / visibility:hidden), as Edge shows it')
+for (const [query, count] of [['ghostly', 1], ['ghostpre', 0], ['ghostvis', 0]]) {
+  await page.fill('.search-bar input', query)
+  await page.waitForTimeout(800)
+  await waitFor(() => !window.__fastDocViewTest.state().search.isSearching, null, 30_000).catch(() => {})
+  await page.waitForTimeout(300)
+  const r = await page.evaluate(() => ({ count: window.__fastDocViewTest.state().search.matchCount,
+    marks: [...document.querySelectorAll('.word-document mark.search-match')].map(m => ({ shown: !!m.getClientRects().length && getComputedStyle(m).visibility === 'visible' })) }))
+  check(r.count === count && r.marks.length === count && r.marks.every(m => m.shown), `search "${query}": count ${r.count} = marks ${r.marks.length}, every mark shown (want ${count})`)
+}
+await page.fill('.search-bar input', 'ghostly')
+await page.waitForTimeout(800)
+await waitFor(() => { const s = window.__fastDocViewTest.state().search; return !s.isSearching && s.matchCount === 1 }, null, 30_000)
+await page.keyboard.press('Enter')
+await waitFor(() => !!document.querySelector('mark.search-match.current'), null, 10_000).catch(() => {})
+const ghost = await page.evaluate(() => { const m = document.querySelector('.word-document mark.search-match.current'); return { index: window.__fastDocViewTest.state().search.currentMatch, text: m?.textContent, shown: !!m?.getClientRects().length, after: m?.previousSibling?.textContent ?? '' } })
+check(ghost.index === 0 && ghost.text === 'ghostly' && ghost.shown && ghost.after.endsWith(' then '), `Enter lands on the shown "ghostly" (match ${ghost.index}, after ${JSON.stringify(ghost.after)})`)
+const invisibleBox = await page.evaluate(() => { const s = document.querySelector('.word-document p [data-wa-gb][data-wa-hidden]'); return s ? { text: s.textContent, visibility: getComputedStyle(s).visibility } : null })
+check(invisibleBox?.text === 'Ghostvis ' && invisibleBox.visibility === 'hidden', `the visibility:hidden ::before box is drawn (its room kept), hidden, marked data-wa-hidden (${JSON.stringify(invisibleBox)})`)
 await page.keyboard.press('Escape')
 
 check(errors.length === 0, `no console errors${errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''}`)

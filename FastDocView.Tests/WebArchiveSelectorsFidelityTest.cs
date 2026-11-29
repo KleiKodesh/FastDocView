@@ -115,10 +115,13 @@ public static class WebArchiveSelectorsFidelityTest
             + "br::before { content: \"Void\"; }\n"
             + "table::before { content: \"Tab\"; } table::after { content: \"End\"; } tbody::before { content: \"Body\"; }\n"
             + "tr::before { content: \"Row\"; color: red; } colgroup::before { content: \"Cols\"; } optgroup::before { content: \"Group\"; }\n"
-            + "div.sc { color: blue; }\n");
+            + "div.sc { color: blue; }\n"
+            + "p.bn::before { content: \"Bnone\"; display: none; } p.bn.back::before { display: inline; }\n"
+            + "p.bv::before { content: \"Binv\"; } p.bv::before { visibility: hidden; } p.bv::after { content: \"Avis\"; visibility: hidden; } p.bv.on::after { visibility: visible; }\n");
         var shown = new StringBuilder();
         string html = MarkupBlockRenderer.Render("", "<p><q class=\"a\">in</q></p><p class=\"b c\">none wins</p><div class=\"clear\">box</div>"
-            + "<div><p class=\"hide\">gone</p>tail</div><p class=\"amp\">amp</p><p>a<br>b</p>", false, sheet, new MarkupBlockRenderer.NextBlock(-1), shown);
+            + "<div><p class=\"hide\">gone</p>tail</div><p class=\"amp\">amp</p><p>a<br>b</p>"
+            + "<p class=\"bn\">bn</p><p class=\"bn back\">bb</p><p class=\"bv on\">bv</p>", false, sheet, new MarkupBlockRenderer.NextBlock(-1), shown);
         TestReport.Check(html.Contains("<span data-wa-gb=\"") && html.Contains("<span data-wa-q=\"open-quote\"></span>x<span data-wa-q=\"close-quote\"></span></span>in</q>"),
                          "generated boxes: quote keywords drawn by CSS around the string, the string as text [" + html + "]");
         TestReport.Check(!html.Contains(">one<"), "generated boxes: a later content:none wins the cascade (no box)");
@@ -143,8 +146,15 @@ public static class WebArchiveSelectorsFidelityTest
         string shownText = TextOf(shown.ToString());
         TestReport.Check(!shownText.Contains("Secret") && shownText.Contains("xin") && shownText.Contains("<&>amp"),
                          "generated boxes: shown text skips a hidden element's ::after [" + shownText + "]");
-        // outside hidden elements, the drawn text is exactly the shown text
-        string drawnVisible = TextOf(Regex.Replace(html, "<p[^>]*display:none[^>]*>.*?</p>", ""));
+        // a ::before rule's own display:none draws no box (Edge: none) and shows no text; a later display wins it back;
+        // visibility:hidden keeps the box (its room) but its text is not shown, and the span is marked hidden for the highlighter
+        TestReport.Check(!html.Contains("Bnone</span>bn<") && !shownText.Contains("Bnonebn") && html.Contains("Bnone</span>bb<") && shownText.Contains("Bnonebb"),
+                         "generated boxes: ::before display:none draws no box, a later display:inline draws it [" + shownText + "]");
+        TestReport.Check(Regex.IsMatch(html, "<span data-wa-gb=\"[0-9 ]+\" data-wa-hidden>Binv</span>bv<span data-wa-ga=\"[0-9 ]+\">Avis</span>") && !shownText.Contains("Binv") && shownText.Contains("bvAvis"),
+                         "generated boxes: ::before visibility:hidden drawn, marked data-wa-hidden, not shown; a later visible wins on ::after [" + html + "]");
+        TestReport.Check(Regex.IsMatch(html, "<p[^>]*display:none[^>]*data-wa-hidden[^>]*>gone<"), "hidden element: drawn with data-wa-hidden (the highlighter skips it)");
+        // outside the elements marked hidden, the drawn text is exactly the shown text
+        string drawnVisible = TextOf(Regex.Replace(html, "<(\\w+)[^>]*data-wa-hidden[^>]*>.*?</\\1>", ""));
         TestReport.Check(drawnVisible == shownText, $"generated boxes: drawn text = shown text [{drawnVisible}] vs [{shownText}]");
         TestReport.Check(sheet.PseudoElementCss.Contains("[data-wa-gb~=") && sheet.PseudoElementCss.Contains("font-weight:bold;") && !sheet.PseudoElementCss.Contains("content:\""),
                          "generated boxes: the page rules style the spans, no generated text in CSS");

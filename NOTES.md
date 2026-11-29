@@ -4394,10 +4394,21 @@ host asks (the app's details dialog), from the small property part only; first p
   css-selectors expectations; app vitest fastDocViewSearchHighlight.test.ts; live vue-demo/playwright/generatedContentCheck.mjs
   (marks + Enter steps on ::before text, styles, copy vs Chromium, ::first-letter / ::first-line, clearfix);
   provisionalSearchCheck.mjs now checks the .current mark on the web archive too.
-- Still open (found on the way): text inside a display:none element is in the drawn HTML (hidden), so the highlighter marks
-  it while the search does not count it; a block with a hidden match before a shown one would number its marks off by one.
-  Also: a ::before rule's own display:none / visibility:hidden hides the span but its text is still searched; a winning
-  content value the checker rejects (counter(), attr()) lets a lower rule's string win (both were so before this change).
+- Hidden text (2026-11-29): a drawn element that is display:none (sheet, inline, or a later-sibling rule decided in Redraw) gets
+  `data-wa-hidden` on its start tag (its text stays in the DOM, as in Edge, unshown); the app's highlighter
+  (fastDocViewSearchHighlight.ts) sets such elements aside while it finds the matches, so a hidden match is never marked and
+  never shifts the numbering of the shown ones. A ::before / ::after rule's own display:none (cascaded over the pseudo-element's
+  rules, !important first) draws no box and shows no text (Edge draws none); visibility:hidden / collapse keeps the span (its
+  room) marked data-wa-hidden, and its text is not in the shown text (Chromium's Find skips invisible text). Checks: --fidelity
+  GeneratedBoxes (display:none box, a later display wins it back, visibility box, drawn outside data-wa-hidden = shown), app
+  vitest, live generatedContentCheck (count = marks, every mark shown, Enter on the shown match).
+- Still open: an element's own visibility:hidden (not a pseudo-element's) is drawn hidden but its text is still searched; a
+  winning content value the checker rejects (counter(), attr()) lets a lower rule's string win.
+- Search start (2026-11-29, app): the first Enter re-anchors to the first match at or after the view's top block. The page
+  restored the tab's saved block even when the tab had opened ANOTHER file (the demo opens its .doc sample first), so a web
+  archive opened scrolled to block 1 and the first Enter landed on match 1. The saved position now carries its file
+  (TabState.fastDocViewPositionFile) and another file starts at the top. generatedContentCheck / searchCheck check that the file
+  opens at its top and the exact match index after every Enter.
 
 ## Word in GitHub Actions, unactivated (2026-11-29)
 

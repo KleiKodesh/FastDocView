@@ -40,6 +40,11 @@ await waitFor(() => !!window.__fastDocViewDemo, null, 120_000)
 step(`open ${filePath}`)
 await page.evaluate(path => window.__fastDocViewDemo.open(path), filePath)
 await waitFor(() => window.__fastDocViewTest?.state().isIndexComplete, null, 180_000)
+// the demo opens its first sample on load: another file opened in the same tab starts at its top, not where that one was
+await waitFor(() => !!window.__fastDocViewTest.state().firstVisible && document.querySelectorAll('.windowed-scroller-viewport [data-index]').length > 0, null, 60_000)
+const opened = (await state()).firstVisible
+const isFirstSample = /dor-hamelaktim-shabbat\.doc$/i.test(filePath)
+check(isFirstSample || (opened?.index === 0 && opened.offsetWithinRow === 0), `the file opens at its top (${JSON.stringify(opened)})`)
 await page.evaluate(() => window.__fastDocViewTest.scrollToBlock(0))
 await page.waitForTimeout(400)
 
@@ -97,8 +102,7 @@ for (let i = 0; i < 6; i++) {
 for (const entry of seen) console.log(`  ${JSON.stringify(entry)}`)
 check(seen.every(e => e.currentMark === e.occurrence), 'the .current mark is the nth mark of the current match\'s block')
 check(seen.every(e => e.label === `${e.index + 1} / ${s.matchCount}`), 'the label follows every step')
-const consecutive = seen.slice(1).every((e, i) => e.index === seen[i].index + 1 || e.index === 0)
-check(consecutive, 'each Enter advances exactly one match')
+check(seen.every((e, i) => e.index === i % s.matchCount), `the first Enter lands on match 0 (the view is at the top), each later one on the next (${seen.map(e => e.index).join(',')})`)
 const withinBlock = seen.slice(1).some((e, i) => e.block === seen[i].block && e.occurrence === seen[i].occurrence + 1)
 const acrossBlocks = seen.slice(1).some((e, i) => e.block > seen[i].block && e.occurrence === 0)
 check(withinBlock, 'a step moved to the next occurrence inside the same block')

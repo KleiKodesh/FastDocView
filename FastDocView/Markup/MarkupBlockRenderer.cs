@@ -190,7 +190,7 @@ public static class MarkupBlockRenderer
         // an element's ::after text is its last content: shown before its end tag (and not at all when the element is hidden), as Redraw draws its box
         void Close(Node node)
         {
-            if (node.HasBoxes && node.Style.AfterText.Length > 0) AppendShown(System.Net.WebUtility.HtmlEncode(node.Style.AfterText));
+            if (node.HasBoxes && node.Style.AfterShownText.Length > 0) AppendShown(System.Net.WebUtility.HtmlEncode(node.Style.AfterShownText));
             if (node.IsOutput) { node.EndAt = html.Length; html.Append("</").Append(node.Name).Append('>'); AppendShown("</" + node.Name + ">"); }
             node.IsClosed = true;
             if (node.IsHidden) hiddenDepth--;
@@ -280,16 +280,14 @@ public static class MarkupBlockRenderer
                 node.Ordinal = drawnOrdinal++;
                 node.Style = finalStyles is not null && finalStyles.TryGetValue(node.Ordinal, out WebArchiveStylesheet.ElementStyle final) ? final
                            : state is null ? WebArchiveStylesheet.ElementStyle.None : stylesheet!.StyleFor(state, null);
-                string? inline = AttributeValue(node.Tag, "style");
-                string? inlineDisplay = inline is null ? null : WebArchiveStylesheet.InlineDisplay(System.Net.WebUtility.HtmlDecode(inline));
-                node.IsHidden = node.Style.IsDisplayImportant ? node.Style.IsHidden : inlineDisplay is not null ? inlineDisplay.Equals("none", StringComparison.OrdinalIgnoreCase) : node.Style.IsHidden;
+                node.IsHidden = IsHiddenBy(node.Tag, node.Style);
                 node.TagStart = html.Length;
-                html.Append(WithStyle(node.Tag, node.Style.Css));
+                html.Append(WithHiddenMark(WithStyle(node.Tag, node.Style.Css), isOpen && node.IsHidden));
                 node.TagLength = html.Length - node.TagStart;
                 if (node.Style.IsDeferred && finalStyles is null) (deferred ??= []).Add(node);
                 if (node.IsHidden) hiddenDepth++;
                 AppendShown(node.Tag);
-                if (!isReopened && isOpen && node.HasBoxes && node.Style.BeforeText.Length > 0) AppendShown(System.Net.WebUtility.HtmlEncode(node.Style.BeforeText));
+                if (!isReopened && isOpen && node.HasBoxes && node.Style.BeforeShownText.Length > 0) AppendShown(System.Net.WebUtility.HtmlEncode(node.Style.BeforeShownText));
                 if (node.IsHidden && !isOpen) hiddenDepth--;
             }
             if (isOpen) nodes.Add(node);
@@ -305,7 +303,7 @@ public static class MarkupBlockRenderer
         }
         for (int k = nodes.Count - 1; k >= 2; k--)
         {
-            if (nodes[k].IsClosed && nodes[k].HasBoxes && nodes[k].Style.AfterText.Length > 0) AppendShown(System.Net.WebUtility.HtmlEncode(nodes[k].Style.AfterText));
+            if (nodes[k].IsClosed && nodes[k].HasBoxes && nodes[k].Style.AfterShownText.Length > 0) AppendShown(System.Net.WebUtility.HtmlEncode(nodes[k].Style.AfterShownText));
             if (nodes[k].IsOutput)
             {
                 if (nodes[k].IsClosed) nodes[k].EndAt = html.Length;
@@ -347,16 +345,16 @@ public static class MarkupBlockRenderer
             }
             if (!node.IsClosed && !next.IsKnown && style.AfterPseudoIds.Length > 0) usedUnknownEnds = true;
             string ids = string.Join(" ", new[] { node.IsReopened ? "" : style.StartPseudoIds, node.IsClosed ? style.AfterPseudoIds : "" }.Where(part => part.Length > 0));
-            string tag = WithStyle(node.Tag, style.Css);
+            string tag = WithHiddenMark(WithStyle(node.Tag, style.Css), !node.IsVoid && IsHiddenBy(node.Tag, style));
             if (ids.Length > 0)
             {
                 int end = tag.EndsWith("/>", StringComparison.Ordinal) ? tag.Length - 2 : tag.Length - 1;
                 tag = tag.Substring(0, end) + " data-wa-pe=\"" + ids + "\"" + tag.Substring(end);
             }
-            if (!node.IsReopened && node.HasBoxes && style.BeforeContent is { } before) tag += GeneratedBox(node.Name, WebArchiveStylesheet.BeforeBoxAttribute, style.StartPseudoIds, before);
+            if (!node.IsReopened && node.HasBoxes && style.BeforeContent is { } before) tag += GeneratedBox(node.Name, WebArchiveStylesheet.BeforeBoxAttribute, style.StartPseudoIds, before, style.IsBeforeInvisible);
             edits.Add((node.TagStart, node.TagLength, tag));
             if (node.HasBoxes && node.IsClosed && node.EndAt >= 0 && style.AfterContent is { } after)
-                edits.Add((node.EndAt, 0, GeneratedBox(node.Name, WebArchiveStylesheet.AfterBoxAttribute, style.AfterPseudoIds, after)));
+                edits.Add((node.EndAt, 0, GeneratedBox(node.Name, WebArchiveStylesheet.AfterBoxAttribute, style.AfterPseudoIds, after, style.IsAfterInvisible)));
         }
         // last place first, so the places still to edit do not move (an ::after box sits after the tags of the element's children)
         edits.Sort((a, b) => b.At.CompareTo(a.At));
@@ -369,9 +367,11 @@ public static class MarkupBlockRenderer
     /// strings as text. In a table part it sits in the anonymous boxes Edge draws it in (a cell in a row, a row and cell in a row
     /// group, a row group, row and cell in a table), real elements here, since the HTML parser moves a span out of a table part.
     /// </summary>
-    private static string GeneratedBox(string elementName, string attribute, string ruleIds, string checkedContent)
+    /// <param name="isInvisible">The box is visibility:hidden: its span is marked <see cref="WebArchiveStylesheet.HiddenAttribute"/> (its text is not shown, so not marked).</param>
+    private static string GeneratedBox(string elementName, string attribute, string ruleIds, string checkedContent, bool isInvisible)
     {
-        string span = "<span " + attribute + "=\"" + ruleIds + "\">" + WebArchiveGeneratedContent.HtmlOf(checkedContent) + "</span>";
+        string span = "<span " + attribute + "=\"" + ruleIds + "\"" + (isInvisible ? " " + WebArchiveStylesheet.HiddenAttribute : "") + ">"
+                      + WebArchiveGeneratedContent.HtmlOf(checkedContent) + "</span>";
         if (!WebArchiveStylesheet.TableBoxElements.Contains(elementName)) return span;
         string box = " " + WebArchiveStylesheet.AnonymousTableBoxAttribute + ">";
         string cell = "<td" + box + span + "</td>";
@@ -445,6 +445,26 @@ public static class MarkupBlockRenderer
         int end = tag.EndsWith("/>", StringComparison.Ordinal) ? tag.Length - 2 : tag.Length - 1;
         while (end > 0 && char.IsWhiteSpace(tag[end - 1])) end--;
         return tag.Substring(0, end) + " style=\"" + css.Replace("&", "&amp;").Replace("\"", "&quot;").Replace("<", "&lt;") + "\"" + tag.Substring(end).TrimStart();
+    }
+
+    /// <summary>Whether the element is display:none: its own style="" wins over the sheet's display unless the sheet's is !important.</summary>
+    private static bool IsHiddenBy(string checkedTag, WebArchiveStylesheet.ElementStyle style)
+    {
+        if (style.IsDisplayImportant) return style.IsHidden;
+        string? inline = AttributeValue(checkedTag, "style");
+        string? inlineDisplay = inline is null ? null : WebArchiveStylesheet.InlineDisplay(System.Net.WebUtility.HtmlDecode(inline));
+        return inlineDisplay is not null ? inlineDisplay.Equals("none", StringComparison.OrdinalIgnoreCase) : style.IsHidden;
+    }
+
+    /// <summary>
+    /// The drawn start tag of a hidden element with <see cref="WebArchiveStylesheet.HiddenAttribute"/>: its text stays in the HTML (Edge
+    /// keeps it in the DOM, unshown) but is not in the shown text, so the page's search highlighter leaves it unmarked.
+    /// </summary>
+    private static string WithHiddenMark(string tag, bool isHidden)
+    {
+        if (!isHidden) return tag;
+        int end = tag.EndsWith("/>", StringComparison.Ordinal) ? tag.Length - 2 : tag.Length - 1;
+        return tag.Substring(0, end) + " " + WebArchiveStylesheet.HiddenAttribute + tag.Substring(end);
     }
 
     /// <summary>One attribute's value in a start tag (quoted or bare, names case-insensitive), or null - the same rules as <see cref="Sanitize"/>.</summary>

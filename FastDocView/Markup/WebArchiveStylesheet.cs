@@ -109,6 +109,11 @@ public sealed class WebArchiveStylesheet
     internal const string AfterBoxAttribute = "data-wa-ga";
     /// <summary>The attribute of a quote keyword's empty span inside a generated box (open-quote...): the quote is CSS, never text.</summary>
     internal const string QuoteAttribute = "data-wa-q";
+    /// <summary>
+    /// The attribute of a drawn element whose text Edge does not show (display:none, or a ::before / ::after box the rules make
+    /// visibility:hidden): its text is not in the shown text (search, GetText), so the page's search highlighter must not mark it.
+    /// </summary>
+    internal const string HiddenAttribute = "data-wa-hidden";
 
     /// <summary>
     /// Table parts whose child a span cannot be (the HTML parser moves it out of a table / row group / row). Edge draws their
@@ -377,11 +382,17 @@ public sealed class WebArchiveStylesheet
     private static int[] Union(int[]? inherited, int[] matched, bool[] keep) => WebArchiveMatch.MergeSorted(inherited ?? [], Filter(matched, keep));
 
     /// <summary>What the sheet gives one element: its inline declarations, its pseudo-element rule ids, and whether it is hidden.</summary>
-    /// <param name="BeforeContent">The checked content value the element's ::before takes (cascaded), or null: no ::before box (none / normal / no rule).</param>
+    /// <param name="BeforeContent">The checked content value the element's ::before takes (cascaded), or null: no ::before box (none / normal / no rule,
+    /// or the ::before rules' own display:none - Edge draws no box then).</param>
+    /// <param name="IsBeforeInvisible">The ::before rules make the box visibility:hidden (cascaded): drawn (it takes its room) but its text not shown.</param>
     internal readonly record struct ElementStyle(string Css, string StartPseudoIds, string AfterPseudoIds, bool IsHidden, bool IsDisplayImportant,
-                                                  string? BeforeContent, string? AfterContent, bool HasLaterSiblingRules)
+                                                  string? BeforeContent, string? AfterContent, bool HasLaterSiblingRules,
+                                                  bool IsBeforeInvisible = false, bool IsAfterInvisible = false)
     {
         public static readonly ElementStyle None = new("", "", "", false, false, null, null, false);
+        /// <summary>The ::before text as shown (search, GetText): none when the box is visibility:hidden.</summary>
+        public string BeforeShownText => IsBeforeInvisible ? "" : BeforeText;
+        public string AfterShownText => IsAfterInvisible ? "" : AfterText;
         /// <summary>The searched text of the ::before box: its strings (quote keywords add none).</summary>
         public string BeforeText => BeforeContent is null ? "" : WebArchiveGeneratedContent.TextOf(BeforeContent) ?? "";
         public string AfterText => AfterContent is null ? "" : WebArchiveGeneratedContent.TextOf(AfterContent) ?? "";
@@ -416,6 +427,9 @@ public sealed class WebArchiveStylesheet
         var afterPseudo = new StringBuilder();
         string? display = null, importantDisplay = null, before = null, after = null;
         bool isBeforeImportant = false, isAfterImportant = false;
+        // the pseudo-elements' own display / visibility, cascaded the same way (index 0 ::before, 1 ::after)
+        var boxDisplay = new PseudoCascade[2];
+        var boxVisibility = new PseudoCascade[2];
         foreach (Rule rule in matched)
         {
             if (rule.Selector.PseudoElement != PseudoElement.None)
@@ -423,8 +437,11 @@ public sealed class WebArchiveStylesheet
                 StringBuilder ids = rule.Selector.PseudoElement == PseudoElement.After ? afterPseudo : pseudo;
                 if (ids.Length > 0) ids.Append(' ');
                 ids.Append(rule.Order.ToString(CultureInfo.InvariantCulture));
+                int box = rule.Selector.PseudoElement == PseudoElement.Before ? 0 : rule.Selector.PseudoElement == PseudoElement.After ? 1 : -1;
                 foreach (Declaration declaration in rule.Declarations)
-                    if (declaration.Property == "content")
+                    if (box >= 0 && declaration.Property == "display") boxDisplay[box].Take(declaration);
+                    else if (box >= 0 && declaration.Property == "visibility") boxVisibility[box].Take(declaration);
+                    else if (declaration.Property == "content")
                     {
                         // the cascade's winner (by specificity and order, !important over the rest); none / normal: no box
                         string? value = WebArchiveGeneratedContent.IsNone(declaration.Value) ? null : declaration.Value;
@@ -440,7 +457,25 @@ public sealed class WebArchiveStylesheet
             }
         }
         bool isHidden = string.Equals(importantDisplay ?? display, "none", StringComparison.OrdinalIgnoreCase);
-        return new ElementStyle(css.ToString(), pseudo.ToString(), afterPseudo.ToString(), isHidden, importantDisplay is not null, before, after, hasLaterRules);
+        // a box whose own rules say display:none is not drawn at all (no box, no text); visibility:hidden / collapse keeps the box, hides the text
+        if (boxDisplay[0].Is("none")) before = null;
+        if (boxDisplay[1].Is("none")) after = null;
+        return new ElementStyle(css.ToString(), pseudo.ToString(), afterPseudo.ToString(), isHidden, importantDisplay is not null, before, after, hasLaterRules,
+                                boxVisibility[0].Is("hidden") || boxVisibility[0].Is("collapse"), boxVisibility[1].Is("hidden") || boxVisibility[1].Is("collapse"));
+    }
+
+    /// <summary>One property of a pseudo-element cascaded over its rules (taken in cascade order): the last value wins, !important over the rest.</summary>
+    private struct PseudoCascade
+    {
+        private string? _value;
+        private bool _isImportant;
+        public void Take(Declaration declaration)
+        {
+            if (!declaration.IsImportant && _isImportant) return;
+            _value = declaration.Value;
+            _isImportant |= declaration.IsImportant;
+        }
+        public readonly bool Is(string keyword) => string.Equals(_value?.Trim(), keyword, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Whether an inline style="" (checked) sets display:none (an element's own style wins over the sheet's unless !important there).</summary>
