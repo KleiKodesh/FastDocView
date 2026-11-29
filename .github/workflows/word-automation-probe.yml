@@ -1,0 +1,84 @@
+# Probe: does Word COM automation work on a GitHub Windows runner with Office installed
+# by the Office Deployment Tool and NOT activated? Logs install time and each step's result.
+name: Word automation probe (unactivated Office)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/word-probe]
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Word with the Office Deployment Tool (no activation)
+        shell: pwsh
+        run: |
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          New-Item -ItemType Directory -Force odt | Out-Null
+          Invoke-WebRequest https://officecdn.microsoft.com/pr/wsus/setup.exe -OutFile odt\setup.exe
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="PerpetualVL2024">
+              <Product ID="ProPlus2024Volume">
+                <Language ID="en-us" />
+                <ExcludeApp ID="Access" /><ExcludeApp ID="Excel" /><ExcludeApp ID="Lync" />
+                <ExcludeApp ID="OneDrive" /><ExcludeApp ID="OneNote" /><ExcludeApp ID="Outlook" />
+                <ExcludeApp ID="PowerPoint" /><ExcludeApp ID="Publisher" />
+              </Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Property Name="AUTOACTIVATE" Value="0" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content odt\config.xml
+          $p = Start-Process odt\setup.exe -ArgumentList '/configure', 'odt\config.xml' -Wait -PassThru
+          "ODT exit code: $($p.ExitCode)"
+          "Install took: $([int]$sw.Elapsed.TotalSeconds) s"
+          Get-ChildItem 'C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE' -ErrorAction SilentlyContinue | ForEach-Object { "WINWORD: $($_.VersionInfo.FileVersion)" }
+
+      - name: Licence state
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $ospp = 'C:\Program Files\Microsoft Office\Office16\OSPP.VBS'
+          if (Test-Path $ospp) { cscript //nologo $ospp /dstatus } else { 'OSPP.VBS not found' }
+
+      - name: Word COM automation - create, open existing, save, export PDF
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $out = Join-Path $PWD 'probe-out'; New-Item -ItemType Directory -Force $out | Out-Null
+          $sample = (Resolve-Path 'test-data/apache-poi/52288.docx').Path
+          function Step($name, [scriptblock]$body) {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            try { & $body; "PASS  $name  ($([int]$sw.Elapsed.TotalMilliseconds) ms)" }
+            catch { "FAIL  $name  ($([int]$sw.Elapsed.TotalMilliseconds) ms): $($_.Exception.Message)" }
+          }
+          $word = $null
+          Step 'start Word.Application' { $script:word = New-Object -ComObject Word.Application; $script:word.Visible = $false; $script:word.DisplayAlerts = 0 }
+          if ($word) {
+            Step 'version' { "  Word version: $($word.Version) build $($word.Build)" | Write-Host }
+            Step 'new document + type text' { $script:d1 = $word.Documents.Add(); $script:d1.Content.Text = 'probe text' }
+            Step 'SaveAs2 .docx (new doc)' { $script:d1.SaveAs2((Join-Path $out 'new.docx'), 16) }
+            Step 'ExportAsFixedFormat PDF (new doc)' { $script:d1.ExportAsFixedFormat((Join-Path $out 'new.pdf'), 17) }
+            Step 'close new doc' { $script:d1.Close(0) }
+            Step 'open existing sample (read-only)' { $script:d2 = $word.Documents.Open($sample, $false, $true) }
+            Step 'SaveAs2 PDF (existing)' { $script:d2.SaveAs2((Join-Path $out 'sample-saveas.pdf'), 17) }
+            Step 'ExportAsFixedFormat PDF (existing)' { $script:d2.ExportAsFixedFormat((Join-Path $out 'sample-export.pdf'), 17) }
+            Step 'SaveAs2 .doc (existing)' { $script:d2.SaveAs2((Join-Path $out 'sample.doc'), 0) }
+            Step 'close existing' { $script:d2.Close(0) }
+            Step 'Quit' { $word.Quit(0) }
+          }
+          "--- output files:"
+          Get-ChildItem $out | ForEach-Object { "{0,10}  {1}" -f $_.Length, $_.Name }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: word-probe-output
+          path: probe-out
+          if-no-files-found: ignore
