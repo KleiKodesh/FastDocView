@@ -142,3 +142,10 @@ ignored-by-design set is printed with reasons); `--corpus ../test-data` checks t
 - Word 2003 XML (o:DocumentProperties): not read - its translated package carries no docProps parts yet.
 - Web archives: the HTML head's title / meta tags are not read.
 - Custom (user-defined) properties are not listed in the properties model (fields still read them).
+
+## Torat Emet interleave files (2026-11-29)
+
+- Columns: the original program can show the sources side by side ("FilesNumber ... columns"); we always show one stream.
+- Reshape=1 ("Remove Old Text"), Protected: parsed, no effect (meaning not documented).
+- FONTn / COLORn placeholders in Prefix / Suffix: dropped (the original's user fonts / colours); font-size under 50% dropped.
+- A source's own headings and text before its first verse label in a chapter are not shown (the base book gives the structure).

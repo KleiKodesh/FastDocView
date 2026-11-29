@@ -68,8 +68,19 @@ public sealed class WordDocumentFileStream : Stream
     /// <summary>Closes the OS handle; the next read reopens the file. Safe to call at any time.</summary>
     public void Release()
     {
+        if (_holds > 0) return;
         _file?.Dispose();
         _file = null;
+    }
+
+    private int _holds;
+
+    /// <summary>Keeps the handle across several calls of ONE request (an interleave window reads many small ranges); <see cref="EndHold"/> releases it. Never across requests.</summary>
+    internal void BeginHold() => _holds++;
+
+    internal void EndHold()
+    {
+        if (_holds > 0 && --_holds == 0) Release();
     }
 
     private FileStream File

@@ -2443,6 +2443,36 @@ archives open on demand from 2 MB: the open returns in 5-7 ms, the first window 
 - Search for a Torat Emet block now matches `ToratEmetFormat.ShownText` (the drawn text): a literal `<` / `>` (no tag) is text, as drawn (FeedHtml on the raw markup skipped it).
 - Check: `--torat-brackets` (also in `--fidelity`), fixtures `test-data/torat-emet-brackets/` (written by Python with \u escapes).
 
+## Torat Emet interleave files (2026-11-29)
+
+`Markup/ToratEmetInterleaveFile.cs` (detect + INI), `ToratEmetInterleaveAlignment.cs` (on-demand index + sidecar), `ToratEmetInterleaveFrame.cs`
+(Prefix / Suffix), `ToratEmetInterleaveDocument.cs` (the `IWordWindowedDocument`). Opened from `WordWindowedDocumentOpener` when a .txt is one.
+
+- Format (all 93 `*Interleave*.txt` of the Books folder; no documentation of the viewer found, so every meaning below is INFERRED from the files):
+  line 1 option line with `MixedDisplay=2` (all 93; we treat any non-0 value with a `[General]` section and a `[File1]` FileName as an interleave file),
+  `LastLevelIndex=2` (all), `$ title`, then INI. `[General]`: FilesNumber (2-12; sections past it are ignored), CommonPrefix (`<BR><BR>` / empty),
+  CommonSuffix (`<br>` / `<br><br>`), CommonMiddle (always empty). `[FileN]`: Title, FileName (same folder), Prefix (`<span style=''color=#..; font-size:N%;
+  font-family:FONTn''>` - quotes doubled inside the quoted value), Suffix (`<small>(name)</small><BR><BR></span>`), Zoom (0 = user, 200 on File1 of the
+  shnayim mikra files), SmallFactor (always 0; "number of small commands to add before"), Protected (always 0), Reshape (1 on the repeated verse of
+  shnayim mikra; comment "Remove Ole Text"). Applied: CommonPrefix before the first part of a verse, CommonMiddle between parts, CommonSuffix after the
+  last; Zoom > 0 and SmallFactor as a font-size of the part (SmallFactor = 1/1.2 per step); Protected and Reshape parsed only.
+- Sources align by the base book's `~` chapter headings (key = letters and digits of the text) and `! {verse}` labels (Hebrew numeral or digits). A source
+  unit behind the base (lower verse, a chapter the base passed, or a lower chapter number with the same stem) is skipped; one ahead waits. Survey (python,
+  line based, same rules): 191,443 of 191,537 source verse units align; no missing files; no duplicate base verses.
+- Output blocks: base blocks outside a verse as the book draws them (block 0 = the view's header: ForcedBookName and source of the interleave file);
+  per verse one block per source that has it: frame + the source's own `RenderBlocks` HTML. Each source is a normal `MarkupWindowedDocument` (same
+  pipeline, `CollapseBracketRuns` with ITS head's rules); Prefix / Suffix / Common* never go through it - they go through the web-archive sanitizer
+  (`MarkupBlockRenderer.Render`) after mapping `color=` -> `color:`, dropping `FONTn` / `COLORn` and font-size under 50% (0% / 1% in the files).
+- Windowed: sources open on demand whatever their size (`OpenInterleaveSource`, their own sidecars); the alignment advances only as far as asked
+  (100 output blocks at open) and is saved as a sidecar (`policy.IndexPathFor(interleave file)`, valid while the file and every source keep length + time).
+  A window renders only its own source ranges; the source file handles stay open for one request only (`WordDocumentFileStream.BeginHold/EndHold`).
+- Search and GetText feed each block's drawn HTML (`FeedHtml`), so frames like "(Rashi)" are found as shown; the header is not searched (as a book).
+- Missing source: a note block after the header ("missing file: title (name)"), the rest shown; all sources missing = a clear FileNotFoundException.
+- Timings: not measurable on the shared PC (ColdBench children at Idle priority took 0.6-25 s for PLAIN books); measure in CI before claiming numbers.
+  Harness (loaded PC, warm): Genesis z_Interleave (12 sources) first open 350-500 ms, first window 12 ms; reopen 55-60 ms + 60-75 ms window.
+- Live (vue-demo on own ports, loaded PC): Genesis z_Interleave text shown after 2.2 s wall (cold page + cold index), index complete 1.5 s later, 10,147 blocks, jumps and reload exact, no console errors.
+- Check: `--torat-interleave [BooksFolder]` (fixtures `test-data/torat-emet-interleave/*-v1.txt`, `scripts/make-torat-emet-interleave-fixtures.py`).
+
 ## Emphasis marks, underline colour, borders and shading in .doc / RTF / ODT (2026-11-09)
 
 - Emphasis marks: .doc sprmCKcd 0x2A34 (kcd 1 dot, 2 comma, 3 circle, 4 under dot), RTF `\accdot` `\acccomma` `\acccircle` `\accunderdot` `\accnone`

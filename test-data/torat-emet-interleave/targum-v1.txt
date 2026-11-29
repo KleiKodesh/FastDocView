@@ -1,0 +1,10 @@
+&UniqueId=3&LastLevelIndex=2
+$ ספר - targum
+~ ספר פרק-א
+! {א}
+targum one
+! {ב}
+targum two
+~ ספר פרק-ג
+! {א}
+targum three

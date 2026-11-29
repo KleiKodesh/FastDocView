@@ -10,6 +10,7 @@ separate paged view, which is not built yet.
 - MHTML = Word web archives: the HTML Word saved is passed through block by block; the `<style>` sheet is parsed and
   checked, and its rules are resolved into each element's inline style (it never reaches the page as written). Pictures are read from their archive part on request (the `<img>` Word writes; its VML copy is skipped).
 - .txt = one block per line (encoding detection identical to Notepad++), plus the Torat Emet book markup.
+- Torat Emet interleave files ("combined view", MixedDisplay + INI of [FileN] sources): one stream, each base verse followed by the same verse of every source, framed by its sanitized Prefix / Suffix; contents from the base book; search and text = what is shown; a missing source shows a note.
 
 **How to verify:** in `FastDocView.Tests`, `dotnet run -c Release -- --audit <files>` (unhandled constructs per file, keep at 0),
 `--corpus ../test-data` (about 5,000 third-party files: 0 crashes, clear errors), `--real <files>`, `--odt N`, `--rtf N`,

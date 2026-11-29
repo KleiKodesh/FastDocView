@@ -1,0 +1,13 @@
+&UniqueId=2&LastLevelIndex=2&CosmeticsType=#rep={{=(^^}}=)
+$ ספר - comm
+~ ספר פרק-א
+intro not shown
+! {ב}
+comm two {{kept}} ((once))
+comm two more
+~ ספר פרק-ב
+! {א}
+orphan chapter
+~ ספר פרק-ג
+! {א}
+comm three

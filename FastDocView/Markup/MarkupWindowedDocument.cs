@@ -14,7 +14,7 @@ namespace FastDocView.Markup;
 /// (<see cref="MarkupIncrementalIndexBuilder"/>), windows read the known blocks from the partial index, and the finished
 /// index is saved when the pass ends.
 /// </summary>
-public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan
+public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithTitle
 {
     /// <summary>Text and web archives carry no page setup: Word's default text width.</summary>
     public int? FindBookmark(string name) => null;     // bookmarks not indexed for this format yet
@@ -214,6 +214,63 @@ public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumen
         {
             file.Dispose();
             throw;
+        }
+    }
+
+    /// <summary>
+    /// A source book of a Torat Emet interleave file (<see cref="ToratEmetInterleaveDocument"/>): its saved index when there is one, else an
+    /// on-demand first open whatever its size (the interleave view reads each source only as far as its windows reach), saved when the scan ends.
+    /// <see cref="WordIndexMode.InMemory"/> forced by the policy: one in-memory pass, nothing saved.
+    /// </summary>
+    internal static MarkupWindowedDocument OpenInterleaveSource(string filePath, WordIndexPolicy policy, CancellationToken cancellation)
+    {
+        var info = new FileInfo(filePath);
+        string indexPath = policy.IndexPathFor(filePath);
+        bool isInMemory = policy.ForcedMode == WordIndexMode.InMemory;
+        MarkupRandomAccessIndex? cached = isInMemory ? null : MarkupRandomAccessIndex.TryLoad(indexPath, filePath, MarkupSourceKind.PlainText);
+        var file = new WordDocumentFileStream(filePath);
+        try
+        {
+            var decision = new WordIndexDecision(filePath, isInMemory ? WordIndexMode.InMemory : WordIndexMode.Sidecar, cached is not null, info.Length, 0, "Torat Emet interleave source");
+            MarkupWindowedDocument document = isInMemory || cached is not null
+                ? OpenFromStream(file, filePath, MarkupSourceKind.PlainText, decision, cached, info.Length, info.LastWriteTimeUtc.Ticks, null, cancellation)
+                : OpenOnDemand(file, filePath, MarkupSourceKind.PlainText, decision, info.Length, info.LastWriteTimeUtc.Ticks, null, cancellation, indexPath);
+            document._releasableFile = file;
+            file.Release();
+            return document;
+        }
+        catch
+        {
+            file.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>One request of an interleave view: the file handle stays open until <see cref="EndHold"/> (never between requests).</summary>
+    internal void BeginHold() { lock (_readLock) _releasableFile?.BeginHold(); }
+    internal void EndHold() { lock (_readLock) _releasableFile?.EndHold(); }
+
+    /// <summary>
+    /// The characters of blocks [first, first + count) as <see cref="RenderBlocks"/> decodes them (the same <c>DecodeBlock</c>: note lines out, bracket runs
+    /// collapsed with this book's own rules), clamped to the known blocks - for the interleave index pass, which reads each block's mark and label.
+    /// </summary>
+
+    internal IReadOnlyList<string> ReadBlockContents(int first, int count)
+    {
+        lock (_readLock)
+        {
+            CoverKnownBlocks(first + (long)Math.Max(0, count));
+            if (_releasableFile is not null && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
+            try
+            {
+                int from = Math.Max(0, first), end = (int)Math.Min(_index.BlockCount, first + (long)Math.Max(0, count));
+                var contents = new List<string>(Math.Max(0, end - from));
+                if (from >= end) return contents;
+                byte[] text = ReadText(from, end, out long textStart);
+                for (int block = from; block < end; block++) contents.Add(DecodeBlock(text, textStart, block));
+                return contents;
+            }
+            finally { _releasableFile?.Release(); }
         }
     }
 

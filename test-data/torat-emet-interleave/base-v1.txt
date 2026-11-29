@@ -1,0 +1,11 @@
+&UniqueId=1&LastLevelIndex=2&PutNewLinesAsIs=1&CosmeticsType=#nik=1
+$ ספר
+^ parasha
+~ ספר פרק-א
+! {א}
+base one ((b1))
+! {ב}
+base two
+~ ספר פרק-ג
+! {א}
+base three

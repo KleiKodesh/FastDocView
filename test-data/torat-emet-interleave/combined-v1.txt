@@ -1,0 +1,38 @@
+&MixedDisplay=2&ForcedBookName=תצוגה משולבת&LastLevelIndex=2&GroupId=t1&CosmeticsType=#nik=1
+$ ספר
+
+[General]
+FilesNumber=4		// files
+CommonPrefix="<BR>"
+CommonSuffix="<br>"
+CommonMiddle=""
+
+[File1]
+Title="base"
+FileName="base-v1.txt"		// in current folder
+Prefix=""
+Suffix=""
+Zoom=0
+SmallFactor=0
+
+[File2]
+Title="targum"
+FileName="targum-v1.txt"
+Prefix="<span style=''color=#3377cc; font-size:1%; font-family:FONT4'' onclick=''alert(1)''><script>alert(2)</script>"
+Suffix="<small> (T) </small><a href=''javascript:alert(3)''>x</a><BR></span>"
+SmallFactor=0
+Protected=0
+
+[File3]
+Title="comm"
+FileName="comm-v1.txt"
+Prefix="<span style=''color:rgb(0,145,130); font-size:80%; font-family:FONT3;''>"
+Suffix="<small>(C)</small></span>"
+Protected=0
+Reshape=1
+
+[File4]
+Title="gone"
+FileName="missing-v1.txt"
+Prefix=""
+Suffix=""

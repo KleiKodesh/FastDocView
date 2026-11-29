@@ -73,7 +73,9 @@ public static class WordWindowedDocumentOpener
             WordFileFormat.OpenDocument => OdtWindowedDocument.Open(filePath, isFlat: false, policy, progress, cancellation),
             WordFileFormat.FlatOpenDocument => OdtWindowedDocument.Open(filePath, isFlat: true, policy, progress, cancellation),
             WordFileFormat.WebArchive => MarkupWindowedDocument.Open(filePath, MarkupSourceKind.WebArchive, policy, progress, cancellation),
-            WordFileFormat.PlainText => MarkupWindowedDocument.Open(filePath, MarkupSourceKind.PlainText, policy, progress, cancellation),
+            WordFileFormat.PlainText => ToratEmetInterleaveFile.IsInterleaveFile(filePath)
+                ? ToratEmetInterleaveDocument.Open(filePath, policy, cancellation)
+                : MarkupWindowedDocument.Open(filePath, MarkupSourceKind.PlainText, policy, progress, cancellation),
             WordFileFormat.RichText => RtfWindowedDocument.Open(filePath, policy, progress, cancellation),
             _ => throw DescribeUnknown(filePath),
         };
@@ -128,7 +130,9 @@ public static class WordWindowedDocumentOpener
             WordFileFormat.OpenDocument => OdtWindowedDocument.Decide(filePath, policy, isFlat: false),
             WordFileFormat.FlatOpenDocument => OdtWindowedDocument.Decide(filePath, policy, isFlat: true),
             WordFileFormat.WebArchive => MarkupWindowedDocument.Decide(filePath, policy, MarkupSourceKind.WebArchive),
-            WordFileFormat.PlainText => MarkupWindowedDocument.Decide(filePath, policy, MarkupSourceKind.PlainText),
+            WordFileFormat.PlainText => ToratEmetInterleaveFile.IsInterleaveFile(filePath)
+                ? ToratEmetInterleaveDocument.Decide(filePath, policy)
+                : MarkupWindowedDocument.Decide(filePath, policy, MarkupSourceKind.PlainText),
             WordFileFormat.RichText => RtfWindowedDocument.Decide(filePath, policy),
             var format => new WordIndexDecision(filePath, WordIndexMode.InMemory, false, 0, 0, $"unsupported ({format})"),
         };

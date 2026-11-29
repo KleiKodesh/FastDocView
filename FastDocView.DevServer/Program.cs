@@ -120,7 +120,7 @@ app.MapPost("/api/documents", (OpenRequest request) =>
                                               openMilliseconds, decision.Mode.ToString(), decision.HasCachedIndex, decision.Reason,
                                               document.GetType().Name, document.Headings.Count, footnotes, endnotes,
                                               document.KnownBlockCount, document.IsIndexComplete,
-                                              (document as FastDocView.Markup.MarkupWindowedDocument)?.DocumentTitle));
+                                              (document as FastDocView.IWordDocumentWithTitle)?.DocumentTitle));
     });
 });
 

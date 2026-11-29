@@ -72,6 +72,8 @@ export default defineConfig({
       { find: /^@\/webview-host\/serviceClient$/, replacement: fileURLToPath(new URL('./src/appPage/serviceClientDemoStub.ts', import.meta.url)) },
       { find: /^\.\/serviceClient$/, replacement: fileURLToPath(new URL('./src/appPage/serviceClientDemoStub.ts', import.meta.url)) },
       { find: /^@app-webview-host\/(.*)$/, replacement: `${APP_SOURCE_POSIX}/webview-host/$1` },
+      // the app's own scroller package (a submodule beside vue-frontend, named in its tsconfig paths)
+      { find: /^vue-windowed-scroller$/, replacement: path.join(APP_FRONTEND, '..', 'vue-windowed-scroller', 'src', 'index.ts') },
       { find: /^@\//, replacement: `${APP_SOURCE_POSIX}/` },
       ...['vue', 'pinia', 'vue-i18n', '@vueuse/core', '@iconify-prerendered/vue-fluent', '@iconify-prerendered/vue-fluent-color']
         .map(name => ({ find: new RegExp(`^${name.replace(/[/.]/g, ch => '\\' + ch)}$`), replacement: appPackage(name) })),
