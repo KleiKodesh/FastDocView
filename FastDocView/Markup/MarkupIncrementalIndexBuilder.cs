@@ -33,6 +33,7 @@ internal sealed class MarkupIncrementalIndexBuilder
     private readonly bool _isPlainTextRightToLeft;
     private readonly ToratEmetHead? _toratEmet;             // a Torat Emet book: its metadata head
     private long _done;
+    private int _sampleFed, _sampleStep = MarkupRandomAccessIndexBuilder.FeedPieceBytes;   // the detection sample's bytes fed so far, the next step
 
     // MHTML
     private readonly WebArchiveHtmlPart? _part;
@@ -77,9 +78,7 @@ internal sealed class MarkupIncrementalIndexBuilder
             _scanner = new MarkupBlockScanner(MarkupBlockMode.Lines, _unitSize, _codePage == MarkupTextEncoding.Utf16BigEndian, _encoding, _toratEmet);
             _anchors = [new(null, _bomLength, 0, 0)];
             _scanner.Begin(_bomLength);
-            _scanner.Feed(_chunk, _bomLength, _sampleLength - _bomLength, _bomLength);
-            _done = _sampleLength;
-            AfterPlainTextPiece();
+            _done = _sampleFed = _bomLength;      // the sample is fed only as far as blocks are asked for (FeedPlainTextPiece)
             return;
         }
 
@@ -192,6 +191,19 @@ internal sealed class MarkupIncrementalIndexBuilder
 
     private bool FeedPlainTextPiece()
     {
+        if (_sampleFed < _sampleLength)
+        {
+            // the detection sample is one piece of the pass (its anchor and progress come at its end, as before); its bytes are
+            // fed in steps (4 KB, doubling) so a first open stops after the blocks it needs - the scanner gives the same values
+            // whatever the cuts (a span rescan feeds arbitrary pieces too)
+            int count = Math.Min(_sampleStep, _sampleLength - _sampleFed);
+            _scanner.Feed(_chunk!, _sampleFed, count, _sampleFed);
+            _sampleFed += count;
+            _done = _sampleFed;
+            _sampleStep *= 2;
+            if (_sampleFed == _sampleLength) AfterPlainTextPiece();
+            return true;
+        }
         _file.Position = _done;                                     // the stream may be shared (windows read between two steps)
         int read = MarkupRandomAccessIndexBuilder.ReadFully(_file, _chunk!, MarkupRandomAccessIndexBuilder.ChunkSize);   // full pieces: a rescan feeds the same boundaries
         if (read <= 0) return false;

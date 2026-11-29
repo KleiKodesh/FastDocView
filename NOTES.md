@@ -2481,6 +2481,19 @@ archives open on demand from 2 MB: the open returns in 5-7 ms, the first window 
 - Missing source: a note block after the header ("missing file: title (name)"), the rest shown; all sources missing = a clear FileNotFoundException.
 - Timings: not measurable on the shared PC (ColdBench children at Idle priority took 0.6-25 s for PLAIN books); measure in CI before claiming numbers.
   Harness (loaded PC, warm): Genesis z_Interleave (12 sources) first open 350-500 ms, first window 12 ms; reopen 55-60 ms + 60-75 ms window.
+- Speed (2026-11-29, CI workflow "Torat Emet interleave speed": ColdBench --table, AOT, fresh process per open, synthetic Genesis-like fixtures
+  from `scripts/make-torat-emet-interleave-bench.py` - 12 sources with the real line counts, label density and sizes; medians of 9, ms):
+  | | cold open | cold paint | warm open | warm window | warm paint |
+  |---|---|---|---|---|---|
+  | plain base book | 8.6 | 9.0 | 8.6 | 0.3 | 8.9 |
+  | z_Interleave before | 44.7 | 45.2 | 8.0 | 9.7 | 17.7 |
+  | z_Interleave after | 31.0 | 31.5 | 8.0 | 1.8 | 9.7 |
+  Where it went: every source's first block read rescanned span 0, whose first piece is the whole 128 KB detection sample (twice per source cold:
+  the open's index pass fed the whole sample, then the first read rescanned it). Now both feed that piece in steps (4 KB, doubling) and stop at
+  the blocks asked for (`MarkupIncrementalIndexBuilder` sample feed; `MarkupSpanRescan.FeedPlainTextPiece`); the scanner gives the same values
+  whatever the cuts (`ToratEmetNotesTest` scanner split check), anchors and progress still come at the sample's end, output hashes identical.
+  Left: one encoding detection per source on its 128 KB sample (Notepad++ / uchardet, 1-5 ms each, ~20 ms of the cold open) - needed for each
+  file's code page; a faster detector is TextEncodingDetection's work. The warm open (12 sidecars + the alignment) equals a plain book's.
 - Live (vue-demo on own ports, loaded PC): Genesis z_Interleave text shown after 2.2 s wall (cold page + cold index), index complete 1.5 s later, 10,147 blocks, jumps and reload exact, no console errors.
 - Check: `--torat-interleave [BooksFolder]` (fixtures `test-data/torat-emet-interleave/*-v1.txt`, `scripts/make-torat-emet-interleave-fixtures.py`).
 

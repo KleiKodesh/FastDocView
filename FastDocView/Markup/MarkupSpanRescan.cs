@@ -91,11 +91,23 @@ internal sealed class MarkupSpanRescan
             if (!(_index.Kind == MarkupSourceKind.WebArchive ? FeedWebArchivePiece() : FeedPlainTextPiece())) Complete();
     }
 
+    // The pass's piece is fed in steps (4 KB, doubling up to the piece's end): the scanner's values do not depend on where a
+    // feed cuts the bytes (the index pass is checked at every cut), so a block near a span's start costs a few KB, not the
+    // whole piece - span 0 starts with the 128 KB detection-sample piece.
+    private long _pieceEnd = -1;
+    private int _step;
+
     private bool FeedPlainTextPiece()
     {
         if (_position >= _limit) return false;
-        long pieceEnd = _position < _index.FirstFeedEnd ? _index.FirstFeedEnd : _position + MarkupRandomAccessIndexBuilder.ChunkSize;
-        int want = (int)(Math.Min(pieceEnd, _index.TextEnd) - _position);
+        if (_position >= _pieceEnd)
+        {
+            _pieceEnd = _position < _index.FirstFeedEnd ? _index.FirstFeedEnd : _position + MarkupRandomAccessIndexBuilder.ChunkSize;
+            _step = MarkupRandomAccessIndexBuilder.FeedPieceBytes;
+        }
+        long stepEnd = Math.Min(_pieceEnd, _position + _step);
+        _step = Math.Min(_step * 2, _chunk!.Length);
+        int want = (int)(Math.Min(stepEnd, _index.TextEnd) - _position);
         if (want <= 0) return false;
         _file.Position = _position;
         int read = MarkupRandomAccessIndexBuilder.ReadFully(_file, _chunk!, want);
