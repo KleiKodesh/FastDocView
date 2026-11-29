@@ -1,0 +1,66 @@
+# Probe: headless LibreOffice conversion on GitHub runners (Windows and Linux).
+# Logs install time and each conversion's result and time.
+name: LibreOffice probe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/lo-probe]  # push to this branch to run without dispatch
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LibreOffice (Chocolatey)
+        shell: pwsh
+        run: |
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          choco install libreoffice-fresh -y --no-progress | Out-Null
+          "choco exit: $LASTEXITCODE"
+          "Install took: $([int]$sw.Elapsed.TotalSeconds) s"
+          $exe = 'C:\Program Files\LibreOffice\program\soffice.com'
+          if (Test-Path $exe) { "soffice: $((Get-Item 'C:\Program Files\LibreOffice\program\soffice.exe').VersionInfo.ProductVersion)" } else { 'soffice NOT FOUND' }
+      - name: Convert with headless soffice
+        shell: pwsh
+        run: |
+          $env:SAL_DISABLE_PRINTERLIST = '1'; $env:SAL_DISABLE_DEFAULTPRINTER = '1'
+          $exe = 'C:\Program Files\LibreOffice\program\soffice.com'
+          $profile = 'file:///' + ((Join-Path $PWD 'lo-profile') -replace '\\','/')
+          $out = Join-Path $PWD 'probe-out'; New-Item -ItemType Directory -Force $out | Out-Null
+          $cases = @(
+            @('test-data/apache-poi/52288.docx', 'pdf'),
+            @('test-data/apache-poi/52288.docx', 'odt'),
+            @('test-data/apache-poi/52288.docx', 'doc')
+          )
+          foreach ($c in $cases) {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            & $exe --headless --invisible --norestore --nologo "-env:UserInstallation=$profile" --convert-to $c[1] --outdir $out $c[0] 2>&1 | Out-Null
+            "{0}  {1} -> {2}  ({3} ms, exit {4})" -f $(if ($LASTEXITCODE -eq 0) {'PASS'} else {'FAIL'}), $c[0], $c[1], [int]$sw.Elapsed.TotalMilliseconds, $LASTEXITCODE
+          }
+          "--- output files:"; Get-ChildItem $out | ForEach-Object { "{0,10}  {1}" -f $_.Length, $_.Name }
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LibreOffice (apt)
+        run: |
+          start=$(date +%s)
+          sudo apt-get update -qq && sudo apt-get install -y -qq libreoffice-writer > /dev/null
+          echo "Install took: $(( $(date +%s) - start )) s"
+          soffice --version
+      - name: Convert with headless soffice
+        env:
+          SAL_DISABLE_PRINTERLIST: '1'
+          SAL_DISABLE_DEFAULTPRINTER: '1'
+        run: |
+          mkdir -p probe-out
+          for fmt in pdf odt doc; do
+            s=$(date +%s%3N)
+            if soffice --headless --invisible --norestore --nologo "-env:UserInstallation=file://$PWD/lo-profile" --convert-to $fmt --outdir probe-out test-data/apache-poi/52288.docx > /dev/null 2>&1; then r=PASS; else r=FAIL; fi
+            echo "$r  52288.docx -> $fmt  ($(( $(date +%s%3N) - s )) ms)"
+          done
+          echo "--- output files:"; ls -l probe-out | awk 'NR>1{print $5, $9}'
