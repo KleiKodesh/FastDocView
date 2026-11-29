@@ -1,0 +1,54 @@
+name: Torat Emet interleave speed
+# A plain Torat Emet book and its combined view (interleave file, 12 sources) opened side by side in ONE run on one
+# runner: ColdBench published native AOT like the app service, a fresh process per open, cold (empty cache) and warm
+# (a fresh process on the sidecars the cold one saved). Fixtures are synthetic (scripts/make-torat-emet-interleave-bench.py):
+# the real books are a copyrighted library. The hashes check that a speed change keeps the output byte-identical.
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Runs per file (median)
+        default: "9"
+      ref:
+        description: Extra commit / branch to bench in the same run (before vs after); empty = this commit only
+        default: ""
+
+jobs:
+  bench:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Fixtures
+        shell: bash
+        run: python scripts/make-torat-emet-interleave-bench.py "$RUNNER_TEMP/bench/Books"
+      - name: Publish ColdBench (this commit)
+        shell: bash
+        run: dotnet publish FastDocView.ColdBench -c Release -r win-x64 -o "$RUNNER_TEMP/bench-head" -nologo -v q
+      - name: Publish ColdBench (ref)
+        if: inputs.ref != ''
+        shell: bash
+        run: |
+          git worktree add -q "$RUNNER_TEMP/ref-src" "${{ inputs.ref }}"
+          git -C "$RUNNER_TEMP/ref-src" submodule update --init --recursive -q
+          # the ref may predate --table: use this commit's bench program over the ref's library
+          cp FastDocView.ColdBench/Program.cs "$RUNNER_TEMP/ref-src/FastDocView.ColdBench/Program.cs"
+          dotnet publish "$RUNNER_TEMP/ref-src/FastDocView.ColdBench" -c Release -r win-x64 -o "$RUNNER_TEMP/bench-ref" -nologo -v q
+      - name: Bench (interleaved order, same runner)
+        shell: bash
+        run: |
+          B="$RUNNER_TEMP/bench/Books"
+          files="$B/a01_Genesis-v1.txt $B/z_Interleave-v1.txt"
+          for round in 1 2; do
+            if [ -d "$RUNNER_TEMP/bench-ref" ]; then
+              echo "=== ref ${{ inputs.ref }} (round $round) ==="
+              "$RUNNER_TEMP/bench-ref/FastDocView.ColdBench.exe" --table --runs "${{ inputs.runs }}" $files
+            fi
+            echo "=== this commit $(git rev-parse --short HEAD) (round $round) ==="
+            "$RUNNER_TEMP/bench-head/FastDocView.ColdBench.exe" --table --runs "${{ inputs.runs }}" $files
+          done

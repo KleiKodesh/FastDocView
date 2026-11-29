@@ -10,6 +10,9 @@ using FastDocView;
 // note's block. Cold = the first call in a fresh process (after the index completed), warm = median of 20 more at random
 // places (the same seed for the note and the body side); notes20 / body20 also print their median HTML and text characters.
 // Prints extensions only.
+// --table: each run is a COLD child (empty cache) then a WARM child (a fresh process on the cache the cold one left: sidecars
+// saved); prints one row per file with the medians of open / window / paint, cold and warm, and hashes of the first window's
+// HTML and of every block's HTML (rendered after the timing, to check that a change keeps the output byte-identical).
 const int FirstWindowBlocks = 40;
 if (args.Length == 3 && args[0] == "--child") return Child(args[1], args[2]);
 if (args.Length == 4 && args[0] == "--child-probe") return NoteProbe(args[1], args[2], args[3]);
@@ -23,6 +26,7 @@ for (int i = 0; i < args.Length; i++)
     else files.Add(args[i]);
 }
 if (notes) return RunNoteProbes(files, runs);
+if (args.Contains("--table")) return RunTable(files.Where(f => f != "--table").ToList(), runs);
 var rows = new List<string>();
 foreach (string file in files)
 {
@@ -58,6 +62,36 @@ foreach (string file in files)
 }
 return 0;
 
+static int RunTable(List<string> files, int runs)
+{
+    Console.WriteLine($"{"file",-34} {"cold open",9} {"window",7} {"paint",7} | {"warm open",9} {"window",7} {"paint",7} | {"blocks",7} {"first-window hash",17} {"all-blocks hash",16}");
+    foreach (string file in files)
+    {
+        var cold = new List<double[]>(); var warm = new List<double[]>(); string hashes = "", failure = "";
+        File.ReadAllBytes(file);
+        for (int run = 0; run < runs && failure.Length == 0; run++)
+        {
+            string cache = Path.Combine(AppContext.BaseDirectory, "cold-cache-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                foreach (List<double[]> side in new[] { cold, warm })
+                {
+                    string line = RunChild("--child", file, cache);
+                    if (!line.StartsWith("COLD ", StringComparison.Ordinal)) { failure = line; break; }
+                    var values = line[5..].Split(' ').Select(p => p.Split('=')).ToDictionary(p => p[0], p => p[1]);
+                    side.Add([Number(values["open"]), Number(values["window"]), Number(values["paint"])]);
+                    hashes = $"{values["blocks"],7} {values["hash"],17} {values["all"],16}";
+                }
+            }
+            finally { try { if (Directory.Exists(cache)) Directory.Delete(cache, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+        }
+        static double Number(string text) => double.Parse(text, CultureInfo.InvariantCulture);
+        static string Median(List<double[]> values, int column) => values.Count == 0 ? "-" : values.Select(v => v[column]).Order().ElementAt(values.Count / 2).ToString("0.0", CultureInfo.InvariantCulture);
+        Console.WriteLine($"{Path.GetFileName(file),-34} {Median(cold, 0),9} {Median(cold, 1),7} {Median(cold, 2),7} | {Median(warm, 0),9} {Median(warm, 1),7} {Median(warm, 2),7} | {hashes}{failure}");
+    }
+    return 0;
+}
+
 static string RunChild(params string[] arguments)
 {
     var start = new ProcessStartInfo(Environment.ProcessPath!) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
@@ -69,7 +103,8 @@ static string RunChild(params string[] arguments)
     Task<string> error = child.StandardError.ReadToEndAsync();
     string output = child.StandardOutput.ReadToEnd();
     child.WaitForExit();
-    return output.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("PROBE ", StringComparison.Ordinal)) ?? "FAILED " + error.Result.Replace('\n', ' ');
+    return output.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("PROBE ", StringComparison.Ordinal) || l.StartsWith("COLD ", StringComparison.Ordinal))
+           ?? "FAILED " + error.Result.Replace('\n', ' ');
 }
 
 static int RunNoteProbes(List<string> files, int runs)
@@ -190,10 +225,20 @@ static int Child(string path, string cacheDirectory)
         return 0;
     });
     double summary = watch.Elapsed.TotalMilliseconds;
-    int rendered = documents.Use(id, document => document.RenderBlocksForDisplay(0, FirstWindowBlocks).Count);
+    string firstWindow = documents.Use(id, document => string.Concat(document.RenderBlocksForDisplay(0, FirstWindowBlocks).Select(b => b.Html)));
     double paint = watch.Elapsed.TotalMilliseconds;
+    // not timed: hashes of the first window and of every block (the output a speed change must keep byte-identical)
+    var all = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+    int blocks = documents.Use(id, document =>
+    {
+        while (!document.IsIndexComplete) document.ScanAhead(100_000);
+        for (int first = 0; first < document.BlockCount; first += 200)
+            foreach (var block in document.RenderBlocksForDisplay(first, Math.Min(200, document.BlockCount - first))) all.AppendData(System.Text.Encoding.UTF8.GetBytes(block.Html));
+        return document.BlockCount;
+    });
+    static string Short(byte[] hash) => Convert.ToHexString(hash, 0, 8);
     Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-        $"COLD open={open:0} summary={summary - open:0} window={paint - summary:0} paint={paint:0} blocks={rendered}"));
+        $"COLD open={open:0.0} summary={summary - open:0.0} window={paint - summary:0.0} paint={paint:0.0} blocks={blocks} hash={Short(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(firstWindow)))} all={Short(all.GetHashAndReset())}"));
     return 0;
 }
 
