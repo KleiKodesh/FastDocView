@@ -117,7 +117,11 @@ public static class MarkupBlockRenderer
         public readonly Node? Parent = parent;
         public readonly bool IsOutput = isOutput, IsReopened = isReopened;
         public bool IsHidden;
-        public bool IsClosed;                     // its end is in this block (explicit, or at the block's end when it does not go on)
+        /// <summary>The element's visibility is hidden (its own, or inherited from its parent): its box is drawn, its text not shown.</summary>
+        public bool IsInvisible = parent?.IsInvisible ?? false;
+        /// <summary>The element's own visibility ("hidden" / "visible", <see cref="WebArchiveStylesheet.VisibilityOf"/>), or null: inherited.</summary>
+        public string? OwnVisibility;
+        public bool IsClosed;                    // its end is in this block (explicit, or at the block's end when it does not go on)
         public int TagStart = -1, TagLength;      // its start tag in the output (deferred elements are redrawn there)
         public int EndAt = -1;                    // where its end tag starts in the output, when it ends in this block (its ::after box goes there)
         public bool IsVoid;                       // a void or self-closed element: no content, so no ::before / ::after box
@@ -190,7 +194,7 @@ public static class MarkupBlockRenderer
         // an element's ::after text is its last content: shown before its end tag (and not at all when the element is hidden), as Redraw draws its box
         void Close(Node node)
         {
-            if (node.HasBoxes && node.Style.AfterShownText.Length > 0) AppendShown(System.Net.WebUtility.HtmlEncode(node.Style.AfterShownText));
+            if (node.HasBoxes && AfterShownText(node) is { Length: > 0 } afterText) AppendShown(System.Net.WebUtility.HtmlEncode(afterText));
             if (node.IsOutput) { node.EndAt = html.Length; html.Append("</").Append(node.Name).Append('>'); AppendShown("</" + node.Name + ">"); }
             node.IsClosed = true;
             if (node.IsHidden) hiddenDepth--;
@@ -204,7 +208,7 @@ public static class MarkupBlockRenderer
             {
                 int next0 = text.IndexOf('<', i); if (next0 < 0) next0 = text.Length;
                 html.Append(text, i, next0 - i);
-                if (shown is not null) AppendShown(text.Substring(i, next0 - i));
+                if (shown is not null && !nodes[nodes.Count - 1].IsInvisible) AppendShown(text.Substring(i, next0 - i));   // visibility:hidden text: drawn, not shown
                 if (nodes[nodes.Count - 1].State is { } textParent && i >= openTags.Length) textParent.HasContent = true;
                 i = next0;
                 continue;
@@ -262,7 +266,7 @@ public static class MarkupBlockRenderer
                 if (!DroppedWithContent.Contains(name))
                 {
                     html.Append("<pre>").Append(Escape(raw)).Append("</pre>");    // textarea / xmp: show the text
-                    AppendShown("<pre>" + Escape(raw) + "</pre>");
+                    AppendShown("<pre>" + (parent.IsInvisible ? "" : Escape(raw)) + "</pre>");
                 }
                 i = close < 0 ? text.Length : Math.Max(close, text.IndexOf('>', close) + 1);
                 continue;
@@ -279,15 +283,17 @@ public static class MarkupBlockRenderer
                 node.Tag = Sanitize(tag, name);
                 node.Ordinal = drawnOrdinal++;
                 node.Style = finalStyles is not null && finalStyles.TryGetValue(node.Ordinal, out WebArchiveStylesheet.ElementStyle final) ? final
-                           : state is null ? WebArchiveStylesheet.ElementStyle.None : stylesheet!.StyleFor(state, null);
+                           : state is null ? WebArchiveStylesheet.ElementStyle.None : WithAttributeContent(stylesheet!.StyleFor(state, null), node.Element);
                 node.IsHidden = IsHiddenBy(node.Tag, node.Style);
+                node.OwnVisibility = OwnVisibilityOf(node.Tag, node.Style);
+                if (node.OwnVisibility is not null) node.IsInvisible = node.OwnVisibility == "hidden";
                 node.TagStart = html.Length;
-                html.Append(WithHiddenMark(WithStyle(node.Tag, node.Style.Css), isOpen && node.IsHidden));
+                html.Append(WithHiddenMark(WithStyle(node.Tag, node.Style.Css), isOpen && node.IsHidden, isOpen ? node.OwnVisibility : null));
                 node.TagLength = html.Length - node.TagStart;
                 if (node.Style.IsDeferred && finalStyles is null) (deferred ??= []).Add(node);
                 if (node.IsHidden) hiddenDepth++;
                 AppendShown(node.Tag);
-                if (!isReopened && isOpen && node.HasBoxes && node.Style.BeforeShownText.Length > 0) AppendShown(System.Net.WebUtility.HtmlEncode(node.Style.BeforeShownText));
+                if (!isReopened && isOpen && node.HasBoxes && BeforeShownText(node) is { Length: > 0 } beforeText) AppendShown(System.Net.WebUtility.HtmlEncode(beforeText));
                 if (node.IsHidden && !isOpen) hiddenDepth--;
             }
             if (isOpen) nodes.Add(node);
@@ -303,7 +309,7 @@ public static class MarkupBlockRenderer
         }
         for (int k = nodes.Count - 1; k >= 2; k--)
         {
-            if (nodes[k].IsClosed && nodes[k].HasBoxes && nodes[k].Style.AfterShownText.Length > 0) AppendShown(System.Net.WebUtility.HtmlEncode(nodes[k].Style.AfterShownText));
+            if (nodes[k].IsClosed && nodes[k].HasBoxes && AfterShownText(nodes[k]) is { Length: > 0 } afterText) AppendShown(System.Net.WebUtility.HtmlEncode(afterText));
             if (nodes[k].IsOutput)
             {
                 if (nodes[k].IsClosed) nodes[k].EndAt = html.Length;
@@ -338,23 +344,23 @@ public static class MarkupBlockRenderer
             {
                 if (LaterFacts(node, ends) is { } facts)
                 {
-                    style = stylesheet.StyleFor(node.State!, facts);
+                    style = WithAttributeContent(stylesheet.StyleFor(node.State!, facts), node.Element);
                     (redrawn ??= new())[node.Ordinal] = style;
                 }
                 else usedUnknownEnds = true;
             }
             if (!node.IsClosed && !next.IsKnown && style.AfterPseudoIds.Length > 0) usedUnknownEnds = true;
             string ids = string.Join(" ", new[] { node.IsReopened ? "" : style.StartPseudoIds, node.IsClosed ? style.AfterPseudoIds : "" }.Where(part => part.Length > 0));
-            string tag = WithHiddenMark(WithStyle(node.Tag, style.Css), !node.IsVoid && IsHiddenBy(node.Tag, style));
+            string tag = WithHiddenMark(WithStyle(node.Tag, style.Css), !node.IsVoid && IsHiddenBy(node.Tag, style), node.IsVoid ? null : OwnVisibilityOf(node.Tag, style));
             if (ids.Length > 0)
             {
                 int end = tag.EndsWith("/>", StringComparison.Ordinal) ? tag.Length - 2 : tag.Length - 1;
                 tag = tag.Substring(0, end) + " data-wa-pe=\"" + ids + "\"" + tag.Substring(end);
             }
-            if (!node.IsReopened && node.HasBoxes && style.BeforeContent is { } before) tag += GeneratedBox(node.Name, WebArchiveStylesheet.BeforeBoxAttribute, style.StartPseudoIds, before, style.IsBeforeInvisible);
+            if (!node.IsReopened && node.HasBoxes && style.BeforeContent is { } before) tag += GeneratedBox(node.Name, WebArchiveStylesheet.BeforeBoxAttribute, style.StartPseudoIds, before, style.BeforeVisibility);
             edits.Add((node.TagStart, node.TagLength, tag));
             if (node.HasBoxes && node.IsClosed && node.EndAt >= 0 && style.AfterContent is { } after)
-                edits.Add((node.EndAt, 0, GeneratedBox(node.Name, WebArchiveStylesheet.AfterBoxAttribute, style.AfterPseudoIds, after, style.IsAfterInvisible)));
+                edits.Add((node.EndAt, 0, GeneratedBox(node.Name, WebArchiveStylesheet.AfterBoxAttribute, style.AfterPseudoIds, after, style.AfterVisibility)));
         }
         // last place first, so the places still to edit do not move (an ::after box sits after the tags of the element's children)
         edits.Sort((a, b) => b.At.CompareTo(a.At));
@@ -367,10 +373,13 @@ public static class MarkupBlockRenderer
     /// strings as text. In a table part it sits in the anonymous boxes Edge draws it in (a cell in a row, a row and cell in a row
     /// group, a row group, row and cell in a table), real elements here, since the HTML parser moves a span out of a table part.
     /// </summary>
-    /// <param name="isInvisible">The box is visibility:hidden: its span is marked <see cref="WebArchiveStylesheet.HiddenAttribute"/> (its text is not shown, so not marked).</param>
-    private static string GeneratedBox(string elementName, string attribute, string ruleIds, string checkedContent, bool isInvisible)
+    /// <param name="ownVisibility">The box's own visibility: "hidden" - its span is marked <see cref="WebArchiveStylesheet.HiddenAttribute"/> (its
+    /// text is not shown, so not marked); "visible" - marked visible (shown inside a hidden element); null - it inherits the element's, as its span does.</param>
+    private static string GeneratedBox(string elementName, string attribute, string ruleIds, string checkedContent, string? ownVisibility)
     {
-        string span = "<span " + attribute + "=\"" + ruleIds + "\"" + (isInvisible ? " " + WebArchiveStylesheet.HiddenAttribute : "") + ">"
+        string mark = ownVisibility == "hidden" ? " " + WebArchiveStylesheet.HiddenAttribute
+                    : ownVisibility == "visible" ? " " + WebArchiveStylesheet.VisibilityAttribute + "=\"visible\"" : "";
+        string span = "<span " + attribute + "=\"" + ruleIds + "\"" + mark + ">"
                       + WebArchiveGeneratedContent.HtmlOf(checkedContent) + "</span>";
         if (!WebArchiveStylesheet.TableBoxElements.Contains(elementName)) return span;
         string box = " " + WebArchiveStylesheet.AnonymousTableBoxAttribute + ">";
@@ -460,11 +469,44 @@ public static class MarkupBlockRenderer
     /// The drawn start tag of a hidden element with <see cref="WebArchiveStylesheet.HiddenAttribute"/>: its text stays in the HTML (Edge
     /// keeps it in the DOM, unshown) but is not in the shown text, so the page's search highlighter leaves it unmarked.
     /// </summary>
-    private static string WithHiddenMark(string tag, bool isHidden)
+    /// <param name="ownVisibility">The element's own visibility, written as <see cref="WebArchiveStylesheet.VisibilityAttribute"/> (null: none written).</param>
+    private static string WithHiddenMark(string tag, bool isHidden, string? ownVisibility)
     {
-        if (!isHidden) return tag;
+        if (!isHidden && ownVisibility is null) return tag;
         int end = tag.EndsWith("/>", StringComparison.Ordinal) ? tag.Length - 2 : tag.Length - 1;
-        return tag.Substring(0, end) + " " + WebArchiveStylesheet.HiddenAttribute + tag.Substring(end);
+        string marks = (isHidden ? " " + WebArchiveStylesheet.HiddenAttribute : "")
+                     + (ownVisibility is null ? "" : " " + WebArchiveStylesheet.VisibilityAttribute + "=\"" + ownVisibility + "\"");
+        return tag.Substring(0, end) + marks + tag.Substring(end);
+    }
+
+    /// <summary>
+    /// The element's own visibility (<see cref="WebArchiveStylesheet.VisibilityOf"/>), by the CSS cascade: an inline !important first,
+    /// then a sheet !important (an inherit / unset there means inherited), then the inline style, then the sheet.
+    /// </summary>
+    private static string? OwnVisibilityOf(string checkedTag, WebArchiveStylesheet.ElementStyle style)
+    {
+        string? inline = AttributeValue(checkedTag, "style");
+        bool isInlineImportant = false;
+        string? inlineVisibility = inline is null ? null : WebArchiveStylesheet.InlineVisibility(System.Net.WebUtility.HtmlDecode(inline), out isInlineImportant);
+        if (isInlineImportant) return inlineVisibility;
+        if (style.IsVisibilityImportant) return style.Visibility;
+        return inlineVisibility ?? style.Visibility;
+    }
+
+    /// <summary>The ::before text as shown (search, GetText): none when the box is visibility:hidden (its own, else the element's).</summary>
+    private static string BeforeShownText(Node node) => (node.Style.BeforeVisibility ?? (node.IsInvisible ? "hidden" : "visible")) == "hidden" ? "" : node.Style.BeforeText;
+
+    private static string AfterShownText(Node node) => (node.Style.AfterVisibility ?? (node.IsInvisible ? "hidden" : "visible")) == "hidden" ? "" : node.Style.AfterText;
+
+    /// <summary>The style with its ::before / ::after attr() parts read from the element's attributes (Edge's attr(): the value, "" when missing).</summary>
+    private static WebArchiveStylesheet.ElementStyle WithAttributeContent(WebArchiveStylesheet.ElementStyle style, WebArchiveElement element)
+    {
+        if (style.BeforeContent?.Contains("attr(") != true && style.AfterContent?.Contains("attr(") != true) return style;
+        return style with
+        {
+            BeforeContent = style.BeforeContent is { } before ? WebArchiveGeneratedContent.WithAttributes(before, element.Attribute) : null,
+            AfterContent = style.AfterContent is { } after ? WebArchiveGeneratedContent.WithAttributes(after, element.Attribute) : null,
+        };
     }
 
     /// <summary>One attribute's value in a start tag (quoted or bare, names case-insensitive), or null - the same rules as <see cref="Sanitize"/>.</summary>

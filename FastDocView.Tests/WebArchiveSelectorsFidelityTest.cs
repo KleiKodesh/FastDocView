@@ -96,6 +96,8 @@ public static class WebArchiveSelectorsFidelityTest
         CrossBlock();
         FirstOpenProvisional();
         GeneratedBoxes();
+        OwnVisibility();
+        ContentFunctions();
     }
 
     /// <summary>
@@ -150,7 +152,7 @@ public static class WebArchiveSelectorsFidelityTest
         // visibility:hidden keeps the box (its room) but its text is not shown, and the span is marked hidden for the highlighter
         TestReport.Check(!html.Contains("Bnone</span>bn<") && !shownText.Contains("Bnonebn") && html.Contains("Bnone</span>bb<") && shownText.Contains("Bnonebb"),
                          "generated boxes: ::before display:none draws no box, a later display:inline draws it [" + shownText + "]");
-        TestReport.Check(Regex.IsMatch(html, "<span data-wa-gb=\"[0-9 ]+\" data-wa-hidden>Binv</span>bv<span data-wa-ga=\"[0-9 ]+\">Avis</span>") && !shownText.Contains("Binv") && shownText.Contains("bvAvis"),
+        TestReport.Check(Regex.IsMatch(html, "<span data-wa-gb=\"[0-9 ]+\" data-wa-hidden>Binv</span>bv<span data-wa-ga=\"[0-9 ]+\" data-wa-visibility=\"visible\">Avis</span>") && !shownText.Contains("Binv") && shownText.Contains("bvAvis"),
                          "generated boxes: ::before visibility:hidden drawn, marked data-wa-hidden, not shown; a later visible wins on ::after [" + html + "]");
         TestReport.Check(Regex.IsMatch(html, "<p[^>]*display:none[^>]*data-wa-hidden[^>]*>gone<"), "hidden element: drawn with data-wa-hidden (the highlighter skips it)");
         // outside the elements marked hidden, the drawn text is exactly the shown text
@@ -158,6 +160,82 @@ public static class WebArchiveSelectorsFidelityTest
         TestReport.Check(drawnVisible == shownText, $"generated boxes: drawn text = shown text [{drawnVisible}] vs [{shownText}]");
         TestReport.Check(sheet.PseudoElementCss.Contains("[data-wa-gb~=") && sheet.PseudoElementCss.Contains("font-weight:bold;") && !sheet.PseudoElementCss.Contains("content:\""),
                          "generated boxes: the page rules style the spans, no generated text in CSS");
+    }
+
+    /// <summary>
+    /// An element's own visibility:hidden / collapse (headless Edge 2026-11-29, window.find: "vishidden" / "viscollapse" not found, a
+    /// visibility:visible child inside a hidden parent found): drawn (its room kept, marked data-wa-visibility), its text not shown;
+    /// inherited by children and ::before / ::after boxes unless they set their own; inline style wins over the sheet unless !important.
+    /// </summary>
+    private static void OwnVisibility()
+    {
+        TestReport.Step("Web archive selectors: an element's own visibility:hidden (drawn, not searched, not marked)");
+        static string TextOf(string html) => System.Net.WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]*>", ""));
+        var sheet = WebArchiveStylesheet.Parse(
+            "span.h { visibility: hidden; } span.c { visibility: collapse; } span.v { visibility: visible; }\n"
+            + "span.hb::before { content: \"Inh\"; } span.hv::before { content: \"Own\"; visibility: visible; }\n"
+            + "span.imp { visibility: hidden !important; }\n");
+        var shown = new StringBuilder();
+        string html = MarkupBlockRenderer.Render("", "<p>alpha <span class=\"h\">gone1</span> <span class=\"c\">gone2</span> beta</p>"
+            + "<p><span class=\"h\">out <span class=\"v\">back</span> out2</span></p>"
+            + "<p><span class=\"h hb\">x</span><span class=\"h hv\">y</span></p>"
+            + "<p><span class=\"h\" style=\"visibility:visible\">inl</span><span class=\"imp\" style=\"visibility:visible\">impwins</span><span class=\"imp\" style=\"visibility:visible !important\">inlimp</span></p>"
+            + "<div style=\"visibility:hidden\"><p>blockgone</p></div><p>after</p>",
+            false, sheet, new MarkupBlockRenderer.NextBlock(-1), shown);
+        string shownText = TextOf(shown.ToString());
+        TestReport.Check(shownText.Contains("alpha") && shownText.Contains("beta") && !shownText.Contains("gone1") && !shownText.Contains("gone2"),
+                         $"own visibility: hidden / collapse text not shown [{shownText}]");
+        TestReport.Check(html.Contains("visibility:hidden;") && Regex.IsMatch(html, "<span[^>]*data-wa-visibility=\"hidden\"[^>]*>gone1<"),
+                         "own visibility: drawn with its style (room kept) and marked data-wa-visibility=\"hidden\" [" + html + "]");
+        TestReport.Check(shownText.Contains("back") && !shownText.Contains("out") && Regex.IsMatch(html, "<span[^>]*data-wa-visibility=\"visible\"[^>]*>back<"),
+                         $"own visibility: a visible child of a hidden parent is shown, marked visible [{shownText}]");
+        TestReport.Check(!shownText.Contains("Inh") && shownText.Contains("Own") && !shownText.Contains("x") && !shownText.Contains("y"),
+                         $"own visibility: a ::before box inherits it unless it sets its own [{shownText}]");
+        TestReport.Check(shownText.Contains("inl") && !shownText.Contains("impwins") && shownText.Contains("inlimp"), $"own visibility: inline wins over the sheet, a sheet !important over inline, an inline !important over that [{shownText}]");
+        TestReport.Check(!shownText.Contains("blockgone") && shownText.Contains("after"),
+                         $"own visibility: inherited into child blocks [{shownText}]");
+        // across blocks: an element reopened from the previous block keeps its visibility for the text of this block
+        var reopenedShown = new StringBuilder();
+        MarkupBlockRenderer.Render("<span class=\"h\">", "still gone<span class=\"v\">seen</span>", false, sheet, new MarkupBlockRenderer.NextBlock(-1), reopenedShown);
+        TestReport.Check(TextOf(reopenedShown.ToString()) == "seen", $"own visibility: a reopened hidden element hides this block's text [{TextOf(reopenedShown.ToString())}]");
+    }
+
+    /// <summary>
+    /// content functions (headless Edge 2026-11-29, getComputedStyle(::before).content): counter() / counters() win over a lower rule's
+    /// string ("counter(x) \"HIGHSTR\""), attr(data-x) draws the attribute ("ATTRVALHIGHA"), an unknown function (frob()) is dropped at
+    /// parse time so the lower string wins ("LOWBAD").
+    /// </summary>
+    private static void ContentFunctions()
+    {
+        TestReport.Step("Web archive selectors: content functions in the cascade (attr drawn, counter wins, unknown dropped)");
+        static string TextOf(string html) => System.Net.WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]*>", ""));
+        string sheetText =
+            ".c::before { content: \"LOWSTR\"; } p.c::before { content: counter(x) \"HIGHSTR\"; }\n"
+            + ".cs::before { content: \"LOWCS\"; } p.cs::before { content: counters(y, \".\") \"HIGHCS\"; }\n"
+            + ".a::before { content: \"LOWA\"; } p.a::before { content: attr(data-x) \"HIGHA\"; }\n"
+            + ".m::before { content: \"LOWM\"; } p.m::before { content: \"[\" attr(data-missing) \"]\"; }\n"
+            + ".bad::before { content: \"LOWBAD\"; } p.bad::before { content: frob(1) \"HIGHBAD\"; }\n"
+            + ".alt::before { content: \"LOWALT\"; } p.alt::before { content: \"Shown\" / \"Alt\"; }\n"
+            + ".u::before { content: \"LOWU\"; } p.u::before { content: url(x.png); }\n";
+        var sheet = WebArchiveStylesheet.Parse(sheetText);
+        var shown = new StringBuilder();
+        string html = MarkupBlockRenderer.Render("", "<p class=\"c\">c</p><p class=\"cs\">cs</p><p class=\"a\" data-x=\"A&lt;V\">a</p><p class=\"m\">m</p>"
+            + "<p class=\"bad\">b</p><p class=\"alt\">t</p><p class=\"u\">u</p>", false, sheet, new MarkupBlockRenderer.NextBlock(-1), shown);
+        string drawn = TextOf(html), shownText = TextOf(shown.ToString());
+        TestReport.Check(drawn == shownText, $"content functions: drawn text = shown text [{drawn}] vs [{shownText}]");
+        TestReport.Check(shownText.Contains("HIGHSTRc") && !shownText.Contains("LOWSTR") && shownText.Contains("HIGHCScs") && !shownText.Contains("LOWCS"),
+                         $"content functions: counter() / counters() keep the declaration (it wins), the counter draws nothing [{shownText}]");
+        TestReport.Check(shownText.Contains("A<VHIGHAa") && !shownText.Contains("LOWA") && html.Contains("A&lt;VHIGHA"),
+                         $"content functions: attr() draws the attribute as text [{shownText}]");
+        TestReport.Check(shownText.Contains("[]m") && !shownText.Contains("LOWM"), $"content functions: a missing attribute draws an empty string [{shownText}]");
+        TestReport.Check(shownText.Contains("LOWBADb") && !shownText.Contains("HIGHBAD"), $"content functions: an unknown function drops the declaration (the lower wins) [{shownText}]");
+        TestReport.Check(shownText.Contains("Shownt") && !shownText.Contains("Alt") && !shownText.Contains("LOWALT"), $"content functions: \"/ alt\" text is not drawn [{shownText}]");
+        TestReport.Check(!shownText.Contains("LOWU") && !html.Contains("x.png"), $"content functions: url() wins, loads nothing [{shownText}]");
+        // the index stores the checked sheet (Normalize) and parses it again: the same drawing from it
+        string again = MarkupBlockRenderer.Render("", "<p class=\"c\">c</p><p class=\"cs\">cs</p><p class=\"a\" data-x=\"A&lt;V\">a</p><p class=\"m\">m</p>"
+            + "<p class=\"bad\">b</p><p class=\"alt\">t</p><p class=\"u\">u</p>", false, WebArchiveStylesheet.Parse(WebArchiveStylesheet.Normalize(sheetText)),
+            new MarkupBlockRenderer.NextBlock(-1), null);
+        TestReport.Check(TextOf(again) == drawn, $"content functions: the normalized sheet draws the same [{TextOf(again)}] vs [{drawn}]");
     }
 
     private static string CrossBlockFixture => Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "word-mhtml", "css-crossblock-v1.mht");

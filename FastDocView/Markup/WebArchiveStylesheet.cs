@@ -114,6 +114,12 @@ public sealed class WebArchiveStylesheet
     /// visibility:hidden): its text is not in the shown text (search, GetText), so the page's search highlighter must not mark it.
     /// </summary>
     internal const string HiddenAttribute = "data-wa-hidden";
+    /// <summary>
+    /// The attribute of a drawn element (or ::before / ::after box) that sets its OWN visibility: "hidden" (hidden / collapse: the box
+    /// keeps its room, its text is not shown) or "visible" (shown again inside a hidden one). Visibility is inherited, so the page's
+    /// search highlighter takes a text's visibility from the nearest element carrying this attribute; the shown text does the same.
+    /// </summary>
+    internal const string VisibilityAttribute = "data-wa-visibility";
 
     /// <summary>
     /// Table parts whose child a span cannot be (the HTML parser moves it out of a table / row group / row). Edge draws their
@@ -384,15 +390,15 @@ public sealed class WebArchiveStylesheet
     /// <summary>What the sheet gives one element: its inline declarations, its pseudo-element rule ids, and whether it is hidden.</summary>
     /// <param name="BeforeContent">The checked content value the element's ::before takes (cascaded), or null: no ::before box (none / normal / no rule,
     /// or the ::before rules' own display:none - Edge draws no box then).</param>
-    /// <param name="IsBeforeInvisible">The ::before rules make the box visibility:hidden (cascaded): drawn (it takes its room) but its text not shown.</param>
+    /// <param name="BeforeVisibility">The ::before rules' own visibility (cascaded, <see cref="VisibilityOf"/>): "hidden" - drawn (it takes its
+    /// room) but its text not shown; "visible"; null - the box inherits the element's.</param>
+    /// <param name="Visibility">The element's own visibility from the sheet (cascaded, <see cref="VisibilityOf"/>), or null: inherited.</param>
     internal readonly record struct ElementStyle(string Css, string StartPseudoIds, string AfterPseudoIds, bool IsHidden, bool IsDisplayImportant,
                                                   string? BeforeContent, string? AfterContent, bool HasLaterSiblingRules,
-                                                  bool IsBeforeInvisible = false, bool IsAfterInvisible = false)
+                                                  string? BeforeVisibility = null, string? AfterVisibility = null,
+                                                  string? Visibility = null, bool IsVisibilityImportant = false)
     {
         public static readonly ElementStyle None = new("", "", "", false, false, null, null, false);
-        /// <summary>The ::before text as shown (search, GetText): none when the box is visibility:hidden.</summary>
-        public string BeforeShownText => IsBeforeInvisible ? "" : BeforeText;
-        public string AfterShownText => IsAfterInvisible ? "" : AfterText;
         /// <summary>The searched text of the ::before box: its strings (quote keywords add none).</summary>
         public string BeforeText => BeforeContent is null ? "" : WebArchiveGeneratedContent.TextOf(BeforeContent) ?? "";
         public string AfterText => AfterContent is null ? "" : WebArchiveGeneratedContent.TextOf(AfterContent) ?? "";
@@ -430,6 +436,7 @@ public sealed class WebArchiveStylesheet
         // the pseudo-elements' own display / visibility, cascaded the same way (index 0 ::before, 1 ::after)
         var boxDisplay = new PseudoCascade[2];
         var boxVisibility = new PseudoCascade[2];
+        var elementVisibility = new PseudoCascade();
         foreach (Rule rule in matched)
         {
             if (rule.Selector.PseudoElement != PseudoElement.None)
@@ -454,17 +461,31 @@ public sealed class WebArchiveStylesheet
             {
                 css.Append(declaration.ToCss());
                 if (declaration.Property == "display") { if (declaration.IsImportant) importantDisplay = declaration.Value; else display = declaration.Value; }
+                else if (declaration.Property == "visibility") elementVisibility.Take(declaration);
             }
         }
         bool isHidden = string.Equals(importantDisplay ?? display, "none", StringComparison.OrdinalIgnoreCase);
         // a box whose own rules say display:none is not drawn at all (no box, no text); visibility:hidden / collapse keeps the box, hides the text
         if (boxDisplay[0].Is("none")) before = null;
         if (boxDisplay[1].Is("none")) after = null;
+        // visibility is inherited: null (no rule, inherit, unset) leaves the parent's; a pseudo-element without its own takes the element's
         return new ElementStyle(css.ToString(), pseudo.ToString(), afterPseudo.ToString(), isHidden, importantDisplay is not null, before, after, hasLaterRules,
-                                boxVisibility[0].Is("hidden") || boxVisibility[0].Is("collapse"), boxVisibility[1].Is("hidden") || boxVisibility[1].Is("collapse"));
+                                VisibilityOf(boxVisibility[0].Value), VisibilityOf(boxVisibility[1].Value),
+                                VisibilityOf(elementVisibility.Value), elementVisibility.IsImportant);
     }
 
-    /// <summary>One property of a pseudo-element cascaded over its rules (taken in cascade order): the last value wins, !important over the rest.</summary>
+    /// <summary>
+    /// A visibility value as the renderer uses it: "hidden" (hidden, collapse - both draw the box and show no text), "visible" (visible,
+    /// initial), or null (inherit, unset, revert, anything else: the inherited value stays).
+    /// </summary>
+    internal static string? VisibilityOf(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        "hidden" or "collapse" => "hidden",
+        "visible" or "initial" => "visible",
+        _ => null,
+    };
+
+    /// <summary>One property cascaded over rules (taken in cascade order): the last value wins, !important over the rest.</summary>
     private struct PseudoCascade
     {
         private string? _value;
@@ -475,16 +496,31 @@ public sealed class WebArchiveStylesheet
             _value = declaration.Value;
             _isImportant |= declaration.IsImportant;
         }
+        public readonly string? Value => _value;
+        public readonly bool IsImportant => _isImportant;
         public readonly bool Is(string keyword) => string.Equals(_value?.Trim(), keyword, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Whether an inline style="" (checked) sets display:none (an element's own style wins over the sheet's unless !important there).</summary>
-    internal static string? InlineDisplay(string checkedInline)
+    internal static string? InlineDisplay(string checkedInline) => InlineValue(checkedInline, "display");
+
+    /// <summary>The visibility an inline style="" (checked) sets (<see cref="VisibilityOf"/>), or null: it sets none (the element's own style wins over the sheet's unless !important there).</summary>
+    /// <param name="isImportant">The inline declaration is !important (it then wins even over a sheet !important).</param>
+    internal static string? InlineVisibility(string checkedInline, out bool isImportant)
     {
-        string? display = null;
+        string? value = null;
+        isImportant = false;
         foreach (Declaration declaration in ParseDeclarations(checkedInline))
-            if (declaration.Property == "display") display = declaration.Value;
-        return display;
+            if (declaration.Property == "visibility" && (declaration.IsImportant || !isImportant)) { value = declaration.Value; isImportant = declaration.IsImportant; }
+        return VisibilityOf(value);
+    }
+
+    private static string? InlineValue(string checkedInline, string property)
+    {
+        string? value = null;
+        foreach (Declaration declaration in ParseDeclarations(checkedInline))
+            if (declaration.Property == property) value = declaration.Value;
+        return value;
     }
 
     /// <summary>An inline style="" value with only the declarations that pass the same checks as the sheet's.</summary>
@@ -1587,7 +1623,9 @@ internal static class WebArchiveMedia
 /// The content property of ::before / ::after, kept only as strings and quote keywords (open-quote, close-quote, no-open-quote,
 /// no-close-quote, none, normal): each string's CSS escapes are read and the text written back with every character outside
 /// printable ASCII (and quotes, backslashes, angle brackets) as a CSS hex escape, so nothing in it can end the value or the rule.
-/// counter(), attr(), url() and anything else drop the declaration.
+/// attr(name) is kept and read from the element when drawn; the other functions Edge accepts (counter(), counters(), url() and the
+/// image functions) keep the declaration (it wins the cascade, as in Edge) but draw nothing (<see cref="UnshownPart"/>); a "/ alt"
+/// part is dropped (never drawn). Anything else drops the declaration, as Edge drops an invalid one at parse time.
 /// </summary>
 internal static class WebArchiveGeneratedContent
 {
@@ -1642,13 +1680,91 @@ internal static class WebArchiveGeneratedContent
                 css.Append('"').Append(Escape(decoded.ToString())).Append('"');
                 continue;
             }
+            // "/ alt text" (CSS Generated Content 3): the alternative text for assistive technology - never drawn, so not kept
+            if (c == '/') { if (css.Length > 0 && css[css.Length - 1] == ' ') css.Length--; break; }
             int start = i;
             while (i < text.Length && (char.IsLetter(text[i]) || text[i] == '-')) i++;
             string keyword = text.Substring(start, i - start).ToLowerInvariant();
-            if (keyword is not ("open-quote" or "close-quote" or "no-open-quote" or "no-close-quote" or "none" or "normal")) return null;
+            if (i < text.Length && text[i] == '(')
+            {
+                // a function: Edge keeps the declaration when it knows the function, so it wins the cascade even where it draws nothing here
+                int close = FunctionEnd(text, i);
+                if (close < 0) return null;
+                string argument = text.Substring(i + 1, close - i - 1).Trim();
+                i = close + 1;
+                if (keyword == "attr" && IsAttributeName(argument)) css.Append("attr(").Append(argument.ToLowerInvariant()).Append(')');
+                else if (keyword is "attr" or "counter" or "counters" or "url" or "image" or "image-set" or "-webkit-image-set" or "cross-fade"
+                         or "linear-gradient" or "radial-gradient" or "conic-gradient" or "repeating-linear-gradient" or "repeating-radial-gradient"
+                         or "repeating-conic-gradient") css.Append(UnshownPart);
+                else return null;
+                continue;
+            }
+            // UnshownPart: the checked form read again (the index stores the normalized sheet and parses it once more)
+            if (keyword is not ("open-quote" or "close-quote" or "no-open-quote" or "no-close-quote" or "none" or "normal" or UnshownPart)) return null;
             css.Append(keyword);
         }
         return css.Length == 0 ? null : (css.ToString(), isImportant);
+    }
+
+    /// <summary>
+    /// The checked part a valid content function this renderer does not draw becomes (counter(), counters() - counter-reset / increment
+    /// are not kept; images - nothing is loaded; attr() with a type or fallback): it draws and shows nothing, but keeps the declaration
+    /// the cascade's winner, as in Edge (a lower rule's string never shows through).
+    /// </summary>
+    internal const string UnshownPart = "x-wa-unshown";
+
+    /// <summary>The index of the ')' that closes the '(' at <paramref name="open"/> (quotes and nested parentheses skipped), or -1.</summary>
+    private static int FunctionEnd(string text, int open)
+    {
+        int depth = 0;
+        char quote = '\0';
+        for (int i = open; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (quote != '\0') { if (c == '\\') i++; else if (c == quote) quote = '\0'; continue; }
+            if (c is '"' or '\'') quote = c;
+            else if (c == '(') depth++;
+            else if (c == ')' && --depth == 0) return i;
+        }
+        return -1;
+    }
+
+    /// <summary>A bare attribute name, as attr(name) takes it (letters, digits, '-', '_', ':', '.'; not starting with a digit).</summary>
+    private static bool IsAttributeName(string name)
+    {
+        if (name.Length is 0 or > 64 || char.IsDigit(name[0]) || name[0] == '-' && name.Length > 1 && char.IsDigit(name[1])) return false;
+        foreach (char c in name) if (!(c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '-' or '_' or ':' or '.')) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// A checked content value with each attr(name) replaced by the element's attribute as a string (missing: an empty string), as
+    /// Edge draws attr(): the value as text, never markup.
+    /// </summary>
+    public static string WithAttributes(string checkedValue, Func<string, string?> attribute)
+    {
+        var result = new StringBuilder(checkedValue.Length);
+        int i = 0;
+        while (i < checkedValue.Length)
+        {
+            if (checkedValue[i] == '"')
+            {
+                int close = checkedValue.IndexOf('"', i + 1);
+                if (close < 0) close = checkedValue.Length - 1;
+                result.Append(checkedValue, i, close + 1 - i);
+                i = close + 1;
+                continue;
+            }
+            if (string.CompareOrdinal(checkedValue, i, "attr(", 0, 5) == 0 && checkedValue.IndexOf(')', i) is int end and > 0)
+            {
+                string value = attribute(checkedValue.Substring(i + 5, end - i - 5)) ?? "";
+                result.Append('"').Append(Escape(value)).Append('"');
+                i = end + 1;
+                continue;
+            }
+            result.Append(checkedValue[i++]);
+        }
+        return result.ToString();
     }
 
     private static bool InsideString(string text)

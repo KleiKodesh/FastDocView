@@ -4402,12 +4402,29 @@ host asks (the app's details dialog), from the small property part only; first p
   room) marked data-wa-hidden, and its text is not in the shown text (Chromium's Find skips invisible text). Checks: --fidelity
   GeneratedBoxes (display:none box, a later display wins it back, visibility box, drawn outside data-wa-hidden = shown), app
   vitest, live generatedContentCheck (count = marks, every mark shown, Enter on the shown match).
-- Still open: an element's own visibility:hidden (not a pseudo-element's) is drawn hidden but its text is still searched; a
-  winning content value the checker rejects (counter(), attr()) lets a lower rule's string win.
+- Element visibility (2026-11-29): an element's own visibility:hidden / collapse (sheet cascaded, !important first; inline style
+  wins otherwise) is drawn with its style (Edge keeps its room) and `data-wa-visibility="hidden"`; a child that sets visible is
+  marked `data-wa-visibility="visible"`. Visibility is inherited (children, reopened elements of the next block, ::before /
+  ::after boxes without their own), so the shown text and the app's highlighter both take a text's visibility from the nearest
+  element that sets one. Evidence, headless Edge (Playwright channel msedge, window.find, 2026-11-29): "vishidden" and
+  "viscollapse" not found, a visible child inside a hidden parent found. The same probe: window.find finds NO ::before text at
+  all (visible or not) - searching generated text (drawn as spans) stays a product choice, not Edge's Find; a
+  visibility:hidden box is never found in either.
+- Content functions (2026-11-29, same probe, getComputedStyle(p,'::before').content): `counter(x) "HIGHSTR"` and `counters()`
+  win over a lower rule's string; `attr(data-x) "HIGHA"` resolves to the attribute ("ATTRVALHIGHA"); an unknown function
+  (`frob(1)`) is dropped at parse time and the lower string wins. Now: attr(name) is kept and read from the element when drawn
+  (missing: ""); attr() with a type or fallback, counter(), counters(), url() and image functions keep the declaration winning but
+  draw nothing (WebArchiveGeneratedContent.UnshownPart); a "/ alt" part is not drawn; anything else drops the declaration.
+  counter-reset / counter-increment are not allowed properties, so counters stay unsupported (UNSUPPORTED-FEATURES).
+  Checks: --mhtml WebArchiveSelectorsFidelityTest OwnVisibility / ContentFunctions, app vitest fastDocViewSearchHighlight.
+- Per-file tab state (2026-11-29, app): TabState.fastDocViewFile (was fastDocViewPositionFile) keys every per-file field - the
+  block position and the TOC's search / expanded headings / scroll; zoom and the TOC / notes pane layout stay per tab; the
+  search query is never saved. The key is spelling-proof (fastDocViewFileKey.ts: slashes, case, . / .., the \\?\ prefix; 8.3
+  short names are not expanded - the service has no canonical-path call). Another file drops the stale per-file fields at mount.
 - Search start (2026-11-29, app): the first Enter re-anchors to the first match at or after the view's top block. The page
   restored the tab's saved block even when the tab had opened ANOTHER file (the demo opens its .doc sample first), so a web
   archive opened scrolled to block 1 and the first Enter landed on match 1. The saved position now carries its file
-  (TabState.fastDocViewPositionFile) and another file starts at the top. generatedContentCheck / searchCheck check that the file
+  (TabState.fastDocViewPositionFile, since renamed fastDocViewFile - above) and another file starts at the top. generatedContentCheck / searchCheck check that the file
   opens at its top and the exact match index after every Enter.
 
 ## Word in GitHub Actions, unactivated (2026-11-29)

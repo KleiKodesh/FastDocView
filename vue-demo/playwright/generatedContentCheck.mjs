@@ -20,6 +20,8 @@ const css = [
   'colgroup::before { content:"Colgen"; } optgroup::before { content:"Groupgen"; }',
   'div.sc { color:#00B0F0; }',
   'p.gp::before { content:"Ghostpre "; display:none; } p.gv::before { content:"Ghostvis "; visibility:hidden; }',
+  'span.vh { visibility:hidden; } span.vv { visibility:visible; }',
+  'p.at::before { content: attr(data-gen) " "; } p.cn::before { content:"Lowgen "; } p.cn.hi::before { content: counter(n) "Highgen "; }',
 ]
 const body = [
   '<p class=z>Paragraph one of the zebra test</p>',
@@ -33,10 +35,13 @@ const body = [
   '<p>before group <optgroup label=g>grouped</optgroup></p>',
   '<p class=gp>lead <span style="display:none">ghostly</span> then ghostly</p>',
   '<p class=gv>visible after an invisible box</p>',
+  '<p>see <span class=vh>vanish <span class=vv>comeback</span> again</span> then vanish</p>',
+  '<p class=at data-gen=Attrgen>attribute text</p>',
+  '<p class="cn hi">counter text</p>',
   '<div class="sc"/>selfclosed text<p>inside the self-closed div</p>',
 ]
 const boundary = '----=_NextPart_01DB0000.00000005'
-const archive = path.resolve(folder, 'generated-content-live-v2.mht')
+const archive = path.resolve(folder, 'generated-content-live-v3.mht')
 fs.writeFileSync(archive, [`MIME-Version: 1.0`, `Content-Type: multipart/related; boundary="${boundary}"`, ``, `--${boundary}`,
   `Content-Location: file:///C:/generated-content-live.htm`, `Content-Transfer-Encoding: 8bit`, `Content-Type: text/html; charset="us-ascii"`, ``,
   `<html>`, `<head>`, `<style>`, `<!--`, ...css, `-->`, `</style>`, `</head>`, `<body>`, ...body, `</body>`, `</html>`, ``, `--${boundary}--`, ``].join('\r\n'))
@@ -191,8 +196,8 @@ for (const [query, count] of [['rowgen', 2], ['tablegen', 1], ['colgen', 0], ['g
   check(r.count === count && r.marks === count && (count === 0 || r.inCell === 1), `search "${query}": count ${r.count} = marks ${r.marks} (want ${count}; in an anonymous cell ${r.inCell})`)
 }
 
-step('hidden text: neither found nor marked (display:none element, ::before display:none / visibility:hidden), as Edge shows it')
-for (const [query, count] of [['ghostly', 1], ['ghostpre', 0], ['ghostvis', 0]]) {
+step('hidden text: neither found nor marked (display:none element, visibility:hidden element or ::before, display:none ::before), as Edge shows it; attr() drawn, counter() wins')
+for (const [query, count] of [['ghostly', 1], ['ghostpre', 0], ['ghostvis', 0], ['vanish', 1], ['again', 0], ['comeback', 1], ['attrgen', 1], ['lowgen', 0], ['highgen', 1]]) {
   await page.fill('.search-bar input', query)
   await page.waitForTimeout(800)
   await waitFor(() => !window.__fastDocViewTest.state().search.isSearching, null, 30_000).catch(() => {})
