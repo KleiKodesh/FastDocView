@@ -44,7 +44,7 @@ public static class ToratEmetDisplayRulesTest
                                      $"{label}: rule HTML through the tag whitelist ({Ascii(blocks[3].Html)} / {Ascii(blocks[5].Html)})");
                     string heading = blocks[1].Html;
                     TestReport.Check(heading.Contains("te-rule") && heading.Contains("text-align:center") && heading.Contains("font-size:1.5em") && heading.IndexOf("<br>") < heading.IndexOf("<h2"),
-                                     $"{label}: #pr2 / #su2 / #bs2 frame the hash heading ({Ascii(heading)})");
+                                     $"{label}: #pr4 / #su4 / #bs4 frame the hash heading ({Ascii(heading)})");
                     TestReport.Check(!blocks[0].Html.Contains("te-rule") && !blocks[0].Html.Contains("font-size"), $"{label}: the dollar title has no frame (no #pr1 / #bs1)");
                     string headings = string.Join(" | ", document.Headings.Select(h => h.Text));
                     TestReport.Check(headings == "Rules | H (n)", $"{label}: contents text after the rules ({Ascii(headings)})");

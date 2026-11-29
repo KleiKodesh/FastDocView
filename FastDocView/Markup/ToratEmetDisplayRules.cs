@@ -16,7 +16,7 @@ namespace FastDocView.Markup;
 /// alt='''' src='..\pics\dot.bmp''). TO is HTML: it goes through the same tag whitelist as the book's own tags (b i u big small sup sub br drawn,
 /// everything else dropped with its text kept); script and style elements in a TO are removed with their content (ExpandCollapse calls).
 /// Keys that are not "rep" + digits ("#rep20xxx", "#jjjj") are disabled copies and ignored.</item>
-/// <item>"#pr1".."#pr5" / "#su1".."#su5": HTML before / after a heading of level 1-5 (dollar, hash, at, caret, tilde): line breaks / paragraphs, a rule
+/// <item>"#pr1".."#pr5" / "#su1".."#su5": HTML before / after a heading of level 1-5 (! ~ @ # ^ = 1-5, per the program's option docs): line breaks / paragraphs, a rule
 /// (hr) and centring are drawn; any other tag or text in them is not (only tags this class writes reach the page).</item>
 /// <item>"#bs1".."#bs5": the heading's font size in pixels (20-40 in the files), drawn relative to a 16 px body (N / 16 em).</item>
 /// </list>
@@ -173,8 +173,8 @@ public sealed class ToratEmetDisplayRules
         return text;
     }
 
-    /// <summary>Level 1-5 of a heading mark in the option names (dollar, hash, at, caret, tilde); 0 for anything else.</summary>
-    public static int OptionLevel(char mark) => mark switch { '$' => 1, '#' => 2, '@' => 3, '^' => 4, '~' => 5, _ => 0 };
+    /// <summary>Level 1-5 of a heading mark in the option names as the program's option docs number them (! ~ @ # ^ = 1-5); 0 for anything else.</summary>
+    public static int OptionLevel(char mark) => mark switch { '!' => 1, '~' => 2, '@' => 3, '#' => 4, '^' => 5, _ => 0 };
 
     public string HeadingBefore(char mark) => OptionLevel(mark) is int l and > 0 ? _headingBefore[l] ?? "" : "";
     public string HeadingAfter(char mark) => OptionLevel(mark) is int l and > 0 ? _headingAfter[l] ?? "" : "";
