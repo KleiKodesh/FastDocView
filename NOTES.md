@@ -4423,3 +4423,16 @@ SaveAs2 .docx, ExportAsFixedFormat PDF, Documents.Open of a test-data .docx, Sav
 - Each runner is a fresh install, so every run is inside Office's first-use grace period; this was not
   tested past that (not needed on CI).
 - Only COM automation was tested; running Word's own UI unactivated was not.
+
+## LibreOffice in GitHub Actions (2026-11-29)
+
+Headless LibreOffice runs on both GitHub runners. Probe: `.github/workflows/libreoffice-probe.yml` (run 46314796106),
+private profile, SAL_DISABLE_PRINTERLIST / SAL_DISABLE_DEFAULTPRINTER set, 52288.docx converted to pdf, odt and doc:
+
+| Runner | Install | Version | pdf | odt | doc |
+|---|---|---|---|---|---|
+| windows-latest (choco libreoffice-fresh) | 101 s | 26.8.3.1 | 3.6 s (first start) | 1.0 s | 0.9 s |
+| ubuntu-latest (apt libreoffice-writer) | 20 s | 26.2.7.3 | 0.6 s | 0.9 s | <1 s |
+
+- Long LibreOffice runs (reference PDFs, conversions of many fixtures) go here; Linux installs fastest. Note the two
+  runners give different LibreOffice versions; pin one (or install a fixed version) when outputs are compared.
