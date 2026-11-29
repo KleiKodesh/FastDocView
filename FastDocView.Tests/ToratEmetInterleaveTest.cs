@@ -26,7 +26,7 @@ public static class ToratEmetInterleaveTest
         "{\u05d0} targum one (T) x",
         "{\u05d1} base two",
         "{\u05d1} targum two (T) x",
-        "{\u05d1} comm two {{kept}} (once) comm two more (C)",   // comm's own rule keeps {{ }}; (( )) collapses; its two lines are one part
+        "{\u05d1} comm two (kept) (once) comm two more (C)",   // comm's own rule draws {{ }} as ( ); (( )) collapses; its two lines are one part
         ChapterGimel,
         "{\u05d0} base three",
         "{\u05d0} targum three (T) x",

@@ -56,14 +56,14 @@ public static class ToratEmetBracketRunsTest
                     TestReport.Check(document.Search("((", WordDocumentSearchOptions.Default, 0, document.BlockCount).HitBlocks.Length == 0, $"{label}: search for a doubled bracket finds nothing (not shown)");
                 }
             }
-            // a book whose CosmeticsType "#rep" rules name a bracket run: those brackets are its markup and keep their runs, the others collapse
+            // a book whose CosmeticsType "#rep" rules name a bracket run: those brackets keep their runs (the rules then draw them: "[[" -> "  ("), the others collapse
             string rules = Path.Combine(Path.GetDirectoryName(source)!, "torat-emet-brackets-rules-v1.txt");
             using (var document = (MarkupWindowedDocument)WordWindowedDocumentOpener.Open(rules, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
             {
                 string[] shown = document.RenderBlocks(1, document.BlockCount - 1).Select(b => Shown(b.Html)).ToArray();
-                TestReport.Check(document.ToratEmet?.RuleBrackets == "[]{}" && shown.SequenceEqual(["Rule [[t]] (u)", "q1 [[a]] {{{b}}} {{c}} (d) <א>"])
-                                 && document.Headings[0].Text == "Rule [[t]] (u)" && WordDocumentText.GetText(document).Contains("q1 [[a]] {{{b}}} {{c}} (d) <א>"),
-                                 $"#rep rule brackets keep their runs, others collapse ({document.ToratEmet?.RuleBrackets} / {string.Join(" | ", shown.Select(Ascii))})");
+                TestReport.Check(document.ToratEmet?.RuleBrackets == "[]{}" && shown.SequenceEqual(["Rule   (t) (u)", "q1   (a)   b {{c}} (d) <א>"])
+                                 && document.Headings[0].Text == "Rule (t) (u)" && WordDocumentText.GetText(document).Contains("(a)   b {{c}} (d) <א>"),
+                                 $"#rep rule brackets keep their runs for the rules (applied after the collapse), others collapse ({document.ToratEmet?.RuleBrackets} / {string.Join(" | ", shown.Select(Ascii))})");
             }
         }
         finally { try { Directory.Delete(directory, recursive: true); } catch (IOException) { } }

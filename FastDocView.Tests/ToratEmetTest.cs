@@ -186,13 +186,15 @@ public static class ToratEmetTest
         var levels = new long[10];
         var codePages = new Dictionary<int, int>();
         var undetected = new List<string>();
+        int interleaves = 0;
         var watch = Stopwatch.StartNew();
         foreach (string path in files)
         {
             if (++done % 100 == 0) Console.WriteLine($"   [{watch.Elapsed:mm\\:ss}] {done} / {files.Length}");
             try
             {
-                using var document = (MarkupWindowedDocument)WordWindowedDocumentOpener.Open(path, policy);
+                using IWordWindowedDocument opened = WordWindowedDocumentOpener.Open(path, policy);
+                if (opened is not MarkupWindowedDocument document) { interleaves++; continue; }     // a combined-view (interleave) file: --torat-interleave checks those
                 codePages[document.Index.CodePage] = codePages.GetValueOrDefault(document.Index.CodePage) + 1;
                 if (document.ToratEmet is null) { notDetected++; undetected.Add(Path.GetFileName(path)); continue; }
                 detected++;
@@ -205,7 +207,7 @@ public static class ToratEmetTest
                     foreach (WordDocumentBlockHtml block in document.RenderBlocks(from, 40))
                     {
                         string html = block.Html;
-                        bool bad = html.Contains("<span") || html.Contains("<script") || html.Contains("<img") || html.Contains("<a ") || html.Contains("&lt;90") || html.Contains("&lt;sz")
+                        bool bad = html.Contains("<span") || html.Contains("<script") || html.Contains("_nbsp") || html.Contains("<img") || html.Contains("<a ") || html.Contains("&lt;90") || html.Contains("&lt;sz")
                                    || (block.BlockIndex == 0 ? html.Contains("UniqueId") : "!$#~@^".Any(mark => html.StartsWith("<div class=\"text-line\">" + mark + " ", StringComparison.Ordinal)));
                         if (bad) { failures++; Console.WriteLine("   cond " + string.Join(",", new[] { "span", "script", "img", "a ", "&lt;90", "&lt;sz", ">! ", ">$ ", ">~ ", ">@ ", ">^ " }.Where(html.Contains))); Console.WriteLine($"   FAIL block {block.BlockIndex} of {Ascii(path)}: {Ascii(html.Length > 160 ? html.Substring(0, 160) : html)}"); break; }
                     }
@@ -213,7 +215,7 @@ public static class ToratEmetTest
             }
             catch (Exception exception) { failures++; Console.WriteLine($"   CRASH {Ascii(path)}: {exception.GetType().Name} {Ascii(exception.Message)}"); }
         }
-        Console.WriteLine($"   detected {detected}, not detected {notDetected} ({Ascii(string.Join(", ", undetected.Take(12)))}), {blocks:N0} blocks, {watch.Elapsed:mm\\:ss}");
+        Console.WriteLine($"   detected {detected}, not detected {notDetected} ({Ascii(string.Join(", ", undetected.Take(12)))}), {blocks:N0} blocks, {interleaves} interleave files skipped, {watch.Elapsed:mm\\:ss}");
         Console.WriteLine($"   headings by level: h1 {levels[1]:N0}, h2 {levels[2]:N0}, h3 {levels[3]:N0}, h4 {levels[4]:N0}; code pages: {string.Join(", ", codePages.Select(p => p.Key + ":" + p.Value))}");
         TestReport.Check(failures == 0, $"Torat Emet real books: {failures} failures");
     }

@@ -2378,7 +2378,7 @@ the renderers keep plain colours because that raw output is what the fidelity ha
 | `SearchInTitles` | default 1; the program's search scope | parsed (`SearchInTitles`), not used (UI of the original program) |
 | `PasukIndMode` | default 0; verse index display | parsed, not used (no documentation) |
 | `GroupId`, `Group`, `ChainFolderName`, `HiddenFromIndex`, `MixedDisplay` | library tree / grouping / mixed-text display of the original program | parsed and exposed on `ToratEmetHead`, not used (program UI only) |
-| `CosmeticsType` | `#key=value` display options (fonts, index prefixes, `#ip2=` ...) | parsed raw (`CosmeticsType`), not used; its tags are dropped like all non-whitelisted tags |
+| `CosmeticsType` | `#key=value` display options | `#repN` rules, `#prN` / `#suN` / `#bsN` heading frame and size applied (see "Torat Emet display rules"); the rest parsed only |
 | `Haskamot`, `FilesGotFrom`, `Comments`, `ParagraphPrefix`, `CreateIndex`, `SourceUrl`, `CommentSZ` | free text / options | parsed (`Get`), not shown |
 
 
@@ -2434,7 +2434,7 @@ archives open on demand from 2 MB: the open returns in 5-7 ms, the first window 
   `ToratEmetFormat.CollapseBracketRuns`, applied in `MarkupWindowedDocument.DecodeBlock` (the one block text: drawing, search, GetText) and on the heading text in the
   scanner (contents). Per block, a copy only when the block has a run. Tags / comments / macros are copied as they are (same tag test as `RenderInline`): a `<` that opens
   a tag is syntax, so `<<k>>` stays "<" + dropped tag + ">" as before; a tag between two brackets does not end a run (the heading text has no tags).
-- NOT collapsed: brackets the book's own CosmeticsType `#repN=` display rules name as a run (`#rep={{=  _nbsp;(^^}}=)`: the original program shows `{{` as " (";
+- NOT collapsed: brackets doubled inside a CosmeticsType `#repN=` FROM (`#rep={{=  _nbsp;(^^}}=)`, `{{{{=BB`, `<<<<=` ...): those runs are the book's markup (`ToratEmetHead.RuleBrackets`), drawn by the rules (2026-11-29, below). Order: collapse first, then the rules (collapse never touches a rule bracket; the rules' own output, " (" next to a "(", is drawn as written).
   `#rep2=[[[=   (^^]]]=)`, `{{{{=BB^^}}}}=EE`, `<<<<=` (removed) ...): those runs are the book's markup (`ToratEmetHead.RuleBrackets`); the rules themselves are not applied (open item).
 - Corpus (Books + MyBooks, 3,076 .txt, text outside tags): runs of ( 29k, [ 186k, { 144k, < 6k. In books with a rule for that bracket: ( 17k / 43 files,
   [ 148k / 223, { 85k / 141, < 5.6k / 22 (kept). Without a rule: ( 12k / 139 files, [ 38k / 106, { 59k / 53, < 614 / 2 (collapsed). No ornate / full-width /
@@ -2442,6 +2442,17 @@ archives open on demand from 2 MB: the open returns in 5-7 ms, the first window 
 - Untouched: the line marks (`$ # @ ^ ~ !` are no brackets), a leading `! {verse}` label (copied as written), the head / option line (block 0). Interleave merge: call `CollapseBracketRuns(line, sourceHead.RuleBrackets)` on each source book line, never on the merge file's Prefix / Suffix HTML or INI lines.
 - Search for a Torat Emet block now matches `ToratEmetFormat.ShownText` (the drawn text): a literal `<` / `>` (no tag) is text, as drawn (FeedHtml on the raw markup skipped it).
 - Check: `--torat-brackets` (also in `--fidelity`), fixtures `test-data/torat-emet-brackets/` (written by Python with \u escapes).
+
+## Torat Emet display rules (2026-11-29, index format 20)
+
+`Markup/ToratEmetDisplayRules.cs`, compiled once per head (`ToratEmetHead.DisplayRules`). No viewer documentation found (web search; the install's Config.txt names the key only), so the meanings are INFERRED from the 1,490 Books files that carry CosmeticsType.
+
+- Options: `#` + key + `=` (a `#` not followed by a key and `=`, like a colour `#A83963` inside a TO, stays in the value; the old `Split('#')` broke those).
+- `#rep`, `#rep2` .. `#repN` (229 / 220 / 229 ... books; keys up to rep444): `FROM=TO` pairs split by `^^`, FROM ends at the first `=` after its first char. ONE pass per key, keys in numeric order, pairs in order, plain ordinal replace. Evidence: no key holds a FROM that starts / ends another FROM of the same key, 93 such pairs are in different keys (`[[` in #rep, `[[[` in #rep2); later keys rewrite earlier output (`{{{{=BB` in #rep, `BB=<b ...>(` in #rep7: 8 books). Empty TO removes. `_nbsp;` / `_nbsp` = no-break space, `''` = `'`. TO is HTML through the usual whitelist (b i u big small sup sub br; others dropped, text kept); script / style in a TO removed with their text (ExpandCollapse calls). `#rep20xxx`, `#jjjj` = disabled copies, ignored.
+- `#pr1-5` / `#su1-5`: heading prefix / suffix for $ # @ ^ ~: br / p = line break, hr = rule (`hr.te-rule`), center = centred heading; other tags and text not drawn. `#bs1-5`: heading size in px, drawn as N/16 em.
+- Not applied: ip / ix / is (contents pane), cp / cs, rlp / rls / rnp / rns, MIXn (values like `0,1,50`, no RGB; only inside dropped style attributes), FONTn, nik, sem, sil, rus, dii, rnft, irfb, eoi, ec2, sp, ti2, orp, mxp, inp / ins, bp, ap, ft, wp. Rule tags opened on one line and closed on the next (`{{{=<div>` ... `}}}=</div>`) are per line (the scanner's open-tag carry does not see them).
+- Where: `MarkupWindowedDocument.DecodeBlock` (drawing, search, GetText; never block 0 / the head), the line mark and a leading `! {verse}` label copied as is; heading text in the scanner (contents, tags of the TO dropped). Interleave: each source applies its own head's rules; the alignment reads blocks WITHOUT rules (`ReadBlockContents`), Prefix / Suffix / INI never see them.
+- Check: `--torat-rules` (fixture `test-data/torat-emet-display-rules/`, `scripts/make-torat-emet-display-rules-fixture.py`). Live: Rashi Bereshit (`#rep={{=<b><i>...`) no `{{`, bold drawn, heading rules, text in 354 ms, appCheck all passed.
 
 ## Torat Emet interleave files (2026-11-29)
 

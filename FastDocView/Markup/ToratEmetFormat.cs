@@ -54,32 +54,15 @@ public sealed class ToratEmetHead
     public bool MixedDisplay => Flag("MixedDisplay", false);
     public string? CosmeticsType => NonEmpty(Get("CosmeticsType"));
 
-    /// <summary>
-    /// The brackets whose doubled runs are the book's own markup: CosmeticsType "#repN=" display rules name a run of one bracket ("[[", "{{{", "&lt;&lt;" ...)
-    /// as a FROM ("#rep=[[=  (^^]]=)": the original program shows "[[" as " ("). Runs of these brackets are never collapsed (their rules are not applied).
-    /// </summary>
-    public string RuleBrackets => _ruleBrackets ??= ReadRuleBrackets(CosmeticsType);
-    private string? _ruleBrackets;
+    /// <summary>The CosmeticsType display rules (<see cref="ToratEmetDisplayRules"/>), compiled once per head.</summary>
+    public ToratEmetDisplayRules DisplayRules => _displayRules ??= ToratEmetDisplayRules.Compile(CosmeticsType);
+    private ToratEmetDisplayRules? _displayRules;
 
-    private static string ReadRuleBrackets(string? cosmetics)
-    {
-        if (cosmetics is null) return "";
-        var brackets = new StringBuilder();
-        foreach (string option in cosmetics.Split('#'))
-        {
-            if (!option.StartsWith("rep", StringComparison.OrdinalIgnoreCase)) continue;
-            int at = option.IndexOf('=');
-            if (at < 0) continue;
-            foreach (string rule in option.Substring(at + 1).Split(["^^"], StringSplitOptions.None))
-            {
-                if (rule.Length < 2) continue;
-                int equals = rule.IndexOf('=', 1);
-                string from = equals < 0 ? rule : rule.Substring(0, equals);
-                if (from.Length >= 2 && ToratEmetFormat.IsCollapsedBracket(from[0]) && from.Trim(from[0]).Length == 0 && brackets.ToString().IndexOf(from[0]) < 0) brackets.Append(from[0]);
-            }
-        }
-        return brackets.ToString();
-    }
+    /// <summary>
+    /// The brackets whose doubled runs are the book's own markup: a CosmeticsType "#repN=" rule names a run of one bracket ("[[", "{{{", "&lt;&lt;" ...)
+    /// inside a FROM ("#rep=[[=  (^^]]=)": the original program shows "[[" as " ("). Runs of these brackets are never collapsed, so the rules still meet them.
+    /// </summary>
+    public string RuleBrackets => DisplayRules.RuleBrackets;
     public string? Haskamot => NonEmpty(Get("Haskamot"));
     public string? FilesGotFrom => NonEmpty(Get("FilesGotFrom"));
     public string? Comments => NonEmpty(Get("Comments"));
@@ -322,13 +305,14 @@ public static class ToratEmetFormat
         + "\n.word-document .te-heading > h1 { font-size: 1.6em; }"
         + "\n.word-document .te-heading > h2 { font-size: 1.35em; }"
         + "\n.word-document .te-heading > h3 { font-size: 1.15em; }"
-        + "\n.word-document .te-heading > h4 { font-size: 1em; }";
+        + "\n.word-document .te-heading > h4 { font-size: 1em; }"
+        + "\n.word-document .te-heading > hr.te-rule { margin: .3em 0; border: 0; border-top: 1px solid currentColor; opacity: .5; }";
 
     /// <summary>
     /// One line of text: the mark (and its space) removed, a heading line wrapped in its h2-h5, the formatting whitelist drawn (the tags still
     /// open from earlier lines first), everything else dropped. Never raw HTML: only tags this method writes.
     /// </summary>
-    public static string RenderLine(string openTags, string line)
+    public static string RenderLine(string openTags, string line, ToratEmetDisplayRules? rules = null)
     {
         int end = line.Length;
         while (end > 0 && (line[end - 1] == '\n' || line[end - 1] == '\r')) end--;
@@ -336,7 +320,16 @@ public static class ToratEmetFormat
         int level = 0;
         if (HasMark(content, out int markLevel)) { level = markLevel; content = content.Substring(2); if (markLevel < 0) content = MergeLabelBreak(content); }
         string body = RenderInline(openTags, content);
-        if (level > 0) return "<div class=\"text-line te-heading\"><h" + level + ">" + (body.Length == 0 ? "<br>" : body) + "</h" + level + "></div>";
+        if (level > 0)
+        {
+            char mark = line[0];
+            if (rules is null || rules == ToratEmetDisplayRules.None)
+                return "<div class=\"text-line te-heading\"><h" + level + ">" + (body.Length == 0 ? "<br>" : body) + "</h" + level + "></div>";
+            string? size = rules.HeadingSize(mark);     // the book's CosmeticsType heading frame (prN / suN), size (bsN) and centring: only markup written here
+            return "<div class=\"text-line te-heading\"" + (rules.IsHeadingCentered(mark) ? " style=\"text-align:center\"" : "") + ">" + rules.HeadingBefore(mark)
+                + "<h" + level + (size is null ? "" : " style=\"font-size:" + size + "\"") + ">" + (body.Length == 0 ? "<br>" : body) + "</h" + level + ">"
+                + rules.HeadingAfter(mark) + "</div>";
+        }
         return "<div class=\"text-line\">" + (IsVisiblyEmpty(body) ? "<br>" : body) + "</div>";
     }
 
@@ -364,6 +357,19 @@ public static class ToratEmetFormat
             text.Append(html[i]);
         }
         return System.Net.WebUtility.HtmlDecode(text.ToString());
+    }
+
+    /// <summary>Heading text after display rules that wrote markup: the text it draws, entities left for the caller to decode (tags dropped as <see cref="RenderInline"/> drops them, a literal "&lt;" kept as an entity).</summary>
+    internal static string DroppedTags(string text)
+    {
+        string html = RenderInline("", text);
+        var result = new StringBuilder(html.Length);
+        for (int i = 0; i < html.Length; i++)
+        {
+            if (html[i] == '<') { int close = html.IndexOf('>', i); if (close > i) { i = close; continue; } }
+            result.Append(html[i]);
+        }
+        return result.ToString();
     }
 
     /// <summary>A block that absorbed blank lines after its text (PutNewLinesAsIs=0, or a label waiting for its text) loses them: the trailing white space goes when a line break is inside the block's text.</summary>

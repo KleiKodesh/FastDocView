@@ -267,7 +267,7 @@ public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumen
                 var contents = new List<string>(Math.Max(0, end - from));
                 if (from >= end) return contents;
                 byte[] text = ReadText(from, end, out long textStart);
-                for (int block = from; block < end; block++) contents.Add(DecodeBlock(text, textStart, block));
+                for (int block = from; block < end; block++) contents.Add(DecodeBlock(text, textStart, block, appliesDisplayRules: false));     // the structure (labels, chapters) as the file writes it
                 return contents;
             }
             finally { _releasableFile?.Release(); }
@@ -445,7 +445,7 @@ public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumen
             string openTags = _table.OpenTags(block);
             bool usedUnknownEnds = false;
             string html = _index.Kind != MarkupSourceKind.PlainText ? MarkupBlockRenderer.Render(MarkupBlockRenderer.WithStructure(openTags, _table.Structure(block)), content, drawsPictures: true, _webArchiveStylesheet, NextBlockOf(block), shown: null, _index.ElementEnds, out usedUnknownEnds)
-                        : _index.ToratEmet is { } toratEmet ? (block == 0 && toratEmet.HasHead ? ToratEmetFormat.RenderHeader(toratEmet, FirstTitle(_index)) : ToratEmetFormat.RenderLine(openTags, content))
+                        : _index.ToratEmet is { } toratEmet ? (block == 0 && toratEmet.HasHead ? ToratEmetFormat.RenderHeader(toratEmet, FirstTitle(_index)) : ToratEmetFormat.RenderLine(openTags, content, toratEmet.DisplayRules))
                         : MarkupBlockRenderer.RenderLine(openTags, content);
             WordDocumentBlockKind kind = content.TrimStart().StartsWith("<table", StringComparison.OrdinalIgnoreCase) ? WordDocumentBlockKind.Table : WordDocumentBlockKind.Paragraph;
             // an end the sheet needs that the index has not reached yet: drawn again once the index is final (the same refresh as notes / fields)
@@ -467,11 +467,14 @@ public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumen
     }
 
     /// <summary>The characters of one block: its bytes, without the note lines of a Torat Emet book that lie in them (the header shows those; the scanner gave them no block).</summary>
-    private string DecodeBlock(byte[] text, long textStart, int block)
+    /// <summary>Torat Emet (never the head): runs of one bracket show one, then the book's CosmeticsType display rules - drawing, search and text all read this.
+    /// Collapse first: it never touches a rule's brackets, and the rules' own output (" (" next to a "(") is drawn as the book's program draws it.</summary>
+    private string DecodeBlock(byte[] text, long textStart, int block, bool appliesDisplayRules = true)
     {
         string content = DecodeBlockBytes(text, textStart, block);
-        return _index.ToratEmet is not null && _index.Kind == MarkupSourceKind.PlainText && (block > 0 || !_index.ToratEmet.HasHead)
-            ? ToratEmetFormat.CollapseBracketRuns(content, _index.ToratEmet.RuleBrackets) : content;     // runs of one bracket show one (drawing, search and text read this)
+        if (_index.ToratEmet is not { } head || _index.Kind != MarkupSourceKind.PlainText || (block == 0 && head.HasHead)) return content;
+        content = ToratEmetFormat.CollapseBracketRuns(content, head.RuleBrackets);
+        return appliesDisplayRules ? head.DisplayRules.Apply(content) : content;
     }
 
     private string DecodeBlockBytes(byte[] text, long textStart, int block)
