@@ -119,6 +119,8 @@ public static class MarkupBlockRenderer
         public bool IsHidden;
         public bool IsClosed;                     // its end is in this block (explicit, or at the block's end when it does not go on)
         public int TagStart = -1, TagLength;      // its start tag in the output (deferred elements are redrawn there)
+        public int EndAt = -1;                    // where its end tag starts in the output, when it ends in this block (its ::after box goes there)
+        public bool IsVoid;                       // a void or self-closed element: no content, so no ::before / ::after box
         public int Ordinal = -1;                  // its place among the block's drawn elements (Redraw's styles are keyed by it)
         public string Tag = "";                   // the checked start tag, without the sheet's style
         public WebArchiveStylesheet.ElementStyle Style;
@@ -183,11 +185,13 @@ public static class MarkupBlockRenderer
         int hiddenDepth = 0;                       // open elements the sheet hides (their text is not shown)
 
         void AppendShown(string value) { if (shown is not null && hiddenDepth == 0) shown.Append(value); }
-        void Close(Node node, bool endsHere)
+        // an element's ::after text is its last content: shown before its end tag (and not at all when the element is hidden), as Redraw draws its box
+        void Close(Node node)
         {
-            node.IsClosed = endsHere;
+            if (node.Style.AfterText.Length > 0) AppendShown(System.Net.WebUtility.HtmlEncode(node.Style.AfterText));
+            if (node.IsOutput) { node.EndAt = html.Length; html.Append("</").Append(node.Name).Append('>'); AppendShown("</" + node.Name + ">"); }
+            node.IsClosed = true;
             if (node.IsHidden) hiddenDepth--;
-            if (endsHere && node.Style.AfterText.Length > 0) AppendShown(System.Net.WebUtility.HtmlEncode(node.Style.AfterText));
         }
 
         int i = 0;
@@ -231,11 +235,7 @@ public static class MarkupBlockRenderer
                 int at = -1;
                 for (int k = nodes.Count - 1; k >= 2; k--) if (nodes[k].Name == name) { at = k; break; }
                 if (at < 0) continue;
-                for (int k = nodes.Count - 1; k >= at; k--)
-                {
-                    if (nodes[k].IsOutput) { html.Append("</").Append(nodes[k].Name).Append('>'); AppendShown("</" + nodes[k].Name + ">"); }
-                    Close(nodes[k], endsHere: true);
-                }
+                for (int k = nodes.Count - 1; k >= at; k--) Close(nodes[k]);
                 nodes.RemoveRange(at, nodes.Count - at);
                 continue;
             }
@@ -287,11 +287,11 @@ public static class MarkupBlockRenderer
                 if (node.Style.IsDeferred && finalStyles is null) (deferred ??= []).Add(node);
                 if (node.IsHidden) hiddenDepth++;
                 AppendShown(node.Tag);
-                if (!isReopened && node.Style.BeforeText.Length > 0) AppendShown(System.Net.WebUtility.HtmlEncode(node.Style.BeforeText));
+                if (!isReopened && isOpen && node.Style.BeforeText.Length > 0) AppendShown(System.Net.WebUtility.HtmlEncode(node.Style.BeforeText));
                 if (node.IsHidden && !isOpen) hiddenDepth--;
             }
             if (isOpen) nodes.Add(node);
-            else node.IsClosed = true;
+            else node.IsClosed = node.IsVoid = true;
         }
         // the elements still open end here unless the next block reopens them (its stack holds the first ones)
         int drawnDepth = 0;
@@ -303,8 +303,13 @@ public static class MarkupBlockRenderer
         }
         for (int k = nodes.Count - 1; k >= 2; k--)
         {
-            if (nodes[k].IsOutput) html.Append("</").Append(nodes[k].Name).Append('>');
             if (nodes[k].IsClosed && nodes[k].Style.AfterText.Length > 0) AppendShown(System.Net.WebUtility.HtmlEncode(nodes[k].Style.AfterText));
+            if (nodes[k].IsOutput)
+            {
+                if (nodes[k].IsClosed) nodes[k].EndAt = html.Length;
+                html.Append("</").Append(nodes[k].Name).Append('>');
+            }
+            if (nodes[k].IsHidden) hiddenDepth--;          // a hidden element ends here for its ancestors' ::after text
         }
         if (nodes.Count > 1) nodes[1].IsClosed = next.IsKnown && next.Depth < 0;    // body ends with the last block
         if (deferred is not null) usedUnknownEnds = Redraw(html, deferred, stylesheet!, ends, next, out redrawn);
@@ -314,13 +319,17 @@ public static class MarkupBlockRenderer
     /// <summary>
     /// The start tags drawn before their element's end was known, drawn again now: the later-sibling rules that hold
     /// (:last-child...), and the pseudo-elements on the part of the element this block shows (::before, ::first-letter and
-    /// ::first-line where it starts, ::after where it ends). Returns whether an end the sheet asks for was not known (see usedUnknownEnds).
+    /// ::first-line where it starts, ::after where it ends). ::before / ::after are drawn as real spans - the element's first and
+    /// last content, holding the generated strings as DOM text - so the page's search highlighter marks them like any text; the
+    /// shown text (search, GetText) puts the same strings at the same places. Returns whether an end the sheet asks for was not
+    /// known (see usedUnknownEnds).
     /// </summary>
     private static bool Redraw(StringBuilder html, List<Node> deferred, WebArchiveStylesheet stylesheet, WebArchiveElementEnds? ends, NextBlock next,
                                out Dictionary<int, WebArchiveStylesheet.ElementStyle>? redrawn)
     {
         bool usedUnknownEnds = false;
         redrawn = null;
+        var edits = new List<(int At, int Length, string Text)>(deferred.Count);
         for (int k = deferred.Count - 1; k >= 0; k--)
         {
             Node node = deferred[k];
@@ -342,10 +351,21 @@ public static class MarkupBlockRenderer
                 int end = tag.EndsWith("/>", StringComparison.Ordinal) ? tag.Length - 2 : tag.Length - 1;
                 tag = tag.Substring(0, end) + " data-wa-pe=\"" + ids + "\"" + tag.Substring(end);
             }
-            html.Remove(node.TagStart, node.TagLength).Insert(node.TagStart, tag);
+            bool hasBoxes = !node.IsVoid && !WebArchiveStylesheet.NoSpanChildElements.Contains(node.Name);
+            if (!node.IsReopened && hasBoxes && style.BeforeContent is { } before) tag += GeneratedBox(WebArchiveStylesheet.BeforeBoxAttribute, style.StartPseudoIds, before);
+            edits.Add((node.TagStart, node.TagLength, tag));
+            if (hasBoxes && node.IsClosed && node.EndAt >= 0 && style.AfterContent is { } after)
+                edits.Add((node.EndAt, 0, GeneratedBox(WebArchiveStylesheet.AfterBoxAttribute, style.AfterPseudoIds, after)));
         }
+        // last place first, so the places still to edit do not move (an ::after box sits after the tags of the element's children)
+        edits.Sort((a, b) => b.At.CompareTo(a.At));
+        foreach ((int at, int length, string text) in edits) html.Remove(at, length).Insert(at, text);
         return usedUnknownEnds;
     }
+
+    /// <summary>The span drawing a ::before / ::after box: the pseudo-element rules' ids (the page sheet styles it by them) and the content's strings as text.</summary>
+    private static string GeneratedBox(string attribute, string ruleIds, string checkedContent)
+        => "<span " + attribute + "=\"" + ruleIds + "\">" + WebArchiveGeneratedContent.HtmlOf(checkedContent) + "</span>";
 
     /// <summary>
     /// An element's later siblings and emptiness: from this block when both it and its parent's children end here, else from the
@@ -542,7 +562,7 @@ public static class MarkupBlockRenderer
     /// <summary>The tag as written, minus event handlers (on*) and script URLs; a link gets the reader's link markup.</summary>
     private static string Sanitize(string tag, string name)
     {
-        if (name != "a" && !HasEventAttribute(tag) && tag.IndexOf(':') < 0 && tag.IndexOf('&') < 0 && tag.IndexOf("data-fdv-s", StringComparison.OrdinalIgnoreCase) < 0 && tag.IndexOf("data-wa-pe", StringComparison.OrdinalIgnoreCase) < 0) return tag;      // no handler, no scheme, no entity: nothing to remove
+        if (name != "a" && !HasEventAttribute(tag) && tag.IndexOf(':') < 0 && tag.IndexOf('&') < 0 && tag.IndexOf("data-fdv-s", StringComparison.OrdinalIgnoreCase) < 0 && tag.IndexOf("data-wa-", StringComparison.OrdinalIgnoreCase) < 0) return tag;      // no handler, no scheme, no entity: nothing to remove
         var result = new StringBuilder(tag.Length);
         bool isAppLink = false, hasHref = false;
         result.Append('<').Append(name);
@@ -579,7 +599,7 @@ public static class MarkupBlockRenderer
             else i = valueStart;
             if (attribute.Length == 0) { i++; continue; }
             if (attribute.StartsWith("on", StringComparison.OrdinalIgnoreCase)) continue;
-            if (attribute.Equals(WebArchiveMatch.StateAttribute, StringComparison.OrdinalIgnoreCase) || attribute.Equals("data-wa-pe", StringComparison.OrdinalIgnoreCase)) continue;   // the reader's own markup, never the document's
+            if (attribute.Equals(WebArchiveMatch.StateAttribute, StringComparison.OrdinalIgnoreCase) || attribute.StartsWith("data-wa-", StringComparison.OrdinalIgnoreCase)) continue;   // the reader's own markup, never the document's
             if (name == "a" && attribute.Equals("href", StringComparison.OrdinalIgnoreCase) && IsAppLink(value)) isAppLink = true;
             else if (UrlAttributes.Contains(attribute.ToLowerInvariant()) && !IsSafeValue(value)) continue;
             if (name == "a" && attribute.ToLowerInvariant() is "class" or "target" or "rel" or "data-app-link") continue;   // the reader's own link markup replaces them

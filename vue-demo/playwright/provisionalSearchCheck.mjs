@@ -111,7 +111,7 @@ async function stepping(name, checksMarks = true) {
     seen.push({ index: s.currentMatch, block: s.current.block, occurrence: s.current.occurrence, currentMark: row?.current, label: await label(), total: s.matchCount })
   }
   for (const entry of seen) console.log(`  ${JSON.stringify(entry)}`)
-  // generated ::before text is CSS, not DOM text: the highlighter has nothing to mark there, so marks are checked on the .docx
+  // generated ::before text is DOM text (the library draws it as a span), so the marks are checked on the web archive too
   if (checksMarks) check(seen.every(e => e.currentMark === e.occurrence), `${name}: the .current mark is the current match's occurrence in its block`)
   check(seen.slice(1).every((e, i) => e.index === seen[i].index + 1 || e.index === 0), `${name}: each Enter advances exactly one match`)
   check(seen.every(e => e.label === `${e.index + 1} / ${e.total}`), `${name}: the label follows every step`)
@@ -119,7 +119,7 @@ async function stepping(name, checksMarks = true) {
 
 const zebra = await coldSearch('web archive ::before', archive, 'Zebra', true)
 check(zebra === paragraphs - 2, `web archive: every shown paragraph but the last has "Zebra" (the hidden one not: ${zebra})`)
-await stepping('web archive', false)
+await stepping('web archive')
 const quokka = await coldSearch('web archive display:none', archive, 'Quokka', false)   // whether block 1 is scanned before the build ends is timing
 check(quokka === 0, 'web archive: the hidden paragraph is not found once the index is complete')
 if (docx) {

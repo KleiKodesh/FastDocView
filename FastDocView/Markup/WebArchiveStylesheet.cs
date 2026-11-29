@@ -99,11 +99,56 @@ public sealed class WebArchiveStylesheet
         sheet.ParseRules(source, 0, source.Length, root, ref order, depth: 0);
         sheet.Compile();
         sheet.RootCss = string.Concat(root.Select(d => d.ToCss()));
-        sheet.PseudoElementCss = string.Concat(sheet._rules.Where(r => r.Selector.PseudoElement != PseudoElement.None)
-            .OrderBy(r => r.Selector.Specificity).ThenBy(r => r.Order)
-            .Select(r => ".word-document [data-wa-pe~=\"" + r.Order.ToString(CultureInfo.InvariantCulture) + "\"]::" + PseudoElementName(r.Selector.PseudoElement)
-                         + " { " + string.Concat(r.Declarations.Select(d => d.ToCss())) + " }\n"));
+        sheet.PseudoElementCss = BuildPseudoElementCss(sheet._rules);
         return sheet;
+    }
+
+    /// <summary>The attribute naming the ::before rules on the span that draws an element's ::before box (MarkupBlockRenderer).</summary>
+    internal const string BeforeBoxAttribute = "data-wa-gb";
+    /// <summary>The attribute naming the ::after rules on the span that draws an element's ::after box.</summary>
+    internal const string AfterBoxAttribute = "data-wa-ga";
+    /// <summary>The attribute of a quote keyword's empty span inside a generated box (open-quote...): the quote is CSS, never text.</summary>
+    internal const string QuoteAttribute = "data-wa-q";
+
+    /// <summary>
+    /// Elements whose child a span cannot be (the HTML parser moves it out of a table / row group / row / colgroup, drops it in a
+    /// select / option): their ::before / ::after stay CSS pseudo-elements (their text is searched, not marked).
+    /// </summary>
+    internal static readonly HashSet<string> NoSpanChildElements = new(StringComparer.Ordinal) { "table", "thead", "tbody", "tfoot", "tr", "colgroup", "select", "optgroup", "option" };
+
+    /// <summary>
+    /// The page rules for the pseudo-elements, in cascade order. ::first-letter / ::first-line stay pseudo-elements of the element
+    /// (data-wa-pe). ::before / ::after are drawn as real spans (their strings are DOM text, so the search highlighter marks them
+    /// like any text): the rules' declarations go on the span (data-wa-gb / data-wa-ga), all but content, whose strings the span
+    /// holds. The spans are not selectable: Edge copies a page without its generated content.
+    /// </summary>
+    private static string BuildPseudoElementCss(List<Rule> rules)
+    {
+        var css = new StringBuilder();
+        bool hasBoxes = false;
+        foreach (Rule rule in rules.Where(r => r.Selector.PseudoElement != PseudoElement.None).OrderBy(r => r.Selector.Specificity).ThenBy(r => r.Order))
+        {
+            string order = rule.Order.ToString(CultureInfo.InvariantCulture);
+            if (rule.Selector.PseudoElement is PseudoElement.Before or PseudoElement.After)
+            {
+                hasBoxes = true;
+                string declarations = string.Concat(rule.Declarations.Where(d => d.Property != "content").Select(d => d.ToCss()));
+                css.Append(".word-document :is(").Append(string.Join(", ", NoSpanChildElements)).Append(")[data-wa-pe~=\"").Append(order).Append("\"]::")
+                   .Append(PseudoElementName(rule.Selector.PseudoElement)).Append(" { ").Append(string.Concat(rule.Declarations.Select(d => d.ToCss()))).Append(" }\n");
+                if (declarations.Length == 0) continue;
+                string attribute = rule.Selector.PseudoElement == PseudoElement.Before ? BeforeBoxAttribute : AfterBoxAttribute;
+                css.Append(".word-document [").Append(attribute).Append("~=\"").Append(order).Append("\"] { ").Append(declarations).Append(" }\n");
+            }
+            else
+                css.Append(".word-document [data-wa-pe~=\"").Append(order).Append("\"]::").Append(PseudoElementName(rule.Selector.PseudoElement))
+                   .Append(" { ").Append(string.Concat(rule.Declarations.Select(d => d.ToCss()))).Append(" }\n");
+        }
+        if (!hasBoxes) return css.ToString();
+        var head = new StringBuilder();
+        head.Append(".word-document [").Append(BeforeBoxAttribute).Append("], .word-document [").Append(AfterBoxAttribute).Append("] { user-select: none; -webkit-user-select: none; }\n");
+        foreach (string keyword in new[] { "open-quote", "close-quote", "no-open-quote", "no-close-quote" })
+            head.Append(".word-document [").Append(QuoteAttribute).Append("=\"").Append(keyword).Append("\"]::before { content: ").Append(keyword).Append("; }\n");
+        return head.Append(css).ToString();
     }
 
     private void ParseRules(string source, int at, int end, List<Declaration> root, ref int order, int depth)
@@ -325,10 +370,14 @@ public sealed class WebArchiveStylesheet
     private static int[] Union(int[]? inherited, int[] matched, bool[] keep) => WebArchiveMatch.MergeSorted(inherited ?? [], Filter(matched, keep));
 
     /// <summary>What the sheet gives one element: its inline declarations, its pseudo-element rule ids, and whether it is hidden.</summary>
+    /// <param name="BeforeContent">The checked content value the element's ::before takes (cascaded), or null: no ::before box (none / normal / no rule).</param>
     internal readonly record struct ElementStyle(string Css, string StartPseudoIds, string AfterPseudoIds, bool IsHidden, bool IsDisplayImportant,
-                                                  string BeforeText, string AfterText, bool HasLaterSiblingRules)
+                                                  string? BeforeContent, string? AfterContent, bool HasLaterSiblingRules)
     {
-        public static readonly ElementStyle None = new("", "", "", false, false, "", "", false);
+        public static readonly ElementStyle None = new("", "", "", false, false, null, null, false);
+        /// <summary>The searched text of the ::before box: its strings (quote keywords add none).</summary>
+        public string BeforeText => BeforeContent is null ? "" : WebArchiveGeneratedContent.TextOf(BeforeContent) ?? "";
+        public string AfterText => AfterContent is null ? "" : WebArchiveGeneratedContent.TextOf(AfterContent) ?? "";
         /// <summary>Whether the element is drawn by the renderer only once its end is known (pseudo-elements, later-sibling rules).</summary>
         public bool IsDeferred => HasLaterSiblingRules || StartPseudoIds.Length > 0 || AfterPseudoIds.Length > 0;
     }
@@ -359,6 +408,7 @@ public sealed class WebArchiveStylesheet
         var pseudo = new StringBuilder();
         var afterPseudo = new StringBuilder();
         string? display = null, importantDisplay = null, before = null, after = null;
+        bool isBeforeImportant = false, isAfterImportant = false;
         foreach (Rule rule in matched)
         {
             if (rule.Selector.PseudoElement != PseudoElement.None)
@@ -367,10 +417,12 @@ public sealed class WebArchiveStylesheet
                 if (ids.Length > 0) ids.Append(' ');
                 ids.Append(rule.Order.ToString(CultureInfo.InvariantCulture));
                 foreach (Declaration declaration in rule.Declarations)
-                    if (declaration.Property == "content" && WebArchiveGeneratedContent.TextOf(declaration.Value) is { } text)
+                    if (declaration.Property == "content")
                     {
-                        if (rule.Selector.PseudoElement == PseudoElement.Before) before = text;
-                        else if (rule.Selector.PseudoElement == PseudoElement.After) after = text;
+                        // the cascade's winner (by specificity and order, !important over the rest); none / normal: no box
+                        string? value = WebArchiveGeneratedContent.IsNone(declaration.Value) ? null : declaration.Value;
+                        if (rule.Selector.PseudoElement == PseudoElement.Before) { if (declaration.IsImportant || !isBeforeImportant) { before = value; isBeforeImportant |= declaration.IsImportant; } }
+                        else if (rule.Selector.PseudoElement == PseudoElement.After) { if (declaration.IsImportant || !isAfterImportant) { after = value; isAfterImportant |= declaration.IsImportant; } }
                     }
                 continue;
             }
@@ -381,7 +433,7 @@ public sealed class WebArchiveStylesheet
             }
         }
         bool isHidden = string.Equals(importantDisplay ?? display, "none", StringComparison.OrdinalIgnoreCase);
-        return new ElementStyle(css.ToString(), pseudo.ToString(), afterPseudo.ToString(), isHidden, importantDisplay is not null, before ?? "", after ?? "", hasLaterRules);
+        return new ElementStyle(css.ToString(), pseudo.ToString(), afterPseudo.ToString(), isHidden, importantDisplay is not null, before, after, hasLaterRules);
     }
 
     /// <summary>Whether an inline style="" (checked) sets display:none (an element's own style wins over the sheet's unless !important there).</summary>
@@ -1578,6 +1630,38 @@ internal static class WebArchiveGeneratedContent
             else escaped.Append('\\').Append(((int)c).ToString("X", CultureInfo.InvariantCulture)).Append(' ');
         }
         return escaped.ToString();
+    }
+
+    /// <summary>Whether a checked content value draws no box (none / normal).</summary>
+    public static bool IsNone(string checkedValue) => checkedValue is "none" or "normal";
+
+    /// <summary>
+    /// The HTML inside the span that draws a ::before / ::after box: each string as text (entities encoded), each quote keyword as
+    /// an empty span whose quote the page sheet draws (<see cref="WebArchiveStylesheet.QuoteAttribute"/>). Its text is exactly <see cref="TextOf"/>.
+    /// </summary>
+    public static string HtmlOf(string checkedValue)
+    {
+        var html = new StringBuilder();
+        int i = 0;
+        while (i < checkedValue.Length)
+        {
+            char c = checkedValue[i];
+            if (c == ' ') { i++; continue; }
+            if (c == '"')
+            {
+                int close = checkedValue.IndexOf('"', i + 1);
+                if (close < 0) close = checkedValue.Length - 1;
+                html.Append(System.Net.WebUtility.HtmlEncode(TextOf(checkedValue.Substring(i, close + 1 - i)) ?? ""));
+                i = close + 1;
+                continue;
+            }
+            int start = i;
+            while (i < checkedValue.Length && checkedValue[i] != ' ' && checkedValue[i] != '"') i++;
+            string keyword = checkedValue.Substring(start, i - start);
+            if (keyword is "open-quote" or "close-quote" or "no-open-quote" or "no-close-quote")
+                html.Append("<span ").Append(WebArchiveStylesheet.QuoteAttribute).Append("=\"").Append(keyword).Append("\"></span>");
+        }
+        return html.ToString();
     }
 
     /// <summary>The text a checked content value shows (its strings; quote keywords show no searchable text), or null for none / normal.</summary>

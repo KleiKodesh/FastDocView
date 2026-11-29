@@ -55,15 +55,21 @@ public static class WebArchiveSelectorsFidelityTest
             Expect("Case print-hide", "@media print display:none hides", "display:none;");
             Expect("Control one", "a plain class rule before them", "color:#C00000;");
             Expect("Control two", "a plain class rule after them", "color:#0070C0;");
-            Match before = Regex.Match(document.Stylesheet, @"\[data-wa-pe~=""(\d+)""\]::before \{ content:""\[B\] "";color:#C00000; \}");
-            Match after = Regex.Match(document.Stylesheet, @"\[data-wa-pe~=""(\d+)""\]::after \{ content:"" \[A\]"";color:#0070C0; \}");
+            // ::before / ::after are drawn as real spans (their text is DOM text the highlighter marks); the rule's other declarations style the span
+            Match before = Regex.Match(document.Stylesheet, @"\[data-wa-gb~=""(\d+)""\] \{ color:#C00000; \}");
+            Match after = Regex.Match(document.Stylesheet, @"\[data-wa-ga~=""(\d+)""\] \{ color:#0070C0; \}");
             Match letter = Regex.Match(document.Stylesheet, @"\[data-wa-pe~=""(\d+)""\]::first-letter \{ font-size:200%;color:#C00000; \}");
             Match line = Regex.Match(document.Stylesheet, @"\[data-wa-pe~=""(\d+)""\]::first-line \{ text-transform:uppercase; \}");
-            TestReport.Check(before.Success && after.Success && letter.Success && line.Success, "css-selectors: the pseudo-element rules are in the page stylesheet with their content " + string.Join(" | ", document.Stylesheet.Split((char)10).Where(l => l.Contains("data-wa-pe"))));
+            TestReport.Check(before.Success && after.Success && letter.Success && line.Success, "css-selectors: the pseudo-element rules are in the page stylesheet with their content " + string.Join(" | ", document.Stylesheet.Split((char)10).Where(l => l.Contains("data-wa-"))));
+            string plainRules = string.Join("\n", document.Stylesheet.Split((char)10).Where(l => !l.Contains(":is(table")));
+            TestReport.Check(!plainRules.Contains("::before { content:\"") && !plainRules.Contains("::after { content:\"")
+                             && document.Stylesheet.Contains("[data-wa-gb], .word-document [data-wa-ga] { user-select: none;"),
+                             "css-selectors: no generated text left in CSS; the boxes are not selectable (Edge copies without generated content)");
             if (before.Success && after.Success && letter.Success && line.Success)
             {
-                Expect("Case before", "::before on its element", $"data-wa-pe=\"{before.Groups[1].Value}\"");
-                Expect("Case after", "::after on its element", $"data-wa-pe=\"{after.Groups[1].Value}\"");
+                TestReport.Check(all.Contains($"<span data-wa-gb=\"{before.Groups[1].Value}\">[B] </span>Case before"), "css-selectors: ::before drawn as the element's first content, its string as text");
+                TestReport.Check(all.Contains($"suffixed.<span data-wa-ga=\"{after.Groups[1].Value}\"> [A]</span></p>"),
+                                 "css-selectors: ::after drawn as the element's last content, its string as text");
                 Expect("Case first-letter", "::first-letter on its element", $"data-wa-pe=\"{letter.Groups[1].Value}\"");
                 Expect("Case first-line", "::first-line on its element", $"data-wa-pe=\"{line.Groups[1].Value}\"");
             }
@@ -89,6 +95,44 @@ public static class WebArchiveSelectorsFidelityTest
         Windowed();
         CrossBlock();
         FirstOpenProvisional();
+        GeneratedBoxes();
+    }
+
+    /// <summary>
+    /// ::before / ::after drawn as spans: the drawn text and the shown text (search, GetText) are the same strings at the same
+    /// places, so the page's highlighter (which marks the drawn HTML's text) marks exactly what the search counts.
+    /// </summary>
+    private static void GeneratedBoxes()
+    {
+        TestReport.Step("Web archive selectors: ::before / ::after as real spans (search, text and highlight one path)");
+        static string TextOf(string html) => System.Net.WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]*>", ""));
+        var sheet = WebArchiveStylesheet.Parse(
+            "q.a::before { content: open-quote \"x\" close-quote; }\n"
+            + "p.b::before { content: \"one\"; } p.b.c::before { content: none; }\n"
+            + "div.clear::after { content: \"\"; display: block; clear: both; }\n"
+            + "p.hide { display: none; } p.hide::after { content: \"Secret\"; }\n"
+            + "p.amp::before { content: \"<&>\"; font-weight: bold; }\n"
+            + "br::before { content: \"Void\"; }\n"
+            + "table::before { content: \"Tab\"; }\n");
+        var shown = new StringBuilder();
+        string html = MarkupBlockRenderer.Render("", "<p><q class=\"a\">in</q></p><p class=\"b c\">none wins</p><div class=\"clear\">box</div>"
+            + "<div><p class=\"hide\">gone</p>tail</div><p class=\"amp\">amp</p><p>a<br>b</p>", false, sheet, new MarkupBlockRenderer.NextBlock(-1), shown);
+        TestReport.Check(html.Contains("<span data-wa-gb=\"") && html.Contains("<span data-wa-q=\"open-quote\"></span>x<span data-wa-q=\"close-quote\"></span></span>in</q>"),
+                         "generated boxes: quote keywords drawn by CSS around the string, the string as text [" + html + "]");
+        TestReport.Check(!html.Contains(">one<"), "generated boxes: a later content:none wins the cascade (no box)");
+        TestReport.Check(Regex.IsMatch(html, "box<span data-wa-ga=\"\\d+\"></span></div>"), "generated boxes: an empty string still draws its box (clearfix)");
+        TestReport.Check(html.Contains("&lt;&amp;&gt;</span>amp"), "generated boxes: the string is encoded text");
+        TestReport.Check(!html.Contains("Void") && !shown.ToString().Contains("Void"), "generated boxes: none on void elements (no content box there)");
+        string table = MarkupBlockRenderer.Render("", "<table><tr><td>c</td></tr></table>", false, sheet, new MarkupBlockRenderer.NextBlock(-1), null);
+        TestReport.Check(!table.Contains("Tab") && sheet.PseudoElementCss.Contains(":is(table"), "generated boxes: a table keeps its CSS ::before (a span child would be moved out of it) [" + table + "]");
+        string shownText = TextOf(shown.ToString());
+        TestReport.Check(!shownText.Contains("Secret") && shownText.Contains("xin") && shownText.Contains("<&>amp"),
+                         "generated boxes: shown text skips a hidden element's ::after [" + shownText + "]");
+        // outside hidden elements, the drawn text is exactly the shown text
+        string drawnVisible = TextOf(Regex.Replace(html, "<p[^>]*display:none[^>]*>.*?</p>", ""));
+        TestReport.Check(drawnVisible == shownText, $"generated boxes: drawn text = shown text [{drawnVisible}] vs [{shownText}]");
+        TestReport.Check(sheet.PseudoElementCss.Contains("[data-wa-gb~=") && sheet.PseudoElementCss.Contains("font-weight:bold;") && !string.Concat(sheet.PseudoElementCss.Split((char)10).Where(l => !l.Contains(":is(table"))).Contains("content:\""),
+                         "generated boxes: the page rules style the spans, no generated text in CSS");
     }
 
     private static string CrossBlockFixture => Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "word-mhtml", "css-crossblock-v1.mht");

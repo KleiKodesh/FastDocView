@@ -4358,3 +4358,33 @@ host asks (the app's details dialog), from the small property part only; first p
 - Check: `--properties [files]` (DocumentPropertiesTest): fields-v1 .docx / .doc / .rtf agree; both samples read in
   0.7 ms (.doc) / 3.0 ms (.docx); 50 fixed-seed test-data files, 0 crashes, slowest 59 ms. Unverified: .odt / Flat OPC
   values against Word's dialog; the .doc revision ("1") differs from the .docx save ("2") as Word stored it.
+
+### Web archive ::before / ::after drawn as real text (2026-11-26)
+
+- Gap: the search (and GetText) found ::before / ::after strings, but the page drew them as CSS generated content, which is
+  not DOM text: the app's highlighter (fastDocViewSearchHighlight.ts, marks the block HTML's text) could not mark them and a
+  step to such a match showed nothing marked.
+- Now the renderer (MarkupBlockRenderer.Redraw) draws each box as a span: `<span data-wa-gb="rule ids">string</span>` as the
+  element's first content, `<span data-wa-ga="...">` as its last (only where the element starts / ends in the block, never on
+  void elements). The page sheet styles the spans with the pseudo-element rules' declarations minus content
+  (`.word-document [data-wa-gb~="N"] { ... }`, same cascade order); ::first-letter / ::first-line stay pseudo-elements on
+  data-wa-pe. Quote keywords (open-quote...) stay CSS: an empty `<span data-wa-q="open-quote">` whose ::before draws the
+  quote, so quotes are still not searched text. The content winner is the cascade's (specificity, order, !important);
+  content:none / normal draws no box; content:"" draws an empty box (clearfix still clears).
+- The shown text (search, GetText) puts the same strings at the same places: ::after text before the element's end tag,
+  none for a hidden element's own ::after (was shown) and none on void elements; a hidden element still open at the block
+  end no longer hides its ancestors' ::after text. Drawn text = shown text outside hidden elements (harness check).
+- Copy: the spans are `user-select: none`; Chromium copies a page with real pseudo-elements without the generated text and
+  the page copies the same (checked live against Chromium on the same markup). ::first-letter takes the span's first
+  letter, as with a real ::before.
+- The document's own data-wa-* attributes are dropped (the reader's markup only).
+- table / thead / tbody / tfoot / tr / colgroup / select / optgroup / option keep CSS ::before / ::after (`:is(...)[data-wa-pe~="N"]::before`
+  with content): the HTML parser would move a span child out of them (or drop it). Their text is searched, not marked.
+- Checks: --fidelity GeneratedBoxes (quotes, cascade none, clearfix, encoding, void, hidden ::after, drawn = shown) and the
+  css-selectors expectations; app vitest fastDocViewSearchHighlight.test.ts; live vue-demo/playwright/generatedContentCheck.mjs
+  (marks + Enter steps on ::before text, styles, copy vs Chromium, ::first-letter / ::first-line, clearfix);
+  provisionalSearchCheck.mjs now checks the .current mark on the web archive too.
+- Still open (found on the way): text inside a display:none element is in the drawn HTML (hidden), so the highlighter marks
+  it while the search does not count it; a block with a hidden match before a shown one would number its marks off by one.
+  Also: a ::before rule's own display:none / visibility:hidden hides the span but its text is still searched; a winning
+  content value the checker rejects (counter(), attr()) lets a lower rule's string win (both were so before this change).
