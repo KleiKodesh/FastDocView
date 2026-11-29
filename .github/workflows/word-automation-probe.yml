@@ -5,7 +5,7 @@ name: Word automation probe (unactivated Office)
 on:
   workflow_dispatch:
   push:
-    branches: [ci/word-probe]
+    branches: [ci/word-probe]  # push to this branch to run without dispatch
 
 jobs:
   probe:

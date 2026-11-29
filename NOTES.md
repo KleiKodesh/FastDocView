@@ -4398,3 +4398,17 @@ host asks (the app's details dialog), from the small property part only; first p
   it while the search does not count it; a block with a hidden match before a shown one would number its marks off by one.
   Also: a ::before rule's own display:none / visibility:hidden hides the span but its text is still searched; a winning
   content value the checker rejects (counter(), attr()) lets a lower rule's string win (both were so before this change).
+
+## Word in GitHub Actions, unactivated (2026-11-29)
+
+Word automation runs on a GitHub Windows runner with Office installed by the Office Deployment Tool and
+never activated. Probe: `.github/workflows/word-automation-probe.yml` (run 46310183700). OSPP showed
+"No installed product keys detected", and every COM step passed: Word.Application start (1.9 s), Documents.Add,
+SaveAs2 .docx, ExportAsFixedFormat PDF, Documents.Open of a test-data .docx, SaveAs2 PDF and .doc, Close, Quit
+(each 0.1-0.8 s). The install (ProPlus2024Volume, Word only, PerpetualVL2024 channel) took 94 s.
+
+- Use it only for LONG Word runs (many fixtures, Word PDFs for comparisons); the install alone costs ~1.5 min.
+  Short Word probes stay on the local hidden Word.
+- Each runner is a fresh install, so every run is inside Office's first-use grace period; this was not
+  tested past that (not needed on CI).
+- Only COM automation was tested; running Word's own UI unactivated was not.
