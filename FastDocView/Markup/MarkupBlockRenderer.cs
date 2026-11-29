@@ -121,6 +121,8 @@ public static class MarkupBlockRenderer
         public int TagStart = -1, TagLength;      // its start tag in the output (deferred elements are redrawn there)
         public int EndAt = -1;                    // where its end tag starts in the output, when it ends in this block (its ::after box goes there)
         public bool IsVoid;                       // a void or self-closed element: no content, so no ::before / ::after box
+        /// <summary>Whether Edge draws the element's ::before / ::after (not on void elements, nor where it draws none: colgroup, select...).</summary>
+        public bool HasBoxes => !IsVoid && !WebArchiveStylesheet.NoGeneratedBoxElements.Contains(Name);
         public int Ordinal = -1;                  // its place among the block's drawn elements (Redraw's styles are keyed by it)
         public string Tag = "";                   // the checked start tag, without the sheet's style
         public WebArchiveStylesheet.ElementStyle Style;
@@ -188,7 +190,7 @@ public static class MarkupBlockRenderer
         // an element's ::after text is its last content: shown before its end tag (and not at all when the element is hidden), as Redraw draws its box
         void Close(Node node)
         {
-            if (node.Style.AfterText.Length > 0) AppendShown(System.Net.WebUtility.HtmlEncode(node.Style.AfterText));
+            if (node.HasBoxes && node.Style.AfterText.Length > 0) AppendShown(System.Net.WebUtility.HtmlEncode(node.Style.AfterText));
             if (node.IsOutput) { node.EndAt = html.Length; html.Append("</").Append(node.Name).Append('>'); AppendShown("</" + node.Name + ">"); }
             node.IsClosed = true;
             if (node.IsHidden) hiddenDepth--;
@@ -287,7 +289,7 @@ public static class MarkupBlockRenderer
                 if (node.Style.IsDeferred && finalStyles is null) (deferred ??= []).Add(node);
                 if (node.IsHidden) hiddenDepth++;
                 AppendShown(node.Tag);
-                if (!isReopened && isOpen && node.Style.BeforeText.Length > 0) AppendShown(System.Net.WebUtility.HtmlEncode(node.Style.BeforeText));
+                if (!isReopened && isOpen && node.HasBoxes && node.Style.BeforeText.Length > 0) AppendShown(System.Net.WebUtility.HtmlEncode(node.Style.BeforeText));
                 if (node.IsHidden && !isOpen) hiddenDepth--;
             }
             if (isOpen) nodes.Add(node);
@@ -303,7 +305,7 @@ public static class MarkupBlockRenderer
         }
         for (int k = nodes.Count - 1; k >= 2; k--)
         {
-            if (nodes[k].IsClosed && nodes[k].Style.AfterText.Length > 0) AppendShown(System.Net.WebUtility.HtmlEncode(nodes[k].Style.AfterText));
+            if (nodes[k].IsClosed && nodes[k].HasBoxes && nodes[k].Style.AfterText.Length > 0) AppendShown(System.Net.WebUtility.HtmlEncode(nodes[k].Style.AfterText));
             if (nodes[k].IsOutput)
             {
                 if (nodes[k].IsClosed) nodes[k].EndAt = html.Length;
@@ -351,11 +353,10 @@ public static class MarkupBlockRenderer
                 int end = tag.EndsWith("/>", StringComparison.Ordinal) ? tag.Length - 2 : tag.Length - 1;
                 tag = tag.Substring(0, end) + " data-wa-pe=\"" + ids + "\"" + tag.Substring(end);
             }
-            bool hasBoxes = !node.IsVoid && !WebArchiveStylesheet.NoSpanChildElements.Contains(node.Name);
-            if (!node.IsReopened && hasBoxes && style.BeforeContent is { } before) tag += GeneratedBox(WebArchiveStylesheet.BeforeBoxAttribute, style.StartPseudoIds, before);
+            if (!node.IsReopened && node.HasBoxes && style.BeforeContent is { } before) tag += GeneratedBox(node.Name, WebArchiveStylesheet.BeforeBoxAttribute, style.StartPseudoIds, before);
             edits.Add((node.TagStart, node.TagLength, tag));
-            if (hasBoxes && node.IsClosed && node.EndAt >= 0 && style.AfterContent is { } after)
-                edits.Add((node.EndAt, 0, GeneratedBox(WebArchiveStylesheet.AfterBoxAttribute, style.AfterPseudoIds, after)));
+            if (node.HasBoxes && node.IsClosed && node.EndAt >= 0 && style.AfterContent is { } after)
+                edits.Add((node.EndAt, 0, GeneratedBox(node.Name, WebArchiveStylesheet.AfterBoxAttribute, style.AfterPseudoIds, after)));
         }
         // last place first, so the places still to edit do not move (an ::after box sits after the tags of the element's children)
         edits.Sort((a, b) => b.At.CompareTo(a.At));
@@ -363,9 +364,24 @@ public static class MarkupBlockRenderer
         return usedUnknownEnds;
     }
 
-    /// <summary>The span drawing a ::before / ::after box: the pseudo-element rules' ids (the page sheet styles it by them) and the content's strings as text.</summary>
-    private static string GeneratedBox(string attribute, string ruleIds, string checkedContent)
-        => "<span " + attribute + "=\"" + ruleIds + "\">" + WebArchiveGeneratedContent.HtmlOf(checkedContent) + "</span>";
+    /// <summary>
+    /// The span drawing a ::before / ::after box: the pseudo-element rules' ids (the page sheet styles it by them) and the content's
+    /// strings as text. In a table part it sits in the anonymous boxes Edge draws it in (a cell in a row, a row and cell in a row
+    /// group, a row group, row and cell in a table), real elements here, since the HTML parser moves a span out of a table part.
+    /// </summary>
+    private static string GeneratedBox(string elementName, string attribute, string ruleIds, string checkedContent)
+    {
+        string span = "<span " + attribute + "=\"" + ruleIds + "\">" + WebArchiveGeneratedContent.HtmlOf(checkedContent) + "</span>";
+        if (!WebArchiveStylesheet.TableBoxElements.Contains(elementName)) return span;
+        string box = " " + WebArchiveStylesheet.AnonymousTableBoxAttribute + ">";
+        string cell = "<td" + box + span + "</td>";
+        return elementName switch
+        {
+            "tr" => cell,
+            "table" => "<tbody" + box + "<tr" + box + cell + "</tr></tbody>",
+            _ => "<tr" + box + cell + "</tr>",
+        };
+    }
 
     /// <summary>
     /// An element's later siblings and emptiness: from this block when both it and its parent's children end here, else from the

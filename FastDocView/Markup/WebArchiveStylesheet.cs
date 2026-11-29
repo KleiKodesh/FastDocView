@@ -111,10 +111,18 @@ public sealed class WebArchiveStylesheet
     internal const string QuoteAttribute = "data-wa-q";
 
     /// <summary>
-    /// Elements whose child a span cannot be (the HTML parser moves it out of a table / row group / row / colgroup, drops it in a
-    /// select / option): their ::before / ::after stay CSS pseudo-elements (their text is searched, not marked).
+    /// Table parts whose child a span cannot be (the HTML parser moves it out of a table / row group / row). Edge draws their
+    /// ::before / ::after inside anonymous table boxes (a cell; a row and cell in a row group; a row group, row and cell in a table -
+    /// checked with Edge's print), so the renderer draws the box's span inside real ones marked <see cref="AnonymousTableBoxAttribute"/>.
     /// </summary>
-    internal static readonly HashSet<string> NoSpanChildElements = new(StringComparer.Ordinal) { "table", "thead", "tbody", "tfoot", "tr", "colgroup", "select", "optgroup", "option" };
+    internal static readonly HashSet<string> TableBoxElements = new(StringComparer.Ordinal) { "table", "thead", "tbody", "tfoot", "tr" };
+    /// <summary>
+    /// Elements whose ::before / ::after Edge does not draw (a colgroup is not rendered; a drop-down select draws none for itself, its
+    /// groups or options - checked with Edge's print): no box and no searched text.
+    /// </summary>
+    internal static readonly HashSet<string> NoGeneratedBoxElements = new(StringComparer.Ordinal) { "colgroup", "select", "optgroup", "option" };
+    /// <summary>The attribute of the row groups / rows / cells the renderer adds around a table part's ::before / ::after span (Edge's anonymous table boxes: no border, padding or background).</summary>
+    internal const string AnonymousTableBoxAttribute = "data-wa-cell";
 
     /// <summary>
     /// The page rules for the pseudo-elements, in cascade order. ::first-letter / ::first-line stay pseudo-elements of the element
@@ -133,8 +141,6 @@ public sealed class WebArchiveStylesheet
             {
                 hasBoxes = true;
                 string declarations = string.Concat(rule.Declarations.Where(d => d.Property != "content").Select(d => d.ToCss()));
-                css.Append(".word-document :is(").Append(string.Join(", ", NoSpanChildElements)).Append(")[data-wa-pe~=\"").Append(order).Append("\"]::")
-                   .Append(PseudoElementName(rule.Selector.PseudoElement)).Append(" { ").Append(string.Concat(rule.Declarations.Select(d => d.ToCss()))).Append(" }\n");
                 if (declarations.Length == 0) continue;
                 string attribute = rule.Selector.PseudoElement == PseudoElement.Before ? BeforeBoxAttribute : AfterBoxAttribute;
                 css.Append(".word-document [").Append(attribute).Append("~=\"").Append(order).Append("\"] { ").Append(declarations).Append(" }\n");
@@ -146,6 +152,7 @@ public sealed class WebArchiveStylesheet
         if (!hasBoxes) return css.ToString();
         var head = new StringBuilder();
         head.Append(".word-document [").Append(BeforeBoxAttribute).Append("], .word-document [").Append(AfterBoxAttribute).Append("] { user-select: none; -webkit-user-select: none; }\n");
+        head.Append(".word-document [").Append(AnonymousTableBoxAttribute).Append("] { border: 0 !important; padding: 0 !important; background: none !important; vertical-align: baseline !important; }\n");
         foreach (string keyword in new[] { "open-quote", "close-quote", "no-open-quote", "no-close-quote" })
             head.Append(".word-document [").Append(QuoteAttribute).Append("=\"").Append(keyword).Append("\"]::before { content: ").Append(keyword).Append("; }\n");
         return head.Append(css).ToString();

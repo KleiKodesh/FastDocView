@@ -16,6 +16,9 @@ const css = [
   'p.letter::before { content:"Wide "; } p.letter::first-letter { font-size:200%; color:#00B050; }',
   'p.line::first-line { text-transform:uppercase; }',
   'div.clear::after { content:""; display:block; clear:both; }',
+  'tr.r::before { content:"Rowgen "; color:#7030A0; } table.t::after { content:"Tablegen"; }',
+  'colgroup::before { content:"Colgen"; } optgroup::before { content:"Groupgen"; }',
+  'div.sc { color:#00B0F0; }',
 ]
 const body = [
   '<p class=z>Paragraph one of the zebra test</p>',
@@ -25,6 +28,9 @@ const body = [
   '<p class=letter>first letter from the generated text</p>',
   '<p class=line>first line upper case</p>',
   '<div class=clear><span style="float:left">floated</span></div><p>after the clearfix</p>',
+  '<table class=t border=1><colgroup><col></colgroup><tr class=r><td>rowgen cell</td></tr></table>',
+  '<p>before group <optgroup label=g>grouped</optgroup></p>',
+  '<div class="sc"/>selfclosed text<p>inside the self-closed div</p>',
 ]
 const boundary = '----=_NextPart_01DB0000.00000005'
 const archive = path.resolve(folder, 'generated-content-live-v1.mht')
@@ -144,10 +150,40 @@ for (let i = 0; i < 3; i++) {
 }
 for (const e of seen) console.log(`  ${show(JSON.stringify(e))}`)
 check(seen.every(e => e.head === 'Zebra ' && e.inBefore && e.continued.join('') === 'Para'), 'the current mark is on the ::before text, continued into the paragraph')
-check(seen[0].paragraph.includes('one') && seen[1].paragraph.includes('two') && seen[2].paragraph.includes('one'), 'Enter steps match by match (one, two, back to one)')
+check(seen[0].paragraph !== seen[1].paragraph && seen[2].paragraph === seen[0].paragraph && seen[0].index !== seen[1].index, 'Enter steps match by match (one to the other and back; where it starts depends on the window)')
 check(seen.every(e => e.label === `${e.index + 1} / 2`), 'the label follows every step')
 const markCount = await page.evaluate(() => document.querySelectorAll('.word-document mark.search-match').length)
 check(markCount === 2, `two marks on the page = the count (${markCount})`)
+
+step('table parts: ::before / ::after drawn in anonymous cells, as Edge draws them; none on colgroup / optgroup; <div/> opens')
+const tableDrawn = await page.evaluate(() => {
+  const table = document.querySelector('.word-document table')
+  const cells = [...table.querySelectorAll('td[data-wa-cell]')]
+  const text = [...document.querySelectorAll('.word-document')].map(e => e.textContent).join(' ')
+  const self = [...document.querySelectorAll('.word-document')].flatMap(r => { const w = document.createTreeWalker(r, NodeFilter.SHOW_TEXT); const a = []; for (let n; (n = w.nextNode());) if (n.data.includes('selfclosed text')) a.push(n); return a })[0]
+  const inside = [...document.querySelectorAll('.word-document p')].find(p => p.textContent.includes('inside the self-closed'))
+  return { cells: cells.map(c => c.textContent), border: cells[0] && getComputedStyle(cells[0]).borderTopWidth, padding: cells[0] && getComputedStyle(cells[0]).paddingTop,
+           rowColor: cells[0] && getComputedStyle(cells[0].firstChild).color, colgen: text.includes('Colgen'), groupgen: text.includes('Groupgen'),
+           selfColor: self && getComputedStyle(self.parentElement).color, insideDiv: !!inside?.closest('div.sc') }
+})
+console.log(`  ${show(JSON.stringify(tableDrawn))}`)
+check(tableDrawn.cells.join('|') === 'Rowgen |Tablegen' && tableDrawn.border === '0px' && tableDrawn.padding === '0px' && tableDrawn.rowColor === 'rgb(112, 48, 160)',
+  'tr::before / table::after drawn as text in borderless anonymous cells, styled by their rules')
+check(!tableDrawn.colgen && !tableDrawn.groupgen, 'no colgroup / optgroup generated text (Edge draws none)')
+check(tableDrawn.selfColor === 'rgb(0, 176, 240)' && tableDrawn.insideDiv, '<div/> opens the div: its style reaches the text after it (Edge parses it so)')
+await page.click('.windowed-scroller-viewport')
+await page.keyboard.press('Control+f')
+await waitFor(() => !!document.querySelector('.search-bar input'))
+for (const [query, count] of [['rowgen', 2], ['tablegen', 1], ['colgen', 0], ['groupgen', 0]]) {
+  await page.fill('.search-bar input', query)
+  await page.waitForTimeout(800)
+  await waitFor(() => !window.__fastDocViewTest.state().search.isSearching, null, 30_000).catch(() => {})
+  await page.waitForTimeout(300)
+  const r = await page.evaluate(() => ({ count: window.__fastDocViewTest.state().search.matchCount, marks: document.querySelectorAll('.word-document mark.search-match').length,
+    inCell: document.querySelectorAll('.word-document td[data-wa-cell] mark.search-match').length }))
+  check(r.count === count && r.marks === count && (count === 0 || r.inCell === 1), `search "${query}": count ${r.count} = marks ${r.marks} (want ${count}; in an anonymous cell ${r.inCell})`)
+}
+await page.keyboard.press('Escape')
 
 check(errors.length === 0, `no console errors${errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''}`)
 await browser.close()

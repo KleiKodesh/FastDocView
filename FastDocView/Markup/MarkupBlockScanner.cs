@@ -449,9 +449,25 @@ public sealed class MarkupBlockScanner
         int start = i;
         while (i < tag.Length && (char.IsLetterOrDigit(tag[i]) || tag[i] == ':' || tag[i] == '-' || tag[i] == '_')) i++;
         string name = tag.Substring(start, i - start).ToLowerInvariant();
-        bool isSelfClosing = tag.Length >= 2 && tag[tag.Length - 2] == '/';
+        // the HTML parser ignores the slash of "<div/>" on an HTML element (Edge opens the div: its content follows); it closes only
+        // void, foreign (svg, math, their children) and namespaced Office elements (o:p, v:shape)
+        bool isSelfClosing = tag.Length >= 2 && tag[tag.Length - 2] == '/' && !OpenedDespiteSlash.Contains(name);
         return (name, isEnd, isSelfClosing);
     }
+
+    /// <summary>The non-void HTML elements: a "/>" on their start tag is ignored by the HTML parser (HTML Standard 13.2.6, the self-closing flag is only acknowledged on void and foreign elements).
+    /// Names SVG shares (a, font, script, style, title) are left out: the scanner does not track svg / math, and there "/>" closes them.</summary>
+    private static readonly HashSet<string> OpenedDespiteSlash = new(StringComparer.Ordinal)
+    {
+        "abbr", "acronym", "address", "article", "aside", "audio", "b", "bdi", "bdo", "big", "blink", "blockquote", "body", "button",
+        "canvas", "caption", "center", "cite", "code", "colgroup", "data", "datalist", "dd", "del", "details", "dfn", "dialog", "dir", "div",
+        "dl", "dt", "em", "fieldset", "figcaption", "figure", "footer", "form", "frameset", "h1", "h2", "h3", "h4", "h5", "h6", "head",
+        "header", "hgroup", "html", "i", "iframe", "ins", "kbd", "label", "legend", "li", "listing", "main", "map", "mark", "marquee", "menu",
+        "meter", "nav", "nobr", "noembed", "noframes", "noscript", "object", "ol", "optgroup", "option", "output", "p", "picture", "plaintext",
+        "pre", "progress", "q", "rb", "rp", "rt", "rtc", "ruby", "s", "samp", "search", "section", "select", "slot", "small", "span",
+        "strike", "strong", "sub", "summary", "sup", "table", "tbody", "td", "template", "textarea", "tfoot", "th", "thead", "time",
+        "tr", "tt", "u", "ul", "var", "video", "xmp",
+    };
 
     private void StartTag(string name, string tag, bool isSelfClosing)
     {

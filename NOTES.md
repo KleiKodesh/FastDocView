@@ -4378,8 +4378,18 @@ host asks (the app's details dialog), from the small property part only; first p
   the page copies the same (checked live against Chromium on the same markup). ::first-letter takes the span's first
   letter, as with a real ::before.
 - The document's own data-wa-* attributes are dropped (the reader's markup only).
-- table / thead / tbody / tfoot / tr / colgroup / select / optgroup / option keep CSS ::before / ::after (`:is(...)[data-wa-pe~="N"]::before`
-  with content): the HTML parser would move a span child out of them (or drop it). Their text is searched, not marked.
+- Table parts (2026-11-29): Edge's print (headless, same markup) draws ::before / ::after of table / thead / tbody / tfoot / tr
+  as anonymous table boxes (tr: a cell; row group: a row with a cell; table: its own row in body order, thead still on top,
+  tfoot still last), and draws none for colgroup or a drop-down select, its optgroups and options. The HTML parser moves a span
+  out of a table part, so the renderer draws the box span inside real row group / row / cell elements marked data-wa-cell
+  (page sheet: no border, padding, background; baseline) - same places as the shown text, so they are searched and marked.
+  colgroup / select / optgroup / option: no box and no shown text (MarkupBlockRenderer Node.HasBoxes). A listbox select
+  (size > 1) does draw some in Edge; the reader drops select / option tags anyway (their text drawn as plain text).
+- "<div/>" (2026-11-29): the HTML parser ignores the slash on a non-void HTML element, so Edge opens the div and the content
+  after it is its child. MarkupBlockScanner.ParseTag (index, renderer and search alike) honours "/>" only on void, foreign
+  (svg, math...) and namespaced (o:p, v:shape) names; unknown names and the names SVG shares (a, font, script, style, title:
+  svg / math are not tracked, and there "/>" closes them) keep closing (in HTML context Edge would open them).
+  Index format 21. Note: an unquoted value keeps the slash ("<div class=sc/>" is class "sc/" in Edge and here).
 - Checks: --fidelity GeneratedBoxes (quotes, cascade none, clearfix, encoding, void, hidden ::after, drawn = shown) and the
   css-selectors expectations; app vitest fastDocViewSearchHighlight.test.ts; live vue-demo/playwright/generatedContentCheck.mjs
   (marks + Enter steps on ::before text, styles, copy vs Chromium, ::first-letter / ::first-line, clearfix);

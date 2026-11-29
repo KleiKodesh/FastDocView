@@ -113,7 +113,9 @@ public static class WebArchiveSelectorsFidelityTest
             + "p.hide { display: none; } p.hide::after { content: \"Secret\"; }\n"
             + "p.amp::before { content: \"<&>\"; font-weight: bold; }\n"
             + "br::before { content: \"Void\"; }\n"
-            + "table::before { content: \"Tab\"; }\n");
+            + "table::before { content: \"Tab\"; } table::after { content: \"End\"; } tbody::before { content: \"Body\"; }\n"
+            + "tr::before { content: \"Row\"; color: red; } colgroup::before { content: \"Cols\"; } optgroup::before { content: \"Group\"; }\n"
+            + "div.sc { color: blue; }\n");
         var shown = new StringBuilder();
         string html = MarkupBlockRenderer.Render("", "<p><q class=\"a\">in</q></p><p class=\"b c\">none wins</p><div class=\"clear\">box</div>"
             + "<div><p class=\"hide\">gone</p>tail</div><p class=\"amp\">amp</p><p>a<br>b</p>", false, sheet, new MarkupBlockRenderer.NextBlock(-1), shown);
@@ -123,15 +125,28 @@ public static class WebArchiveSelectorsFidelityTest
         TestReport.Check(Regex.IsMatch(html, "box<span data-wa-ga=\"\\d+\"></span></div>"), "generated boxes: an empty string still draws its box (clearfix)");
         TestReport.Check(html.Contains("&lt;&amp;&gt;</span>amp"), "generated boxes: the string is encoded text");
         TestReport.Check(!html.Contains("Void") && !shown.ToString().Contains("Void"), "generated boxes: none on void elements (no content box there)");
-        string table = MarkupBlockRenderer.Render("", "<table><tr><td>c</td></tr></table>", false, sheet, new MarkupBlockRenderer.NextBlock(-1), null);
-        TestReport.Check(!table.Contains("Tab") && sheet.PseudoElementCss.Contains(":is(table"), "generated boxes: a table keeps its CSS ::before (a span child would be moved out of it) [" + table + "]");
+        // table parts: Edge draws the boxes in anonymous table boxes (real cells here); colgroup / optgroup: Edge draws none, so none is searched
+        var tableShown = new StringBuilder();
+        string table = MarkupBlockRenderer.Render("", "<table><colgroup><col></colgroup><tbody><tr><td>c</td></tr></tbody></table><optgroup label=\"g\">o</optgroup>",
+                                                  false, sheet, new MarkupBlockRenderer.NextBlock(-1), tableShown);
+        const string Cell = "<td data-wa-cell><span data-wa-g";
+        TestReport.Check(Regex.IsMatch(table, "^<table[^>]*><tbody data-wa-cell><tr data-wa-cell>" + Cell + "b=\"\\d+\">Tab</span></td></tr></tbody>")
+                         && Regex.IsMatch(table, "<tbody[^>]*><tr data-wa-cell>" + Cell + "b=\"\\d+\">Body</span></td></tr><tr[^>]*>" + Cell + "b=\"\\d+\">Row</span></td><td>c</td>")
+                         && Regex.IsMatch(table, "<tbody data-wa-cell><tr data-wa-cell>" + Cell + "a=\"\\d+\">End</span></td></tr></tbody></table>"),
+                         "generated boxes: table / row group / row boxes drawn in anonymous cells [" + table + "]");
+        TestReport.Check(!table.Contains("Cols") && !table.Contains("Group") && TextOf(table) == TextOf(tableShown.ToString()) && TextOf(table) == "TabBodyRowcEndo",
+                         $"generated boxes: no colgroup / optgroup box, drawn text = shown text [{TextOf(table)}] vs [{TextOf(tableShown.ToString())}]");
+        TestReport.Check(sheet.PseudoElementCss.Contains("[data-wa-cell] { border: 0 !important;") && !sheet.PseudoElementCss.Contains(":is("), "generated boxes: anonymous table boxes have no border / padding");
+        // "<div/>" opens the div (the HTML parser ignores the slash on a non-void HTML element): its style reaches the text after it
+        string selfClosed = MarkupBlockRenderer.Render("", "<div class=\"sc\"/>after<p>p2</p>", false, sheet, new MarkupBlockRenderer.NextBlock(-1), null);
+        TestReport.Check(Regex.IsMatch(selfClosed, "^<div[^>]*color:blue[^>]*>after<p>p2</p></div>$"), "self-closed div opens (as Edge parses it) [" + selfClosed + "]");
         string shownText = TextOf(shown.ToString());
         TestReport.Check(!shownText.Contains("Secret") && shownText.Contains("xin") && shownText.Contains("<&>amp"),
                          "generated boxes: shown text skips a hidden element's ::after [" + shownText + "]");
         // outside hidden elements, the drawn text is exactly the shown text
         string drawnVisible = TextOf(Regex.Replace(html, "<p[^>]*display:none[^>]*>.*?</p>", ""));
         TestReport.Check(drawnVisible == shownText, $"generated boxes: drawn text = shown text [{drawnVisible}] vs [{shownText}]");
-        TestReport.Check(sheet.PseudoElementCss.Contains("[data-wa-gb~=") && sheet.PseudoElementCss.Contains("font-weight:bold;") && !string.Concat(sheet.PseudoElementCss.Split((char)10).Where(l => !l.Contains(":is(table"))).Contains("content:\""),
+        TestReport.Check(sheet.PseudoElementCss.Contains("[data-wa-gb~=") && sheet.PseudoElementCss.Contains("font-weight:bold;") && !sheet.PseudoElementCss.Contains("content:\""),
                          "generated boxes: the page rules style the spans, no generated text in CSS");
     }
 
