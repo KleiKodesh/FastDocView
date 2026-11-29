@@ -59,7 +59,8 @@ internal sealed class DocxBodyBlockScanner
     private int _deletedContentDepth;           // open w:del / w:moveFrom elements: fields inside them are not shown, so not followed
 
     // complex fields (w:fldChar begin / separate / end) open at the current position: instruction bytes + whether separated
-    private readonly List<(MemoryStream instruction, bool isSeparated)> _openFields = new();
+    /// <summary>Open fields: code so far, separated, and the letter a separated one is stored with ('S', 'L' locked, 'D' dirty: WordFieldStack.Restore).</summary>
+    private readonly List<(MemoryStream instruction, bool isSeparated, char state)> _openFields = new();
     private readonly Dictionary<string, int> _openFieldStackLookup = new(StringComparer.Ordinal);
 
     /// <summary>Per block: index into <see cref="OpenFieldStacks"/> of the fields open where the block starts, -1 = none.</summary>
@@ -613,7 +614,7 @@ internal sealed class DocxBodyBlockScanner
         {
             // a w:fldSimple SEQ / AUTONUM / LISTNUM counts like a complex one (the renderer and the search count it)
             if (_deletedContentDepth > 0) return;
-            foreach ((_, bool isSeparated) in _openFields) if (!isSeparated) return;
+            foreach ((_, bool isSeparated, _) in _openFields) if (!isSeparated) return;
             var parsed = Fields.WordFieldInstruction.Parse(System.Net.WebUtility.HtmlDecode(AttributeValue(attributes, "w:instr=") ?? ""));
             if (Fields.WordFieldEvaluator.IsCounted(parsed.Name)) Fields.WordFieldEvaluator.Count(parsed, _fieldCounters);
             return;
@@ -623,10 +624,10 @@ internal sealed class DocxBodyBlockScanner
             if (_deletedContentDepth > 0) return;                // the renderer skips deleted runs: their field characters do not count
             switch (AttributeValue(attributes, "w:fldCharType="))
             {
-                case "begin": _openFields.Add((new MemoryStream(), false)); break;
+                case "begin": _openFields.Add((new MemoryStream(), false, FieldStateLetter(AttributeValue(attributes, "w:fldLock="), AttributeValue(attributes, "w:dirty=")))); break;
                 case "separate" when _openFields.Count > 0:
                     CountField(_openFields[_openFields.Count - 1].instruction);
-                    _openFields[_openFields.Count - 1] = (_openFields[_openFields.Count - 1].instruction, true);
+                    _openFields[_openFields.Count - 1] = (_openFields[_openFields.Count - 1].instruction, true, _openFields[_openFields.Count - 1].state);
                     break;
                 case "end" when _openFields.Count > 0:
                     if (!_openFields[_openFields.Count - 1].isSeparated) CountField(_openFields[_openFields.Count - 1].instruction);
@@ -719,15 +720,21 @@ internal sealed class DocxBodyBlockScanner
     /// <summary>XE / TA field codes and their blocks ("block U+0001 code"): an INDEX / TOA Word saved without a result is built from them.</summary>
     public List<string> IndexEntries { get; } = new();
 
+    /// <summary>The letter a separated field is stored with: 'L' locked (w:fldLock wins: Word keeps its result), 'D' dirty, else 'S'.</summary>
+    private static char FieldStateLetter(string? locked, string? dirty)
+        => IsOnValue(locked) ? 'L' : IsOnValue(dirty) ? 'D' : 'S';
+
+    private static bool IsOnValue(string? value) => value is "1" or "true" or "on";
+
     private int OpenFieldStackId()
     {
         if (_openFields.Count == 0 && _fieldCounters.IsEmpty) return -1;
         var stack = new StringBuilder();
         if (!_fieldCounters.IsEmpty) stack.Append(Fields.WordFieldStack.CountersEntryPrefix).Append(_fieldCounters.Serialize());
-        foreach ((MemoryStream instruction, bool isSeparated) in _openFields)
+        foreach ((MemoryStream instruction, bool isSeparated, char state) in _openFields)
         {
             if (stack.Length > 0) stack.Append('\u0001');
-            stack.Append(isSeparated ? 'S' : 'I')
+            stack.Append(isSeparated ? state : 'I')
                  .Append(System.Net.WebUtility.HtmlDecode(Encoding.UTF8.GetString(instruction.GetBuffer(), 0, (int)instruction.Length)));
         }
         string key = stack.ToString();

@@ -64,8 +64,8 @@ public sealed class WordFieldStack
     public void Clear() => _fields.Clear();
 
     /// <summary>
-    /// Restores the fields open where a block starts, as the index records them (outermost first; 'S' separated / 'I' in its
-    /// instruction, then the instruction).
+    /// Restores the fields open where a block starts, as the index records them (outermost first; 'I' in its instruction, separated 'S' / 'L'
+    /// locked / 'D' dirty, then the instruction).
     /// </summary>
     public void Restore(string? openFields)
     {
@@ -80,26 +80,32 @@ public sealed class WordFieldStack
                 if (Counters is not null) Counters = WordFieldSequenceCounters.Deserialize(open.Substring(1));
                 continue;
             }
-            var field = new Field();
+            // 'I' in its code; separated: 'S', 'L' locked, 'D' dirty
+            char state = open.Length > 0 ? open[0] : 'I';
+            var field = new Field { IsLocked = state == 'L', IsDirty = state == 'D' };
             if (open.Length > 0) field.Instruction.Append(open, 1, open.Length - 1);
             _fields.Add(field);
-            if (open.Length > 0 && open[0] == 'S') SeparateRestored(field);
+            if (state is 'S' or 'L' or 'D') SeparateRestored(field);
         }
     }
 
-    /// <summary>A restored separated field: its result mode as at its separator, without output (that was in an earlier block) and without counting.</summary>
+    /// <summary>
+    /// A restored separated field: its result mode decided as at its separator (<see cref="Finish"/>), without output (that was in
+    /// an earlier block) and without counting.
+    /// </summary>
     private void SeparateRestored(Field field)
     {
+        WordFieldSequenceCounters? counters = Counters;
+        Counters = null;                                       // a restored field was counted where it began
         field.IsSeparated = true;
+        Finish(field, hasResult: true);
+        Counters = counters;
+        // a counted field (SEQ) was computed at its separator from the counters there; here they are off, so decide as there
+        if (!field.IsLocked && !field.IsPrivateResult && !field.IsInsideInstruction && field.Parsed is { } parsed
+            && WordFieldEvaluator.IsCounted(parsed.Name) && WordFieldEvaluator.IsRecomputedAtPrint(parsed) && !parsed.Has("\\h"))
+            field.SuppressesResult = true;
         // its result began in an earlier block: a result that crosses a block holds at least that block's paragraph mark
         field.HasResultContent = true;
-        field.Parsed = WordFieldInstruction.Parse(field.Instruction.ToString());
-        field.IsInsideInstruction = IsInsideInstruction(_fields.Count - 1);
-        if (field.IsInsideInstruction) { field.SuppressesResult = field.Parsed.Name == WordFieldInstruction.NoTypeName; return; }
-        // as Finish decided at the separator: a placeholder / hidden field, or one drawn from its code, replaced its cached result
-        field.SuppressesResult = WordFieldEvaluator.DisplayOf(field.Parsed.Name) != WordFieldDisplay.Result
-                                 || WordFieldEvaluator.IsDrawnFromCode(field.Parsed.Name) && field.Parsed.Name != "SYMBOL";
-        field.LinkTag = LinkTagOf?.Invoke(field.Instruction.ToString());
     }
 
     public void Begin(bool isDirty = false, bool isLocked = false, WordFormFieldState? form = null)
@@ -249,8 +255,11 @@ public sealed class WordFieldStack
             return display == WordFieldDisplay.PagePlaceholder ? new(null, WordFieldEvaluator.PlaceholderHtml(instruction), false) : WordFieldOutput.None;
         }
         // Word keeps a locked field's result as it is (17.16.2 fldLock); otherwise a field with no result, one drawn from its
-        // code, or one marked dirty (Word recalculates it on open, 17.16.18 dirty) is computed where the document holds its source
-        bool compute = !field.IsLocked && (!hasResult || field.IsDirty || WordFieldEvaluator.IsDrawnFromCode(instruction.Name));
+        // code, one marked dirty (Word recalculates it on open, 17.16.18 dirty), or one Word's print recomputes even over a saved
+        // result (WordFieldEvaluator.IsRecomputedAtPrint) is computed where the document holds its source; a field that cannot be
+        // computed here keeps its saved result
+        bool compute = !field.IsLocked && (!hasResult || field.IsDirty || WordFieldEvaluator.IsDrawnFromCode(instruction.Name)
+                                           || WordFieldEvaluator.IsRecomputedAtPrint(instruction));
         if (!compute) return WordFieldOutput.None;
         WordFieldOutput computed = WordFieldEvaluator.Compute(instruction, Context, counted, field.Form);
         if (computed.IsEmpty)

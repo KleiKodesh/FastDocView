@@ -75,6 +75,8 @@ ignored-by-design set is printed with reasons); `--corpus ../test-data` checks t
 | USERNAME / USERINITIALS / USERADDRESS without an argument | docx, doc, rtf | Word's user settings, not the document's | won't do |
 | STYLEREF page-relative search and \l | docx, doc, rtf | Flow view has no page | planned (paged view) |
 | Lookups during the first open (REF to a bookmark not indexed yet, TOC, INDEX) | docx, doc, rtf | Show nothing until the index completes, instead of Word's "not found" | won't do (by design) |
+| Saved formatting of a recomputed field with \* MERGEFORMAT (Word prints the new text in the saved result's first run format) | docx, doc, rtf | The computed text takes the field's own run format | planned |
+| Fields Word's print recomputes only with "update fields before printing" on (IF over a saved result: its branch would lose links / pictures; =, DOCPROPERTY, TITLE, AUTHOR, NUMWORDS, FILENAME, CREATEDATE, QUOTE, MERGEFIELD, TOC ...) | docx, doc, rtf | Word's default keeps their saved result; so does the reader | won't do (Word's default) |
 | Fields | txt, mhtml | Format has none | n.a. |
 
 ## Links, bookmarks, TOC

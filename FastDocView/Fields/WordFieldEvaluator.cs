@@ -61,6 +61,24 @@ public static class WordFieldEvaluator
     public static bool IsDrawnFromCode(string fieldName) => fieldName is "EQ" or "MACROBUTTON" or "GOTOBUTTON" or "LISTNUM" or "AUTONUM" or "AUTONUMLGL"
         or "AUTONUMOUT" or "ADVANCE" or "FORMCHECKBOX" or "FORMDROPDOWN" or "SYMBOL";
 
+    /// <summary>
+    /// Fields Word's print (and PDF export) computes again although a result is saved, with "update fields before printing"
+    /// off (Word's default): REF and a bare "{ bookmark }", NOTEREF, STYLEREF, SEQ, DATE, TIME, PRINTDATE, SAVEDATE, IF; the page
+    /// fields and the fields drawn from their code too (handled apart). Word 16 PDF export of
+    /// test-data/word-fields/field-stale-result-v1 .rtf / .docx and Word's .doc of each (save-field-stale-result.ps1, 2026-11-30).
+    /// Kept as saved there: CREATEDATE, =, DOCPROPERTY, TITLE, AUTHOR, NUMWORDS, FILENAME, FILESIZE, MERGEFIELD, QUOTE, TOC,
+    /// DOCVARIABLE, USERNAME, INCLUDETEXT, HYPERLINK (with the option on Word recomputes most of them too - not followed).
+    /// IF is left out: its computed value is the plain branch text, and a saved IF result may hold links, pictures, nested fields
+    /// or paragraphs that would be lost (Word shows it updated on open already, so a saved IF is rarely stale).
+    /// </summary>
+    public static bool IsRecomputedAtPrint(WordFieldInstruction instruction) => instruction.Name switch
+    {
+        "REF" or "NOTEREF" or "STYLEREF" or "SEQ" or "DATE" or "TIME" or "PRINTDATE" or "SAVEDATE" => true,
+        WordFieldInstruction.NoTypeName => false,
+        // { bookmark } is REF bookmark (17.16.5.47)
+        string name => instruction.Arguments.Count == 0 && !IsFieldKeyword(name),
+    };
+
     /// <summary>Fields counted wherever they are (SEQ, AUTONUM*, LISTNUM): the counters advance even when the result is cached.</summary>
     public static bool IsCounted(string fieldName) => fieldName is "SEQ" or "AUTONUM" or "AUTONUMLGL" or "AUTONUMOUT" or "LISTNUM";
 
@@ -181,7 +199,15 @@ public static class WordFieldEvaluator
             case "MERGESEQ": case "MERGEREC": return null;
             case "DATE": return new WordFieldValue(Date: context.Now ?? DateTime.Now, DefaultDatePicture: WordPicture(context.Culture.DateTimeFormat.ShortDatePattern));
             case "TIME": return new WordFieldValue(Date: context.Now ?? DateTime.Now, DefaultDatePicture: WordPicture(context.Culture.DateTimeFormat.ShortTimePattern));
-            case "CREATEDATE": case "SAVEDATE": case "PRINTDATE":
+            case "PRINTDATE":
+            {
+                // Word's print records the print time first, so a printed PRINTDATE shows it, to the minute (Word 16 PDF export of
+                // field-stale-result-v1: "11/30/2026 12:28:00 AM" - save-field-stale-result.ps1)
+                DateTime now = context.Now ?? DateTime.Now;
+                return new WordFieldValue(Date: new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, now.Kind),
+                                          DefaultDatePicture: WordPicture(context.Culture.DateTimeFormat.ShortDatePattern + " " + context.Culture.DateTimeFormat.LongTimePattern));
+            }
+            case "CREATEDATE": case "SAVEDATE":
                 // Word 16 default: the short date and the long time (CREATEDATE → 04/11/2026 10:21:00 on a Hebrew system)
                 return context.DocumentDate?.Invoke(name) is { } date
                     ? new WordFieldValue(Date: date, DefaultDatePicture: WordPicture(context.Culture.DateTimeFormat.ShortDatePattern + " " + context.Culture.DateTimeFormat.LongTimePattern))

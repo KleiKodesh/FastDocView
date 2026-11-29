@@ -4323,7 +4323,7 @@ profile corners (as on rectangles).
   field, an empty or missing result alike: REF (with / without \* MERGEFORMAT, \h, \* Upper, a bare bookmark name),
   PAGEREF, NOTEREF, STYLEREF, SEQ (counted), REF to a missing bookmark = Word's "reference source not found" error.
   Locked fields print nothing. Same in .rtf, .docx and .doc. (Word's PDF export also recomputes a non-empty unlocked
-  result: case Q "OLD" prints BOOKTEXT; a saved result that is not empty still shows as saved here, as before.)
+  result: case Q "OLD" prints BOOKTEXT - followed since 2026-11-30, next section.)
   Word's RTF import drops the bookmark around a note reference, so NOTEREF there prints "bookmark not defined" (not checked).
 - WordFieldStack: a separated field whose result had no content by its end (`Field.HasResultContent`, set by Route when a
   reader routes content - text, a tab, a picture / br as ""; a null Route() after an end is not content; a field restored
@@ -4336,6 +4336,38 @@ profile corners (as on rectangles).
   (sw/source/filter/ww8/ww8par5.cxx:2155, :2215) that Writer computes.
 - Check: DocumentTextTest.CheckFieldEmptyResult (--search): the four files, every case, GetText = rendered text, search counts.
 - Content = text, tabs, line breaks and note marks in every reader (renderers and searches alike); a saved result that holds only a picture, an equation or a paragraph mark counts as empty in .docx / .rtf and is computed (.doc routes its paragraph mark as content). Not checked against Word.
+
+### Stale saved field results print computed (2026-11-30)
+
+Product rule: show what Word PRINTS. Word's print / PDF export computes some unlocked fields again over a saved result.
+- Probe: test-data/word-fields/field-stale-result-v1 (.rtf / .docx from scripts/make-field-stale-result-fixture.py, every saved
+  result "OLD" + letter; save-field-stale-result.ps1: hidden Word 16, Word's .doc of each saved first, PDFs with Options.
+  UpdateFieldsAtPrint off - Word's default - and on (*.print-update.pdf); the option is restored after the run).
+  Ran once on the dev PC's hidden Word (2026-11-30); from now on Word runs only in GitHub Actions: rerun it there
+  (base: .github/workflows/word-automation-probe.yml), never locally.
+- Option off (what the reader follows), same in .rtf, .docx and both .doc: printed computed - REF (plain, \* MERGEFORMAT,
+  missing bookmark = "reference source not found"), PAGEREF, NOTEREF, STYLEREF, SEQ (and \c), DATE, TIME, PRINTDATE (the print
+  time, to the minute: Word records the print first), SAVEDATE, IF, NUMPAGES / SECTION, AUTONUM / LISTNUM. A locked REF keeps
+  "OLDC". Printed as saved: CREATEDATE, =, DOCPROPERTY, TITLE, AUTHOR, NUMWORDS, FILENAME, FILESIZE, MERGEFIELD, QUOTE, TOC,
+  DOCVARIABLE, USERNAME, INCLUDETEXT, HYPERLINK.
+- Option on: also =, DOCPROPERTY, TITLE, AUTHOR, NUMWORDS, FILENAME, FILESIZE, MERGEFIELD, QUOTE, USERNAME, DOCVARIABLE (empty),
+  CREATEDATE and TOC (rebuilt) print computed; INCLUDETEXT / HYPERLINK still saved. Not followed (not Word's default).
+- Word on open (Range.Text before any print): DATE, TIME, SAVEDATE and IF already hold the new value in .rtf and .docx.
+- \* MERGEFORMAT: the new text prints in the saved result's format (bold red "OLDi" -> bold red BOOKTEXT); without it in the
+  field's own format (case j plain). The reader writes the computed text in the field's own run format either way (UNSUPPORTED).
+- Code: WordFieldEvaluator.IsRecomputedAtPrint (the list above minus IF, plus a bare "{ bookmark }"; IF is left out: its value is
+  the plain branch text, a saved IF result may hold links / pictures / nested fields / paragraphs, and Word updates IF on open); WordFieldStack.Finish computes those
+  at the separator like a dirty field: a non-empty computed value replaces the saved result, None (source not in the document,
+  or a lookup the first-open index cannot answer yet - UsedIncompleteIndex, the block is provisional and drawn again) keeps it.
+  One place for every format, so GetText, search and the renderer agree.
+- Block starts inside a result: .doc and .rtf replay the separator with the real lock state; the .docx open-field stacks now
+  store a separated field as 'S' / 'L' locked / 'D' dirty (DocxBodyBlockScanner, index format 25), and WordFieldStack.Restore
+  decides through the same Finish (counters off; a restored unlocked SEQ hides its result as at its separator), so a recomputed result that crosses blocks stays hidden in later blocks.
+- Check: DocumentTextTest.CheckFieldStaleResult (--search): the four files, every kept / computed case, DATE / TIME / PRINTDATE
+  computed, GetText = rendered text, search counts (no stale "OLDA" found). CheckFieldEmptyResult case Q now BOOKTEXT.
+- Known limit: a lookup answered differently at the separator and at a later block start (first-open index) can show a
+  result half saved / half computed until the provisional blocks are drawn again.
+- Not covered: .docx / .rtf without document properties keep a SAVEDATE's saved text (Word prints its own save time).
 
 ## Document properties (2026-11-26)
 

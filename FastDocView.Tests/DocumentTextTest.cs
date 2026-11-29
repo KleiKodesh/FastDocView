@@ -51,6 +51,7 @@ public static class DocumentTextTest
         CheckWhileIndexing();
         CheckNoteInFieldKeyword(root);
         CheckFieldEmptyResult(root);
+        CheckFieldStaleResult(root);
         CheckFieldLeadingSwitch(root);
         CheckEquationSearchText(root);
         CheckRubyBaseBracket(root);
@@ -154,8 +155,8 @@ public static class DocumentTextTest
         {
             ['A'] = "BOOKTEXT", ['B'] = "BOOKTEXT", ['C'] = "BOOKTEXT", ['D'] = "BOOKTEXT", ['E'] = "", ['F'] = "", ['G'] = notFound, ['H'] = notFound,
             ['I'] = "BOOKTEXT", ['J'] = "BOOKTEXT", ['K'] = "#", ['L'] = "1", ['M'] = "Banner text", ['N'] = "1", ['O'] = "2", ['P'] = "BOOKTEXT",
-            // a saved result that is not empty stays (Word shows it on screen; its PDF export recomputes every unlocked field)
-            ['Q'] = "OLD", ['R'] = "",
+            // a stale saved result prints computed (CheckFieldStaleResult)
+            ['Q'] = "BOOKTEXT", ['R'] = "",
         };
         foreach (string file in new[] { "field-empty-result-v1.rtf", "field-empty-result-v1.docx", "field-empty-result-v1.from-rtf.doc", "field-empty-result-v1.from-docx.doc" })
         {
@@ -177,6 +178,55 @@ public static class DocumentTextTest
             }
             int bookText = SumCounts(from => document.Search("BOOKTEXT", WordDocumentSearchOptions.Default, from, 1000));
             TestReport.Check(bookText == 1 + shown.Count(pair => pair.Value == "BOOKTEXT"), $"{file}: the search counts every computed BOOKTEXT ({bookText})");
+        }
+    }
+
+    /// <summary>
+    /// test-data/word-fields/field-stale-result-v1 (hand-written .rtf and .docx, Word's own .doc of each;
+    /// scripts/make-field-stale-result-fixture.py, save-field-stale-result.ps1): unlocked fields whose saved result is stale
+    /// ("OLD" + letter). Word 16's PDF export (update fields before printing off, the default) prints REF, NOTEREF, STYLEREF, SEQ,
+    /// DATE, TIME, PRINTDATE, IF computed (IF kept here: see IsRecomputedAtPrint) and keeps the saved result of CREATEDATE, =, DOCPROPERTY, TITLE, AUTHOR, NUMWORDS,
+    /// FILENAME, MERGEFIELD, QUOTE, TOC, DOCVARIABLE, USERNAME, INCLUDETEXT, HYPERLINK, FILESIZE; a locked REF keeps its result.
+    /// GetText, the rendered text and the search agree.
+    /// </summary>
+    private static void CheckFieldStaleResult(string root)
+    {
+        const string notFound = FastDocView.Fields.WordFieldEvaluator.ReferenceNotFound;
+        var shown = new Dictionary<char, string>
+        {
+            ['A'] = "BOOKTEXT", ['B'] = "BOOKTEXT", ['C'] = "OLDC", ['D'] = notFound, ['E'] = "#", ['F'] = "1", ['G'] = "Banner text", ['H'] = "1",
+            ['g'] = "1", ['i'] = "BOOKTEXT", ['j'] = "BOOKTEXT",
+        };
+        foreach (char kept in "LOPQRSTUVWXYZaf") shown[kept] = "OLD" + kept;
+        foreach (string file in new[] { "field-stale-result-v1.rtf", "field-stale-result-v1.docx", "field-stale-result-v1.from-rtf.doc", "field-stale-result-v1.from-docx.doc" })
+        {
+            // IF keeps its saved result; Word updated it on open, so its own .doc saves already hold "YES"
+            shown['N'] = file.EndsWith(".doc", StringComparison.Ordinal) ? "YES" : "OLDN";
+            string path = Path.Combine(root, "test-data", "word-fields", file);
+            string[] body = WordDocumentText.GetText(path).Split('\n');
+            using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path);
+            List<string> rendered = document.RenderBlocks(0, document.BlockCount).Select(block => System.Net.WebUtility.HtmlDecode(Regex.Replace(block.Html, "<[^>]+>", ""))).ToList();
+            string? Line(IEnumerable<string> lines, char letter) => lines.FirstOrDefault(line => line.StartsWith($"case {letter}:", StringComparison.Ordinal));
+            foreach (KeyValuePair<char, string> pair in shown)
+            {
+                // NOTEREF: Word's RTF import loses the bookmark around the RTF note reference (Word prints an error there)
+                if (pair.Key == 'F' && file.Contains("rtf")) continue;
+                string want = $"case {pair.Key}: {pair.Value} tail{pair.Key}";
+                string wantText = pair.Value == "#" ? $"case {pair.Key}:  tail{pair.Key}" : want;    // a page placeholder: no text
+                string? gotText = Line(body, pair.Key), gotRender = Line(rendered, pair.Key);
+                TestReport.Check(gotText == wantText && gotRender == want, $"{file} case {pair.Key}: \"{Ascii(want)}\" (text \"{Ascii(gotText ?? "-")}\", shown \"{Ascii(gotRender ?? "-")}\")");
+            }
+            // DATE, TIME, PRINTDATE print the time of printing: computed, never the saved text
+            foreach (char letter in "IJK")
+            {
+                string? gotText = Line(body, letter), gotRender = Line(rendered, letter);
+                TestReport.Check(gotText is { } t && !t.Contains("OLD") && t.Length > $"case {letter}:  tail{letter}".Length && gotRender == gotText,
+                    $"{file} case {letter}: printed computed, not the saved text (text \"{Ascii(gotText ?? "-")}\", shown \"{Ascii(gotRender ?? "-")}\")");
+            }
+            int bookText = SumCounts(from => document.Search("BOOKTEXT", WordDocumentSearchOptions.Default, from, 1000));
+            TestReport.Check(bookText == 1 + shown.Count(pair => pair.Value == "BOOKTEXT"), $"{file}: the search counts every computed BOOKTEXT ({bookText})");
+            int old = SumCounts(from => document.Search("OLDA", WordDocumentSearchOptions.Default, from, 1000));
+            TestReport.Check(old == 0, $"{file}: the stale saved text of a recomputed field is not found ({old})");
         }
     }
 
