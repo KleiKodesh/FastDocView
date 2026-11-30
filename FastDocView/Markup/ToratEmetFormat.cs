@@ -381,14 +381,14 @@ public static class ToratEmetFormat
         if (label.Trim().Length == 0 || !merged.StartsWith(label, StringComparison.Ordinal))
         {
             string plain = RenderInline(openTags, merged, rules);
-            return "<div class=\"text-line\">" + (IsVisiblyEmpty(plain) ? "<br>" : plain) + "</div>";
+            return IsVisiblyEmpty(plain) ? HiddenLine : "<div class=\"text-line\">" + TrimEdgeBreaks(plain) + "</div>";
         }
         string rest = merged.Substring(label.Length);
         bool hasSpace = rest.Length > 0 && rest[0] == ' ';
         if (hasSpace) rest = rest.Substring(1);
         string text = RenderInline(openTags, rest, rules);
         // the verse label as the book view draws its labels (user's choice 2026-11-30): small, semi-bold, faded - not the program's blue frame
-        return "<div class=\"text-line\"><span class=\"te-label\">" + RenderInline("", label, rules) + "</span>" + (hasSpace ? " " : "") + text + "</div>";
+        return "<div class=\"text-line\"><span class=\"te-label\">" + RenderInline("", label, rules) + "</span>" + (hasSpace ? " " : "") + TrimEdgeBreaks(text) + "</div>";
     }
 
     private static bool IsVisiblyEmpty(string html)
