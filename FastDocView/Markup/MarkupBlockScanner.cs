@@ -279,7 +279,7 @@ public sealed class MarkupBlockScanner
                 return;
 
             case State.BangDash:
-                if (unit == '-') { _state = State.Comment; _commentLength = 0; _commentDashes = 0; _tagBytes.Clear(); return; }
+                if (unit == '-') { _state = State.Comment; _commentLength = 0; _commentDashes = 2; _tagBytes.Clear(); return; }   // "<!-->" and "<!--->" are empty comments (HTML), so the dash count starts at 2
                 AppendRaw(_tagBytes, first, second);
                 _state = State.Bogus; _commentLength = 0;
                 if (unit == '>') CompleteBogus();

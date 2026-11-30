@@ -388,7 +388,7 @@ public sealed class ToratEmetDisplayRules
             if (close < 0) break;
             string inner = text.Substring(open + prefix.Length, close - open - prefix.Length).Replace("''", "\"");
             // a book-chapter-verse reference is a link to that verse in that book (as the program's pages link it); other text keeps its markers' replacement only
-            string? link = ToratEmetReference.LinkOf(inner);
+            string? link = ToratEmetReference.LinkOf(inner) ?? ToratEmetReference.LinkOf(ApplyPasses(inner));   // junk a replacement rule removes ("ו-ז ??x" -> a comment) does not make it a non-reference
             result.Append(text, done, open - done);
             if (link is not null) result.Append("<a href=\"").Append(link).Append("\">");
             result.Append(newPrefix).Append(inner).Append(newSuffix);
@@ -413,7 +413,11 @@ public sealed class ToratEmetDisplayRules
     /// <summary>The replacement passes on text without a line mark (heading text for the contents).</summary>
     public string ApplyText(string text)
     {
-        text = ApplyLinks(text);
+        return ApplyPasses(ApplyLinks(ToratEmetReference.ApplyExportMarkers(text)));
+    }
+
+    private string ApplyPasses(string text)
+    {
         foreach ((string From, string To)[] pass in _passes)
             foreach ((string from, string to) in pass)
                 if (text.IndexOf(from, StringComparison.Ordinal) >= 0) text = text.Replace(from, to);

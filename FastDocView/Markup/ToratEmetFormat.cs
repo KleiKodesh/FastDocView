@@ -529,7 +529,7 @@ public static class ToratEmetFormat
         char d = i + 1 < text.Length ? text[i + 1] : ' ';
         if (d == '!' && string.CompareOrdinal(text, i, "<!--", 0, 4) == 0)
         {
-            int close = text.IndexOf("-->", i + 4, Math.Min(text.Length - i - 4, MarkupBlockScanner.MaximumCommentBytes + 3), StringComparison.Ordinal);
+            int close = text.IndexOf("-->", i + 2, Math.Min(text.Length - i - 2, MarkupBlockScanner.MaximumCommentBytes + 5), StringComparison.Ordinal);
             if (close < 0 && text.Length - i - 4 > MarkupBlockScanner.MaximumCommentBytes) return -1;
             return close < 0 ? text.Length : close + 3;
         }
@@ -557,7 +557,7 @@ public static class ToratEmetFormat
             char d = i + 1 < text.Length ? text[i + 1] : '\0';
             if (d == '!' && string.CompareOrdinal(text, i, "<!--", 0, 4) == 0)
             {
-                int close = text.IndexOf("-->", i + 4, Math.Min(text.Length - i - 4, MarkupBlockScanner.MaximumCommentBytes + 3), StringComparison.Ordinal);
+                int close = text.IndexOf("-->", i + 2, Math.Min(text.Length - i - 2, MarkupBlockScanner.MaximumCommentBytes + 5), StringComparison.Ordinal);
                 if (close < 0 && text.Length - i - 4 > MarkupBlockScanner.MaximumCommentBytes) { html.Append("&lt;"); i++; continue; }
                 i = close < 0 ? text.Length : close + 3;
                 continue;
@@ -616,6 +616,7 @@ public static class ToratEmetFormat
     private static string? LinkTarget(string tag)
     {
         int at = tag.IndexOf("href=\"" + ToratEmetReference.LinkPrefix, StringComparison.Ordinal);
+        if (at < 0) at = tag.IndexOf("href=\"" + ToratEmetReference.IdLinkPrefix, StringComparison.Ordinal);
         if (at < 0) return null;
         int start = at + 6, end = tag.IndexOf('"', start);
         return end < 0 ? null : tag.Substring(start, end - start);
@@ -710,7 +711,7 @@ public static class ToratEmetFormat
             char d = i + 1 < text.Length ? text[i + 1] : '\0';
             if (d == '!' && string.CompareOrdinal(text, i, "<!--", 0, 4) == 0)
             {
-                int close = text.IndexOf("-->", i + 4, Math.Min(text.Length - i - 4, MarkupBlockScanner.MaximumCommentBytes + 3), StringComparison.Ordinal);
+                int close = text.IndexOf("-->", i + 2, Math.Min(text.Length - i - 2, MarkupBlockScanner.MaximumCommentBytes + 5), StringComparison.Ordinal);
                 if (close < 0 && text.Length - i - 4 > MarkupBlockScanner.MaximumCommentBytes) { i++; continue; }
                 i = close < 0 ? text.Length : close + 3;
                 continue;
