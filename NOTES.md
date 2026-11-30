@@ -4567,3 +4567,16 @@ segments, saved page breaks as approximate anchors; footnote fixpoint per page; 
 continuous column sections; no HarfBuzz. Research behind it is in the same folder (LibreOffice
 source citations, Paged.js source/issues, Chromium experiments). Open: approval of a
 whole-document background pass (it departs from "windowed, always"), Q1-Q18.
+
+## Index: mc:Fallback after mc:Choice not followed (2026-11-30)
+
+Word saves a text box twice: the mc:Choice drawing (wps) and an mc:Fallback VML copy with the same paragraphs. The
+renderer and the search show the Choice (DocxBlockHtmlRenderer.ChosenAlternative; DocxSearchTextScanner skips the
+Fallback), but DocxBodyBlockScanner followed both, so SEQ counters, note numbers and bookmarks counted the copy too:
+LibreOffice's tdf146984_anchorInShape.docx (captions saved as 1 1 2 2 3 3) rendered "Figure 5" in a window started at
+the third box while the search and GetText read "Figure 3". The scanner now skips fields, note references and bookmarks
+in an mc:Fallback that follows an mc:Choice (a Fallback without a Choice is still read). Index format 27. The quick
+search's note scan defers to the index scanner for a block with notes and a Fallback. Check:
+WordFieldsFidelityTest.DocxCountersSkipFallback (fails before: windows 2 1 5). LibreOffice also takes the Choice when
+it supports it (oox MCE handling: from memory, not re-checked here).
+

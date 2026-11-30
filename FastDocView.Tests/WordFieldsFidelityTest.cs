@@ -24,6 +24,31 @@ public static class WordFieldsFidelityTest
         DocxListContexts();
         DocxListLookupsAcrossSpans();
         DocxTableOfContentsFarHeading();
+        DocxCountersSkipFallback();
+    }
+
+    /// <summary>
+    /// A text box Word saves twice (mc:Choice drawing + mc:Fallback VML copy) holds each SEQ caption twice; Word shows the
+    /// Choice, so the captions count 1, 2, 3. The index's counters skip the Fallback copy, so a window starting at any block
+    /// renders what the search reads (LibreOffice tdf146984_anchorInShape.docx, saved results 1 1 2 2 3 3).
+    /// </summary>
+    private static void DocxCountersSkipFallback()
+    {
+        string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data",
+                                                    "libreoffice", "sw", "qa", "extras", "ooxmlexport", "data", "tdf146984_anchorInShape.docx"));
+        if (!File.Exists(path)) { TestReport.Check(false, "tdf146984_anchorInShape.docx present"); return; }
+        var policy = new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-fallback-seq") };
+        using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, policy);
+        var shown = new List<string>();
+        for (int block = 0; block < document.BlockCount; block++)       // one window per block: counters restored from the index
+            foreach (var rendered in document.RenderBlocks(block, 1))
+                foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
+                             System.Text.RegularExpressions.Regex.Replace(rendered.Html, "<[^>]*>", ""), @"Figure (\d+)"))
+                    shown.Add(match.Groups[1].Value);
+        string text = WordDocumentText.GetText(document);
+        var read = System.Text.RegularExpressions.Regex.Matches(text, @"Figure (\d+)").Select(match => match.Groups[1].Value).ToList();
+        TestReport.Check(string.Join(" ", shown.OrderBy(n => n)) == "1 2 3" && string.Join(" ", read) == "1 2 3",
+                         $"tdf146984: SEQ captions in a text box with a Fallback copy count 1 2 3 in windows and GetText (windows [{string.Join(" ", shown)}], text [{string.Join(" ", read)}])");
     }
 
     private static readonly WordFieldContext English = new() { Culture = CultureInfo.GetCultureInfo("en-US"), Now = new DateTime(2024, 3, 5, 14, 7, 9) };

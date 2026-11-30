@@ -52,7 +52,7 @@ internal sealed class DocxQuickNoteScan
         if (bytes.IndexOf("<!"u8) >= 0 || bytes.IndexOf("<?"u8) >= 0) { Undecidable ??= "comment, CDATA or PI in a block with notes or sections"; return; }
         // a note in a field's saved result Word replaces is not numbered or listed (DocxBodyBlockScanner.IsInReplacedResult):
         // that needs the fields, which this read does not follow - the index scanner's references answer (WordDocumentQuickSearch)
-        if (hasNotes && (bytes.IndexOf("w:fldChar"u8) >= 0 || bytes.IndexOf("w:fldSimple"u8) >= 0)) HasNotesNearFields = true;
+        if (hasNotes && (bytes.IndexOf(":Fallback"u8) >= 0 || bytes.IndexOf("w:fldChar"u8) >= 0 || bytes.IndexOf("w:fldSimple"u8) >= 0)) HasNotesNearFields = true;
         int depth = 0, openTables = 0, openParagraphProperties = -1;
         int position = 0;
         while (true)
