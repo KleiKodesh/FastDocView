@@ -1,0 +1,9 @@
+// deterministic synthetic paragraphs
+let seed=12345;const rnd=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff};
+const EN='the of and to in is that for it as was with be by on not he this are or his from at which but have an they you were her she there would their we him been has when who will more no if out so said what up its about into than them can only other new some could time these two may then do first any my now such like our over man me even most made after also did many before must through back years where much your way well down should because each just those people how too little state good very make world still own see men work long get here between both life being under never day same another know while last might us great old year off come since against go came right used take three'.split(' ');
+const HE='בראשית ברא אלהים את השמים ואת הארץ והארץ היתה תהו ובהו וחשך על פני תהום ורוח מרחפת המים ויאמר יהי אור ויהי וירא כי טוב ויבדל בין ובין החשך ויקרא לאור יום ולחשך קרא לילה ערב בקר אחד רקיע בתוך מבדיל מים למים ויעש אשר מתחת מעל כן שני יקוו אל מקום ותראה היבשה ספר משפט הלכה דין תורה שולחן ערוך משנה גמרא פרק סעיף מסכת'.split(' ');
+const NIK='בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת הָאָרֶץ וְהָאָרֶץ הָיְתָה תֹהוּ וָבֹהוּ וְחֹשֶׁךְ עַל פְּנֵי תְהוֹם וְרוּחַ מְרַחֶפֶת'.split(' ');
+function para(kind,words){const a=[];for(let i=0;i<words;i++){let L=kind==='en'?EN:kind==='nik'?NIK:HE;if(kind==='mix'&&rnd()<0.15)L=EN;a.push(L[Math.floor(rnd()*L.length)])}return a.join(' ')}
+function doc(n,kind='mix'){const out=[];for(let i=0;i<n;i++){const k=kind==='alt'?(i%2?'en':'he'):kind;const w=30+Math.floor(rnd()*120);out.push({k,t:para(k==='mix'?'mix':k,w)})}return out}
+function html(blocks){return blocks.map((b,i)=>`<p data-i="${i}" dir="${b.k==='en'?'ltr':'rtl'}">${b.t}</p>`).join('')}
+module.exports={doc,html,para};

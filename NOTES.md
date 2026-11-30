@@ -4558,3 +4558,12 @@ whole part prescanned) now answers both as the finished index does: the prescan 
 own `BlockListLabelIds` / `ListLabels` (the index's labels). Still the full way: note marks (NOTEREF), STYLEREF.
 Local check: `--quick-search` over word-fields, word-lists, word-notes, libreoffice (1,710 files): 0 differences.
 
+## Paged view: research and design (2026-11-30, not implemented)
+
+[docs/paged-view/PAGED-VIEW-DESIGN.md](docs/paged-view/PAGED-VIEW-DESIGN.md): reject Paged.js and
+take specific ideas (and ideas from `pagedjs/fragmentainers`); our own Chromium multicol measurer
+(1.0-1.6 ms/page measured); pages shown by clipping, not DOM splitting; forced page starts as exact
+segments, saved page breaks as approximate anchors; footnote fixpoint per page; nested multicol for
+continuous column sections; no HarfBuzz. Research behind it is in the same folder (LibreOffice
+source citations, Paged.js source/issues, Chromium experiments). Open: approval of a
+whole-document background pass (it departs from "windowed, always"), Q1-Q18.

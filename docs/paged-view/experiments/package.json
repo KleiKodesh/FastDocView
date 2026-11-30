@@ -1,0 +1,9 @@
+{
+  "name": "paged-view-experiments",
+  "private": true,
+  "description": "Chromium multicol / HarfBuzz experiments behind docs/paged-view/research-chromium-multicol.md. Run: node <script>; t6_hb.mjs takes an optional .ttf path.",
+  "dependencies": {
+    "harfbuzzjs": "^1.6.4",
+    "playwright": "*"
+  }
+}
