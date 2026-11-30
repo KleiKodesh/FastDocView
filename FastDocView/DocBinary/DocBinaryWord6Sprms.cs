@@ -121,6 +121,7 @@ public sealed class DocBinaryWord6Sprms
         map[142] = 0x3009; map[143] = 0x300A; map[144] = 0x500B; map[145] = 0x900C; map[147] = 0x300E;
         map[150] = 0x3011; map[156] = 0xB017; map[157] = 0xB018; map[158] = 0x3019; map[159] = 0x301A;
         map[161] = 0x501C; map[162] = 0x301D;
+        map[153] = 0x3014;   // sprmSGprfIhdt: the section's header / footer stories (sprmids.hxx:201 v6 153, :65 LN_SGprfIhdt 0x3014; ww8par6.cxx:1236-1237)
         map[164] = 0xB01F; map[165] = 0xB020; map[166] = 0xB021; map[167] = 0xB022; map[168] = 0x9023; map[169] = 0x9024; map[170] = 0xB025;
         // table
         map[182] = 0x5400; map[183] = 0x9601; map[184] = 0x9602; map[185] = 0x3403; map[186] = 0x3404; map[189] = 0x9407;

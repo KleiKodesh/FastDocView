@@ -8,7 +8,7 @@ namespace FastDocView.DocBinary;
 /// small files and saved as a sidecar for big ones (policy). Everything else — PAPX, CHPX, styles,
 /// fonts, note bodies — is looked up on demand. <see cref="OpenFromStream"/> is the host-agnostic (WASM) entry.
 /// </summary>
-public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan
+public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithHeadersFooters
 {
     private readonly CompoundFileReader? _compoundFile;       // null for a Word 1.x / 2.0 file (no compound file)
     private readonly Stream? _word2File;
@@ -289,6 +289,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         _renderer.Charts = ReadChart;
         _renderer.FloatingPictures = new DocBinaryFloatingPictures(_tableStream, _wordDocument, _dataStream, FileInformationBlock);
         HeaderDrawings = new DocBinaryFloatingPictures(_tableStream, _wordDocument, _dataStream, FileInformationBlock, isHeader: true);
+        _headerStories = DocBinaryHeaderStories.Read(_tableStream, FileInformationBlock);     // Plcfhdd: a few CPs per section, and the Dop's first word
 
         int[] sectionStartCps = DocBinarySectionTable.ReadStartCps(_tableStream, FileInformationBlock.SectionDescriptors, FileInformationBlock.IsWord2);
         bool isCacheValid = cachedIndex is not null && cachedIndex.MatchesSource(sourceLength, sourceLastWriteTicksUtc)
@@ -303,7 +304,8 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
             // each section's page layout from its Sepx (one small record per section); a Word 6/95 Dop ends at 0x54: no iGutterPos word
             // there (that is a Word 97 addition) - the gutter stays at the side
             WordDocumentSection[] sectionLayouts = DocBinarySectionTable.ReadLayouts(_wordDocument, _tableStream, FileInformationBlock.SectionDescriptors,
-                                                                                     FileInformationBlock.IsWord6 ? default : FileInformationBlock.DocumentProperties, word6Sprms);
+                                                                                     FileInformationBlock.IsWord6 ? default : FileInformationBlock.DocumentProperties, word6Sprms,
+                                                                                     _headerStories);
             var builder = new DocBinaryBlockIndexBuilder(PieceTable, _renderer, _styles, ListDefinitions, _notes.References.Select(r => r.ReferenceCp).ToArray(), sectionStartCps, sectionLayouts,
                                                          FileInformationBlock.MainTextCharacterCount, sourceLength, sourceLastWriteTicksUtc, progress, cancellation);
             // on demand also below the sidecar size (the text is read through the piece table either way): no sidecar is saved then
@@ -618,6 +620,70 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
 
     /// <summary>The header / footer shapes (read only when asked: the paged view; the flow view shows no headers).</summary>
     internal DocBinaryFloatingPictures? HeaderDrawings { get; private set; }
+
+    private readonly DocBinaryHeaderStories _headerStories;
+
+    /// <inheritdoc/>
+    /// <remarks>Dop fFacingPages ([MS-DOC] 2.7.2 DopBase: "whether even and odd pages have different headers and footers";
+    /// LibreOffice ww8par.cxx:4318-4319 shares the left and right headers without it, ww8par6.cxx:1249-1250 reads the even stories with it).</remarks>
+    public bool HasEvenAndOddHeaders => _headerStories.IsFacingPages;
+
+    private const int HeaderFooterCacheSize = 32;
+    private readonly Dictionary<int, WordDocumentHeaderFooterHtml?> _headerFooters = new();
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Story <paramref name="id"/>'s CP range in the header document (<see cref="DocBinaryHeaderStories.RangeOf"/>), and nothing
+    /// else, is read: its paragraphs and table rows as the body draws them (<see cref="DocBinaryParagraphHtmlRenderer.RenderStory"/>),
+    /// its fields from the header PlcFld (PAGE / NUMPAGES / SECTIONPAGES as placeholders), its floating pictures and shapes from
+    /// the header's PlcSpaHdr (<see cref="HeaderDrawings"/>). Laid out at the text width of the first section that uses it. The
+    /// last <see cref="HeaderFooterCacheSize"/> stories are kept.
+    /// </remarks>
+    public WordDocumentHeaderFooterHtml? RenderHeaderFooter(int id)
+    {
+        lock (_readLock)
+        {
+            if (_releasableFile is not null && _isReadingFromFile && _releasableFile.HasSourceChanged)
+                throw new WordDocumentSourceChangedException(FilePath);
+            if (_headerFooters.TryGetValue(id, out WordDocumentHeaderFooterHtml? cached)) return cached;
+            try
+            {
+                WordDocumentHeaderFooterHtml? html = _headerStories.RangeOf(id) is { } range ? new WordDocumentHeaderFooterHtml(id, RenderHeaderStory(id, range.start, range.end)) : null;
+                if (_headerFooters.Count >= HeaderFooterCacheSize) _headerFooters.Clear();
+                _headerFooters[id] = html;
+                return html;
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
+    private string RenderHeaderStory(int id, int start, int end)
+    {
+        WordDocumentSection? user = null;
+        foreach (WordDocumentSection section in Sections)
+            if (section.Headers is var set && (set.HeaderDefault == id || set.HeaderFirst == id || set.HeaderEven == id
+                                               || set.FooterDefault == id || set.FooterFirst == id || set.FooterEven == id)) { user = section; break; }
+        WordDocumentSection layout = user ?? (Sections.Count > 0 ? Sections[0] : DocBinarySectionTable.DefaultLayout);
+        DocBinaryFloatingPictures? bodyDrawings = _renderer.FloatingPictures;
+        double width = _renderer.ColumnWidthPt, left = _renderer.ColumnLeftPt;
+        Fields.WordFieldContext? context = _renderer.FieldContext;
+        int? block = context?.CurrentBlock;
+        bool usedIncompleteIndex = context?.UsedIncompleteIndex ?? false;
+        _renderer.FloatingPictures = HeaderDrawings;
+        _renderer.FloatingAnchorBase = FileInformationBlock.HeaderStoryStart;
+        _renderer.ColumnWidthPt = layout.TextWidthTwips / 20.0;
+        _renderer.ColumnLeftPt = layout.ColumnLeftTwips >= 0 ? layout.ColumnLeftTwips / 20.0 : -1;
+        if (context is not null) context.CurrentBlock = layout.FirstBlockIndex;     // fields that look at "the block before" look at the section's start
+        try { return Html.WordParagraphFloats.Hoist(_renderer.RenderStory(start, end)); }
+        finally
+        {
+            _renderer.FloatingPictures = bodyDrawings;
+            _renderer.FloatingAnchorBase = 0;
+            _renderer.ColumnWidthPt = width;
+            _renderer.ColumnLeftPt = left;
+            if (context is not null) { context.CurrentBlock = block; context.UsedIncompleteIndex = usedIncompleteIndex; }
+        }
+    }
 
     /// <summary>
     /// Scans blocks [fromBlock, fromBlock + maxBlocksToScan): one pass over the piece characters gives both the block

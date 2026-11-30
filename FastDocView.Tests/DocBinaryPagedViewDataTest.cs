@@ -164,7 +164,7 @@ public static class DocBinaryPagedViewDataTest
         else TestReport.Check(false, "forcepoint-layout-1.doc not found");
     }
 
-    /// <summary>The sections a cold index pass reads equal the ones a reopen loads from the sidecar (index format 14).</summary>
+    /// <summary>The sections a cold index pass reads equal the ones a reopen loads from the sidecar (index format 15).</summary>
     private static void CachedIndexRoundTrip()
     {
         foreach (string relativePath in new[] { "apache-poi/53379.doc", "libreoffice/sw/qa/core/data/ww8/pass/forcepoint-layout-1.doc", "libreoffice/sw/qa/extras/ww8export/data/n652364.doc" })

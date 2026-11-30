@@ -35,6 +35,7 @@ public sealed class DocBinaryFileInformationBlock
     public (uint offset, uint length) FootnoteReferences { get; }  // PlcffndRef
     public (uint offset, uint length) FootnoteTexts { get; }       // PlcffndTxt
     public (uint offset, uint length) SectionDescriptors { get; }  // PlcfSed (FibRgFcLcb97 index 6)
+    public (uint offset, uint length) HeaderStories { get; }       // Plcfhdd (index 11; LibreOffice ww8scan.cxx:6032 read order, [MS-DOC] 2.8.22)
     public (uint offset, uint length) EndnoteReferences { get; }   // PlcfendRef
     public (uint offset, uint length) EndnoteTexts { get; }        // PlcfendTxt
     public (uint offset, uint length) FontTable { get; }           // SttbfFfn
@@ -151,6 +152,7 @@ public sealed class DocBinaryFileInformationBlock
         FootnoteReferences = FcLcb(fib, 2);
         FootnoteTexts = FcLcb(fib, 3);
         SectionDescriptors = FcLcb(fib, 6);
+        HeaderStories = FcLcb(fib, 11);
         CharacterBinTable = FcLcb(fib, 12);
         ParagraphBinTable = FcLcb(fib, 13);
         PieceTable = FcLcb(fib, 33);

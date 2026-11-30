@@ -53,8 +53,8 @@ internal sealed class DocBinaryFloatingPictures
     /// The header / footer stories' shapes (PlcSpaHdr, anchored at CPs counted from the header story's start - LibreOffice
     /// ww8par.cxx:3656 passes the story CP to Read_GrafLayer, ww8graf.cxx:2605-2620 seeks the header PLCF with it - with the header
     /// text-box story)
-    /// instead of the main text's. The flow view does not show headers, so nothing renders these; the paged view reads them
-    /// through <see cref="AnchorCps"/> / <see cref="Drawing"/> / <see cref="At"/> - they never reach the body or its search.
+    /// instead of the main text's. The flow view does not show headers; the paged view's header / footer stories draw them
+    /// (DocBinaryWindowedDocument.RenderHeaderFooter, anchors offset by the header story's start) - they never reach the body or its search.
     /// </param>
     public DocBinaryFloatingPictures(Stream tableStream, Stream wordDocument, Stream? dataStream, DocBinaryFileInformationBlock fib, bool isHeader = false)
     {
