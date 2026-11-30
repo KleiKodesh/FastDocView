@@ -664,7 +664,13 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
         XElement? element = null;
         lock (_readLock)
             foreach ((int _, XElement read) in _blockReader.ReadBlocks(block, 1)) element = read;
-        if (element is null) return null;
+        return element is null ? null : BookmarkTextIn(element, name);
+    }
+
+    /// <summary>REF's text of bookmark <paramref name="name"/> inside its block: the w:t / w:tab between its start and its end
+    /// (deleted runs left out); "" when the block has no start of that name. Shared with the quick search's read.</summary>
+    internal static string BookmarkTextIn(XElement element, string name)
+    {
         XNamespace w = element.Name.Namespace;
         XElement? start = element.Descendants(w + "bookmarkStart").FirstOrDefault(b => (string?)b.Attribute(w + "name") == name);
         if (start is null) return "";

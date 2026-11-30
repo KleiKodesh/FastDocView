@@ -61,7 +61,7 @@ public static class WordDocumentQuickSearch
         {
             hits = TryQuick(filePath, query, options, cancellation, withFieldStates: false, out reason);
             // fields open across blocks / counted: read again with the index scanner alongside, for the fields open at each block
-            if (hits is null && reason is FieldStateNeed or NotesNearFieldsNeed or BookmarkNeed or SkippedFieldMarkupNeed or BookmarkListNeed or HeadingsNeed or IndexEntriesNeed)
+            if (hits is null && reason is FieldStateNeed or NotesNearFieldsNeed or BookmarkTextNeed or ListLabelNeed or ListContextNeed or BookmarkNeed or SkippedFieldMarkupNeed or BookmarkListNeed or HeadingsNeed or IndexEntriesNeed)
             {
                 secondPass = true;
                 hits = TryQuick(filePath, query, options, cancellation, withFieldStates: true, out reason);
@@ -188,13 +188,32 @@ public static class WordDocumentQuickSearch
             // the read ends at the block's end (what the lookup returns is never used)
             T NeedsIndex<T>(string what) { IndexNeed ??= "field reads the index (" + what + ")"; return default!; }
             return DocxFieldProperties.Context(() => new DocxFieldProperties(Parts.ReadPartXml, Parts.PartNames.Settings), filePath,
-                _ => NeedsIndex<string?>("bookmark text"),
+                name => bookmarks is null || BlockXml is null ? NeedsIndex<string?>("bookmark text")
+                        : FirstBookmarkBlock(bookmarks, name) is { } block ? BookmarkText(Math.Min(block, Math.Max(0, bookmarks.BlockStartOffsets.Count - 1)), name) : null,
                 new FieldLookups(name => bookmarks is null ? NeedsIndex<int?>("bookmark") : FirstBookmarkBlock(bookmarks, name) is { } block ? Math.Min(block, Math.Max(0, bookmarks.BlockStartOffsets.Count - 1)) : null,
-                                 () => bookmarks is not null || NeedsIndex<bool>("bookmark list"), _ => NeedsIndex<string?>("list label"),
+                                 () => bookmarks is not null || NeedsIndex<bool>("bookmark list"),
+                                 // a block's list label as DocxWindowedDocument's lookup reads it (the scanner's labels are the index's)
+                                 block => bookmarks is null ? NeedsIndex<string?>("list label")
+                                        : ListLabelOf(bookmarks, block)?.Text is { } text && Html.WordListLabelHtml.PictureOf(text) is not null ? "\u2022" : ListLabelOf(bookmarks, block)?.Text,
                                  _ => NeedsIndex<string?>("note mark"), (_, _, _) => NeedsIndex<(int block, string text)?>("style"),
                                  () => bookmarks is not null ? bookmarks.Headings : NeedsIndex<IReadOnlyList<WordDocumentHeading>>("headings"),
                                  () => bookmarks is not null ? bookmarks.IndexEntries.Select(FieldLookups.ParseEntry).ToList() : NeedsIndex<IReadOnlyList<(int block, string code)>>("index entries"),
-                                 _ => NeedsIndex<string?>("list context")));
+                                 block => bookmarks is null ? NeedsIndex<string?>("list context") : ListLabelOf(bookmarks, block)?.Context));
+        }
+
+        /// <summary>With the index scanner alongside: a block's XML read through the prescan's checkpoints (REF's bookmark text,
+        /// as DocxWindowedDocument.BookmarkText reads it from the finished index).</summary>
+        public Func<int, System.Xml.Linq.XElement?>? BlockXml { get; set; }
+
+        private string? BookmarkText(int block, string name)
+            => BlockXml!(block) is { } element ? DocxWindowedDocument.BookmarkTextIn(element, name) : null;
+
+        private DocxListLabel? ListLabelOf(DocxBodyBlockScanner scanner, int block)
+        {
+            // (the evaluator swallows a throwing lookup: the need is noted instead and ends the read)
+            if (block < 0 || block >= scanner.BlockListLabelIds.Count) { IndexNeed ??= "field reads the index (list label past the scanner)"; return null; }
+            int id = scanner.BlockListLabelIds[block];
+            return id >= 0 ? scanner.ListLabels[id] : null;
         }
 
         private readonly Dictionary<string, int> _firstBookmarkBlocks = new(StringComparer.Ordinal);
@@ -227,7 +246,19 @@ public static class WordDocumentQuickSearch
             return xml is null ? null : (related.Type, related.PartName, xml);
         }
 
-        public void Dispose() => _stream?.Dispose();
+        private FileStream? _viewPackage;
+        private Stream? _view;
+
+        /// <summary>A seekable view of the main part over its own handle (disposed with the parts).</summary>
+        public Stream OwnView(ZipEntryLocation entry, IReadOnlyList<DeflateCheckpoint> checkpoints)
+            => _view = DocxEntryInflation.OpenView(_viewPackage = WordDocumentFileStream.OpenShared(filePath), entry, checkpoints);
+
+        public void Dispose()
+        {
+            _stream?.Dispose();
+            _view?.Dispose();
+            _viewPackage?.Dispose();
+        }
     }
 
     private const string SkippedFieldMarkupNeed = "field markup in skipped markup";
@@ -235,6 +266,9 @@ public static class WordDocumentQuickSearch
     private const string HeadingsNeed = "field reads the index (headings)";
     private const string IndexEntriesNeed = "field reads the index (index entries)";
     private const string BookmarkNeed = "field reads the index (bookmark)";
+    private const string BookmarkTextNeed = "field reads the index (bookmark text)";
+    private const string ListLabelNeed = "field reads the index (list label)";
+    private const string ListContextNeed = "field reads the index (list context)";
     private const string FieldStateNeed = "field open across blocks or counted";
     private const string NotesNearFieldsNeed = "notes: note reference in a block with fields";
 
@@ -264,13 +298,26 @@ public static class WordDocumentQuickSearch
             DocxDocumentParts parts = fileParts.Parts;
             indexScanner = new DocxBodyBlockScanner(parts.CreateListLabeller().Resolve, parts.Styles.HeadingLevelOf, parts.Compatibility.IsGutterAtTop);
             // a first pass over the whole part, as the index builds it: every bookmark known (a missing one is missing), every block's fields
-            var prescan = new DocxEntryInflationCursor(file, entry, long.MaxValue);
+            // (checkpoints kept as the index keeps them: a bookmark's block is read back for REF's text)
+            var prescan = new DocxEntryInflationCursor(file, entry, DocxRandomAccessIndexBuilder.DefaultCheckpointSpanBytes);
             for (int read; (read = prescan.ReadNextChunk()) > 0;)
             {
                 cancellation.ThrowIfCancellationRequested();
                 indexScanner.Feed(prescan.Chunk, read);
             }
             indexScanner.Finish();
+            DocxBodyBlockScanner scanned = indexScanner;
+            byte[] rootTagBytes = System.Text.Encoding.UTF8.GetBytes(scanned.RootOpenTag);
+            string rootName = DocxXmlFragment.RootElementName(scanned.RootOpenTag);
+            Stream view = fileParts.OwnView(entry, prescan.Checkpoints);
+            fileParts.BlockXml = block =>
+            {
+                if (block < 0 || block >= scanned.BlockStartOffsets.Count) return null;
+                long start = scanned.BlockStartOffsets[block];
+                long end = block + 1 < scanned.BlockStartOffsets.Count ? scanned.BlockStartOffsets[block + 1] : scanned.BodyEndOffset;
+                byte[] bytes = DocxXmlFragment.ReadRange(view, start, end);
+                return DocxXmlFragment.Parse(rootTagBytes, rootName, bytes, 0, bytes.Length, $"Body block {block}");
+            };
         }
         var cursor = new DocxEntryInflationCursor(file, entry, long.MaxValue);
         string? OpenFieldsAt(int block)

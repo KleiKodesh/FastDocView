@@ -4547,3 +4547,14 @@ private profile, SAL_DISABLE_PRINTERLIST / SAL_DISABLE_DEFAULTPRINTER set, 52288
 
 - Long LibreOffice runs (reference PDFs, conversions of many fixtures) go here; Linux installs fastest. Note the two
   runners give different LibreOffice versions; pin one (or install a fixed version) when outputs are compared.
+
+## Quick search: bookmark text and list labels with field states (2026-11-30)
+
+The no-index read (`WordDocumentQuickSearch`) fell back to today's path for a field reading a bookmark's text (REF) or a
+block's list label / list context (REF \n / \r / \w, LISTNUM context). The second read (index scanner alongside, the
+whole part prescanned) now answers both as the finished index does: the prescan keeps deflate checkpoints
+(`DocxRandomAccessIndexBuilder.DefaultCheckpointSpanBytes`) and REF's text is read from the bookmark's block over them
+(`DocxWindowedDocument.BookmarkTextIn`, shared with the opened document); the list label / context is the scanner's
+own `BlockListLabelIds` / `ListLabels` (the index's labels). Still the full way: note marks (NOTEREF), STYLEREF.
+Local check: `--quick-search` over word-fields, word-lists, word-notes, libreoffice (1,710 files): 0 differences.
+
