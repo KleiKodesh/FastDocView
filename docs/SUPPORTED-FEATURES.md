@@ -160,6 +160,7 @@ T4. ODT: style:writing-mode / loext:writing-mode on the cell (tb-rl, bt-lr, tb-r
 | Page-number fields as a `#` placeholder | yes | yes | yes | partial (15) | n.a. | n.a. |
 | Paged-view data (16): each section's paper size, columns, break type, direction, title page, header / footer distance, page-number start; saved page breaks; keep / widow / page-break-before / header-row / can't-split attributes; column-break marker | yes | planned | planned | planned | n.a. | n.a. |
 | Paged-view section data: page size, columns (count, spacing, line between), break type, direction, title page, header / footer distance, page-number restart | - | - | yes (P1) | - | n.a. | n.a. |
+| Paged-view headers / footers (17): story ids per section (default / first / even, linked to previous resolved), even-and-odd setting, page-number format; each story rendered on its own (`RenderHeaderFooter`) with page fields as placeholders and pictures through the story's own relationships | yes | - | - | - | n.a. | n.a. |
 | Paged-view attributes: keep with next, keep lines, widow control off, page break before; rows can't split / header row; column-break marker | - | - | yes (P1) | - | n.a. | n.a. |
 
 14. Letter with 1 inch margins (LibreOffice's Word-import default).
@@ -167,6 +168,13 @@ T4. ODT: style:writing-mode / loext:writing-mode on the cell (tb-rl, bt-lr, tb-r
 16. Data only, for the paged view being built on branch paged-view (docs/paged-view/PAGINATION-CONTRACT.md); the flow view
     does not use it. .docx: w:sectPr read in the index pass, w:lastRenderedPageBreak kept as page anchors in the index, the
     attributes on the block HTML (`--paged-docx`).
+
+17. .docx (`--headers-docx`): w:headerReference / w:footerReference per w:sectPr (a type left out is the previous section's,
+    none in the first; [MS-OI29500] 2.1.294-2.1.299), settings w:evenAndOddHeaders, w:pgNumType w:fmt. A story is its part
+    (header1.xml …), read and rendered alone when asked for, cached (bounded): paragraphs, tables, list labels (counted within
+    the story), fields (PAGE / NUMPAGES / SECTIONPAGES as `field-page-placeholder` spans with `data-field` / `data-format`),
+    hyperlinks, pictures (`x:word/header1.xml#rId…`, read by `ReadPicture`), text boxes and shapes as in the body. The flow
+    view does not show them.
 
 P1. Data for the paged view only (docs/paged-view/PAGINATION-CONTRACT.md); the flow view draws none of it. RTF: `\paperh` /
     `\pghsxn`, `\cols` / `\colsx` / `\linebetcol`, `\nocolbal`, `\sbknone` / `\sbkcol` / `\sbkpage` (the default) / `\sbkeven` / `\sbkodd`,

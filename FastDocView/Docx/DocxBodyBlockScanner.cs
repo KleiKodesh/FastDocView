@@ -18,7 +18,8 @@ internal sealed class DocxBodyBlockScanner
     private enum State { Text, TagOpen, TagName, TagBody, TagQuote, Comment, ProcessingInstruction, CData, DocumentType }
 
     private enum KnownTag : byte { Other, Body, Paragraph, Table, ContentControl, Text, ParagraphProperties, ParagraphStyle, NumberingId, NumberingLevel, FootnoteReference, EndnoteReference, FieldCharacter, FieldInstruction, SimpleField, DeletedContent, SectionProperties, PageSize, PageMargins, RightToLeftGutter, BookmarkStart, FootnoteProperties, EndnoteProperties, NoteNumberFormat, NoteNumberStart, NoteNumberRestart,
-                                  SectionColumns, SectionColumn, SectionType, SectionRightToLeft, SectionTitlePage, PageNumberType, LastRenderedPageBreak, TextBoxContent }
+                                  SectionColumns, SectionColumn, SectionType, SectionRightToLeft, SectionTitlePage, PageNumberType, LastRenderedPageBreak, TextBoxContent,
+                                  HeaderReference, FooterReference }
 
     private const int MaxRootTagBytes = 1 << 16;
     private const int MaxHeadingTextBytes = 600;
@@ -96,6 +97,14 @@ internal sealed class DocxBodyBlockScanner
     private int _sectionNoteKind = -1;
     private readonly WordDocumentNoteNumberRule[] _sectionNoteRules = new WordDocumentNoteNumberRule[2];
     private readonly bool _isGutterAtTop;
+    // the w:sectPr's w:headerReference / w:footerReference: per slot (WordDocumentHeaderFooterSet order) the story id, 0 = an
+    // explicit reference to no readable part (blank), -1 = left out (linked to the previous section's)
+    private readonly int[] _sectionStories = new int[6];
+    private string? _sectionPageNumberFormat;
+    private readonly Func<string, string?>? _headerFooterPartOf;
+    private readonly Dictionary<string, int> _headerFooterStoryLookup = new(StringComparer.Ordinal);
+    /// <summary>The header / footer stories referenced so far: story id i + 1 is the package part (or, without a part resolver, the r:id) at i - in order of first reference.</summary>
+    public List<string> HeaderFooterParts { get; } = new();
 
     /// <summary>Per section, in order: its last block (inclusive) and its text width in twips.</summary>
     public List<int> SectionLastBlocks { get; } = new();
@@ -132,8 +141,12 @@ internal sealed class DocxBodyBlockScanner
 
     /// <param name="compatibility">settings.xml: w:gutterAtTop (<see cref="WordDocumentPageSetup.GutterPlacement"/>), w:compat
     /// w:noColumnBalance and the compatibility mode (section break types).</param>
-    public DocxBodyBlockScanner(DocxListLabelResolver? listLabelResolver = null, Func<string, int>? headingLevelOfStyle = null, DocxHtml.DocxCompatibilitySettings? compatibility = null)
+    /// <param name="headerFooterPartOf">document.xml.rels: a w:headerReference / w:footerReference r:id → its package part (null when the id
+    /// names none). Without it a story is keyed by its r:id.</param>
+    public DocxBodyBlockScanner(DocxListLabelResolver? listLabelResolver = null, Func<string, int>? headingLevelOfStyle = null, DocxHtml.DocxCompatibilitySettings? compatibility = null,
+                                Func<string, string?>? headerFooterPartOf = null)
     {
+        _headerFooterPartOf = headerFooterPartOf;
         _isGutterAtTop = compatibility?.IsGutterAtTop ?? false;
         _isColumnBalanceOff = compatibility?.IsColumnBalanceOff ?? false;
         _compatibilityMode = compatibility?.CompatibilityMode ?? 12;
@@ -395,7 +408,7 @@ internal sealed class DocxBodyBlockScanner
             KnownTag.FootnoteReference or KnownTag.EndnoteReference or KnownTag.FieldCharacter or KnownTag.SimpleField => _depth > _bodyDepth,
             KnownTag.BookmarkStart => _depth >= _bodyDepth,      // also between paragraphs (a body child of its own)
             KnownTag.PageSize or KnownTag.PageMargins or KnownTag.RightToLeftGutter or KnownTag.SectionColumns or KnownTag.SectionType or KnownTag.SectionRightToLeft
-                or KnownTag.SectionTitlePage or KnownTag.PageNumberType => _sectionDepth >= 0 && _depth == _sectionDepth + 1,
+                or KnownTag.SectionTitlePage or KnownTag.PageNumberType or KnownTag.HeaderReference or KnownTag.FooterReference => _sectionDepth >= 0 && _depth == _sectionDepth + 1,
             KnownTag.SectionColumn => _sectionDepth >= 0 && _depth == _sectionDepth + 2,
             KnownTag.FootnoteProperties or KnownTag.EndnoteProperties => _sectionDepth >= 0 && _depth == _sectionDepth + 1,
             KnownTag.NoteNumberFormat or KnownTag.NoteNumberStart or KnownTag.NoteNumberRestart => _sectionDepth >= 0 && _depth == _sectionDepth + 2 && _sectionNoteKind >= 0,
@@ -453,6 +466,8 @@ internal sealed class DocxBodyBlockScanner
         if (name.SequenceEqual("w:bidi"u8)) return KnownTag.SectionRightToLeft;
         if (name.SequenceEqual("w:titlePg"u8)) return KnownTag.SectionTitlePage;
         if (name.SequenceEqual("w:pgNumType"u8)) return KnownTag.PageNumberType;
+        if (name.SequenceEqual("w:headerReference"u8)) return KnownTag.HeaderReference;
+        if (name.SequenceEqual("w:footerReference"u8)) return KnownTag.FooterReference;
         return KnownTag.Other;
     }
 
@@ -510,6 +525,8 @@ internal sealed class DocxBodyBlockScanner
             _sectionColumnChildren = _sectionColumnChildSpacing = 0;
             _sectionStart = WordDocumentSectionStart.NextPage;       // ST_SectionMark's default (PropertyMap.cxx:1663-1664)
             _sectionNoteKind = -1;
+            for (int slot = 0; slot < _sectionStories.Length; slot++) _sectionStories[slot] = -1;
+            _sectionPageNumberFormat = null;
             _sectionNoteRules[0] = WordDocumentNoteNumberRule.FootnoteDefault;
             _sectionNoteRules[1] = WordDocumentNoteNumberRule.EndnoteDefault;
             if (isSelfClosing) OnSectionPropertiesClosed();
@@ -734,6 +751,14 @@ internal sealed class DocxBodyBlockScanner
         if (_tag == KnownTag.PageNumberType)
         {
             if (int.TryParse(AttributeValue(attributes, "w:start="), NumberStyles.Integer, CultureInfo.InvariantCulture, out int start) && start >= 0) _sectionPageNumberStart = start;
+            // w:fmt (ST_NumberFormat) as written; Word's default when absent is decimal ([MS-OI29500] 2.1.219 c), kept as null
+            string? format = AttributeValue(attributes, "w:fmt=");
+            _sectionPageNumberFormat = string.IsNullOrEmpty(format) || format == "decimal" ? null : format;
+            return;
+        }
+        if (_tag is KnownTag.HeaderReference or KnownTag.FooterReference)
+        {
+            OnHeaderFooterReference(_tag == KnownTag.FooterReference, AttributeValue(attributes, "w:type="), AttributeValue(attributes, "r:id="));
             return;
         }
         if (_tag == KnownTag.PageMargins)
@@ -916,6 +941,43 @@ internal sealed class DocxBodyBlockScanner
         _sectionNoteRules[_sectionNoteKind] = rule;
     }
 
+    /// <summary>
+    /// A w:headerReference / w:footerReference (ECMA-376 17.10.5 / 17.10.2): w:type default / first / even picks the slot. A
+    /// missing or unknown type is ignored, as LibreOffice's tokenizer does (ooxml/Handler.cxx:175-230 keeps type 0, which
+    /// OOXMLDocumentImpl.cxx:440-484 resolveHeader / resolveFooter skip). The r:id names the part through document.xml.rels
+    /// (LibreOffice getSubStream by id alone); an id naming no part is a blank story that still breaks the link to the previous
+    /// section (DomainMapper_Impl.cxx:4535-4548 clears link-to-previous once a reference is read).
+    /// </summary>
+    private void OnHeaderFooterReference(bool isFooter, string? type, string? relationshipId)
+    {
+        int slot = type switch { "default" => 0, "first" => 1, "even" => 2, _ => -1 };
+        if (slot < 0) return;
+        if (isFooter) slot += 3;
+        string? key = relationshipId is null ? null : _headerFooterPartOf is null ? relationshipId : _headerFooterPartOf(System.Net.WebUtility.HtmlDecode(relationshipId));
+        if (key is null) { _sectionStories[slot] = 0; return; }
+        if (!_headerFooterStoryLookup.TryGetValue(key, out int story))
+        {
+            HeaderFooterParts.Add(key);
+            story = HeaderFooterParts.Count;
+            _headerFooterStoryLookup[key] = story;
+        }
+        _sectionStories[slot] = story;
+    }
+
+    /// <summary>
+    /// The section's stories with linked-to-previous resolved: a type the section leaves out is the previous section's of the
+    /// same type, and none in the first section ([MS-OI29500] 2.1.294 b, 2.1.295 b, 2.1.298 b, 2.1.299 b: Word inherits each
+    /// type - odd from odd, first from first (even without w:titlePg) - from the previous section; ECMA-376 17.10.5 / 17.10.2:
+    /// a blank one in the first section). LibreOffice copies the same per type (PropertyMap.cxx:1033-1147 copyHeaderFooter /
+    /// CopyLastHeaderFooter; a first / even one only where its page style shows it, which the per-page choice does here).
+    /// </summary>
+    private WordDocumentHeaderFooterSet SectionStories(WordDocumentHeaderFooterSet previous)
+    {
+        int Slot(int slot, int inherited) => _sectionStories[slot] >= 0 ? _sectionStories[slot] : inherited;
+        return new WordDocumentHeaderFooterSet(Slot(0, previous.HeaderDefault), Slot(1, previous.HeaderFirst), Slot(2, previous.HeaderEven),
+                                               Slot(3, previous.FooterDefault), Slot(4, previous.FooterFirst), Slot(5, previous.FooterEven));
+    }
+
     private void OnSectionPropertiesClosed()
     {
         bool isBodyLevel = _sectionDepth == _bodyDepth;
@@ -966,7 +1028,8 @@ internal sealed class DocxBodyBlockScanner
     /// w:space apart; unequal → one per w:col, whose spacings we average; num 1 = none), w:type with its default and Word's
     /// rules (PropertyMap.cxx:1663-1696: none → nextPage; nextColumn acts as nextPage in compatibility mode 15+, in the first
     /// section, without columns or with another column count than the previous section; continuous acts as nextPage when
-    /// the orientation changes), w:bidi (DomainMapper.cxx:2208-2213), w:titlePg (2558-2563), w:pgNumType w:start (1447-1449).
+    /// the orientation changes), w:bidi (DomainMapper.cxx:2208-2213), w:titlePg (2558-2563), w:pgNumType w:start (1447-1449) and w:fmt (1451-1457),
+    /// w:headerReference / w:footerReference (<see cref="OnHeaderFooterReference"/>, <see cref="SectionStories"/>).
     /// Columns are not balanced with w:compat w:noColumnBalance (SettingsTable.cxx:418) nor in the last section
     /// (PropertyMap.cxx:903: GetNoColumnBalance() || GetIsLastSectionGroup()).
     /// </summary>
@@ -991,7 +1054,8 @@ internal sealed class DocxBodyBlockScanner
             Start: start, IsRightToLeft: _sectionIsRightToLeft, HasTitlePage: _sectionHasTitlePage,
             IsColumnBalanceOff: columns > 1 && (_isColumnBalanceOff || isLast),
             HeaderDistanceTwips: Distance(_sectionHeaderDistance), FooterDistanceTwips: Distance(_sectionFooterDistance),
-            PageNumberStart: _sectionPageNumberStart ?? -1);
+            PageNumberStart: _sectionPageNumberStart ?? -1, PageNumberFormat: _sectionPageNumberFormat,
+            Headers: SectionStories(previous?.Headers ?? default));
     }
 
     /// <summary>ST_OnOff: on unless false / 0 / off; an absent attribute is on for an element's w:val (CT_OnOff), off for an optional flag attribute.</summary>

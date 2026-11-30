@@ -19,7 +19,7 @@ namespace FastDocView.Docx;
 public sealed class DocxRandomAccessIndex
 {
     private const string Magic = "KHWORDIDX";
-    private const int FormatVersion = 27;     // 27: each section's whole page layout (paper size, columns, break type, direction, title page, header / footer distance, page number start) and the saved page breaks (w:lastRenderedPageBreak); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists
+    private const int FormatVersion = 28;     // 28: per section its page number format (w:pgNumType w:fmt) and header / footer story ids (linked-to-previous resolved), the story → part table; 27: each section's whole page layout (paper size, columns, break type, direction, title page, header / footer distance, page number start) and the saved page breaks (w:lastRenderedPageBreak); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists
     public const int TextLengthGroupSize = 64;
     /// <summary>Output bytes between span anchors: a random block rescans at most this much (~1-2 ms) on top of the inflate from its checkpoint.</summary>
     public const long AnchorSpanBytes = 256 << 10;
@@ -45,6 +45,8 @@ public sealed class DocxRandomAccessIndex
     /// <summary>Per section: its last block (inclusive) and its page layout (see DocxBodyBlockScanner; FirstBlockIndex unused).</summary>
     public int[] SectionLastBlocks { get; private set; } = [];
     public WordDocumentSection[] SectionLayouts { get; private set; } = [];
+    /// <summary>The header / footer stories (<see cref="WordDocumentSection.Headers"/>): story id i + 1 is the package part at i.</summary>
+    public string[] HeaderFooterParts { get; private set; } = [];
     /// <summary>The saved page breaks (w:lastRenderedPageBreak) in body order; PageIndex is the anchor's position + 1.</summary>
     public WordDocumentPageAnchor[] PageAnchors { get; private set; } = [];
     /// <summary>Per section: its footnote and endnote numbering rules (<see cref="WordDocumentNoteNumberRule.Serialize"/>).</summary>
@@ -100,6 +102,12 @@ public sealed class DocxRandomAccessIndex
         SectionEndnoteRules = endnoteRules;
         SectionLastBlocks = sectionLastBlocks;
         SectionLayouts = sectionLayouts;
+        return this;
+    }
+
+    internal DocxRandomAccessIndex WithHeaderFooterParts(string[] parts)
+    {
+        HeaderFooterParts = parts;
         return this;
     }
 
@@ -291,10 +299,15 @@ public sealed class DocxRandomAccessIndex
             if (!layoutLookup.TryGetValue(layout, out int id)) { id = layoutTable.Count; layoutTable.Add(layout); layoutLookup[layout] = id; }
             layoutIds[i] = id;
         }
-        IndexBinaryArrays.WriteVarints(writer, layoutTable.SelectMany(LayoutFields).ToArray());
+        var pageNumberFormats = new List<string>();     // the layouts' page number formats: an index + 1 into this table, 0 = decimal
+        foreach (WordDocumentSection layout in layoutTable)
+            if (layout.PageNumberFormat is { } format && !pageNumberFormats.Contains(format)) pageNumberFormats.Add(format);
+        IndexBinaryArrays.WriteCompressedStrings(writer, pageNumberFormats.ToArray());
+        IndexBinaryArrays.WriteVarints(writer, layoutTable.SelectMany(layout => LayoutFields(layout, pageNumberFormats)).ToArray());
         IndexBinaryArrays.WriteVarints(writer, layoutIds);
         IndexBinaryArrays.WriteCompressedStrings(writer, SectionFootnoteRules.Select(rule => rule.Serialize()).ToArray());
         IndexBinaryArrays.WriteCompressedStrings(writer, SectionEndnoteRules.Select(rule => rule.Serialize()).ToArray());
+        IndexBinaryArrays.WriteCompressedStrings(writer, HeaderFooterParts);
         Section("sections");
         // saved page breaks: blocks as Elias-Fano, the at-block-start flags as bits; PageIndex is implicit (position + 1)
         new EliasFanoSequence(PageAnchors.Select(anchor => anchor.BlockIndex).ToArray()).Write(writer);
@@ -355,15 +368,23 @@ public sealed class DocxRandomAccessIndex
         if (openFieldIds.Length != openFieldBlocks.Length || openFieldIds.Any(id => id >= openFieldStacks.Length) || openFieldBlocks.Any(block => block >= blockCount))
             throw new InvalidDataException("Word index: open-field table does not match the blocks.");
         int[] sectionLastBlocks = IndexBinaryArrays.ReadDeltaVarintsInt32(reader);
+        string[] pageNumberFormats = IndexBinaryArrays.ReadCompressedStrings(reader);
         int[] layoutFields = IndexBinaryArrays.ReadVarints(reader);
         if (layoutFields.Length % LayoutFieldCount != 0) throw new InvalidDataException("Word index: section layout table truncated.");
         var layoutTable = new WordDocumentSection[layoutFields.Length / LayoutFieldCount];
-        for (int i = 0; i < layoutTable.Length; i++) layoutTable[i] = LayoutFrom(layoutFields, i * LayoutFieldCount);
+        for (int i = 0; i < layoutTable.Length; i++) layoutTable[i] = LayoutFrom(layoutFields, i * LayoutFieldCount, pageNumberFormats);
         int[] layoutIds = IndexBinaryArrays.ReadVarints(reader);
         if (layoutIds.Any(id => id < 0 || id >= layoutTable.Length)) throw new InvalidDataException("Word index: section layouts out of range.");
         WordDocumentSection[] sectionLayouts = layoutIds.Select(id => layoutTable[id]).ToArray();
         WordDocumentNoteNumberRule[] footnoteRules = IndexBinaryArrays.ReadCompressedStrings(reader).Select(WordDocumentNoteNumberRule.Parse).ToArray();
         WordDocumentNoteNumberRule[] endnoteRules = IndexBinaryArrays.ReadCompressedStrings(reader).Select(WordDocumentNoteNumberRule.Parse).ToArray();
+        string[] headerFooterParts = IndexBinaryArrays.ReadCompressedStrings(reader);
+        foreach (WordDocumentSection layout in layoutTable)
+        {
+            WordDocumentHeaderFooterSet stories = layout.Headers;
+            foreach (int story in new[] { stories.HeaderDefault, stories.HeaderFirst, stories.HeaderEven, stories.FooterDefault, stories.FooterFirst, stories.FooterEven })
+                if (story > headerFooterParts.Length) throw new InvalidDataException("Word index: header / footer story out of range.");
+        }
         if (sectionLastBlocks.Length != sectionLayouts.Length || sectionLastBlocks.Any(block => (uint)block >= (uint)blockCount)
             || footnoteRules.Length != sectionLastBlocks.Length || endnoteRules.Length != sectionLastBlocks.Length)
             throw new InvalidDataException("Word index: section table does not match the blocks.");
@@ -383,15 +404,16 @@ public sealed class DocxRandomAccessIndex
                                          headings, noteReferences, footnotesPart, endnotesPart)
             .WithOpenFieldPairs(openFieldBlocks, openFieldIds, openFieldStacks)
             .WithSections(sectionLastBlocks, sectionLayouts, footnoteRules, endnoteRules)
+            .WithHeaderFooterParts(headerFooterParts)
             .WithPageAnchors(pageAnchors)
             .WithBookmarks(bookmarkNames, bookmarkBlocks)
             .WithIndexEntries(indexEntries);
     }
 
     // a section layout as varints: values that may be -1 are stored + 1; the flags in one value
-    private const int LayoutFieldCount = 13;
+    private const int LayoutFieldCount = 20;
 
-    private static IEnumerable<int> LayoutFields(WordDocumentSection layout)
+    private static IEnumerable<int> LayoutFields(WordDocumentSection layout, List<string> pageNumberFormats)
     {
         yield return layout.TextWidthTwips;
         yield return layout.ColumnLeftTwips + 1;
@@ -406,16 +428,29 @@ public sealed class DocxRandomAccessIndex
         yield return layout.HeaderDistanceTwips + 1;
         yield return layout.FooterDistanceTwips + 1;
         yield return layout.PageNumberStart + 1;
+        yield return layout.PageNumberFormat is { } format ? pageNumberFormats.IndexOf(format) + 1 : 0;
+        WordDocumentHeaderFooterSet stories = layout.Headers;
+        yield return stories.HeaderDefault;
+        yield return stories.HeaderFirst;
+        yield return stories.HeaderEven;
+        yield return stories.FooterDefault;
+        yield return stories.FooterFirst;
+        yield return stories.FooterEven;
     }
 
-    private static WordDocumentSection LayoutFrom(int[] fields, int at)
+    private static WordDocumentSection LayoutFrom(int[] fields, int at, string[] pageNumberFormats)
     {
         int flags = fields[at + 8];
         if ((uint)fields[at + 9] > (uint)WordDocumentSectionStart.NextColumn || (uint)fields[at + 6] == 0) throw new InvalidDataException("Word index: bad section start.");
+        int format = fields[at + 13];
+        if ((uint)format > (uint)pageNumberFormats.Length) throw new InvalidDataException("Word index: bad page number format.");
+        for (int i = 14; i < 20; i++) if (fields[at + i] < 0) throw new InvalidDataException("Word index: bad header / footer story.");
         return new WordDocumentSection(0, fields[at], fields[at + 1] - 1, fields[at + 2] - 1, fields[at + 3] - 1,
             fields[at + 4] - 1, fields[at + 5] - 1, fields[at + 6], fields[at + 7] - 1,
             (flags & 1) != 0, (WordDocumentSectionStart)fields[at + 9], (flags & 2) != 0, (flags & 4) != 0, (flags & 8) != 0,
-            fields[at + 10] - 1, fields[at + 11] - 1, fields[at + 12] - 1);
+            fields[at + 10] - 1, fields[at + 11] - 1, fields[at + 12] - 1,
+            format == 0 ? null : pageNumberFormats[format - 1],
+            new WordDocumentHeaderFooterSet(fields[at + 14], fields[at + 15], fields[at + 16], fields[at + 17], fields[at + 18], fields[at + 19]));
     }
 
     internal static ulong Zigzag(int value) => (ulong)(uint)((value << 1) ^ (value >> 31));

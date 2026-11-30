@@ -15,7 +15,7 @@ namespace FastDocView.Docx;
 /// (<see cref="DocxIncrementalIndexBuilder"/>), and when the scan reaches the end the finished index
 /// replaces the builder (and is saved as the sidecar by <see cref="Open"/>).
 /// </summary>
-public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithPageAnchors
+public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters
 {
     /// <summary>Blocks scanned before an on-demand open returns — more than a first screen.</summary>
     public const int OnDemandFirstBlockCount = 100;
@@ -262,6 +262,8 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
         // notes rendered over the partial index may hold fields that read it (REF / NOTEREF): render them again
         _noteHtmlCache.Clear();
         _noteHtmlCacheCharacters = 0;
+        _headerFooterHtmlCache.Clear();
+        _headerFooterHtmlCacheCharacters = 0;
         _blockReader.CompleteWith(index, _parts);
         _blocks = _blockReader.Table;
         Stream package = _blockReader.Package!;
@@ -723,6 +725,142 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
         }
     }
     private IReadOnlyList<WordDocumentSection>? _sections;
+
+    // ── headers and footers (the paged view): one story read and rendered on its own when asked for ──
+
+    /// <inheritdoc/>
+    /// <remarks>settings.xml w:evenAndOddHeaders (<see cref="DocxCompatibilitySettings.HasEvenAndOddHeaders"/>), read at open.</remarks>
+    public bool HasEvenAndOddHeaders => _parts.Compatibility.HasEvenAndOddHeaders;
+
+    private readonly Dictionary<int, string> _headerFooterHtmlCache = new();
+    private long _headerFooterHtmlCacheCharacters;
+    private const long HeaderFooterHtmlCacheCharacterLimit = 1_000_000;   // bounded: a document has a few stories, each small
+
+    /// <summary>The package part of header / footer story <paramref name="id"/> (1-based), or null.</summary>
+    private string? HeaderFooterPart(int id)
+    {
+        IReadOnlyList<string> parts = (IReadOnlyList<string>?)_index?.HeaderFooterParts ?? _builder!.KnownHeaderFooterParts;
+        return id >= 1 && id <= parts.Count ? parts[id - 1] : null;
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Reads only the story's own part (header1.xml …: a few KB) and renders its top-level paragraphs and tables with the body's
+    /// renderer machinery: styles, list labels (counted within the story), fields (PAGE / NUMPAGES / SECTIONPAGES as page
+    /// placeholders), links and pictures through the part's own relationships (word/_rels/header1.xml.rels: a picture's id is
+    /// "x:" part "#" r:id, which <see cref="ReadPicture"/> resolves). Kept in a size-bounded cache.
+    /// </remarks>
+    public WordDocumentHeaderFooterHtml? RenderHeaderFooter(int id)
+    {
+        lock (_readLock)
+        {
+            if (HeaderFooterPart(id) is not { } partName) return null;
+            if (_headerFooterHtmlCache.TryGetValue(id, out string? cached)) return new WordDocumentHeaderFooterHtml(id, cached);
+            if (_releasableFile is not null && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
+            try
+            {
+                // drawings collapsed to their layout first, as a body block's or a note's bytes are (DocxXmlFragment.Parse); a malformed part keeps what precedes its first error
+                XElement? root = null;
+                if (_parts.ReadPartBytes(partName) is { } bytes)
+                {
+                    ArraySegment<byte> stripped = DocxDrawingStripper.Strip(bytes, 0, bytes.Length);
+                    root = WordDocumentXml.LoadPartKeepingContentBeforeFirstError(() => new MemoryStream(stripped.Array!, stripped.Offset, stripped.Count, writable: false))?.Root;
+                }
+                (string html, bool isProvisional) = root is null ? ("", false) : RenderStory(partName, root, StorySection(id));
+                if (!isProvisional)
+                {
+                    if (_headerFooterHtmlCacheCharacters + html.Length > HeaderFooterHtmlCacheCharacterLimit) { _headerFooterHtmlCache.Clear(); _headerFooterHtmlCacheCharacters = 0; }
+                    _headerFooterHtmlCache[id] = html;
+                    _headerFooterHtmlCacheCharacters += html.Length;
+                }
+                return new WordDocumentHeaderFooterHtml(id, html);
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
+    /// <summary>A w:hdr / w:ftr's blocks rendered in order, as the body's are (border groups and deleted paragraph marks across its own paragraphs).</summary>
+    /// <summary>The first section showing story <paramref name="id"/>: its text column is the one a floating object in the story is placed against.</summary>
+    private WordDocumentSection StorySection(int id)
+    {
+        IReadOnlyList<WordDocumentSection> sections = Sections;
+        foreach (WordDocumentSection section in sections)
+        {
+            WordDocumentHeaderFooterSet stories = section.Headers;
+            if (stories.HeaderDefault == id || stories.HeaderFirst == id || stories.HeaderEven == id || stories.FooterDefault == id || stories.FooterFirst == id || stories.FooterEven == id) return section;
+        }
+        return sections[0];
+    }
+
+    /// <param name="section">The section whose text column the story is laid out in.</param>
+    private (string html, bool isProvisional) RenderStory(string partName, XElement root, WordDocumentSection section)
+    {
+        IReadOnlyDictionary<string, string> hyperlinks = _parts.ReadHyperlinkTargetsOf(partName);
+        var renderer = new DocxBlockHtmlRenderer(_styles, ResolveNoteLabel, hyperlinks, pictures: (_, relationshipId) => PartPictureId(partName, relationshipId))
+        {
+            RelatedPart = (_, relationshipId) => ReadRelatedPartOf(partName, relationshipId),
+            PictureSize = (_, relationshipId) => RelationshipsOf(partName).TryGetValue(relationshipId, out var target) ? WordPictureSize.Read(_parts.ReadPartBytes(target.PartName)) : null,
+            PartPictureId = PartPictureId,
+            FieldContext = _renderer.FieldContext,
+            ColumnWidthPt = section.TextWidthTwips / 20.0,
+            ColumnLeftPt = section.ColumnLeftTwips >= 0 ? section.ColumnLeftTwips / 20.0 : -1,
+        };
+        Fields.WordFieldContext? context = _renderer.FieldContext;
+        int? savedBlock = context?.CurrentBlock;
+        bool savedIncomplete = context?.UsedIncompleteIndex ?? false;
+        if (context is not null) { context.CurrentBlock = null; context.UsedIncompleteIndex = false; }
+        try
+        {
+            XElement[] blocks = root.Elements().ToArray();
+            DocxDocumentParts.DocxListLabeller labeller = _parts.CreateListLabeller();     // a story's lists count within the story
+            XNamespace w = DocxStyleCascade.W;
+            XElement? ParagraphAt(int index) => index >= 0 && index < blocks.Length && blocks[index].Name == w + "p" ? blocks[index] : null;
+            var html = new System.Text.StringBuilder();
+            string? previousStyleKey = null;
+            for (int index = 0; index < blocks.Length; index++)
+            {
+                XElement block = blocks[index];
+                DocxListLabel? label = null;
+                string? styleId = null;
+                if (block.Name == w + "p")
+                {
+                    XElement? properties = block.Element(w + "pPr");
+                    styleId = (string?)properties?.Element(w + "pStyle")?.Attribute(w + "val");
+                    XElement? numbering = properties?.Element(w + "numPr");
+                    int numId = int.TryParse((string?)numbering?.Element(w + "numId")?.Attribute(w + "val"), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int n) ? n : -1;
+                    int level = int.TryParse((string?)numbering?.Element(w + "ilvl")?.Attribute(w + "val"), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int l) ? l : 0;
+                    label = labeller.Resolve(styleId, numId, level);
+                }
+                int groupStart = index;
+                while (ParagraphAt(groupStart - 1) is { } joined && DocxBlockHtmlRenderer.HasDeletedParagraphMark(joined)) groupStart--;
+                XElement[]? mergedBefore = groupStart < index && block.Name == w + "p" ? blocks.Skip(groupStart).Take(index - groupStart).ToArray() : null;
+                var neighbours = new DocxBlockNeighbours(ParagraphAt(groupStart - 1), ParagraphAt(index + 1), mergedBefore, IsFirstInContainer: groupStart == 0);
+                html.Append(WordParagraphFloats.Hoist(renderer.Render(block, label, previousStyleKey, neighbours)));
+                previousStyleKey = styleId ?? "";
+            }
+            return (html.ToString(), context?.UsedIncompleteIndex == true);
+        }
+        finally
+        {
+            if (context is not null) { context.CurrentBlock = savedBlock; context.UsedIncompleteIndex = savedIncomplete; }
+        }
+    }
+
+    /// <summary>A part a drawing in another part (a header) names by r:id, parsed; through the same small cache as the body's.</summary>
+    private (string Type, string PartName, XDocument Xml)? ReadRelatedPartOf(string sourcePartName, string relationshipId)
+    {
+        if (!RelationshipsOf(sourcePartName).TryGetValue(relationshipId, out var related)) return null;
+        lock (_readLock)
+        {
+            if (!_relatedPartCache.TryGetValue(related.PartName, out XDocument? xml))
+            {
+                if (_relatedPartCache.Count >= RelatedPartCacheLimit) _relatedPartCache.Clear();
+                xml = _parts.ReadPartXml(related.PartName);
+                _relatedPartCache[related.PartName] = xml;
+            }
+            return xml is null ? null : (related.Type, related.PartName, xml);
+        }
+    }
 
     /// <summary>The page breaks Word saved (w:lastRenderedPageBreak) - while an on-demand open is scanning, those of the blocks known so far.</summary>
     public IReadOnlyList<WordDocumentPageAnchor> PageAnchors
