@@ -38,8 +38,8 @@ public static class ToratEmetHeadingBlankTest
                     using var document = (MarkupWindowedDocument)WordWindowedDocumentOpener.Open(path, policy);
                     int heading = document.Headings.First(h => h.Text == "Split heading").BlockIndex;
                     IReadOnlyList<WordDocumentBlockHtml> blocks = document.RenderBlocks(heading, Math.Min(7, document.BlockCount - heading));
-                    TestReport.Check(blocks[1].Html.Contains("after") && blocks[2].Html.Contains("<br>") && blocks.Count == 4 && blocks[3].Html.Contains("kept"),
-                                     $"boundary {boundary}{shift:+0;-0}, {mode}{(pass == 1 ? " reopened" : "")}: heading, text, blank kept between texts ({string.Join("|", blocks.Select(b => System.Text.RegularExpressions.Regex.Replace(b.Html, "<[^>]*>", "").Trim() is { Length: > 0 } t ? t : "BR"))})");
+                    TestReport.Check(blocks[1].Html.Contains("after") && blocks[2].Html.Contains("te-hidden") && blocks.Count == 4 && blocks[3].Html.Contains("kept"),
+                                     $"boundary {boundary}{shift:+0;-0}, {mode}{(pass == 1 ? " reopened" : "")}: heading, text, blank kept between texts (a hidden row) ({string.Join("|", blocks.Select(b => System.Text.RegularExpressions.Regex.Replace(b.Html, "<[^>]*>", "").Trim() is { Length: > 0 } t ? t : "BR"))})");
                 }
             }
         }
@@ -100,7 +100,7 @@ public static class ToratEmetHeadingBlankTest
         int title = document.Headings.First(h => h.Text == "T").BlockIndex;
         bool afterHeadings = blocks[title + 1].Html.Contains("te-heading") && blocks[h2 + 1].Html.Contains("line a") && blocks[h3 + 1].Html.Contains("line c");
         // as-is keeps the blank between "line a" and "line b"; the other mode drops it
-        bool betweenTexts = isAsIs ? blocks[h2 + 2].Html.Contains("<br>") && blocks[h2 + 3].Html.Contains("line b") : blocks[h2 + 2].Html.Contains("line b");
+        bool betweenTexts = isAsIs ? blocks[h2 + 2].Html.Contains("te-hidden") && blocks[h2 + 3].Html.Contains("line b") : blocks[h2 + 2].Html.Contains("line b");
         TestReport.Check(afterHeadings && betweenTexts, $"{what}, as-is={isAsIs}: no blank block after a heading, other blanks unchanged ({blocks.Count} blocks)");
     }
 }
