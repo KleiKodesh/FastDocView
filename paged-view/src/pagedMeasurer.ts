@@ -33,10 +33,12 @@ export interface MeasuredPass {
 export class PagedMeasurer {
   private readonly box: HTMLElement
   private readonly probe: HTMLElement
-  private readonly range = document.createRange()
+  private readonly range: Range
 
   /** Lays out what the host draws itself inside rendered HTML (the app's tabs, equations, shapes): run on every flow, note and story. */
   constructor(host: HTMLElement, private readonly decorate: (root: HTMLElement) => void = () => {}) {
+    const document = host.ownerDocument                     // the window the view is drawn in, never the global one
+    this.range = document.createRange()
     this.box = document.createElement('div')
     this.box.className = 'paged-measure'
     this.box.setAttribute('aria-hidden', 'true')
@@ -113,7 +115,7 @@ export class PagedMeasurer {
   /** The height of a note body laid out at `width` (margins included). */
   noteHeight(html: string, width: number): number {
     this.probe.style.width = `${width}px`
-    const note = document.createElement('div')
+    const note = this.probe.ownerDocument.createElement('div')
     note.className = 'paged-note word-document'
     note.innerHTML = html
     this.probe.replaceChildren(note)
@@ -267,7 +269,7 @@ function textRange(texts: TextRun[], element: Element): [number, number] | null 
 /** The block's text nodes with their offsets (UTF-16, DOM order). */
 export function textNodes(root: HTMLElement): TextRun[] {
   const runs: TextRun[] = []
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   let offset = 0
   for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
     const parent = node.parentElement

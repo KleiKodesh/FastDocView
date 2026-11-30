@@ -77,6 +77,8 @@ export class PagedView {
   private readonly pageGap: number
   private readonly lookaheadPages: number
   private readonly decorate: (root: HTMLElement) => void
+  private readonly document: Document
+  private readonly window: Window
   private strip: StripEntry[] = []
   private stripVersion = -1
   private stripWidth = 0
@@ -101,13 +103,17 @@ export class PagedView {
     this.zoom = options.zoom ?? 1
     this.pageGap = options.pageGap ?? 16
     this.lookaheadPages = options.lookaheadPages ?? 2
-    if (getComputedStyle(host).overflowY === 'visible') host.style.overflowY = 'auto'
-    this.root = document.createElement('div')
+    // the window the view is drawn in (an app may draw several windows from one page): never the global window / document
+    this.document = host.ownerDocument
+    this.window = this.document.defaultView ?? window
+    const document = this.document
+    if (this.window.getComputedStyle(host).overflowY === 'visible') host.style.overflowY = 'auto'
+    this.root = this.document.createElement('div')
     this.root.className = 'paged-view'
-    const style = document.createElement('style')
+    const style = this.document.createElement('style')
     style.textContent = source.stylesheet + '\n' + PAGED_FLOW_CSS + VIEW_CSS
-    this.sizer = document.createElement('div')
-    this.layer = document.createElement('div')
+    this.sizer = this.document.createElement('div')
+    this.layer = this.document.createElement('div')
     this.layer.className = 'paged-view-layer'
     this.root.append(style, this.sizer, this.layer)
     host.appendChild(this.root)
@@ -117,7 +123,7 @@ export class PagedView {
     this.layout = new PagedLayout(source, this.cache, this.measurer)
     host.addEventListener('scroll', this.onScroll, { passive: true })
     for (const type of ['wheel', 'pointerdown', 'keydown', 'touchstart']) host.addEventListener(type, this.onInput, { passive: true })
-    this.resizeObserver = new ResizeObserver(() => this.schedule())
+    this.resizeObserver = new ((this.window as Window & typeof globalThis).ResizeObserver)(() => this.schedule())
     this.resizeObserver.observe(host)
     this.ready = new Promise(resolve => { this.resolveReady = resolve })
     void document.fonts.ready.then(() => this.pump())
@@ -199,7 +205,7 @@ export class PagedView {
    */
   verifyMountedPages(): { block: number; offset: number; problem: string }[] {
     const problems: { block: number; offset: number; problem: string }[] = []
-    const range = document.createRange()
+    const range = this.document.createRange()
     for (const entry of this.strip) {
       if (!entry.run || entry.isBlank) continue
       const page = entry.run.pages[entry.pageIndex!]
@@ -233,7 +239,7 @@ export class PagedView {
   private schedule(): void {
     if (this.frameRequested || this.isDisposed) return
     this.frameRequested = true
-    requestAnimationFrame(() => {
+    this.window.requestAnimationFrame(() => {
       this.frameRequested = false
       this.isStalled = false
       this.render()
@@ -265,7 +271,7 @@ export class PagedView {
         if (this.isDisposed) return
         // a task that changes nothing stalls the loop until the reader scrolls (never spin on the same task)
         if (!change || !this.apply(change)) this.isStalled = true
-        await new Promise(resolve => requestAnimationFrame(resolve))
+        await new Promise(resolve => this.window.requestAnimationFrame(resolve))
       }
     } finally {
       this.isPumping = false
@@ -506,7 +512,7 @@ export class PagedView {
 
   private mountGap(entry: StripEntry): HTMLElement {
     const geometry = this.layout.geometryAt(entry.gap!.first)
-    const element = document.createElement('div')
+    const element = this.document.createElement('div')
     element.className = 'paged-gap'
     Object.assign(element.style, {
       width: `${geometry.pageWidth}px`, left: `${(this.stripWidth - geometry.pageWidth) / 2}px`,
@@ -521,10 +527,10 @@ export class PagedView {
     const page = run.pages[entry.pageIndex!]
     const geometry = page.geometry
     const section = this.layout.sections[entry.section]
-    const element = document.createElement('div')
+    const element = this.document.createElement('div')
     element.className = 'paged-page paged-page-loading'
     Object.assign(element.style, { left: `${(this.stripWidth - geometry.pageWidth) / 2}px`, width: `${geometry.pageWidth}px`, height: `${geometry.pageHeight}px` })
-    const body = document.createElement('div')
+    const body = this.document.createElement('div')
     body.className = 'paged-page-body'
     Object.assign(body.style, {
       left: `${geometry.bodyLeft}px`, top: `${geometry.bodyTop}px`, width: `${geometry.bodyWidth}px`, height: `${page.bodyHeight}px`,
@@ -569,7 +575,7 @@ export class PagedView {
   /** A blank page (an odd / even section start): paper only. */
   private mountBlank(entry: StripEntry): HTMLElement {
     const geometry = this.layout.geometryAt(entry.start.block)
-    const element = document.createElement('div')
+    const element = this.document.createElement('div')
     element.className = 'paged-page paged-page-blank'
     Object.assign(element.style, { left: `${(this.stripWidth - geometry.pageWidth) / 2}px`, width: `${geometry.pageWidth}px`, height: `${geometry.pageHeight}px` })
     return element
@@ -587,7 +593,7 @@ export class PagedView {
     const make = (id: number, className: string, style: Partial<CSSStyleDeclaration>) => {
       const html = this.layout.headers.storyHtml(id)
       if (!html) return
-      const story = document.createElement('div')
+      const story = this.document.createElement('div')
       story.className = `${className} word-document`
       Object.assign(story.style, { left: `${geometry.bodyLeft}px`, width: `${geometry.bodyWidth}px`, ...style })
       story.innerHTML = html
@@ -597,7 +603,7 @@ export class PagedView {
     make(stories.footer, 'paged-page-footer', { bottom: `${placement.footerBottom}px` })
     if (!stories.header && !stories.footer && !section.headers) {
       // no header / footer data (a format without them): the page number under the body, as the view's own marker
-      const number = document.createElement('div')
+      const number = this.document.createElement('div')
       number.className = 'paged-page-number'
       number.style.top = `${geometry.pageHeight - Math.min(geometry.pageHeight - geometry.bodyTop - geometry.bodyHeight, 48) / 2 - 6}px`
       element.appendChild(number)
@@ -646,25 +652,25 @@ export class PagedView {
   /** A page's footnotes at the foot of its body: Word's separator, then each note (or the part of it on this page). */
   private notesArea(notes: PagedPageNote[], geometry: { bodyLeft: number; bodyTop: number; bodyWidth: number; bodyHeight: number; pageHeight: number },
                     textHeight: number): HTMLElement {
-    const area = document.createElement('div')
+    const area = this.document.createElement('div')
     area.className = 'paged-page-notes'
     area.dir = this.source.isRightToLeft ? 'rtl' : 'ltr'
     Object.assign(area.style, {
       left: `${geometry.bodyLeft}px`, width: `${geometry.bodyWidth}px`,
       bottom: `${geometry.pageHeight - geometry.bodyTop - geometry.bodyHeight}px`, maxHeight: `${Math.max(0, geometry.bodyHeight - textHeight)}px`,
     })
-    const separator = document.createElement('div')
+    const separator = this.document.createElement('div')
     separator.className = 'paged-notes-separator' + ((notes[0]?.from ?? 0) > 0 ? ' paged-notes-continued' : '')
     area.appendChild(separator)
     for (const note of notes) {
       const body = this.cache.peek(note.block)?.notes?.filter(n => n.kind === 'footnote')[note.ordinal]
       if (!body) continue
-      const element = document.createElement('div')
+      const element = this.document.createElement('div')
       element.className = 'paged-note word-document'
       element.innerHTML = body.html
       if ((note.from ?? 0) > 0 || note.to !== undefined) {
         // the part of a note this page shows: the rest is on the page before or after
-        const clip = document.createElement('div')
+        const clip = this.document.createElement('div')
         clip.className = 'paged-note-part'
         clip.style.overflow = 'clip'
         if (note.to !== undefined) clip.style.height = `${note.to - (note.from ?? 0)}px`

@@ -67,6 +67,7 @@ export function innerWidth(section: PagedSection, bodyWidth: number, isLastSecti
  * was measured.
  */
 export function buildFlow(container: HTMLElement, items: { index: number; html: string }[], sections: PagedSection[], start: PageStart): void {
+  const document = container.ownerDocument             // the window the page is drawn in, never the global one
   container.textContent = ''
   let columnsWrapper: HTMLElement | null = null
   let columnsSection = -1
@@ -127,7 +128,7 @@ function repeatHeaderRows(block: HTMLElement, start: PageStart): void {
   while (headers < rows.length && rows[headers].hasAttribute('data-header-row')) headers++
   // the text offset where each row starts, in the block's text order
   let offset = 0
-  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
   const rowStart = new Map<HTMLTableRowElement, number>()
   for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
     if (node.parentElement && (node.parentElement.tagName === 'STYLE' || node.parentElement.tagName === 'SCRIPT')) continue   // as the measurer counts
