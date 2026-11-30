@@ -610,7 +610,7 @@ public static class ToratEmetFormat
     }
 
     private static readonly System.Text.RegularExpressions.Regex SizedSpace = new(
-        "<span style=\"[^\"]*font-size:[^\"]*\">((?:\s|&nbsp;)*)</span>", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        "<span style=\"[^\"]*font-size:[^\"]*\">((?:\\s|&nbsp;)*)</span>", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>An a tag's href when it is a cross-book reference link (<see cref="ToratEmetReference.LinkPrefix"/>); null otherwise.</summary>
     private static string? LinkTarget(string tag)
