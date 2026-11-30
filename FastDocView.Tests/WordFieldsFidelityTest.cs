@@ -368,7 +368,9 @@ public static class WordFieldsFidelityTest
         };
         string settings = "<w:docVars><w:docVar w:name=\"Var1\" w:val=\"VariableValue\"/></w:docVars>";
         List<string> html = DocxFidelityTest.RenderAll("fields-v1", body, settings: settings, binaryParts: parts);
-        TestReport.Check(html[1].Contains("Cached ref") && html[1].Contains("href=\"#bookmark-Target\"") && !html[1].Contains("REF"), "REF \\h: the cached result shows, as a link, the code does not");
+        // Word prints an unlocked REF computed (field-stale-result-v1 probe, NOTES): the bookmark's text, still a link with \h
+        TestReport.Check(html[1].Contains("<a class=\"link\" href=\"#bookmark-Target\">Target text</a>") && !html[1].Contains("Cached ref") && !html[1].Contains("REF"),
+                         "REF \\h: the computed text (the bookmark's) shows as a link, not the saved result or the code: " + html[1]);
         TestReport.Check(!html[2].Contains("57") && !html[2].Contains("99") && !html[2].Contains(">31<") && html[2].Split("field-page-placeholder").Length == 4
                          && html[2].Contains("<a class=\"link\" href=\"#bookmark-Target\"") , "PAGE / NUMPAGES / PAGEREF: placeholders (PAGEREF \\h still links), page numbers not shown");
         TestReport.Check(html[3].Contains("nestedyes") && !html[3].Contains(">4<") && !html[3].Contains("nestedno"), "nested field in a code: its result is part of the code; IF without a result computed");
@@ -392,9 +394,9 @@ public static class WordFieldsFidelityTest
         using var document = (DocxWindowedDocument)WordWindowedDocumentOpener.Open(path, policy);
         (string query, int[] expectedBlocks)[] queries =
         [
-            ("Cached ref", [1]), ("REF", []), ("57", []), ("99", []), ("nestedyes", [3]), ("nestedno", []), ("Figure 2", [5]), ("iii", [5]), ("Figure 4", [17]),
+            ("Cached ref", []), ("REF", []), ("57", []), ("99", []), ("nestedyes", [3]), ("nestedno", []), ("Figure 2", [5]), ("iii", [5]), ("Figure 4", [17]),
             ("staleresult", []), ("lockedresult", [6]), ("Moshe Cohen", [8]), ("Acme Ltd", [8]), ("VariableValue", [8]), ("Blueberry", [9]), ("Press here", [10]),
-            ("hiddenentry", []), ("«FirstName»", [13]), ("42", [13]), ("Target text", [0, 14]), ("multiresult", [16]), ("paragraph", []), ("MERGEFIELD", []),
+            ("hiddenentry", []), ("«FirstName»", [13]), ("42", [13]), ("Target text", [0, 1, 14]), ("multiresult", [16]), ("paragraph", []), ("MERGEFIELD", []),
         ];
         foreach ((string query, int[] expected) in queries)
         {

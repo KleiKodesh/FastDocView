@@ -27,7 +27,7 @@ public static class ToratEmetCosmeticsReference
         return new ToratEmetHead(head.HeadEndOffset, pairs, head.Notes);
     }
 
-    private static bool IsReference(string? value) => value is { } v && v.TrimStart().StartsWith('=') && v.Trim().Length > 1 && v.Trim().Skip(1).All(char.IsAsciiDigit);
+    private static bool IsReference(string? value) => value is { } v && v.Trim().Length > 1 && v.Trim()[0] == '=' && v.Trim().Skip(1).All(c => c >= '0' && c <= '9');
 
     private static string? Find(string id, string filePath, Encoding encoding)
     {
@@ -70,7 +70,8 @@ public static class ToratEmetCosmeticsReference
             try
             {
                 using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.None);
-                int read = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+                int read = 0, chunk;
+                while (read < buffer.Length && (chunk = stream.Read(buffer, read, buffer.Length - read)) > 0) read += chunk;
                 if (read == 0 || buffer[0] != (byte)'&') continue;
                 int end = buffer.AsSpan(0, read).IndexOfAny((byte)'\r', (byte)'\n');
                 var pairs = ToratEmetFormat.ParseKeyValueLine(encoding.GetString(buffer, 0, end < 0 ? read : end));
@@ -80,7 +81,7 @@ public static class ToratEmetCosmeticsReference
                     if (string.Equals(pair.Key, "UniqueId", StringComparison.OrdinalIgnoreCase)) uid = pair.Value.Trim();
                     else if (string.Equals(pair.Key, "CosmeticsType", StringComparison.OrdinalIgnoreCase)) cosmetics = pair.Value;
                 }
-                if (!string.IsNullOrEmpty(uid)) ids.TryAdd(uid!, cosmetics ?? "");
+                if (!string.IsNullOrEmpty(uid) && !ids.ContainsKey(uid!)) ids[uid!] = cosmetics ?? "";
             }
             catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
