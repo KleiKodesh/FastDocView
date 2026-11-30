@@ -17,8 +17,36 @@ public static class WordFieldEquation
     public static string ToHtml(string code)
     {
         var parser = new Parser(code);
-        string body = parser.Sequence(stopAtSeparator: false);
-        return "<math class=\"field-equation\" display=\"inline\"><mrow>" + body + "</mrow></math>";
+        var html = new StringBuilder("<math class=\"field-equation\" display=\"inline\"><mrow>");
+        parser.Sequence(stopAtSeparator: false).WriteTo(html);
+        return html.Append("</mrow></math>").ToString();
+    }
+
+    /// <summary>
+    /// Output as a tree of fragments, written out once at the end: each nesting level only links its children (copying a
+    /// child's markup into its parent at every level is quadratic in the depth - 50,000 nested \f never finished).
+    /// </summary>
+    private sealed class Node
+    {
+        private readonly List<object> _parts = [];
+
+        public Node Add(object part) { _parts.Add(part); return this; }
+
+        public static Node Of(params object[] parts) { var node = new Node(); node._parts.AddRange(parts); return node; }
+
+        /// <summary>The markup in order, walked with an explicit stack (no recursion on deep trees).</summary>
+        public void WriteTo(StringBuilder html)
+        {
+            var pending = new Stack<object>();
+            pending.Push(this);
+            while (pending.Count > 0)
+            {
+                object part = pending.Pop();
+                if (part is string text) { html.Append(text); continue; }
+                List<object> parts = ((Node)part)._parts;
+                for (int i = parts.Count - 1; i >= 0; i--) pending.Push(parts[i]);
+            }
+        }
     }
 
     private sealed class Parser(string code)
@@ -29,14 +57,14 @@ public static class WordFieldEquation
         private sealed class SequenceFrame(SequenceKind kind)
         {
             public readonly SequenceKind Kind = kind;
-            public readonly StringBuilder Html = new();
+            public readonly Node Html = new();
             public readonly StringBuilder Text = new();
             public bool StopAtSeparator => Kind == SequenceKind.Element;
 
             public void FlushText()
             {
                 if (Text.Length == 0) return;
-                Html.Append("<mtext>").Append(WordHtmlText.Encode(Text.ToString())).Append("</mtext>");
+                Html.Add("<mtext>").Add(WordHtmlText.Encode(Text.ToString())).Add("</mtext>");
                 Text.Clear();
             }
         }
@@ -44,13 +72,13 @@ public static class WordFieldEquation
         private enum SequenceKind { Root, Group, Element }
 
         /// <summary>A switch whose element list is being read.</summary>
-        private sealed record SwitchFrame(string Name, List<(string name, string value)> Options, List<string> Elements);
+        private sealed record SwitchFrame(string Name, List<(string name, string value)> Options, List<Node> Elements);
 
         /// <summary>
         /// Text and switches up to the end. Nested groups and element lists are walked with an explicit stack (a deeply
         /// nested EQ code must not overflow the thread's stack; Word 16 itself hangs on 300 nested \f, so it defines no limit).
         /// </summary>
-        public string Sequence(bool stopAtSeparator)
+        public Node Sequence(bool stopAtSeparator)
         {
             var sequences = new Stack<SequenceFrame>();
             var switches = new Stack<SwitchFrame>();
@@ -61,21 +89,21 @@ public static class WordFieldEquation
                 if (_position >= code.Length || code[_position] == ')' || current.StopAtSeparator && code[_position] is ',' or ';')
                 {
                     current.FlushText();
-                    string body = current.Html.ToString();
+                    Node body = current.Html;
                     if (sequences.Count == 1) return body;
                     sequences.Pop();
                     if (current.Kind == SequenceKind.Group)
                     {
-                        StringBuilder parent = sequences.Peek().Html;
-                        parent.Append(body);
-                        if (_position < code.Length && code[_position] == ')') { _position++; parent.Append("<mo>)</mo>"); }
+                        Node parent = sequences.Peek().Html;
+                        parent.Add(body);
+                        if (_position < code.Length && code[_position] == ')') { _position++; parent.Add("<mo>)</mo>"); }
                         continue;
                     }
                     SwitchFrame open = switches.Peek();
                     open.Elements.Add(body);
                     if (_position < code.Length && code[_position++] != ')') { sequences.Push(new SequenceFrame(SequenceKind.Element)); continue; }
                     switches.Pop();
-                    sequences.Peek().Html.Append(Render(open.Name, open.Options, open.Elements));
+                    sequences.Peek().Html.Add(Render(open.Name, open.Options, open.Elements));
                     continue;
                 }
                 char c = code[_position];
@@ -87,7 +115,7 @@ public static class WordFieldEquation
                     SwitchFrame started = SwitchStart();
                     // the parenthesised element list after the switch and its options
                     while (_position < code.Length && char.IsWhiteSpace(code[_position])) _position++;
-                    if (_position >= code.Length || code[_position] != '(') { current.Html.Append(Render(started.Name, started.Options, started.Elements)); continue; }
+                    if (_position >= code.Length || code[_position] != '(') { current.Html.Add(Render(started.Name, started.Options, started.Elements)); continue; }
                     _position++;
                     switches.Push(started);
                     sequences.Push(new SequenceFrame(SequenceKind.Element));
@@ -98,7 +126,7 @@ public static class WordFieldEquation
                     // a bare parenthesis group is text with its parentheses
                     _position++;
                     current.FlushText();
-                    current.Html.Append("<mo>(</mo>");
+                    current.Html.Add("<mo>(</mo>");
                     sequences.Push(new SequenceFrame(SequenceKind.Group));
                     continue;
                 }
@@ -150,16 +178,16 @@ public static class WordFieldEquation
             return new SwitchFrame(name, options, []);
         }
 
-        private static string Render(string name, List<(string name, string value)> options, List<string> elements)
+        private static Node Render(string name, List<(string name, string value)> options, List<Node> elements)
         {
             string? Option(string option) => options.Where(o => o.name == option).Select(o => o.value).Cast<string?>().FirstOrDefault();
             bool Has(string option) => options.Any(o => o.name == option);
             switch (name)
             {
                 case "f":
-                    return "<mfrac><mrow>" + At(elements, 0) + "</mrow><mrow>" + At(elements, 1) + "</mrow></mfrac>";
+                    return Node.Of("<mfrac><mrow>", At(elements, 0), "</mrow><mrow>", At(elements, 1), "</mrow></mfrac>");
                 case "r":
-                    return elements.Count >= 2 ? "<mroot><mrow>" + elements[1] + "</mrow><mrow>" + elements[0] + "</mrow></mroot>" : "<msqrt><mrow>" + At(elements, 0) + "</mrow></msqrt>";
+                    return elements.Count >= 2 ? Node.Of("<mroot><mrow>", elements[1], "</mrow><mrow>", elements[0], "</mrow></mroot>") : Node.Of("<msqrt><mrow>", At(elements, 0), "</mrow></msqrt>");
                 case "b":
                 {
                     // Word 16 (test-data/word-fields/eq-layout-v1.pdf): \lc\X alone draws only the left bracket, \rc\X alone
@@ -167,10 +195,15 @@ public static class WordFieldEquation
                     bool none = !Has("bc") && !Has("lc") && !Has("rc");
                     string left = Option("bc") ?? Option("lc") ?? (none ? "(" : "");
                     string right = Option("bc") is { } both ? Mirror(both) : Option("rc") ?? (none ? ")" : "");
-                    return "<mrow>" + (left.Length > 0 ? "<mo stretchy=\"true\">" + WordHtmlText.Encode(left) + "</mo>" : "") + "<mrow>" + string.Concat(elements) + "</mrow>"
-                           + (right.Length > 0 ? "<mo stretchy=\"true\">" + WordHtmlText.Encode(right) + "</mo>" : "") + "</mrow>";
+                    return Node.Of("<mrow>" + (left.Length > 0 ? "<mo stretchy=\"true\">" + WordHtmlText.Encode(left) + "</mo>" : "") + "<mrow>", Concat(elements),
+                                   "</mrow>" + (right.Length > 0 ? "<mo stretchy=\"true\">" + WordHtmlText.Encode(right) + "</mo>" : "") + "</mrow>");
                 }
-                case "l": return "<mrow>" + string.Join("<mo>,</mo>", elements) + "</mrow>";
+                case "l":
+                {
+                    var list = Node.Of("<mrow>");
+                    for (int i = 0; i < elements.Count; i++) (i > 0 ? list.Add("<mo>,</mo>") : list).Add(elements[i]);
+                    return list.Add("</mrow>");
+                }
                 case "s":
                 {
                     // \aiN / \diN: N points of space above / below the line (17.16.5.20), as padding the line box grows by
@@ -179,20 +212,22 @@ public static class WordFieldEquation
                                    + (below > 0 ? "padding-bottom:" + below.ToString(CultureInfo.InvariantCulture) + "pt;" : "");
                     string spaceAttribute = space.Length > 0 ? " style=\"" + space + "\"" : "";
                     if (elements.Count > 1)
-                        return "<mtable class=\"eq-stack\"" + spaceAttribute + ">" + string.Concat(elements.Select(e => "<mtr><mtd><mrow>" + e + "</mrow></mtd></mtr>")) + "</mtable>";
+                        {
+                        var stack = Node.Of("<mtable class=\"eq-stack\"" + spaceAttribute + ">");
+                        foreach (Node e in elements) stack.Add("<mtr><mtd><mrow>").Add(e).Add("</mrow></mtd></mtr>");
+                        return stack.Add("</mtable>");
+                    }
                     int up = int.TryParse(Option("up"), out int u) ? u : 0, down = int.TryParse(Option("do"), out int d) ? d : 0;
                     int offset = up - down;
-                    return "<mpadded voffset=\"" + offset.ToString(CultureInfo.InvariantCulture) + "pt\"" + spaceAttribute + "><mrow>" + At(elements, 0) + "</mrow></mpadded>";
+                    return Node.Of("<mpadded voffset=\"" + offset.ToString(CultureInfo.InvariantCulture) + "pt\"" + spaceAttribute + "><mrow>", At(elements, 0), "</mrow></mpadded>");
                 }
                 case "i":
                 {
                     string symbol = Option("fc") ?? Option("vc") ?? (Has("su") ? "∑" : Has("pr") ? "∏" : "∫");
                     string op = "<mo largeop=\"true\" movablelimits=\"false\">" + WordHtmlText.Encode(symbol) + "</mo>";
                     // limits above and below the symbol, integral too; \in puts them to its right (Word 16, eq-layout-v1.pdf)
-                    string limits = Has("in")
-                        ? "<msubsup>" + op + "<mrow>" + At(elements, 0) + "</mrow><mrow>" + At(elements, 1) + "</mrow></msubsup>"
-                        : "<munderover>" + op + "<mrow>" + At(elements, 0) + "</mrow><mrow>" + At(elements, 1) + "</mrow></munderover>";
-                    return "<mrow>" + limits + "<mrow>" + At(elements, 2) + "</mrow></mrow>";
+                    string tag = Has("in") ? "msubsup" : "munderover";
+                    return Node.Of("<mrow><" + tag + ">" + op + "<mrow>", At(elements, 0), "</mrow><mrow>", At(elements, 1), "</mrow></" + tag + "><mrow>", At(elements, 2), "</mrow></mrow>");
                 }
                 case "a":
                 {
@@ -201,28 +236,28 @@ public static class WordFieldEquation
                     string align = Has("al") ? "left" : Has("ar") ? "right" : "center";
                     // \vsN / \hsN: N points more between rows / columns (17.16.5.20), added to the cell's own padding
                     int vs = Math.Max(0, int.TryParse(Option("vs"), out int v) ? v : 0), hs = Math.Max(0, int.TryParse(Option("hs"), out int h) ? h : 0);
-                    var table = new StringBuilder("<mtable columnalign=\"" + align + "\">");
+                    var table = Node.Of("<mtable columnalign=\"" + align + "\">");
                     for (int i = 0; i < elements.Count; i += columns)
                     {
-                        table.Append("<mtr>");
+                        table.Add("<mtr>");
                         for (int j = i; j < i + columns; j++)
                         {
                             string gap = (i > 0 && vs > 0 ? "padding-top:calc(0.5ex + " + vs.ToString(CultureInfo.InvariantCulture) + "pt);" : "")
                                          + (j > i && hs > 0 ? "padding-inline-start:calc(0.4em + " + hs.ToString(CultureInfo.InvariantCulture) + "pt);" : "");
-                            table.Append(gap.Length > 0 ? "<mtd style=\"" + gap + "\"><mrow>" : "<mtd><mrow>").Append(j < elements.Count ? elements[j] : "").Append("</mrow></mtd>");
+                            table.Add(gap.Length > 0 ? "<mtd style=\"" + gap + "\"><mrow>" : "<mtd><mrow>").Add(j < elements.Count ? elements[j] : new Node()).Add("</mrow></mtd>");
                         }
-                        table.Append("</mtr>");
+                        table.Add("</mtr>");
                     }
-                    return table.Append("</mtable>").ToString();
+                    return table.Add("</mtable>");
                 }
                 case "o":
                 {
                     // overstrike: every element drawn in one place, as wide as the widest, centred (\ac, the default), left (\al) or
                     // right (\ar) aligned (Word 16, eq-layout-v1.pdf); one CSS grid cell holds them all, baseline aligned
                     string justify = Has("al") ? "start" : Has("ar") ? "end" : "center";
-                    var html = new StringBuilder("<mrow class=\"eq-overstrike\" style=\"justify-items:" + justify + "\">");
-                    foreach (string element in elements) html.Append("<mrow>").Append(element).Append("</mrow>");
-                    return html.Append("</mrow>").ToString();
+                    var html = Node.Of("<mrow class=\"eq-overstrike\" style=\"justify-items:" + justify + "\">");
+                    foreach (Node element in elements) html.Add("<mrow>").Add(element).Add("</mrow>");
+                    return html.Add("</mrow>");
                 }
                 case "x":
                 {
@@ -230,16 +265,16 @@ public static class WordFieldEquation
                     var css = new StringBuilder("padding:0 2px;");
                     foreach ((string option, string side) in (ReadOnlySpan<(string, string)>)[("to", "top"), ("bo", "bottom"), ("le", "left"), ("ri", "right")])
                         if (!any || Has(option)) css.Append("border-").Append(side).Append(":1px solid currentColor;");
-                    return "<mrow style=\"" + css + "\">" + string.Concat(elements) + "</mrow>";
+                    return Node.Of("<mrow style=\"" + css + "\">", Concat(elements), "</mrow>");
                 }
                 case "d":
                 {
                     int forward = int.TryParse(Option("fo"), out int f) ? f : 0, back = int.TryParse(Option("ba"), out int b) ? b : 0;
                     string style = Has("li") ? " style=\"text-decoration:underline\"" : "";
-                    if (back > 0) return "<mrow style=\"margin-inline-start:-" + back.ToString(CultureInfo.InvariantCulture) + "pt\"" + "></mrow>";
-                    return "<mspace width=\"" + forward.ToString(CultureInfo.InvariantCulture) + "pt\"" + style + "></mspace>";
+                    if (back > 0) return Node.Of("<mrow style=\"margin-inline-start:-" + back.ToString(CultureInfo.InvariantCulture) + "pt\"" + "></mrow>");
+                    return Node.Of("<mspace width=\"" + forward.ToString(CultureInfo.InvariantCulture) + "pt\"" + style + "></mspace>");
                 }
-                default: return string.Concat(elements);
+                default: return Concat(elements);
             }
         }
 
@@ -265,7 +300,9 @@ public static class WordFieldEquation
             return option;
         }
 
-        private static string At(List<string> elements, int index) => index < elements.Count ? elements[index] : "";
+        private static Node At(List<Node> elements, int index) => index < elements.Count ? elements[index] : new Node();
+
+        private static Node Concat(List<Node> elements) => Node.Of([.. elements]);
 
         /// <summary>\bc\X: the right bracket mirrors the left one ( ( → ), [ → ], { → }, &lt; → &gt; ).</summary>
         private static string Mirror(string bracket) => bracket switch { "(" => ")", "[" => "]", "{" => "}", "<" => ">", _ => bracket };

@@ -2562,7 +2562,7 @@ archives open on demand from 2 MB: the open returns in 5-7 ms, the first window 
 
 - **Formula fields**: nesting deeper than Word's own limit gives Word's "too complex" error (about 27 levels, measured in
   Word 16 via COM); cell ranges are clamped to the table; DollarText spells the whole part and rounds cents without a carry.
-- **EQ** is walked with an explicit stack (50,000 nested \f or groups render, no stack overflow; Word itself defines no
+- **EQ** is walked with an explicit stack and its markup kept as a fragment tree written once (50,000 nested \f or groups render in about a second, no stack overflow; copying each level into its parent was quadratic, 150 s; Word itself defines no
   depth). Options may stand apart from their switch (`\a \co2 (..)`, which Word accepts); `\co` larger than the element count
   is one row. Checks: `WordFieldsFidelityTest` (EQ nested, EQ \a).
 - **Contour wrap** polygons are written as percentages of the float's box, so a float drawn narrower than its size (narrow

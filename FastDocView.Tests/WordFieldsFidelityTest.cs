@@ -274,9 +274,13 @@ public static class WordFieldsFidelityTest
         Check("= " + string.Concat(Enumerable.Repeat("DEFINED(", 7)) + "1" + new string(')', 7), WordFieldExpression.TooComplex);
         Check("= " + string.Concat(Enumerable.Repeat("DEFINED(", 50000)) + "1" + new string(')', 50000), WordFieldExpression.TooComplex);
         Check("= 1" + string.Concat(Enumerable.Repeat("+1", 500)), "501");
+        var eqClock = System.Diagnostics.Stopwatch.StartNew();
+        string midEquation = WordFieldEvaluator.Compute(WordFieldInstruction.Parse("EQ " + string.Concat(Enumerable.Repeat("\\f(1,", 5000)) + "x" + new string(')', 5000)), English).Html ?? "";
+        long midMs = eqClock.ElapsedMilliseconds;
         string deepEquation = WordFieldEvaluator.Compute(WordFieldInstruction.Parse("EQ " + string.Concat(Enumerable.Repeat("\\f(1,", 50000)) + "x" + new string(')', 50000)), English).Html ?? "";
         string deepGroups = WordFieldEvaluator.Compute(WordFieldInstruction.Parse("EQ " + new string('(', 50000) + "x" + new string(')', 50000)), English).Html ?? "";
-        TestReport.Check(deepEquation.Contains("<mfrac>") && deepEquation.Contains("<mtext>x</mtext>") && deepGroups.Contains("<mtext>x</mtext>"), "EQ nested 50,000 deep renders (explicit stack, no stack overflow)");
+        TestReport.Check(deepEquation.Contains("<mfrac>") && deepEquation.Contains("<mtext>x</mtext>") && deepGroups.Contains("<mtext>x</mtext>"), $"EQ nested 50,000 deep renders (explicit stack, no stack overflow; 5,000 deep in {midMs} ms, all in {eqClock.ElapsedMilliseconds} ms)");
+        TestReport.Check(midEquation.Contains("<mfrac>") && eqClock.ElapsedMilliseconds < 10000, "EQ nested: linear in the depth (5,000 and 50,000 deep in under 10 s)");
 
         // 4. EQ \a with more columns than elements: one row of the elements (no int overflow on i + columns)
         string array = WordFieldEvaluator.Compute(WordFieldInstruction.Parse("EQ \\a \\co2147483647(1,2,3)"), English).Html ?? "";
