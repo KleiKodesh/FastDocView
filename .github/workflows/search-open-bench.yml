@@ -58,7 +58,17 @@ jobs:
           (cd "$RUNNER_TEMP/base-src/FastDocView.Tests/bin/Release/net10.0" && ./FastDocView.Tests.exe --search-open-dump "$GITHUB_WORKSPACE/${{ inputs.corpus }}" "$RUNNER_TEMP/base.txt")
           (cd "$GITHUB_WORKSPACE/FastDocView.Tests/bin/Release/net10.0" && ./FastDocView.Tests.exe --search-open-dump "$GITHUB_WORKSPACE/${{ inputs.corpus }}" "$RUNNER_TEMP/head.txt")
           wc -l "$RUNNER_TEMP/base.txt" "$RUNNER_TEMP/head.txt"
-          if diff "$RUNNER_TEMP/base.txt" "$RUNNER_TEMP/head.txt" > "$RUNNER_TEMP/diff.txt"; then echo "IDENTICAL: every file"; else echo "DIFFERENT:"; head -50 "$RUNNER_TEMP/diff.txt"; exit 1; fi
+          if diff "$RUNNER_TEMP/base.txt" "$RUNNER_TEMP/head.txt" > /dev/null; then echo "IDENTICAL: every file"; exit 0; fi
+          # TIME / DATE / PRINTDATE fields show the current minute: files that differ are dumped again, base and this
+          # commit back to back (a few seconds), up to 3 times - identical in one round = identical output
+          diff <(cut -d' ' -f1- "$RUNNER_TEMP/base.txt") <(cut -d' ' -f1- "$RUNNER_TEMP/head.txt") | grep '^<' | cut -d' ' -f3- > "$RUNNER_TEMP/again.txt"
+          echo "differ in the full pass (dumped again back to back):"; cat "$RUNNER_TEMP/again.txt"
+          for attempt in 1 2 3; do
+            (cd "$RUNNER_TEMP/base-src/FastDocView.Tests/bin/Release/net10.0" && ./FastDocView.Tests.exe --search-open-dump "$RUNNER_TEMP/again.txt" "$RUNNER_TEMP/base-again.txt" > /dev/null)
+            (cd "$GITHUB_WORKSPACE/FastDocView.Tests/bin/Release/net10.0" && ./FastDocView.Tests.exe --search-open-dump "$RUNNER_TEMP/again.txt" "$RUNNER_TEMP/head-again.txt" > /dev/null)
+            if diff "$RUNNER_TEMP/base-again.txt" "$RUNNER_TEMP/head-again.txt"; then echo "IDENTICAL: every file (attempt $attempt for the clock-dependent ones)"; exit 0; fi
+          done
+          echo "DIFFERENT"; exit 1
       - name: Speed - base and this commit alternated
         shell: bash
         run: |
