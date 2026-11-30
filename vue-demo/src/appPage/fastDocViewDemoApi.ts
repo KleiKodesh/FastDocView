@@ -4,7 +4,7 @@
 import { reactive } from 'vue'
 import { FAST_DOC_VIEW_SOURCE_CHANGED, decodeFastDocViewWeights } from '@app-webview-host/fastDocViewApi'
 import type {
-  FastDocViewApi, FastDocViewBlock, FastDocViewHeading, FastDocViewScanState, FastDocViewSection, FastDocViewSummary,
+  FastDocViewApi, FastDocViewBlock, FastDocViewHeading, FastDocViewPageAnchor, FastDocViewPageSection, FastDocViewScanState, FastDocViewSection, FastDocViewSummary,
 } from '@app-webview-host/fastDocViewApi'
 
 export * from '@app-webview-host/fastDocViewApi'
@@ -104,5 +104,20 @@ export const fastDocViewApi: FastDocViewApi = {
   },
   async close(documentId) {
     await fetch(`/api/documents/${documentId}`, { method: 'DELETE' })
+  },
+  // the paged view's calls (FastDocViewPagedView)
+  async pageSections(documentId) {
+    return readJson<FastDocViewPageSection[]>(await fetch(`/api/documents/${documentId}/page-sections`))
+  },
+  async pageAnchors(documentId) {
+    return readJson<FastDocViewPageAnchor[]>(await fetch(`/api/documents/${documentId}/page-anchors`))
+  },
+  async headerFooter(documentId, story) {
+    const response = await fetch(`/api/documents/${documentId}/header-footer?story=${story}`)
+    return response.ok ? (await response.json() as { html: string }).html : ''
+  },
+  async noteKinds(documentId) {
+    const references = await readJson<{ kind: string }[]>(await fetch(`/api/documents/${documentId}/note-references`))
+    return Uint8Array.from(references, reference => reference.kind === 'endnote' ? 1 : 0)
   },
 }

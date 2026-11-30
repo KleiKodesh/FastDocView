@@ -74,6 +74,8 @@ export default defineConfig({
       { find: /^@app-webview-host\/(.*)$/, replacement: `${APP_SOURCE_POSIX}/webview-host/$1` },
       // the app's own scroller package (a submodule beside vue-frontend, named in its tsconfig paths)
       { find: /^vue-windowed-scroller$/, replacement: path.join(APP_FRONTEND, '..', 'vue-windowed-scroller', 'src', 'index.ts') },
+      // the paged view: this repo's own paged-view/ (the app resolves it to the same folder through its submodule)
+      { find: /^@fast-doc-view-paged$/, replacement: fileURLToPath(new URL('../paged-view/src/index.ts', import.meta.url)) },
       { find: /^@\//, replacement: `${APP_SOURCE_POSIX}/` },
       ...['vue', 'pinia', 'vue-i18n', '@vueuse/core', '@iconify-prerendered/vue-fluent', '@iconify-prerendered/vue-fluent-color']
         .map(name => ({ find: new RegExp(`^${name.replace(/[/.]/g, ch => '\\' + ch)}$`), replacement: appPackage(name) })),
@@ -84,6 +86,6 @@ export default defineConfig({
     port: Number(process.env.FASTDOCVIEW_DEMO_PORT ?? 5189),
     strictPort: true,
     proxy: { '/api': { target: DEV_SERVER_URL, changeOrigin: true } },
-    fs: { allow: [path.dirname(fileURLToPath(import.meta.url)), APP_FRONTEND] },
+    fs: { allow: [path.dirname(fileURLToPath(import.meta.url)), fileURLToPath(new URL('../paged-view', import.meta.url)), APP_FRONTEND] },
   },
 })
