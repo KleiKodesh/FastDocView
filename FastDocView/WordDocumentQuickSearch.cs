@@ -88,26 +88,30 @@ public static class WordDocumentQuickSearch
         using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(filePath, policy, cancellation: cancellation);
         bool canCapture = document is IWordDocumentSearchScan;
         int from = 0;
-        var bodyHits = new SortedSet<int>();
+        WordDocumentQuickHit BodyHit(int block)
+            => new(block, -1, CaptureText(matcher => ((IWordDocumentSearchScan)document).ScanBlocks(matcher, block, 1), canCapture));
         var provisionalBlocks = new List<int>();   // searched over the partial index (a field read it): searched again once it is complete
+        bool anyProvisional = false;
         while (true)
         {
             cancellation.ThrowIfCancellationRequested();
             WordDocumentSearchBatch batch = document.Search(query, options, from, FallbackBlocksPerBatch);
-            bodyHits.UnionWith(batch.HitBlocks);
-            provisionalBlocks.AddRange(batch.ProvisionalBlocks);
+            // a final hit's text is captured now, while the batch's blocks are still near (the window cache / inflate state):
+            // captured after the whole body, every capture re-reads its block from a checkpoint (0b2c6d9: 2886 -> 3462 ms)
+            int[] provisional = batch.ProvisionalBlocks;
+            foreach (int block in batch.HitBlocks)
+                if (provisional.Length == 0 || Array.IndexOf(provisional, block) < 0) hits.Add(BodyHit(block));
+            if (provisional.Length > 0) { provisionalBlocks.AddRange(provisional); anyProvisional = true; }
             if (batch.ReachedEnd || batch.NextBlock < 0) break;
             from = batch.NextBlock;
         }
         // the body search reached its end, so the index is complete: a provisional block's text is final now
-        foreach (int block in provisionalBlocks)
+        foreach (int block in provisionalBlocks.Distinct())
         {
             cancellation.ThrowIfCancellationRequested();
-            bodyHits.Remove(block);
-            if (document.Search(query, options, block, 1).HitBlocks.Contains(block)) bodyHits.Add(block);
+            if (document.Search(query, options, block, 1).HitBlocks.Contains(block)) hits.Add(BodyHit(block));
         }
-        foreach (int block in bodyHits)
-            hits.Add(new WordDocumentQuickHit(block, -1, CaptureText(matcher => ((IWordDocumentSearchScan)document).ScanBlocks(matcher, block, 1), canCapture)));
+        if (anyProvisional) hits.Sort((a, b) => a.BlockIndex.CompareTo(b.BlockIndex));
         int fromNote = 0;
         var noteHits = new SortedSet<int>();
         var provisionalNotes = new List<int>();
