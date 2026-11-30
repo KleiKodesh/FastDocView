@@ -37,6 +37,9 @@ internal sealed class DocxSearchFields
     /// <summary>True when no field is open (the common case: text is fed as is).</summary>
     public bool IsIdle => _stack.Depth == 0;
 
+    /// <summary>No field open (text boxes included) and no counter counted: the state <see cref="Restore"/>(null) gives.</summary>
+    public bool IsFresh => _stack.Depth == 0 && _textBoxes.Count == 0 && (_stack.Counters?.IsEmpty ?? true);
+
     public void Begin(bool isDirty, bool isLocked, WordFormFieldState? form) => _stack.Begin(isDirty, isLocked, form);
 
     public void Instruction(string text) => _stack.AppendInstruction(text);

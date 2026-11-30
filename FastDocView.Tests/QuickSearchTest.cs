@@ -4,11 +4,11 @@ using System.Diagnostics;
 namespace FastDocView.Tests;
 
 /// <summary>
-/// The no-index first hit of a folder search (<see cref="WordDocumentQuickSearch.FirstHit"/>) against today's path (open +
-/// Search + SearchNotes, first hit).
+/// The no-index search of a folder search (<see cref="WordDocumentQuickSearch.AllHits"/>) against today's path (open +
+/// every Search batch + every SearchNotes batch, each hit's text captured).
 /// <list type="bullet">
-/// <item><c>--quick-search &lt;list|folder&gt;...</c>: every .docx-family file, every query x match case: same hit / no hit,
-/// same block (or note) index, same exception type; the quick text holds the query (matched the search's way). 0 differences.</item>
+/// <item><c>--quick-search &lt;list|folder&gt;...</c>: every .docx-family file, every query x match case: the same list of
+/// (block | note, index) hits, the same exception type, and each hit's text equal to today's captured text. 0 differences.</item>
 /// <item><c>--quick-search-time &lt;list|folder&gt;...</c>: total ms quick vs today's path, alternated, sequential and 2 x cores
 /// parallel files (the app's folder search), and per query for the largest file.</item>
 /// </list>
@@ -34,17 +34,32 @@ public static class QuickSearchTest
 
     private static WordIndexPolicy NewPolicy(string name) => new() { CacheDirectory = Path.Combine(TestReport.OutputDirectory, name), IndexesOnDemand = true };
 
-    private static string Describe(Func<WordDocumentQuickHit?> run)
+    private static string Key(WordDocumentQuickHit hit) => hit.IsNote ? $"n{hit.NoteIndex}(b{hit.BlockIndex})" : $"b{hit.BlockIndex}";
+
+    /// <summary>The hits as one comparable line ("threw X" for an exception) and the hits themselves.</summary>
+    private static (string keys, List<WordDocumentQuickHit> hits) Describe(Func<List<WordDocumentQuickHit>> run)
     {
-        try { return run() is { } hit ? (hit.IsNote ? $"note {hit.NoteIndex} (block {hit.BlockIndex})" : $"block {hit.BlockIndex}") : "none"; }
-        catch (Exception exception) { return "threw " + exception.GetType().Name; }
+        try
+        {
+            List<WordDocumentQuickHit> hits = run();
+            return (hits.Count == 0 ? "none" : string.Join(" ", hits.Select(Key)), hits);
+        }
+        catch (Exception exception) { return ("threw " + exception.GetType().Name, []); }
+    }
+
+    private static string FirstDifference(string a, string b)
+    {
+        string[] x = a.Split(' '), y = b.Split(' ');
+        int i = 0;
+        while (i < x.Length && i < y.Length && x[i] == y[i]) i++;
+        return $"{x.Length} vs {y.Length} entries, first difference at {i}: {(i < x.Length ? x[i] : "-")} vs {(i < y.Length ? y[i] : "-")}";
     }
 
     public static void Compare(List<string> files)
     {
-        TestReport.Step($"Quick first hit vs open + Search + SearchNotes: {files.Count} .docx-family files x {Queries.Length} queries x match case");
+        TestReport.Step($"Quick all hits vs open + every Search + SearchNotes batch: {files.Count} .docx-family files x {Queries.Length} queries x match case");
         var policy = NewPolicy("quick-search-reference");
-        int checks = 0, differences = 0, textMisses = 0, hits = 0;
+        int checks = 0, differences = 0, textDifferences = 0, hits = 0;
         var routes = new ConcurrentDictionary<string, int>();
         var reasons = new ConcurrentDictionary<string, int>();
         var watch = Stopwatch.StartNew();
@@ -67,33 +82,32 @@ public static class QuickSearchTest
                 foreach (bool matchCase in new[] { false, true })
                 {
                     var options = new WordDocumentSearchOptions(MatchCase: matchCase);
-                    WordDocumentQuickHit? quickHit = null;
                     string route = "";
-                    string quick = Describe(() =>
+                    (string quick, List<WordDocumentQuickHit> quickHits) = Describe(() =>
                     {
-                        (quickHit, WordDocumentQuickSearch.Route r) = WordDocumentQuickSearch.Find(path, query, options, default, policy);
+                        (List<WordDocumentQuickHit> found, WordDocumentQuickSearch.Route r) = WordDocumentQuickSearch.Find(path, query, options, default, policy);
                         route = r.ToString();
-                        return quickHit;
+                        return found;
                     });
                     string reason = WordDocumentQuickSearch.LastFallbackReason;
-                    string reference = Describe(() => WordDocumentQuickSearch.FullSearch(path, query, options, default, policy));
+                    (string reference, List<WordDocumentQuickHit> referenceHits) = Describe(() => WordDocumentQuickSearch.FullSearch(path, query, options, default, policy));
                     Interlocked.Increment(ref checks);
                     routes.AddOrUpdate(route, 1, (_, n) => n + 1);
                     if (reason.Length > 0) reasons.AddOrUpdate(reason, 1, (_, n) => n + 1);
                     if (quick != reference)
                     {
                         Interlocked.Increment(ref differences);
-                        Console.WriteLine($"   DIFF {path} [{Escaped(query)} case {matchCase}] quick {quick} ({route} {reason}) vs today {reference}");
+                        Console.WriteLine($"   DIFF {path} [{Escaped(query)} case {matchCase}] ({route} {reason}) {FirstDifference(quick, reference)}");
+                        continue;
                     }
-                    if (quickHit is not null)
-                    {
-                        Interlocked.Increment(ref hits);
-                        if (!TextHolds(quickHit.Text, query, options))
+                    Interlocked.Add(ref hits, quickHits.Count);
+                    for (int i = 0; i < quickHits.Count; i++)
+                        if (quickHits[i].Text != referenceHits[i].Text)
                         {
-                            Interlocked.Increment(ref textMisses);
-                            Console.WriteLine($"   TEXT {path} [{Escaped(query)} case {matchCase}] {quick} ({route}): \"{Shorten(quickHit.Text)}\"");
+                            Interlocked.Increment(ref textDifferences);
+                            Console.WriteLine($"   TEXT {path} [{Escaped(query)} case {matchCase}] {Key(quickHits[i])} ({route} {reason}): quick \"{Shorten(quickHits[i].Text)}\" vs today \"{Shorten(referenceHits[i].Text)}\"");
+                            break;
                         }
-                    }
                 }
             if (fileWatch.Elapsed.TotalSeconds > 10)
                 Console.WriteLine($"   SLOW {path} ({new FileInfo(path).Length / 1024} KB): {fileWatch.Elapsed.TotalSeconds:0} s for {Queries.Length * 2} checks");
@@ -103,19 +117,8 @@ public static class QuickSearchTest
         });
         Console.WriteLine($"   routes: {string.Join(", ", routes.Select(pair => $"{pair.Key} {pair.Value}"))}");
         Console.WriteLine($"   why the full way: {string.Join(", ", reasons.OrderByDescending(pair => pair.Value).Select(pair => $"{pair.Key} {pair.Value}"))}");
-        TestReport.Check(differences == 0, $"quick-search: same first hit as today's path ({files.Count} files, {checks} checks, {differences} differences)");
-        TestReport.Check(textMisses == 0, $"quick-search: the hit's text holds the query ({hits} hits, {textMisses} misses)");
-    }
-
-    private static bool TextHolds(string text, string query, WordDocumentSearchOptions options)
-    {
-        var matcher = new WordDocumentSearchMatcher(query, options);
-        foreach (string line in text.Split('\n'))
-        {
-            matcher.Separator();
-            matcher.Feed(line.AsSpan());
-        }
-        return matcher.Count > 0;
+        TestReport.Check(differences == 0, $"quick-search: same hits as today's path ({files.Count} files, {checks} checks, {differences} differences)");
+        TestReport.Check(textDifferences == 0, $"quick-search: every hit's text equals today's capture ({hits} hits, {textDifferences} checks with a text difference)");
     }
 
     private static string Escaped(string text) => string.Concat(text.Select(c => c < 128 ? c.ToString() : $"\\u{(int)c:X4}"));
@@ -135,6 +138,8 @@ public static class QuickSearchTest
             return new WordIndexPolicy { CacheDirectory = cacheRoot, IndexesOnDemand = true };
         }
 
+        int errors = 0;
+        string lastError = "";
         double Pass(bool quick, string query, bool inParallel, List<string> set, WordIndexPolicy policy)
         {
             var watch = Stopwatch.StartNew();
@@ -142,10 +147,10 @@ public static class QuickSearchTest
             {
                 try
                 {
-                    if (quick) WordDocumentQuickSearch.FirstHit(path, query, options, default, policy);
+                    if (quick) WordDocumentQuickSearch.AllHits(path, query, options, _ => { }, default, policy);
                     else WordDocumentQuickSearch.FullSearch(path, query, options, default, policy);
                 }
-                catch (Exception) { }
+                catch (Exception exception) { Interlocked.Increment(ref errors); lastError = exception.GetType().Name + " " + path; }
             }
             if (inParallel) Parallel.ForEach(set, new ParallelOptions { MaxDegreeOfParallelism = parallel }, One);
             else foreach (string path in set) One(path);
@@ -168,16 +173,24 @@ public static class QuickSearchTest
                                   + $"  quick {string.Join(" / ", quickRounds.Select(ms => ms.ToString("0")))} ms  (best {fullRounds.Min() / Math.Max(1, quickRounds.Min()):0.0}x)");
             }
 
+        Console.WriteLine($"   files that threw in the timed passes (both paths, every round): {errors}{(errors > 0 ? ", last: " + lastError : "")}");
+
         // routes of the timed queries (how many files the quick read answered alone)
         foreach (string query in timed)
         {
             var routes = new ConcurrentDictionary<string, int>();
+            var reasons = new ConcurrentDictionary<string, int>();
             foreach (string path in files)
             {
-                try { routes.AddOrUpdate(WordDocumentQuickSearch.Find(path, query, options, default, FreshPolicy()).route.ToString(), 1, (_, n) => n + 1); }
-                catch (Exception) { routes.AddOrUpdate("threw", 1, (_, n) => n + 1); }
+                try
+                {
+                    routes.AddOrUpdate(WordDocumentQuickSearch.Find(path, query, options, default, FreshPolicy()).route.ToString(), 1, (_, n) => n + 1);
+                    if (WordDocumentQuickSearch.LastFallbackReason is { Length: > 0 } reason) reasons.AddOrUpdate(reason, 1, (_, n) => n + 1);
+                }
+                catch (Exception exception) { routes.AddOrUpdate("threw " + exception.GetType().Name, 1, (_, n) => n + 1); }
             }
             Console.WriteLine($"   routes [{Escaped(query)}]: {string.Join(", ", routes.OrderBy(pair => pair.Key).Select(pair => $"{pair.Key} {pair.Value}"))}");
+            Console.WriteLine($"   why the full way [{Escaped(query)}]: {string.Join(", ", reasons.OrderByDescending(pair => pair.Value).Select(pair => $"{pair.Key} {pair.Value}"))}");
         }
 
         // the largest file alone, per query: cold (no sidecar) and warm (sidecar from the cold pass) for today's path
@@ -186,7 +199,7 @@ public static class QuickSearchTest
         foreach (string query in timed)
         {
             var cold = new List<double>(); var warm = new List<double>(); var quick = new List<double>();
-            WordDocumentQuickHit? hit = null;
+            int hitCount = 0;
             for (int round = 0; round < 3; round++)
             {
                 WordIndexPolicy policy = FreshPolicy();
@@ -197,11 +210,11 @@ public static class QuickSearchTest
                 WordDocumentQuickSearch.FullSearch(largest, query, options, default, policy);
                 warm.Add(watch.Elapsed.TotalMilliseconds);
                 watch.Restart();
-                hit = WordDocumentQuickSearch.FirstHit(largest, query, options, default, policy);
+                hitCount = WordDocumentQuickSearch.Find(largest, query, options, default, policy).hits.Count;
                 quick.Add(watch.Elapsed.TotalMilliseconds);
             }
             Console.WriteLine($"   largest [{Escaped(query)}] today cold {string.Join(" / ", cold.Select(ms => ms.ToString("0")))} ms, today warm sidecar {string.Join(" / ", warm.Select(ms => ms.ToString("0")))} ms,"
-                              + $" quick {string.Join(" / ", quick.Select(ms => ms.ToString("0")))} ms; hit {(hit is null ? "none" : hit.IsNote ? "note " + hit.NoteIndex : "block " + hit.BlockIndex)}"
+                              + $" quick {string.Join(" / ", quick.Select(ms => ms.ToString("0")))} ms; {hitCount} hits"
                               + $" ({WordDocumentQuickSearch.LastFallbackReason})");
         }
     }

@@ -1,23 +1,28 @@
 using FastDocView.Docx;
 using FastDocView.Odt;
+using FastDocView.DocxHtml;
 using SeekableDeflate;
 
 namespace FastDocView;
 
 /// <summary>
-/// The first hit of a file, as a folder search needs it: where it is and the text of its paragraph / note - with NO index.
+/// Every hit of a file, as a folder search needs it: where each is and the text of its paragraph / note - with NO index.
 /// <para>
 /// .docx family: one streaming read of the main part (the search's own byte scanner, <see cref="DocxSearchTextScanner"/>,
 /// finding the block boundaries itself with the index pass's rule - every element that starts at body level begins a
-/// block), stopping at the end of the first block with a hit. Nothing is built, cached or written; the file is opened
-/// shared (<see cref="WordDocumentFileStream.OpenShared"/>) and closed before returning.
+/// block). Fields are followed in the stream (<see cref="DocxSearchFields"/> over a field context of this file: document
+/// properties, variables, file name); SmartArt / chart drawings feed their related parts' text after their block, as the
+/// index search does. Nothing is built, cached or written; the file is opened shared
+/// (<see cref="WordDocumentFileStream.OpenShared"/>) and closed before returning.
 /// </para>
 /// <para>
-/// Everything the byte read cannot decide by itself goes through today's path - open + <see cref="IWordWindowedDocument.Search"/>
-/// + <see cref="IWordWindowedDocument.SearchNotes"/> - so the answer is always that path's answer: a field (its shown text
-/// may be computed from document state) or a SmartArt / chart drawing (text from a related part) in the blocks read up to
-/// the decision; no body hit while the body references notes (the notes search reads rendered note HTML: open, notes
-/// only); markup the scanner stops in; a second w:body; any other format.
+/// Everything the stream cannot decide by itself goes through today's path - open + every <see cref="IWordWindowedDocument.Search"/>
+/// batch + every <see cref="IWordWindowedDocument.SearchNotes"/> batch - so the answer is always that path's answer, decided
+/// as soon as it is met (the read stops there): a note reference (the notes search reads rendered note HTML); a field that
+/// reads the index (REF / PAGEREF / STYLEREF / TOC / INDEX / NOTEREF ... - any bookmark, list, heading, style or entry
+/// lookup); a field still open at a block's end or a counted field (SEQ / AUTONUM / LISTNUM: the index search restores those
+/// from the index at its pieces); field markup in skipped markup (the index records it, the search does not follow it);
+/// markup the scanner stops in; a second w:body; any other format.
 /// </para>
 /// </summary>
 public static class WordDocumentQuickSearch
@@ -26,78 +31,71 @@ public static class WordDocumentQuickSearch
     private const int FallbackNotesPerBatch = 500;
     private const int MaxBlockBytes = 64 << 20;   // bounded memory: a body block bigger than this is searched through the index
 
-    /// <summary>The first hit (body first, then notes - the order of today's search), or null when the file has none.</summary>
-    public static WordDocumentQuickHit? FirstHit(string filePath, string query, WordDocumentSearchOptions? options = null,
-                                                 CancellationToken cancellation = default, WordIndexPolicy? policy = null)
-        => Find(filePath, query, options ?? WordDocumentSearchOptions.Default, cancellation, policy).hit;
+    /// <summary>
+    /// Every hit, in order: the body blocks, then the notes (the order and set of today's search, all batches). Hits are
+    /// reported once the file is decided (a file that turns out to need the index reports today's path's hits, never a mix).
+    /// </summary>
+    public static void AllHits(string filePath, string query, WordDocumentSearchOptions? options, Action<WordDocumentQuickHit> onHit,
+                               CancellationToken cancellation = default, WordIndexPolicy? policy = null)
+    {
+        foreach (WordDocumentQuickHit hit in Find(filePath, query, options ?? WordDocumentSearchOptions.Default, cancellation, policy).hits) onHit(hit);
+    }
 
     /// <summary>How a file was answered (harness and timing).</summary>
-    internal enum Route { Quick, FullOpen, NotesOnlyOpen }
+    internal enum Route { Quick, FullOpen }
 
     /// <summary>Why a .docx-family file went the full way (harness statistics).</summary>
     internal static string LastFallbackReason => _lastFallbackReason ?? "";
 
     [ThreadStatic] private static string? _lastFallbackReason;
 
-    internal static (WordDocumentQuickHit? hit, Route route) Find(string filePath, string query, WordDocumentSearchOptions options,
-                                                                   CancellationToken cancellation, WordIndexPolicy? policy)
+    internal static (List<WordDocumentQuickHit> hits, Route route) Find(string filePath, string query, WordDocumentSearchOptions options,
+                                                                        CancellationToken cancellation, WordIndexPolicy? policy)
     {
         _lastFallbackReason = null;
-        if (new WordDocumentSearchMatcher(query, options).IsEmpty) return (null, Route.Quick);
-        QuickOutcome outcome;
+        if (new WordDocumentSearchMatcher(query, options).IsEmpty) return ([], Route.Quick);
+        List<WordDocumentQuickHit>? hits;
         string? reason;
-        try { outcome = TryQuick(filePath, query, options, cancellation, out reason); }
+        try { hits = TryQuick(filePath, query, options, cancellation, out reason); }
         catch (OperationCanceledException) { throw; }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            outcome = QuickOutcome.Undecided;     // the open reports what is wrong with the file, exactly as today
+            hits = null;     // the open reports what is wrong with the file, exactly as today
             reason = "quick read error: " + exception.GetType().Name;
         }
         _lastFallbackReason = reason;
-        return outcome.Kind switch
-        {
-            QuickKind.Hit => (outcome.Hit, Route.Quick),
-            QuickKind.None => (null, Route.Quick),
-            QuickKind.NotesOnly => (FullSearch(filePath, query, options, cancellation, policy, bodyFirst: false), Route.NotesOnlyOpen),
-            _ => (FullSearch(filePath, query, options, cancellation, policy, bodyFirst: true), Route.FullOpen),
-        };
+        return hits is not null ? (hits, Route.Quick) : (FullSearch(filePath, query, options, cancellation, policy), Route.FullOpen);
     }
 
-    /// <summary>Today's path: open, the body search batch by batch, then the notes search; the hit's text through the search's own capture.</summary>
-    internal static WordDocumentQuickHit? FullSearch(string filePath, string query, WordDocumentSearchOptions options,
-                                                     CancellationToken cancellation, WordIndexPolicy? policy, bool bodyFirst = true)
+    /// <summary>Today's path: open, the body search batch by batch, then the notes search batch by batch; each hit's text through the search's own capture.</summary>
+    internal static List<WordDocumentQuickHit> FullSearch(string filePath, string query, WordDocumentSearchOptions options,
+                                                          CancellationToken cancellation, WordIndexPolicy? policy)
     {
+        var hits = new List<WordDocumentQuickHit>();
         using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(filePath, policy, cancellation: cancellation);
-        if (bodyFirst)
+        bool canCapture = document is IWordDocumentSearchScan;
+        int from = 0;
+        while (true)
         {
-            int from = 0;
-            while (true)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                WordDocumentSearchBatch batch = document.Search(query, options, from, FallbackBlocksPerBatch);
-                if (batch.HitBlocks.Length > 0)
-                {
-                    int block = batch.HitBlocks[0];
-                    return new WordDocumentQuickHit(block, -1, CaptureText(matcher => ((IWordDocumentSearchScan)document).ScanBlocks(matcher, block, 1), document is IWordDocumentSearchScan));
-                }
-                if (batch.ReachedEnd || batch.NextBlock < 0) break;
-                from = batch.NextBlock;
-            }
+            cancellation.ThrowIfCancellationRequested();
+            WordDocumentSearchBatch batch = document.Search(query, options, from, FallbackBlocksPerBatch);
+            foreach (int block in batch.HitBlocks)
+                hits.Add(new WordDocumentQuickHit(block, -1, CaptureText(matcher => ((IWordDocumentSearchScan)document).ScanBlocks(matcher, block, 1), canCapture)));
+            if (batch.ReachedEnd || batch.NextBlock < 0) break;
+            from = batch.NextBlock;
         }
         int fromNote = 0;
         while (true)
         {
             cancellation.ThrowIfCancellationRequested();
             WordDocumentSearchBatch batch = document.SearchNotes(query, options, fromNote, FallbackNotesPerBatch);
-            if (batch.HitBlocks.Length > 0)
+            foreach (int note in batch.HitBlocks)
             {
-                int note = batch.HitBlocks[0];
                 int referencing = note < document.NoteReferences.Count ? document.NoteReferences[note].BlockIndex : -1;
-                return new WordDocumentQuickHit(referencing, note, CaptureText(matcher => WordDocumentNoteSearch.Search(document, matcher, note, 1), true));
+                hits.Add(new WordDocumentQuickHit(referencing, note, CaptureText(matcher => WordDocumentNoteSearch.Search(document, matcher, note, 1), true)));
             }
-            if (batch.ReachedEnd || batch.NextBlock < 0) return null;
-            // the notes are known only as far as the index reaches, and the notes search does not extend it: with no body
-            // search before it (the notes-only route) it would ask for the same notes forever - extend it, as GetNotes does
+            if (batch.ReachedEnd || batch.NextBlock < 0) return hits;
+            // the notes are known only as far as the index reaches, and the notes search does not extend it - extend it, as GetNotes does
             if (batch.NextBlock == fromNote && !document.IsIndexComplete) document.ScanAhead(FallbackBlocksPerBatch);
             fromNote = batch.NextBlock;
         }
@@ -113,35 +111,81 @@ public static class WordDocumentQuickSearch
 
     // ── the byte read ──
 
-    private enum QuickKind { Hit, None, NotesOnly, Undecided }
-
-    private readonly record struct QuickOutcome(QuickKind Kind, WordDocumentQuickHit? Hit = null)
-    {
-        public static readonly QuickOutcome Undecided = new(QuickKind.Undecided);
-    }
-
     private static readonly byte[] NoteReferenceBytes = "noteReference"u8.ToArray();
     private static readonly byte[] BodyOpenBytes = "<w:body"u8.ToArray();
 
-    private static QuickOutcome TryQuick(string filePath, string query, WordDocumentSearchOptions options, CancellationToken cancellation, out string? reason)
+    /// <summary>Thrown inside the stream when the file needs today's path; the reason goes to the harness.</summary>
+    private sealed class NeedsIndexException(string reason) : Exception(reason);
+
+    /// <summary>
+    /// What fields and drawings read beyond the main part: the package parts (settings, properties, relationships, theme),
+    /// opened on first use only, and a field context whose index lookups end the quick read.
+    /// </summary>
+    private sealed class FileParts(string filePath) : IDisposable
+    {
+        private FileStream? _stream;
+        private DocxDocumentParts? _parts;
+        private readonly Dictionary<string, System.Xml.Linq.XDocument?> _relatedParts = new(StringComparer.Ordinal);
+
+        /// <summary>Set when a field asked the index (a bookmark, list, heading, style or entry lookup).</summary>
+        public string? IndexNeed { get; private set; }
+
+        public DocxDocumentParts Parts => _parts ??= new DocxDocumentParts(_stream = WordDocumentFileStream.OpenShared(filePath));
+
+        public Fields.WordFieldContext CreateFieldContext()
+        {
+            // the field evaluator keeps a field's saved result when a lookup throws: the lookup notes the need instead, and
+            // the read ends at the block's end (what the lookup returns is never used)
+            T NeedsIndex<T>(string what) { IndexNeed ??= "field reads the index (" + what + ")"; return default!; }
+            return DocxFieldProperties.Context(() => new DocxFieldProperties(Parts.ReadPartXml, Parts.PartNames.Settings), filePath,
+                _ => NeedsIndex<string?>("bookmark text"),
+                new FieldLookups(_ => NeedsIndex<int?>("bookmark"), () => NeedsIndex<bool>("bookmark list"), _ => NeedsIndex<string?>("list label"),
+                                 _ => NeedsIndex<string?>("note mark"), (_, _, _) => NeedsIndex<(int block, string text)?>("style"),
+                                 () => NeedsIndex<IReadOnlyList<WordDocumentHeading>>("headings"),
+                                 () => NeedsIndex<IReadOnlyList<(int block, string code)>>("index entries"),
+                                 _ => NeedsIndex<string?>("list context")));
+        }
+
+        /// <summary>A SmartArt / chart drawing's text, fed after its block's own text (DocxWindowedDocument.FeedDrawing).</summary>
+        public void FeedDrawing(string relationshipId, WordDocumentSearchMatcher matcher)
+        {
+            if (DocxDrawingParts.SearchText(ReadRelatedPart, relationshipId, Parts.Styles.Theme) is not { Length: > 0 } text) return;
+            foreach (string line in text.Split('\n'))
+            {
+                matcher.Separator();
+                matcher.Feed(line.AsSpan());
+            }
+        }
+
+        private (string Type, string PartName, System.Xml.Linq.XDocument Xml)? ReadRelatedPart(string relationshipId)
+        {
+            if (!Parts.RelatedParts.TryGetValue(relationshipId, out var related)) return null;
+            if (!_relatedParts.TryGetValue(related.PartName, out System.Xml.Linq.XDocument? xml))
+                _relatedParts[related.PartName] = xml = Parts.ReadPartXml(related.PartName);
+            return xml is null ? null : (related.Type, related.PartName, xml);
+        }
+
+        public void Dispose() => _stream?.Dispose();
+    }
+
+    private static List<WordDocumentQuickHit>? TryQuick(string filePath, string query, WordDocumentSearchOptions options, CancellationToken cancellation, out string? reason)
     {
         reason = null;
         // the format by signature, as WordWindowedDocumentOpener.DetectFormat picks it: a zip that is not OpenDocument
-        if (Path.GetExtension(filePath).Equals(".txt", StringComparison.OrdinalIgnoreCase)) { reason = "not .docx"; return QuickOutcome.Undecided; }
+        if (Path.GetExtension(filePath).Equals(".txt", StringComparison.OrdinalIgnoreCase)) { reason = "not .docx"; return null; }
         using FileStream file = WordDocumentFileStream.OpenShared(filePath);
         var header = new byte[2];
-        if (file.Read(header, 0, 2) < 2 || header[0] != (byte)'P' || header[1] != (byte)'K') { reason = "not .docx"; return QuickOutcome.Undecided; }
-        if (OdtPackage.IsOpenDocumentTextPackage(file)) { reason = "not .docx"; return QuickOutcome.Undecided; }
+        if (file.Read(header, 0, 2) < 2 || header[0] != (byte)'P' || header[1] != (byte)'K') { reason = "not .docx"; return null; }
+        if (OdtPackage.IsOpenDocumentTextPackage(file)) { reason = "not .docx"; return null; }
         DocxPackagePartNames names = DocxPackagePartNames.Resolve(file);
         ZipEntryLocation? entry = DocxRandomAccessIndexBuilder.LocateTextEntry(file, names.Document);
-        if (entry is null || !(entry.IsDeflate || entry.IsStored)) { reason = "no main part"; return QuickOutcome.Undecided; }
+        if (entry is null || !(entry.IsDeflate || entry.IsStored)) { reason = "no main part"; return null; }
         var cursor = new DocxEntryInflationCursor(file, entry, long.MaxValue);
 
         byte[] buffer = new byte[DocxEntryInflation.ChunkSize * 2];
         int length = 0;          // bytes held
         int window = 0;          // where the unread window starts (a block start once the body is found)
         bool partEnded = false;
-        bool sawNoteReference = false;
 
         bool ReadMore()
         {
@@ -159,89 +203,118 @@ public static class WordDocumentQuickSearch
             Buffer.BlockCopy(cursor.Chunk, 0, buffer, length, read);
             int lookFrom = Math.Max(0, length - NoteReferenceBytes.Length);
             length += read;
-            if (!sawNoteReference && buffer.AsSpan(lookFrom, length - lookFrom).IndexOf(NoteReferenceBytes) >= 0) sawNoteReference = true;
+            // notes: today's notes search reads rendered note HTML - decided here, the rest of the part is not read
+            if (buffer.AsSpan(lookFrom, length - lookFrom).IndexOf(NoteReferenceBytes) >= 0) throw new NeedsIndexException("notes");
             return true;
         }
 
-        // the prolog: the root's open tag (its namespace declarations) and the first <w:body ...> after it
-        string? rootOpenTag = null;
-        while (true)
+        try
         {
-            if (length > MaxBlockBytes || !ReadMore()) { reason = "no body"; return QuickOutcome.Undecided; }
-            if (TryFindBody(buffer.AsSpan(0, length), out rootOpenTag, out int bodyContentStart, out bool isUndecidable))
+            // the prolog: the root's open tag (its namespace declarations) and the first <w:body ...> after it
+            string? rootOpenTag = null;
+            while (true)
             {
-                if (isUndecidable) { reason = "prolog"; return QuickOutcome.Undecided; }
-                window = bodyContentStart;
-                break;
-            }
-            if (isUndecidable) { reason = "prolog"; return QuickOutcome.Undecided; }
-        }
-
-        var scanner = new DocxSearchTextScanner(rootOpenTag!);
-        var matcher = new WordDocumentSearchMatcher(query, options);
-        int nextBlock = 0;
-        int hitBlock = -1;
-        long hitStart = 0;       // in the buffer
-        bool tainted = false;
-        int windowAtFeed = 0;
-        void BlockEnded(int block)
-        {
-            if (scanner.SawFieldMarkup || scanner.DrawingRelationshipIds.Count > 0) tainted = true;
-            nextBlock = block + 1;
-            if (matcher.Count > 0 && hitBlock < 0)
-            {
-                hitBlock = block;
-                hitStart = windowAtFeed + scanner.CurrentBlockStart;
-                scanner.StopRequested = true;
-            }
-            matcher.Reset();
-        }
-
-        while (true)
-        {
-            matcher.Reset();
-            windowAtFeed = window;
-            WordSearchBlocksResult result = scanner.FeedBodyWindow(buffer.AsSpan(window, length - window), nextBlock, matcher, BlockEnded, out long stoppedAt);
-            if (result == WordSearchBlocksResult.Failed) { reason = "scanner failed"; return QuickOutcome.Undecided; }
-            if (hitBlock >= 0)
-            {
-                if (tainted) { reason = "field or drawing"; return QuickOutcome.Undecided; }
-                // Stopped: at the next block's start; Done: at the body's close tag
-                int hitEnd = window + (int)stoppedAt;
-                string text = BlockText(rootOpenTag!, buffer, (int)hitStart, hitEnd - (int)hitStart);
-                return new QuickOutcome(QuickKind.Hit, new WordDocumentQuickHit(hitBlock, -1, text));
-            }
-            if (result == WordSearchBlocksResult.Done)
-            {
-                if (tainted) { reason = "field or drawing"; return QuickOutcome.Undecided; }
-                // a second w:body (the index reads every body's children) - the rest of the part, bounded reads
-                int bodyEnd = window + (int)stoppedAt;
-                window = bodyEnd;
-                while (true)
+                if (length > MaxBlockBytes || !ReadMore()) { reason = "no body"; return null; }
+                if (TryFindBody(buffer.AsSpan(0, length), out rootOpenTag, out int bodyContentStart, out bool isUndecidable))
                 {
-                    if (buffer.AsSpan(window, length - window).IndexOf(BodyOpenBytes) >= 0) { reason = "second body"; return QuickOutcome.Undecided; }
-                    window = Math.Max(window, length - BodyOpenBytes.Length);
-                    if (!ReadMore()) break;
+                    if (isUndecidable) { reason = "prolog"; return null; }
+                    window = bodyContentStart;
+                    break;
                 }
-                if (sawNoteReference) { reason = "notes"; return new QuickOutcome(QuickKind.NotesOnly); }
-                return new QuickOutcome(QuickKind.None);
+                if (isUndecidable) { reason = "prolog"; return null; }
             }
-            // NeedsMore: keep the unfinished block, read on
-            window += (int)stoppedAt;
-            // no block finished: double what is held before scanning again (a huge block is rescanned log n times, not per chunk);
-            // a block past MaxBlockBytes (or one the scanner cannot read, which never finishes) goes the full way
-            int held = length - window;
-            if (held > MaxBlockBytes) { reason = "block over 64 MB or unreadable"; return QuickOutcome.Undecided; }
-            if (!ReadMore()) { reason = "part ended inside the body"; return QuickOutcome.Undecided; }
-            if (stoppedAt == 0) while (length - window < 2 * held && ReadMore()) { }
+
+            using var fileParts = new FileParts(filePath);
+            Fields.WordFieldContext fieldContext = fileParts.CreateFieldContext();
+            var fields = new DocxSearchFields(fieldContext);
+            var scanner = new DocxSearchTextScanner(rootOpenTag!) { Fields = fields };
+            var matcher = new WordDocumentSearchMatcher(query, options);
+            var hits = new List<WordDocumentQuickHit>();
+            int nextBlock = 0;
+            int windowAtFeed = 0;
+            int pendingHit = -1;          // a hit block whose end (the next block's start) is not known yet
+            int pendingHitStart = 0;      // its start in the buffer
+            List<string>? pendingDrawings = null;
+
+            void CaptureHit(int end)
+            {
+                hits.Add(new WordDocumentQuickHit(pendingHit, -1, BlockText(rootOpenTag!, buffer, pendingHitStart, end - pendingHitStart, fieldContext, pendingDrawings, fileParts)));
+                pendingHit = -1;
+                pendingDrawings = null;
+            }
+
+            void BlockEnded(int block)
+            {
+                int blockStart = windowAtFeed + (int)scanner.CurrentBlockStart;
+                if (pendingHit >= 0) CaptureHit(blockStart);
+                List<string>? drawings = null;
+                if (scanner.DrawingRelationshipIds.Count > 0)
+                {
+                    drawings = new List<string>(scanner.DrawingRelationshipIds);
+                    foreach (string drawing in drawings) fileParts.FeedDrawing(drawing, matcher);
+                    scanner.DrawingRelationshipIds.Clear();
+                }
+                if (fileParts.IndexNeed is { } need) throw new NeedsIndexException(need);
+                if (scanner.SawSkippedFieldMarkup) throw new NeedsIndexException("field markup in skipped markup");
+                if (!fields.IsFresh) throw new NeedsIndexException("field open across blocks or counted");
+                fieldContext.CurrentBlock = block + 1;
+                nextBlock = block + 1;
+                if (matcher.Count > 0)
+                {
+                    pendingHit = block;
+                    pendingHitStart = blockStart;
+                    pendingDrawings = drawings;
+                }
+                matcher.Reset();
+            }
+
+            while (true)
+            {
+                matcher.Reset();
+                windowAtFeed = window;
+                // the window starts at a block start: the fields are fresh there (else the read has ended), and an unfinished
+                // block scanned before is scanned again from its start
+                fields.Restore(null);
+                scanner.DrawingRelationshipIds.Clear();
+                fieldContext.CurrentBlock = nextBlock;
+                WordSearchBlocksResult result = scanner.FeedBodyWindow(buffer.AsSpan(window, length - window), nextBlock, matcher, BlockEnded, out long stoppedAt);
+                if (result == WordSearchBlocksResult.Failed) { reason = "scanner failed"; return null; }
+                // NeedsMore: stopped at the unfinished block's start; Done: at the body's close tag
+                if (pendingHit >= 0) CaptureHit(window + (int)stoppedAt);
+                if (fileParts.IndexNeed is { } need) { reason = need; return null; }
+                if (result == WordSearchBlocksResult.Done)
+                {
+                    // a second w:body (the index reads every body's children) - the rest of the part, bounded reads
+                    int bodyEnd = window + (int)stoppedAt;
+                    window = bodyEnd;
+                    while (true)
+                    {
+                        if (buffer.AsSpan(window, length - window).IndexOf(BodyOpenBytes) >= 0) { reason = "second body"; return null; }
+                        window = Math.Max(window, length - BodyOpenBytes.Length);
+                        if (!ReadMore()) break;
+                    }
+                    return hits;
+                }
+                // NeedsMore: keep the unfinished block, read on
+                window += (int)stoppedAt;
+                // no block finished: double what is held before scanning again (a huge block is rescanned log n times, not per chunk);
+                // a block past MaxBlockBytes (or one the scanner cannot read, which never finishes) goes the full way
+                int held = length - window;
+                if (held > MaxBlockBytes) { reason = "block over 64 MB or unreadable"; return null; }
+                if (!ReadMore()) { reason = "part ended inside the body"; return null; }
+                if (stoppedAt == 0) while (length - window < 2 * held && ReadMore()) { }
+            }
         }
+        catch (NeedsIndexException needs) { reason = needs.Message; return null; }
     }
 
-    /// <summary>The hit block's text as the search reads it (separators = line breaks).</summary>
-    private static string BlockText(string rootOpenTag, byte[] buffer, int start, int length)
+    /// <summary>The hit block's text as the search reads it (separators = line breaks): its fields from a fresh state, then its drawings' text - as the index search captures it.</summary>
+    private static string BlockText(string rootOpenTag, byte[] buffer, int start, int length, Fields.WordFieldContext fieldContext,
+                                    List<string>? drawings, FileParts fileParts)
     {
         var capture = WordDocumentSearchMatcher.ForTextCapture();
-        new DocxSearchTextScanner(rootOpenTag).Feed(buffer, start, length, capture);
+        new DocxSearchTextScanner(rootOpenTag) { Fields = new DocxSearchFields(fieldContext) }.Feed(buffer, start, length, capture);
+        if (drawings is not null) foreach (string drawing in drawings) fileParts.FeedDrawing(drawing, capture);
         return capture.Count > 0 ? capture.CapturedText(capture.Count) : "";
     }
 
@@ -318,7 +391,7 @@ public static class WordDocumentQuickSearch
 }
 
 /// <summary>
-/// A file's first hit (<see cref="WordDocumentQuickSearch.FirstHit"/>). <see cref="BlockIndex"/>: the body block
+/// One hit of a file (<see cref="WordDocumentQuickSearch.AllHits"/>). <see cref="BlockIndex"/>: the body block
 /// (for a note hit, the block whose text references the note; -1 if unknown). <see cref="NoteIndex"/>: -1 for a body hit,
 /// else the note's index in <see cref="IWordWindowedDocument.NoteReferences"/>. <see cref="Text"/>: the paragraph's / note's
 /// plain text as the search read it (separators as line breaks, marks and quote glyphs as written).

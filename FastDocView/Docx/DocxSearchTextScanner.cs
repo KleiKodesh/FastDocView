@@ -91,7 +91,7 @@ internal sealed class DocxSearchTextScanner
     /// block the reference reader would stop inside, which never completes and is caught when the part ends).
     /// <see cref="WordSearchBlocksResult.Done"/>: the body's close tag, at <paramref name="stoppedAt"/>.
     /// <see cref="WordSearchBlocksResult.Stopped"/>: <see cref="StopRequested"/> was set in the callback; <paramref name="stoppedAt"/> = the next block's start.
-    /// Fields are not followed here (<see cref="Fields"/> must be null): <see cref="SawFieldMarkup"/> tells the caller.
+    /// <see cref="Fields"/> may be set (the caller restores it before each call: an unfinished block is scanned again); <see cref="SawFieldMarkup"/> / <see cref="SawSkippedFieldMarkup"/> tell the caller what was met.
     /// </summary>
     public WordSearchBlocksResult FeedBodyWindow(ReadOnlySpan<byte> xml, int firstBlock, WordDocumentSearchMatcher matcher, Action<int> blockEnded, out long stoppedAt)
     {
@@ -107,6 +107,9 @@ internal sealed class DocxSearchTextScanner
 
     /// <summary>A w:fldChar / w:fldSimple / w:instrText was met outside skipped markup since the caller last cleared it.</summary>
     public bool SawFieldMarkup { get; set; }
+
+    /// <summary><see cref="FeedBodyWindow"/>: field markup met inside skipped markup (the index records it, the search's fields do not follow it).</summary>
+    public bool SawSkippedFieldMarkup { get; set; }
 
 #if NET
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]   // optimised from the first call: a search runs in short bursts
@@ -299,7 +302,10 @@ internal sealed class DocxSearchTextScanner
                 // any field markup, skipped or not: the index records field characters in skipped markup too, and the search restores them
                 ReadOnlySpan<byte> fieldPrefix = PrefixOf(xml.Slice(elementNameStart, elementNameEnd - elementNameStart), out ReadOnlySpan<byte> fieldLocal);
                 if ((fieldLocal.Length == 7 && Is(fieldLocal, "fldChar") || fieldLocal.Length == 9 && (Is(fieldLocal, "instrText") || Is(fieldLocal, "fldSimple"))) && Resolve(fieldPrefix) == NamespaceKind.Wordprocessing)
+                {
                     SawFieldMarkup = true;
+                    if (skipDepth >= 0) SawSkippedFieldMarkup = true;
+                }
             }
             if (skipDepth < 0)
             {

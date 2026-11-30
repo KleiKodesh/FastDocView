@@ -1,4 +1,4 @@
-name: Quick first hit (no index) - equality and speed
+name: Quick all hits (no index) - equality and speed
 # The no-index first hit of a folder search (WordDocumentQuickSearch.FirstHit) against today's path (open + Search +
 # SearchNotes), in ONE run on one runner, over every .docx-family file of the corpus plus the samples:
 #   1. --quick-search: same hit / no hit and same block / note index for 10 queries x match case; the hit's text holds the query;
