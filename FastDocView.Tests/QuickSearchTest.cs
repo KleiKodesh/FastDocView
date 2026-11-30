@@ -34,7 +34,7 @@ public static class QuickSearchTest
 
     private static WordIndexPolicy NewPolicy(string name) => new() { CacheDirectory = Path.Combine(TestReport.OutputDirectory, name), IndexesOnDemand = true };
 
-    private static string Key(WordDocumentQuickHit hit) => hit.IsNote ? $"n{hit.NoteIndex}(b{hit.BlockIndex})" : $"b{hit.BlockIndex}";
+    private static string Key(WordDocumentQuickHit hit) => hit.IsNote ? $"n{hit.NoteIndex}(b{hit.BlockIndex},{hit.NoteKind},{hit.NoteLabel})" : $"b{hit.BlockIndex}";
 
     /// <summary>The hits as one comparable line ("threw X" for an exception) and the hits themselves.</summary>
     private static (string keys, List<WordDocumentQuickHit> hits) Describe(Func<List<WordDocumentQuickHit>> run)

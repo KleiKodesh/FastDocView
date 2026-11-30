@@ -142,7 +142,6 @@ public static class WordDocumentQuickSearch
 
     // ── the byte read ──
 
-    private static readonly byte[] NoteReferenceBytes = "noteReference"u8.ToArray();
     private static readonly byte[] BodyOpenBytes = "<w:body"u8.ToArray();
 
     /// <summary>Thrown inside the stream when the file needs today's path; the reason goes to the harness.</summary>
@@ -162,6 +161,9 @@ public static class WordDocumentQuickSearch
         public string? IndexNeed { get; private set; }
 
         public DocxDocumentParts Parts => _parts ??= new DocxDocumentParts(_stream = WordDocumentFileStream.OpenShared(filePath));
+
+        /// <summary>The package stream the parts read (opened with them).</summary>
+        public Stream Package { get { _ = Parts; return _stream!; } }
 
         public Fields.WordFieldContext CreateFieldContext()
         {
@@ -232,10 +234,7 @@ public static class WordDocumentQuickSearch
             if (read == 0) { partEnded = true; return false; }
             if (buffer.Length < length + read) Array.Resize(ref buffer, Math.Max(buffer.Length * 2, length + read));
             Buffer.BlockCopy(cursor.Chunk, 0, buffer, length, read);
-            int lookFrom = Math.Max(0, length - NoteReferenceBytes.Length);
             length += read;
-            // notes: today's notes search reads rendered note HTML - decided here, the rest of the part is not read
-            if (buffer.AsSpan(lookFrom, length - lookFrom).IndexOf(NoteReferenceBytes) >= 0) throw new NeedsIndexException("notes");
             return true;
         }
 
@@ -266,6 +265,15 @@ public static class WordDocumentQuickSearch
             int pendingHit = -1;          // a hit block whose end (the next block's start) is not known yet
             int pendingHitStart = 0;      // its start in the buffer
             List<string>? pendingDrawings = null;
+            var notes = new DocxQuickNoteScan();
+            int noteScanBlock = -1;       // the last block whose end is not known yet: its note references / sections are read at its end
+            int noteScanStart = 0;
+
+            void ScanNotes(int end)
+            {
+                if (noteScanBlock >= 0) notes.Block(noteScanBlock, buffer.AsSpan(noteScanStart, end - noteScanStart));
+                noteScanBlock = -1;
+            }
 
             void CaptureHit(int end)
             {
@@ -278,6 +286,9 @@ public static class WordDocumentQuickSearch
             {
                 int blockStart = windowAtFeed + (int)scanner.CurrentBlockStart;
                 if (pendingHit >= 0) CaptureHit(blockStart);
+                ScanNotes(blockStart);
+                noteScanBlock = block;
+                noteScanStart = blockStart;
                 List<string>? drawings = null;
                 if (scanner.DrawingRelationshipIds.Count > 0)
                 {
@@ -312,6 +323,7 @@ public static class WordDocumentQuickSearch
                 if (result == WordSearchBlocksResult.Failed) { reason = "scanner failed"; return null; }
                 // NeedsMore: stopped at the unfinished block's start; Done: at the body's close tag
                 if (pendingHit >= 0) CaptureHit(window + (int)stoppedAt);
+                ScanNotes(window + (int)stoppedAt);
                 if (fileParts.IndexNeed is { } need) { reason = need; return null; }
                 if (result == WordSearchBlocksResult.Done)
                 {
@@ -324,6 +336,9 @@ public static class WordDocumentQuickSearch
                         window = Math.Max(window, length - BodyOpenBytes.Length);
                         if (!ReadMore()) break;
                     }
+                    if (notes.References.Count == 0 && !notes.SawNoteBytes) return hits;
+                    if (notes.Undecidable is { } undecidable) { reason = "notes: " + undecidable; return null; }
+                    if (!SearchNotes(fileParts, notes, query, options, hits, cancellation)) { reason = "notes: " + fileParts.IndexNeed; return null; }
                     return hits;
                 }
                 // NeedsMore: keep the unfinished block, read on
@@ -337,6 +352,36 @@ public static class WordDocumentQuickSearch
             }
         }
         catch (NeedsIndexException needs) { reason = needs.Message; return null; }
+    }
+
+    /// <summary>
+    /// The notes, after the body: each note rendered as the notes search renders it over a complete index
+    /// (<see cref="DocxQuickNoteRenderer"/>), searched and captured from that HTML. False when a note's field asked the index.
+    /// </summary>
+    private static bool SearchNotes(FileParts fileParts, DocxQuickNoteScan notes, string query, WordDocumentSearchOptions options,
+                                    List<WordDocumentQuickHit> hits, CancellationToken cancellation)
+    {
+        if (notes.References.Count == 0) return true;
+        using var renderer = new DocxQuickNoteRenderer(fileParts.Package, fileParts.Parts, notes, fileParts.CreateFieldContext());
+        var matcher = new WordDocumentSearchMatcher(query, options);
+        for (int note = 0; note < notes.References.Count; note++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            (string label, string html) = renderer.Render(note);
+            if (fileParts.IndexNeed is not null) return false;
+            matcher.Reset();
+            matcher.FeedHtml(html, separatesParagraphs: true);
+            if (matcher.Count == 0) continue;
+            WordDocumentSearchMatcher capture = WordDocumentSearchMatcher.ForTextCapture();
+            capture.FeedHtml(html, separatesParagraphs: true);
+            DocxNoteReference reference = notes.References[note];
+            hits.Add(new WordDocumentQuickHit(reference.BlockIndex, note, capture.Count > 0 ? capture.CapturedText(capture.Count) : "")
+            {
+                NoteKind = reference.Kind,
+                NoteLabel = label,
+            });
+        }
+        return true;
     }
 
     /// <summary>The hit block's text as the search reads it (separators = line breaks): its fields from a fresh state, then its drawings' text - as the index search captures it.</summary>
