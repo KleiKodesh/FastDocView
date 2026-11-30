@@ -1210,6 +1210,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         // provisional when its own fields read the partial index (WordDocumentNoteHtml.IsProvisional); the block's flag includes it
         bool isProvisional = _fieldContext?.UsedIncompleteIndex == true;
         if (_fieldContext is not null) _fieldContext.UsedIncompleteIndex = _blockUsedIncompleteIndex || isProvisional;
+        // a note in a result the reader replaces is not a note at all (the index neither numbers nor lists it)
+        if (!_parser.IsNoteInFieldInstruction && _fields.IsInReplacedResult) return;
         RtfNoteReference? reference = _nextNote < _blockNotes.Length ? _blockNotes[_nextNote++] : null;
         WordDocumentNoteKind kind = reference?.Kind ?? (isEndnote ? WordDocumentNoteKind.Endnote : WordDocumentNoteKind.Footnote);
         int number = reference?.Number ?? 0;

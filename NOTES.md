@@ -4416,6 +4416,11 @@ Product rule: show what Word PRINTS. Word's print / PDF export computes some unl
 - Known limit: a lookup answered differently at the separator and at a later block start (first-open index) can show a
   result half saved / half computed until the provisional blocks are drawn again.
 - Not covered: .docx / .rtf without document properties keep a SAVEDATE's saved text (Word prints its own save time).
+- A note inside a recomputed result (2026-11-30): Word 16's note-in-field-v1.rtf.pdf prints case B (DATE, saved result
+  "res{note B}ult") as the date, and lists notes i - iii = A, C, E: the note goes with the replaced result - no mark, not
+  numbered, not listed. RTF: RtfFieldTracker.IsInReplacedResult; the index builder neither counts nor records such a note and
+  the renderer drops it (RubyAndBulletFontFidelityTest.NoteInField). LibreOffice resolves {ootnote} in any destination
+  (rtfdispatchdestination.cxx:265-317) and keeps it; Word is the reference here. .docx / .doc not changed (not checked against Word).
 
 ## Document properties (2026-11-26)
 

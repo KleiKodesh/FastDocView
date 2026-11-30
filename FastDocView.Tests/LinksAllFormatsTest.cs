@@ -82,7 +82,8 @@ public static class LinksAllFormatsTest
         TestReport.Check(links.Contains("class=\"link app-link\"") && links.Contains("href=\"otzaria://open/book/12\""), "rtf: an otzaria:// link is kept as an app link");
         TestReport.Check(!links.Contains("javascript") && links.Contains("bad"), "rtf: javascript: is not a link, its text shows");
         TestReport.Check(links.Contains("href=\"https://example.org/x\"") && links.Contains(">web</a>"), "rtf: an https link (instruction in a nested group)");
-        TestReport.Check(refs.Contains("href=\"#bookmark-Late\">late</a>") && !refs.Contains(">7</a>"), "rtf: REF \\h links, PAGEREF without \\h does not (" + refs + ")");
+        // an unlocked REF prints computed (field-stale-result-v1 probe, NOTES): the bookmark's text, still a link with \h
+        TestReport.Check(refs.Contains("href=\"#bookmark-Late\">late target</a>") && !refs.Contains(">7</a>"), "rtf: REF \\h links (the bookmark's text), PAGEREF without \\h does not (" + refs + ")");
         TestReport.Check(document.RenderBlocks(0, 1)[0].Html.Contains("id=\"bookmark-Early\"") && document.RenderBlocks(lateBlock, 1)[0].Html.Contains("id=\"bookmark-Late\""),
                          "rtf: bookmarks render as their element ids");
     }

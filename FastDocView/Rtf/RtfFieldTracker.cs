@@ -72,6 +72,13 @@ internal sealed class RtfFieldTracker
     public bool ResultShowsHere => _stack.Depth == 0 || _stack.Route() == WordFieldTextRoute.Visible;
 
     /// <summary>
+    /// Inside a saved result the reader replaces (a recomputed field, a page placeholder): a note there is gone with the
+    /// result - Word 16 prints no mark and neither numbers nor lists it (note-in-field-v1.rtf.pdf: DATE's "res{note}ult"
+    /// prints the date, notes i - iii are A, C, E).
+    /// </summary>
+    public bool IsInReplacedResult => _stack.Depth > 0 && _stack.Route() == WordFieldTextRoute.Suppressed;
+
+    /// <summary>
     /// The open fields and counters as one string: per field "depth:S|I:L|-:P|-:instruction" joined by U+0001, then
     /// "C" + the counters - what a block start needs (the index stores it per block).
     /// </summary>

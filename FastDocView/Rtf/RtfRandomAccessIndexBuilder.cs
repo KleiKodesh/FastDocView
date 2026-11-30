@@ -787,6 +787,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     public override void FootnoteEnd(bool isEndnote)
     {
         if (IsSearching && !_parser.IsNoteInFieldInstruction) _search!.Separator();
+        if (!_parser.IsNoteInFieldInstruction && _fields.IsInReplacedResult) { _hasAutoMark = false; return; }   // gone with the replaced result
         WordDocumentNoteKind kind = isEndnote ? WordDocumentNoteKind.Endnote : WordDocumentNoteKind.Footnote;
         int number = 0;
         string label = "*";

@@ -206,7 +206,9 @@ public static class RubyAndBulletFontFidelityTest
     /// test-data/word-ruby/note-in-field-v1.rtf (hand-written): a note inside a plain EQ field's code (a fraction, not a
     /// ruby), inside a field's result, inside a non-EQ field's code, and one in body text for comparison. LibreOffice
     /// resolves {ootnote} wherever it stands, field code included (rtfdispatchdestination.cxx:265-317). Each note keeps
-    /// its number; the mark is drawn in the EQ numerator and between the result's runs, not for a non-EQ field's code (Word 16).
+    /// its number, except one in a saved result Word's print recomputes; the mark is drawn in the EQ numerator, not for a non-EQ
+    /// field's code (numbered and listed still). A note in DATE's saved result goes with that result - no mark, not numbered, not
+    /// listed (Word 16, note-in-field-v1.rtf.pdf: "case B: <date> tailB", notes i - iii are A, C, E).
     /// </summary>
     private static void NoteInField(string root)
     {
@@ -218,19 +220,22 @@ public static class RubyAndBulletFontFidelityTest
         int numerator = a.IndexOf("<mfrac><mrow>", StringComparison.Ordinal), denominator = a.IndexOf("</mrow><mrow>", StringComparison.Ordinal);
         int markA = a.IndexOf(Mark(1), StringComparison.Ordinal);
         TestReport.Check(numerator >= 0 && markA > numerator && markA < denominator, $"{file}: a note in a plain EQ field's code keeps its mark in place (the fraction's numerator)");
-        TestReport.Check(b.Contains("res<sup", StringComparison.Ordinal) && b.Contains(Mark(2) + "ult", StringComparison.Ordinal), $"{file}: a note in a field's result is drawn between the result's runs");
+        TestReport.Check(!PlainText(b).Contains("res", StringComparison.Ordinal) && !PlainText(b).Contains("ult", StringComparison.Ordinal) && !b.Contains("note-reference", StringComparison.Ordinal)
+                         && System.Text.RegularExpressions.Regex.IsMatch(PlainText(b), @"case B: \S*\d\S* tailB"),
+                         $"{file}: a note in a recomputed DATE's saved result goes with it: the date shows, no mark (got [{PlainText(b)}])");
         // Word 16 draws no mark for it (note-in-field-v1.rtf.pdf: "case C:  tailC", note ii still listed)
         // its note touches the keyword ("MERGEFIELD{note} name"): Word shows no result either (note-in-field-keyword-v1)
         TestReport.Check(!c.Contains("merged", StringComparison.Ordinal) && !c.Contains("note-reference", StringComparison.Ordinal) && !c.Contains("name", StringComparison.Ordinal),
                          $"{file}: a note touching a non-EQ field's keyword draws no mark and no result (as Word); the code stays hidden");
-        TestReport.Check(e.Contains(Mark(4), StringComparison.Ordinal), $"{file}: the body note after them is numbered 4");
+        TestReport.Check(e.Contains(Mark(3), StringComparison.Ordinal), $"{file}: the body note after them is numbered 3 (iii in Word)");
         var policy = new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-note-in-field") };
         using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(Path.Combine(root, "word-ruby", file), policy);
         List<WordDocumentNoteHtml> notes = document.RenderBlocks(0, document.BlockCount).SelectMany(block => block.Notes).ToList();
-        TestReport.Check(notes.Count == 4 && Enumerable.Range(0, 4).All(i => notes[i].Number == i + 1 && PlainText(notes[i].Html).Contains("note " + "ABCE"[i])),
-                         $"{file}: the notes pane lists the four notes in order, each with its text ({notes.Count} note(s))");
+        TestReport.Check(notes.Count == 3 && Enumerable.Range(0, 3).All(i => notes[i].Number == i + 1 && PlainText(notes[i].Html).Contains("note " + "ACE"[i])),
+                         $"{file}: the notes pane lists A, C, E in order, each with its text ({notes.Count} note(s))");
         TestReport.Check(document.SearchNotes("note A", WordDocumentSearchOptions.Default, 0, 100).HitBlocks.Length == 1
                          && document.SearchNotes("note C", WordDocumentSearchOptions.Default, 0, 100).HitBlocks.Length == 1
+                         && document.SearchNotes("note B", WordDocumentSearchOptions.Default, 0, 100).HitBlocks.Length == 0
                          && document.Search("note A", WordDocumentSearchOptions.Default, 0, document.BlockCount).HitBlocks.Length == 0,
                          $"{file}: notes inside field codes are found by the notes search, not in the body");
     }
