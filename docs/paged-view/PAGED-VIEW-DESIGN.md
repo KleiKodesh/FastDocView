@@ -1,6 +1,6 @@
 # Paged view: recommendation and design (research, 2026-11-30)
 
-Status: **research and design only, nothing is implemented.** This is the design for a paged
+Status: designed 2026-11-30. **First implementation on branch `paged-view`**: the library data (PAGINATION-CONTRACT.md, all four formats) and the windowed paginator in `paged-view/` (NOTES.md "Paged view: the windowed paginator"). The whole-document background pass of §2.5 was **not** built: pagination stays windowed, and pages beyond what was measured are estimated. This is the design for a paged
 view of .docx / .doc / .odt / .rtf next to today's windowed flow view.
 
 Sources, in this folder:

@@ -35,7 +35,7 @@ const VIEW_CSS = `
 .paged-view-layer { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
 .paged-page { position: absolute; background: var(--paged-page-background, #fff); color: var(--paged-page-color, #000);
   box-shadow: 0 1px 3px rgba(0,0,0,.25); overflow: hidden; }
-.paged-page-body { position: absolute; overflow: clip; column-fill: auto; direction: ltr; }
+.paged-page-body { position: absolute; overflow-x: visible; overflow-y: clip; column-fill: auto; direction: ltr; }
 .paged-page-notes { position: absolute; overflow: clip; }
 .paged-notes-separator { height: ${FOOTNOTE_SEPARATOR_HEIGHT}px; position: relative; }
 .paged-notes-separator::after { content: ''; position: absolute; top: 60%; inset-inline-start: 0; width: 144px; border-top: 1px solid currentColor; }
@@ -447,7 +447,9 @@ export class PagedView {
     body.className = 'paged-page-body'
     Object.assign(body.style, {
       left: `${geometry.bodyLeft}px`, top: `${geometry.bodyTop}px`, width: `${geometry.bodyWidth}px`, height: `${page.bodyHeight}px`,
-      columnWidth: `${geometry.bodyWidth}px`, columnGap: '48px',
+      // the next page's column sits far off the page (the page box hides it); vertically the body is cut where the page
+      // ends, sideways content wider than the text (a wide table) runs into the margin as in Word
+      columnWidth: `${geometry.bodyWidth}px`, columnGap: `${Math.ceil(geometry.pageWidth * 2)}px`,
     })
     const number = document.createElement('div')
     number.className = 'paged-page-number'

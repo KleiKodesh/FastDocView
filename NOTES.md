@@ -4812,3 +4812,35 @@ What the .doc reader gives the paginator (docs/paged-view/PAGINATION-CONTRACT.md
   1 / 2 / 3 of a process, base vs this change alternated on a shared machine: base 1725-2127 / 753-972 / 649-705 ms, now
   1385-2033 / 895-1193 / 616-935 ms - no change beyond the noise (the Sepx reads moved from the first `Sections` call into
   the index pass). `--corpus` over the 597 .doc files of test-data: 0 raw exceptions.
+
+## Paged view: the windowed paginator (2026-11-30, branch paged-view)
+
+`paged-view/` (framework-free TypeScript, README there) implements docs/paged-view/PAGED-VIEW-DESIGN.md over the data of
+docs/paged-view/PAGINATION-CONTRACT.md (.docx / .doc / .rtf / .odt sections above).
+
+- **Windowed:** only pages near the viewport are measured (6 pages per pass) and only those are mounted (2-3 in the DOM).
+  Blocks come through a bounded LRU (4,000 blocks) in windows of at most 200. Unmeasured parts of the document are gaps of
+  estimated pages, from the index weights. A far jump measures from a restart point near the target (a section that starts
+  a page, a saved page break at a block start, else the target block). Runs join where a page start (block + text offset)
+  is the same in both, and the run measured from earlier wins. No whole-document pass; the only background work is the
+  on-demand index scan (positions only), as the flow view does.
+- **Measurer:** Chromium multicol, one column = one page body. Orphans, widows, avoid and row splits are Chromium's
+  (research-chromium-multicol.md). A block cut by a page gets its text offset by binary search with one Range: per table
+  row, and per cell when the row itself is split. Its y0 comes from the same character in a probe laid out whole.
+- **Display = replay:** a page is a page-body-sized multicol box holding its blocks from its start, the first one pulled
+  up by y0. It is clipped vertically, so it shows exactly what was measured (`verifyMountedPages`). Wide content runs into
+  the margin. Zoom is a transform.
+- **Footnotes:** a pass ends at the first page with a footnote reference. That page is laid out again at body height minus
+  (separator + its notes), at most 6 times; of the layouts whose notes fit, the tallest body wins. The body keeps 5 %
+  (.docx) or 20 % (other formats) of the page (LibreOffice ftnfrm.cxx:2721-2724). When the notes cannot fit, the last
+  reference's line moves to the next page unless it is the page's first line (txtftn.cxx:867-919). The note bodies are the
+  ones the block window already carries. Not yet: a note split across pages, endnotes, EachPage restarts.
+- **Measured** (Linux container, Chromium 158 headless, `node paged-view/playwright/pagedViewCheck.mjs samples/…`):
+  - first page incl. open: .docx 0.5-0.65 s, .doc 0.3-0.45 s;
+  - 30 screens scrolled: 30 pages measured in 70-125 ms (2-4 ms/page);
+  - a jump to the middle of the 123,007-block .docx: pages shown in 0.3-0.6 s;
+  - zoom 1.6: 3-15 ms;
+  - JS heap 10-15 MB.
+- **Not yet (planned):** headers / footers, PAGE / NUMPAGES / PAGEREF values (page numbers are estimated, marked ≈, until
+  the run reaches the document's start), blank pages for odd / even starts and double breaks, repeated table header rows,
+  unequal column widths, page-relative floats. The app's Vue wrapper (vue-frontend, KitveiHakodesh) is not in this repo.

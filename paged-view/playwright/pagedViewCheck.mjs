@@ -49,6 +49,7 @@ try {
     if (!state.visiblePages.length || state.visiblePages[0].ordinal !== 1 || !state.visiblePages[0].isExact) problems.push(`${file}: page 1 not shown exactly`)
     await check('start')
 
+    await page.screenshot({ path: path.join(here, `pagedViewCheck-${path.basename(file)}-first.png`) })
     // scroll through 30 screens: pages measured as they come, the DOM stays small
     const before = state.measureMilliseconds, passesBefore = state.passes
     const scrollStart = Date.now()
@@ -95,6 +96,8 @@ try {
         const notes = p.querySelector('.paged-page-notes').getBoundingClientRect(), body = p.querySelector('.paged-page-body').getBoundingClientRect()
         return { notes: p.querySelectorAll('.paged-page-notes .paged-note').length, overlap: notes.top < body.bottom - 1, text: p.querySelector('.paged-page-notes').textContent.trim().slice(0, 40) }
       })`)
+      await t('window.__pagedViewTest.setZoom(0.75)'); await settle()
+      await page.screenshot({ path: path.join(here, `pagedViewCheck-${path.basename(file)}-footnote.png`) })
       console.log(`  footnote at block ${footnote.blockIndex}: pages showing it with notes ${JSON.stringify(shown)}; measured with notes ${state.pagesWithNotes}`)
       if (!shown.length) problems.push(`${file}: the page of block ${footnote.blockIndex} shows no footnote`)
       for (const s of shown) if (s.overlap) problems.push(`${file}: footnotes overlap the text on the page of block ${footnote.blockIndex}`)
