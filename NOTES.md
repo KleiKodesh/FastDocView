@@ -1417,6 +1417,13 @@ GetTextWithNotes, then rendered blocks (start, middle, end), notes, stylesheet, 
 differences. CI (`search-open-bench.yml`, input `base`): the same over the whole test-data folder, the base commit vs this
 one hashed per file (`--search-open-dump`, public API only, so the older library runs it), and open-only / open + search
 ms per format alternated (`--search-open-time`).
+- CI run 46341520519 (2026-11-30, windows-latest, test-data 5,325 files, 5,189 opened; base c56f1ae vs 97c5a1a; best of 3
+  rounds, two alternated rounds): eager vs lazy 0 differences; base vs this commit identical for every file (9 files with
+  TIME / PRINTDATE fields show the clock's minute and were compared again back to back). Open-only ms, base -> this commit
+  (round 1 / round 2): .docx 3798 / 3524 -> 3393 / 3124 (-11%); .odt 5781 / 5549 -> 5480 / 5370 (-4%); .fodt 1674 / 1605
+  -> 1546 / 1528 (-6%); .doc, RTF, txt, MHTML unchanged (noise); all 11738 / 11134 -> 10921 / 10514. Open + search
+  (a second open, then the whole body + notes for an absent word): .docx 4168 / 4170 -> 3956 / 3835 (-6%), the rest within
+  noise. Most of the open is the index pass and the style cascades, which search needs.
 
 ## Bookmarks and in-document links in every format (branch work/bookmarks-all, 2026-10-29)
 
