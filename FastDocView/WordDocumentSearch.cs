@@ -10,9 +10,21 @@ namespace FastDocView;
 /// Footnotes / endnotes are never part of a block's search: a block counts only its own text (what its HTML shows - the
 /// note reference mark, not the note body); notes are searched on their own with <see cref="IWordWindowedDocument.SearchNotes"/>.
 /// </summary>
-public sealed record WordDocumentSearchOptions(bool MatchCase = true)
+/// <param name="Query">A query language that is more than a substring (wildcards, fuzzy words, several words...): when set, the
+/// search is not "the query as typed occurs" but "<see cref="IWordSearchQuery.CountMatches"/> says a paragraph matches" - the
+/// caller's own rules over each paragraph's text (the same marks and quotes folded as for a substring search). Null = the
+/// substring search, unchanged and as fast as ever.</param>
+public sealed record WordDocumentSearchOptions(bool MatchCase = true, IWordSearchQuery? Query = null)
 {
     public static readonly WordDocumentSearchOptions Default = new();
+}
+
+/// <summary>A caller's own match rules over one paragraph's text (see <see cref="WordDocumentSearchOptions.Query"/>). Must be
+/// thread safe: one instance serves every file searched at once.</summary>
+public interface IWordSearchQuery
+{
+    /// <summary>How many times the paragraph matches (0 = it does not). The text is one paragraph / cell / line.</summary>
+    int CountMatches(string paragraph);
 }
 
 /// <summary>
@@ -63,6 +75,10 @@ public sealed class WordDocumentSearchMatcher
     private readonly int[] _fail;
     private readonly bool _foldCase;
     private int _state;
+    private int _count;
+    private readonly IWordSearchQuery? _query;                        // a query language: the text is kept per block and judged by it
+    private readonly System.Text.StringBuilder? _text;               // ... the block's text, paragraphs split by '\n'
+    private bool _textChanged;
     private readonly List<System.Text.StringBuilder>? _captured;   // text capture (WordDocumentText): one entry per block / note
     private System.Text.StringBuilder? _entry;                       // the entry the current block / note writes to
 
@@ -110,6 +126,8 @@ public sealed class WordDocumentSearchMatcher
     public WordDocumentSearchMatcher(string query, WordDocumentSearchOptions? options = null)
     {
         _foldCase = !(options ?? WordDocumentSearchOptions.Default).MatchCase;
+        _query = options?.Query;
+        if (_query is not null) { _text = new System.Text.StringBuilder(); _needle = ""; _fail = []; return; }
         _needle = Normalize(query ?? "", _foldCase);
         _fail = new int[_needle.Length];
         for (int i = 1, k = 0; i < _needle.Length; i++)
@@ -120,31 +138,56 @@ public sealed class WordDocumentSearchMatcher
         }
     }
 
-    public bool IsEmpty => _needle.Length == 0 && _captured is null;
+    public bool IsEmpty => _needle.Length == 0 && _captured is null && _query is null;
 
     /// <summary>How many (non-overlapping) occurrences of the needle were seen since the last <see cref="Reset"/>.</summary>
-    public int Count { get; private set; }
+    public int Count
+    {
+        get { if (_query is not null && _textChanged) JudgeText(); return _count; }
+        private set => _count = value;
+    }
+
+    /// <summary>A query language's count: the sum over the block's paragraphs, judged when asked (never per character).</summary>
+    private void JudgeText()
+    {
+        _textChanged = false;
+        string text = _text!.ToString();
+        int count = 0;
+        int start = 0;
+        while (start <= text.Length)
+        {
+            int end = text.IndexOf('\n', start);
+            if (end < 0) end = text.Length;
+            if (end > start) count += _query!.CountMatches(start == 0 && end == text.Length ? text : text.Substring(start, end - start));
+            start = end + 1;
+        }
+        _count = count;
+    }
 
     /// <summary>True once the needle was seen since the last <see cref="Reset"/>.</summary>
     public bool Found => Count > 0;
 
-    public void Reset() { _state = 0; Count = 0; _entry = null; }
+    public void Reset() { _state = 0; _count = 0; _entry = null; if (_text is not null) { _text.Clear(); _textChanged = false; } }
 
     /// <summary>The partial match and count, to undo a feed that turned out to need another reader (<see cref="RestoreState"/>).</summary>
-    internal (int state, int count) SaveState() => (_state, Count);
+    internal (int state, int count) SaveState() => (_text is null ? _state : _text.Length, _count);
 
-    internal void RestoreState((int state, int count) saved) { _state = saved.state; Count = saved.count; }
+    internal void RestoreState((int state, int count) saved)
+    {
+        if (_text is null) _state = saved.state; else { _text.Length = saved.state; _textChanged = true; }
+        _count = saved.count;
+    }
 
     /// <summary>A point to undo text back to (<see cref="RollBack"/>): partial match, count and, when capturing, the captured text.</summary>
     internal readonly record struct Position(int State, int Count, System.Text.StringBuilder? Entry, int EntryLength, int CapturedCount);
 
-    internal Position Mark() => new(_state, Count, _entry, _entry?.Length ?? 0, _captured?.Count ?? 0);
+    internal Position Mark() => new(_text is null ? _state : _text.Length, _count, _entry, _entry?.Length ?? 0, _captured?.Count ?? 0);
 
     /// <summary>Forgets everything fed since <paramref name="position"/> (text that turned out not to be shown, e.g. a hidden paragraph).</summary>
     internal void RollBack(Position position)
     {
-        _state = position.State;
-        Count = position.Count;
+        if (_text is null) _state = position.State; else { _text.Length = position.State; _textChanged = true; }
+        _count = position.Count;
         if (_captured is null) return;
         if (_captured.Count > position.CapturedCount) _captured.RemoveRange(position.CapturedCount, _captured.Count - position.CapturedCount);
         _entry = position.Entry;
@@ -155,6 +198,7 @@ public sealed class WordDocumentSearchMatcher
     public void Separator()
     {
         _state = 0;
+        if (_text is { Length: > 0 } && _text[_text.Length - 1] != '\n') _text.Append('\n');
         if (_entry is { Length: > 0 } entry && entry[entry.Length - 1] != '\n') entry.Append('\n');
     }
 
@@ -188,6 +232,7 @@ public sealed class WordDocumentSearchMatcher
         if (IsIgnoredMark(c)) return;
         c = Fold(c);
         if (_foldCase) c = char.ToLowerInvariant(c);
+        if (_text is not null) { _text.Append(c == (char)0 ? ' ' : c); _textChanged = true; return; }
         while (_state > 0 && _needle[_state] != c) _state = _fail[_state - 1];
         if (_needle[_state] == c) _state++;
         if (_state == _needle.Length) { Count++; _state = 0; }
