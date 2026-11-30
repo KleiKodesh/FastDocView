@@ -15,7 +15,7 @@ namespace FastDocView.Docx;
 /// (<see cref="DocxIncrementalIndexBuilder"/>), and when the scan reaches the end the finished index
 /// replaces the builder (and is saved as the sidecar by <see cref="Open"/>).
 /// </summary>
-public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan
+public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithPageAnchors
 {
     /// <summary>Blocks scanned before an on-demand open returns — more than a first screen.</summary>
     public const int OnDemandFirstBlockCount = 100;
@@ -714,16 +714,25 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
     {
         get
         {
-            if (_index is { } index) return _sections ??= WordDocumentPageSetup.FromSectionEnds(index.SectionLastBlocks, index.SectionTextWidths, index.SectionColumnLefts, index.SectionTopMargins, index.SectionBottomMargins);
+            if (_index is { } index) return _sections ??= WordDocumentPageSetup.FromSectionEnds(index.SectionLastBlocks, index.SectionLayouts);
             lock (_readLock)
             {
-                if (_builder is not { } builder) return _sections ??= WordDocumentPageSetup.FromSectionEnds(_index!.SectionLastBlocks, _index.SectionTextWidths, _index.SectionColumnLefts, _index.SectionTopMargins, _index.SectionBottomMargins);
-                return WordDocumentPageSetup.FromSectionEnds(builder.KnownSectionLastBlocks.ToArray(), builder.KnownSectionTextWidths.ToArray(), builder.KnownSectionColumnLefts.ToArray(),
-                    builder.KnownSectionTopMargins.ToArray(), builder.KnownSectionBottomMargins.ToArray());
+                if (_builder is not { } builder) return _sections ??= WordDocumentPageSetup.FromSectionEnds(_index!.SectionLastBlocks, _index.SectionLayouts);
+                return WordDocumentPageSetup.FromSectionEnds(builder.KnownSectionLastBlocks.ToArray(), builder.KnownSectionLayouts.ToArray());
             }
         }
     }
     private IReadOnlyList<WordDocumentSection>? _sections;
+
+    /// <summary>The page breaks Word saved (w:lastRenderedPageBreak) - while an on-demand open is scanning, those of the blocks known so far.</summary>
+    public IReadOnlyList<WordDocumentPageAnchor> PageAnchors
+    {
+        get
+        {
+            if (_index is { } index) return index.PageAnchors;
+            lock (_readLock) return _builder is { } builder ? builder.KnownPageAnchors.ToArray() : _index!.PageAnchors;
+        }
+    }
 
     public (int footnotes, int endnotes) NoteCounts
     {

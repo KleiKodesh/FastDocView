@@ -4567,3 +4567,49 @@ segments, saved page breaks as approximate anchors; footnote fixpoint per page; 
 continuous column sections; no HarfBuzz. Research behind it is in the same folder (LibreOffice
 source citations, Paged.js source/issues, Chromium experiments). Open: approval of a
 whole-document background pass (it departs from "windowed, always"), Q1-Q18.
+
+## Paged view data for .docx: sections, saved page breaks, pagination attributes (2026-11-30)
+
+The .docx side of [docs/paged-view/PAGINATION-CONTRACT.md](docs/paged-view/PAGINATION-CONTRACT.md); the flow view does not
+use any of it. Harness: `--paged-docx [files]` (DocxPagedViewDataTest, also in the default run).
+
+- **Sections** (DocxBodyBlockScanner, index pass): every w:sectPr now gives a whole `WordDocumentSection` (w:sectPr
+  describes the section that ENDS there; the body-level one the last), kept in the index as a table of distinct layouts
+  plus one id per section, and listed through `FromSectionEnds(lastBlocks, layouts)`. Read as LibreOffice's writerfilter
+  does: w:pgSz w / h as stored (a landscape page stores its turned size; w:orient is only a flag: DomainMapper.cxx:822-838,
+  2864-2882), Letter when absent; w:pgMar header / footer (852-857); w:cols (SectionColumnHandler.cxx:45-73,
+  DomainMapper.cxx:2912-2950: equalWidth → num columns `space` apart; otherwise one column per w:col, of which we keep the
+  count and the average w:col spacing; num 1 = no columns); w:type (ST_SectionMark) with LibreOffice's Word rules
+  (PropertyMap.cxx:1663-1696): none → nextPage, nextColumn → nextPage in compatibility mode 15+ / the first section /
+  without columns / with another column count than the section before, continuous → nextPage when the orientation
+  changes; w:bidi (DomainMapper.cxx:2208-2213), w:titlePg (2558-2563), w:pgNumType w:start (1447-1449). Columns are not
+  balanced with settings w:compat w:noColumnBalance (SettingsTable.cxx:418-419) or in the last section (PropertyMap.cxx:903,
+  `GetNoColumnBalance() || GetIsLastSectionGroup()`). The section-child tags are classified only inside a w:sectPr (w:bidi
+  is also a frequent pPr child), so the hot path compares nothing more than before. Sections that start a new page no
+  longer merge: the 87 MB sample lists 412 sections (was 205 merged by width); the widths per block are the same.
+- **Saved page breaks**: every w:lastRenderedPageBreak of the body (ECMA-376 17.3.3.13) inside paragraphs, tables and
+  content controls, not inside w:txbxContent, is a `WordDocumentPageAnchor`: its block, whether none of the block's text
+  (w:t) came before it (in a table: none of the table's text), and PageIndex = its position + 1 (the page it starts; the
+  first page has no anchor). Stored as Elias-Fano blocks + one bit each; DocxWindowedDocument implements
+  IWordDocumentWithPageAnchors (while an on-demand index builds: the anchors found so far). LibreOffice ignores the element
+  (no dmapper handler, docs/paged-view/research-libreoffice-pagination.md §6); the HTML still skips it.
+- **Attributes** (DocxStyleCascade.ResolvePagination, cached per table style / conditions / paragraph style): w:keepNext,
+  w:keepLines, w:pageBreakBefore, w:widowControl through docDefaults → table style → style chain → numbering level → direct
+  pPr, as LibreOffice reads them (DomainMapper.cxx:1817-1825, 2075-2081). Widow control is on unless a layer turns it off
+  (LibreOffice gives the Word import's defaults widows / orphans 2: StyleSheetTable.cxx:2138-2141). Not written on text-box
+  paragraphs. Rows: w:cantSplit → data-cant-split (TablePropertiesHandler.cxx:149-155); data-header-row on the leading
+  w:tblHeader rows only (DomainMapperTableManager.cxx:234-269: a header row after a non-header row does not repeat, an
+  explicit tblHeader="0" on the first row beats the table style), or on the first row when the table style's first-row part
+  has tblHeader and the first-row look is on (DomainMapperTableHandler.cxx:461-467). LibreOffice's 10-row cut-off for
+  repeated headers (HEADER_ROW_LIMIT_FOR_MSO_WORKAROUND) is its own workaround, not Word's, and is not copied.
+- **w:br w:type="column"** is now `<span class="column-break"></span>` (was `<br>`); the flow view's sheet makes it a block
+  that ends the line and draws nothing (`.column-break { display: block; }`).
+- Sidecar format version 27. Index of the 87 MB sample: 73.6 KB, of which sections 6.9 KB and 2,779 page anchors 3.0 KB
+  (`--compact-report`); 2,138 of the anchors are at a block start.
+- Speed (87 MB body sample, `--profile-index`, base 4b69e95 vs this change, interleaved): full index build 1679 / 1789 /
+  1758 ms before, 1592 / 1499 / 1626 ms after; body scanner alone 239 / 295 / 209 ms before, 210 / 219 / 332 ms after - no
+  measurable change. Cold open + whole index through the sidecar path (`--paged-docx`): 3430 / 2173 / 1985 ms (the first
+  run includes JIT and a cold page cache).
+- From memory, not verified: that Word itself treats an absent w:widowControl as on (ECMA-376 says an absent property is
+  not applied; we follow LibreOffice's import default), and whether Word honours pageBreakBefore inside a table cell (the
+  attribute is written there; the paginator decides).

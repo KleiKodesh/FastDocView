@@ -1,0 +1,240 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Text;
+
+namespace FastDocView.Tests;
+
+/// <summary>
+/// The .docx data the paged view needs (docs/paged-view/PAGINATION-CONTRACT.md): every section's page layout from w:sectPr
+/// (paper size, header / footer distance, columns, break type, direction, title page, page number start, column balance),
+/// the saved page breaks (w:lastRenderedPageBreak, IWordDocumentWithPageAnchors), the pagination attributes on paragraphs
+/// and rows (direct and through styles), the column-break marker, and the same sections and anchors from a cold open, an
+/// in-memory open and a reopened sidecar index. With the real sample: section / anchor counts and the cold index time.
+/// </summary>
+public static class DocxPagedViewDataTest
+{
+    private const string FixtureVersion = "v1";
+    private const string WordNamespaces = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:v=\"urn:schemas-microsoft-com:vml\"";
+
+    public static void Run(IEnumerable<string> realPaths)
+    {
+        TestReport.Step("Paged view data (.docx): sections, saved page breaks, pagination attributes");
+        Sections();
+        CompatibilitySections();
+        PageAnchors();
+        Attributes();
+        foreach (string path in realPaths.Where(path => File.Exists(path) && path.EndsWith(".docx", StringComparison.OrdinalIgnoreCase))) RealDocument(path);
+    }
+
+    private static string P(string text, string paragraphProperties = "", string runContent = "")
+        => "<w:p>" + (paragraphProperties.Length > 0 ? "<w:pPr>" + paragraphProperties + "</w:pPr>" : "")
+         + "<w:r>" + runContent + (text.Length > 0 ? "<w:t xml:space=\"preserve\">" + text + "</w:t>" : "") + "</w:r></w:p>";
+
+    private const string Portrait = "<w:pgSz w:w=\"12240\" w:h=\"15840\"/>";
+    private const string Landscape = "<w:pgSz w:w=\"15840\" w:h=\"12240\" w:orient=\"landscape\"/>";
+    private const string Margins = "<w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" w:footer=\"700\" w:gutter=\"0\"/>";
+
+    private static void Sections()
+    {
+        string body =
+            P("a", "<w:sectPr>" + Portrait + Margins + "<w:pgNumType w:start=\"5\"/><w:titlePg/></w:sectPr>")
+          + P("b", "<w:sectPr><w:type w:val=\"continuous\"/>" + Portrait + Margins + "<w:cols w:num=\"2\" w:space=\"360\" w:sep=\"1\"/></w:sectPr>")
+          + P("c", "<w:sectPr><w:type w:val=\"evenPage\"/>" + Landscape + Margins + "<w:bidi/></w:sectPr>")
+          + P("d", "<w:sectPr><w:type w:val=\"continuous\"/>" + Portrait + Margins + "</w:sectPr>")
+          + P("e", "<w:sectPr><w:type w:val=\"oddPage\"/>" + Portrait + Margins
+                   + "<w:cols w:equalWidth=\"0\" w:space=\"720\"><w:col w:w=\"3000\" w:space=\"500\"/><w:col w:w=\"4000\"/></w:cols></w:sectPr>")
+          + P("f")
+          + "<w:sectPr><w:type w:val=\"nextColumn\"/>" + Portrait + Margins + "<w:cols w:num=\"2\" w:space=\"720\"/></w:sectPr>";
+        (IReadOnlyList<WordDocumentSection> sections, _) = OpenAllWays("sections", body);
+        TestReport.Check(sections.Count == 6, $"docx sections: 6 w:sectPr, none merged ({sections.Count}: {Describe(sections)})");
+        if (sections.Count != 6) return;
+        WordDocumentSection first = sections[0], columns = sections[1], landscape = sections[2], back = sections[3], unequal = sections[4], last = sections[5];
+        TestReport.Check(first.FirstBlockIndex == 0 && first.PageWidthTwips == 12240 && first.PageHeightTwips == 15840 && first.HeaderDistanceTwips == 720
+                         && first.FooterDistanceTwips == 700 && first.HasTitlePage && first.PageNumberStart == 5 && first.ColumnCount == 1 && !first.IsRightToLeft,
+                         $"docx section 1: Letter, header 720 / footer 700, w:titlePg, w:pgNumType start 5 ({first})");
+        TestReport.Check(columns.FirstBlockIndex == 1 && columns.Start == WordDocumentSectionStart.Continuous && columns.ColumnCount == 2 && columns.ColumnSpacingTwips == 360
+                         && columns.HasColumnSeparator && !columns.IsColumnBalanceOff && !columns.HasTitlePage && columns.PageNumberStart == -1,
+                         $"docx section 2: continuous, 2 columns 360 apart with a separator, balanced ({columns})");
+        TestReport.Check(landscape.FirstBlockIndex == 2 && landscape.Start == WordDocumentSectionStart.EvenPage && landscape.PageWidthTwips == 15840 && landscape.PageHeightTwips == 12240
+                         && landscape.IsRightToLeft && landscape.ColumnCount == 1 && landscape.TextWidthTwips == 15840 - 2880,
+                         $"docx section 3: even page, landscape as stored (15840 x 12240), w:bidi ({landscape})");
+        TestReport.Check(back.FirstBlockIndex == 3 && back.Start == WordDocumentSectionStart.NextPage && back.PageWidthTwips == 12240,
+                         $"docx section 4: continuous after a landscape section turns to next page (LibreOffice PropertyMap.cxx:1679-1696) ({back.Start})");
+        TestReport.Check(unequal.FirstBlockIndex == 4 && unequal.Start == WordDocumentSectionStart.OddPage && unequal.ColumnCount == 2 && unequal.ColumnSpacingTwips == 500 && !unequal.HasColumnSeparator,
+                         $"docx section 5: odd page, unequal columns: one per w:col, their spacing ({unequal})");
+        TestReport.Check(last.FirstBlockIndex == 5 && last.Start == WordDocumentSectionStart.NextColumn && last.ColumnCount == 2 && last.IsColumnBalanceOff,
+                         $"docx last section (body w:sectPr): next column after a 2-column section, columns not balanced at the end (PropertyMap.cxx:903) ({last})");
+    }
+
+    /// <summary>settings.xml: w:noColumnBalance turns balancing off everywhere; compatibility mode 15 makes nextColumn a new page.</summary>
+    private static void CompatibilitySections()
+    {
+        const string settings = "<w:compat><w:noColumnBalance/><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"15\"/></w:compat>";
+        string body =
+            P("a", "<w:sectPr>" + Portrait + Margins + "<w:cols w:num=\"2\"/></w:sectPr>")
+          + P("b", "<w:sectPr><w:type w:val=\"nextColumn\"/>" + Portrait + Margins + "<w:cols w:num=\"2\"/></w:sectPr>")
+          + P("c")
+          + "<w:sectPr>" + Portrait + Margins + "</w:sectPr>";
+        (IReadOnlyList<WordDocumentSection> sections, _) = OpenAllWays("compat", body, settings: settings);
+        TestReport.Check(sections.Count == 3 && sections[0].IsColumnBalanceOff && sections[0].ColumnSpacingTwips == -1 && sections[1].Start == WordDocumentSectionStart.NextPage
+                         && sections[1].IsColumnBalanceOff && !sections[2].IsColumnBalanceOff && sections[2].ColumnCount == 1,
+                         $"docx w:noColumnBalance on every columned section; nextColumn in compatibility mode 15 = next page ({Describe(sections)})");
+    }
+
+    private static void PageAnchors()
+    {
+        const string saved = "<w:lastRenderedPageBreak/>";
+        string textBox = "<w:p><w:r><w:t>box</w:t></w:r><w:r><w:pict><v:shape style=\"width:100pt;height:50pt\"><v:textbox><w:txbxContent>"
+                       + P("in box", runContent: saved) + "</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>";
+        string body =
+            P("first page")
+          + P("starts page 2", runContent: saved)
+          + "<w:p><w:r><w:t>abc</w:t>" + saved + "<w:t>def</w:t></w:r></w:p>"
+          + "<w:tbl><w:tr><w:tc>" + P("t1") + "</w:tc></w:tr><w:tr><w:tc>" + P("t2", runContent: saved) + "</w:tc></w:tr></w:tbl>"
+          + "<w:tbl><w:tr><w:tc><w:p><w:pPr><w:jc w:val=\"left\"/></w:pPr><w:r>" + saved + "<w:t>u1</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+          + textBox
+          + "<w:sdt><w:sdtContent>" + P("in a content control", runContent: saved) + "</w:sdtContent></w:sdt>";
+        (_, IReadOnlyList<WordDocumentPageAnchor> anchors) = OpenAllWays("anchors", body, inspect: document =>
+        {
+            IReadOnlyList<WordDocumentBlockHtml> blocks = document.RenderBlocks(0, document.BlockCount);
+            TestReport.Check(blocks.All(block => !block.Html.Contains("lastRendered") && !block.Html.Contains("page-break")),
+                             "docx saved page breaks draw nothing in the HTML");
+        });
+        WordDocumentPageAnchor[] expected = [new(1, true, 1), new(2, false, 2), new(3, false, 3), new(4, true, 4), new(6, true, 5)];
+        TestReport.Check(anchors.SequenceEqual(expected),
+                         $"docx w:lastRenderedPageBreak anchors: at a block start, mid-paragraph, in a table after its text, at a table's start, in a content control; not in a text box ({string.Join(" ", anchors)})");
+    }
+
+    private static void Attributes()
+    {
+        const string styles =
+            "<w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:keepNext/><w:keepLines/><w:outlineLvl w:val=\"0\"/></w:pPr></w:style>"
+          + "<w:style w:type=\"paragraph\" w:styleId=\"Chapter\"><w:name w:val=\"Chapter\"/><w:basedOn w:val=\"Heading1\"/><w:pPr><w:pageBreakBefore/></w:pPr></w:style>"
+          + "<w:style w:type=\"paragraph\" w:styleId=\"Guarded\"><w:name w:val=\"Guarded\"/><w:pPr><w:widowControl/></w:pPr></w:style>"
+          + "<w:style w:type=\"table\" w:styleId=\"HeaderTable\"><w:name w:val=\"HeaderTable\"/><w:tblStylePr w:type=\"firstRow\"><w:trPr><w:tblHeader/></w:trPr></w:tblStylePr></w:style>";
+        const string documentDefaults = "<w:docDefaults><w:pPrDefault><w:pPr><w:widowControl w:val=\"0\"/></w:pPr></w:pPrDefault></w:docDefaults>";
+        string Row(string text, string trPr = "") => "<w:tr>" + (trPr.Length > 0 ? "<w:trPr>" + trPr + "</w:trPr>" : "") + "<w:tc>" + P(text) + "</w:tc></w:tr>";
+        string body =
+            P("plain")                                                                                         // 0: docDefaults widow control off
+          + P("heading", "<w:pStyle w:val=\"Heading1\"/>")                                                     // 1: style keepNext + keepLines
+          + P("chapter", "<w:pStyle w:val=\"Chapter\"/><w:keepNext w:val=\"0\"/>")                              // 2: inherited keepLines, pageBreakBefore; direct keepNext off
+          + P("guarded", "<w:pStyle w:val=\"Guarded\"/>")                                                      // 3: widow control back on
+          + P("direct", "<w:keepNext/><w:pageBreakBefore/><w:widowControl/>")                                  // 4: direct formatting
+          + "<w:tbl><w:tblPr><w:tblStyle w:val=\"HeaderTable\"/><w:tblLook w:firstRow=\"1\"/></w:tblPr>"        // 5: table style first row repeats
+          + Row("r1") + Row("r2", "<w:cantSplit/>") + "</w:tbl>"
+          + "<w:tbl>" + Row("h1", "<w:tblHeader/>") + Row("h2", "<w:tblHeader/><w:cantSplit w:val=\"0\"/>")     // 6: leading header rows only
+          + Row("body") + Row("late", "<w:tblHeader/>") + "</w:tbl>"
+          + "<w:p><w:pPr><w:widowControl/></w:pPr><w:r><w:t>left</w:t><w:br w:type=\"column\"/><w:t>right</w:t><w:br w:type=\"page\"/><w:t>next</w:t><w:br/></w:r></w:p>";   // 7
+        List<string> html = Render("attributes", body, styles, documentDefaults);
+        string OpenTag(int block) => html.Count > block ? html[block].Substring(0, Math.Max(0, html[block].IndexOf('>'))) : "";
+        string[] rows(int block) => html.Count > block ? html[block].Split(["<tr"], StringSplitOptions.None).Skip(1).Select(row => row.Substring(0, row.IndexOf('>'))).ToArray() : [];
+        TestReport.Check(OpenTag(0).Contains("data-widow-control=\"0\"") && !OpenTag(0).Contains("data-keep"), $"docx docDefaults w:widowControl 0 → data-widow-control=\"0\" ({OpenTag(0)})");
+        TestReport.Check(OpenTag(1).Contains("data-keep-next") && OpenTag(1).Contains("data-keep-lines") && !OpenTag(1).Contains("data-page-break-before"),
+                         $"docx Heading style w:keepNext / w:keepLines → data-keep-next data-keep-lines ({OpenTag(1)})");
+        TestReport.Check(!OpenTag(2).Contains("data-keep-next") && OpenTag(2).Contains("data-keep-lines") && OpenTag(2).Contains("data-page-break-before"),
+                         $"docx basedOn chain: inherited keepLines, own pageBreakBefore, direct keepNext=0 wins ({OpenTag(2)})");
+        TestReport.Check(!OpenTag(3).Contains("data-widow-control"), $"docx a style turning widow control back on: no attribute ({OpenTag(3)})");
+        TestReport.Check(OpenTag(4).Contains("data-keep-next") && OpenTag(4).Contains("data-page-break-before") && !OpenTag(4).Contains("data-widow-control") && !OpenTag(4).Contains("data-keep-lines"),
+                         $"docx direct w:keepNext / w:pageBreakBefore / w:widowControl ({OpenTag(4)})");
+        string[] styled = rows(5), headed = rows(6);
+        TestReport.Check(styled.Length == 2 && styled[0].Contains("data-header-row") && !styled[1].Contains("data-header-row") && styled[1].Contains("data-cant-split") && !styled[0].Contains("data-cant-split"),
+                         $"docx table style first-row w:tblHeader (first-row look) → data-header-row; w:cantSplit → data-cant-split ({string.Join(" | ", styled)})");
+        TestReport.Check(headed.Length == 4 && headed[0].Contains("data-header-row") && headed[1].Contains("data-header-row") && !headed[1].Contains("data-cant-split")
+                         && !headed[2].Contains("data-header-row") && !headed[3].Contains("data-header-row"),
+                         $"docx w:tblHeader: only the leading rows repeat (LibreOffice DomainMapperTableManager.cxx:234-262) ({string.Join(" | ", headed)})");
+        string breaks = html.Count > 7 ? html[7] : "";
+        TestReport.Check(breaks.Contains("left<span class=\"column-break\"></span>right") && breaks.Contains("<span class=\"page-break\"></span>next") && breaks.Contains("next<br>"),
+                         $"docx w:br column → span.column-break, page → span.page-break, plain → <br> ({breaks})");
+        TestReport.Check(Html.WordDocumentHtmlStylesheet.Build(new Html.WordRunFormatting(), false).Contains(".column-break { display: block; }"),
+                         "flow view stylesheet: .column-break ends the line and draws nothing");
+    }
+
+    private static void RealDocument(string path)
+    {
+        string cache = Path.Combine(TestReport.OutputDirectory, "index-cache-paged-docx-real");
+        var timings = new List<double>();
+        IReadOnlyList<WordDocumentSection> sections = [];
+        IReadOnlyList<WordDocumentPageAnchor> anchors = [];
+        for (int run = 0; run < 3; run++)
+        {
+            if (Directory.Exists(cache)) Directory.Delete(cache, recursive: true);
+            var watch = Stopwatch.StartNew();
+            using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { CacheDirectory = cache, ForcedMode = WordIndexMode.Sidecar });
+            while (!document.IsIndexComplete) document.ScanAhead(1_000_000);
+            timings.Add(watch.Elapsed.TotalMilliseconds);
+            sections = document.Sections;
+            anchors = ((IWordDocumentWithPageAnchors)document).PageAnchors;
+        }
+        IReadOnlyList<WordDocumentSection> reopenedSections;
+        IReadOnlyList<WordDocumentPageAnchor> reopenedAnchors;
+        using (IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { CacheDirectory = cache, ForcedMode = WordIndexMode.Sidecar }))
+        {
+            reopenedSections = document.Sections;
+            reopenedAnchors = ((IWordDocumentWithPageAnchors)document).PageAnchors;
+        }
+        Console.WriteLine($"   {Path.GetFileName(path)}: {sections.Count} section(s), {anchors.Count} saved page break(s), {anchors.Count(anchor => anchor.IsAtBlockStart)} at a block start; "
+                          + $"cold open + whole index: {string.Join(" / ", timings.Select(ms => ms.ToString("0")))} ms");
+        TestReport.Check(sections.Count > 0 && sections.SequenceEqual(reopenedSections) && anchors.SequenceEqual(reopenedAnchors)
+                         && anchors.Select((anchor, i) => anchor.PageIndex == i + 1).All(ok => ok)
+                         && anchors.Zip(anchors.Skip(1), (a, b) => a.BlockIndex <= b.BlockIndex).All(ok => ok),
+                         $"{Path.GetFileName(path)}: the reopened sidecar gives the same sections and anchors (block order, page numbers 1..n)");
+    }
+
+    private static string Describe(IReadOnlyList<WordDocumentSection> sections)
+        => string.Join(" ", sections.Select(s => $"{s.FirstBlockIndex}:{s.Start}/{s.PageWidthTwips}x{s.PageHeightTwips}/cols {s.ColumnCount}{(s.IsColumnBalanceOff ? " unbalanced" : "")}"));
+
+    private static string WritePackage(string name, string body, string styles = "", string documentDefaults = "", string? settings = null)
+    {
+        string path = Path.Combine(TestReport.OutputDirectory, $"paged-docx-{FixtureVersion}-{name}.docx");
+        if (File.Exists(path)) File.Delete(path);
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        void Add(string entry, string text)
+        {
+            using var writer = new StreamWriter(zip.CreateEntry(entry).Open(), new UTF8Encoding(false));
+            writer.Write(text);
+        }
+        Add("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+            + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+            + "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>");
+        Add("_rels/.rels", "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+            + "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
+        Add("word/_rels/document.xml.rels", "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+            + "<Relationship Id=\"rIdS\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>"
+            + (settings is null ? "" : "<Relationship Id=\"rIdT\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings\" Target=\"settings.xml\"/>")
+            + "</Relationships>");
+        Add("word/styles.xml", $"<?xml version=\"1.0\"?><w:styles {WordNamespaces}>{documentDefaults}<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>{styles}</w:styles>");
+        if (settings is not null) Add("word/settings.xml", $"<?xml version=\"1.0\"?><w:settings {WordNamespaces}>{settings}</w:settings>");
+        Add("word/document.xml", $"<?xml version=\"1.0\"?><w:document {WordNamespaces}><w:body>{body}</w:body></w:document>");
+        return path;
+    }
+
+    private static List<string> Render(string name, string body, string styles, string documentDefaults)
+    {
+        string path = WritePackage(name, body, styles, documentDefaults);
+        using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-paged-docx"), ForcedMode = WordIndexMode.InMemory });
+        return document.RenderBlocks(0, document.BlockCount).Select(block => block.Html).ToList();
+    }
+
+    /// <summary>
+    /// Sections and anchors three ways - an in-memory open, a cold sidecar open whose index builds on demand, the sidecar
+    /// reopened - which must agree; the first is returned.
+    /// </summary>
+    private static (IReadOnlyList<WordDocumentSection>, IReadOnlyList<WordDocumentPageAnchor>) OpenAllWays(string name, string body, string? settings = null,
+                                                                                                          Action<IWordWindowedDocument>? inspect = null)
+    {
+        string path = WritePackage(name, body, settings: settings);
+        string cache = Path.Combine(TestReport.OutputDirectory, "index-cache-paged-docx-" + name);
+        if (Directory.Exists(cache)) Directory.Delete(cache, recursive: true);
+        var results = new List<(IReadOnlyList<WordDocumentSection> sections, IReadOnlyList<WordDocumentPageAnchor> anchors)>();
+        foreach (WordIndexMode mode in new[] { WordIndexMode.InMemory, WordIndexMode.Sidecar, WordIndexMode.Sidecar })
+        {
+            using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { CacheDirectory = cache, ForcedMode = mode });
+            while (!document.IsIndexComplete) document.ScanAhead(1);
+            if (results.Count == 0) inspect?.Invoke(document);
+            results.Add((document.Sections.ToArray(), ((IWordDocumentWithPageAnchors)document).PageAnchors.ToArray()));
+        }
+        TestReport.Check(results.All(result => result.sections.SequenceEqual(results[0].sections) && result.anchors.SequenceEqual(results[0].anchors)),
+                         $"docx {name}: in-memory, cold sidecar and reopened sidecar give the same sections and anchors");
+        return results[0];
+    }
+}

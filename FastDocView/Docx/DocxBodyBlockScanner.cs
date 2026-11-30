@@ -17,7 +17,8 @@ internal sealed class DocxBodyBlockScanner
 {
     private enum State { Text, TagOpen, TagName, TagBody, TagQuote, Comment, ProcessingInstruction, CData, DocumentType }
 
-    private enum KnownTag : byte { Other, Body, Paragraph, Table, ContentControl, Text, ParagraphProperties, ParagraphStyle, NumberingId, NumberingLevel, FootnoteReference, EndnoteReference, FieldCharacter, FieldInstruction, SimpleField, DeletedContent, SectionProperties, PageSize, PageMargins, RightToLeftGutter, BookmarkStart, FootnoteProperties, EndnoteProperties, NoteNumberFormat, NoteNumberStart, NoteNumberRestart }
+    private enum KnownTag : byte { Other, Body, Paragraph, Table, ContentControl, Text, ParagraphProperties, ParagraphStyle, NumberingId, NumberingLevel, FootnoteReference, EndnoteReference, FieldCharacter, FieldInstruction, SimpleField, DeletedContent, SectionProperties, PageSize, PageMargins, RightToLeftGutter, BookmarkStart, FootnoteProperties, EndnoteProperties, NoteNumberFormat, NoteNumberStart, NoteNumberRestart,
+                                  SectionColumns, SectionColumn, SectionType, SectionRightToLeft, SectionTitlePage, PageNumberType, LastRenderedPageBreak, TextBoxContent }
 
     private const int MaxRootTagBytes = 1 << 16;
     private const int MaxHeadingTextBytes = 600;
@@ -80,6 +81,17 @@ internal sealed class DocxBodyBlockScanner
     private int _openTables;                          // w:tbl elements open now: a cell paragraph's w:sectPr is not a section break
     private int? _sectionPageWidth, _sectionLeftMargin, _sectionRightMargin, _sectionGutter, _sectionTopMargin, _sectionBottomMargin;
     private bool _sectionRightToLeftGutter;
+    // the rest of the w:sectPr's page layout (WordDocumentSection): paper height and orientation, header / footer distance,
+    // columns (w:cols num / space / sep / equalWidth and its w:col children), break type, direction, title page, page number start
+    private int? _sectionPageHeight, _sectionHeaderDistance, _sectionFooterDistance, _sectionPageNumberStart;
+    private bool _sectionIsLandscape, _sectionIsRightToLeft, _sectionHasTitlePage;
+    private int _sectionColumnNumber, _sectionColumnSpacing, _sectionColumnChildren, _sectionColumnChildSpacing;
+    private bool _sectionHasColumnSeparator, _sectionHasEqualColumns;
+    private WordDocumentSectionStart _sectionStart;
+    private readonly List<bool> _sectionLandscapes = new();   // per section in SectionLayouts: w:orient landscape (a continuous break turning it is a new page)
+    private readonly int _compatibilityMode;
+    private readonly bool _isColumnBalanceOff;
+    private int _textBoxContentDepth;                 // open w:txbxContent elements: a saved page break inside a text box is not the body's
     // the w:sectPr's w:footnotePr / w:endnotePr: which one is open (0 / 1, -1 none) and the values read so far per kind
     private int _sectionNoteKind = -1;
     private readonly WordDocumentNoteNumberRule[] _sectionNoteRules = new WordDocumentNoteNumberRule[2];
@@ -96,6 +108,10 @@ internal sealed class DocxBodyBlockScanner
     /// <summary>Per section: its footnote / endnote numbering (w:footnotePr / w:endnotePr in the w:sectPr; see <see cref="WordDocumentNoteNumberRule"/>).</summary>
     public List<WordDocumentNoteNumberRule> SectionFootnoteRules { get; } = new();
     public List<WordDocumentNoteNumberRule> SectionEndnoteRules { get; } = new();
+    /// <summary>Per section: its whole page layout (<see cref="WordDocumentSection"/>; FirstBlockIndex unused - see <see cref="SectionLastBlocks"/>).</summary>
+    public List<WordDocumentSection> SectionLayouts { get; } = new();
+    /// <summary>Every w:lastRenderedPageBreak of the body, in body order (inside tables and content controls too, not in text boxes).</summary>
+    public List<WordDocumentPageAnchor> PageAnchors { get; } = new();
 
     public List<long> BlockStartOffsets { get; } = new();
     public List<WordDocumentBlockKind> BlockKinds { get; } = new();
@@ -114,10 +130,13 @@ internal sealed class DocxBodyBlockScanner
 
     private readonly Dictionary<string, short> _styleIdLookup = new(StringComparer.Ordinal);
 
-    /// <param name="isGutterAtTop">settings.xml w:gutterAtTop (<see cref="WordDocumentPageSetup.GutterPlacement"/>).</param>
-    public DocxBodyBlockScanner(DocxListLabelResolver? listLabelResolver = null, Func<string, int>? headingLevelOfStyle = null, bool isGutterAtTop = false)
+    /// <param name="compatibility">settings.xml: w:gutterAtTop (<see cref="WordDocumentPageSetup.GutterPlacement"/>), w:compat
+    /// w:noColumnBalance and the compatibility mode (section break types).</param>
+    public DocxBodyBlockScanner(DocxListLabelResolver? listLabelResolver = null, Func<string, int>? headingLevelOfStyle = null, DocxHtml.DocxCompatibilitySettings? compatibility = null)
     {
-        _isGutterAtTop = isGutterAtTop;
+        _isGutterAtTop = compatibility?.IsGutterAtTop ?? false;
+        _isColumnBalanceOff = compatibility?.IsColumnBalanceOff ?? false;
+        _compatibilityMode = compatibility?.CompatibilityMode ?? 12;
         _listLabelResolver = listLabelResolver;
         _headingLevelOfStyle = headingLevelOfStyle;
     }
@@ -365,6 +384,7 @@ internal sealed class DocxBodyBlockScanner
         if (_isTagNameComplete) return;
         _isTagNameComplete = true;
         _tag = Classify(_tagName.AsSpan(0, _tagNameLength));
+        if (_tag == KnownTag.Other && _sectionDepth >= 0) _tag = ClassifySectionChild(_tagName.AsSpan(0, _tagNameLength));
         if (_isClosingTag || _bodyDepth < 0) return;
         // A body-level paragraph's pPr children: <w:pStyle> (depth body+2) and <w:numPr>'s
         // <w:numId>/<w:ilvl> (depth body+3); and note references anywhere inside the body.
@@ -374,7 +394,9 @@ internal sealed class DocxBodyBlockScanner
             KnownTag.NumberingId or KnownTag.NumberingLevel => _depth == _bodyDepth + 3,
             KnownTag.FootnoteReference or KnownTag.EndnoteReference or KnownTag.FieldCharacter or KnownTag.SimpleField => _depth > _bodyDepth,
             KnownTag.BookmarkStart => _depth >= _bodyDepth,      // also between paragraphs (a body child of its own)
-            KnownTag.PageSize or KnownTag.PageMargins or KnownTag.RightToLeftGutter => _sectionDepth >= 0 && _depth == _sectionDepth + 1,
+            KnownTag.PageSize or KnownTag.PageMargins or KnownTag.RightToLeftGutter or KnownTag.SectionColumns or KnownTag.SectionType or KnownTag.SectionRightToLeft
+                or KnownTag.SectionTitlePage or KnownTag.PageNumberType => _sectionDepth >= 0 && _depth == _sectionDepth + 1,
+            KnownTag.SectionColumn => _sectionDepth >= 0 && _depth == _sectionDepth + 2,
             KnownTag.FootnoteProperties or KnownTag.EndnoteProperties => _sectionDepth >= 0 && _depth == _sectionDepth + 1,
             KnownTag.NoteNumberFormat or KnownTag.NoteNumberStart or KnownTag.NoteNumberRestart => _sectionDepth >= 0 && _depth == _sectionDepth + 2 && _sectionNoteKind >= 0,
             _ => false,
@@ -413,11 +435,25 @@ internal sealed class DocxBodyBlockScanner
             case 11: return name.SequenceEqual("w:instrText"u8) ? KnownTag.FieldInstruction : name.SequenceEqual("w:fldSimple"u8) ? KnownTag.SimpleField
                           : name.SequenceEqual("w:rtlGutter"u8) ? KnownTag.RightToLeftGutter : name.SequenceEqual("w:endnotePr"u8) ? KnownTag.EndnoteProperties : KnownTag.Other;
             case 12: return name.SequenceEqual("w:footnotePr"u8) ? KnownTag.FootnoteProperties : name.SequenceEqual("w:numRestart"u8) ? KnownTag.NoteNumberRestart : KnownTag.Other;
+            case 13: return name.SequenceEqual("w:txbxContent"u8) ? KnownTag.TextBoxContent : KnownTag.Other;
             case 15: return name.SequenceEqual("w:bookmarkStart"u8) ? KnownTag.BookmarkStart : KnownTag.Other;
+            case 23: return name.SequenceEqual("w:lastRenderedPageBreak"u8) ? KnownTag.LastRenderedPageBreak : KnownTag.Other;
             case 18: return name.SequenceEqual("w:endnoteReference"u8) ? KnownTag.EndnoteReference : KnownTag.Other;
             case 19: return name.SequenceEqual("w:footnoteReference"u8) ? KnownTag.FootnoteReference : KnownTag.Other;
             default: return KnownTag.Other;
         }
+    }
+
+    /// <summary>The w:sectPr children, looked for only inside one (w:bidi is also a frequent pPr child).</summary>
+    private static KnownTag ClassifySectionChild(ReadOnlySpan<byte> name)
+    {
+        if (name.SequenceEqual("w:cols"u8)) return KnownTag.SectionColumns;
+        if (name.SequenceEqual("w:col"u8)) return KnownTag.SectionColumn;
+        if (name.SequenceEqual("w:type"u8)) return KnownTag.SectionType;
+        if (name.SequenceEqual("w:bidi"u8)) return KnownTag.SectionRightToLeft;
+        if (name.SequenceEqual("w:titlePg"u8)) return KnownTag.SectionTitlePage;
+        if (name.SequenceEqual("w:pgNumType"u8)) return KnownTag.PageNumberType;
+        return KnownTag.Other;
     }
 
     private void OnTagEnd()
@@ -429,6 +465,7 @@ internal sealed class DocxBodyBlockScanner
             if (_tag == KnownTag.Text) _isInsideTextRun = false;
             if (_tag == KnownTag.FieldInstruction) _isInsideFieldInstruction = false;
             if (_tag == KnownTag.DeletedContent && _deletedContentDepth > 0) _deletedContentDepth--;
+            if (_tag == KnownTag.TextBoxContent && _textBoxContentDepth > 0) _textBoxContentDepth--;
             _depth--;
             if (_tag == KnownTag.Body && _bodyDepth >= 0) { CloseHeading(); BodyEndOffset = _tagStartOffset; _bodyDepth = -1; }
             else if (_tag == KnownTag.ParagraphProperties && _bodyDepth >= 0 && _depth == _bodyDepth + 1) OnParagraphPropertiesClosed();
@@ -466,6 +503,12 @@ internal sealed class DocxBodyBlockScanner
             _sectionDepth = _depth;
             _sectionPageWidth = _sectionLeftMargin = _sectionRightMargin = _sectionGutter = _sectionTopMargin = _sectionBottomMargin = null;
             _sectionRightToLeftGutter = false;
+            _sectionPageHeight = _sectionHeaderDistance = _sectionFooterDistance = _sectionPageNumberStart = null;
+            _sectionIsLandscape = _sectionIsRightToLeft = _sectionHasTitlePage = _sectionHasColumnSeparator = _sectionHasEqualColumns = false;
+            _sectionColumnNumber = 1;
+            _sectionColumnSpacing = -1;
+            _sectionColumnChildren = _sectionColumnChildSpacing = 0;
+            _sectionStart = WordDocumentSectionStart.NextPage;       // ST_SectionMark's default (PropertyMap.cxx:1663-1664)
             _sectionNoteKind = -1;
             _sectionNoteRules[0] = WordDocumentNoteNumberRule.FootnoteDefault;
             _sectionNoteRules[1] = WordDocumentNoteNumberRule.EndnoteDefault;
@@ -474,6 +517,14 @@ internal sealed class DocxBodyBlockScanner
         if (_tag == KnownTag.Text && !isSelfClosing) _isInsideTextRun = true;
         if (_tag == KnownTag.FieldInstruction && !isSelfClosing && _bodyDepth >= 0) _isInsideFieldInstruction = true;
         if (_tag == KnownTag.DeletedContent && !isSelfClosing && _bodyDepth >= 0) _deletedContentDepth++;
+        if (_tag == KnownTag.TextBoxContent && !isSelfClosing && _bodyDepth >= 0) _textBoxContentDepth++;
+        if (_tag == KnownTag.LastRenderedPageBreak && _bodyDepth >= 0 && _depth > _bodyDepth && _textBoxContentDepth == 0 && BlockStartOffsets.Count > 0)
+        {
+            // ECMA-376 17.3.3.13: where the producer's last layout started a page. It starts the page after the saved breaks
+            // before it (the first page has none); at the block's start when none of the block's text came before it.
+            int block = BlockStartOffsets.Count - 1;
+            PageAnchors.Add(new WordDocumentPageAnchor(block, BlockTextLengths[block] == 0, PageAnchors.Count + 1));
+        }
         if (!isSelfClosing) _depth++;
         _isCapturingAttributes = false;
     }
@@ -642,7 +693,47 @@ internal sealed class DocxBodyBlockScanner
         }
         if (_tag == KnownTag.PageSize)
         {
+            // w / h are the paper as laid out: a landscape page stores its turned size, w:orient is only a flag (LibreOffice
+            // DomainMapper.cxx:822-838 reads w / h as they are and w:orient into IsLandscape alone, 2864-2882).
             _sectionPageWidth = WordDocumentPageSetup.ParseTwips(AttributeValue(attributes, "w:w="));
+            _sectionPageHeight = WordDocumentPageSetup.ParseTwips(AttributeValue(attributes, "w:h="));
+            _sectionIsLandscape = AttributeValue(attributes, "w:orient=") == "landscape";
+            return;
+        }
+        if (_tag == KnownTag.SectionColumns)
+        {
+            // ECMA-376 17.6.4 cols; LibreOffice SectionColumnHandler.cxx:45-56 (num, space, sep, equalWidth)
+            if (int.TryParse(AttributeValue(attributes, "w:num="), NumberStyles.Integer, CultureInfo.InvariantCulture, out int number)) _sectionColumnNumber = number;
+            if (WordDocumentPageSetup.ParseTwips(AttributeValue(attributes, "w:space=")) is >= 0 and <= 31680 and var space) _sectionColumnSpacing = space;
+            _sectionHasColumnSeparator = IsOnAttribute(AttributeValue(attributes, "w:sep="), absentIsOn: false);
+            _sectionHasEqualColumns = IsOnAttribute(AttributeValue(attributes, "w:equalWidth="), absentIsOn: false);
+            return;
+        }
+        if (_tag == KnownTag.SectionColumn)
+        {
+            // an unequal-width column (w:col w:w / w:space): counted, its spacing averaged (WordDocumentSection keeps one spacing)
+            _sectionColumnChildren++;
+            if (WordDocumentPageSetup.ParseTwips(AttributeValue(attributes, "w:space=")) is > 0 and <= 31680 and var columnSpace) _sectionColumnChildSpacing += columnSpace;
+            return;
+        }
+        if (_tag == KnownTag.SectionType)
+        {
+            // ST_SectionMark (17.18.77); an unknown value keeps the default (nextPage)
+            _sectionStart = AttributeValue(attributes, "w:val=") switch
+            {
+                "continuous" => WordDocumentSectionStart.Continuous,
+                "evenPage" => WordDocumentSectionStart.EvenPage,
+                "oddPage" => WordDocumentSectionStart.OddPage,
+                "nextColumn" => WordDocumentSectionStart.NextColumn,
+                _ => WordDocumentSectionStart.NextPage,
+            };
+            return;
+        }
+        if (_tag == KnownTag.SectionRightToLeft) { _sectionIsRightToLeft = IsOnAttribute(AttributeValue(attributes, "w:val="), absentIsOn: true); return; }
+        if (_tag == KnownTag.SectionTitlePage) { _sectionHasTitlePage = IsOnAttribute(AttributeValue(attributes, "w:val="), absentIsOn: true); return; }
+        if (_tag == KnownTag.PageNumberType)
+        {
+            if (int.TryParse(AttributeValue(attributes, "w:start="), NumberStyles.Integer, CultureInfo.InvariantCulture, out int start) && start >= 0) _sectionPageNumberStart = start;
             return;
         }
         if (_tag == KnownTag.PageMargins)
@@ -654,6 +745,8 @@ internal sealed class DocxBodyBlockScanner
             // w:top / w:bottom are ST_SignedTwipsMeasure: negative = the header / footer may not push the text, same distance.
             _sectionTopMargin = WordDocumentPageSetup.ParseTwips(AttributeValue(attributes, "w:top="));
             _sectionBottomMargin = WordDocumentPageSetup.ParseTwips(AttributeValue(attributes, "w:bottom="));
+            _sectionHeaderDistance = WordDocumentPageSetup.ParseTwips(AttributeValue(attributes, "w:header="));
+            _sectionFooterDistance = WordDocumentPageSetup.ParseTwips(AttributeValue(attributes, "w:footer="));
             return;
         }
         if (_tag == KnownTag.RightToLeftGutter)
@@ -840,24 +933,69 @@ internal sealed class DocxBodyBlockScanner
         int bottomMargin = WordDocumentPageSetup.VerticalMargin(_sectionBottomMargin ?? WordDocumentPageSetup.DefaultMarginTwips);
         // The body-level w:sectPr is itself a block (kind Other) at the end: it closes the last section.
         int lastBlock = BlockStartOffsets.Count - 1;
-        if (SectionLastBlocks.Count > 0 && SectionLastBlocks[SectionLastBlocks.Count - 1] >= lastBlock)
+        bool replacesLast = SectionLastBlocks.Count > 0 && SectionLastBlocks[SectionLastBlocks.Count - 1] >= lastBlock;
+        if (replacesLast && isBodyLevel) return;
+        int previousIndex = SectionLayouts.Count - (replacesLast ? 2 : 1);
+        WordDocumentSection? previous = previousIndex >= 0 ? SectionLayouts[previousIndex] : null;
+        WordDocumentSection layout = SectionLayout(width, columnLeft, topMargin, bottomMargin, previous, previousIndex >= 0 && _sectionLandscapes[previousIndex], isBodyLevel);
+        if (replacesLast)
         {
-            if (!isBodyLevel)
-            {
-                SectionTextWidths[SectionTextWidths.Count - 1] = width; SectionColumnLefts[SectionColumnLefts.Count - 1] = columnLeft;
-                SectionTopMargins[SectionTopMargins.Count - 1] = topMargin; SectionBottomMargins[SectionBottomMargins.Count - 1] = bottomMargin;
-                SectionFootnoteRules[SectionFootnoteRules.Count - 1] = _sectionNoteRules[0]; SectionEndnoteRules[SectionEndnoteRules.Count - 1] = _sectionNoteRules[1];
-            }
-            return;
+            SectionTextWidths[SectionTextWidths.Count - 1] = width; SectionColumnLefts[SectionColumnLefts.Count - 1] = columnLeft;
+            SectionTopMargins[SectionTopMargins.Count - 1] = topMargin; SectionBottomMargins[SectionBottomMargins.Count - 1] = bottomMargin;
+            SectionFootnoteRules[SectionFootnoteRules.Count - 1] = _sectionNoteRules[0]; SectionEndnoteRules[SectionEndnoteRules.Count - 1] = _sectionNoteRules[1];
+            SectionLayouts[SectionLayouts.Count - 1] = layout;
+            _sectionLandscapes[_sectionLandscapes.Count - 1] = _sectionIsLandscape;
         }
-        SectionLastBlocks.Add(lastBlock);
-        SectionTextWidths.Add(width);
-        SectionColumnLefts.Add(columnLeft);
-        SectionTopMargins.Add(topMargin);
-        SectionBottomMargins.Add(bottomMargin);
-        SectionFootnoteRules.Add(_sectionNoteRules[0]);
-        SectionEndnoteRules.Add(_sectionNoteRules[1]);
+        else
+        {
+            SectionLastBlocks.Add(lastBlock);
+            SectionTextWidths.Add(width);
+            SectionColumnLefts.Add(columnLeft);
+            SectionTopMargins.Add(topMargin);
+            SectionBottomMargins.Add(bottomMargin);
+            SectionFootnoteRules.Add(_sectionNoteRules[0]);
+            SectionEndnoteRules.Add(_sectionNoteRules[1]);
+            SectionLayouts.Add(layout);
+            _sectionLandscapes.Add(_sectionIsLandscape);
+        }
     }
+
+    /// <summary>
+    /// The closing w:sectPr's page layout, read as LibreOffice's writerfilter does: paper size from w:pgSz w / h (Letter when
+    /// absent: DomainMapper.cxx:2864-2869), w:pgMar header / footer (852-857), columns (2912-2950: equal width → w:num columns
+    /// w:space apart; unequal → one per w:col, whose spacings we average; num 1 = none), w:type with its default and Word's
+    /// rules (PropertyMap.cxx:1663-1696: none → nextPage; nextColumn acts as nextPage in compatibility mode 15+, in the first
+    /// section, without columns or with another column count than the previous section; continuous acts as nextPage when
+    /// the orientation changes), w:bidi (DomainMapper.cxx:2208-2213), w:titlePg (2558-2563), w:pgNumType w:start (1447-1449).
+    /// Columns are not balanced with w:compat w:noColumnBalance (SettingsTable.cxx:418) nor in the last section
+    /// (PropertyMap.cxx:903: GetNoColumnBalance() || GetIsLastSectionGroup()).
+    /// </summary>
+    private WordDocumentSection SectionLayout(int width, int columnLeft, int topMargin, int bottomMargin, WordDocumentSection? previous, bool isPreviousLandscape, bool isLast)
+    {
+        int columns = Math.Max(1, _sectionColumnNumber), spacing = _sectionColumnSpacing;
+        if (!_sectionHasEqualColumns && _sectionColumnChildren > 0)
+        {
+            columns = _sectionColumnChildren;
+            if (columns > 1 && _sectionColumnChildSpacing > 0) spacing = _sectionColumnChildSpacing / (columns - 1);
+        }
+        WordDocumentSectionStart start = _sectionStart;
+        if (start == WordDocumentSectionStart.NextColumn && (_compatibilityMode > 14 || previous is null || columns < 2 || columns != previous.Value.ColumnCount))
+            start = WordDocumentSectionStart.NextPage;
+        else if (start == WordDocumentSectionStart.Continuous && previous is not null && _sectionIsLandscape != isPreviousLandscape)
+            start = WordDocumentSectionStart.NextPage;
+        static int Distance(int? twips) => twips is >= 0 and <= 31680 ? twips.Value : -1;
+        return new WordDocumentSection(0, width, columnLeft, topMargin, bottomMargin,
+            PageWidthTwips: _sectionPageWidth is > 0 and <= 31680 * 2 ? _sectionPageWidth.Value : WordDocumentPageSetup.LetterPageWidthTwips,
+            PageHeightTwips: _sectionPageHeight is > 0 and <= 31680 * 2 ? _sectionPageHeight.Value : WordDocumentPageSetup.LetterPageHeightTwips,
+            ColumnCount: columns, ColumnSpacingTwips: columns > 1 ? spacing : -1, HasColumnSeparator: columns > 1 && _sectionHasColumnSeparator,
+            Start: start, IsRightToLeft: _sectionIsRightToLeft, HasTitlePage: _sectionHasTitlePage,
+            IsColumnBalanceOff: columns > 1 && (_isColumnBalanceOff || isLast),
+            HeaderDistanceTwips: Distance(_sectionHeaderDistance), FooterDistanceTwips: Distance(_sectionFooterDistance),
+            PageNumberStart: _sectionPageNumberStart ?? -1);
+    }
+
+    /// <summary>ST_OnOff: on unless false / 0 / off; an absent attribute is on for an element's w:val (CT_OnOff), off for an optional flag attribute.</summary>
+    private static bool IsOnAttribute(string? value, bool absentIsOn) => value is null ? absentIsOn : value is not ("0" or "false" or "off");
 
     private static string? AttributeValue(string attributes, string attributeWithEquals)
     {

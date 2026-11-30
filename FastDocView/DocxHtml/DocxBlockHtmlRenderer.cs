@@ -282,8 +282,8 @@ public sealed class DocxBlockHtmlRenderer
     {
         XElement? pPr = paragraph.Element(W + "pPr");
         string? styleId = (string?)pPr?.Element(W + "pStyle")?.Attribute(W + "val");
-        WordParagraphFormatting formatting = _styles.ResolveParagraph(styleId, pPr, _tableStyleId, _tableConditions,
-                                                                     _listLabel is { } listed ? LevelParagraphProperties(listed.LevelParagraphXml) : null);
+        XElement? levelProperties = _listLabel is { } listed ? LevelParagraphProperties(listed.LevelParagraphXml) : null;
+        WordParagraphFormatting formatting = _styles.ResolveParagraph(styleId, pPr, _tableStyleId, _tableConditions, levelProperties);
         DocxBlockNeighbours neighbours = _blockNeighbours;
         _blockNeighbours = default;                                  // nested blocks (text boxes) start fresh
         ResolveAutoSpacing(formatting, neighbours);
@@ -325,7 +325,12 @@ public sealed class DocxBlockHtmlRenderer
         _justifiedBreak = _textBoxDepth == 0 && formatting.Alignment == WordParagraphAlignment.Justify
                           && !_styles.Compatibility.DoesNotExpandShiftReturn ? LastManualBreak(paragraph) : null;
 
-        WordHtmlText.AppendOpenTag(html, tag, css, _textBoxDepth > 0 ? "text-box-paragraph" : null, formatting.IsRightToLeft, formatting.ParagraphAttributes);
+        // keep-with-next, keep-lines, widow control, page break before: data for the paged view (docs/paged-view/PAGINATION-CONTRACT.md
+        // §3); a text box paragraph is not in the page flow
+        string? attributes = formatting.ParagraphAttributes;
+        if (_textBoxDepth == 0 && DocxStyleCascade.PaginationAttributes(_styles.ResolvePagination(styleId, pPr, _tableStyleId, _tableConditions, levelProperties)) is { } pagination)
+            attributes = attributes is null ? pagination : attributes + " " + pagination;
+        WordHtmlText.AppendOpenTag(html, tag, css, _textBoxDepth > 0 ? "text-box-paragraph" : null, formatting.IsRightToLeft, attributes);
         _isParagraphRightToLeft = formatting.IsRightToLeft;
         _baselineShift = 0;
         if (_justifiedBreak is not null) html.Append("<span class=\"justified-lines\" style=\"display:block;text-align-last:justify\">");
@@ -832,7 +837,13 @@ public sealed class DocxBlockHtmlRenderer
                     _justifiedBreak = JustifiedBreakReached;               // reached: the paragraph's closing </span> ends after-justified-lines
                     break;
                 case "br":
-                    html.Append(((string?)child.Attribute(W + "type")) == "page" ? "<span class=\"page-break\"></span>" : "<br>");
+                    // ST_BrType (17.18.4): page, column, textWrapping (the default); a column break is a marker the paged view breaks at
+                    html.Append((string?)child.Attribute(W + "type") switch
+                    {
+                        "page" => "<span class=\"page-break\"></span>",
+                        "column" => "<span class=\"column-break\"></span>",
+                        _ => "<br>",
+                    });
                     break;
                 case "cr": html.Append("<br>"); break;
                 case "noBreakHyphen": AppendUnderlinedMarkup(html, "‑", formatting, isSpace: false); break;
@@ -1468,6 +1479,7 @@ public sealed class DocxBlockHtmlRenderer
 
         WordHtmlText.AppendOpenTag(html, "table", tableCss.ToString(), null, isRightToLeft);
         List<XElement> rows = table.Elements(W + "tr").ToList();
+        int headerRowEnd = _textBoxDepth == 0 ? HeaderRowEnd(rows, tableStyleId, look) : 0;   // rows before it repeat on each page
         for (int rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
             XElement? trPr = rows[rowIndex].Element(W + "trPr");
@@ -1477,7 +1489,13 @@ public sealed class DocxBlockHtmlRenderer
             // absent or "auto"/"atLeast" is a minimum). A table row's CSS height is already a minimum.
             int? rowHeight = DocxStyleCascade.TwipsAttribute(trPr?.Element(W + "trHeight"), "val");
             bool isExactHeight = rowHeight is > 0 && (string?)trPr?.Element(W + "trHeight")?.Attribute(W + "hRule") == "exact";
-            html.Append(rowHeight is > 0 ? $"<tr style=\"height:{WordParagraphFormatting.TwipsToPt(rowHeight.Value)}pt\">" : "<tr>");
+            html.Append("<tr");
+            if (rowHeight is > 0) html.Append(" style=\"height:").Append(WordParagraphFormatting.TwipsToPt(rowHeight.Value)).Append("pt\"");
+            // pagination data for the paged view (PAGINATION-CONTRACT.md §3): w:cantSplit (17.4.6, LibreOffice
+            // TablePropertiesHandler.cxx:149-155 IsSplitAllowed = !cantSplit) and the repeated header rows
+            if (_textBoxDepth == 0 && trPr?.Element(W + "cantSplit") is { } cantSplit && DocxStyleCascade.IsOn(cantSplit.Attribute(W + "val"))) html.Append(" data-cant-split");
+            if (rowIndex < headerRowEnd) html.Append(" data-header-row");
+            html.Append('>');
             // w:gridBefore / w:gridAfter: grid columns the row leaves empty before its first / after its last cell.
             int gridBefore = GridSkip(trPr, "gridBefore");
             if (gridBefore > 0) AppendGridGap(html, gridBefore, trPr?.Element(W + "wBefore"));
@@ -1531,6 +1549,33 @@ public sealed class DocxBlockHtmlRenderer
         html.Append("</table>");
         _tableStyleId = outerTableStyle;
         _tableConditions = outerConditions;
+    }
+
+    /// <summary>
+    /// Where the rows that repeat at the top of each page end (an index into the rows): after the leading rows with
+    /// w:tblHeader on (17.4.49; a header row after a row without it does not repeat: LibreOffice
+    /// DomainMapperTableManager.cxx:234-262 counts only while every row so far is a header); with none of them, the table style's first-row part sets tblHeader and the first-row look is on → the first row
+    /// (DomainMapperTableHandler.cxx:461-467), unless the first row says tblHeader="0" (DomainMapperTableManager.cxx:264-269).
+    /// Deleted rows are not drawn and not counted.
+    /// </summary>
+    private int HeaderRowEnd(List<XElement> rows, string? tableStyleId, int look)
+    {
+        int end = 0, firstDrawn = -1;
+        bool? firstRowHeader = null;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            XElement? trPr = rows[i].Element(W + "trPr");
+            if (trPr?.Element(W + "del") is not null) continue;
+            XElement? header = trPr?.Element(W + "tblHeader");
+            bool isHeader = header is not null && DocxStyleCascade.IsOn(header.Attribute(W + "val"));
+            if (firstDrawn < 0) { firstDrawn = i; if (header is not null) firstRowHeader = isHeader; }
+            if (!isHeader) break;
+            end = i + 1;
+        }
+        if (end > 0 || firstDrawn < 0 || firstRowHeader == false || (look & 0x020) == 0) return end;
+        foreach (XElement trPr in _styles.TableStyleRowProperties(tableStyleId, DocxTableConditions.FirstRow))
+            if (trPr.Element(W + "tblHeader") is { } styleHeader && DocxStyleCascade.IsOn(styleHeader.Attribute(W + "val"))) return firstDrawn + 1;
+        return 0;
     }
 
     /// <summary>

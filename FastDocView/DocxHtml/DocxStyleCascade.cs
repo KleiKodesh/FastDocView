@@ -26,6 +26,10 @@ public sealed class DocxStyleCascade
 
     public WordParagraphFormatting DocumentDefaults { get; } = new();
 
+    /// <summary>The pagination properties of w:docDefaults' pPr (<see cref="ResolvePagination"/>).</summary>
+    private readonly DocxParagraphPagination _defaultPagination;
+    private readonly Dictionary<string, DocxParagraphPagination> _resolvedPaginations = new(StringComparer.Ordinal);
+
     /// <summary>settings.xml compatibility options that change the cascade (table style vs default paragraph style).</summary>
     public DocxCompatibilitySettings Compatibility { get; init; } = DocxCompatibilitySettings.Default;
 
@@ -42,6 +46,7 @@ public sealed class DocxStyleCascade
         ApplyRunProperties(DocumentDefaults.RunFormatting, documentDefaults?.Element(W + "rPrDefault")?.Element(W + "rPr"), _theme, WordStyleLayer.DocumentDefaults);
         ResolveToggles(DocumentDefaults.RunFormatting);
         ApplyParagraphProperties(DocumentDefaults, documentDefaults?.Element(W + "pPrDefault")?.Element(W + "pPr"), _theme);
+        _defaultPagination = ApplyPagination(DocxParagraphPagination.None, documentDefaults?.Element(W + "pPrDefault")?.Element(W + "pPr"));
         _defaultParagraphStyleId = slices.DefaultParagraphStyleId;
         _defaultCharacterStyleId = slices.DefaultCharacterStyleId;
     }
@@ -68,6 +73,7 @@ public sealed class DocxStyleCascade
         ApplyRunProperties(DocumentDefaults.RunFormatting, documentDefaults?.Element(W + "rPrDefault")?.Element(W + "rPr"), _theme, WordStyleLayer.DocumentDefaults);
         ResolveToggles(DocumentDefaults.RunFormatting);
         ApplyParagraphProperties(DocumentDefaults, documentDefaults?.Element(W + "pPrDefault")?.Element(W + "pPr"), _theme);
+        _defaultPagination = ApplyPagination(DocxParagraphPagination.None, documentDefaults?.Element(W + "pPrDefault")?.Element(W + "pPr"));
 
         foreach (XElement style in root.Elements(W + "style"))
         {
@@ -206,6 +212,64 @@ public sealed class DocxStyleCascade
         ResolveToggles(formatting.RunFormatting);
         formatting.StyleKey = styleId ?? _defaultParagraphStyleId ?? "";
         return formatting;
+    }
+
+    /// <summary>
+    /// A paragraph's pagination properties through the same layers as <see cref="ResolveParagraph"/>: document defaults, the
+    /// table style's parts, the paragraph style chain, the numbering level, the direct pPr; each layer that names a property
+    /// replaces it (CT_OnOff, ECMA-376 17.3.1.15 keepNext, 17.3.1.14 keepLines, 17.3.1.23 pageBreakBefore, 17.3.1.44
+    /// widowControl). LibreOffice reads them as ParaKeepTogether, ParaSplit = !keepLines, BreakType PAGE_BEFORE and
+    /// ParaWidows / ParaOrphans 2 or 0 (DomainMapper.cxx:1817-1825, 2075-2081). Widow control is on unless a layer turns it
+    /// off: LibreOffice's Word import gives the document defaults widows / orphans 2 (StyleSheetTable.cxx:2138-2141).
+    /// The style part is cached per (table style, conditions, paragraph style).
+    /// </summary>
+    public DocxParagraphPagination ResolvePagination(string? styleId, XElement? directParagraphProperties, string? tableStyleId = null,
+                                                     DocxTableConditions tableConditions = DocxTableConditions.None, XElement? numberingParagraphProperties = null)
+    {
+        string paragraphStyle = styleId ?? _defaultParagraphStyleId ?? "";
+        string key = tableStyleId is null ? paragraphStyle
+                   : tableStyleId + "\u0001" + ((int)tableConditions).ToString(CultureInfo.InvariantCulture) + "\u0001" + paragraphStyle;
+        if (!_resolvedPaginations.TryGetValue(key, out DocxParagraphPagination flags))
+        {
+            flags = _defaultPagination;
+            if (tableStyleId is not null)
+                foreach ((XElement? pPr, _) in TableStyleTextLayers(tableStyleId, tableConditions)) flags = ApplyPagination(flags, pPr);
+            foreach (XElement style in StyleChain(paragraphStyle.Length > 0 ? paragraphStyle : null)) flags = ApplyPagination(flags, style.Element(W + "pPr"));
+            _resolvedPaginations[key] = flags;
+        }
+        return ApplyPagination(ApplyPagination(flags, numberingParagraphProperties), directParagraphProperties);
+    }
+
+    private static DocxParagraphPagination ApplyPagination(DocxParagraphPagination flags, XElement? pPr)
+    {
+        if (pPr is null) return flags;
+        static DocxParagraphPagination Set(DocxParagraphPagination flags, DocxParagraphPagination flag, bool isOn) => isOn ? flags | flag : flags & ~flag;
+        if (pPr.Element(W + "keepNext") is { } keepNext) flags = Set(flags, DocxParagraphPagination.KeepNext, IsOn(keepNext.Attribute(W + "val")));
+        if (pPr.Element(W + "keepLines") is { } keepLines) flags = Set(flags, DocxParagraphPagination.KeepLines, IsOn(keepLines.Attribute(W + "val")));
+        if (pPr.Element(W + "pageBreakBefore") is { } pageBreak) flags = Set(flags, DocxParagraphPagination.PageBreakBefore, IsOn(pageBreak.Attribute(W + "val")));
+        if (pPr.Element(W + "widowControl") is { } widowControl) flags = Set(flags, DocxParagraphPagination.WidowControlOff, !IsOn(widowControl.Attribute(W + "val")));
+        return flags;
+    }
+
+    /// <summary>The paragraph tag's pagination attributes (docs/paged-view/PAGINATION-CONTRACT.md §3), or null when it has none.</summary>
+    public static string? PaginationAttributes(DocxParagraphPagination flags)
+    {
+        if (flags == DocxParagraphPagination.None) return null;
+        var attributes = new List<string>(4);
+        if ((flags & DocxParagraphPagination.KeepNext) != 0) attributes.Add("data-keep-next");
+        if ((flags & DocxParagraphPagination.KeepLines) != 0) attributes.Add("data-keep-lines");
+        if ((flags & DocxParagraphPagination.WidowControlOff) != 0) attributes.Add("data-widow-control=\"0\"");
+        if ((flags & DocxParagraphPagination.PageBreakBefore) != 0) attributes.Add("data-page-break-before");
+        return string.Join(" ", attributes);
+    }
+
+    /// <summary>The row properties (w:trPr) a table style gives a row: its whole-table part, then the applying conditional parts.</summary>
+    public IEnumerable<XElement> TableStyleRowProperties(string? tableStyleId, DocxTableConditions conditions)
+    {
+        if (tableStyleId is null) yield break;
+        List<XElement> chain = StyleChain(tableStyleId);
+        foreach (XElement style in chain) if (style.Element(W + "trPr") is { } trPr) yield return trPr;
+        foreach (XElement part in TableConditionalParts(chain, conditions)) if (part.Element(W + "trPr") is { } trPr) yield return trPr;
     }
 
     /// <summary>
@@ -796,4 +860,15 @@ public sealed class DocxStyleCascade
         string? text = (string?)element?.Attribute(W + attributeName);
         return text is not null && int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) ? value : null;
     }
+}
+
+/// <summary>A paragraph's pagination properties (<see cref="DocxStyleCascade.ResolvePagination"/>); None = Word's defaults (widow control on).</summary>
+[Flags]
+public enum DocxParagraphPagination : byte
+{
+    None = 0,
+    KeepNext = 1,
+    KeepLines = 2,
+    PageBreakBefore = 4,
+    WidowControlOff = 8,
 }

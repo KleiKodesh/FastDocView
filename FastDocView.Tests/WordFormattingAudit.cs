@@ -18,9 +18,9 @@ namespace FastDocView.Tests;
 /// </summary>
 public static class WordFormattingAudit
 {
-    // Pagination, proofing and language hints: deliberately ignored by a flow (no pages) renderer.
+    // Proofing and language hints: deliberately ignored. (Pagination properties are read: data attributes for the paged view.)
     private static readonly HashSet<string> IgnoredByDesign =
-        ["lang", "noProof", "kern", "widowControl", "keepNext", "keepLines", "pageBreakBefore", "suppressLineNumbers",
+        ["lang", "noProof", "kern", "suppressLineNumbers",
          "suppressAutoHyphens", "textAlignment", "snapToGrid", "adjustRightInd", "autoSpaceDE", "autoSpaceDN", "tblLook",
          "rsid", "rsidR", "rsidRPr", "w", "eastAsianLayout", "specVanish", "oMath", "framePr",
          // w14 text outline (drawn by DocxStyleCascade, listed here since the audit predates it); w:effect (animated text, not printed);
@@ -33,15 +33,15 @@ public static class WordFormattingAudit
          // revision marks on the paragraph mark itself; move ranges (the moved text itself is rendered)
          "ins", "del", "moveFromRangeStart", "moveFromRangeEnd", "moveToRangeStart", "moveToRangeEnd",
          // no pages, no comments in a reading view
-         "pgNum", "commentReference", "annotationRef", "fitText", "moveFrom", "moveTo",
-         // pagination of table rows: repeat as header on each page, never split across pages — no pages in a flow view
-         "tblHeader", "cantSplit"];
+         "pgNum", "commentReference", "annotationRef", "fitText", "moveFrom", "moveTo"];
     private static readonly HashSet<string> HandledRunProperties =
         ["rStyle", "b", "bCs", "i", "iCs", "u", "strike", "dstrike", "vanish", "webHidden", "rtl", "vertAlign", "sz", "szCs", "color",
          "highlight", "shd", "rFonts", "smallCaps", "caps", "spacing", "cs", "position", "outline", "shadow", "emboss", "imprint", "bdr", "textFill", "em", "glow",
          "ligatures", "numForm", "numSpacing", "cntxtAlts", "stylisticSets", "reflection"];
     private static readonly HashSet<string> HandledParagraphProperties =
-        ["pStyle", "bidi", "jc", "ind", "spacing", "outlineLvl", "numPr", "rPr", "ilvl", "numId", "contextualSpacing", "shd", "tabs", "sectPr", "pBdr"];
+        ["pStyle", "bidi", "jc", "ind", "spacing", "outlineLvl", "numPr", "rPr", "ilvl", "numId", "contextualSpacing", "shd", "tabs", "sectPr", "pBdr",
+         // pagination: data-keep-next / -keep-lines / -widow-control / -page-break-before for the paged view (PAGINATION-CONTRACT.md)
+         "keepNext", "keepLines", "widowControl", "pageBreakBefore"];
     private static readonly HashSet<string> HandledRunChildren =
         ["rPr", "t", "delText", "tab", "ptab", "br", "cr", "noBreakHyphen", "softHyphen", "sym", "footnoteReference", "endnoteReference",
          "footnoteRef", "endnoteRef", "separator", "continuationSeparator", "drawing", "pict", "object", "fldChar", "instrText", "lastRenderedPageBreak",
@@ -55,7 +55,9 @@ public static class WordFormattingAudit
         ["tblPr", "tblGrid", "tr", "tc", "tcPr", "gridSpan", "vMerge", "shd", "bidiVisual", "gridCol", "trPr", "p", "tbl",
          "tcW", "tcBorders", "vAlign", "tblW", "tblBorders", "tblInd", "tblCellMar", "tblStyle", "jc", "sdt",
          "tcMar", "noWrap", "tblCellSpacing", "tblLayout", "bookmarkStart", "bookmarkEnd",
-         "trHeight", "gridBefore", "gridAfter", "wBefore", "wAfter", "textDirection"];
+         "trHeight", "gridBefore", "gridAfter", "wBefore", "wAfter", "textDirection",
+         // row pagination: data-header-row / data-cant-split for the paged view
+         "tblHeader", "cantSplit"];
 
     private static readonly HashSet<ushort> HandledParagraphSprms =
         [0x2403, 0x2461, 0x2441, 0x840F, 0x845E, 0x840E, 0x845D, 0x8411, 0x8460, 0xA413, 0xA414, 0x6412, 0x2416, 0x260A, 0x460B, 0x2640, 0x4600,
