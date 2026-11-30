@@ -311,7 +311,8 @@ public static class ToratEmetFormat
         + "\n.word-document .te-hidden { display: none; }"   // a line the program never draws in the text (**INDEX_WRITE=: table of contents only)
         + "\n.word-document .te-meta { white-space: normal; margin: 0 0 .3em; color: var(--fdv-muted, #666); font-size: .8em; }"
         + "\n.word-document .te-meta:empty { display: none; }"
-        + "\n.word-document .te-heading > h1, .word-document .te-heading > h2, .word-document .te-heading > h3, .word-document .te-heading > h4 { margin: .4em 0 .2em; border: 0; padding: 0; font-weight: 700; }"   // the shared stylesheet resets headings to inherit: bold and the size steps are set here, scoped to Torat Emet headings
+        + "\n.word-document .te-heading > h1, .word-document .te-heading > h2, .word-document .te-heading > h3, .word-document .te-heading > h4 { margin: .4em 0 .2em; border: 0; padding: 0; font-family: var(--header-font, inherit); font-weight: calc(var(--font-weight, 400) + 300); }"   // the book view's headings (readingColumn.css): the reader's header font, 300 heavier than the body; the shared stylesheet resets headings to inherit, so the size steps are set here
+        + "\n.word-document .te-label { font-size: .85rem; font-weight: 600; opacity: .35; }"   // a verse label as the book view draws its labels (BookViewLinesContent .line[data-alt-toc]::before)
         + "\n.word-document .te-heading::after { content: none !important; }"   // the page gives every .text-line a zero-width-space ::after (an empty run keeps a line height): after a block-level heading it became a whole extra line, the gap after every heading
         + "\n.word-document .te-heading > h1 { font-size: 1.6em; }"
         + "\n.word-document .te-heading > h2 { font-size: 1.35em; }"
@@ -339,15 +340,9 @@ public static class ToratEmetFormat
             if (markLevel < 0) return RenderLabelLine(openTags, content, rules);
         }
         string body = RenderInline(openTags, content, rules);
-        if (level > 0)
-        {
-            char mark = line[0];
-            if (rules.HeadingSize(mark) is not { } size)     // the dollar title: no option level, the page shows it in its header
-                return "<div class=\"text-line te-heading\"><h" + level + ">" + (body.Length == 0 ? "<br>" : body) + "</h" + level + "></div>";
-            return "<div class=\"text-line te-heading\"" + (rules.IsHeadingCentered(mark) ? " style=\"text-align:center\"" : "") + ">" + rules.HeadingBefore(mark)
-                + "<h" + level + " style=\"font-size:" + size + ";color:" + ToratEmetDisplayRules.TitleColor + ";text-decoration:underline\">" + (body.Length == 0 ? "<br>" : body) + "</h" + level + ">"
-                + rules.HeadingAfter(mark) + "</div>";
-        }
+        // headings look like the app's book view headings (user's choice 2026-11-30): plain hN in the reader's header font, not the program's
+        // blue underlined pixel sizes and rule frames
+        if (level > 0) return "<div class=\"text-line te-heading\"><h" + level + ">" + (body.Length == 0 ? "<br>" : body) + "</h" + level + "></div>";
         // an empty line is not drawn (no blank gaps in the text); line breaks at the very start or end of a line add no empty line either
         if (IsVisiblyEmpty(body)) return HiddenLine;
         return "<div class=\"text-line\">" + TrimEdgeBreaks(body) + "</div>";
@@ -392,8 +387,8 @@ public static class ToratEmetFormat
         bool hasSpace = rest.Length > 0 && rest[0] == ' ';
         if (hasSpace) rest = rest.Substring(1);
         string text = RenderInline(openTags, rest, rules);
-        return "<div class=\"text-line\"><span style=\"font-size:" + rules.HeadingSize('!') + "\"><b><span style=\"color:" + ToratEmetDisplayRules.TitleColor + "\">"
-            + rules.LabelBefore + RenderInline("", label, rules) + rules.LabelAfter + "</span></b>" + (hasSpace ? " " : "") + "</span>" + text + "</div>";
+        // the verse label as the book view draws its labels (user's choice 2026-11-30): small, semi-bold, faded - not the program's blue frame
+        return "<div class=\"text-line\"><span class=\"te-label\">" + RenderInline("", label, rules) + "</span>" + (hasSpace ? " " : "") + text + "</div>";
     }
 
     private static bool IsVisiblyEmpty(string html)

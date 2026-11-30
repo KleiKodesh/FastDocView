@@ -18,4 +18,4 @@ jobs:
         shell: bash
         run: |
           FastDocView.Tests/bin/Release/net10.0/FastDocView.Tests.exe --torat-unit > out.txt 2>&1 && code=0 || code=$?
-          echo "PASS $(grep -c '^\s*PASS' out.txt)"; grep -n "FAIL|Exception|ERROR" out.txt | head -60; echo "--- tail"; tail -15 out.txt; exit $code
+          echo "PASS $(grep -c '^\s*PASS' out.txt)"; { grep -n -E "FAIL|Exception|ERROR" out.txt || true; } | head -60; echo "--- tail"; tail -15 out.txt; exit $code
