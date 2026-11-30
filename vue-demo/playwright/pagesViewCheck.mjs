@@ -52,7 +52,9 @@ const footnoteBlock = await page.evaluate(async () => {
 })
 if (footnoteBlock !== null) {
   await page.evaluate(block => window.__fastDocViewTest.scrollToBlock(block), footnoteBlock)
-  await page.waitForTimeout(1500)
+  // the jump measures around the block; its page draws once its blocks and notes are in
+  await waitFor(() => !window.__fastDocViewTest.pagesState()?.hasViewportWork && !document.querySelector('.fast-doc-view-pages .paged-page-loading'), null, 30_000).catch(() => {})
+  await page.waitForTimeout(500)
   const notes = await page.evaluate(() => document.querySelectorAll('.fast-doc-view-pages .paged-page-notes .paged-note').length)
   check(notes > 0, `a footnote is drawn at its page's foot (block ${footnoteBlock}: ${notes} notes in view)`)
 }
