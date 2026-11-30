@@ -96,6 +96,7 @@ for (int i = 0; i < args.Length; i++)
             Word2003WindowedTest.Run(big); skipSynthetic = true; break;
         }
         case "--odt-malformed": OdtMalformedRecoveryTest.Run(); skipSynthetic = true; break;   // only the malformed .odt / .fodt checks (seconds)   // only the Flat OPC / Word 2003 XML checks (seconds)
+        case "--paged-docx": { var paged = new List<string>(); while (i + 1 < args.Length && !args[i + 1].StartsWith("--")) paged.Add(args[++i]); DocxPagedViewDataTest.Run(paged); skipSynthetic = true; break; }   // .docx paged-view data: sections, saved page breaks, pagination attributes (+ given .docx files: counts, cold index ms)
         case "--tables": WordTablesFidelityTest.Run(); skipSynthetic = true; break;   // only the table checks (seconds)
         case "--note-numbering": NoteNumberingFidelityTest.Run(); skipSynthetic = true; break;   // only the note numbering checks (seconds)
         case "--picture-crop": PictureCropFidelityTest.Run(); skipSynthetic = true; break;   // only the picture crop checks (seconds)
@@ -218,6 +219,7 @@ if (!skipSynthetic)
     DocumentSearchTest.Run([]);
     DocumentTextTest.Run();
     PageWidthTest.Run([]);
+    DocxPagedViewDataTest.Run([]);
     DocBinaryBidiTest.Run();
     Word6DocumentsTest.Run();
     Word6DocumentsTest.RunWord2();

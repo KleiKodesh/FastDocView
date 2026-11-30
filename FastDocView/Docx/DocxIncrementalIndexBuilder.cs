@@ -56,7 +56,7 @@ internal sealed class DocxIncrementalIndexBuilder : IDocxBlockTable
         _totalBytes = BodyEntry.UncompressedSize + (footnotes?.UncompressedSize ?? 0) + (endnotes?.UncompressedSize ?? 0);
         _bodyCursor = new DocxEntryInflationCursor(package, BodyEntry, checkpointSpanBytes, snapToSparseBoundaries: true);
         DocxDocumentParts.DocxListLabeller labeller = parts.CreateListLabeller();
-        _scanner = new DocxBodyBlockScanner(labeller.Resolve, parts.Styles.HeadingLevelOf, parts.Compatibility.IsGutterAtTop);
+        _scanner = new DocxBodyBlockScanner(labeller.Resolve, parts.Styles.HeadingLevelOf, parts.Compatibility);
         _anchors = new DocxIndexAnchorRecorder(_scanner, labeller);
         _footnotes = footnotes is null ? null : new DocxIncrementalNotesPart(package, footnotes, checkpointSpanBytes);
         _endnotes = endnotes is null ? null : new DocxIncrementalNotesPart(package, endnotes, checkpointSpanBytes);
@@ -143,12 +143,11 @@ internal sealed class DocxIncrementalIndexBuilder : IDocxBlockTable
     /// <summary>Headings of the known blocks (body order).</summary>
     public IReadOnlyList<WordDocumentHeading> KnownHeadings => _scanner.Headings;
 
-    /// <summary>Sections whose w:sectPr has been read so far (last block inclusive, text width).</summary>
+    /// <summary>Sections whose w:sectPr has been read so far (last block inclusive, page layout).</summary>
     public IReadOnlyList<int> KnownSectionLastBlocks => _scanner.SectionLastBlocks;
-    public IReadOnlyList<int> KnownSectionTextWidths => _scanner.SectionTextWidths;
-    public IReadOnlyList<int> KnownSectionColumnLefts => _scanner.SectionColumnLefts;
-    public IReadOnlyList<int> KnownSectionTopMargins => _scanner.SectionTopMargins;
-    public IReadOnlyList<int> KnownSectionBottomMargins => _scanner.SectionBottomMargins;
+    public IReadOnlyList<WordDocumentSection> KnownSectionLayouts => _scanner.SectionLayouts;
+    /// <summary>The saved page breaks of the known blocks (body order).</summary>
+    public IReadOnlyList<WordDocumentPageAnchor> KnownPageAnchors => _scanner.PageAnchors;
     public IReadOnlyList<WordDocumentNoteNumberRule> KnownSectionFootnoteRules => _scanner.SectionFootnoteRules;
     public IReadOnlyList<WordDocumentNoteNumberRule> KnownSectionEndnoteRules => _scanner.SectionEndnoteRules;
 

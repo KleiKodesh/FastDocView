@@ -19,7 +19,7 @@ namespace FastDocView.Docx;
 public sealed class DocxRandomAccessIndex
 {
     private const string Magic = "KHWORDIDX";
-    private const int FormatVersion = 26;     // 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists
+    private const int FormatVersion = 27;     // 27: each section's whole page layout (paper size, columns, break type, direction, title page, header / footer distance, page number start) and the saved page breaks (w:lastRenderedPageBreak); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists
     public const int TextLengthGroupSize = 64;
     /// <summary>Output bytes between span anchors: a random block rescans at most this much (~1-2 ms) on top of the inflate from its checkpoint.</summary>
     public const long AnchorSpanBytes = 256 << 10;
@@ -42,13 +42,11 @@ public sealed class DocxRandomAccessIndex
     public int[] OpenFieldBlocks { get; private set; } = [];
     public int[] OpenFieldIds { get; private set; } = [];
     public string[] OpenFieldStacks { get; private set; } = [];
-    /// <summary>Per section: its last block (inclusive) and its page text width in twips (see DocxBodyBlockScanner).</summary>
+    /// <summary>Per section: its last block (inclusive) and its page layout (see DocxBodyBlockScanner; FirstBlockIndex unused).</summary>
     public int[] SectionLastBlocks { get; private set; } = [];
-    public int[] SectionTextWidths { get; private set; } = [];
-    public int[] SectionColumnLefts { get; private set; } = [];
-    /// <summary>Per section: top / bottom margin in twips, -1 = not known (<see cref="WordDocumentSection"/>).</summary>
-    public int[] SectionTopMargins { get; private set; } = [];
-    public int[] SectionBottomMargins { get; private set; } = [];
+    public WordDocumentSection[] SectionLayouts { get; private set; } = [];
+    /// <summary>The saved page breaks (w:lastRenderedPageBreak) in body order; PageIndex is the anchor's position + 1.</summary>
+    public WordDocumentPageAnchor[] PageAnchors { get; private set; } = [];
     /// <summary>Per section: its footnote and endnote numbering rules (<see cref="WordDocumentNoteNumberRule.Serialize"/>).</summary>
     public WordDocumentNoteNumberRule[] SectionFootnoteRules { get; private set; } = [];
     public WordDocumentNoteNumberRule[] SectionEndnoteRules { get; private set; } = [];
@@ -95,17 +93,19 @@ public sealed class DocxRandomAccessIndex
         return this;
     }
 
-    internal DocxRandomAccessIndex WithSections(int[] sectionLastBlocks, int[] sectionTextWidths, int[] sectionColumnLefts,
-                                                int[] sectionTopMargins, int[] sectionBottomMargins,
+    internal DocxRandomAccessIndex WithSections(int[] sectionLastBlocks, WordDocumentSection[] sectionLayouts,
                                                 WordDocumentNoteNumberRule[] footnoteRules, WordDocumentNoteNumberRule[] endnoteRules)
     {
-        SectionTopMargins = sectionTopMargins;
-        SectionBottomMargins = sectionBottomMargins;
         SectionFootnoteRules = footnoteRules;
         SectionEndnoteRules = endnoteRules;
         SectionLastBlocks = sectionLastBlocks;
-        SectionTextWidths = sectionTextWidths;
-        SectionColumnLefts = sectionColumnLefts;
+        SectionLayouts = sectionLayouts;
+        return this;
+    }
+
+    internal DocxRandomAccessIndex WithPageAnchors(WordDocumentPageAnchor[] anchors)
+    {
+        PageAnchors = anchors;
         return this;
     }
 
@@ -281,16 +281,27 @@ public sealed class DocxRandomAccessIndex
         IndexBinaryArrays.WriteVarints(writer, OpenFieldIds);
         Section($"open fields ({OpenFieldBlocks.Length} blocks)");
         IndexBinaryArrays.WriteDeltaVarints(writer, SectionLastBlocks);
-        // widths: a few distinct values over many sections -> a table + byte ids
-        int[] widthTable = SectionTextWidths.Distinct().OrderBy(w => w).ToArray();
-        IndexBinaryArrays.WriteVarints(writer, widthTable);
-        IndexBinaryArrays.WriteByteIds(writer, SectionTextWidths.Select(w => (short)Array.IndexOf(widthTable, w)).ToArray());
-        IndexBinaryArrays.WriteVarints(writer, SectionColumnLefts);
-        IndexBinaryArrays.WriteVarints(writer, SectionTopMargins.Select(margin => margin + 1).ToArray());      // +1: -1 (not known) stored as 0
-        IndexBinaryArrays.WriteVarints(writer, SectionBottomMargins.Select(margin => margin + 1).ToArray());
+        // layouts: a few distinct ones over many sections -> a table of layouts + one id per section
+        var layoutTable = new List<WordDocumentSection>();
+        var layoutIds = new int[SectionLayouts.Length];
+        var layoutLookup = new Dictionary<WordDocumentSection, int>();
+        for (int i = 0; i < SectionLayouts.Length; i++)
+        {
+            WordDocumentSection layout = SectionLayouts[i].At(0);
+            if (!layoutLookup.TryGetValue(layout, out int id)) { id = layoutTable.Count; layoutTable.Add(layout); layoutLookup[layout] = id; }
+            layoutIds[i] = id;
+        }
+        IndexBinaryArrays.WriteVarints(writer, layoutTable.SelectMany(LayoutFields).ToArray());
+        IndexBinaryArrays.WriteVarints(writer, layoutIds);
         IndexBinaryArrays.WriteCompressedStrings(writer, SectionFootnoteRules.Select(rule => rule.Serialize()).ToArray());
         IndexBinaryArrays.WriteCompressedStrings(writer, SectionEndnoteRules.Select(rule => rule.Serialize()).ToArray());
         Section("sections");
+        // saved page breaks: blocks as Elias-Fano, the at-block-start flags as bits; PageIndex is implicit (position + 1)
+        new EliasFanoSequence(PageAnchors.Select(anchor => anchor.BlockIndex).ToArray()).Write(writer);
+        var startBits = new byte[(PageAnchors.Length + 7) / 8];
+        for (int i = 0; i < PageAnchors.Length; i++) if (PageAnchors[i].IsAtBlockStart) startBits[i >> 3] |= (byte)(1 << (i & 7));
+        IndexBinaryArrays.Write(writer, startBits);
+        Section($"page anchors ({PageAnchors.Length})");
         IndexBinaryArrays.WriteCompressedStrings(writer, BookmarkNames);
         new EliasFanoSequence(BookmarkBlocks).Write(writer);
         Section($"bookmarks ({BookmarkNames.Length})");
@@ -344,19 +355,24 @@ public sealed class DocxRandomAccessIndex
         if (openFieldIds.Length != openFieldBlocks.Length || openFieldIds.Any(id => id >= openFieldStacks.Length) || openFieldBlocks.Any(block => block >= blockCount))
             throw new InvalidDataException("Word index: open-field table does not match the blocks.");
         int[] sectionLastBlocks = IndexBinaryArrays.ReadDeltaVarintsInt32(reader);
-        int[] widthTable = IndexBinaryArrays.ReadVarints(reader);
-        short[] widthIds = IndexBinaryArrays.ReadByteIds(reader);
-        if (widthIds.Any(id => id < 0 || id >= widthTable.Length)) throw new InvalidDataException("Word index: section widths out of range.");
-        int[] sectionTextWidths = widthIds.Select(id => widthTable[id]).ToArray();
-        int[] sectionColumnLefts = IndexBinaryArrays.ReadVarints(reader);
-        int[] sectionTopMargins = IndexBinaryArrays.ReadVarints(reader).Select(margin => margin - 1).ToArray();
-        int[] sectionBottomMargins = IndexBinaryArrays.ReadVarints(reader).Select(margin => margin - 1).ToArray();
+        int[] layoutFields = IndexBinaryArrays.ReadVarints(reader);
+        if (layoutFields.Length % LayoutFieldCount != 0) throw new InvalidDataException("Word index: section layout table truncated.");
+        var layoutTable = new WordDocumentSection[layoutFields.Length / LayoutFieldCount];
+        for (int i = 0; i < layoutTable.Length; i++) layoutTable[i] = LayoutFrom(layoutFields, i * LayoutFieldCount);
+        int[] layoutIds = IndexBinaryArrays.ReadVarints(reader);
+        if (layoutIds.Any(id => id < 0 || id >= layoutTable.Length)) throw new InvalidDataException("Word index: section layouts out of range.");
+        WordDocumentSection[] sectionLayouts = layoutIds.Select(id => layoutTable[id]).ToArray();
         WordDocumentNoteNumberRule[] footnoteRules = IndexBinaryArrays.ReadCompressedStrings(reader).Select(WordDocumentNoteNumberRule.Parse).ToArray();
         WordDocumentNoteNumberRule[] endnoteRules = IndexBinaryArrays.ReadCompressedStrings(reader).Select(WordDocumentNoteNumberRule.Parse).ToArray();
-        if (sectionLastBlocks.Length != sectionTextWidths.Length || sectionColumnLefts.Length != sectionTextWidths.Length || sectionLastBlocks.Any(block => (uint)block >= (uint)blockCount)
-            || sectionTopMargins.Length != sectionLastBlocks.Length || sectionBottomMargins.Length != sectionLastBlocks.Length
+        if (sectionLastBlocks.Length != sectionLayouts.Length || sectionLastBlocks.Any(block => (uint)block >= (uint)blockCount)
             || footnoteRules.Length != sectionLastBlocks.Length || endnoteRules.Length != sectionLastBlocks.Length)
             throw new InvalidDataException("Word index: section table does not match the blocks.");
+        int[] anchorBlocks = EliasFanoSequence.Read(reader).ToArray();
+        byte[] startBits = IndexBinaryArrays.Read<byte>(reader);
+        if (startBits.Length != (anchorBlocks.Length + 7) / 8 || anchorBlocks.Any(block => (uint)block >= (uint)blockCount))
+            throw new InvalidDataException("Word index: page anchors do not match the blocks.");
+        var pageAnchors = new WordDocumentPageAnchor[anchorBlocks.Length];
+        for (int i = 0; i < pageAnchors.Length; i++) pageAnchors[i] = new WordDocumentPageAnchor(anchorBlocks[i], (startBits[i >> 3] & (1 << (i & 7))) != 0, i + 1);
         string[] bookmarkNames = IndexBinaryArrays.ReadCompressedStrings(reader);
         int[] bookmarkBlocks = EliasFanoSequence.Read(reader).ToArray();
         if (bookmarkBlocks.Length != bookmarkNames.Length || bookmarkBlocks.Any(block => block < 0 || block > blockCount))
@@ -366,9 +382,40 @@ public sealed class DocxRandomAccessIndex
         return new DocxRandomAccessIndex(sourceLength, sourceTicks, entry, rootOpenTag, bodyEnd, checkpoints, blockCount, anchors, groupTotals,
                                          headings, noteReferences, footnotesPart, endnotesPart)
             .WithOpenFieldPairs(openFieldBlocks, openFieldIds, openFieldStacks)
-            .WithSections(sectionLastBlocks, sectionTextWidths, sectionColumnLefts, sectionTopMargins, sectionBottomMargins, footnoteRules, endnoteRules)
+            .WithSections(sectionLastBlocks, sectionLayouts, footnoteRules, endnoteRules)
+            .WithPageAnchors(pageAnchors)
             .WithBookmarks(bookmarkNames, bookmarkBlocks)
             .WithIndexEntries(indexEntries);
+    }
+
+    // a section layout as varints: values that may be -1 are stored + 1; the flags in one value
+    private const int LayoutFieldCount = 13;
+
+    private static IEnumerable<int> LayoutFields(WordDocumentSection layout)
+    {
+        yield return layout.TextWidthTwips;
+        yield return layout.ColumnLeftTwips + 1;
+        yield return layout.TopMarginTwips + 1;
+        yield return layout.BottomMarginTwips + 1;
+        yield return layout.PageWidthTwips + 1;
+        yield return layout.PageHeightTwips + 1;
+        yield return layout.ColumnCount;
+        yield return layout.ColumnSpacingTwips + 1;
+        yield return (layout.HasColumnSeparator ? 1 : 0) | (layout.IsRightToLeft ? 2 : 0) | (layout.HasTitlePage ? 4 : 0) | (layout.IsColumnBalanceOff ? 8 : 0);
+        yield return (int)layout.Start;
+        yield return layout.HeaderDistanceTwips + 1;
+        yield return layout.FooterDistanceTwips + 1;
+        yield return layout.PageNumberStart + 1;
+    }
+
+    private static WordDocumentSection LayoutFrom(int[] fields, int at)
+    {
+        int flags = fields[at + 8];
+        if ((uint)fields[at + 9] > (uint)WordDocumentSectionStart.NextColumn || (uint)fields[at + 6] == 0) throw new InvalidDataException("Word index: bad section start.");
+        return new WordDocumentSection(0, fields[at], fields[at + 1] - 1, fields[at + 2] - 1, fields[at + 3] - 1,
+            fields[at + 4] - 1, fields[at + 5] - 1, fields[at + 6], fields[at + 7] - 1,
+            (flags & 1) != 0, (WordDocumentSectionStart)fields[at + 9], (flags & 2) != 0, (flags & 4) != 0, (flags & 8) != 0,
+            fields[at + 10] - 1, fields[at + 11] - 1, fields[at + 12] - 1);
     }
 
     internal static ulong Zigzag(int value) => (ulong)(uint)((value << 1) ^ (value >> 31));
