@@ -73,7 +73,7 @@ export function sectionIndexAt(sections: PagedSection[], block: number): number 
   let low = 0, high = sections.length - 1, found = 0
   while (low <= high) {
     const middle = (low + high) >> 1
-    if (sections[middle].firstBlockIndex <= block) { found = middle; low = middle + 1 } else high = middle - 1
+    if (sections[middle]!.firstBlockIndex <= block) { found = middle; low = middle + 1 } else high = middle - 1
   }
   return found
 }

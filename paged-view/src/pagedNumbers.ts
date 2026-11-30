@@ -33,7 +33,7 @@ function hebrewNumeral(n: number): string {
   const rest = n % 100
   if (rest === 15) out += 'טו'
   else if (rest === 16) out += 'טז'
-  else out += HEBREW_TENS[Math.floor(rest / 10)] + HEBREW_UNITS[rest % 10]
+  else out += HEBREW_TENS[Math.floor(rest / 10)]! + HEBREW_UNITS[rest % 10]!
   if (n >= 1000) out = hebrewNumeral(Math.floor(n / 1000)) + "'" + out
   return out
 }
@@ -41,7 +41,7 @@ function hebrewNumeral(n: number): string {
 function hebrewAlphabet(n: number): string {
   if (n <= 0) return String(n)
   const index = (n - 1) % HEBREW_LETTERS.length
-  return HEBREW_LETTERS[index].repeat(Math.floor((n - 1) / HEBREW_LETTERS.length) + 1)
+  return HEBREW_LETTERS[index]!.repeat(Math.floor((n - 1) / HEBREW_LETTERS.length) + 1)
 }
 
 /** `n` in a section number format (ST_NumberFormat) or a field format switch; decimal when unknown. */

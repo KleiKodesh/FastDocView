@@ -110,9 +110,9 @@ export class PagedLayout {
     this.prefixAnchors = this.source.anchors
     const prefix = new Float64Array(count + 1)
     let known = 0, knownCount = 0
-    for (let i = 0; i < Math.min(count, weights.length); i++) { known += weights[i]; knownCount++ }
+    for (let i = 0; i < Math.min(count, weights.length); i++) { known += weights[i]!; knownCount++ }
     const average = knownCount > 0 ? known / knownCount : 200
-    for (let i = 0; i < count; i++) prefix[i + 1] = prefix[i] + (i < weights.length ? weights[i] : average) + BLOCK_WEIGHT_OVERHEAD
+    for (let i = 0; i < count; i++) prefix[i + 1] = prefix[i]! + (i < weights.length ? weights[i]! : average) + BLOCK_WEIGHT_OVERHEAD
     this.prefix = prefix
     this.restartBlocks = [...new Set([
       0,
@@ -132,7 +132,7 @@ export class PagedLayout {
   /** Estimated weight of blocks [first, end). */
   weight(first: number, end: number): number {
     const count = this.prefix.length - 1
-    return this.prefix[Math.min(Math.max(end, 0), count)] - this.prefix[Math.min(Math.max(first, 0), count)]
+    return this.prefix[Math.min(Math.max(end, 0), count)]! - this.prefix[Math.min(Math.max(first, 0), count)]!
   }
 
   /** Estimated pages of a gap (at least one when it holds blocks). */
@@ -142,18 +142,18 @@ export class PagedLayout {
 
   /** The block at a fraction of a gap's weight. */
   blockAtFraction(gap: PagedGap, fraction: number): number {
-    const target = this.prefix[gap.first] + fraction * this.weight(gap.first, gap.end)
+    const target = this.prefix[gap.first]! + fraction * this.weight(gap.first, gap.end)
     let low = gap.first, high = gap.end - 1
     while (low < high) {
       const middle = (low + high + 1) >> 1
-      if (this.prefix[middle] <= target) low = middle; else high = middle - 1
+      if (this.prefix[middle]! <= target) low = middle; else high = middle - 1
     }
     return low
   }
 
   geometryAt(block: number): PageGeometry {
     const sections = this.sections
-    return pageGeometry(sections[sectionIndexAt(sections, block)])
+    return pageGeometry(sections[sectionIndexAt(sections, block)]!)
   }
 
   /** True when every region is a run: the whole document is measured (page numbers and the page count are exact). */
@@ -185,7 +185,7 @@ export class PagedLayout {
     if (gapIndex < 0) return null
     const gap = (this.regions[gapIndex] as { kind: 'gap'; gap: PagedGap }).gap
     // the gap's first block, partly measured by the run before it: that run goes on (its next page starts inside the block)
-    const previous = this.regions[gapIndex - 1]
+    const previous = this.regions[gapIndex - 1]!
     if (previous?.kind === 'run' && previous.run.next && previous.run.next.block === gap.first && previous.run.next.offset > 0
         && this.weight(gap.first, target) <= MAX_RESTART_DISTANCE_PAGES * this.weightPerPage) return this.planExtend(previous.run)
     let restart = this.restartPoint(gap, target)
@@ -209,9 +209,9 @@ export class PagedLayout {
   /** Starts a run a few pages before run `run` (whose start the reader scrolled up to). */
   async planBefore(run: PagedRun): Promise<PagedChange | null> {
     const index = this.regions.findIndex(region => region.kind === 'run' && region.run === run)
-    const previous = this.regions[index - 1]
+    const previous = this.regions[index - 1]!
     if (index <= 0 || previous.kind !== 'gap' || run.pages.length === 0) return null
-    const end = run.pages[0].start.block
+    const end = run.pages[0]!.start.block
     let target = Math.min(end, previous.gap.end) - 1
     const wanted = PAGES_PER_PASS * this.weightPerPage
     while (target > previous.gap.first && this.weight(target, end) < wanted) target--
@@ -227,16 +227,16 @@ export class PagedLayout {
     let low = 0, high = this.restartBlocks.length - 1, found = -1
     while (low <= high) {
       const middle = (low + high) >> 1
-      if (this.restartBlocks[middle] <= target) { found = middle; low = middle + 1 } else high = middle - 1
+      if (this.restartBlocks[middle]! <= target) { found = middle; low = middle + 1 } else high = middle - 1
     }
-    const candidate = found >= 0 ? this.restartBlocks[found] : -1
+    const candidate = found >= 0 ? this.restartBlocks[found]! : -1
     if (candidate >= gap.first && this.weight(candidate, target) <= MAX_RESTART_DISTANCE_PAGES * this.weightPerPage) return candidate
     return target
   }
 
   private calibrate(pass: { pages: PagedPage[]; next: PageStart | null; end: number }): void {
     if (pass.pages.length === 0) return
-    const first = pass.pages[0].start.block
+    const first = pass.pages[0]!.start.block
     const measuredEnd = pass.next === null ? pass.end : pass.next.block
     this.measuredWeight += this.weight(first, measuredEnd)
     this.measuredPages += pass.pages.length
@@ -278,8 +278,8 @@ export class PagedLayout {
     const following = this.regions[followingIndex]
     if (following?.kind !== 'run') return false
     const pages = following.run.pages
-    while (pages.length > 0 && compareStarts(pages[0].start, start) < 0) pages.shift()
-    if (pages.length > 0 && sameStart(pages[0].start, start)) {
+    while (pages.length > 0 && compareStarts(pages[0]!.start, start) < 0) pages.shift()
+    if (pages.length > 0 && sameStart(pages[0]!.start, start)) {
       run.pages.push(...pages)
       run.next = following.run.next
       this.regions.splice(index + 1, followingIndex - index)
@@ -302,14 +302,14 @@ export class PagedLayout {
   isSectionFirst(start: PageStart): boolean {
     if (start.offset !== 0) return false
     const sections = this.sections
-    const section = sections[sectionIndexAt(sections, start.block)]
+    const section = sections[sectionIndexAt(sections, start.block)]!
     return section.firstBlockIndex === start.block && (start.block === 0 || startsNewPage(section))
   }
 
   /** The geometry a page from `start` is measured at: its section's page with the body moved by the header and footer. */
   measuringGeometry(start: PageStart): PageGeometry {
     const sections = this.sections
-    return this.headers.bodyGeometry(sections[sectionIndexAt(sections, start.block)], this.isSectionFirst(start))
+    return this.headers.bodyGeometry(sections[sectionIndexAt(sections, start.block)]!, this.isSectionFirst(start))
   }
 
   /**
@@ -328,7 +328,7 @@ export class PagedLayout {
       let end = start.block + 1
       let endsAtBoundary = false
       const isGeometryBoundary = (block: number) => {
-        const section = sections[sectionIndexAt(sections, block)]
+        const section = sections[sectionIndexAt(sections, block)]!
         return section.firstBlockIndex === block && startsNewPage(section) && pageGeometry(section).key !== baseKey
       }
       while (end < this.blockCount && end - start.block < MAX_BLOCKS_PER_PASS && this.weight(start.block, end) < wanted) {
@@ -343,8 +343,8 @@ export class PagedLayout {
       }
       // the headers and footers of every section the pass touches, before any body height is known
       const touched = new Set<number>()
-      for (let i = sectionIndexAt(sections, start.block); i < sections.length && sections[i].firstBlockIndex < end; i++) touched.add(i)
-      await Promise.all([...touched].map(i => this.headers.prepare(sections[i])))
+      for (let i = sectionIndexAt(sections, start.block); i < sections.length && sections[i]!.firstBlockIndex < end; i++) touched.add(i)
+      await Promise.all([...touched].map(i => this.headers.prepare(sections[i]!)))
       const blocks = await this.cache.get(start.block, end - start.block)
       for (const carried of start.carry ?? []) if (!blocks.some(block => block.index === carried.block)) blocks.push(...await this.cache.get(carried.block, 1))
       const items = blocks.filter(block => block.index >= start.block).map(block => ({ index: block.index, html: block.html }))
@@ -367,20 +367,20 @@ export class PagedLayout {
       // the first later page that needs a layout of its own
       let cut = pageCount
       for (let k = 1; k < pageCount; k++) {
-        if (pass.starts[k].repeatsHeader || this.measuringGeometry(pass.starts[k]).key !== geometry.key) { cut = k; break }
+        if (pass.starts[k]!.repeatsHeader || this.measuringGeometry(pass.starts[k]!).key !== geometry.key) { cut = k; break }
       }
       const firstNotePage = [...pass.footnotes.keys()].filter(column => column < cut).sort((a, b) => a - b)[0]
       if (firstNotePage === 0) {
         // the note page alone: its text only shrinks below what the full-height layout put on it, so the blocks up to the
         // next page's start (plus a few for keep-with-next and widows) are all it can hold
-        const limit = pass.starts.length > 1 ? Math.min(end, pass.starts[1].block + 3) : end
+        const limit = pass.starts.length > 1 ? Math.min(end, pass.starts[1]!.block + 3) : end
         const page = this.footnoteFixpoint(geometry, start, blocks.filter(block => block.index < limit), isEnd && limit >= end)
         if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }
         return { pages: [page.page], next: page.next ?? nextAfterAll, end }
       }
       if (firstNotePage !== undefined) cut = firstNotePage
       const pages = pass.starts.slice(0, cut).map(s => ({ start: s, geometry, bodyHeight: geometry.bodyHeight, notes: [] }))
-      const next = cut < pageCount ? pass.starts[cut] : pass.isComplete ? nextAfterAll : pass.starts[pageCount]
+      const next = cut < pageCount ? pass.starts[cut]! : pass.isComplete ? nextAfterAll : pass.starts[pageCount]!
       return { pages, next, end }
     }
   }
@@ -430,7 +430,7 @@ export class PagedLayout {
       let target: number
       if (need > full - minimum) {
         // the notes cannot fit: the last reference's line goes to the next page (not the page's first line)
-        const lastLine = references.length > 0 ? references[references.length - 1].lineTop : 0
+        const lastLine = references.length > 0 ? references[references.length - 1]!.lineTop : 0
         if (lastLine <= 1) break                                      // nothing to move: the notes are cut and continue
         target = Math.max(minimum, Math.min(height, lastLine))
       } else target = Math.max(minimum, full - need)
@@ -455,7 +455,7 @@ export class PagedLayout {
       carry.push({ block: note.block, ordinal: note.ordinal, shown: note.from + shown })
       room = 0
     }
-    let next = chosen.pass.starts.length > 1 ? chosen.pass.starts[1] : null
+    let next = chosen.pass.starts.length > 1 ? chosen.pass.starts[1]! : null
     if (carry.length > 0) next = next ? { ...next, carry } : null
     return { page: { start, geometry, bodyHeight: chosen.height, notes }, next }
   }

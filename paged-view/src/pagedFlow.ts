@@ -73,7 +73,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
   let columnsSection = -1
   for (const item of items) {
     const sectionIndex = sectionIndexAt(sections, item.index)
-    const section = sections[sectionIndex]
+    const section = sections[sectionIndex]!
     const block = document.createElement('div')
     block.className = 'paged-block word-document'
     block.dataset.block = String(item.index)
@@ -94,7 +94,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
         // balanced only when the section's end is in this flow: a flow that stops inside the section (a pass, a page) must not
         // balance what it holds - the measurer and the page would balance different content
         const sectionEnd = sections[sectionIndex + 1]?.firstBlockIndex ?? Number.MAX_SAFE_INTEGER
-        const holdsEnd = items[items.length - 1].index >= sectionEnd - 1
+        const holdsEnd = items[items.length - 1]!.index >= sectionEnd - 1
         const columns = sectionColumns(section, sectionIndex === sections.length - 1 || !holdsEnd)
         columnsWrapper = document.createElement('div')
         columnsWrapper.className = 'paged-columns' + (columns.isBalanced ? '' : ' paged-columns-unbalanced') + (breaksPage ? ' paged-new-page' : '')
@@ -125,7 +125,7 @@ function repeatHeaderRows(block: HTMLElement, start: PageStart): void {
   if (!table) return
   const rows = [...table.rows].filter(r => r.closest('table') === table)
   let headers = 0
-  while (headers < rows.length && rows[headers].hasAttribute('data-header-row')) headers++
+  while (headers < rows.length && rows[headers]!.hasAttribute('data-header-row')) headers++
   // the text offset where each row starts, in the block's text order
   let offset = 0
   const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
@@ -138,5 +138,5 @@ function repeatHeaderRows(block: HTMLElement, start: PageStart): void {
   }
   const first = rows.findIndex((row, i) => i >= headers && rowStart.get(row) === start.offset)
   if (first < 0) return
-  for (let i = headers; i < first; i++) rows[i].remove()
+  for (let i = headers; i < first; i++) rows[i]!.remove()
 }

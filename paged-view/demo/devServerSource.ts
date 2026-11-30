@@ -74,7 +74,7 @@ export function devServerEndnotes(id: string): PagedEndnotes {
       // contiguous runs of note positions in one call each
       for (let i = 0; i < wanted.length;) {
         let j = i + 1
-        while (j < wanted.length && wanted[j] === wanted[j - 1] + 1) j++
+        while (j < wanted.length && wanted[j] === wanted[j - 1]! + 1) j++
         const notes = await (await fetch(`/api/documents/${id}/notes?first=${wanted[i]}&count=${j - i}`)).json() as { label: string; html: string }[]
         result.push(...notes)
         i = j

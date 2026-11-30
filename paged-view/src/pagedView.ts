@@ -186,7 +186,7 @@ export class PagedView {
       isStalled: this.isStalled,
       lastError: this.lastError ? String(this.lastError) : null,
       visiblePages: this.visibleEntries().filter(entry => entry.run).map(entry => ({
-        ordinal: entry.ordinal + 1, isExact: entry.isExact, start: entry.start, notes: entry.run!.pages[entry.pageIndex!].notes.length,
+        ordinal: entry.ordinal + 1, isExact: entry.isExact, start: entry.start, notes: entry.run!.pages[entry.pageIndex!]!.notes.length,
       })),
     }
   }
@@ -208,7 +208,7 @@ export class PagedView {
     const range = this.document.createRange()
     for (const entry of this.strip) {
       if (!entry.run || entry.isBlank) continue
-      const page = entry.run.pages[entry.pageIndex!]
+      const page = entry.run.pages[entry.pageIndex!]!
       const element = this.mounted.get(this.pageKey(entry))
       if (!element || element.classList.contains('paged-page-loading')) continue
       const next = entry.run.pages[entry.pageIndex! + 1]?.start ?? entry.run.next
@@ -221,7 +221,7 @@ export class PagedView {
       for (const run of textNodes(block)) {
         if (next.offset < run.start || next.offset >= run.end || first) continue
         for (let i = next.offset - run.start; i < run.node.data.length && i < next.offset - run.start + 16; i++) {
-          if (/[\s\p{M}]/u.test(run.node.data[i])) continue
+          if (/[\s\p{M}]/u.test(run.node.data[i]!)) continue
           range.setStart(run.node, i); range.setEnd(run.node, i + 1)
           const rect = range.getBoundingClientRect()
           if (rect.width > 0 || rect.height > 0) { first = rect; break }
@@ -297,15 +297,15 @@ export class PagedView {
     // would be missing: the first is measured on until a page start is the same in both
     const regions = this.layout.regions
     for (let i = 0; i + 1 < regions.length; i++) {
-      const region = regions[i], following = regions[i + 1]
+      const region = regions[i]!, following = regions[i + 1]!
       if (region.kind === 'run' && following.kind === 'run' && region.run.next) { const run = region.run; return Object.assign(() => this.layout.planExtend(run), { label: 'seam' }) }
     }
     const [top, bottom] = this.viewRange()
     const focusTop = this.jumpAnchor ? this.anchorY(this.jumpAnchor) : top
     const focusBottom = focusTop + (bottom - top)
     const reach = this.lookaheadPages * 1100
-    for (let i = this.entryAt(focusTop - reach); i < this.strip.length && this.strip[i].y <= focusBottom + reach; i++) {
-      const entry = this.strip[i]
+    for (let i = this.entryAt(focusTop - reach); i < this.strip.length && this.strip[i]!.y <= focusBottom + reach; i++) {
+      const entry = this.strip[i]!
       if (!entry.gap || entry.y + entry.height < focusTop || entry.y > focusBottom) continue
       const previous = this.strip[i - 1]
       if (previous?.run && previous.run.next && entry.y >= focusTop - reach) { const run = previous.run; return Object.assign(() => this.layout.planExtend(run), { label: `gap-extend ${entry.gap.first}` }) }
@@ -315,8 +315,8 @@ export class PagedView {
       const target = this.layout.blockAtFraction(entry.gap, fraction)
       return Object.assign(() => this.layout.planIsland(target), { label: `island ${target}` })
     }
-    for (let i = this.entryAt(focusTop - reach); i < this.strip.length && this.strip[i].y <= focusBottom + reach; i++) {
-      const entry = this.strip[i]
+    for (let i = this.entryAt(focusTop - reach); i < this.strip.length && this.strip[i]!.y <= focusBottom + reach; i++) {
+      const entry = this.strip[i]!
       if (!entry.run || entry.y + entry.height < focusTop - reach) continue
       if (entry.pageIndex === entry.run.pages.length - 1 && entry.run.next) { const run = entry.run; return Object.assign(() => this.layout.planExtend(run), { label: `extend ${JSON.stringify(run.next)}` }) }
       if (entry.pageIndex === 0 && this.strip[i - 1]?.gap) { const run = entry.run; return Object.assign(() => this.layout.planBefore(run), { label: `before ${entry.start.block}` }) }
@@ -339,7 +339,7 @@ export class PagedView {
           const section = sectionIndexAt(sections, page.start.block)
           let pageNumber = number + 1
           if (this.layout.isSectionFirst(page.start)) {
-            const setup = sections[section]
+            const setup = sections[section]!
             if (setup.pageNumberStart >= 0) pageNumber = setup.pageNumberStart
             // an odd / even page start that lands on the wrong side: Word prints a blank page first (ECMA-376 17.18.77)
             if ((setup.start === 'OddPage' && pageNumber % 2 === 0) || (setup.start === 'EvenPage' && pageNumber % 2 === 1)) {
@@ -365,11 +365,11 @@ export class PagedView {
         ordinal += pages
         // the last restart inside the gap sets where its numbering ends
         let restart = -1
-        for (let i = sectionIndexAt(sections, region.gap.first); i < sections.length && sections[i].firstBlockIndex < region.gap.end; i++) {
-          if (sections[i].firstBlockIndex > region.gap.first && sections[i].pageNumberStart >= 0 && startsNewPage(sections[i])) restart = i
+        for (let i = sectionIndexAt(sections, region.gap.first); i < sections.length && sections[i]!.firstBlockIndex < region.gap.end; i++) {
+          if (sections[i]!.firstBlockIndex > region.gap.first && sections[i]!.pageNumberStart >= 0 && startsNewPage(sections[i]!)) restart = i
         }
         number = restart < 0 ? number + pages
-          : sections[restart].pageNumberStart - 1 + Math.max(1, Math.round(this.layout.weight(sections[restart].firstBlockIndex, region.gap.end) / this.layout.weightPerPage))
+          : sections[restart]!.pageNumberStart - 1 + Math.max(1, Math.round(this.layout.weight(sections[restart]!.firstBlockIndex, region.gap.end) / this.layout.weightPerPage))
         isExact = false
         width = Math.max(width, geometry.pageWidth)
       }
@@ -386,9 +386,9 @@ export class PagedView {
     let low = 0, high = this.strip.length - 1, found = 0
     while (low <= high) {
       const middle = (low + high) >> 1
-      if (this.strip[middle].start.block <= block) { found = middle; low = middle + 1 } else high = middle - 1
+      if (this.strip[middle]!.start.block <= block) { found = middle; low = middle + 1 } else high = middle - 1
     }
-    const entry = this.strip[found]
+    const entry = this.strip[found]!
     if (!entry) return { number: 1, isExact: false, section: 0 }
     if (entry.gap) {
       const fraction = this.layout.weight(entry.gap.first, block) / Math.max(1, this.layout.weight(entry.gap.first, entry.gap.end))
@@ -403,7 +403,7 @@ export class PagedView {
     for (const entry of this.strip) {
       if (entry.gap) {
         const sections = this.layout.sections
-        const first = Math.max(entry.gap.first, sections[section].firstBlockIndex)
+        const first = Math.max(entry.gap.first, sections[section]!.firstBlockIndex)
         const end = Math.min(entry.gap.end, sections[section + 1]?.firstBlockIndex ?? Number.MAX_SAFE_INTEGER)
         if (end > first) pages += Math.max(1, Math.round(this.layout.weight(first, end) / this.layout.weightPerPage))
       } else if (entry.section === section) pages++
@@ -427,7 +427,7 @@ export class PagedView {
     let low = 0, high = this.strip.length - 1, found = 0
     while (low <= high) {
       const middle = (low + high) >> 1
-      if (this.strip[middle].y <= y) { found = middle; low = middle + 1 } else high = middle - 1
+      if (this.strip[middle]!.y <= y) { found = middle; low = middle + 1 } else high = middle - 1
     }
     return found
   }
@@ -435,7 +435,7 @@ export class PagedView {
   private visibleEntries(): StripEntry[] {
     const [top, bottom] = this.viewRange()
     const result: StripEntry[] = []
-    for (let i = this.entryAt(top); i < this.strip.length && this.strip[i].y <= bottom; i++) if (this.strip[i].y + this.strip[i].height >= top) result.push(this.strip[i])
+    for (let i = this.entryAt(top); i < this.strip.length && this.strip[i]!.y <= bottom; i++) if (this.strip[i]!.y + this.strip[i]!.height >= top) result.push(this.strip[i]!)
     return result
   }
 
@@ -443,7 +443,7 @@ export class PagedView {
     this.rebuildStrip()
     if (this.strip.length === 0) return null
     const [top] = this.viewRange()
-    const entry = this.strip[this.entryAt(top)]
+    const entry = this.strip[this.entryAt(top)]!
     if (entry.run || entry.isBlank) return { block: entry.start.block, offset: entry.start.offset, delta: entry.isBlank ? 0 : top - entry.y }
     const fraction = Math.min(1, Math.max(0, (top - entry.y) / entry.height))
     return { block: this.layout.blockAtFraction(entry.gap!, fraction), offset: 0, delta: 0 }
@@ -456,9 +456,9 @@ export class PagedView {
     let low = 0, high = this.strip.length - 1, found = 0
     while (low <= high) {
       const middle = (low + high) >> 1
-      if (compareStarts(this.strip[middle].start, position) <= 0) { found = middle; low = middle + 1 } else high = middle - 1
+      if (compareStarts(this.strip[middle]!.start, position) <= 0) { found = middle; low = middle + 1 } else high = middle - 1
     }
-    const entry = this.strip[found]
+    const entry = this.strip[found]!
     if (entry.gap) {
       const block = Math.min(Math.max(anchor.block, entry.gap.first), entry.gap.end)
       const fraction = this.layout.weight(entry.gap.first, block) / Math.max(1, this.layout.weight(entry.gap.first, entry.gap.end))
@@ -477,7 +477,7 @@ export class PagedView {
   // ── rendering: only the pages near the viewport are in the DOM ─────────────────────────────────────────────
 
   private pageKey(entry: StripEntry): string {
-    const page = entry.run!.pages[entry.pageIndex!]
+    const page = entry.run!.pages[entry.pageIndex!]!
     return `page:${page.start.block}:${page.start.offset}:${page.bodyHeight}:${page.geometry.key}`
   }
 
@@ -488,8 +488,8 @@ export class PagedView {
     const [top, bottom] = this.viewRange()
     const margin = (bottom - top) * 0.5
     const wanted = new Set<string>()
-    for (let i = this.entryAt(top - margin); i < this.strip.length && this.strip[i].y <= bottom + margin; i++) {
-      const entry = this.strip[i]
+    for (let i = this.entryAt(top - margin); i < this.strip.length && this.strip[i]!.y <= bottom + margin; i++) {
+      const entry = this.strip[i]!
       if (entry.y + entry.height < top - margin) continue
       const key = entry.gap ? `gap:${entry.gap.first}:${entry.gap.end}` : entry.isBlank ? `blank:${entry.start.block}` : this.pageKey(entry)
       wanted.add(key)
@@ -524,9 +524,9 @@ export class PagedView {
 
   private mountPage(key: string, entry: StripEntry): HTMLElement {
     const run = entry.run!
-    const page = run.pages[entry.pageIndex!]
+    const page = run.pages[entry.pageIndex!]!
     const geometry = page.geometry
-    const section = this.layout.sections[entry.section]
+    const section = this.layout.sections[entry.section]!
     const element = this.document.createElement('div')
     element.className = 'paged-page paged-page-loading'
     Object.assign(element.style, { left: `${(this.stripWidth - geometry.pageWidth) / 2}px`, width: `${geometry.pageWidth}px`, height: `${geometry.pageHeight}px` })
@@ -583,8 +583,8 @@ export class PagedView {
 
   /** The page's header and footer: the section's story for the page's kind (first / even / default), page fields filled. */
   private addHeaderFooter(element: HTMLElement, entry: StripEntry): void {
-    const section = this.layout.sections[entry.section]
-    const page = entry.run!.pages[entry.pageIndex!]
+    const section = this.layout.sections[entry.section]!
+    const page = entry.run!.pages[entry.pageIndex!]!
     const isFirst = this.layout.isSectionFirst(page.start)
     const kind: PageKind = isFirst && section.hasTitlePage ? 'first' : entry.number % 2 === 0 && section.hasEvenAndOddHeaders ? 'even' : 'default'
     const stories = this.layout.headers.stories(section, kind)
@@ -614,7 +614,7 @@ export class PagedView {
   /** Fills the page fields of a page (body, notes, header, footer) from the page index (PAGINATION-CONTRACT.md §5). */
   private fillFields(element: HTMLElement, entry: StripEntry): void {
     const sections = this.layout.sections
-    const section = sections[entry.section]
+    const section = sections[entry.section]!
     const estimate = (isExact: boolean, text: string) => isExact ? text : text
     for (const field of element.querySelectorAll<HTMLElement>('.field-page-placeholder[data-field]')) {
       const format = field.dataset.format ?? section.pageNumberFormat ?? null
@@ -626,14 +626,14 @@ export class PagedView {
       else if (name === 'SECTION') text = formatPageNumber(entry.section + 1, format)
       else if (field.dataset.block !== undefined) {
         const target = this.numberAtBlock(Number(field.dataset.block))
-        text = formatPageNumber(target.number, field.dataset.format ?? sections[target.section].pageNumberFormat ?? null)
+        text = formatPageNumber(target.number, field.dataset.format ?? sections[target.section]!.pageNumberFormat ?? null)
       } else if (name === 'PAGEREF' && field.dataset.bookmark && this.source.findBookmark) {
         const bookmark = field.dataset.bookmark
         void this.bookmarkBlock(bookmark).then(block => {
           if (block === null) return
           const target = this.numberAtBlock(block)
           if (field.dataset.relative !== undefined) field.textContent = target.number < entry.number ? 'above' : 'below'
-          else field.textContent = formatPageNumber(target.number, field.dataset.format ?? sections[target.section].pageNumberFormat ?? null)
+          else field.textContent = formatPageNumber(target.number, field.dataset.format ?? sections[target.section]!.pageNumberFormat ?? null)
           field.classList.add('paged-field')
         })
         continue

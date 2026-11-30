@@ -130,7 +130,7 @@ export class PagedMeasurer {
                      sections: PagedSection[], geometry: PageGeometry): PageStart {
     const inColumn = (rect: DOMRect | null) => rect !== null && Math.floor((rect.left + Math.min(rect.width, pitch) / 2 - boxLeft) / pitch) >= column
     const texts = textNodes(block)
-    const total = texts.length === 0 ? 0 : texts[texts.length - 1].end
+    const total = texts.length === 0 ? 0 : texts[texts.length - 1]!.end
     // the smallest offset in [from, to) whose character lies in `column` or later; DOM order follows page order inside a
     // paragraph, a table row that is not split, or one cell
     const search = (from: number, to: number): number => {
@@ -174,7 +174,7 @@ export class PagedMeasurer {
     // no text there (a picture, an empty cell): the first leaf element laid out in the column
     const leaves = [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0)
     for (let leaf = 0; leaf < leaves.length; leaf++) {
-      const rect = leaves[leaf].getBoundingClientRect()
+      const rect = leaves[leaf]!.getBoundingClientRect()
       if (rect.height === 0 || !inColumn(rect)) continue
       const y0 = this.probeTop(block, index, sections, geometry, probe => {
         const probeLeaves = [...probe.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0)
@@ -192,7 +192,7 @@ export class PagedMeasurer {
   private probeTop(block: HTMLElement, index: number, sections: PagedSection[], geometry: PageGeometry,
                    find: (probe: HTMLElement) => DOMRect | null, lineOffset: number): number | null {
     const sectionIndex = sectionIndexAt(sections, index)
-    this.probe.style.width = `${innerWidth(sections[sectionIndex], geometry.bodyWidth, sectionIndex === sections.length - 1)}px`
+    this.probe.style.width = `${innerWidth(sections[sectionIndex]!, geometry.bodyWidth, sectionIndex === sections.length - 1)}px`
     const clone = block.cloneNode(true) as HTMLElement
     clone.style.marginTop = ''
     clone.classList.remove('paged-new-page', 'paged-break-before')
@@ -210,7 +210,7 @@ export class PagedMeasurer {
       const run = texts.find(r => offset - back >= r.start && offset - back < r.end)
       if (!run) continue
       const i = offset - back - run.start
-      if (/[\s\p{M}]/u.test(run.node.data[i])) continue
+      if (/[\s\p{M}]/u.test(run.node.data[i]!)) continue
       this.range.setStart(run.node, i)
       this.range.setEnd(run.node, i + 1)
       const rect = this.range.getBoundingClientRect()
@@ -224,15 +224,15 @@ export class PagedMeasurer {
     let low = 0, high = texts.length - 1
     while (low < high) {
       const middle = (low + high + 1) >> 1
-      if (texts[middle].start <= offset) low = middle; else high = middle - 1
+      if (texts[middle]!.start <= offset) low = middle; else high = middle - 1
     }
     for (let runIndex = low; runIndex < texts.length; runIndex++) {
-      const run = texts[runIndex]
+      const run = texts[runIndex]!
       const data = run.node.data
       for (let i = Math.max(0, offset - run.start); i < data.length && i < Math.max(0, offset - run.start) + 16; i++) {
         const code = data.charCodeAt(i)
         if (code >= 0xdc00 && code <= 0xdfff) continue          // a surrogate pair's second half
-        if (/[\s\p{M}]/u.test(data[i])) continue                 // spaces and combining marks (nikud) have no box of their own
+        if (/[\s\p{M}]/u.test(data[i]!)) continue                 // spaces and combining marks (nikud) have no box of their own
         this.range.setStart(run.node, i)
         this.range.setEnd(run.node, Math.min(data.length, i + (code >= 0xd800 && code <= 0xdbff ? 2 : 1)))
         const rect = this.range.getBoundingClientRect()
@@ -255,7 +255,7 @@ export function headerRowCount(row: HTMLTableRowElement): number {
   if (!table) return 0
   const rows = [...table.rows].filter(r => r.closest('table') === table)
   let count = 0
-  while (count < rows.length && rows[count].hasAttribute('data-header-row')) count++
+  while (count < rows.length && rows[count]!.hasAttribute('data-header-row')) count++
   return rows.indexOf(row) >= count ? count : 0
 }
 
