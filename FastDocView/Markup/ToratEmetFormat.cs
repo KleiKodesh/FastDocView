@@ -103,7 +103,7 @@ public static class ToratEmetFormat
 
     /// <summary>Inline tags that are drawn, with only their checked style (<see cref="ToratEmetDisplayRules.Css(string)"/>: colour, size ...); everything else is dropped.</summary>
     internal static readonly HashSet<string> FormattingTags = new(StringComparer.Ordinal)
-        { "b", "i", "u", "big", "small", "sup", "sub", "br", "span", "strong", "em", "s", "strike", "nobr", "p", "blockquote", "center", "div" };
+        { "b", "i", "u", "big", "small", "sup", "sub", "br", "span", "strong", "em", "s", "strike", "nobr", "p", "blockquote", "center", "div", "a" };
 
     /// <summary>Block tags that may span lines: reopened on each line with data-c / data-m (<see cref="Stylesheet"/>).</summary>
     private static readonly HashSet<string> SpanningBlockTags = new(StringComparer.Ordinal) { "blockquote", "center", "div" };
@@ -564,6 +564,8 @@ public static class ToratEmetFormat
                 html.Append('<').Append(name);
                 int attributesAt = html.Length;
                 if (SpanningBlockTags.Contains(name) && i <= openTags.Length) html.Append(" data-c");   // reopened from the line before
+                // a link: only a cross-book reference this library wrote (ToratEmetReference) keeps its target; any other a is plain text
+                if (name == "a" && LinkTarget(tag) is { } href) html.Append(" class=\"link\" href=\"").Append(href.Replace("\"", "&quot;")).Append('"');
                 if (css.Length > 0) html.Append(" style=\"").Append(css).Append('"');
                 html.Append('>');
                 if (name != "br" && !isSelfClosing) { open.Add(name); openAt.Add(attributesAt); }
@@ -573,6 +575,15 @@ public static class ToratEmetFormat
             if (SpanningBlockTags.Contains(open[k])) html.Insert(openAt[k], " data-m");                  // goes on in the next line
         for (int k = open.Count - 1; k >= 0; k--) html.Append("</").Append(open[k]).Append('>');
         return html.ToString();
+    }
+
+    /// <summary>An a tag's href when it is a cross-book reference link (<see cref="ToratEmetReference.LinkPrefix"/>); null otherwise.</summary>
+    private static string? LinkTarget(string tag)
+    {
+        int at = tag.IndexOf("href=\"" + ToratEmetReference.LinkPrefix, StringComparison.Ordinal);
+        if (at < 0) return null;
+        int start = at + 6, end = tag.IndexOf('"', start);
+        return end < 0 ? null : tag.Substring(start, end - start);
     }
 
     private const string IndexWrite = "**INDEX_WRITE=";

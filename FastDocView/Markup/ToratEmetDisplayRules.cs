@@ -386,8 +386,13 @@ public sealed class ToratEmetDisplayRules
         {
             int close = text.IndexOf(suffix, open + prefix.Length, StringComparison.Ordinal);
             if (close < 0) break;
-            result.Append(text, done, open - done).Append(newPrefix)
-                  .Append(text.Substring(open + prefix.Length, close - open - prefix.Length).Replace("''", "\"")).Append(newSuffix);
+            string inner = text.Substring(open + prefix.Length, close - open - prefix.Length).Replace("''", "\"");
+            // a book-chapter-verse reference is a link to that verse in that book (as the program's pages link it); other text keeps its markers' replacement only
+            string? link = ToratEmetReference.LinkOf(inner);
+            result.Append(text, done, open - done);
+            if (link is not null) result.Append("<a href=\"").Append(link).Append("\">");
+            result.Append(newPrefix).Append(inner).Append(newSuffix);
+            if (link is not null) result.Append("</a>");
             done = close + suffix.Length;
             open = text.IndexOf(prefix, done, StringComparison.Ordinal);
         }

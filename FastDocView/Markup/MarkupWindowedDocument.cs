@@ -17,7 +17,66 @@ namespace FastDocView.Markup;
 public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithTitle
 {
     /// <summary>Text and web archives carry no page setup: Word's default text width.</summary>
-    public int? FindBookmark(string name) => null;     // bookmarks not indexed for this format yet
+    /// <summary>
+    /// Torat Emet: a place by the program's anchor - "&lt;heading text&gt;" or "&lt;heading text&gt;-{&lt;label&gt;}" ("דברים פרק-ו-{ז}", the target of a
+    /// cross-book reference, <see cref="ToratEmetReference"/>): the heading's block, then the label's block under it (before the next heading of the
+    /// same or a higher level). The index is built on only until the heading shows. Null when the book has no such heading; other formats: none.
+    /// </summary>
+    public int? FindBookmark(string name)
+    {
+        if (ToratEmet is null || string.IsNullOrWhiteSpace(name)) return null;
+        string heading = name, label = "";
+        int cut = name.LastIndexOf("-{", StringComparison.Ordinal);
+        if (cut > 0 && name.EndsWith("}", StringComparison.Ordinal)) { heading = name.Substring(0, cut); label = name.Substring(cut + 1); }
+        string wanted = AnchorText(heading);
+        WordDocumentHeading? found = null;
+        int seen = 0;
+        while (found is null)
+        {
+            IReadOnlyList<WordDocumentHeading> headings = Headings;
+            for (; seen < headings.Count && found is null; seen++) if (AnchorText(headings[seen].Text) == wanted) found = headings[seen];
+            if (found is not null || IsIndexComplete) break;
+            int known = KnownBlockCount;
+            if (ScanAhead(4096) <= known && !IsIndexComplete) break;     // no progress: never spin
+        }
+        if (found is null) return null;
+        if (label.Length == 0) return found.BlockIndex;
+        string wantedLabel = AnchorText(label);
+        for (int from = found.BlockIndex + 1; from < found.BlockIndex + 20_000; from += 256)
+        {
+            ToratEmetInterleaveAlignment.EnsureKnown(this, from + 255);
+            IReadOnlyList<(string Content, string OpenTags)> lines = ReadToratEmetLines(from, 256);
+            if (lines.Count == 0) break;
+            for (int i = 0; i < lines.Count; i++)
+            {
+                string line = lines[i].Content.TrimStart();
+                if (!ToratEmetFormat.HasMark(line, out int level)) continue;
+                if (level > 0 && level <= found.Level) return found.BlockIndex;      // the next section: the label is not in this one
+                if (level < 0)
+                {
+                    string rest = line.Substring(2);
+                    int end = rest.IndexOfAny(['\r', '\n', ' ']);
+                    if (AnchorText(end < 0 ? rest : rest.Substring(0, end)) == wantedLabel) return from + i;
+                }
+            }
+        }
+        return found.BlockIndex;
+    }
+
+    /// <summary>A heading or label as anchors compare it: no nikud or cantillation, white space collapsed.</summary>
+    private static string AnchorText(string text)
+    {
+        var plain = new StringBuilder(text.Length);
+        bool isSpace = false;
+        foreach (char c in text)
+        {
+            if (c is >= '֑' and <= 'ׇ' && c != '־') continue;
+            if (char.IsWhiteSpace(c)) { isSpace = plain.Length > 0; continue; }
+            if (isSpace) { plain.Append(' '); isSpace = false; }
+            plain.Append(c);
+        }
+        return plain.ToString();
+    }
     /// <summary>
     /// A web archive's picture by the id its &lt;img&gt; carries ("mh:" + src): the archive part whose Content-Location is the src
     /// (Word writes "file:///.../name_files/image001.png" for src "name_files/image001.png", so a location ending in "/" + src
