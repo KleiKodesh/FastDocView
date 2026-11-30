@@ -73,6 +73,15 @@ public static class SmartArtLayoutFidelityTest
         return found == revision ? null : $"{family} different version (revision 0x{found:X}, recorded with 0x{revision:X})";
     }
 
+    private static string FontDescription(string family)
+    {
+        if (WordFontFile.Find(family) is not { } file) return "not found";
+        using FileStream stream = WordFontFile.Open(file.Path);
+        var tables = WordFontFile.Tables(stream, WordFontFile.FaceOffsets(stream)[file.Face]);
+        string revision = tables.TryGetValue("head", out var head) ? "0x" + WordFontFile.U32(WordFontFile.Read(stream, head), 4).ToString("X") : "no head";
+        return $"{Path.GetFileName(file.Path)} face {file.Face} revision {revision}";
+    }
+
     public static void Run()
     {
         TestReport.Step("SmartArt without a drawing part: laid out from data + layout, matched to Word's drawing");
@@ -84,7 +93,14 @@ public static class SmartArtLayoutFidelityTest
             (double worst, int matched, int expected, string detail, string fonts) = Compare(path);
             // the autofit font size of every text shape equals Word's (font metrics, kerning, text rectangles, op="equ" groups)
             if (Layouts.Contains(name) && FontMismatch(name) is { } missing) Console.WriteLine($"   SKIP  {name}: font sizes as Word's - {missing}");
-            else if (Layouts.Contains(name)) TestReport.Check(fonts.Length == 0, $"{name}: font sizes as Word's{(fonts.Length == 0 ? "" : " " + fonts)}");
+            else if (Layouts.Contains(name))
+            {
+                TestReport.Check(fonts.Length == 0, $"{name}: font sizes as Word's{(fonts.Length == 0 ? "" : " " + fonts)}");
+                // which font files this machine resolved (a font the sizes depend on may be another version than the recorded one)
+                if (fonts.Length > 0)
+                    foreach (string family in new[] { "Calibri", "Calibri Light", "Yu Gothic", "游ゴシック", "游ゴシック Light", "Yu Gothic Light", "MS Gothic", "ＭＳ ゴシック", "Hadassah Friedlaender", "Arial" })
+                        Console.WriteLine($"   FAIL-INFO  {name}: {BodyScriptFidelityTest.Ascii(family)} -> {FontDescription(family)}");
+            }
             else if (fonts.Length > 0) Console.WriteLine($"   INFO  {name}: font sizes differ from Word's: {fonts}");
             bool required = Layouts.Contains(name);
             string summary = $"{name}: {matched} of {expected} shapes laid out, worst edge {worst.ToString("0.0", CultureInfo.InvariantCulture)} pt";
