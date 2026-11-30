@@ -174,6 +174,16 @@ public static class ToratEmetTest
         string closes = ToratEmetFormat.RenderInline("<div style='border:1px solid'>", "c</div>d");
         TestReport.Check(opens.StartsWith("<div data-m ") && middle.StartsWith("<div data-m data-c ") && closes.StartsWith("<div data-c ") && !closes.Contains("data-m")
                          && closes.EndsWith("c</div>d"), $"spanning box: data-m / data-c on the lines it spans ({opens} | {middle} | {closes})");
+        // cross-book references: "{דברים ו-ז}" / "(שמואל א כ"ב כ"ד)" -> the program's anchor "<book> פרק-<chapter>-{<verse>}"
+        bool linked = ToratEmetReference.TryRead(ToratEmetReference.LinkOf("דברים ו-ז") ?? "", out string book1, out string anchor1)
+                      && book1 == "דברים" && anchor1 == "דברים פרק-ו-{ז}"
+                      && ToratEmetReference.TryRead(ToratEmetReference.LinkOf("שמואל א כ\"ב כ\"ד") ?? "", out string book2, out string anchor2)
+                      && book2 == "שמואל א" && anchor2 == "שמואל א פרק-כב-{כד}"
+                      && ToratEmetReference.LinkOf("בסוף הענין") is null;
+        TestReport.Check(linked, "cross-book reference: book, chapter and verse read, quotes dropped, a two-word book kept; plain words are no link");
+        string drawnLink = ToratEmetFormat.RenderInline("", "<a href=\"" + ToratEmetReference.LinkOf("דברים ו-ז") + "\">r</a><a href=\"javascript:x\">j</a>");
+        TestReport.Check(drawnLink.StartsWith("<a class=\"link\" href=\"#torat-emet:", StringComparison.Ordinal) && drawnLink.EndsWith("r</a>j", StringComparison.Ordinal),
+                         $"links: a reference link keeps its target, any other a is dropped with its text kept ({drawnLink})");
         TestReport.Check(ToratEmetFormat.UnclosedTags("<b>", "x<span style='color:red'>y</b>z") == "" && ToratEmetFormat.UnclosedTags("", "<p>a<blockquote>b") == "<blockquote>",
                          "unclosed tags: an end tag closes back to its match; p is a break, never open");
     }

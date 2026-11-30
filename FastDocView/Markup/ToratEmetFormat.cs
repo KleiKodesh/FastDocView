@@ -549,7 +549,8 @@ public static class ToratEmetFormat
             (string name, _, bool isSelfClosing) = MarkupBlockScanner.ParseTag(tag);
             i = tagEnd + 1;
             if (!FormattingTags.Contains(name)) continue;           // a macro or unknown tag: dropped, its text stays
-            if (name == "p") { if (!isEnd) html.Append("<br>"); continue; }   // a paragraph break draws as a line break (no empty-line gap; the reader's own line spacing applies)   // a paragraph break (an open p never spans: the next block tag would end it)
+            if (name == "a" && !isEnd && LinkTarget(tag) is null) continue;    // only a cross-book reference is a link; any other a is dropped, its text stays
+            if (name == "p") { if (!isEnd) html.Append("<br>"); continue; }   // a paragraph break draws as a line break (no empty-line gap; an open p never spans)
             if (isEnd)
             {
                 int at = open.LastIndexOf(name);
