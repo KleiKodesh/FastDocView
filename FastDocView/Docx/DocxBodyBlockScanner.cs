@@ -19,7 +19,7 @@ internal sealed class DocxBodyBlockScanner
 
     private enum KnownTag : byte { Other, Body, Paragraph, Table, ContentControl, Text, ParagraphProperties, ParagraphStyle, NumberingId, NumberingLevel, FootnoteReference, EndnoteReference, FieldCharacter, FieldInstruction, SimpleField, DeletedContent, SectionProperties, PageSize, PageMargins, RightToLeftGutter, BookmarkStart, FootnoteProperties, EndnoteProperties, NoteNumberFormat, NoteNumberStart, NoteNumberRestart,
                                   SectionColumns, SectionColumn, SectionType, SectionRightToLeft, SectionTitlePage, PageNumberType, LastRenderedPageBreak, TextBoxContent,
-                                  HeaderReference, FooterReference }
+                                  HeaderReference, FooterReference, AlternativeChoice, AlternativeFallback }
 
     private const int MaxRootTagBytes = 1 << 16;
     private const int MaxHeadingTextBytes = 600;
@@ -58,6 +58,10 @@ internal sealed class DocxBodyBlockScanner
     private bool _isRootTagDone;
     private bool _isInsideTextRun;              // inside <w:t>…</w:t>
     private bool _isInsideFieldInstruction;     // inside <w:instrText>…</w:instrText>
+    // mc:Fallback after an mc:Choice: the renderer and the search show the Choice, so fields, note references and bookmarks
+    // in the Fallback (Word's VML copy of a text box: the same SEQ captions again) are not followed or counted
+    private int _fallbackDepth;
+    private int _closedChoiceDepth = -1;        // depth of the last mc:Choice closed (its mc:Fallback sibling opens at it)
     private int _deletedContentDepth;           // open w:del / w:moveFrom elements: fields inside them are not shown, so not followed
 
     // complex fields (w:fldChar begin / separate / end) open at the current position: instruction bytes + whether separated
@@ -381,7 +385,7 @@ internal sealed class DocxBodyBlockScanner
 
     private void OnText(ReadOnlySpan<byte> text)
     {
-        if (_isInsideFieldInstruction && _openFields.Count > 0 && !_openFields[_openFields.Count - 1].isSeparated)
+        if (_isInsideFieldInstruction && _fallbackDepth == 0 && _openFields.Count > 0 && !_openFields[_openFields.Count - 1].isSeparated)
             foreach (byte b in text) _openFields[_openFields.Count - 1].instruction.WriteByte(b);      // net48 MemoryStream has no span overload
         if (!_isInsideTextRun || BlockTextLengths.Count == 0) return;
         BlockTextLengths[BlockTextLengths.Count - 1] += text.Length;
@@ -419,6 +423,9 @@ internal sealed class DocxBodyBlockScanner
     /// <summary>Tag name → known tag. Dispatch on the length first: one or two comparisons per tag (a linear scan of the table cost 0.5 µs per tag, most of the scan time).</summary>
     private static KnownTag Classify(ReadOnlySpan<byte> name)
     {
+        // mc:Choice / mc:Fallback by local name (Markup Compatibility is the only vocabulary in document.xml with these names)
+        if (name.EndsWith(":Choice"u8)) return KnownTag.AlternativeChoice;
+        if (name.EndsWith(":Fallback"u8)) return KnownTag.AlternativeFallback;
         if (name.Length < 3 || name[0] != (byte)'w' || name[1] != (byte)':') return KnownTag.Other;
         switch (name.Length)
         {
@@ -481,7 +488,9 @@ internal sealed class DocxBodyBlockScanner
             if (_tag == KnownTag.FieldInstruction) _isInsideFieldInstruction = false;
             if (_tag == KnownTag.DeletedContent && _deletedContentDepth > 0) _deletedContentDepth--;
             if (_tag == KnownTag.TextBoxContent && _textBoxContentDepth > 0) _textBoxContentDepth--;
+            if (_tag == KnownTag.AlternativeFallback && _fallbackDepth > 0) _fallbackDepth--;
             _depth--;
+            if (_tag == KnownTag.AlternativeChoice) _closedChoiceDepth = _depth;
             if (_tag == KnownTag.Body && _bodyDepth >= 0) { CloseHeading(); BodyEndOffset = _tagStartOffset; _bodyDepth = -1; }
             else if (_tag == KnownTag.ParagraphProperties && _bodyDepth >= 0 && _depth == _bodyDepth + 1) OnParagraphPropertiesClosed();
             else if (_tag == KnownTag.SectionProperties && _sectionDepth >= 0 && _depth == _sectionDepth) OnSectionPropertiesClosed();
@@ -535,13 +544,15 @@ internal sealed class DocxBodyBlockScanner
         if (_tag == KnownTag.FieldInstruction && !isSelfClosing && _bodyDepth >= 0) _isInsideFieldInstruction = true;
         if (_tag == KnownTag.DeletedContent && !isSelfClosing && _bodyDepth >= 0) _deletedContentDepth++;
         if (_tag == KnownTag.TextBoxContent && !isSelfClosing && _bodyDepth >= 0) _textBoxContentDepth++;
-        if (_tag == KnownTag.LastRenderedPageBreak && _bodyDepth >= 0 && _depth > _bodyDepth && _textBoxContentDepth == 0 && BlockStartOffsets.Count > 0)
+        if (_tag == KnownTag.LastRenderedPageBreak && _bodyDepth >= 0 && _depth > _bodyDepth && _textBoxContentDepth == 0 && _fallbackDepth == 0 && BlockStartOffsets.Count > 0)
         {
             // ECMA-376 17.3.3.13: where the producer's last layout started a page. It starts the page after the saved breaks
             // before it (the first page has none); at the block's start when none of the block's text came before it.
             int block = BlockStartOffsets.Count - 1;
             PageAnchors.Add(new WordDocumentPageAnchor(block, BlockTextLengths[block] == 0, PageAnchors.Count + 1));
         }
+        if (_tag == KnownTag.AlternativeFallback && !isSelfClosing && _bodyDepth >= 0 && (_fallbackDepth > 0 || _closedChoiceDepth == _depth)) _fallbackDepth++;
+        if (_tag == KnownTag.AlternativeChoice || _tag == KnownTag.AlternativeFallback) { } else if (_depth <= _closedChoiceDepth) _closedChoiceDepth = -1;
         if (!isSelfClosing) _depth++;
         _isCapturingAttributes = false;
     }
@@ -666,6 +677,7 @@ internal sealed class DocxBodyBlockScanner
 
     private void OnCapturedAttribute(string attributes)
     {
+        if (_fallbackDepth > 0) return;     // the shown mc:Choice holds the same content
         if (_tag == KnownTag.BookmarkStart)
         {
             // The block the bookmark is in. One between paragraphs is a body child, scanned as an (empty) block of its own

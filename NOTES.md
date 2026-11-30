@@ -4556,7 +4556,9 @@ block's list label / list context (REF \n / \r / \w, LISTNUM context). The secon
 whole part prescanned) now answers both as the finished index does: the prescan keeps deflate checkpoints
 (`DocxRandomAccessIndexBuilder.DefaultCheckpointSpanBytes`) and REF's text is read from the bookmark's block over them
 (`DocxWindowedDocument.BookmarkTextIn`, shared with the opened document); the list label / context is the scanner's
-own `BlockListLabelIds` / `ListLabels` (the index's labels). Still the full way: note marks (NOTEREF), STYLEREF.
+own `BlockListLabelIds` / `ListLabels` (the index's labels). STYLEREF (the scanner's per-block style ids, the found
+block's plain text read back) and NOTEREF (the first note of the bookmark's block, numbered by the scanner's section
+rules) followed the same day: no field lookup sends a file the full way any more.
 Local check: `--quick-search` over word-fields, word-lists, word-notes, libreoffice (1,710 files): 0 differences.
 
 ## Paged view: research and design (2026-11-30, not implemented)
@@ -5104,3 +5106,15 @@ Sources: LibreOffice lines from the lo-core checkout (xmloff/source/text, xmloff
 sw/source/core/fields, sw/source/filter/ww8), read for this change. Not checked against the spec text here: the ODF section
 numbers 16.10-16.13 (as the page setup code already cited them) and 19.500 for style:num-format (from the task brief); the
 values style:num-format takes are LibreOffice's (xmluconv.cxx), which is what decides here.
+## Index: mc:Fallback after mc:Choice not followed (2026-11-30)
+
+Word saves a text box twice: the mc:Choice drawing (wps) and an mc:Fallback VML copy with the same paragraphs. The
+renderer and the search show the Choice (DocxBlockHtmlRenderer.ChosenAlternative; DocxSearchTextScanner skips the
+Fallback), but DocxBodyBlockScanner followed both, so SEQ counters, note numbers and bookmarks counted the copy too:
+LibreOffice's tdf146984_anchorInShape.docx (captions saved as 1 1 2 2 3 3) rendered "Figure 5" in a window started at
+the third box while the search and GetText read "Figure 3". The scanner now skips fields, note references and bookmarks
+in an mc:Fallback that follows an mc:Choice (a Fallback without a Choice is still read). Index format 27. The quick
+search's note scan defers to the index scanner for a block with notes and a Fallback. Check:
+WordFieldsFidelityTest.DocxCountersSkipFallback (fails before: windows 2 1 5). LibreOffice also takes the Choice when
+it supports it (oox MCE handling: from memory, not re-checked here).
+
