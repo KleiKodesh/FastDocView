@@ -12,6 +12,17 @@ export interface PageStart {
   block: number
   offset: number
   y0: number
+  /** The page starts inside a table at a row boundary after the table's header rows: the header rows are repeated on top. */
+  repeatsHeader?: boolean
+  /** Footnotes continued from the previous page (shown first at this page's foot): the first was cut `shown` px into it. */
+  carry?: NoteCarry[]
+}
+
+/** A footnote continued on the next page: its block, which footnote of the block, and how much of it (px) was shown before. */
+export interface NoteCarry {
+  block: number
+  ordinal: number
+  shown: number
 }
 
 export const LEAF_OFFSET_BASE = 1_000_000_000
@@ -37,6 +48,8 @@ export const PAGED_FLOW_CSS = `
 .paged-block [data-widow-control="0"] { orphans: 1; widows: 1; }
 .paged-block tr[data-cant-split] { break-inside: avoid; }
 .paged-columns { column-fill: balance; }
+.paged-endnotes-separator { height: 18px; position: relative; }
+.paged-endnotes-separator::after { content: ''; position: absolute; top: 60%; inset-inline-start: 0; width: 144px; border-top: 1px solid currentColor; }
 .paged-columns.paged-columns-unbalanced { column-fill: auto; }
 `
 
@@ -72,7 +85,8 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     }
     const isSectionStart = sectionIndex > 0 && section.firstBlockIndex === item.index && item.index !== start.block
     const breaksPage = isSectionStart && startsNewPage(section)
-    if (item.index === start.block && start.y0 > 0) block.style.marginTop = `${-start.y0}px`
+    if (item.index === start.block && start.repeatsHeader) repeatHeaderRows(block, start)
+    else if (item.index === start.block && start.y0 > 0) block.style.marginTop = `${-start.y0}px`
 
     if (section.columnCount > 1) {
       if (!columnsWrapper || columnsSection !== sectionIndex) {
@@ -98,4 +112,30 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
       container.appendChild(block)
     }
   }
+}
+
+/**
+ * A page that starts inside a table at a row after its header rows: the table keeps its header rows and the rows from the
+ * page's row on (the rows between were on earlier pages), so the header repeats as Word repeats it (w:tblHeader,
+ * ECMA-376 17.4.49; LibreOffice SwTabFrame repeated headlines). The row is the one whose text starts at start.offset.
+ */
+function repeatHeaderRows(block: HTMLElement, start: PageStart): void {
+  const table = block.querySelector('table')
+  if (!table) return
+  const rows = [...table.rows].filter(r => r.closest('table') === table)
+  let headers = 0
+  while (headers < rows.length && rows[headers].hasAttribute('data-header-row')) headers++
+  // the text offset where each row starts, in the block's text order
+  let offset = 0
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+  const rowStart = new Map<HTMLTableRowElement, number>()
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    if (node.parentElement && (node.parentElement.tagName === 'STYLE' || node.parentElement.tagName === 'SCRIPT')) continue   // as the measurer counts
+    const row = node.parentElement?.closest('tr')
+    if (row && !rowStart.has(row as HTMLTableRowElement)) rowStart.set(row as HTMLTableRowElement, offset)
+    offset += node.data.length
+  }
+  const first = rows.findIndex((row, i) => i >= headers && rowStart.get(row) === start.offset)
+  if (first < 0) return
+  for (let i = headers; i < first; i++) rows[i].remove()
 }

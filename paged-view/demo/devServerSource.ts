@@ -1,4 +1,4 @@
-import type { PagedAnchor, PagedBlock, PagedDocumentSource, PagedSection } from '../src'
+import type { PagedAnchor, PagedBlock, PagedDocumentSource, PagedSection, PagedEndnotes } from '../src'
 
 interface DocumentSummary { id: string; blockCount: number; isRightToLeft: boolean; stylesheet: string; knownBlockCount: number; isIndexComplete: boolean }
 
@@ -44,7 +44,42 @@ export async function openDevServerSource(path: string): Promise<PagedDocumentSo
       isIndexComplete = reply.headers.get('X-Index-Complete') === 'true' || isIndexComplete
       return (await reply.json() as PagedBlock[]).map(block => ({ index: block.index, html: block.html, notes: block.notes }))
     },
+    async renderHeaderFooter(story: number) {
+      const reply = await fetch(`${base}/header-footer?story=${story}`)
+      return reply.ok ? (await reply.json() as { html: string }).html : null
+    },
+    async findBookmark(name: string) {
+      const reply = await fetch(`${base}/bookmark?name=${encodeURIComponent(name)}`)
+      return reply.ok ? (await reply.json() as { blockIndex: number | null }).blockIndex : null
+    },
     async close() { await fetch(base, { method: 'DELETE' }) },
   }
   return source
+}
+
+/** The document's endnotes over the dev server: note-references (index data) gives each endnote's place among all notes. */
+export function devServerEndnotes(id: string): PagedEndnotes {
+  let positions: number[] | null = null
+  let loading: Promise<void> | null = null
+  const load = () => loading ??= fetch(`/api/documents/${id}/note-references`).then(r => r.json()).then((references: { kind: string }[]) => {
+    positions = references.map((reference, index) => reference.kind === 'endnote' ? index : -1).filter(index => index >= 0)
+  })
+  void load()
+  return {
+    count: () => positions?.length ?? 0,
+    async render(first: number, count: number) {
+      await load()
+      const wanted = positions!.slice(first, first + count)
+      const result: { label: string; html: string }[] = []
+      // contiguous runs of note positions in one call each
+      for (let i = 0; i < wanted.length;) {
+        let j = i + 1
+        while (j < wanted.length && wanted[j] === wanted[j - 1] + 1) j++
+        const notes = await (await fetch(`/api/documents/${id}/notes?first=${wanted[i]}&count=${j - i}`)).json() as { label: string; html: string }[]
+        result.push(...notes)
+        i = j
+      }
+      return result
+    },
+  }
 }

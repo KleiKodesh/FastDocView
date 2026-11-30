@@ -1,7 +1,10 @@
 import type { PagedDocumentSource } from './pagedDocumentSource'
 import { PagedBlockCache } from './pagedBlockCache'
 import { PagedMeasurer, textNodes } from './pagedMeasurer'
-import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedChange, type PagedGap, type PagedRun } from './pagedLayout'
+import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedChange, type PagedGap, type PagedPageNote, type PagedRun } from './pagedLayout'
+import { sectionIndexAt, startsNewPage } from './pagedGeometry'
+import { formatPageNumber } from './pagedNumbers'
+import type { PageKind } from './pagedHeaders'
 import { buildFlow, compareStarts, LEAF_OFFSET_BASE, PAGED_FLOW_CSS, type PageStart } from './pagedFlow'
 
 export interface PagedViewOptions {
@@ -22,9 +25,14 @@ interface StripEntry {
   isExact: boolean
   /** Where the entry starts in the document: a page's start, or a gap's first block. */
   start: PageStart
+  /** The printed page number (a page or a blank page), or the first one of a gap: section restarts applied. */
+  number: number
+  section: number
   run?: PagedRun
   pageIndex?: number
   gap?: PagedGap
+  /** A blank page Word adds before an odd- or even-page section start that would otherwise land on the wrong side. */
+  isBlank?: boolean
 }
 
 /** A reading position: a page start plus a distance below it, or a block inside a gap. */
@@ -43,6 +51,9 @@ const VIEW_CSS = `
 .paged-page-number { position: absolute; left: 0; right: 0; text-align: center; font: 11px/1 sans-serif; opacity: .6; }
 .paged-page-loading .paged-page-body { opacity: .35; }
 .paged-gap { position: absolute; }
+.paged-page-header, .paged-page-footer { position: absolute; display: flow-root; }
+.paged-page .field-page-placeholder.paged-field { border: 0; padding: 0; color: inherit; font-size: inherit; }
+.paged-notes-continued::after { width: 100%; }
 `
 
 /**
@@ -178,7 +189,7 @@ export class PagedView {
     const problems: { block: number; offset: number; problem: string }[] = []
     const range = document.createRange()
     for (const entry of this.strip) {
-      if (!entry.run) continue
+      if (!entry.run || entry.isBlank) continue
       const page = entry.run.pages[entry.pageIndex!]
       const element = this.mounted.get(this.pageKey(entry))
       if (!element || element.classList.contains('paged-page-loading')) continue
@@ -301,14 +312,29 @@ export class PagedView {
     this.layout.refreshBlockCount()
     if (this.stripVersion === this.layout.version) return
     this.stripVersion = this.layout.version
+    const sections = this.layout.sections
     const entries: StripEntry[] = []
-    let y = this.pageGap, ordinal = 0, isExact = true, width = 0
+    let y = this.pageGap, ordinal = 0, isExact = true, width = 0, number = 0
     for (const region of this.layout.regions) {
       if (region.kind === 'run') {
         region.run.pages.forEach((page, pageIndex) => {
-          entries.push({ y, height: page.geometry.pageHeight, ordinal, isExact, start: page.start, run: region.run, pageIndex })
+          const section = sectionIndexAt(sections, page.start.block)
+          let pageNumber = number + 1
+          if (this.layout.isSectionFirst(page.start)) {
+            const setup = sections[section]
+            if (setup.pageNumberStart >= 0) pageNumber = setup.pageNumberStart
+            // an odd / even page start that lands on the wrong side: Word prints a blank page first (ECMA-376 17.18.77)
+            if ((setup.start === 'OddPage' && pageNumber % 2 === 0) || (setup.start === 'EvenPage' && pageNumber % 2 === 1)) {
+              entries.push({ y, height: page.geometry.pageHeight, ordinal, isExact, start: page.start, number: pageNumber, section, isBlank: true })
+              y += page.geometry.pageHeight + this.pageGap
+              ordinal++
+              pageNumber++
+            }
+          }
+          entries.push({ y, height: page.geometry.pageHeight, ordinal, isExact, start: page.start, number: pageNumber, section, run: region.run, pageIndex })
           y += page.geometry.pageHeight + this.pageGap
           ordinal++
+          number = pageNumber
           width = Math.max(width, page.geometry.pageWidth)
         })
       } else {
@@ -316,9 +342,16 @@ export class PagedView {
         if (pages === 0) continue
         const geometry = this.layout.geometryAt(region.gap.first)
         const height = pages * (geometry.pageHeight + this.pageGap) - this.pageGap
-        entries.push({ y, height, ordinal, isExact, start: { block: region.gap.first, offset: 0, y0: 0 }, gap: region.gap })
+        entries.push({ y, height, ordinal, isExact, start: { block: region.gap.first, offset: 0, y0: 0 }, number: number + 1, section: sectionIndexAt(sections, region.gap.first), gap: region.gap })
         y += height + this.pageGap
         ordinal += pages
+        // the last restart inside the gap sets where its numbering ends
+        let restart = -1
+        for (let i = sectionIndexAt(sections, region.gap.first); i < sections.length && sections[i].firstBlockIndex < region.gap.end; i++) {
+          if (sections[i].firstBlockIndex > region.gap.first && sections[i].pageNumberStart >= 0 && startsNewPage(sections[i])) restart = i
+        }
+        number = restart < 0 ? number + pages
+          : sections[restart].pageNumberStart - 1 + Math.max(1, Math.round(this.layout.weight(sections[restart].firstBlockIndex, region.gap.end) / this.layout.weightPerPage))
         isExact = false
         width = Math.max(width, geometry.pageWidth)
       }
@@ -327,6 +360,37 @@ export class PagedView {
     this.stripWidth = width + 2 * this.pageGap
     this.stripHeight = y
     this.applyZoom()
+  }
+
+  /** The printed page number of the page holding `block` (estimated inside a gap). */
+  private numberAtBlock(block: number): { number: number; isExact: boolean; section: number } {
+    this.rebuildStrip()
+    let low = 0, high = this.strip.length - 1, found = 0
+    while (low <= high) {
+      const middle = (low + high) >> 1
+      if (this.strip[middle].start.block <= block) { found = middle; low = middle + 1 } else high = middle - 1
+    }
+    const entry = this.strip[found]
+    if (!entry) return { number: 1, isExact: false, section: 0 }
+    if (entry.gap) {
+      const fraction = this.layout.weight(entry.gap.first, block) / Math.max(1, this.layout.weight(entry.gap.first, entry.gap.end))
+      return { number: entry.number + Math.floor(fraction * this.layout.estimatedPages(entry.gap)), isExact: false, section: entry.section }
+    }
+    return { number: entry.number, isExact: entry.isExact, section: entry.section }
+  }
+
+  /** Pages of section `section` (estimated where it is not measured). */
+  private sectionPages(section: number): number {
+    let pages = 0
+    for (const entry of this.strip) {
+      if (entry.gap) {
+        const sections = this.layout.sections
+        const first = Math.max(entry.gap.first, sections[section].firstBlockIndex)
+        const end = Math.min(entry.gap.end, sections[section + 1]?.firstBlockIndex ?? Number.MAX_SAFE_INTEGER)
+        if (end > first) pages += Math.max(1, Math.round(this.layout.weight(first, end) / this.layout.weightPerPage))
+      } else if (entry.section === section) pages++
+    }
+    return Math.max(1, pages)
   }
 
   private applyZoom(): void {
@@ -362,7 +426,7 @@ export class PagedView {
     if (this.strip.length === 0) return null
     const [top] = this.viewRange()
     const entry = this.strip[this.entryAt(top)]
-    if (entry.run) return { block: entry.start.block, offset: entry.start.offset, delta: top - entry.y }
+    if (entry.run || entry.isBlank) return { block: entry.start.block, offset: entry.start.offset, delta: entry.isBlank ? 0 : top - entry.y }
     const fraction = Math.min(1, Math.max(0, (top - entry.y) / entry.height))
     return { block: this.layout.blockAtFraction(entry.gap!, fraction), offset: 0, delta: 0 }
   }
@@ -409,17 +473,21 @@ export class PagedView {
     for (let i = this.entryAt(top - margin); i < this.strip.length && this.strip[i].y <= bottom + margin; i++) {
       const entry = this.strip[i]
       if (entry.y + entry.height < top - margin) continue
-      const key = entry.gap ? `gap:${entry.gap.first}:${entry.gap.end}` : this.pageKey(entry)
+      const key = entry.gap ? `gap:${entry.gap.first}:${entry.gap.end}` : entry.isBlank ? `blank:${entry.start.block}` : this.pageKey(entry)
       wanted.add(key)
       let element = this.mounted.get(key)
       if (!element) {
-        element = entry.gap ? this.mountGap(entry) : this.mountPage(key, entry)
+        element = entry.gap ? this.mountGap(entry) : entry.isBlank ? this.mountBlank(entry) : this.mountPage(key, entry)
         this.mounted.set(key, element)
         this.layer.appendChild(element)
       }
       element.style.top = `${entry.y}px`
       if (entry.gap) element.style.height = `${entry.height}px`
-      else this.updateNumber(element, entry)
+      else if (!entry.isBlank && element.dataset.number !== String(entry.number) + entry.isExact) {
+        element.dataset.number = String(entry.number) + entry.isExact
+        this.updateNumber(element, entry)
+        if (!element.classList.contains('paged-page-loading')) this.fillFields(element, entry)
+      }
     }
     for (const [key, element] of this.mounted) if (!wanted.has(key)) { element.remove(); this.mounted.delete(key) }
   }
@@ -440,6 +508,7 @@ export class PagedView {
     const run = entry.run!
     const page = run.pages[entry.pageIndex!]
     const geometry = page.geometry
+    const section = this.layout.sections[entry.section]
     const element = document.createElement('div')
     element.className = 'paged-page paged-page-loading'
     Object.assign(element.style, { left: `${(this.stripWidth - geometry.pageWidth) / 2}px`, width: `${geometry.pageWidth}px`, height: `${geometry.pageHeight}px` })
@@ -451,10 +520,7 @@ export class PagedView {
       // ends, sideways content wider than the text (a wide table) runs into the margin as in Word
       columnWidth: `${geometry.bodyWidth}px`, columnGap: `${Math.ceil(geometry.pageWidth * 2)}px`,
     })
-    const number = document.createElement('div')
-    number.className = 'paged-page-number'
-    number.style.top = `${geometry.pageHeight - Math.min(geometry.pageHeight - geometry.bodyTop - geometry.bodyHeight, 48) / 2 - 6}px`
-    element.append(body, number)
+    element.append(body)
     element.dataset.block = String(page.start.block)
     element.dataset.offset = String(page.start.offset)
 
@@ -470,13 +536,16 @@ export class PagedView {
       for (let i = first; i < end; i++) items.push({ index: i, html: this.cache.peek(i)?.html ?? '' })
       buildFlow(body, items, this.layout.sections, page.start)
       if (page.notes.length > 0) element.appendChild(this.notesArea(page.notes, geometry, page.bodyHeight))
+      this.addHeaderFooter(element, entry)
+      this.fillFields(element, entry)
       element.classList.remove('paged-page-loading')
     }
     this.mounted.set(key, element)                                                // before filling: fill checks it is still mounted
     const noteBlocks = [...new Set(page.notes.map(note => note.block))]
-    if (this.cache.has(first, end - first) && noteBlocks.every(block => this.cache.has(block, 1))) fill()
+    const ready = () => this.cache.has(first, end - first) && noteBlocks.every(block => this.cache.has(block, 1))
+    if (ready()) fill()
     else {
-      Promise.all([this.cache.get(first, end - first), ...noteBlocks.map(block => this.cache.get(block, 1))]).then(fill, error => {
+      Promise.all([this.cache.get(first, end - first), ...noteBlocks.map(block => this.cache.get(block, 1)), this.layout.headers.prepare(section)]).then(fill, error => {
         this.lastError = error
         if (this.mounted.get(key) === element) { element.remove(); this.mounted.delete(key) }    // mounted again (retried) on the next render
       })
@@ -484,8 +553,85 @@ export class PagedView {
     return element
   }
 
-  /** A page's footnotes at the foot of its body: Word's separator, then each note in reference order. */
-  private notesArea(notes: { block: number; ordinal: number }[], geometry: { bodyLeft: number; bodyTop: number; bodyWidth: number; bodyHeight: number; pageHeight: number },
+  /** A blank page (an odd / even section start): paper only. */
+  private mountBlank(entry: StripEntry): HTMLElement {
+    const geometry = this.layout.geometryAt(entry.start.block)
+    const element = document.createElement('div')
+    element.className = 'paged-page paged-page-blank'
+    Object.assign(element.style, { left: `${(this.stripWidth - geometry.pageWidth) / 2}px`, width: `${geometry.pageWidth}px`, height: `${geometry.pageHeight}px` })
+    return element
+  }
+
+  /** The page's header and footer: the section's story for the page's kind (first / even / default), page fields filled. */
+  private addHeaderFooter(element: HTMLElement, entry: StripEntry): void {
+    const section = this.layout.sections[entry.section]
+    const page = entry.run!.pages[entry.pageIndex!]
+    const isFirst = this.layout.isSectionFirst(page.start)
+    const kind: PageKind = isFirst && section.hasTitlePage ? 'first' : entry.number % 2 === 0 && section.hasEvenAndOddHeaders ? 'even' : 'default'
+    const stories = this.layout.headers.stories(section, kind)
+    const placement = this.layout.headers.placement(section)
+    const geometry = page.geometry
+    const make = (id: number, className: string, style: Partial<CSSStyleDeclaration>) => {
+      const html = this.layout.headers.storyHtml(id)
+      if (!html) return
+      const story = document.createElement('div')
+      story.className = `${className} word-document`
+      Object.assign(story.style, { left: `${geometry.bodyLeft}px`, width: `${geometry.bodyWidth}px`, ...style })
+      story.innerHTML = html
+      element.appendChild(story)
+    }
+    make(stories.header, 'paged-page-header', { top: `${placement.headerTop}px` })
+    make(stories.footer, 'paged-page-footer', { bottom: `${placement.footerBottom}px` })
+    if (!stories.header && !stories.footer && !section.headers) {
+      // no header / footer data (a format without them): the page number under the body, as the view's own marker
+      const number = document.createElement('div')
+      number.className = 'paged-page-number'
+      number.style.top = `${geometry.pageHeight - Math.min(geometry.pageHeight - geometry.bodyTop - geometry.bodyHeight, 48) / 2 - 6}px`
+      element.appendChild(number)
+      this.updateNumber(element, entry)
+    }
+  }
+
+  /** Fills the page fields of a page (body, notes, header, footer) from the page index (PAGINATION-CONTRACT.md §5). */
+  private fillFields(element: HTMLElement, entry: StripEntry): void {
+    const sections = this.layout.sections
+    const section = sections[entry.section]
+    const estimate = (isExact: boolean, text: string) => isExact ? text : text
+    for (const field of element.querySelectorAll<HTMLElement>('.field-page-placeholder[data-field]')) {
+      const format = field.dataset.format ?? section.pageNumberFormat ?? null
+      const name = field.dataset.field
+      let text: string | null = null
+      if (name === 'PAGE' && field.dataset.block === undefined) text = estimate(entry.isExact, formatPageNumber(entry.number, format))
+      else if (name === 'NUMPAGES') text = formatPageNumber(this.totalPages(), format)
+      else if (name === 'SECTIONPAGES') text = formatPageNumber(this.sectionPages(entry.section), format)
+      else if (name === 'SECTION') text = formatPageNumber(entry.section + 1, format)
+      else if (field.dataset.block !== undefined) {
+        const target = this.numberAtBlock(Number(field.dataset.block))
+        text = formatPageNumber(target.number, field.dataset.format ?? sections[target.section].pageNumberFormat ?? null)
+      } else if (name === 'PAGEREF' && field.dataset.bookmark && this.source.findBookmark) {
+        const bookmark = field.dataset.bookmark
+        void this.bookmarkBlock(bookmark).then(block => {
+          if (block === null) return
+          const target = this.numberAtBlock(block)
+          if (field.dataset.relative !== undefined) field.textContent = target.number < entry.number ? 'above' : 'below'
+          else field.textContent = formatPageNumber(target.number, field.dataset.format ?? sections[target.section].pageNumberFormat ?? null)
+          field.classList.add('paged-field')
+        })
+        continue
+      }
+      if (text !== null) { field.textContent = text; field.classList.add('paged-field'); if (!entry.isExact) field.title = 'estimated: the pages before are not measured' }
+    }
+  }
+
+  private readonly bookmarks = new Map<string, Promise<number | null>>()
+  private bookmarkBlock(name: string): Promise<number | null> {
+    let request = this.bookmarks.get(name)
+    if (!request) { request = this.source.findBookmark!(name).catch(() => null); this.bookmarks.set(name, request) }
+    return request
+  }
+
+  /** A page's footnotes at the foot of its body: Word's separator, then each note (or the part of it on this page). */
+  private notesArea(notes: PagedPageNote[], geometry: { bodyLeft: number; bodyTop: number; bodyWidth: number; bodyHeight: number; pageHeight: number },
                     textHeight: number): HTMLElement {
     const area = document.createElement('div')
     area.className = 'paged-page-notes'
@@ -495,7 +641,7 @@ export class PagedView {
       bottom: `${geometry.pageHeight - geometry.bodyTop - geometry.bodyHeight}px`, maxHeight: `${Math.max(0, geometry.bodyHeight - textHeight)}px`,
     })
     const separator = document.createElement('div')
-    separator.className = 'paged-notes-separator'
+    separator.className = 'paged-notes-separator' + ((notes[0]?.from ?? 0) > 0 ? ' paged-notes-continued' : '')
     area.appendChild(separator)
     for (const note of notes) {
       const body = this.cache.peek(note.block)?.notes?.filter(n => n.kind === 'footnote')[note.ordinal]
@@ -503,13 +649,24 @@ export class PagedView {
       const element = document.createElement('div')
       element.className = 'paged-note word-document'
       element.innerHTML = body.html
-      area.appendChild(element)
+      if ((note.from ?? 0) > 0 || note.to !== undefined) {
+        // the part of a note this page shows: the rest is on the page before or after
+        const clip = document.createElement('div')
+        clip.className = 'paged-note-part'
+        clip.style.overflow = 'clip'
+        if (note.to !== undefined) clip.style.height = `${note.to - (note.from ?? 0)}px`
+        element.style.marginTop = `${-(note.from ?? 0)}px`
+        clip.appendChild(element)
+        area.appendChild(clip)
+      } else area.appendChild(element)
     }
     return area
   }
 
   private updateNumber(element: HTMLElement, entry: StripEntry): void {
-    const label = entry.isExact ? String(entry.ordinal + 1) : `≈${entry.ordinal + 1}`
+    const section = this.layout.sections[entry.section]
+    const text = formatPageNumber(entry.number, section?.pageNumberFormat ?? null)
+    const label = entry.isExact ? text : `≈${text}`
     const number = element.querySelector('.paged-page-number')
     if (number && number.textContent !== label) number.textContent = label
   }

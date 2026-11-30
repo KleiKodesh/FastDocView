@@ -24,6 +24,21 @@ export interface PagedSection {
   headerDistanceTwips: number
   footerDistanceTwips: number
   pageNumberStart: number
+  /** ST_NumberFormat name of the section's page numbers (decimal when absent). */
+  pageNumberFormat?: string | null
+  /** Header / footer story ids (0 = none), linked-to-previous resolved (PAGINATION-CONTRACT.md §4). */
+  headers?: PagedHeaderFooterIds
+  /** Even pages use their own header / footer (a document setting, repeated on every section). */
+  hasEvenAndOddHeaders?: boolean
+}
+
+export interface PagedHeaderFooterIds {
+  headerDefault: number
+  headerFirst: number
+  headerEven: number
+  footerDefault: number
+  footerFirst: number
+  footerEven: number
 }
 
 /** A page break the producer saved (.docx lastRenderedPageBreak, .odt soft-page-break): a hint, never a rule. */
@@ -72,4 +87,8 @@ export interface PagedDocumentSource {
   footnoteBodyMinimum?: number
   /** Rendered blocks [first, first + count) - at most a few hundred per call. */
   renderBlocks(first: number, count: number): Promise<PagedBlock[]>
+  /** A header / footer story's HTML (ids from PagedSection.headers); null when the format has none. */
+  renderHeaderFooter?(id: number): Promise<string | null>
+  /** The block a bookmark marks (PAGEREF); null when not found. */
+  findBookmark?(name: string): Promise<number | null>
 }

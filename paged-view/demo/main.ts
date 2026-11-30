@@ -1,5 +1,5 @@
-import { PagedView } from '../src'
-import { openDevServerSource } from './devServerSource'
+import { PagedView, withEndnotes } from '../src'
+import { devServerEndnotes, openDevServerSource } from './devServerSource'
 
 // The paged view on its own (no app): open a file through the dev server, scroll, zoom, jump.
 // window.__pagedViewTest drives it from Playwright (playwright/pagedViewCheck.mjs).
@@ -18,7 +18,7 @@ async function open(path: string) {
   close = () => source.close()
   documentId = source.id
   host.scrollTop = 0
-  view = new PagedView(host, source)
+  view = new PagedView(host, withEndnotes(source, devServerEndnotes(source.id)))
   await view.ready
   const firstPageMilliseconds = performance.now() - began
   status.textContent = `${path}: first page ${firstPageMilliseconds.toFixed(0)} ms`

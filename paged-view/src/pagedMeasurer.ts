@@ -139,6 +139,7 @@ export class PagedMeasurer {
       return low
     }
     const ranges: [number, number][] = []
+    let repeatsHeader: HTMLTableRowElement | null = null
     const rows = block.querySelectorAll<HTMLTableRowElement>('tr')
     if (rows.length > 0) {
       // a table: the first row with a piece in the column; a row cut by the page is searched cell by cell
@@ -146,6 +147,8 @@ export class PagedMeasurer {
       if (row) {
         const isWhole = [...row.getClientRects()].every(rect => rect.height === 0 || inColumn(rect))
         for (const part of isWhole ? [row] : [...row.cells]) { const range = textRange(texts, part); if (range) ranges.push(range) }
+        // a whole row after the table's leading header rows: the page repeats them on top (buildFlow)
+        if (isWhole && headerRowCount(row) > 0) repeatsHeader = row
       }
     } else if (total > 0) ranges.push([0, total])
     let best: PageStart | null = null
@@ -157,6 +160,10 @@ export class PagedMeasurer {
       const lineOffset = fragmentRect.top - boxTop                 // the line's place below the column top
       const y0 = this.probeTop(block, index, sections, geometry, probe => this.characterRect(textNodes(probe), offset), lineOffset)
       if (y0 !== null && (best === null || y0 < best.y0)) best = { block: index, offset, y0 }
+    }
+    if (best && repeatsHeader) {
+      const range = textRange(texts, repeatsHeader)
+      if (range && best.offset === range[0]) return { block: index, offset: best.offset, y0: 0, repeatsHeader: true }
     }
     if (best) return best
     // no text there (a picture, an empty cell): the first leaf element laid out in the column
@@ -233,6 +240,19 @@ export class PagedMeasurer {
 }
 
 export interface TextRun { node: Text; start: number; end: number }
+
+/**
+ * How many leading header rows (data-header-row, PAGINATION-CONTRACT.md §3) the table of `row` has before `row`; 0 when
+ * `row` is itself one of them or the table has none.
+ */
+export function headerRowCount(row: HTMLTableRowElement): number {
+  const table = row.closest('table')
+  if (!table) return 0
+  const rows = [...table.rows].filter(r => r.closest('table') === table)
+  let count = 0
+  while (count < rows.length && rows[count].hasAttribute('data-header-row')) count++
+  return rows.indexOf(row) >= count ? count : 0
+}
 
 /** The text offsets [from, to) of an element inside a block whose text runs are `texts`. */
 function textRange(texts: TextRun[], element: Element): [number, number] | null {

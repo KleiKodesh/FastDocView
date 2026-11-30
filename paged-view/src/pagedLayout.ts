@@ -1,13 +1,19 @@
 import type { PagedDocumentSource } from './pagedDocumentSource'
 import { DEFAULT_SECTION, pageGeometry, sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
-import { blockStart, compareStarts, sameStart, type PageStart } from './pagedFlow'
+import { blockStart, compareStarts, sameStart, type NoteCarry, type PageStart } from './pagedFlow'
+import { PagedHeaderFooters } from './pagedHeaders'
 import type { PagedBlockCache } from './pagedBlockCache'
 import type { MeasuredNoteReference, MeasuredPass, PagedMeasurer } from './pagedMeasurer'
 
-/** A footnote shown on a page: the block holding its reference and which footnote of that block it is. */
+/**
+ * A footnote shown on a page: the block holding its reference, which footnote of that block it is, and the part shown
+ * (px from its top: from = 0 and no `to` for a whole note; a note cut by the page has `to`, its continuation `from`).
+ */
 export interface PagedPageNote {
   block: number
   ordinal: number
+  from?: number
+  to?: number
 }
 
 /** One measured page. */
@@ -76,12 +82,14 @@ export class PagedLayout {
   /** Total time spent measuring (ms) and passes run, for the speed numbers. */
   measureMilliseconds = 0
   passes = 0
+  readonly headers: PagedHeaderFooters
 
   constructor(
     private readonly source: PagedDocumentSource,
     private readonly cache: PagedBlockCache,
     private readonly measurer: PagedMeasurer,
   ) {
+    this.headers = new PagedHeaderFooters(source, measurer)
     this.refreshBlockCount()
   }
 
@@ -290,22 +298,38 @@ export class PagedLayout {
 
   // ── measuring ─────────────────────────────────────────────────────────────────────────────────────────────
 
+  /** True when `start` begins its section's first page (a section that starts a new page, at its first block). */
+  isSectionFirst(start: PageStart): boolean {
+    if (start.offset !== 0) return false
+    const sections = this.sections
+    const section = sections[sectionIndexAt(sections, start.block)]
+    return section.firstBlockIndex === start.block && (start.block === 0 || startsNewPage(section))
+  }
+
+  /** The geometry a page from `start` is measured at: its section's page with the body moved by the header and footer. */
+  measuringGeometry(start: PageStart): PageGeometry {
+    const sections = this.sections
+    return this.headers.bodyGeometry(sections[sectionIndexAt(sections, start.block)], this.isSectionFirst(start))
+  }
+
   /**
    * One measuring pass from `start`: the pages found, and where the next pass starts (null = the document's end). Pages
-   * without footnotes come from one layout at the full body height; from the first page with a footnote reference, that
-   * page alone is laid out again with its notes taken off the body (footnoteFixpoint) and the pass ends there.
+   * without footnotes come from one layout at the full body height. The pass ends early where a page needs a layout of its
+   * own: a page with a footnote reference or a continued footnote (laid out again with its notes taken off the body,
+   * footnoteFixpoint), a page whose body differs (a section's first page with its own header), a page that starts inside a
+   * table and repeats its header rows.
    */
   private async measurePass(start: PageStart): Promise<{ pages: PagedPage[]; next: PageStart | null; end: number } | null> {
     const sections = this.sections
-    const geometry = this.geometryAt(start.block)
+    const baseKey = this.geometryAt(start.block).key
     let wanted = (PAGES_PER_PASS + 1) * this.weightPerPage
     for (;;) {
-      // blocks from the start: same page geometry, about PAGES_PER_PASS pages of weight
+      // blocks from the start: same paper, about PAGES_PER_PASS pages of weight
       let end = start.block + 1
       let endsAtBoundary = false
       const isGeometryBoundary = (block: number) => {
         const section = sections[sectionIndexAt(sections, block)]
-        return section.firstBlockIndex === block && startsNewPage(section) && pageGeometry(section).key !== geometry.key
+        return section.firstBlockIndex === block && startsNewPage(section) && pageGeometry(section).key !== baseKey
       }
       while (end < this.blockCount && end - start.block < MAX_BLOCKS_PER_PASS && this.weight(start.block, end) < wanted) {
         if (isGeometryBoundary(end)) { endsAtBoundary = true; break }
@@ -317,9 +341,21 @@ export class PagedLayout {
         await this.source.scan(5000)
         if (this.blockCount > end) { this.refreshBlockCount(); continue }
       }
+      // the headers and footers of every section the pass touches, before any body height is known
+      const touched = new Set<number>()
+      for (let i = sectionIndexAt(sections, start.block); i < sections.length && sections[i].firstBlockIndex < end; i++) touched.add(i)
+      await Promise.all([...touched].map(i => this.headers.prepare(sections[i])))
       const blocks = await this.cache.get(start.block, end - start.block)
-      const items = blocks.map(block => ({ index: block.index, html: block.html }))
+      for (const carried of start.carry ?? []) if (!blocks.some(block => block.index === carried.block)) blocks.push(...await this.cache.get(carried.block, 1))
+      const items = blocks.filter(block => block.index >= start.block).map(block => ({ index: block.index, html: block.html }))
       const isEnd = endsAtBoundary || (reachesEnd && this.source.isIndexComplete())
+      const geometry = this.measuringGeometry(start)
+      const nextAfterAll = endsAtBoundary ? blockStart(end) : null
+      if (start.carry?.length) {
+        const page = this.footnoteFixpoint(geometry, start, blocks, isEnd)
+        if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }
+        return { pages: [page.page], next: page.next ?? nextAfterAll, end }
+      }
       const pass = this.measurer.measure(geometry, sections, start, items, isEnd)
       this.measureMilliseconds += pass.milliseconds
       this.passes++
@@ -328,49 +364,57 @@ export class PagedLayout {
         if (!isEnd) return null                                                  // the index has not reached further yet: try later
       }
       const pageCount = pass.isComplete ? pass.starts.length : pass.starts.length - 1
-      const firstNotePage = [...pass.footnotes.keys()].filter(column => column < pageCount).sort((a, b) => a - b)[0]
-      if (firstNotePage === undefined) {
-        const next = pass.isComplete ? (endsAtBoundary ? blockStart(end) : null) : pass.starts[pageCount]
-        return { pages: pass.starts.slice(0, pageCount).map(s => ({ start: s, geometry, bodyHeight: geometry.bodyHeight, notes: [] })), next, end }
+      // the first later page that needs a layout of its own
+      let cut = pageCount
+      for (let k = 1; k < pageCount; k++) {
+        if (pass.starts[k].repeatsHeader || this.measuringGeometry(pass.starts[k]).key !== geometry.key) { cut = k; break }
       }
-      if (firstNotePage > 0) {
-        // the pages before the first footnote are final; the note page starts the next pass
-        return { pages: pass.starts.slice(0, firstNotePage).map(s => ({ start: s, geometry, bodyHeight: geometry.bodyHeight, notes: [] })), next: pass.starts[firstNotePage], end }
+      const firstNotePage = [...pass.footnotes.keys()].filter(column => column < cut).sort((a, b) => a - b)[0]
+      if (firstNotePage === 0) {
+        // the note page alone: its text only shrinks below what the full-height layout put on it, so the blocks up to the
+        // next page's start (plus a few for keep-with-next and widows) are all it can hold
+        const limit = pass.starts.length > 1 ? Math.min(end, pass.starts[1].block + 3) : end
+        const page = this.footnoteFixpoint(geometry, start, blocks.filter(block => block.index < limit), isEnd && limit >= end)
+        if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }
+        return { pages: [page.page], next: page.next ?? nextAfterAll, end }
       }
-      // the note page alone: its text only shrinks below what the full-height layout put on it, so the blocks up to the
-      // next page's start (plus a few for keep-with-next and widows) are all it can hold
-      const limit = pass.starts.length > 1 ? Math.min(end, pass.starts[1].block + 3) : end
-      const page = this.footnoteFixpoint(geometry, start, blocks.filter(block => block.index < limit), isEnd && limit >= end)
-      const next = page.next ?? (isEnd ? (endsAtBoundary ? blockStart(end) : null) : null)
-      if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }
-      return { pages: [page.page], next, end }
+      if (firstNotePage !== undefined) cut = firstNotePage
+      const pages = pass.starts.slice(0, cut).map(s => ({ start: s, geometry, bodyHeight: geometry.bodyHeight, notes: [] }))
+      const next = cut < pageCount ? pass.starts[cut] : pass.isComplete ? nextAfterAll : pass.starts[pageCount]
+      return { pages, next, end }
     }
   }
 
   /**
    * One page with footnotes, LibreOffice's rules (docs/paged-view/research-libreoffice-pagination.md §3): the notes of the
-   * references on the page come off the body; the body keeps at least footnoteBodyMinimum of the page (ftnfrm.cxx:2721-2724);
-   * when the notes do not fit, the last reference's line moves to the next page with its note, unless it is the page's first
-   * line (txtftn.cxx:867-919). Laid out again until the height settles; of the layouts whose notes fit, the tallest body wins.
+   * references on the page (after any continued from the page before) come off the body; the body keeps at least
+   * footnoteBodyMinimum of the page (ftnfrm.cxx:2721-2724); when the notes do not fit, the last reference's line moves to the
+   * next page with its note, unless it is the page's first line (txtftn.cxx:867-919) - then the notes are cut where the
+   * page ends and continue at the next page's foot (ftnfrm.cxx AddChained). Laid out again until the height settles; of the
+   * layouts whose notes fit, the tallest body wins.
    */
   private footnoteFixpoint(geometry: PageGeometry, start: PageStart, blocks: { index: number; html: string; notes?: { kind: string; html: string }[] }[],
                            isEnd: boolean): { page: PagedPage; next: PageStart | null } {
     const sections = this.sections
-    const items = blocks.map(block => ({ index: block.index, html: block.html }))
+    const items = blocks.filter(block => block.index >= start.block).map(block => ({ index: block.index, html: block.html }))
     const full = geometry.bodyHeight
     const minimum = full * this.footnoteBodyMinimum
-    const noteHeight = (reference: MeasuredNoteReference) => {
-      const key = `${reference.block}:${reference.ordinal}:${geometry.bodyWidth}`
+    const noteHeight = (block: number, ordinal: number) => {
+      const key = `${block}:${ordinal}:${geometry.bodyWidth}`
       let height = this.noteHeights.get(key)
       if (height === undefined) {
-        const notes = blocks.find(block => block.index === reference.block)?.notes?.filter(note => note.kind === 'footnote') ?? []
-        height = notes[reference.ordinal] ? this.measurer.noteHeight(notes[reference.ordinal].html, geometry.bodyWidth) : 0
+        const notes = blocks.find(b => b.index === block)?.notes?.filter(note => note.kind === 'footnote') ?? []
+        height = notes[ordinal] ? this.measurer.noteHeight(notes[ordinal].html, geometry.bodyWidth) : 0
         if (this.noteHeights.size > 20000) this.noteHeights.clear()
         this.noteHeights.set(key, height)
       }
       return height
     }
-    let height = full
+    const carried = (start.carry ?? []).map(c => ({ ...c, height: Math.max(0, noteHeight(c.block, c.ordinal) - c.shown) }))
+    const carriedNeed = carried.reduce((sum, c) => sum + c.height, 0)
+    const needOf = (references: MeasuredNoteReference[]) =>
+      references.length === 0 && carried.length === 0 ? 0 : FOOTNOTE_SEPARATOR_HEIGHT + carriedNeed + references.reduce((sum, r) => sum + noteHeight(r.block, r.ordinal), 0)
+    let height = Math.max(minimum, full - (carried.length ? FOOTNOTE_SEPARATOR_HEIGHT + carriedNeed : 0))
     let best: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] } | null = null
     let last: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] } | null = null
     const tried = new Set<number>()
@@ -380,25 +424,39 @@ export class PagedLayout {
       this.measureMilliseconds += pass.milliseconds
       this.passes++
       const references = pass.footnotes.get(0) ?? []
-      const need = references.length === 0 ? 0 : FOOTNOTE_SEPARATOR_HEIGHT + references.reduce((sum, reference) => sum + noteHeight(reference), 0)
+      const need = needOf(references)
       last = { height, pass, references }
-      const fits = need <= full - height + 0.5
-      if (fits && (!best || height > best.height)) best = last
+      if (need <= full - height + 0.5 && (!best || height > best.height)) best = last
       let target: number
-      if (references.length > 0 && need > full - minimum) {
+      if (need > full - minimum) {
         // the notes cannot fit: the last reference's line goes to the next page (not the page's first line)
-        const lastLine = references[references.length - 1].lineTop
-        target = lastLine > 1 ? Math.max(minimum, Math.min(height, lastLine)) : minimum
-        if (lastLine <= 1) { if (!best) best = last; break }
+        const lastLine = references.length > 0 ? references[references.length - 1].lineTop : 0
+        if (lastLine <= 1) break                                      // nothing to move: the notes are cut and continue
+        target = Math.max(minimum, Math.min(height, lastLine))
       } else target = Math.max(minimum, full - need)
       if (Math.abs(target - height) < 0.5 || tried.has(Math.round(target))) break
       height = target
     }
     const chosen = best ?? last!
-    const next = chosen.pass.starts.length > 1 ? chosen.pass.starts[1] : null
-    return {
-      page: { start, geometry, bodyHeight: chosen.height, notes: chosen.references.map(reference => ({ block: reference.block, ordinal: reference.ordinal })) },
-      next,
+    // the notes shown here, in order; what does not fit the notes area continues on the next page
+    let room = full - chosen.height - FOOTNOTE_SEPARATOR_HEIGHT
+    const notes: PagedPageNote[] = []
+    const carry: NoteCarry[] = []
+    const all = [
+      ...carried.map(c => ({ block: c.block, ordinal: c.ordinal, from: c.shown, height: c.height })),
+      ...chosen.references.map(r => ({ block: r.block, ordinal: r.ordinal, from: 0, height: noteHeight(r.block, r.ordinal) })),
+    ]
+    for (const note of all) {
+      if (carry.length > 0) { carry.push({ block: note.block, ordinal: note.ordinal, shown: note.from }); continue }
+      if (note.height <= room + 0.5) { notes.push({ block: note.block, ordinal: note.ordinal, from: note.from }); room -= note.height; continue }
+      // cut: the part that fits stays (at least a line's worth, else all of it moves on)
+      const shown = room >= 12 ? room : 0
+      if (shown > 0) notes.push({ block: note.block, ordinal: note.ordinal, from: note.from, to: note.from + shown })
+      carry.push({ block: note.block, ordinal: note.ordinal, shown: note.from + shown })
+      room = 0
     }
+    let next = chosen.pass.starts.length > 1 ? chosen.pass.starts[1] : null
+    if (carry.length > 0) next = next ? { ...next, carry } : null
+    return { page: { start, geometry, bodyHeight: chosen.height, notes }, next }
   }
 }

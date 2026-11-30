@@ -1,3 +1,5 @@
-export type { PagedDocumentSource, PagedSection, PagedAnchor, PagedBlock, PagedSectionStart } from './pagedDocumentSource'
+export type { PagedDocumentSource, PagedSection, PagedAnchor, PagedBlock, PagedNote, PagedSectionStart, PagedHeaderFooterIds } from './pagedDocumentSource'
 export { PagedView, type PagedViewOptions } from './pagedView'
 export type { PageStart } from './pagedFlow'
+export { withEndnotes, type PagedEndnotes } from './pagedEndnotes'
+export { formatPageNumber } from './pagedNumbers'
