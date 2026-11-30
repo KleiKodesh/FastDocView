@@ -45,12 +45,15 @@ public static class QuickSearchTest
         TestReport.Step($"Quick first hit vs open + Search + SearchNotes: {files.Count} .docx-family files x {Queries.Length} queries x match case");
         var policy = NewPolicy("quick-search-reference");
         int checks = 0, differences = 0, textMisses = 0, hits = 0;
-        var routes = new Dictionary<string, int>();
-        var reasons = new Dictionary<string, int>();
+        var routes = new ConcurrentDictionary<string, int>();
+        var reasons = new ConcurrentDictionary<string, int>();
         var watch = Stopwatch.StartNew();
         int done = 0;
-        foreach (string path in files)
+        // Files in parallel (2 x cores, as the app's folder search); each file stays on one thread (one cache sidecar
+        // writer per file). A file slower than 10 s is named, so a pathological file shows up in the log.
+        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount * 2 }, path =>
         {
+            var fileWatch = Stopwatch.StartNew();
             foreach (string query in Queries)
                 foreach (bool matchCase in new[] { false, true })
                 {
@@ -65,26 +68,29 @@ public static class QuickSearchTest
                     });
                     string reason = WordDocumentQuickSearch.LastFallbackReason;
                     string reference = Describe(() => WordDocumentQuickSearch.FullSearch(path, query, options, default, policy));
-                    checks++;
-                    routes[route] = routes.GetValueOrDefault(route) + 1;
-                    if (reason.Length > 0) reasons[reason] = reasons.GetValueOrDefault(reason) + 1;
+                    Interlocked.Increment(ref checks);
+                    routes.AddOrUpdate(route, 1, (_, n) => n + 1);
+                    if (reason.Length > 0) reasons.AddOrUpdate(reason, 1, (_, n) => n + 1);
                     if (quick != reference)
                     {
-                        differences++;
+                        Interlocked.Increment(ref differences);
                         Console.WriteLine($"   DIFF {path} [{Escaped(query)} case {matchCase}] quick {quick} ({route} {reason}) vs today {reference}");
                     }
                     if (quickHit is not null)
                     {
-                        hits++;
+                        Interlocked.Increment(ref hits);
                         if (!TextHolds(quickHit.Text, query, options))
                         {
-                            textMisses++;
+                            Interlocked.Increment(ref textMisses);
                             Console.WriteLine($"   TEXT {path} [{Escaped(query)} case {matchCase}] {quick} ({route}): \"{Shorten(quickHit.Text)}\"");
                         }
                     }
                 }
-            if (++done % 100 == 0) Console.WriteLine($"   ... {done}/{files.Count} files, {differences} differences, {watch.Elapsed.TotalSeconds:0} s");
-        }
+            if (fileWatch.Elapsed.TotalSeconds > 10)
+                Console.WriteLine($"   SLOW {path} ({new FileInfo(path).Length / 1024} KB): {fileWatch.Elapsed.TotalSeconds:0} s for {Queries.Length * 2} checks");
+            int n = Interlocked.Increment(ref done);
+            if (n % 100 == 0) Console.WriteLine($"   ... {n}/{files.Count} files, {differences} differences, {watch.Elapsed.TotalSeconds:0} s");
+        });
         Console.WriteLine($"   routes: {string.Join(", ", routes.Select(pair => $"{pair.Key} {pair.Value}"))}");
         Console.WriteLine($"   why the full way: {string.Join(", ", reasons.OrderByDescending(pair => pair.Value).Select(pair => $"{pair.Key} {pair.Value}"))}");
         TestReport.Check(differences == 0, $"quick-search: same first hit as today's path ({files.Count} files, {checks} checks, {differences} differences)");
