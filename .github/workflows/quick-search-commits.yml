@@ -1,0 +1,63 @@
+name: Today's search path - commits side by side
+# Builds .github/bench/FullSearchBench (from the dispatched ref) against FastDocView at each listed commit, all in ONE job
+# on one runner, then times every commit's search path on the same corpus: rounds alternate the commits (start rotated).
+# What is timed (parallel 2 x cores, cache folder emptied before every pass = a first folder search): see the modes at the
+# top of .github/bench/FullSearchBench/Program.cs - "full" is that commit's WordDocumentQuickSearch.FullSearch, "core" the
+# same open + Search + SearchNotes loop at every commit, core+P / core+R / core+X each one extra step of FullSearch.
+on:
+  workflow_dispatch:
+    inputs:
+      commits:
+        description: Commits to compare (space separated)
+        default: 80b8fe8 f9adf77 0b2c6d9 master
+      corpus:
+        description: Folder of files (relative to the repo)
+        default: test-data
+      rounds:
+        description: Rounds per commit
+        default: "3"
+
+jobs:
+  bench:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build the bench at each commit
+        shell: bash
+        run: |
+          for c in ${{ inputs.commits }}; do
+            git worktree add -f "$RUNNER_TEMP/w-$c" "origin/$c" 2>/dev/null || git worktree add -f "$RUNNER_TEMP/w-$c" "$c"
+            git -C "$RUNNER_TEMP/w-$c" submodule update --init --recursive -q
+            mkdir -p "$RUNNER_TEMP/w-$c/.github/bench"
+            cp -r .github/bench/FullSearchBench "$RUNNER_TEMP/w-$c/.github/bench/"
+            echo "$c = $(git -C "$RUNNER_TEMP/w-$c" log -1 --format='%h %s')"
+            timeout 25m dotnet build "$RUNNER_TEMP/w-$c/.github/bench/FullSearchBench" -c Release -nologo -v q -o "$RUNNER_TEMP/out-$c"
+          done
+      - name: Hits and provisional blocks / notes per commit
+        shell: bash
+        run: |
+          for c in ${{ inputs.commits }}; do
+            timeout 25m "$RUNNER_TEMP/out-$c/FastDocView.Tests.exe" stats "$c" "$GITHUB_WORKSPACE/${{ inputs.corpus }}" "$GITHUB_WORKSPACE/samples"
+          done
+      - name: Time - rounds alternate the commits
+        shell: bash
+        run: |
+          set -- ${{ inputs.commits }}
+          n=$#
+          for r in $(seq 1 ${{ inputs.rounds }}); do
+            for i in $(seq 0 $((n - 1))); do
+              k=$(( (i + r - 1) % n + 1 ))
+              c=${!k}
+              echo "round $r: $c"
+              timeout 25m "$RUNNER_TEMP/out-$c/FastDocView.Tests.exe" time "$c" "$GITHUB_WORKSPACE/${{ inputs.corpus }}" "$GITHUB_WORKSPACE/samples" | tee -a "$RUNNER_TEMP/times.tsv"
+            done
+          done
+          echo "=== summary: commit / query / mode: ms per round (min)"
+          grep '^TIME' "$RUNNER_TEMP/times.tsv" | awk -F'\t' '{k=$2"\t"$3"\t"$4; v[k]=v[k]" "$5; if(!(k in m)||$5<m[k])m[k]=$5} END{for(k in v)print k"\t"v[k]"\t(min "m[k]")"}' | sort -t$'\t' -k2,2 -k3,3 -k1,1
