@@ -35,7 +35,8 @@ export class PagedMeasurer {
   private readonly probe: HTMLElement
   private readonly range = document.createRange()
 
-  constructor(host: HTMLElement) {
+  /** Lays out what the host draws itself inside rendered HTML (the app's tabs, equations, shapes): run on every flow, note and story. */
+  constructor(host: HTMLElement, private readonly decorate: (root: HTMLElement) => void = () => {}) {
     this.box = document.createElement('div')
     this.box.className = 'paged-measure'
     this.box.setAttribute('aria-hidden', 'true')
@@ -61,6 +62,7 @@ export class PagedMeasurer {
     box.style.height = `${bodyHeight}px`
     box.style.columnWidth = `${geometry.bodyWidth}px`
     buildFlow(box, items, sections, start)
+    this.decorate(box)
 
     const boxLeft = box.getBoundingClientRect().left
     const boxTop = box.getBoundingClientRect().top
@@ -115,6 +117,7 @@ export class PagedMeasurer {
     note.className = 'paged-note word-document'
     note.innerHTML = html
     this.probe.replaceChildren(note)
+    this.decorate(note)
     const height = note.getBoundingClientRect().height
     this.probe.textContent = ''
     return height

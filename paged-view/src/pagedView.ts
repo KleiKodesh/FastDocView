@@ -14,6 +14,11 @@ export interface PagedViewOptions {
   pageGap?: number
   /** Pages measured beyond the viewport, above and below. */
   lookaheadPages?: number
+  /**
+   * Lays out what the host draws itself inside the rendered HTML (the app's tab stops, equations, shapes, Fontwork): called
+   * on every flow the measurer lays out and on every page, note area and header / footer shown, so both see the same.
+   */
+  decorate?: (root: HTMLElement) => void
 }
 
 /** A row of the page strip: a measured page, or a gap of estimated pages. */
@@ -71,6 +76,7 @@ export class PagedView {
   private zoom: number
   private readonly pageGap: number
   private readonly lookaheadPages: number
+  private readonly decorate: (root: HTMLElement) => void
   private strip: StripEntry[] = []
   private stripVersion = -1
   private stripWidth = 0
@@ -106,7 +112,8 @@ export class PagedView {
     this.root.append(style, this.sizer, this.layer)
     host.appendChild(this.root)
     this.cache = new PagedBlockCache(source)
-    this.measurer = new PagedMeasurer(this.root)
+    this.decorate = options.decorate ?? (() => {})
+    this.measurer = new PagedMeasurer(this.root, this.decorate)
     this.layout = new PagedLayout(source, this.cache, this.measurer)
     host.addEventListener('scroll', this.onScroll, { passive: true })
     for (const type of ['wheel', 'pointerdown', 'keydown', 'touchstart']) host.addEventListener(type, this.onInput, { passive: true })
@@ -143,6 +150,11 @@ export class PagedView {
     this.restoreAnchor(this.jumpAnchor)
     this.isStalled = false
     await this.pump()
+  }
+
+  /** The block at the top of the view (the host saves it as the reading position, and switches views there). */
+  topBlock(): number {
+    return this.captureAnchor()?.block ?? 0
   }
 
   /** Test / host state: pages measured, regions, timings. */
@@ -537,6 +549,7 @@ export class PagedView {
       buildFlow(body, items, this.layout.sections, page.start)
       if (page.notes.length > 0) element.appendChild(this.notesArea(page.notes, geometry, page.bodyHeight))
       this.addHeaderFooter(element, entry)
+      this.decorate(element)
       this.fillFields(element, entry)
       element.classList.remove('paged-page-loading')
     }
