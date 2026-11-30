@@ -55,8 +55,20 @@ if (footnoteBlock !== null) {
   // the jump measures around the block; its page draws once its blocks and notes are in
   await waitFor(() => !window.__fastDocViewTest.pagesState()?.hasViewportWork && !document.querySelector('.fast-doc-view-pages .paged-page-loading'), null, 30_000).catch(() => {})
   await page.waitForTimeout(500)
-  const notes = await page.evaluate(() => document.querySelectorAll('.fast-doc-view-pages .paged-page-notes .paged-note').length)
-  check(notes > 0, `a footnote is drawn at its page's foot (block ${footnoteBlock}: ${notes} notes in view)`)
+  // every page shows the notes of the references it shows (a reference in a page's clipped look-ahead belongs to the next page)
+  const perPage = async () => page.evaluate(() => [...document.querySelectorAll('.fast-doc-view-pages .paged-page:not(.paged-page-loading)')].map(e => {
+    const body = e.querySelector('.paged-page-body').getBoundingClientRect()
+    const shown = [...e.querySelectorAll('.paged-page-body .note-reference[data-note-kind="footnote"]')].filter(r => { const x = r.getBoundingClientRect(); return x.left < body.right && x.top < body.bottom - 1 && x.bottom > body.top + 1 })
+    return { block: e.dataset.block, shown: shown.length, notes: e.querySelectorAll('.paged-page-notes .paged-note').length }
+  }))
+  let pages = await perPage()
+  await page.evaluate(() => { document.querySelector('.fast-doc-view-pages').scrollTop += 700 })
+  await page.waitForTimeout(1500)
+  pages = [...pages, ...await perPage()]
+  const withNotes = pages.filter(p => p.notes > 0)
+  const missing = pages.filter(p => p.shown > 0 && p.notes === 0)
+  check(withNotes.length > 0, `a page near block ${footnoteBlock} draws footnotes at its foot (${JSON.stringify(pages)})`)
+  check(missing.length === 0, 'every page showing a footnote reference draws its note')
 }
 
 // back to the continuous view: the same place
