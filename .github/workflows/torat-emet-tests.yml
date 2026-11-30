@@ -1,0 +1,20 @@
+name: Torat Emet tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [te-parity]
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - run: dotnet build FastDocView.Tests -c Release -v q -nologo
+      - name: Torat Emet tests
+        shell: bash
+        run: |
+          FastDocView.Tests/bin/Release/net10.0/FastDocView.Tests.exe --torat-unit > out.txt 2>&1; code=$?
+          echo "PASS $(grep -c '^\s*PASS' out.txt)"; grep "FAIL" out.txt | head -60; exit $code
