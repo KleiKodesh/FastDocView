@@ -310,9 +310,9 @@ public static class ToratEmetFormat
         + "\n.word-document [data-m] { margin-bottom: 0 !important; padding-bottom: 0 !important; border-bottom-width: 0 !important; border-bottom-left-radius: 0 !important; border-bottom-right-radius: 0 !important; }"
         + "\n.word-document .te-hidden { display: none; }"   // a line the program never draws in the text (**INDEX_WRITE=: table of contents only)
         + "\n.word-document .te-para { display: block; height: .3em; }"   // a paragraph break (<p>): breathing room before / after a note, never a whole empty line
-        // even line spacing: the reader's spacing measured on the BODY size for every line, whatever size its text is (a book's 210% or 50%
-        // text made its lines huge or cramped); text larger than that gets just enough room (1.25 times its own size), never overlapping
-        + "\n.word-document .text-line, .word-document .text-line * { line-height: max(calc(var(--line-height, 1.7) * var(--te-body, 1em)), 1.25em); }"
+        // a line whose whole text is one wrapper (a small note, an enlarged verse): the wrapper is the line's block, so its lines are spaced
+        // for ITS size (the reader's spacing), not for the full-size line around it (small notes looked scattered, Chafetz Chaim)
+        + "\n.word-document [data-te-block] { display: block; }"
         + "\n.word-document .te-meta { white-space: normal; margin: 0 0 .3em; color: var(--fdv-muted, #666); font-size: .8em; }"
         + "\n.word-document .te-meta:empty { display: none; }"
         + "\n.word-document .te-heading > h1, .word-document .te-heading > h2, .word-document .te-heading > h3, .word-document .te-heading > h4 { margin: .4em 0 .2em; border: 0; padding: 0; font-family: var(--header-font, inherit); font-weight: calc(var(--font-weight, 400) + 300); }"   // the book view's headings (readingColumn.css): the reader's header font, 300 heavier than the body; the shared stylesheet resets headings to inherit, so the size steps are set here
@@ -354,7 +354,7 @@ public static class ToratEmetFormat
         // an empty line is not drawn (no blank gaps in the text); line breaks at the very start or end of a line add no empty line either
         if (IsVisiblyEmpty(body)) return HiddenLine;
         // also a break right inside a box's edge (Chavruta's frame closes with "<br>&nbsp;": the break was a second empty line)
-        return ToratEmetInterleaveDocument.WithoutEmptyLines("<div class=\"text-line\">" + TrimEdgeBreaks(body) + "</div>");
+        return ToratEmetInterleaveDocument.WithoutEmptyLines("<div class=\"text-line\">" + WithBlockWrapper(TrimEdgeBreaks(body)) + "</div>");
     }
 
     /// <summary>The line's html without "&lt;br&gt;" tags (and white space) before its first or after its last text: a line block already breaks.</summary>
@@ -603,8 +603,14 @@ public static class ToratEmetFormat
         for (int k = open.Count - 1; k >= 0; k--)
             if (SpanningBlockTags.Contains(open[k])) html.Insert(openAt[k], " data-m");                  // goes on in the next line
         for (int k = open.Count - 1; k >= 0; k--) html.Append("</").Append(open[k]).Append('>');
-        return html.ToString();
+        string drawn = html.ToString();
+        // a sized span holding only spaces (Chok LeYisrael's "<j>": a 200% space between a translation's phrases) is a plain space: its size
+        // set the height of whatever line it fell on - the uneven gaps
+        return drawn.IndexOf("font-size", StringComparison.Ordinal) < 0 ? drawn : SizedSpace.Replace(drawn, "$1");
     }
+
+    private static readonly System.Text.RegularExpressions.Regex SizedSpace = new(
+        "<span style=\"[^\"]*font-size:[^\"]*\">((?:\s|&nbsp;)*)</span>", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>An a tag's href when it is a cross-book reference link (<see cref="ToratEmetReference.LinkPrefix"/>); null otherwise.</summary>
     private static string? LinkTarget(string tag)
@@ -617,6 +623,46 @@ public static class ToratEmetFormat
 
     /// <summary>A paragraph break (&lt;p&gt;) as drawn: a small block gap (<see cref="Stylesheet"/> .te-para).</summary>
     private const string ParagraphGap = "<span class=\"te-para\"></span>";
+
+    private static readonly HashSet<string> InlineWrappers = new(StringComparer.Ordinal) { "span", "small", "big", "b", "i", "u", "strong", "em", "nobr" };
+
+    /// <summary>
+    /// The line's html with the innermost element that holds ALL of it (a chain of single wrappers: a sized span around small text...)
+    /// marked data-te-block (display: block): its lines then take their height from its own size. Unchanged when the text is not one wrapper.
+    /// </summary>
+    private static string WithBlockWrapper(string body)
+    {
+        int start = 0, end = body.Length, chosen = -1;
+        while (start < end && body[start] == '<')
+        {
+            int gt = body.IndexOf('>', start);
+            if (gt < 0 || gt >= end) break;
+            (string name, bool isEnd, bool isSelfClosing) = MarkupBlockScanner.ParseTag(body.Substring(start, gt - start + 1));
+            if (isEnd || isSelfClosing || !InlineWrappers.Contains(name)) break;
+            string close = "</" + name + ">";
+            if (end - (gt + 1) < close.Length || string.CompareOrdinal(body, end - close.Length, close, 0, close.Length) != 0 || !ClosesOnlyAtEnd(body, gt + 1, end - close.Length, name)) break;
+            chosen = gt;
+            start = gt + 1;
+            end -= close.Length;
+        }
+        return chosen < 0 ? body : body.Insert(chosen, " data-te-block");
+    }
+
+    /// <summary>True when, between <paramref name="from"/> and <paramref name="to"/>, every &lt;name&gt; opened is closed again (the wrapper is not closed early).</summary>
+    private static bool ClosesOnlyAtEnd(string html, int from, int to, string name)
+    {
+        int depth = 0;
+        for (int i = html.IndexOf('<', from); i >= 0 && i < to; i = html.IndexOf('<', i + 1))
+        {
+            int gt = html.IndexOf('>', i);
+            if (gt < 0 || gt >= to) break;
+            (string tagName, bool isEnd, bool isSelfClosing) = MarkupBlockScanner.ParseTag(html.Substring(i, gt - i + 1));
+            if (tagName != name || isSelfClosing) continue;
+            depth += isEnd ? -1 : 1;
+            if (depth < 0) return false;
+        }
+        return depth == 0;
+    }
 
     private const string IndexWrite = "**INDEX_WRITE=";
 

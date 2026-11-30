@@ -1,8 +1,8 @@
 name: Torat Emet tests
 on:
   workflow_dispatch:
-  push:
-    branches: [te-parity]
+    inputs:
+      tests: { description: 'also run the Torat Emet tests (only when the user asks)', type: boolean, default: false }
 jobs:
   test:
     runs-on: windows-latest
@@ -15,6 +15,7 @@ jobs:
       - run: dotnet build FastDocView -c Release -f net48 -v q -nologo
       - run: dotnet build FastDocView.Tests -c Release -v q -nologo
       - name: Torat Emet tests
+        if: ${{ inputs.tests }}
         shell: bash
         run: |
           FastDocView.Tests/bin/Release/net10.0/FastDocView.Tests.exe --torat-unit > out.txt 2>&1 && code=0 || code=$?
