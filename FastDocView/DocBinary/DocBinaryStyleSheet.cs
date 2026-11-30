@@ -249,12 +249,7 @@ public sealed class DocBinaryStyleSheet
     {
         if (_resolved.TryGetValue(styleIndex, out WordParagraphFormatting? cached)) return cached;
         WordParagraphFormatting formatting = DocumentDefaults.Clone();
-        var chain = new List<StyleDefinition>();
-        var seen = new HashSet<int>();
-        for (StyleDefinition? style = this[styleIndex]; style is not null && seen.Add(style.Index) && chain.Count < 32; style = this[style.BaseStyleIndex])
-            chain.Add(style);
-        chain.Reverse();
-        foreach (StyleDefinition style in chain)
+        foreach (StyleDefinition style in BaseFirstChain(styleIndex))
         {
             if (style.ParagraphGrpprl.Length > 2) DocBinaryPropertyModifiers.ApplyParagraphSprms(formatting, style.ParagraphGrpprl, 2, style.ParagraphGrpprl.Length - 2);
             DocBinaryPropertyModifiers.ApplyCharacterSprms(formatting.RunFormatting, style.CharacterGrpprl, 0, style.CharacterGrpprl.Length, fonts: Fonts);
@@ -262,6 +257,29 @@ public sealed class DocBinaryStyleSheet
         formatting.StyleKey = styleIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
         _resolved[styleIndex] = formatting;
         return formatting;
+    }
+
+    /// <summary>A style and the styles it is based on, the base first.</summary>
+    private List<StyleDefinition> BaseFirstChain(int styleIndex)
+    {
+        var chain = new List<StyleDefinition>();
+        var seen = new HashSet<int>();
+        for (StyleDefinition? style = this[styleIndex]; style is not null && seen.Add(style.Index) && chain.Count < 32; style = this[style.BaseStyleIndex])
+            chain.Add(style);
+        chain.Reverse();
+        return chain;
+    }
+
+    private readonly Dictionary<int, DocBinaryParagraphPagination> _resolvedPagination = new();
+
+    /// <summary>A paragraph style's pagination properties through its base chain (<see cref="DocBinaryParagraphPagination"/>), cached.</summary>
+    internal DocBinaryParagraphPagination ResolveParagraphPagination(int styleIndex)
+    {
+        if (_resolvedPagination.TryGetValue(styleIndex, out DocBinaryParagraphPagination cached)) return cached;
+        DocBinaryParagraphPagination flags = DocBinaryParagraphPaginationSprms.Default;
+        foreach (StyleDefinition style in BaseFirstChain(styleIndex))
+            if (style.ParagraphGrpprl.Length > 2) flags = DocBinaryParagraphPaginationSprms.Apply(flags, style.ParagraphGrpprl, 2, style.ParagraphGrpprl.Length - 2);
+        return _resolvedPagination[styleIndex] = flags;
     }
 
     /// <summary>Heading level 1-9 for a paragraph style index, 0 otherwise.</summary>

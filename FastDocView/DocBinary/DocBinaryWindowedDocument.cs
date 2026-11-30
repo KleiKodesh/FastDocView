@@ -106,19 +106,12 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
 
     public DocBinaryBookmarks Bookmarks { get; }
 
-    /// <summary>Page text width per section, from PlcfSed (read at open: one small record per section).</summary>
+    /// <summary>The page layout per section: the layouts the index pass read from the Sepx records, at the blocks the sections start in.</summary>
     public IReadOnlyList<WordDocumentSection> Sections
     {
-        get
-        {
-            lock (_readLock)
-                // a Word 6/95 Dop ends at 0x54: no iGutterPos word there (that is a Word 97 addition) - the gutter stays at the side
-                return _sections ??= DocBinarySectionTable.Read(_wordDocument, _tableStream, FileInformationBlock.SectionDescriptors, _index.SectionFirstBlocks,
-                                                                FileInformationBlock.IsWord6 ? default : FileInformationBlock.DocumentProperties, _word6Sprms);
-        }
+        get { lock (_readLock) return _sections ??= DocBinarySectionTable.Sections(_index.SectionFirstBlocks, _index.SectionLayouts); }
     }
     private IReadOnlyList<WordDocumentSection>? _sections;
-    private readonly DocBinaryWord6Sprms? _word6Sprms;
     public bool IsIndexComplete { get { lock (_readLock) return _builder is null; } }
     public int KnownBlockCount { get { lock (_readLock) return _builder?.KnownBlockCount ?? _indexField.BlockCount; } }
 
@@ -260,7 +253,6 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
                        ?? throw new InvalidDataException($"Table stream {FileInformationBlock.TableStreamName} is missing.");
         PieceTable = new DocBinaryPieceTable(_wordDocument, _tableStream, FileInformationBlock);
         DocBinaryWord6Sprms? word6Sprms = DocBinaryWord6Sprms.For(FileInformationBlock);
-        _word6Sprms = word6Sprms;
         _styles = new DocBinaryStyleSheet(_tableStream, FileInformationBlock.StyleSheet, word6Sprms)
         {
             Fonts = DocBinaryFontTable.Read(_tableStream, FileInformationBlock.FontTable, FileInformationBlock.IsWord6, FileInformationBlock.IsWord2),
@@ -289,6 +281,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         // a note in a saved result Word's print replaces is gone with it: not numbered, not listed (as .docx / RTF)
         _notes.DropInReplacedResults(cp => _renderer.FieldTable.IsInReplacedResult(cp, PieceTable.ReadText));
         _renderer.MainTextEnd = FileInformationBlock.MainTextCharacterCount;
+        _renderer.SectionBoundaryCps = DocBinarySectionTable.ReadBoundaryCps(_tableStream, FileInformationBlock.SectionDescriptors, FileInformationBlock.IsWord2);
         _renderer.FieldContext = FieldContext(displayPath);
         _renderer.FormFieldData = FormFieldData;
         _renderer.HeadingPositions = () => _index is null || _table is null ? [] : Headings.Select(heading => (_table.BlockStartCp(heading.BlockIndex), heading.Level));
@@ -300,14 +293,18 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         int[] sectionStartCps = DocBinarySectionTable.ReadStartCps(_tableStream, FileInformationBlock.SectionDescriptors, FileInformationBlock.IsWord2);
         bool isCacheValid = cachedIndex is not null && cachedIndex.MatchesSource(sourceLength, sourceLastWriteTicksUtc)
                             && cachedIndex.NoteReferenceBlocks.Length == _notes.References.Length
-                            && cachedIndex.SectionFirstBlocks.Length == sectionStartCps.Length;
+                            && cachedIndex.SectionFirstBlocks.Length == sectionStartCps.Length && cachedIndex.SectionLayouts.Length == sectionStartCps.Length;
         Decision = policy.Decide(displayPath, (long)FileInformationBlock.MainTextCharacterCount * 2, isCacheValid);
         DocBinaryBlockIndex index;
         if (isCacheValid) index = cachedIndex!;
         else
         {
             // a sidecar first open with on-demand indexing returns after the first blocks; the scan goes on under ScanAhead
-            var builder = new DocBinaryBlockIndexBuilder(PieceTable, _renderer, _styles, ListDefinitions, _notes.References.Select(r => r.ReferenceCp).ToArray(), sectionStartCps,
+            // each section's page layout from its Sepx (one small record per section); a Word 6/95 Dop ends at 0x54: no iGutterPos word
+            // there (that is a Word 97 addition) - the gutter stays at the side
+            WordDocumentSection[] sectionLayouts = DocBinarySectionTable.ReadLayouts(_wordDocument, _tableStream, FileInformationBlock.SectionDescriptors,
+                                                                                     FileInformationBlock.IsWord6 ? default : FileInformationBlock.DocumentProperties, word6Sprms);
+            var builder = new DocBinaryBlockIndexBuilder(PieceTable, _renderer, _styles, ListDefinitions, _notes.References.Select(r => r.ReferenceCp).ToArray(), sectionStartCps, sectionLayouts,
                                                          FileInformationBlock.MainTextCharacterCount, sourceLength, sourceLastWriteTicksUtc, progress, cancellation);
             // on demand also below the sidecar size (the text is read through the piece table either way): no sidecar is saved then
             bool isOnDemand = onDemandSidecarPath is not null && policy.IndexesOnDemand;

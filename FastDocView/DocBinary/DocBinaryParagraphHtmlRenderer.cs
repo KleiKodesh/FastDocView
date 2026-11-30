@@ -26,13 +26,15 @@ public sealed class DocBinaryParagraphHtmlRenderer
     /// Table facts of a paragraph's PAPX: inside a table, its depth (sprmPItap), whether it ends an outer row (sprmPFTtp), a
     /// nested cell (sprmPFInnerTableCell) or a nested row (sprmPFInnerTtp), and — on a row end — the cell edges and widths
     /// (twips), the cells (merges, vertical alignment, own borders), right-to-left column order, per-cell shading and the
-    /// table's six default borders (top, left, bottom, right, inside horizontal, inside vertical; sprmTTableBorders).
+    /// table's six default borders (top, left, bottom, right, inside horizontal, inside vertical; sprmTTableBorders); for the paged
+    /// view, whether the row may not break across pages (sprmTFCantSplit) and is a header row (sprmTTableHeader).
     /// </summary>
     public readonly record struct TableParagraphInfo(bool IsInTable, bool IsRowEnd, int[]? CellWidthsTwips,
                                                      bool IsRightToLeft = false, string?[]? CellShadingHex = null, string?[]? DefaultBorders = null,
                                                      int Justification = 0, int? LeftEdgeTwips = null, int? RowWidthTwips = null,
                                                      int Depth = 1, bool IsInnerCellEnd = false, bool IsInnerRowEnd = false,
-                                                     int[]? CellEdgesTwips = null, DocBinaryTableCell[]? Cells = null, int RowHeightTwips = 0);
+                                                     int[]? CellEdgesTwips = null, DocBinaryTableCell[]? Cells = null, int RowHeightTwips = 0,
+                                                     bool IsCantSplit = false, bool IsHeaderRow = false);
 
     public DocBinaryParagraphHtmlRenderer(DocBinaryPieceTable pieces, DocBinaryFormattedDiskPages pages, DocBinaryStyleSheet styles,
                                           DocBinaryNoteReferences? notes = null)
@@ -143,6 +145,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
         List<(int first, int limit, int flow)>? textFlows = null;
         var borderColors = new (byte[] grpprl, int at, int length)?[4];
         int rowHeight = 0;
+        bool isCantSplit = false, isHeaderRow = false;
         int justification = 0, gapHalf = 0;
         int? dxaLeft = null, firstCenter = null, lastCenter = null, preferredWidth = null;
         void ReadSprms(byte[] grpprl, int start, int length)
@@ -179,6 +182,12 @@ public sealed class DocBinaryParagraphHtmlRenderer
                     case 0xD613: borders = TableBorders(grpprl, operandAt, operandLength, 8); break;     // sprmTTableBorders (Brc)
                     case 0xD605: borders80 = TableBorders(grpprl, operandAt, operandLength, 4); break;   // sprmTTableBorders80 (Brc80)
                     case 0x9407: if (operandLength >= 2) rowHeight = BitConverter.ToInt16(grpprl, operandAt); break;      // sprmTDyaRowHeight: > 0 at least, < 0 exact (ww8par2.cxx:3150-3162)
+                    // sprmTFCantSplit; sprmTFCantSplit90 (0x3403) is ignored by Word 2002 and later ([MS-DOC] 2.6.3, notes 150 / 152 /
+                    // 153) and by LibreOffice (ww8par2.cxx:1620-1636 maps only 0x3466, :1849-1851) - but a Word 6/95 file's sprmTFCantSplit
+                    // (185) is translated to 0x3403 (DocBinaryWord6Sprms) and is the only one such a file has
+                    case 0x3466: isCantSplit = grpprl[operandAt] != 0; break;
+                    case 0x3403 when IsWord6: isCantSplit = grpprl[operandAt] != 0; break;
+                    case 0x3404: isHeaderRow = grpprl[operandAt] != 0; break;                     // sprmTTableHeader (ww8par2.cxx:1861-1865)
                     // sprmTBrcTopCv / LeftCv / BottomCv / RightCv: a COLORREF per cell for its TC border (Word writes them for colours
                     // outside the 16-colour ico palette; LibreOffice ignores them - ww8par6.cxx:6345-6348 - Word 16 shows them)
                     case 0xD61A: borderColors[DocBinaryTableCell.Top] = (grpprl, operandAt, operandLength); break;
@@ -212,11 +221,69 @@ public sealed class DocBinaryParagraphHtmlRenderer
         int? leftEdge = firstCenter is { } first ? (dxaLeft is { } left ? left - gapHalf : first) : null;
         int? rowWidth = preferredWidth ?? (firstCenter is { } a && lastCenter is { } b && b > a ? b - a : null);
         return new TableParagraphInfo(isInTable || isRowEnd || isInnerRowEnd, isRowEnd, widths, isRightToLeft, shading, borders ?? borders80, justification, leftEdge, rowWidth,
-                                      Math.Max(1, depth + depthChange), isInnerCellEnd, isInnerRowEnd, edges, cells, rowHeight);
+                                      Math.Max(1, depth + depthChange), isInnerCellEnd, isInnerRowEnd, edges, cells, rowHeight, isCantSplit, isHeaderRow);
     }
 
     private DocBinaryFormattedDiskPages.PropertyRun? ParagraphRunOf(int cpStart, int cpEnd)
         => _pages.ParagraphRunAt(_pieces.FileOffsetOf(Math.Max(cpStart, cpEnd - 1)));
+
+    /// <summary>
+    /// Every section boundary CP (<see cref="DocBinarySectionTable.ReadBoundaryCps"/>, sorted): a 0x0C right before one is a section
+    /// mark - the section's own start (<see cref="WordDocumentSection.Start"/>) covers that break - any other 0x0C a page break.
+    /// </summary>
+    public int[] SectionBoundaryCps { get; set; } = [];
+
+    /// <summary>Rendering a table row's cells (outer or nested): page / column breaks and pagination attributes do not apply there.</summary>
+    private bool _isInRow;
+
+    /// <summary>
+    /// A CP of the body itself: the main text, outside table rows and text boxes - where the paged view's page and column breaks and
+    /// pagination attributes apply. Word ignores page / section breaks in a table (LibreOffice ww8par.cxx:3442-3444 #i1909) and a
+    /// column break there (ww8par.cxx:3526 !m_nInTable); keeping a paragraph's lines together is ignored in a table too ([MS-DOC]
+    /// note 148).
+    /// </summary>
+    private bool IsBodyAt(int cp) => _textBoxDepth == 0 && !_isInRow && cp < _mainTextEnd;
+
+    /// <summary>The paragraph's pagination attributes (<see cref="DocBinaryParagraphPagination"/>): style chain, list level, PAPX, Prm -
+    /// the order <see cref="ResolveParagraph"/> applies them in.</summary>
+    private string? PaginationAttributes(int cpStart, int cpEnd, int styleIndex, WordParagraphFormatting formatting)
+    {
+        DocBinaryParagraphPagination flags = _styles.ResolveParagraphPagination(styleIndex);
+        if (Lists.LevelOfParagraph(formatting.NumberingId, formatting.NumberingLevel) is { ParagraphGrpprl.Length: > 0 } level)
+            flags = DocBinaryParagraphPaginationSprms.Apply(flags, level.ParagraphGrpprl, 0, level.ParagraphGrpprl.Length);
+        if (ParagraphRunOf(cpStart, cpEnd) is { GrpprlLength: > 2 } papx)
+        {
+            (byte[] grpprl, int start, int length) = _pages.ExpandHugePapx(papx.Page, papx.GrpprlStart + 2, papx.GrpprlLength - 2);
+            flags = DocBinaryParagraphPaginationSprms.Apply(flags, grpprl, start, length);
+        }
+        if (PrmGrpprlOfParagraph(cpStart, cpEnd) is { } prm) flags = DocBinaryParagraphPaginationSprms.Apply(flags, prm, 0, prm.Length);
+        return DocBinaryParagraphPaginationSprms.Attributes(flags);
+    }
+
+    /// <summary>A row's pagination attributes for its &lt;tr&gt; (docs/paged-view/PAGINATION-CONTRACT.md §3); null when none. A header row
+    /// counts only in the table's leading run of header rows ([MS-DOC] 2.6.3 sprmTTableHeader) - the paginator repeats that run.</summary>
+    private static string? RowPaginationAttributes(in TableParagraphInfo row)
+        => (row.IsCantSplit, row.IsHeaderRow) switch
+        {
+            (true, true) => "data-cant-split data-header-row",
+            (true, false) => "data-cant-split",
+            (false, true) => "data-header-row",
+            _ => null,
+        };
+
+    /// <summary>
+    /// A page break (0x0C that ends no section) or a column break (0x0E) in the body: a marker the paged view breaks at
+    /// ([MS-DOC] 2.6.4 sprmSCcolumns: "An end-of-column character (0xE) at a particular CP specifies a manual column break";
+    /// LibreOffice ww8par.cxx:3522-3534 and 3581-3583 - a column break in a single-column section is a page break, which the
+    /// paginator decides). A 0x0C always ends its block (<see cref="DocBinaryBlockScanner"/>), so the marker is the block's last
+    /// child and what follows the break starts the next block, on the new page.
+    /// </summary>
+    private string? BreakMarkerAt(char c, int cp)
+    {
+        if (!IsBodyAt(cp)) return null;
+        if (c == '\u000E') return "<span class=\"column-break\"></span>";
+        return Array.BinarySearch(SectionBoundaryCps, cp + 1) < 0 ? "<span class=\"page-break\"></span>" : null;
+    }
 
     /// <summary>sprmTCellShd: one 10-byte Shd per cell (cvFore, cvBack, ipat) → each cell's background.</summary>
     private static string?[] CellShading(byte[] grpprl, int operandAt, int operandLength)
@@ -336,8 +403,11 @@ public sealed class DocBinaryParagraphHtmlRenderer
         string tag = _textBoxDepth > 0 ? "span" : headingLevel is >= 1 and <= 6 ? "h" + headingLevel : "p";
 
         bool outerRightToLeft = _isParagraphRightToLeft;
+        string? attributes = formatting.ParagraphAttributes;
+        if (IsBodyAt(cpStart) && PaginationAttributes(cpStart, cpEnd, styleIndex, formatting) is { } pagination)
+            attributes = attributes is null ? pagination : attributes + " " + pagination;
         WordHtmlText.AppendOpenTag(html, tag, formatting.ToCss(previousStyleKey) + (_textBoxDepth > 0 ? "display:block;" : ""),
-                                   _textBoxDepth > 0 ? "text-box-paragraph" : null, formatting.IsRightToLeft, formatting.ParagraphAttributes);
+                                   _textBoxDepth > 0 ? "text-box-paragraph" : null, formatting.IsRightToLeft, attributes);
         _isParagraphRightToLeft = formatting.IsRightToLeft;
         WordRunFormatting styleBase = _styles.ResolveParagraphStyle(styleIndex).RunFormatting;
         if (listLabel is { Length: > 0 })
@@ -473,8 +543,10 @@ public sealed class DocBinaryParagraphHtmlRenderer
     {
         DocBinaryFieldReader? outer = _fields;
         if (_textBoxDepth == 0) _fields = NewFieldReader(cpStart, restore: true);
+        bool outerInRow = _isInRow;
+        _isInRow = true;
         try { return RenderRowWithFields(cpStart, cpEnd, cellsMergedBelow, isFirstRow, isLastRow); }
-        finally { if (_textBoxDepth == 0) _fields = outer; }
+        finally { if (_textBoxDepth == 0) _fields = outer; _isInRow = outerInRow; }
     }
 
     /// <summary>A nested table's row while its table is read: the row-end paragraph's facts and its cells' HTML.</summary>
@@ -545,7 +617,9 @@ public sealed class DocBinaryParagraphHtmlRenderer
         var html = new StringBuilder(1024);
         // the column order is the table's (sprmTFBiDi - LibreOffice ww8par2.cxx:1871-1872 m_bIsBiDi), not the row-end paragraph's direction
         WordHtmlText.AppendOpenTag(html, "table", "table-layout:fixed;" + RowPlacementCss(rowInfo), "table-row", rowInfo.IsRightToLeft);
+        int rowOpenAt = html.Length;
         WordTableRowHeight.AppendRowOpen(html, rowInfo.RowHeightTwips);
+        if (RowPaginationAttributes(rowInfo) is { } rowAttributes) html.Insert(rowOpenAt + "<tr".Length, " " + rowAttributes);
         AppendRowCells(html, rowInfo, row.Cells, null, cellsMergedBelow, isFirstRow, isLastRow);
         html.Append("</tr></table>");
         return html.ToString();
@@ -962,6 +1036,10 @@ public sealed class DocBinaryParagraphHtmlRenderer
             }
             switch (c)
             {
+                case '\u000C' or '\u000E' when BreakMarkerAt(c, runCp + i) is { } marker:
+                    Flush();
+                    html.Append(marker);
+                    continue;
                 case '\r': case CellOrRowMark: case '\u000C': case '\u000E': continue;   // paragraph / cell / section / column marks
                 case '\t': visible.Append('\t'); continue;
                 case '\u000B': visible.Append("<br>"); continue;

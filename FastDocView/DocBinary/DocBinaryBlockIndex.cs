@@ -14,7 +14,7 @@ namespace FastDocView.DocBinary;
 public sealed class DocBinaryBlockIndex
 {
     private const string Magic = "KHDOCIDX";
-    private const int FormatVersion = 13;       // 13: a note in a saved field result Word replaces is not numbered or listed; 12: ANLV fPrevSpace in labels, Word 2 right-to-left runs decoded in their ftcBi / lidBi code page; 11: Word 6/95 ANLD / OLST numbering labels and per-run code pages; 10: rows merged down (vertically merged cells); 9: list labels in every Word number format + raw symbol-font bullets; 8: gutter placement (right-to-left / at top) in section widths; 5: compact per-block tables; 6: no per-block tables — span anchors + list counter state, Elias-Fano lists; 7: section first blocks
+    private const int FormatVersion = 14;       // 14: each section's page layout (paged view: paper height, columns, break type, header / footer distances, page number restart); 13: a note in a saved field result Word replaces is not numbered or listed; 12: ANLV fPrevSpace in labels, Word 2 right-to-left runs decoded in their ftcBi / lidBi code page; 11: Word 6/95 ANLD / OLST numbering labels and per-run code pages; 10: rows merged down (vertically merged cells); 9: list labels in every Word number format + raw symbol-font bullets; 8: gutter placement (right-to-left / at top) in section widths; 5: compact per-block tables; 6: no per-block tables — span anchors + list counter state, Elias-Fano lists; 7: section first blocks
     /// <summary>Characters between span anchors (256 KB of UTF-16 text): a random block rescans at most this much of the piece text.</summary>
     public const int AnchorSpanCharacters = 128 << 10;
 
@@ -33,6 +33,11 @@ public sealed class DocBinaryBlockIndex
     /// <summary>Outer table rows whose cells the next row continues (vertically merged): the row's block and a bit per cell (by its TC order).</summary>
     public int[] MergedRowBlocks { get; private init; } = [];
     public ulong[] MergedRowCells { get; private init; } = [];
+    /// <summary>
+    /// Each section's page layout, in the order of <see cref="SectionFirstBlocks"/> (unmerged, FirstBlockIndex unused; empty when the
+    /// document has no PlcfSed): read from the Sepx records by the index pass (<see cref="DocBinarySectionTable.ReadLayouts"/>).
+    /// </summary>
+    public WordDocumentSection[] SectionLayouts { get; private init; } = [];
 
     /// <summary>The cells of row <paramref name="blockIndex"/> that the next row continues (bit i = cell i); 0 when none.</summary>
     public ulong CellsMergedBelow(int blockIndex)
@@ -69,11 +74,12 @@ public sealed class DocBinaryBlockIndex
     /// <param name="lists">The document's list tables; <see cref="DocBinaryListDefinitions.Empty"/> when it has none.</param>
     /// <param name="noteReferenceCps">The CP of every note reference (body order), so each one's block is recorded.</param>
     /// <param name="sectionStartCps">The start CP of every section (<see cref="DocBinarySectionTable.ReadStartCps"/>), so each one's block is recorded.</param>
+    /// <param name="sectionLayouts">Each section's page layout (<see cref="DocBinarySectionTable.ReadLayouts"/>), kept in the index.</param>
     public static DocBinaryBlockIndex Build(DocBinaryPieceTable pieces, DocBinaryParagraphHtmlRenderer renderer, DocBinaryStyleSheet styles,
                                             DocBinaryListDefinitions lists, IReadOnlyList<int> noteReferenceCps, IReadOnlyList<int> sectionStartCps,
-                                            int mainTextCharacterCount, long sourceLength, long sourceLastWriteTicksUtc,
+                                            IReadOnlyList<WordDocumentSection> sectionLayouts, int mainTextCharacterCount, long sourceLength, long sourceLastWriteTicksUtc,
                                             IProgress<WordDocumentIndexProgress>? progress = null, CancellationToken cancellation = default)
-        => new DocBinaryBlockIndexBuilder(pieces, renderer, styles, lists, noteReferenceCps, sectionStartCps, mainTextCharacterCount,
+        => new DocBinaryBlockIndexBuilder(pieces, renderer, styles, lists, noteReferenceCps, sectionStartCps, sectionLayouts, mainTextCharacterCount,
                                           sourceLength, sourceLastWriteTicksUtc, progress, cancellation).Complete();
 
     /// <summary>
@@ -81,7 +87,7 @@ public sealed class DocBinaryBlockIndex
     /// block once it finished: <paramref name="endCp"/> is where those blocks end. Notes and sections past it get no block yet.
     /// </summary>
     internal static DocBinaryBlockIndex FromScan(DocBinaryBlockScanner scanner, List<int> anchorBlocks, List<byte[]> anchorStates, int endCp,
-                                                 IReadOnlyList<int> noteReferenceCps, IReadOnlyList<int> sectionStartCps,
+                                                 IReadOnlyList<int> noteReferenceCps, IReadOnlyList<int> sectionStartCps, IReadOnlyList<WordDocumentSection> sectionLayouts,
                                                  long sourceLength, long sourceLastWriteTicksUtc, bool isComplete)
     {
         List<int> starts = scanner.BlockStartCps;
@@ -110,6 +116,7 @@ public sealed class DocBinaryBlockIndex
         {
             MergedRowBlocks = scanner.MergedRowBlocks.ToArray(),
             MergedRowCells = scanner.MergedRowCells.ToArray(),
+            SectionLayouts = sectionLayouts.ToArray(),
         };
     }
 
@@ -172,6 +179,8 @@ public sealed class DocBinaryBlockIndex
         IndexBinaryArrays.WriteDeltaVarints(writer, MergedRowBlocks);
         foreach (ulong cells in MergedRowCells) writer.Write(cells);
         Section($"rows merged down ({MergedRowBlocks.Length})");
+        IndexBinaryArrays.WriteVarints(writer, SectionLayouts.SelectMany(SectionLayoutFields).ToArray());
+        Section($"section layouts ({SectionLayouts.Length})");
         writer.Flush();
     }
 
@@ -202,11 +211,37 @@ public sealed class DocBinaryBlockIndex
         if (mergedRowBlocks.Any(block => (uint)block >= (uint)blockCount)) throw new InvalidDataException(".doc index: merged rows do not match the blocks.");
         var mergedRowCells = new ulong[mergedRowBlocks.Length];
         for (int i = 0; i < mergedRowCells.Length; i++) mergedRowCells[i] = reader.ReadUInt64();
+        int[] layoutFields = IndexBinaryArrays.ReadVarints(reader);
+        if (layoutFields.Length != sectionBlocks.Length * SectionLayoutFieldCount)
+            throw new InvalidDataException(".doc index: section layouts do not match the sections.");
+        var layouts = new WordDocumentSection[layoutFields.Length / SectionLayoutFieldCount];
+        for (int i = 0; i < layouts.Length; i++) layouts[i] = SectionLayoutOf(layoutFields, i * SectionLayoutFieldCount);
         return new DocBinaryBlockIndex(length, ticks, mainText, blockCount, anchors, groupTotals, headings, noteBlocks, sectionBlocks)
         {
             MergedRowBlocks = mergedRowBlocks,
             MergedRowCells = mergedRowCells,
+            SectionLayouts = layouts,
         };
+    }
+
+    // A section layout as small non-negative varints: each length + 1 (-1 = not known becomes 0), then the flags and the start.
+    private const int SectionLayoutFieldCount = 12;
+
+    private static int[] SectionLayoutFields(WordDocumentSection section) =>
+    [
+        section.TextWidthTwips + 1, section.ColumnLeftTwips + 1, section.TopMarginTwips + 1, section.BottomMarginTwips + 1,
+        section.PageWidthTwips + 1, section.PageHeightTwips + 1, section.ColumnCount, section.ColumnSpacingTwips + 1,
+        section.HeaderDistanceTwips + 1, section.FooterDistanceTwips + 1, section.PageNumberStart + 1,
+        (section.HasColumnSeparator ? 1 : 0) | (section.IsRightToLeft ? 2 : 0) | (section.HasTitlePage ? 4 : 0) | (section.IsColumnBalanceOff ? 8 : 0) | ((int)section.Start << 4),
+    ];
+
+    private static WordDocumentSection SectionLayoutOf(int[] fields, int at)
+    {
+        int flags = fields[at + 11];
+        if (flags >> 4 > (int)WordDocumentSectionStart.NextColumn || fields[at + 6] < 1) throw new InvalidDataException(".doc index: a section layout is out of range.");
+        return new WordDocumentSection(0, fields[at] - 1, fields[at + 1] - 1, fields[at + 2] - 1, fields[at + 3] - 1, fields[at + 4] - 1, fields[at + 5] - 1,
+                                       fields[at + 6], fields[at + 7] - 1, (flags & 1) != 0, (WordDocumentSectionStart)(flags >> 4), (flags & 2) != 0, (flags & 4) != 0,
+                                       (flags & 8) != 0, fields[at + 8] - 1, fields[at + 9] - 1, fields[at + 10] - 1);
     }
 
     /// <summary>Saves the sidecar atomically with its record (<see cref="WordDocumentIndexCache.Save"/>); a failure leaves the old one or none - it is a cache.</summary>
