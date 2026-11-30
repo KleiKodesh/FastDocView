@@ -96,6 +96,7 @@ for (int i = 0; i < args.Length; i++)
             Word2003WindowedTest.Run(big); skipSynthetic = true; break;
         }
         case "--odt-malformed": OdtMalformedRecoveryTest.Run(); skipSynthetic = true; break;   // only the malformed .odt / .fodt checks (seconds)   // only the Flat OPC / Word 2003 XML checks (seconds)
+        case "--paged-odt": OdtPagedViewDataTest.Run(); skipSynthetic = true; break;   // only the paged view data of .odt / .fodt: sections, saved page starts, pagination attributes (seconds)
         case "--tables": WordTablesFidelityTest.Run(); skipSynthetic = true; break;   // only the table checks (seconds)
         case "--note-numbering": NoteNumberingFidelityTest.Run(); skipSynthetic = true; break;   // only the note numbering checks (seconds)
         case "--picture-crop": PictureCropFidelityTest.Run(); skipSynthetic = true; break;   // only the picture crop checks (seconds)

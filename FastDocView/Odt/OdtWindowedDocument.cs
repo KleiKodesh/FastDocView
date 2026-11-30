@@ -13,7 +13,7 @@ namespace FastDocView.Odt;
 /// <see cref="OnDemandFirstBlockCount"/> blocks and extends the index as blocks are asked for
 /// (<see cref="OdtIncrementalIndexBuilder"/>); the finished index is saved when the scan completes.
 /// </summary>
-public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IOdtFieldLookups
+public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IOdtFieldLookups, IWordDocumentWithPageAnchors
 {
     public const int OnDemandFirstBlockCount = 100;
 
@@ -932,13 +932,24 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             {
                 if (_builder is { } builder) return WordDocumentPageSetup.FromSectionStarts(builder.KnownSectionStarts);
                 OdtRandomAccessIndex index = _index!;
-                return _sections ??= WordDocumentPageSetup.FromSectionStarts(
-                    index.SectionFirstBlocks.Select((first, i) => new WordDocumentSection(first, index.SectionTextWidths[i], index.SectionColumnLefts[i] - 1,
-                        index.SectionTopMargins[i] - 1, index.SectionBottomMargins[i] - 1)));
+                return _sections ??= WordDocumentPageSetup.FromSectionStarts(index.SectionStarts);
             }
         }
     }
     private IReadOnlyList<WordDocumentSection>? _sections;
+
+    /// <summary>The page starts LibreOffice saved (text:soft-page-break, see OdtBodyBlockScanner.PageAnchors); the known ones while scanning.</summary>
+    public IReadOnlyList<WordDocumentPageAnchor> PageAnchors
+    {
+        get
+        {
+            lock (_readLock)
+            {
+                if (_builder is { } builder) return builder.KnownPageAnchors;
+                return _index!.PageAnchors;
+            }
+        }
+    }
 
     public (int footnotes, int endnotes) NoteCounts
     {

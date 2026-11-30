@@ -47,6 +47,7 @@ public static class WordDocumentHtmlStylesheet
             .word-document .note-reference { font-size: 0.7em; line-height: 0; color: var(--fdv-link, #06c); cursor: pointer; padding: 0 1px; }
             .word-document .note-mark { vertical-align: super; font-size: 0.7em; line-height: 0; color: var(--fdv-link, #06c); margin-inline-end: 0.25em; }
             .word-document .page-break { display: block; border-top: 1px dashed var(--fdv-rule, #bbb); margin: 6pt 0; }
+            .word-document [data-page-break-before]:not(table)::before { content: ""; display: block; border-top: 1px dashed var(--fdv-rule, #bbb); margin: 0 0 6pt; }
             .word-document .field-page-placeholder { color: var(--fdv-muted-strong, #888); border: 1px dotted var(--fdv-rule, #bbb); border-radius: 2px; padding: 0 0.15em; font-size: 0.9em; user-select: none; }
             .word-document .form-checkbox { font-family: 'Segoe UI Symbol', sans-serif; }
             .word-document math.field-equation { font-family: inherit; }

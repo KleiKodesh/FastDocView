@@ -176,7 +176,7 @@ public sealed partial class OdtBlockHtmlRenderer
     private void RenderBlock(XElement block, StringBuilder html, bool isTopLevel)
     {
         if (block.Name == TextNs + "p" || block.Name == TextNs + "h") RenderParagraph(block, html, isTopLevel);
-        else if (block.Name == TableNs + "table") RenderTable(block, html);
+        else if (block.Name == TableNs + "table") RenderTable(block, html, isTopLevel);
         else if (block.Name == TextNs + "list") RenderNestedList(block, html, 0);
         else if (block.Name.Namespace == DrawNs) RenderDrawingBlock(block, html);
         else if (block.Name == TextNs + "section" || block.Name == TextNs + "index-body")
@@ -238,9 +238,16 @@ public sealed partial class OdtBlockHtmlRenderer
             // list indentation: list-level positions are not read; one step of 0.25in per level plus the label
             css += "margin-inline-start:" + ((formatting.LeftIndentTwips + 360 * (_listLevel + 1)) / 20.0).ToString("0.#", CultureInfo.InvariantCulture) + "pt;";
         }
-        if (style.IsPageBreakBefore && isTopLevel && _textBoxDepth == 0) html.Append("<span class=\"page-break\"></span>");
+        OdtStyleCascade.OdtBlockPagination? pagination = isTopLevel && _textBoxDepth == 0 ? _styles.PaginationOf("paragraph", styleName) : null;
+        string? paginationAttributes = pagination is { } blockPagination ? OpenPagination(html, blockPagination, "paragraph", styleName) : null;
+        string? attributes = (formatting.ParagraphAttributes, paginationAttributes) switch
+        {
+            (null, var paged) => paged,
+            (var own, null) => own,
+            (var own, var paged) => own + " " + paged,
+        };
         WordHtmlText.AppendOpenTag(html, tag, css, _textBoxDepth > 0 ? "text-box-paragraph" : tag == "div" ? "word-paragraph-block" : null, formatting.IsRightToLeft,
-                                   formatting.ParagraphAttributes);
+                                   attributes);
         bool outerIsRightToLeft = _isParagraphRightToLeft;
         int outerDropCap = _dropCapRemaining;
         WordParagraphFormatting? outerDropCapFormat = _dropCapFormat;
@@ -271,6 +278,37 @@ public sealed partial class OdtBlockHtmlRenderer
         _isParagraphRightToLeft = outerIsRightToLeft;
         (_paragraphTextOffsets, _paragraphTextIsComplex) = outerScript;
         html.Append("</").Append(tag).Append('>');
+        if (pagination is { } after) ClosePagination(html, after);
+    }
+
+    /// <summary>
+    /// The paged view's data for a top-level paragraph or table (docs/paged-view/PAGINATION-CONTRACT.md): a column break before
+    /// it as a span.column-break ahead of the element (written here), and the element's attributes, returned: data-keep-next
+    /// (fo:keep-with-next), data-keep-lines (a paragraph's fo:keep-together; a table's style:may-break-between-rows false),
+    /// data-widow-control="0" (paragraphs: fo:widows and fo:orphans both at most 1) and data-page-break-before (fo:break-before
+    /// page) - not on a block whose style names a master page: its section starts the page already (one break, not two).
+    /// </summary>
+    private string? OpenPagination(StringBuilder html, OdtStyleCascade.OdtBlockPagination pagination, string family, string? styleName)
+    {
+        if (pagination.BreakBefore == OdtStyleCascade.OdtBreak.Column) html.Append("<span class=\"column-break\"></span>");
+        var attributes = new StringBuilder();
+        void Add(string attribute) => (attributes.Length > 0 ? attributes.Append(' ') : attributes).Append(attribute);
+        if (pagination.BreakBefore == OdtStyleCascade.OdtBreak.Page && _styles.MasterPageNameOf(family, styleName) is null) Add("data-page-break-before");
+        if (pagination.IsKeepWithNext) Add("data-keep-next");
+        if (pagination.IsKeepTogether) Add("data-keep-lines");
+        if (pagination.IsWidowControlOff) Add("data-widow-control=\"0\"");
+        return attributes.Length > 0 ? attributes.ToString() : null;
+    }
+
+    /// <summary>
+    /// A break after the block (fo:break-after page / column): the next block starts a page or column, so the marker follows the
+    /// element inside this block's HTML - a span.page-break or span.column-break after its closing tag, which the paginator breaks
+    /// before as it does for one inside the text (the flow view draws span.page-break as its dashed rule).
+    /// </summary>
+    private static void ClosePagination(StringBuilder html, OdtStyleCascade.OdtBlockPagination pagination)
+    {
+        if (pagination.BreakAfter == OdtStyleCascade.OdtBreak.Page) html.Append("<span class=\"page-break\"></span>");
+        else if (pagination.BreakAfter == OdtStyleCascade.OdtBreak.Column) html.Append("<span class=\"column-break\"></span>");
     }
 
     private int _dropCapRemaining;                       // characters of the paragraph drop cap still to wrap (-1 = the first word)
@@ -926,10 +964,12 @@ public sealed partial class OdtBlockHtmlRenderer
 
     // ── tables ────────────────────────────────────────────────────────────────────────
 
-    private void RenderTable(XElement table, StringBuilder html)
+    private void RenderTable(XElement table, StringBuilder html, bool isTopLevel)
     {
-        (string tableCss, bool? isRightToLeft) = _styles.TableCss((string?)table.Attribute(TableNs + "style-name"));
-        WordHtmlText.AppendOpenTag(html, "table", tableCss, null, isRightToLeft);
+        string? tableStyleName = (string?)table.Attribute(TableNs + "style-name");
+        (string tableCss, bool? isRightToLeft) = _styles.TableCss(tableStyleName);
+        OdtStyleCascade.OdtBlockPagination? pagination = isTopLevel && _textBoxDepth == 0 ? _styles.PaginationOf("table", tableStyleName) : null;
+        WordHtmlText.AppendOpenTag(html, "table", tableCss, null, isRightToLeft, pagination is { } tablePagination ? OpenPagination(html, tablePagination, "table", tableStyleName) : null);
         var widths = new List<string?>();
         CollectColumns(table, widths);
         if (widths.Any(w => w is not null))
@@ -938,10 +978,16 @@ public sealed partial class OdtBlockHtmlRenderer
             foreach (string? width in widths) html.Append(width is null ? "<col>" : "<col style=\"width:" + width + "\">");
             html.Append("</colgroup>");
         }
-        foreach (XElement row in Rows(table))
+        foreach ((XElement row, bool isHeaderRow) in Rows(table, isHeader: false))
         {
-            int rowHeight = _styles.RowHeightTwips((string?)row.Attribute(TableNs + "style-name"));
+            string? rowStyleName = (string?)row.Attribute(TableNs + "style-name");
+            int rowHeight = _styles.RowHeightTwips(rowStyleName);
+            int rowOpen = html.Length;
             WordTableRowHeight.AppendRowOpen(html, rowHeight);
+            // the paged view's row data: a row that may not split (fo:keep-together always) and the rows of table:table-header-rows
+            // (ODF 1.3 part 3 9.1.7: repeated on every page the table runs onto)
+            string rowAttributes = (_styles.IsRowKeptTogether(rowStyleName) ? " data-cant-split" : "") + (isHeaderRow ? " data-header-row" : "");
+            if (rowAttributes.Length > 0) html.Insert(rowOpen + 3, rowAttributes);
             foreach (XElement cell in row.Elements())
             {
                 if (cell.Name != TableNs + "table-cell") continue;          // table:covered-table-cell: part of a span
@@ -962,6 +1008,7 @@ public sealed partial class OdtBlockHtmlRenderer
             html.Append("</tr>");
         }
         html.Append("</table>");
+        if (pagination is { } after) ClosePagination(html, after);
     }
 
     /// <summary>table:table-column (number-columns-repeated), also inside column groups / header columns.</summary>
@@ -979,14 +1026,14 @@ public sealed partial class OdtBlockHtmlRenderer
         }
     }
 
-    /// <summary>table:table-row, also inside header rows / row groups / table:table-rows.</summary>
-    private static IEnumerable<XElement> Rows(XElement container)
+    /// <summary>table:table-row, also inside header rows / row groups / table:table-rows; whether it is a header row.</summary>
+    private static IEnumerable<(XElement row, bool isHeader)> Rows(XElement container, bool isHeader)
     {
         foreach (XElement child in container.Elements())
         {
-            if (child.Name == TableNs + "table-row") yield return child;
+            if (child.Name == TableNs + "table-row") yield return (child, isHeader);
             else if (child.Name.LocalName is "table-rows" or "table-row-group" or "table-header-rows")
-                foreach (XElement row in Rows(child)) yield return row;
+                foreach ((XElement row, bool isHeaderRow) in Rows(child, isHeader || child.Name.LocalName == "table-header-rows")) yield return (row, isHeaderRow);
         }
     }
 }

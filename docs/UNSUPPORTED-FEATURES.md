@@ -56,6 +56,7 @@ ignored-by-design set is printed with reasons); `--corpus ../test-data` checks t
 | Multiple columns | docx, doc, rtf, odt | The whole text width is one column; multicol pager belongs to the paged view | planned (paged view) |
 | Page-number fields (PAGE, PAGEREF, NUMPAGES, SECTION, SECTIONPAGES) | docx, doc, rtf | `#` placeholder until there are pages | planned (paged view) |
 | Mirrored margins, right-to-left gutter on the right | docx, doc, rtf, odt | Width only; no page sides | planned (paged view) |
+| Paged view data, ODF gaps: a header / footer taller than its fo:min-height (the body top uses the minimum); unequal column widths (style:column style:rel-width: count and gap only); style:page-number without a master page; blank pages of even / odd page starts and LibreOffice's TREAT_SINGLE_COLUMN_BREAK_AS_PAGE_BREAK in the saved page numbers; only one of fo:widows / fo:orphans off (the attribute has one switch: both stay on) | odt/fodt | The contract carries one value per field / switch; saved page numbers are hints | deferred |
 | Page borders, page background, watermarks | all | Page-bound | planned (paged view) |
 
 ## Notes

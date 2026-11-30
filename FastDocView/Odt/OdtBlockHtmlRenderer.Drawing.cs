@@ -460,7 +460,7 @@ public sealed partial class OdtBlockHtmlRenderer
     {
         if (child.Name == TextNs + "p" || child.Name == TextNs + "h") RenderParagraph(child, html, isTopLevel: false);
         else if (child.Name == TextNs + "list") RenderBoxList(child, html, null, 0, new int[OdtListStyle.MaxLevels]);
-        else if (child.Name == TableNs + "table") RenderTable(child, html);
+        else if (child.Name == TableNs + "table") RenderTable(child, html, isTopLevel: false);
         else if (child.Name == TextNs + "section") foreach (XElement inner in child.Elements()) RenderBoxBlock(inner, html);
     }
 

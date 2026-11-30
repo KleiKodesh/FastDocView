@@ -47,6 +47,8 @@ public sealed class OdtStyleCascade
         "fo:text-align", "style:writing-mode", "fo:margin", "fo:margin-left", "fo:margin-right", "fo:margin-top", "fo:margin-bottom",
         "fo:text-indent", "fo:line-height", "style:line-height-at-least", "fo:background-color", "fo:border", "fo:border-top",
         "fo:border-bottom", "fo:border-left", "fo:border-right", "fo:padding", "fo:break-before", "style:tab-stop-distance",
+        // pagination (PaginationOf): read for the paged view's attributes
+        "fo:break-after", "fo:keep-with-next", "fo:keep-together", "fo:widows", "fo:orphans",
     ];
 
     /// <summary>Attributes of table, column and cell properties the table renderer maps.</summary>
@@ -56,6 +58,8 @@ public sealed class OdtStyleCascade
         "style:column-width", "style:rel-column-width", "fo:border", "fo:border-top", "fo:border-bottom", "fo:border-left", "fo:border-right",
         "fo:padding", "fo:padding-top", "fo:padding-bottom", "fo:padding-left", "fo:padding-right", "style:vertical-align", "style:row-height", "style:min-row-height",
         "loext:writing-mode",
+        // pagination (PaginationOf / IsRowKeptTogether): tables' breaks and keeps, rows that may not split
+        "fo:break-before", "fo:break-after", "fo:keep-with-next", "style:may-break-between-rows", "fo:keep-together", "style:keep-together",
     ];
 
     /// <summary>Attributes of style:graphic-properties (frames: pictures, text boxes) the frame renderer maps.</summary>
@@ -101,8 +105,8 @@ public sealed class OdtStyleCascade
 
     private static bool IsDateTimeDataStyle(XName name) => name == DataStyle + "date-style" || name == DataStyle + "time-style";
 
-    /// <summary>A resolved paragraph style: formatting, page break before, the list style it names.</summary>
-    public sealed record OdtParagraphStyle(WordParagraphFormatting Formatting, bool IsPageBreakBefore, string? ListStyleName);
+    /// <summary>A resolved paragraph style: formatting and the list style it names.</summary>
+    public sealed record OdtParagraphStyle(WordParagraphFormatting Formatting, string? ListStyleName);
 
     /// <summary>text:notes-configuration of one note class (footnote / endnote).</summary>
     public sealed class OdtNotesConfiguration
@@ -124,6 +128,8 @@ public sealed class OdtStyleCascade
     {
         _sections.Add(section);
         _resolvedParagraphs.Clear();
+        _paginations.Clear();
+        _sectionLayouts.Clear();
         _resolvedSpans.Clear();
         foreach (XElement element in section.Elements())
         {
@@ -230,7 +236,8 @@ public sealed class OdtStyleCascade
     private static XElement StyleForRendering(XElement element)
     {
         var style = new XElement(element.Name, element.Attribute(Style + "name"), element.Attribute(Style + "family"),
-                                 element.Attribute(Style + "parent-style-name"), element.Attribute(Style + "list-style-name"));
+                                 element.Attribute(Style + "parent-style-name"), element.Attribute(Style + "list-style-name"),
+                                 element.Attribute(Style + "master-page-name"));
         foreach (XElement properties in element.Elements())
         {
             HashSet<string>? handled = properties.Name.LocalName switch
@@ -268,6 +275,7 @@ public sealed class OdtStyleCascade
         _cutStyleKeys[(family, name)] = _cutStyleCount++;
         _styles.Remove((family, name));
         _resolvedParagraphs.Clear();
+        _paginations.Clear();
         _resolvedSpans.Clear();
     }
 
@@ -343,7 +351,7 @@ public sealed class OdtStyleCascade
         foreach (XElement style in chain) ApplyTextProperties(formatting.RunFormatting, style.Element(Style + "text-properties"), formatting.IsRightToLeft);
         formatting.RunFormatting.IsRightToLeft = formatting.IsRightToLeft;
         formatting.StyleKey = styleName;
-        var resolved = new OdtParagraphStyle(formatting, raw.IsPageBreakBefore, listStyleName);
+        var resolved = new OdtParagraphStyle(formatting, listStyleName);
         _resolvedParagraphs[key] = resolved;
         return resolved;
     }
@@ -434,6 +442,158 @@ public sealed class OdtStyleCascade
     }
     private readonly Dictionary<(string family, string name), string?> _masterPageNames = new();
 
+    /// <summary>A forced break before or after a paragraph or table (fo:break-before / fo:break-after).</summary>
+    public enum OdtBreak : byte { None, Column, Page }
+
+    /// <summary>
+    /// What a paragraph or table style says about pagination, through its parents (and the default style): one break item
+    /// (before or after - LibreOffice keeps both in one SvxFormatBreakItem, RES_BREAK: txtprmap.cxx:388-389 map fo:break-before
+    /// and fo:break-after to the one BreakType property, sw xmlitemm.cxx:58-60 for tables, so the last one set wins), keep with
+    /// next, keep together (a paragraph's lines; a table: style:may-break-between-rows false), widow control off (paragraphs) and
+    /// the page number a master page restarts at (style:page-number; -1 = auto).
+    /// </summary>
+    public readonly record struct OdtBlockPagination(OdtBreak BreakBefore, OdtBreak BreakAfter, bool IsKeepWithNext, bool IsKeepTogether, bool IsWidowControlOff, int PageNumber);
+
+    private readonly Dictionary<(string family, string name), OdtBlockPagination> _paginations = new();
+
+    /// <summary>
+    /// The pagination of a "paragraph" or "table" style (null = the default style alone). Values as LibreOffice reads them:
+    /// fo:break-before / -after auto / column / page, even-page and odd-page as page (xmloff breakhdl.cxx:31-39, 49-72, 118-141;
+    /// sw xmlithlp.cxx:297-305 and xmlimpit.cxx:659-690 for tables); fo:keep-with-next always (paragraphs: XMLNamedBoolPropertyHdl
+    /// always / auto, txtprhdl.cxx:1430-1433; tables: always / true, xmlimpit.cxx:692-708); a paragraph's fo:keep-together always
+    /// (ParaSplit false: prhdlfac.cxx:377-381); a table's style:may-break-between-rows false / always (RES_LAYOUT_SPLIT false,
+    /// xmlitemm.cxx:99, xmlimpit.cxx:857-873); fo:widows / fo:orphans numbers (txtprmap.cxx:337-341), 0 where no style sets them
+    /// (Writer's pool default, sw init.cxx:368-369); style:page-number a number or auto (XMLNumberWithAutoForVoidPropHdl,
+    /// xmlbahdl.cxx:927-942; a number, 0 included, restarts the count: atrfrm.cxx:831-840).
+    /// </summary>
+    public OdtBlockPagination PaginationOf(string family, string? styleName)
+    {
+        (string, string) key = (family, styleName ?? "");
+        if (_paginations.TryGetValue(key, out OdtBlockPagination cached)) return cached;
+        bool isTable = family == "table";
+        OdtBreak before = OdtBreak.None, after = OdtBreak.None;
+        bool keepWithNext = false, keepTogether = false;
+        int widows = 0, orphans = 0, pageNumber = -1;
+        foreach (XElement style in Chain(family, styleName))
+        {
+            if (style.Element(Style + (isTable ? "table-properties" : "paragraph-properties")) is not { } properties) continue;
+            if (BreakOf((string?)properties.Attribute(Fo + "break-before")) is { } breakBefore) { before = breakBefore; after = OdtBreak.None; }
+            if (BreakOf((string?)properties.Attribute(Fo + "break-after")) is { } breakAfter) { after = breakAfter; before = OdtBreak.None; }
+            switch ((string?)properties.Attribute(Fo + "keep-with-next"))
+            {
+                case "always": keepWithNext = true; break;
+                case "true" when isTable: keepWithNext = true; break;
+                case "auto": keepWithNext = false; break;
+                case "false" when isTable: keepWithNext = false; break;
+            }
+            if (isTable)
+            {
+                switch ((string?)properties.Attribute(Style + "may-break-between-rows"))
+                {
+                    case "false" or "always": keepTogether = true; break;
+                    case "true" or "auto": keepTogether = false; break;
+                }
+            }
+            else
+            {
+                switch ((string?)properties.Attribute(Fo + "keep-together"))
+                {
+                    case "always": keepTogether = true; break;
+                    case "auto": keepTogether = false; break;
+                }
+                if (int.TryParse((string?)properties.Attribute(Fo + "widows"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedWidows) && parsedWidows >= 0) widows = parsedWidows;
+                if (int.TryParse((string?)properties.Attribute(Fo + "orphans"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedOrphans) && parsedOrphans >= 0) orphans = parsedOrphans;
+            }
+            switch ((string?)properties.Attribute(Style + "page-number"))
+            {
+                case "auto": pageNumber = -1; break;
+                case { } number when int.TryParse(number, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedNumber) && parsedNumber >= 0: pageNumber = parsedNumber; break;
+            }
+        }
+        // widow control is off when neither rule asks for 2 lines or more: Writer applies orphans only above 1 (widorp.cxx:342-344)
+        // and a widows value of 1 leaves one line alone; with one of the two still on, the CSS default (2 / 2) stays - the
+        // attribute carries a single switch
+        var pagination = new OdtBlockPagination(before, after, keepWithNext, keepTogether, !isTable && widows <= 1 && orphans <= 1, pageNumber);
+        _paginations[key] = pagination;
+        return pagination;
+    }
+
+    private static OdtBreak? BreakOf(string? value) => value switch
+    {
+        "auto" => OdtBreak.None,
+        "column" => OdtBreak.Column,
+        "page" or "even-page" or "odd-page" => OdtBreak.Page,
+        _ => null,
+    };
+
+    /// <summary>
+    /// A table row that may not split across pages: style:table-row-properties fo:keep-together (or style:keep-together) always /
+    /// false - LibreOffice's RES_ROW_SPLIT false (sw xmlitemm.cxx:184-185, xmlimpit.cxx:857-873; ODF 1.3 part 3 20.200).
+    /// </summary>
+    public bool IsRowKeptTogether(string? rowStyleName)
+    {
+        bool keep = false;
+        foreach (XElement style in Chain("table-row", rowStyleName, includeDefault: false))
+            if (style.Element(Style + "table-row-properties") is { } properties)
+                switch ((string?)properties.Attribute(Fo + "keep-together") ?? (string?)properties.Attribute(Style + "keep-together"))
+                {
+                    case "always" or "false": keep = true; break;
+                    case "auto" or "true": keep = false; break;
+                }
+        return keep;
+    }
+
+    /// <summary>
+    /// A text:section's own layout (style:section-properties of its "section" style, ODF 1.3 part 3 17.11, as LibreOffice's
+    /// section map reads it, txtprmap.cxx:998-1018): style:columns, text:dont-balance-text-columns, style:writing-mode and the
+    /// fo:margin-left / -right indents. Null when the style is not known or has no section properties.
+    /// </summary>
+    public OdtSectionLayout? SectionLayoutOf(string? sectionStyleName)
+    {
+        if (sectionStyleName is null) return null;
+        if (_sectionLayouts.TryGetValue(sectionStyleName, out OdtSectionLayout? cached)) return cached;
+        OdtSectionLayout? layout = null;
+        foreach (XElement style in Chain("section", sectionStyleName, includeDefault: false))
+        {
+            if (style.Element(Style + "section-properties") is not { } properties) continue;
+            layout ??= new OdtSectionLayout();
+            if (properties.Element(Style + "columns") is { } columns)
+            {
+                layout.ColumnCount = int.TryParse((string?)columns.Attribute(Fo + "column-count"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int count) && count is > 0 and <= short.MaxValue ? count : 1;
+                int gap = Twips(columns.Attribute(Fo + "column-gap")) is >= 0 and var value ? value : -1;
+                XElement[] columnElements = columns.Elements(Style + "column").Take(2).ToArray();
+                int firstEnd = columnElements.Length > 0 ? Math.Max(0, Twips(columnElements[0].Attribute(Fo + "end-indent")) ?? 0) : -1;
+                int secondStart = columnElements.Length > 1 ? Math.Max(0, Twips(columnElements[1].Attribute(Fo + "start-indent")) ?? 0) : -1;
+                layout.ColumnSpacing = OdtPageSetup.ColumnGap(gap, firstEnd, secondStart);
+                layout.HasColumnSeparator = columns.Element(Style + "column-sep") is { } separator && (string?)separator.Attribute(Style + "style") != "none";
+            }
+            switch ((string?)properties.Attribute(Text + "dont-balance-text-columns"))
+            {
+                case "true": layout.IsColumnBalanceOff = true; break;
+                case "false": layout.IsColumnBalanceOff = false; break;
+            }
+            switch ((string?)properties.Attribute(Style + "writing-mode"))
+            {
+                case "rl-tb" or "rl": layout.IsRightToLeft = true; break;
+                case "lr-tb" or "lr": layout.IsRightToLeft = false; break;
+                case "page": layout.IsRightToLeft = null; break;          // XML_TYPE_TEXT_WRITING_MODE_WITH_DEFAULT: the page's
+            }
+            layout.MarginLeft = Twips(properties.Attribute(Fo + "margin-left")) ?? layout.MarginLeft;
+            layout.MarginRight = Twips(properties.Attribute(Fo + "margin-right")) ?? layout.MarginRight;
+        }
+        _sectionLayouts[sectionStyleName] = layout;
+        return layout;
+    }
+    private readonly Dictionary<string, OdtSectionLayout?> _sectionLayouts = new(StringComparer.Ordinal);
+
+    /// <summary>A text:section's own layout (see <see cref="SectionLayoutOf"/>); null direction = the enclosing one.</summary>
+    public sealed class OdtSectionLayout
+    {
+        public int ColumnCount = 1, ColumnSpacing = -1, MarginLeft, MarginRight;
+        public bool HasColumnSeparator, IsColumnBalanceOff;
+        public bool? IsRightToLeft;
+    }
+
     /// <summary>default-style → root parent … → the style itself.</summary>
     private List<XElement> Chain(string family, string? name, bool includeDefault = true)
     {
@@ -461,7 +621,6 @@ public sealed class OdtStyleCascade
         public int LineHeight; public bool IsLineHeightAuto = true; public bool IsLineHeightExact;
         public string? Background;
         public string? BorderTop, BorderBottom, BorderLeft, BorderRight;
-        public bool IsPageBreakBefore;
         public int DropCapLines, DropCapLength, DropCapDistance;
         public WordTabStop[]? TabStops;       // style:tab-stops: a style's own list replaces the inherited one (one SvxTabStopItem)
         public int? TabStopDistance;          // style:tab-stop-distance (usually on the default style)
@@ -530,7 +689,6 @@ public sealed class OdtStyleCascade
         raw.BorderBottom = BorderCss(properties.Attribute(Fo + "border-bottom")) ?? raw.BorderBottom;
         raw.BorderLeft = BorderCss(properties.Attribute(Fo + "border-left")) ?? raw.BorderLeft;
         raw.BorderRight = BorderCss(properties.Attribute(Fo + "border-right")) ?? raw.BorderRight;
-        if ((string?)properties.Attribute(Fo + "break-before") is { } breakBefore) raw.IsPageBreakBefore = breakBefore == "page";
         if (Twips(properties.Attribute(Style + "tab-stop-distance")) is > 0 and var distance) raw.TabStopDistance = distance;
         if (properties.Element(Style + "tab-stops") is { } tabStops) raw.TabStops = ReadTabStops(tabStops);
         // style:drop-cap (ODF 1.3 17.9), read as LibreOffice xmloff txtdropi.cxx ProcessAttrs: style:lines below 2 = no drop cap,
