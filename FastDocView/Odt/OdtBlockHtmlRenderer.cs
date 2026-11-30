@@ -63,7 +63,7 @@ public sealed partial class OdtBlockHtmlRenderer
     public OdtBlockHtmlRenderer(OdtStyleCascade styles) => _styles = styles;
 
     /// <summary>settings.xml TabsRelativeToIndent (<see cref="OdtPackage.ReadTabsRelativeToIndent"/>): stops count from the start indent.</summary>
-    public bool AreTabStopsRelativeToIndent { get; init; } = true;
+    public bool AreTabStopsRelativeToIndent { get; set; } = true;
 
     /// <summary>Computes the fields LibreOffice recomputes when it prints (<see cref="OdtFieldComputer"/>); null: every field shows its saved text.</summary>
     internal OdtFieldComputer? Fields { get; set; }

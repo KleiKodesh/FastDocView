@@ -1377,6 +1377,47 @@ matcher's one sentinel character. .odt chart text joins its block's entry (`Resu
 - Harness: `DocumentTextTest` (in `--search` and the default run), one file per format: for words of the returned
   text, the whole-document Search / SearchNotes count equals the count in the text.
 
+### Search / text-only open: parts read on first use (2026-11-30)
+
+The app's no-index folder search opens every file, runs `Search` then `SearchNotes` and renders one hit block for a
+snippet; a CI run over test-data (5,316 files) put ~78% of that time in the OPEN. Measured first (Stopwatch around the
+open's steps, `SearchOpenTest`, 292-file sample; local, noisy): .docx = zip directory for the decide ~35 ms, parts
+~140 ms (settings + theme, styles, relationship maps, font table), in-memory index ~90 ms (of ~300 ms for 60 files);
+.odt = styles for the index ~13%, index pass ~40%, the rendering style cascade ~18%, meta.xml + settings.xml ~5%,
+connected shapes ~8%. The index pass, the style cascades, settings / theme / compatibility and the part names stay at
+open: the index, the search scanners (fields, drawing text through the theme) and the notes search (rendered note
+HTML) read them.
+
+Read on first use instead of at open - the same values, so nothing is skipped on a claim that search does not need it:
+- **.docx** (`DocxDocumentParts.Deferred`): the nine relationship maps (main / footnote / endnote: hyperlinks, images,
+  related parts) and the embedded fonts (fontTable.xml + its .rels), read in one pass on the first lookup - a rendered
+  link, picture, drawing, embedded font, or a search reaching a drawing (`FeedDrawing` -> `ReadRelatedPart`). The maps
+  handed out at open are proxies (`DeferredMap`), so the renderer keeps its references. Word 2003 XML's on-demand ids
+  wrap them as before. `Stylesheet` is built on first use. The index pass reads none of these (grep: only
+  `DocxWindowedDocument` and the renderer do).
+- **.odt / .fodt**: meta.xml / office:meta (fields, `ReadProperties`, the renderer's generator) and settings.xml's
+  tab-stop setting (`OdtDocumentSettings`), read before the first render, search (computed fields read meta) or
+  `ReadProperties`; the connected-shape table of a complete index, recorded before the first render or before the
+  index is handed out / saved (`Index` getter; `CompleteIndexLocked` still records it at once); `Stylesheet`. Search
+  does not route connectors (no rendering), so a search-only open never records them.
+- .doc / RTF / txt / MHTML: unchanged (.doc search goes through the renderer, styles, list definitions and fields - all of
+  it needed). `DocBinaryTextDecoder.DecodeDoubleByte` no longer takes a lock per character: the code-page tables map is
+  copy-on-write (a table is published only once built), read without a lock.
+
+Rules that keep the values identical: every deferred read runs under the document's read lock (the package stream is
+shared; picture lookups run outside it, so the parts take the document's lock too), restores the stream position and
+releases the file handle after; a file changed since the open is never read - `WordDocumentSourceChangedException`, the
+host reopens (before, an in-memory document kept what it read at open). A stream that cannot be read again (a host's
+`OpenFromStream` in-memory open disposes it) is read at open as before; only `WordDocumentFileStream` reopens.
+
+Check: `--search-open <list|folder>` opens each file twice - everything read at open (`LoadsEverythingAtOpen`, test hook)
+vs lazily with the search first - and compares search batches (hit blocks, counts, next block, end) for 8 queries x match
+case (Hebrew plain + pointed, two words, English, absent, one letter), the notes search, GetText / GetNotes /
+GetTextWithNotes, then rendered blocks (start, middle, end), notes, stylesheet, properties: 292-file sample, 0
+differences. CI (`search-open-bench.yml`, input `base`): the same over the whole test-data folder, the base commit vs this
+one hashed per file (`--search-open-dump`, public API only, so the older library runs it), and open-only / open + search
+ms per format alternated (`--search-open-time`).
+
 ## Bookmarks and in-document links in every format (branch work/bookmarks-all, 2026-10-29)
 
 `IWordWindowedDocument.FindBookmark(name)` returns the block a bookmark marks; links render as

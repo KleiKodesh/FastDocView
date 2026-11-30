@@ -65,6 +65,9 @@ for (int i = 0; i < args.Length; i++)
         case "--notes-streaming": notesStreamingBlocks = int.Parse(args[++i]); break;  // e.g. 20000 → 1000 footnotes, ~113 MB footnotes.xml
         case "--deflate-mb": deflateMegabytes = int.Parse(args[++i]); break;
         case "--skip-synthetic": skipSynthetic = true; break;
+        case "--search-open": SearchOpenTest.Compare(SearchOpenTest.FilesOf(args[++i])); return TestReport.FailureCount == 0 ? 0 : 1;   // <list|folder>: eager vs lazy open, search first - identical observations
+        case "--search-open-dump": SearchOpenTest.Dump(SearchOpenTest.FilesOf(args[i + 1]), args[i + 2]); return 0;   // <list|folder> <out>: observations hashed per file (before / after across versions)
+        case "--search-open-time": SearchOpenTest.Time(SearchOpenTest.FilesOf(args[++i])); return 0;   // <list|folder>: open-only / open + search ms per format
         case "--search": searchOnly = true; while (i + 1 < args.Length && !args[i + 1].StartsWith("--")) searchPaths.Add(args[++i]); break;   // in-document search checks (+ timings on the given files)
         case "--index-cache": WordDocumentIndexCacheTest.Run(); skipSynthetic = true; break;   // sidecar cache LRU: eviction, caps, stale / orphan cleanup, concurrency (seconds)
         case "--connector-route": OdtConnectorRouteTest.Run(); OdtConnectedShapesTest.Run(); skipSynthetic = true; break;   // only the connector routing checks (seconds)

@@ -44,7 +44,9 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
 
     public string FilePath { get; }
     public bool IsRightToLeft { get; }
-    public string Stylesheet { get; }
+    /// <summary>Built on first use (embedded font faces + document defaults): a search or text-only pass never asks for it.</summary>
+    public string Stylesheet => _stylesheet ??= _parts.EmbeddedFonts.StylesheetRules() + WordDocumentHtmlStylesheet.Build(_styles.ResolveParagraphStyle(null).RunFormatting, IsRightToLeft);
+    private string? _stylesheet;
     public WordIndexDecision Decision { get; }
 
     /// <summary>The finished index. Throws while an on-demand open is still scanning (see <see cref="CompleteIndex"/>).</summary>
@@ -173,6 +175,7 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
         {
             (DocxRandomAccessIndex index, DocxRandomAccessIndexBuilder.InMemoryParts inflated) =
                 DocxRandomAccessIndexBuilder.BuildInMemory(package, parts, sourceLength, sourceLastWriteTicksUtc, progress, cancellation);
+            if (package is not WordDocumentFileStream) parts.LoadDeferredNow();   // a file stream reopens for a later read; any other stream is read now
             package.Dispose();
             return new DocxWindowedDocument(displayPath, index, null, DocxBlockXmlReader.OverBody(inflated.Body, index, parts),
                                             DocxNoteXmlReader.OverBytes(inflated.Footnotes, index.FootnotesPart, inflated.Endnotes, index.EndnotesPart),
@@ -211,6 +214,7 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
         _sidecarPathToSave = sidecarPathToSave;
         _blockReader = blockReader;
         _parts = parts;
+        parts.ReadLock = _readLock;                     // the deferred parts read the shared package stream under the document's lock
         _noteReader = noteReader;
         _styles = parts.Styles;
         RecordNewNoteReferences();
@@ -224,7 +228,7 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
         Decision = decision;
         IsRightToLeft = _styles.IsDocumentRightToLeft;
         if (_renderer.FieldContext is { } fieldContext) fieldContext.IsRightToLeftText = IsRightToLeft;
-        Stylesheet = parts.EmbeddedFonts.StylesheetRules() + WordDocumentHtmlStylesheet.Build(_styles.ResolveParagraphStyle(null).RunFormatting, IsRightToLeft);
+        if (WordWindowedDocumentOpener.LoadsEverythingAtOpen) { parts.LoadDeferredNow(); _ = Stylesheet; }
     }
 
     /// <summary>Counts the note references found since the last call into the number lookup and the per-kind counts.</summary>

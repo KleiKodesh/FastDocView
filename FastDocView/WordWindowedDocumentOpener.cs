@@ -21,6 +21,9 @@ public static class WordWindowedDocumentOpener
     // self-contained static documents.
     public static readonly string[] SupportedExtensions = [".docx", ".docm", ".dotx", ".dotm", ".doc", ".dot", ".odt", ".ott", ".fodt", ".mht", ".mhtml", ".txt", ".rtf", ".xml"];
 
+    /// <summary>Test hook: read at open what is otherwise read on first use (the reference the lazy open is compared with, --search-open).</summary>
+    internal static bool LoadsEverythingAtOpen { get; set; }
+
     public enum WordFileFormat { Docx, DocBinary, WebArchive, RichText, OpenDocument, FlatOpenDocument, Unknown, PlainText, FlatXmlPackage, Word2003Xml }
 
     public static WordFileFormat DetectFormat(string filePath)

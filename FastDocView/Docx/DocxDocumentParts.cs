@@ -57,6 +57,63 @@ public sealed class DocxDocumentParts
     public IReadOnlyDictionary<string, string> FootnoteHyperlinkTargets { get; }
     public IReadOnlyDictionary<string, string> EndnoteHyperlinkTargets { get; }
 
+    /// <summary>
+    /// The relationship maps of the main and note parts and the embedded fonts, read on first use (a rendered link, picture,
+    /// drawing or font; a search reaching a drawing) instead of at open - the index pass reads none of them, and a
+    /// search-only open of a file without drawings never does. Same values as at open: read in one pass under
+    /// <see cref="ReadLock"/> (the document's read lock: the package stream is shared), and a file changed since the open
+    /// is not read (<see cref="WordDocumentSourceChangedException"/>, the host reopens).
+    /// </summary>
+    private sealed class DeferredParts
+    {
+        public IReadOnlyDictionary<string, string> HyperlinkTargets = null!, FootnoteHyperlinkTargets = null!, EndnoteHyperlinkTargets = null!;
+        public IReadOnlyDictionary<string, string> ImageParts = null!, FootnoteImageParts = null!, EndnoteImageParts = null!;
+        public IReadOnlyDictionary<string, (string Type, string PartName)> RelatedParts = null!, FootnoteRelatedParts = null!, EndnoteRelatedParts = null!;
+        public DocxEmbeddedFonts EmbeddedFonts = DocxEmbeddedFonts.None;
+    }
+
+    private volatile DeferredParts? _deferred;
+    private readonly object _ownReadLock = new();
+
+    /// <summary>The lock the package stream is read under (the document sets its read lock); the parts' own until then.</summary>
+    internal object? ReadLock { get; set; }
+
+    private DeferredParts Deferred
+    {
+        get
+        {
+            if (_deferred is { } loaded) return loaded;
+            lock (ReadLock ?? _ownReadLock)
+            {
+                if (_deferred is { } raced) return raced;
+                if (_package is WordDocumentFileStream file && file.HasSourceChanged) throw new WordDocumentSourceChangedException(file.WatchedPath);
+                long position = _package.Position;
+                try { return _deferred = LoadDeferred(); }
+                finally
+                {
+                    _package.Position = position;
+                    (_package as WordDocumentFileStream)?.Release();     // no handle kept (a read inside a window reopens it)
+                }
+            }
+        }
+    }
+
+    /// <summary>Reads the deferred parts now - before a package stream that cannot be read again is disposed.</summary>
+    internal void LoadDeferredNow() => _ = Deferred;
+
+    /// <summary>A relationship map handed out at open whose content is read on first lookup.</summary>
+    private sealed class DeferredMap<TValue>(Func<IReadOnlyDictionary<string, TValue>> load) : IReadOnlyDictionary<string, TValue>
+    {
+        public bool TryGetValue(string key, out TValue value) => load().TryGetValue(key, out value!);
+        public TValue this[string key] => load()[key];
+        public bool ContainsKey(string key) => load().ContainsKey(key);
+        public IEnumerable<string> Keys => load().Keys;
+        public IEnumerable<TValue> Values => load().Values;
+        public int Count => load().Count;
+        public IEnumerator<KeyValuePair<string, TValue>> GetEnumerator() => load().GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     private static Dictionary<string, string> LoadHyperlinkTargets(ZipArchive zip, string relationshipsPartName)
     {
         var targets = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -137,7 +194,7 @@ public sealed class DocxDocumentParts
     }
 
     /// <summary>The fonts embedded in the package (fontTable.xml's w:embed* parts): names and part names, read at open.</summary>
-    public DocxEmbeddedFonts EmbeddedFonts { get; }
+    public DocxEmbeddedFonts EmbeddedFonts => Deferred.EmbeddedFonts;
 
     /// <summary>settings.xml w:compat options the renderer follows.</summary>
     public DocxCompatibilitySettings Compatibility { get; }
@@ -167,19 +224,33 @@ public sealed class DocxDocumentParts
         Styles = StylesPartSlices(zip, PartNames.Styles) is { } slices
             ? new DocxStyleCascade(slices, Theme) { Compatibility = Compatibility }
             : new DocxStyleCascade(LoadStyles(zip, PartNames.Styles), Theme) { Compatibility = Compatibility };
-        HyperlinkTargets = LoadHyperlinkTargets(zip, DocxPackagePartNames.RelationshipsPartName(PartNames.Document));
-        FootnoteHyperlinkTargets = PartNames.Footnotes is { } footnotes ? LoadHyperlinkTargets(zip, DocxPackagePartNames.RelationshipsPartName(footnotes)) : new Dictionary<string, string>();
-        EndnoteHyperlinkTargets = PartNames.Endnotes is { } endnotes ? LoadHyperlinkTargets(zip, DocxPackagePartNames.RelationshipsPartName(endnotes)) : new Dictionary<string, string>();
-        ImageParts = LoadImageParts(zip, PartNames.Document);
-        FootnoteImageParts = LoadImageParts(zip, PartNames.Footnotes);
-        EndnoteImageParts = LoadImageParts(zip, PartNames.Endnotes);
-        RelatedParts = LoadRelatedParts(zip, PartNames.Document);
-        FootnoteRelatedParts = LoadRelatedParts(zip, PartNames.Footnotes);
-        EndnoteRelatedParts = LoadRelatedParts(zip, PartNames.Endnotes);
-        EmbeddedFonts = RelatedParts.Values.FirstOrDefault(p => p.Type.EndsWith("/fontTable", StringComparison.OrdinalIgnoreCase)).PartName is { } fontTable
+        HyperlinkTargets = new DeferredMap<string>(() => Deferred.HyperlinkTargets);
+        FootnoteHyperlinkTargets = new DeferredMap<string>(() => Deferred.FootnoteHyperlinkTargets);
+        EndnoteHyperlinkTargets = new DeferredMap<string>(() => Deferred.EndnoteHyperlinkTargets);
+        ImageParts = new DeferredMap<string>(() => Deferred.ImageParts);
+        FootnoteImageParts = new DeferredMap<string>(() => Deferred.FootnoteImageParts);
+        EndnoteImageParts = new DeferredMap<string>(() => Deferred.EndnoteImageParts);
+        RelatedParts = new DeferredMap<(string Type, string PartName)>(() => Deferred.RelatedParts);
+        FootnoteRelatedParts = new DeferredMap<(string Type, string PartName)>(() => Deferred.FootnoteRelatedParts);
+        EndnoteRelatedParts = new DeferredMap<(string Type, string PartName)>(() => Deferred.EndnoteRelatedParts);
+    }
+
+    private DeferredParts LoadDeferred()
+    {
+        using var zip = new ZipArchive(_package, ZipArchiveMode.Read, leaveOpen: true);
+        IReadOnlyDictionary<string, string> hyperlinkTargets = LoadHyperlinkTargets(zip, DocxPackagePartNames.RelationshipsPartName(PartNames.Document));
+        IReadOnlyDictionary<string, string> footnoteHyperlinkTargets = PartNames.Footnotes is { } footnotes ? LoadHyperlinkTargets(zip, DocxPackagePartNames.RelationshipsPartName(footnotes)) : new Dictionary<string, string>();
+        IReadOnlyDictionary<string, string> endnoteHyperlinkTargets = PartNames.Endnotes is { } endnotes ? LoadHyperlinkTargets(zip, DocxPackagePartNames.RelationshipsPartName(endnotes)) : new Dictionary<string, string>();
+        IReadOnlyDictionary<string, string> imageParts = LoadImageParts(zip, PartNames.Document);
+        IReadOnlyDictionary<string, string> footnoteImageParts = LoadImageParts(zip, PartNames.Footnotes);
+        IReadOnlyDictionary<string, string> endnoteImageParts = LoadImageParts(zip, PartNames.Endnotes);
+        IReadOnlyDictionary<string, (string Type, string PartName)> relatedParts = LoadRelatedParts(zip, PartNames.Document);
+        IReadOnlyDictionary<string, (string Type, string PartName)> footnoteRelatedParts = LoadRelatedParts(zip, PartNames.Footnotes);
+        IReadOnlyDictionary<string, (string Type, string PartName)> endnoteRelatedParts = LoadRelatedParts(zip, PartNames.Endnotes);
+        DocxEmbeddedFonts embeddedFonts = relatedParts.Values.FirstOrDefault(p => p.Type.EndsWith("/fontTable", StringComparison.OrdinalIgnoreCase)).PartName is { } fontTable
             ? DocxEmbeddedFonts.Read(LoadPart(zip, fontTable), LoadRelatedParts(zip, fontTable).Where(r => r.Value.Type.EndsWith("/font", StringComparison.OrdinalIgnoreCase)).ToDictionary(r => r.Key, r => r.Value.PartName))
             : DocxEmbeddedFonts.None;
-        if (package is IDocxOnDemandRelationships onDemand)
+        if (_package is IDocxOnDemandRelationships onDemand)
         {
             // the ids the relationship parts leave out (Word 2003 XML body hyperlinks and pictures) resolve when looked up
             bool Link(string id, out string target) => (target = onDemand.HyperlinkTarget(id)!) is not null;
@@ -195,10 +266,17 @@ public sealed class DocxDocumentParts
                 => new DocxRelationshipMapWithFallback<string>((Dictionary<string, string>)listed, Image);
             IReadOnlyDictionary<string, (string Type, string PartName)> Related(IReadOnlyDictionary<string, (string Type, string PartName)> listed)
                 => new DocxRelationshipMapWithFallback<(string Type, string PartName)>((Dictionary<string, (string Type, string PartName)>)listed, ImageRelated);
-            HyperlinkTargets = Links(HyperlinkTargets); FootnoteHyperlinkTargets = Links(FootnoteHyperlinkTargets); EndnoteHyperlinkTargets = Links(EndnoteHyperlinkTargets);
-            ImageParts = Images(ImageParts); FootnoteImageParts = Images(FootnoteImageParts); EndnoteImageParts = Images(EndnoteImageParts);
-            RelatedParts = Related(RelatedParts); FootnoteRelatedParts = Related(FootnoteRelatedParts); EndnoteRelatedParts = Related(EndnoteRelatedParts);
+            hyperlinkTargets = Links(hyperlinkTargets); footnoteHyperlinkTargets = Links(footnoteHyperlinkTargets); endnoteHyperlinkTargets = Links(endnoteHyperlinkTargets);
+            imageParts = Images(imageParts); footnoteImageParts = Images(footnoteImageParts); endnoteImageParts = Images(endnoteImageParts);
+            relatedParts = Related(relatedParts); footnoteRelatedParts = Related(footnoteRelatedParts); endnoteRelatedParts = Related(endnoteRelatedParts);
         }
+        return new DeferredParts
+        {
+            HyperlinkTargets = hyperlinkTargets, FootnoteHyperlinkTargets = footnoteHyperlinkTargets, EndnoteHyperlinkTargets = endnoteHyperlinkTargets,
+            ImageParts = imageParts, FootnoteImageParts = footnoteImageParts, EndnoteImageParts = endnoteImageParts,
+            RelatedParts = relatedParts, FootnoteRelatedParts = footnoteRelatedParts, EndnoteRelatedParts = endnoteRelatedParts,
+            EmbeddedFonts = embeddedFonts,
+        };
     }
 
     private DocxNumberingDefinitions LoadNumbering()

@@ -1,0 +1,70 @@
+name: Search open (lazy parts) - equality and speed
+# The open of a search / text-only pass, before vs after, in ONE run on one runner:
+#   1. this commit: everything read at open vs on first use, search first (--search-open): 0 differences;
+#   2. the base commit vs this commit: every file's search batches, notes search, GetText / GetNotes / GetTextWithNotes,
+#      rendered blocks / notes, stylesheet and properties hashed (--search-open-dump): identical;
+#   3. open-only and open + search ms per format, base and this commit alternated twice (--search-open-time).
+# The base build gets this commit's SearchOpenTest.cs (public API only) and its three harness modes.
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Commit to compare with (before)
+        required: true
+      corpus:
+        description: Folder of files (relative to the repo)
+        default: test-data
+
+jobs:
+  bench:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build (this commit)
+        shell: bash
+        run: dotnet build FastDocView.Tests -c Release -nologo -v q
+      - name: Build (base)
+        shell: bash
+        run: |
+          git worktree add -q "$RUNNER_TEMP/base-src" "${{ inputs.base }}"
+          git -C "$RUNNER_TEMP/base-src" submodule update --init --recursive -q
+          cp FastDocView.Tests/SearchOpenTest.cs "$RUNNER_TEMP/base-src/FastDocView.Tests/SearchOpenTest.cs"
+          python - "$RUNNER_TEMP/base-src/FastDocView.Tests/Program.cs" <<'PY'
+          import sys
+          path = sys.argv[1]
+          text = open(path, encoding='utf-8').read()
+          modes = [line for line in open('FastDocView.Tests/Program.cs', encoding='utf-8') if '"--search-open' in line]
+          marker = '        case "--search":'
+          assert marker in text
+          text = text.replace(marker, ''.join(modes) + marker, 1)
+          open(path, 'w', encoding='utf-8').write(text)
+          PY
+          dotnet build "$RUNNER_TEMP/base-src/FastDocView.Tests" -c Release -nologo -v q
+      - name: Equality - eager vs lazy (this commit)
+        shell: bash
+        run: |
+          cd "$GITHUB_WORKSPACE/FastDocView.Tests/bin/Release/net10.0"
+          ./FastDocView.Tests.exe --search-open "$GITHUB_WORKSPACE/${{ inputs.corpus }}"
+      - name: Equality - base vs this commit (hashed observations)
+        shell: bash
+        run: |
+          (cd "$RUNNER_TEMP/base-src/FastDocView.Tests/bin/Release/net10.0" && ./FastDocView.Tests.exe --search-open-dump "$GITHUB_WORKSPACE/${{ inputs.corpus }}" "$RUNNER_TEMP/base.txt")
+          (cd "$GITHUB_WORKSPACE/FastDocView.Tests/bin/Release/net10.0" && ./FastDocView.Tests.exe --search-open-dump "$GITHUB_WORKSPACE/${{ inputs.corpus }}" "$RUNNER_TEMP/head.txt")
+          wc -l "$RUNNER_TEMP/base.txt" "$RUNNER_TEMP/head.txt"
+          if diff "$RUNNER_TEMP/base.txt" "$RUNNER_TEMP/head.txt" > "$RUNNER_TEMP/diff.txt"; then echo "IDENTICAL: every file"; else echo "DIFFERENT:"; head -50 "$RUNNER_TEMP/diff.txt"; exit 1; fi
+      - name: Speed - base and this commit alternated
+        shell: bash
+        run: |
+          for round in 1 2; do
+            echo "=== base ${{ inputs.base }} (round $round) ==="
+            (cd "$RUNNER_TEMP/base-src/FastDocView.Tests/bin/Release/net10.0" && ./FastDocView.Tests.exe --search-open-time "$GITHUB_WORKSPACE/${{ inputs.corpus }}")
+            echo "=== this commit $(git rev-parse --short HEAD) (round $round) ==="
+            (cd "$GITHUB_WORKSPACE/FastDocView.Tests/bin/Release/net10.0" && ./FastDocView.Tests.exe --search-open-time "$GITHUB_WORKSPACE/${{ inputs.corpus }}")
+          done

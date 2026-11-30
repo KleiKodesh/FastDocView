@@ -30,7 +30,12 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
     private int _footnoteCount, _endnoteCount, _noteReferencesCounted;
     private WordDocumentFileStream? _releasableFile;   // set by Open(path): released after every window
     private bool _isReadingFromFile;                    // false when content.xml was inflated in memory (small package)
-    private readonly OdtDocumentMeta _meta;              // the document information fields show (meta.xml / office:meta)
+    // The document information fields show (meta.xml / office:meta) and the tab-stop setting (settings.xml): read on first
+    // use (a render, a search, ReadProperties), not at open - a search-only pass over a folder rarely needs either. Same
+    // values as an eager read: a file that changed since the open is not read (the host reopens).
+    private OdtDocumentSettings _documentSettings;
+    private OdtDocumentMeta _meta => DocumentSettingsLocked().Meta;
+    private OdtConnectedShapesState _connectedShapes;
 
     public string FilePath { get; }
 
@@ -66,11 +71,24 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
 
     public bool HasSourceChanged => _releasableFile?.HasSourceChanged ?? false;
     public bool IsRightToLeft { get; }
-    public string Stylesheet { get; }
+    public string Stylesheet => _stylesheet ??= WordDocumentHtmlStylesheet.Build(_styles.DefaultParagraph.Formatting.RunFormatting, IsRightToLeft);
+    private string? _stylesheet;
     public WordIndexDecision Decision { get; }
 
     /// <summary>The finished index. Throws while an on-demand open is still scanning (see <see cref="CompleteIndex"/>).</summary>
-    public OdtRandomAccessIndex Index => _index ?? throw new InvalidOperationException("The index is still being built on demand; call CompleteIndex() first.");
+    public OdtRandomAccessIndex Index
+    {
+        get
+        {
+            OdtRandomAccessIndex index = _index ?? throw new InvalidOperationException("The index is still being built on demand; call CompleteIndex() first.");
+            lock (_readLock)                                    // a saved index holds the connected shapes
+            {
+                try { EnsureConnectedShapes(); }
+                finally { _releasableFile?.Release(); }
+            }
+            return index;
+        }
+    }
 
     /// <summary>Uncompressed body size: content.xml (package) or the whole file (flat).</summary>
     public static long TextBytes(Stream file, bool isFlat) => isFlat ? file.Length : OdtPackage.LocateContentEntry(file).UncompressedSize;
@@ -138,11 +156,11 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         {
             var content = new MemoryStream();
             OdtRandomAccessIndex index = OdtRandomAccessIndexBuilder.BuildFromPackage(file, indexingStyles, sourceLength, sourceLastWriteTicksUtc, progress, long.MaxValue, content, cancellation);
-            OdtDocumentMeta meta = OdtPackage.ReadMeta(file, isFlat: false);
-            bool tabsFromIndent = OdtPackage.ReadTabsRelativeToIndent(file, isFlat: false);
+            // a file stream reopens the file on a later read; any other stream is read now, before it is disposed
+            OdtDocumentSettings settings = file is WordDocumentFileStream ? OdtDocumentSettings.Later(file, isFlat: false) : OdtDocumentSettings.Now(file, isFlat: false);
             file.Dispose();
             return new OdtWindowedDocument(displayPath, index, null, OdtBlockXmlReader.OverBytes(content.ToArray(), index),
-                                           RenderingStyles(index.RootOpenTag, index.StyleSections), decision, sidecarPathToSave: null, meta, tabsFromIndent);
+                                           RenderingStyles(index.RootOpenTag, index.StyleSections), decision, sidecarPathToSave: null, settings);
         }
 
         OdtRandomAccessIndex built = OdtRandomAccessIndexBuilder.BuildFromPackage(file, indexingStyles, sourceLength, sourceLastWriteTicksUtc, progress,
@@ -160,8 +178,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
 
     private static OdtWindowedDocument OverIndex(string displayPath, Stream file, OdtRandomAccessIndex index, WordIndexDecision decision)
         => new(displayPath, index, null, index.IsFlat ? OdtBlockXmlReader.OverFlatFile(file, index) : OdtBlockXmlReader.OverPackage(file, index),
-               RenderingStyles(index.RootOpenTag, index.StyleSections), decision, sidecarPathToSave: null, OdtPackage.ReadMeta(file, index.IsFlat),
-               OdtPackage.ReadTabsRelativeToIndent(file, index.IsFlat));
+               RenderingStyles(index.RootOpenTag, index.StyleSections), decision, sidecarPathToSave: null, OdtDocumentSettings.Later(file, index.IsFlat));
 
     /// <summary>
     /// Returns once the first blocks are known; the rest of the index is scanned as blocks are asked
@@ -183,8 +200,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             return whole;
         }
         var document = new OdtWindowedDocument(displayPath, null, builder, OdtBlockXmlReader.OverIncrementalBuild(file, builder),
-                                               builder.StylesForRendering(), decision, sidecarPathToSave,
-                                               OdtPackage.ReadMeta(file, isFlat), OdtPackage.ReadTabsRelativeToIndent(file, isFlat));
+                                               builder.StylesForRendering(), decision, sidecarPathToSave, OdtDocumentSettings.Later(file, isFlat));
         if (builder.IsEveryBlockKnown) document.CompleteIndexLocked();   // a short body: done already
         return document;
     }
@@ -198,8 +214,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
     }
 
     private OdtWindowedDocument(string filePath, OdtRandomAccessIndex? index, OdtIncrementalIndexBuilder? builder, OdtBlockXmlReader reader,
-                                OdtStyleCascade styles, WordIndexDecision decision, string? sidecarPathToSave, OdtDocumentMeta meta,
-                                bool areTabStopsRelativeToIndent)
+                                OdtStyleCascade styles, WordIndexDecision decision, string? sidecarPathToSave, OdtDocumentSettings documentSettings)
     {
         FilePath = filePath;
         _index = index;
@@ -208,14 +223,71 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         _sidecarPathToSave = sidecarPathToSave;
         _reader = reader;
         _styles = styles;
-        _meta = meta;
-        _renderer = new OdtBlockHtmlRenderer(styles) { Generator = meta.Generator, AreTabStopsRelativeToIndent = areTabStopsRelativeToIndent };
+        _documentSettings = documentSettings;
+        _renderer = new OdtBlockHtmlRenderer(styles);
         _renderer.Fields = new OdtFieldComputer(this);
         Decision = decision;
         CountNewNoteReferences();
         IsRightToLeft = styles.IsDocumentRightToLeft;
-        Stylesheet = WordDocumentHtmlStylesheet.Build(styles.DefaultParagraph.Formatting.RunFormatting, IsRightToLeft);
-        if (index is not null) RecordConnectedShapes(index);
+        if (index is not null) _connectedShapes = OdtConnectedShapesState.ToRecord;
+        if (WordWindowedDocumentOpener.LoadsEverythingAtOpen)
+        {
+            DocumentSettingsLocked();
+            EnsureConnectedShapes();
+            _ = Stylesheet;
+        }
+    }
+
+    /// <summary>
+    /// The document settings, read once (call under the read lock) and handed to the renderer (generator, tab stops) before
+    /// anything renders or computes a field. A file that changed since the open is not read: the host reopens.
+    /// </summary>
+    private OdtDocumentSettings DocumentSettingsLocked()
+    {
+        if (!_documentSettings.IsRead)
+        {
+            if (_releasableFile is not null && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
+            _documentSettings = _documentSettings.Read();
+        }
+        if (!_isRendererSet)
+        {
+            _renderer.Generator = _documentSettings.Meta.Generator;
+            _renderer.AreTabStopsRelativeToIndent = _documentSettings.AreTabStopsRelativeToIndent;
+            _isRendererSet = true;
+        }
+        return _documentSettings;
+    }
+    private bool _isRendererSet;
+
+    private enum OdtConnectedShapesState { None, ToRecord, Recorded }
+
+    /// <summary>The connected-shape table of a complete index, recorded before the first render (or save) instead of at open. Call under the read lock.</summary>
+    private void EnsureConnectedShapes()
+    {
+        if (_connectedShapes != OdtConnectedShapesState.ToRecord || _index is not { } index) return;
+        DocumentSettingsLocked();
+        RecordConnectedShapes(index);
+        _connectedShapes = OdtConnectedShapesState.Recorded;
+    }
+
+    /// <summary>What an open reads from the document beside its body (meta.xml, settings.xml), read now or on first use.</summary>
+    private readonly struct OdtDocumentSettings
+    {
+        private readonly Stream? _file;
+        private readonly bool _isFlat;
+        public bool IsRead { get; }
+        public OdtDocumentMeta Meta { get; }
+        public bool AreTabStopsRelativeToIndent { get; }
+
+        private OdtDocumentSettings(Stream? file, bool isFlat, bool isRead, OdtDocumentMeta meta, bool areTabStopsRelativeToIndent)
+        { _file = file; _isFlat = isFlat; IsRead = isRead; Meta = meta; AreTabStopsRelativeToIndent = areTabStopsRelativeToIndent; }
+
+        public static OdtDocumentSettings Now(Stream file, bool isFlat)
+            => new(null, isFlat, true, OdtPackage.ReadMeta(file, isFlat), OdtPackage.ReadTabsRelativeToIndent(file, isFlat));
+
+        public static OdtDocumentSettings Later(Stream file, bool isFlat) => new(file, isFlat, false, OdtDocumentMeta.Empty, true);
+
+        public OdtDocumentSettings Read() => IsRead ? this : Now(_file!, _isFlat);
     }
 
     /// <summary>
@@ -511,7 +583,9 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         _blocks = _reader.SwitchToIndex(index);
         _builder = null;
         _knownNoteReferences.Clear(); _knownNoteReferences.TrimExcess(); _knownNoteReferencesSnapshot = null;   // the index answers from now on
+        DocumentSettingsLocked();
         RecordConnectedShapes(index);
+        _connectedShapes = OdtConnectedShapesState.Recorded;
         _noteReferences = null;
         CountNewNoteReferences();
         if (_sidecarPathToSave is not null)
@@ -570,6 +644,8 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
 
     private List<WordDocumentBlockHtml> RenderBlocksLocked(int firstBlockIndex, int count)
     {
+        DocumentSettingsLocked();
+        EnsureConnectedShapes();
         var result = new List<WordDocumentBlockHtml>(Math.Max(0, count));
         foreach ((int blockIndex, XElement element) in _reader.ReadBlocks(firstBlockIndex, count))
         {
@@ -627,6 +703,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             try
             {
                 _searchFieldsBlock = -1;               // computed values may have changed (the index grew)
+                DocumentSettingsLocked();
                 int wantedEnd = (int)Math.Min(int.MaxValue, (long)fromBlock + Math.Max(1, maxBlocksToScan));
                 if (_builder is { } builder)
                 {
@@ -813,7 +890,14 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
     IReadOnlyList<OdtNoteReference> IOdtFieldLookups.NotesIn(int blockIndex) => _blocks.NoteReferencesInBlocks(blockIndex, blockIndex).ToArray();
     /// <inheritdoc/>
     /// <remarks>meta.xml (a package) or the office:meta before a .fodt's body, already read at open: no file access.</remarks>
-    public WordDocumentProperties ReadProperties() => _meta.Document;
+    public WordDocumentProperties ReadProperties()
+    {
+        lock (_readLock)
+        {
+            try { return _meta.Document; }
+            finally { _releasableFile?.Release(); }
+        }
+    }
 
     OdtDocumentMeta IOdtFieldLookups.Meta => _meta;
     OdtStyleCascade IOdtFieldLookups.Styles => _styles;
