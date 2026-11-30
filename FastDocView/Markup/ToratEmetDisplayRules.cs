@@ -24,7 +24,7 @@ namespace FastDocView.Markup;
 /// Torah page of toratemetfreeware.com/online: labels 18 px (22 with nik=1), "~" 28 (35), "^" with bs5=24 31 (39), w_tanchuma bs1=25 + nik=1 label 40,
 /// "#" 52, w_ts_shimoni nik=1 "@" 45, "~" 35. The "^" default (no page without bs5) is not known: 24, the value every such book sets. Drawn as px / 16 em (the page's 16 px body).</item>
 /// <item>"#MIXn=a,b,p" (program docs): the text MIXn in a style is a colour, (100-p)% of colour a and p% of colour b, colour 0 the background
-/// (white), 1 the main text (black), 32 the link colour (Config.txt LinkColor 0,50,255); 2-31 (the user's commentary colours) are not known and
+/// (white), 1 the main text (black), 2-11 the commentary colours (PaletteColor), 32 the link colour (Config.txt LinkColor 0,50,255); 12-31 are not known and
 /// such a declaration is dropped. Site evidence: 0,1,50 = RGB(127,127,127) (Rashi), 0,0,0 = white and 1,1,1 = black (w_ts_shimoni).</item>
 /// </list>
 /// Not applied (the original program's index pane / UI, or no visible meaning found): ip / ix / is (contents entry prefix, suffix, size), cp / cs,
@@ -61,6 +61,8 @@ public sealed class ToratEmetDisplayRules
     /// </summary>
     public string LateBrackets { get; }
     public bool HasReplacements => true;
+    /// <summary>A rule writes a tag (a TO or a new link prefix / suffix with "&lt;"): such a tag may be closed on a later line (MarkupBlockScanner keeps it open there).</summary>
+    public bool WritesTags => _passes.Any(pass => pass.Any(pair => pair.To.IndexOf('<') >= 0)) || _link.NewPrefix.IndexOf('<') >= 0 || _link.NewSuffix.IndexOf('<') >= 0;
 
     private ToratEmetDisplayRules((string, string)[][] passes, string[] before, string[] after, int[] sizes, bool[] centered, string ruleBrackets,
                                   (string, string, string, string) link, int nikud, Dictionary<int, string> mix, string labelBefore, string labelAfter, bool isMixedView)
@@ -224,6 +226,18 @@ public sealed class ToratEmetDisplayRules
     {
         0 => (255, 255, 255),       // the background
         1 => (0, 0, 0),             // the main text colour
+        // 2-11: the program's commentary colours (perush 1, 2, ...), as its export draws them (exported pages: 2 in Ahavat Chesed's
+        // footnotes = 51,119,204 and 0,2,20 = 214,227,244; 3 via 0,3,15 = 235,220,252; 4-7 in Chok LeYisrael's titles)
+        2 => (51, 119, 204),
+        3 => (126, 26, 238),
+        4 => (27, 141, 92),
+        5 => (192, 106, 12),
+        6 => (180, 100, 180),
+        7 => (206, 99, 34),
+        8 => (117, 72, 176),
+        9 => (117, 72, 52),
+        10 => (76, 65, 107),
+        11 => (20, 171, 96),
         32 => (0, 50, 255),         // the link colour (Config.txt LinkColor)
         _ => null,
     };
@@ -252,11 +266,13 @@ public sealed class ToratEmetDisplayRules
         return "";
     }
 
-    /// <summary>The properties of book / rule markup that are drawn: colours, size, weight, style, decoration, and the box of a framed label.</summary>
+    /// <summary>The properties of book / rule markup that are drawn: colours, font, size, weight, style, decoration, and boxes (frames, indents, alignment).</summary>
     private static readonly HashSet<string> CssProperties = new(StringComparer.Ordinal)
     {
-        "color", "background-color", "font-size", "font-weight", "font-style", "text-decoration",
+        "color", "background-color", "font-size", "font-weight", "font-style", "text-decoration", "font-family", "vertical-align",
         "padding", "padding-left", "padding-right", "padding-top", "padding-bottom", "border", "border-style", "border-width", "border-color",
+        "border-left", "border-right", "border-top", "border-bottom", "border-radius",
+        "margin", "margin-left", "margin-right", "margin-top", "margin-bottom", "width", "text-align", "line-height", "float", "direction",
     };
 
     /// <summary>A style attribute of the book's markup (or of a rule's output) as drawn: see <see cref="Css(string, Dictionary{int, string})"/>.</summary>
@@ -299,7 +315,7 @@ public sealed class ToratEmetDisplayRules
                 size = BodyPixels(px);
                 continue;
             }
-            else if ((name.StartsWith("padding", StringComparison.Ordinal) || name == "border-width")
+            else if ((name.StartsWith("padding", StringComparison.Ordinal) || name.StartsWith("margin", StringComparison.Ordinal) || name == "border-width" || name == "width")
                      && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double plain))
                 value = plain.ToString("0.##", CultureInfo.InvariantCulture) + "px";
             css.Append(name).Append(':').Append(value).Append(';');

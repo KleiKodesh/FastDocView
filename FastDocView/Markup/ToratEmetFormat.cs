@@ -102,7 +102,11 @@ public static class ToratEmetFormat
     };
 
     /// <summary>Inline tags that are drawn, with only their checked style (<see cref="ToratEmetDisplayRules.Css(string)"/>: colour, size ...); everything else is dropped.</summary>
-    internal static readonly HashSet<string> FormattingTags = new(StringComparer.Ordinal) { "b", "i", "u", "big", "small", "sup", "sub", "br", "span" };
+    internal static readonly HashSet<string> FormattingTags = new(StringComparer.Ordinal)
+        { "b", "i", "u", "big", "small", "sup", "sub", "br", "span", "strong", "em", "s", "strike", "nobr", "p", "blockquote", "center", "div" };
+
+    /// <summary>Block tags that may span lines: reopened on each line with data-c / data-m (<see cref="Stylesheet"/>).</summary>
+    private static readonly HashSet<string> SpanningBlockTags = new(StringComparer.Ordinal) { "blockquote", "center", "div" };
 
     /// <summary>Heading level of a line mark (dollar 1, hash 2, at and caret 3, tilde 4), -1 for the exclamation mark (text, mark hidden), 0 for any other character.</summary>
     public static int LevelOfMark(int mark) => mark switch
@@ -300,6 +304,10 @@ public static class ToratEmetFormat
     public const string Stylesheet =
         "\n@property --te-body { syntax: '<length>'; inherits: true; initial-value: 16px; }"   // a registered length: "1em" below computes to px once, so book sizes (ToratEmetDisplayRules.BodyPixels) never compound
         + "\n.word-document { --te-body: 1em; }"
+        // a block (blockquote, center, div box) that spans lines is reopened on each line: data-c = continued from the line before (no top
+        // edge), data-m = goes on in the next line (no bottom edge), so the lines draw as one block, as on the program's single page
+        + "\n.word-document [data-c] { margin-top: 0 !important; padding-top: 0 !important; border-top-width: 0 !important; border-top-left-radius: 0 !important; border-top-right-radius: 0 !important; }"
+        + "\n.word-document [data-m] { margin-bottom: 0 !important; padding-bottom: 0 !important; border-bottom-width: 0 !important; border-bottom-left-radius: 0 !important; border-bottom-right-radius: 0 !important; }"
         + "\n.word-document .te-meta { white-space: normal; margin: 0 0 .3em; color: var(--fdv-muted, #666); font-size: .8em; }"
         + "\n.word-document .te-meta:empty { display: none; }"
         + "\n.word-document .te-heading > h1, .word-document .te-heading > h2, .word-document .te-heading > h3, .word-document .te-heading > h4 { margin: .4em 0 .2em; border: 0; padding: 0; font-weight: 700; }"   // the shared stylesheet resets headings to inherit: bold and the size steps are set here, scoped to Torat Emet headings
@@ -495,6 +503,7 @@ public static class ToratEmetFormat
         string text = openTags + content;
         var html = new StringBuilder(text.Length + 16);
         var open = new List<string>();
+        var openAt = new List<int>();          // where each open tag's attributes go (data-m is added there at the end)
         int i = 0;
         while (i < text.Length)
         {
@@ -522,24 +531,94 @@ public static class ToratEmetFormat
             (string name, _, bool isSelfClosing) = MarkupBlockScanner.ParseTag(tag);
             i = tagEnd + 1;
             if (!FormattingTags.Contains(name)) continue;           // a macro or unknown tag: dropped, its text stays
+            if (name == "p") { if (!isEnd) html.Append("<p></p>"); continue; }   // a paragraph break (an open p never spans: the next block tag would end it)
             if (isEnd)
             {
                 int at = open.LastIndexOf(name);
                 if (at < 0) continue;
                 for (int k = open.Count - 1; k >= at; k--) html.Append("</").Append(open[k]).Append('>');
                 open.RemoveRange(at, open.Count - at);
+                openAt.RemoveRange(at, openAt.Count - at);
             }
             else
             {
                 string css = name == "br" ? "" : (rules ?? ToratEmetDisplayRules.None).Css(ToratEmetDisplayRules.TagStyle(tag));
                 html.Append('<').Append(name);
+                int attributesAt = html.Length;
+                if (SpanningBlockTags.Contains(name) && i <= openTags.Length) html.Append(" data-c");   // reopened from the line before
                 if (css.Length > 0) html.Append(" style=\"").Append(css).Append('"');
                 html.Append('>');
-                if (name != "br" && !isSelfClosing) open.Add(name);
+                if (name != "br" && !isSelfClosing) { open.Add(name); openAt.Add(attributesAt); }
             }
         }
+        for (int k = open.Count - 1; k >= 0; k--)
+            if (SpanningBlockTags.Contains(open[k])) html.Insert(openAt[k], " data-m");                  // goes on in the next line
         for (int k = open.Count - 1; k >= 0; k--) html.Append("</").Append(open[k]).Append('>');
         return html.ToString();
+    }
+
+    /// <summary>
+    /// The tags left open after <see cref="RenderInline"/> draws <paramref name="openTags"/> + <paramref name="content"/>, as their original
+    /// opening tags in order (the same tag walk: comments skipped, only <see cref="FormattingTags"/> kept, an end tag closes back to its
+    /// latest match). The open stack of the next line (MarkupBlockScanner, books whose rules write tags).
+    /// </summary>
+    internal static string UnclosedTags(string openTags, string content)
+    {
+        string text = openTags + content;
+        var open = new List<(string Name, string Tag)>();
+        int i = 0;
+        while (i < text.Length)
+        {
+            int lt = text.IndexOf('<', i);
+            if (lt < 0) break;
+            i = lt;
+            char d = i + 1 < text.Length ? text[i + 1] : '\0';
+            if (d == '!' && string.CompareOrdinal(text, i, "<!--", 0, 4) == 0)
+            {
+                int close = text.IndexOf("-->", i + 4, Math.Min(text.Length - i - 4, MarkupBlockScanner.MaximumCommentBytes + 3), StringComparison.Ordinal);
+                if (close < 0 && text.Length - i - 4 > MarkupBlockScanner.MaximumCommentBytes) { i++; continue; }
+                i = close < 0 ? text.Length : close + 3;
+                continue;
+            }
+            if (d == '!' || d == '?')
+            {
+                int close = text.IndexOf('>', i + 2, Math.Min(text.Length - i - 2, MarkupBlockScanner.MaximumCommentBytes + 1));
+                if (close < 0 && text.Length - i - 2 > MarkupBlockScanner.MaximumCommentBytes) { i++; continue; }
+                i = close < 0 ? text.Length : close + 1;
+                continue;
+            }
+            bool isEnd = d == '/';
+            char first = isEnd ? (i + 2 < text.Length ? text[i + 2] : '\0') : d;
+            int tagEnd = IsTagStart(first) ? FindTagEnd(text, i) : -1;
+            if (tagEnd < 0) { i++; continue; }
+            string tag = text.Substring(i, tagEnd + 1 - i);
+            (string name, _, bool isSelfClosing) = MarkupBlockScanner.ParseTag(tag);
+            i = tagEnd + 1;
+            if (!FormattingTags.Contains(name) || name == "p") continue;
+            if (isEnd)
+            {
+                int at = open.FindLastIndex(o => o.Name == name);
+                if (at >= 0) open.RemoveRange(at, open.Count - at);
+            }
+            else if (name != "br" && !isSelfClosing) open.Add((name, tag));
+        }
+        if (open.Count == 0) return "";
+        var result = new StringBuilder();
+        foreach ((_, string tag) in open) result.Append(tag);
+        return result.ToString();
+    }
+
+    /// <summary>The opening tags of an <see cref="UnclosedTags"/> string, one by one (a tag ends at its first '&gt;' outside quotes).</summary>
+    internal static IEnumerable<string> SplitTags(string tags)
+    {
+        int i = 0;
+        while (i < tags.Length)
+        {
+            int end = tags[i] == '<' ? FindTagEnd(tags, i) : -1;
+            if (end < 0) yield break;
+            yield return tags.Substring(i, end + 1 - i);
+            i = end + 1;
+        }
     }
 
     /// <summary>A tag name starts with a letter; the collection's size macros (like 90 or 150 between angle brackets) with a digit.</summary>

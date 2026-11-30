@@ -166,7 +166,16 @@ public static class ToratEmetTest
     private static void RunTagExamples()
     {
         string html = ToratEmetFormat.RenderInline("<B>", "a</B><i>b</u></i><sup>1</sup><sub>2</sub><u>u</u><big>g</big><br><A HREF=\"javascript:x\">l</A><img src=x onerror=y>z<div onclick=\"x\">d</div>");
-        TestReport.Check(html == "<b>a</b><i>b</i><sup>1</sup><sub>2</sub><u>u</u><big>g</big><br>lzd", $"whitelist: only b i u big small sup sub br, bare, no attributes ({html})");
+        TestReport.Check(html == "<b>a</b><i>b</i><sup>1</sup><sub>2</sub><u>u</u><big>g</big><br>lz<div>d</div>",
+                         $"whitelist: formatting and block tags (div drawn), no script link, no picture, no event attributes ({html})");
+        // a box opened on one line and closed on a later one: reopened on each line, marked continued (data-c) / going on (data-m)
+        string opens = ToratEmetFormat.RenderInline("", "<div style='border:1px solid'>a");
+        string middle = ToratEmetFormat.RenderInline(ToratEmetFormat.UnclosedTags("", "<div style='border:1px solid'>a"), "b");
+        string closes = ToratEmetFormat.RenderInline("<div style='border:1px solid'>", "c</div>d");
+        TestReport.Check(opens.StartsWith("<div data-m ") && middle.StartsWith("<div data-m data-c ") && closes.StartsWith("<div data-c ") && !closes.Contains("data-m")
+                         && closes.EndsWith("c</div>d"), $"spanning box: data-m / data-c on the lines it spans ({opens} | {middle} | {closes})");
+        TestReport.Check(ToratEmetFormat.UnclosedTags("<b>", "x<span style='color:red'>y</b>z") == "" && ToratEmetFormat.UnclosedTags("", "<p>a<blockquote>b") == "<blockquote>",
+                         "unclosed tags: an end tag closes back to its match; p is a break, never open");
     }
 
     // -- real books -------------------------------------------------------------------------

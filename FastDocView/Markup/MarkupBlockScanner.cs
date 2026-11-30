@@ -127,6 +127,11 @@ public sealed class MarkupBlockScanner
     private bool _isMarkHeading;
     private bool _isHeadingLine;                                // Torat Emet: the open block is a heading line (carried across span points: a rescan resumes mid-line)
     private bool _isAfterHeading;                                // Torat Emet: the open block follows a heading line; blank lines there are dropped even with PutNewLinesAsIs=1
+    // Torat Emet books whose display rules write tags: a rule may open a tag on one line and close it on a later one (Ahavat Chesed's
+    // "{{" footnote span), as the program's single page keeps it open. Each block's bytes are kept; at the next block's start the rules
+    // run on them exactly as the line is drawn (ToratEmetDisplayRules.Decode) and the tags still open become the next block's open stack.
+    private readonly bool _isTrackingRuleTags;
+    private readonly List<byte> _lineBytes = [];
 
     public MarkupBlockScanner(MarkupBlockMode mode, int unitSize, bool bigEndian, Encoding encoding, ToratEmetHead? toratEmet = null)
     {
@@ -139,6 +144,7 @@ public sealed class MarkupBlockScanner
             _notes = toratEmet.Notes.ToArray();
             _isDroppingBlankLines = !toratEmet.IsNewLinesAsIs;
             _isTildeInContents = !toratEmet.HasHead || toratEmet.LastLevelIndex >= 1;
+            _isTrackingRuleTags = toratEmet.DisplayRules.WritesTags;
         }
         else if (mode == MarkupBlockMode.Lines) _isDroppingBlankLines = true;      // plain text: blank and whitespace-only lines are no blocks
         _isUtf8 = encoding.CodePage == 65001;
@@ -200,7 +206,10 @@ public sealed class MarkupBlockScanner
                 }
             }
             byte b = buffer[i];
-            ProcessUnit(b, absoluteOffset + (i - offset), b, 0);
+            long at = absoluteOffset + (i - offset);
+            // each byte once, as it arrives (ProcessUnit runs again on bytes of an abandoned '<' or a held label byte); note lines are not drawn
+            if (_isTrackingRuleTags && at >= _toratEmetHeadEnd && at >= _noteSkipEnd) _lineBytes.Add(b);
+            ProcessUnit(b, at, b, 0);
             i++;
         }
     }
@@ -208,6 +217,7 @@ public sealed class MarkupBlockScanner
     private void AddText(ReadOnlySpan<byte> text)
     {
         if (BlockTextLengths.Count > 0) BlockTextLengths[BlockTextLengths.Count - 1] += text.Length / _unitSize;
+        if (_isTrackingRuleTags) foreach (byte b in text) _lineBytes.Add(b);     // the vectorised text run (ProcessUnit keeps the other bytes)
         if (_isTopUnmarked && _structureSheet is not null && text.Length > 0) MarkContent();
         if (!_blockHasContent)
             foreach (byte b in text) if (b > 0x20) { _blockHasContent = true; break; }
@@ -713,12 +723,34 @@ public sealed class MarkupBlockScanner
             _rootState!.SpansBlocks = true;                                   // a block starts inside each open element
             foreach ((_, _, WebArchiveMatch? open) in _stack) if (open is not null) open.SpansBlocks = true;
         }
+        if (_isTrackingRuleTags && offset >= _toratEmetHeadEnd) CarryRuleTags(offset > _toratEmetHeadEnd);
         BlockStartOffsets.Add(offset);
         BlockTextLengths.Add(0);
         BlockStackIds.Add(CurrentStackId());
         BlockStructures.Add(CurrentStructureSnapshot());
         _blockStartOffset = offset;
         _blockHasContent = false;
+    }
+
+    /// <summary>
+    /// Torat Emet with tag-writing rules: the open stack at a block's start is what the previous block leaves open when it is drawn - its
+    /// open tags plus its rule-applied text (<see cref="ToratEmetFormat.UnclosedTags"/>), so a rule's tag closed on a later line stays open
+    /// as on the program's page. Replaces the byte-level stack (the book's own tags are in the drawn text too).
+    /// </summary>
+    private void CarryRuleTags(bool hasPreviousLine)
+    {
+        string open = "";
+        if (hasPreviousLine && BlockStackIds.Count > 0)
+        {
+            string previous = Stacks[BlockStackIds[BlockStackIds.Count - 1]];
+            open = ToratEmetFormat.UnclosedTags(previous, _toratEmetRules.Decode(_encoding.GetString(_lineBytes.ToArray())));
+        }
+        _lineBytes.Clear();
+        _stack.Clear();
+        _unpushedDepth = 0;
+        foreach (string tag in ToratEmetFormat.SplitTags(open))
+            if (_stack.Count < MaximumStackDepth) _stack.Add((ParseTag(tag).name, tag, null));
+        _isStackDirty = _isStructureChanged = _isTopUnmarked = true;
     }
 
     private int CurrentStackId()
@@ -809,7 +841,7 @@ public sealed class MarkupBlockScanner
     /// pending CR or half a code unit), inside the body with a block open: a <see cref="ExportSpanState"/> taken here
     /// lets a fresh scanner continue exactly as this one would.
     /// </summary>
-    public bool IsAtSpanPoint => _state == State.Text && !_pendingCarriageReturn && _carry < 0 && _labelState == 0 && _noteSkipEnd == 0 && _markState != 2 && !IsToratEmetMarkLost && _isInBody && !IsBodyEnded
+    public bool IsAtSpanPoint => (!_isTrackingRuleTags || _lineBytes.Count == 0) && _state == State.Text && !_pendingCarriageReturn && _carry < 0 && _labelState == 0 && _noteSkipEnd == 0 && _markState != 2 && !IsToratEmetMarkLost && _isInBody && !IsBodyEnded
                                  && BlockStartOffsets.Count > 0;
 
     /// <summary>Torat Emet: a tag opened at a line start cleared the mark state; a resumed scanner could not know that, so no span point here.</summary>

@@ -359,7 +359,8 @@ public static class ToratEmetWidenedTest
             string html = document.RenderBlocks(0, 1)[0].Html;
             string expected = "<div class=\"text-line te-meta\">" + header + "</div>";
             TestReport.Check(document.DocumentTitle == title && html == expected, $"{name}: title {title ?? "(file name)"}, header {(header.Length == 0 ? "none" : header)} ({html})");
-            TestReport.Check(!ToratEmetFormat.Stylesheet.Contains("border-bottom") && ToratEmetFormat.Stylesheet.Contains("te-meta:empty"), $"{name}: the stylesheet has no rule under the header and hides an empty one");
+            TestReport.Check(!ToratEmetFormat.Stylesheet.Split('\n').Any(rule => rule.Contains(".te-meta") && rule.Contains("border-bottom")) && ToratEmetFormat.Stylesheet.Contains("te-meta:empty"),
+                             $"{name}: the stylesheet has no rule under the header and hides an empty one");
         }
     }
 
