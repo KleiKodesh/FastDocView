@@ -320,6 +320,8 @@ public static class ToratEmetFormat
         + "\n.word-document .te-heading::after { content: none !important; }"
         // the same for a line whose text sits in a box (div / blockquote / center): the space after the block was an empty line between the box's lines
         + "\n.word-document .text-line:has(> div, > blockquote, > center)::after { content: none !important; }"   // the page gives every .text-line a zero-width-space ::after (an empty run keeps a line height): after a block-level heading it became a whole extra line, the gap after every heading
+        // a heading that holds a box (Chavruta's introduction inside its frame): no heading margins - they were gaps in the frame
+        + "\n.word-document .te-heading > :is(h1, h2, h3, h4):has(> div, > blockquote, > center) { margin: 0; }"
         + "\n.word-document .te-heading > h1 { font-size: 1.6em; }"
         + "\n.word-document .te-heading > h2 { font-size: 1.35em; }"
         + "\n.word-document .te-heading > h3 { font-size: 1.15em; }"
@@ -351,7 +353,8 @@ public static class ToratEmetFormat
         if (level > 0) return "<div class=\"text-line te-heading\"><h" + level + ">" + (body.Length == 0 ? "<br>" : body) + "</h" + level + "></div>";
         // an empty line is not drawn (no blank gaps in the text); line breaks at the very start or end of a line add no empty line either
         if (IsVisiblyEmpty(body)) return HiddenLine;
-        return "<div class=\"text-line\">" + TrimEdgeBreaks(body) + "</div>";
+        // also a break right inside a box's edge (Chavruta's frame closes with "<br>&nbsp;": the break was a second empty line)
+        return ToratEmetInterleaveDocument.WithoutEmptyLines("<div class=\"text-line\">" + TrimEdgeBreaks(body) + "</div>");
     }
 
     /// <summary>The line's html without "&lt;br&gt;" tags (and white space) before its first or after its last text: a line block already breaks.</summary>
