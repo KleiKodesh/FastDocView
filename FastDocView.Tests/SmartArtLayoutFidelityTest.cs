@@ -44,6 +44,35 @@ public static class SmartArtLayoutFidelityTest
     private const double ExactToleranceEmu = 2.5;   // Word truncates offset and extent to whole EMUs: a far edge can be 2 EMU off
     private const double EmuPerPoint = 12700;
 
+    /// <summary>
+    /// The font (head fontRevision) a layout's Word font sizes were recorded with: on a machine without it, or with another
+    /// version (a CI runner), the sizes are skipped, not failed.
+    /// </summary>
+    private static readonly Dictionary<string, (string Family, uint Revision)> RecordedFonts = new()
+    {
+        ["hadassah-hebrew-block-list"] = ("Hadassah Friedlaender", 0xE666),
+        ["japanese-block-list"] = ("Yu Gothic", 0x1F333),
+        ["yugothic-lines-block-list"] = ("Yu Gothic", 0x1F333),
+        ["msgothic-lines-block-list"] = ("MS Gothic", 0x551EC),
+    };
+
+    /// <summary>Why a font-dependent check cannot be compared here (font not installed / different version), or null when the recorded font is installed.</summary>
+    private static string? FontMismatch(string layout) =>
+        RecordedFonts.TryGetValue(layout, out var font) ? FontMismatch(font.Family, font.Revision) : null;
+
+    private static string? FontMismatch(string family, uint revision)
+    {
+        if (WordFontFile.Find(family) is not { } file) return $"{family} font not installed";
+        uint found;
+        using (FileStream stream = WordFontFile.Open(file.Path))
+        {
+            var tables = WordFontFile.Tables(stream, WordFontFile.FaceOffsets(stream)[file.Face]);
+            if (!tables.TryGetValue("head", out var head)) return $"{family} has no head table";
+            found = WordFontFile.U32(WordFontFile.Read(stream, head), 4);
+        }
+        return found == revision ? null : $"{family} different version (revision 0x{found:X}, recorded with 0x{revision:X})";
+    }
+
     public static void Run()
     {
         TestReport.Step("SmartArt without a drawing part: laid out from data + layout, matched to Word's drawing");
@@ -54,7 +83,8 @@ public static class SmartArtLayoutFidelityTest
             string name = Path.GetFileNameWithoutExtension(path).Replace("-v1", "");
             (double worst, int matched, int expected, string detail, string fonts) = Compare(path);
             // the autofit font size of every text shape equals Word's (font metrics, kerning, text rectangles, op="equ" groups)
-            if (Layouts.Contains(name)) TestReport.Check(fonts.Length == 0, $"{name}: font sizes as Word's{(fonts.Length == 0 ? "" : " " + fonts)}");
+            if (Layouts.Contains(name) && FontMismatch(name) is { } missing) Console.WriteLine($"   SKIP  {name}: font sizes as Word's - {missing}");
+            else if (Layouts.Contains(name)) TestReport.Check(fonts.Length == 0, $"{name}: font sizes as Word's{(fonts.Length == 0 ? "" : " " + fonts)}");
             else if (fonts.Length > 0) Console.WriteLine($"   INFO  {name}: font sizes differ from Word's: {fonts}");
             bool required = Layouts.Contains(name);
             string summary = $"{name}: {matched} of {expected} shapes laid out, worst edge {worst.ToString("0.0", CultureInfo.InvariantCulture)} pt";
@@ -124,6 +154,11 @@ public static class SmartArtLayoutFidelityTest
         }
         foreach (var test in cases)
         {
+            if (test.Font == "Mongolian Baiti" && FontMismatch(test.Font, 0x58A3D) is { } mismatch)
+            {
+                Console.WriteLine($"   SKIP  {test.Script} {test.CodePoints}: HarfBuzz total - {mismatch}");
+                continue;
+            }
             if (WordFontMetrics.Of(test.Font) is not { } face || !face.Has(int.Parse(test.CodePoints.Split(' ')[0], NumberStyles.HexNumber)))
             {
                 Console.WriteLine($"   INFO  {test.Font} not installed: {test.Script} {test.CodePoints} skipped");
@@ -135,7 +170,7 @@ public static class SmartArtLayoutFidelityTest
         // no installed font's reverse chaining changes a reachable text's width (Mongolian Baiti's rule looks ahead to glyphs
         // no character sequence makes): the lookup itself is checked on glyphs, against the font's own rule (rclt lookup 232:
         // glyph 1937 before one of glyphs 2508-2513 or 2520 becomes 2520, a different width)
-        if (WordFontFile.Find("Mongolian Baiti") is { } mongolian)
+        if (WordFontFile.Find("Mongolian Baiti") is { } mongolian && FontMismatch("Mongolian Baiti", 0x58A3D) is null)
         {
             WordFontLayoutTables layout;
             using (FileStream stream = WordFontFile.Open(mongolian.Path))
