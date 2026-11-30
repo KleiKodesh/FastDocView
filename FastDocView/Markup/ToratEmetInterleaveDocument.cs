@@ -72,7 +72,8 @@ public sealed class ToratEmetInterleaveDocument : IWordWindowedDocument, IWordDo
         // a commentary sits in the program's 180% span (its own sizes, 49% / 61%, are of that): the big span must not set the line height
         // (every line of small text got a 180% line), and small text must not shrink it either: the reader's spacing at the BODY size
         // (--te-body, the page's own font size computed once), whatever the commentary's size
-        + "\n.word-document .te-interleave-part .te-scale { line-height: 0; }";   // its text's own lines follow the even spacing (ToratEmetFormat.Stylesheet)
+        + "\n.word-document .te-interleave-part .te-scale { line-height: 0; }"
+        + "\n.word-document .te-interleave-part .te-scale * { line-height: calc(var(--line-height, 1.7) * var(--te-body, 1em)); }";
 
     /// <summary>What opening the file would do: an interleave index is a sidecar; it is cached when a valid one is saved.</summary>
     public static WordIndexDecision Decide(string filePath, WordIndexPolicy policy)
