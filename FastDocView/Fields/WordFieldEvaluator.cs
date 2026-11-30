@@ -480,9 +480,9 @@ public static class WordFieldEvaluator
         }
         if (citations.Count == 0) return WordFieldOutput.None;
         var html = new StringBuilder("<span class=\"field-toa\" style=\"display:block\">");
-        foreach ((string citation, int block) in citations)
-            html.Append("<span class=\"toa-line\" style=\"display:block\">").Append(WordHtmlText.Encode(citation))
-                .Append("<span class=\"toc-leader\"> </span>").Append(BlockPagePlaceholderHtml("PAGE", block)).Append("</span>");
+        foreach (KeyValuePair<string, int> citation in citations)       // net48: no KeyValuePair deconstruction
+            html.Append("<span class=\"toa-line\" style=\"display:block\">").Append(WordHtmlText.Encode(citation.Key))
+                .Append("<span class=\"toc-leader\"> </span>").Append(BlockPagePlaceholderHtml("PAGE", citation.Value)).Append("</span>");
         return new(string.Join("\n", citations.Keys), html.Append("</span>").ToString(), true);
     }
 
