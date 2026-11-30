@@ -24,7 +24,6 @@ public sealed class ToratEmetInterleaveDocument : IWordWindowedDocument, IWordDo
     private readonly string[] _framesBefore, _framesAfter;
     private readonly string _commonPrefixHtml, _commonSuffixHtml, _commonMiddleHtml;
     private readonly ToratEmetDisplayRules _rules;             // the interleave file's own display rules, interleave sizes: every source is drawn with them
-    private readonly string _labelSize;                        // a verse label's font size
     private readonly double _mainScale;                        // File1 Zoom=0: the verse and every part after it in ExtraZoomMainPerush
     private readonly string? _sidecarPath;
     private readonly long _length, _lastWriteTicks;
@@ -62,15 +61,16 @@ public sealed class ToratEmetInterleaveDocument : IWordWindowedDocument, IWordDo
         // the interleave file's CosmeticsType (an "=id" reference resolved as a book's is) rules the whole view: the site draws its headings by it and
         // applies ITS replacements - never a source book's own - to every part (Rashi's "{{" shows the view's bold small mix colour, Or HaChaim's "(" no small)
         _rules = ToratEmetCosmeticsReference.Resolve(file.Head, filePath, file.Encoding).DisplayRules.ForMixedView();
-        // a verse label: the base book's label size times ExtraZoomNikud (the site: Genesis's 22 px labels drawn 27 px in every combined view)
-        int labelPixels = (baseDocument?.ToratEmet?.DisplayRules ?? ToratEmetDisplayRules.None).HeadingPixels('!') * ToratEmetInterleaveFrame.TranslationZoom / 100;
-        _labelSize = ToratEmetDisplayRules.Em(labelPixels);
         _mainScale = file.Sources[alignment.BaseSource].Zoom == 0 ? ToratEmetInterleaveFrame.MainZoom / 100.0 : 1;
     }
 
     private const string InterleaveStylesheet =
         "\n.word-document .te-interleave-joined { display: none; }"
-        + "\n.word-document .te-interleave-missing { color: var(--fdv-muted, #666); font-style: italic; font-size: .9em; }";
+        + "\n.word-document .te-interleave-missing { color: var(--fdv-muted, #666); font-style: italic; font-size: .9em; }"
+        // a commentary sits in the program's 180% span (its own sizes, 49% / 61%, are of that): the big span must not set the line height,
+        // or every line of small commentary text got a 180% line; the line height comes from the text's own spans, at the reader's spacing
+        + "\n.word-document .te-interleave-part .te-scale { line-height: 0; }"
+        + "\n.word-document .te-interleave-part .te-scale * { line-height: calc(var(--line-height, 1.7) * 1em); }";
 
     /// <summary>What opening the file would do: an interleave index is a sidecar; it is cached when a valid one is saved.</summary>
     public static WordIndexDecision Decide(string filePath, WordIndexPolicy policy)
@@ -277,10 +277,24 @@ public sealed class ToratEmetInterleaveDocument : IWordWindowedDocument, IWordDo
                 html.Append("<div class=\"text-line te-interleave-part\" data-te-source=\"").Append(_file.Sources[entry.Source].Number).Append("\">");
                 AppendPart(html, block);
                 for (int next = block + 1; next < _alignment.Count && IsJoined(next); next++) AppendPart(html.Append(' '), next);
-                return html.Append("</div>").ToString();
+                return WithoutEmptyLines(html.Append("</div>").ToString());
             }
         }
     }
+
+    private static readonly System.Text.RegularExpressions.Regex RepeatedBreaks = new(@"(?:<br\s*/?>\s*){2,}",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    private static readonly System.Text.RegularExpressions.Regex LeadingBreaks = new(@"^(<div[^>]*>(?:\s*<(?!br\b)[a-z][^>]*>)*)\s*(?:<br\s*/?>\s*)+",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    private static readonly System.Text.RegularExpressions.Regex TrailingBreaks = new(@"(?:<br\s*/?>\s*)+((?:\s*</[a-z]+>)*\s*)$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// A verse section without empty lines (user's choice 2026-11-30): the program's frames put two breaks between parts (CommonPrefix "&lt;BR&gt;&lt;BR&gt;",
+    /// each Suffix "...&lt;BR&gt;&lt;BR&gt;"); a section is its own row, so breaks at its start or end add only empty lines, and a run of breaks is one.
+    /// </summary>
+    internal static string WithoutEmptyLines(string html) =>
+        TrailingBreaks.Replace(LeadingBreaks.Replace(RepeatedBreaks.Replace(html, "<br>"), "$1"), "$1");
 
     private bool IsBaseVerse(ToratEmetInterleaveEntry entry) => entry.Source == _alignment.BaseSource && (entry.Flags & ToratEmetInterleaveEntry.FirstPart) != 0;
 
@@ -306,15 +320,14 @@ public sealed class ToratEmetInterleaveDocument : IWordWindowedDocument, IWordDo
         {
             (string label, string text) = document is null ? ("", "") : PartText(document, entry.Start, entry.Count, _file.Sources[entry.Source].Reshape == 1);
             if (label.Length > 0)
-                html.Append("<span style=\"font-size:").Append(_labelSize).Append("\"><b><span style=\"color:").Append(ToratEmetDisplayRules.TitleColor).Append("\">")
-                    .Append(_rules.LabelBefore).Append(ToratEmetFormat.RenderInline("", label, _rules)).Append(_rules.LabelAfter).Append("</span></b>&nbsp;</span>");
+                html.Append("<span class=\"te-label\">").Append(ToratEmetFormat.RenderInline("", label, _rules)).Append("</span> ");   // the book view's label look (user's choice 2026-11-30)
             html.Append(scaleOpen).Append(_framesBefore[entry.Source]).Append(text).Append(_framesAfter[entry.Source]);
             if (!isLast) html.Append(_commonPrefixHtml);
             html.Append(scaleClose);
             return;
         }
         bool isFirstCommentary = block > 0 && IsBaseVerse(_alignment[block - 1]);
-        html.Append(scaleOpen);
+        html.Append(scaleOpen.Length > 0 ? scaleOpen.Replace("<span style=", "<span class=\"te-scale\" style=") : "");
         if (!isFirstCommentary) html.Append(_commonMiddleHtml);
         html.Append(_framesBefore[entry.Source]).Append(document is null ? "" : PartText(document, entry.Start, entry.Count, _file.Sources[entry.Source].Reshape == 1).text).Append(_framesAfter[entry.Source]);
         if (isLast) html.Append(_commonSuffixHtml);
@@ -331,7 +344,6 @@ public sealed class ToratEmetInterleaveDocument : IWordWindowedDocument, IWordDo
         ToratEmetInterleaveAlignment.EnsureKnown(document, start + count - 1);
         var html = new StringBuilder();
         string label = "";
-        int previousBreaks = 0;
         bool isFirst = true;
         foreach ((string raw, string openTags) in document.ReadToratEmetLines(start, count))
         {
@@ -348,11 +360,10 @@ public sealed class ToratEmetInterleaveDocument : IWordWindowedDocument, IWordDo
                     if (isFirst) label = blockLabel;
                 }
             }
-            if (content.Trim().Length == 0) { if (!isFirst) previousBreaks = 2; continue; }   // a blank line: never a break before the Suffix
-            if (!isFirst) html.Append(previousBreaks >= 2 ? "<br><br>" : "<br>");
+            if (content.Trim().Length == 0) continue;   // a blank line: no empty line
+            if (!isFirst) html.Append("<br>");     // one break, even after a blank line: no empty lines (user's choice 2026-11-30)
             // a line break left inside the block (PutNewLinesAsIs=0 lines merged into one block): a space, as a book's block draws it
             html.Append(ToratEmetFormat.RenderInline(openTags, content.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' '), _rules));
-            previousBreaks = Math.Max(1, breaks);
             isFirst = false;
         }
         return (label, html.ToString());
