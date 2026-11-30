@@ -93,7 +93,7 @@ for (const file of files) {
   let z = await zooms()
   check(z.text === 120 && z.notes === 100, `Ctrl+wheel over the text: text only (${JSON.stringify(z)})`)
   if (await page.locator('.notes-scroller').count() === 0 && await page.evaluate(() => { const s = window.__fastDocViewTest.state(); return s.footnoteCount + s.endnoteCount > 0 })) {
-    // the notes step button: the first one after the section-nav (chevron) buttons
+    // the notes step button: the first one after the line-step (chevron) buttons
     await page.evaluate(() => { const buttons = [...document.querySelectorAll('.fast-doc-view-toolbar button')]; const last = buttons.findLastIndex(b => b.querySelector('.dir-icon')); buttons[last + 1].click() })
     await page.waitForTimeout(800)
   }
