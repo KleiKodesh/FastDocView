@@ -91,8 +91,15 @@ public static class WordDocumentQuickSearch
             WordDocumentSearchBatch batch = document.SearchNotes(query, options, fromNote, FallbackNotesPerBatch);
             foreach (int note in batch.HitBlocks)
             {
-                int referencing = note < document.NoteReferences.Count ? document.NoteReferences[note].BlockIndex : -1;
-                hits.Add(new WordDocumentQuickHit(referencing, note, CaptureText(matcher => WordDocumentNoteSearch.Search(document, matcher, note, 1), true)));
+                WordDocumentNoteReference? reference = note < document.NoteReferences.Count ? document.NoteReferences[note] : null;
+                // the mark as the document shows it ("3", "iv", "*"): only the note's render knows it
+                string label = "";
+                foreach (WordDocumentNoteHtml rendered in document.RenderNotes(note, 1)) label = rendered.Label;
+                hits.Add(new WordDocumentQuickHit(reference?.BlockIndex ?? -1, note, CaptureText(matcher => WordDocumentNoteSearch.Search(document, matcher, note, 1), true))
+                {
+                    NoteKind = reference?.Kind ?? WordDocumentNoteKind.Footnote,
+                    NoteLabel = label,
+                });
             }
             if (batch.ReachedEnd || batch.NextBlock < 0) return hits;
             // the notes are known only as far as the index reaches, and the notes search does not extend it - extend it, as GetNotes does
@@ -399,4 +406,8 @@ public static class WordDocumentQuickSearch
 public sealed record WordDocumentQuickHit(int BlockIndex, int NoteIndex, string Text)
 {
     public bool IsNote => NoteIndex >= 0;
+    /// <summary>A note hit: footnote or endnote.</summary>
+    public WordDocumentNoteKind NoteKind { get; init; }
+    /// <summary>A note hit: its mark as the document shows it ("3", "iv", "*").</summary>
+    public string NoteLabel { get; init; } = "";
 }
