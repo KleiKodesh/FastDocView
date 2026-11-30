@@ -45,6 +45,12 @@ public sealed class DocxCompatibilitySettings
     /// <summary>w:gutterAtTop (ECMA-376 17.15.1.49): the gutter is at the top of the page and takes nothing from the text width.</summary>
     public bool IsGutterAtTop { get; }
 
+    /// <summary>
+    /// w:evenAndOddHeaders (ECMA-376 17.10.1 / 17.15.1.35; CT_OnOff): even pages use their own header / footer. LibreOffice
+    /// SettingsTable.cxx:282-283 (m_bEvenAndOddHeaders), read by the header import (DomainMapper_Impl.cxx:4385).
+    /// </summary>
+    public bool HasEvenAndOddHeaders { get; }
+
     /// <summary>w:defaultTabStop (ECMA-376 17.15.1.25): the interval of the default tab stops, twips; 720 when absent.</summary>
     public int DefaultTabStopTwips { get; } = 720;
 
@@ -59,6 +65,7 @@ public sealed class DocxCompatibilitySettings
         Math = Html.WordOfficeMathSettings.FromOoxml(settingsDocument?.Root?.Elements().FirstOrDefault(e => e.Name.LocalName == "mathPr" && e.Name.NamespaceName == Html.WordOfficeMathHtml.MathNamespace));
         if (settingsDocument?.Root?.Element(W + "autoHyphenation") is { } autoHyphenation) IsAutoHyphenation = DocxStyleCascade.IsOn(autoHyphenation.Attribute(W + "val"));
         if (DocxStyleCascade.TwipsAttribute(settingsDocument?.Root?.Element(W + "defaultTabStop"), "val") is > 0 and var tabStop) DefaultTabStopTwips = tabStop;
+        if (settingsDocument?.Root?.Element(W + "evenAndOddHeaders") is { } evenAndOdd) HasEvenAndOddHeaders = DocxStyleCascade.IsOn(evenAndOdd.Attribute(W + "val"));
         if (settingsDocument?.Root?.Element(W + "gutterAtTop") is { } gutterAtTop) IsGutterAtTop = DocxStyleCascade.IsOn(gutterAtTop.Attribute(W + "val"));
         XElement? compat = settingsDocument?.Root?.Element(W + "compat");
         if (compat is null) return;

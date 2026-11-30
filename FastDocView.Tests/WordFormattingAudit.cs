@@ -176,6 +176,13 @@ public static class WordFormattingAudit
                 // every picture a rendered block names can be read back on its own (null is fine: gone / not shown)
                 foreach (string pictureId in rendered.SelectMany(block => PagePlacementFidelityTest.PictureIds(block.Html)).Distinct().Take(20))
                     document.ReadPicture(pictureId);
+                // every header / footer story the sections name renders on its own, and its pictures read back
+                if (document is IWordDocumentWithHeadersFooters stories)
+                    foreach (int id in document.Sections.SelectMany(section => new[] { section.Headers.HeaderDefault, section.Headers.HeaderFirst, section.Headers.HeaderEven,
+                                                                                         section.Headers.FooterDefault, section.Headers.FooterFirst, section.Headers.FooterEven })
+                                               .Where(id => id > 0).Distinct().Take(20))
+                        if (stories.RenderHeaderFooter(id) is { } story)
+                            foreach (string pictureId in PagePlacementFidelityTest.PictureIds(story.Html).Distinct().Take(5)) document.ReadPicture(pictureId);
             }
             catch (Exception exception)
             {

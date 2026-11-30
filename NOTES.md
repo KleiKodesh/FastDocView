@@ -4844,3 +4844,54 @@ docs/paged-view/PAGINATION-CONTRACT.md (.docx / .doc / .rtf / .odt sections abov
 - **Not yet (planned):** headers / footers, PAGE / NUMPAGES / PAGEREF values (page numbers are estimated, marked ≈, until
   the run reaches the document's start), blank pages for odd / even starts and double breaks, repeated table header rows,
   unequal column widths, page-relative floats. The app's Vue wrapper (vue-frontend, KitveiHakodesh) is not in this repo.
+
+## Headers and footers for .docx: story ids, page number format, stories rendered on their own (2026-11-30, branch paged-view)
+
+The .docx side of docs/paged-view/PAGINATION-CONTRACT.md §4-§5. Harness: `--headers-docx [files]` (DocxHeadersFootersTest);
+the corpus audit now renders every story a document's sections name and reads back their pictures.
+
+- **References** (DocxBodyBlockScanner, index pass): w:headerReference / w:footerReference inside a w:sectPr (classified only
+  there, like the other section children). w:type default / first / even picks the slot (ECMA-376 17.10.5 / 17.10.2,
+  ST_HdrFtr); a reference without w:type, or with an unknown one, is ignored as LibreOffice's tokenizer does (writerfilter
+  ooxml/Handler.cxx:175-230 keeps type 0, which OOXMLDocumentImpl.cxx:440-484 resolveHeader / resolveFooter skip; the schema
+  makes the attribute required). The r:id is resolved through document.xml.rels alone, read on the first reference
+  (`DocxDocumentParts.HeaderFooterPartOf`; the other relationship maps stay deferred), by id as LibreOffice does (getSubStream).
+  Each distinct part is one story, numbered 1, 2, … in order of first reference (two ids naming one part: one story). An id
+  naming no part is a blank story (0) that still breaks the link (LibreOffice clears link-to-previous once a reference is read:
+  DomainMapper_Impl.cxx:4535-4548).
+- **Linked to previous**: a type the section leaves out is the previous section's of the same type; in the first section it
+  is none. [MS-OI29500] 2.1.298 b (headerReference) and 2.1.295 b (footerReference): Word inherits the odd (default) one from
+  the previous section's odd one, where the standard says even; 2.1.299 b (titlePg): for every section after the first a
+  title page without its own first header uses the previous section's first header, where the standard says blank; 2.1.294 b
+  (evenAndOddHeaders): a missing header beyond the first section is the previous section's. So every type is inherited as a
+  reference whether or not this section shows it (a first header carries on through sections without w:titlePg).
+  LibreOffice copies the same per type (PropertyMap.cxx:1033-1147 copyHeaderFooter / CopyLastHeaderFooter), but only into
+  page styles that show it (its page-style model); the per-page choice (contract §4: First with w:titlePg, Even with even-and-odd)
+  does that part here. Sections whose stories differ no longer merge (HasSameLayout compares Headers): the 87 MB sample lists
+  1,236 sections (was 412), each with its own header parts (1,021 stories).
+- **w:pgNumType w:fmt** → `PageNumberFormat`, the ST_NumberFormat name as written; absent or decimal → null (Word's default
+  for an absent fmt is decimal: [MS-OI29500] 2.1.219 c). LibreOffice DomainMapper.cxx:1451-1457 (CT_PageNumber_fmt).
+- **settings.xml w:evenAndOddHeaders** (CT_OnOff) → `DocxCompatibilitySettings.HasEvenAndOddHeaders` →
+  `IWordDocumentWithHeadersFooters.HasEvenAndOddHeaders`; LibreOffice SettingsTable.cxx:282-283. [MS-OI29500] 2.1.294 a / 2.1.299 a
+  (Word decides odd / even from the section's page number start) is the paginator's business.
+- **Index**: format version 28. Each section layout carries its page number format (an index into a small string table) and
+  its six story ids; the story → part table is stored after the section rules. The sample's sidecar: 109.9 KB (was 73.6 KB),
+  of which sections 43.2 KB (was 6.9 KB: 1,021 distinct layouts now, because the header ids differ).
+- **Rendering** (`DocxWindowedDocument.RenderHeaderFooter(id)`): reads only that part (ReadPartBytes, a few KB), collapses
+  drawings to their layout as body blocks and notes are (DocxDrawingStripper), parses it (malformed: what precedes the first
+  error), and renders each top-level child with the body's renderer: a renderer per story whose hyperlinks, pictures, charts /
+  diagrams and picture sizes resolve through the story's own .rels (a picture id is `x:<part>#<r:id>`, which `ReadPicture`
+  already accepts for any part document.xml.rels names); list labels from a fresh labeller (counted within the story); border
+  groups and deleted paragraph marks across the story's paragraphs; floats hoisted as in the body; text boxes and shapes as in
+  the body. The field context is the body's (document properties, bookmarks), with no current block: PAGE / NUMPAGES / SECTION /
+  SECTIONPAGES / PAGEREF come out as field-page-placeholder spans (data-field, data-format), STYLEREF and other page-dependent
+  fields keep their saved result. The text column is the first section showing the story. Cached per id (bounded at 1 M
+  characters; not cached when a field used the incomplete index; dropped when the index completes).
+- **Measured** (sample, 87 MB body, 1,021 stories; loaded machine, 4 cores, load 9-13): story 1 rendered in 4.4-4.9 ms
+  (557 characters), a cached one in 0.01 ms; the synthetic header with a picture, a link and a text box in 35 ms cold (JIT).
+  Full index build (`--profile-index`, base 77d71ab vs this change, interleaved): 1980 / 1870 / 2219 ms before,
+  1968 / 2311 / 1977 ms after; cold open + whole index (`--paged-docx`): 4704 / 2563 / 2141 and 4257 / 2748 / 1956 ms before,
+  4406 / 2088 / 2065 and 4465 / 2566 / 2189 ms after - within the noise of the shared machine.
+- Not done (UNSUPPORTED-FEATURES.md): a list in a header counts within its story only; a field spanning two of a header's
+  paragraphs is not carried across; Word 2003 XML keeps its headers inside w:sectPr (w:hdr / w:ftr) and gets none.
+- From memory, not verified: that Word numbers a list in a header on its own (not continuing the body's list).

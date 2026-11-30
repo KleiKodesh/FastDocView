@@ -73,7 +73,7 @@ public static class DocxRandomAccessIndexBuilder
         long done = 0;
 
         DocxDocumentParts.DocxListLabeller labeller = parts.CreateListLabeller();
-        var scanner = new DocxBodyBlockScanner(labeller.Resolve, parts.Styles.HeadingLevelOf, parts.Compatibility);
+        var scanner = new DocxBodyBlockScanner(labeller.Resolve, parts.Styles.HeadingLevelOf, parts.Compatibility, parts.HeaderFooterPartOf);
         var cursor = new DocxEntryInflationCursor(package, body, checkpointSpanBytes, snapToSparseBoundaries: true);
         var anchors = new DocxIndexAnchorRecorder(scanner, labeller);
         if (copies is not null) copies[0] = new MemoryStream();
@@ -135,6 +135,7 @@ public static class DocxRandomAccessIndexBuilder
             footnotesPart, endnotesPart).WithOpenFields(scanner.BlockOpenFieldIds, scanner.OpenFieldStacks.ToArray())
                                         .WithSections(scanner.SectionLastBlocks.ToArray(), scanner.SectionLayouts.ToArray(),
                                                       scanner.SectionFootnoteRules.ToArray(), scanner.SectionEndnoteRules.ToArray())
+                                        .WithHeaderFooterParts(scanner.HeaderFooterParts.ToArray())
                                         .WithPageAnchors(scanner.PageAnchors.ToArray())
                                         .WithBookmarks(scanner.BookmarkNames.ToArray(), scanner.BookmarkBlocks.ToArray())
                                         .WithIndexEntries(scanner.IndexEntries.ToArray());

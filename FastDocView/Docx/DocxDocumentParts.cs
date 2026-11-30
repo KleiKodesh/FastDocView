@@ -301,6 +301,25 @@ public sealed class DocxDocumentParts
     public DocxListLabeller CreateListLabeller() => new(Numbering, Styles, PartNames.Numbering, IsShowableNumberingPicture);
 
     private Dictionary<string, (string Type, string PartName)>? _numberingRelationships;
+    private Dictionary<string, (string Type, string PartName)>? _documentRelationships;
+
+    /// <summary>
+    /// The package part a w:headerReference / w:footerReference r:id names (the index pass's hook), or null. document.xml.rels
+    /// alone is read, on the first reference (a few KB; the other relationship maps stay deferred). By id alone, as LibreOffice
+    /// resolves a header stream (writerfilter ooxml OOXMLDocumentImpl.cxx:440-484 getSubStream(rId)).
+    /// </summary>
+    public string? HeaderFooterPartOf(string relationshipId)
+    {
+        Dictionary<string, (string Type, string PartName)> relationships = _documentRelationships ??= ReadRelationshipsOf(PartNames.Document);
+        return relationships.TryGetValue(relationshipId, out var target) ? target.PartName : null;
+    }
+
+    /// <summary>The external hyperlink targets of any part's relationships (a header's links), read now.</summary>
+    public Dictionary<string, string> ReadHyperlinkTargetsOf(string sourcePartName)
+    {
+        using var zip = new ZipArchive(_package, ZipArchiveMode.Read, leaveOpen: true);
+        return LoadHyperlinkTargets(zip, DocxPackagePartNames.RelationshipsPartName(sourcePartName));
+    }
 
     /// <summary>A numbering.xml r:id that names an image a browser shows (the same test DocxWindowedDocument.PartPictureId makes).</summary>
     private bool IsShowableNumberingPicture(string relationshipId)
