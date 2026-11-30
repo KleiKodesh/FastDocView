@@ -220,9 +220,12 @@ Headers / footers, columns and page layout are not shown (flow view): see UNSUPP
 | `data-keep-next`, `data-keep-lines`, `data-widow-control="0"`, `data-page-break-before` through the style cascade (paragraphs; tables: keep with next, may-break-between-rows false) | yes |
 | Column break before (`span.column-break` ahead), page / column break after (`span.page-break` / `span.column-break` after the element) | yes |
 | Rows: `data-cant-split` (fo:keep-together), `data-header-row` (table:table-header-rows) | yes |
+| Headers / footers (`IWordDocumentWithHeadersFooters`): every master page's style:header / -left / -first and style:footer / -left / -first (loext:header-first too) as story ids per section, as LibreOffice applies them (an empty header is off, -left / -first only after their header, display="false" on -left / -first = shared); `HasEvenAndOddHeaders`; `RenderHeaderFooter` renders a story through the styles.xml styles, read on first use (index format 29) | yes |
+| Section page number format: the page layout's style:num-format / num-letter-sync as an ST_NumberFormat name (lowerRoman, upperRoman, lowerLetter, upperLetter, hebrew1, hebrew2, none, ...) | yes |
+| Page fields as placeholders (body and stories): text:page-number (PAGE, own style:num-format as data-format), text:page-count (NUMPAGES), bookmark / reference references by page (PAGEREF data-bookmark), sequence / note references by page (PAGEREF data-block); the placeholder shows the saved text | yes |
 
 The flow view still draws a page break before as its dashed rule (a `::before` on the paragraph). Details in NOTES.md
-(2026-11-30, "Paged view data: .odt / .fodt").
+(2026-11-30, "Paged view data: .odt / .fodt" and "Headers, footers and page fields: .odt / .fodt"; `--paged-odt`, `--headers-odt`).
 
 ## Notes
 

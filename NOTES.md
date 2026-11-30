@@ -3578,7 +3578,8 @@ soffice 25.8 (TestOutput/fidelity-v1-odt-fields.fodt, OdtFieldsFidelityTest hold
 variable-set / -get, user-field-get, expression, conditional-text, hidden-text, sequence-ref / bookmark-ref / reference-ref /
 note-ref, chapter, date / time (not fixed: now; fixed: date-value in its data style), title / subject / description / keywords /
 initial-creator / creation-date / modification-date / user-defined / file-name. Kept: author-name (with or without fixed),
-sender-*, text-input; page-number / page-count / references by page need pages (paged view).
+sender-*, text-input; page-number / page-count / references by page need pages (paged view): since 2026-11-30 they are
+page placeholders that show the saved text in the flow view ("Headers, footers and page fields: .odt / .fodt").
 
 - Sources: sw/source/core/fields/reffld.cxx SwGetRefField::UpdateField :512-760 (formats: Content = the paragraph,
   CategoryAndNumber = min / max of the number and the first occurrence of the sequence name, CaptionText from
@@ -5012,3 +5013,94 @@ the corpus audit now renders every story a document's sections name and reads ba
 - Not done (UNSUPPORTED-FEATURES.md): a list in a header counts within its story only; a field spanning two of a header's
   paragraphs is not carried across; Word 2003 XML keeps its headers inside w:sectPr (w:hdr / w:ftr) and gets none.
 - From memory, not verified: that Word numbers a list in a header on its own (not continuing the body's list).
+- **Not yet (planned):** headers / footers, PAGE / NUMPAGES / PAGEREF values (page numbers are estimated, marked ≈, until
+  the run reaches the document's start), blank pages for odd / even starts and double breaks, repeated table header rows,
+  unequal column widths, page-relative floats. The app's Vue wrapper (vue-frontend, KitveiHakodesh) is not in this repo.
+
+## Headers, footers and page fields: .odt / .fodt (2026-11-30, branch paged-view; ODT index format 29)
+
+The ODF side of [docs/paged-view/PAGINATION-CONTRACT.md](docs/paged-view/PAGINATION-CONTRACT.md) §4-§5:
+`OdtWindowedDocument` implements `IWordDocumentWithHeadersFooters`. Check: `--headers-odt` (OdtHeadersFootersTest, fixtures
+v1 in code: .odt and .fodt, each opened in memory, from a stream, on demand, as a cold sidecar and from the cached sidecar -
+all identical); `--headers-odt <list|folder>` renders every section's stories of a corpus.
+
+**Stories** (`OdtPageSetup.Collector`, `OdtHeaderFooterStories`): every style:header / style:header-left /
+style:header-first / style:footer / style:footer-left / style:footer-first child of a style:master-page (ODF 1.3 part 3
+16.10-16.13), loext:header-first / loext:footer-first too (LibreOffice before ODF 1.3: XMLTextMasterPageContext.cxx:224-231,
+written by XMLTextMasterPageExport.cxx:167-178), is a story, numbered 1, 2, ... in document order over all master pages.
+The index pass numbers them while it reads the page layouts (no extra pass); `RenderHeaderFooter` numbers them the same way
+when the paged view first asks for one. Which ones a master page uses follows LibreOffice's import:
+- the first style:header only (m_bHeaderInserted, XMLTextMasterPageContext.cxx:202-215); a -left / -first one only after its
+  style:header / style:footer (:216-233);
+- a header with no child element is switched off (XMLTextHeaderFooterContext.cxx:182-187), and a -left / -first one then
+  inserts nothing (:53-89, bOn false). style:display on style:header is not read (:49, "beware of fdo#72850"): kept so, as the
+  page setup already did. The header distance / body top (2026-11-30, "Paged view data: .odt / .fodt") now follow the same
+  rule: an empty `<style:header/>` gives no header distance;
+- `HeaderEven` = style:header-left (it un-shares the content, :58-68), `HeaderFirst` = style:header-first (FirstIsShared off,
+  :70-82); without one they are the header itself. `HasTitlePage` = a first-page story differs from the default one. A -left /
+  -first one with style:display="false" is the content LibreOffice keeps while the header is shared: its export writes
+  display="false" exactly then (XMLTextMasterPageExport.cxx:157-178), so it counts as shared (LibreOffice's import ignores
+  the attribute and would un-share; following the writer's meaning shows what Writer showed before the save);
+- ODF has no link to the previous section: a master page defines its stories, so a section's set is final as read.
+  `Sections` (text:section ones included) carry their master page's set; sections with different sets do not merge.
+- `HasEvenAndOddHeaders` = some section's even story differs from its default one.
+
+**Page number format** (`OdtPageNumberFormat.SectionFormat`): the page layout's style:num-format + style:num-letter-sync
+(style:page-layout-properties; PageMasterStyleMap.cxx:50-51 NumberingType) read as LibreOffice reads them (xmluconv.cxx:652-711:
+"1 a A i I", letter sync = the repeating aa, bb; any other value a numbering provider identifier, unknown = Arabic; "" = no
+number, PageMasterPropHdl.cxx:121 with bNumberNone) and named as LibreOffice's Word export names the same type
+(docxattributeoutput.cxx:7855-7951 lcl_ConvertNumberingType, w:pgNumType w:fmt :7975): `lowerRoman`, `upperRoman`,
+`lowerLetter` / `upperLetter` (letter sync or not - Word has no a..z, aa..az form), `hebrew1` (NUMBER_HEBREW), `hebrew2`
+(CHARS_HEBREW), `arabicAbjad`, `arabicAlpha`, `none`, the CJK / Korean / Thai / Russian names, `decimalZero`, ...; null for
+decimal, for no attribute (Writer's page default is Arabic) and for a type the export names nothing (decimal there too).
+LibreOffice's export swaps iroha / irohaFullWidth (:7896-7897); here the names match the types.
+
+**Page fields** (`OdtBlockHtmlRenderer`, body and stories alike):
+- text:page-number -> `<span class="field-page-placeholder" title="PAGE" data-field="PAGE">saved text</span>`, the field's own
+  style:num-format as `data-format` (Arabic, roman, ROMAN, alphabetic, ALPHABETIC, Hebrew1, Hebrew2, Ordinal, CardText,
+  OrdText - the `\*` names WordFieldFormat formats); without one LibreOffice uses the page style's format and writes no
+  attribute (txtflde.cxx:2644-2648 PAGE_DESCRIPTOR), so there is none. text:select-page previous / next and a
+  text:page-adjust offset (txtfldi.cxx:807-823: the number of another page) have no placeholder form in the contract: their
+  saved text stays, as before.
+- text:page-count -> NUMPAGES the same way.
+- text:bookmark-ref / text:reference-ref with text:reference-format "page" -> PAGEREF `data-bookmark` = text:ref-name,
+  `data-format="Arabic"` (LibreOffice prints the plain number: reffld.cxx:675-700, RefFieldFormat::Page); "as-page-style" ->
+  PAGEREF without a format (the target page's own, same lines). Still inside the link to the target. `FindBookmark` finds
+  bookmarks and reference marks alike.
+- text:sequence-ref / text:note-ref by page (a sequence reference's default format) -> PAGEREF with `data-block` = the
+  target's block (the index's U+0001-prefixed targets are not bookmark names); a target not known yet keeps the saved text,
+  and while an on-demand index is still scanning the block is provisional (re-rendered), as for the other references.
+- The placeholder's text is the saved text ("#" when there is none), not "#" as in .docx: the flow view keeps showing what
+  LibreOffice printed last (in the dotted placeholder frame), and search, which reads the saved bytes, still finds exactly
+  what is shown. The paged view replaces the text.
+- Table of contents (and other index) page numbers are literal text in ODF's text:index-body: left as saved.
+
+**Rendering a story** (`RenderHeaderFooter`): read on first use, never at open: a package's styles.xml through the same
+filter stream the index pass uses (list styles and style:style elements cut from the bytes, dropped), only
+office:master-styles built as a tree; a .fodt's automatic / master style sections cut by the byte search of
+`OdtFlatPageSetupReader` (now also `TryReadStyleSections`), else the head up to office:body through the filter. The stories
+of a document are kept (master pages are few and small); the rendered HTML is cached for the last 16. The story's
+paragraphs, tables, lists and sections go through the body's block renderer and cascade: that cascade already holds
+styles.xml's office:styles and its automatic styles (cut by the filter stream into the indexing cascade, kept in the index's
+style sections) and content.xml's automatic styles. LibreOffice names styles.xml's automatic styles with an "M" prefix
+(xmloff impastpl.cxx:350-353, MP1 / MT1 ...) when it writes styles.xml apart from content.xml, so they never clash; a flat
+file has one automatic-styles section. Width: the text width of the first section showing the story. Fields other than page
+fields show their saved text in a story (no body position to compute a chapter or sequence from).
+
+**Measured**: cold one-go sidecar index of a synthetic 300,013-block .odt (1.3 MB zipped), 11 runs per process, two processes
+each, before / after built side by side on the shared 4-core container: before medians 2095 / 1959 ms, after 2050 / 1849 ms
+(noise); the 54 MB .fodt: before median 499 ms, after 504 ms. The index pass does no more work than numbering the stories
+while it already visits the master pages. First story request on the 54 MB .fodt (no stories: the head searched) 14 ms,
+on the .odt 2 ms. Corpus (test-data, 1,848 .odt / .fodt / .ott): 1,837 open, 11 clear errors, 0 crashes; 202 files with
+stories (398), 21 with even-page ones, 175 page placeholders in the stories and first windows.
+
+Not done (UNSUPPORTED-FEATURES.md, "Paged view data, ODF gaps"): pictures stored inline (office:binary-data) in a .fodt's
+header (their ids name body blocks); a master page's style:next-style-name (LibreOffice's "First Page" followed by "Default
+Page Style": the section keeps the first master page's stories and layout for every page); style:page-usage (left / right
+pages only); style:is-first-page-header-enabled / -footer-enabled false; numbered list labels in a story (a nested list's
+bullet only); a master page without style:page-layout-name (its stories are not attached: the default page's are).
+
+Sources: LibreOffice lines from the lo-core checkout (xmloff/source/text, xmloff/source/style, xmloff/source/core,
+sw/source/core/fields, sw/source/filter/ww8), read for this change. Not checked against the spec text here: the ODF section
+numbers 16.10-16.13 (as the page setup code already cited them) and 19.500 for style:num-format (from the task brief); the
+values style:num-format takes are LibreOffice's (xmluconv.cxx), which is what decides here.

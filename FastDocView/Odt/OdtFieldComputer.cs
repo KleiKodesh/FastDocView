@@ -209,13 +209,36 @@ internal sealed class OdtFieldComputer
         return OdtFieldValue.FormatNumber(number);
     }
 
+    /// <summary>
+    /// The reference format of a reference field (text:reference-format on the reference fields, ODF 1.3 part 3 7.7.5-7.7.9): a sequence reference without one
+    /// shows its target's page (what <see cref="Reference"/> reads too), any other its text.
+    /// </summary>
+    internal static string ReferenceFormatOf(XElement field)
+        => (string?)field.Attribute(Text + "reference-format") ?? (field.Name.LocalName == "sequence-ref" ? "page" : "text");
+
+    /// <summary>A reference by page: "page" (the number in Arabic) or "as-page-style" (in the target page's format), reffld.cxx:675-700.</summary>
+    internal static bool IsPageReference(XElement field) => ReferenceFormatOf(field) is "page" or "as-page-style";
+
+    /// <summary>
+    /// The block a sequence / note reference by page points at (its page is the number); null while not known - a block that
+    /// asked while the index is still scanning is provisional (<see cref="UsedIncompleteIndex"/>), as for every other reference.
+    /// </summary>
+    internal int? PageReferenceTargetBlock(XElement field)
+    {
+        string prefix = field.Name.LocalName == "sequence-ref" ? OdtBodyBlockScanner.SequenceTargetPrefix : OdtBodyBlockScanner.NoteTargetPrefix;
+        if ((string?)field.Attribute(Text + "ref-name") is not { Length: > 0 } name) return null;
+        int? block = _lookups.KnownTargetBlock(prefix + name);
+        if (block is null && !_lookups.IsIndexComplete) UsedIncompleteIndex = true;
+        return block;
+    }
+
     // -- references (sw/source/core/fields/reffld.cxx SwGetRefField::UpdateField) -----------------------------------------
 
     private string? Reference(XElement field, string prefix, string? refName)
     {
         if (string.IsNullOrEmpty(refName)) return null;
         string format = (string?)field.Attribute(Text + "reference-format") ?? (prefix == OdtBodyBlockScanner.SequenceTargetPrefix ? "page" : "text");
-        if (format is "page" or "as-page-style") return null;                 // page numbers: paged view
+        if (format is "page" or "as-page-style") return null;                 // page numbers: placeholders the paged view fills (OdtBlockHtmlRenderer)
         int? targetBlock = _lookups.KnownTargetBlock(prefix + refName);
         if (targetBlock is null)
         {

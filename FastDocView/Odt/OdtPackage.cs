@@ -230,7 +230,7 @@ public static class OdtPackage
     }
 
     /// <summary>Keeps the caller's stream open when a reader disposes its input.</summary>
-    private sealed class NonClosingStream(Stream inner) : Stream
+    internal sealed class NonClosingStream(Stream inner) : Stream
     {
         public override bool CanRead => true;
         public override bool CanSeek => false;

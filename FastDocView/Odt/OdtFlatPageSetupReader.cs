@@ -15,7 +15,13 @@ internal static class OdtFlatPageSetupReader
     private const int MaxRootTagBytes = 1 << 20;
     private const string OfficeNamespace = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
 
-    public static OdtPageSetup? TryRead(Stream file)
+    public static OdtPageSetup? TryRead(Stream file) => TryReadStyleSections(file) is { } sections ? OdtPageSetup.Read(sections) : null;
+
+    /// <summary>
+    /// office:automatic-styles and office:master-styles of the head, cut out by the byte search and wrapped in the root start
+    /// tag (a small document of their own), or null when the head does not have the shape this reader expects.
+    /// </summary>
+    public static MemoryStream? TryReadStyleSections(Stream file)
     {
         file.Position = 0;
         var head = new MemoryStream();
@@ -70,7 +76,7 @@ internal static class OdtFlatPageSetupReader
                 if (isOpen && local == "body")
                 {
                     if (openSection is not null) return null;
-                    return Parse(rootTag, rootName, sections);
+                    return Wrap(rootTag, rootName, sections);
                 }
                 if (local is not ("automatic-styles" or "master-styles")) continue;
                 if (isOpen && openSection is null)
@@ -125,7 +131,7 @@ internal static class OdtFlatPageSetupReader
         }
     }
 
-    private static OdtPageSetup Parse(string rootTag, string rootName, MemoryStream sections)
+    private static MemoryStream Wrap(string rootTag, string rootName, MemoryStream sections)
     {
         var wrapped = new MemoryStream();
         byte[] open = Encoding.UTF8.GetBytes(rootTag), close = Encoding.UTF8.GetBytes("</" + rootName + ">");
@@ -134,6 +140,6 @@ internal static class OdtFlatPageSetupReader
         sections.CopyTo(wrapped);
         wrapped.Write(close, 0, close.Length);
         wrapped.Position = 0;
-        return OdtPageSetup.Read(wrapped);
+        return wrapped;
     }
 }
