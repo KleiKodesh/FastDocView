@@ -34,6 +34,16 @@ internal sealed class DocxSearchFields
         _stack.Restore(openFields);
     }
 
+    /// <summary>The state between blocks (no text box open), copied; null when a text box is open.</summary>
+    public WordFieldStack? Snapshot() => _textBoxes.Count == 0 ? _stack.Clone() : null;
+
+    /// <summary>Back to a <see cref="Snapshot"/> (copied again: the snapshot stays as it was).</summary>
+    public void Restore(WordFieldStack snapshot)
+    {
+        _textBoxes.Clear();
+        _stack = snapshot.Clone();
+    }
+
     /// <summary>True when no field is open (the common case: text is fed as is).</summary>
     public bool IsIdle => _stack.Depth == 0;
 

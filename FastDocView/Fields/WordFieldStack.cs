@@ -60,6 +60,25 @@ public sealed class WordFieldStack
     public WordFieldStack(WordFieldContext? context = null) { Context = context ?? new WordFieldContext(); }
 
     public int Depth => _fields.Count;
+
+    /// <summary>A copy of the open fields and the counters, sharing the context (a streaming reader keeps the state where a block starts).</summary>
+    public WordFieldStack Clone()
+    {
+        var clone = new WordFieldStack(Context) { LinkTagOf = LinkTagOf, Counters = Counters?.Clone() };
+        foreach (Field field in _fields)
+        {
+            var copy = new Field
+            {
+                IsSeparated = field.IsSeparated, IsDirty = field.IsDirty, IsLocked = field.IsLocked, IsPrivateResult = field.IsPrivateResult,
+                Form = field.Form, SuppressesResult = field.SuppressesResult, IsInsideInstruction = field.IsInsideInstruction,
+                IsCounted = field.IsCounted, HasResultContent = field.HasResultContent, CountedValue = field.CountedValue,
+                LinkTag = field.LinkTag, Parsed = field.Parsed,
+            };
+            copy.Instruction.Append(field.Instruction);
+            clone._fields.Add(copy);
+        }
+        return clone;
+    }
     public IReadOnlyList<Field> Fields => _fields;
     public void Clear() => _fields.Clear();
 
