@@ -17,39 +17,88 @@ namespace FastDocView.Markup;
 /// everything else dropped with its text kept); script and style elements in a TO are removed with their content (ExpandCollapse calls).
 /// Keys that are not "rep" + digits ("#rep20xxx", "#jjjj") are disabled copies and ignored.</item>
 /// <item>"#pr1".."#pr5" / "#su1".."#su5": HTML before / after a heading of level 1-5 (! ~ @ # ^ = 1-5, per the program's option docs): line breaks / paragraphs, a rule
-/// (hr) and centring are drawn; any other tag or text in them is not (only tags this class writes reach the page).</item>
-/// <item>"#bs1".."#bs5": the heading's font size in pixels (20-40 in the files), drawn relative to a 16 px body (N / 16 em).</item>
+/// (hr), centring and spans (their style checked by <see cref="Css"/>) are drawn; any other tag or text in them is not (only tags this class writes reach the page).
+/// Level 1 is the "! label" line: only the spans of pr1 / su1 are drawn, around the label text (w_tanchuma: a framed box), as the site draws them.</item>
+/// <item>"#bs1".."#bs5" ("body text size" per level, program docs): the label (level 1) and heading (2-5) font size. The site's pages draw
+/// floor(bs * 1.3) px, times 1.25 with "#nik" on (nikud mode); without bsN the level's own default (14 / 22 / 28 / 32 / 24). Evidence: every cached
+/// Torah page of toratemetfreeware.com/online: labels 18 px (22 with nik=1), "~" 28 (35), "^" with bs5=24 31 (39), w_tanchuma bs1=25 + nik=1 label 40,
+/// "#" 52, w_ts_shimoni nik=1 "@" 45, "~" 35. The "^" default (no page without bs5) is not known: 24, the value every such book sets. Drawn as px / 16 em (the page's 16 px body).</item>
+/// <item>"#MIXn=a,b,p" (program docs): the text MIXn in a style is a colour, (100-p)% of colour a and p% of colour b, colour 0 the background
+/// (white), 1 the main text (black), 32 the link colour (Config.txt LinkColor 0,50,255); 2-31 (the user's commentary colours) are not known and
+/// such a declaration is dropped. Site evidence: 0,1,50 = RGB(127,127,127) (Rashi), 0,0,0 = white and 1,1,1 = black (w_ts_shimoni).</item>
 /// </list>
 /// Not applied (the original program's index pane / UI, or no visible meaning found): ip / ix / is (contents entry prefix, suffix, size), cp / cs,
-/// rlp / rls / rnp / rns (comment prefixes), MIXn colour codes (values like "0,1,50" are no RGB; they only appear inside dropped style attributes),
-/// FONTn, nik, sem, sil, rus, dii, rnft, irfb, eoi, ec2, sp, ti2, orp, mxp, inp / ins, bp, ap, ft, wp and the rest.
+/// FONTn, sem, sil, rus, dii, rnft, irfb, eoi, ec2, sp, ti2, orp, mxp, inp / ins, bp, ap, ft, wp and the rest.
 /// </summary>
 public sealed class ToratEmetDisplayRules
 {
-    public static readonly ToratEmetDisplayRules None = new([], new string[6], new string[6], new string[6], new bool[6], "");
+    private static readonly (string, string, string, string) DefaultLink = ("(=", "=)", "", "");
+    /// <summary>The program's level sizes without a bsN (index = option level; 0 unused).</summary>
+    private static readonly int[] DefaultSizes = [0, 14, 22, 28, 32, 24];
+    public static readonly ToratEmetDisplayRules None = new([], new string[6], new string[6], (int[])DefaultSizes.Clone(), new bool[6], "", DefaultLink, false, new Dictionary<int, string>(), "", "");
+
+    /// <summary>The colour the program draws labels and headings in (every cached site page).</summary>
+    public const string TitleColor = "rgb(47,109,187)";
 
     private readonly (string From, string To)[][] _passes;
-    private readonly string[] _headingBefore, _headingAfter, _headingSize;     // per level 1-5 (index 0 unused); "" = none
+    private readonly string[] _headingBefore, _headingAfter;     // per level 1-5 (index 0 unused); "" = none
+    private readonly int[] _sizes;                               // bsN per level 1-5, defaults filled in
     private readonly bool[] _headingCentered;
+    private readonly (string Prefix, string Suffix, string NewPrefix, string NewSuffix) _link;   // runtime links: rlp / rls / rnp / rns
+    private readonly bool _isNikud;
+    private readonly Dictionary<int, string> _mix;               // MIXn -> rgb(...)
+
+    /// <summary>The spans of pr1 / su1, drawn around a label's text.</summary>
+    public string LabelBefore { get; }
+    public string LabelAfter { get; }
 
     /// <summary>Brackets doubled inside a FROM: runs of these are the book's markup and are never collapsed (<see cref="ToratEmetFormat.CollapseBracketRuns"/>).</summary>
     public string RuleBrackets { get; }
-    public bool HasReplacements => _passes.Length > 0;
+    /// <summary>
+    /// Brackets that are a whole FROM ("#rep3=(=&lt;small&gt;(^^)=)&lt;/small&gt;"): their runs collapse AFTER the rules, the extra brackets dropped
+    /// and their tags kept, so "(x (y))" shows one ")" yet closes both smalls, as the site draws it (w_ts_shimoni "(KTWB BRMZ (M'))": the "." after it is plain).
+    /// </summary>
+    public string LateBrackets { get; }
+    public bool HasReplacements => true;
 
-    private ToratEmetDisplayRules((string, string)[][] passes, string[] before, string[] after, string[] size, bool[] centered, string ruleBrackets)
+    private ToratEmetDisplayRules((string, string)[][] passes, string[] before, string[] after, int[] sizes, bool[] centered, string ruleBrackets,
+                                  (string, string, string, string) link, bool isNikud, Dictionary<int, string> mix, string labelBefore, string labelAfter)
     {
-        _passes = passes; _headingBefore = before; _headingAfter = after; _headingSize = size; _headingCentered = centered; RuleBrackets = ruleBrackets;
+        _passes = passes; _headingBefore = before; _headingAfter = after; _sizes = sizes; _headingCentered = centered; RuleBrackets = ruleBrackets; _link = link;
+        var late = new StringBuilder();
+        foreach ((string From, string To)[] pass in passes)
+            foreach ((string from, _) in pass)
+                if (from.Length == 1 && ToratEmetFormat.IsCollapsedBracket(from[0]) && ruleBrackets.IndexOf(from[0]) < 0 && late.ToString().IndexOf(from[0]) < 0) late.Append(from[0]);
+        LateBrackets = late.ToString();
+        _isNikud = isNikud; _mix = mix; LabelBefore = labelBefore; LabelAfter = labelAfter;
     }
 
     public static ToratEmetDisplayRules Compile(string? cosmetics)
     {
         if (string.IsNullOrEmpty(cosmetics)) return None;
         var passes = new List<(int Number, int Order, (string, string)[] Pairs)>();
-        string[] before = new string[6], after = new string[6], size = new string[6];
+        string[] before = new string[6], after = new string[6];
+        int[] sizes = (int[])DefaultSizes.Clone();
         bool[] centered = new bool[6];
         var brackets = new StringBuilder();
+        var link = DefaultLink;
+        bool isNikud = false;
+        string labelBefore = "", labelAfter = "";
+        var mix = new Dictionary<int, string>();     // read first: a frame's style may name a MIX colour defined after it
+        foreach ((string key, string value) in Options(cosmetics!))
+            if (key.StartsWith("MIX", StringComparison.Ordinal) && key.Length > 3 && IsDigits(key, 3)
+                && int.TryParse(key.Substring(3), NumberStyles.None, CultureInfo.InvariantCulture, out int mixNumber) && MixColor(value) is { } color) mix[mixNumber] = color;
         foreach ((string key, string value) in Options(cosmetics!))
         {
+            if (key == "nik") { isNikud = value.Trim() is { Length: > 0 } nik && nik != "0"; continue; }
+            if (key.StartsWith("MIX", StringComparison.Ordinal)) continue;
+            switch (key)
+            {
+                case "rlp": link.Item1 = Unescape(value); continue;
+                case "rls": link.Item2 = Unescape(value); continue;
+                case "rnp": link.Item3 = DropScripts(Unescape(value)); continue;
+                case "rns": link.Item4 = DropScripts(Unescape(value)); continue;
+            }
             if (key.StartsWith("rep", StringComparison.Ordinal) && IsDigits(key, 3))
             {
                 int number = key.Length == 3 ? 0 : int.TryParse(key.Substring(3), NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : int.MaxValue;
@@ -69,17 +118,19 @@ public sealed class ToratEmetDisplayRules
             else if (key.Length == 3 && key[2] is >= '1' and <= '5' && (key.StartsWith("pr", StringComparison.Ordinal) || key.StartsWith("su", StringComparison.Ordinal)))
             {
                 int level = key[2] - '0';
-                string frame = HeadingFrame(value, ref centered[level]);
+                bool ignored = false;
+                if (level == 1) { if (key[0] == 'p') labelBefore = Frame(value, true, ref ignored, mix); else labelAfter = Frame(value, true, ref ignored, mix); continue; }
+                string frame = Frame(value, false, ref centered[level], mix);
                 if (key[0] == 'p') before[level] = frame; else after[level] = frame;
             }
             else if (key.Length == 3 && key.StartsWith("bs", StringComparison.Ordinal) && key[2] is >= '1' and <= '5'
                      && int.TryParse(value.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int pixels) && pixels is >= 6 and <= 200)
-                size[key[2] - '0'] = (pixels / 16.0).ToString("0.###", CultureInfo.InvariantCulture) + "em";
+                sizes[key[2] - '0'] = pixels;
         }
         passes.Sort((a, b) => a.Number != b.Number ? a.Number.CompareTo(b.Number) : a.Order.CompareTo(b.Order));
         var compiled = new (string, string)[passes.Count][];
         for (int i = 0; i < passes.Count; i++) compiled[i] = passes[i].Pairs;
-        return new ToratEmetDisplayRules(compiled, before, after, size, centered, brackets.ToString());
+        return new ToratEmetDisplayRules(compiled, before, after, sizes, centered, brackets.ToString(), link, isNikud, mix, labelBefore, labelAfter);
     }
 
     /// <summary>The options of the value: "#" starts one only when a key (a letter, then letters / digits / underscore) and "=" follow; a "#" anywhere else (a colour such as #A83963 inside a TO) stays in the value.</summary>
@@ -124,15 +175,29 @@ public sealed class ToratEmetDisplayRules
         return html;
     }
 
-    /// <summary>A heading prefix / suffix as this class draws it: br and p = a line break, hr = a rule, center = the heading is centred; nothing else.</summary>
-    private static string HeadingFrame(string html, ref bool centered)
+    /// <summary>
+    /// A heading (or label) prefix / suffix as this class draws it: br and p = a line break, hr = a rule, center = the heading is centred, a span
+    /// (and its end) with its style checked by <see cref="Css(string, Dictionary{int, string})"/>; nothing else. <paramref name="spansOnly"/>: spans only
+    /// (a label's frame: the label is already its own line).
+    /// </summary>
+    private static string Frame(string html, bool spansOnly, ref bool centered, Dictionary<int, string> mix)
     {
         var frame = new StringBuilder();
         for (int i = html.IndexOf('<'); i >= 0; i = html.IndexOf('<', i + 1))
         {
-            int end = i + 1;
+            bool isEnd = i + 1 < html.Length && html[i + 1] == '/';
+            int start = isEnd ? i + 2 : i + 1, end = start;
             while (end < html.Length && (html[end] is >= 'a' and <= 'z' or >= 'A' and <= 'Z')) end++;
-            switch (html.Substring(i + 1, end - i - 1).ToLowerInvariant())
+            string name = html.Substring(start, end - start).ToLowerInvariant();
+            if (name == "span")
+            {
+                int close = html.IndexOf('>', end);
+                string css = isEnd || close < 0 ? "" : Css(TagStyle(html.Substring(i, close - i + 1)), mix);
+                frame.Append(isEnd ? "</span>" : css.Length == 0 ? "<span>" : "<span style=\"" + css + "\">");
+                continue;
+            }
+            if (spansOnly || isEnd) continue;
+            switch (name)
             {
                 case "br": case "p": frame.Append("<br>"); break;
                 case "hr": frame.Append("<hr class=\"te-rule\">"); break;
@@ -142,13 +207,125 @@ public sealed class ToratEmetDisplayRules
         return frame.ToString();
     }
 
+    /// <summary>"a,b,p": (100-p)% of colour a and p% of colour b (integer arithmetic, as RGB(127,127,127) for 0,1,50 shows); null for an unknown colour number.</summary>
+    private static string? MixColor(string value)
+    {
+        string[] parts = value.Split(',');
+        if (parts.Length != 3) return null;
+        if (!int.TryParse(parts[0].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int a) || !int.TryParse(parts[1].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int b)
+            || !int.TryParse(parts[2].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int percent) || percent > 100) return null;
+        if (PaletteColor(a) is not { } first || PaletteColor(b) is not { } second) return null;
+        int Mix(int x, int y) => (x * (100 - percent) + y * percent) / 100;
+        return "rgb(" + Mix(first.R, second.R) + "," + Mix(first.G, second.G) + "," + Mix(first.B, second.B) + ")";
+    }
+
+    private static (int R, int G, int B)? PaletteColor(int number) => number switch
+    {
+        0 => (255, 255, 255),       // the background
+        1 => (0, 0, 0),             // the main text colour
+        32 => (0, 50, 255),         // the link colour (Config.txt LinkColor)
+        _ => null,
+    };
+
+    /// <summary>The style attribute's value of a tag ("" when it has none): quoted with ' or ", or unquoted.</summary>
+    internal static string TagStyle(string tag)
+    {
+        for (int at = tag.IndexOf("style", StringComparison.OrdinalIgnoreCase); at >= 0; at = tag.IndexOf("style", at + 5, StringComparison.OrdinalIgnoreCase))
+        {
+            if (at == 0 || !char.IsWhiteSpace(tag[at - 1])) continue;
+            int i = at + 5;
+            while (i < tag.Length && char.IsWhiteSpace(tag[i])) i++;
+            if (i >= tag.Length || tag[i] != '=') continue;
+            i++;
+            while (i < tag.Length && char.IsWhiteSpace(tag[i])) i++;
+            if (i >= tag.Length) return "";
+            if (tag[i] is '"' or '\'')
+            {
+                int close = tag.IndexOf(tag[i], i + 1);
+                return close < 0 ? "" : tag.Substring(i + 1, close - i - 1);
+            }
+            int end = i;
+            while (end < tag.Length && !char.IsWhiteSpace(tag[end]) && tag[end] != '>') end++;
+            return tag.Substring(i, end - i);
+        }
+        return "";
+    }
+
+    /// <summary>The properties of book / rule markup that are drawn: colours, size, weight, style, decoration, and the box of a framed label.</summary>
+    private static readonly HashSet<string> CssProperties = new(StringComparer.Ordinal)
+    {
+        "color", "background-color", "font-size", "font-weight", "font-style", "text-decoration",
+        "padding", "padding-left", "padding-right", "padding-top", "padding-bottom", "border", "border-style", "border-width", "border-color",
+    };
+
+    /// <summary>A style attribute of the book's markup (or of a rule's output) as drawn: see <see cref="Css(string, Dictionary{int, string})"/>.</summary>
+    public string Css(string style) => Css(style, _mix);
+
+    /// <summary>
+    /// A style attribute as the site's pages draw it: "MIXn" becomes its colour; a percent font size becomes floor(18.2 * percent / 100) px
+    /// (160% = 29 px, 180% = 32 px, 100% = 18 px on the site: the program's 14 * 1.3 base, not the 16 px body), absolute (<see cref="BodyPixels"/>), a px size
+    /// too; a unitless padding / border width is pixels (the site's pages are quirks mode); "FONTn" / "COLORn" (the user's fonts / colours), an
+    /// unknown MIX, any other property and anything unsafe are dropped. A declaration with "=" for ":" is invalid CSS and dropped, as the
+    /// browser drops it on the site.
+    /// </summary>
+    private static string Css(string style, Dictionary<int, string> mix)
+    {
+        if (style.Length == 0) return "";
+        var css = new StringBuilder();
+        string? size = null;
+        foreach (string declaration in style.Split(';'))
+        {
+            int colon = declaration.IndexOf(':');
+            if (colon <= 0) continue;
+            string name = declaration.Substring(0, colon).Trim().ToLowerInvariant();
+            string value = declaration.Substring(colon + 1).Trim();
+            if (value.Length == 0 || !CssProperties.Contains(name)) continue;
+            if (value.StartsWith("MIX", StringComparison.Ordinal))
+            {
+                if (!int.TryParse(value.Substring(3), NumberStyles.None, CultureInfo.InvariantCulture, out int number) || !mix.TryGetValue(number, out string? mixed)) continue;
+                value = mixed;
+            }
+            else if (value.StartsWith("FONT", StringComparison.OrdinalIgnoreCase) || value.StartsWith("COLOR", StringComparison.OrdinalIgnoreCase)) continue;
+            if (name == "font-size" && value.EndsWith("%", StringComparison.Ordinal))
+            {
+                if (!double.TryParse(value.Substring(0, value.Length - 1).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double percent) || percent < 0 || percent > 1000) continue;
+                size = BodyPixels((int)Math.Floor(182 * percent / 1000 + 1e-9));
+                continue;
+            }
+            else if (name == "font-size" && value.EndsWith("px", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!double.TryParse(value.Substring(0, value.Length - 2).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double px) || px < 0 || px > 400) continue;
+                size = BodyPixels(px);
+                continue;
+            }
+            else if ((name.StartsWith("padding", StringComparison.Ordinal) || name == "border-width")
+                     && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double plain))
+                value = plain.ToString("0.##", CultureInfo.InvariantCulture) + "px";
+            css.Append(name).Append(':').Append(value).Append(';');
+        }
+        string checkedCss = css.Length == 0 ? "" : WebArchiveStylesheet.SanitizeInline(css.ToString()).Replace("\"", "").Replace("<", "").Replace(">", "");
+        return size is null ? checkedCss : checkedCss + "font-size:" + size + ";";
+    }
+
+    /// <summary>
+    /// An absolute size as the site draws it (px, not relative to the parent): N px of the page's 16 px body, through the registered
+    /// --te-body length (<see cref="ToratEmetFormat.Stylesheet"/>: the document's own size, computed once), so a size inside a sized parent
+    /// ("(" small inside "[" small, w_ts_shimoni) stays N px instead of compounding as em would.
+    /// </summary>
+    internal static string BodyPixels(double pixels) => "calc(var(--te-body) * " + (pixels / 16).ToString("0.####", CultureInfo.InvariantCulture) + ")";
+
+    internal static string Em(int pixels) => (pixels / 16.0).ToString("0.####", CultureInfo.InvariantCulture) + "em";
+
+    /// <summary>The drawn px of a label (level 1) or heading (2-5): floor(bs * 1.3), times 1.25 in nikud mode (integer arithmetic: 24 -> 31 / 39).</summary>
+    private int Pixels(int level) => _sizes[level] * 13 * (_isNikud ? 5 : 4) / 40;
+
     /// <summary>
     /// The replacement passes on one block's text (after its bracket runs are collapsed). A line mark and its space, and a leading "! {verse}" label,
     /// are the format's syntax and are copied as they are (the label is also what an interleave merge aligns by).
     /// </summary>
     public string Apply(string text)
     {
-        if (_passes.Length == 0 || text.Length == 0) return text;
+        if (text.Length == 0) return text;
         int keep = 0;
         if (ToratEmetFormat.HasMark(text, out int level))
         {
@@ -164,9 +341,45 @@ public sealed class ToratEmetDisplayRules
         return keep == 0 ? rest : text.Substring(0, keep) + rest;
     }
 
+    /// <summary>
+    /// Runtime links (rlp / rls, default "(=" / "=)"): each prefix..suffix span on the line loses them and gets rnp / rns instead (default
+    /// none), and its two apostrophes become a double quote, as the program shows a link (Tanchuma "(SH''S h)" shows with a double quote).
+    /// Runs before the replacement passes ("replace the () before other functions").
+    /// </summary>
+    private string ApplyLinks(string text)
+    {
+        (string prefix, string suffix, string newPrefix, string newSuffix) = _link;
+        if (prefix.Length == 0 || suffix.Length == 0) return text;
+        int open = text.IndexOf(prefix, StringComparison.Ordinal);
+        if (open < 0) return text;
+        var result = new StringBuilder(text.Length + 16);
+        int done = 0;
+        while (open >= 0)
+        {
+            int close = text.IndexOf(suffix, open + prefix.Length, StringComparison.Ordinal);
+            if (close < 0) break;
+            result.Append(text, done, open - done).Append(newPrefix)
+                  .Append(text.Substring(open + prefix.Length, close - open - prefix.Length).Replace("''", "\"")).Append(newSuffix);
+            done = close + suffix.Length;
+            open = text.IndexOf(prefix, done, StringComparison.Ordinal);
+        }
+        return result.Append(text, done, text.Length - done).ToString();
+    }
+
+    /// <summary>
+    /// One Torat Emet block as drawing, search and text read it (the scanner's heading text does the same steps): runs of one bracket collapse (but the book's markup
+    /// brackets and <see cref="LateBrackets"/>), the rules apply, then runs of <see cref="LateBrackets"/> collapse with the rules' tags kept.
+    /// </summary>
+    public string Decode(string text)
+    {
+        text = Apply(ToratEmetFormat.CollapseBracketRuns(text, RuleBrackets + LateBrackets));
+        return LateBrackets.Length == 0 ? text : ToratEmetFormat.CollapseBracketRuns(text, RuleBrackets, hasTags: true, only: LateBrackets);
+    }
+
     /// <summary>The replacement passes on text without a line mark (heading text for the contents).</summary>
     public string ApplyText(string text)
     {
+        text = ApplyLinks(text);
         foreach ((string From, string To)[] pass in _passes)
             foreach ((string from, string to) in pass)
                 if (text.IndexOf(from, StringComparison.Ordinal) >= 0) text = text.Replace(from, to);
@@ -178,6 +391,7 @@ public sealed class ToratEmetDisplayRules
 
     public string HeadingBefore(char mark) => OptionLevel(mark) is int l and > 0 ? _headingBefore[l] ?? "" : "";
     public string HeadingAfter(char mark) => OptionLevel(mark) is int l and > 0 ? _headingAfter[l] ?? "" : "";
-    public string? HeadingSize(char mark) => OptionLevel(mark) is int l and > 0 ? _headingSize[l] : null;
+    /// <summary>The font size of a heading of this mark (a label: '!'), as em of the 16 px body; null for a mark without an option level (the dollar title).</summary>
+    public string? HeadingSize(char mark) => OptionLevel(mark) is int l and > 0 ? Em(Pixels(l)) : null;
     public bool IsHeadingCentered(char mark) => OptionLevel(mark) is int l and > 0 && _headingCentered[l];
 }

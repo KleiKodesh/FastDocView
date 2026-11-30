@@ -85,7 +85,7 @@ public static class ToratEmetHeadingBlankTest
                 if (File.Exists(policy.IndexPathFor(path))) File.Delete(policy.IndexPathFor(path));
                 using var document = (MarkupWindowedDocument)WordWindowedDocumentOpener.Open(path, policy);
                 IReadOnlyList<WordDocumentBlockHtml> blocks = document.RenderBlocks(0, document.BlockCount);
-                TestReport.Check(document.Headings.Count == 2 && document.Headings[1].BlockIndex == blocks.Count - 1 && blocks[blocks.Count - 1].Html.Contains("<h2>H</h2>"), $"heading as the last line (tail length {tail.Length}, {mode}): last block is the heading ({blocks.Count} blocks)");
+                TestReport.Check(document.Headings.Count == 2 && document.Headings[1].BlockIndex == blocks.Count - 1 && blocks[blocks.Count - 1].Html.Contains("<h2 style=\"font-size:2.5625em;color:rgb(47,109,187);text-decoration:underline\">H</h2>"), $"heading as the last line (tail length {tail.Length}, {mode}): last block is the heading ({blocks.Count} blocks)");
             }
         }
     }

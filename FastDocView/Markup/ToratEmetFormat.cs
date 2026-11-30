@@ -101,8 +101,8 @@ public static class ToratEmetFormat
         "ChainFolderName", "PasukIndMode", "Mehaber", "CreateIndex", "ParagraphPrefix", "SourceUrl", "Group", "CommentSZ", "rav", "wrap",
     };
 
-    /// <summary>Inline tags that are drawn (bare, never with their attributes); everything else is dropped.</summary>
-    internal static readonly HashSet<string> FormattingTags = new(StringComparer.Ordinal) { "b", "i", "u", "big", "small", "sup", "sub", "br" };
+    /// <summary>Inline tags that are drawn, with only their checked style (<see cref="ToratEmetDisplayRules.Css(string)"/>: colour, size ...); everything else is dropped.</summary>
+    internal static readonly HashSet<string> FormattingTags = new(StringComparer.Ordinal) { "b", "i", "u", "big", "small", "sup", "sub", "br", "span" };
 
     /// <summary>Heading level of a line mark (dollar 1, hash 2, at and caret 3, tilde 4), -1 for the exclamation mark (text, mark hidden), 0 for any other character.</summary>
     public static int LevelOfMark(int mark) => mark switch
@@ -298,7 +298,9 @@ public static class ToratEmetFormat
     private static string Escape(string text) => text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
 
     public const string Stylesheet =
-        "\n.word-document .te-meta { white-space: normal; margin: 0 0 .3em; color: var(--fdv-muted, #666); font-size: .8em; }"
+        "\n@property --te-body { syntax: '<length>'; inherits: true; initial-value: 16px; }"   // a registered length: "1em" below computes to px once, so book sizes (ToratEmetDisplayRules.BodyPixels) never compound
+        + "\n.word-document { --te-body: 1em; }"
+        + "\n.word-document .te-meta { white-space: normal; margin: 0 0 .3em; color: var(--fdv-muted, #666); font-size: .8em; }"
         + "\n.word-document .te-meta:empty { display: none; }"
         + "\n.word-document .te-heading > h1, .word-document .te-heading > h2, .word-document .te-heading > h3, .word-document .te-heading > h4 { margin: .4em 0 .2em; border: 0; padding: 0; font-weight: 700; }"   // the shared stylesheet resets headings to inherit: bold and the size steps are set here, scoped to Torat Emet headings
         + "\n.word-document .te-heading::after { content: none !important; }"   // the page gives every .text-line a zero-width-space ::after (an empty run keeps a line height): after a block-level heading it became a whole extra line, the gap after every heading
@@ -310,27 +312,57 @@ public static class ToratEmetFormat
 
     /// <summary>
     /// One line of text: the mark (and its space) removed, a heading line wrapped in its h2-h5, the formatting whitelist drawn (the tags still
-    /// open from earlier lines first), everything else dropped. Never raw HTML: only tags this method writes.
+    /// open from earlier lines first), everything else dropped. Never raw HTML: only tags this method writes. As the program's pages draw it
+    /// (toratemetfreeware.com/online): a heading (not the dollar title) bold, underlined, in <see cref="ToratEmetDisplayRules.TitleColor"/> at its
+    /// level's size inside the book's frame (prN / suN); a "! label" line's label (its first line) bold in that colour at the label size, then a
+    /// space and the text. Only the look changes: the text (search, GetText: <see cref="ShownText"/>) is the same.
     /// </summary>
     public static string RenderLine(string openTags, string line, ToratEmetDisplayRules? rules = null)
     {
+        rules ??= ToratEmetDisplayRules.None;
         int end = line.Length;
         while (end > 0 && (line[end - 1] == '\n' || line[end - 1] == '\r')) end--;
         string content = TrimBlankTail(line.Substring(0, end));
         int level = 0;
-        if (HasMark(content, out int markLevel)) { level = markLevel; content = content.Substring(2); if (markLevel < 0) content = MergeLabelBreak(content); }
-        string body = RenderInline(openTags, content);
+        if (HasMark(content, out int markLevel))
+        {
+            level = markLevel; content = content.Substring(2);
+            if (markLevel < 0) return RenderLabelLine(openTags, content, rules);
+        }
+        string body = RenderInline(openTags, content, rules);
         if (level > 0)
         {
             char mark = line[0];
-            if (rules is null || rules == ToratEmetDisplayRules.None)
+            if (rules.HeadingSize(mark) is not { } size)     // the dollar title: no option level, the page shows it in its header
                 return "<div class=\"text-line te-heading\"><h" + level + ">" + (body.Length == 0 ? "<br>" : body) + "</h" + level + "></div>";
-            string? size = rules.HeadingSize(mark);     // the book's CosmeticsType heading frame (prN / suN), size (bsN) and centring: only markup written here
             return "<div class=\"text-line te-heading\"" + (rules.IsHeadingCentered(mark) ? " style=\"text-align:center\"" : "") + ">" + rules.HeadingBefore(mark)
-                + "<h" + level + (size is null ? "" : " style=\"font-size:" + size + "\"") + ">" + (body.Length == 0 ? "<br>" : body) + "</h" + level + ">"
+                + "<h" + level + " style=\"font-size:" + size + ";color:" + ToratEmetDisplayRules.TitleColor + ";text-decoration:underline\">" + (body.Length == 0 ? "<br>" : body) + "</h" + level + ">"
                 + rules.HeadingAfter(mark) + "</div>";
         }
         return "<div class=\"text-line\">" + (IsVisiblyEmpty(body) ? "<br>" : body) + "</div>";
+    }
+
+    /// <summary>
+    /// A "! label" block (mark removed): the label line drawn as the site draws it - a span at the label size, bold, in the title colour, the
+    /// book's pr1 / su1 spans around the label text - then one space and the merged text line (the same text <see cref="MergeLabelBreak"/> gives).
+    /// The tags still open from earlier lines apply to the text.
+    /// </summary>
+    private static string RenderLabelLine(string openTags, string content, ToratEmetDisplayRules rules)
+    {
+        int labelEnd = content.IndexOfAny(['\r', '\n']);
+        string label = labelEnd < 0 ? content : content.Substring(0, labelEnd);
+        string merged = MergeLabelBreak(content);
+        if (label.Trim().Length == 0 || !merged.StartsWith(label, StringComparison.Ordinal))
+        {
+            string plain = RenderInline(openTags, merged, rules);
+            return "<div class=\"text-line\">" + (IsVisiblyEmpty(plain) ? "<br>" : plain) + "</div>";
+        }
+        string rest = merged.Substring(label.Length);
+        bool hasSpace = rest.Length > 0 && rest[0] == ' ';
+        if (hasSpace) rest = rest.Substring(1);
+        string text = RenderInline(openTags, rest, rules);
+        return "<div class=\"text-line\"><span style=\"font-size:" + rules.HeadingSize('!') + "\"><b><span style=\"color:" + ToratEmetDisplayRules.TitleColor + "\">"
+            + rules.LabelBefore + RenderInline("", label, rules) + rules.LabelAfter + "</span></b>" + (hasSpace ? " " : "") + "</span>" + text + "</div>";
     }
 
     private static bool IsVisiblyEmpty(string html)
@@ -402,7 +434,7 @@ public static class ToratEmetFormat
     /// comments and macros are copied as they are (a "&lt;" that opens a tag is syntax, never part of a run), with the same tag test as
     /// <see cref="RenderInline"/>. A leading "! {verse}" label is copied as is. The line marks ($ # @ ^ ~ !) are no brackets. A bracket in <paramref name="ruleBrackets"/> (<see cref="ToratEmetHead.RuleBrackets"/>: the book's own markup) keeps its runs. Used by the one text path of a Torat Emet block (drawing, search, text) and on heading text; per block. Standalone (text in, text out) so a merge of several books (interleave) can call it on each source line with that source book's <see cref="ToratEmetHead.RuleBrackets"/> - never on the merge file's own Prefix / Suffix HTML or option lines.
     /// </summary>
-    public static string CollapseBracketRuns(string text, string ruleBrackets, bool hasTags = true)
+    public static string CollapseBracketRuns(string text, string ruleBrackets, bool hasTags = true, string? only = null)
     {
         if (!HasBracketRun(text)) return text;
         var result = new StringBuilder(text.Length);
@@ -423,7 +455,7 @@ public static class ToratEmetFormat
                 i = tagEnd;                                   // a tag between two brackets does not end the run: "(<b>(" shows one, as the heading text (tags dropped) does
                 continue;
             }
-            if (c == last && CollapsedBrackets.IndexOf(c) >= 0 && ruleBrackets.IndexOf(c) < 0) { i++; continue; }
+            if (c == last && CollapsedBrackets.IndexOf(c) >= 0 && ruleBrackets.IndexOf(c) < 0 && (only is null || only.IndexOf(c) >= 0)) { i++; continue; }
             result.Append(c); last = c; i++;
         }
         return result.ToString();
@@ -458,7 +490,7 @@ public static class ToratEmetFormat
         return tagEnd < 0 ? -1 : tagEnd + 1;
     }
 
-    internal static string RenderInline(string openTags, string content)
+    internal static string RenderInline(string openTags, string content, ToratEmetDisplayRules? rules = null)
     {
         string text = openTags + content;
         var html = new StringBuilder(text.Length + 16);
@@ -486,7 +518,8 @@ public static class ToratEmetFormat
             char first = isEnd ? (i + 2 < text.Length ? text[i + 2] : '\0') : d;
             int tagEnd = IsTagStart(first) ? FindTagEnd(text, i) : -1;
             if (tagEnd < 0) { html.Append("&lt;"); i++; continue; }
-            (string name, _, bool isSelfClosing) = MarkupBlockScanner.ParseTag(text.Substring(i, tagEnd + 1 - i));
+            string tag = text.Substring(i, tagEnd + 1 - i);
+            (string name, _, bool isSelfClosing) = MarkupBlockScanner.ParseTag(tag);
             i = tagEnd + 1;
             if (!FormattingTags.Contains(name)) continue;           // a macro or unknown tag: dropped, its text stays
             if (isEnd)
@@ -498,7 +531,10 @@ public static class ToratEmetFormat
             }
             else
             {
-                html.Append('<').Append(name).Append('>');
+                string css = name == "br" ? "" : (rules ?? ToratEmetDisplayRules.None).Css(ToratEmetDisplayRules.TagStyle(tag));
+                html.Append('<').Append(name);
+                if (css.Length > 0) html.Append(" style=\"").Append(css).Append('"');
+                html.Append('>');
                 if (name != "br" && !isSelfClosing) open.Add(name);
             }
         }

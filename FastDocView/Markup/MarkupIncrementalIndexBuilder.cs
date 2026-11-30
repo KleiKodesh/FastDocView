@@ -60,7 +60,7 @@ internal sealed class MarkupIncrementalIndexBuilder
     private int CurrentBlock => _scanner.BlockIndexBase + _scanner.BlockStartOffsets.Count - 1;
 
     public MarkupIncrementalIndexBuilder(MarkupSourceKind kind, Stream file, long sourceLength, long sourceTicks,
-                                         IProgress<WordDocumentIndexProgress>? progress, CancellationToken cancellation, bool isToratEmetByPath = false)
+                                         IProgress<WordDocumentIndexProgress>? progress, CancellationToken cancellation, bool isToratEmetByPath = false, string? sourcePath = null)
     {
         _kind = kind; _file = file; _sourceLength = sourceLength; _sourceTicks = sourceTicks; _progress = progress; _cancellation = cancellation;
         if (kind == MarkupSourceKind.PlainText)
@@ -75,6 +75,7 @@ internal sealed class MarkupIncrementalIndexBuilder
             _isPlainTextRightToLeft = MarkupTextEncoding.ContainsHebrew(_encoding.GetString(_chunk, _bomLength, Math.Max(0, sampleText)));
             _toratEmet = isToratEmetByPath ? ToratEmetPathRule.ReadHead(_chunk.AsSpan(0, _sampleLength), _bomLength, _encoding)   // the path rule: no detection
                                            : ToratEmetFormat.TryReadHead(_chunk.AsSpan(0, _sampleLength), _bomLength, _encoding);
+            if (_toratEmet is not null) _toratEmet = ToratEmetCosmeticsReference.Resolve(_toratEmet, sourcePath ?? (file as FileStream)?.Name, _encoding);   // "CosmeticsType==id": another book's rules
             _scanner = new MarkupBlockScanner(MarkupBlockMode.Lines, _unitSize, _codePage == MarkupTextEncoding.Utf16BigEndian, _encoding, _toratEmet);
             _anchors = [new(null, _bomLength, 0, 0)];
             _scanner.Begin(_bomLength);

@@ -741,11 +741,15 @@ public sealed class MarkupBlockScanner
     private void FinishHeading()
     {
         string raw = _encoding.GetString(_headingBytes.ToArray());
-        if (_toratEmetHeadEnd >= 0) raw = ToratEmetFormat.CollapseBracketRuns(raw, _toratEmetRuleBrackets, hasTags: false);   // as the line shows it (collapsed before entities are read, as the block text is)
-        if (_toratEmetHeadEnd >= 0 && _toratEmetRules.HasReplacements)
+        if (_toratEmetHeadEnd >= 0)
         {
-            string ruled = _toratEmetRules.ApplyText(raw);     // the display rules, as the block draws the heading
-            if (!ReferenceEquals(ruled, raw)) raw = ruled.IndexOf('<') >= 0 ? ToratEmetFormat.DroppedTags(ruled) : ruled;
+            raw = ToratEmetFormat.CollapseBracketRuns(raw, _toratEmetRuleBrackets + _toratEmetRules.LateBrackets, hasTags: false);   // as the line shows it (collapsed before entities are read, as the block text is)
+            string ruled = _toratEmetRules.ApplyText(raw);     // the display rules, as the block draws the heading (ToratEmetDisplayRules.Decode)
+            if (!ReferenceEquals(ruled, raw))
+            {
+                if (_toratEmetRules.LateBrackets.Length > 0) ruled = ToratEmetFormat.CollapseBracketRuns(ruled, _toratEmetRuleBrackets, hasTags: true, only: _toratEmetRules.LateBrackets);
+                raw = ruled.IndexOf('<') >= 0 ? ToratEmetFormat.DroppedTags(ruled) : ruled;
+            }
         }
         string text = WebUtility.HtmlDecode(raw);
         text = string.Join(" ", text.Split([' ', '\t', '\r', '\n', ' '], StringSplitOptions.RemoveEmptyEntries));

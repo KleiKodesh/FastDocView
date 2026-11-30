@@ -117,6 +117,7 @@ for (int i = 0; i < args.Length; i++)
         case "--torat-interleave": ToratEmetInterleaveTest.Run(i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal) ? args[i + 1] : null); return TestReport.FailureCount == 0 ? 0 : 1;   // Torat Emet interleave files: synthetic + real sample (optional Books folder)
         case "--torat-rules": ToratEmetDisplayRulesTest.Run(); return TestReport.FailureCount == 0 ? 0 : 1;   // Torat Emet CosmeticsType display rules: drawn, search, GetText, contents
         case "--torat-brackets": ToratEmetBracketRunsTest.Run(); return TestReport.FailureCount == 0 ? 0 : 1;   // Torat Emet bracket runs: drawn, search, GetText, contents
+        case "--torat-unit": ToratEmetTest.Run(); ToratEmetPathRuleTest.Run(); ToratEmetBracketRunsTest.Run(); ToratEmetDisplayRulesTest.Run(); ToratEmetInterleaveTest.Run(null); return TestReport.FailureCount == 0 ? 0 : 1;   // every synthetic Torat Emet test (minutes)
         case "--fidelity": fidelityOnly = true; break;                               // only the small Word-fidelity checks (seconds)
         case "--page-width": pageWidthOnly = true; break;                               // only the page-text-width checks (+ --real files)                                  // only the small Word-fidelity checks (seconds)
         case "--incremental-open":                                                     // optional block count, default 1000000
@@ -168,6 +169,7 @@ for (int i = 0; i < args.Length; i++)
         case "--dump-html":                                                            // <file>: every block's HTML, one per line (inspection)
         {
             string dumpPath = args[++i];
+            Console.OutputEncoding = new System.Text.UTF8Encoding(false);
             using FastDocView.IWordWindowedDocument dumped = FastDocView.WordWindowedDocumentOpener.Open(dumpPath, new FastDocView.WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache") });
             foreach (var block in dumped.RenderBlocks(0, dumped.BlockCount)) Console.WriteLine(block.Html);
             return TestReport.FailureCount == 0 ? 0 : 1;

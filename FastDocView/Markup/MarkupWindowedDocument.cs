@@ -283,7 +283,7 @@ public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumen
             ? cachedIndex
             : kind switch
             {
-                MarkupSourceKind.PlainText => MarkupRandomAccessIndexBuilder.BuildPlainText(file, sourceLength, sourceLastWriteTicksUtc, progress, cancellation, ToratEmetPathRule.Applies(displayPath)),
+                MarkupSourceKind.PlainText => MarkupRandomAccessIndexBuilder.BuildPlainText(file, sourceLength, sourceLastWriteTicksUtc, progress, cancellation, ToratEmetPathRule.Applies(displayPath), displayPath),
                 _ => MarkupRandomAccessIndexBuilder.BuildWebArchive(file, sourceLength, sourceLastWriteTicksUtc, progress, cancellation),
             };
         return new MarkupWindowedDocument(displayPath, file, index, null, decision, sidecarPathToSave: null);
@@ -298,7 +298,7 @@ public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumen
                                                        CancellationToken cancellation, string sidecarPathToSave)
     {
         var builder = new MarkupIncrementalIndexBuilder(kind, file, sourceLength, sourceLastWriteTicksUtc, progress, cancellation,
-                                                        isToratEmetByPath: kind == MarkupSourceKind.PlainText && ToratEmetPathRule.Applies(displayPath));
+                                                        isToratEmetByPath: kind == MarkupSourceKind.PlainText && ToratEmetPathRule.Applies(displayPath), sourcePath: displayPath);
         builder.AdvanceUntilKnown(OnDemandFirstBlockCount);
         while (!builder.HasDirectionSample) builder.AdvanceUntilKnown(builder.KnownBlockCount + 1);
         if (builder.IsEveryBlockKnown)
@@ -473,8 +473,7 @@ public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumen
     {
         string content = DecodeBlockBytes(text, textStart, block);
         if (_index.ToratEmet is not { } head || _index.Kind != MarkupSourceKind.PlainText || (block == 0 && head.HasHead)) return content;
-        content = ToratEmetFormat.CollapseBracketRuns(content, head.RuleBrackets);
-        return appliesDisplayRules ? head.DisplayRules.Apply(content) : content;
+        return appliesDisplayRules ? head.DisplayRules.Decode(content) : ToratEmetFormat.CollapseBracketRuns(content, head.RuleBrackets);
     }
 
     private string DecodeBlockBytes(byte[] text, long textStart, int block)
