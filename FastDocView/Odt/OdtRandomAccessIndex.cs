@@ -18,7 +18,7 @@ namespace FastDocView.Odt;
 public sealed class OdtRandomAccessIndex
 {
     private const string Magic = "KHODTIDX";
-    private const int FormatVersion = 27;    // 27: note blocks (each note-holding block's byte range, kind, list values and field state: a notes page reads no span); 26: missing page-layout values take Word's defaults (Letter, 1 in margins); 25: a missing fo:margin-top / -bottom is LibreOffice's 2 cm; 24: section top / bottom margins (+1, 0 = unknown); 23: style sections keep style:tab-stops; 22: field states carry the heading (outline) counters, the outline style is kept with the list styles; 21: scan states carry the field values (OdtFieldState), bookmarks also list sequence ref-names and note ids, style sections keep date / time data styles; 20: list levels keep a bullet style:font-name resolved through the font-face declarations; 19: HasUnreadableRest (a body cut short or malformed); 18: style sections keep loext:writing-mode on cells; 17: style sections keep the Asian / complex languages and the script / rfc tags (list numbers in the paragraph language); 16: style sections keep table row heights (style:row-height / min-row-height); 15: list levels mark a recoded symbol bullet (Latin label script); 14: list levels keep picture bullets, symbol-font bullets and the label text style; 13: style sections keep fo:hyphenate, fo:language / fo:country and style:drop-cap; 12: loext:margin-gutter no longer added twice to section widths; 11: section column lefts (+1, 0 = unknown); 10: connected shapes (OdtConnectedShapeTable); 9: graphic properties whole, every named drawing style (hatch, opacity, marker, stroke-dash, fill-image) kept; 5: compact per-block tables; 6: no per-block tables - span anchors + scan state, used list styles, one window store, Elias-Fano lists; 7: graphic styles kept (frame wrap / position); 8: text box / shape graphic properties and draw:gradient kept
+    private const int FormatVersion = 28;    // 28: sections with their whole page layout (page size, columns, start, direction, header / footer distances, page number restart; text:section columns) and the saved page starts (text:soft-page-break), style sections keep the pagination properties and style:master-page-name; 27: note blocks (each note-holding block's byte range, kind, list values and field state: a notes page reads no span); 26: missing page-layout values take Word's defaults (Letter, 1 in margins); 25: a missing fo:margin-top / -bottom is LibreOffice's 2 cm; 24: section top / bottom margins (+1, 0 = unknown); 23: style sections keep style:tab-stops; 22: field states carry the heading (outline) counters, the outline style is kept with the list styles; 21: scan states carry the field values (OdtFieldState), bookmarks also list sequence ref-names and note ids, style sections keep date / time data styles; 20: list levels keep a bullet style:font-name resolved through the font-face declarations; 19: HasUnreadableRest (a body cut short or malformed); 18: style sections keep loext:writing-mode on cells; 17: style sections keep the Asian / complex languages and the script / rfc tags (list numbers in the paragraph language); 16: style sections keep table row heights (style:row-height / min-row-height); 15: list levels mark a recoded symbol bullet (Latin label script); 14: list levels keep picture bullets, symbol-font bullets and the label text style; 13: style sections keep fo:hyphenate, fo:language / fo:country and style:drop-cap; 12: loext:margin-gutter no longer added twice to section widths; 11: section column lefts (+1, 0 = unknown); 10: connected shapes (OdtConnectedShapeTable); 9: graphic properties whole, every named drawing style (hatch, opacity, marker, stroke-dash, fill-image) kept; 5: compact per-block tables; 6: no per-block tables - span anchors + scan state, used list styles, one window store, Elias-Fano lists; 7: graphic styles kept (frame wrap / position); 8: text box / shape graphic properties and draw:gradient kept
     /// <summary>Body bytes between span anchors: a random block rescans at most this much on top of the inflate from its checkpoint.</summary>
     public const long AnchorSpanBytes = 256 << 10;
 
@@ -38,14 +38,10 @@ public sealed class OdtRandomAccessIndex
     public int[] TextLengthGroupTotals { get; }
     public WordDocumentHeading[] Headings { get; }
     public OdtNoteReference[] NoteReferences { get; }        // body order
-    /// <summary>Per section: its first block and its page text width in twips (see OdtPageSetup).</summary>
-    public int[] SectionFirstBlocks { get; init; } = [];
-    public int[] SectionTextWidths { get; init; } = [];
-    /// <summary>Per section: the column start on the page + 1 (twips; 0 = not known).</summary>
-    public int[] SectionColumnLefts { get; init; } = [];
-    /// <summary>Per section: the top / bottom margin + 1 (twips; 0 = not known).</summary>
-    public int[] SectionTopMargins { get; init; } = [];
-    public int[] SectionBottomMargins { get; init; } = [];
+    /// <summary>The section starts as the index pass found them (OdtBodyBlockScanner.SectionStarts, see OdtPageSetup).</summary>
+    public WordDocumentSection[] SectionStarts { get; init; } = [];
+    /// <summary>The page starts LibreOffice saved (text:soft-page-break), body order (OdtBodyBlockScanner.PageAnchors).</summary>
+    public WordDocumentPageAnchor[] PageAnchors { get; init; } = [];
     /// <summary>Bookmarks and reference marks (name -> block), see OdtBodyBlockScanner.BookmarkNames.</summary>
     public WordDocumentBookmarkTable Bookmarks { get; init; } = WordDocumentBookmarkTable.Empty;
     /// <summary>The body broke off after the last block (cut short, or a mismatched end tag): the reader shows one "could not be read" block after it.</summary>
@@ -184,12 +180,12 @@ public sealed class OdtRandomAccessIndex
         Section($"note references ({NoteReferences.Length})");
         NoteBlocks.Write(writer);
         Section($"note blocks ({NoteBlocks.Blocks.Length})");
-        IndexBinaryArrays.WriteDeltaVarints(writer, SectionFirstBlocks);
-        IndexBinaryArrays.WriteVarints(writer, SectionTextWidths);
-        IndexBinaryArrays.WriteVarints(writer, SectionColumnLefts);
-        IndexBinaryArrays.WriteVarints(writer, SectionTopMargins);
-        IndexBinaryArrays.WriteVarints(writer, SectionBottomMargins);
-        Section($"sections ({SectionFirstBlocks.Length})");
+        WriteSections(writer, SectionStarts);
+        Section($"sections ({SectionStarts.Length})");
+        IndexBinaryArrays.WriteDeltaVarints(writer, PageAnchors.Select(anchor => anchor.BlockIndex).ToArray());
+        IndexBinaryArrays.WriteDeltaVarints(writer, PageAnchors.Select(anchor => anchor.PageIndex).ToArray());
+        IndexBinaryArrays.WriteVarints(writer, PageAnchors.Select(anchor => anchor.IsAtBlockStart ? 1 : 0).ToArray());
+        Section($"page anchors ({PageAnchors.Length})");
         IndexBinaryArrays.WriteCompressedStrings(writer, Bookmarks.Names);
         new EliasFanoSequence(Bookmarks.Blocks).Write(writer);
         Section($"bookmarks ({Bookmarks.Names.Length})");
@@ -249,14 +245,14 @@ public sealed class OdtRandomAccessIndex
             }
         }
         OdtNoteBlockTable noteBlockTable = OdtNoteBlockTable.Read(reader, blockCount, lastBlockEnd);
-        int[] sectionFirstBlocks = IndexBinaryArrays.ReadDeltaVarintsInt32(reader);
-        int[] sectionTextWidths = IndexBinaryArrays.ReadVarints(reader);
-        int[] sectionColumnLefts = IndexBinaryArrays.ReadVarints(reader);
-        int[] sectionTopMargins = IndexBinaryArrays.ReadVarints(reader);
-        int[] sectionBottomMargins = IndexBinaryArrays.ReadVarints(reader);
-        if (sectionFirstBlocks.Length != sectionTextWidths.Length || sectionColumnLefts.Length != sectionTextWidths.Length
-            || sectionTopMargins.Length != sectionTextWidths.Length || sectionBottomMargins.Length != sectionTextWidths.Length || sectionFirstBlocks.Any(block => (uint)block >= (uint)Math.Max(1, blockCount)))
-            throw new InvalidDataException("OpenDocument index: section table does not match the blocks.");
+        WordDocumentSection[] sectionStarts = ReadSections(reader, blockCount);
+        int[] anchorBlocks = IndexBinaryArrays.ReadDeltaVarintsInt32(reader);
+        int[] anchorPages = IndexBinaryArrays.ReadDeltaVarintsInt32(reader);
+        int[] anchorAtStart = IndexBinaryArrays.ReadVarints(reader);
+        if (anchorPages.Length != anchorBlocks.Length || anchorAtStart.Length != anchorBlocks.Length || anchorBlocks.Any(block => (uint)block >= (uint)Math.Max(1, blockCount)))
+            throw new InvalidDataException("OpenDocument index: page anchors do not match the blocks.");
+        var pageAnchors = new WordDocumentPageAnchor[anchorBlocks.Length];
+        for (int i = 0; i < pageAnchors.Length; i++) pageAnchors[i] = new WordDocumentPageAnchor(anchorBlocks[i], anchorAtStart[i] != 0, anchorPages[i]);
         string[] bookmarkNames = IndexBinaryArrays.ReadCompressedStrings(reader);
         int[] bookmarkBlocks = EliasFanoSequence.Read(reader).ToArray();
         if (bookmarkBlocks.Length != bookmarkNames.Length || bookmarkBlocks.Any(block => block < 0 || block >= Math.Max(1, blockCount)))
@@ -266,16 +262,57 @@ public sealed class OdtRandomAccessIndex
         return new OdtRandomAccessIndex(sourceLength, sourceTicks, isFlat, entry, checkpoints, rootOpenTag, styleSections, usedListStyles,
                                         blockCount, lastBlockEnd, anchors, groupTotals, headings, notes)
         {
-            SectionFirstBlocks = sectionFirstBlocks,
-            SectionTextWidths = sectionTextWidths,
-            SectionColumnLefts = sectionColumnLefts,
-            SectionTopMargins = sectionTopMargins,
-            SectionBottomMargins = sectionBottomMargins,
+            SectionStarts = sectionStarts,
+            PageAnchors = pageAnchors,
             Bookmarks = new WordDocumentBookmarkTable(bookmarkNames, bookmarkBlocks),
             ConnectedShapes = connectedShapes,
             HasUnreadableRest = hasUnreadableRest,
             NoteBlocks = noteBlockTable,
         };
+    }
+
+    /// <summary>
+    /// The sections, one varint column per field: first blocks delta-coded, the text width, then the fields that may be -1 (not
+    /// known) stored + 1 (<see cref="SectionFieldsPlusOne"/>), the column count, the flags (separator, right to left, title page,
+    /// no balance) and the start.
+    /// </summary>
+    private static void WriteSections(BinaryWriter writer, WordDocumentSection[] sections)
+    {
+        int[] Column(Func<WordDocumentSection, int> value) => sections.Select(value).ToArray();
+        IndexBinaryArrays.WriteDeltaVarints(writer, Column(section => section.FirstBlockIndex));
+        IndexBinaryArrays.WriteVarints(writer, Column(section => section.TextWidthTwips));
+        foreach (Func<WordDocumentSection, int> field in SectionFieldsPlusOne) IndexBinaryArrays.WriteVarints(writer, Column(section => field(section) + 1));
+        IndexBinaryArrays.WriteVarints(writer, Column(section => section.ColumnCount));
+        IndexBinaryArrays.WriteVarints(writer, Column(section => (section.HasColumnSeparator ? 1 : 0) | (section.IsRightToLeft ? 2 : 0) | (section.HasTitlePage ? 4 : 0) | (section.IsColumnBalanceOff ? 8 : 0)));
+        IndexBinaryArrays.WriteVarints(writer, Column(section => (int)section.Start));
+    }
+
+    /// <summary>The fields stored + 1 (-1 = not known), in order.</summary>
+    private static readonly Func<WordDocumentSection, int>[] SectionFieldsPlusOne =
+    [
+        section => section.ColumnLeftTwips, section => section.TopMarginTwips, section => section.BottomMarginTwips, section => section.PageWidthTwips,
+        section => section.PageHeightTwips, section => section.ColumnSpacingTwips, section => section.HeaderDistanceTwips, section => section.FooterDistanceTwips,
+        section => section.PageNumberStart,
+    ];
+
+    private static WordDocumentSection[] ReadSections(BinaryReader reader, int blockCount)
+    {
+        int[] firstBlocks = IndexBinaryArrays.ReadDeltaVarintsInt32(reader);
+        int[] widths = IndexBinaryArrays.ReadVarints(reader);
+        int[][] plusOne = SectionFieldsPlusOne.Select(_ => IndexBinaryArrays.ReadVarints(reader)).ToArray();
+        int[] columnCounts = IndexBinaryArrays.ReadVarints(reader);
+        int[] flags = IndexBinaryArrays.ReadVarints(reader);
+        int[] starts = IndexBinaryArrays.ReadVarints(reader);
+        int count = firstBlocks.Length;
+        if (widths.Length != count || plusOne.Any(column => column.Length != count) || columnCounts.Length != count || flags.Length != count || starts.Length != count
+            || firstBlocks.Any(block => (uint)block >= (uint)Math.Max(1, blockCount)) || starts.Any(start => start > (int)WordDocumentSectionStart.NextColumn))
+            throw new InvalidDataException("OpenDocument index: section table does not match the blocks.");
+        var sections = new WordDocumentSection[count];
+        for (int i = 0; i < count; i++)
+            sections[i] = new WordDocumentSection(firstBlocks[i], widths[i], plusOne[0][i] - 1, plusOne[1][i] - 1, plusOne[2][i] - 1, plusOne[3][i] - 1, plusOne[4][i] - 1,
+                Math.Max(1, columnCounts[i]), plusOne[5][i] - 1, (flags[i] & 1) != 0, (WordDocumentSectionStart)starts[i], (flags[i] & 2) != 0, (flags[i] & 4) != 0,
+                (flags[i] & 8) != 0, plusOne[6][i] - 1, plusOne[7][i] - 1, plusOne[8][i] - 1);
+        return sections;
     }
 
     // -- sidecar file helpers -----------------------------------------------------------

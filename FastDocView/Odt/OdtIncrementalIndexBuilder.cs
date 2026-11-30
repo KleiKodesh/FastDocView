@@ -174,6 +174,19 @@ internal sealed class OdtIncrementalIndexBuilder : IOdtBlockTable
         }
     }
 
+    /// <summary>Saved page starts in the known blocks (body order).</summary>
+    public IReadOnlyList<WordDocumentPageAnchor> KnownPageAnchors
+    {
+        get
+        {
+            int known = KnownBlockCount;
+            List<WordDocumentPageAnchor> anchors = _scanner.PageAnchors;
+            int count = anchors.Count;
+            while (count > 0 && anchors[count - 1].BlockIndex >= known) count--;
+            return anchors.GetRange(0, count);
+        }
+    }
+
     /// <summary>Note references in the known blocks (body order).</summary>
     public IReadOnlyList<OdtNoteReference> KnownNoteReferences
     {

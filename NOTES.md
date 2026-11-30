@@ -4680,3 +4680,84 @@ parser alone 159-279 ms against 174-237 ms - no regression beyond the noise. RTF
 the body paragraphs of files without `\widowctrl`. `--corpus` over the 761 .rtf of test-data: 0 crashes; 25 control words
 fewer in the ignored-by-design set (431 -> 406, now read); the 3 unhandled form-field words (`\fftypetxt`, `\ffhps`,
 `\ffhaslistbox`) were unhandled before too.
+## Paged view data: .odt / .fodt (2026-11-30)
+
+The library side of [docs/paged-view/PAGINATION-CONTRACT.md](docs/paged-view/PAGINATION-CONTRACT.md) for OpenDocument
+text. Index-time and per-block only; the flow view is unchanged except one CSS rule (below). ODF facts from OASIS ODF 1.3
+part 3, LibreOffice behaviour from its source (xmloff, sw/source/filter/xml, sw/source/core).
+
+**Sections** (`OdtPageSetup`, `OdtBodyBlockScanner.NoteBlockStart`, ODT index format 28):
+- A master page's page layout gives the whole section: fo:page-width / fo:page-height (20.215-20.216) as written - a
+  landscape page stores its turned size, style:print-orientation (20.333) is a flag apart (LO PageMasterStyleMap.cxx:48-53,
+  Writer keeps IsLandscape in SID_ATTR_PAGE, unomap1.cxx:554); margins as before; style:writing-mode rl-tb / rl = right to
+  left (PageMasterStyleMap.cxx:102); style:columns (17.12) fo:column-count (0 = 1) and fo:column-gap, else the first
+  style:column's fo:end-indent + the second's fo:start-indent; style:column-sep (17.14) present and not style:style="none" =
+  a separator (XMLTextColumnsContext.cxx:45-47, 211-221, 265-268, 328). Page columns are never balanced: balance is a
+  section attribute only (RES_COLUMNBALANCE, sectfrm.cxx:1538 / 2349 / 2486; section map txtprmap.cxx:1014), so
+  `IsColumnBalanceOff` = true for a page with columns.
+- Header / footer: in ODF the header sits inside the page's top margin and pushes the body down. With a style:header child
+  on the master page (16.10; style:display is not read by LO, XMLTextHeaderFooterContext.cxx:49) the page's fo:margin-top is
+  the paper's top to the header = Word's header distance (`HeaderDistanceTwips`), and the body starts below the header frame,
+  whose height is fo:min-height or svg:height of style:header-style's style:header-footer-properties (20.212.2) = LO's
+  HeaderHeight directly (PageMasterStyleMap.cxx:167-168), the spacing fo:margin-bottom included (hffrm.cxx:114-123 subtract
+  it from the frame's height). So `TopMarginTwips` = fo:margin-top + that height: Word's model (body top), the inverse of
+  LO's Word import (writerfilter PropertyMap.cxx:1153-1159: page top margin = w:header, header height = w:top - w:header).
+  The same at the bottom with style:footer. The header's real height (content taller than the minimum) is not known here.
+  `HasTitlePage`: style:header-first / style:footer-first or the loext: ones (XMLTextMasterPageContext.cxx:224-231).
+- A block whose paragraph / table style names a master page starts a section with `Start = NextPage`; style:page-number
+  (20.328: only with a master page; "auto" = continue; a number, 0 included, restarts: xmlbahdl.cxx:927-942,
+  atrfrm.cxx:831-840) gives `PageNumberStart`.
+- text:section (5.4) stays transparent for blocks; its "section" style's style:section-properties (txtprmap.cxx:998-1018:
+  style:columns, text:dont-balance-text-columns, style:writing-mode with "page" = the page's, fo:margin-left / -right) lay
+  out its blocks: a `Continuous` section from its first block, and the layout around it comes back, `Continuous`, at the
+  block after it. Nested sections compose outermost first: indents add up (narrower text, column start moved), the innermost
+  section with more than one column gives the columns (a one-column section flows in the columns around it), the innermost
+  writing mode wins. A section without its own layout (no style) changes nothing. Only changes are recorded.
+- The ODT index stores every field (one varint column each); the old five section arrays are gone.
+
+**Saved page starts** (`IWordDocumentWithPageAnchors` on `OdtWindowedDocument`): text:soft-page-break (5.6) between
+blocks (office:text, a list item, a section, an index body) anchors the next block at its start; inside a paragraph, or in a
+table (before a row, or in a split row's cell) it anchors that block, not at its start. Still never in the HTML (renderer
+and search skip it). `PageIndex` is the page's zero-based number: LO writes no soft break on the first page nor on a page a
+hard break started (sw/source/core/layout/softpagebreak.cxx:41-42, :93 `!IsPageBreak(true)`), so the scan also counts the
+hard page starts as Writer's SwFlowFrame::IsPageBreak does (flowfrm.cxx:1304-1351): fo:break-before page, the previous
+block's fo:break-after page, or a page description (a master page). A block with both a hard start and a soft break is one
+page. Not counted (hints only): blank pages for even / odd starts, LO's TREAT_SINGLE_COLUMN_BREAK_AS_PAGE_BREAK compat
+setting (a column break outside columns, flowfrm.cxx:1330-1336), hidden paragraphs. Index format 28 stores them (blocks and
+page numbers delta-coded, the at-start flags).
+
+**Pagination attributes** (`OdtStyleCascade.PaginationOf`, through the parents and the default style; top-level blocks only,
+not in text boxes or table cells):
+- fo:keep-with-next always (20.201; paragraphs always / auto, txtprhdl.cxx:1430-1433; tables always / true too,
+  xmlimpit.cxx:692-708) -> `data-keep-next` on a paragraph or table.
+- A paragraph's fo:keep-together always (20.200; ParaSplit false, prhdlfac.cxx:377-381) -> `data-keep-lines`; a table's
+  style:may-break-between-rows false (20.319; RES_LAYOUT_SPLIT, xmlitemm.cxx:99, xmlimpit.cxx:857-873) -> `data-keep-lines`
+  on the table (kept whole).
+- fo:widows (20.228) and fo:orphans (20.214) both at most 1 -> `data-widow-control="0"`. Where no style sets them Writer's
+  pool default is 0 (sw/source/core/bastyp/init.cxx:368-369), so a file without them (no default style values) is off, as in
+  Writer. Orphans count only above 1 (widorp.cxx:342-344). Only one of the two off: the attribute is not written (the
+  contract has one switch; the CSS default 2 / 2 stays) - decided, documented in UNSUPPORTED-FEATURES.md.
+- Breaks: fo:break-before and fo:break-after are one item in LO (txtprmap.cxx:388-389 both map to BreakType; tables
+  xmlitemm.cxx:58-60 RES_BREAK), so a style that sets one replaces an inherited other; values auto / column / page, even-page
+  and odd-page as page (breakhdl.cxx:31-72, 118-141; xmlithlp.cxx:297-305). break-before page -> `data-page-break-before`
+  (replaces the old `span.page-break` before the paragraph; never on a block that names a master page - its section starts
+  the page, one break not two); break-before column -> `<span class="column-break"></span>` before the element;
+  break-after page / column -> a `span.page-break` / `span.column-break` after the element's closing tag, inside the block's
+  HTML (the next block is not known when a block renders; the paginator breaks before the span, so the next block starts the
+  page or column).
+- Table rows: style:table-row-properties fo:keep-together (or style:keep-together) always / false (RES_ROW_SPLIT false,
+  xmlitemm.cxx:184-185, xmlimpit.cxx:857-873) -> `data-cant-split`; rows inside table:table-header-rows (9.1.7: repeated on
+  every page) -> `data-header-row`.
+- The flow view kept its dashed rule for a page break before: `.word-document [data-page-break-before]:not(table)::before`
+  draws it at the paragraph's top (WordDocumentHtmlStylesheet.cs); the paged view's measurer stylesheet should hide it. A
+  table with a page break before draws no rule (a ::before inside a table makes an anonymous cell).
+- The index's style sections keep these properties and style:master-page-name (the renderer on a reopen needs them).
+
+**Measured** (cold sidecar index pass, `--compact-report`, before / after built side by side, runs interleaved on a shared
+4-core Linux container, so noisy): synthetic 200,013-block .odt (35 MB content.xml), 8 runs each: before 1695-2700 ms,
+median 1977; after 1837-2906 ms, median 2009 (+1.6 %, inside the noise). testODT-TIKA-6000.odt (3.9 MB, the biggest .odt
+in test-data, 749 blocks), 3 runs each: before 94 / 173 / 102 ms, after 135 / 118 / 118 ms. Sidecar +107 bytes (synthetic),
++183 bytes (TIKA). The per-block cost added is one cached dictionary lookup (PaginationOf) next to the MasterPageNameOf one
+that was already there.
+
+Facts from memory (not verified): none of the above; the ODF section numbers are from the OASIS ODF 1.3 part 3 HTML.

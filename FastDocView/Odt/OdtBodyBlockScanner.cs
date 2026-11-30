@@ -104,8 +104,22 @@ internal sealed class OdtBodyBlockScanner
     public List<int> BookmarkBlocks { get; } = new();
     /// <summary>The blocks holding a drawing object with an id (a shape a connector may be glued to), ascending, each once.</summary>
     public List<int> ConnectedShapeBlocks { get; } = new();
-    /// <summary>Sections in block order: the first block of each and its page text width (the first starts at block 0).</summary>
+    /// <summary>
+    /// Sections in block order (the first starts at block 0): a master page named by a block's style starts one on a new page
+    /// (with style:page-number its page number restart); a text:section with its own columns, direction or indents starts a
+    /// continuous one at its first block and the layout around it comes back, continuous, at the block after it. Only changes
+    /// are listed (see <see cref="NoteBlockStart"/>).
+    /// </summary>
     public List<WordDocumentSection> SectionStarts { get; } = new();
+
+    /// <summary>
+    /// The page starts LibreOffice saved (text:soft-page-break, ODF 1.3 part 3 5.6), in body order: one between blocks marks the
+    /// next block's start, one inside a paragraph or a table (before a row, or in a split row's cell) marks that block. Each page's
+    /// zero-based number counts the soft breaks and the hard page starts before it - LibreOffice writes no soft break on a page a
+    /// hard break started (sw softpagebreak.cxx:41-42 not on the first page, :93 not after a page break attribute; flowfrm.cxx:1304-1351
+    /// IsPageBreak: break-before page, the previous block's break-after page, or a page description = a master page).
+    /// </summary>
+    public List<WordDocumentPageAnchor> PageAnchors { get; } = new();
     public bool IsBodyComplete { get; private set; }
 
     /// <summary>
@@ -153,6 +167,7 @@ internal sealed class OdtBodyBlockScanner
             if (keptBookmarks >= 0) { BookmarkNames.RemoveRange(keptBookmarks, BookmarkNames.Count - keptBookmarks); BookmarkBlocks.RemoveRange(keptBookmarks, BookmarkBlocks.Count - keptBookmarks); }
             ConnectedShapeBlocks.RemoveAll(block => block >= complete);
             SectionStarts.RemoveAll(section => section.FirstBlockIndex >= complete && section.FirstBlockIndex > 0);
+            PageAnchors.RemoveAll(anchor => anchor.BlockIndex >= complete);
         }
         return complete > 0;
     }
@@ -589,7 +604,7 @@ internal sealed class OdtBodyBlockScanner
                 // one pending label at a time: a list paragraph nested in one still waiting keeps the default language
                 if (label is not null && _languageLabel is null && _numbering.LastLanguageDependent is { } dependent)
                     _languageLabel = new PendingLanguageLabel(_currentBlock, ListLabels.Count - 1, dependent.Style, dependent.Level, dependent.Counters, Attribute(tag, nameEnd, "text:style-name"));
-                NoteSectionStart("paragraph", Attribute(tag, nameEnd, "text:style-name"));
+                NoteBlockStart("paragraph", Attribute(tag, nameEnd, "text:style-name"), hasStyle: true);
                 if (name == Name.Heading)
                 {
                     _headingLevel = headingLevel;
@@ -599,19 +614,27 @@ internal sealed class OdtBodyBlockScanner
             }
             case Name.Drawing:
                 StartBlock(WordDocumentBlockKind.Paragraph, 255, null);
-                NoteSectionStart("paragraph", null);
+                NoteBlockStart("paragraph", null, hasStyle: false);
                 return Frame.Block;
             case Name.Table:
                 StartBlock(WordDocumentBlockKind.Table, 255, null);
-                NoteSectionStart("table", Attribute(tag, nameEnd, "table:style-name"));
+                NoteBlockStart("table", Attribute(tag, nameEnd, "table:style-name"), hasStyle: true);
                 return Frame.Block;
             case Name.List:
                 _numbering.OpenList(Attribute(tag, nameEnd, "xml:id"), Attribute(tag, nameEnd, "text:style-name"),
                                     Attribute(tag, nameEnd, "text:continue-numbering"), Attribute(tag, nameEnd, "text:continue-list"));
                 return Frame.List;
-            case Name.Section or Name.NumberedParagraph: return Frame.Transparent;
+            case Name.Section:
+                // a text:section is transparent (its blocks are body blocks); its own layout applies from its first block on
+                _openSections.Add((_frames.Count, _styles.SectionLayoutOf(Attribute(tag, nameEnd, "text:style-name"))));
+                _isLayoutChanged = true;
+                return Frame.Transparent;
+            case Name.NumberedParagraph: return Frame.Transparent;
             case Name.IndexElement: return Frame.Index;
-            case Name.SoftPageBreak or Name.SectionSource or Name.TrackedChanges: return Frame.Skip;
+            case Name.SoftPageBreak:
+                _pendingSoftPageBreaks++;              // the next block starts the saved page
+                return Frame.Skip;
+            case Name.SectionSource or Name.TrackedChanges: return Frame.Skip;
             default:
                 string skipped = Encoding.UTF8.GetString(tag.Slice(1, nameEnd - 1).ToArray());
                 SkippedBlockElements[skipped] = SkippedBlockElements.TryGetValue(skipped, out int count) ? count + 1 : 1;
@@ -635,6 +658,9 @@ internal sealed class OdtBodyBlockScanner
         }
         if (parent is Frame.InnerNoText) return Frame.InnerNoText;
         if (name is Name.BinaryData or Name.Annotation) return Frame.InnerNoText;
+        // a saved page start inside the block: in a paragraph's text, before a table row or in a split row's cell (softpagebreak.cxx)
+        if (name == Name.SoftPageBreak && _currentBlock >= 0 && parent is Frame.Block or Frame.Inner)
+            PageAnchors.Add(new WordDocumentPageAnchor(_currentBlock, false, ++_pageIndex));
         if (name == Name.List) _numbering.NoteListStyle(Attribute(tag, nameEnd, "text:style-name"));     // a list in a text box / shape
         if (parent == Frame.Note)
         {
@@ -672,6 +698,11 @@ internal sealed class OdtBodyBlockScanner
         Frame frame = _frames[_frames.Count - 1];
         _frames.RemoveAt(_frames.Count - 1);
         _openNames.RemoveAt(_openNames.Count - 1);
+        if (_openSections.Count > 0 && _openSections[_openSections.Count - 1].Frame == _frames.Count)
+        {
+            _openSections.RemoveAt(_openSections.Count - 1);      // the layout around it comes back at the next block
+            _isLayoutChanged = true;
+        }
         if (_pendingStringVariable is not null && _frames.Count < _pendingStringVariableDepth)
         {
             _fieldState = _fieldState.SetVariable(_pendingStringVariable, "string", null, null, null, null,
@@ -713,20 +744,81 @@ internal sealed class OdtBodyBlockScanner
 
     // ── blocks and notes ──────────────────────────────────────────────────────────────
 
-    /// <summary>The first block opens the default master page's section; a block whose style names a master page opens a new one.</summary>
-    private void NoteSectionStart(string family, string? styleName)
+    // ── sections and saved page starts ──────────────────────────────────────────────
+
+    private WordDocumentSection _pageLayout;                   // the current master page's layout
+    private readonly List<(int Frame, OdtStyleCascade.OdtSectionLayout? Layout)> _openSections = new();   // text:section elements open, outermost first
+    private bool _isLayoutChanged;                             // a text:section opened or closed since the last block
+    private int _pendingSoftPageBreaks;                        // text:soft-page-break between blocks, waiting for the next block
+    private int _pageIndex;                                    // zero-based number of the page the scan is on (saved + hard page starts)
+    private bool _isPageBreakAfterPrevious;                    // the previous block's style breaks the page after it
+
+    /// <summary>
+    /// A block starts (its index is the last one recorded). The first block opens the default master page's section; a block
+    /// whose style names a master page (style:master-page-name) opens one on a new page, its style:page-number restarting the
+    /// page count (ODF 1.3 part 3 20.328: only with a master page); a text:section opened or closed since the previous block
+    /// changes the layout from here on (continuous, when it differs). Then the saved page starts and the hard ones count the page.
+    /// </summary>
+    private void NoteBlockStart(string family, string? styleName, bool hasStyle)
     {
         int block = BlockStartOffsets.Count - 1;
         OdtPageSetup pageSetup = _styles.PageSetup;
-        if (SectionStarts.Count == 0)
-            SectionStarts.Add(new WordDocumentSection(0, pageSetup.DefaultTextWidthTwips, pageSetup.DefaultColumnLeftTwips, pageSetup.DefaultTopMarginTwips, pageSetup.DefaultBottomMarginTwips));
-        if (_styles.MasterPageNameOf(family, styleName) is not { } master) return;
-        int width = _styles.PageSetup.TextWidthOfMasterPage(master) ?? _styles.PageSetup.DefaultTextWidthTwips;
-        int left = _styles.PageSetup.ColumnLeftOfMasterPage(master) ?? _styles.PageSetup.DefaultColumnLeftTwips;
-        (int top, int bottom) = pageSetup.VerticalMarginsOfMasterPage(master) ?? (pageSetup.DefaultTopMarginTwips, pageSetup.DefaultBottomMarginTwips);
-        if (block == 0) SectionStarts[0] = new WordDocumentSection(0, width, left, top, bottom);
-        else SectionStarts.Add(new WordDocumentSection(block, width, left, top, bottom));
+        bool isFirst = SectionStarts.Count == 0;
+        if (isFirst) _pageLayout = pageSetup.DefaultLayout;
+        string? master = hasStyle ? _styles.MasterPageNameOf(family, styleName) : null;
+        OdtStyleCascade.OdtBlockPagination pagination = hasStyle ? _styles.PaginationOf(family, styleName) : default;
+        if (master is not null) _pageLayout = pageSetup.LayoutOfMasterPage(master) ?? pageSetup.DefaultLayout;
+        if (isFirst || master is not null || _isLayoutChanged)
+        {
+            WordDocumentSection layout = LayoutWithOpenSections().At(block);
+            layout = master is not null ? layout with { Start = WordDocumentSectionStart.NextPage, PageNumberStart = pagination.PageNumber }
+                                        : layout with { Start = WordDocumentSectionStart.Continuous };
+            if (isFirst) SectionStarts.Add(layout with { FirstBlockIndex = 0, Start = WordDocumentSectionStart.NextPage });
+            else if (SectionStarts[SectionStarts.Count - 1].FirstBlockIndex == block) SectionStarts[SectionStarts.Count - 1] = layout;
+            else if (master is not null || !IsSameLayout(SectionStarts[SectionStarts.Count - 1], layout)) SectionStarts.Add(layout);
+            _isLayoutChanged = false;
+        }
+        bool isHardPageStart = block > 0 && (master is not null || pagination.BreakBefore == OdtStyleCascade.OdtBreak.Page || _isPageBreakAfterPrevious);
+        if (isHardPageStart) _pageIndex++;
+        for (int i = 0; i < _pendingSoftPageBreaks; i++)
+        {
+            if (i > 0 || !isHardPageStart) _pageIndex++;         // a hard start with a soft break too is one page
+            PageAnchors.Add(new WordDocumentPageAnchor(block, true, _pageIndex));
+        }
+        _pendingSoftPageBreaks = 0;
+        _isPageBreakAfterPrevious = pagination.BreakAfter == OdtStyleCascade.OdtBreak.Page;
     }
+
+    /// <summary>
+    /// The page layout with the open text:sections over it, outermost first: each section's indents narrow the text and move
+    /// its start (fo:margin-left / -right, physical sides); the innermost section with more than one column gives the columns
+    /// (a one-column section flows in the columns around it); a section's writing mode, unless "page", gives the direction.
+    /// </summary>
+    private WordDocumentSection LayoutWithOpenSections()
+    {
+        WordDocumentSection layout = _pageLayout;
+        if (_openSections.Count == 0) return layout;
+        int left = 0, right = 0;
+        foreach ((_, OdtStyleCascade.OdtSectionLayout? section) in _openSections)
+        {
+            if (section is null) continue;
+            left += section.MarginLeft;
+            right += section.MarginRight;
+            if (section.ColumnCount > 1)
+                layout = layout with { ColumnCount = section.ColumnCount, ColumnSpacingTwips = section.ColumnSpacing, HasColumnSeparator = section.HasColumnSeparator,
+                                       IsColumnBalanceOff = section.IsColumnBalanceOff };
+            if (section.IsRightToLeft is { } isRightToLeft) layout = layout with { IsRightToLeft = isRightToLeft };
+        }
+        long width = (long)layout.TextWidthTwips - left - right;
+        if ((left != 0 || right != 0) && width >= WordDocumentPageSetup.MinimumTextWidthTwips)
+            layout = layout with { TextWidthTwips = (int)width, ColumnLeftTwips = layout.ColumnLeftTwips >= 0 ? Math.Max(0, layout.ColumnLeftTwips + left) : -1 };
+        return layout;
+    }
+
+    /// <summary>Two sections with the same layout, wherever and however they start.</summary>
+    private static bool IsSameLayout(WordDocumentSection first, WordDocumentSection second)
+        => first with { FirstBlockIndex = 0, Start = WordDocumentSectionStart.Unknown, PageNumberStart = -1 }
+           == second with { FirstBlockIndex = 0, Start = WordDocumentSectionStart.Unknown, PageNumberStart = -1 };
 
     // ── list labels in the paragraph's language ─────────────────────────────────────
 

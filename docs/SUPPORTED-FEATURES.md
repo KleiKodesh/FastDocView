@@ -178,6 +178,20 @@ P1. Data for the paged view only (docs/paged-view/PAGINATION-CONTRACT.md); the f
 
 Headers / footers, columns and page layout are not shown (flow view): see UNSUPPORTED-FEATURES.md.
 
+### Paged view data, .odt / .fodt (docs/paged-view/PAGINATION-CONTRACT.md; the paged view itself is not built yet)
+
+| Data | odt/fodt |
+|---|---|
+| Section page layout: page size (landscape as its turned size), margins, columns (count, gap, separator; page columns unbalanced), direction, first-page header, header / footer distance (body top / bottom below the header / footer frame's minimum height) | yes |
+| Section starts: a master page change = new page, with style:page-number = page number restart; a text:section with its own columns / direction / indents = continuous section (and back after it) | yes |
+| Saved page starts (text:soft-page-break between blocks, in a paragraph, in a table), numbered with the hard page starts | yes |
+| `data-keep-next`, `data-keep-lines`, `data-widow-control="0"`, `data-page-break-before` through the style cascade (paragraphs; tables: keep with next, may-break-between-rows false) | yes |
+| Column break before (`span.column-break` ahead), page / column break after (`span.page-break` / `span.column-break` after the element) | yes |
+| Rows: `data-cant-split` (fo:keep-together), `data-header-row` (table:table-header-rows) | yes |
+
+The flow view still draws a page break before as its dashed rule (a `::before` on the paragraph). Details in NOTES.md
+(2026-11-30, "Paged view data: .odt / .fodt").
+
 ## Notes
 
 | Feature | docx | doc | rtf | odt/fodt | txt | mhtml |
