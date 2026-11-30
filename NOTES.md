@@ -4945,9 +4945,22 @@ docs/paged-view/PAGINATION-CONTRACT.md (.docx / .doc / .rtf / .odt sections abov
   - a jump to the middle of the 123,007-block .docx: pages shown in 0.3-0.6 s;
   - zoom 1.6: 3-15 ms;
   - JS heap 10-15 MB.
-- **Not yet (planned):** headers / footers, PAGE / NUMPAGES / PAGEREF values (page numbers are estimated, marked ≈, until
-  the run reaches the document's start), blank pages for odd / even starts and double breaks, repeated table header rows,
-  unequal column widths, page-relative floats. The app's Vue wrapper (vue-frontend, KitveiHakodesh) is not in this repo.
+- **Since (same day):**
+  - **Headers / footers:** every format's stories (PAGINATION-CONTRACT.md §4), the story per page (first / even / default),
+    a taller header pushing the body down.
+  - **Page numbers:** section restarts and number formats (decimal, roman, letters, hebrew1 / hebrew2). PAGE / NUMPAGES /
+    SECTIONPAGES / SECTION / PAGEREF and TOC / index / TOA page numbers are filled from the page index.
+  - **Blank pages** before an odd / even section start that lands on the wrong side.
+  - **Repeated table header rows** (.docx / .odt one-block tables).
+  - **Footnotes:** continued across pages.
+  - **Endnotes** after the text (`withEndnotes`).
+  - **Host layout hook** `decorate` (the app's tabs / equations / shapes).
+  - **Window:** everything goes through the host element's document / window.
+  - **App:** the Pages view button in FastDocViewPage (KleiKodeshProject `FastDocViewPagedView.vue`); live check
+    `vue-demo/playwright/pagesViewCheck.mjs`.
+- **Estimated:** page numbers stay estimates (≈) where pages before them are not measured (windowed: no whole-document pass).
+- **Still not done:** blank pages for two page breaks in a row, unequal column widths, page-relative floats and frames,
+  repeated header rows of .doc / .rtf tables (rows are separate blocks there), a page-field number's width changing a break.
 
 ## Headers and footers for .docx: story ids, page number format, stories rendered on their own (2026-11-30, branch paged-view)
 

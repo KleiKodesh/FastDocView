@@ -19,7 +19,10 @@ pages from there joins the pages before it where their page starts meet.
 | `src/pagedFlow.ts` | Page starts; the flow builder and pagination CSS shared by the measurer and the displayed pages |
 | `src/pagedMeasurer.ts` | Chromium multicol measurer: one column = one page, many pages per layout |
 | `src/pagedLayout.ts` | The page index: measured runs and estimated gaps; one pass at a time; runs join where starts meet |
-| `src/pagedView.ts` | The viewer: virtualized page strip, transform zoom, reading position kept across re-layouts |
+| `src/pagedView.ts` | The viewer: virtualized page strip, transform zoom, reading position kept across re-layouts, page fields filled |
+| `src/pagedHeaders.ts` | Header / footer stories: fetched once, measured, the body they push down |
+| `src/pagedNumbers.ts` | Page numbers in Word's formats (decimal, roman, letters, Hebrew) |
+| `src/pagedEndnotes.ts` | Endnotes after the text, as blocks the paginator measures like text |
 
 A displayed page lays out the same blocks from the same start in a page-sized multicol box with its overflow clipped.
 What is shown is therefore what was measured. `verifyMountedPages()` checks this.
