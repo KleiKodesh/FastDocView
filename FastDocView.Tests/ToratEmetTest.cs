@@ -184,6 +184,17 @@ public static class ToratEmetTest
         string drawnLink = ToratEmetFormat.RenderInline("", "<a href=\"" + ToratEmetReference.LinkOf("דברים ו-ז") + "\">r</a><a href=\"javascript:x\">j</a>");
         TestReport.Check(drawnLink.StartsWith("<a class=\"link\" href=\"#torat-emet:", StringComparison.Ordinal) && drawnLink.EndsWith("r</a>j", StringComparison.Ordinal),
                          $"links: a reference link keeps its target, any other a is dropped with its text kept ({drawnLink})");
+        // a slash verse links to the first verse; "<!-->" is an empty comment (it does not swallow what follows); the export's "<!--exa...-->" marker links the rest of the line
+        TestReport.Check(ToratEmetReference.TryRead(ToratEmetReference.LinkOf("שופטים יג-ח/ז") ?? "", out _, out string slashAnchor) && slashAnchor == "שופטים פרק-יג-{ח}",
+                         $"cross-book reference: a slash verse links to the first verse ({slashAnchor})");
+        string emptyComment = ToratEmetFormat.RenderInline("", "<b>x<!-->y</b>z");
+        TestReport.Check(emptyComment.Contains("<b>x") && emptyComment.Contains("y</b>z") && ToratEmetFormat.UnclosedTags("", "<b>x<!-->y</b>z") == "",
+                         $"comments: <!--> is an empty comment, the tags after it are read ({emptyComment})");
+        static string ExportCode(string text) { var code = new System.Text.StringBuilder(); foreach (byte b in Hebrew1255.GetBytes(text)) code.Append((char)('A' + (b & 15))).Append((char)('A' + (b >> 4))); return code.ToString(); }
+        string marked = ToratEmetReference.ApplyExportMarkers("<!--exb" + ExportCode("0|bm:0001161-#" + Name + "|") + "-->label\r\n<!--exa" + ExportCode("145||") + "-->other");
+        TestReport.Check(ToratEmetReference.TryReadId(marked.Substring(marked.IndexOf("href=\"", StringComparison.Ordinal) + 6, marked.IndexOf("\">", StringComparison.Ordinal) - marked.IndexOf("href=\"", StringComparison.Ordinal) - 6), out int linkedId, out string linkedAnchor)
+                         && linkedId == 1161 && linkedAnchor == Name && marked.Contains(">label</a>\r\n") && marked.EndsWith("other", StringComparison.Ordinal) && marked.Split(["<a "], StringSplitOptions.None).Length == 2,
+                         $"export marker: a bm: target links the rest of the line (the break stays outside), another kind is left as it is ({marked})");
         TestReport.Check(ToratEmetFormat.UnclosedTags("<b>", "x<span style='color:red'>y</b>z") == "" && ToratEmetFormat.UnclosedTags("", "<p>a<blockquote>b") == "<blockquote>",
                          "unclosed tags: an end tag closes back to its match; p is a break, never open");
     }

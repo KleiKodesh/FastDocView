@@ -124,6 +124,9 @@ public sealed class MarkupBlockScanner
     private readonly bool _isTildeInContents;                // LastLevelIndex >= 1 (or no metadata): a tilde line is a table-of-contents entry
     private int _markState;                                  // 0 none, 1 at a line start, 2 mark read - a space must follow
     private int _markLevel;
+    // Torat Emet: the lines after the "$" title line and before the first other mark are the program's page header, drawn apart from the body (in a centred block that
+    // closes what the lines leave open): a tag they leave open is not carried into the body
+    private bool _isTitleSeen, _isBodyMarkSeen;
     private bool _isMarkHeading;
     private bool _isHeadingLine;                                // Torat Emet: the open block is a heading line (carried across span points: a rescan resumes mid-line)
     private bool _isAfterHeading;                                // Torat Emet: the open block follows a heading line; blank lines there are dropped even with PutNewLinesAsIs=1
@@ -342,6 +345,7 @@ public sealed class MarkupBlockScanner
                 _markState = 0;
                 if (b != (byte)' ') break;
                 used++;
+                if (_markLevel == 1) _isTitleSeen = true; else _isBodyMarkSeen = true;
                 if (_markLevel < 0) _labelState = 1;                      // an exclamation-mark line: a label that may merge with the next line
                 else if (_markLevel > 0 && _headingBlock < 0)
                 {
@@ -740,7 +744,7 @@ public sealed class MarkupBlockScanner
     private void CarryRuleTags(bool hasPreviousLine)
     {
         string open = "";
-        if (hasPreviousLine && BlockStackIds.Count > 0)
+        if (hasPreviousLine && BlockStackIds.Count > 0 && !(_isTitleSeen && !_isBodyMarkSeen))
         {
             string previous = Stacks[BlockStackIds[BlockStackIds.Count - 1]];
             open = ToratEmetFormat.UnclosedTags(previous, _toratEmetRules.Decode(ToratEmetFormat.WithoutIndexWrites(_encoding.GetString(_lineBytes.ToArray()))));
