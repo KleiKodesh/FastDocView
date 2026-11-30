@@ -4555,7 +4555,9 @@ block's list label / list context (REF \n / \r / \w, LISTNUM context). The secon
 whole part prescanned) now answers both as the finished index does: the prescan keeps deflate checkpoints
 (`DocxRandomAccessIndexBuilder.DefaultCheckpointSpanBytes`) and REF's text is read from the bookmark's block over them
 (`DocxWindowedDocument.BookmarkTextIn`, shared with the opened document); the list label / context is the scanner's
-own `BlockListLabelIds` / `ListLabels` (the index's labels). Still the full way: note marks (NOTEREF), STYLEREF.
+own `BlockListLabelIds` / `ListLabels` (the index's labels). STYLEREF (the scanner's per-block style ids, the found
+block's plain text read back) and NOTEREF (the first note of the bookmark's block, numbered by the scanner's section
+rules) followed the same day: no field lookup sends a file the full way any more.
 Local check: `--quick-search` over word-fields, word-lists, word-notes, libreoffice (1,710 files): 0 differences.
 
 ## Paged view: research and design (2026-11-30, not implemented)

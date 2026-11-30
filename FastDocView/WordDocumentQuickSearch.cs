@@ -71,7 +71,7 @@ public static class WordDocumentQuickSearch
         {
             hits = TryQuick(filePath, query, options, cancellation, withFieldStates: false, out reason);
             // fields open across blocks / counted: read again with the index scanner alongside, for the fields open at each block
-            if (hits is null && reason is FieldStateNeed or NotesNearFieldsNeed or BookmarkTextNeed or ListLabelNeed or ListContextNeed or BookmarkNeed or SkippedFieldMarkupNeed or BookmarkListNeed or HeadingsNeed or IndexEntriesNeed)
+            if (hits is null && reason is FieldStateNeed or NotesNearFieldsNeed or BookmarkTextNeed or ListLabelNeed or ListContextNeed or StyleNeed or NoteMarkNeed or BookmarkNeed or SkippedFieldMarkupNeed or BookmarkListNeed or HeadingsNeed or IndexEntriesNeed)
             {
                 secondPass = true;
                 hits = TryQuick(filePath, query, options, cancellation, withFieldStates: true, out reason);
@@ -211,7 +211,7 @@ public static class WordDocumentQuickSearch
                                  // a block's list label as DocxWindowedDocument's lookup reads it (the scanner's labels are the index's)
                                  block => bookmarks is null ? NeedsIndex<string?>("list label")
                                         : ListLabelOf(bookmarks, block)?.Text is { } text && Html.WordListLabelHtml.PictureOf(text) is not null ? "\u2022" : ListLabelOf(bookmarks, block)?.Text,
-                                 _ => NeedsIndex<string?>("note mark"), (_, _, _) => NeedsIndex<(int block, string text)?>("style"),
+                                 name => bookmarks is null ? NeedsIndex<string?>("note mark") : NoteMarkOfBookmark(bookmarks, name), (styleName, from, forward) => bookmarks is null || BlockXml is null ? NeedsIndex<(int block, string text)?>("style") : StyledParagraph(bookmarks, styleName, from, forward),
                                  () => bookmarks is not null ? bookmarks.Headings : NeedsIndex<IReadOnlyList<WordDocumentHeading>>("headings"),
                                  () => bookmarks is not null ? bookmarks.IndexEntries.Select(FieldLookups.ParseEntry).ToList() : NeedsIndex<IReadOnlyList<(int block, string code)>>("index entries"),
                                  block => bookmarks is null ? NeedsIndex<string?>("list context") : ListLabelOf(bookmarks, block)?.Context));
@@ -220,6 +220,57 @@ public static class WordDocumentQuickSearch
         /// <summary>With the index scanner alongside: a block's XML read through the prescan's checkpoints (REF's bookmark text,
         /// as DocxWindowedDocument.BookmarkText reads it from the finished index).</summary>
         public Func<int, System.Xml.Linq.XElement?>? BlockXml { get; set; }
+
+        private Dictionary<(WordDocumentNoteKind kind, int id), DocxNoteReference>? _noteNumbers;
+        private WordDocumentNoteNumbering? _noteNumbering;
+
+        /// <summary>NOTEREF as DocxWindowedDocument.NoteMarkOfBookmark: the label of the first note referenced in the bookmark's
+        /// block, numbered by the sections' rules over the scanner's references (the finished index's).</summary>
+        private string? NoteMarkOfBookmark(DocxBodyBlockScanner scanner, string name)
+        {
+            if (FirstBookmarkBlock(scanner, name) is not { } found) return null;
+            int block = Math.Min(found, Math.Max(0, scanner.BlockStartOffsets.Count - 1));
+            List<DocxNoteReference> references = scanner.NoteReferences;
+            if (_noteNumbers is null)
+            {
+                _noteNumbers = new();
+                foreach (DocxNoteReference reference in references) _noteNumbers[(reference.Kind, reference.NoteId)] = reference;
+                var firstBlocks = new List<int>(scanner.SectionLastBlocks.Count);
+                for (int i = 0; i < scanner.SectionLastBlocks.Count; i++) firstBlocks.Add(i == 0 ? 0 : scanner.SectionLastBlocks[i - 1] + 1);
+                _noteNumbering = new WordDocumentNoteNumbering(firstBlocks, scanner.SectionFootnoteRules, scanner.SectionEndnoteRules);
+            }
+            int NotesBefore(WordDocumentNoteKind kind, int at)
+            {
+                int low = 0, high = references.Count;
+                while (low < high) { int middle = (low + high) >> 1; if (references[middle].BlockIndex < at) low = middle + 1; else high = middle; }
+                for (int i = low - 1; i >= 0; i--)
+                    if (references[i].Kind == kind && references[i].Number > 0) return references[i].Number;
+                return 0;
+            }
+            foreach (DocxNoteReference first in references)
+            {
+                if (first.BlockIndex < block) continue;
+                if (first.BlockIndex > block) break;
+                if (!_noteNumbers.TryGetValue((first.Kind, first.NoteId), out DocxNoteReference numbered)) return null;
+                return _noteNumbering!.Label(numbered.Kind, numbered.Number, numbered.BlockIndex, NotesBefore);
+            }
+            return null;
+        }
+
+        /// <summary>STYLEREF as DocxWindowedDocument.StyledParagraph finds it: the nearest block in the style (the scanner's
+        /// per-block style ids are the index's), backward from a block or forward after it, its plain text.</summary>
+        private (int block, string text)? StyledParagraph(DocxBodyBlockScanner scanner, string styleName, int from, bool forward)
+        {
+            if (Parts.Styles.StyleIdByName(styleName) is not { } styleId) return null;
+            int count = scanner.BlockStartOffsets.Count;
+            for (int block = forward ? from + 1 : Math.Min(from, count - 1); forward ? block < count : block >= 0; block += forward ? 1 : -1)
+            {
+                short id = scanner.BlockStyleIds[block];
+                if (id < 0 || scanner.StyleIdTable[id] != styleId) continue;
+                return BlockXml!(block) is { } element ? (block, DocxHtml.DocxBlockHtmlRenderer.PlainText(element)) : null;
+            }
+            return null;
+        }
 
         private string? BookmarkText(int block, string name)
             => BlockXml!(block) is { } element ? DocxWindowedDocument.BookmarkTextIn(element, name) : null;
@@ -283,6 +334,8 @@ public static class WordDocumentQuickSearch
     private const string IndexEntriesNeed = "field reads the index (index entries)";
     private const string BookmarkNeed = "field reads the index (bookmark)";
     private const string BookmarkTextNeed = "field reads the index (bookmark text)";
+    private const string NoteMarkNeed = "field reads the index (note mark)";
+    private const string StyleNeed = "field reads the index (style)";
     private const string ListLabelNeed = "field reads the index (list label)";
     private const string ListContextNeed = "field reads the index (list context)";
     private const string FieldStateNeed = "field open across blocks or counted";
