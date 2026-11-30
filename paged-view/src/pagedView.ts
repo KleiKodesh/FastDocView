@@ -601,8 +601,8 @@ export class PagedView {
     }
     make(stories.header, 'paged-page-header', { top: `${placement.headerTop}px` })
     make(stories.footer, 'paged-page-footer', { bottom: `${placement.footerBottom}px` })
-    if (!stories.header && !stories.footer && !section.headers) {
-      // no header / footer data (a format without them): the page number under the body, as the view's own marker
+    if (!stories.header && !stories.footer) {
+      // a page without a header or footer: the page number under the body, as the view's own marker
       const number = this.document.createElement('div')
       number.className = 'paged-page-number'
       number.style.top = `${geometry.pageHeight - Math.min(geometry.pageHeight - geometry.bodyTop - geometry.bodyHeight, 48) / 2 - 6}px`
