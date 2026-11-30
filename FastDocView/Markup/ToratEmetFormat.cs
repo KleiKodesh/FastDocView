@@ -310,6 +310,9 @@ public static class ToratEmetFormat
         + "\n.word-document [data-m] { margin-bottom: 0 !important; padding-bottom: 0 !important; border-bottom-width: 0 !important; border-bottom-left-radius: 0 !important; border-bottom-right-radius: 0 !important; }"
         + "\n.word-document .te-hidden { display: none; }"   // a line the program never draws in the text (**INDEX_WRITE=: table of contents only)
         + "\n.word-document .te-para { display: block; height: .3em; }"   // a paragraph break (<p>): breathing room before / after a note, never a whole empty line
+        // even line spacing: the reader's spacing measured on the BODY size for every line, whatever size its text is (a book's 210% or 50%
+        // text made its lines huge or cramped); text larger than that gets just enough room (1.25 times its own size), never overlapping
+        + "\n.word-document .text-line, .word-document .text-line * { line-height: max(calc(var(--line-height, 1.7) * var(--te-body, 1em)), 1.25em); }"
         + "\n.word-document .te-meta { white-space: normal; margin: 0 0 .3em; color: var(--fdv-muted, #666); font-size: .8em; }"
         + "\n.word-document .te-meta:empty { display: none; }"
         + "\n.word-document .te-heading > h1, .word-document .te-heading > h2, .word-document .te-heading > h3, .word-document .te-heading > h4 { margin: .4em 0 .2em; border: 0; padding: 0; font-family: var(--header-font, inherit); font-weight: calc(var(--font-weight, 400) + 300); }"   // the book view's headings (readingColumn.css): the reader's header font, 300 heavier than the body; the shared stylesheet resets headings to inherit, so the size steps are set here
@@ -394,9 +397,28 @@ public static class ToratEmetFormat
         return "<div class=\"text-line\"><span class=\"te-label\">" + RenderInline("", label, rules) + "</span>" + (hasSpace ? " " : "") + TrimEdgeBreaks(text) + "</div>";
     }
 
+    /// <summary>
+    /// True when the line shows nothing: outside its tags only white space and no-break spaces (Chok LeYisrael's "&lt;j&gt;" is a 200% span of
+    /// spaces - a tall empty line), and no box, rule or picture that draws by itself.
+    /// </summary>
     private static bool IsVisiblyEmpty(string html)
     {
-        foreach (char c in html) if (c == '<' || !char.IsWhiteSpace(c)) return false;
+        for (int i = 0; i < html.Length; i++)
+        {
+            char c = html[i];
+            if (c == '<')
+            {
+                int close = html.IndexOf('>', i + 1);
+                if (close < 0) return false;
+                string tag = html.Substring(i, close - i + 1);
+                if (tag.StartsWith("<div", StringComparison.Ordinal) || tag.StartsWith("<blockquote", StringComparison.Ordinal) || tag.StartsWith("<center", StringComparison.Ordinal)
+                    || tag.StartsWith("<hr", StringComparison.Ordinal) || tag.StartsWith("<img", StringComparison.Ordinal)) return false;
+                i = close;
+                continue;
+            }
+            if (c == '&' && string.CompareOrdinal(html, i, "&nbsp;", 0, 6) == 0) { i += 5; continue; }
+            if (!char.IsWhiteSpace(c) && c != ' ') return false;
+        }
         return true;
     }
 
