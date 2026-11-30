@@ -128,6 +128,18 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     private bool _isColumnBalanceOff;                           // \nocolbal (document)
     private WordDocumentSectionStart _sectionStart = WordDocumentSectionStart.NextPage;
     private readonly List<int> _sectionLayouts = new();         // RtfRandomAccessIndex.SectionLayoutStride values per closed section
+    private int _sectionPageNumberFormat;                       // RtfRandomAccessIndex.PageNumberFormats index (\pgndec ... \pgnlcltr), reset by \sectd
+
+    // header / footer stories (index pass only): each {\header*} / {\footer*} group of the main text - its bytes after the destination
+    // word up to its closing brace and the parser snapshot there - so a story renders from its own bytes; per section the resolved ids
+    private readonly List<long> _storyStarts = new(), _storyEnds = new();
+    private readonly List<byte> _storyKinds = new();
+    private readonly List<int> _storySnapshotIds = new();
+    private int _pendingStoryDepth = -1;                        // the open story group's depth (its end is where that group closes)
+    private readonly int[] _ownStories = new int[8];            // the current section's first story of each RtfHeaderFooterKind (0 = none)
+    private int[] _previousSectionStories = new int[RtfHeaderFooterTable.SectionStride];
+    private readonly List<int> _sectionStories = new();         // RtfHeaderFooterTable.SectionStride ids per closed section
+    private bool _hasFacingPages;                               // \facingp (document)
 
     // notes
     private bool _hasAutoMark;
@@ -207,6 +219,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
             else _parser.Continue();
             if (_parser.IsPaused) continue;
             EndBlock(_parser.Position, final: true);
+            if (_pendingStoryDepth >= 0) { _storyEnds[_storyEnds.Count - 1] = _parser.Position; _pendingStoryDepth = -1; }   // a group the file never closed
             EndSection();
             _progress?.Report(new WordDocumentIndexProgress(_totalBytes, _totalBytes, _starts.Count));
             IsEveryBlockKnown = true;
@@ -327,6 +340,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
             SectionTopMargins = SectionsFor(isPartial, known, _sectionTopMargins, CurrentSectionTopMargin()).Select(margin => margin + 1).ToArray(),
             SectionBottomMargins = SectionsFor(isPartial, known, _sectionBottomMargins, CurrentSectionBottomMargin()).Select(margin => margin + 1).ToArray(),
             SectionLayouts = SectionLayoutsFor(isPartial, known),
+            HeadersFooters = HeaderFooterTableFor(isPartial, known),
             // a bookmark after the last block's end (nothing followed it) marks the last block
             Bookmarks = isPartial
                 ? new WordDocumentBookmarkTable(_bookmarkNames.Where((_, i) => _bookmarkBlocks[i] < known).ToArray(), _bookmarkBlocks.Where(block => block < known).ToArray())
@@ -376,6 +390,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
             Stored(_sectionHeaderDistance),
             Stored(_sectionFooterDistance),
             _isSectionPageNumberRestart ? Stored(Math.Max(0, _sectionPageNumberStart)) : 0,
+            _sectionPageNumberFormat,
         ];
 
         static int Stored(int value) => value is >= 0 and < int.MaxValue ? value + 1 : 0;   // + 1, 0 = not known
@@ -385,6 +400,26 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     {
         bool isOpen = isPartial && known > 0 && (_sectionLastBlocks.Count == 0 || _sectionLastBlocks[_sectionLastBlocks.Count - 1] < known - 1);
         return isOpen ? [.. _sectionLayouts, .. CurrentSectionLayout()] : _sectionLayouts.ToArray();
+    }
+
+    /// <summary>The stories found so far and each section's ids (a partial index closes the open section with the stories it has so far).</summary>
+    private RtfHeaderFooterTable HeaderFooterTableFor(bool isPartial, int known)
+    {
+        bool isOpen = isPartial && known > 0 && (_sectionLastBlocks.Count == 0 || _sectionLastBlocks[_sectionLastBlocks.Count - 1] < known - 1);
+        int[] sections = isOpen ? [.. _sectionStories, .. RtfHeaderFooterTable.Resolve(_ownStories, _previousSectionStories)] : _sectionStories.ToArray();
+        if (_storyStarts.Count == 0 && !_hasFacingPages && sections.All(id => id == 0))
+            return sections.Length == 0 ? RtfHeaderFooterTable.Empty : new RtfHeaderFooterTable([], [], [], [], [], sections, false);
+        // a story still being read (a partial index) ends where the pass is; snapshots kept once each
+        long[] ends = _storyEnds.Select(end => end >= 0 ? end : Math.Max(0, _parser.Position)).ToArray();
+        var snapshotIds = new int[_storySnapshotIds.Count];
+        var kept = new List<byte[]>();
+        var map = new Dictionary<int, int>();
+        for (int i = 0; i < snapshotIds.Length; i++)
+        {
+            if (!map.TryGetValue(_storySnapshotIds[i], out int id)) { id = kept.Count; kept.Add(_states[_storySnapshotIds[i]]); map[_storySnapshotIds[i]] = id; }
+            snapshotIds[i] = id;
+        }
+        return new RtfHeaderFooterTable(_storyStarts.ToArray(), ends, _storyKinds.ToArray(), snapshotIds, kept.ToArray(), sections, _hasFacingPages);
     }
 
     /// <summary>A partial index closes the open section at the last known block (the values in effect there).</summary>
@@ -506,8 +541,45 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
 
     public override void DocumentStarted() => TakeStart();
 
+    /// <summary>
+    /// A {\header} {\headerl} {\headerr} {\headerf} {\footer} {\footerl} {\footerr} {\footerf} group of the main text (the parser skips it
+    /// as a destination): its range and the parser snapshot at its start are kept, as LibreOffice keeps the group's position and
+    /// parses it as a substream later (rtftok rtfdispatchdestination.cxx:201-262, rtfdocumentimpl.cxx:381-412). The first group of a
+    /// kind in a section counts (LibreOffice: the first \header / \footer / \headerf / \footerf of a section, :215-252).
+    /// </summary>
+    public override void DestinationSkipped(ReadOnlySpan<byte> name)
+    {
+        if (_isSpanScan || _pendingStoryDepth >= 0 || name.Length < 6 || name[0] is not ((byte)'h' or (byte)'f')) return;
+        RtfHeaderFooterKind? kind = HeaderFooterKindOf(name);
+        if (kind is null || _parser.IsInFootnote || _parser.IsInTextBox || _parser.Current.Destination != RtfDestination.Body) return;
+        _storyStarts.Add(_parser.Position);
+        _storyEnds.Add(-1);
+        _storyKinds.Add((byte)kind.Value);
+        _storySnapshotIds.Add(InternState());
+        _pendingStoryDepth = _parser.Depth;
+        if (_ownStories[(int)kind.Value] == 0) _ownStories[(int)kind.Value] = _storyStarts.Count;     // ids are 1-based
+    }
+
+    private static RtfHeaderFooterKind? HeaderFooterKindOf(ReadOnlySpan<byte> name)
+    {
+        if (name.SequenceEqual("header"u8)) return RtfHeaderFooterKind.Header;
+        if (name.SequenceEqual("headerl"u8)) return RtfHeaderFooterKind.HeaderLeft;
+        if (name.SequenceEqual("headerr"u8)) return RtfHeaderFooterKind.HeaderRight;
+        if (name.SequenceEqual("headerf"u8)) return RtfHeaderFooterKind.HeaderFirst;
+        if (name.SequenceEqual("footer"u8)) return RtfHeaderFooterKind.Footer;
+        if (name.SequenceEqual("footerl"u8)) return RtfHeaderFooterKind.FooterLeft;
+        if (name.SequenceEqual("footerr"u8)) return RtfHeaderFooterKind.FooterRight;
+        if (name.SequenceEqual("footerf"u8)) return RtfHeaderFooterKind.FooterFirst;
+        return null;
+    }
+
     public override void GroupClosed(int depth)
     {
+        if (_pendingStoryDepth >= 0 && depth < _pendingStoryDepth)
+        {
+            _storyEnds[_storyEnds.Count - 1] = Math.Max(_storyStarts[_storyStarts.Count - 1], _parser.Position - 1);   // up to its closing brace
+            _pendingStoryDepth = -1;
+        }
         if (!_fields.IsIdle) _fields.GroupClosed(depth, (output, _) => SearchOutput(output));
         if (depth == 0 && _hasStart && !_hasContent) TakeStart();          // header tables and other root-level groups before the text
     }
@@ -621,6 +693,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
             case RtfWord.SectionTopMargin: _sectionTopMargin = value; break;
             case RtfWord.SectionBottomMargin: _sectionBottomMargin = value; break;
             case RtfWord.SectionDefault:
+                _sectionPageNumberFormat = 0;
                 _sectionPageWidth = _sectionLeftMargin = _sectionRightMargin = _sectionGutter = _sectionTopMargin = _sectionBottomMargin = null; _sectionRightToLeftGutter = false;
                 _sectionFootnoteRule = _sectionEndnoteRule = null;
                 _sectionPageHeight = null;
@@ -647,6 +720,12 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
             case RtfWord.SectionPageNumberRestart: _isSectionPageNumberRestart = true; break;
             case RtfWord.SectionPageNumberContinue: _isSectionPageNumberRestart = false; break;
             case RtfWord.NoColumnBalance: _isColumnBalanceOff = value != 0; break;
+            case RtfWord.FacingPages: _hasFacingPages = value != 0; break;
+            case RtfWord.SectionPageNumberDecimal: _sectionPageNumberFormat = 0; break;
+            case RtfWord.SectionPageNumberUpperRoman: _sectionPageNumberFormat = 1; break;
+            case RtfWord.SectionPageNumberLowerRoman: _sectionPageNumberFormat = 2; break;
+            case RtfWord.SectionPageNumberUpperLetter: _sectionPageNumberFormat = 3; break;
+            case RtfWord.SectionPageNumberLowerLetter: _sectionPageNumberFormat = 4; break;
             case RtfWord.RightToLeftGutter: _sectionRightToLeftGutter = value != 0; break;
             case RtfWord.GutterAtTop: _isGutterAtTop = value != 0; break;
             case RtfWord.SectionPageWidth: _sectionPageWidth = value; break;
@@ -698,10 +777,17 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     private void EndSection()
     {
         _footnotesBeforeSection = _footnoteCount; _endnotesBeforeSection = _endnoteCount;
+        // the section's stories: its own groups, the rest linked to the previous section's; a section without blocks (not listed)
+        // still passes its stories on. LibreOffice reads the groups of a section at its end the same way and clears its "has a
+        // header" flags there (rtftok rtfdocumentimpl.cxx:780-821).
+        int[] stories = RtfHeaderFooterTable.Resolve(_ownStories, _previousSectionStories);
+        _previousSectionStories = stories;
+        Array.Clear(_ownStories, 0, _ownStories.Length);
         if (_starts.Count == 0) return;
         int lastBlock = _starts.Count - 1;
         int width = CurrentSectionTextWidth();
         if (_sectionLastBlocks.Count > 0 && _sectionLastBlocks[_sectionLastBlocks.Count - 1] >= lastBlock) return;
+        _sectionStories.AddRange(stories);
         _sectionLastBlocks.Add(lastBlock);
         _sectionTextWidths.Add(width);
         _sectionColumnLefts.Add(CurrentSectionColumnLeft());

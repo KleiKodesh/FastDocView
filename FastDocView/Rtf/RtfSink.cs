@@ -65,6 +65,8 @@ internal abstract class RtfSink
     public virtual void PageSetup(RtfWord word, int value) { }
     /// <summary>A section note-numbering word (\sftnn* \saftnn* \sftnstart \saftnstart \sftnrst* \saftnrst*) in the main text.</summary>
     public virtual void SectionNoteNumbering(RtfWord word, int value) { }
+    /// <summary>\chpgn: the current page number (a PAGE field).</summary>
+    public virtual void PageNumberSymbol(in RtfGroupState state) { }
     /// <summary>A destination group was skipped whole (header, info, bookmarks, ...).</summary>
     public virtual void DestinationSkipped(ReadOnlySpan<byte> name) { }
     /// <summary>A \field group opened at <paramref name="depth"/> (its group closes when GroupClosed reports a smaller depth).</summary>

@@ -161,6 +161,7 @@ T4. ODT: style:writing-mode / loext:writing-mode on the cell (tb-rl, bt-lr, tb-r
 | Paged-view data (16): each section's paper size, columns, break type, direction, title page, header / footer distance, page-number start; saved page breaks; keep / widow / page-break-before / header-row / can't-split attributes; column-break marker | yes | planned | planned | planned | n.a. | n.a. |
 | Paged-view section data: page size, columns (count, spacing, line between), break type, direction, title page, header / footer distance, page-number restart | - | - | yes (P1) | - | n.a. | n.a. |
 | Paged-view attributes: keep with next, keep lines, widow control off, page break before; rows can't split / header row; column-break marker | - | - | yes (P1) | - | n.a. | n.a. |
+| Paged-view headers / footers: each section's header / footer stories (default, first, even; linked to previous), even-and-odd setting, page number format; a story rendered alone with PAGE / NUMPAGES / `\chpgn` as placeholders | - | - | yes (P1) | - | n.a. | n.a. |
 
 14. Letter with 1 inch margins (LibreOffice's Word-import default).
 15. ODT shows the saved text of page fields (page number, page count, references by page) until there are pages.
@@ -174,7 +175,10 @@ P1. Data for the paged view only (docs/paged-view/PAGINATION-CONTRACT.md); the f
     `\lndscpsxn` only flag the orientation (the sizes come turned, as LibreOffice reads them). `\keepn` / `\keep` / `\pagebb` and
     widow control (`\widctlpar` / `\nowidctlpar`, else the document's `\widowctrl`, else off) on body paragraphs, `\trkeep` /
     `\trhdr` on rows, `\column` as `span.column-break`. A `\pagebb` paragraph no longer gets a dashed rule in the flow view
-    (as .docx / .doc never did). Other formats: their own commits.
+    (as .docx / .doc never did). Headers / footers (`IWordDocumentWithHeadersFooters`): `{\header}` `{\headerl}` `{\headerr}`
+    `{\headerf}` and the four footers as stories (byte range + parser snapshot in the index; a story parses only its own group),
+    `\facingp`, `\pgndec` / `\pgnucrm` / `\pgnlcrm` / `\pgnucltr` / `\pgnlcltr` as the section's page number format; `\chpgn` is a
+    PAGE placeholder in the body too (`--headers-rtf`). Other formats: their own commits.
 
 Paged-view data (read now, for the paged view in progress on branch paged-view; docs/paged-view/PAGINATION-CONTRACT.md).
 The flow view does not use it, except that a page break draws its dashed rule:

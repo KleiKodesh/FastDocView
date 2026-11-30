@@ -1108,7 +1108,9 @@ internal sealed class RtfParser
             // section flags (no parameter)
             case RtfWord.SectionColumnLine: case RtfWord.SectionBreakNone: case RtfWord.SectionBreakColumn: case RtfWord.SectionBreakPage:
             case RtfWord.SectionBreakEven: case RtfWord.SectionBreakOdd: case RtfWord.SectionTitlePage: case RtfWord.SectionPageNumberRestart:
-            case RtfWord.SectionPageNumberContinue: case RtfWord.NoColumnBalance:
+            case RtfWord.SectionPageNumberContinue: case RtfWord.NoColumnBalance: case RtfWord.FacingPages:
+            case RtfWord.SectionPageNumberDecimal: case RtfWord.SectionPageNumberUpperRoman: case RtfWord.SectionPageNumberLowerRoman:
+            case RtfWord.SectionPageNumberUpperLetter: case RtfWord.SectionPageNumberLowerLetter:
                 if (state.Destination == RtfDestination.Body && !IsInFootnote) _sink.PageSetup(word, hasParameter ? parameter : 1);
                 return;
             // \rtlsect / \ltrsect also end the run type, as \rtlpar does (LibreOffice rtfdispatchflag.cxx:652-658)
@@ -1155,6 +1157,9 @@ internal sealed class RtfParser
                 return;
             // \chftn also in a field code (the automatic mark of a note kept inside an EQ ruby's code)
             case RtfWord.FootnoteMark: if (IsTextDestination(state) || state.Destination == RtfDestination.FieldInstruction && _captureDepth >= 0) _sink.FootnoteMark(state); return;
+            // \chpgn "current page number (as in headers)" (RTF 1.5 spec, Special Characters): LibreOffice writes a PAGE field there
+            // (rtfdispatchsymbol.cxx:606-613)
+            case RtfWord.PageNumberSymbol: if (IsTextDestination(state) && _nestedFieldCaptures.Count == 0) _sink.PageNumberSymbol(state); return;
             case RtfWord.Tab: AddCharacter('\t'); return;
             // \emdash ... \rdblquote: LibreOffice rtfdispatchsymbol.cxx inserts cp1252 151, 150, 149, 145-148
             case RtfWord.EmDash: AddCharacter('\u2014'); return;

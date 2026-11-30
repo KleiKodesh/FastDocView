@@ -11,7 +11,7 @@ namespace FastDocView.Rtf;
 /// <see cref="OnDemandFirstBlockCount"/> blocks; <see cref="ScanAhead"/> parses on (the same one pass, paused between calls),
 /// windows read the known blocks from the partial index, and the finished index is saved when the pass ends.
 /// </summary>
-public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan
+public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithHeadersFooters
 {
     public const int OnDemandFirstBlockCount = RtfRandomAccessIndexBuilder.DirectionSampleBlocks;   // the direction is known by then
 
@@ -534,8 +534,49 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
     /// <summary>A block's list label as fields read it: a picture bullet reads as a bullet (as .docx does).</summary>
     private string? FieldListLabelOf(int block) => LookupTable.ListLabelOf(block) is { } label && Html.WordListLabelHtml.PictureOf(label) is not null ? "•" : LookupTable.ListLabelOf(block);
 
+    /// <summary>\facingp (RTF 1.5 spec, Document Formatting Properties: "Facing pages (activates odd/even headers and gutters)").</summary>
+    public bool HasEvenAndOddHeaders { get { lock (_readLock) return _index.HeadersFooters.HasFacingPages; } }
+
+    /// <summary>
+    /// Header / footer story <paramref name="id"/>: its {\header*} / {\footer*} group alone is parsed, from the snapshot the index kept
+    /// (<see cref="RtfHeaderFooterTable"/>) - never the body. Kept in a small cache (ids are stable while the document is open).
+    /// </summary>
+    public WordDocumentHeaderFooterHtml? RenderHeaderFooter(int id)
+    {
+        lock (_readLock)
+        {
+            if (_storyCache.TryGetValue(id, out WordDocumentHeaderFooterHtml? cached)) return cached;
+            RtfHeaderFooterTable stories = _index.HeadersFooters;
+            if (!stories.Contains(id)) return null;
+            if (_releasableFile is not null && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
+            try
+            {
+                _storyRenderer ??= new RtfBlockHtmlRenderer(_index.Tables) { FieldContext = _fieldContext };
+                IReadOnlyList<WordDocumentSection> sections = Sections;
+                _storyRenderer.ColumnWidthPt = sections.Count > 0 ? sections[0].TextWidthTwips / 20.0 : WordDocumentPageSetup.DefaultTextWidthTwips / 20.0;
+                _storyRenderer.ColumnLeftPt = sections.Count > 0 && sections[0].ColumnLeftTwips >= 0 ? sections[0].ColumnLeftTwips / 20.0 : -1;
+                long position = _file.Position;
+                string html;
+                try { html = _storyRenderer.RenderStory(_file, stories, id); }
+                finally { _file.Position = position; }
+                var story = new WordDocumentHeaderFooterHtml(id, Html.WordParagraphFloats.Hoist(html));
+                if (_storyCache.Count >= StoryCacheLimit) _storyCache.Clear();
+                if (_builder is null || id < stories.Count) _storyCache[id] = story;   // the last story of a partial index may still grow
+                return story;
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
+    /// <summary>Stories kept rendered: a document's sections share a few (Word repeats one set per section).</summary>
+    private const int StoryCacheLimit = 32;
+    private readonly Dictionary<int, WordDocumentHeaderFooterHtml> _storyCache = new();
+    private RtfBlockHtmlRenderer? _storyRenderer;
+
     public WordDocumentPicture? ReadPicture(string pictureId)
     {
+        if (pictureId is not null && pictureId.StartsWith(RtfBlockHtmlRenderer.StoryPicturePrefix, StringComparison.Ordinal))
+            return ReadStoryPicture(pictureId.Substring(RtfBlockHtmlRenderer.StoryPicturePrefix.Length));
         if (pictureId is not null && pictureId.StartsWith(RtfListNumbering.ListPicturePrefix, StringComparison.Ordinal))
             return ReadListPicture(pictureId.Substring(RtfListNumbering.ListPicturePrefix.Length));
         string[] parts = (pictureId ?? "").Split(':');
@@ -552,6 +593,32 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
                     ? WordPictureHtml.Picture(picture.Extension, data) : null;
             }
             finally { _releasableFile?.Release(); }
+        }
+    }
+
+    /// <summary>A header / footer picture "hf{id}:{ordinal}": that story is parsed again keeping only that picture's data.</summary>
+    private WordDocumentPicture? ReadStoryPicture(string idAndOrdinal)
+    {
+        string[] parts = idAndOrdinal.Split(':');
+        if (parts.Length != 2 || !int.TryParse(parts[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int id)
+            || !int.TryParse(parts[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int ordinal))
+            return null;
+        lock (_readLock)
+        {
+            RtfHeaderFooterTable stories = _index.HeadersFooters;
+            if (!stories.Contains(id)) return null;
+            if (_releasableFile is not null && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
+            long position = _file.Position;
+            try
+            {
+                var renderer = new RtfBlockHtmlRenderer(_index.Tables) { FieldContext = _fieldContext };
+                return renderer.ReadStoryPicture(_file, stories, id, ordinal) is { Data: { } data } picture ? WordPictureHtml.Picture(picture.Extension, data) : null;
+            }
+            finally
+            {
+                _file.Position = position;
+                _releasableFile?.Release();
+            }
         }
     }
 

@@ -111,6 +111,7 @@ for (int i = 0; i < args.Length; i++)
         case "--drop-caps": DropCapsAndHyphenationFidelityTest.Run(); skipSynthetic = true; break;
         case "--borders-cells": BordersAndCellDirectionFidelityTest.Run(); skipSynthetic = true; break;
         case "--paged-rtf": RtfPagedViewDataTest.Run(); skipSynthetic = true; break;   // only the RTF paged-view data checks: sections, pagination attributes, column breaks (seconds)
+        case "--headers-rtf": RtfHeadersFootersTest.Run(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data")); skipSynthetic = true; break;   // RTF headers / footers: stories, section ids, \facingp, page number format, page placeholders + every test-data RTF with one (seconds)
         case "--list-bullets": ListBulletsFidelityTest.Run(); skipSynthetic = true; break;   // only the list bullet / label checks
         case "--ruby": RubyAndBulletFontFidelityTest.Run(); skipSynthetic = true; break;   // only the ruby / ODT bullet font-name checks (seconds)
         case "--body-script-sample": BodyScriptFidelityTest.DumpSample(args[i + 1], int.Parse(args[i + 2]), int.Parse(args[i + 3])); return 0;

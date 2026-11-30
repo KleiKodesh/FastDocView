@@ -134,6 +134,71 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         return (_bodyFlow.Output.ToString(), (IReadOnlyList<WordDocumentNoteHtml>?)_renderedNotes ?? []);
     }
 
+    /// <summary>
+    /// A header / footer story (<see cref="RtfHeaderFooterTable"/>): only its group's bytes are parsed, from the parser snapshot the
+    /// index kept at its start, with no field open and no list label or merge from the index (those are the body's). Its paragraphs
+    /// and rows in order; PAGE / NUMPAGES / \chpgn as page placeholders. Its pictures' ids are "hf{id}:{ordinal}".
+    /// </summary>
+    public string RenderStory(Stream file, RtfHeaderFooterTable stories, int id)
+    {
+        PendingDropCap = null;
+        IncomingDropCap = null;
+        _blockIndex = -1;
+        _storyId = id;
+        _pictureOrdinal = 0; _hasDrawnListTextBullet = false;
+        _bodyFlow = new Flow();
+        _flow = _bodyFlow;
+        _runText.Clear();
+        _listTextTarget = null;
+        _blockNotes = [];
+        _nextNote = 0;
+        _instructionNoteMarks.Clear();
+        _renderedNotes = null;
+        _indexListLabel = null;
+        _cellsMergedBelow = 0;
+        _lastBordered = null;
+        _isBorderJoinedAbove = _isBorderJoinedBelow = false;
+        _isFirstParagraph = true;
+        _fields.Restore(null);
+        _fieldLinks.Clear();
+        _instructionNoteStarts.Clear();
+        _textBoxOuterFlow = null;
+        _textBoxShape = null;
+        try
+        {
+            _parser.RestoreSnapshot(stories.SnapshotOf(id));
+            _parser.Run(file, stories.StartOf(id), stories.EndOf(id));
+            while (_flow != _bodyFlow) EndNote(isEndnote: false);
+            FlushRun();
+            if (_flow.HasInline) EmitParagraph(_parser.Current, isSectionEnd: false);
+            CloseOpenTables();
+            return _bodyFlow.Output.ToString();
+        }
+        finally { _storyId = 0; }
+    }
+
+    /// <summary>The story being rendered by <see cref="RenderStory"/> (0 = a body block): its pictures' ids name it.</summary>
+    private int _storyId;
+
+    /// <summary>The picture id prefix of a header / footer story's pictures.</summary>
+    public const string StoryPicturePrefix = "hf";
+
+    /// <summary>Picture <paramref name="ordinal"/> of header / footer story <paramref name="id"/>, its data read (the story parsed again).</summary>
+    public RtfPicture? ReadStoryPicture(Stream file, RtfHeaderFooterTable stories, int id, int ordinal)
+    {
+        _capturedPictureOrdinal = ordinal;
+        _capturedPicture = null;
+        try { RenderStory(file, stories, id); return _capturedPicture; }
+        finally { _capturedPictureOrdinal = -1; _capturedPicture = null; }
+    }
+
+    /// <summary>\chpgn: a PAGE field's placeholder (the paged view fills it per page), as LibreOffice turns it into a PAGE field.</summary>
+    public override void PageNumberSymbol(in RtfGroupState state)
+    {
+        if (!_fields.IsIdle && !_fields.ResultShowsHere) return;
+        AppendFieldMarkup(new Fields.WordFieldOutput(null, Fields.WordFieldEvaluator.PlaceholderHtml(Fields.WordFieldInstruction.Parse("PAGE")), false), null, int.MaxValue);
+    }
+
     // ── runs ─────────────────────────────────────────────────────────────────────────
 
     public override void Text(ReadOnlySpan<char> text, in RtfGroupState state)
@@ -670,7 +735,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         int ordinal = _pictureOrdinal++;
         if (ordinal == _capturedPictureOrdinal) _capturedPicture = picture;
         return picture.Extension.Length > 0 && WordPictureHtml.ContentTypeOf(picture.Extension) is not null
-            ? _blockIndex.ToString(CultureInfo.InvariantCulture) + ":" + ordinal.ToString(CultureInfo.InvariantCulture)
+            ? (_storyId > 0 ? StoryPicturePrefix + _storyId.ToString(CultureInfo.InvariantCulture) : _blockIndex.ToString(CultureInfo.InvariantCulture)) + ":" + ordinal.ToString(CultureInfo.InvariantCulture)
             : null;
     }
 

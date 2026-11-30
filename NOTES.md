@@ -4680,6 +4680,53 @@ parser alone 159-279 ms against 174-237 ms - no regression beyond the noise. RTF
 the body paragraphs of files without `\widowctrl`. `--corpus` over the 761 .rtf of test-data: 0 crashes; 25 control words
 fewer in the ignored-by-design set (431 -> 406, now read); the 3 unhandled form-field words (`\fftypetxt`, `\ffhps`,
 `\ffhaslistbox`) were unhandled before too.
+
+## Paged view data for RTF: headers, footers, page number format (2026-11-30; RTF index format 30)
+
+What the paged view gets for RTF headers and footers (docs/paged-view/PAGINATION-CONTRACT.md §4-§5). Facts from the RTF 1.5 spec
+("Headers and Footers", "Document Formatting Properties", "Section Formatting Properties" > Page Numbers, "Special Characters")
+and LibreOffice `sw/source/writerfilter/rtftok` / `dmapper` (master, read 2026-11-30); none from memory.
+
+- **Stories.** The index pass still skips each `{\header}` `{\headerl}` `{\headerr}` `{\headerf}` `{\footer}` `{\footerl}`
+  `{\footerr}` `{\footerf}` group of the main text (they are LibreOffice DESTINATION words, rtftokenizer.cxx:608-611 / 682-685),
+  but now keeps its byte range (after the destination word, up to its closing brace) and the parser snapshot there, interned
+  (`RtfHeaderFooterTable`, as note blocks keep theirs). LibreOffice does the same: it records the group's position and parses it
+  later as a substream (rtfdispatchdestination.cxx:201-262, rtfdocumentimpl.cxx:381-412, 780-786). A story id is its place in
+  the file + 1; groups in a footnote, text box or any other destination are not stories.
+- **Per section.** A section's groups are the ones read between its start and its `\sect` (Word writes them after `\sectd`);
+  LibreOffice resolves them at the section end and clears its per-section flags there (rtfdocumentimpl.cxx:780-821). Ids:
+  default (odd pages) = `\headerr`, else `\header` ("Header on all pages"); even = `\headerl`, else `\header`; first =
+  `\headerf`; footers alike. A slot the section leaves empty is the previous section's ("If no headers or footers are defined
+  for a given section, the headers and footers from the previous section (if any) are used", spec), slot by slot as
+  LibreOffice links each one (dmapper PropertyMap.cxx:1036-1147 copies right / left / first of the previous page style
+  separately; :2170-2180 unlinks only the slot the section defines). The first group of a kind in a section counts (LibreOffice:
+  the first `\header` / `\footer` / `\headerf` / `\footerf`, rtfdispatchdestination.cxx:215-252). A section without blocks
+  passes its stories on. Stored as 6 ids per section; different ids keep sections apart (`HasSameLayout`).
+- **`\facingp`** -> `HasEvenAndOddHeaders` (rtfdocumentimpl.cxx:2356-2358 -> settings evenAndOddHeaders). `\titlepg` was already
+  `HasTitlePage`.
+- **Page number format:** `\pgndec` / `\pgnucrm` / `\pgnlcrm` / `\pgnucltr` / `\pgnlcltr` -> null / upperRoman / lowerRoman /
+  upperLetter / lowerLetter (spec; rtfdispatchflag.cxx:1314-1352 -> pgNumType fmt), a section property reset by `\sectd`
+  (`SectionLayouts` stride 8 -> 9). The other `\pgn*` formats of RTF 1.7+ are tokenized but not applied by LibreOffice
+  (rtfdispatchflag.cxx:868-870 for `\pgnbidia` / `b`) and their spec (1.9.1) is not readable here: decimal. RTF has no
+  Hebrew page-number word (none in the spec or rtftokenizer.cxx:1154-1196).
+- **Render:** `RtfWindowedDocument.RenderHeaderFooter(id)` restores the story's snapshot and parses only its bytes with the block
+  renderer (`RtfBlockHtmlRenderer.RenderStory`): paragraphs and rows in order, fields from an idle tracker, so PAGE / NUMPAGES /
+  SECTION are `WordFieldEvaluator.PlaceholderHtml` (`data-field`, `data-format` from `\*`). `\chpgn` ("Current page number (as in
+  headers)") is a PAGE placeholder (LibreOffice inserts a PAGE field, rtfdispatchsymbol.cxx:606-613), in the body too, where it
+  drew nothing before. Pictures get ids `hf{id}:{n}` (`ReadPicture` parses the story again for that one). 32 stories cached;
+  while an on-demand index builds, the last story found is not cached. Measured: a story of a 1.3 MB file reads 27 bytes.
+
+Index format 30 (sidecars of 29 are rebuilt). Harness: `--headers-rtf` (`RtfHeadersFootersTest`: `\header` alone, `\headerl` /
+`\headerr` with `\facingp`, `\titlepg` + `\headerf` / `\footerf`, two sections with only `\footer` overridden, a table row in a
+header, PAGE (`\* roman`) / NUMPAGES / `\chpgn` placeholders, the five formats and `\sectd`, in memory / cold sidecar / cached sidecar
+/ partial index, bytes read per story, and every test-data RTF with a header group: 77 files, 69 with stories, 218 stories
+rendered, 0 failures; the 8 others have no blocks or their groups sit inside broken groups of fuzzed files).
+
+Measured (shared CPU; 5 alternating runs of `--skip-synthetic --rtf 300000` against the build before this change): in-memory cold
+open median 630 ms (600-791) against 617 ms (566-736); sidecar cold open median 708 ms (592-904) against 824 ms (640-858);
+reopen 51-112 ms against 50-101 ms - noise. `--corpus` over the 761 .rtf of test-data: 0 crashes (31 unknown-signature files
+fail with InvalidDataException as before).
+
 ## Paged view data: .odt / .fodt (2026-11-30)
 
 The library side of [docs/paged-view/PAGINATION-CONTRACT.md](docs/paged-view/PAGINATION-CONTRACT.md) for OpenDocument
