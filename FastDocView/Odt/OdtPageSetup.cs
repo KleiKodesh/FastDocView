@@ -5,9 +5,10 @@ namespace FastDocView.Odt;
 /// <summary>
 /// The page layout of each master page of an OpenDocument text: style:master-page (style:page-layout-name) ->
 /// style:page-layout -> style:page-layout-properties (fo:page-width / fo:page-height, the fo:margin-* sides - LibreOffice writes
-/// its loext:margin-gutter inside them -, style:columns, style:writing-mode) and style:header-style / style:footer-style
-/// (style:header-footer-properties fo:min-height). Read from styles.xml (or a flat .fodt's head, stopping at office:body) with
-/// XmlReader: page layouts and master pages only. A paragraph or table whose style names a master page (style:master-page-name)
+/// its loext:margin-gutter inside them -, style:columns, style:writing-mode, style:num-format) and style:header-style /
+/// style:footer-style (style:header-footer-properties fo:min-height), with the master page's header / footer stories (ids
+/// numbered as <see cref="OdtHeaderFooterStories"/> reads them back; their content is not built here). Read from styles.xml
+/// (or a flat .fodt's head, stopping at office:body) with XmlReader: page layouts and master pages only. A paragraph or table whose style names a master page (style:master-page-name)
 /// starts a section with that page's layout; the text before the first such block uses the default master page "Standard"
 /// (LibreOffice's default page style), or the first master page.
 /// </summary>
@@ -17,7 +18,6 @@ public sealed class OdtPageSetup
     private const string FoNamespace = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0";
     private const string SvgNamespace = "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0";
     private const string OfficeNamespace = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
-    private const string LibreOfficeNamespace = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0";
 
     private readonly Dictionary<string, WordDocumentSection> _masterPageLayouts = new(StringComparer.Ordinal);
 
@@ -62,6 +62,21 @@ public sealed class OdtPageSetup
         public int FirstColumnEndIndent = -1, SecondColumnStartIndent = -1, ColumnElements;
         public bool HasColumnSeparator, IsRightToLeft;
         public int HeaderHeight, FooterHeight;
+        public string? NumberFormat, NumberLetterSync;
+    }
+
+    /// <summary>One header / footer element of a master page as read: its story id, style:display="false", child elements.</summary>
+    private struct StoryValues
+    {
+        public int Id;
+        public bool IsHidden, HasContent;
+    }
+
+    /// <summary>One style:master-page as read: its names and its header / footer elements by kind (the first of each).</summary>
+    private sealed class MasterPageValues(string? name, string? layoutName)
+    {
+        public readonly string? Name = name, LayoutName = layoutName;
+        public readonly StoryValues[] Stories = new StoryValues[OdtHeaderFooterStories.KindCount];
     }
 
     /// <summary>
@@ -71,29 +86,43 @@ public sealed class OdtPageSetup
     internal sealed class Collector
     {
         private readonly Dictionary<string, PageLayoutValues> _layouts = new(StringComparer.Ordinal);
-        private readonly List<(string master, string layout, bool hasHeader, bool hasFooter, bool hasFirst)> _masterLayouts = new();
+        private readonly List<MasterPageValues> _masterPages = new();
         private PageLayoutValues? _currentLayout;
         private int _currentLayoutDepth = -1;
         private bool _isInHeaderStyle, _isInFooterStyle;
         private int _currentMaster = -1, _currentMasterDepth = -1;
+        private int _currentStoryKind = -1, _currentStoryDepth = -1;
+        private int _storyCount;                       // header / footer elements of every master page so far (the story ids)
 
         /// <summary>The reader is on a start element; its attributes are read, the reader is not moved.</summary>
         public void Visit(XmlReader reader)
         {
             int depth = reader.Depth;
             if (_currentLayout is not null && depth <= _currentLayoutDepth) _currentLayout = null;
+            if (_currentStoryKind >= 0 && depth <= _currentStoryDepth) _currentStoryKind = -1;
             if (_currentMaster >= 0 && depth <= _currentMasterDepth) _currentMaster = -1;
+            if (_currentStoryKind >= 0)
+            {
+                // an element inside a header / footer: it has content (LibreOffice switches an empty one off:
+                // XMLTextHeaderFooterContext.cxx:182-187, no child context created)
+                if (depth == _currentStoryDepth + 1) _masterPages[_currentMaster].Stories[_currentStoryKind].HasContent = true;
+                return;
+            }
             if (_currentMaster >= 0 && depth == _currentMasterDepth + 1)
             {
-                // the master page's header / footer children (ODF 1.3 part 3 16.10-16.13): their presence switches the header on;
-                // style:display is not read by LibreOffice (XMLTextHeaderFooterContext.cxx:49), so it is not here either;
-                // style:header-first / loext:header-first (XMLTextMasterPageContext.cxx:224-231) give the first page its own
-                var master = _masterLayouts[_currentMaster];
-                bool isStyle = reader.NamespaceURI == StyleNamespace, isLibreOffice = reader.NamespaceURI == LibreOfficeNamespace;
-                if (isStyle && reader.LocalName == "header") master.hasHeader = true;
-                else if (isStyle && reader.LocalName == "footer") master.hasFooter = true;
-                else if ((isStyle || isLibreOffice) && reader.LocalName is "header-first" or "footer-first") master.hasFirst = true;
-                _masterLayouts[_currentMaster] = master;
+                // the master page's header / footer children (ODF 1.3 part 3 16.10-16.13; header-first / footer-first, and LibreOffice's
+                // loext:header-first before ODF 1.3: XMLTextMasterPageContext.cxx:224-231). Every one is a story, numbered in document
+                // order over all master pages (OdtHeaderFooterStories reads them back the same way). LibreOffice takes the first
+                // style:header / style:footer only, and a -left / -first one only after its style:header / style:footer (:202-233).
+                if (OdtHeaderFooterStories.KindOf(reader.NamespaceURI, reader.LocalName) is not { } kind) return;
+                int id = ++_storyCount;
+                MasterPageValues master = _masterPages[_currentMaster];
+                int defaultKind = OdtHeaderFooterStories.IsFooter(kind) ? (int)OdtHeaderFooterKind.Footer : (int)OdtHeaderFooterKind.Header;
+                bool isTaken = master.Stories[(int)kind].Id != 0 || ((int)kind != defaultKind && master.Stories[defaultKind].Id == 0);
+                if (isTaken) return;
+                master.Stories[(int)kind] = new StoryValues { Id = id, IsHidden = reader.GetAttribute("display", StyleNamespace) == "false" };
+                _currentStoryKind = (int)kind;
+                _currentStoryDepth = depth;
                 return;
             }
             if (reader.NamespaceURI != StyleNamespace) return;
@@ -116,6 +145,9 @@ public sealed class OdtPageSetup
                     layout.MarginBottom = WordDocumentPageSetup.ParseTwips(reader.GetAttribute("margin-bottom", FoNamespace));
                     // style:writing-mode (PageMasterStyleMap.cxx:102): rl-tb / rl lay the page right to left
                     layout.IsRightToLeft = reader.GetAttribute("writing-mode", StyleNamespace) is "rl-tb" or "rl";
+                    // style:num-format / style:num-letter-sync: the page numbers' format (PageMasterStyleMap.cxx:50-51, NumberingType)
+                    layout.NumberFormat = reader.GetAttribute("num-format", StyleNamespace);
+                    layout.NumberLetterSync = reader.GetAttribute("num-letter-sync", StyleNamespace);
                     break;
                 }
                 case "columns" when _currentLayout is { } layout && depth == _currentLayoutDepth + 2:
@@ -145,12 +177,11 @@ public sealed class OdtPageSetup
                     break;
                 }
                 case "master-page":
-                    if (reader.GetAttribute("name", StyleNamespace) is { } master && reader.GetAttribute("page-layout-name", StyleNamespace) is { } layoutName)
-                    {
-                        _masterLayouts.Add((master, layoutName, false, false, false));
-                        _currentMaster = _masterLayouts.Count - 1;
-                        _currentMasterDepth = depth;
-                    }
+                    // every master page is followed (its header / footer elements count as stories); one without a page layout
+                    // name gives no section layout (the default page's is used)
+                    _masterPages.Add(new MasterPageValues(reader.GetAttribute("name", StyleNamespace), reader.GetAttribute("page-layout-name", StyleNamespace)));
+                    _currentMaster = _masterPages.Count - 1;
+                    _currentMasterDepth = depth;
                     break;
             }
         }
@@ -158,16 +189,37 @@ public sealed class OdtPageSetup
         public OdtPageSetup Finish()
         {
             var setup = new OdtPageSetup();
-            foreach ((string master, string layoutName, bool hasHeader, bool hasFooter, bool hasFirst) in _masterLayouts)
-                if (_layouts.TryGetValue(layoutName, out PageLayoutValues? layout) && !setup._masterPageLayouts.ContainsKey(master))
-                    setup._masterPageLayouts[master] = Layout(layout, hasHeader, hasFooter, hasFirst);
-            string? defaultMaster = setup.LayoutOfMasterPage("Standard") is not null ? "Standard" : _masterLayouts.Count > 0 ? _masterLayouts[0].master : null;
+            foreach (MasterPageValues master in _masterPages)
+                if (master.Name is { } name && master.LayoutName is { } layoutName && _layouts.TryGetValue(layoutName, out PageLayoutValues? layout) && !setup._masterPageLayouts.ContainsKey(name))
+                    setup._masterPageLayouts[name] = Layout(layout, HeadersOf(master));
+            string? defaultMaster = setup.LayoutOfMasterPage("Standard") is not null ? "Standard"
+                                    : _masterPages.FirstOrDefault(master => master.Name is not null && master.LayoutName is not null)?.Name;
             if (setup.LayoutOfMasterPage(defaultMaster) is { } layout0) setup.DefaultLayout = layout0;
             return setup;
         }
 
-        private static WordDocumentSection Layout(PageLayoutValues layout, bool hasHeader, bool hasFooter, bool hasFirst)
+        /// <summary>
+        /// A master page's stories as the section's set. A header is on when its style:header has content (an empty one is
+        /// switched off: XMLTextHeaderFooterContext.cxx:182-187; style:display is not read on import, :49). Even pages use
+        /// style:header-left (LibreOffice stops sharing the content with it, :58-68), the first page style:header-first
+        /// (FirstIsShared off, :70-82); without one they share the header. A -left / -first one with style:display="false" is the
+        /// content LibreOffice keeps while the header is shared (XMLTextMasterPageExport.cxx:157-178 writes display="false" exactly
+        /// then): shared. ODF has no link to the previous section: a master page defines all of its stories.
+        /// </summary>
+        private static (WordDocumentHeaderFooterSet headers, bool hasFirst) HeadersOf(MasterPageValues master)
         {
+            StoryValues[] stories = master.Stories;
+            int Default(OdtHeaderFooterKind kind) => stories[(int)kind] is { Id: > 0, HasContent: true } story ? story.Id : 0;
+            int Shared(int defaultId, OdtHeaderFooterKind kind) => defaultId != 0 && stories[(int)kind] is { Id: > 0, IsHidden: false } story ? story.Id : defaultId;
+            int header = Default(OdtHeaderFooterKind.Header), footer = Default(OdtHeaderFooterKind.Footer);
+            var headers = new WordDocumentHeaderFooterSet(header, Shared(header, OdtHeaderFooterKind.HeaderFirst), Shared(header, OdtHeaderFooterKind.HeaderLeft),
+                                                          footer, Shared(footer, OdtHeaderFooterKind.FooterFirst), Shared(footer, OdtHeaderFooterKind.FooterLeft));
+            return (headers, headers.HeaderFirst != headers.HeaderDefault || headers.FooterFirst != headers.FooterDefault);
+        }
+
+        private static WordDocumentSection Layout(PageLayoutValues layout, (WordDocumentHeaderFooterSet headers, bool hasFirst) stories)
+        {
+            bool hasHeader = stories.headers.HeaderDefault != 0, hasFooter = stories.headers.FooterDefault != 0;
             // loext:margin-gutter is already inside fo:margin-left (or fo:margin-right with a right-to-left gutter,
             // fo:margin-top with GutterAtTop): LibreOffice writes the margin with the gutter and subtracts it on import
             // (xmloff PageMasterImportPropMapper.cxx:412-452), so the text width and the column start are the
@@ -193,7 +245,8 @@ public sealed class OdtPageSetup
             int gap = columnCount > 1 ? ColumnGap(layout.ColumnGap, layout.FirstColumnEndIndent, layout.SecondColumnStartIndent) : -1;
             return new WordDocumentSection(0, WordDocumentPageSetup.TextWidth(layout.PageWidth ?? WordDocumentPageSetup.LetterPageWidthTwips, left, right, 0), WordDocumentPageSetup.ColumnLeft(left, 0), top, bottom,
                 pageWidth, pageHeight, columnCount, gap, columnCount > 1 && layout.HasColumnSeparator, WordDocumentSectionStart.NextPage,
-                layout.IsRightToLeft, hasFirst, IsColumnBalanceOff: columnCount > 1, headerDistance, footerDistance);
+                layout.IsRightToLeft, stories.hasFirst, IsColumnBalanceOff: columnCount > 1, headerDistance, footerDistance,
+                PageNumberFormat: OdtPageNumberFormat.SectionFormat(layout.NumberFormat, layout.NumberLetterSync), Headers: stories.headers);
             // IsColumnBalanceOff: Writer balances only a section's columns (RES_COLUMNBALANCE is a section attribute, read for
             // section frames only: sectfrm.cxx:1538, 2349, 2486; txtprmap.cxx:1014 is the section map); page columns fill in turn
         }

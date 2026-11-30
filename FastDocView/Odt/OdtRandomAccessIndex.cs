@@ -18,7 +18,7 @@ namespace FastDocView.Odt;
 public sealed class OdtRandomAccessIndex
 {
     private const string Magic = "KHODTIDX";
-    private const int FormatVersion = 28;    // 28: sections with their whole page layout (page size, columns, start, direction, header / footer distances, page number restart; text:section columns) and the saved page starts (text:soft-page-break), style sections keep the pagination properties and style:master-page-name; 27: note blocks (each note-holding block's byte range, kind, list values and field state: a notes page reads no span); 26: missing page-layout values take Word's defaults (Letter, 1 in margins); 25: a missing fo:margin-top / -bottom is LibreOffice's 2 cm; 24: section top / bottom margins (+1, 0 = unknown); 23: style sections keep style:tab-stops; 22: field states carry the heading (outline) counters, the outline style is kept with the list styles; 21: scan states carry the field values (OdtFieldState), bookmarks also list sequence ref-names and note ids, style sections keep date / time data styles; 20: list levels keep a bullet style:font-name resolved through the font-face declarations; 19: HasUnreadableRest (a body cut short or malformed); 18: style sections keep loext:writing-mode on cells; 17: style sections keep the Asian / complex languages and the script / rfc tags (list numbers in the paragraph language); 16: style sections keep table row heights (style:row-height / min-row-height); 15: list levels mark a recoded symbol bullet (Latin label script); 14: list levels keep picture bullets, symbol-font bullets and the label text style; 13: style sections keep fo:hyphenate, fo:language / fo:country and style:drop-cap; 12: loext:margin-gutter no longer added twice to section widths; 11: section column lefts (+1, 0 = unknown); 10: connected shapes (OdtConnectedShapeTable); 9: graphic properties whole, every named drawing style (hatch, opacity, marker, stroke-dash, fill-image) kept; 5: compact per-block tables; 6: no per-block tables - span anchors + scan state, used list styles, one window store, Elias-Fano lists; 7: graphic styles kept (frame wrap / position); 8: text box / shape graphic properties and draw:gradient kept
+    private const int FormatVersion = 29;    // 29: sections carry their header / footer story ids (master page header, header-left, header-first, footer ...) and the page number format (style:num-format); 28: sections with their whole page layout (page size, columns, start, direction, header / footer distances, page number restart; text:section columns) and the saved page starts (text:soft-page-break), style sections keep the pagination properties and style:master-page-name; 27: note blocks (each note-holding block's byte range, kind, list values and field state: a notes page reads no span); 26: missing page-layout values take Word's defaults (Letter, 1 in margins); 25: a missing fo:margin-top / -bottom is LibreOffice's 2 cm; 24: section top / bottom margins (+1, 0 = unknown); 23: style sections keep style:tab-stops; 22: field states carry the heading (outline) counters, the outline style is kept with the list styles; 21: scan states carry the field values (OdtFieldState), bookmarks also list sequence ref-names and note ids, style sections keep date / time data styles; 20: list levels keep a bullet style:font-name resolved through the font-face declarations; 19: HasUnreadableRest (a body cut short or malformed); 18: style sections keep loext:writing-mode on cells; 17: style sections keep the Asian / complex languages and the script / rfc tags (list numbers in the paragraph language); 16: style sections keep table row heights (style:row-height / min-row-height); 15: list levels mark a recoded symbol bullet (Latin label script); 14: list levels keep picture bullets, symbol-font bullets and the label text style; 13: style sections keep fo:hyphenate, fo:language / fo:country and style:drop-cap; 12: loext:margin-gutter no longer added twice to section widths; 11: section column lefts (+1, 0 = unknown); 10: connected shapes (OdtConnectedShapeTable); 9: graphic properties whole, every named drawing style (hatch, opacity, marker, stroke-dash, fill-image) kept; 5: compact per-block tables; 6: no per-block tables - span anchors + scan state, used list styles, one window store, Elias-Fano lists; 7: graphic styles kept (frame wrap / position); 8: text box / shape graphic properties and draw:gradient kept
     /// <summary>Body bytes between span anchors: a random block rescans at most this much on top of the inflate from its checkpoint.</summary>
     public const long AnchorSpanBytes = 256 << 10;
 
@@ -285,7 +285,15 @@ public sealed class OdtRandomAccessIndex
         IndexBinaryArrays.WriteVarints(writer, Column(section => section.ColumnCount));
         IndexBinaryArrays.WriteVarints(writer, Column(section => (section.HasColumnSeparator ? 1 : 0) | (section.IsRightToLeft ? 2 : 0) | (section.HasTitlePage ? 4 : 0) | (section.IsColumnBalanceOff ? 8 : 0)));
         IndexBinaryArrays.WriteVarints(writer, Column(section => (int)section.Start));
+        foreach (Func<WordDocumentHeaderFooterSet, int> story in SectionStories) IndexBinaryArrays.WriteVarints(writer, Column(section => story(section.Headers)));
+        foreach (WordDocumentSection section in sections) writer.Write(section.PageNumberFormat ?? "");     // never "" itself: "" = decimal (null)
     }
+
+    /// <summary>The header / footer story ids of a section (0 = none), in order.</summary>
+    private static readonly Func<WordDocumentHeaderFooterSet, int>[] SectionStories =
+    [
+        set => set.HeaderDefault, set => set.HeaderFirst, set => set.HeaderEven, set => set.FooterDefault, set => set.FooterFirst, set => set.FooterEven,
+    ];
 
     /// <summary>The fields stored + 1 (-1 = not known), in order.</summary>
     private static readonly Func<WordDocumentSection, int>[] SectionFieldsPlusOne =
@@ -303,7 +311,11 @@ public sealed class OdtRandomAccessIndex
         int[] columnCounts = IndexBinaryArrays.ReadVarints(reader);
         int[] flags = IndexBinaryArrays.ReadVarints(reader);
         int[] starts = IndexBinaryArrays.ReadVarints(reader);
+        int[][] stories = SectionStories.Select(_ => IndexBinaryArrays.ReadVarints(reader)).ToArray();
         int count = firstBlocks.Length;
+        if (stories.Any(column => column.Length != count)) throw new InvalidDataException("OpenDocument index: section stories do not match the sections.");
+        string?[] numberFormats = new string?[count];
+        for (int i = 0; i < count; i++) numberFormats[i] = reader.ReadString() is { Length: > 0 } format ? format : null;
         if (widths.Length != count || plusOne.Any(column => column.Length != count) || columnCounts.Length != count || flags.Length != count || starts.Length != count
             || firstBlocks.Any(block => (uint)block >= (uint)Math.Max(1, blockCount)) || starts.Any(start => start > (int)WordDocumentSectionStart.NextColumn))
             throw new InvalidDataException("OpenDocument index: section table does not match the blocks.");
@@ -311,7 +323,8 @@ public sealed class OdtRandomAccessIndex
         for (int i = 0; i < count; i++)
             sections[i] = new WordDocumentSection(firstBlocks[i], widths[i], plusOne[0][i] - 1, plusOne[1][i] - 1, plusOne[2][i] - 1, plusOne[3][i] - 1, plusOne[4][i] - 1,
                 Math.Max(1, columnCounts[i]), plusOne[5][i] - 1, (flags[i] & 1) != 0, (WordDocumentSectionStart)starts[i], (flags[i] & 2) != 0, (flags[i] & 4) != 0,
-                (flags[i] & 8) != 0, plusOne[6][i] - 1, plusOne[7][i] - 1, plusOne[8][i] - 1);
+                (flags[i] & 8) != 0, plusOne[6][i] - 1, plusOne[7][i] - 1, plusOne[8][i] - 1, numberFormats[i],
+                new WordDocumentHeaderFooterSet(stories[0][i], stories[1][i], stories[2][i], stories[3][i], stories[4][i], stories[5][i]));
         return sections;
     }
 

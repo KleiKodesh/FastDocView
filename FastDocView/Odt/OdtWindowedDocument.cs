@@ -13,7 +13,7 @@ namespace FastDocView.Odt;
 /// <see cref="OnDemandFirstBlockCount"/> blocks and extends the index as blocks are asked for
 /// (<see cref="OdtIncrementalIndexBuilder"/>); the finished index is saved when the scan completes.
 /// </summary>
-public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IOdtFieldLookups, IWordDocumentWithPageAnchors
+public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IOdtFieldLookups, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters
 {
     public const int OnDemandFirstBlockCount = 100;
 
@@ -34,6 +34,8 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
     // use (a render, a search, ReadProperties), not at open - a search-only pass over a folder rarely needs either. Same
     // values as an eager read: a file that changed since the open is not read (the host reopens).
     private OdtDocumentSettings _documentSettings;
+    // The header / footer stories (office:master-styles), read when the paged view first asks for one (never at open)
+    private readonly OdtStorySource _storySource;
     private OdtDocumentMeta _meta => DocumentSettingsLocked().Meta;
     private OdtConnectedShapesState _connectedShapes;
 
@@ -158,9 +160,10 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             OdtRandomAccessIndex index = OdtRandomAccessIndexBuilder.BuildFromPackage(file, indexingStyles, sourceLength, sourceLastWriteTicksUtc, progress, long.MaxValue, content, cancellation);
             // a file stream reopens the file on a later read; any other stream is read now, before it is disposed
             OdtDocumentSettings settings = file is WordDocumentFileStream ? OdtDocumentSettings.Later(file, isFlat: false) : OdtDocumentSettings.Now(file, isFlat: false);
+            OdtStorySource stories = file is WordDocumentFileStream ? OdtStorySource.Later(file, isFlat: false) : OdtStorySource.Now(file, isFlat: false);
             file.Dispose();
             return new OdtWindowedDocument(displayPath, index, null, OdtBlockXmlReader.OverBytes(content.ToArray(), index),
-                                           RenderingStyles(index.RootOpenTag, index.StyleSections), decision, sidecarPathToSave: null, settings);
+                                           RenderingStyles(index.RootOpenTag, index.StyleSections), decision, sidecarPathToSave: null, settings, stories);
         }
 
         OdtRandomAccessIndex built = OdtRandomAccessIndexBuilder.BuildFromPackage(file, indexingStyles, sourceLength, sourceLastWriteTicksUtc, progress,
@@ -178,7 +181,8 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
 
     private static OdtWindowedDocument OverIndex(string displayPath, Stream file, OdtRandomAccessIndex index, WordIndexDecision decision)
         => new(displayPath, index, null, index.IsFlat ? OdtBlockXmlReader.OverFlatFile(file, index) : OdtBlockXmlReader.OverPackage(file, index),
-               RenderingStyles(index.RootOpenTag, index.StyleSections), decision, sidecarPathToSave: null, OdtDocumentSettings.Later(file, index.IsFlat));
+               RenderingStyles(index.RootOpenTag, index.StyleSections), decision, sidecarPathToSave: null, OdtDocumentSettings.Later(file, index.IsFlat),
+               OdtStorySource.Later(file, index.IsFlat));
 
     /// <summary>
     /// Returns once the first blocks are known; the rest of the index is scanned as blocks are asked
@@ -200,7 +204,8 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             return whole;
         }
         var document = new OdtWindowedDocument(displayPath, null, builder, OdtBlockXmlReader.OverIncrementalBuild(file, builder),
-                                               builder.StylesForRendering(), decision, sidecarPathToSave, OdtDocumentSettings.Later(file, isFlat));
+                                               builder.StylesForRendering(), decision, sidecarPathToSave, OdtDocumentSettings.Later(file, isFlat),
+                                               OdtStorySource.Later(file, isFlat));
         if (builder.IsEveryBlockKnown) document.CompleteIndexLocked();   // a short body: done already
         return document;
     }
@@ -214,8 +219,10 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
     }
 
     private OdtWindowedDocument(string filePath, OdtRandomAccessIndex? index, OdtIncrementalIndexBuilder? builder, OdtBlockXmlReader reader,
-                                OdtStyleCascade styles, WordIndexDecision decision, string? sidecarPathToSave, OdtDocumentSettings documentSettings)
+                                OdtStyleCascade styles, WordIndexDecision decision, string? sidecarPathToSave, OdtDocumentSettings documentSettings,
+                                OdtStorySource storySource)
     {
+        _storySource = storySource;
         FilePath = filePath;
         _index = index;
         _builder = builder;
@@ -937,6 +944,87 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         }
     }
     private IReadOnlyList<WordDocumentSection>? _sections;
+
+    // ── headers and footers (the paged view): master page stories, read on demand ──
+
+    /// <summary>Even pages have their own header or footer in a section (a master page with a shown style:header-left / style:footer-left).</summary>
+    public bool HasEvenAndOddHeaders
+        => Sections.Any(section => section.Headers.HeaderEven != section.Headers.HeaderDefault || section.Headers.FooterEven != section.Headers.FooterDefault);
+
+    private const int HeaderFooterCacheSize = 16;
+    private readonly Dictionary<int, WordDocumentHeaderFooterHtml> _headerFooters = new();
+    private OdtBlockHtmlRenderer? _headerFooterRenderer;
+
+    /// <summary>
+    /// Story <paramref name="id"/> (<see cref="WordDocumentSection.Headers"/>): its paragraphs and tables rendered as body blocks
+    /// are, through the same cascade - it holds the styles of styles.xml (office:styles and its automatic styles, which LibreOffice
+    /// names with an "M" prefix: xmloff impastpl.cxx:350-353, so they never clash with content.xml's) and of the body. Page fields
+    /// are placeholders; the other fields show their saved text (no body position to compute them from). The last few are cached.
+    /// </summary>
+    public WordDocumentHeaderFooterHtml? RenderHeaderFooter(int id)
+    {
+        if (id <= 0) return null;
+        lock (_readLock)
+        {
+            if (_headerFooters.TryGetValue(id, out WordDocumentHeaderFooterHtml? cached)) return cached;
+            if (_releasableFile is not null && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
+            try
+            {
+                if (!_storySource.Stories().TryGetValue(id, out XElement? story)) return null;
+                var rendered = new WordDocumentHeaderFooterHtml(id, RenderStoryLocked(id, story));
+                if (_headerFooters.Count >= HeaderFooterCacheSize) _headerFooters.Clear();
+                _headerFooters[id] = rendered;
+                return rendered;
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
+    private string RenderStoryLocked(int id, XElement story)
+    {
+        OdtDocumentSettings settings = DocumentSettingsLocked();
+        OdtBlockHtmlRenderer renderer = _headerFooterRenderer ??= new OdtBlockHtmlRenderer(_styles)
+        {
+            Pictures = ReadPicture, Charts = ReadChart, Formulas = ReadFormula, ListStyles = _blocks.ListStyleNamed,
+        };
+        renderer.RootOpenTag ??= _blocks.RootOpenTag;
+        renderer.Generator = settings.Meta.Generator;
+        renderer.AreTabStopsRelativeToIndent = settings.AreTabStopsRelativeToIndent;
+        // the story spans the text width of a page that shows it
+        WordDocumentSection section = Sections.FirstOrDefault(candidate => IsStoryOf(candidate.Headers, id));
+        renderer.ColumnWidthPt = (section.TextWidthTwips > 0 ? section.TextWidthTwips : WordDocumentPageSetup.DefaultTextWidthTwips) / 20.0;
+        renderer.ColumnLeftPt = section.ColumnLeftTwips >= 0 ? section.ColumnLeftTwips / 20.0 : -1;
+        renderer.CurrentBlockIndex = -1;
+        var html = new System.Text.StringBuilder();
+        string? previousStyle = null;
+        foreach (XElement child in story.Elements())
+        {
+            renderer.ResetProvisional();
+            (string blockHtml, _) = renderer.Render(child, null, -1, "", ReadOnlySpan<OdtNoteReference>.Empty, previousStyle);
+            html.Append(blockHtml);
+            previousStyle = OdtBlockHtmlRenderer.StyleKeyOf(child);
+        }
+        return html.ToString();
+    }
+
+    private static bool IsStoryOf(WordDocumentHeaderFooterSet set, int id)
+        => set.HeaderDefault == id || set.HeaderFirst == id || set.HeaderEven == id || set.FooterDefault == id || set.FooterFirst == id || set.FooterEven == id;
+
+    /// <summary>Where the stories are read from: the file when first asked for, or read already (a stream the open could not keep).</summary>
+    private sealed class OdtStorySource
+    {
+        private readonly Stream? _file;
+        private readonly bool _isFlat;
+        private Dictionary<int, XElement>? _stories;
+
+        private OdtStorySource(Stream? file, bool isFlat, Dictionary<int, XElement>? stories) { _file = file; _isFlat = isFlat; _stories = stories; }
+
+        public static OdtStorySource Later(Stream file, bool isFlat) => new(file, isFlat, null);
+        public static OdtStorySource Now(Stream file, bool isFlat) => new(null, isFlat, OdtHeaderFooterStories.Read(file, isFlat));
+
+        /// <summary>The stories by id, read once: a document's master pages are few and small, and the HTML cache is bounded.</summary>
+        public Dictionary<int, XElement> Stories() => _stories ??= OdtHeaderFooterStories.Read(_file!, _isFlat);
+    }
 
     /// <summary>The page starts LibreOffice saved (text:soft-page-break, see OdtBodyBlockScanner.PageAnchors); the known ones while scanning.</summary>
     public IReadOnlyList<WordDocumentPageAnchor> PageAnchors

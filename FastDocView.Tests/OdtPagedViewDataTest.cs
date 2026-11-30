@@ -137,7 +137,9 @@ public static class OdtPagedViewDataTest
         // page layouts: 21 cm = 11906, 29.7 cm = 16838, 2 cm = 1134, 1 cm = 567, 0.5 cm = 283; the header / footer frames' heights
         // (fo:min-height, the spacing included) are added to the page margins: body top 1134 + 567, bottom 1134 + 283
         var portrait = new WordDocumentSection(0, 11906 - 2 * 1134, 1134, 1134 + 567, 1134 + 283, 11906, 16838, 1, -1, false, WordDocumentSectionStart.NextPage,
-                                               false, HasTitlePage: true, IsColumnBalanceOff: false, HeaderDistanceTwips: 1134, FooterDistanceTwips: 1134);
+                                               false, HasTitlePage: true, IsColumnBalanceOff: false, HeaderDistanceTwips: 1134, FooterDistanceTwips: 1134,
+                                               // stories 1 header, 2 header-first, 3 footer (OdtHeadersFootersTest checks them)
+                                               Headers: new WordDocumentHeaderFooterSet(1, 2, 1, 3, 3, 3));
         // the text:section: 3 columns 0.25 in apart, not balanced, 1 cm left indent
         var threeColumns = portrait with { FirstBlockIndex = 13, TextWidthTwips = portrait.TextWidthTwips - 567, ColumnLeftTwips = 1134 + 567, ColumnCount = 3,
                                            ColumnSpacingTwips = 360, IsColumnBalanceOff = true, Start = WordDocumentSectionStart.Continuous };

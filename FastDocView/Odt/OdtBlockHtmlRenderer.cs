@@ -17,6 +17,7 @@ public sealed partial class OdtBlockHtmlRenderer
 {
     private static readonly XNamespace TextNs = OdtStyleCascade.Text;
     private static readonly XNamespace TableNs = OdtStyleCascade.Table;
+    private static readonly XNamespace StyleNs = OdtStyleCascade.Style;
     internal static readonly XNamespace DrawNs = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0";
     private static readonly XNamespace XLinkNs = "http://www.w3.org/1999/xlink";
     private static readonly XNamespace LibreOfficeNs = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0";
@@ -587,13 +588,35 @@ public sealed partial class OdtBlockHtmlRenderer
                         if (link is not null && !wasInsideLink) html.Append("</a>");
                         continue;
                     }
+                    case "page-number": case "page-count":
+                    {
+                        // the page fields (text:page-number, text:page-count): placeholders the paged view fills per page
+                        if (PageFieldPlaceholder(element) is not { } placeholder) { RenderInline(element, html, paragraphStyle, paragraphBase, current, hasLabel); continue; }
+                        if (_dropCapRemaining != 0) FinishDropCap();
+                        html.Append(placeholder);
+                        continue;
+                    }
+                    case "sequence-ref" or "note-ref" when OdtFieldComputer.IsPageReference(element) && Fields?.PageReferenceTargetBlock(element) is int target:
+                    {
+                        // a caption / note reference by page: the page of the block holding its target
+                        if (_dropCapRemaining != 0) FinishDropCap();
+                        html.Append(PagePlaceholderHtml("PAGEREF", element.Value, block: target, format: PageReferenceFormat(element)));
+                        continue;
+                    }
                     case "bookmark-ref": case "reference-ref":
                     {
                         // cross-references (ODF 1.3 part 3 7.7.5 / 7.7.6, text:ref-name): their current text, linked to the target
-                        string? link = _isInsideLink ? null : DocxBlockHtmlRenderer.LinkTag("#" + (string?)element.Attribute(TextNs + "ref-name"), null);
-                        if ((string?)element.Attribute(TextNs + "ref-name") is not { Length: > 0 }) link = null;
+                        string? refName = (string?)element.Attribute(TextNs + "ref-name");
+                        string? link = _isInsideLink ? null : DocxBlockHtmlRenderer.LinkTag("#" + refName, null);
+                        if (refName is not { Length: > 0 }) link = null;
                         if (link is not null) { html.Append(link); _isInsideLink = true; }
-                        if (computed is not null) AppendComputedField(html, computed, current);
+                        if (refName is { Length: > 0 } && OdtFieldComputer.IsPageReference(element))
+                        {
+                            // by page: a PAGEREF placeholder naming the bookmark / reference mark (FindBookmark finds both)
+                            if (_dropCapRemaining != 0) FinishDropCap();
+                            html.Append(PagePlaceholderHtml("PAGEREF", element.Value, bookmark: refName, format: PageReferenceFormat(element)));
+                        }
+                        else if (computed is not null) AppendComputedField(html, computed, current);
                         else RenderInline(element, html, paragraphStyle, paragraphBase, current, hasLabel);
                         if (link is not null) { html.Append("</a>"); _isInsideLink = false; }
                         continue;
@@ -617,6 +640,40 @@ public sealed partial class OdtBlockHtmlRenderer
             }
             // office:annotation (comments) and unknown namespaces render nothing
         }
+    }
+
+    /// <summary>
+    /// A text:page-number / text:page-count as a page placeholder (docs/paged-view/PAGINATION-CONTRACT.md §5): PAGE / NUMPAGES,
+    /// the field's own style:num-format as data-format (none written: the page style's format, txtflde.cxx:2644-2648). A page
+    /// number of another page (text:select-page previous / next, or a text:page-adjust offset: txtfldi.cxx:807-823) has no
+    /// placeholder form: null, the saved text stays.
+    /// </summary>
+    private static string? PageFieldPlaceholder(XElement field)
+    {
+        bool isCount = field.Name.LocalName == "page-count";
+        if (!isCount)
+        {
+            if ((string?)field.Attribute(TextNs + "select-page") is "previous" or "next") return null;
+            if (int.TryParse((string?)field.Attribute(TextNs + "page-adjust"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int adjust) && adjust != 0) return null;
+        }
+        string? format = OdtPageNumberFormat.FieldFormat((string?)field.Attribute(StyleNs + "num-format"), (string?)field.Attribute(StyleNs + "num-letter-sync"));
+        return PagePlaceholderHtml(isCount ? "NUMPAGES" : "PAGE", field.Value, format: format);
+    }
+
+    /// <summary>A reference by page in Arabic ("page"), or in the target page's own format ("as-page-style": no data-format), reffld.cxx:675-700.</summary>
+    private static string? PageReferenceFormat(XElement field) => OdtFieldComputer.ReferenceFormatOf(field) == "page" ? "Arabic" : null;
+
+    /// <summary>
+    /// The page placeholder: what the producer saved as its text (the flow view shows it, search finds it in the saved bytes), "#"
+    /// when it saved none; the paged view replaces it. The same shape as the Word fields' (WordFieldEvaluator.PlaceholderHtml).
+    /// </summary>
+    internal static string PagePlaceholderHtml(string field, string savedText, string? bookmark = null, int block = -1, string? format = null)
+    {
+        var html = new StringBuilder("<span class=\"field-page-placeholder\" title=\"").Append(field).Append("\" data-field=\"").Append(field).Append('"');
+        if (bookmark is not null) html.Append(" data-bookmark=\"").Append(WordHtmlText.Encode(bookmark)).Append('"');
+        if (block >= 0) html.Append(" data-block=\"").Append(block.ToString(CultureInfo.InvariantCulture)).Append('"');
+        if (format is not null) html.Append(" data-format=\"").Append(WordHtmlText.Encode(format)).Append('"');
+        return html.Append('>').Append(savedText.Length > 0 ? WordHtmlText.Encode(savedText) : "#").Append("</span>").ToString();
     }
 
     /// <summary>A text box as a placed box (<see cref="AppendTextBox"/>); an image as a picture; an object as a placeholder.</summary>
