@@ -166,8 +166,8 @@ public static class ToratEmetTest
     private static void RunTagExamples()
     {
         string html = ToratEmetFormat.RenderInline("<B>", "a</B><i>b</u></i><sup>1</sup><sub>2</sub><u>u</u><big>g</big><br><A HREF=\"javascript:x\">l</A><img src=x onerror=y>z<div onclick=\"x\">d</div>");
-        TestReport.Check(html == "<b>a</b><i>b</i><sup>1</sup><sub>2</sub><u>u</u><big>g</big><br>lz<div>d</div>",
-                         $"whitelist: formatting and block tags (div drawn), no script link, no picture, no event attributes ({html})");
+        TestReport.Check(html == "<b>a</b><i>b</i><sup>1</sup><sub>2</sub><u>u</u><big>g</big><br>l<img src=\"x\">z<div>d</div>",
+                         $"whitelist: formatting and block tags (div drawn), no script link, a relative picture without its event attribute, no event attributes ({html})");
         // a box opened on one line and closed on a later one: reopened on each line, marked continued (data-c) / going on (data-m)
         string opens = ToratEmetFormat.RenderInline("", "<div style='border:1px solid'>a");
         string middle = ToratEmetFormat.RenderInline(ToratEmetFormat.UnclosedTags("", "<div style='border:1px solid'>a"), "b");
@@ -190,6 +190,10 @@ public static class ToratEmetTest
         string emptyComment = ToratEmetFormat.RenderInline("", "<b>x<!-->y</b>z");
         TestReport.Check(emptyComment.Contains("<b>x") && emptyComment.Contains("y</b>z") && ToratEmetFormat.UnclosedTags("", "<b>x<!-->y</b>z") == "",
                          $"comments: <!--> is an empty comment, the tags after it are read ({emptyComment})");
+        // pictures: a relative source (backslashes to slashes), size and title are kept; the style, a scheme or an absolute source are not; div align is drawn
+        string picture = ToratEmetFormat.RenderInline("", "a<img style='float:top' width=517 src='..\\pics\\x.png' title=\"t&u\">b<img src='http://x/y.png'>c<img src=\"/abs.png\">d<div align=center>e</div>");
+        TestReport.Check(picture.Contains("<img src=\"../pics/x.png\" width=\"517\" title=\"t&amp;u\">") && !picture.Contains("float") && !picture.Contains("http") && !picture.Contains("/abs.png")
+                         && picture.Contains("<div style=\"text-align:center\">e</div>"), $"pictures: relative source, size and title kept, other sources dropped, div align drawn ({picture})");
         static string ExportCode(string text) { var code = new System.Text.StringBuilder(); foreach (byte b in Hebrew1255.GetBytes(text)) code.Append((char)('A' + (b & 15))).Append((char)('A' + (b >> 4))); return code.ToString(); }
         string marked = ToratEmetReference.ApplyExportMarkers("<!--exb" + ExportCode("0|bm:0001161-#" + Name + "|") + "-->label\r\n<!--exa" + ExportCode("145||") + "-->other");
         TestReport.Check(ToratEmetReference.TryReadId(marked.Substring(marked.IndexOf("href=\"", StringComparison.Ordinal) + 6, marked.IndexOf("\">", StringComparison.Ordinal) - marked.IndexOf("href=\"", StringComparison.Ordinal) - 6), out int linkedId, out string linkedAnchor)
