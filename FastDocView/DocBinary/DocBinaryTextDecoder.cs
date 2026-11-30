@@ -101,7 +101,10 @@ public static class DocBinaryTextDecoder
     public static bool IsLeadByte(int codePage, byte value)
         => codePage == 932 ? value is >= 0x81 and <= 0x9F or >= 0xE0 and <= 0xFC : value is >= 0x81 and <= 0xFE;
 
-    private static readonly Dictionary<int, char[]> DoubleByteTables = new();
+    // Copy-on-write: readers take the current map without a lock (a lock per character contended under parallel searches); a
+    // table is published only once it is fully built, and a new code page replaces the whole map (a handful of code pages).
+    private static volatile Dictionary<int, char[]> DoubleByteTables = new();
+    private static readonly object DoubleByteTablesWriteLock = new();
 
     /// <summary>
     /// A lead + trail byte pair in a double-byte code page (cp932 when none is named), from a table built once per code page;
@@ -111,10 +114,19 @@ public static class DocBinaryTextDecoder
     public static char DecodeDoubleByte(int codePage, byte lead, byte trail)
     {
         if (codePage <= 0) codePage = 932;
-        char[] table;
-        lock (DoubleByteTables)
-            if (!DoubleByteTables.TryGetValue(codePage, out table!)) DoubleByteTables[codePage] = table = BuildDoubleByteTable(codePage);
+        if (!DoubleByteTables.TryGetValue(codePage, out char[]? table)) table = AddDoubleByteTable(codePage);
         return table[lead << 8 | trail];
+    }
+
+    private static char[] AddDoubleByteTable(int codePage)
+    {
+        lock (DoubleByteTablesWriteLock)
+        {
+            if (DoubleByteTables.TryGetValue(codePage, out char[]? table)) return table;
+            table = BuildDoubleByteTable(codePage);
+            DoubleByteTables = new Dictionary<int, char[]>(DoubleByteTables) { [codePage] = table };
+            return table;
+        }
     }
 
     private static char[] BuildDoubleByteTable(int codePage)
