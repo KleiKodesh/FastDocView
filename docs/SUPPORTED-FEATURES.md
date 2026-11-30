@@ -158,9 +158,19 @@ T4. ODT: style:writing-mode / loext:writing-mode on the cell (tb-rl, bt-lr, tb-r
 | Text column width = page width minus margins and gutter, per section | yes | yes | yes | yes | yes (14) | yes (14) |
 | Section breaks as section boundaries | yes | yes | yes | yes | n.a. | n.a. |
 | Page-number fields as a `#` placeholder | yes | yes | yes | partial (15) | n.a. | n.a. |
+| Paged-view section data: page size, columns (count, spacing, line between), break type, direction, title page, header / footer distance, page-number restart | - | - | yes (P1) | - | n.a. | n.a. |
+| Paged-view attributes: keep with next, keep lines, widow control off, page break before; rows can't split / header row; column-break marker | - | - | yes (P1) | - | n.a. | n.a. |
 
 14. Letter with 1 inch margins (LibreOffice's Word-import default).
 15. ODT shows the saved text of page fields (page number, page count, references by page) until there are pages.
+
+P1. Data for the paged view only (docs/paged-view/PAGINATION-CONTRACT.md); the flow view draws none of it. RTF: `\paperh` /
+    `\pghsxn`, `\cols` / `\colsx` / `\linebetcol`, `\nocolbal`, `\sbknone` / `\sbkcol` / `\sbkpage` (the default) / `\sbkeven` / `\sbkodd`,
+    `\rtlsect`, `\titlepg`, `\headery` / `\footery` (default 720), `\pgnrestart` + `\pgnstarts` in the index; `\landscape` /
+    `\lndscpsxn` only flag the orientation (the sizes come turned, as LibreOffice reads them). `\keepn` / `\keep` / `\pagebb` and
+    widow control (`\widctlpar` / `\nowidctlpar`, else the document's `\widowctrl`, else off) on body paragraphs, `\trkeep` /
+    `\trhdr` on rows, `\column` as `span.column-break`. A `\pagebb` paragraph no longer gets a dashed rule in the flow view
+    (as .docx / .doc never did). Other formats: their own commits.
 
 Headers / footers, columns and page layout are not shown (flow view): see UNSUPPORTED-FEATURES.md.
 

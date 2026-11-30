@@ -93,9 +93,8 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
     /// <summary>A bookmark among the blocks known so far (no scanning: field lookups run mid-render).</summary>
     private int? KnownBookmark(string name) { lock (_readLock) return _index.Bookmarks.BlockOf(name); }
 
-    /// <summary>Page text width per section (\paperw / \margl / \margr / \gutter and their per-section forms), from the index.</summary>
-    public IReadOnlyList<WordDocumentSection> Sections { get { lock (_readLock) return _sections ??= WordDocumentPageSetup.FromSectionEnds(_index.SectionLastBlocks, _index.SectionTextWidths, _index.SectionColumnLefts,
-        _index.SectionTopMargins.Select(margin => margin - 1).ToArray(), _index.SectionBottomMargins.Select(margin => margin - 1).ToArray()); } }
+    /// <summary>The sections from the index: text width (\paperw / \margl / \margr / \gutter and their per-section forms), margins and the paged view's layout (<see cref="RtfRandomAccessIndex.Sections"/>).</summary>
+    public IReadOnlyList<WordDocumentSection> Sections { get { lock (_readLock) return _sections ??= _index.Sections(); } }
     private IReadOnlyList<WordDocumentSection>? _sections;
     public bool IsIndexComplete { get { lock (_readLock) return _builder is null; } }
     public int KnownBlockCount { get { lock (_readLock) return _builder?.KnownBlockCount ?? _indexField.BlockCount; } }

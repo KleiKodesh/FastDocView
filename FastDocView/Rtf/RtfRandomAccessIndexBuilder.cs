@@ -119,6 +119,15 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     private readonly List<int> _sectionLastBlocks = new(), _sectionTextWidths = new(), _sectionColumnLefts = new(),
                                _sectionTopMargins = new(), _sectionBottomMargins = new();
     private bool _isSectionEndPending;                          // a \sect inside a table row: the section ends with the row
+    // the paged view's section data (RTF 1.5 spec "Section Formatting Properties" defaults, all reset by \sectd): \paperh 15840 (document,
+    // the default of \pghsxn), \cols 1, \colsx 720, \sbkpage, \ltrsect, \headery / \footery 720, \pgncont, \pgnstarts 1
+    private int _paperHeight = 15840;
+    private int? _sectionPageHeight;
+    private int _sectionColumns = 1, _sectionColumnSpacing = 720, _sectionHeaderDistance = 720, _sectionFooterDistance = 720, _sectionPageNumberStart = 1;
+    private bool _sectionHasColumnLine, _isSectionRightToLeft, _sectionHasTitlePage, _isSectionPageNumberRestart;
+    private bool _isColumnBalanceOff;                           // \nocolbal (document)
+    private WordDocumentSectionStart _sectionStart = WordDocumentSectionStart.NextPage;
+    private readonly List<int> _sectionLayouts = new();         // RtfRandomAccessIndex.SectionLayoutStride values per closed section
 
     // notes
     private bool _hasAutoMark;
@@ -317,6 +326,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
             SectionColumnLefts = SectionsFor(isPartial, known, _sectionColumnLefts, CurrentSectionColumnLeft()),
             SectionTopMargins = SectionsFor(isPartial, known, _sectionTopMargins, CurrentSectionTopMargin()).Select(margin => margin + 1).ToArray(),
             SectionBottomMargins = SectionsFor(isPartial, known, _sectionBottomMargins, CurrentSectionBottomMargin()).Select(margin => margin + 1).ToArray(),
+            SectionLayouts = SectionLayoutsFor(isPartial, known),
             // a bookmark after the last block's end (nothing followed it) marks the last block
             Bookmarks = isPartial
                 ? new WordDocumentBookmarkTable(_bookmarkNames.Where((_, i) => _bookmarkBlocks[i] < known).ToArray(), _bookmarkBlocks.Where(block => block < known).ToArray())
@@ -343,6 +353,39 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     private int CurrentSectionBottomMargin() => WordDocumentPageSetup.VerticalMargin(_sectionBottomMargin ?? _bottomMargin);
 
     private (int WidthGutter, int LeftGutter) CurrentGutter() => WordDocumentPageSetup.GutterPlacement(_sectionGutter ?? _gutter, _sectionRightToLeftGutter, _isGutterAtTop);
+
+    /// <summary>
+    /// The open section's page layout beyond widths and margins, as stored (<see cref="RtfRandomAccessIndex.SectionLayoutStride"/> values,
+    /// -1 = not known stored as 0). Page width and height as given: \landscape / \lndscpsxn only flag the orientation - LibreOffice turns
+    /// them into pgSz orient (rtfdispatchflag.cxx:1213-1228) and keeps \paperw / \paperh as they are (DomainMapper.cxx:2863-2883
+    /// inserts Width / Height unchanged next to IsLandscape); Word writes the turned size.
+    /// </summary>
+    private int[] CurrentSectionLayout()
+    {
+        int width = _sectionPageWidth ?? _paperWidth, height = _sectionPageHeight ?? _paperHeight;
+        int flags = (int)_sectionStart | (_sectionHasColumnLine ? RtfRandomAccessIndex.SectionColumnLineFlag : 0)
+                    | (_isSectionRightToLeft ? RtfRandomAccessIndex.SectionRightToLeftFlag : 0) | (_sectionHasTitlePage ? RtfRandomAccessIndex.SectionTitlePageFlag : 0)
+                    | (_isColumnBalanceOff ? RtfRandomAccessIndex.SectionColumnBalanceOffFlag : 0);
+        return
+        [
+            width > 0 ? Stored(width) : 0,
+            height > 0 ? Stored(height) : 0,
+            Math.Max(1, _sectionColumns),
+            Stored(_sectionColumnSpacing),
+            flags,
+            Stored(_sectionHeaderDistance),
+            Stored(_sectionFooterDistance),
+            _isSectionPageNumberRestart ? Stored(Math.Max(0, _sectionPageNumberStart)) : 0,
+        ];
+
+        static int Stored(int value) => value is >= 0 and < int.MaxValue ? value + 1 : 0;   // + 1, 0 = not known
+    }
+
+    private int[] SectionLayoutsFor(bool isPartial, int known)
+    {
+        bool isOpen = isPartial && known > 0 && (_sectionLastBlocks.Count == 0 || _sectionLastBlocks[_sectionLastBlocks.Count - 1] < known - 1);
+        return isOpen ? [.. _sectionLayouts, .. CurrentSectionLayout()] : _sectionLayouts.ToArray();
+    }
 
     /// <summary>A partial index closes the open section at the last known block (the values in effect there).</summary>
     private int[] SectionsFor(bool isPartial, int known, List<int> closed, int openValue)
@@ -580,7 +623,30 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
             case RtfWord.SectionDefault:
                 _sectionPageWidth = _sectionLeftMargin = _sectionRightMargin = _sectionGutter = _sectionTopMargin = _sectionBottomMargin = null; _sectionRightToLeftGutter = false;
                 _sectionFootnoteRule = _sectionEndnoteRule = null;
+                _sectionPageHeight = null;
+                _sectionColumns = 1; _sectionColumnSpacing = 720; _sectionHeaderDistance = 720; _sectionFooterDistance = 720; _sectionPageNumberStart = 1;
+                _sectionHasColumnLine = _isSectionRightToLeft = _sectionHasTitlePage = _isSectionPageNumberRestart = false;
+                _sectionStart = WordDocumentSectionStart.NextPage;
                 break;
+            case RtfWord.PaperHeight: _paperHeight = value; break;
+            case RtfWord.SectionPageHeight: _sectionPageHeight = value; break;
+            case RtfWord.SectionColumns: _sectionColumns = value; break;
+            case RtfWord.SectionColumnSpacing: _sectionColumnSpacing = value; break;
+            case RtfWord.SectionColumnLine: _sectionHasColumnLine = value != 0; break;
+            case RtfWord.SectionBreakNone: _sectionStart = WordDocumentSectionStart.Continuous; break;
+            case RtfWord.SectionBreakColumn: _sectionStart = WordDocumentSectionStart.NextColumn; break;
+            case RtfWord.SectionBreakPage: _sectionStart = WordDocumentSectionStart.NextPage; break;
+            case RtfWord.SectionBreakEven: _sectionStart = WordDocumentSectionStart.EvenPage; break;
+            case RtfWord.SectionBreakOdd: _sectionStart = WordDocumentSectionStart.OddPage; break;
+            case RtfWord.RightToLeftSection: _isSectionRightToLeft = true; break;
+            case RtfWord.LeftToRightSection: _isSectionRightToLeft = false; break;
+            case RtfWord.SectionTitlePage: _sectionHasTitlePage = value != 0; break;
+            case RtfWord.SectionHeaderDistance: _sectionHeaderDistance = value; break;
+            case RtfWord.SectionFooterDistance: _sectionFooterDistance = value; break;
+            case RtfWord.SectionPageNumberStart: _sectionPageNumberStart = value; break;
+            case RtfWord.SectionPageNumberRestart: _isSectionPageNumberRestart = true; break;
+            case RtfWord.SectionPageNumberContinue: _isSectionPageNumberRestart = false; break;
+            case RtfWord.NoColumnBalance: _isColumnBalanceOff = value != 0; break;
             case RtfWord.RightToLeftGutter: _sectionRightToLeftGutter = value != 0; break;
             case RtfWord.GutterAtTop: _isGutterAtTop = value != 0; break;
             case RtfWord.SectionPageWidth: _sectionPageWidth = value; break;
@@ -641,6 +707,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         _sectionColumnLefts.Add(CurrentSectionColumnLeft());
         _sectionTopMargins.Add(CurrentSectionTopMargin());
         _sectionBottomMargins.Add(CurrentSectionBottomMargin());
+        _sectionLayouts.AddRange(CurrentSectionLayout());
     }
 
     public override void ParagraphEnd(in RtfGroupState state, bool isSectionEnd)

@@ -357,9 +357,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         (WordParagraphFormatting format, string html)? dropCap = isTopLevel ? IncomingDropCap ?? PendingDropCap : null;
         if (isTopLevel) { IncomingDropCap = null; PendingDropCap = null; }
         var html = new StringBuilder(_flow.Inline.Length + 64);
-        if (state.Has(RtfStateFlags.PageBreakBefore) && isTopLevel) html.Append("<span class=\"page-break\"></span>");
         int tagStart = html.Length;
-        AppendParagraphTag(html, tag, formatting, _flow.IsTextBox);
+        AppendParagraphTag(html, tag, formatting, _flow.IsTextBox, isTopLevel ? PaginationAttributes(state) : null);
         int tagLength = html.Length - tagStart;
         if (dropCap is { } initial)
         {
@@ -410,9 +409,34 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         }
     }
 
-    private void AppendParagraphTag(StringBuilder html, string tag, WordParagraphFormatting formatting, bool isTextBox)
+    private void AppendParagraphTag(StringBuilder html, string tag, WordParagraphFormatting formatting, bool isTextBox, string? pagination = null)
         => WordHtmlText.AppendOpenTag(html, tag, formatting.ToCss() + (isTextBox ? "display:block;" : ""), isTextBox ? "text-box-paragraph" : null, formatting.IsRightToLeft,
-                                      formatting.ParagraphAttributes);
+                                      (formatting.ParagraphAttributes, pagination) switch
+                                      {
+                                          (null, var keep) => keep,
+                                          (var other, null) => other,
+                                          (var other, var keep) => other + " " + keep,
+                                      });
+
+    /// <summary>
+    /// The paged view's attributes of a top-level paragraph (docs/paged-view/PAGINATION-CONTRACT.md §3): \keepn, \keep, widow control
+    /// off, \pagebb. Widow control is the paragraph's \widctlpar / \nowidctlpar, else the document's \widowctrl, else off (RTF 1.5
+    /// spec: \nowidctlpar overrides the document-level \widowctrl, \widctlpar its absence). As every other paragraph property they are
+    /// the ones written with the paragraph: "if a paragraph style is specified, style properties must be specified with the paragraph"
+    /// (RTF 1.5 spec, \sN), so the style sheet is not read for them. Only body paragraphs (blocks) carry them: LibreOffice drops \keep
+    /// inside a table (rtfdispatchflag.cxx:513-515), and a row is laid out by its own \trkeep. Null when there are none.
+    /// </summary>
+    private string? PaginationAttributes(in RtfGroupState state)
+    {
+        bool isWidowControl = (state.Keep & RtfParagraphKeep.WidowControlOn) != 0 || (state.Keep & RtfParagraphKeep.WidowControlOff) == 0 && _tables.IsWidowControl;
+        if ((state.Keep & (RtfParagraphKeep.KeepWithNext | RtfParagraphKeep.KeepTogether)) == 0 && isWidowControl && !state.Has(RtfStateFlags.PageBreakBefore)) return null;
+        var attributes = new StringBuilder();
+        if ((state.Keep & RtfParagraphKeep.KeepWithNext) != 0) attributes.Append(" data-keep-next");
+        if ((state.Keep & RtfParagraphKeep.KeepTogether) != 0) attributes.Append(" data-keep-lines");
+        if (!isWidowControl) attributes.Append(" data-widow-control=\"0\"");
+        if (state.Has(RtfStateFlags.PageBreakBefore)) attributes.Append(" data-page-break-before");
+        return attributes.ToString(1, attributes.Length - 1);
+    }
 
     /// <summary>The last bordered paragraph written inside a cell, text box or note: where its open tag is, to re-draw it joined.</summary>
     private sealed record BorderedParagraph(StringBuilder Target, int TagStart, int TagLength, int End, string Tag, bool IsTextBox, WordParagraphFormatting Formatting, string Key);
@@ -542,6 +566,9 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         FlushRun();
         StringBuilder target = _listTextTarget ?? _flow.Inline;
         if (word == RtfWord.Page) target.Append("<span class=\"page-break\"></span>");
+        // \column: a column break (RTF 1.5 spec "Special Characters"); the paged view breaks the column there, or the page in a section
+        // without columns (LibreOffice rtfdispatchsymbol.cxx:520-540 sends a page break then)
+        else if (word == RtfWord.Column) target.Append("<span class=\"column-break\"></span>");
         else if (word == RtfWord.Line)
             target.Append((state.Flags & RtfStateFlags.LineBreakClearMask) switch
             {
@@ -1049,7 +1076,11 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
                           _ => "margin-left:" + (rowLeft != 0 ? WordParagraphFormatting.TwipsToPt(rowLeft) + "pt" : "0") + ";margin-right:auto;",
                       });
         WordHtmlText.AppendOpenTag(html, "table", rowCss, "table-row", _parser.IsRowRightToLeft ? true : null);
+        int rowOpen = html.Length;
         WordTableRowHeight.AppendRowOpen(html, _parser.RowHeightTwips);
+        // \trkeep / \trhdr (the paged view's row attributes, PAGINATION-CONTRACT.md §3), right after "<tr"
+        if ((_parser.RowPagination & RtfRowPagination.HeaderRow) != 0) html.Insert(rowOpen + 3, " data-header-row");
+        if ((_parser.RowPagination & RtfRowPagination.CantSplit) != 0) html.Insert(rowOpen + 3, " data-cant-split");
         ulong mergedBelow = _flow == _bodyFlow ? _cellsMergedBelow : 0;
         AppendRowCells(html, cells, _parser.RowBorders, cellsHtml, rowLeft, rowSpans: null, mergedBelow, _parser.RowHeightTwips);
         html.Append("</tr></table>");

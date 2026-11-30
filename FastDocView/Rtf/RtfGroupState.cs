@@ -80,6 +80,17 @@ internal enum RtfStateFlags : uint
     DropText = 1u << 30,          // the ANSI half of \upr (the \ud half is used)
 }
 
+/// <summary>
+/// The paragraph's pagination properties (RTF 1.5 spec "Paragraph Formatting Properties": \keep, \keepn, \widctlpar, \nowidctlpar),
+/// reset by \pard. Widow control is three-way: set on or off for the paragraph, or neither (the document's \widowctrl decides).
+/// </summary>
+[Flags]
+internal enum RtfParagraphKeep : byte { None = 0, KeepTogether = 1, KeepWithNext = 2, WidowControlOn = 4, WidowControlOff = 8 }
+
+/// <summary>\trkeep / \trhdr of a row definition.</summary>
+[Flags]
+internal enum RtfRowPagination : byte { None = 0, CantSplit = 1, HeaderRow = 2 }
+
 internal enum RtfUnderline : byte { None, Single, Double, Dotted, Dashed, Wave, Thick, Words }
 
 internal enum RtfAlignment : byte { Unset, Left, Right, Center, Justify }
@@ -170,6 +181,7 @@ internal struct RtfGroupState
     public ushort Language;                // \langN (LCID), 0 = the document default (\deflang)
     public short EastAsianFont;            // \dbch\afN (or \dbch\fN): the face East Asian characters draw in (-1 = the document's \stshfdbch)
     public RtfCharacterClass CharacterClass;   // \loch / \hich / \dbch until \rtlch / \ltrch / \plain
+    public RtfParagraphKeep Keep;          // \keep / \keepn / \widctlpar / \nowidctlpar
 
     public static int Size => System.Runtime.CompilerServices.Unsafe.SizeOf<RtfGroupState>();
 
@@ -207,7 +219,7 @@ internal struct RtfGroupState
         LeftIndent = RightIndent = StartIndent = EndIndent = FirstLineIndent = SpaceBefore = SpaceAfter = LineSpacing = 0;
         BorderTop = BorderLeft = BorderBottom = BorderRight = BorderBetween = default;
         ParagraphBackgroundColor = ParagraphPatternColor = ParagraphShading = 0;
-        DropCapLines = 0; FrameHorizontalDistance = 0;
+        DropCapLines = 0; FrameHorizontalDistance = 0; Keep = RtfParagraphKeep.None;
         if (BorderTarget != RtfBorderTarget.Character) BorderTarget = RtfBorderTarget.None;
     }
 

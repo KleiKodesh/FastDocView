@@ -18,7 +18,7 @@ public readonly record struct RtfNoteReference(int BlockIndex, WordDocumentNoteK
 public sealed class RtfRandomAccessIndex
 {
     private const string Magic = "KHRTFIDX";
-    private const int FormatVersion = 28;    // 28: East Asian font (\dbch\af in the snapshot, \stshfdbch in the header tables); 27: note blocks (each note-holding block's byte range, kind, label, field state and parser snapshot: a notes page reads no span); 26: section top / bottom margins (+1, 0 = unknown); 25: each open group's starting tab stops in the snapshot; 24: \deftab in the header tables, tab stops in the snapshot; 23: notes inside a field code (an EQ ruby's base) are indexed; 22: border groups (paragraphs joined to the next), cell text direction, border spacing / shadow / between (snapshot); 21: counted list labels stored beside {\listtext}; 20: list style links (\liststyleid), whole levels in list overrides; 19: note labels by section (\sftn* \saftn*), document restart words; 18: {\mmathPr} math settings in the header tables; 17: row height (\trrh) in the snapshot; 16: row definitions carry merges, vertical alignment, cell + row borders (snapshot), rows merged down; 15: list level character formatting, Word 6 levels; 14: list picture bullets; 13: list level fonts; 12: drop caps, hyphenation, language (group state + header); 11: gutter placement (rtlgutter, gutterprl) in section widths; 10: group state carries borders, shading, underline colour, emphasis; 9: section column lefts; 8: XE / TA entries;     // 7: anchor heads hold the open fields + field counters (RtfFieldTracker)
+    private const int FormatVersion = 29;    // 29: section layouts for the paged view (page height, columns, \nocolbal, break type, direction, title page, header / footer distance, page number restart) and \widowctrl in the header tables; snapshot: paragraph keep / widow flags, \trkeep / \trhdr; 28: East Asian font (\dbch\af in the snapshot, \stshfdbch in the header tables); 27: note blocks (each note-holding block's byte range, kind, label, field state and parser snapshot: a notes page reads no span); 26: section top / bottom margins (+1, 0 = unknown); 25: each open group's starting tab stops in the snapshot; 24: \deftab in the header tables, tab stops in the snapshot; 23: notes inside a field code (an EQ ruby's base) are indexed; 22: border groups (paragraphs joined to the next), cell text direction, border spacing / shadow / between (snapshot); 21: counted list labels stored beside {\listtext}; 20: list style links (\liststyleid), whole levels in list overrides; 19: note labels by section (\sftn* \saftn*), document restart words; 18: {\mmathPr} math settings in the header tables; 17: row height (\trrh) in the snapshot; 16: row definitions carry merges, vertical alignment, cell + row borders (snapshot), rows merged down; 15: list level character formatting, Word 6 levels; 14: list picture bullets; 13: list level fonts; 12: drop caps, hyphenation, language (group state + header); 11: gutter placement (rtlgutter, gutterprl) in section widths; 10: group state carries borders, shading, underline colour, emphasis; 9: section column lefts; 8: XE / TA entries;     // 7: anchor heads hold the open fields + field counters (RtfFieldTracker)
      // 4: compact block tables; 5: no per-block tables - span anchors + parser snapshot + list state, Elias-Fano lists; 6: row indent + alignment in the snapshot
     /// <summary>File bytes between span anchors: a random block rescans at most this much.</summary>
     public const long AnchorSpanBytes = 256 << 10;
@@ -41,6 +41,32 @@ public sealed class RtfRandomAccessIndex
     /// <summary>Per section: the top / bottom margin + 1 (twips; 0 = not known).</summary>
     public int[] SectionTopMargins { get; init; } = [];
     public int[] SectionBottomMargins { get; init; } = [];
+
+    /// <summary>
+    /// Per section, <see cref="SectionLayoutStride"/> values: page width + 1, page height + 1, column count, column spacing + 1, flags (the
+    /// <see cref="WordDocumentSectionStart"/> in the low 3 bits, then <see cref="SectionColumnLineFlag"/>, <see cref="SectionRightToLeftFlag"/>,
+    /// <see cref="SectionTitlePageFlag"/>, <see cref="SectionColumnBalanceOffFlag"/>), header distance + 1, footer distance + 1, restarted page number + 1 (0 = not known / continues).
+    /// </summary>
+    public int[] SectionLayouts { get; init; } = [];
+    public const int SectionLayoutStride = 8;
+    public const int SectionColumnLineFlag = 1 << 3, SectionRightToLeftFlag = 1 << 4, SectionTitlePageFlag = 1 << 5, SectionColumnBalanceOffFlag = 1 << 6;
+
+    /// <summary>The sections as the paged view reads them: widths, margins and the stored layouts (adjacent ones merged by <see cref="WordDocumentPageSetup.FromSectionEnds(IReadOnlyList{int}, IReadOnlyList{WordDocumentSection})"/>).</summary>
+    public IReadOnlyList<WordDocumentSection> Sections()
+    {
+        var layouts = new WordDocumentSection[SectionLastBlocks.Length];
+        for (int i = 0; i < layouts.Length; i++)
+        {
+            int at = i * SectionLayoutStride, flags = SectionLayouts[at + 4];
+            layouts[i] = new WordDocumentSection(0, SectionTextWidths[i], SectionColumnLefts[i], SectionTopMargins[i] - 1, SectionBottomMargins[i] - 1,
+                PageWidthTwips: SectionLayouts[at] - 1, PageHeightTwips: SectionLayouts[at + 1] - 1, ColumnCount: SectionLayouts[at + 2],
+                ColumnSpacingTwips: SectionLayouts[at + 3] - 1, HasColumnSeparator: (flags & SectionColumnLineFlag) != 0,
+                Start: (WordDocumentSectionStart)(flags & 7), IsRightToLeft: (flags & SectionRightToLeftFlag) != 0, HasTitlePage: (flags & SectionTitlePageFlag) != 0,
+                IsColumnBalanceOff: (flags & SectionColumnBalanceOffFlag) != 0,
+                HeaderDistanceTwips: SectionLayouts[at + 5] - 1, FooterDistanceTwips: SectionLayouts[at + 6] - 1, PageNumberStart: SectionLayouts[at + 7] - 1);
+        }
+        return WordDocumentPageSetup.FromSectionEnds(SectionLastBlocks, layouts);
+    }
     /// <summary>Bookmarks ({\*\bkmkstart name}) and the block each marks.</summary>
     public WordDocumentBookmarkTable Bookmarks { get; init; } = WordDocumentBookmarkTable.Empty;
 
@@ -184,6 +210,7 @@ public sealed class RtfRandomAccessIndex
         IndexBinaryArrays.WriteVarints(writer, SectionColumnLefts);
         IndexBinaryArrays.WriteVarints(writer, SectionTopMargins);
         IndexBinaryArrays.WriteVarints(writer, SectionBottomMargins);
+        IndexBinaryArrays.WriteVarints(writer, SectionLayouts);
         Section($"sections ({SectionLastBlocks.Length})");
         IndexBinaryArrays.WriteCompressedStrings(writer, Bookmarks.Names);
         new EliasFanoSequence(Bookmarks.Blocks).Write(writer);
@@ -246,8 +273,10 @@ public sealed class RtfRandomAccessIndex
         int[] sectionColumnLefts = IndexBinaryArrays.ReadVarints(reader);
         int[] sectionTopMargins = IndexBinaryArrays.ReadVarints(reader);
         int[] sectionBottomMargins = IndexBinaryArrays.ReadVarints(reader);
+        int[] sectionLayouts = IndexBinaryArrays.ReadVarints(reader);
         if (sectionLastBlocks.Length != sectionTextWidths.Length || sectionColumnLefts.Length != sectionTextWidths.Length
-            || sectionTopMargins.Length != sectionTextWidths.Length || sectionBottomMargins.Length != sectionTextWidths.Length || sectionLastBlocks.Any(block => (uint)block >= (uint)blockCount))
+            || sectionTopMargins.Length != sectionTextWidths.Length || sectionBottomMargins.Length != sectionTextWidths.Length
+            || sectionLayouts.Length != sectionTextWidths.Length * SectionLayoutStride || sectionLayouts.Where((value, i) => i % SectionLayoutStride == 4).Any(flags => (flags & 7) > (int)WordDocumentSectionStart.NextColumn) || sectionLastBlocks.Any(block => (uint)block >= (uint)blockCount))
             throw new InvalidDataException("RTF index: section table does not match the blocks.");
         string[] bookmarkNames = IndexBinaryArrays.ReadCompressedStrings(reader);
         int[] bookmarkBlocks = EliasFanoSequence.Read(reader).ToArray();
@@ -267,6 +296,7 @@ public sealed class RtfRandomAccessIndex
             SectionColumnLefts = sectionColumnLefts,
             SectionTopMargins = sectionTopMargins,
             SectionBottomMargins = sectionBottomMargins,
+            SectionLayouts = sectionLayouts,
             Bookmarks = new WordDocumentBookmarkTable(bookmarkNames, bookmarkBlocks),
             IndexEntries = indexEntries,
             MergedRowBlocks = mergedRowBlocks,
