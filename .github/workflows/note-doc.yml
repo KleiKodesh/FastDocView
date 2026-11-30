@@ -1,0 +1,60 @@
+# Probe: does Word COM automation work on a GitHub Windows runner with Office installed
+# by the Office Deployment Tool and NOT activated? Logs install time and each step's result.
+name: Note-in-field .doc (Word)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/note-doc]
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Word with the Office Deployment Tool (no activation)
+        shell: pwsh
+        run: |
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          New-Item -ItemType Directory -Force odt | Out-Null
+          Invoke-WebRequest https://officecdn.microsoft.com/pr/wsus/setup.exe -OutFile odt\setup.exe
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="PerpetualVL2024">
+              <Product ID="ProPlus2024Volume">
+                <Language ID="en-us" />
+                <ExcludeApp ID="Access" /><ExcludeApp ID="Excel" /><ExcludeApp ID="Lync" />
+                <ExcludeApp ID="OneDrive" /><ExcludeApp ID="OneNote" /><ExcludeApp ID="Outlook" />
+                <ExcludeApp ID="PowerPoint" /><ExcludeApp ID="Publisher" />
+              </Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Property Name="AUTOACTIVATE" Value="0" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content odt\config.xml
+          $p = Start-Process odt\setup.exe -ArgumentList '/configure', 'odt\config.xml' -Wait -PassThru
+          "ODT exit code: $($p.ExitCode)"
+          "Install took: $([int]$sw.Elapsed.TotalSeconds) s"
+          Get-ChildItem 'C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE' -ErrorAction SilentlyContinue | ForEach-Object { "WINWORD: $($_.VersionInfo.FileVersion)" }
+
+      - name: Save .doc with Word and print it as base64
+        shell: pwsh
+        run: |
+          $src = (Resolve-Path 'test-data/word-ruby/note-in-field-v1.rtf').Path
+          $out = Join-Path $PWD 'note-in-field-v1.doc'
+          $w = New-Object -ComObject Word.Application
+          $w.Visible = $false; $w.DisplayAlerts = 0
+          $w.Options.UpdateFieldsAtPrint = $false
+          $d = $w.Documents.Open($src, $false, $true, $false)
+          $d.SaveAs2($out, 0)
+          $d.Close(0)
+          $d = $w.Documents.Open($out, $false, $true, $false)
+          foreach ($f in $d.Fields) { "type=$($f.Type) locked=$($f.Locked)" }
+          "footnotes $($d.Footnotes.Count) endnotes $($d.Endnotes.Count)"
+          $d.Close(0); $w.Quit(0)
+          $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes($out))
+          "BYTES $((Get-Item $out).Length)"
+          for ($i = 0; $i -lt $b.Length; $i += 4000) { "B64 " + $b.Substring($i, [Math]::Min(4000, $b.Length - $i)) }
