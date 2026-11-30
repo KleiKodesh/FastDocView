@@ -4613,3 +4613,70 @@ use any of it. Harness: `--paged-docx [files]` (DocxPagedViewDataTest, also in t
 - From memory, not verified: that Word itself treats an absent w:widowControl as on (ECMA-376 says an absent property is
   not applied; we follow LibreOffice's import default), and whether Word honours pageBreakBefore inside a table cell (the
   attribute is written there; the paginator decides).
+## Paged view data for RTF: sections, pagination attributes, column breaks (2026-11-30; RTF index format 29)
+
+What the paginator gets from an .rtf (docs/paged-view/PAGINATION-CONTRACT.md). Facts from the RTF 1.5 spec ("Section Formatting
+Properties", "Paragraph Formatting Properties", "Table Definitions", "Special Characters") and LibreOffice
+`sw/source/writerfilter/rtftok` / `dmapper` (master, read 2026-11-30); none from memory.
+
+- **Sections.** Each closed section stores, beside its width and margins, eight values (`RtfRandomAccessIndex.SectionLayouts`,
+  stride 8, +1 encoding, 0 = not known): page width / height, column count / spacing, flags (break type, line between columns,
+  `\rtlsect`, `\titlepg`, `\nocolbal`), header / footer distance, restarted page number. `RtfRandomAccessIndex.Sections()` builds the list
+  through `WordDocumentPageSetup.FromSectionEnds(lastBlocks, layouts)`, so a section starting a new page is never merged.
+  A partial (first-open) index closes the open section with the values in effect so far, as for widths.
+  - Page height: `\paperh` (document, default 15840) is the default of `\pghsxn`; `\sectd` resets to it (spec; LibreOffice
+    rtfdispatchvalue.cxx:1285-1294 PAPERH sets the default and the current section, PGHSXN the current one).
+  - Orientation: `\landscape` / `\lndscpsxn` only set pgSz orient (rtfdispatchflag.cxx:1213-1228); the sizes stay as
+    `\paperw` / `\paperh` / `\pgwsxn` / `\pghsxn` give them (DomainMapper.cxx:2863-2883 inserts Width, IsLandscape and
+    Height unchanged). Word writes the turned size, so nothing is swapped and the flag is not stored.
+  - Columns: `\colsN` (default 1), `\colsxN` (default 720), `\linebetcol` (rtfdispatchvalue.cxx:1261-1270,
+    rtfdispatchflag.cxx:1304-1307); the document's `\nocolbal` ("Don't balance columns", spec) turns balancing off in every
+    section (`IsColumnBalanceOff`; rtfdispatchflag.cxx:1291-1292 -> settings noColumnBalance, applied to each columned
+    section in PropertyMap.cxx:903-904). Per-column widths (`\colno` / `\colw` / `\colsr`) are not stored (the section type has
+    no field for them).
+  - Break type: `\sbknone` / `\sbkcol` / `\sbkpage` / `\sbkeven` / `\sbkodd` -> Continuous / NextColumn / NextPage /
+    EvenPage / OddPage (rtfdispatchflag.cxx:338-352 -> ST_SectionMark); `\sbkpage` is the spec's default and what `\sectd`
+    restores, so an RTF section is never `Unknown`. LibreOffice's own adjustments are layout rules left to the paginator:
+    a `\sbknone` before the first `\sect` is ignored (rtfdispatchsymbol.cxx:561-567, tdf#158983), a column break with no or
+    other columns becomes a page break and a continuous section changing orientation a new page (PropertyMap.cxx:1662-1696).
+  - Direction: `\rtlsect` / `\ltrsect` (rtfdispatchflag.cxx:652-658, which also ends the run type, as `\rtlpar` does: the
+    parser now does the same).
+  - Title page: `\titlepg` (rtfdispatchflag.cxx:881-884). Header / footer distance: `\headeryN` / `\footeryN`, section
+    properties with the spec default 720 (LibreOffice puts them in the current section's pgMar only,
+    rtfdispatchvalue.cxx:1357-1366, so `\sectd` resets them).
+  - Page numbers: `\pgnrestart` restarts at `\pgnstartsN` (spec, default 1), `\pgncont` continues (the default).
+    LibreOffice reads `\pgnrestart` as a restart at 1 and never reads `\pgnstarts` (rtfdispatchflag.cxx:1309-1312; PGNSTARTS
+    only in rtftokenizer.cxx:1185) - Word, which writes both, is the reference. The document-level `\pgnstart` is not read.
+- **Paragraph attributes** on top-level paragraphs (blocks): `\keepn` -> `data-keep-next`, `\keep` -> `data-keep-lines`,
+  `\pagebb` -> `data-page-break-before`, widow control off -> `data-widow-control="0"` (rtfdispatchflag.cxx:513-531,
+  636-641). Widow control is the paragraph's `\widctlpar` / `\nowidctlpar`, else the document's `\widowctrl`
+  (rtfdispatchflag.cxx:1301-1302 -> settings widowControl -> SettingsTable.cxx:775-780 sets the default paragraph style's
+  widows / orphans to 2), else **off**: the spec's `\widctlpar` "override[s] the absence of the document-level
+  \widowctrl". The flags live in the group state (`RtfParagraphKeep`), carried over `\par` and reset by `\pard` like every
+  paragraph property. They are not read from the style sheet: "if a paragraph style is specified, style properties must
+  be specified with the paragraph" (spec, `\sN`), and Word writes them so; the reader resolves no other paragraph property
+  from styles either. Paragraphs inside a cell carry none (LibreOffice drops `\keep` inside a table,
+  rtfdispatchflag.cxx:513-515; the row is kept by `\trkeep`).
+- `\pagebb` used to draw a `span.page-break` (dashed rule) before the paragraph; it is now the attribute only (a span as
+  well would break twice in the paged view). The flow view no longer draws a rule there, as it never did for .docx
+  `w:pageBreakBefore` or .doc sprmPFPageBreakBefore; `\page` still draws `span.page-break`.
+- **Rows:** `\trkeep` -> `data-cant-split`, `\trhdr` -> `data-header-row` on the row's `tr` (rtfdispatchflag.cxx:850-860;
+  spec: "assumed to be off unless the control word is present"), reset by `\trowd`, kept in the parser snapshot with
+  the row definition. A nested row definition's flags are not read.
+- **Breaks:** `\column` -> `<span class="column-break"></span>` (it drew nothing before). LibreOffice sends a column break
+  only when the section has columns, else a page break (rtfdispatchsymbol.cxx:520-540); the contract leaves that to the
+  paginator.
+- **No saved page breaks:** RTF has no `w:lastRenderedPageBreak` equivalent LibreOffice reads, so RTF does not implement
+  `IWordDocumentWithPageAnchors`.
+
+Index format 29 (sidecars of 28 are rebuilt): section layouts, `\widowctrl` in the header tables, the paragraph keep byte in
+the group state and the row flags in the parser snapshot. Harness: `--paged-rtf` (`RtfPagedViewDataTest`: every section
+field, continuous / page / even / odd / column starts, merging, attributes direct and as Word writes styled paragraphs,
+widow control default off / on, column-break span, in memory, cold sidecar, cached sidecar and partial index).
+
+Measured (Linux container on a shared CPU; 6 alternating runs of `--rtf-profile` against the build before this change, on the
+synthetic 300,000-block RTF of 23 MB): sidecar cold open 548-863 ms (median 632) against 595-804 ms (median 698) before; the
+parser alone 159-279 ms against 174-237 ms - no regression beyond the noise. RTF HTML grows by `data-widow-control="0"` on
+the body paragraphs of files without `\widowctrl`. `--corpus` over the 761 .rtf of test-data: 0 crashes; 25 control words
+fewer in the ignored-by-design set (431 -> 406, now read); the 3 unhandled form-field words (`\fftypetxt`, `\ffhps`,
+`\ffhaslistbox`) were unhandled before too.

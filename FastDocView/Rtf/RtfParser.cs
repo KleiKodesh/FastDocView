@@ -71,6 +71,7 @@ internal sealed class RtfParser
     private int _rowHeight;        // \trrh: twips, > 0 at least, < 0 exact, 0 auto (LibreOffice rtfdispatchvalue.cxx:437-451)
     private int _nestedRowHeight;
     private byte _rowAlignment;    // \trql 0 / \trqc 1 / \trqr 2
+    private RtfRowPagination _rowPagination;   // \trkeep / \trhdr of the outer row definition
 
     // pending 8-bit text (decoded in one go: double-byte code pages need the byte pairs together)
     private byte[] _textBytes = new byte[4096];
@@ -142,6 +143,8 @@ internal sealed class RtfParser
     public int NestedRowHeightTwips => _nestedRowHeight;
     /// <summary>0 left (\trql, the default), 1 centre (\trqc), 2 right (\trqr).</summary>
     public int RowAlignment => _rowAlignment;
+    /// <summary>\trkeep (the row is not split across pages) and \trhdr (a header row, repeated on each page) of the outer row.</summary>
+    public RtfRowPagination RowPagination => _rowPagination;
     /// <summary>The row definition's cells (\cellx with what came before each).</summary>
     public IReadOnlyList<RtfCellDefinition> Cells => _cells;
     /// <summary>\trbrdrt / l / b / r / h / v of the row definition.</summary>
@@ -197,7 +200,7 @@ internal sealed class RtfParser
     private static readonly int CellDefinitionSize = Marshal.SizeOf<RtfCellDefinition>();
     private static readonly int BorderSize = Marshal.SizeOf<RtfBorder>();
 
-    public int SnapshotSize => 4 + (_depth + 1) * RtfGroupState.Size + 4 * 4 + 1 + 4 + 4 + 1 + 6 * BorderSize + 4 + _cells.Count * CellDefinitionSize
+    public int SnapshotSize => 4 + (_depth + 1) * RtfGroupState.Size + 4 * 4 + 1 + 4 + 4 + 1 + 1 + 6 * BorderSize + 4 + _cells.Count * CellDefinitionSize
                               + TabStopListsSize();
 
     // a tab stop in a snapshot: position (int), alignment and leader (their index in these lists)
@@ -249,6 +252,7 @@ internal sealed class RtfParser
         WriteInt(bytes, ref at, _rowLeft);
         WriteInt(bytes, ref at, _rowHeight);
         bytes[at++] = _rowAlignment;
+        bytes[at++] = (byte)_rowPagination;
         MemoryMarshal.AsBytes(_rowBorders.AsSpan()).CopyTo(bytes.Slice(at));
         at += 6 * BorderSize;
         WriteInt(bytes, ref at, _cells.Count);
@@ -292,6 +296,7 @@ internal sealed class RtfParser
         _rowLeft = ReadInt(bytes, ref at);
         _rowHeight = ReadInt(bytes, ref at);
         _rowAlignment = bytes[at++];
+        _rowPagination = (RtfRowPagination)bytes[at++];
         MemoryMarshal.Cast<byte, RtfBorder>(bytes.AsSpan(at, 6 * BorderSize)).CopyTo(_rowBorders);
         at += 6 * BorderSize;
         int cells = ReadInt(bytes, ref at);
@@ -912,6 +917,7 @@ internal sealed class RtfParser
             // \hyphauto: LibreOffice rtfdocumentimpl.cxx:2359 (autoHyphenation = !bParam || nParam != 0, line 2163); \deflang: rtfdispatchvalue.cxx:909
             case RtfWord.AutoHyphenation: if (_readsHeaderTables) _tables.IsAutoHyphenation = !hasParameter || parameter != 0; return;
             case RtfWord.DefaultLanguage: if (_readsHeaderTables && hasParameter) _tables.DefaultLanguage = (ushort)parameter; return;
+            case RtfWord.WidowControlDocument: if (_readsHeaderTables) _tables.IsWidowControl = isOn; return;
 
             // ── rendered destinations ──
             case RtfWord.Footnote:
@@ -1094,8 +1100,21 @@ internal sealed class RtfParser
             case RtfWord.SectionDefault: case RtfWord.SectionPageWidth: case RtfWord.SectionLeftMargin:
             case RtfWord.SectionRightMargin: case RtfWord.SectionGutter: case RtfWord.RightToLeftGutter: case RtfWord.GutterAtTop:
             case RtfWord.TopMargin: case RtfWord.BottomMargin: case RtfWord.SectionTopMargin: case RtfWord.SectionBottomMargin:
+            case RtfWord.PaperHeight: case RtfWord.SectionPageHeight: case RtfWord.SectionColumns: case RtfWord.SectionColumnSpacing:
+            case RtfWord.SectionHeaderDistance: case RtfWord.SectionFooterDistance: case RtfWord.SectionPageNumberStart:
                 if (state.Destination == RtfDestination.Body && !IsInFootnote && (hasParameter || word is RtfWord.SectionDefault or RtfWord.RightToLeftGutter or RtfWord.GutterAtTop))
                     _sink.PageSetup(word, hasParameter ? parameter : 1);
+                return;
+            // section flags (no parameter)
+            case RtfWord.SectionColumnLine: case RtfWord.SectionBreakNone: case RtfWord.SectionBreakColumn: case RtfWord.SectionBreakPage:
+            case RtfWord.SectionBreakEven: case RtfWord.SectionBreakOdd: case RtfWord.SectionTitlePage: case RtfWord.SectionPageNumberRestart:
+            case RtfWord.SectionPageNumberContinue: case RtfWord.NoColumnBalance:
+                if (state.Destination == RtfDestination.Body && !IsInFootnote) _sink.PageSetup(word, hasParameter ? parameter : 1);
+                return;
+            // \rtlsect / \ltrsect also end the run type, as \rtlpar does (LibreOffice rtfdispatchflag.cxx:652-658)
+            case RtfWord.RightToLeftSection: case RtfWord.LeftToRightSection:
+                state.RunType = RtfRunType.None;
+                if (state.Destination == RtfDestination.Body && !IsInFootnote) _sink.PageSetup(word, 1);
                 return;
             case RtfWord.Paragraph: case RtfWord.Section: case RtfWord.Cell: case RtfWord.NestedCell: case RtfWord.Row: case RtfWord.NestedRow:
                 // inside a header table (read by the index pass, skipped whole by a window): never a block end, or the two
@@ -1202,6 +1221,14 @@ internal sealed class RtfParser
             case RtfWord.Language: if (hasParameter) state.Language = (ushort)parameter; return;   // LibreOffice rtfdispatchvalue.cxx:223
             case RtfWord.NestingLevel: state.NestingLevel = (byte)Math.Max(0, Math.Min(64, hasParameter ? parameter : 1)); return;   // default 1 (LibreOffice table)
             case RtfWord.PageBreakBefore: state.Set(RtfStateFlags.PageBreakBefore, isOn); return;
+            // \keep / \keepn / \widctlpar / \nowidctlpar (RTF 1.5 spec "Paragraph Formatting Properties"; LibreOffice rtfdispatchflag.cxx:513-519
+            // KEEP -> keepLines, KEEPN -> keepNext, :636-641 WIDCTLPAR / NOWIDCTLPAR -> widowControl 1 / 0)
+            case RtfWord.KeepTogether: state.Keep = isOn ? state.Keep | RtfParagraphKeep.KeepTogether : state.Keep & ~RtfParagraphKeep.KeepTogether; return;
+            case RtfWord.KeepWithNext: state.Keep = isOn ? state.Keep | RtfParagraphKeep.KeepWithNext : state.Keep & ~RtfParagraphKeep.KeepWithNext; return;
+            case RtfWord.WidowControl: case RtfWord.NoWidowControl:
+                state.Keep = (state.Keep & ~(RtfParagraphKeep.WidowControlOn | RtfParagraphKeep.WidowControlOff))
+                             | (word == RtfWord.WidowControl ? RtfParagraphKeep.WidowControlOn : RtfParagraphKeep.WidowControlOff);
+                return;
 
             // ── table row definition ──
             // A nested row definition ({\*\nesttableprops}) is read into its own lists: LibreOffice rtfdispatchdestination.cxx:192-200
@@ -1214,7 +1241,7 @@ internal sealed class RtfParser
                     return;
                 }
                 _cells.Clear(); _pendingCell = default; Array.Clear(_rowBorders, 0, 6); _isRowRightToLeft = false;
-                _rowLeft = 0; _rowAlignment = 0; _rowHeight = 0;
+                _rowLeft = 0; _rowAlignment = 0; _rowHeight = 0; _rowPagination = RtfRowPagination.None;
                 return;
             case RtfWord.CellBoundary:
             {
@@ -1266,6 +1293,11 @@ internal sealed class RtfParser
             case RtfWord.RowAlignLeft: if (_nestedTablePropertiesDepth < 0) _rowAlignment = 0; return;
             case RtfWord.RowAlignCenter: if (_nestedTablePropertiesDepth < 0) _rowAlignment = 1; return;
             case RtfWord.RowAlignRight: if (_nestedTablePropertiesDepth < 0) _rowAlignment = 2; return;
+            // \trkeep / \trhdr: row flags (LibreOffice rtfdispatchflag.cxx:850-860 -> trPr cantSplit / tblHeader); "assumed to be off unless the
+            // control word is present" (RTF 1.5 spec, Table Definitions), reset by \trowd. A nested row definition's are not read (its
+            // rows are drawn inside the outer row's cell).
+            case RtfWord.RowKeepTogether: if (_nestedTablePropertiesDepth < 0) _rowPagination |= RtfRowPagination.CantSplit; return;
+            case RtfWord.RowHeader: if (_nestedTablePropertiesDepth < 0) _rowPagination |= RtfRowPagination.HeaderRow; return;
 
             // ── character ──
             case RtfWord.Plain:
@@ -1609,12 +1641,14 @@ internal sealed class RtfParser
     // A text box's own tables (\trowd ... \cellx, {\*\nesttableprops} inside {\shptxt}) must not replace the row definitions -
     // outer and nested - of the table the shape sits in, nor be read into a nested definition the shape sits inside.
     private (RtfCellDefinition[] cells, RtfBorder[] borders, RtfCellDefinition pending, bool rightToLeft, int left, byte alignment,
-             RtfCellDefinition[] nestedCells, RtfBorder[] nestedBorders, RtfCellDefinition nestedPending, bool nestedRightToLeft, int nestedDepth, int height, int nestedHeight)? _outerRow;
+             RtfCellDefinition[] nestedCells, RtfBorder[] nestedBorders, RtfCellDefinition nestedPending, bool nestedRightToLeft, int nestedDepth, int height, int nestedHeight,
+             RtfRowPagination pagination)? _outerRow;
 
     private void SaveRowDefinition()
     {
         _outerRow = (_cells.ToArray(), (RtfBorder[])_rowBorders.Clone(), _pendingCell, _isRowRightToLeft, _rowLeft, _rowAlignment,
-                     _nestedCells.ToArray(), (RtfBorder[])_nestedRowBorders.Clone(), _pendingNestedCell, _isNestedRowRightToLeft, _nestedTablePropertiesDepth, _rowHeight, _nestedRowHeight);
+                     _nestedCells.ToArray(), (RtfBorder[])_nestedRowBorders.Clone(), _pendingNestedCell, _isNestedRowRightToLeft, _nestedTablePropertiesDepth, _rowHeight, _nestedRowHeight,
+                     _rowPagination);
         _nestedTablePropertiesDepth = -1;              // the text box's own \trowd starts its own row, not the nested definition's
     }
 
@@ -1628,6 +1662,7 @@ internal sealed class RtfParser
         row.nestedBorders.CopyTo(_nestedRowBorders, 0);
         (_pendingNestedCell, _isNestedRowRightToLeft, _nestedTablePropertiesDepth) = (row.nestedPending, row.nestedRightToLeft, row.nestedDepth);
         (_rowHeight, _nestedRowHeight) = (row.height, row.nestedHeight);
+        _rowPagination = row.pagination;
         _outerRow = null;
     }
 

@@ -24,7 +24,7 @@ ignored-by-design set is printed with reasons); `--corpus ../test-data` checks t
 
 | Feature | Formats | Reason | Status |
 |---|---|---|---|
-| Keep with next, keep lines, widow / orphan control, page break before | docx, doc, rtf, odt | Pagination: belongs to the paged view. .docx: read now (style cascade applied) and written as data-keep-next / data-keep-lines / data-widow-control / data-page-break-before for the paged view being built on branch paged-view; the flow view ignores them | planned (paged view) |
+| Keep with next, keep lines, widow / orphan control, page break before | docx, doc, rtf, odt | Pagination: belongs to the paged view. .docx: read now (style cascade applied) and written as data-keep-next / data-keep-lines / data-widow-control / data-page-break-before for the paged view being built on branch paged-view; the flow view ignores them. RTF already passes them as `data-*` attributes, SUPPORTED-FEATURES.md P1 | planned (paged view) |
 | Frames (framePr) other than drop caps: absolute position, wrap | docx, doc, rtf | Frames flow as paragraphs; positioning is page-bound | planned (paged view) |
 | Hebrew hyphenation | all | Chromium has no Hebrew hyphenation dictionary | won't do |
 | Line numbering, snap to grid, document grid | docx, doc, rtf, odt | Page-bound / East-Asian layout | planned (paged view) |
@@ -42,7 +42,7 @@ ignored-by-design set is printed with reasons); `--corpus ../test-data` checks t
 | Floating table position (tblpPr) and text wrap around tables | docx, doc, rtf | Ignored by design (frame / table positioning) | planned (paged view) |
 | Stacked cell text (style:direction ttb) | odt | LibreOffice Writer does not read it on cells either (the reference print is horizontal) | won't do |
 | Cells merged down drawn as one cell | rtf, doc | An outer row is one block (windowed): a cell merged down is cells without the line between them, not one rowspan cell (a nested table gets a real rowspan) | won't do (windowed rule) |
-| Repeat header row, row "can't split" | all | Page-bound. .docx: read now (data-header-row, data-cant-split on the row) for the paged view | planned (paged view) |
+| Repeat header row, row "can't split" | all | Page-bound. .docx: read now (data-header-row, data-cant-split on the row) for the paged view. RTF already passes `\trhdr` / `\trkeep` as `data-header-row` / `data-cant-split` | planned (paged view) |
 | Margins below -1 in, negative padding, very large sizes, calc() in web archive CSS | mhtml | Clamped to safe bounds (WebArchiveCssLength) so text stays in the document area; a page that relies on them lays out a little differently | won't do |
 | Row heights in .mhtml | mhtml | The page's own HTML heights are kept as written; no Word row-height rule is applied | won't do |
 | Exact row heights as Word measures | all | Row heights are drawn (at least / exact), but text heights are the browser's, not Word's metrics | won't do |
@@ -53,7 +53,8 @@ ignored-by-design set is printed with reasons); `--corpus ../test-data` checks t
 |---|---|---|---|
 | Headers and footers (and their pictures / shapes) | docx, doc, rtf, odt | Flow view has no pages; .doc header shapes are already read for the paged view | planned (paged view) |
 | Page layout, page breaks drawn as pages, page size on screen | all | Flow view by design. .docx: every section's paper size, break type, direction, title page, header / footer distance and page-number start, and Word's saved page breaks (w:lastRenderedPageBreak), are read into the index now (NOTES.md 2026-11-30) | planned (paged view, not built yet) |
-| Multiple columns | docx, doc, rtf, odt | The whole text width is one column; multicol pager belongs to the paged view. .docx: column count, spacing (unequal widths: the average spacing), separator and balancing are read into the index; a column break is a span.column-break | planned (paged view) |
+| Multiple columns | docx, doc, rtf, odt | The whole text width is one column; multicol pager belongs to the paged view. .docx: column count, spacing (unequal widths: the average spacing), separator and balancing are read into the index; a column break is a span.column-break. RTF already passes count, spacing, separator and column breaks | planned (paged view) |
+| Per-column widths (`\colno` / `\colw` / `\colsr`), the document-level `\pgnstart` | rtf | Not stored for the paged view: the section data has no per-column widths; `\pgnstart` is not read (LibreOffice reads neither `\pgnstart` nor `\pgnstarts`) | planned (paged view) |
 | Page-number fields (PAGE, PAGEREF, NUMPAGES, SECTION, SECTIONPAGES) | docx, doc, rtf | `#` placeholder until there are pages | planned (paged view) |
 | Mirrored margins, right-to-left gutter on the right | docx, doc, rtf, odt | Width only; no page sides | planned (paged view) |
 | Page borders, page background, watermarks | all | Page-bound | planned (paged view) |

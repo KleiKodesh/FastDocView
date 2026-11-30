@@ -14,16 +14,21 @@ public static class RtfFormattingAudit
     /// <summary>Control words read but deliberately not rendered, by reason (prefix match when the key ends with '*').</summary>
     public static readonly (string reason, string[] words)[] IgnoredByDesign =
     [
-        ("document / section / page layout (flow view has no pages)", [
-            "paperw", "paperh", "margl", "margr", "margt", "margb", "gutter", "landscape", "pgwsxn", "pghsxn", "marglsxn", "margrsxn", "margtsxn", "margbsxn",
-            "guttersxn", "headery", "footery", "sectd", "sbknone", "sbkpage", "sbkcol", "sbkeven", "sbkodd", "cols", "colsx", "colno", "colw", "colsr", "linebetcol",
-            "endnhere", "titlepg", "facingp", "pgnstart", "pgnstarts", "pgnrestart", "pgncont", "pgndec", "pgnx", "pgny", "vertalt", "vertalc", "vertalj", "vertalb",
-            "sectdefaultcl", "sectlinegrid", "sectspecifyl", "sectspecifycl", "sectspecifygenN", "sectunlocked", "sectrsid", "ltrsect", "rtlsect", "linex", "linemod",
-            "lndscpsxn", "pgbrdrhead", "pgbrdrfoot", "mirrormargins", "twoonone", "gutterprl", "rtlgutter", "bookfold", "bookfoldrev", "bookfoldsheets",
+        ("document / section / page layout the paged view does not read (sizes, margins, columns, break type, direction, title page, "
+         + "header / footer distance and page-number restart are read): per-column widths, vertical alignment, line numbers, page-number "
+         + "format and position, mirrored / book-fold margins, printer bins", [
+            "paperw", "margl", "margr", "margt", "margb", "gutter", "pgwsxn", "marglsxn", "margrsxn", "margtsxn", "margbsxn",
+            "guttersxn", "sectd", "colno", "colw", "colsr",
+            "endnhere", "facingp", "pgnstart", "pgndec", "pgnx", "pgny", "vertalt", "vertalc", "vertalj", "vertalb",
+            "sectdefaultcl", "sectlinegrid", "sectspecifyl", "sectspecifycl", "sectspecifygenN", "sectunlocked", "sectrsid", "linex", "linemod",
+            "pgbrdrhead", "pgbrdrfoot", "mirrormargins", "twoonone", "gutterprl", "rtlgutter", "bookfold", "bookfoldrev", "bookfoldsheets",
             "srauth", "srdate", "binfsxn", "binsxn", "pgnhn", "pgnhnsn", "pgnhnsh", "pgnhnsp", "pgnhnsc", "pgnhnsm", "pgnid", "stextflow", "horzsect"]),
+        ("page orientation, a flag only: \\landscape / \\lndscpsxn set pgSz orient (LibreOffice rtfdispatchflag.cxx:1213-1228) and the "
+         + "sizes stay as \\paperw / \\paperh give them (DomainMapper.cxx:2863-2883, no swap); Word writes the turned size", [
+            "landscape", "lndscpsxn"]),
         ("document settings with no effect on text (compatibility, view, grid, proofing, protection, defaults)", [
             "viewkind", "viewscale", "viewzk", "viewbksp", "viewnobound", "deftab", "deflang", "deflangfe", "adeflang", "adeff", "stshfdbch", "stshfloch",
-            "stshfhich", "stshfbi", "themelang", "themelangfe", "themelangcs", "widowctrl", "ftnbj", "aenddoc", "enddoc", "aendnotes", "endnotes", "ftntj", "aftntj",
+            "stshfhich", "stshfbi", "themelang", "themelangfe", "themelangcs", "ftnbj", "aenddoc", "enddoc", "aendnotes", "endnotes", "ftntj", "aftntj",
             "ftnrstcont", "aftnrstcont", "ftnrestart", "aftnrestart", "ftnrstpg", "fet", "noxlattoyen", "expshrtn", "noultrlspc", "dntblnsbdb", "nospaceforul",
             "formshade", "horzdoc", "dgmargin", "dghspace", "dgvspace", "dghorigin", "dgvorigin", "dghshow", "dgvshow", "jcompress", "jexpand", "lytexcttp",
             "lytprtmet", "lytcalctblwd", "lnongrid", "allowfieldendsel", "nobrkwrptbl", "snaptogridincell", "wrppunct", "asianbrkrule", "newtblstyruls",
@@ -37,7 +42,7 @@ public static class RtfFormattingAudit
             "rempersonalinfo", "nolnhtadjtbl", "dntultrlspc", "dntblnsbdb", "dgsnap", "dgmargin", "donotembedsysfont", "donotembedlingdata",
             "grfdocevents", "themelang", "stylesortmethod", "fchars", "lchars", "jclisttab", "hyphhotz", "hyphauto", "hyphcaps", "hyphconsec", "pgbrdropt",
             "ogutter", "deftabN", "doctemp", "rtlgutter", "gutterprl", "pnseclvl", "rtldoc", "ltrdoc", "aftnnar", "nextfile", "template", "fet", "bdbfhdr",
-            "remdttm", "lytcalctblwd", "wraptrsp", "prcolbl", "noextrasprl", "nocolbal", "nospaceforul", "dntblnsbdb", "noxlattoyen", "nolead", "noqfpromote",
+            "remdttm", "lytcalctblwd", "wraptrsp", "prcolbl", "noextrasprl", "nospaceforul", "dntblnsbdb", "noxlattoyen", "nolead", "noqfpromote",
             "ansi", "uc", "viewbksp", "paperw"]),
         ("font table / style sheet attributes (family, pitch, panose; style links, priorities, quick-format flags)", [
             "fnil", "froman", "fswiss", "fmodern", "fscript", "fdecor", "ftech", "fbidi", "fprq", "fbias", "fttruetype", "ftnil", "snext", "sbasedon", "slink",
@@ -48,9 +53,9 @@ public static class RtfFormattingAudit
             "tblindtype", "tsbrdrdgl", "tsbrdrdgr", "listtemplateid", "listhybrid", "listsimple", "listrestarthdn", "listoverridecount", "listoverrideformat",
             "leveljcn", "levelprev", "levelprevspace", "levelpicture", "leveltemplateid",
             "levelpicturenosize", "lvltentative", "lsdlockeddef", "lsdsemihiddendef", "lsdunhideuseddef", "lsdqformatdef", "lsdprioritydef",
-            "lsdstimax", "lsdlocked", "lsdsemihidden", "lsdunhideused", "lsdqformat", "lsdpriority", "csN", "keepn", "colorschememapping"]),
-        ("pagination / layout hints (keep, widow, hyphenation, snapping, frames positions)", [
-            "keep", "keepn", "widctlpar", "nowidctlpar", "hyphpar", "nohyph", "noline", "sbys", "aspalpha", "aspnum", "faauto", "faroman", "favar", "fafixed",
+            "lsdstimax", "lsdlocked", "lsdsemihidden", "lsdunhideused", "lsdqformat", "lsdpriority", "csN", "colorschememapping"]),
+        ("layout hints (hyphenation, snapping, frame positions)", [
+            "hyphpar", "nohyph", "noline", "sbys", "aspalpha", "aspnum", "faauto", "faroman", "favar", "fafixed",
             "facenter", "adjustright", "nosnaplinegrid", "nooverflow", "noautofit", "contextualspace", "mirrorindents", "absw", "absh", "abslock", "phmrg",
             "phpg", "phcol", "posx", "posxc", "posxi", "posxo", "posxl", "posxr", "posy", "posyc", "posyt", "posyb", "posyin", "posyout", "posyil", "pvmrg", "pvpg",
             "pvpara", "dxfrtext", "dfrmtxtx", "dfrmtxty", "wraparound", "wraptight", "nowrap", "overlay", "dropcapli", "dropcapt", "frmtxlrtb", "frmtxtbrl",
@@ -62,7 +67,7 @@ public static class RtfFormattingAudit
         ("border details not drawn: table-only and art borders, the dash-dot lines LibreOffice does not read either", [
             "brdrtbl", "brdrdashdot", "brdrdashdotdot", "brdrart"]),
         ("table geometry beyond cell widths (gaps, heights, merges, cell borders, autofit, banding, preferred widths)", [
-            "trgaph", "trrh", "trhdr", "trkeep", "trkeepfollow", "trbrdrt", "trbrdrb", "trbrdrl", "trbrdrr", "trbrdrh", "trbrdrv",
+            "trgaph", "trrh", "trkeepfollow", "trbrdrt", "trbrdrb", "trbrdrl", "trbrdrr", "trbrdrh", "trbrdrv",
             "trautofit", "trftsWidth", "trwWidth", "trftsWidthB", "trwWidthB", "trftsWidthA", "trwWidthA", "trpaddl", "trpaddr", "trpaddt", "trpaddb",
             "trpaddfl", "trpaddfr", "trpaddft", "trpaddfb", "trspdl", "trspdr", "trspdt", "trspdb", "trspdfl", "trspdfr", "trspdft", "trspdfb", "trcbpat",
             "trcfpat", "trpat", "trshdng", "tblrsid", "tbllkhdrrows", "tbllklastrow", "tbllkhdrcols", "tbllklastcol", "tbllknorowband", "tbllknocolband",

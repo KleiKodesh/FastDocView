@@ -66,6 +66,13 @@ public sealed class RtfDocumentTables
     public bool IsRightToLeftDocument { get; set; }
     /// <summary>\hyphauto: the document hyphenates automatically.</summary>
     public bool IsAutoHyphenation { get; set; }
+    /// <summary>
+    /// \widowctrl: widow / orphan control is on for paragraphs that set neither \widctlpar nor \nowidctlpar (RTF 1.5 spec: \nowidctlpar
+    /// "used to override the document-level \widowctrl", \widctlpar "used to override the absence of the document-level \widowctrl";
+    /// LibreOffice rtfdispatchflag.cxx:1301-1302 -> settings widowControl, SettingsTable.cxx:775-780 -> the default paragraph style's
+    /// widows / orphans 2). Without it widow control is off.
+    /// </summary>
+    public bool IsWidowControl { get; set; }
     /// <summary>\deflang: the document default language (LCID), 0 = none.</summary>
     public ushort DefaultLanguage { get; set; }
     /// <summary>\deftab: the default tab interval, twips (0 = 720; LibreOffice rtfdispatchvalue.cxx:1372 -> w:defaultTabStop).</summary>
@@ -102,7 +109,7 @@ public sealed class RtfDocumentTables
         writer.Write(FootnoteFormat); writer.Write(EndnoteFormat); writer.Write(FootnoteStart); writer.Write(EndnoteStart);
         writer.Write((byte)FootnoteRestart); writer.Write((byte)EndnoteRestart);
         writer.Write(IsRightToLeftDocument);
-        writer.Write(IsAutoHyphenation); writer.Write(DefaultLanguage); writer.Write(DefaultTabStopTwips); writer.Write(DefaultEastAsianFont);
+        writer.Write(IsAutoHyphenation); writer.Write(DefaultLanguage); writer.Write(DefaultTabStopTwips); writer.Write(DefaultEastAsianFont); writer.Write(IsWidowControl);
         writer.Write(Fonts.Count);
         foreach (KeyValuePair<int, FontEntry> font in Fonts) { writer.Write(font.Key); writer.Write(font.Value.Name); writer.Write(font.Value.Charset); writer.Write(font.Value.CodePage); }
         writer.Write(Colors.Count);
@@ -148,6 +155,7 @@ public sealed class RtfDocumentTables
             DefaultLanguage = reader.ReadUInt16(),
             DefaultTabStopTwips = reader.ReadInt32(),
             DefaultEastAsianFont = reader.ReadInt32(),
+            IsWidowControl = reader.ReadBoolean(),
         };
         int fonts = reader.ReadInt32();
         for (int i = 0; i < fonts; i++) tables.Fonts[reader.ReadInt32()] = new FontEntry { Name = reader.ReadString(), Charset = reader.ReadInt32(), CodePage = reader.ReadInt32() };

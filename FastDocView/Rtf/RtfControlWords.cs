@@ -23,6 +23,11 @@ internal enum RtfWord : ushort
     //  page setup (document defaults, then per section) 
     PaperWidth, LeftMargin, RightMargin, Gutter, SectionDefault, SectionPageWidth, SectionLeftMargin, SectionRightMargin, SectionGutter, RightToLeftGutter, GutterAtTop,
     TopMargin, BottomMargin, SectionTopMargin, SectionBottomMargin,
+    // the paged view's section data (RTF 1.5 spec "Section Formatting Properties"; LibreOffice rtfdispatchflag.cxx / rtfdispatchvalue.cxx)
+    PaperHeight, SectionPageHeight, SectionColumns, SectionColumnSpacing, SectionColumnLine,
+    SectionBreakNone, SectionBreakColumn, SectionBreakPage, SectionBreakEven, SectionBreakOdd,
+    RightToLeftSection, LeftToRightSection, SectionTitlePage, SectionHeaderDistance, SectionFooterDistance,
+    SectionPageNumberStart, SectionPageNumberRestart, SectionPageNumberContinue, WidowControlDocument, NoColumnBalance,
     // ── destinations rendered ──
     Footnote, FootnoteIsEndnote, Field, FieldResult, FieldInstruction, FieldLock, FieldPrivate, FormField, FormFieldType, FormFieldResult,
     FormFieldDefaultResult, FormFieldListEntry, FormFieldDefaultText, BookmarkStart, BookmarkEnd, ListText, ParagraphNumberText, ParagraphNumbering, UnicodePair, UnicodeDestination,
@@ -37,11 +42,11 @@ internal enum RtfWord : ushort
     // ── paragraph ──
     ParagraphDefault, AlignLeft, AlignRight, AlignCenter, AlignJustify, AlignDistribute,
     LeftIndent, RightIndent, StartIndent, EndIndent, FirstLineIndent, SpaceBefore, SpaceAfter, LineSpacing, LineSpacingMultiple,
-    RightToLeftParagraph, LeftToRightParagraph, InTable, NestingLevel, PageBreakBefore, DropCapLines, DropCapType, FrameHorizontalDistance, ParagraphHyphenation,
+    RightToLeftParagraph, LeftToRightParagraph, InTable, NestingLevel, PageBreakBefore, KeepTogether, KeepWithNext, WidowControl, NoWidowControl, DropCapLines, DropCapType, FrameHorizontalDistance, ParagraphHyphenation,
     TabPosition, TabBar, TabRight, TabCenter, TabDecimal, TabLeaderDot, TabLeaderMiddleDot, TabLeaderHyphen, TabLeaderUnderline, TabLeaderThick, TabLeaderEqual, DefaultTab,
     // ── table row ──
     RowDefault, CellBoundary, CellShading, RightToLeftRow, LeftToRightRow, RowLeft, RowHeight, RowAlignLeft, RowAlignCenter, RowAlignRight,
-    CellMergeFirst, CellMergeContinue, CellVerticalMergeFirst, CellVerticalMergeContinue, CellAlignTop, CellAlignCenter, CellAlignBottom, CellShadingPercent,
+    RowKeepTogether, RowHeader, CellMergeFirst, CellMergeContinue, CellVerticalMergeFirst, CellVerticalMergeContinue, CellAlignTop, CellAlignCenter, CellAlignBottom, CellShadingPercent,
     CellTextLeftToRight, CellTextTopToBottom, CellTextBottomToTop, CellTextLeftToRightVertical, CellTextTopToBottomVertical,
     CellBorderTop, CellBorderLeft, CellBorderBottom, CellBorderRight, RowBorderTop, RowBorderLeft, RowBorderBottom, RowBorderRight, RowBorderHorizontal, RowBorderVertical,
     // ── character ──
@@ -130,6 +135,19 @@ internal static class RtfControlWords
         ("sectd", RtfWord.SectionDefault), ("pgwsxn", RtfWord.SectionPageWidth), ("marglsxn", RtfWord.SectionLeftMargin),
         ("margrsxn", RtfWord.SectionRightMargin), ("guttersxn", RtfWord.SectionGutter), ("rtlgutter", RtfWord.RightToLeftGutter), ("gutterprl", RtfWord.GutterAtTop),
         ("margt", RtfWord.TopMargin), ("margb", RtfWord.BottomMargin), ("margtsxn", RtfWord.SectionTopMargin), ("margbsxn", RtfWord.SectionBottomMargin),
+        // the paged view's section data: page height (LibreOffice rtfdispatchvalue.cxx:1285-1294 PAPERH -> the default and current section,
+        // PGHSXN -> the current one), columns (:1261-1270 COLS / COLSX, rtfdispatchflag.cxx:1304-1307 LINEBETCOL), break type (:338-352),
+        // direction (:652-658), title page (:881-884), header / footer distance (rtfdispatchvalue.cxx:1357-1366 HEADERY / FOOTERY), page
+        // numbers (rtfdispatchflag.cxx:1309-1312 PGNRESTART; \pgnstarts / \pgncont: RTF 1.5 spec "Page Numbers"), \widowctrl (:1301-1302)
+        ("paperh", RtfWord.PaperHeight), ("pghsxn", RtfWord.SectionPageHeight), ("cols", RtfWord.SectionColumns), ("colsx", RtfWord.SectionColumnSpacing),
+        ("linebetcol", RtfWord.SectionColumnLine), ("sbknone", RtfWord.SectionBreakNone), ("sbkcol", RtfWord.SectionBreakColumn), ("sbkpage", RtfWord.SectionBreakPage),
+        ("sbkeven", RtfWord.SectionBreakEven), ("sbkodd", RtfWord.SectionBreakOdd), ("rtlsect", RtfWord.RightToLeftSection), ("ltrsect", RtfWord.LeftToRightSection),
+        ("titlepg", RtfWord.SectionTitlePage), ("headery", RtfWord.SectionHeaderDistance), ("footery", RtfWord.SectionFooterDistance),
+        ("pgnstarts", RtfWord.SectionPageNumberStart), ("pgnrestart", RtfWord.SectionPageNumberRestart), ("pgncont", RtfWord.SectionPageNumberContinue),
+        ("widowctrl", RtfWord.WidowControlDocument),
+        // \nocolbal "Don't balance columns" (RTF 1.5 spec, document formatting): LibreOffice rtfdispatchflag.cxx:1291-1292 -> settings
+        // noColumnBalance, applied to every columned section (dmapper PropertyMap.cxx:903-904)
+        ("nocolbal", RtfWord.NoColumnBalance),
         ("footnote", RtfWord.Footnote), ("ftnalt", RtfWord.FootnoteIsEndnote), ("field", RtfWord.Field), ("fldrslt", RtfWord.FieldResult),
         ("fldinst", RtfWord.FieldInstruction), ("bkmkstart", RtfWord.BookmarkStart), ("bkmkend", RtfWord.BookmarkEnd),
         // fields: RTF 1.5 spec "Fields" <fieldmod> and "Form Fields" (LibreOffice rtfdispatchvalue.cxx:1426-1455 FFTYPE / FFDEFRES / FFRES)
@@ -156,6 +174,9 @@ internal static class RtfControlWords
         ("tx", RtfWord.TabPosition), ("tb", RtfWord.TabBar), ("tqr", RtfWord.TabRight), ("tqc", RtfWord.TabCenter), ("tqdec", RtfWord.TabDecimal),
         ("tldot", RtfWord.TabLeaderDot), ("tlmdot", RtfWord.TabLeaderMiddleDot), ("tlhyph", RtfWord.TabLeaderHyphen), ("tlul", RtfWord.TabLeaderUnderline),
         ("tlth", RtfWord.TabLeaderThick), ("tleq", RtfWord.TabLeaderEqual), ("deftab", RtfWord.DefaultTab),
+        // pagination (LibreOffice rtfdispatchflag.cxx:513-531 KEEP / KEEPN / PAGEBB, :636-641 WIDCTLPAR / NOWIDCTLPAR, :850-860 TRKEEP / TRHDR)
+        ("keep", RtfWord.KeepTogether), ("keepn", RtfWord.KeepWithNext), ("widctlpar", RtfWord.WidowControl), ("nowidctlpar", RtfWord.NoWidowControl),
+        ("trkeep", RtfWord.RowKeepTogether), ("trhdr", RtfWord.RowHeader),
         ("pagebb", RtfWord.PageBreakBefore), ("dropcapli", RtfWord.DropCapLines), ("dropcapt", RtfWord.DropCapType), ("dxfrtext", RtfWord.FrameHorizontalDistance), ("dfrmtxtx", RtfWord.FrameHorizontalDistance), ("hyphpar", RtfWord.ParagraphHyphenation), ("lang", RtfWord.Language),
         ("trowd", RtfWord.RowDefault), ("cellx", RtfWord.CellBoundary), ("clcbpat", RtfWord.CellShading), ("rtlrow", RtfWord.RightToLeftRow), ("ltrrow", RtfWord.LeftToRightRow),
         ("trleft", RtfWord.RowLeft), ("trrh", RtfWord.RowHeight), ("trql", RtfWord.RowAlignLeft), ("trqc", RtfWord.RowAlignCenter), ("trqr", RtfWord.RowAlignRight),
