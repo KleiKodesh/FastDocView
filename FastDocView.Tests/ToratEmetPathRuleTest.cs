@@ -45,7 +45,7 @@ public static class ToratEmetPathRuleTest
                     if (name == "marked")
                     {
                         TestReport.Check(document.BlockCount == 3 && blocks[0].Html == "<div class=\"text-line te-heading\"><h1>Title line</h1></div>"
-                                         && blocks[1].Html.Contains("<h2>Hash</h2>") && blocks[2].Html == "<div class=\"text-line\"><span style=\"font-size:1.125em\"><b><span style=\"color:rgb(47,109,187)\">text <b>bold</b><span>s</span></span></b> </span>plain line</div>",
+                                         && blocks[1].Html.Contains("<h2>Hash</h2>") && blocks[2].Html == "<div class=\"text-line\"><span class=\"te-label\">text <b>bold</b><span>s</span></span> plain line</div>",
                                          $"{what}: block 0 is the first line, marks become headings and are hidden ({blocks[0].Html})");
                         TestReport.Check(string.Join(",", document.Headings.Select(h => h.Level + ":" + h.BlockIndex)) == "1:0,2:1", $"{what}: heading levels");
                     }

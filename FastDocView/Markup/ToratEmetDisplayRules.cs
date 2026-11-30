@@ -400,9 +400,9 @@ public sealed class ToratEmetDisplayRules
     /// </summary>
     public string Decode(string text)
     {
-        text = ToratEmetTaamim.Decode(text);
         text = Apply(ToratEmetFormat.CollapseBracketRuns(text, RuleBrackets + LateBrackets));
-        return LateBrackets.Length == 0 ? text : ToratEmetFormat.CollapseBracketRuns(text, RuleBrackets, hasTags: true, only: LateBrackets);
+        if (LateBrackets.Length > 0) text = ToratEmetFormat.CollapseBracketRuns(text, RuleBrackets, hasTags: true, only: LateBrackets);
+        return ToratEmetTaamim.Decode(text);     // after the rules, as the program's final pass does: a rule never rewrites the taamim font span
     }
 
     /// <summary>The replacement passes on text without a line mark (heading text for the contents).</summary>

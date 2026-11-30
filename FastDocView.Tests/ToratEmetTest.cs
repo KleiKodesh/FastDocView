@@ -83,7 +83,7 @@ public static class ToratEmetTest
                          $"{what}: the exclamation mark and its space are stripped, the label (book-view label) merged with the next line by one space ({blocks[6].Html})");
         string text = blocks[6].Html;
         TestReport.Check(text.Contains("<b>bold<small>x</small></b>") && text.EndsWith("end</div>", StringComparison.Ordinal)     // a break at the line's end adds no empty line
-                         && text.Split(["<span"], StringSplitOptions.None).Length == 4     // the label, the <TF> taamim font, "sp" && !text.Contains("<script") && !text.Contains("&lt;90") && !text.Contains("<sz") && !text.Contains("hidden")
+                         && text.Split(["<span"], StringSplitOptions.None).Length == 3     // the label and the <TF> taamim font (a rule writes "sp" as text) && !text.Contains("<script") && !text.Contains("&lt;90") && !text.Contains("<sz") && !text.Contains("hidden")
                          && text.Contains("tail ") && text.Contains("sp") && text.Contains("a &lt; b"),
                          $"{what}: whitelist tags drawn, other tags dropped with their text kept, a stray '<' is text ({text})");
         TestReport.Check(blocks[7].Html.Contains("// body slash line"), $"{what}: a body '//' line stays visible");
