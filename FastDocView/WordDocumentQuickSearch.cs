@@ -96,6 +96,9 @@ public static class WordDocumentQuickSearch
                 return new WordDocumentQuickHit(referencing, note, CaptureText(matcher => WordDocumentNoteSearch.Search(document, matcher, note, 1), true));
             }
             if (batch.ReachedEnd || batch.NextBlock < 0) return null;
+            // the notes are known only as far as the index reaches, and the notes search does not extend it: with no body
+            // search before it (the notes-only route) it would ask for the same notes forever - extend it, as GetNotes does
+            if (batch.NextBlock == fromNote && !document.IsIndexComplete) document.ScanAhead(FallbackBlocksPerBatch);
             fromNote = batch.NextBlock;
         }
     }
