@@ -1,0 +1,48 @@
+import { PagedView } from '../src'
+import { openDevServerSource } from './devServerSource'
+
+// The paged view on its own (no app): open a file through the dev server, scroll, zoom, jump.
+// window.__pagedViewTest drives it from Playwright (playwright/pagedViewCheck.mjs).
+
+const host = document.getElementById('pages') as HTMLElement
+const status = document.getElementById('status') as HTMLElement
+let view: PagedView | null = null
+let close: (() => Promise<void>) | null = null
+let documentId = ''
+
+async function open(path: string) {
+  view?.dispose()
+  await close?.()
+  const began = performance.now()
+  const source = await openDevServerSource(path)
+  close = () => source.close()
+  documentId = source.id
+  host.scrollTop = 0
+  view = new PagedView(host, source)
+  await view.ready
+  const firstPageMilliseconds = performance.now() - began
+  status.textContent = `${path}: first page ${firstPageMilliseconds.toFixed(0)} ms`
+  return { firstPageMilliseconds }
+}
+
+const form = document.getElementById('open') as HTMLFormElement
+form.addEventListener('submit', event => { event.preventDefault(); void open((form.elements.namedItem('path') as HTMLInputElement).value) })
+document.getElementById('zoom-in')!.addEventListener('click', () => view?.setZoom(view.getZoom() * 1.25))
+document.getElementById('zoom-out')!.addEventListener('click', () => view?.setZoom(view.getZoom() / 1.25))
+setInterval(() => {
+  if (!view) return
+  const state = view.state()
+  const pages = state.visiblePages.map(page => (page.isExact ? '' : '≈') + page.ordinal).join(', ')
+  document.getElementById('info')!.textContent = `pages ${pages} of ${state.isComplete ? '' : '≈'}${state.estimatedTotalPages} · measured ${state.measuredPages} in ${state.measureMilliseconds} ms`
+}, 250)
+
+;(window as unknown as { __pagedViewTest: unknown }).__pagedViewTest = {
+  open,
+  state: () => view?.state(),
+  jumpToBlock: (block: number) => view?.jumpToBlock(block),
+  setZoom: (zoom: number) => view?.setZoom(zoom),
+  verify: () => view?.verifyMountedPages(),
+  documentId: () => documentId,
+  scrollBy: (pixels: number) => { host.scrollTop += pixels },
+  scrollToFraction: (fraction: number) => { host.scrollTop = fraction * (host.scrollHeight - host.clientHeight) },
+}

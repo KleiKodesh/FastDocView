@@ -1,0 +1,256 @@
+import type { PagedSection } from './pagedDocumentSource'
+import type { PageGeometry } from './pagedGeometry'
+import { sectionIndexAt } from './pagedGeometry'
+import { buildFlow, blockStart, innerWidth, LEAF_OFFSET_BASE, type PageStart } from './pagedFlow'
+
+/** Gap between measurer columns: any positive value works; a page is one column. */
+const COLUMN_GAP = 48
+
+/** A footnote reference laid out on a page: its block, which footnote of the block it is, and its line (px below the column top). */
+export interface MeasuredNoteReference {
+  block: number
+  ordinal: number
+  lineTop: number
+}
+
+export interface MeasuredPass {
+  /** Page starts found, in order; the first is the pass's start. */
+  starts: PageStart[]
+  /** Footnote references per column (page), in DOM order; columns without any are absent. */
+  footnotes: Map<number, MeasuredNoteReference[]>
+  /** All of the pass's blocks fitted: every start is a complete page. Otherwise the last start begins the next pass. */
+  isComplete: boolean
+  /** Milliseconds spent (layout + reading). */
+  milliseconds: number
+}
+
+/**
+ * The page measurer: a hidden box one page body high whose CSS columns are one page body wide, so each column is a page and
+ * Chromium decides every break (orphans, widows, avoid, row splits). Blocks of a pass are added, laid out once, and the
+ * page starts are read from their rects; a block cut by a page gets its text offset by binary search with one Range and
+ * its y0 from the same line in a probe laid out whole. docs/paged-view/PAGED-VIEW-DESIGN.md §2.3.
+ */
+export class PagedMeasurer {
+  private readonly box: HTMLElement
+  private readonly probe: HTMLElement
+  private readonly range = document.createRange()
+
+  constructor(host: HTMLElement) {
+    this.box = document.createElement('div')
+    this.box.className = 'paged-measure'
+    this.box.setAttribute('aria-hidden', 'true')
+    Object.assign(this.box.style, {
+      position: 'fixed', left: '-100000px', top: '0', visibility: 'hidden', contain: 'strict', columnFill: 'auto',
+      columnGap: `${COLUMN_GAP}px`, direction: 'ltr', overflow: 'visible',
+    } satisfies Partial<CSSStyleDeclaration>)
+    this.probe = document.createElement('div')
+    this.probe.className = 'paged-measure-probe'
+    this.probe.setAttribute('aria-hidden', 'true')
+    Object.assign(this.probe.style, { position: 'fixed', left: '-100000px', top: '0', visibility: 'hidden', contain: 'layout style', direction: 'ltr' } satisfies Partial<CSSStyleDeclaration>)
+    host.append(this.box, this.probe)
+  }
+
+  dispose(): void { this.box.remove(); this.probe.remove() }
+
+  /** Measures pages from `start` over `items` (consecutive blocks from start.block) at one page geometry. */
+  measure(geometry: PageGeometry, sections: PagedSection[], start: PageStart, items: { index: number; html: string }[], isLastItemTheEnd: boolean,
+          bodyHeight = geometry.bodyHeight): MeasuredPass {
+    const began = performance.now()
+    const box = this.box
+    box.style.width = `${geometry.bodyWidth}px`
+    box.style.height = `${bodyHeight}px`
+    box.style.columnWidth = `${geometry.bodyWidth}px`
+    buildFlow(box, items, sections, start)
+
+    const boxLeft = box.getBoundingClientRect().left
+    const boxTop = box.getBoundingClientRect().top
+    const pitch = geometry.bodyWidth + COLUMN_GAP
+    const columnOf = (rect: DOMRect) => Math.max(0, Math.floor((rect.left + Math.min(rect.width, pitch) / 2 - boxLeft) / pitch))
+
+    const starts: PageStart[] = [start]
+    let column = 1
+    const blocks = box.querySelectorAll<HTMLElement>('.paged-block')
+    for (const block of blocks) {
+      let first = Number.MAX_SAFE_INTEGER, last = -1
+      for (const rect of block.getClientRects()) {
+        if (rect.width === 0 && rect.height === 0) continue
+        const c = columnOf(rect)
+        if (c < first) first = c
+        if (c > last) last = c
+      }
+      if (last < 0) continue                                     // an empty block: it goes with whatever page holds it
+      const index = Number(block.dataset.block)
+      if (first >= column) { starts.push(blockStart(index)); column = first + 1 }   // empty columns (two forced breaks) are skipped
+      while (column <= last) { starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry)); column++ }
+    }
+    // footnote references, per page, with their line
+    const footnotes = new Map<number, MeasuredNoteReference[]>()
+    for (const block of blocks) {
+      const references = block.querySelectorAll<HTMLElement>('.note-reference[data-note-kind="footnote"]')
+      references.forEach((reference, ordinal) => {
+        const rect = reference.getBoundingClientRect()
+        if (rect.width === 0 && rect.height === 0) return
+        const c = columnOf(rect)
+        const list = footnotes.get(c) ?? []
+        list.push({ block: Number(block.dataset.block), ordinal, lineTop: this.lineTop(reference, rect) - boxTop })
+        footnotes.set(c, list)
+      })
+    }
+    return { starts, footnotes, isComplete: isLastItemTheEnd, milliseconds: performance.now() - began }
+  }
+
+  /** The top of the line holding an inline element: its enclosing block-level box's line - the highest inline box on that row. */
+  private lineTop(element: HTMLElement, rect: DOMRect): number {
+    // a superscript sits above the line's text: the line's top is at most the reference's top, use the parent run's box when lower
+    const parent = element.parentElement
+    if (!parent) return rect.top
+    for (const parentRect of parent.getClientRects()) if (parentRect.bottom >= rect.bottom - 1 && parentRect.top <= rect.bottom) return Math.min(rect.top, parentRect.top)
+    return rect.top
+  }
+
+  /** The height of a note body laid out at `width` (margins included). */
+  noteHeight(html: string, width: number): number {
+    this.probe.style.width = `${width}px`
+    const note = document.createElement('div')
+    note.className = 'paged-note word-document'
+    note.innerHTML = html
+    this.probe.replaceChildren(note)
+    const height = note.getBoundingClientRect().height
+    this.probe.textContent = ''
+    return height
+  }
+
+  /** Where block `index`, cut by a page, continues in `column`: the first character (or leaf element) laid out there. */
+  private splitStart(block: HTMLElement, index: number, column: number, pitch: number, boxLeft: number, boxTop: number,
+                     sections: PagedSection[], geometry: PageGeometry): PageStart {
+    const inColumn = (rect: DOMRect | null) => rect !== null && Math.floor((rect.left + Math.min(rect.width, pitch) / 2 - boxLeft) / pitch) >= column
+    const texts = textNodes(block)
+    const total = texts.length === 0 ? 0 : texts[texts.length - 1].end
+    // the smallest offset in [from, to) whose character lies in `column` or later; DOM order follows page order inside a
+    // paragraph, a table row that is not split, or one cell
+    const search = (from: number, to: number): number => {
+      let low = from, high = to
+      while (low < high) {
+        const middle = (low + high) >> 1
+        const rect = this.characterRect(texts, middle) ?? this.characterRectBefore(texts, middle)
+        if (rect === null) { low = middle + 1; continue }
+        if (inColumn(rect)) high = middle; else low = middle + 1
+      }
+      return low
+    }
+    const ranges: [number, number][] = []
+    const rows = block.querySelectorAll<HTMLTableRowElement>('tr')
+    if (rows.length > 0) {
+      // a table: the first row with a piece in the column; a row cut by the page is searched cell by cell
+      const row = [...rows].find(r => [...r.getClientRects()].some(rect => rect.height > 0 && inColumn(rect)))
+      if (row) {
+        const isWhole = [...row.getClientRects()].every(rect => rect.height === 0 || inColumn(rect))
+        for (const part of isWhole ? [row] : [...row.cells]) { const range = textRange(texts, part); if (range) ranges.push(range) }
+      }
+    } else if (total > 0) ranges.push([0, total])
+    let best: PageStart | null = null
+    for (const [from, to] of ranges) {
+      const offset = search(from, to)
+      if (offset >= to) continue
+      const fragmentRect = this.characterRect(texts, offset)
+      if (!fragmentRect) continue
+      const lineOffset = fragmentRect.top - boxTop                 // the line's place below the column top
+      const y0 = this.probeTop(block, index, sections, geometry, probe => this.characterRect(textNodes(probe), offset), lineOffset)
+      if (y0 !== null && (best === null || y0 < best.y0)) best = { block: index, offset, y0 }
+    }
+    if (best) return best
+    // no text there (a picture, an empty cell): the first leaf element laid out in the column
+    const leaves = [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0)
+    for (let leaf = 0; leaf < leaves.length; leaf++) {
+      const rect = leaves[leaf].getBoundingClientRect()
+      if (rect.height === 0 || !inColumn(rect)) continue
+      const y0 = this.probeTop(block, index, sections, geometry, probe => {
+        const probeLeaves = [...probe.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0)
+        return probeLeaves[leaf]?.getBoundingClientRect() ?? null
+      }, rect.top - boxTop)
+      return { block: index, offset: LEAF_OFFSET_BASE + leaf, y0: y0 ?? 0 }
+    }
+    // nothing found (should not happen): the heights of the block's pieces before the column
+    let y0 = 0
+    for (const rect of block.getClientRects()) if (Math.floor((rect.left - boxLeft) / pitch) < column) y0 += rect.height
+    return { block: index, offset: LEAF_OFFSET_BASE - 1 - column, y0 }
+  }
+
+  /** The block laid out whole at its text width; y0 = (the probe's rect top - lineOffset) - the block's top. */
+  private probeTop(block: HTMLElement, index: number, sections: PagedSection[], geometry: PageGeometry,
+                   find: (probe: HTMLElement) => DOMRect | null, lineOffset: number): number | null {
+    const sectionIndex = sectionIndexAt(sections, index)
+    this.probe.style.width = `${innerWidth(sections[sectionIndex], geometry.bodyWidth, sectionIndex === sections.length - 1)}px`
+    const clone = block.cloneNode(true) as HTMLElement
+    clone.style.marginTop = ''
+    clone.classList.remove('paged-new-page', 'paged-break-before')
+    if (block.parentElement?.classList.contains('paged-columns')) clone.dir = block.parentElement.dir
+    this.probe.replaceChildren(clone)
+    const rect = find(clone)
+    const top = clone.getBoundingClientRect().top
+    this.probe.textContent = ''
+    return rect === null ? null : Math.max(0, rect.top - lineOffset - top)
+  }
+
+  /** The nearest character with a box before `offset` (up to 16 back), for a search that landed on spaces. */
+  private characterRectBefore(texts: TextRun[], offset: number): DOMRect | null {
+    for (let back = 1; back <= 16 && offset - back >= 0; back++) {
+      const run = texts.find(r => offset - back >= r.start && offset - back < r.end)
+      if (!run) continue
+      const i = offset - back - run.start
+      if (/[\s\p{M}]/u.test(run.node.data[i])) continue
+      this.range.setStart(run.node, i)
+      this.range.setEnd(run.node, i + 1)
+      const rect = this.range.getBoundingClientRect()
+      if (rect.width > 0 || rect.height > 0) return rect
+    }
+    return null
+  }
+
+  private characterRect(texts: TextRun[], offset: number): DOMRect | null {
+    // the run holding `offset` (binary search), then the first character from there with a box
+    let low = 0, high = texts.length - 1
+    while (low < high) {
+      const middle = (low + high + 1) >> 1
+      if (texts[middle].start <= offset) low = middle; else high = middle - 1
+    }
+    for (let runIndex = low; runIndex < texts.length; runIndex++) {
+      const run = texts[runIndex]
+      const data = run.node.data
+      for (let i = Math.max(0, offset - run.start); i < data.length && i < Math.max(0, offset - run.start) + 16; i++) {
+        const code = data.charCodeAt(i)
+        if (code >= 0xdc00 && code <= 0xdfff) continue          // a surrogate pair's second half
+        if (/[\s\p{M}]/u.test(data[i])) continue                 // spaces and combining marks (nikud) have no box of their own
+        this.range.setStart(run.node, i)
+        this.range.setEnd(run.node, Math.min(data.length, i + (code >= 0xd800 && code <= 0xdbff ? 2 : 1)))
+        const rect = this.range.getBoundingClientRect()
+        if (rect.width > 0 || rect.height > 0) return rect
+      }
+      if (runIndex > low + 2) break
+    }
+    return null
+  }
+}
+
+export interface TextRun { node: Text; start: number; end: number }
+
+/** The text offsets [from, to) of an element inside a block whose text runs are `texts`. */
+function textRange(texts: TextRun[], element: Element): [number, number] | null {
+  let from = -1, to = -1
+  for (const run of texts) if (element.contains(run.node)) { if (from < 0) from = run.start; to = run.end }
+  return from < 0 ? null : [from, to]
+}
+
+/** The block's text nodes with their offsets (UTF-16, DOM order). */
+export function textNodes(root: HTMLElement): TextRun[] {
+  const runs: TextRun[] = []
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  let offset = 0
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    const parent = node.parentElement
+    if (parent && (parent.tagName === 'STYLE' || parent.tagName === 'SCRIPT')) continue
+    runs.push({ node, start: offset, end: offset + node.data.length })
+    offset += node.data.length
+  }
+  return runs
+}

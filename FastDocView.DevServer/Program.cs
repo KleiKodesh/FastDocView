@@ -7,6 +7,8 @@
 //        headers X-Known-Block-Count / X-Index-Complete: a .docx first open builds its index
 //        on demand (each request scans as far as it needs), so the reader corrects its count from every response.
 //        Headings / weights / note-references return what is known so far.
+//   GET  /api/documents/{id}/page-sections    every section's page setup (the paged view)
+//   GET  /api/documents/{id}/page-anchors     saved page breaks [{ blockIndex, isAtBlockStart, pageIndex }] (.docx / .odt)
 //   GET  /api/documents/{id}/notes?first&count     notes [first, first+count) in body order [{ kind, number, label, html }]
 //   DELETE /api/documents/{id}                closes
 //   GET  /api/progress                        the last index progress (polled while opening)
@@ -128,6 +130,18 @@ app.MapPost("/api/documents", (OpenRequest request) =>
 app.MapGet("/api/documents/{id}/sections", (string id) => UseDocument(id, document =>
     Results.Ok(document.Sections.Select(s => new SectionBody(s.FirstBlockIndex, s.TextWidthTwips, s.TopMarginTwips, s.BottomMarginTwips)).ToList())));
 
+// The paged view's page setup: every section field (page size, margins, columns, how the section starts, direction), block order.
+app.MapGet("/api/documents/{id}/page-sections", (string id) => UseDocument(id, document =>
+    Results.Ok(document.Sections.Select(s => new PageSectionBody(s.FirstBlockIndex, s.TextWidthTwips, s.ColumnLeftTwips, s.TopMarginTwips, s.BottomMarginTwips,
+        s.PageWidthTwips, s.PageHeightTwips, s.ColumnCount, s.ColumnSpacingTwips, s.HasColumnSeparator, s.Start.ToString(), s.IsRightToLeft, s.HasTitlePage,
+        s.IsColumnBalanceOff, s.HeaderDistanceTwips, s.FooterDistanceTwips, s.PageNumberStart)).ToList())));
+
+// The page breaks the producer saved (.docx lastRenderedPageBreak, .odt soft-page-break): the paged view's far-jump hints. Empty for other formats.
+app.MapGet("/api/documents/{id}/page-anchors", (string id) => UseDocument(id, document =>
+    Results.Ok(document is IWordDocumentWithPageAnchors anchored
+        ? anchored.PageAnchors.Select(a => new PageAnchorBody(a.BlockIndex, a.IsAtBlockStart, a.PageIndex)).ToList()
+        : new List<PageAnchorBody>())));
+
 // In-document search, one batch: hit block indexes (+ per-block match counts) from fromBlock on (the app page loops, wraps and highlights).
 app.MapGet("/api/documents/{id}/search", (string id, string query, bool matchCase, int fromBlock, int maxBlocks) => UseDocument(id, document =>
 {
@@ -223,6 +237,10 @@ record FolderEntry(string Path, string FileName, long FileBytes, string Mode, bo
 record HeadingBody(int BlockIndex, int Level, string Text);
 record SectionBody(int FirstBlockIndex, int TextWidthTwips, int TopMarginTwips, int BottomMarginTwips);
 record BookmarkBody(int? BlockIndex);
+record PageSectionBody(int FirstBlockIndex, int TextWidthTwips, int ColumnLeftTwips, int TopMarginTwips, int BottomMarginTwips, int PageWidthTwips, int PageHeightTwips,
+                       int ColumnCount, int ColumnSpacingTwips, bool HasColumnSeparator, string Start, bool IsRightToLeft, bool HasTitlePage, bool IsColumnBalanceOff,
+                       int HeaderDistanceTwips, int FooterDistanceTwips, int PageNumberStart);
+record PageAnchorBody(int BlockIndex, bool IsAtBlockStart, int PageIndex);
 record SearchBody(int[] HitBlocks, int[] HitCounts, int NextBlock, bool ReachedEnd, int[]? ProvisionalBlocks = null);
 record DocumentSummary(string Id, string FileName, string Path, int BlockCount, bool IsRightToLeft, string Stylesheet,
                        double OpenMilliseconds, string Mode, bool HasCachedIndex, string Reason, string ReaderType,
@@ -244,4 +262,6 @@ record MemoryBody(long ManagedHeapMegabytes, long WorkingSetMegabytes, int OpenD
 [JsonSerializable(typeof(List<BlockBody>))]
 [JsonSerializable(typeof(ProgressBody))]
 [JsonSerializable(typeof(MemoryBody))]
+[JsonSerializable(typeof(List<PageSectionBody>))]
+[JsonSerializable(typeof(List<PageAnchorBody>))]
 partial class DevServerJsonContext : JsonSerializerContext { }

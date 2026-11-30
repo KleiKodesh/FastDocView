@@ -1,0 +1,75 @@
+// What the paged view needs from a document - the same windowed block API the flow view uses, plus the page facts of
+// docs/paged-view/PAGINATION-CONTRACT.md. Everything here is index data (counts, positions, per-block weights) or a
+// window of rendered blocks; nothing reads or holds the whole document.
+
+/** How a section starts (FastDocView.WordDocumentSectionStart). `Unknown` = the format does not record it: a new page. */
+export type PagedSectionStart = 'Unknown' | 'NextPage' | 'Continuous' | 'EvenPage' | 'OddPage' | 'NextColumn'
+
+/** One section's page setup (FastDocView.WordDocumentSection), in twips; -1 = not known. */
+export interface PagedSection {
+  firstBlockIndex: number
+  textWidthTwips: number
+  columnLeftTwips: number
+  topMarginTwips: number
+  bottomMarginTwips: number
+  pageWidthTwips: number
+  pageHeightTwips: number
+  columnCount: number
+  columnSpacingTwips: number
+  hasColumnSeparator: boolean
+  start: PagedSectionStart
+  isRightToLeft: boolean
+  hasTitlePage: boolean
+  isColumnBalanceOff: boolean
+  headerDistanceTwips: number
+  footerDistanceTwips: number
+  pageNumberStart: number
+}
+
+/** A page break the producer saved (.docx lastRenderedPageBreak, .odt soft-page-break): a hint, never a rule. */
+export interface PagedAnchor {
+  blockIndex: number
+  isAtBlockStart: boolean
+  pageIndex: number
+}
+
+/** A footnote or endnote body a block references (WordDocumentNoteHtml): rendered with the block, in reference order. */
+export interface PagedNote {
+  kind: 'footnote' | 'endnote'
+  number: number
+  label: string
+  html: string
+}
+
+/** One rendered block, as RenderBlocksForDisplay returns it, with the notes it references. */
+export interface PagedBlock {
+  index: number
+  html: string
+  notes?: PagedNote[]
+}
+
+/**
+ * The document behind a paged view. The host implements it over its transport (the app's service, the dev server).
+ * Every call is windowed: `renderBlocks` asks for a short run of blocks, never the document.
+ */
+export interface PagedDocumentSource {
+  /** Blocks known so far (grows while an on-demand index builds). */
+  knownBlockCount(): number
+  isIndexComplete(): boolean
+  /** Extends an on-demand index (no rendering); resolves to the new known count. */
+  scan(blocks: number): Promise<number>
+  /** CSS the block HTML relies on (scoped to .word-document). */
+  stylesheet: string
+  isRightToLeft: boolean
+  sections: PagedSection[]
+  anchors: PagedAnchor[]
+  /** Estimated text length per block (index data: the scrollbar's weights). Blocks past its length weigh the average. */
+  weights: Int32Array
+  /**
+   * The least share of the page body the text keeps when footnotes grow (LibreOffice ftnfrm.cxx:2721-2724): 0.05 for .docx
+   * (TAB_OVER_SPACING, set by the .docx import only), 0.2 for the other formats. Default 0.2.
+   */
+  footnoteBodyMinimum?: number
+  /** Rendered blocks [first, first + count) - at most a few hundred per call. */
+  renderBlocks(first: number, count: number): Promise<PagedBlock[]>
+}
