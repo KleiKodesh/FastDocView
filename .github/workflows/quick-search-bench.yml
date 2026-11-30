@@ -28,10 +28,10 @@ jobs:
         shell: bash
         run: |
           cd "$GITHUB_WORKSPACE/FastDocView.Tests/bin/Release/net10.0"
-          ./FastDocView.Tests.exe --quick-search "$GITHUB_WORKSPACE/${{ inputs.corpus }}" "$GITHUB_WORKSPACE/samples"
+          timeout 25m ./FastDocView.Tests.exe --quick-search "$GITHUB_WORKSPACE/${{ inputs.corpus }}" "$GITHUB_WORKSPACE/samples"
       - name: Speed - quick vs today's path, alternated
         if: always()
         shell: bash
         run: |
           cd "$GITHUB_WORKSPACE/FastDocView.Tests/bin/Release/net10.0"
-          ./FastDocView.Tests.exe --quick-search-time "$GITHUB_WORKSPACE/${{ inputs.corpus }}" "$GITHUB_WORKSPACE/samples"
+          timeout 25m ./FastDocView.Tests.exe --quick-search-time "$GITHUB_WORKSPACE/${{ inputs.corpus }}" "$GITHUB_WORKSPACE/samples"

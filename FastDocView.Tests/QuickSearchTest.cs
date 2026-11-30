@@ -49,11 +49,20 @@ public static class QuickSearchTest
         var reasons = new ConcurrentDictionary<string, int>();
         var watch = Stopwatch.StartNew();
         int done = 0;
+        // Watchdog: every 30 s, the files still being checked after 30 s (a hang names its file even if the step is killed).
+        var inFlight = new ConcurrentDictionary<string, Stopwatch>();
+        using var watchdog = new Timer(_ =>
+        {
+            foreach (var pair in inFlight.Where(pair => pair.Value.Elapsed.TotalSeconds > 30))
+                Console.WriteLine($"   STUCK? {pair.Key} ({new FileInfo(pair.Key).Length / 1024} KB) running {pair.Value.Elapsed.TotalSeconds:0} s");
+            Console.WriteLine($"   [watchdog] {done}/{files.Count} files, {watch.Elapsed.TotalSeconds:0} s");
+        }, null, 30000, 30000);
         // Files in parallel (2 x cores, as the app's folder search); each file stays on one thread (one cache sidecar
         // writer per file). A file slower than 10 s is named, so a pathological file shows up in the log.
         Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount * 2 }, path =>
         {
             var fileWatch = Stopwatch.StartNew();
+            inFlight[path] = fileWatch;
             foreach (string query in Queries)
                 foreach (bool matchCase in new[] { false, true })
                 {
@@ -88,6 +97,7 @@ public static class QuickSearchTest
                 }
             if (fileWatch.Elapsed.TotalSeconds > 10)
                 Console.WriteLine($"   SLOW {path} ({new FileInfo(path).Length / 1024} KB): {fileWatch.Elapsed.TotalSeconds:0} s for {Queries.Length * 2} checks");
+            inFlight.TryRemove(path, out _);
             int n = Interlocked.Increment(ref done);
             if (n % 100 == 0) Console.WriteLine($"   ... {n}/{files.Count} files, {differences} differences, {watch.Elapsed.TotalSeconds:0} s");
         });
