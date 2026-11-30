@@ -121,6 +121,38 @@ public static class QuickSearchTest
         TestReport.Check(textDifferences == 0, $"quick-search: every hit's text equals today's capture ({hits} hits, {textDifferences} checks with a text difference)");
     }
 
+    /// <summary><c>--cold-warm</c>: today's path on an empty cache folder (index built while searching) and again on the
+    /// finished sidecar: identical hit lists for every query x match case. Files in parallel, each with its own cache folder.</summary>
+    public static void ColdWarm(List<string> files)
+    {
+        TestReport.Step($"Cold (index built on demand) vs warm (index sidecar) open + Search + SearchNotes: {files.Count} files x {Queries.Length} queries x match case");
+        string root = Path.Combine(TestReport.OutputDirectory, "cold-warm");
+        int checks = 0, differences = 0, done = 0, fileNumber = 0;
+        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount * 2 }, path =>
+        {
+            string cache = Path.Combine(root, Interlocked.Increment(ref fileNumber).ToString());
+            foreach (string query in Queries)
+                foreach (bool matchCase in new[] { false, true })
+                {
+                    var options = new WordDocumentSearchOptions(MatchCase: matchCase);
+                    try { if (Directory.Exists(cache)) Directory.Delete(cache, true); } catch (IOException) { }
+                    var policy = new WordIndexPolicy { CacheDirectory = cache, IndexesOnDemand = true };
+                    string cold = Describe(() => WordDocumentQuickSearch.FullSearch(path, query, options, default, policy)).keys;
+                    string warm = Describe(() => WordDocumentQuickSearch.FullSearch(path, query, options, default, policy)).keys;
+                    Interlocked.Increment(ref checks);
+                    if (cold != warm)
+                    {
+                        Interlocked.Increment(ref differences);
+                        Console.WriteLine($"   COLD/WARM {path} [{Escaped(query)} case {matchCase}] {FirstDifference(cold, warm)}");
+                    }
+                }
+            try { Directory.Delete(cache, true); } catch (IOException) { }
+            int n = Interlocked.Increment(ref done);
+            if (n % 100 == 0) Console.WriteLine($"   ... {n}/{files.Count} files, {differences} differences");
+        });
+        TestReport.Check(differences == 0, $"cold-warm: same hits with the index built on demand and with the finished index ({files.Count} files, {checks} checks, {differences} differences)");
+    }
+
     private static string Escaped(string text) => string.Concat(text.Select(c => c < 128 ? c.ToString() : $"\\u{(int)c:X4}"));
     private static string Shorten(string text) => Escaped(text.Length > 80 ? text[..80] + "..." : text);
 

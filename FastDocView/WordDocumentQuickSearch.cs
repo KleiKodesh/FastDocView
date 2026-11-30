@@ -67,7 +67,9 @@ public static class WordDocumentQuickSearch
         return hits is not null ? (hits, Route.Quick) : (FullSearch(filePath, query, options, cancellation, policy), Route.FullOpen);
     }
 
-    /// <summary>Today's path: open, the body search batch by batch, then the notes search batch by batch; each hit's text through the search's own capture.</summary>
+    /// <summary>Today's path: open, the body search batch by batch, then the notes search batch by batch; each hit's text through the search's own capture.
+    /// A block / note a batch names provisional (a field read the index while it was still being built) is searched again once the
+    /// index is complete - as the book view's search does - so a first (cold) search gives the same hits as a later (warm) one.</summary>
     internal static List<WordDocumentQuickHit> FullSearch(string filePath, string query, WordDocumentSearchOptions options,
                                                           CancellationToken cancellation, WordIndexPolicy? policy)
     {
@@ -75,37 +77,59 @@ public static class WordDocumentQuickSearch
         using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(filePath, policy, cancellation: cancellation);
         bool canCapture = document is IWordDocumentSearchScan;
         int from = 0;
+        var bodyHits = new SortedSet<int>();
+        var provisionalBlocks = new List<int>();   // searched over the partial index (a field read it): searched again once it is complete
         while (true)
         {
             cancellation.ThrowIfCancellationRequested();
             WordDocumentSearchBatch batch = document.Search(query, options, from, FallbackBlocksPerBatch);
-            foreach (int block in batch.HitBlocks)
-                hits.Add(new WordDocumentQuickHit(block, -1, CaptureText(matcher => ((IWordDocumentSearchScan)document).ScanBlocks(matcher, block, 1), canCapture)));
+            bodyHits.UnionWith(batch.HitBlocks);
+            provisionalBlocks.AddRange(batch.ProvisionalBlocks);
             if (batch.ReachedEnd || batch.NextBlock < 0) break;
             from = batch.NextBlock;
         }
+        // the body search reached its end, so the index is complete: a provisional block's text is final now
+        foreach (int block in provisionalBlocks)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            bodyHits.Remove(block);
+            if (document.Search(query, options, block, 1).HitBlocks.Contains(block)) bodyHits.Add(block);
+        }
+        foreach (int block in bodyHits)
+            hits.Add(new WordDocumentQuickHit(block, -1, CaptureText(matcher => ((IWordDocumentSearchScan)document).ScanBlocks(matcher, block, 1), canCapture)));
         int fromNote = 0;
+        var noteHits = new SortedSet<int>();
+        var provisionalNotes = new List<int>();
         while (true)
         {
             cancellation.ThrowIfCancellationRequested();
             WordDocumentSearchBatch batch = document.SearchNotes(query, options, fromNote, FallbackNotesPerBatch);
-            foreach (int note in batch.HitBlocks)
-            {
-                WordDocumentNoteReference? reference = note < document.NoteReferences.Count ? document.NoteReferences[note] : null;
-                // the mark as the document shows it ("3", "iv", "*"): only the note's render knows it
-                string label = "";
-                foreach (WordDocumentNoteHtml rendered in document.RenderNotes(note, 1)) label = rendered.Label;
-                hits.Add(new WordDocumentQuickHit(reference?.BlockIndex ?? -1, note, CaptureText(matcher => WordDocumentNoteSearch.Search(document, matcher, note, 1), true))
-                {
-                    NoteKind = reference?.Kind ?? WordDocumentNoteKind.Footnote,
-                    NoteLabel = label,
-                });
-            }
-            if (batch.ReachedEnd || batch.NextBlock < 0) return hits;
+            noteHits.UnionWith(batch.HitBlocks);
+            provisionalNotes.AddRange(batch.ProvisionalBlocks);
+            if (batch.ReachedEnd || batch.NextBlock < 0) break;
             // the notes are known only as far as the index reaches, and the notes search does not extend it - extend it, as GetNotes does
             if (batch.NextBlock == fromNote && !document.IsIndexComplete) document.ScanAhead(FallbackBlocksPerBatch);
             fromNote = batch.NextBlock;
         }
+        foreach (int note in provisionalNotes)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            noteHits.Remove(note);
+            if (document.SearchNotes(query, options, note, 1).HitBlocks.Contains(note)) noteHits.Add(note);
+        }
+        foreach (int note in noteHits)
+        {
+            WordDocumentNoteReference? reference = note < document.NoteReferences.Count ? document.NoteReferences[note] : null;
+            // the mark as the document shows it ("3", "iv", "*"): only the note's render knows it
+            string label = "";
+            foreach (WordDocumentNoteHtml rendered in document.RenderNotes(note, 1)) label = rendered.Label;
+            hits.Add(new WordDocumentQuickHit(reference?.BlockIndex ?? -1, note, CaptureText(matcher => WordDocumentNoteSearch.Search(document, matcher, note, 1), true))
+            {
+                NoteKind = reference?.Kind ?? WordDocumentNoteKind.Footnote,
+                NoteLabel = label,
+            });
+        }
+        return hits;
     }
 
     private static string CaptureText(Func<WordDocumentSearchMatcher, WordDocumentSearchBatch> scan, bool canCapture)

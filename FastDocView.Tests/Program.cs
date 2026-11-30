@@ -69,6 +69,7 @@ for (int i = 0; i < args.Length; i++)
         case "--search-open-dump": SearchOpenTest.Dump(SearchOpenTest.FilesOf(args[i + 1]), args[i + 2]); return 0;   // <list|folder> <out>: observations hashed per file (before / after across versions)
         case "--search-open-time": SearchOpenTest.Time(SearchOpenTest.FilesOf(args[++i])); return 0;   // <list|folder>: open-only / open + search ms per format
         case "--quick-search": QuickSearchTest.Compare(QuickSearchTest.FilesOf(args.Skip(i + 1).TakeWhile(a => !a.StartsWith("--")))); return TestReport.FailureCount == 0 ? 0 : 1;   // <lists|folders|files>: no-index first hit vs open + Search + SearchNotes - identical
+        case "--cold-warm": QuickSearchTest.ColdWarm(QuickSearchTest.FilesOf(args.Skip(i + 1).TakeWhile(a => !a.StartsWith("--")))); return TestReport.FailureCount == 0 ? 0 : 1;   // <lists|folders|files>: today's path cold (index built on demand) vs warm (sidecar) - identical
         case "--quick-search-time": QuickSearchTest.Time(QuickSearchTest.FilesOf(args.Skip(i + 1).TakeWhile(a => !a.StartsWith("--")))); return 0;   // <lists|folders|files>: quick vs today's path ms, sequential + parallel
         case "--search": searchOnly = true; while (i + 1 < args.Length && !args[i + 1].StartsWith("--")) searchPaths.Add(args[++i]); break;   // in-document search checks (+ timings on the given files)
         case "--index-cache": WordDocumentIndexCacheTest.Run(); skipSynthetic = true; break;   // sidecar cache LRU: eviction, caps, stale / orphan cleanup, concurrency (seconds)

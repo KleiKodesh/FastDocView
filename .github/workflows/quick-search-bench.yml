@@ -2,7 +2,8 @@ name: Quick all hits (no index) - equality and speed
 # The no-index first hit of a folder search (WordDocumentQuickSearch.FirstHit) against today's path (open + Search +
 # SearchNotes), in ONE run on one runner, over every .docx-family file of the corpus plus the samples:
 #   1. --quick-search: same hit / no hit and same block / note index for 10 queries x match case; the hit's text holds the query;
-#   2. --quick-search-time: total ms, both paths alternated, sequential and 2 x cores parallel files; per query for the largest file.
+#   2. --cold-warm: today's path on an empty cache folder and again on the finished index sidecar - identical hits;
+#   3. --quick-search-time: total ms, both paths alternated, sequential and 2 x cores parallel files; per query for the largest file.
 on:
   workflow_dispatch:
     inputs:
@@ -29,6 +30,12 @@ jobs:
         run: |
           cd "$GITHUB_WORKSPACE/FastDocView.Tests/bin/Release/net10.0"
           timeout 25m ./FastDocView.Tests.exe --quick-search "$GITHUB_WORKSPACE/${{ inputs.corpus }}" "$GITHUB_WORKSPACE/samples"
+      - name: Cold vs warm - today's path with the index built on demand vs the finished sidecar
+        if: always()
+        shell: bash
+        run: |
+          cd "$GITHUB_WORKSPACE/FastDocView.Tests/bin/Release/net10.0"
+          timeout 25m ./FastDocView.Tests.exe --cold-warm "$GITHUB_WORKSPACE/${{ inputs.corpus }}" "$GITHUB_WORKSPACE/samples"
       - name: Speed - quick vs today's path, alternated
         if: always()
         shell: bash
