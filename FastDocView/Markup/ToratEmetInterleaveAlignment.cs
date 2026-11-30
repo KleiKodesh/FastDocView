@@ -19,30 +19,32 @@ public readonly record struct ToratEmetInterleaveEntry(ToratEmetInterleaveEntryK
 /// <summary>
 /// The index of an interleave view: per output block the source book and its block range. Built ON DEMAND in one forward pass: the base
 /// book's blocks are read in order (its own windowed index grows as needed); at each verse label <c>! {X}</c> the verse unit (the label block
-/// and the text blocks after it up to the next label or heading) is the base part, and every other source is advanced to the same
-/// (chapter, verse): chapter = the text of the last <c>~</c> heading (letters and digits only), verse = the label's number (Hebrew numerals
-/// or digits). A source unit whose verse lies behind the base (or whose chapter the base already passed) has no place and is skipped; a
-/// unit ahead of the base waits. Text a source has before its first label in a chapter, and its own headings, are not shown (the base book
-/// gives the structure). Survey of the 93 Books interleave files: 191,443 of 191,537 source verse units align (the rest: a chapter the base
-/// book lacks). Saved as a sidecar once complete; valid while the interleave file and every source keep their length and time.
+/// and the text blocks after it up to the next label or heading) is the base part, and every other source gives its next verse unit when that
+/// unit has the same key: chapter = the text of the last <c>~</c> heading since the last other heading (a parasha <c>^</c> starts an empty
+/// chapter; letters and digits only), verse = the label's number (Hebrew numerals or digits). A unit with another key waits - for good, until
+/// the base passes the next parasha heading (see <see cref="SourceCursor"/>): what the program does (toratemetfreeware.com/online,
+/// every Torah combined view). Text a source has before its first label in a chapter, and its own headings, are not shown (the base book
+/// gives the structure). Saved as a sidecar once complete; valid while the interleave file and every source keep their length and time.
 /// </summary>
 public sealed class ToratEmetInterleaveAlignment
 {
     private const int Magic = 0x4C455446;   // "FTEL"
-    private const int FormatVersion = 1;
+    private const int FormatVersion = 2;     // 2: a parasha heading starts a new verse context; a source unit that does not match holds the source
     private const int ContentBatch = 16;
 
     private readonly List<ToratEmetInterleaveEntry> _entries = [];
     private readonly List<int> _outputOfBaseBlock = [];          // per base block: its output block, -1 inside a verse part
     private readonly string[] _sourcePaths;
     private readonly (long length, long ticks)[] _stamps = [];
-    private int _chapterChanges;
     private readonly MarkupWindowedDocument?[]? _documents;
     private readonly SourceCursor?[]? _cursors;
-    private readonly HashSet<string> _passedChapters = new(StringComparer.Ordinal);
     private ChapterId? _chapter;
     private int _baseNext;
     private bool _areMissingNotesWritten;
+    private int _parashot;                                      // "^" headings the base passed
+
+    /// <summary>A parasha heading ("^"): it starts a new, empty chapter context and is where a held source starts again.</summary>
+    internal static bool IsParasha(BlockClass kind, string content) => kind == BlockClass.Heading && content.Length > 0 && content[0] == '^';
 
     public int BaseSource { get; }
     public bool IsComplete { get; private set; }
@@ -105,12 +107,13 @@ public sealed class ToratEmetInterleaveAlignment
             return;
         }
         if (!EnsureKnown(document, _baseNext)) { IsComplete = true; return; }
-        BlockClass kind = Classify(ContentOf(document, _baseNext), out string text);
-        if (kind == BlockClass.Chapter)
+        string baseContent = ContentOf(document, _baseNext);
+        BlockClass kind = Classify(baseContent, out string text);
+        if (kind == BlockClass.Chapter) _chapter = ChapterId.Of(text);
+        else if (IsParasha(kind, baseContent))
         {
-            _chapter = ChapterId.Of(text);
-            _passedChapters.Add(_chapter.Value.Key);
-            _chapterChanges++;
+            _chapter = ChapterId.OfParasha(++_parashot);
+            foreach (SourceCursor? cursor in _cursors!) cursor?.SyncToParasha(_parashot);
         }
         if (kind != BlockClass.Label) { AddBase(_baseNext++); return; }
 
@@ -120,7 +123,7 @@ public sealed class ToratEmetInterleaveAlignment
         int firstPart = _entries.Count;
         for (int i = 0; i < _documents.Length; i++)
         {
-            (int from, int count) = i == BaseSource ? (start, end - start) : _cursors![i] is { } cursor ? cursor.Take(key, _passedChapters, _chapterChanges) : (0, 0);
+            (int from, int count) = i == BaseSource ? (start, end - start) : _cursors![i] is { } cursor ? cursor.Take(key) : (0, 0);
             if (count > 0) _entries.Add(new ToratEmetInterleaveEntry(ToratEmetInterleaveEntryKind.VersePart, 0, i, from, count));
         }
         if (_entries.Count > firstPart)
@@ -180,6 +183,18 @@ public sealed class ToratEmetInterleaveAlignment
             string last = split < 0 ? trimmed : trimmed.Substring(split + 1);
             string stem = split < 0 ? "" : trimmed.Substring(0, split);
             return new ChapterId(LettersAndDigits(trimmed), LettersAndDigits(stem), last.Length is > 0 and <= 4 ? VerseNumber(last) : null);
+        }
+
+        /// <summary>
+        /// The verse context after the n-th parasha heading ("^"): the program's verse key holds the chapter text since the last parasha heading,
+        /// empty right after it (the site's verse anchors in parashat Noach are "-{T}", not "...perek-6-{T}"), so a source verse after its n-th
+        /// parasha heading matches the base verse after the base's n-th, whatever chapter heading either book wrote before, whatever spelling the
+        /// parasha has (Baal HaTurim has no "~ perek-6": its 6:9 is Noach 6:9, never 5:9; Onkelos's "פנחס" is the base's "פינחס").
+        /// </summary>
+        public static ChapterId OfParasha(int ordinal)
+        {
+            string key = "^" + ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return new ChapterId(key, key, null);
         }
 
         private static string LettersAndDigits(string text)
@@ -248,13 +263,21 @@ public sealed class ToratEmetInterleaveAlignment
         return window.Contents[block - window.First];
     }
 
-    /// <summary>A source read forward: its next verse unit, held until the base reaches it.</summary>
+    /// <summary>
+    /// A source read forward as the program reads it (site evidence, every Torah combined view): its next verse unit waits until the base reaches
+    /// the same verse key (chapter context + verse); a unit whose key the base never meets (Ibn Ezra's "~ perek-28" verses in parashat Vayetze,
+    /// where the base's verses follow "^ Vayetze" without a chapter heading) holds the source back - the site shows no Ibn Ezra again until
+    /// parashat Vayishlach, not even for chapter 29 where both books have "~ perek-29". At the base's n-th parasha heading ("^") a source not yet
+    /// there skips to just past its own n-th one (by number, not text: Onkelos spells "פנחס", the base "פינחס"); that is where a held source starts again.
+    /// </summary>
     private sealed class SourceCursor(MarkupWindowedDocument document)
     {
         private int _next;
         private ChapterId? _chapter;
         private (VerseKey key, int start, int end)? _pending;
         private bool _isEnded;
+        private int _parashot;                                                           // "^" headings read so far
+        private int UnitParasha => _parashot;                                            // the pending unit lies after the last heading read
 
         private (VerseKey key, int start, int end)? Peek()
         {
@@ -266,7 +289,8 @@ public sealed class ToratEmetInterleaveAlignment
                 if (_next == 0 && hasHeadBlock) { _next++; continue; }
                 BlockClass kind = Classify(ContentOf(document, _next), out string text);
                 if (kind == BlockClass.Chapter) { _chapter = ChapterId.Of(text); _next++; continue; }
-                if (kind != BlockClass.Label) { _next++; continue; }      // headings and text before a label: the base gives the structure
+                if (IsParasha(kind, ContentOf(document, _next))) { _chapter = ChapterId.OfParasha(++_parashot); _next++; continue; }
+                if (kind != BlockClass.Label) { _next++; continue; }      // text before a label: the base gives the structure
                 int start = _next, end = start + 1;
                 while (EnsureKnown(document, end) && Classify(ContentOf(document, end), out _) == BlockClass.Text) end++;
                 _next = end;
@@ -274,39 +298,38 @@ public sealed class ToratEmetInterleaveAlignment
             }
         }
 
-        /// <summary>This source's blocks of the base verse <paramref name="key"/> (consecutive units with the same key join), or none.</summary>
-        private int _waitingSince = -1;      // the base's chapter count when this source began waiting on a unit of another chapter
-
-        public (int start, int count) Take(VerseKey key, HashSet<string> passedChapters, int chapterChanges)
+        /// <summary>The base passed its <paramref name="ordinal"/>-th parasha heading: a source behind it skips to just past its own heading of that number.</summary>
+        public void SyncToParasha(int ordinal)
         {
-            int start = -1, end = -1;
-            while (Peek() is { } unit)
+            if (_pending is not null && UnitParasha >= ordinal) return;          // its next verse is already in that parasha (or a later one): it waits
+            bool hasHeadBlock = document.ToratEmet is { HasHead: true };
+            int next = _next, parashot = _parashot;
+            while (parashot < ordinal && EnsureKnown(document, next))
             {
-                bool isSameChapter = unit.key.Chapter?.Key == key.Chapter?.Key;
-                if (isSameChapter && unit.key.IsSameVerse(key))
+                if (!(next == 0 && hasHeadBlock))
                 {
-                    if (start < 0) start = unit.start;
-                    end = unit.end;
-                    _pending = null;
-                    _waitingSince = -1;
-                    continue;
+                    string content = ContentOf(document, next);
+                    if (IsParasha(Classify(content, out _), content)) parashot++;
                 }
-                if (start >= 0) break;
-                bool isBehind = isSameChapter
-                    ? unit.key.Number is int a && key.Number is int b && a < b
-                    : unit.key.Chapter is not { } chapter || passedChapters.Contains(chapter.Key)
-                      || (key.Chapter is { } current && chapter.Stem == current.Stem && chapter.Number is int c && current.Number is int d && c < d);
-                // a chapter whose name tells nothing about its order (another stem): skipped once the base moved two chapters on without reaching it
-                if (!isBehind && !isSameChapter && unit.key.Chapter is { } other && key.Chapter is { } now && other.Stem != now.Stem)
-                {
-                    if (_waitingSince < 0) _waitingSince = chapterChanges;
-                    isBehind = chapterChanges - _waitingSince >= 2;
-                }
-                if (!isBehind) break;
-                _pending = null;              // no place in the base: skipped
-                _waitingSince = -1;
+                next++;
             }
-            return start < 0 ? (0, 0) : (start, end - start);
+            if (parashot < ordinal) return;                    // no such heading further on (a book without parasha headings): it reads on as it is
+            _pending = null;
+            _isEnded = false;
+            _next = next;
+            _parashot = parashot;
+            _chapter = ChapterId.OfParasha(parashot);
+        }
+
+        /// <summary>
+        /// This source's next verse unit when it is the base verse <paramref name="key"/>, or none. One unit only: a second unit with the same label
+        /// (Ramban's two "{י}" in Numbers 10) is not joined - it holds the source, as the site shows (no Ramban again until parashat Shelach).
+        /// </summary>
+        public (int start, int count) Take(VerseKey key)
+        {
+            if (Peek() is not { } unit || unit.key.Chapter?.Key != key.Chapter?.Key || !unit.key.IsSameVerse(key)) return (0, 0);
+            _pending = null;
+            return (unit.start, unit.end - unit.start);
         }
     }
 

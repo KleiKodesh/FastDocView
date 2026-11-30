@@ -35,7 +35,7 @@ public sealed class ToratEmetDisplayRules
     private static readonly (string, string, string, string) DefaultLink = ("(=", "=)", "", "");
     /// <summary>The program's level sizes without a bsN (index = option level; 0 unused).</summary>
     private static readonly int[] DefaultSizes = [0, 14, 22, 28, 32, 24];
-    public static readonly ToratEmetDisplayRules None = new([], new string[6], new string[6], (int[])DefaultSizes.Clone(), new bool[6], "", DefaultLink, false, new Dictionary<int, string>(), "", "");
+    public static readonly ToratEmetDisplayRules None = new([], new string[6], new string[6], (int[])DefaultSizes.Clone(), new bool[6], "", DefaultLink, 0, new Dictionary<int, string>(), "", "", false);
 
     /// <summary>The colour the program draws labels and headings in (every cached site page).</summary>
     public const string TitleColor = "rgb(47,109,187)";
@@ -45,7 +45,8 @@ public sealed class ToratEmetDisplayRules
     private readonly int[] _sizes;                               // bsN per level 1-5, defaults filled in
     private readonly bool[] _headingCentered;
     private readonly (string Prefix, string Suffix, string NewPrefix, string NewSuffix) _link;   // runtime links: rlp / rls / rnp / rns
-    private readonly bool _isNikud;
+    private readonly int _nikud;                                 // the #nik value (0 = off)
+    private readonly bool _isMixedView;                          // the sizes of an interleave view (ForMixedView)
     private readonly Dictionary<int, string> _mix;               // MIXn -> rgb(...)
 
     /// <summary>The spans of pr1 / su1, drawn around a label's text.</summary>
@@ -62,7 +63,7 @@ public sealed class ToratEmetDisplayRules
     public bool HasReplacements => true;
 
     private ToratEmetDisplayRules((string, string)[][] passes, string[] before, string[] after, int[] sizes, bool[] centered, string ruleBrackets,
-                                  (string, string, string, string) link, bool isNikud, Dictionary<int, string> mix, string labelBefore, string labelAfter)
+                                  (string, string, string, string) link, int nikud, Dictionary<int, string> mix, string labelBefore, string labelAfter, bool isMixedView)
     {
         _passes = passes; _headingBefore = before; _headingAfter = after; _sizes = sizes; _headingCentered = centered; RuleBrackets = ruleBrackets; _link = link;
         var late = new StringBuilder();
@@ -70,7 +71,7 @@ public sealed class ToratEmetDisplayRules
             foreach ((string from, _) in pass)
                 if (from.Length == 1 && ToratEmetFormat.IsCollapsedBracket(from[0]) && ruleBrackets.IndexOf(from[0]) < 0 && late.ToString().IndexOf(from[0]) < 0) late.Append(from[0]);
         LateBrackets = late.ToString();
-        _isNikud = isNikud; _mix = mix; LabelBefore = labelBefore; LabelAfter = labelAfter;
+        _nikud = nikud; _mix = mix; LabelBefore = labelBefore; LabelAfter = labelAfter; _isMixedView = isMixedView;
     }
 
     public static ToratEmetDisplayRules Compile(string? cosmetics)
@@ -82,7 +83,7 @@ public sealed class ToratEmetDisplayRules
         bool[] centered = new bool[6];
         var brackets = new StringBuilder();
         var link = DefaultLink;
-        bool isNikud = false;
+        int nikud = 0;
         string labelBefore = "", labelAfter = "";
         var mix = new Dictionary<int, string>();     // read first: a frame's style may name a MIX colour defined after it
         foreach ((string key, string value) in Options(cosmetics!))
@@ -90,7 +91,7 @@ public sealed class ToratEmetDisplayRules
                 && int.TryParse(key.Substring(3), NumberStyles.None, CultureInfo.InvariantCulture, out int mixNumber) && MixColor(value) is { } color) mix[mixNumber] = color;
         foreach ((string key, string value) in Options(cosmetics!))
         {
-            if (key == "nik") { isNikud = value.Trim() is { Length: > 0 } nik && nik != "0"; continue; }
+            if (key == "nik") { nikud = int.TryParse(value.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int nik) ? Math.Min(nik, 10) : value.Trim().Length > 0 ? 1 : 0; continue; }
             if (key.StartsWith("MIX", StringComparison.Ordinal)) continue;
             switch (key)
             {
@@ -130,7 +131,7 @@ public sealed class ToratEmetDisplayRules
         passes.Sort((a, b) => a.Number != b.Number ? a.Number.CompareTo(b.Number) : a.Order.CompareTo(b.Order));
         var compiled = new (string, string)[passes.Count][];
         for (int i = 0; i < passes.Count; i++) compiled[i] = passes[i].Pairs;
-        return new ToratEmetDisplayRules(compiled, before, after, sizes, centered, brackets.ToString(), link, isNikud, mix, labelBefore, labelAfter);
+        return new ToratEmetDisplayRules(compiled, before, after, sizes, centered, brackets.ToString(), link, nikud, mix, labelBefore, labelAfter, false);
     }
 
     /// <summary>The options of the value: "#" starts one only when a key (a letter, then letters / digits / underscore) and "=" follow; a "#" anywhere else (a colour such as #A83963 inside a TO) stays in the value.</summary>
@@ -316,8 +317,19 @@ public sealed class ToratEmetDisplayRules
 
     internal static string Em(int pixels) => (pixels / 16.0).ToString("0.####", CultureInfo.InvariantCulture) + "em";
 
-    /// <summary>The drawn px of a label (level 1) or heading (2-5): floor(bs * 1.3), times 1.25 in nikud mode (integer arithmetic: 24 -> 31 / 39).</summary>
-    private int Pixels(int level) => _sizes[level] * 13 * (_isNikud ? 5 : 4) / 40;
+    /// <summary>
+    /// The drawn px of a label (level 1) or heading (2-5): floor(bs * 1.3), times 1.25 in nikud mode (integer arithmetic: 24 -> 31 / 39).
+    /// In an interleave view (<see cref="ForMixedView"/>) floor(bs * 1.3 * nik), nik at least 1: the site's combined pages (every cached
+    /// Torah part page, 2026-11-30) draw "^" bs5=40 nik=1 at 52 px and "~" bs2=26 at 33; bs5=20 nik=2 at 52 and bs2=16 nik=2 at 41.
+    /// </summary>
+    private int Pixels(int level) => _isMixedView ? _sizes[level] * 13 * Math.Max(1, _nikud) / 10 : _sizes[level] * 13 * (_nikud > 0 ? 5 : 4) / 40;
+
+    /// <summary>The drawn px of a label ('!') or heading of this mark; 0 for a mark without an option level.</summary>
+    public int HeadingPixels(char mark) => OptionLevel(mark) is int l and > 0 ? Pixels(l) : 0;
+
+    /// <summary>The same rules with the heading sizes of an interleave (combined) view, see <see cref="Pixels"/>.</summary>
+    public ToratEmetDisplayRules ForMixedView() => _isMixedView ? this
+        : new ToratEmetDisplayRules(_passes, _headingBefore, _headingAfter, _sizes, _headingCentered, RuleBrackets, _link, _nikud, _mix, LabelBefore, LabelAfter, true);
 
     /// <summary>
     /// The replacement passes on one block's text (after its bracket runs are collapsed). A line mark and its space, and a leading "! {verse}" label,

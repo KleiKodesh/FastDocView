@@ -274,6 +274,29 @@ public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumen
         }
     }
 
+    /// <summary>
+    /// The lines of blocks [first, first + count) as the file writes them (note lines out, no bracket collapse, no display rules) with the tags
+    /// still open from earlier lines - for an interleave view, which draws its source books with the interleave file's own display rules.
+    /// </summary>
+    internal IReadOnlyList<(string Content, string OpenTags)> ReadToratEmetLines(int first, int count)
+    {
+        lock (_readLock)
+        {
+            CoverKnownBlocks(first + (long)Math.Max(0, count));
+            if (_releasableFile is not null && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
+            try
+            {
+                int from = Math.Max(0, first), end = (int)Math.Min(_index.BlockCount, first + (long)Math.Max(0, count));
+                var lines = new List<(string, string)>(Math.Max(0, end - from));
+                if (from >= end) return lines;
+                byte[] text = ReadText(from, end, out long textStart);
+                for (int block = from; block < end; block++) lines.Add((DecodeBlockBytes(text, textStart, block), _table.OpenTags(block)));
+                return lines;
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
     /// <summary>Host-agnostic entry: <paramref name="file"/> must be seekable; the document owns it.</summary>
     public static MarkupWindowedDocument OpenFromStream(Stream file, string displayPath, MarkupSourceKind kind, WordIndexDecision decision,
                                                         MarkupRandomAccessIndex? cachedIndex, long sourceLength, long sourceLastWriteTicksUtc,

@@ -23,6 +23,9 @@ public sealed class ToratEmetInterleaveDocument : IWordWindowedDocument, IWordDo
     private readonly string?[] _failures;                      // why a source could not be opened
     private readonly string[] _framesBefore, _framesAfter;
     private readonly string _commonPrefixHtml, _commonSuffixHtml, _commonMiddleHtml;
+    private readonly ToratEmetDisplayRules _rules;             // the interleave file's own display rules, interleave sizes: every source is drawn with them
+    private readonly string _labelSize;                        // a verse label's font size
+    private readonly double _mainScale;                        // File1 Zoom=0: the verse and every part after it in ExtraZoomMainPerush
     private readonly string? _sidecarPath;
     private readonly long _length, _lastWriteTicks;
     private bool _isSaved;
@@ -51,14 +54,22 @@ public sealed class ToratEmetInterleaveDocument : IWordWindowedDocument, IWordDo
         Stylesheet = (baseDocument?.Stylesheet ?? WordDocumentHtmlStylesheet.Build(new WordRunFormatting(), IsRightToLeft) + ToratEmetFormat.Stylesheet) + InterleaveStylesheet;
         _framesBefore = new string[file.Sources.Count];
         _framesAfter = new string[file.Sources.Count];
-        for (int i = 0; i < file.Sources.Count; i++) (_framesBefore[i], _framesAfter[i]) = ToratEmetInterleaveFrame.Build(file.Sources[i].Prefix, file.Sources[i].Suffix);
-        _commonPrefixHtml = Whole(ToratEmetInterleaveFrame.Build(file.CommonPrefix, ""));
-        _commonSuffixHtml = Whole(ToratEmetInterleaveFrame.Build(file.CommonSuffix, ""));
-        _commonMiddleHtml = Whole(ToratEmetInterleaveFrame.Build(file.CommonMiddle, ""));
+        for (int i = 0; i < file.Sources.Count; i++)
+            (_framesBefore[i], _framesAfter[i]) = ToratEmetInterleaveFrame.Build(i, file.Sources[i].Title, file.Sources[i].Prefix, file.Sources[i].Suffix);
+        _commonPrefixHtml = ToratEmetInterleaveFrame.BuildCommon(file.CommonPrefix);
+        _commonSuffixHtml = ToratEmetInterleaveFrame.BuildCommon(file.CommonSuffix);
+        _commonMiddleHtml = ToratEmetInterleaveFrame.BuildCommon(file.CommonMiddle);
+        // the interleave file's CosmeticsType (an "=id" reference resolved as a book's is) rules the whole view: the site draws its headings by it and
+        // applies ITS replacements - never a source book's own - to every part (Rashi's "{{" shows the view's bold small mix colour, Or HaChaim's "(" no small)
+        _rules = ToratEmetCosmeticsReference.Resolve(file.Head, filePath, file.Encoding).DisplayRules.ForMixedView();
+        // a verse label: the base book's label size times ExtraZoomNikud (the site: Genesis's 22 px labels drawn 27 px in every combined view)
+        int labelPixels = (baseDocument?.ToratEmet?.DisplayRules ?? ToratEmetDisplayRules.None).HeadingPixels('!') * ToratEmetInterleaveFrame.TranslationZoom / 100;
+        _labelSize = ToratEmetDisplayRules.Em(labelPixels);
+        _mainScale = file.Sources[alignment.BaseSource].Zoom == 0 ? ToratEmetInterleaveFrame.MainZoom / 100.0 : 1;
     }
 
     private const string InterleaveStylesheet =
-        "\n.word-document .te-interleave-part > span > .text-line, .word-document .te-interleave-part > .text-line { display: block; }"
+        "\n.word-document .te-interleave-joined { display: none; }"
         + "\n.word-document .te-interleave-missing { color: var(--fdv-muted, #666); font-style: italic; font-size: .9em; }";
 
     /// <summary>What opening the file would do: an interleave index is a sidecar; it is cached when a valid one is saved.</summary>
@@ -70,8 +81,6 @@ public sealed class ToratEmetInterleaveDocument : IWordWindowedDocument, IWordDo
                          && ToratEmetInterleaveAlignment.TryLoad(policy.IndexPathFor(filePath), info.Length, info.LastWriteTimeUtc.Ticks, SourcePaths(filePath, file)) is not null;
         return new WordIndexDecision(filePath, isInMemory ? WordIndexMode.InMemory : WordIndexMode.Sidecar, hasCached, info.Length, 0, "Torat Emet interleave file");
     }
-
-    private static string Whole((string before, string after) frame) => frame.before + frame.after;   // the closing tags the sanitizer added stay
 
     /// <summary>Each source's full path; "" for a name that is not a plain file in the interleave file's own folder (rooted, "..", invalid characters).</summary>
     private static string[] SourcePaths(string filePath, ToratEmetInterleaveFile file)
@@ -233,7 +242,13 @@ public sealed class ToratEmetInterleaveDocument : IWordWindowedDocument, IWordDo
         }
     }
 
-    /// <summary>One output block's HTML: a base block as the book draws it (block 0: this view's header), a verse part framed, a missing-source note.</summary>
+    /// <summary>
+    /// One output block's HTML: a base block (header, heading, text outside verses) drawn by the view's rules, a missing-source note, or a verse part as
+    /// the program lays it out: the base verse = its label, then the verse (in ExtraZoomMainPerush when File1 has Zoom=0) and CommonPrefix; every later
+    /// part = CommonMiddle (not the first), its Prefix, title box, its text in its colour, its Suffix, CommonSuffix after the last. A part the program
+    /// writes on the line of the part before it (that part's Suffix + CommonMiddle, or the verse's CommonPrefix, ends without a line break) is drawn
+    /// inside that part's block; its own block is empty.
+    /// </summary>
     private string RenderEntry(int block)
     {
         ToratEmetInterleaveEntry entry = _alignment[block];
@@ -250,33 +265,119 @@ public sealed class ToratEmetInterleaveDocument : IWordWindowedDocument, IWordDo
             {
                 MarkupWindowedDocument document = _documents[entry.Source]!;
                 if (entry.Start == 0 && document.ToratEmet is { HasHead: true }) return ToratEmetFormat.RenderHeader(_file.Head, BaseTitle());
-                return RenderSourceBlocks(document, entry.Start, 1);
+                ToratEmetInterleaveAlignment.EnsureKnown(document, entry.Start);
+                var html = new StringBuilder();
+                foreach ((string content, string openTags) in document.ReadToratEmetLines(entry.Start, 1)) html.Append(ToratEmetFormat.RenderLine(openTags, _rules.Decode(content), _rules));
+                return html.ToString();
             }
             default:
             {
-                MarkupWindowedDocument? document = _documents[entry.Source];
-                if (document is null) return "<div class=\"text-line\"><br></div>";
-                ToratEmetInterleaveSource source = _file.Sources[entry.Source];
+                if (IsJoined(block)) return "<div class=\"text-line te-interleave-joined\"></div>";
                 var html = new StringBuilder();
-                html.Append("<div class=\"text-line te-interleave-part\" data-te-source=\"").Append(source.Number).Append('"');
-                double scale = (source.Zoom > 0 ? source.Zoom / 100.0 : 1) * Math.Pow(5.0 / 6.0, Math.Max(0, source.SmallFactor));   // SmallFactor: that many <small> steps (1/1.2 each)
-                if (Math.Abs(scale - 1) > 0.001) html.Append(" style=\"font-size: ").Append((scale * 100).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)).Append("%\"");
-                html.Append('>');
-                if ((entry.Flags & ToratEmetInterleaveEntry.FirstPart) != 0) html.Append(_commonPrefixHtml);
-                else html.Append(_commonMiddleHtml);
-                html.Append(_framesBefore[entry.Source]).Append(RenderSourceBlocks(document, entry.Start, entry.Count)).Append(_framesAfter[entry.Source]);
-                if ((entry.Flags & ToratEmetInterleaveEntry.LastPart) != 0) html.Append(_commonSuffixHtml);
+                html.Append("<div class=\"text-line te-interleave-part\" data-te-source=\"").Append(_file.Sources[entry.Source].Number).Append("\">");
+                AppendPart(html, block);
+                for (int next = block + 1; next < _alignment.Count && IsJoined(next); next++) AppendPart(html.Append(' '), next);
                 return html.Append("</div>").ToString();
             }
         }
     }
 
-    private static string RenderSourceBlocks(MarkupWindowedDocument document, int start, int count)
+    private bool IsBaseVerse(ToratEmetInterleaveEntry entry) => entry.Source == _alignment.BaseSource && (entry.Flags & ToratEmetInterleaveEntry.FirstPart) != 0;
+
+    /// <summary>A verse part that goes on the line of the part before it (see <see cref="RenderEntry"/>).</summary>
+    private bool IsJoined(int block)
+    {
+        ToratEmetInterleaveEntry entry = _alignment[block];
+        if (entry.Kind != ToratEmetInterleaveEntryKind.VersePart || (entry.Flags & ToratEmetInterleaveEntry.FirstPart) != 0 || block == 0) return false;
+        ToratEmetInterleaveEntry previous = _alignment[block - 1];
+        if (previous.Kind != ToratEmetInterleaveEntryKind.VersePart) return false;
+        string tail = IsBaseVerse(previous) ? _file.CommonPrefix : _file.Sources[previous.Source].Suffix + _file.CommonMiddle;
+        return !ToratEmetInterleaveFrame.EndsWithBreak(ToratEmetInterleaveFrame.Expand(tail));
+    }
+
+    private void AppendPart(StringBuilder html, int block)
+    {
+        ToratEmetInterleaveEntry entry = _alignment[block];
+        MarkupWindowedDocument? document = _documents[entry.Source];
+        string scaleOpen = Math.Abs(_mainScale - 1) > 0.001 ? "<span style=\"font-size:" + _mainScale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + "em\">" : "";
+        string scaleClose = scaleOpen.Length > 0 ? "</span>" : "";
+        bool isLast = (entry.Flags & ToratEmetInterleaveEntry.LastPart) != 0;
+        if (IsBaseVerse(entry))
+        {
+            (string label, string text) = document is null ? ("", "") : PartText(document, entry.Start, entry.Count, _file.Sources[entry.Source].Reshape == 1);
+            if (label.Length > 0)
+                html.Append("<span style=\"font-size:").Append(_labelSize).Append("\"><b><span style=\"color:").Append(ToratEmetDisplayRules.TitleColor).Append("\">")
+                    .Append(_rules.LabelBefore).Append(ToratEmetFormat.RenderInline("", label, _rules)).Append(_rules.LabelAfter).Append("</span></b>&nbsp;</span>");
+            html.Append(scaleOpen).Append(_framesBefore[entry.Source]).Append(text).Append(_framesAfter[entry.Source]);
+            if (!isLast) html.Append(_commonPrefixHtml);
+            html.Append(scaleClose);
+            return;
+        }
+        bool isFirstCommentary = block > 0 && IsBaseVerse(_alignment[block - 1]);
+        html.Append(scaleOpen);
+        if (!isFirstCommentary) html.Append(_commonMiddleHtml);
+        html.Append(_framesBefore[entry.Source]).Append(document is null ? "" : PartText(document, entry.Start, entry.Count, _file.Sources[entry.Source].Reshape == 1).text).Append(_framesAfter[entry.Source]);
+        if (isLast) html.Append(_commonSuffixHtml);
+        html.Append(scaleClose);
+    }
+
+    /// <summary>
+    /// A part's text: its lines decoded by the view's rules and drawn inline; the verse label (the first line of a label block) taken out and returned
+    /// apart (the base verse shows it once, the other parts not at all). The lines join with a line break, two after a line followed by a blank line,
+    /// as the program writes the source's new lines (PutNewLinesAsIs); the last line's trailing breaks are not drawn (the Suffix follows the text).
+    /// </summary>
+    private (string label, string text) PartText(MarkupWindowedDocument document, int start, int count, bool removesAliyah)
     {
         ToratEmetInterleaveAlignment.EnsureKnown(document, start + count - 1);
         var html = new StringBuilder();
-        foreach (WordDocumentBlockHtml block in document.RenderBlocks(start, count)) html.Append(block.Html);
-        return html.ToString();
+        string label = "";
+        int previousBreaks = 0;
+        bool isFirst = true;
+        foreach ((string raw, string openTags) in document.ReadToratEmetLines(start, count))
+        {
+            string content = _rules.Decode(removesAliyah ? AliyahMark.Replace(raw, "") : raw);
+            int end = content.Length, breaks = 0;
+            while (end > 0 && content[end - 1] is '\r' or '\n' or ' ' or '\t') { if (content[end - 1] == '\n') breaks++; end--; }
+            content = content.Substring(0, end);
+            if (ToratEmetFormat.HasMark(content, out int level))
+            {
+                content = content.Substring(2);
+                if (level < 0)
+                {
+                    (string blockLabel, content) = SplitLabel(content);
+                    if (isFirst) label = blockLabel;
+                }
+            }
+            if (content.Trim().Length == 0) { if (!isFirst) previousBreaks = 2; continue; }   // a blank line: never a break before the Suffix
+            if (!isFirst) html.Append(previousBreaks >= 2 ? "<br><br>" : "<br>");
+            // a line break left inside the block (PutNewLinesAsIs=0 lines merged into one block): a space, as a book's block draws it
+            html.Append(ToratEmetFormat.RenderInline(openTags, content.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' '), _rules));
+            previousBreaks = Math.Max(1, breaks);
+            isFirst = false;
+        }
+        return (label, html.ToString());
+    }
+
+    /// <summary>
+    /// Reshape=1 ("Remove Ole Text", the [FileN] comment): the aliyah box a Torah text carries ("שני" ...) is not drawn - the program's own box markup
+    /// (bh3.exe string "&lt;b&gt;&lt;small&gt;&lt;small style='background-color:#7694DA; color:white;'&gt;&amp;nbsp%s&amp;nbsp..."); the site's second Genesis part shows no aliyah.
+    /// </summary>
+    private static readonly System.Text.RegularExpressions.Regex AliyahMark = new(
+        "<b><small><small style='background-color:#7694DA; color:white;'>&nbsp;?[^<]*&nbsp;?</small></small>&nbsp;?</b>",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>A label block (mark removed): the label (its first line, or "{...}" when the text follows on the same line) and the text after it.</summary>
+    private static (string label, string rest) SplitLabel(string content)
+    {
+        int lineEnd = content.IndexOfAny(['\r', '\n']);
+        string first = (lineEnd < 0 ? content : content.Substring(0, lineEnd)).TrimEnd();
+        int close = first.StartsWith("{", StringComparison.Ordinal) ? first.IndexOf('}') : -1;
+        while (close >= 0 && close + 1 < first.Length && first[close + 1] == '}') close++;
+        if (close >= 0 && close + 1 < first.Length) return (first.Substring(0, close + 1), content.Substring(close + 1).TrimStart());
+        if (lineEnd < 0) return (first, "");
+        int after = lineEnd;
+        while (after < content.Length && content[after] is '\r' or '\n' or ' ' or '\t') after++;
+        return (first, content.Substring(after));
     }
 
     private static string Escape(string text) => text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");

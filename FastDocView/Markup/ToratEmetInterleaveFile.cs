@@ -19,15 +19,18 @@ public sealed class ToratEmetInterleaveFile
     public const int ReadBytes = 64 * 1024;
 
     public ToratEmetHead Head { get; }
+    /// <summary>The file's text encoding (as its head was read).</summary>
+    public Encoding Encoding { get; }
     public string? Title { get; }
     public string CommonPrefix { get; }
     public string CommonSuffix { get; }
     public string CommonMiddle { get; }
     public IReadOnlyList<ToratEmetInterleaveSource> Sources { get; }
 
-    private ToratEmetInterleaveFile(ToratEmetHead head, string? title, string commonPrefix, string commonSuffix, string commonMiddle, IReadOnlyList<ToratEmetInterleaveSource> sources)
+    private ToratEmetInterleaveFile(ToratEmetHead head, Encoding encoding, string? title, string commonPrefix, string commonSuffix, string commonMiddle, IReadOnlyList<ToratEmetInterleaveSource> sources)
     {
         Head = head;
+        Encoding = encoding;
         Title = title;
         CommonPrefix = commonPrefix;
         CommonSuffix = commonSuffix;
@@ -126,10 +129,11 @@ public sealed class ToratEmetInterleaveFile
         general.TryGetValue("CommonPrefix", out string? commonPrefix);
         general.TryGetValue("CommonSuffix", out string? commonSuffix);
         general.TryGetValue("CommonMiddle", out string? commonMiddle);
-        return new ToratEmetInterleaveFile(head, title, commonPrefix ?? "", commonSuffix ?? "", commonMiddle ?? "", sources);
+        return new ToratEmetInterleaveFile(head, encoding, title, commonPrefix ?? "", commonSuffix ?? "", commonMiddle ?? "", sources);
     }
 
-    /// <summary>A value: quoted (a doubled quote of either kind inside is one) or bare; a <c>//</c> after it is a comment.</summary>
+    /// <summary>A value: quoted or bare; a <c>//</c> after a bare value is a comment. A doubled apostrophe stays as written: the program turns it
+    /// into a double quote in Prefix / Suffix / Title (<see cref="ToratEmetInterleaveFrame.Expand"/>).</summary>
     internal static string ReadValue(string raw)
     {
         string value = raw.Trim();
@@ -144,7 +148,7 @@ public sealed class ToratEmetInterleaveFile
             if (comment >= 0) value = value.Substring(0, comment);
             value = value.Trim();
         }
-        return value.Replace("''", "'");
+        return value;
     }
 
     private static int Number(Dictionary<string, string> values, string key, int fallback)

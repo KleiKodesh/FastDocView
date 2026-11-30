@@ -22,15 +22,14 @@ public static class ToratEmetInterleaveTest
         Book,
         "parasha",
         ChapterAlef,
-        "{\u05d0} base one (b1)",                  // base: its label shown, the bracket run collapsed with ITS head (no rule)
-        "{\u05d0} targum one (T) x",
+        "{\u05d0} base one (b1)",                  // base: its label shown once, the bracket run collapsed
+        "targum targum one (T) x",                 // a part: its title box, no label, its Suffix (a link's text stays, the link not)
         "{\u05d1} base two",
-        "{\u05d1} targum two (T) x",
-        "{\u05d1} comm two (kept) (once) comm two more (C)",   // comm's own rule draws {{ }} as ( ); (( )) collapses; its two lines are one part
+        "targum targum two (T) x",
+        "comm comm two {kept} (once) comm two more (C)",   // the VIEW's rules (none here), never comm's own {{ rule; its two lines are one part
         ChapterGimel,
         "{\u05d0} base three",
-        "{\u05d0} targum three (T) x",
-        "{\u05d0} comm three (C)",                 // the orphan chapter (bet) of comm is skipped: the base has none
+        "targum targum three (T) x",               // comm's next verse is in the orphan chapter (bet): it holds comm back, as the program does
     ];
 
     public static void Run(string? realFolder)
@@ -44,8 +43,8 @@ public static class ToratEmetInterleaveTest
             TestReport.Check(ToratEmetInterleaveFile.IsInterleaveFile(combined), "the combined file is recognised");
             TestReport.Check(!ToratEmetInterleaveFile.IsInterleaveFile(Path.Combine(folder, "base-v1.txt")), "a source book is not");
             ToratEmetInterleaveFile file = ToratEmetInterleaveFile.TryRead(combined)!;
-            TestReport.Check(file.Sources.Count == 4 && file.Sources[2].Reshape == 1 && file.CommonPrefix == "<BR>" && file.Sources[1].Prefix.Contains("style='color"),
-                             "INI: four [FileN] sections, Reshape, CommonPrefix, a doubled quote read as one");
+            TestReport.Check(file.Sources.Count == 4 && file.Sources[2].Reshape == 1 && file.CommonPrefix == "<BR>" && file.Sources[1].Prefix.Contains("style=''color"),
+                             "INI: four [FileN] sections, Reshape, CommonPrefix, a doubled quote kept as written (the frame makes it a double quote)");
             var policies = new (string label, WordIndexPolicy policy)[]
             {
                 ("in memory", new WordIndexPolicy { CacheDirectory = cache, ForcedMode = WordIndexMode.InMemory }),
@@ -67,8 +66,10 @@ public static class ToratEmetInterleaveTest
                 string html = string.Concat(blocks.Select(b => b.Html));
                 TestReport.Check(!Regex.IsMatch(html, "script|onclick|javascript|FONT\\d|font-size:1%", RegexOptions.IgnoreCase),
                                  $"{label}: frames sanitized (no script, handler, script URL, FONTn placeholder, 1% size)");
-                TestReport.Check(html.Contains("color:#3377cc") && html.Contains("font-size:80%") && html.Contains("rgb(0, 145, 130)") || html.Contains("rgb(0,145,130)"),
-                                 $"{label}: frame colours (color= read as color:) and an 80% size kept");
+                TestReport.Check(!html.Contains("#3377cc") && html.Contains("font-size:61%") && html.Contains("font-size:80%") && html.Contains("font-size:1.8em")
+                                 && html.Contains("background-color:#709fdb;color:#ffffff") && html.Contains("color:rgb(51,119,204)") && html.Contains("background-color:#a45ef3")
+                                 && html.Contains("&nbsp;targum&nbsp;") && Regex.Matches(html, "\\{\u05d0\\}").Count == 2,
+                                 $"{label}: the program's frame: color= dropped, :1% = 61% inside the 180% verse, title boxes and part colours, a verse label once per verse");
                 string headings = string.Join("|", document.Headings.Select(h => h.BlockIndex + ":" + h.Level));
                 TestReport.Check(headings == "2:1|3:3|4:4|10:4", $"{label}: contents = the base book's headings at their stream blocks ({headings})");
                 TestReport.Check(document.DocumentTitle == Book + " - " + View, $"{label}: title = base title - view name");
@@ -78,8 +79,8 @@ public static class ToratEmetInterleaveTest
                     TestReport.Check(found.SequenceEqual(hits), $"{label}: search \"{query}\" -> {string.Join(",", found)}");
                 }
                 string text = WordDocumentText.GetText(document);
-                TestReport.Check(Expected.Skip(2).All(line => Normal(text).Contains(Normal(line))) && !text.Contains("((") && !text.Contains("orphan") && !text.Contains("intro"),
-                                 $"{label}: GetText = the drawn text");
+                TestReport.Check(Expected.Skip(2).All(line => Regex.Replace(text, @"\s+", "").Contains(Regex.Replace(line, @"\s+", ""))) && !text.Contains("((") && !text.Contains("orphan") && !text.Contains("intro"),
+                                 $"{label}: GetText = the drawn text (white space aside: a Suffix's tag is no space)");
             }
 
             string lonely = Path.Combine(cache, "nothing-v1.txt");
