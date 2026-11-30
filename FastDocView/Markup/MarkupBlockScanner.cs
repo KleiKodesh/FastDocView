@@ -743,7 +743,7 @@ public sealed class MarkupBlockScanner
         if (hasPreviousLine && BlockStackIds.Count > 0)
         {
             string previous = Stacks[BlockStackIds[BlockStackIds.Count - 1]];
-            open = ToratEmetFormat.UnclosedTags(previous, _toratEmetRules.Decode(_encoding.GetString(_lineBytes.ToArray())));
+            open = ToratEmetFormat.UnclosedTags(previous, _toratEmetRules.Decode(ToratEmetFormat.WithoutIndexWrites(_encoding.GetString(_lineBytes.ToArray()))));
         }
         _lineBytes.Clear();
         _stack.Clear();

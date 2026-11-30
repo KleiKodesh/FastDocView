@@ -272,7 +272,7 @@ public sealed class ToratEmetDisplayRules
         "color", "background-color", "font-size", "font-weight", "font-style", "text-decoration", "font-family", "vertical-align",
         "padding", "padding-left", "padding-right", "padding-top", "padding-bottom", "border", "border-style", "border-width", "border-color",
         "border-left", "border-right", "border-top", "border-bottom", "border-radius",
-        "margin", "margin-left", "margin-right", "margin-top", "margin-bottom", "width", "text-align", "line-height", "float", "direction",
+        "margin", "margin-left", "margin-right", "margin-top", "margin-bottom", "width", "text-align", "float", "direction",
     };
 
     /// <summary>A style attribute of the book's markup (or of a rule's output) as drawn: see <see cref="Css(string, Dictionary{int, string})"/>.</summary>
@@ -400,6 +400,7 @@ public sealed class ToratEmetDisplayRules
     /// </summary>
     public string Decode(string text)
     {
+        text = ToratEmetTaamim.Decode(text);
         text = Apply(ToratEmetFormat.CollapseBracketRuns(text, RuleBrackets + LateBrackets));
         return LateBrackets.Length == 0 ? text : ToratEmetFormat.CollapseBracketRuns(text, RuleBrackets, hasTags: true, only: LateBrackets);
     }

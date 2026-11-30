@@ -308,6 +308,7 @@ public static class ToratEmetFormat
         // edge), data-m = goes on in the next line (no bottom edge), so the lines draw as one block, as on the program's single page
         + "\n.word-document [data-c] { margin-top: 0 !important; padding-top: 0 !important; border-top-width: 0 !important; border-top-left-radius: 0 !important; border-top-right-radius: 0 !important; }"
         + "\n.word-document [data-m] { margin-bottom: 0 !important; padding-bottom: 0 !important; border-bottom-width: 0 !important; border-bottom-left-radius: 0 !important; border-bottom-right-radius: 0 !important; }"
+        + "\n.word-document .te-hidden { display: none; }"   // a line the program never draws in the text (**INDEX_WRITE=: table of contents only)
         + "\n.word-document .te-meta { white-space: normal; margin: 0 0 .3em; color: var(--fdv-muted, #666); font-size: .8em; }"
         + "\n.word-document .te-meta:empty { display: none; }"
         + "\n.word-document .te-heading > h1, .word-document .te-heading > h2, .word-document .te-heading > h3, .word-document .te-heading > h4 { margin: .4em 0 .2em; border: 0; padding: 0; font-weight: 700; }"   // the shared stylesheet resets headings to inherit: bold and the size steps are set here, scoped to Torat Emet headings
@@ -347,7 +348,29 @@ public static class ToratEmetFormat
                 + "<h" + level + " style=\"font-size:" + size + ";color:" + ToratEmetDisplayRules.TitleColor + ";text-decoration:underline\">" + (body.Length == 0 ? "<br>" : body) + "</h" + level + ">"
                 + rules.HeadingAfter(mark) + "</div>";
         }
-        return "<div class=\"text-line\">" + (IsVisiblyEmpty(body) ? "<br>" : body) + "</div>";
+        // an empty line is not drawn (no blank gaps in the text); line breaks at the very start or end of a line add no empty line either
+        if (IsVisiblyEmpty(body)) return HiddenLine;
+        return "<div class=\"text-line\">" + TrimEdgeBreaks(body) + "</div>";
+    }
+
+    /// <summary>The line's html without "&lt;br&gt;" tags (and white space) before its first or after its last text: a line block already breaks.</summary>
+    private static string TrimEdgeBreaks(string body)
+    {
+        const string Br = "<br>";
+        int start = 0, end = body.Length;
+        while (true)
+        {
+            while (start < end && char.IsWhiteSpace(body[start])) start++;
+            if (end - start >= Br.Length && string.CompareOrdinal(body, start, Br, 0, Br.Length) == 0) { start += Br.Length; continue; }
+            break;
+        }
+        while (true)
+        {
+            while (end > start && char.IsWhiteSpace(body[end - 1])) end--;
+            if (end - start >= Br.Length && string.CompareOrdinal(body, end - Br.Length, Br, 0, Br.Length) == 0) { end -= Br.Length; continue; }
+            break;
+        }
+        return start == 0 && end == body.Length ? body : body.Substring(start, end - start);
     }
 
     /// <summary>
@@ -531,7 +554,7 @@ public static class ToratEmetFormat
             (string name, _, bool isSelfClosing) = MarkupBlockScanner.ParseTag(tag);
             i = tagEnd + 1;
             if (!FormattingTags.Contains(name)) continue;           // a macro or unknown tag: dropped, its text stays
-            if (name == "p") { if (!isEnd) html.Append("<p></p>"); continue; }   // a paragraph break (an open p never spans: the next block tag would end it)
+            if (name == "p") { if (!isEnd) html.Append("<br>"); continue; }   // a paragraph break draws as a line break (no empty-line gap; the reader's own line spacing applies)   // a paragraph break (an open p never spans: the next block tag would end it)
             if (isEnd)
             {
                 int at = open.LastIndexOf(name);
@@ -556,6 +579,34 @@ public static class ToratEmetFormat
         for (int k = open.Count - 1; k >= 0; k--) html.Append("</").Append(open[k]).Append('>');
         return html.ToString();
     }
+
+    private const string IndexWrite = "**INDEX_WRITE=";
+
+    /// <summary>A block the program does not draw in the text (its lines are all table-of-contents writes): an empty hidden row.</summary>
+    public const string HiddenLine = "<div class=\"text-line te-hidden\"></div>";
+
+    /// <summary>
+    /// The text without its "**INDEX_WRITE=html" lines: the program writes that html into its table of contents only, never into the text
+    /// (105 books; their exported pages show nothing there). Drawing, search and text all read the block through this.
+    /// </summary>
+    public static string WithoutIndexWrites(string content)
+    {
+        if (content.IndexOf(IndexWrite, StringComparison.Ordinal) < 0) return content;
+        var kept = new StringBuilder(content.Length);
+        int at = 0;
+        while (at < content.Length)
+        {
+            int newline = content.IndexOf('\n', at);
+            int end = newline < 0 ? content.Length : newline + 1;
+            if (!content.AsSpan(at, end - at).TrimStart(" \t").StartsWith(IndexWrite.AsSpan(), StringComparison.Ordinal)) kept.Append(content, at, end - at);
+            at = end;
+        }
+        return kept.ToString();
+    }
+
+    /// <summary>True when every non-blank line of the block is an "**INDEX_WRITE=" line.</summary>
+    public static bool IsIndexWriteOnly(string content) =>
+        content.IndexOf(IndexWrite, StringComparison.Ordinal) >= 0 && WithoutIndexWrites(content).Trim().Length == 0;
 
     /// <summary>
     /// The tags left open after <see cref="RenderInline"/> draws <paramref name="openTags"/> + <paramref name="content"/>, as their original

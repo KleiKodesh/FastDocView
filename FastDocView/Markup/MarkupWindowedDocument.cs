@@ -468,7 +468,9 @@ public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumen
             string openTags = _table.OpenTags(block);
             bool usedUnknownEnds = false;
             string html = _index.Kind != MarkupSourceKind.PlainText ? MarkupBlockRenderer.Render(MarkupBlockRenderer.WithStructure(openTags, _table.Structure(block)), content, drawsPictures: true, _webArchiveStylesheet, NextBlockOf(block), shown: null, _index.ElementEnds, out usedUnknownEnds)
-                        : _index.ToratEmet is { } toratEmet ? (block == 0 && toratEmet.HasHead ? ToratEmetFormat.RenderHeader(toratEmet, FirstTitle(_index)) : ToratEmetFormat.RenderLine(openTags, content, toratEmet.DisplayRules))
+                        : _index.ToratEmet is { } toratEmet ? (block == 0 && toratEmet.HasHead ? ToratEmetFormat.RenderHeader(toratEmet, FirstTitle(_index))
+                                                                : content.Length == 0 && ToratEmetFormat.IsIndexWriteOnly(DecodeBlockBytes(text, textStart, block)) ? ToratEmetFormat.HiddenLine
+                                                                : ToratEmetFormat.RenderLine(openTags, content, toratEmet.DisplayRules))
                         : MarkupBlockRenderer.RenderLine(openTags, content);
             WordDocumentBlockKind kind = content.TrimStart().StartsWith("<table", StringComparison.OrdinalIgnoreCase) ? WordDocumentBlockKind.Table : WordDocumentBlockKind.Paragraph;
             // an end the sheet needs that the index has not reached yet: drawn again once the index is final (the same refresh as notes / fields)
@@ -496,6 +498,7 @@ public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumen
     {
         string content = DecodeBlockBytes(text, textStart, block);
         if (_index.ToratEmet is not { } head || _index.Kind != MarkupSourceKind.PlainText || (block == 0 && head.HasHead)) return content;
+        content = ToratEmetFormat.WithoutIndexWrites(content);
         return appliesDisplayRules ? head.DisplayRules.Decode(content) : ToratEmetFormat.CollapseBracketRuns(content, head.RuleBrackets);
     }
 
