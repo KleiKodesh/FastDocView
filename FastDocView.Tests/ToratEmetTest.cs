@@ -87,7 +87,7 @@ public static class ToratEmetTest
                          && text.Contains("tail ") && text.Contains("sp") && text.Contains("a &lt; b"),
                          $"{what}: whitelist tags drawn, other tags dropped with their text kept, a stray '<' is text ({text})");
         TestReport.Check(blocks[7].Html.Contains("// body slash line"), $"{what}: a body '//' line stays visible");
-        TestReport.Check(blocks[8].Html.Contains("<b>open across</b>") && blocks[9].Html.Contains("<b>next line</b>") && blocks[10].Html.Contains("closed") && !blocks[10].Html.Contains("<b>closed"),
+        TestReport.Check(blocks[8].Html.Contains(">open across</b>") && blocks[9].Html.Contains(">next line</b>") && blocks[9].Html.Contains("<b") && blocks[10].Html.Contains("closed") && !blocks[10].Html.Contains("<b>closed"),
                          $"{what}: a tag open across lines carries to the next line");
         WordDocumentSearchBatch hits = document.Search("Chapter", WordDocumentSearchOptions.Default, 0, 100);
         TestReport.Check(hits.HitBlocks.SequenceEqual([5]), $"{what}: search finds the heading text, never the hidden head");

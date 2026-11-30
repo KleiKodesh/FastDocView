@@ -124,7 +124,7 @@ public sealed class MarkupBlockScanner
     private readonly bool _isTildeInContents;                // LastLevelIndex >= 1 (or no metadata): a tilde line is a table-of-contents entry
     private int _markState;                                  // 0 none, 1 at a line start, 2 mark read - a space must follow
     private int _markLevel;
-    // Torat Emet: the lines after the "$" title line and before the first other mark are the program's page header, drawn apart from the body (in a centred block that
+    // Torat Emet: the lines after the "$" title line and before the first blank line or other mark are the program's page header, drawn apart from the body (in a centred block that
     // closes what the lines leave open): a tag they leave open is not carried into the body
     private bool _isTitleSeen, _isBodyMarkSeen;
     private bool _isMarkHeading;
@@ -744,6 +744,13 @@ public sealed class MarkupBlockScanner
     private void CarryRuleTags(bool hasPreviousLine)
     {
         string open = "";
+        // the page header ends at the first blank line after the title line (or at the first other mark): the block that starts with a blank line (blank lines belong to
+        // the block after them) is the first of the body, and what it leaves open is carried on
+        if (_isTitleSeen && !_isBodyMarkSeen && hasPreviousLine)
+        {
+            string ended = _encoding.GetString(_lineBytes.ToArray());
+            if (ended.Length > 0 && ended[0] is '\r' or '\n' && !ended.TrimStart().StartsWith("$ ", StringComparison.Ordinal)) _isBodyMarkSeen = true;
+        }
         if (hasPreviousLine && BlockStackIds.Count > 0 && !(_isTitleSeen && !_isBodyMarkSeen))
         {
             string previous = Stacks[BlockStackIds[BlockStackIds.Count - 1]];
