@@ -309,11 +309,14 @@ public static class ToratEmetFormat
         + "\n.word-document [data-c] { margin-top: 0 !important; padding-top: 0 !important; border-top-width: 0 !important; border-top-left-radius: 0 !important; border-top-right-radius: 0 !important; }"
         + "\n.word-document [data-m] { margin-bottom: 0 !important; padding-bottom: 0 !important; border-bottom-width: 0 !important; border-bottom-left-radius: 0 !important; border-bottom-right-radius: 0 !important; }"
         + "\n.word-document .te-hidden { display: none; }"   // a line the program never draws in the text (**INDEX_WRITE=: table of contents only)
+        + "\n.word-document .te-para { display: block; height: .45em; }"   // a paragraph break (<p>): breathing room before / after a note, never a whole empty line
         + "\n.word-document .te-meta { white-space: normal; margin: 0 0 .3em; color: var(--fdv-muted, #666); font-size: .8em; }"
         + "\n.word-document .te-meta:empty { display: none; }"
         + "\n.word-document .te-heading > h1, .word-document .te-heading > h2, .word-document .te-heading > h3, .word-document .te-heading > h4 { margin: .4em 0 .2em; border: 0; padding: 0; font-family: var(--header-font, inherit); font-weight: calc(var(--font-weight, 400) + 300); }"   // the book view's headings (readingColumn.css): the reader's header font, 300 heavier than the body; the shared stylesheet resets headings to inherit, so the size steps are set here
-        + "\n.word-document .te-label { font-size: .85rem; font-weight: 600; opacity: .35; }"   // a verse label as the book view draws its labels (BookViewLinesContent .line[data-alt-toc]::before)
-        + "\n.word-document .te-heading::after { content: none !important; }"   // the page gives every .text-line a zero-width-space ::after (an empty run keeps a line height): after a block-level heading it became a whole extra line, the gap after every heading
+        + "\n.word-document .te-label { font-size: .85em; font-weight: 600; opacity: .35; }"   // a verse label as the book view draws its labels (BookViewLinesContent .line[data-alt-toc]::before)
+        + "\n.word-document .te-heading::after { content: none !important; }"
+        // the same for a line whose text sits in a box (div / blockquote / center): the space after the block was an empty line between the box's lines
+        + "\n.word-document .text-line:has(> div, > blockquote, > center)::after { content: none !important; }"   // the page gives every .text-line a zero-width-space ::after (an empty run keeps a line height): after a block-level heading it became a whole extra line, the gap after every heading
         + "\n.word-document .te-heading > h1 { font-size: 1.6em; }"
         + "\n.word-document .te-heading > h2 { font-size: 1.35em; }"
         + "\n.word-document .te-heading > h3 { font-size: 1.15em; }"
@@ -550,7 +553,7 @@ public static class ToratEmetFormat
             i = tagEnd + 1;
             if (!FormattingTags.Contains(name)) continue;           // a macro or unknown tag: dropped, its text stays
             if (name == "a" && !isEnd && LinkTarget(tag) is null) continue;    // only a cross-book reference is a link; any other a is dropped, its text stays
-            if (name == "p") { if (!isEnd) html.Append("<br>"); continue; }   // a paragraph break draws as a line break (no empty-line gap; an open p never spans)
+            if (name == "p") { if (!isEnd) html.Append(ParagraphGap); continue; }   // a paragraph break: a small gap, not a whole empty line (an open p never spans)
             if (isEnd)
             {
                 int at = open.LastIndexOf(name);
@@ -586,6 +589,9 @@ public static class ToratEmetFormat
         int start = at + 6, end = tag.IndexOf('"', start);
         return end < 0 ? null : tag.Substring(start, end - start);
     }
+
+    /// <summary>A paragraph break (&lt;p&gt;) as drawn: a small block gap (<see cref="Stylesheet"/> .te-para).</summary>
+    private const string ParagraphGap = "<span class=\"te-para\"></span>";
 
     private const string IndexWrite = "**INDEX_WRITE=";
 

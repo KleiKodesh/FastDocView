@@ -67,10 +67,13 @@ public sealed class ToratEmetInterleaveDocument : IWordWindowedDocument, IWordDo
     private const string InterleaveStylesheet =
         "\n.word-document .te-interleave-joined { display: none; }"
         + "\n.word-document .te-interleave-missing { color: var(--fdv-muted, #666); font-style: italic; font-size: .9em; }"
-        // a commentary sits in the program's 180% span (its own sizes, 49% / 61%, are of that): the big span must not set the line height,
-        // or every line of small commentary text got a 180% line; the line height comes from the text's own spans, at the reader's spacing
+        // breathing room before and after each section (the verse, each commentary) instead of the program's empty lines
+        + "\n.word-document .te-interleave-part { margin-block: .55em; }"
+        // a commentary sits in the program's 180% span (its own sizes, 49% / 61%, are of that): the big span must not set the line height
+        // (every line of small text got a 180% line), and small text must not shrink it either: the reader's spacing at the BODY size
+        // (--te-body, the page's own font size computed once), whatever the commentary's size
         + "\n.word-document .te-interleave-part .te-scale { line-height: 0; }"
-        + "\n.word-document .te-interleave-part .te-scale * { line-height: calc(var(--line-height, 1.7) * 1em); }";
+        + "\n.word-document .te-interleave-part .te-scale * { line-height: calc(var(--line-height, 1.7) * var(--te-body, 1em)); }";
 
     /// <summary>What opening the file would do: an interleave index is a sidecar; it is cached when a valid one is saved.</summary>
     public static WordIndexDecision Decide(string filePath, WordIndexPolicy policy)
@@ -319,9 +322,10 @@ public sealed class ToratEmetInterleaveDocument : IWordWindowedDocument, IWordDo
         if (IsBaseVerse(entry))
         {
             (string label, string text) = document is null ? ("", "") : PartText(document, entry.Start, entry.Count, _file.Sources[entry.Source].Reshape == 1);
+            html.Append(scaleOpen);    // the label inside the verse's size: an enlarged verse has an enlarged label
             if (label.Length > 0)
                 html.Append("<span class=\"te-label\">").Append(ToratEmetFormat.RenderInline("", label, _rules)).Append("</span> ");   // the book view's label look (user's choice 2026-11-30)
-            html.Append(scaleOpen).Append(_framesBefore[entry.Source]).Append(text).Append(_framesAfter[entry.Source]);
+            html.Append(_framesBefore[entry.Source]).Append(text).Append(_framesAfter[entry.Source]);
             if (!isLast) html.Append(_commonPrefixHtml);
             html.Append(scaleClose);
             return;
