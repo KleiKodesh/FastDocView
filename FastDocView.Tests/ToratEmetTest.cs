@@ -76,14 +76,14 @@ public static class ToratEmetTest
         TestReport.Check(document.Headings[0].Text == "Book Title" && document.Headings[4].Text == "Chapter bold", $"{what}: the TOC root is the first title; a heading's text has no mark and no tags");
         TestReport.Check(blocks[1].Html == "<div class=\"text-line te-heading\"><h1>Book Title</h1></div>", $"{what}: $ is an h1 ({blocks[1].Html})");
         // the program's default level sizes without #bsN (# 32, @ 28, ^ 24, ~ 22 -> floor(x 1.3) px), bold underlined in the title colour (toratemetfreeware.com/online)
-        static string H(int level, string em, string text) => "<h" + level + " style=\"font-size:" + em + ";color:rgb(47,109,187);text-decoration:underline\">" + text + "</h" + level + ">";
+        static string H(int level, string em, string text) => "<h" + level + ">" + text + "</h" + level + ">";   // book-view headings: plain hN (em kept as the old size note)
         TestReport.Check(blocks[3].Html.Contains(H(2, "2.5625em", "Hash title")) && blocks[4].Html.Contains(H(3, "2.25em", "At title")) && blocks[2].Html.Contains(H(3, "1.9375em", "Parsha"))
                          && blocks[5].Html.Contains(H(4, "1.75em", "Chapter <b>bold</b>")), $"{what}: # h2, @ and ^ h3, ~ h4, each at its level's size ({blocks[3].Html})");
-        TestReport.Check(blocks[6].Html.StartsWith("<div class=\"text-line\"><span style=\"font-size:1.125em\"><b><span style=\"color:rgb(47,109,187)\">{" + Letter + "}</span></b> </span>text <b>bold", StringComparison.Ordinal),
-                         $"{what}: the exclamation mark and its space are stripped, the label (18 px, bold, title colour) merged with the next line by one space ({blocks[6].Html})");
+        TestReport.Check(blocks[6].Html.StartsWith("<div class=\"text-line\"><span class=\"te-label\">{" + Letter + "}</span> text <b>bold", StringComparison.Ordinal),
+                         $"{what}: the exclamation mark and its space are stripped, the label (book-view label) merged with the next line by one space ({blocks[6].Html})");
         string text = blocks[6].Html;
-        TestReport.Check(text.Contains("<b>bold<small>x</small></b>") && text.EndsWith("end<br></div>", StringComparison.Ordinal)
-                         && text.Split(["<span"], StringSplitOptions.None).Length == 3 && !text.Contains("<script") && !text.Contains("&lt;90") && !text.Contains("<sz") && !text.Contains("hidden")
+        TestReport.Check(text.Contains("<b>bold<small>x</small></b>") && text.EndsWith("end</div>", StringComparison.Ordinal)     // a break at the line's end adds no empty line
+                         && text.Split(["<span"], StringSplitOptions.None).Length == 4     // the label, the <TF> taamim font, "sp" && !text.Contains("<script") && !text.Contains("&lt;90") && !text.Contains("<sz") && !text.Contains("hidden")
                          && text.Contains("tail ") && text.Contains("sp") && text.Contains("a &lt; b"),
                          $"{what}: whitelist tags drawn, other tags dropped with their text kept, a stray '<' is text ({text})");
         TestReport.Check(blocks[7].Html.Contains("// body slash line"), $"{what}: a body '//' line stays visible");
@@ -135,7 +135,7 @@ public static class ToratEmetTest
             TestReport.Check(split is { Level: 2 } && document.Headings.Any(h => h.Text == "Second" && h.Level == 3) && document.Headings[0].Text == "T",
                              $"mark and space split at byte {boundary}: heading found without the mark ({string.Join("|", document.Headings.Select(h => h.Level + h.Text))})");
             IReadOnlyList<WordDocumentBlockHtml> rendered = document.RenderBlocks(split!.BlockIndex, 1);
-            TestReport.Check(rendered[0].Html == "<div class=\"text-line te-heading\">" + "<h2 style=\"font-size:2.5625em;color:rgb(47,109,187);text-decoration:underline\">Split heading</h2>" + "</div>", "the split heading renders as an h2");
+            TestReport.Check(rendered[0].Html == "<div class=\"text-line te-heading\">" + "<h2>Split heading</h2>" + "</div>", "the split heading renders as an h2");
         }
     }
 

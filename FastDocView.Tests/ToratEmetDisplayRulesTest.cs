@@ -43,8 +43,8 @@ public static class ToratEmetDisplayRulesTest
                     TestReport.Check(blocks[3].Html.Contains("<b>(x)</b>") && blocks[5].Html.Contains("<small>") && !blocks[5].Html.Contains("Expand"),
                                      $"{label}: rule HTML through the tag whitelist ({Ascii(blocks[3].Html)} / {Ascii(blocks[5].Html)})");
                     string heading = blocks[1].Html;
-                    TestReport.Check(heading.Contains("te-rule") && heading.Contains("text-align:center") && heading.Contains("font-size:2.4375em") && heading.IndexOf("<br>") < heading.IndexOf("<h2"),
-                                     $"{label}: #pr4 / #su4 / #bs4 frame the hash heading (bs4=24 with #nik=1: floor(24 x 1.3 x 1.25) = 39 px) ({Ascii(heading)})");
+                    TestReport.Check(heading.StartsWith("<div class=\"text-line te-heading\"><h2>", StringComparison.Ordinal) && !heading.Contains("te-rule") && !heading.Contains("font-size"),
+                                     $"{label}: the hash heading is a plain book-view heading (the program's #pr4 / #su4 / #bs4 frame is not drawn) ({Ascii(heading)})");
                     TestReport.Check(!blocks[0].Html.Contains("te-rule") && !blocks[0].Html.Contains("font-size"), $"{label}: the dollar title has no frame (no #pr1 / #bs1)");
                     string headings = string.Join(" | ", document.Headings.Select(h => h.Text));
                     TestReport.Check(headings == "Rules | H (n)", $"{label}: contents text after the rules ({Ascii(headings)})");

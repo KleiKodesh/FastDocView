@@ -165,13 +165,13 @@ public static class ToratEmetWidenedTest
         string pathBasic = Path1(directory, "label-basic-crlf");
         using (var document = (MarkupWindowedDocument)WordWindowedDocumentOpener.Open(pathBasic, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
         {
-            TestReport.Check(document.RenderBlocks(2, 1)[0].Html == "<div class=\"text-line\"><span style=\"font-size:1.125em\"><b><span style=\"color:rgb(47,109,187)\">{A}</span></b> </span>verse text</div>", "the label, one space and the verse are ONE line, no mark and no break");
+            TestReport.Check(document.RenderBlocks(2, 1)[0].Html == "<div class=\"text-line\"><span class=\"te-label\">{A}</span> verse text</div>", "the label, one space and the verse are ONE line, no mark and no break");
             TestReport.Check(document.Search("{A} verse", WordDocumentSearchOptions.Default, 0, 100).HitBlocks.SequenceEqual([2]), "search matches the merged text across the label and the verse");
             TestReport.Check(document.Search("! {A}", WordDocumentSearchOptions.Default, 0, 100).HitBlocks.Length == 0, "search never matches the hidden mark");
         }
         string pathAlone = Path1(directory, "label-label-then-heading-crlf");
         using (var document = (MarkupWindowedDocument)WordWindowedDocumentOpener.Open(pathAlone, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
-            TestReport.Check(document.RenderBlocks(2, 1)[0].Html == "<div class=\"text-line\"><span style=\"font-size:1.125em\"><b><span style=\"color:rgb(47,109,187)\">{A}</span></b></span></div>" && document.RenderBlocks(3, 1)[0].Html.Contains("<h4 style=\"font-size:1.75em;color:rgb(47,109,187);text-decoration:underline\">Chapter</h4>"), "a label before a heading stays alone; the heading is the next block");
+            TestReport.Check(document.RenderBlocks(2, 1)[0].Html == "<div class=\"text-line\"><span class=\"te-label\">{A}</span></div>" && document.RenderBlocks(3, 1)[0].Html.Contains("<h4>Chapter</h4>"), "a label before a heading stays alone; the heading is the next block");
 
         TestReport.Step("Torat Emet: a long line after a label is split, the label merges with the first piece only");
         string longText = "&UniqueId=1&PutNewLinesAsIs=1&ForcedBookName=X\r\n$ T\r\n! {A}\r\n" + string.Join(" ", Enumerable.Repeat("word", 20000)) + "\r\nend\r\n";
@@ -180,7 +180,7 @@ public static class ToratEmetWidenedTest
         using (var whole = (MarkupWindowedDocument)WordWindowedDocumentOpener.Open(longPath, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
         {
             string firstPiece = whole.RenderBlocks(2, 1)[0].Html;
-            TestReport.Check(firstPiece.StartsWith("<div class=\"text-line\"><span style=\"font-size:1.125em\"><b><span style=\"color:rgb(47,109,187)\">{A}</span></b> </span>word word", StringComparison.Ordinal), $"{firstPiece.Substring(0, Math.Min(80, firstPiece.Length))} {whole.BlockCount} blocks; the label heads the first piece of the long line");
+            TestReport.Check(firstPiece.StartsWith("<div class=\"text-line\"><span class=\"te-label\">{A}</span> word word", StringComparison.Ordinal), $"{firstPiece.Substring(0, Math.Min(80, firstPiece.Length))} {whole.BlockCount} blocks; the label heads the first piece of the long line");
         }
     }
 
@@ -298,7 +298,7 @@ public static class ToratEmetWidenedTest
             File.WriteAllBytes(path, Hebrew1255.GetBytes(Lines(head, "$ T", "text", "@ A", "~ C", "more")));
             using var document = (MarkupWindowedDocument)WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
             string got = string.Join(",", document.Headings.Select(h => $"{h.Level}:{h.BlockIndex}"));
-            TestReport.Check(got == expectedHeadings && document.RenderBlocks(4, 1)[0].Html.Contains("<h4 style=\"font-size:1.75em;color:rgb(47,109,187);text-decoration:underline\">C</h4>"), $"{head}: contents {got}, the tilde line is still a heading in the text");
+            TestReport.Check(got == expectedHeadings && document.RenderBlocks(4, 1)[0].Html.Contains("<h4>C</h4>"), $"{head}: contents {got}, the tilde line is still a heading in the text");
         }
         TestReport.Step("Torat Emet: LastLevelIndex 0 never leaves a book without a way to navigate");
         foreach ((string name, string[] lines, string expectedHeadings) in new (string, string[], string)[]
