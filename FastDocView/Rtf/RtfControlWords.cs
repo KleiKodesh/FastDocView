@@ -28,6 +28,10 @@ internal enum RtfWord : ushort
     SectionBreakNone, SectionBreakColumn, SectionBreakPage, SectionBreakEven, SectionBreakOdd,
     RightToLeftSection, LeftToRightSection, SectionTitlePage, SectionHeaderDistance, SectionFooterDistance,
     SectionPageNumberStart, SectionPageNumberRestart, SectionPageNumberContinue, WidowControlDocument, NoColumnBalance,
+    // headers / footers: the facing-pages setting and the section's page number format (RTF 1.5 spec "Document Formatting Properties",
+    // "Section Formatting Properties" > Page Numbers), \chpgn (the current page number, "Special Characters")
+    FacingPages, SectionPageNumberDecimal, SectionPageNumberUpperRoman, SectionPageNumberLowerRoman, SectionPageNumberUpperLetter, SectionPageNumberLowerLetter,
+    PageNumberSymbol,
     // ── destinations rendered ──
     Footnote, FootnoteIsEndnote, Field, FieldResult, FieldInstruction, FieldLock, FieldPrivate, FormField, FormFieldType, FormFieldResult,
     FormFieldDefaultResult, FormFieldListEntry, FormFieldDefaultText, BookmarkStart, BookmarkEnd, ListText, ParagraphNumberText, ParagraphNumbering, UnicodePair, UnicodeDestination,
@@ -148,6 +152,12 @@ internal static class RtfControlWords
         // \nocolbal "Don't balance columns" (RTF 1.5 spec, document formatting): LibreOffice rtfdispatchflag.cxx:1291-1292 -> settings
         // noColumnBalance, applied to every columned section (dmapper PropertyMap.cxx:903-904)
         ("nocolbal", RtfWord.NoColumnBalance),
+        // \facingp -> settings evenAndOddHeaders (LibreOffice rtfdocumentimpl.cxx:2356-2358); \pgndec \pgnucrm \pgnlcrm \pgnucltr \pgnlcltr ->
+        // pgNumType fmt decimal / upperRoman / lowerRoman / upperLetter / lowerLetter (rtfdispatchflag.cxx:1314-1352); \chpgn -> a PAGE
+        // field (rtfdispatchsymbol.cxx:606-613)
+        ("facingp", RtfWord.FacingPages), ("pgndec", RtfWord.SectionPageNumberDecimal), ("pgnucrm", RtfWord.SectionPageNumberUpperRoman),
+        ("pgnlcrm", RtfWord.SectionPageNumberLowerRoman), ("pgnucltr", RtfWord.SectionPageNumberUpperLetter), ("pgnlcltr", RtfWord.SectionPageNumberLowerLetter),
+        ("chpgn", RtfWord.PageNumberSymbol),
         ("footnote", RtfWord.Footnote), ("ftnalt", RtfWord.FootnoteIsEndnote), ("field", RtfWord.Field), ("fldrslt", RtfWord.FieldResult),
         ("fldinst", RtfWord.FieldInstruction), ("bkmkstart", RtfWord.BookmarkStart), ("bkmkend", RtfWord.BookmarkEnd),
         // fields: RTF 1.5 spec "Fields" <fieldmod> and "Form Fields" (LibreOffice rtfdispatchvalue.cxx:1426-1455 FFTYPE / FFDEFRES / FFRES)
