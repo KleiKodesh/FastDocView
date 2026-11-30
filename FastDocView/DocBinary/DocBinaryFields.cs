@@ -115,6 +115,23 @@ internal sealed class DocBinaryFields
         return open;
     }
 
+    /// <summary>
+    /// Whether <paramref name="cp"/> lies in the saved result of a field (not in a code) whose result Word's print replaces
+    /// (WordFieldStack.ReplacesSavedResult: recomputed, placeholder, hidden) - a note there goes with that result.
+    /// </summary>
+    public bool IsInReplacedResult(int cp, Func<int, int, string> readText)
+    {
+        if (cp >= _mainTextEnd || _beginCps.Length == 0) return false;
+        foreach ((int beginCp, int separatorCp) in OpenAt(cp))
+        {
+            if (separatorCp < 0 || cp <= separatorCp) return false;     // in a code: part of that code
+            string code = new string(readText(beginCp + 1, separatorCp).Select(c => c < ' ' ? ' ' : c).ToArray());
+            (bool isDirty, bool isLocked, bool isPrivate) = FlagsAt(beginCp);
+            if (isPrivate || WordFieldStack.ReplacesSavedResult(code, isDirty, isLocked)) return true;
+        }
+        return false;
+    }
+
     // ---- counters (SEQ / AUTONUM / LISTNUM), computed once on first need: only a window holding a counted field Word
     //      saved without a result (or dirty) asks, and Word writes results into .doc files, so this is rare
 

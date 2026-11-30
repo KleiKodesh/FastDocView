@@ -4420,7 +4420,16 @@ Product rule: show what Word PRINTS. Word's print / PDF export computes some unl
   "res{note B}ult") as the date, and lists notes i - iii = A, C, E: the note goes with the replaced result - no mark, not
   numbered, not listed. RTF: RtfFieldTracker.IsInReplacedResult; the index builder neither counts nor records such a note and
   the renderer drops it (RubyAndBulletFontFidelityTest.NoteInField). LibreOffice resolves {ootnote} in any destination
-  (rtfdispatchdestination.cxx:265-317) and keeps it; Word is the reference here. .docx / .doc not changed (not checked against Word).
+  (rtfdispatchdestination.cxx:265-317) and keeps it; Word is the reference here.
+  .docx / .doc the same (Word 16 PDFs, GitHub run 46432339933: note-in-date-v1.docx / .doc print B as the date, notes
+  i - iii = A, C, E): DocxBodyBlockScanner skips the reference (WordFieldStack.ReplacesSavedResult at the separator),
+  DocBinaryNoteReferences.DropInReplacedResults renumbers at open (DocBinaryFields.IsInReplacedResult); the renderers
+  already dropped the mark. Word itself drops such a note when it reads the .rtf (its .docx / .doc of note-in-field-v1
+  have three notes), so the fixtures are Word's .docx with the note put back (scripts/make-note-in-date-fixture.py) and
+  Word's .doc of a locked copy, unlocked before saving. RTF search / GetText no longer break the text at such a note.
+  The folder search's no-index read (DocxQuickNoteScan) does not follow fields: a block holding both note references and
+  field markup takes the index scanner's references (the second read, with field states), so its notes and marks equal
+  today's path (RubyAndBulletFontFidelityTest: quick search on note-in-date-v1.docx lists i - iii = A, C, E).
 
 ## Document properties (2026-11-26)
 

@@ -61,7 +61,7 @@ public static class WordDocumentQuickSearch
         {
             hits = TryQuick(filePath, query, options, cancellation, withFieldStates: false, out reason);
             // fields open across blocks / counted: read again with the index scanner alongside, for the fields open at each block
-            if (hits is null && reason is FieldStateNeed or BookmarkNeed or SkippedFieldMarkupNeed or BookmarkListNeed or HeadingsNeed or IndexEntriesNeed)
+            if (hits is null && reason is FieldStateNeed or NotesNearFieldsNeed or BookmarkNeed or SkippedFieldMarkupNeed or BookmarkListNeed or HeadingsNeed or IndexEntriesNeed)
             {
                 secondPass = true;
                 hits = TryQuick(filePath, query, options, cancellation, withFieldStates: true, out reason);
@@ -232,6 +232,7 @@ public static class WordDocumentQuickSearch
     private const string IndexEntriesNeed = "field reads the index (index entries)";
     private const string BookmarkNeed = "field reads the index (bookmark)";
     private const string FieldStateNeed = "field open across blocks or counted";
+    private const string NotesNearFieldsNeed = "notes: note reference in a block with fields";
 
     /// <summary>Blocks per piece of the index search (DocxWindowedDocument.SearchPieceBlocks): it restores the fields from the index at each piece's first block.</summary>
     private const int IndexSearchPieceBlocks = 1000;
@@ -407,6 +408,11 @@ public static class WordDocumentQuickSearch
                     }
                     if (notes.References.Count == 0 && !notes.SawNoteBytes) return hits;
                     if (notes.Undecidable is { } undecidable) { reason = "notes: " + undecidable; return null; }
+                    if (notes.HasNotesNearFields)
+                    {
+                        if (indexScanner is null) { reason = NotesNearFieldsNeed; return null; }
+                        notes.UseReferences(indexScanner.NoteReferences);
+                    }
                     if (!SearchNotes(fileParts, notes, indexScanner, query, options, hits, cancellation)) { reason = "notes: " + fileParts.IndexNeed; return null; }
                     return hits;
                 }

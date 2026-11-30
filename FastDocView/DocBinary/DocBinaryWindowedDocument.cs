@@ -286,6 +286,8 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         _renderer.Bookmarks = Bookmarks;
         // fields: the PlcFld tables (flags, open fields at a block start, counters), the property streams, FFData, bookmarks' text
         _renderer.FieldTable = DocBinaryFields.Read(_tableStream, FileInformationBlock);
+        // a note in a saved result Word's print replaces is gone with it: not numbered, not listed (as .docx / RTF)
+        _notes.DropInReplacedResults(cp => _renderer.FieldTable.IsInReplacedResult(cp, PieceTable.ReadText));
         _renderer.MainTextEnd = FileInformationBlock.MainTextCharacterCount;
         _renderer.FieldContext = FieldContext(displayPath);
         _renderer.FormFieldData = FormFieldData;

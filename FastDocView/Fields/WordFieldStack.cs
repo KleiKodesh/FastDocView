@@ -127,6 +127,20 @@ public sealed class WordFieldStack
         field.HasResultContent = true;
     }
 
+    /// <summary>
+    /// Whether a top-level field with this code replaces its saved result (recomputed, placeholder, hidden): content in that
+    /// result does not show - a note there is not numbered or listed (Word 16, note-in-field-v1: DATE's saved "res{note}ult"
+    /// prints the date, notes i - iii are A, C, E). For index passes that keep no stack of their own (.docx scanner).
+    /// </summary>
+    public static bool ReplacesSavedResult(string code, bool isDirty, bool isLocked, WordFieldContext? context = null)
+    {
+        var stack = new WordFieldStack(context);
+        stack.Begin(isDirty, isLocked);
+        stack.AppendInstruction(code);
+        stack.Separate();
+        return stack._fields[0].SuppressesResult;
+    }
+
     public void Begin(bool isDirty = false, bool isLocked = false, WordFormFieldState? form = null)
         => _fields.Add(new Field { IsDirty = isDirty, IsLocked = isLocked, Form = form });
 

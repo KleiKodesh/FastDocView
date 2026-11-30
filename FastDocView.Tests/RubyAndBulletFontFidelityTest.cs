@@ -212,10 +212,17 @@ public static class RubyAndBulletFontFidelityTest
     /// </summary>
     private static void NoteInField(string root)
     {
-        const string file = "note-in-field-v1.rtf";
+        // Word drops note B when it reads the .rtf, so its own .docx / .doc have none: note-in-date-v1.docx is Word's .docx with
+        // the saved result "res{note B}ult" put back (scripts/make-note-in-date-fixture.py), note-in-date-v1.doc Word 16's .doc
+        // of it (saved locked, then unlocked). Word prints both as the .rtf: B the date, notes i - iii = A, C, E
+        foreach (string file in new[] { "note-in-field-v1.rtf", "note-in-date-v1.docx", "note-in-date-v1.doc" }) NoteInField(root, file);
+    }
+
+    private static void NoteInField(string root, string file)
+    {
         List<string> blocks = RenderAll(root, file);
         string Block(string label) => blocks.FirstOrDefault(html => html.Contains(label, StringComparison.Ordinal)) ?? "";
-        static string Mark(int n) => "data-note-number=\"" + n + "\">" + n + "</sup>";
+        static string Mark(int n) => "data-note-number=\"" + n + "\"";
         string a = Block("case A:"), b = Block("case B:"), c = Block("case C:"), e = Block("case E:");
         int numerator = a.IndexOf("<mfrac><mrow>", StringComparison.Ordinal), denominator = a.IndexOf("</mrow><mrow>", StringComparison.Ordinal);
         int markA = a.IndexOf(Mark(1), StringComparison.Ordinal);
@@ -238,6 +245,23 @@ public static class RubyAndBulletFontFidelityTest
                          && document.SearchNotes("note B", WordDocumentSearchOptions.Default, 0, 100).HitBlocks.Length == 0
                          && document.Search("note A", WordDocumentSearchOptions.Default, 0, document.BlockCount).HitBlocks.Length == 0,
                          $"{file}: notes inside field codes are found by the notes search, not in the body");
+        // search and GetText follow the print: the replaced result's text is not there, the date is
+        TestReport.Check(document.Search("result", WordDocumentSearchOptions.Default, 0, document.BlockCount).HitBlocks.Length == 0
+                         && document.Search("tailB", WordDocumentSearchOptions.Default, 0, document.BlockCount).HitBlocks.Length == 1,
+                         $"{file}: search finds tailB, not the replaced saved result");
+        string text = WordDocumentText.GetText(document);
+        int at = Math.Max(0, text.IndexOf("case B:", StringComparison.Ordinal));
+        string shownB = BodyScriptFidelityTest.Ascii(text.Substring(at, Math.Min(40, text.Length - at))).Replace("\n", "/n").Replace("\r", "/r");
+        TestReport.Check(System.Text.RegularExpressions.Regex.IsMatch(text, @"case B: \S*\d\S* tailB") && !text.Contains("note B", StringComparison.Ordinal),
+                         $"{file}: GetText shows the date for case B and no note B ({shownB})");
+        if (!file.EndsWith(".docx", StringComparison.Ordinal)) return;
+        // the folder search's no-index read lists the same notes, with the same marks (DocxQuickNoteScan defers to the index scanner)
+        string path = Path.Combine(root, "word-ruby", file);
+        static string Keys(IEnumerable<WordDocumentQuickHit> hits) => string.Join(" ", hits.Select(hit => hit.IsNote ? $"n{hit.NoteIndex}:{hit.NoteLabel}:{hit.Text}" : $"b{hit.BlockIndex}"));
+        string quick = Keys(WordDocumentQuickSearch.Find(path, "note", WordDocumentSearchOptions.Default, default, null).hits);
+        string full = Keys(WordDocumentQuickSearch.FullSearch(path, "note", WordDocumentSearchOptions.Default, default, null));
+        TestReport.Check(quick == full && !quick.Contains("note B", StringComparison.Ordinal) && quick.Contains(":iii:", StringComparison.Ordinal),
+                         $"{file}: quick search lists notes A, C, E as today's path ({BodyScriptFidelityTest.Ascii(quick)})");
     }
 
     /// <summary>

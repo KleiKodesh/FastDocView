@@ -27,6 +27,17 @@ internal sealed class DocxQuickNoteScan
     /// <summary>Some block's bytes hold "noteReference".</summary>
     public bool SawNoteBytes { get; private set; }
 
+    /// <summary>Some block holds note references and field markup: only the index scanner's references are exact there.</summary>
+    public bool HasNotesNearFields { get; private set; }
+
+    /// <summary>The references the index scanner recorded over the same part (its own rules, fields followed).</summary>
+    public void UseReferences(IReadOnlyList<DocxNoteReference> references)
+    {
+        References.Clear();
+        References.AddRange(references);
+        HasNotesNearFields = false;
+    }
+
     private readonly int[] _autoNumbers = new int[2];
     private readonly WordDocumentNoteNumberRule[] _rules = new WordDocumentNoteNumberRule[2];
     private int _sectionDepth = -1, _sectionNoteKind = -1;
@@ -39,6 +50,9 @@ internal sealed class DocxQuickNoteScan
         bool hasSection = bytes.IndexOf("w:sectPr"u8) >= 0;
         if (!hasNotes && !hasSection) return;
         if (bytes.IndexOf("<!"u8) >= 0 || bytes.IndexOf("<?"u8) >= 0) { Undecidable ??= "comment, CDATA or PI in a block with notes or sections"; return; }
+        // a note in a field's saved result Word replaces is not numbered or listed (DocxBodyBlockScanner.IsInReplacedResult):
+        // that needs the fields, which this read does not follow - the index scanner's references answer (WordDocumentQuickSearch)
+        if (hasNotes && (bytes.IndexOf("w:fldChar"u8) >= 0 || bytes.IndexOf("w:fldSimple"u8) >= 0)) HasNotesNearFields = true;
         int depth = 0, openTables = 0, openParagraphProperties = -1;
         int position = 0;
         while (true)

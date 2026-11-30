@@ -624,10 +624,14 @@ internal sealed class DocxBodyBlockScanner
             if (_deletedContentDepth > 0) return;                // the renderer skips deleted runs: their field characters do not count
             switch (AttributeValue(attributes, "w:fldCharType="))
             {
-                case "begin": _openFields.Add((new MemoryStream(), false, FieldStateLetter(AttributeValue(attributes, "w:fldLock="), AttributeValue(attributes, "w:dirty=")))); break;
+                case "begin":
+                    _openFields.Add((new MemoryStream(), false, FieldStateLetter(AttributeValue(attributes, "w:fldLock="), AttributeValue(attributes, "w:dirty="))));
+                    if (_replacedResults.Count < _openFields.Count) _replacedResults.Add(false); else _replacedResults[_openFields.Count - 1] = false;
+                    break;
                 case "separate" when _openFields.Count > 0:
                     CountField(_openFields[_openFields.Count - 1].instruction);
                     _openFields[_openFields.Count - 1] = (_openFields[_openFields.Count - 1].instruction, true, _openFields[_openFields.Count - 1].state);
+                    _replacedResults[_openFields.Count - 1] = ReplacesResult(_openFields.Count - 1);
                     break;
                 case "end" when _openFields.Count > 0:
                     if (!_openFields[_openFields.Count - 1].isSeparated) CountField(_openFields[_openFields.Count - 1].instruction);
@@ -679,8 +683,33 @@ internal sealed class DocxBodyBlockScanner
                 MemoryStream code = _openFields[i].instruction;
                 if (Fields.WordFieldInstruction.Parse(System.Net.WebUtility.HtmlDecode(Encoding.UTF8.GetString(code.GetBuffer(), 0, (int)code.Length))).Name == Fields.WordFieldInstruction.NoTypeName) break;
             }
+            if (IsInReplacedResult()) return;   // gone with the replaced result: not numbered, not listed (as the renderer drops its mark)
             OnNoteReference(_tag == KnownTag.FootnoteReference ? WordDocumentNoteKind.Footnote : WordDocumentNoteKind.Endnote, attributes);
         }
+    }
+
+    /// <summary>Per open field: its saved result is replaced (WordFieldStack.ReplacesSavedResult), set at its separator.</summary>
+    private readonly List<bool> _replacedResults = new();
+
+    /// <summary>Whether a top-level separated field's saved result is replaced (as WordFieldStack routes it: Suppressed).</summary>
+    private bool ReplacesResult(int index)
+    {
+        for (int i = 0; i < index; i++) if (!_openFields[i].isSeparated) return false;   // inside another field's code: part of that code
+        MemoryStream code = _openFields[index].instruction;
+        char state = _openFields[index].state;
+        return Fields.WordFieldStack.ReplacesSavedResult(System.Net.WebUtility.HtmlDecode(Encoding.UTF8.GetString(code.GetBuffer(), 0, (int)code.Length)),
+                                                         state == 'D', state == 'L');
+    }
+
+    /// <summary>Inside the result of a field whose saved result is replaced (any open separated field, not in a code).</summary>
+    private bool IsInReplacedResult()
+    {
+        for (int i = 0; i < _openFields.Count; i++)
+        {
+            if (!_openFields[i].isSeparated) return false;
+            if (_replacedResults[i]) return true;
+        }
+        return false;
     }
 
     private static readonly byte[] NoteMarkPlaceholderUtf8 = Encoding.UTF8.GetBytes(Fields.WordFieldRuby.NoteMarkPlaceholderText);

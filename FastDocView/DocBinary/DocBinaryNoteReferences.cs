@@ -11,10 +11,10 @@ public sealed class DocBinaryNoteReferences
     public readonly record struct NoteReference(int ReferenceCp, WordDocumentNoteKind Kind, int Number, int TextStartCp, int TextEndCp);
 
     /// <summary>All references of both kinds, sorted by <see cref="NoteReference.ReferenceCp"/>.</summary>
-    public NoteReference[] References { get; }
+    public NoteReference[] References { get; private set; }
 
-    public int FootnoteCount { get; }
-    public int EndnoteCount { get; }
+    public int FootnoteCount { get; private set; }
+    public int EndnoteCount { get; private set; }
 
     public DocBinaryNoteReferences(Stream tableStream, DocBinaryFileInformationBlock fib)
     {
@@ -23,6 +23,27 @@ public sealed class DocBinaryNoteReferences
         EndnoteCount = Read(tableStream, fib.EndnoteReferences, fib.EndnoteTexts, fib.EndnoteStoryStart, WordDocumentNoteKind.Endnote, references);
         references.Sort((a, b) => a.ReferenceCp.CompareTo(b.ReferenceCp));
         References = references.ToArray();
+    }
+
+    /// <summary>
+    /// Drops the references inside a saved field result Word's print replaces (a recomputed DATE ...): Word 16 prints no mark and
+    /// neither numbers nor lists such a note (note-in-field-v1: notes i - iii are A, C, E); the others are numbered again.
+    /// </summary>
+    public void DropInReplacedResults(Func<int, bool> isInReplacedResult)
+    {
+        if (References.Length == 0) return;
+        var kept = new List<NoteReference>(References.Length);
+        foreach (NoteReference reference in References) if (!isInReplacedResult(reference.ReferenceCp)) kept.Add(reference);
+        if (kept.Count == References.Length) return;
+        int footnotes = 0, endnotes = 0;
+        for (int i = 0; i < kept.Count; i++)
+        {
+            if (kept[i].Number == 0) continue;
+            kept[i] = kept[i] with { Number = kept[i].Kind == WordDocumentNoteKind.Footnote ? ++footnotes : ++endnotes };
+        }
+        References = kept.ToArray();
+        FootnoteCount = kept.Count(r => r.Kind == WordDocumentNoteKind.Footnote);
+        EndnoteCount = kept.Count - FootnoteCount;
     }
 
     /// <summary>The sections' note numbering (by main-text CP); set once at open, before anything renders.</summary>
