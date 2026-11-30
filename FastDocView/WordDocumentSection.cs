@@ -11,11 +11,73 @@ namespace FastDocView;
 /// known. Turns an object offset from the page edge into one from the column.</param>
 /// <param name="TopMarginTwips">The page's top margin (twips), a gutter at the top included (<see cref="WordDocumentPageSetup.TopGutter"/>); -1 = not known.</param>
 /// <param name="BottomMarginTwips">The page's bottom margin (twips); -1 = not known.</param>
-public readonly record struct WordDocumentSection(int FirstBlockIndex, int TextWidthTwips, int ColumnLeftTwips = -1, int TopMarginTwips = -1, int BottomMarginTwips = -1)
+/// <param name="PageWidthTwips">Paper width (twips), as laid out (orientation already applied: Word stores the turned size); -1 = not known.</param>
+/// <param name="PageHeightTwips">Paper height (twips); -1 = not known.</param>
+/// <param name="ColumnCount">Text columns of the section (1 = none).</param>
+/// <param name="ColumnSpacingTwips">Space between columns (twips); -1 = not known (Word's default 0.5 in applies).</param>
+/// <param name="HasColumnSeparator">A line is drawn between the columns.</param>
+/// <param name="Start">How the section starts after the previous one (Word's section break type).</param>
+/// <param name="IsRightToLeft">Right-to-left section: columns run from the right (.docx w:bidi in sectPr, RTF \rtlsect, .doc sprmSFBiDi).</param>
+/// <param name="HasTitlePage">The first page uses its own header / footer (.docx w:titlePg, RTF \titlepg, .doc sprmSFTitlePage).</param>
+/// <param name="IsColumnBalanceOff">Columns are not balanced at the section's end (.docx w:noColumnBalance).</param>
+/// <param name="HeaderDistanceTwips">Paper top to the header (twips); -1 = not known.</param>
+/// <param name="FooterDistanceTwips">Paper bottom to the footer (twips); -1 = not known.</param>
+/// <param name="PageNumberStart">The page number the section restarts at; -1 = continues from the previous section.</param>
+public readonly record struct WordDocumentSection(int FirstBlockIndex, int TextWidthTwips, int ColumnLeftTwips = -1, int TopMarginTwips = -1, int BottomMarginTwips = -1,
+                                                  int PageWidthTwips = -1, int PageHeightTwips = -1, int ColumnCount = 1, int ColumnSpacingTwips = -1,
+                                                  bool HasColumnSeparator = false, WordDocumentSectionStart Start = WordDocumentSectionStart.Unknown,
+                                                  bool IsRightToLeft = false, bool HasTitlePage = false, bool IsColumnBalanceOff = false,
+                                                  int HeaderDistanceTwips = -1, int FooterDistanceTwips = -1, int PageNumberStart = -1)
 {
-    /// <summary>Same page layout (everything but where the section starts) - adjacent sections like this merge.</summary>
+    /// <summary>
+    /// Same page layout (everything but where the section starts) - adjacent sections like this merge, unless the later one
+    /// starts a new page or restarts page numbers (a merge would lose the break the paged view needs).
+    /// </summary>
     public bool HasSameLayout(WordDocumentSection other)
-        => TextWidthTwips == other.TextWidthTwips && ColumnLeftTwips == other.ColumnLeftTwips && TopMarginTwips == other.TopMarginTwips && BottomMarginTwips == other.BottomMarginTwips;
+        => TextWidthTwips == other.TextWidthTwips && ColumnLeftTwips == other.ColumnLeftTwips && TopMarginTwips == other.TopMarginTwips && BottomMarginTwips == other.BottomMarginTwips
+           && PageWidthTwips == other.PageWidthTwips && PageHeightTwips == other.PageHeightTwips && ColumnCount == other.ColumnCount
+           && ColumnSpacingTwips == other.ColumnSpacingTwips && HasColumnSeparator == other.HasColumnSeparator && IsRightToLeft == other.IsRightToLeft
+           && HasTitlePage == other.HasTitlePage && IsColumnBalanceOff == other.IsColumnBalanceOff
+           && HeaderDistanceTwips == other.HeaderDistanceTwips && FooterDistanceTwips == other.FooterDistanceTwips
+           && other.Start is WordDocumentSectionStart.Continuous or WordDocumentSectionStart.Unknown && other.PageNumberStart < 0;
+
+    /// <summary>The same section starting at another block.</summary>
+    public WordDocumentSection At(int firstBlockIndex) => this with { FirstBlockIndex = firstBlockIndex };
+}
+
+/// <summary>
+/// How a section starts (ECMA-376 17.18.77 ST_SectionMark; RTF \sbknone \sbkcol \sbkpage \sbkeven \sbkodd; .doc sprmSBkc
+/// bkc 0-4; ODF: a master-page change is a new page, a text:section with columns is continuous). Word's default is a new page;
+/// <see cref="Unknown"/> (a format that does not record it) is laid out as a new page and merges like a continuous one.
+/// </summary>
+public enum WordDocumentSectionStart : byte
+{
+    Unknown = 0,
+    NextPage = 1,
+    Continuous = 2,
+    EvenPage = 3,
+    OddPage = 4,
+    NextColumn = 5,
+}
+
+/// <summary>
+/// A page break the producing application saved with the file (.docx w:lastRenderedPageBreak, ECMA-376 17.3.3.13; .odt
+/// text:soft-page-break): where Word or LibreOffice last started a page. A hint only - LibreOffice itself never uses it on
+/// import (no handler in writerfilter / xmloff, docs/paged-view/research-libreoffice-pagination.md §6); the paged view uses
+/// it to start measuring near a far page without measuring everything before it.
+/// </summary>
+/// <param name="BlockIndex">The block the saved page starts in.</param>
+/// <param name="IsAtBlockStart">The page starts at the block's beginning (no text of the block before the break).</param>
+/// <param name="PageIndex">The saved page's zero-based number: saved breaks before it, in body order (inside tables too).</param>
+public readonly record struct WordDocumentPageAnchor(int BlockIndex, bool IsAtBlockStart, int PageIndex);
+
+/// <summary>
+/// A document that knows the page breaks its producer saved (see <see cref="WordDocumentPageAnchor"/>). Index-time data, no file
+/// access; while an on-demand index builds, the anchors found so far. Implemented by .docx and .odt.
+/// </summary>
+public interface IWordDocumentWithPageAnchors
+{
+    IReadOnlyList<WordDocumentPageAnchor> PageAnchors { get; }
 }
 
 /// <summary>
@@ -31,6 +93,7 @@ public static class WordDocumentPageSetup
     /// m_nLeftMargin / m_nRightMargin = 1 in, m_nGutterMargin = 0).
     /// </summary>
     public const int LetterPageWidthTwips = 12240;
+    public const int LetterPageHeightTwips = 15840;
     public const int DefaultMarginTwips = 1440;
     public const int DefaultTextWidthTwips = LetterPageWidthTwips - 2 * DefaultMarginTwips;   // 9360 = 6.5 in
 
@@ -38,7 +101,8 @@ public static class WordDocumentPageSetup
     public const int MinimumTextWidthTwips = 720;
 
     /// <summary>One section covering the whole document at the default width.</summary>
-    public static IReadOnlyList<WordDocumentSection> DefaultSections { get; } = [new WordDocumentSection(0, DefaultTextWidthTwips, -1, DefaultMarginTwips, DefaultMarginTwips)];
+    public static IReadOnlyList<WordDocumentSection> DefaultSections { get; } = [new WordDocumentSection(0, DefaultTextWidthTwips, -1, DefaultMarginTwips, DefaultMarginTwips,
+        LetterPageWidthTwips, LetterPageHeightTwips)];
 
     /// <summary>
     /// A top or bottom margin as Word lays it out: OOXML w:pgMar w:top / w:bottom (ST_SignedTwipsMeasure) and RTF
@@ -128,6 +192,25 @@ public static class WordDocumentPageSetup
             int bottom = bottomMargins is not null && i < bottomMargins.Count ? bottomMargins[i] : -1;
             var section = new WordDocumentSection(first, widths[i], left, top, bottom);
             if (sections.Count == 0 || !sections[sections.Count - 1].HasSameLayout(section)) sections.Add(section);
+            first = lastBlockIndexes[i] + 1;
+        }
+        return sections;
+    }
+
+    /// <summary>
+    /// Sections from section ends with their whole page setup: <paramref name="layouts"/>[i] describes section i (its
+    /// FirstBlockIndex is ignored). Adjacent sections with the same layout merge (<see cref="WordDocumentSection.HasSameLayout"/>).
+    /// </summary>
+    public static IReadOnlyList<WordDocumentSection> FromSectionEnds(IReadOnlyList<int> lastBlockIndexes, IReadOnlyList<WordDocumentSection> layouts)
+    {
+        if (lastBlockIndexes.Count == 0) return DefaultSections;
+        var sections = new List<WordDocumentSection>(lastBlockIndexes.Count);
+        int first = 0;
+        for (int i = 0; i < lastBlockIndexes.Count && i < layouts.Count; i++)
+        {
+            WordDocumentSection section = layouts[i].At(first);
+            if (sections.Count == 0) sections.Add(section.At(0));
+            else if (!sections[sections.Count - 1].HasSameLayout(section)) sections.Add(section);
             first = lastBlockIndexes[i] + 1;
         }
         return sections;
