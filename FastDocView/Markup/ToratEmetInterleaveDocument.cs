@@ -68,7 +68,7 @@ public sealed class ToratEmetInterleaveDocument : IWordWindowedDocument, IWordDo
         "\n.word-document .te-interleave-joined { display: none; }"
         + "\n.word-document .te-interleave-missing { color: var(--fdv-muted, #666); font-style: italic; font-size: .9em; }"
         // breathing room before and after each section (the verse, each commentary) instead of the program's empty lines
-        + "\n.word-document .te-interleave-part { margin-block: .55em; }"
+        + "\n.word-document .te-interleave-part { margin-block: .25em; }"
         // a commentary sits in the program's 180% span (its own sizes, 49% / 61%, are of that): the big span must not set the line height
         // (every line of small text got a 180% line), and small text must not shrink it either: the reader's spacing at the BODY size
         // (--te-body, the page's own font size computed once), whatever the commentary's size

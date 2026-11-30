@@ -309,7 +309,7 @@ public static class ToratEmetFormat
         + "\n.word-document [data-c] { margin-top: 0 !important; padding-top: 0 !important; border-top-width: 0 !important; border-top-left-radius: 0 !important; border-top-right-radius: 0 !important; }"
         + "\n.word-document [data-m] { margin-bottom: 0 !important; padding-bottom: 0 !important; border-bottom-width: 0 !important; border-bottom-left-radius: 0 !important; border-bottom-right-radius: 0 !important; }"
         + "\n.word-document .te-hidden { display: none; }"   // a line the program never draws in the text (**INDEX_WRITE=: table of contents only)
-        + "\n.word-document .te-para { display: block; height: .45em; }"   // a paragraph break (<p>): breathing room before / after a note, never a whole empty line
+        + "\n.word-document .te-para { display: block; height: .3em; }"   // a paragraph break (<p>): breathing room before / after a note, never a whole empty line
         + "\n.word-document .te-meta { white-space: normal; margin: 0 0 .3em; color: var(--fdv-muted, #666); font-size: .8em; }"
         + "\n.word-document .te-meta:empty { display: none; }"
         + "\n.word-document .te-heading > h1, .word-document .te-heading > h2, .word-document .te-heading > h3, .word-document .te-heading > h4 { margin: .4em 0 .2em; border: 0; padding: 0; font-family: var(--header-font, inherit); font-weight: calc(var(--font-weight, 400) + 300); }"   // the book view's headings (readingColumn.css): the reader's header font, 300 heavier than the body; the shared stylesheet resets headings to inherit, so the size steps are set here
