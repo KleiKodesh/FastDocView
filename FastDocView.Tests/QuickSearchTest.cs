@@ -57,6 +57,7 @@ public static class QuickSearchTest
 
     public static void Compare(List<string> files)
     {
+        WordDocumentQuickSearch.UsesWarmIndex = false;   // compare the read itself, also on files whose sidecar the reference pass built
         TestReport.Step($"Quick all hits vs open + every Search + SearchNotes batch: {files.Count} .docx-family files x {Queries.Length} queries x match case");
         var policy = NewPolicy("quick-search-reference");
         int checks = 0, differences = 0, textDifferences = 0, hits = 0;
@@ -205,6 +206,24 @@ public static class QuickSearchTest
                                   + $"  quick {string.Join(" / ", quickRounds.Select(ms => ms.ToString("0")))} ms  (best {fullRounds.Min() / Math.Max(1, quickRounds.Min()):0.0}x)");
             }
 
+        // a second folder search (every sidecar built by the first): the quick read itself vs the warm-index route
+        // (WordDocumentQuickSearch.UsesWarmIndex), same files and policy, alternated
+        foreach (string query in timed)
+        {
+            WordIndexPolicy warmPolicy = FreshPolicy();
+            Pass(false, query, true, files, warmPolicy);      // builds the sidecars
+            var readRounds = new List<double>(); var warmRounds = new List<double>();
+            for (int round = 0; round < 3; round++)
+            {
+                WordDocumentQuickSearch.UsesWarmIndex = false;
+                readRounds.Add(Pass(true, query, true, files, warmPolicy));
+                WordDocumentQuickSearch.UsesWarmIndex = true;
+                warmRounds.Add(Pass(true, query, true, files, warmPolicy));
+            }
+            Console.WriteLine($"   sidecars built, parallel [{Escaped(query)}] quick read {string.Join(" / ", readRounds.Select(ms => ms.ToString("0")))} ms"
+                              + $"  warm-index route {string.Join(" / ", warmRounds.Select(ms => ms.ToString("0")))} ms");
+        }
+
         Console.WriteLine($"   files that threw in the timed passes (both paths, every round): {errors}{(errors > 0 ? ", last: " + lastError : "")}");
 
         // routes of the timed queries (how many files the quick read answered alone)
@@ -242,7 +261,9 @@ public static class QuickSearchTest
                 WordDocumentQuickSearch.FullSearch(largest, query, options, default, policy);
                 warm.Add(watch.Elapsed.TotalMilliseconds);
                 watch.Restart();
+                WordDocumentQuickSearch.UsesWarmIndex = false;
                 hitCount = WordDocumentQuickSearch.Find(largest, query, options, default, policy).hits.Count;
+                WordDocumentQuickSearch.UsesWarmIndex = true;
                 quick.Add(watch.Elapsed.TotalMilliseconds);
             }
             Console.WriteLine($"   largest [{Escaped(query)}] today cold {string.Join(" / ", cold.Select(ms => ms.ToString("0")))} ms, today warm sidecar {string.Join(" / ", warm.Select(ms => ms.ToString("0")))} ms,"

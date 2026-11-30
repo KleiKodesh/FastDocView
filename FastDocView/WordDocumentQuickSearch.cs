@@ -42,7 +42,10 @@ public static class WordDocumentQuickSearch
     }
 
     /// <summary>How a file was answered (harness and timing).</summary>
-    internal enum Route { Quick, QuickWithFieldStates, FullOpen }
+    internal enum Route { Quick, QuickWithFieldStates, FullOpen, WarmIndex }
+
+    /// <summary>Harness switch: false = the quick read even when the file has an index sidecar (equality checks compare the read itself).</summary>
+    internal static bool UsesWarmIndex { get; set; } = true;
 
     /// <summary>Why a .docx-family file went the full way (harness statistics).</summary>
     internal static string LastFallbackReason => _lastFallbackReason ?? "";
@@ -57,6 +60,13 @@ public static class WordDocumentQuickSearch
         List<WordDocumentQuickHit>? hits;
         string? reason;
         bool secondPass = false;
+        // a file with its index sidecar already built: the open loads it and searches block windows, no whole-part inflate -
+        // faster than this read on a large file (QuickSearchTest.Time, "largest ... today warm sidecar"); same hits (--cold-warm)
+        if (UsesWarmIndex && HasIndexSidecar(filePath, policy))
+        {
+            _lastFallbackReason = null;
+            return (FullSearch(filePath, query, options, cancellation, policy), Route.WarmIndex);
+        }
         try
         {
             hits = TryQuick(filePath, query, options, cancellation, withFieldStates: false, out reason);
@@ -76,6 +86,12 @@ public static class WordDocumentQuickSearch
         }
         _lastFallbackReason = reason;
         return hits is not null ? (hits, secondPass ? Route.QuickWithFieldStates : Route.Quick) : (FullSearch(filePath, query, options, cancellation, policy), Route.FullOpen);
+    }
+
+    private static bool HasIndexSidecar(string filePath, WordIndexPolicy? policy)
+    {
+        try { return File.Exists((policy ?? WordIndexPolicy.Default).IndexPathFor(filePath)); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
     }
 
     /// <summary>Today's path: open, the body search batch by batch, then the notes search batch by batch; each hit's text through the search's own capture.
