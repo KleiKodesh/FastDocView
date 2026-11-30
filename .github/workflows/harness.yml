@@ -22,6 +22,13 @@ jobs:
       - name: Install LibreOffice
         shell: pwsh
         run: choco install libreoffice-fresh -y --no-progress | Out-Null
+      - name: Install Windows font features (Hebrew, Japanese, Mongolian - the font checks measure them)
+        shell: pwsh
+        run: |
+          foreach ($c in 'Language.Fonts.Hebr~~~und-HEBR~0.0.1.0','Language.Fonts.Jpan~~~und-JPAN~0.0.1.0','Language.Fonts.Mong~~~und-MONG~0.0.1.0') {
+            $r = Add-WindowsCapability -Online -Name $c -ErrorAction Continue; "$c -> $($r.RestartNeeded)"
+          }
+          Get-ChildItem C:\Windows\Fonts -Include *gothic*,*hadas*,*monbaiti*,*yugoth* -Recurse -Name
       - name: Build (net48 + net10 library, harness)
         shell: bash
         run: |
