@@ -185,12 +185,16 @@ The flow view does not use it, except that a page break draws its dashed rule:
 | Paragraph data-keep-next / data-keep-lines / data-widow-control="0" / data-page-break-before (style chain applied) | - | yes (P2) | - | - |
 | Row data-cant-split / data-header-row | - | yes (P2) | - | - |
 | Page break marker (span.page-break), column break marker (span.column-break) | - | yes (P3) | - | - |
+| Header / footer stories per section (first / even / default, linked-to-previous resolved, kept in the index), even-and-odd setting, each story rendered on its own (`IWordDocumentWithHeadersFooters`); page number format per section | - | yes (P4) | - | - |
 
 P1. .doc Sepx: sprmSYaPage, sprmSCcolumns, sprmSDxaColumns, sprmSLBetween, sprmSBkc, sprmSFBiDi, sprmSFTitlePage, sprmSDyaHdrTop /
     Bottom, sprmSFPgnRestart + sprmSPgnStart97 / sprmSPgnStart. Columns of their own widths are laid out evenly (UNSUPPORTED-FEATURES.md).
 P2. sprmPFKeepFollow, sprmPFKeep, sprmPFWidowControl, sprmPFPageBreakBefore; sprmTFCantSplit, sprmTTableHeader. Not on paragraphs
     inside table rows or text boxes.
 P3. A 0x0C that is not a section mark, a 0x0E; none inside table rows (Word ignores them there).
+P4. Plcfhdd stories ([MS-DOC] 2.3.3: six per section in Word 97+, only the ones sprmSGprfIhdt names in Word 6/95 / 1/2), an
+    empty story inheriting the previous section's; Dop fFacingPages; sprmSNfcPgn as an ST_NumberFormat name. A story renders
+    its paragraphs, tables, pictures, header shapes / text boxes and fields (PAGE / NUMPAGES as placeholders) - `--headers-doc`.
 
 Headers / footers, columns and page layout are not shown (flow view): see UNSUPPORTED-FEATURES.md.
 

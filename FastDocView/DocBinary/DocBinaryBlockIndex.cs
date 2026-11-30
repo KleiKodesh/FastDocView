@@ -14,7 +14,7 @@ namespace FastDocView.DocBinary;
 public sealed class DocBinaryBlockIndex
 {
     private const string Magic = "KHDOCIDX";
-    private const int FormatVersion = 14;       // 14: each section's page layout (paged view: paper height, columns, break type, header / footer distances, page number restart); 13: a note in a saved field result Word replaces is not numbered or listed; 12: ANLV fPrevSpace in labels, Word 2 right-to-left runs decoded in their ftcBi / lidBi code page; 11: Word 6/95 ANLD / OLST numbering labels and per-run code pages; 10: rows merged down (vertically merged cells); 9: list labels in every Word number format + raw symbol-font bullets; 8: gutter placement (right-to-left / at top) in section widths; 5: compact per-block tables; 6: no per-block tables — span anchors + list counter state, Elias-Fano lists; 7: section first blocks
+    private const int FormatVersion = 15;       // 15: each section's header / footer story ids and page number format; 14: each section's page layout (paged view: paper height, columns, break type, header / footer distances, page number restart); 13: a note in a saved field result Word replaces is not numbered or listed; 12: ANLV fPrevSpace in labels, Word 2 right-to-left runs decoded in their ftcBi / lidBi code page; 11: Word 6/95 ANLD / OLST numbering labels and per-run code pages; 10: rows merged down (vertically merged cells); 9: list labels in every Word number format + raw symbol-font bullets; 8: gutter placement (right-to-left / at top) in section widths; 5: compact per-block tables; 6: no per-block tables — span anchors + list counter state, Elias-Fano lists; 7: section first blocks
     /// <summary>Characters between span anchors (256 KB of UTF-16 text): a random block rescans at most this much of the piece text.</summary>
     public const int AnchorSpanCharacters = 128 << 10;
 
@@ -180,6 +180,7 @@ public sealed class DocBinaryBlockIndex
         foreach (ulong cells in MergedRowCells) writer.Write(cells);
         Section($"rows merged down ({MergedRowBlocks.Length})");
         IndexBinaryArrays.WriteVarints(writer, SectionLayouts.SelectMany(SectionLayoutFields).ToArray());
+        IndexBinaryArrays.WriteCompressedStrings(writer, SectionLayouts.Select(section => section.PageNumberFormat ?? "").ToArray());
         Section($"section layouts ({SectionLayouts.Length})");
         writer.Flush();
     }
@@ -214,8 +215,11 @@ public sealed class DocBinaryBlockIndex
         int[] layoutFields = IndexBinaryArrays.ReadVarints(reader);
         if (layoutFields.Length != sectionBlocks.Length * SectionLayoutFieldCount)
             throw new InvalidDataException(".doc index: section layouts do not match the sections.");
+        string[] pageNumberFormats = IndexBinaryArrays.ReadCompressedStrings(reader);
+        if (pageNumberFormats.Length != sectionBlocks.Length) throw new InvalidDataException(".doc index: page number formats do not match the sections.");
         var layouts = new WordDocumentSection[layoutFields.Length / SectionLayoutFieldCount];
-        for (int i = 0; i < layouts.Length; i++) layouts[i] = SectionLayoutOf(layoutFields, i * SectionLayoutFieldCount);
+        for (int i = 0; i < layouts.Length; i++)
+            layouts[i] = SectionLayoutOf(layoutFields, i * SectionLayoutFieldCount) with { PageNumberFormat = pageNumberFormats[i].Length > 0 ? pageNumberFormats[i] : null };
         return new DocBinaryBlockIndex(length, ticks, mainText, blockCount, anchors, groupTotals, headings, noteBlocks, sectionBlocks)
         {
             MergedRowBlocks = mergedRowBlocks,
@@ -224,8 +228,9 @@ public sealed class DocBinaryBlockIndex
         };
     }
 
-    // A section layout as small non-negative varints: each length + 1 (-1 = not known becomes 0), then the flags and the start.
-    private const int SectionLayoutFieldCount = 12;
+    // A section layout as small non-negative varints: each length + 1 (-1 = not known becomes 0), then the flags and the start, then
+    // the six header / footer story ids (0 = none); the page number format names follow all layouts as strings ("" = decimal).
+    private const int SectionLayoutFieldCount = 18;
 
     private static int[] SectionLayoutFields(WordDocumentSection section) =>
     [
@@ -233,6 +238,7 @@ public sealed class DocBinaryBlockIndex
         section.PageWidthTwips + 1, section.PageHeightTwips + 1, section.ColumnCount, section.ColumnSpacingTwips + 1,
         section.HeaderDistanceTwips + 1, section.FooterDistanceTwips + 1, section.PageNumberStart + 1,
         (section.HasColumnSeparator ? 1 : 0) | (section.IsRightToLeft ? 2 : 0) | (section.HasTitlePage ? 4 : 0) | (section.IsColumnBalanceOff ? 8 : 0) | ((int)section.Start << 4),
+        section.Headers.HeaderDefault, section.Headers.HeaderFirst, section.Headers.HeaderEven, section.Headers.FooterDefault, section.Headers.FooterFirst, section.Headers.FooterEven,
     ];
 
     private static WordDocumentSection SectionLayoutOf(int[] fields, int at)
@@ -241,7 +247,8 @@ public sealed class DocBinaryBlockIndex
         if (flags >> 4 > (int)WordDocumentSectionStart.NextColumn || fields[at + 6] < 1) throw new InvalidDataException(".doc index: a section layout is out of range.");
         return new WordDocumentSection(0, fields[at] - 1, fields[at + 1] - 1, fields[at + 2] - 1, fields[at + 3] - 1, fields[at + 4] - 1, fields[at + 5] - 1,
                                        fields[at + 6], fields[at + 7] - 1, (flags & 1) != 0, (WordDocumentSectionStart)(flags >> 4), (flags & 2) != 0, (flags & 4) != 0,
-                                       (flags & 8) != 0, fields[at + 8] - 1, fields[at + 9] - 1, fields[at + 10] - 1);
+                                       (flags & 8) != 0, fields[at + 8] - 1, fields[at + 9] - 1, fields[at + 10] - 1,
+                                       Headers: new WordDocumentHeaderFooterSet(fields[at + 12], fields[at + 13], fields[at + 14], fields[at + 15], fields[at + 16], fields[at + 17]));
     }
 
     /// <summary>Saves the sidecar atomically with its record (<see cref="WordDocumentIndexCache.Save"/>); a failure leaves the old one or none - it is a cache.</summary>

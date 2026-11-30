@@ -1050,11 +1050,11 @@ public sealed class DocBinaryParagraphHtmlRenderer
                     Flush();
                     if (!formatting.IsHidden) AppendPicture(html, location, runCp + i);   // hidden text (sprmCFVanish): e.g. the "_PictureBullets" pictures
                     continue;
-                case '\u0008' when isSpecial && _textBoxDepth == 0 && FloatingPictures?.At(runCp + i) is { } floating:
+                case '\u0008' when isSpecial && _textBoxDepth == 0 && FloatingPictures?.At(runCp + i - FloatingAnchorBase) is { } floating:
                     Flush();
                     WordPictureHtml.Append(html, floating.layout with { ColumnWidthPt = ColumnWidthPt, ColumnLeftPt = ColumnLeftPt }, floating.pictureId);
                     continue;
-                case '\u0008' when isSpecial && _textBoxDepth == 0 && FloatingPictures?.Drawing(runCp + i) is { } drawing:
+                case '\u0008' when isSpecial && _textBoxDepth == 0 && FloatingPictures?.Drawing(runCp + i - FloatingAnchorBase) is { } drawing:
                     Flush();
                     AppendDrawing(html, drawing with { Layout = drawing.Layout with { ColumnWidthPt = ColumnWidthPt, ColumnLeftPt = ColumnLeftPt } });
                     continue;
@@ -1146,6 +1146,20 @@ public sealed class DocBinaryParagraphHtmlRenderer
         finally { _fields = outerFields; }
     }
 
+    /// <summary>
+    /// A story outside the main text drawn as block HTML (a header / footer, [MS-DOC] 2.3.3): its paragraphs as the body draws
+    /// them and its table rows as rows, its own fields (a field never runs in from the main text; page fields are placeholders).
+    /// </summary>
+    public string RenderStory(int cpStart, int cpEnd)
+    {
+        var html = new StringBuilder(256);
+        DocBinaryFieldReader? outer = _fields;
+        _fields = NewFieldReader(cpStart, restore: false);
+        try { AppendStoryText(html, (cpStart, cpEnd)); }
+        finally { _fields = outer; }
+        return html.ToString();
+    }
+
     private void AppendStoryText(StringBuilder html, (int start, int end) range)
     {
         string text = _pieces.ReadText(range.start, range.end);
@@ -1184,6 +1198,9 @@ public sealed class DocBinaryParagraphHtmlRenderer
     /// <summary>Where that column starts from the page's left edge (points; -1 = not known).</summary>
     public double ColumnLeftPt { get; set; } = -1;
     internal DocBinaryFloatingPictures? FloatingPictures { get; set; }
+    /// <summary>The CP <see cref="FloatingPictures"/>' anchors count from: 0 for the main text's, the header document's start for
+    /// the header shapes (PlcSpaHdr CPs count from the header story - ww8par.cxx:3656, ww8graf.cxx:2605-2620).</summary>
+    internal int FloatingAnchorBase { get; set; }
 
     /// <summary>
     /// An inline picture (a .doc 0x01 picture is always in the line: LibreOffice ww8par.cxx imports it FLY_AS_CHAR) at its PICF

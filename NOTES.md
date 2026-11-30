@@ -4813,6 +4813,63 @@ What the .doc reader gives the paginator (docs/paged-view/PAGINATION-CONTRACT.md
   1385-2033 / 895-1193 / 616-935 ms - no change beyond the noise (the Sepx reads moved from the first `Sections` call into
   the index pass). `--corpus` over the 597 .doc files of test-data: 0 raw exceptions.
 
+## Paged view: .doc headers, footers and page number format (2026-11-30, branch paged-view; index format 15)
+
+`DocBinaryWindowedDocument` implements `IWordDocumentWithHeadersFooters` (docs/paged-view/PAGINATION-CONTRACT.md §4).
+
+- **Stories** (`DocBinaryHeaderStories`): the header document follows the footnotes, ccpHdd characters; Plcfhdd
+  (FibRgFcLcb97 pair 11, LibreOffice ww8scan.cxx:6032 read order) holds only CPs, one per story start ([MS-DOC] 2.8.22;
+  the second-to-last CP ends the last story, the last is ignored). A non-empty story ends with a guard paragraph mark that
+  is not part of it ([MS-DOC] 2.3.3); LibreOffice reads a story only when its length is at least 2 and its start lies below
+  ccpHdd, and reads length - 1 characters (ww8par.cxx:2440-2444, 2496-2500, 2435). Unsorted CPs end the PLC (TruncToSortedRange).
+- **Word 97+ order** ([MS-DOC] 2.3.3): six separator stories (footnote / endnote separator, continuation separator,
+  continuation notice), then six per section: even header, odd header, even footer, odd footer, first header, first footer.
+  LibreOffice reads story nI + (section + 1) * 6 (ww8par.cxx:2499, ww8par6.cxx:1259). Story id = Plcfhdd story number -
+  separators + 1: one id per story, stable, read back without a table. HeaderDefault = odd, HeaderEven = even, HeaderFirst =
+  first (likewise footers).
+- **Which count, and inheritance:** Word 97+: odd and first always, even only with Dop fFacingPages (ww8par6.cxx:1237-1250).
+  An empty story uses the previous section's of that type, none in the first section ([MS-DOC] 2.3.3; ww8par6.cxx:1252-1270,
+  ww8par.cxx:2566-2567 CopyPageDescHdFt). A story LibreOffice cannot read (length 1, a start outside the header document) is
+  treated the same. Resolved per story type at index time, so every id is final: forcepoint50-rows-1.doc inherits its first
+  header / footer from section 1 and section 3's footers from section 2. A first-page story is kept without
+  sprmSFTitlePage: Word stores it in a section that does not show it, for a later title-page section to inherit
+  (ww8par.cxx:2508-2511; fdo56513.doc, fdo77844.doc); the paginator uses it only with a title page.
+- **Word 6/95 and 1/2** store only the stories present: the Dop's grpfIhdt (bits 8-15 of its first word,
+  ww8scan.cxx:7648) has a bit per separator story stored, a section's sprmSGprfIhdt (Word 6 sprm 153, Word 2 sprm 128;
+  ww8par6.cxx:1236-1237) a bit per header / footer story it has, in the same order (bit 0x01 even header ... 0x20 first
+  footer, ww8scan.hxx:1592-1597); the stories follow one another (WW8PLCF_HdFt GetTextPos / UpdateIndex,
+  ww8scan.cxx:7495-7581). A story the section does not name is none; one shorter than 2 is the previous section's
+  (ww8par.cxx:2492-2496, 2566-2567). Sprm 153 now translates to the Word 97 sprmSGprfIhdt 0x3014 (sprmids.hxx:65, 201),
+  which a Word 97 file's Sepx is never read for (LibreOffice reads it for eVer <= eWW7 only). Checked on
+  apache-poi/Word6_sections2.doc and apache-poi/word2.doc.
+- **HasEvenAndOddHeaders** = Dop fFacingPages, bit 0 of the Dop's first word ([MS-DOC] 2.7.2 DopBase: "whether even and odd
+  pages have different headers and footers"; LibreOffice ww8scan.cxx:7643, ww8par.cxx:4318-4319 shares left / right
+  headers without it). The same word in Word 6/95 and 1/2 Dops (LibreOffice reads every version with one WW8Dop).
+- **Page number format:** sprmSNfcPgn 0x300E, an 8-bit MSONFC ([MS-DOC] 2.6.4; [MS-OSHARED] 2.2.1.3) → the ST_NumberFormat
+  name Word saves for the code (`DocBinaryListDefinitions.NumberFormatName`, 45 hebrew1, 47 hebrew2 ...); decimal and the
+  non-counting bullet / none are null ([MS-DOC] note 158 allows falling back). LibreOffice keeps only 0-4 and turns any
+  other code into decimal (ww8par6.cxx:982-985, the table at :857-861); Word prints its other formats, so the whole MSONFC
+  is kept. In test-data only apache-poi/parentinvguid.doc sets it (lowerRoman, section 2).
+- **Index:** each section layout carries the six ids (varints) and the format name (a string list after the layouts);
+  FormatVersion 15. Sections now also differ by their stories: samples/dor-hamelaktim-shabbat.doc has 983 sections (426
+  before - its chapters have their own headers), 760 distinct stories.
+- **RenderHeaderFooter(id)** reads only the story's CP range (`DocBinaryParagraphHtmlRenderer.RenderStory`, the text-box
+  story path at depth 0): paragraphs as the body draws them, table rows through RenderRow, the story's own fields (header
+  PlcFld pair 17; PAGE / NUMPAGES as placeholders), inline pictures, floating pictures and shapes from PlcSpaHdr
+  (`HeaderDrawings`, anchors counted from the header story: `FloatingAnchorBase`), text boxes from the header text-box
+  story. Laid out at the text width of the first section that uses the story. The last 32 stories are cached. Not done:
+  list labels in headers (the index counts body lists only - a numbered header paragraph shows no label), STYLEREF in a
+  header looks from the section's first block, not the page's.
+- **Check:** `FastDocView.Tests -- --headers-doc [folder | file]` (a folder: a dump of every .doc's ids and story texts,
+  how the fixtures were found; a file: every story's HTML). 15 fixture checks (DiffFirstPageHeadFoot, first-header-footer,
+  testWORD_2006ml, forcepoint50-rows-1, fdo56513, fdo77844, PageSpecificHeadFoot, Bug44431, header_image, test-fields,
+  parentinvguid, Word6_sections2, word2), cold index = sidecar (sections and story HTML) on 4 files. samples: the 760
+  stories render in 133-183 ms all together (about 0.2 ms a story). Cold index of samples/dor-hamelaktim-shabbat.doc,
+  runs 1 / 2 / 3 of a process, base and this change alternated 6 times on a shared, loaded machine (load average 10-14 on 4 cores): base 1298-2546 /
+  572-1908 / 603-1374 ms, now 1447-3082 / 652-1153 / 624-953 ms - no difference beyond the noise (two small reads at open:
+  Plcfhdd and the Dop's first word). The header scan rendered every story a section uses, in the 597 .doc files of test-data, without an
+  exception; `--corpus` over them: 0 raw exceptions.
+
 ## Paged view: the windowed paginator (2026-11-30, branch paged-view)
 
 `paged-view/` (framework-free TypeScript, README there) implements docs/paged-view/PAGED-VIEW-DESIGN.md over the data of

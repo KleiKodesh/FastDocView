@@ -59,15 +59,24 @@ internal static class DocBinarySectionTable
     /// <see cref="DocBinaryBlockIndex.SectionFirstBlocks"/>). Read once, at the index pass; the index keeps them.
     /// </summary>
     /// <param name="documentProperties">The Dop, for iGutterPos (gutter at the top - <see cref="IsGutterAtTop"/>).</param>
+    /// <param name="headers">The header document's stories: each section's <see cref="WordDocumentSection.Headers"/>, the previous
+    /// sections' inherited (<see cref="DocBinaryHeaderStories.Resolve"/>); null: none.</param>
     public static WordDocumentSection[] ReadLayouts(Stream wordDocument, Stream tableStream, (uint offset, uint length) plcfSed,
-                                                    (uint offset, uint length) documentProperties = default, DocBinaryWord6Sprms? word6Sprms = null)
+                                                    (uint offset, uint length) documentProperties = default, DocBinaryWord6Sprms? word6Sprms = null,
+                                                    DocBinaryHeaderStories? headers = null)
     {
         bool isGutterAtTop = IsGutterAtTop(tableStream, documentProperties);
         int sedSize = word6Sprms is { IsWord2: true } ? Word2SedSize : SedSize;
         if (!TryReadPlc(tableStream, plcfSed, sedSize, out byte[] plc, out int count, out int sedsAt)) return [];
         var layouts = new WordDocumentSection[count];
+        var headerBits = new byte[count];
         for (int i = 0; i < count; i++)
-            layouts[i] = LayoutOf(wordDocument, BitConverter.ToUInt32(plc, sedsAt + i * sedSize + 2), isGutterAtTop, word6Sprms, isFirstSection: i == 0);
+            layouts[i] = LayoutOf(wordDocument, BitConverter.ToUInt32(plc, sedsAt + i * sedSize + 2), isGutterAtTop, word6Sprms, isFirstSection: i == 0, out headerBits[i]);
+        if (headers is not null)
+        {
+            WordDocumentHeaderFooterSet[] sets = headers.Resolve(count, headerBits);
+            for (int i = 0; i < count; i++) layouts[i] = layouts[i] with { Headers = sets[i] };
+        }
         return layouts;
     }
 
@@ -192,6 +201,9 @@ internal static class DocBinarySectionTable
     private const ushort SprmSBkc = 0x3009, SprmSFTitlePage = 0x300A, SprmSCcolumns = 0x500B, SprmSDxaColumns = 0x900C, SprmSFPgnRestart = 0x3011;
     private const ushort SprmSDyaHdrTop = 0xB017, SprmSDyaHdrBottom = 0xB018, SprmSLBetween = 0x3019, SprmSPgnStart97 = 0x501C, SprmSPgnStart = 0x7044;
     private const ushort SprmSYaPage = 0xB020, SprmSFBiDi = 0x3228;
+    /// <summary>sprmSNfcPgn 0x300E (one byte, [MS-DOC] 2.6.4; LibreOffice sprmids.hxx:567); sprmSGprfIhdt 0x3014 (sprmids.hxx:65, a Word
+    /// 6/95 sprm 153 / Word 2 sprm 128 translated, DocBinaryWord6Sprms).</summary>
+    private const ushort SprmSNfcPgn = 0x300E, SprmSGprfIhdt = 0x3014;
 
     /// <summary>Sep yaPage default: 11 in ([MS-DOC] 2.6.4 sprmSYaPage; LibreOffice ww8scan.cxx:8486 SEPr yaPage lLetterHeight).</summary>
     public const int DefaultPageHeightTwips = 15840;
@@ -220,10 +232,20 @@ internal static class DocBinarySectionTable
     /// <item>the page number restart: sprmSFPgnRestart with sprmSPgnStart97 (or the 32-bit sprmSPgnStart) - the start value is
     /// ignored without the restart, default 0 ([MS-DOC] 2.6.4; LibreOffice ww8par6.cxx:1123-1125, ww8par.cxx:4391-4392). As
     /// LibreOffice (ww8par6.cxx:1127-1133), a first section starting on an even page without a restart numbers from 2.</item>
+    /// <item>the page number format, sprmSNfcPgn (<see cref="PageNumberFormatName"/>). The header / footer stories are set by
+    /// <see cref="ReadLayouts"/> (they depend on the sections before).</item>
     /// </list>
     /// </summary>
     internal static WordDocumentSection LayoutOf(Stream wordDocument, uint fcSepx, bool isGutterAtTop, DocBinaryWord6Sprms? word6Sprms, bool isFirstSection)
+        => LayoutOf(wordDocument, fcSepx, isGutterAtTop, word6Sprms, isFirstSection, out _);
+
+    /// <param name="headerBits">Word 6/95, 1/2: the section's sprmSGprfIhdt (which header / footer stories it has); 0 when absent.
+    /// Word 97 and later do not use it (LibreOffice ww8par6.cxx:1236-1240 reads it for eVer &lt;= eWW7 only).</param>
+    private static WordDocumentSection LayoutOf(Stream wordDocument, uint fcSepx, bool isGutterAtTop, DocBinaryWord6Sprms? word6Sprms, bool isFirstSection,
+                                                out byte headerBits)
     {
+        headerBits = 0;
+        int pageNumberFormat = 0;
         int page = DefaultPageWidthTwips, pageHeight = DefaultPageHeightTwips, left = DefaultMarginTwips, right = DefaultMarginTwips, gutter = 0;
         int top = DefaultVerticalMarginTwips, bottom = DefaultVerticalMarginTwips;
         int headerDistance = DefaultHeaderDistanceTwips, footerDistance = DefaultHeaderDistanceTwips;
@@ -245,6 +267,8 @@ internal static class DocBinarySectionTable
                         case SprmSFPgnRestart: restartsPageNumbers = flag; break;
                         case SprmSLBetween: hasSeparator = flag; break;
                         case SprmSFBiDi: isRightToLeft = flag; break;
+                        case SprmSNfcPgn: pageNumberFormat = grpprl[at]; break;
+                        case SprmSGprfIhdt when word6Sprms is not null: headerBits = grpprl[at]; break;
                     }
                     continue;
                 }
@@ -289,8 +313,19 @@ internal static class DocBinarySectionTable
         return new WordDocumentSection(0, WordDocumentPageSetup.TextWidth(page, left, right, placement.WidthGutter), WordDocumentPageSetup.ColumnLeft(left, placement.LeftGutter),
                                        topMargin, WordDocumentPageSetup.VerticalMargin(bottom), PageLength(page), PageLength(pageHeight), columnCount,
                                        columnCount > 1 ? columnSpacing : -1, hasSeparator && columnCount > 1, start, isRightToLeft, hasTitlePage, IsColumnBalanceOff: false,
-                                       headerDistance, footerDistance, restartsPageNumbers ? (int)Math.Min(pageNumberStart, MaximumPageNumberStart) : -1);
+                                       headerDistance, footerDistance, restartsPageNumbers ? (int)Math.Min(pageNumberStart, MaximumPageNumberStart) : -1,
+                                       PageNumberFormatName(pageNumberFormat));
     }
+
+    /// <summary>
+    /// sprmSNfcPgn: an MSONFC ([MS-DOC] 2.6.4: "An 8-bit MSONFC ... that specifies the numbering format used for page numbers";
+    /// [MS-OSHARED] 2.2.1.3) as its ST_NumberFormat name (<see cref="DocBinaryListDefinitions.NumberFormatName"/>, the names Word
+    /// saves for each code); null for decimal, the default. [MS-DOC] note 158: a format that is not a counting number (a bullet,
+    /// none) may fall back - to decimal here. LibreOffice keeps only 0-4 and reads any other code as decimal
+    /// (ww8par6.cxx:982-985, the table at :857-861); Word prints its Hebrew and other formats, so the whole MSONFC is kept.
+    /// </summary>
+    internal static string? PageNumberFormatName(int nfc)
+        => DocBinaryListDefinitions.NumberFormatName((byte)nfc) is var name && name is "decimal" or "bullet" or "none" ? null : name;
 
     /// <summary>A paper side: sprmSXaPage / sprmSYaPage MUST lie in [144, 31680] ([MS-DOC] 2.6.4); another value is not known (-1).</summary>
     private static int PageLength(int twips) => twips is >= 144 and <= 31680 ? twips : -1;
