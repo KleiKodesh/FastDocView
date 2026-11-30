@@ -13,6 +13,7 @@ internal sealed class DocBinaryBlockIndexBuilder
     private readonly List<int> _anchorBlocks = new();
     private readonly List<byte[]> _anchorStates = new();
     private readonly IReadOnlyList<int> _noteReferenceCps, _sectionStartCps;
+    private readonly IReadOnlyList<WordDocumentSection> _sectionLayouts;
     private readonly int _mainTextCharacterCount;
     private readonly long _sourceLength, _sourceLastWriteTicksUtc;
     private readonly IProgress<WordDocumentIndexProgress>? _progress;
@@ -20,11 +21,13 @@ internal sealed class DocBinaryBlockIndexBuilder
 
     public DocBinaryBlockIndexBuilder(DocBinaryPieceTable pieces, DocBinaryParagraphHtmlRenderer renderer, DocBinaryStyleSheet styles,
                                       DocBinaryListDefinitions lists, IReadOnlyList<int> noteReferenceCps, IReadOnlyList<int> sectionStartCps,
+                                      IReadOnlyList<WordDocumentSection> sectionLayouts,
                                       int mainTextCharacterCount, long sourceLength, long sourceLastWriteTicksUtc,
                                       IProgress<WordDocumentIndexProgress>? progress, CancellationToken cancellation)
     {
         _noteReferenceCps = noteReferenceCps;
         _sectionStartCps = sectionStartCps;
+        _sectionLayouts = sectionLayouts;
         _mainTextCharacterCount = mainTextCharacterCount;
         _sourceLength = sourceLength;
         _sourceLastWriteTicksUtc = sourceLastWriteTicksUtc;
@@ -69,14 +72,14 @@ internal sealed class DocBinaryBlockIndexBuilder
     /// <summary>The index of the blocks known so far (at least one: call after <see cref="AdvanceUntilKnown"/>).</summary>
     public DocBinaryBlockIndex CreatePartialIndex()
         => IsEveryBlockKnown ? Complete()
-         : DocBinaryBlockIndex.FromScan(_scanner, _anchorBlocks, _anchorStates, _scanner.AddedBlocksEndCp, _noteReferenceCps, _sectionStartCps,
+         : DocBinaryBlockIndex.FromScan(_scanner, _anchorBlocks, _anchorStates, _scanner.AddedBlocksEndCp, _noteReferenceCps, _sectionStartCps, _sectionLayouts,
                                         _sourceLength, _sourceLastWriteTicksUtc, isComplete: false);
 
     /// <summary>Scans to the end of the text and returns the finished index.</summary>
     public DocBinaryBlockIndex Complete()
     {
         AdvanceUntilKnown(int.MaxValue);
-        return DocBinaryBlockIndex.FromScan(_scanner, _anchorBlocks, _anchorStates, _mainTextCharacterCount, _noteReferenceCps, _sectionStartCps,
+        return DocBinaryBlockIndex.FromScan(_scanner, _anchorBlocks, _anchorStates, _mainTextCharacterCount, _noteReferenceCps, _sectionStartCps, _sectionLayouts,
                                             _sourceLength, _sourceLastWriteTicksUtc, isComplete: true);
     }
 }

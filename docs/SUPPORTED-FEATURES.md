@@ -162,6 +162,22 @@ T4. ODT: style:writing-mode / loext:writing-mode on the cell (tb-rl, bt-lr, tb-r
 14. Letter with 1 inch margins (LibreOffice's Word-import default).
 15. ODT shows the saved text of page fields (page number, page count, references by page) until there are pages.
 
+Paged-view data (read now, for the paged view in progress on branch paged-view; docs/paged-view/PAGINATION-CONTRACT.md).
+The flow view does not use it, except that a page break draws its dashed rule:
+
+| Data | docx | doc | rtf | odt/fodt |
+|---|---|---|---|---|
+| Section page layout: paper width and height, columns (count, spacing, separator), break type, direction, title page, header / footer distances, page number restart (`Sections`, kept in the index) | - | yes (P1) | - | - |
+| Paragraph data-keep-next / data-keep-lines / data-widow-control="0" / data-page-break-before (style chain applied) | - | yes (P2) | - | - |
+| Row data-cant-split / data-header-row | - | yes (P2) | - | - |
+| Page break marker (span.page-break), column break marker (span.column-break) | - | yes (P3) | - | - |
+
+P1. .doc Sepx: sprmSYaPage, sprmSCcolumns, sprmSDxaColumns, sprmSLBetween, sprmSBkc, sprmSFBiDi, sprmSFTitlePage, sprmSDyaHdrTop /
+    Bottom, sprmSFPgnRestart + sprmSPgnStart97 / sprmSPgnStart. Columns of their own widths are laid out evenly (UNSUPPORTED-FEATURES.md).
+P2. sprmPFKeepFollow, sprmPFKeep, sprmPFWidowControl, sprmPFPageBreakBefore; sprmTFCantSplit, sprmTTableHeader. Not on paragraphs
+    inside table rows or text boxes.
+P3. A 0x0C that is not a section mark, a 0x0E; none inside table rows (Word ignores them there).
+
 Headers / footers, columns and page layout are not shown (flow view): see UNSUPPORTED-FEATURES.md.
 
 ## Notes

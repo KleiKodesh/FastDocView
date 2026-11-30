@@ -4567,3 +4567,55 @@ segments, saved page breaks as approximate anchors; footnote fixpoint per page; 
 continuous column sections; no HarfBuzz. Research behind it is in the same folder (LibreOffice
 source citations, Paged.js source/issues, Chromium experiments). Open: approval of a
 whole-document background pass (it departs from "windowed, always"), Q1-Q18.
+
+## Paged view data: .doc (2026-11-30, branch paged-view)
+
+What the .doc reader gives the paginator (docs/paged-view/PAGINATION-CONTRACT.md). The flow view ignores it.
+
+- **Sections** (`DocBinarySectionTable.LayoutOf`, read by the index pass from each Sepx, kept in the index - format 14,
+  `DocBinaryBlockIndex.SectionLayouts`; a reopen reads no Sepx): paper height sprmSYaPage 0xB020 (default 15840, [MS-DOC]
+  2.6.4); columns sprmSCcolumns 0x500B (count - 1, at most 43: LibreOffice ww8par6.cxx:994-999 clamps to 44 columns),
+  sprmSDxaColumns 0x900C (spacing; -1 when absent - Word 97-2002 write it only when not the default, [MS-DOC] note 157),
+  sprmSLBetween 0x3019 (separator); sprmSBkc 0x3009 (SBkcOperand 0 continuous, 1 new column, 2 new page - the default -,
+  3 even, 4 odd); sprmSFBiDi 0x3228, sprmSFTitlePage 0x300A; sprmSDyaHdrTop / Bottom 0xB017 / 0xB018 (default 720,
+  LibreOffice ww8par6.cxx:1198-1199); sprmSFPgnRestart 0x3011 with sprmSPgnStart97 0x501C or the 32-bit sprmSPgnStart
+  0x7044 (start ignored without the restart, default 0 - [MS-DOC]; ww8par6.cxx:1123-1125, ww8par.cxx:4391-4392).
+- **Orientation:** sprmSBOrientation is not needed. A landscape section stores its turned size in xaPage / yaPage;
+  LibreOffice reads them as they are (ww8par6.cxx:1097-1100, 519-522) and the orientation only flags the page
+  (ww8par6.cxx:1094, 517). Checked on apache-poi/53379.doc (landscape sections 15840 x 12240).
+- **Break type:** [MS-DOC] words sprmSBkc as the break that "terminates the section", but the value is how the section
+  starts after the previous one: LibreOffice ww8par6.cxx:963-976 reads each section's bkc as the break before it and
+  ignores the first section's (followed: the first section starts a new page). As LibreOffice (ww8par6.cxx:1127-1133), a
+  first section with an even-page break and no restart numbers its first page 2 (tdf119232_startEvenPage.doc).
+- Sections now merge only when the later one is continuous with the same layout (`WordDocumentSection.HasSameLayout`):
+  samples/dor-hamelaktim-shabbat.doc has 426 sections (319 before, when same-width sections merged).
+- **Pagination attributes** (`DocBinaryParagraphPagination`): sprmPFKeepFollow 0x2406 → data-keep-next, sprmPFKeep 0x2405
+  → data-keep-lines, sprmPFWidowControl 0x2431 = 0 → data-widow-control="0", sprmPFPageBreakBefore 0x2407 →
+  data-page-break-before. Bit 0 of the Bool8, as LibreOffice (ww8par6.cxx:5415-5433, 5482-5505). Resolved in
+  ResolveParagraph's order: STSH base chain (cached per style), the list level's grpprlPapx, the PAPX, a fast-saved
+  Prm. Widow control is on by default ([MS-DOC] 2.6.2; LibreOffice gives a base style without the sprm widows / orphans 2,
+  ww8par2.cxx:3760-3764 via PostStyle :3868-3872). Read only when a block is rendered (the index pass does not pay for it);
+  not on paragraphs in table rows or text boxes ([MS-DOC] note 148: Word ignores keep in a table).
+- **Rows:** sprmTFCantSplit 0x3466 → data-cant-split on the row's `<tr>`; sprmTFCantSplit90 0x3403 is ignored by Word
+  2002+ ([MS-DOC] 2.6.3 notes 150-153) and by LibreOffice (ww8par2.cxx:1620-1636 maps only 0x3466), except in a Word 6/95
+  file, where it is the translated Word 6 sprmTFCantSplit (185) and the only one (LibreOffice ignores that one too).
+  sprmTTableHeader 0x3404 → data-header-row; [MS-DOC] counts it only in a table's leading run of header rows, which the
+  paginator applies (it sees consecutive rows).
+- **Breaks:** a 0x0C is a section mark when a PlcfSed CP follows it (each section's start or the last one's end:
+  `DocBinarySectionTable.ReadBoundaryCps`), as LibreOffice tells them apart (ww8par.cxx:4094-4108); any other 0x0C in the
+  body renders `<span class="page-break"></span>` at its place. A 0x0C always ends its block (DocBinaryBlockScanner), so
+  the marker is the block's last child and the text after the break starts the next block. 0x0E renders
+  `<span class="column-break"></span>` (a column break in a one-column section is a page break - ww8par.cxx:3522-3525 -
+  which the paginator decides). Neither in table rows (Word ignores both there: ww8par.cxx:3442-3444 #i1909, :3526) nor in
+  text boxes or notes. For the paginator: the block ending at a 0x0C is the first part of a paragraph split at the break,
+  so its bottom margin should not be laid out at the new page's top.
+- **Saved page breaks:** .doc keeps none Word reads. FibRgFcLcb97 fcPgdMotherOldOld / fcBkdMotherOldOld (and the
+  footnote / endnote ones) are deprecated page layout / text-flow break caches: written only by Word 97, ignored by Word
+  2000 and later ([MS-DOC] 2.5.6 notes 29-38); fcPlcfPgdFtn is undefined. LibreOffice does not read them. No anchors.
+- Not read: columns of their own widths (sprmSFEvenlySpaced 0, sprmSDxaColWidth / sprmSDxaColSpacing: laid out evenly),
+  a column-balance setting (`IsColumnBalanceOff` stays false).
+- Check: `FastDocView.Tests -- --paged-doc [folder]` (the folder: a dump of each .doc's sections and attribute counts, how
+  the fixtures were found in test-data). Cold index of samples/dor-hamelaktim-shabbat.doc (40 MB, 106,442 blocks), runs
+  1 / 2 / 3 of a process, base vs this change alternated on a shared machine: base 1725-2127 / 753-972 / 649-705 ms, now
+  1385-2033 / 895-1193 / 616-935 ms - no change beyond the noise (the Sepx reads moved from the first `Sections` call into
+  the index pass). `--corpus` over the 597 .doc files of test-data: 0 raw exceptions.
