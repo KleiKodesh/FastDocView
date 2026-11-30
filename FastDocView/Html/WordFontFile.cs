@@ -110,6 +110,10 @@ internal static class WordFontFile
     private static Dictionary<string, (string Path, int Face)?[]> Scan()
     {
         var files = new Dictionary<string, (string Path, int Face)?[]>(StringComparer.OrdinalIgnoreCase);
+        // typographic family names (ID 16) only for names no face has as its family / full name (IDs 1 / 4): Windows resolves
+        // a family by ID 1, and a typographic family groups other families' faces - Yu Gothic Light's ID 16 is "游ゴシック"
+        // (Regular's ID 1), and YuGothL.ttc, listed before YuGothR.ttc, took the regular slot (CI: SmartArt sizes 2500 vs 2800)
+        var typographic = new Dictionary<string, (string Path, int Face)?[]>(StringComparer.OrdinalIgnoreCase);
         foreach (string folder in Folders())
         {
             if (!Directory.Exists(folder)) continue;
@@ -126,9 +130,15 @@ internal static class WordFontFile
                         var tables = Tables(stream, faces[face]);
                         if (!tables.TryGetValue("name", out var name)) continue;
                         int style = StyleOf(stream, tables);
-                        foreach (string fontName in Names(Read(stream, name)))
+                        byte[] nameTable = Read(stream, name);
+                        foreach (string fontName in Names(nameTable, typographicFamily: false))
                         {
                             if (!files.TryGetValue(fontName, out var styles)) files[fontName] = styles = new (string, int)?[4];
+                            styles[style] ??= (path, face);
+                        }
+                        foreach (string fontName in Names(nameTable, typographicFamily: true))
+                        {
+                            if (!typographic.TryGetValue(fontName, out var styles)) typographic[fontName] = styles = new (string, int)?[4];
                             styles[style] ??= (path, face);
                         }
                     }
@@ -136,6 +146,8 @@ internal static class WordFontFile
                 catch (Exception exception) when (IsUnreadable(exception)) { }
             }
         }
+        foreach (var pair in typographic)
+            if (!files.ContainsKey(pair.Key)) files[pair.Key] = pair.Value;
         return files;
     }
 
@@ -172,7 +184,10 @@ internal static class WordFontFile
     }
 
     /// <summary>The family, typographic family and full names (IDs 1 / 16 / 4) in every language, Windows Unicode records.</summary>
-    public static List<string> Names(byte[] name)
+    public static List<string> Names(byte[] name) => Names(name, null);
+
+    /// <summary>The names of one kind: <paramref name="typographicFamily"/> true = ID 16 only, false = IDs 1 / 4; null = all three.</summary>
+    public static List<string> Names(byte[] name, bool? typographicFamily)
     {
         var names = new List<string>();
         int count = U16(name, 2), strings = U16(name, 4);
@@ -180,7 +195,7 @@ internal static class WordFontFile
         {
             int at = 6 + i * 12;
             int platform = U16(name, at), encoding = U16(name, at + 2), id = U16(name, at + 6), length = U16(name, at + 8), offset = U16(name, at + 10);
-            if (id is not (1 or 4 or 16) || platform != 3 || encoding is not (0 or 1) || strings + offset + length > name.Length) continue;
+            if (id is not (1 or 4 or 16) || (typographicFamily == true && id != 16) || (typographicFamily == false && id == 16) || platform != 3 || encoding is not (0 or 1) || strings + offset + length > name.Length) continue;
             names.Add(Encoding.BigEndianUnicode.GetString(name, strings + offset, length));
         }
         return names;
