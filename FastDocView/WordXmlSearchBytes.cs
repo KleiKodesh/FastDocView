@@ -12,6 +12,8 @@ internal enum WordSearchBlocksResult
     Stopped,
     /// <summary>A block the reference reader would stop inside, or a layout that is not the index's; the stopped-at value is the failing block.</summary>
     Failed,
+    /// <summary>The no-index window read (<see cref="Docx.DocxSearchTextScanner.FeedBodyWindow"/>): the window ended inside a block; the stopped-at value is that block's start.</summary>
+    NeedsMore,
 }
 
 /// <summary>What a search batch does with one piece the byte scanner read.</summary>

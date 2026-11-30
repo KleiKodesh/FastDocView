@@ -1,0 +1,37 @@
+name: Quick first hit (no index) - equality and speed
+# The no-index first hit of a folder search (WordDocumentQuickSearch.FirstHit) against today's path (open + Search +
+# SearchNotes), in ONE run on one runner, over every .docx-family file of the corpus plus the samples:
+#   1. --quick-search: same hit / no hit and same block / note index for 10 queries x match case; the hit's text holds the query;
+#   2. --quick-search-time: total ms, both paths alternated, sequential and 2 x cores parallel files; per query for the largest file.
+on:
+  workflow_dispatch:
+    inputs:
+      corpus:
+        description: Folder of files (relative to the repo)
+        default: test-data
+
+jobs:
+  bench:
+    runs-on: windows-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        shell: bash
+        run: dotnet build FastDocView.Tests -c Release -f net10.0 -nologo -v q
+      - name: Equality - quick vs open + Search + SearchNotes
+        shell: bash
+        run: |
+          cd "$GITHUB_WORKSPACE/FastDocView.Tests/bin/Release/net10.0"
+          ./FastDocView.Tests.exe --quick-search "$GITHUB_WORKSPACE/${{ inputs.corpus }}" "$GITHUB_WORKSPACE/samples"
+      - name: Speed - quick vs today's path, alternated
+        if: always()
+        shell: bash
+        run: |
+          cd "$GITHUB_WORKSPACE/FastDocView.Tests/bin/Release/net10.0"
+          ./FastDocView.Tests.exe --quick-search-time "$GITHUB_WORKSPACE/${{ inputs.corpus }}" "$GITHUB_WORKSPACE/samples"

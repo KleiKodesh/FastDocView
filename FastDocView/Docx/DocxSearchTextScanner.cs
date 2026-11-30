@@ -83,6 +83,31 @@ internal sealed class DocxSearchTextScanner
     public WordSearchBlocksResult FeedBlocks(ReadOnlySpan<byte> xml, int firstBlock, int stopBlock, WordDocumentSearchMatcher matcher, Action<int> blockEnded, out long stoppedAt)
         => Scan(xml, matcher, firstBlock, stopBlock, blockEnded, out stoppedAt);
 
+    /// <summary>
+    /// The no-index read (<see cref="WordDocumentQuickSearch"/>): <paramref name="xml"/> is a window of the body's bytes
+    /// that starts at block <paramref name="firstBlock"/>'s start and may end anywhere (more follows). Every block the
+    /// scan finishes is reported (the last, unfinished one is not); <see cref="WordSearchBlocksResult.NeedsMore"/>:
+    /// <paramref name="stoppedAt"/> = where the unfinished block starts (0: none finished - the window must grow; also a
+    /// block the reference reader would stop inside, which never completes and is caught when the part ends).
+    /// <see cref="WordSearchBlocksResult.Done"/>: the body's close tag, at <paramref name="stoppedAt"/>.
+    /// <see cref="WordSearchBlocksResult.Stopped"/>: <see cref="StopRequested"/> was set in the callback; <paramref name="stoppedAt"/> = the next block's start.
+    /// Fields are not followed here (<see cref="Fields"/> must be null): <see cref="SawFieldMarkup"/> tells the caller.
+    /// </summary>
+    public WordSearchBlocksResult FeedBodyWindow(ReadOnlySpan<byte> xml, int firstBlock, WordDocumentSearchMatcher matcher, Action<int> blockEnded, out long stoppedAt)
+    {
+        _streaming = true;
+        try { return Scan(xml, matcher, firstBlock, int.MaxValue, blockEnded, out stoppedAt); }
+        finally { _streaming = false; }
+    }
+
+    private bool _streaming;
+
+    /// <summary><see cref="FeedBodyWindow"/>: set inside the block-ended callback to stop at the next block's start.</summary>
+    public bool StopRequested { get; set; }
+
+    /// <summary>A w:fldChar / w:fldSimple / w:instrText was met outside skipped markup since the caller last cleared it.</summary>
+    public bool SawFieldMarkup { get; set; }
+
 #if NET
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]   // optimised from the first call: a search runs in short bursts
 #endif
@@ -177,6 +202,16 @@ internal sealed class DocxSearchTextScanner
                 if (close < 0) return Fail(block, out stoppedAt);
                 position = nameStart + close + 1;
                 depth--;
+                if (depth < 0 && _streaming)
+                {
+                    // the body's close tag ends the window's last block
+                    int closedEnd = nameStart + close;
+                    while (closedEnd > nameStart && IsSpace(xml[closedEnd - 1])) closedEnd--;
+                    if (!PrefixOf(xml.Slice(nameStart, closedEnd - nameStart), out ReadOnlySpan<byte> closed).SequenceEqual("w"u8) || !Is(closed, "body")) { stoppedAt = 0; return WordSearchBlocksResult.Failed; }
+                    if (blockStarted) blockEnded!(block);
+                    stoppedAt = nameStart - 2;
+                    return WordSearchBlocksResult.Done;
+                }
                 if (depth < 0) return Fail(segmented ? firstBlock : block, out stoppedAt);     // an element closed that the range did not open: not the index's layout (no block of the piece can be trusted)
                 if (fields is not null && skipDepth < 0)
                 {
@@ -229,6 +264,7 @@ internal sealed class DocxSearchTextScanner
                 {
                     blockEnded!(block);
                     block++;
+                    if (StopRequested) { stoppedAt = position; return WordSearchBlocksResult.Stopped; }
                     if (block == stopBlock) { stoppedAt = position; return WordSearchBlocksResult.Stopped; }
                 }
                 blockStarted = true;
@@ -258,6 +294,13 @@ internal sealed class DocxSearchTextScanner
                 if (attributes.IndexOf("xmlns"u8) >= 0 && !_namespaces.ReadDeclarations(attributes, elementDepth)) return Fail(block, out stoppedAt);
             }
             position = cursor + 1;
+            if (_streaming)
+            {
+                // any field markup, skipped or not: the index records field characters in skipped markup too, and the search restores them
+                ReadOnlySpan<byte> fieldPrefix = PrefixOf(xml.Slice(elementNameStart, elementNameEnd - elementNameStart), out ReadOnlySpan<byte> fieldLocal);
+                if ((fieldLocal.Length == 7 && Is(fieldLocal, "fldChar") || fieldLocal.Length == 9 && (Is(fieldLocal, "instrText") || Is(fieldLocal, "fldSimple"))) && Resolve(fieldPrefix) == NamespaceKind.Wordprocessing)
+                    SawFieldMarkup = true;
+            }
             if (skipDepth < 0)
             {
                 ReadOnlySpan<byte> elementPrefix = PrefixOf(xml.Slice(elementNameStart, elementNameEnd - elementNameStart), out ReadOnlySpan<byte> local);
@@ -368,6 +411,7 @@ internal sealed class DocxSearchTextScanner
                 depth++;
             }
         }
+        if (_streaming) return Fail(block, out stoppedAt);       // the window ended inside a block: it is read again with more bytes
         if (segmented)
         {
             if (blockStarted) { blockEnded!(block); block++; }
@@ -476,5 +520,10 @@ internal sealed class DocxSearchTextScanner
         else if (type == "end") fields.End(matcher);
     }
 
-    private static WordSearchBlocksResult Fail(int block, out long stoppedAt) { stoppedAt = block; return WordSearchBlocksResult.Failed; }
+    private WordSearchBlocksResult Fail(int block, out long stoppedAt)
+    {
+        if (_streaming) { stoppedAt = CurrentBlockStart; return WordSearchBlocksResult.NeedsMore; }
+        stoppedAt = block;
+        return WordSearchBlocksResult.Failed;
+    }
 }
