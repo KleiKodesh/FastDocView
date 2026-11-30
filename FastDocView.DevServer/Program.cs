@@ -8,6 +8,7 @@
 //        on demand (each request scans as far as it needs), so the reader corrects its count from every response.
 //        Headings / weights / note-references return what is known so far.
 //   GET  /api/documents/{id}/page-sections    every section's page setup (the paged view)
+//   GET  /api/documents/{id}/header-footer?story=n   one header / footer story's HTML
 //   GET  /api/documents/{id}/page-anchors     saved page breaks [{ blockIndex, isAtBlockStart, pageIndex }] (.docx / .odt)
 //   GET  /api/documents/{id}/notes?first&count     notes [first, first+count) in body order [{ kind, number, label, html }]
 //   DELETE /api/documents/{id}                closes
@@ -134,7 +135,14 @@ app.MapGet("/api/documents/{id}/sections", (string id) => UseDocument(id, docume
 app.MapGet("/api/documents/{id}/page-sections", (string id) => UseDocument(id, document =>
     Results.Ok(document.Sections.Select(s => new PageSectionBody(s.FirstBlockIndex, s.TextWidthTwips, s.ColumnLeftTwips, s.TopMarginTwips, s.BottomMarginTwips,
         s.PageWidthTwips, s.PageHeightTwips, s.ColumnCount, s.ColumnSpacingTwips, s.HasColumnSeparator, s.Start.ToString(), s.IsRightToLeft, s.HasTitlePage,
-        s.IsColumnBalanceOff, s.HeaderDistanceTwips, s.FooterDistanceTwips, s.PageNumberStart)).ToList())));
+        s.IsColumnBalanceOff, s.HeaderDistanceTwips, s.FooterDistanceTwips, s.PageNumberStart, s.PageNumberFormat,
+        new HeaderFooterIdsBody(s.Headers.HeaderDefault, s.Headers.HeaderFirst, s.Headers.HeaderEven, s.Headers.FooterDefault, s.Headers.FooterFirst, s.Headers.FooterEven),
+        (document as IWordDocumentWithHeadersFooters)?.HasEvenAndOddHeaders ?? false)).ToList())));
+
+// One header / footer story (ids from page-sections), rendered on its own.
+app.MapGet("/api/documents/{id}/header-footer", (string id, int story) => UseDocument(id, document =>
+    document is IWordDocumentWithHeadersFooters headers && headers.RenderHeaderFooter(story) is { } html
+        ? Results.Ok(new HeaderFooterBody(html.Id, html.Html)) : Results.NotFound()));
 
 // The page breaks the producer saved (.docx lastRenderedPageBreak, .odt soft-page-break): the paged view's far-jump hints. Empty for other formats.
 app.MapGet("/api/documents/{id}/page-anchors", (string id) => UseDocument(id, document =>
@@ -239,7 +247,10 @@ record SectionBody(int FirstBlockIndex, int TextWidthTwips, int TopMarginTwips, 
 record BookmarkBody(int? BlockIndex);
 record PageSectionBody(int FirstBlockIndex, int TextWidthTwips, int ColumnLeftTwips, int TopMarginTwips, int BottomMarginTwips, int PageWidthTwips, int PageHeightTwips,
                        int ColumnCount, int ColumnSpacingTwips, bool HasColumnSeparator, string Start, bool IsRightToLeft, bool HasTitlePage, bool IsColumnBalanceOff,
-                       int HeaderDistanceTwips, int FooterDistanceTwips, int PageNumberStart);
+                       int HeaderDistanceTwips, int FooterDistanceTwips, int PageNumberStart, string? PageNumberFormat, HeaderFooterIdsBody Headers,
+                       bool HasEvenAndOddHeaders);
+record HeaderFooterIdsBody(int HeaderDefault, int HeaderFirst, int HeaderEven, int FooterDefault, int FooterFirst, int FooterEven);
+record HeaderFooterBody(int Id, string Html);
 record PageAnchorBody(int BlockIndex, bool IsAtBlockStart, int PageIndex);
 record SearchBody(int[] HitBlocks, int[] HitCounts, int NextBlock, bool ReachedEnd, int[]? ProvisionalBlocks = null);
 record DocumentSummary(string Id, string FileName, string Path, int BlockCount, bool IsRightToLeft, string Stylesheet,
@@ -264,4 +275,5 @@ record MemoryBody(long ManagedHeapMegabytes, long WorkingSetMegabytes, int OpenD
 [JsonSerializable(typeof(MemoryBody))]
 [JsonSerializable(typeof(List<PageSectionBody>))]
 [JsonSerializable(typeof(List<PageAnchorBody>))]
+[JsonSerializable(typeof(HeaderFooterBody))]
 partial class DevServerJsonContext : JsonSerializerContext { }

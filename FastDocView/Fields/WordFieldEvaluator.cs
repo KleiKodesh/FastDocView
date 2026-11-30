@@ -103,8 +103,25 @@ public static class WordFieldEvaluator
     /// The page placeholder: "#" in a dotted frame, not searched, titled with the field; a PAGEREF \h still links to its
     /// bookmark (the caller wraps it).
     /// </summary>
+    /// <remarks>
+    /// The paged view fills it (docs/paged-view/PAGINATION-CONTRACT.md §3): data-field is the field's name; data-bookmark the
+    /// bookmark a PAGEREF names (its first argument, ECMA-376 17.16.5.40); data-format the \* general format switch's argument
+    /// (17.16.4.3: Arabic, roman, ROMAN, alphabetic, ALPHABETIC, Hebrew1 ...); data-relative a PAGEREF \p ("above" / "below").
+    /// </remarks>
     public static string PlaceholderHtml(WordFieldInstruction instruction)
-        => "<span class=\"field-page-placeholder\" title=\"" + WordHtmlText.Encode(instruction.Name) + "\">#</span>";
+    {
+        var html = new StringBuilder("<span class=\"field-page-placeholder\" title=\"").Append(WordHtmlText.Encode(instruction.Name))
+            .Append("\" data-field=\"").Append(WordHtmlText.Encode(instruction.Name)).Append('"');
+        if (instruction.Name == "PAGEREF" && instruction.Arguments.Count > 0) html.Append(" data-bookmark=\"").Append(WordHtmlText.Encode(instruction.Arguments[0])).Append('"');
+        if (instruction.SwitchArgument("\\*") is { Length: > 0 } format && !format.Equals("MERGEFORMAT", StringComparison.OrdinalIgnoreCase))
+            html.Append(" data-format=\"").Append(WordHtmlText.Encode(format)).Append('"');
+        if (instruction.Name == "PAGEREF" && instruction.Has("\\p")) html.Append(" data-relative=\"\"");
+        return html.Append(">#</span>").ToString();
+    }
+
+    /// <summary>A page placeholder whose page is the page of block <paramref name="block"/> (TOC, index and TOA lines).</summary>
+    public static string BlockPagePlaceholderHtml(string fieldName, int block)
+        => "<span class=\"field-page-placeholder\" title=\"" + fieldName + "\" data-field=\"" + fieldName + "\" data-block=\"" + block.ToString(CultureInfo.InvariantCulture) + "\">#</span>";
 
     /// <summary>
     /// The result of a field Word saved without one: text or HTML, or <see cref="WordFieldOutput.None"/> when it cannot be
@@ -392,7 +409,7 @@ public static class WordFieldEvaluator
             html.Append(WordHtmlText.Encode(heading.Text));
             if (links) html.Append("</a>");
             if (noNumbers is not { } skip || heading.Level < skip.from || heading.Level > skip.to)
-                html.Append("<span class=\"toc-leader\"> </span><span class=\"field-page-placeholder\" title=\"PAGEREF\">#</span>");
+                html.Append("<span class=\"toc-leader\"> </span>").Append(BlockPagePlaceholderHtml("PAGEREF", heading.BlockIndex));
             html.Append("</span>");
             text.Append(heading.Text).Append('\n');
         }
@@ -412,8 +429,8 @@ public static class WordFieldEvaluator
         if (context.IndexEntries?.Invoke() is not { Count: > 0 } entries) return WordFieldOutput.None;
         string separator = instruction.SwitchArgument("\\e") is { Length: > 0 } e ? e : ", ";
         string? type = instruction.SwitchArgument("\\f");
-        var lines = new SortedDictionary<string, (string[] levels, string? crossReference, int count)>(StringComparer.OrdinalIgnoreCase);
-        foreach ((_, string code) in entries)
+        var lines = new SortedDictionary<string, (string[] levels, string? crossReference, List<int> blocks)>(StringComparer.OrdinalIgnoreCase);
+        foreach ((int entryBlock, string code) in entries)
         {
             WordFieldInstruction entry = WordFieldInstruction.Parse(code);
             if (entry.Name != "XE" || entry.Arguments.Count == 0) continue;
@@ -424,19 +441,20 @@ public static class WordFieldEvaluator
             {
                 string key = string.Join("\u0001", levels.Take(depth));
                 lines.TryGetValue(key, out var line);
-                lines[key] = (levels.Take(depth).ToArray(), depth == levels.Length ? entry.SwitchArgument("\\t") ?? line.crossReference : line.crossReference,
-                              line.count + (depth == levels.Length ? 1 : 0));
+                var blocks = line.blocks ?? new List<int>();
+                if (depth == levels.Length) blocks.Add(entryBlock);
+                lines[key] = (levels.Take(depth).ToArray(), depth == levels.Length ? entry.SwitchArgument("\\t") ?? line.crossReference : line.crossReference, blocks);
             }
         }
         if (lines.Count == 0) return WordFieldOutput.None;
         var html = new StringBuilder("<span class=\"field-index\" style=\"display:block\">");
         var text = new StringBuilder();
-        foreach ((string[] levels, string? crossReference, int count) in lines.Values)
+        foreach ((string[] levels, string? crossReference, List<int> blocks) in lines.Values)
         {
             html.Append("<span class=\"index-line\" style=\"display:block;padding-inline-start:").Append((levels.Length - 1) * 1.5).Append("em\">")
                 .Append(WordHtmlText.Encode(levels[levels.Length - 1]));
             if (crossReference is not null) html.Append(WordHtmlText.Encode(separator + crossReference));
-            else for (int i = 0; i < count; i++) html.Append(WordHtmlText.Encode(i == 0 ? separator : ", ")).Append("<span class=\"field-page-placeholder\" title=\"PAGE\">#</span>");
+            else for (int i = 0; i < blocks.Count; i++) html.Append(WordHtmlText.Encode(i == 0 ? separator : ", ")).Append(BlockPagePlaceholderHtml("PAGE", blocks[i]));
             html.Append("</span>");
             text.Append(levels[levels.Length - 1]).Append(crossReference is null ? "" : separator + crossReference).Append('\n');
         }
@@ -452,20 +470,20 @@ public static class WordFieldEvaluator
         context.ReadsCompleteIndex();      // built from the entries known now
         if (context.IndexEntries?.Invoke() is not { Count: > 0 } entries) return WordFieldOutput.None;
         string? category = instruction.SwitchArgument("\\c");
-        var citations = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach ((_, string code) in entries)
+        var citations = new SortedDictionary<string, int>(StringComparer.OrdinalIgnoreCase);     // citation -> its first TA's block
+        foreach ((int entryBlock, string code) in entries)
         {
             WordFieldInstruction entry = WordFieldInstruction.Parse(code);
             if (entry.Name != "TA" || entry.SwitchArgument("\\l") is not { Length: > 0 } citation) continue;
             if (category is { Length: > 0 } && entry.SwitchArgument("\\c") != category) continue;
-            citations.Add(citation);
+            if (!citations.ContainsKey(citation)) citations[citation] = entryBlock;
         }
         if (citations.Count == 0) return WordFieldOutput.None;
         var html = new StringBuilder("<span class=\"field-toa\" style=\"display:block\">");
-        foreach (string citation in citations)
+        foreach ((string citation, int block) in citations)
             html.Append("<span class=\"toa-line\" style=\"display:block\">").Append(WordHtmlText.Encode(citation))
-                .Append("<span class=\"toc-leader\"> </span><span class=\"field-page-placeholder\" title=\"PAGE\">#</span></span>");
-        return new(string.Join("\n", citations), html.Append("</span>").ToString(), true);
+                .Append("<span class=\"toc-leader\"> </span>").Append(BlockPagePlaceholderHtml("PAGE", block)).Append("</span>");
+        return new(string.Join("\n", citations.Keys), html.Append("</span>").ToString(), true);
     }
 
     /// <summary>

@@ -23,11 +23,15 @@ namespace FastDocView;
 /// <param name="HeaderDistanceTwips">Paper top to the header (twips); -1 = not known.</param>
 /// <param name="FooterDistanceTwips">Paper bottom to the footer (twips); -1 = not known.</param>
 /// <param name="PageNumberStart">The page number the section restarts at; -1 = continues from the previous section.</param>
+/// <param name="PageNumberFormat">The section's page number format (ECMA-376 ST_NumberFormat name: "decimal", "upperRoman", "lowerRoman",
+/// "upperLetter", "lowerLetter", "hebrew1", "hebrew2", ...); null = decimal.</param>
+/// <param name="Headers">The section's header and footer stories (<see cref="IWordDocumentWithHeadersFooters"/>), linked-to-previous resolved.</param>
 public readonly record struct WordDocumentSection(int FirstBlockIndex, int TextWidthTwips, int ColumnLeftTwips = -1, int TopMarginTwips = -1, int BottomMarginTwips = -1,
                                                   int PageWidthTwips = -1, int PageHeightTwips = -1, int ColumnCount = 1, int ColumnSpacingTwips = -1,
                                                   bool HasColumnSeparator = false, WordDocumentSectionStart Start = WordDocumentSectionStart.Unknown,
                                                   bool IsRightToLeft = false, bool HasTitlePage = false, bool IsColumnBalanceOff = false,
-                                                  int HeaderDistanceTwips = -1, int FooterDistanceTwips = -1, int PageNumberStart = -1)
+                                                  int HeaderDistanceTwips = -1, int FooterDistanceTwips = -1, int PageNumberStart = -1,
+                                                  string? PageNumberFormat = null, WordDocumentHeaderFooterSet Headers = default)
 {
     /// <summary>
     /// Same page layout (everything but where the section starts) - adjacent sections like this merge, unless the later one
@@ -39,10 +43,41 @@ public readonly record struct WordDocumentSection(int FirstBlockIndex, int TextW
            && ColumnSpacingTwips == other.ColumnSpacingTwips && HasColumnSeparator == other.HasColumnSeparator && IsRightToLeft == other.IsRightToLeft
            && HasTitlePage == other.HasTitlePage && IsColumnBalanceOff == other.IsColumnBalanceOff
            && HeaderDistanceTwips == other.HeaderDistanceTwips && FooterDistanceTwips == other.FooterDistanceTwips
+           && PageNumberFormat == other.PageNumberFormat && Headers == other.Headers
            && other.Start is WordDocumentSectionStart.Continuous or WordDocumentSectionStart.Unknown && other.PageNumberStart < 0;
 
     /// <summary>The same section starting at another block.</summary>
     public WordDocumentSection At(int firstBlockIndex) => this with { FirstBlockIndex = firstBlockIndex };
+}
+
+/// <summary>
+/// A section's header and footer stories as ids for <see cref="IWordDocumentWithHeadersFooters.RenderHeaderFooter"/>; 0 = none.
+/// Word's choice per page (ECMA-376 17.10.5 headerReference, 17.10.6 titlePg, 17.15.1.35 evenAndOddHeaders): the first page of the
+/// section uses First when the section has a title page; with even-and-odd headers on, even pages use Even; every other page
+/// Default. A reference a section leaves out is the previous section's (linked to previous), resolved at index time, so every
+/// id here is final. An id is stable for the life of the open document.
+/// </summary>
+public readonly record struct WordDocumentHeaderFooterSet(int HeaderDefault, int HeaderFirst, int HeaderEven, int FooterDefault, int FooterFirst, int FooterEven)
+{
+    public bool IsEmpty => HeaderDefault == 0 && HeaderFirst == 0 && HeaderEven == 0 && FooterDefault == 0 && FooterFirst == 0 && FooterEven == 0;
+}
+
+/// <summary>A header or footer story rendered for the paged view: its paragraphs and tables in order, page fields as placeholders.</summary>
+/// <param name="Html">Block HTML like a body block's (the host wraps it in .word-document); PAGE / NUMPAGES / SECTIONPAGES as
+/// field-page-placeholder spans the paged view fills per page; floating pictures / shapes as in the body.</param>
+public sealed record WordDocumentHeaderFooterHtml(int Id, string Html);
+
+/// <summary>
+/// A document whose header and footer stories can be rendered (the paged view). Ids come from
+/// <see cref="WordDocumentSection.Headers"/>. A story is small and read on its own when asked for - never the body.
+/// </summary>
+public interface IWordDocumentWithHeadersFooters
+{
+    /// <summary>Even pages use their own header / footer (.docx settings w:evenAndOddHeaders, .doc Dop fFacingPages, RTF \facingp, ODF style:header-left).</summary>
+    bool HasEvenAndOddHeaders { get; }
+
+    /// <summary>Header / footer story <paramref name="id"/> (> 0) rendered; null for an unknown id.</summary>
+    WordDocumentHeaderFooterHtml? RenderHeaderFooter(int id);
 }
 
 /// <summary>

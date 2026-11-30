@@ -50,3 +50,31 @@ Inline markers inside a block:
 
 The flow view's stylesheet already draws `.page-break` as a dashed rule. `.column-break` draws
 nothing in the flow view.
+
+## 4. Headers and footers (`IWordDocumentWithHeadersFooters`, all four formats)
+
+- `WordDocumentSection.Headers` gives six story ids per section: header and footer, each for default, first and even
+  pages. 0 means none. Linked-to-previous is resolved at index time (LibreOffice copies a linked header from the
+  previous section: dmapper PropertyMap.cxx:1050-1147), so every id is final. Sections with different stories do not
+  merge.
+- `HasEvenAndOddHeaders` is a document setting: .docx `w:evenAndOddHeaders`, .doc Dop fFacingPages, RTF `\facingp`, ODF
+  `style:header-left`.
+- `RenderHeaderFooter(id)` renders a story: its paragraphs and tables as block HTML. Page fields are placeholders that
+  the paged view fills per page. A story is small and is read on its own when asked for.
+- Choosing the story for a page (ECMA-376 17.10.5, 17.10.6, 17.15.1.35): the section's first page uses First if the
+  section has a title page. With even-and-odd headers on, even pages use Even. Every other page uses Default.
+- `WordDocumentSection.PageNumberFormat` holds the section's number format, as an ST_NumberFormat name (`decimal`,
+  `upperRoman`, `lowerRoman`, `upperLetter`, `lowerLetter`, `hebrew1`, `hebrew2`, …). null means decimal.
+
+## 5. Page fields
+
+`<span class="field-page-placeholder" data-field="PAGE|NUMPAGES|SECTION|SECTIONPAGES|PAGEREF" …>#</span>` may also carry:
+
+| Attribute | Meaning |
+|---|---|
+| `data-bookmark` | the bookmark of a PAGEREF (`FindBookmark` gives its block) |
+| `data-block` | the target block of a TOC, index or TOA line: the page that holds it |
+| `data-format` | the `\*` format switch (`roman`, `ROMAN`, `alphabetic`, `Hebrew1`, …; ECMA-376 17.16.4.3) |
+| `data-relative` | PAGEREF `\p`: "above" or "below" instead of a number |
+
+The paged view fills them from its page index: an estimated number (shown with ≈) where pages before it are not measured.
