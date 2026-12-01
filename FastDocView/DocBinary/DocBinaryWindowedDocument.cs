@@ -8,7 +8,7 @@ namespace FastDocView.DocBinary;
 /// small files and saved as a sidecar for big ones (policy). Everything else — PAPX, CHPX, styles,
 /// fonts, note bodies — is looked up on demand. <see cref="OpenFromStream"/> is the host-agnostic (WASM) entry.
 /// </summary>
-public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithHeadersFooters
+public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithHeadersFooters, IWordDocumentWithNoteNumbering
 {
     private readonly CompoundFileReader? _compoundFile;       // null for a Word 1.x / 2.0 file (no compound file)
     private readonly Stream? _word2File;
@@ -167,6 +167,13 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
     public WordDocumentBlockKind BlockKindOf(int blockIndex) => WithTable(() => _table.BlockKindOf(blockIndex));
     /// <summary>The block's main-text CP range.</summary>
     public (int startCp, int endCp) BlockRange(int blockIndex) => WithTable(() => (_table.BlockStartCp(blockIndex), _table.BlockEndCp(blockIndex)));
+
+    /// <inheritdoc/>
+    public WordDocumentNoteNumberRule FootnoteRuleAt(int blockIndex)
+        // a section the index has not reached yet (FirstBlockIndex = the known block count): the defaults until it is; the
+        // host asks again when the index grows
+        => WithTable(() => blockIndex >= _table.BlockCount ? WordDocumentNoteNumberRule.FootnoteDefault
+                                                           : _notes.Numbering.SectionOf(WordDocumentNoteKind.Footnote, _table.BlockStartCp(blockIndex)).rule);
 
     /// <summary>A table lookup that may rescan a span (reads the file): under the read lock, the file released afterwards like a window.</summary>
     private T WithTable<T>(Func<T> lookup)

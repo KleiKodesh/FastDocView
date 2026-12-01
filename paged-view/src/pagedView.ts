@@ -985,6 +985,7 @@ export class PagedView {
       for (let i = first; i < end; i++) items.push({ index: i, html: isThumbnail ? this.cache.peek(i)?.html ?? '' : this.markedHtml(i) })
       buildFlow(body, items, this.layout.sections, page.start)
       if (page.notes.length > 0) element.appendChild(this.notesArea(page.notes, geometry, page.bodyHeight))
+      this.numberFootnotesByPage(element, body, entry)
       this.addHeaderFooter(element, entry)
       this.decorate(element)
       this.fillFields(element, entry)
@@ -1183,6 +1184,62 @@ export class PagedView {
       } else area.appendChild(element)
     }
     return area
+  }
+
+  /**
+   * Footnotes numbered again on every page (the section's pageFootnotes): the footnote references on this page and their
+   * note bodies get the page's own numbers from the section's start, in reference order - the notes shown here whose
+   * reference is here, then the ones pushed whole to the next page. A note continued from an earlier page keeps the number
+   * of the page holding its reference. Custom marks take no number (Word does not count them). The library drew
+   * per-section numbers; only the paged view knows the pages.
+   */
+  private numberFootnotesByPage(element: HTMLElement, body: HTMLElement, entry: StripEntry): void {
+    const rule = this.layout.sections[entry.section]?.pageFootnotes
+    if (!rule) return
+    const run = entry.run!, pageIndex = entry.pageIndex!
+    const key = (note: { block: number; ordinal: number }) => `${note.block}:${note.ordinal}`
+    const isAutoNumbered = (note: { block: number; ordinal: number }) =>
+      (this.cache.peek(note.block)?.notes?.filter(n => n.kind === 'footnote')[note.ordinal]?.number ?? 1) > 0
+    // the footnotes whose reference is on page k, in order (shown there, then carried whole to the next page)
+    const referencedOn = (k: number): string[] => {
+      const page = run.pages[k]!
+      const carriedIn = new Set((page.start.carry ?? []).map(key))
+      const next = run.pages[k + 1]?.start ?? run.next
+      const notes = [...page.notes, ...(next?.carry ?? [])].filter(note => !carriedIn.has(key(note)) && isAutoNumbered(note)).map(key)
+      return [...new Set(notes)]
+    }
+    const labels = new Map<string, string>()
+    referencedOn(pageIndex).forEach((note, i) => labels.set(note, formatPageNumber(rule.start + i, rule.format)))
+    // continued notes: the page holding the reference (a note can run over several pages)
+    for (const carried of run.pages[pageIndex]!.start.carry ?? []) {
+      for (let k = pageIndex - 1; k >= 0; k--) {
+        const position = referencedOn(k).indexOf(key(carried))
+        if (position >= 0) { labels.set(key(carried), formatPageNumber(rule.start + position, rule.format)); break }
+        if (!(run.pages[k]!.start.carry ?? []).some(c => key(c) === key(carried))) break      // not here, not carried in: lost
+      }
+    }
+    const page = run.pages[pageIndex]!
+    const carriedIn = new Set((page.start.carry ?? []).map(key))
+    for (const note of page.notes) {
+      const label = labels.get(key(note))
+      if (label === undefined) continue                     // a custom mark, or continued from another run: kept as drawn
+      if (!carriedIn.has(key(note))) {
+        const reference = body.querySelector(`.paged-block[data-block="${note.block}"]`)
+          ?.querySelectorAll('.note-reference[data-note-kind="footnote"]')[note.ordinal]
+        if (reference && (reference.textContent ?? '').trim() !== '') reference.textContent = label
+      }
+      const mark = element.querySelector(`.paged-note[data-note-block="${note.block}"][data-note-ordinal="${note.ordinal}"] .note-mark`)
+      if (mark && (mark.textContent ?? '').trim() !== '') mark.textContent = label
+    }
+    // references here whose notes were pushed whole to the next page: numbered here too
+    const next = run.pages[pageIndex + 1]?.start ?? run.next
+    for (const note of next?.carry ?? []) {
+      const label = labels.get(key(note))
+      if (label === undefined || carriedIn.has(key(note))) continue
+      const reference = body.querySelector(`.paged-block[data-block="${note.block}"]`)
+        ?.querySelectorAll('.note-reference[data-note-kind="footnote"]')[note.ordinal]
+      if (reference && (reference.textContent ?? '').trim() !== '') reference.textContent = label
+    }
   }
 
   private updateNumber(element: HTMLElement, entry: StripEntry): void {

@@ -85,3 +85,13 @@ public sealed class WordDocumentNoteNumbering
         return DocxHtml.DocxNumberingDefinitions.FormatNumber(rule.Number(ordinal, before), rule.Format);
     }
 }
+
+/// <summary>
+/// A document whose sections number their notes by their own rules, asked by section: the paged view numbers footnotes
+/// that restart on each page (w:numRestart="eachPage", sprmSRncFtn 2) itself, since only it knows the pages.
+/// </summary>
+public interface IWordDocumentWithNoteNumbering
+{
+    /// <summary>The footnote numbering rule of the section holding block <paramref name="blockIndex"/>.</summary>
+    WordDocumentNoteNumberRule FootnoteRuleAt(int blockIndex);
+}

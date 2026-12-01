@@ -242,7 +242,8 @@ The flow view still draws a page break before as its dashed rule (a `::before` o
 | Notes pane (app: one windowed scroller of all notes, click lands the note), hover tooltip (book view's link tooltip) | yes | yes | yes | yes | yes | partial (17) |
 
 N1. Each section's own format, start and restart (continuous / each section), checked against Word 16's PDF (test-data/word-notes).
-    Word ignores the .docx settings.xml footnotePr / endnotePr for numbering, and so do we. Restart each page: see UNSUPPORTED-FEATURES.md.
+    Word ignores the .docx settings.xml footnotePr / endnotePr for numbering, and so do we. Restart each page: in the Pages view for .docx / .doc (the page's footnotes numbered from the section's start,
+    a continued note keeps its number; matches Word 16's PDF of note-numbering-v1); the flow view: see UNSUPPORTED-FEATURES.md.
 N3. Word does not allow notes in text boxes: checked in Word 16 through COM (2026-11-10, test-data/word-tables/make-tables-fixtures.ps1):
     Footnotes.Add and Endnotes.Add on a text box's range both fail (0x800A172F), as the Insert Footnote command is off there.
     A .docx written by another tool can still hold them (w:txbxContent, DrawingML or VML): shown like any other note.

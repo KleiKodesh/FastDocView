@@ -30,6 +30,11 @@ export interface PagedSection {
   headers?: PagedHeaderFooterIds
   /** Even pages use their own header / footer (a document setting, repeated on every section). */
   hasEvenAndOddHeaders?: boolean
+  /**
+   * Footnotes numbered again on every page (w:numRestart="eachPage", .doc sprmSRncFtn 2): their number format and first
+   * number; absent or null = the numbers the library drew (continuous or per section).
+   */
+  pageFootnotes?: { format: string; start: number } | null
 }
 
 export interface PagedHeaderFooterIds {

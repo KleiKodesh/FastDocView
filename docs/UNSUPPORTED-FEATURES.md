@@ -70,7 +70,7 @@ ignored-by-design set is printed with reasons); `--corpus ../test-data` checks t
 |---|---|---|---|
 | Notes at the page bottom / end of section | all | Draft-view model on purpose: notes pane and tooltip | won't do (flow view) |
 | Notes-only render (a note's block body is built and dropped) | docx, odt | Speed item, not correctness | deferred |
-| Restart note numbering per page | docx, doc, rtf, odt | Page-bound: counted like each section (right on a section's first page, continues on later pages); odt shows the citation LibreOffice wrote | planned (paged view) |
+| Restart note numbering per page | rtf, odt (docx, doc: Pages view only) | Page-bound. The flow view counts it like each section (right on a section's first page, continues on later pages). The Pages view numbers footnotes per page for .docx / .doc (IWordDocumentWithNoteNumbering); .rtf / .odt do not expose the rule yet; odt shows the citation LibreOffice wrote | partly (Pages view: docx, doc) |
 | Note mark inside Fontwork text, a dimension label or a shape left out of the drawing | odt/fodt | Drawn as plain text or not drawn; the note is in the pane only | won't do |
 
 ## Fields

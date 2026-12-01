@@ -44,6 +44,12 @@ function hebrewAlphabet(n: number): string {
   return HEBREW_LETTERS[index]!.repeat(Math.floor((n - 1) / HEBREW_LETTERS.length) + 1)
 }
 
+/** Word's chicago note marks: *, †, ‡, §, then each doubled (FastDocView Html/ListNumberingTypes.cs SymbolChicago). */
+function chicago(n: number): string {
+  if (n <= 0) return String(n)
+  return '*†‡§'[(n - 1) % 4]!.repeat(Math.floor((n - 1) / 4) + 1)
+}
+
 /** `n` in a section number format (ST_NumberFormat) or a field format switch; decimal when unknown. */
 export function formatPageNumber(n: number, format: string | null | undefined): string {
   switch (format ?? '') {
@@ -53,6 +59,7 @@ export function formatPageNumber(n: number, format: string | null | undefined): 
     case 'lowerLetter': case 'alphabetic': return letter(n)
     case 'hebrew1': case 'Hebrew1': case 'HEBREW1': return hebrewNumeral(n)
     case 'hebrew2': case 'Hebrew2': case 'HEBREW2': return hebrewAlphabet(n)
+    case 'chicago': return chicago(n)
     default: return String(n)
   }
 }

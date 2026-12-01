@@ -15,7 +15,8 @@ namespace FastDocView.Docx;
 /// (<see cref="DocxIncrementalIndexBuilder"/>), and when the scan reaches the end the finished index
 /// replaces the builder (and is saved as the sidecar by <see cref="Open"/>).
 /// </summary>
-public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters
+public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters,
+                                           IWordDocumentWithNoteNumbering
 {
     /// <summary>Blocks scanned before an on-demand open returns — more than a first screen.</summary>
     public const int OnDemandFirstBlockCount = 100;
@@ -596,6 +597,12 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
         return numbering;
     }
     private WordDocumentNoteNumbering? _noteNumbering;
+
+    /// <inheritdoc/>
+    public WordDocumentNoteNumberRule FootnoteRuleAt(int blockIndex)
+    {
+        lock (_readLock) return NoteNumbering().SectionOf(WordDocumentNoteKind.Footnote, blockIndex).rule;
+    }
 
     /// <summary>Auto-numbered notes of a kind in the blocks before <paramref name="blockIndex"/>: the last such reference's running number.</summary>
     private int NotesBefore(WordDocumentNoteKind kind, int blockIndex)

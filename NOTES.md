@@ -4942,6 +4942,13 @@ docs/paged-view/PAGINATION-CONTRACT.md (.docx / .doc / .rtf / .odt sections abov
   (.docx) or 20 % (other formats) of the page (LibreOffice ftnfrm.cxx:2721-2724). When the notes cannot fit, the last
   reference's line moves to the next page unless it is the page's first line (txtftn.cxx:867-919). The note bodies are the
   ones the block window already carries. Not yet: a note split across pages, endnotes, EachPage restarts.
+  (Since: split notes and endnotes are built; EachPage restarts too, 2026-12-01 - the page relabels its footnote
+  references and note marks from the section's rule, IWordDocumentWithNoteNumbering, .docx / .doc only;
+  `paged-view/playwright/footnoteNumbersCheck.mjs`. Limits: the rule is read at the first block of a paged section, which
+  merges consecutive sections of the same page layout; the page is measured with the library's labels and drawn with the
+  page's own, so a much wider label can rewrap a line. Seen on each-page-overflow-v1.docx: LibreOffice keeps all four
+  references on page 1 and continues their notes; we move the last two reference lines to page 2 - a footnote-layout
+  difference to look at next.)
 - **Measured** (Linux container, Chromium 158 headless, `node paged-view/playwright/pagedViewCheck.mjs samples/…`):
   - first page incl. open: .docx 0.5-0.65 s, .doc 0.3-0.45 s;
   - 30 screens scrolled: 30 pages measured in 70-125 ms (2-4 ms/page);

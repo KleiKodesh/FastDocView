@@ -37,6 +37,14 @@ internal static class NoteNumberingFidelityTest
                 // the mark in the body text shows the same label
                 string html = string.Concat(document.RenderBlocks(0, document.BlockCount).Select(block => block.Html));
                 TestReport.Check(html.Contains(">14<") && html.Contains(">IX<") && html.Contains(">D<"), $"{extension} ({label}): body marks carry the section's numbers");
+                // the paged view numbers section 4's footnotes per page itself: it asks the section's rule (.docx / .doc)
+                if (extension != ".rtf")
+                {
+                    WordDocumentNoteNumberRule? rule = (document as IWordDocumentWithNoteNumbering)?.FootnoteRuleAt(document.Sections[3].FirstBlockIndex);
+                    WordDocumentNoteNumberRule? first = (document as IWordDocumentWithNoteNumbering)?.FootnoteRuleAt(0);
+                    TestReport.Check(rule?.Restart == WordDocumentNoteRestart.EachPage && first?.Restart != WordDocumentNoteRestart.EachPage,
+                        $"{extension} ({label}): section 4's footnote rule restarts each page, section 1's does not (got {rule?.Restart} / {first?.Restart})");
+                }
             }
         }
         RunOdtChapterRestart();
