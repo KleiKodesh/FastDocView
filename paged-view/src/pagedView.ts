@@ -912,7 +912,7 @@ export class PagedView {
       element.style.top = `${entry.y}px`
       element.style.left = `${entry.x}px`
       if (entry.gap) element.style.height = `${entry.height}px`
-      else if (!entry.isBlank && element.dataset.number !== String(entry.number) + entry.isExact) {
+      else if ((!entry.isBlank || entry.blankIndex !== undefined) && element.dataset.number !== String(entry.number) + entry.isExact) {
         element.dataset.number = String(entry.number) + entry.isExact
         this.updateNumber(element, entry)
         if (!element.classList.contains('paged-page-loading')) this.fillFields(element, entry)
@@ -1040,7 +1040,7 @@ export class PagedView {
   async drawThumbnail(page: number, container: HTMLElement, width: number): Promise<boolean> {
     const entry = this.pageEntry(page)
     if (!entry || this.isDisposed) return false
-    const geometry = entry.run ? entry.run.pages[entry.pageIndex!]!.geometry : this.layout.geometryAt(entry.start.block)
+    const geometry = entry.run ? entry.run.pages[entry.pageIndex!]!.geometry : this.layout.geometryAt(entry.paperBlock ?? entry.start.block)
     const scale = width / geometry.pageWidth
     const frame = this.document.createElement('div')
     frame.className = 'paged-thumbnail'
@@ -1079,18 +1079,31 @@ export class PagedView {
     const element = this.document.createElement('div')
     element.className = 'paged-page paged-page-blank'
     Object.assign(element.style, { left: `${(this.stripWidth - geometry.pageWidth) / 2}px`, width: `${geometry.pageWidth}px`, height: `${geometry.pageHeight}px` })
+    if (entry.blankIndex !== undefined) {
+      // an empty page left by page breaks is an ordinary page in Word (it holds an empty paragraph): its section's header,
+      // footer and page number. A blank page an odd / even section start adds stays bare paper (LibreOffice prints none).
+      const section = this.layout.sections[entry.section]!
+      void this.layout.headers.prepare(section).then(() => {
+        if (this.isDisposed) return
+        this.addHeaderFooter(element, entry)
+        this.decorate(element)
+        this.fillFields(element, entry)
+        delete element.dataset.number          // the next render refreshes the number if it changed while the header loaded
+      }, error => console.error('PagedView: an empty page\'s header / footer could not be read', { page: entry.start, error }))
+    }
     return element
   }
 
   /** The page's header and footer: the section's story for the page's kind (first / even / default), page fields filled. */
   private addHeaderFooter(element: HTMLElement, entry: StripEntry): void {
     const section = this.layout.sections[entry.section]!
-    const page = entry.run!.pages[entry.pageIndex!]!
-    const isFirst = this.layout.isSectionFirst(page.start)
+    // an empty page from page breaks has no run page: its section's paper, never the section's first page
+    const page = entry.run ? entry.run.pages[entry.pageIndex!]! : null
+    const isFirst = page !== null && this.layout.isSectionFirst(page.start)
     const kind: PageKind = isFirst && section.hasTitlePage ? 'first' : entry.number % 2 === 0 && section.hasEvenAndOddHeaders ? 'even' : 'default'
     const stories = this.layout.headers.stories(section, kind)
     const placement = this.layout.headers.placement(section)
-    const geometry = page.geometry
+    const geometry = page?.geometry ?? this.layout.geometryAt(entry.paperBlock ?? entry.start.block)
     const make = (id: number, className: string, style: Partial<CSSStyleDeclaration>) => {
       const html = this.layout.headers.storyHtml(id)
       if (!html) return

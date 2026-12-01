@@ -34,10 +34,12 @@ try {
   // PAGED_ARRANGEMENT="wrapped:odd" etc.: the same pages in rows (two-page spreads, wrapped)
   if (process.env.PAGED_ARRANGEMENT) await page.evaluate(([mode, spread]) => window.__pagedViewTest.setArrangement(mode, spread), process.env.PAGED_ARRANGEMENT.split(':'))
   await page.waitForTimeout(2500)
-  const pages = await page.evaluate(() => [...document.querySelectorAll('.paged-page')]
+  // PAGED_SHOW_STORIES=1: each page also shows its header and footer text, "[header | footer]"
+  const pages = await page.evaluate(showStories => [...document.querySelectorAll('.paged-page')]
     .sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top) || parseFloat(a.style.left) - parseFloat(b.style.left))
     .map(p => {
-      if (p.classList.contains('paged-page-blank')) return '(blank)'
+      const stories = showStories ? ` [${(p.querySelector('.paged-page-header')?.textContent ?? '').trim()} | ${(p.querySelector('.paged-page-footer')?.textContent ?? '').trim()}]` : ''
+      if (p.classList.contains('paged-page-blank')) return '(blank)' + stories
       // only the text drawn on the page: the body's later columns (the next pages' content) sit outside the page box
       const box = p.getBoundingClientRect(), body = p.querySelector('.paged-page-body')
       if (!body) return ''
@@ -48,8 +50,8 @@ try {
         const r = range.getBoundingClientRect()
         if (r.width > 0 && r.left >= box.left - 1 && r.right <= box.right + 1 && r.top < box.bottom && r.bottom > box.top + 1) text += node.data + (node.parentElement.closest('p, td') ? ' ' : '')
       }
-      return text.trim().replace(/\s+/g, ' ').slice(0, 40)
-    }))
+      return text.trim().replace(/\s+/g, ' ').slice(0, 40) + stories
+    }), !!process.env.PAGED_SHOW_STORIES)
   pages.forEach((text, i) => console.log(`  page ${i + 1}: ${text}`))
   if (expected) {
     const wanted = expected.split('|')
