@@ -93,7 +93,7 @@ export interface ReadingAnchor { block: number; offset: number; delta: number }
 const TEXT_FIT_PADDING = 12
 
 const VIEW_CSS = `
-.paged-view { position: relative; }
+.paged-view { position: relative; direction: ltr; }
 .paged-view-layer { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
 .paged-page { scroll-snap-align: start; position: absolute; background: var(--paged-page-background, #fff); color: var(--paged-page-color, #000);
   box-shadow: 0 1px 3px rgba(0,0,0,.25); overflow: hidden; }
@@ -220,7 +220,9 @@ export class PagedView {
     this.zoom = Math.min(5, Math.max(0.1, zoom))
     this.applyZoom()
     this.restoreAnchor(anchor)
-    this.host.scrollLeft = Math.max(0, (this.host.scrollWidth - this.host.clientWidth) / 2)
+    // centred; in a right-to-left host scrollLeft runs from -max to 0
+    const middle = Math.max(0, (this.host.scrollWidth - this.host.clientWidth) / 2)
+    this.host.scrollLeft = this.window.getComputedStyle(this.host).direction === 'rtl' ? -middle : middle
     this.render()
   }
 
@@ -268,7 +270,9 @@ export class PagedView {
     if (!first) return
     const geometry = first.run!.pages[first.pageIndex!]!.geometry
     const layerLeft = Math.max(0, (this.host.clientWidth - this.stripWidth * this.zoom) / 2)
-    this.host.scrollLeft = Math.max(0, layerLeft + (first.x + geometry.bodyLeft + geometry.bodyWidth / 2) * this.zoom - this.host.clientWidth / 2)
+    const left = Math.max(0, layerLeft + (first.x + geometry.bodyLeft + geometry.bodyWidth / 2) * this.zoom - this.host.clientWidth / 2)
+    // in a right-to-left host scrollLeft is measured from the right edge, negative
+    this.host.scrollLeft = this.window.getComputedStyle(this.host).direction === 'rtl' ? left - Math.max(0, this.host.scrollWidth - this.host.clientWidth) : left
   }
 
   /** The pages measured so far and the reading position, to give to the next view of this document. */
@@ -820,6 +824,8 @@ export class PagedView {
   private applyZoom(): void {
     this.sizer.style.height = `${Math.ceil(this.stripHeight * this.zoom)}px`
     this.sizer.style.width = `${Math.ceil(this.stripWidth * this.zoom)}px`
+    // the root spans the zoomed strip: in a right-to-left host the scaled layer would otherwise overflow to the unscrollable side
+    this.root.style.minWidth = this.sizer.style.width
     this.layer.style.transform = `scale(${this.zoom})`
   }
 
