@@ -7,9 +7,16 @@ import { formatPageNumber } from './pagedNumbers'
 import type { PageKind } from './pagedHeaders'
 import { buildFlow, compareStarts, LEAF_OFFSET_BASE, PAGED_FLOW_CSS, type PageStart } from './pagedFlow'
 
+/** How the zoom follows the window: the page's width, the whole page, the text column (the margins fall outside), 100 %, or the page's width up to 100 %. */
+export type PagedFit = 'width' | 'page' | 'text' | 'actual' | 'auto'
+
 export interface PagedViewOptions {
   /** Initial zoom (1 = 96 dpi). */
   zoom?: number
+  /** A zoom that follows the window (see PagedFit); null = the zoom is the reader's own. */
+  fit?: PagedFit | null
+  /** Called when the view itself changes the zoom (a fit): the host shows it and keeps it with the tab. */
+  onZoomChange?: (zoom: number) => void
   /** Space between pages and around the strip (CSS px at zoom 1). */
   pageGap?: number
   /** Pages measured beyond the viewport, above and below. */
@@ -72,6 +79,9 @@ interface StripEntry {
 /** A reading position: a page start plus a distance below it, or a block inside a gap. */
 export interface ReadingAnchor { block: number; offset: number; delta: number }
 
+/** Space kept at each side of the text column when the zoom fits the text (CSS px at zoom 1). */
+const TEXT_FIT_PADDING = 12
+
 const VIEW_CSS = `
 .paged-view { position: relative; }
 .paged-view-layer { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
@@ -127,6 +137,10 @@ export class PagedView {
   private readonly onLayoutProgress: (percent: number | null) => void
   private readonly wholeDocument: boolean
   private readonly onPageFilled: (page: HTMLElement) => void
+  private fit: PagedFit | null
+  private readonly onZoomChange: (zoom: number) => void
+  /** The strip width the current fit was made for: a wider page found by the layout fits again. */
+  private fittedStripWidth = -1
   private reportedProgress: number | null | undefined = undefined
   private readonly waiters: { isReady: () => boolean; resolve: () => void }[] = []
   private startAnchor: ReadingAnchor | null = null
@@ -160,10 +174,12 @@ export class PagedView {
     this.onLayoutProgress = options.onLayoutProgress ?? (() => {})
     this.wholeDocument = options.layoutWholeDocument ?? false
     this.onPageFilled = options.onPageFilled ?? (() => {})
+    this.fit = options.fit ?? null
+    this.onZoomChange = options.onZoomChange ?? (() => {})
     if (options.snapshot) { this.layout.restore(options.snapshot.layout); this.startAnchor = options.snapshot.anchor }
     host.addEventListener('scroll', this.onScroll, { passive: true })
     for (const type of ['wheel', 'pointerdown', 'keydown', 'touchstart']) host.addEventListener(type, this.onInput, { passive: true })
-    this.resizeObserver = new ((this.window as Window & typeof globalThis).ResizeObserver)(() => this.schedule())
+    this.resizeObserver = new ((this.window as Window & typeof globalThis).ResizeObserver)(() => { this.applyFit(); this.schedule() })
     this.resizeObserver.observe(host)
     this.ready = new Promise(resolve => { this.resolveReady = resolve })
     void document.fonts.ready.then(() => this.pump())
@@ -190,6 +206,50 @@ export class PagedView {
   }
 
   getZoom(): number { return this.zoom }
+
+  /** Makes the zoom follow the window (see PagedFit), now and on every resize; null leaves the zoom as it is. */
+  setFit(fit: PagedFit | null): void {
+    this.fit = fit
+    this.fittedStripWidth = -1
+    this.applyFit()
+  }
+
+  /** The zoom that fits the strip's first page to the window; null while no page is laid out. */
+  private fitZoom(): number | null {
+    this.rebuildStrip()
+    const first = this.strip.find(entry => entry.run && !entry.isBlank)
+    if (!first || !this.fit || this.host.clientWidth <= 0 || this.host.clientHeight <= 0) return null
+    const geometry = first.run!.pages[first.pageIndex!]!.geometry
+    const widthFit = this.host.clientWidth / this.stripWidth
+    let zoom: number
+    switch (this.fit) {
+      case 'width': zoom = widthFit; break
+      case 'auto': zoom = Math.min(widthFit, 1); break
+      case 'actual': zoom = 1; break
+      case 'page': zoom = Math.min(widthFit, this.host.clientHeight / (geometry.pageHeight + 2 * this.pageGap)); break
+      case 'text': zoom = this.host.clientWidth / (geometry.bodyWidth + 2 * TEXT_FIT_PADDING); break
+    }
+    return Math.min(5, Math.max(0.1, zoom))
+  }
+
+  private applyFit(): void {
+    if (!this.fit || this.isDisposed) return
+    const zoom = this.fitZoom()
+    // settled for this strip width even when nothing can be fitted yet (a hidden tab, no page laid out): rebuildStrip must not queue another fit for it
+    this.fittedStripWidth = this.stripWidth
+    if (zoom === null) return
+    if (Math.abs(zoom - this.zoom) > 0.0005) { this.setZoom(zoom); this.onZoomChange(zoom) }
+    if (this.fit === 'text') this.centreText()
+  }
+
+  /** The text column in the middle of the window (the page's margins differ on the two sides). */
+  private centreText(): void {
+    const first = this.strip.find(entry => entry.run && !entry.isBlank)
+    if (!first) return
+    const geometry = first.run!.pages[first.pageIndex!]!.geometry
+    const layerLeft = Math.max(0, (this.host.clientWidth - this.stripWidth * this.zoom) / 2)
+    this.host.scrollLeft = Math.max(0, layerLeft + ((this.stripWidth - geometry.pageWidth) / 2 + geometry.bodyLeft + geometry.bodyWidth / 2) * this.zoom - this.host.clientWidth / 2)
+  }
 
   /** The pages measured so far and the reading position, to give to the next view of this document. */
   snapshot(): PagedViewSnapshot { return { layout: this.layout.snapshot(), anchor: this.captureAnchor() } }
@@ -599,6 +659,8 @@ export class PagedView {
     this.stripWidth = width + 2 * this.pageGap
     this.stripHeight = y
     this.applyZoom()
+    // a wider page found by the layout, or the first page laid out: the fit is made again (after this rebuild, not inside it)
+    if (this.fit && this.fittedStripWidth !== this.stripWidth && entries.length > 0) queueMicrotask(() => this.applyFit())
   }
 
   /** The printed page number of the page holding `block` (estimated inside a gap). */
