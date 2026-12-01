@@ -122,6 +122,8 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     } else {
       columnsWrapper = null
       columnsSection = -1
+      // a block without its own direction (txt) reads in the document's, as in the continuous view (the page body is ltr)
+      if (section.isRightToLeft) block.dir = 'rtl'
       if (breaksPage) block.classList.add('paged-new-page')
       container.appendChild(block)
     }

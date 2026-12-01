@@ -101,7 +101,7 @@ export class PagedLayout {
     this.refreshBlockCount()
   }
 
-  get sections() { return this.source.sections.length > 0 ? this.source.sections : [DEFAULT_SECTION] }
+  get sections() { return this.source.sections.length > 0 ? this.source.sections : [this.source.isRightToLeft ? { ...DEFAULT_SECTION, isRightToLeft: true } : DEFAULT_SECTION] }
   get blockCount() { return this.source.knownBlockCount() }
 
   /**
