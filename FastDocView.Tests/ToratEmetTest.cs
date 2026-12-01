@@ -87,7 +87,7 @@ public static class ToratEmetTest
                          && text.Contains("tail ") && text.Contains("sp") && text.Contains("a &lt; b"),
                          $"{what}: whitelist tags drawn, other tags dropped with their text kept, a stray '<' is text ({text})");
         TestReport.Check(blocks[7].Html.Contains("// body slash line"), $"{what}: a body '//' line stays visible");
-        TestReport.Check(blocks[8].Html.Contains("<b>open across</b>") && blocks[9].Html.Contains("<b>next line</b>") && blocks[10].Html.Contains("closed") && !blocks[10].Html.Contains("<b>closed"),
+        TestReport.Check(blocks[8].Html.Contains(">open across</b>") && blocks[9].Html.Contains(">next line</b>") && blocks[9].Html.Contains("<b") && blocks[10].Html.Contains("closed") && !blocks[10].Html.Contains("<b>closed"),
                          $"{what}: a tag open across lines carries to the next line");
         WordDocumentSearchBatch hits = document.Search("Chapter", WordDocumentSearchOptions.Default, 0, 100);
         TestReport.Check(hits.HitBlocks.SequenceEqual([5]), $"{what}: search finds the heading text, never the hidden head");
@@ -166,8 +166,8 @@ public static class ToratEmetTest
     private static void RunTagExamples()
     {
         string html = ToratEmetFormat.RenderInline("<B>", "a</B><i>b</u></i><sup>1</sup><sub>2</sub><u>u</u><big>g</big><br><A HREF=\"javascript:x\">l</A><img src=x onerror=y>z<div onclick=\"x\">d</div>");
-        TestReport.Check(html == "<b>a</b><i>b</i><sup>1</sup><sub>2</sub><u>u</u><big>g</big><br>lz<div>d</div>",
-                         $"whitelist: formatting and block tags (div drawn), no script link, no picture, no event attributes ({html})");
+        TestReport.Check(html == "<b>a</b><i>b</i><sup>1</sup><sub>2</sub><u>u</u><big>g</big><br>l<img src=\"x\">z<div>d</div>",
+                         $"whitelist: formatting and block tags (div drawn), no script link, a relative picture without its event attribute, no event attributes ({html})");
         // a box opened on one line and closed on a later one: reopened on each line, marked continued (data-c) / going on (data-m)
         string opens = ToratEmetFormat.RenderInline("", "<div style='border:1px solid'>a");
         string middle = ToratEmetFormat.RenderInline(ToratEmetFormat.UnclosedTags("", "<div style='border:1px solid'>a"), "b");
@@ -184,6 +184,26 @@ public static class ToratEmetTest
         string drawnLink = ToratEmetFormat.RenderInline("", "<a href=\"" + ToratEmetReference.LinkOf("דברים ו-ז") + "\">r</a><a href=\"javascript:x\">j</a>");
         TestReport.Check(drawnLink.StartsWith("<a class=\"link\" href=\"#torat-emet:", StringComparison.Ordinal) && drawnLink.EndsWith("r</a>j", StringComparison.Ordinal),
                          $"links: a reference link keeps its target, any other a is dropped with its text kept ({drawnLink})");
+        // a slash verse links to the first verse; "<!-->" is an empty comment (it does not swallow what follows); the export's "<!--exa...-->" marker links the rest of the line
+        TestReport.Check(ToratEmetReference.TryRead(ToratEmetReference.LinkOf("שופטים יג-ח/ז") ?? "", out _, out string slashAnchor) && slashAnchor == "שופטים פרק-יג-{ח}",
+                         $"cross-book reference: a slash verse links to the first verse ({slashAnchor})");
+        string emptyComment = ToratEmetFormat.RenderInline("", "<b>x<!-->y</b>z");
+        TestReport.Check(emptyComment.Contains("<b>x") && emptyComment.Contains("y</b>z") && ToratEmetFormat.UnclosedTags("", "<b>x<!-->y</b>z") == "",
+                         $"comments: <!--> is an empty comment, the tags after it are read ({emptyComment})");
+        // pictures: a relative source (backslashes to slashes), size and title are kept; the style, a scheme or an absolute source are not; div align is drawn
+        string picture = ToratEmetFormat.RenderInline("", "a<img style='float:top' width=517 src='..\\pics\\x.png' title=\"t&u\">b<img src='http://x/y.png'>c<img src=\"/abs.png\">d<div align=center>e</div>");
+        TestReport.Check(picture.Contains("<img src=\"../pics/x.png\" width=\"517\" title=\"t&amp;u\">") && !picture.Contains("float") && !picture.Contains("http") && !picture.Contains("/abs.png")
+                         && picture.Contains("<div style=\"text-align:center\">e</div>"), $"pictures: relative source, size and title kept, other sources dropped, div align drawn ({picture})");
+        // sizes: a rule's percent is pixels (floor(18.2 * p), the program's pages), the book's own percent stays a percent; a part is coloured by its [FileN] number
+        TestReport.Check(ToratEmetDisplayRules.PercentSizesToPixels("<b style='font-size:160%;'>") == "<b style='font-size:29px;'>" && ToratEmetDisplayRules.None.Css("font-size:90%").Contains("font-size:90%"),
+                         "sizes: a rule's percent becomes pixels, the book's own percent stays a percent");
+        TestReport.Check(ToratEmetInterleaveFrame.Build(2, "t", "", "", 4).before.Contains("rgb(27,141,92)") && ToratEmetInterleaveFrame.Build(2, "t", "", "", 0).before.Contains("rgb(126,26,238)"),
+                         "interleave: a part is coloured by its [FileN] number ([File1] [File2] [File4]: the third part is File4's colour)");
+        static string ExportCode(string text) { var code = new System.Text.StringBuilder(); foreach (byte b in Hebrew1255.GetBytes(text)) code.Append((char)('A' + (b & 15))).Append((char)('A' + (b >> 4))); return code.ToString(); }
+        string marked = ToratEmetReference.ApplyExportMarkers("<!--exb" + ExportCode("0|bm:0001161-#" + Name + "|") + "-->label\r\n<!--exa" + ExportCode("145||") + "-->other");
+        TestReport.Check(ToratEmetReference.TryReadId(marked.Substring(marked.IndexOf("href=\"", StringComparison.Ordinal) + 6, marked.IndexOf("\">", StringComparison.Ordinal) - marked.IndexOf("href=\"", StringComparison.Ordinal) - 6), out int linkedId, out string linkedAnchor)
+                         && linkedId == 1161 && linkedAnchor == Name && marked.Contains(">label</a>\r\n") && marked.EndsWith("other", StringComparison.Ordinal) && marked.Split(["<a "], StringSplitOptions.None).Length == 2,
+                         $"export marker: a bm: target links the rest of the line (the break stays outside), another kind is left as it is ({marked})");
         TestReport.Check(ToratEmetFormat.UnclosedTags("<b>", "x<span style='color:red'>y</b>z") == "" && ToratEmetFormat.UnclosedTags("", "<p>a<blockquote>b") == "<blockquote>",
                          "unclosed tags: an end tag closes back to its match; p is a break, never open");
     }

@@ -529,7 +529,7 @@ public static class ToratEmetFormat
         char d = i + 1 < text.Length ? text[i + 1] : ' ';
         if (d == '!' && string.CompareOrdinal(text, i, "<!--", 0, 4) == 0)
         {
-            int close = text.IndexOf("-->", i + 4, Math.Min(text.Length - i - 4, MarkupBlockScanner.MaximumCommentBytes + 3), StringComparison.Ordinal);
+            int close = text.IndexOf("-->", i + 2, Math.Min(text.Length - i - 2, MarkupBlockScanner.MaximumCommentBytes + 5), StringComparison.Ordinal);
             if (close < 0 && text.Length - i - 4 > MarkupBlockScanner.MaximumCommentBytes) return -1;
             return close < 0 ? text.Length : close + 3;
         }
@@ -557,7 +557,7 @@ public static class ToratEmetFormat
             char d = i + 1 < text.Length ? text[i + 1] : '\0';
             if (d == '!' && string.CompareOrdinal(text, i, "<!--", 0, 4) == 0)
             {
-                int close = text.IndexOf("-->", i + 4, Math.Min(text.Length - i - 4, MarkupBlockScanner.MaximumCommentBytes + 3), StringComparison.Ordinal);
+                int close = text.IndexOf("-->", i + 2, Math.Min(text.Length - i - 2, MarkupBlockScanner.MaximumCommentBytes + 5), StringComparison.Ordinal);
                 if (close < 0 && text.Length - i - 4 > MarkupBlockScanner.MaximumCommentBytes) { html.Append("&lt;"); i++; continue; }
                 i = close < 0 ? text.Length : close + 3;
                 continue;
@@ -576,6 +576,7 @@ public static class ToratEmetFormat
             string tag = text.Substring(i, tagEnd + 1 - i);
             (string name, _, bool isSelfClosing) = MarkupBlockScanner.ParseTag(tag);
             i = tagEnd + 1;
+            if (name == "img") { if (!isEnd && ImageTag(tag) is { } picture) html.Append(picture); continue; }   // a picture of the book (its pics folder): the relative source, size and title only
             if (!FormattingTags.Contains(name)) continue;           // a macro or unknown tag: dropped, its text stays
             if (name == "a" && !isEnd && LinkTarget(tag) is null) continue;    // only a cross-book reference is a link; any other a is dropped, its text stays
             if (name == "p") { if (!isEnd) html.Append(ParagraphGap); continue; }   // a paragraph break: a small gap, not a whole empty line (an open p never spans)
@@ -590,6 +591,8 @@ public static class ToratEmetFormat
             else
             {
                 string css = name == "br" ? "" : (rules ?? ToratEmetDisplayRules.None).Css(ToratEmetDisplayRules.TagStyle(tag));
+                string? align = name == "div" ? AttributeOf(tag, "align")?.Trim().ToLowerInvariant() : null;
+                if (align is "center" or "left" or "right" or "justify") css = "text-align:" + align + (css.Length > 0 ? ";" + css : "");      // <div align=center>, as the program's page draws it
                 html.Append('<').Append(name);
                 int attributesAt = html.Length;
                 if (SpanningBlockTags.Contains(name) && i <= openTags.Length) html.Append(" data-c");   // reopened from the line before
@@ -609,6 +612,29 @@ public static class ToratEmetFormat
         return drawn.IndexOf("font-size", StringComparison.Ordinal) < 0 ? drawn : SizedSpace.Replace(drawn, "$1");
     }
 
+    /// <summary>
+    /// A picture tag as drawn: <c>&lt;img src="../pics/x.png" width= height= title= alt=&gt;</c>, the source with forward slashes. Only a relative source is kept (no scheme, no
+    /// drive, no leading slash), so a book cannot point the page at another site; the style attribute (float, margins) is dropped. Null when there is no usable source.
+    /// </summary>
+    internal static string? ImageTag(string tag)
+    {
+        string? source = AttributeOf(tag, "src")?.Trim().Replace('\\', '/');
+        if (string.IsNullOrEmpty(source) || source.Contains(':') || source.StartsWith('/') || source.Contains('"') || source.Contains('<')) return null;
+        var picture = new StringBuilder("<img src=\"").Append(source).Append('"');
+        foreach (string name in new[] { "width", "height" })
+            if (AttributeOf(tag, name)?.Trim() is { Length: > 0 and <= 6 } size && size.All(c => c is >= '0' and <= '9' or '%')) picture.Append(' ').Append(name).Append("=\"").Append(size).Append('"');
+        foreach (string name in new[] { "title", "alt" })
+            if (AttributeOf(tag, name)?.Trim() is { Length: > 0 } text)
+                picture.Append(' ').Append(name).Append("=\"").Append(text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;")).Append('"');
+        return picture.Append('>').ToString();
+    }
+
+    private static string? AttributeOf(string tag, string name)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(tag, "\\s" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        return !match.Success ? null : match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Success ? match.Groups[2].Value : match.Groups[3].Value;
+    }
+
     private static readonly System.Text.RegularExpressions.Regex SizedSpace = new(
         "<span style=\"[^\"]*font-size:[^\"]*\">((?:\\s|&nbsp;)*)</span>", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
@@ -616,6 +642,7 @@ public static class ToratEmetFormat
     private static string? LinkTarget(string tag)
     {
         int at = tag.IndexOf("href=\"" + ToratEmetReference.LinkPrefix, StringComparison.Ordinal);
+        if (at < 0) at = tag.IndexOf("href=\"" + ToratEmetReference.IdLinkPrefix, StringComparison.Ordinal);
         if (at < 0) return null;
         int start = at + 6, end = tag.IndexOf('"', start);
         return end < 0 ? null : tag.Substring(start, end - start);
@@ -710,7 +737,7 @@ public static class ToratEmetFormat
             char d = i + 1 < text.Length ? text[i + 1] : '\0';
             if (d == '!' && string.CompareOrdinal(text, i, "<!--", 0, 4) == 0)
             {
-                int close = text.IndexOf("-->", i + 4, Math.Min(text.Length - i - 4, MarkupBlockScanner.MaximumCommentBytes + 3), StringComparison.Ordinal);
+                int close = text.IndexOf("-->", i + 2, Math.Min(text.Length - i - 2, MarkupBlockScanner.MaximumCommentBytes + 5), StringComparison.Ordinal);
                 if (close < 0 && text.Length - i - 4 > MarkupBlockScanner.MaximumCommentBytes) { i++; continue; }
                 i = close < 0 ? text.Length : close + 3;
                 continue;

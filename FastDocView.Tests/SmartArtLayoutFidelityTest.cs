@@ -57,8 +57,17 @@ public static class SmartArtLayoutFidelityTest
     };
 
     /// <summary>Why a font-dependent check cannot be compared here (font not installed / different version), or null when the recorded font is installed.</summary>
-    private static string? FontMismatch(string layout) =>
-        RecordedFonts.TryGetValue(layout, out var font) ? FontMismatch(font.Family, font.Revision) : null;
+    /// <summary>Theme fonts the Japanese layouts were recorded WITHOUT: the Office theme's Jpan minor font 游明朝 (Yu Mincho) was
+    /// not installed there, so Word drew in Yu Gothic (DocxDrawingTextFonts.EastAsianFaces); where it is installed (the CI
+    /// runner's Japanese font feature) the text is measured in it and the sizes differ.</summary>
+    private static readonly HashSet<string> RecordedWithoutYuMincho = ["japanese-block-list", "yugothic-lines-block-list", "msgothic-lines-block-list"];
+
+    private static string? FontMismatch(string layout)
+    {
+        if (RecordedWithoutYuMincho.Contains(layout) && (WordFontFile.Find("游明朝") ?? WordFontFile.Find("Yu Mincho")) is { } mincho)
+            return $"Yu Mincho installed ({Path.GetFileName(mincho.Path)}); recorded where it was not";
+        return RecordedFonts.TryGetValue(layout, out var font) ? FontMismatch(font.Family, font.Revision) : null;
+    }
 
     private static string? FontMismatch(string family, uint revision)
     {
@@ -98,7 +107,7 @@ public static class SmartArtLayoutFidelityTest
                 TestReport.Check(fonts.Length == 0, $"{name}: font sizes as Word's{(fonts.Length == 0 ? "" : " " + fonts)}");
                 // which font files this machine resolved (a font the sizes depend on may be another version than the recorded one)
                 if (fonts.Length > 0)
-                    foreach (string family in new[] { "Calibri", "Calibri Light", "Yu Gothic", "游ゴシック", "游ゴシック Light", "Yu Gothic Light", "MS Gothic", "ＭＳ ゴシック", "Hadassah Friedlaender", "Arial" })
+                    foreach (string family in new[] { "Calibri", "Calibri Light", "Yu Gothic", "游ゴシック", "游ゴシック Light", "Yu Gothic Light", "MS Gothic", "ＭＳ ゴシック", "Hadassah Friedlaender", "Arial", "Yu Mincho", "游明朝" })
                         Console.WriteLine($"   FAIL-INFO  {name}: {BodyScriptFidelityTest.Ascii(family)} -> {FontDescription(family)}");
             }
             else if (fonts.Length > 0) Console.WriteLine($"   INFO  {name}: font sizes differ from Word's: {fonts}");

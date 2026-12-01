@@ -216,7 +216,7 @@ public static class MarkupBlockRenderer
             char d = i + 1 < text.Length ? text[i + 1] : '\0';
             if (d == '!' && string.CompareOrdinal(text, i, "<!--", 0, 4) == 0)
             {
-                int close = text.IndexOf("-->", i + 4, Math.Min(text.Length - i - 4, MarkupBlockScanner.MaximumCommentBytes + 3), StringComparison.Ordinal);
+                int close = text.IndexOf("-->", i + 2, Math.Min(text.Length - i - 2, MarkupBlockScanner.MaximumCommentBytes + 5), StringComparison.Ordinal);
                 if (close < 0 && text.Length - i - 4 > MarkupBlockScanner.MaximumCommentBytes) { html.Append("&lt;"); AppendShown("&lt;"); i++; continue; }   // the scanner gave up on it: text
                 i = close < 0 ? text.Length : close + 3;
                 continue;

@@ -18,7 +18,7 @@ namespace FastDocView.Markup;
 /// part's colour (a span closed after the Suffix). A doubled apostrophe in Prefix / Suffix / Title is a double quote (רש''י = רש"י).</item>
 /// <item>Colours: part N (1-based [FileN]) takes colour N-1 of a ten-colour list, the list repeated once (parts 12-18 = colours 1-7), black
 /// after that. The program reads the list from its settings (TextColor2, 3, 4, 11, 5, 6, 7, 8, 9, 10; colour 0 = black for File1); the site was
-/// written with the values below - two of them (5th, 10th) differ from the program's built-in defaults (187,125,11 and 18,162,173).</item>
+/// written with different values for the 5th and 10th; the values below are the program's built-in defaults (187,125,11 and 18,162,173), which its export draws.</item>
 /// <item>FONTn (the user's font n) and the invalid "color=#xxx" (an equals sign for the colon, dropped by the browser on the site) are dropped;
 /// the HTML is never drawn raw: it goes through the web-archive renderer's sanitizer and the result is cut at a marker.</item>
 /// </list>
@@ -35,8 +35,8 @@ internal static class ToratEmetInterleaveFrame
     /// <summary>The part colours as the site draws them (index = part number - 2, repeated once).</summary>
     private static readonly (int R, int G, int B)[] Colors =
     [
-        (51, 119, 204), (126, 26, 238), (27, 141, 92), (192, 106, 12), (180, 100, 180),
-        (206, 99, 34), (117, 72, 176), (117, 72, 52), (76, 65, 107), (20, 171, 96),
+        (51, 119, 204), (126, 26, 238), (27, 141, 92), (187, 125, 11), (180, 100, 180),
+        (206, 99, 34), (117, 72, 176), (117, 72, 52), (76, 65, 107), (18, 162, 173),
     ];
 
     /// <summary>The colour of part <paramref name="index"/> (0-based [FileN] index; 0 = File1, black).</summary>
@@ -69,13 +69,14 @@ internal static class ToratEmetInterleaveFrame
     /// The HTML before and after the text of part <paramref name="index"/>: Prefix, title box and colour span (not for File1), then Suffix and the
     /// colour span's end; sanitized (the sanitizer closes what stays open).
     /// </summary>
-    public static (string before, string after) Build(int index, string title, string prefix, string suffix)
+    public static (string before, string after) Build(int index, string title, string prefix, string suffix, int number = 0)
     {
         string before = MapStyles(Expand(prefix)), after = MapStyles(Expand(suffix));
         if (index > 0)
         {
-            (int r, int g, int b) = ColorOf(index);
-            before += "<span style=\"background-color:" + BoxBackground(index) + ";color:#ffffff\"><b><small>&nbsp;" + Escape(BoxTitle(title)) + "&nbsp;</small></b></span>&nbsp;"
+            int colorIndex = number > 1 ? number - 1 : index;        // the part's colour is by its [FileN] number (a book with [File1] [File2] [File4] draws the third part as File4)
+            (int r, int g, int b) = ColorOf(colorIndex);
+            before += "<span style=\"background-color:" + BoxBackground(colorIndex) + ";color:#ffffff\"><b><small>&nbsp;" + Escape(BoxTitle(title)) + "&nbsp;</small></b></span>&nbsp;"
                     + "<span style=\"color:rgb(" + r + "," + g + "," + b + ")\">";
             after += "</span>";
         }

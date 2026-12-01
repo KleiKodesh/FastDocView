@@ -99,8 +99,8 @@ public sealed class ToratEmetDisplayRules
             {
                 case "rlp": link.Item1 = Unescape(value); continue;
                 case "rls": link.Item2 = Unescape(value); continue;
-                case "rnp": link.Item3 = DropScripts(Unescape(value)); continue;
-                case "rns": link.Item4 = DropScripts(Unescape(value)); continue;
+                case "rnp": link.Item3 = PercentSizesToPixels(DropScripts(Unescape(value))); continue;
+                case "rns": link.Item4 = PercentSizesToPixels(DropScripts(Unescape(value))); continue;
             }
             if (key.StartsWith("rep", StringComparison.Ordinal) && IsDigits(key, 3))
             {
@@ -110,7 +110,7 @@ public sealed class ToratEmetDisplayRules
                 {
                     int equals = pair.Length < 2 ? -1 : pair.IndexOf('=', 1);
                     if (equals < 0) continue;
-                    string from = Unescape(pair.Substring(0, equals)), to = DropScripts(Unescape(pair.Substring(equals + 1)));
+                    string from = Unescape(pair.Substring(0, equals)), to = PercentSizesToPixels(DropScripts(Unescape(pair.Substring(equals + 1))));
                     if (from.Length == 0 || from == to) continue;
                     pairs.Add((from, to));
                     for (int i = 1; i < from.Length; i++)
@@ -195,7 +195,7 @@ public sealed class ToratEmetDisplayRules
             if (name == "span")
             {
                 int close = html.IndexOf('>', end);
-                string css = isEnd || close < 0 ? "" : Css(TagStyle(html.Substring(i, close - i + 1)), mix);
+                string css = isEnd || close < 0 ? "" : Css(TagStyle(html.Substring(i, close - i + 1)), mix, true);
                 frame.Append(isEnd ? "</span>" : css.Length == 0 ? "<span>" : "<span style=\"" + css + "\">");
                 continue;
             }
@@ -231,13 +231,13 @@ public sealed class ToratEmetDisplayRules
         2 => (51, 119, 204),
         3 => (126, 26, 238),
         4 => (27, 141, 92),
-        5 => (192, 106, 12),
+        5 => (187, 125, 11),
         6 => (180, 100, 180),
         7 => (206, 99, 34),
         8 => (117, 72, 176),
         9 => (117, 72, 52),
         10 => (76, 65, 107),
-        11 => (20, 171, 96),
+        11 => (18, 162, 173),
         32 => (0, 50, 255),         // the link colour (Config.txt LinkColor)
         _ => null,
     };
@@ -275,8 +275,19 @@ public sealed class ToratEmetDisplayRules
         "margin", "margin-left", "margin-right", "margin-top", "margin-bottom", "width", "text-align", "float", "direction",
     };
 
+    private static readonly System.Text.RegularExpressions.Regex PercentSize = new(@"font-size\s*:\s*(\d+(?:\.\d+)?)\s*%", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// A rule's output with its percent font sizes as pixels, floor(18.2 * percent / 100): the program writes a size a rule gives as a percent in absolute pixels
+    /// ("font-size:160%" is 29px in its pages) while a percent in the book's own text stays a percent.
+    /// </summary>
+    internal static string PercentSizesToPixels(string html) =>
+        html.IndexOf('%') < 0 ? html : PercentSize.Replace(html, match =>
+            double.TryParse(match.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double percent) && percent is >= 0 and <= 1000
+                ? "font-size:" + (int)Math.Floor(182 * percent / 1000 + 1e-9) + "px" : match.Value);
+
     /// <summary>A style attribute of the book's markup (or of a rule's output) as drawn: see <see cref="Css(string, Dictionary{int, string})"/>.</summary>
-    public string Css(string style) => Css(style, _mix);
+    public string Css(string style) => Css(style, _mix, false);
 
     /// <summary>
     /// A style attribute as the site's pages draw it: "MIXn" becomes its colour; a percent font size becomes floor(18.2 * percent / 100) px
@@ -285,7 +296,7 @@ public sealed class ToratEmetDisplayRules
     /// unknown MIX, any other property and anything unsafe are dropped. A declaration with "=" for ":" is invalid CSS and dropped, as the
     /// browser drops it on the site.
     /// </summary>
-    private static string Css(string style, Dictionary<int, string> mix)
+    private static string Css(string style, Dictionary<int, string> mix, bool percentToPixels)
     {
         if (style.Length == 0) return "";
         var css = new StringBuilder();
@@ -306,7 +317,9 @@ public sealed class ToratEmetDisplayRules
             if (name == "font-size" && value.EndsWith("%", StringComparison.Ordinal))
             {
                 if (!double.TryParse(value.Substring(0, value.Length - 1).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double percent) || percent < 0 || percent > 1000) continue;
-                size = BodyPixels((int)Math.Floor(182 * percent / 1000 + 1e-9));
+                // a percent in the book's own text stays a plain CSS percent, as the program's pages draw it (of the 16 px body: 90% = 14 px); one a rule writes
+                // was already made pixels when the rules were read (PercentSizesToPixels)
+                size = percentToPixels ? BodyPixels((int)Math.Floor(182 * percent / 1000 + 1e-9)) : percent.ToString("0.##", CultureInfo.InvariantCulture) + "%";
                 continue;
             }
             else if (name == "font-size" && value.EndsWith("px", StringComparison.OrdinalIgnoreCase))
@@ -378,25 +391,52 @@ public sealed class ToratEmetDisplayRules
     {
         (string prefix, string suffix, string newPrefix, string newSuffix) = _link;
         if (prefix.Length == 0 || suffix.Length == 0) return text;
-        int open = text.IndexOf(prefix, StringComparison.Ordinal);
+        bool skipOpenRuns = IsRuleMarker(prefix), skipCloseRuns = IsRuleMarker(suffix);
+        int open = IndexOfLinkBracket(text, prefix, 0, skipOpenRuns);
         if (open < 0) return text;
         var result = new StringBuilder(text.Length + 16);
         int done = 0;
         while (open >= 0)
         {
-            int close = text.IndexOf(suffix, open + prefix.Length, StringComparison.Ordinal);
+            int close = IndexOfLinkBracket(text, suffix, open + prefix.Length, skipCloseRuns);
             if (close < 0) break;
             string inner = text.Substring(open + prefix.Length, close - open - prefix.Length).Replace("''", "\"");
             // a book-chapter-verse reference is a link to that verse in that book (as the program's pages link it); other text keeps its markers' replacement only
-            string? link = ToratEmetReference.LinkOf(inner);
+            string? link = ToratEmetReference.LinkOf(inner) ?? ToratEmetReference.LinkOf(ApplyPasses(inner));   // junk a replacement rule removes ("ו-ז ??x" -> a comment) does not make it a non-reference
             result.Append(text, done, open - done);
             if (link is not null) result.Append("<a href=\"").Append(link).Append("\">");
             result.Append(newPrefix).Append(inner).Append(newSuffix);
             if (link is not null) result.Append("</a>");
             done = close + suffix.Length;
-            open = text.IndexOf(prefix, done, StringComparison.Ordinal);
+            open = IndexOfLinkBracket(text, prefix, done, skipOpenRuns);
         }
         return result.Append(text, done, text.Length - done).ToString();
+    }
+
+    /// <summary>True when the bracket is one character and one of the book's replacement rules is written with it doubled ("{{" / "}}"): a run of it is that rule's marker.</summary>
+    private bool IsRuleMarker(string bracket)
+    {
+        if (bracket.Length != 1) return false;
+        string doubled = bracket + bracket;
+        foreach ((string From, string To)[] pass in _passes)
+            foreach ((string from, string _) in pass)
+                if (from.Contains(doubled, StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// The next link bracket at or after <paramref name="from"/>. With <paramref name="skipRuns"/> (the book has a rule written with the doubled bracket), a bracket that sits in a run of the same character ("{{" / "}}") is the book's own
+    /// rule marker (rep6: "{{" -> small, "}}" -> end of small), never a link bracket: pairing the first "{" of "{{( {x} )}}" with the inner "}" left the rule's
+    /// markers half used and opened small tags that never closed.
+    /// </summary>
+    private static int IndexOfLinkBracket(string text, string bracket, int from, bool skipRuns)
+    {
+        for (int at = text.IndexOf(bracket, from, StringComparison.Ordinal); at >= 0; at = text.IndexOf(bracket, at + 1, StringComparison.Ordinal))
+        {
+            bool isRun = skipRuns && ((at > 0 && text[at - 1] == bracket[0]) || (at + 1 < text.Length && text[at + 1] == bracket[0]));
+            if (!isRun) return at;
+        }
+        return -1;
     }
 
     /// <summary>
@@ -413,7 +453,28 @@ public sealed class ToratEmetDisplayRules
     /// <summary>The replacement passes on text without a line mark (heading text for the contents).</summary>
     public string ApplyText(string text)
     {
-        text = ApplyLinks(text);
+        return ApplyPassesOutsideLinkTargets(ApplyLinks(ToratEmetReference.ApplyExportMarkers(text)));
+    }
+
+    // the links' own hrefs are percent-encoded ("%AA", "%BB"...): a rule code such as AA or BB must not rewrite inside them (it opened a <small> that never closed and every later line carried it)
+    private static readonly System.Text.RegularExpressions.Regex LinkTarget = new(
+        "href=\"#torat-emet(?:-id)?:[^\"]*\"", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private string ApplyPassesOutsideLinkTargets(string text)
+    {
+        if (text.IndexOf("href=\"#torat-emet", StringComparison.Ordinal) < 0) return ApplyPasses(text);
+        var result = new StringBuilder(text.Length + 16);
+        int done = 0;
+        foreach (System.Text.RegularExpressions.Match target in LinkTarget.Matches(text))
+        {
+            result.Append(ApplyPasses(text.Substring(done, target.Index - done))).Append(target.Value);
+            done = target.Index + target.Length;
+        }
+        return result.Append(ApplyPasses(text.Substring(done))).ToString();
+    }
+
+    private string ApplyPasses(string text)
+    {
         foreach ((string From, string To)[] pass in _passes)
             foreach ((string from, string to) in pass)
                 if (text.IndexOf(from, StringComparison.Ordinal) >= 0) text = text.Replace(from, to);

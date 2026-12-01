@@ -5115,6 +5115,6 @@ LibreOffice's tdf146984_anchorInShape.docx (captions saved as 1 1 2 2 3 3) rende
 the third box while the search and GetText read "Figure 3". The scanner now skips fields, note references and bookmarks
 in an mc:Fallback that follows an mc:Choice (a Fallback without a Choice is still read). Index format 27. The quick
 search's note scan defers to the index scanner for a block with notes and a Fallback. Check:
-WordFieldsFidelityTest.DocxCountersSkipFallback (fails before: windows 2 1 5). LibreOffice also takes the Choice when
-it supports it (oox MCE handling: from memory, not re-checked here).
+WordFieldsFidelityTest.DocxCountersSkipFallback (fails before: windows 2 1 5). LibreOffice does the same: once a Choice is
+taken the Fallback is ignored (sw/source/writerfilter/ooxml/OOXMLFastContextHandler.cxx:119-155, prepareMceContext).
 
