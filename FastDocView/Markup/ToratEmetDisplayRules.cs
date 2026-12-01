@@ -391,13 +391,14 @@ public sealed class ToratEmetDisplayRules
     {
         (string prefix, string suffix, string newPrefix, string newSuffix) = _link;
         if (prefix.Length == 0 || suffix.Length == 0) return text;
-        int open = text.IndexOf(prefix, StringComparison.Ordinal);
+        bool skipOpenRuns = IsRuleMarker(prefix), skipCloseRuns = IsRuleMarker(suffix);
+        int open = IndexOfLinkBracket(text, prefix, 0, skipOpenRuns);
         if (open < 0) return text;
         var result = new StringBuilder(text.Length + 16);
         int done = 0;
         while (open >= 0)
         {
-            int close = text.IndexOf(suffix, open + prefix.Length, StringComparison.Ordinal);
+            int close = IndexOfLinkBracket(text, suffix, open + prefix.Length, skipCloseRuns);
             if (close < 0) break;
             string inner = text.Substring(open + prefix.Length, close - open - prefix.Length).Replace("''", "\"");
             // a book-chapter-verse reference is a link to that verse in that book (as the program's pages link it); other text keeps its markers' replacement only
@@ -407,9 +408,35 @@ public sealed class ToratEmetDisplayRules
             result.Append(newPrefix).Append(inner).Append(newSuffix);
             if (link is not null) result.Append("</a>");
             done = close + suffix.Length;
-            open = text.IndexOf(prefix, done, StringComparison.Ordinal);
+            open = IndexOfLinkBracket(text, prefix, done, skipOpenRuns);
         }
         return result.Append(text, done, text.Length - done).ToString();
+    }
+
+    /// <summary>True when the bracket is one character and one of the book's replacement rules is written with it doubled ("{{" / "}}"): a run of it is that rule's marker.</summary>
+    private bool IsRuleMarker(string bracket)
+    {
+        if (bracket.Length != 1) return false;
+        string doubled = bracket + bracket;
+        foreach ((string From, string To)[] pass in _passes)
+            foreach ((string from, string _) in pass)
+                if (from.Contains(doubled, StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// The next link bracket at or after <paramref name="from"/>. With <paramref name="skipRuns"/> (the book has a rule written with the doubled bracket), a bracket that sits in a run of the same character ("{{" / "}}") is the book's own
+    /// rule marker (rep6: "{{" -> small, "}}" -> end of small), never a link bracket: pairing the first "{" of "{{( {x} )}}" with the inner "}" left the rule's
+    /// markers half used and opened small tags that never closed.
+    /// </summary>
+    private static int IndexOfLinkBracket(string text, string bracket, int from, bool skipRuns)
+    {
+        for (int at = text.IndexOf(bracket, from, StringComparison.Ordinal); at >= 0; at = text.IndexOf(bracket, at + 1, StringComparison.Ordinal))
+        {
+            bool isRun = skipRuns && ((at > 0 && text[at - 1] == bracket[0]) || (at + 1 < text.Length && text[at + 1] == bracket[0]));
+            if (!isRun) return at;
+        }
+        return -1;
     }
 
     /// <summary>
