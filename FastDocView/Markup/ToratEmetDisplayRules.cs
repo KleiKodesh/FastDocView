@@ -426,7 +426,24 @@ public sealed class ToratEmetDisplayRules
     /// <summary>The replacement passes on text without a line mark (heading text for the contents).</summary>
     public string ApplyText(string text)
     {
-        return ApplyPasses(ApplyLinks(ToratEmetReference.ApplyExportMarkers(text)));
+        return ApplyPassesOutsideLinkTargets(ApplyLinks(ToratEmetReference.ApplyExportMarkers(text)));
+    }
+
+    // the links' own hrefs are percent-encoded ("%AA", "%BB"...): a rule code such as AA or BB must not rewrite inside them (it opened a <small> that never closed and every later line carried it)
+    private static readonly System.Text.RegularExpressions.Regex LinkTarget = new(
+        "href=\"#torat-emet(?:-id)?:[^\"]*\"", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private string ApplyPassesOutsideLinkTargets(string text)
+    {
+        if (text.IndexOf("href=\"#torat-emet", StringComparison.Ordinal) < 0) return ApplyPasses(text);
+        var result = new StringBuilder(text.Length + 16);
+        int done = 0;
+        foreach (System.Text.RegularExpressions.Match target in LinkTarget.Matches(text))
+        {
+            result.Append(ApplyPasses(text.Substring(done, target.Index - done))).Append(target.Value);
+            done = target.Index + target.Length;
+        }
+        return result.Append(ApplyPasses(text.Substring(done))).ToString();
     }
 
     private string ApplyPasses(string text)
