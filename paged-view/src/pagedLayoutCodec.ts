@@ -10,7 +10,7 @@ import type { NoteCarry, PageStart } from './pagedFlow'
  */
 const FORMAT_VERSION = 1
 const PIXEL_STEPS = 64
-const HAS_REPEATED_HEADER = 1, HAS_CARRY = 2, HAS_OWN_BODY_HEIGHT = 4, HAS_NOTES = 8
+const HAS_REPEATED_HEADER = 1, HAS_CARRY = 2, HAS_OWN_BODY_HEIGHT = 4, HAS_NOTES = 8, HAS_BLANKS_BEFORE = 16
 const NOTE_HAS_FROM = 1, NOTE_HAS_TO = 2
 
 class Writer {
@@ -52,6 +52,12 @@ function writeStart(out: Writer, start: PageStart, previousBlock: number, flags:
     out.varint(start.carry!.length)
     for (const carry of start.carry!) { out.varint(carry.block); out.varint(carry.ordinal); out.pixels(carry.shown) }
   }
+  if (flags & HAS_BLANKS_BEFORE) out.varint(start.blanksBefore!)
+}
+
+/** The flags a page start itself needs (repeated header, continued notes, empty pages before it). */
+function startFlags(start: PageStart): number {
+  return (start.repeatsHeader ? HAS_REPEATED_HEADER : 0) | (start.carry?.length ? HAS_CARRY : 0) | (start.blanksBefore ? HAS_BLANKS_BEFORE : 0)
 }
 
 function readStart(input: Reader, previousBlock: number, flags: number): PageStart {
@@ -62,6 +68,7 @@ function readStart(input: Reader, previousBlock: number, flags: number): PageSta
     for (let n = input.varint(); n > 0; n--) carry.push({ block: input.varint(), ordinal: input.varint(), shown: input.pixels() })
     start.carry = carry
   }
+  if (flags & HAS_BLANKS_BEFORE) start.blanksBefore = input.varint()
   return start
 }
 
@@ -89,7 +96,7 @@ export function encodePagedLayout(snapshot: PagedLayoutSnapshot): Uint8Array {
     let previousBlock = 0
     for (const page of pages) {
       const geometry = page.geometry
-      const flags = (page.start.repeatsHeader ? HAS_REPEATED_HEADER : 0) | (page.start.carry?.length ? HAS_CARRY : 0)
+      const flags = startFlags(page.start)
         | (Math.round(page.bodyHeight * PIXEL_STEPS) !== Math.round(geometry.bodyHeight * PIXEL_STEPS) ? HAS_OWN_BODY_HEIGHT : 0) | (page.notes.length ? HAS_NOTES : 0)
       out.varint(geometryIndex.get(geometry.key)!)
       out.byte(flags)
@@ -109,7 +116,7 @@ export function encodePagedLayout(snapshot: PagedLayoutSnapshot): Uint8Array {
       }
     }
     out.byte(next ? 1 : 0)
-    if (next) { const flags = (next.repeatsHeader ? HAS_REPEATED_HEADER : 0) | (next.carry?.length ? HAS_CARRY : 0); out.byte(flags); writeStart(out, next, 0, flags) }
+    if (next) { const flags = startFlags(next); out.byte(flags); writeStart(out, next, 0, flags) }
   }
   return out.result()
 }

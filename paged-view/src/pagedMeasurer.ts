@@ -1,7 +1,7 @@
 import type { PagedSection } from './pagedDocumentSource'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
-import { buildFlow, blockStart, innerWidth, LEAF_OFFSET_BASE, type PageStart } from './pagedFlow'
+import { buildFlow, blockStart, isBreakOnly, innerWidth, LEAF_OFFSET_BASE, type PageStart } from './pagedFlow'
 
 /** Gap between measurer columns: any positive value works; a page is one column. */
 const COLUMN_GAP = 48
@@ -20,6 +20,8 @@ export interface MeasuredPass {
   footnotes: Map<number, MeasuredNoteReference[]>
   /** All of the pass's blocks fitted: every start is a complete page. Otherwise the last start begins the next pass. */
   isComplete: boolean
+  /** Empty pages after the last content of a complete pass (a forced break at its end). */
+  trailingBlanks: number
   /** Milliseconds spent (layout + reading). */
   milliseconds: number
 }
@@ -83,8 +85,22 @@ export class PagedMeasurer {
         if (c > last) last = c
       }
       if (last < 0) continue                                     // an empty block: it goes with whatever page holds it
+      // a paragraph holding only a page or column break starts no page itself: the columns it leaves empty are blank pages,
+      // counted on the next block that has content (blanksBefore)
       const index = Number(block.dataset.block)
-      if (first >= column) { starts.push(blockStart(index)); column = first + 1 }   // empty columns (two forced breaks) are skipped
+      // ...unless it starts a section or breaks before itself: that page start carries the section's restart and parity
+      const breakOnly = isBreakOnly(block)
+      if (breakOnly && !sections.some((section, i) => i > 0 && section.firstBlockIndex === index)
+          && !block.classList.contains('paged-break-before')) continue
+      if (first >= column) {
+        // columns left empty (two forced breaks in a row) are empty pages, as Word prints them
+        const start: PageStart = blockStart(index)
+        if (first > column) start.blanksBefore = first - column
+        starts.push(start)
+        column = first + 1
+      }
+      // a kept break-only block starts its first page only; the pages after its break start at the next block with content
+      if (breakOnly) { column = Math.max(column, first + 1); continue }
       while (column <= last) { starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry)); column++ }
     }
     // footnote references, per page, with their line
@@ -100,7 +116,17 @@ export class PagedMeasurer {
         footnotes.set(c, list)
       })
     }
-    return { starts, footnotes, isComplete: isLastItemTheEnd, milliseconds: performance.now() - began }
+    // a forced break after the last content (a page break before a new-page section, or at the document's end) leaves empty
+    // columns behind it: they are empty pages too
+    // (the column of the last break, not the box's scroll width: a wide table or picture runs past its column's edge)
+    let lastBreakColumn = -1
+    for (const mark of box.querySelectorAll<HTMLElement>('.page-break, .column-break')) {
+      if (mark.closest('td, th')) continue
+      const rect = mark.getBoundingClientRect()
+      lastBreakColumn = Math.max(lastBreakColumn, columnOf(rect))
+    }
+    const trailingBlanks = isLastItemTheEnd ? Math.max(0, lastBreakColumn + 1 - column) : 0
+    return { starts, footnotes, isComplete: isLastItemTheEnd, trailingBlanks, milliseconds: performance.now() - began }
   }
 
   /** The top of the line holding an inline element: its enclosing block-level box's line - the highest inline box on that row. */
@@ -279,3 +305,4 @@ export function textNodes(root: HTMLElement): TextRun[] {
   }
   return runs
 }
+

@@ -16,6 +16,11 @@ export interface PageStart {
   repeatsHeader?: boolean
   /** Footnotes continued from the previous page (shown first at this page's foot): the first was cut `shown` px into it. */
   carry?: NoteCarry[]
+  /**
+   * Empty pages right before this one: two page breaks in a row (or a page break right before a section that starts a new
+   * page) leave a page with nothing on it, as Word and LibreOffice print it.
+   */
+  blanksBefore?: number
 }
 
 /** A footnote continued on the next page: its block, which footnote of the block, and how much of it (px) was shown before. */
@@ -43,6 +48,11 @@ export const PAGED_FLOW_CSS = `
 .paged-block hr.section-break { display: none; }
 .paged-block [data-page-break-before], .paged-new-page, .paged-break-before { break-before: column; }
 .paged-block [data-page-break-before]::before { display: none; }
+/* breaks inside a table cell do not break the page (LibreOffice SwFlowFrame::IsPageBreak: not in tables, flowfrm.cxx:1306-1307;
+   Word ignores them there, ww8par.cxx:3442-3444) */
+.paged-block td .page-break, .paged-block th .page-break, .paged-block td .column-break, .paged-block th .column-break { display: none; }
+.paged-block td [data-page-break-before], .paged-block th [data-page-break-before] { break-before: auto; }
+.paged-break-only::before { content: ''; display: block; height: 1px; margin-bottom: -1px; }
 .paged-block [data-keep-next], .paged-keep-next { break-after: avoid; break-inside: avoid; }
 .paged-block [data-keep-lines], .paged-keep-lines { break-inside: avoid; }
 .paged-block [data-widow-control="0"] { orphans: 1; widows: 1; }
@@ -84,6 +94,9 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
       if (root.hasAttribute('data-keep-lines')) block.classList.add('paged-keep-lines')
       if (root.hasAttribute('data-page-break-before') && item.index !== start.block) block.classList.add('paged-break-before')
     }
+    // a paragraph holding only a break: Word keeps its line before the break on the page (a page break right at a page's top
+    // still leaves that page empty); Chromium drops a forced break at a column's start, so the line gets a sliver of height
+    if (isBreakOnly(block)) block.classList.add('paged-break-only')
     const isSectionStart = sectionIndex > 0 && section.firstBlockIndex === item.index && item.index !== start.block
     const breaksPage = isSectionStart && startsNewPage(section)
     if (item.index === start.block && start.repeatsHeader) repeatHeaderRows(block, start)
@@ -139,4 +152,11 @@ function repeatHeaderRows(block: HTMLElement, start: PageStart): void {
   const first = rows.findIndex((row, i) => i >= headers && rowStart.get(row) === start.offset)
   if (first < 0) return
   for (let i = headers; i < first; i++) rows[i]!.remove()
+}
+
+/** A block with no text and no picture whose only content is page / column breaks (not inside a table cell, where they are ignored). */
+export function isBreakOnly(block: HTMLElement): boolean {
+  if ((block.textContent ?? '').trim().length > 0) return false
+  if (block.querySelector('img, svg, canvas, object, table, hr:not(.section-break)')) return false
+  return [...block.querySelectorAll('.page-break, .column-break')].some(b => !b.closest('td, th'))
 }

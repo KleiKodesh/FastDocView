@@ -38,7 +38,7 @@ export interface PagedViewOptions {
 }
 
 /** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
-export const PAGED_LAYOUT_VERSION = 1
+export const PAGED_LAYOUT_VERSION = 2   // 2: empty pages between page breaks; breaks inside table cells ignored
 
 /** A view's pages and its reading position, to open the same document again exactly where the reader was. */
 export interface PagedViewSnapshot {
@@ -61,8 +61,12 @@ interface StripEntry {
   run?: PagedRun
   pageIndex?: number
   gap?: PagedGap
-  /** A blank page Word adds before an odd- or even-page section start that would otherwise land on the wrong side. */
+  /** A blank page: Word's before an odd- or even-page section start on the wrong side, or an empty page between page breaks. */
   isBlank?: boolean
+  /** Which of the empty pages before a page this is (several breaks in a row); the parity blank has none. */
+  blankIndex?: number
+  /** A blank page's paper: the block whose page geometry it takes (the section before, for empty pages ahead of a section). */
+  paperBlock?: number
 }
 
 /** A reading position: a page start plus a distance below it, or a block inside a gap. */
@@ -543,6 +547,18 @@ export class PagedView {
         region.run.pages.forEach((page, pageIndex) => {
           const section = sectionIndexAt(sections, page.start.block)
           let pageNumber = number + 1
+          // empty pages before this one (page breaks in a row): blank paper, numbered like pages; before a section's first
+          // page they belong to the section before (its paper, its numbering)
+          const blankSection = this.layout.isSectionFirst(page.start) && section > 0 ? section - 1 : section
+          const blankPaper = blankSection === section ? page.start.block : sections[section]!.firstBlockIndex - 1
+          const blankGeometry = this.layout.geometryAt(blankPaper), blankHeight = blankGeometry.pageHeight
+          if ((page.start.blanksBefore ?? 0) > 0) width = Math.max(width, blankGeometry.pageWidth)
+          for (let blank = 0; blank < (page.start.blanksBefore ?? 0); blank++) {
+            entries.push({ y, height: blankHeight, ordinal, isExact, start: page.start, number: pageNumber, section: blankSection, isBlank: true, blankIndex: blank, paperBlock: blankPaper })
+            y += blankHeight + this.pageGap
+            ordinal++
+            pageNumber++
+          }
           if (this.layout.isSectionFirst(page.start)) {
             const setup = sections[section]!
             if (setup.pageNumberStart >= 0) pageNumber = setup.pageNumberStart
@@ -698,7 +714,7 @@ export class PagedView {
     for (let i = this.entryAt(top - margin); i < this.strip.length && this.strip[i]!.y <= bottom + margin; i++) {
       const entry = this.strip[i]!
       if (entry.y + entry.height < top - margin) continue
-      const key = entry.gap ? `gap:${entry.gap.first}:${entry.gap.end}` : entry.isBlank ? `blank:${entry.start.block}` : this.pageKey(entry)
+      const key = entry.gap ? `gap:${entry.gap.first}:${entry.gap.end}` : entry.isBlank ? `blank:${entry.start.block}:${entry.start.offset}:${entry.blankIndex ?? 'side'}` : this.pageKey(entry)
       wanted.add(key)
       let element = this.mounted.get(key)
       if (!element) {
@@ -870,7 +886,7 @@ export class PagedView {
 
   /** A blank page (an odd / even section start): paper only. */
   private mountBlank(entry: StripEntry): HTMLElement {
-    const geometry = this.layout.geometryAt(entry.start.block)
+    const geometry = this.layout.geometryAt(entry.paperBlock ?? entry.start.block)
     const element = this.document.createElement('div')
     element.className = 'paged-page paged-page-blank'
     Object.assign(element.style, { left: `${(this.stripWidth - geometry.pageWidth) / 2}px`, width: `${geometry.pageWidth}px`, height: `${geometry.pageHeight}px` })

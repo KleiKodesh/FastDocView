@@ -307,6 +307,9 @@ export class PagedLayout {
     const pages = following.run.pages
     while (pages.length > 0 && compareStarts(pages[0]!.start, start) < 0) pages.shift()
     if (pages.length > 0 && sameStart(pages[0]!.start, start)) {
+      // the empty pages before the joint were counted by the run that reached it (an island starting there cannot see them)
+      const { blanksBefore: _, ...joined } = pages[0]!.start
+      pages[0] = { ...pages[0]!, start: start.blanksBefore ? { ...joined, blanksBefore: start.blanksBefore } : joined }
       run.pages.push(...pages)
       run.next = following.run.next
       this.regions.splice(index + 1, followingIndex - index)
@@ -407,7 +410,9 @@ export class PagedLayout {
       }
       if (firstNotePage !== undefined) cut = firstNotePage
       const pages = pass.starts.slice(0, cut).map(s => ({ start: s, geometry, bodyHeight: geometry.bodyHeight, notes: [] }))
-      const next = cut < pageCount ? pass.starts[cut]! : pass.isComplete ? nextAfterAll : pass.starts[pageCount]!
+      // a forced break right before a new-page section leaves empty pages: the section's first page counts them
+      const nextAtBoundary = nextAfterAll && pass.trailingBlanks > 0 ? { ...nextAfterAll, blanksBefore: pass.trailingBlanks } : nextAfterAll
+      const next = cut < pageCount ? pass.starts[cut]! : pass.isComplete ? nextAtBoundary : pass.starts[pageCount]!
       return { pages, next, end }
     }
   }

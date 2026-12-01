@@ -48,6 +48,17 @@ Inline markers inside a block:
 | `<span class="page-break"></span>` | a page break inside the text (.docx `w:br w:type="page"`, RTF `\page`, .doc 0x0C) | `display: block; break-before: column` |
 | `<span class="column-break"></span>` | a column break (.docx `w:br w:type="column"`, RTF `\column`, .doc 0x0E, ODF `fo:break-before="column"`) | `display: block; break-before: column` in a columned section; a page break otherwise (LO `TREAT_SINGLE_COLUMN_BREAK_AS_PAGE_BREAK`) |
 
+Break edge cases (paged-view, PAGED_LAYOUT_VERSION 2; checked with `paged-view/playwright/breaksCheck.mjs` on
+`test-data/paged-breaks/*-v1.docx`, and on LibreOffice's .odt / .rtf / .doc copies, which page as LibreOffice does):
+
+- A paragraph holding only a break starts no page itself; the columns its breaks leave empty are empty pages
+  (`PageStart.blanksBefore`), as Word prints two breaks in a row.
+- Its line before the break stays on the page (`.paged-break-only::before`, 1px with -1px margin): a page break at a page's
+  top - the document's start included - leaves that page empty, as in Word. Chromium drops a forced break at a column's start.
+- Breaks inside a table cell are ignored (`IsPageBreak`: not in tables, flowfrm.cxx:1306-1307).
+- A break as the last content leaves the final empty paragraph on its own page (Word's paragraph mark after the break).
+- Odd / even section starts add a blank page by parity; next-page sections change paper size and orientation per page.
+
 The flow view's stylesheet already draws `.page-break` as a dashed rule. `.column-break` draws
 nothing in the flow view.
 

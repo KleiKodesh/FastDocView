@@ -1,0 +1,61 @@
+// Live check of page / section breaks in the paged view (no app): opens a file, shows every page at a small zoom, prints each
+// page's first words (or "(blank)"), and compares them with the expected list when one is given.
+//   node playwright/breaksCheck.mjs <file> ["first words of page 1|second|..."]
+import { chromium } from 'playwright'
+import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
+import http from 'node:http'
+import { createServer } from 'vite'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const repository = path.resolve(here, '../..')
+const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188'
+const [file, expected] = process.argv.slice(2)
+const isUp = () => new Promise(resolve => {
+  const request = http.get(`${devUrl}/api/memory`, response => { response.resume(); resolve(response.statusCode === 200) })
+  request.on('error', () => resolve(false)); request.setTimeout(500, () => { request.destroy(); resolve(false) })
+})
+let devServer = null
+if (!(await isUp())) {
+  devServer = spawn(path.join(repository, 'FastDocView.DevServer/bin/Release/net10.0/FastDocView.DevServer'), [], { cwd: path.join(repository, 'FastDocView.DevServer'), stdio: 'ignore' })
+  for (let i = 0; i < 100 && !(await isUp()); i++) await new Promise(r => setTimeout(r, 200))
+}
+const vite = await createServer({ configFile: path.join(here, '../demo/vite.config.ts'), logLevel: 'error' })
+await vite.listen()
+const browser = await chromium.launch()
+let failed = false
+try {
+  const page = await browser.newPage({ viewport: { width: 1000, height: 3000 } })
+  page.on('pageerror', error => { console.log('page error', error.message); failed = true })
+  await page.goto(`http://127.0.0.1:${vite.config.server.port}/`)
+  await page.evaluate(f => window.__pagedViewTest.open(f), file)
+  await page.evaluate(() => window.__pagedViewTest.setZoom(0.25))
+  await page.waitForTimeout(2500)
+  const pages = await page.evaluate(() => [...document.querySelectorAll('.paged-page')]
+    .sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top))
+    .map(p => {
+      if (p.classList.contains('paged-page-blank')) return '(blank)'
+      // only the text drawn on the page: the body's later columns (the next pages' content) sit outside the page box
+      const box = p.getBoundingClientRect(), body = p.querySelector('.paged-page-body')
+      if (!body) return ''
+      const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), range = document.createRange()
+      let text = ''
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        range.selectNodeContents(node)
+        const r = range.getBoundingClientRect()
+        if (r.width > 0 && r.left >= box.left - 1 && r.right <= box.right + 1 && r.top < box.bottom && r.bottom > box.top + 1) text += node.data + (node.parentElement.closest('p, td') ? ' ' : '')
+      }
+      return text.trim().replace(/\s+/g, ' ').slice(0, 40)
+    }))
+  pages.forEach((text, i) => console.log(`  page ${i + 1}: ${text}`))
+  if (expected) {
+    const wanted = expected.split('|')
+    const ok = wanted.length === pages.length && wanted.every((w, i) => pages[i].startsWith(w))
+    console.log(ok ? 'ALL PASSED' : `FAIL: expected ${JSON.stringify(wanted)}`)
+    if (!ok) failed = true
+  }
+} finally {
+  await browser.close(); await vite.close(); devServer?.kill()
+}
+process.exit(failed ? 1 : 0)
