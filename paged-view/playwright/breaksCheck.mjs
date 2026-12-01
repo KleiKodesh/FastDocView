@@ -31,9 +31,11 @@ try {
   await page.goto(`http://127.0.0.1:${vite.config.server.port}/`)
   await page.evaluate(f => window.__pagedViewTest.open(f), file)
   await page.evaluate(() => window.__pagedViewTest.setZoom(0.25))
+  // PAGED_ARRANGEMENT="wrapped:odd" etc.: the same pages in rows (two-page spreads, wrapped)
+  if (process.env.PAGED_ARRANGEMENT) await page.evaluate(([mode, spread]) => window.__pagedViewTest.setArrangement(mode, spread), process.env.PAGED_ARRANGEMENT.split(':'))
   await page.waitForTimeout(2500)
   const pages = await page.evaluate(() => [...document.querySelectorAll('.paged-page')]
-    .sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top))
+    .sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top) || parseFloat(a.style.left) - parseFloat(b.style.left))
     .map(p => {
       if (p.classList.contains('paged-page-blank')) return '(blank)'
       // only the text drawn on the page: the body's later columns (the next pages' content) sit outside the page box

@@ -1,4 +1,4 @@
-import { PagedView, withEndnotes } from '../src'
+import { PagedView, withEndnotes, type PagedScrollMode, type PagedSpreadMode } from '../src'
 import { devServerEndnotes, openDevServerSource } from './devServerSource'
 
 // The paged view on its own (no app): open a file through the dev server, scroll, zoom, jump.
@@ -41,6 +41,7 @@ setInterval(() => {
   state: () => view?.state(),
   jumpToBlock: (block: number) => view?.jumpToBlock(block),
   setZoom: (zoom: number) => view?.setZoom(zoom),
+  setArrangement: (scrollMode: PagedScrollMode, spread: PagedSpreadMode) => view?.setArrangement(scrollMode, spread),
   verify: () => view?.verifyMountedPages(),
   documentId: () => documentId,
   scrollBy: (pixels: number) => { host.scrollTop += pixels },
