@@ -10,10 +10,16 @@ import { buildFlow, compareStarts, LEAF_OFFSET_BASE, PAGED_FLOW_CSS, type PageSt
 /** How the zoom follows the window: the page's width, the whole page, the text column (the margins fall outside), 100 %, or the page's width up to 100 %. */
 export type PagedFit = 'width' | 'page' | 'text' | 'actual' | 'auto'
 
-/** How the pages are laid out: one column, as many pages per row as fit, or one column that snaps to the page tops. */
-export type PagedScrollMode = 'vertical' | 'wrapped' | 'page'
-/** Two pages side by side: pairs of odd pages first (1-2, 3-4), or even pages first (page 1 alone, then 2-3, 4-5). */
-export type PagedSpreadMode = 'none' | 'odd' | 'even'
+/**
+ * How the pages are laid out: one column, as many pages per row as fit, one column that snaps to the page tops, or one
+ * row scrolled sideways, its first page at the right (`horizontal-rtl`) or at the left (`horizontal-ltr`).
+ */
+export type PagedScrollMode = 'vertical' | 'wrapped' | 'page' | 'horizontal-rtl' | 'horizontal-ltr'
+/**
+ * One page at a time, or two side by side: `pair-first` starts with a pair (pages 1-2, 3-4, ...); `single-first` starts with
+ * a single page, as a book opens (page 1 alone, then 2-3, 4-5, ...).
+ */
+export type PagedSpreadMode = 'none' | 'pair-first' | 'single-first'
 
 export interface PagedViewOptions {
   /** Initial zoom (1 = 96 dpi). */
@@ -65,8 +71,15 @@ export interface PagedViewSnapshot {
 interface StripEntry {
   /** Where the entry is in the strip (zoom 1): pages of one row share y; x is the page's left edge. */
   x: number
+  /**
+   * The entry's position along the scrolling axis and its extent there: the top and the page's height in a column, the
+   * distance from the start and the page's width in a sideways row (all the windowing works on these two).
+   */
   y: number
   height: number
+  /** Where the entry is drawn when that is not (x, y): the sideways row's (left, top). */
+  placeX?: number
+  placeY?: number
   /** Pages above this entry (estimated where a gap is above). */
   ordinal: number
   isExact: boolean
@@ -142,6 +155,17 @@ export class PagedView {
   private jumpAnchor: ReadingAnchor | null = null
   private readonly onScroll = () => { this.clampToLaidOut(); this.schedule() }
   private readonly onInput = () => { this.jumpAnchor = null }
+  /**
+   * The sideways row: the wheel scrolls along it (a mouse wheel only turns vertically) - but only while the pages fit the
+   * window's height. Zoomed in, the wheel scrolls up and down as ever (Shift + wheel or the scrollbar go sideways).
+   */
+  private readonly onWheel = (event: WheelEvent) => {
+    if (!this.isSideways() || event.ctrlKey || event.shiftKey || event.deltaX !== 0 || event.deltaY === 0) return
+    if (this.host.scrollHeight > this.host.clientHeight + 1) return
+    event.preventDefault()
+    const delta = event.deltaMode === 1 ? event.deltaY * 40 : event.deltaMode === 2 ? event.deltaY * this.host.clientWidth : event.deltaY
+    this.host.scrollLeft += this.isRightToLeftHost() ? -delta : delta
+  }
   private readonly resizeObserver: ResizeObserver
   private resolveReady: () => void = () => {}
   private readonly onLayoutProgress: (percent: number | null) => void
@@ -194,10 +218,12 @@ export class PagedView {
     this.scrollMode = options.scrollMode ?? 'vertical'
     this.spread = options.spread ?? 'none'
     if (this.scrollMode === 'page') host.style.scrollSnapType = 'y proximity'
+    this.applyHostDirection()
     this.onZoomChange = options.onZoomChange ?? (() => {})
     if (options.snapshot) { this.layout.restore(options.snapshot.layout); this.startAnchor = options.snapshot.anchor }
     host.addEventListener('scroll', this.onScroll, { passive: true })
     for (const type of ['wheel', 'pointerdown', 'keydown', 'touchstart']) host.addEventListener(type, this.onInput, { passive: true })
+    host.addEventListener('wheel', this.onWheel, { passive: false })
     this.resizeObserver = new ((this.window as Window & typeof globalThis).ResizeObserver)(() => { this.relayoutWrapped(); this.applyFit(); this.schedule() })
     this.resizeObserver.observe(host)
     this.ready = new Promise(resolve => { this.resolveReady = resolve })
@@ -209,6 +235,8 @@ export class PagedView {
     this.releaseWaiters()
     this.host.removeEventListener('scroll', this.onScroll)
     for (const type of ['wheel', 'pointerdown', 'keydown', 'touchstart']) this.host.removeEventListener(type, this.onInput)
+    this.host.removeEventListener('wheel', this.onWheel)
+    this.host.style.direction = ''
     this.resizeObserver.disconnect()
     this.measurer.dispose()
     this.root.remove()
@@ -220,10 +248,28 @@ export class PagedView {
     this.zoom = Math.min(5, Math.max(0.1, zoom))
     this.applyZoom()
     this.restoreAnchor(anchor)
-    // centred; in a right-to-left host scrollLeft runs from -max to 0
-    const middle = Math.max(0, (this.host.scrollWidth - this.host.clientWidth) / 2)
-    this.host.scrollLeft = this.window.getComputedStyle(this.host).direction === 'rtl' ? -middle : middle
+    if (!this.isSideways()) this.centreColumn()      // a sideways row's position along the row is the reading position
     this.render()
+  }
+
+  /** One row of pages, scrolled sideways (either direction). */
+  private isSideways(): boolean { return this.scrollMode === 'horizontal-rtl' || this.scrollMode === 'horizontal-ltr' }
+
+  /**
+   * A sideways row starts at the scroll origin: the host reads right to left for `horizontal-rtl` (scrollLeft 0 is the right
+   * end, the first page is there) and left to right for `horizontal-ltr`. The strip's own root is always left to right.
+   */
+  private applyHostDirection(): void {
+    this.host.style.direction = this.scrollMode === 'horizontal-rtl' ? 'rtl' : this.scrollMode === 'horizontal-ltr' ? 'ltr' : ''
+  }
+
+  /** The window the strip is drawn in reads right to left: its scrollLeft runs from -max (the left end) to 0 (the right end, where it starts). */
+  private isRightToLeftHost(): boolean { return this.window.getComputedStyle(this.host).direction === 'rtl' }
+
+  /** The column in the middle of the window sideways. */
+  private centreColumn(): void {
+    const middle = Math.max(0, (this.host.scrollWidth - this.host.clientWidth) / 2)
+    this.host.scrollLeft = this.isRightToLeftHost() ? -middle : middle
   }
 
   getZoom(): number { return this.zoom }
@@ -242,7 +288,7 @@ export class PagedView {
     if (!first || !this.fit || this.host.clientWidth <= 0 || this.host.clientHeight <= 0) return null
     const geometry = first.run!.pages[first.pageIndex!]!.geometry
     // wrapped rows follow the zoom, so the fit counts one page across; a spread counts its two
-    const widthFit = this.host.clientWidth / (this.scrollMode === 'wrapped' ? (this.spread === 'none' ? 1 : 2) * this.maxPageWidth + (this.spread === 'none' ? 0 : this.pageGap) + 2 * this.pageGap : this.stripWidth)
+    const widthFit = this.host.clientWidth / (this.isSideways() ? this.maxPageWidth + 2 * this.pageGap : this.scrollMode === 'wrapped' ?(this.spread === 'none' ? 1 : 2) * this.maxPageWidth + (this.spread === 'none' ? 0 : this.pageGap) + 2 * this.pageGap : this.stripWidth)
     let zoom: number
     switch (this.fit) {
       case 'width': zoom = widthFit; break
@@ -267,7 +313,7 @@ export class PagedView {
   /** The text column in the middle of the window (the page's margins differ on the two sides). */
   private centreText(): void {
     const first = this.strip.find(entry => entry.run && !entry.isBlank)
-    if (!first) return
+    if (!first || this.isSideways()) return
     const geometry = first.run!.pages[first.pageIndex!]!.geometry
     const layerLeft = Math.max(0, (this.host.clientWidth - this.stripWidth * this.zoom) / 2)
     const left = Math.max(0, layerLeft + (first.x + geometry.bodyLeft + geometry.bodyWidth / 2) * this.zoom - this.host.clientWidth / 2)
@@ -506,6 +552,12 @@ export class PagedView {
   private clampToLaidOut(): void {
     const end = this.laidOutEnd()
     if (end === null) return
+    if (this.isSideways()) {
+      const sideLimit = Math.max(0, Math.round((end - this.pageGap) * this.zoom) - this.host.clientWidth)
+      const distance = this.axisOffset()
+      if (distance > sideLimit) this.host.scrollLeft = this.isRightToLeftHost() ? -sideLimit : sideLimit
+      return
+    }
     const limit = Math.max(0, Math.round((end - this.pageGap) * this.zoom) - this.host.clientHeight)
     if (this.host.scrollTop > limit) this.host.scrollTop = limit
   }
@@ -622,6 +674,7 @@ export class PagedView {
   /** Pages per row for the current arrangement (one column: 1). */
   private pagesPerRow(): number {
     const perSpread = this.spread === 'none' ? 1 : 2
+    if (this.isSideways()) return 1          // one row: the spread is just the next page along it
     if (this.scrollMode !== 'wrapped') return perSpread
     const room = this.host.clientWidth / this.zoom - this.pageGap
     const fits = Math.max(1, Math.floor(room / (Math.max(1, this.maxPageWidth) + this.pageGap)))
@@ -648,6 +701,7 @@ export class PagedView {
   private placeEntries(entries: StripEntry[], widest: number, columnHeight: number): { width: number; height: number } {
     const gap = this.pageGap
     const isRightToLeft = this.source.isRightToLeft
+    if (this.isSideways()) return this.placeSideways(entries)
     const perRow = this.pagesPerRow()
     if (perRow === 1) {
       const width = widest + 2 * gap
@@ -657,7 +711,7 @@ export class PagedView {
     // rows of pages (a gap flushes the row before it and stands alone)
     const rows: StripEntry[][] = []
     let row: StripEntry[] = []
-    let rowSize = this.spread === 'even' ? 1 : perRow          // even spreads: page 1 alone, then pairs
+    let rowSize = this.spread === 'single-first' ? 1 : perRow   // single-first: page 1 alone, then pairs
     for (const entry of entries) {
       if (entry.gap) { if (row.length) rows.push(row); rows.push([entry]); row = []; rowSize = perRow; continue }
       row.push(entry)
@@ -666,8 +720,8 @@ export class PagedView {
     if (row.length) rows.push(row)
     const rowWidth = (members: StripEntry[], loneSlot: boolean) =>
       members.reduce((sum, entry) => sum + this.entryWidth(entry), 0) + gap * (members.length - 1 + (loneSlot ? 1 : 0)) + (loneSlot ? this.entryWidth(members[0]!) : 0)
-    // a lone first page of an even spread keeps its slot at the right (the left slot stays empty, as a book opened at its first page)
-    const isLone = (members: StripEntry[], index: number) => this.spread === 'even' && index === 0 && members.length === 1 && !members[0]!.gap
+    // the lone first page of a single-first spread keeps its slot (the other slot stays empty, as a book opened at its first page)
+    const isLone = (members: StripEntry[], index: number) => this.spread === 'single-first' && index === 0 && members.length === 1 && !members[0]!.gap
     let width = 0
     rows.forEach((members, index) => { width = Math.max(width, rowWidth(members, isLone(members, index))) })
     width += 2 * gap
@@ -679,7 +733,8 @@ export class PagedView {
       const ordered = members
       if (lone) {
         const w = this.entryWidth(ordered[0]!)
-        ordered[0]!.x = x + w + gap                    // the right slot, left to right or not: a book opens on its first page at the right
+        // a book opens on its first page at the free side of the spread: the right for a left-to-right text, the left for a right-to-left one
+        ordered[0]!.x = isRightToLeft ? x : x + w + gap
       } else if (isRightToLeft) {
         // the first page at the right edge, the next to its left
         let right = x + full
@@ -693,6 +748,39 @@ export class PagedView {
       y += height + gap
     })
     return { width, height: y }
+  }
+
+  /**
+   * One row, scrolled sideways: along the scrolling axis an entry's `y` is its distance from the start of the row and its
+   * `height` its width (a gap: its estimated pages' widths), so everything that windows by y works unchanged; `placeX` /
+   * `placeY` are where it is drawn. The row starts at the right in a right-to-left host (where scrollLeft 0 is the right end).
+   * Returns the strip's size.
+   */
+  private placeSideways(entries: StripEntry[]): { width: number; height: number } {
+    const gap = this.pageGap
+    const pageHeights = entries.map(entry => entry.gap ? this.layout.geometryAt(entry.gap.first).pageHeight : entry.height)
+    let distance = gap
+    const spans = entries.map(entry => {
+      if (!entry.gap) return this.entryWidth(entry)
+      const pages = this.layout.estimatedPages(entry.gap)
+      return pages * (this.entryWidth(entry) + gap) - gap
+    })
+    const total = spans.reduce((sum, span) => sum + span + gap, gap)
+    const isRightToLeft = this.isRightToLeftHost()
+    entries.forEach((entry, index) => {
+      const span = spans[index]!
+      entry.y = distance
+      entry.height = span
+      entry.placeX = isRightToLeft ? total - distance - span : distance
+      entry.placeY = gap
+      distance += span + gap
+    })
+    return { width: total, height: Math.max(0, ...pageHeights) + 2 * gap }
+  }
+
+  /** How far the view is scrolled along the row (CSS px at the current zoom, from the row's start). */
+  private axisOffset(): number {
+    return this.isSideways() ? (this.isRightToLeftHost() ? -this.host.scrollLeft : this.host.scrollLeft) : this.host.scrollTop
   }
 
   /** The window got narrower or wider: a wrapped arrangement may fit another number of pages per row. */
@@ -711,7 +799,11 @@ export class PagedView {
     this.scrollMode = scrollMode
     this.spread = spread
     this.host.style.scrollSnapType = scrollMode === 'page' ? 'y proximity' : ''
+    this.applyHostDirection()
+    this.host.scrollTop = 0
+    this.host.scrollLeft = 0                                    // the old axis' offset means nothing along the new one
     this.restoreAnchor(anchor)                                  // rebuilds the strip for the new arrangement
+    if (!scrollMode.startsWith('horizontal')) this.centreColumn()
     this.render()
     this.fittedStripWidth = -1
     this.applyFit()
@@ -830,8 +922,8 @@ export class PagedView {
   }
 
   private viewRange(): [number, number] {
-    const top = this.host.scrollTop / this.zoom
-    return [top, top + this.host.clientHeight / this.zoom]
+    const top = this.axisOffset() / this.zoom
+    return [top, top + (this.isSideways() ? this.host.clientWidth : this.host.clientHeight) / this.zoom]
   }
 
   /** The last entry starting at or above `y`. */
@@ -887,7 +979,9 @@ export class PagedView {
     this.rebuildStrip()
     const y = this.anchorY(anchor)
     // the first page at the top of the document keeps the gap above it (the strip starts one gap down)
-    this.host.scrollTop = y <= this.pageGap && anchor.block === 0 && anchor.offset === 0 && anchor.delta === 0 ? 0 : Math.round(y * this.zoom)
+    const distance = y <= this.pageGap && anchor.block === 0 && anchor.offset === 0 && anchor.delta === 0 ? 0 : Math.round(y * this.zoom)
+    if (this.isSideways()) this.host.scrollLeft = this.isRightToLeftHost() ? -distance : distance
+    else this.host.scrollTop = distance
   }
 
   // ── rendering: only the pages near the viewport are in the DOM ─────────────────────────────────────────────
@@ -907,7 +1001,7 @@ export class PagedView {
     for (let i = this.entryAt(top - margin); i < this.strip.length && this.strip[i]!.y <= bottom + margin; i++) {
       const entry = this.strip[i]!
       if (entry.y + entry.height < top - margin) continue
-      const key = entry.gap ? `gap:${entry.gap.first}:${entry.gap.end}` : entry.isBlank ? `blank:${entry.start.block}:${entry.start.offset}:${entry.blankIndex ?? 'side'}` : this.pageKey(entry)
+      const key = entry.gap ? `gap:${this.isSideways() ? 'row:' : ''}${entry.gap.first}:${entry.gap.end}` : entry.isBlank ? `blank:${entry.start.block}:${entry.start.offset}:${entry.blankIndex ?? 'side'}` : this.pageKey(entry)
       wanted.add(key)
       let element = this.mounted.get(key)
       if (!element) {
@@ -915,9 +1009,12 @@ export class PagedView {
         this.mounted.set(key, element)
         this.layer.appendChild(element)
       }
-      element.style.top = `${entry.y}px`
-      element.style.left = `${entry.x}px`
-      if (entry.gap) element.style.height = `${entry.height}px`
+      element.style.top = `${entry.placeY ?? entry.y}px`
+      element.style.left = `${entry.placeX ?? entry.x}px`
+      if (entry.gap) {
+        if (this.isSideways()) element.style.width = `${entry.height}px`
+        else element.style.height = `${entry.height}px`
+      }
       else if ((!entry.isBlank || entry.blankIndex !== undefined) && element.dataset.number !== String(entry.number) + entry.isExact) {
         element.dataset.number = String(entry.number) + entry.isExact
         this.updateNumber(element, entry)
@@ -931,6 +1028,15 @@ export class PagedView {
     const geometry = this.layout.geometryAt(entry.gap!.first)
     const element = this.document.createElement('div')
     element.className = 'paged-gap'
+    if (this.isSideways()) {
+      // estimated pages side by side: the height is one page's, the width (the pages' together) is set by render
+      Object.assign(element.style, {
+        height: `${geometry.pageHeight}px`,
+        backgroundImage: `linear-gradient(to right, var(--paged-page-background, #fff) ${geometry.pageWidth}px, transparent ${geometry.pageWidth}px)`,
+        backgroundSize: `${geometry.pageWidth + this.pageGap}px 100%`, opacity: '0.5',
+      })
+      return element
+    }
     Object.assign(element.style, {
       width: `${geometry.pageWidth}px`, left: `${(this.stripWidth - geometry.pageWidth) / 2}px`,
       backgroundImage: `linear-gradient(to bottom, var(--paged-page-background, #fff) ${geometry.pageHeight}px, transparent ${geometry.pageHeight}px)`,
