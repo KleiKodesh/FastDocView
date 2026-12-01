@@ -730,6 +730,25 @@ export class PagedView {
   }
 
   private mountPage(key: string, entry: StripEntry): HTMLElement {
+    let element: (HTMLElement & { filled?: Promise<void> }) | null = null
+    // a page whose blocks are cached fills at once, before it is registered (element still null): wanted then too
+    element = this.buildPage(entry, () => !this.isDisposed && (element === null || this.mounted.get(key) === element), () => {
+      if (element && this.mounted.get(key) === element) { element.remove(); this.mounted.delete(key) }    // mounted again (retried) on the next render
+    }, false)
+    this.mounted.set(key, element)
+    element.dataset.pageKey = key
+    element.filled?.catch(() => {})                                                 // logged where it failed; the next render retries
+    return element
+  }
+
+  /**
+   * A page element drawn from its start (the same drawing as the strip's): its blocks from the bounded cache (fetched in a
+   * window where missing), notes, header / footer, fields. `isWanted` is asked before filling (a page scrolled away in the
+   * meantime is not filled); `onFailed` runs when its blocks could not be read. A thumbnail is drawn without the host's
+   * page-filled hook (search marks) - `filled` resolves when its text is in.
+   */
+  private buildPage(entry: StripEntry, isWanted: () => boolean, onFailed: () => void, isThumbnail: boolean,
+                    place?: (element: HTMLElement) => void): HTMLElement & { filled?: Promise<void> } {
     const run = entry.run!
     const page = run.pages[entry.pageIndex!]!
     const geometry = page.geometry
@@ -756,28 +775,97 @@ export class PagedView {
     const first = page.start.block
     const end = Math.min(count, Math.max(lastNeeded, first + 1) + 2)
     const fill = () => {
-      if (this.mounted.get(key) !== element) return
+      if (!isWanted()) return
       const items = []
-      for (let i = first; i < end; i++) items.push({ index: i, html: this.markedHtml(i) })
+      // a thumbnail is drawn once and kept: no search marks (they change with the query)
+      for (let i = first; i < end; i++) items.push({ index: i, html: isThumbnail ? this.cache.peek(i)?.html ?? '' : this.markedHtml(i) })
       buildFlow(body, items, this.layout.sections, page.start)
       if (page.notes.length > 0) element.appendChild(this.notesArea(page.notes, geometry, page.bodyHeight))
       this.addHeaderFooter(element, entry)
       this.decorate(element)
       this.fillFields(element, entry)
       element.classList.remove('paged-page-loading')
-      this.onPageFilled(element)
+      if (!isThumbnail) this.onPageFilled(element)
     }
-    this.mounted.set(key, element)                                                // before filling: fill checks it is still mounted
+    // placed in the document before it is filled: the host's decorate (tab stops, equations) measures what is on screen
+    place?.(element)
     const noteBlocks = [...new Set(page.notes.map(note => note.block))]
     const ready = () => this.cache.has(first, end - first) && noteBlocks.every(block => this.cache.has(block, 1))
-    if (ready()) fill()
+    const result = element as HTMLElement & { filled?: Promise<void> }
+    if (ready()) { fill(); result.filled = Promise.resolve() }
     else {
-      Promise.all([this.cache.get(first, end - first), ...noteBlocks.map(block => this.cache.get(block, 1)), this.layout.headers.prepare(section)]).then(fill, error => {
+      result.filled = Promise.all([this.cache.get(first, end - first), ...noteBlocks.map(block => this.cache.get(block, 1)), this.layout.headers.prepare(section)]).then(fill, error => {
         this.lastError = error
-        if (this.mounted.get(key) === element) { element.remove(); this.mounted.delete(key) }    // mounted again (retried) on the next render
+        console.error('PagedView: a page\'s blocks could not be read', { page: page.start, error })
+        onFailed()
+        throw error
       })
     }
-    return element
+    return result
+  }
+
+  // ── thumbnails: the pages drawn small, for a host's page list ──────────────────────────────────────────────
+
+  /** Pages laid out so far, from the first page on (exact pages, blank pages included); the rest are estimates. */
+  laidOutPageCount(): number {
+    this.rebuildStrip()
+    const gap = this.strip.findIndex(entry => entry.gap)
+    return gap < 0 ? this.strip.length : this.strip[gap]!.ordinal
+  }
+
+  /** Width / height of page `page` (1-based) when it is laid out, else of the first page's paper. */
+  pageAspect(page: number): number {
+    const entry = this.pageEntry(page)
+    const geometry = entry?.run ? entry.run.pages[entry.pageIndex!]!.geometry : this.layout.geometryAt(entry?.start.block ?? 0)
+    return geometry.pageWidth / geometry.pageHeight
+  }
+
+  /** The printed number of page `page` (1-based, section restarts and formats applied) when it is laid out. */
+  pageLabel(page: number): string | null {
+    const entry = this.pageEntry(page)
+    if (!entry) return null
+    return formatPageNumber(entry.number, this.layout.sections[entry.section]?.pageNumberFormat ?? null)
+  }
+
+  /**
+   * Draws page `page` (1-based) into `container`, `width` CSS px wide: the page's own drawing, scaled by a transform (nothing
+   * is laid out again). Resolves true once its text is in; false when the page is not laid out yet. The container is
+   * emptied first. The page's text comes from the bounded block cache (a window is fetched where missing).
+   */
+  async drawThumbnail(page: number, container: HTMLElement, width: number): Promise<boolean> {
+    const entry = this.pageEntry(page)
+    if (!entry || this.isDisposed) return false
+    const geometry = entry.run ? entry.run.pages[entry.pageIndex!]!.geometry : this.layout.geometryAt(entry.start.block)
+    const scale = width / geometry.pageWidth
+    const frame = this.document.createElement('div')
+    frame.className = 'paged-thumbnail'
+    frame.dir = this.source.isRightToLeft ? 'rtl' : 'ltr'                            // the document's direction, not the panel's
+    Object.assign(frame.style, { position: 'relative', width: `${width}px`, height: `${geometry.pageHeight * scale}px`, overflow: 'hidden' })
+    // in the container before the page is built: a page whose blocks are cached fills at once and asks whether it is wanted
+    container.replaceChildren(frame)
+    const place = (element: HTMLElement) => {
+      Object.assign(element.style, { left: '0', top: '0', transform: `scale(${scale})`, transformOrigin: '0 0', boxShadow: 'none', pointerEvents: 'none' })
+      frame.appendChild(element)
+    }
+    let element: HTMLElement & { filled?: Promise<void> }
+    if (entry.isBlank) { element = this.mountBlank(entry); place(element) }
+    else element = this.buildPage(entry, () => !this.isDisposed && frame.isConnected, () => {}, true, place)
+    try { await element.filled } catch { return false }                             // logged where it failed
+    return !element.classList.contains('paged-page-loading')
+  }
+
+  /** The strip entry of page `page` (1-based) when it is laid out (not inside a gap): binary search by ordinal. */
+  private pageEntry(page: number): StripEntry | null {
+    this.rebuildStrip()
+    const ordinal = Math.floor(page) - 1
+    let low = 0, high = this.strip.length - 1
+    while (low <= high) {
+      const middle = (low + high) >> 1
+      const entry = this.strip[middle]!
+      if (entry.ordinal === ordinal && !entry.gap) return entry
+      if (entry.ordinal <= ordinal) low = middle + 1; else high = middle - 1
+    }
+    return null
   }
 
   /** A blank page (an odd / even section start): paper only. */
