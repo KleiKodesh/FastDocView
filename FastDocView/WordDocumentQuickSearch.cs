@@ -115,8 +115,11 @@ public static class WordDocumentQuickSearch
             // a final hit's text is captured now, while the batch's blocks are still near (the window cache / inflate state):
             // captured after the whole body, every capture re-reads its block from a checkpoint (0b2c6d9: 2886 -> 3462 ms)
             int[] provisional = batch.ProvisionalBlocks;
+            var final = new List<int>(batch.HitBlocks.Length);
             foreach (int block in batch.HitBlocks)
-                if (provisional.Length == 0 || Array.IndexOf(provisional, block) < 0) hits.Add(BodyHit(block));
+                if (provisional.Length == 0 || Array.IndexOf(provisional, block) < 0) final.Add(block);
+            if (canCapture) CaptureRuns((IWordDocumentSearchScan)document, final, hits);
+            else foreach (int block in final) hits.Add(new WordDocumentQuickHit(block, -1, ""));
             if (provisional.Length > 0) { provisionalBlocks.AddRange(provisional); anyProvisional = true; }
             if (batch.ReachedEnd || batch.NextBlock < 0) break;
             from = batch.NextBlock;
@@ -161,6 +164,27 @@ public static class WordDocumentQuickSearch
             });
         }
         return hits;
+    }
+
+    /// <summary>Hit blocks close together are captured in one scan of their run (one read, one field restore) instead of one
+    /// scan per block: with many hits every block was read again on its own. Each block's text is the entry its hit count
+    /// names, as GetText reads it.</summary>
+    private const int CaptureRunGap = 8;
+
+    private static void CaptureRuns(IWordDocumentSearchScan scan, List<int> blocks, List<WordDocumentQuickHit> hits)
+    {
+        for (int i = 0; i < blocks.Count;)
+        {
+            int j = i;
+            while (j + 1 < blocks.Count && blocks[j + 1] - blocks[j] <= CaptureRunGap) j++;
+            int first = blocks[i], last = blocks[j];
+            WordDocumentSearchMatcher capture = WordDocumentSearchMatcher.ForTextCapture();
+            WordDocumentSearchBatch batch = scan.ScanBlocks(capture, first, last - first + 1);
+            var texts = new Dictionary<int, string>(batch.HitBlocks.Length);
+            for (int k = 0; k < batch.HitBlocks.Length; k++) texts[batch.HitBlocks[k]] = capture.CapturedText(batch.HitCounts[k]);
+            for (int k = i; k <= j; k++) hits.Add(new WordDocumentQuickHit(blocks[k], -1, texts.TryGetValue(blocks[k], out string? text) ? text : ""));
+            i = j + 1;
+        }
     }
 
     private static string CaptureText(Func<WordDocumentSearchMatcher, WordDocumentSearchBatch> scan, bool canCapture)
