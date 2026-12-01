@@ -76,7 +76,13 @@ public static class WordDocumentText
     /// The text of blocks [fromBlock, fromBlock + maxBlocks) one entry per block with text, by block index (the index
     /// <see cref="IWordWindowedDocument.RenderBlocks"/> uses) - the same scan and text as <see cref="GetText(IWordWindowedDocument, CancellationToken)"/>:
     /// as written (Hebrew marks and quote glyphs kept), paragraphs / cells / lines split by line breaks. Continue from
-    /// <see cref="WordDocumentTextBatch.Next"/> until <see cref="WordDocumentTextBatch.ReachedEnd"/>.
+    /// <see cref="WordDocumentTextBatch.Next"/> until <see cref="WordDocumentTextBatch.ReachedEnd"/>. <paramref name="maxBlocks"/>
+    /// below 1 reads one block. Like <see cref="IWordWindowedDocument.Search"/>, it extends an on-demand index as far as it reads;
+    /// while the index is not complete, blocks whose text needs the final index (fields reading it) are listed in
+    /// <see cref="WordDocumentTextBatch.ProvisionalIndexes"/> - a caller that keeps the text completes the index first
+    /// (<see cref="IWordWindowedDocument.ScanAhead"/> until <see cref="IWordWindowedDocument.IsIndexComplete"/>).
+    /// Every format <see cref="WordWindowedDocumentOpener"/> opens supports it; another <see cref="IWordWindowedDocument"/>
+    /// implementation throws <see cref="NotSupportedException"/>.
     /// </summary>
     public static WordDocumentTextBatch ReadBlocks(IWordWindowedDocument document, int fromBlock, int maxBlocks)
     {
@@ -87,7 +93,10 @@ public static class WordDocumentText
     /// <summary>
     /// The text of notes [fromNote, fromNote + maxNotes) of <see cref="IWordWindowedDocument.NoteReferences"/> (body order, the
     /// notes pane's index), one entry per note with text - the notes pane's text as written, as <see cref="GetNotes(IWordWindowedDocument, CancellationToken)"/>
-    /// reads it. Only the notes known so far (the caller completes the index first when it needs all of them).
+    /// reads it. Works on any <see cref="IWordWindowedDocument"/>. Covers only the notes known so far and never extends the index:
+    /// while it builds, <see cref="WordDocumentTextBatch.ReachedEnd"/> stays false and notes drawn with what only the final index
+    /// knows are listed in <see cref="WordDocumentTextBatch.ProvisionalIndexes"/> - complete the index first for every note's final
+    /// text. <paramref name="maxNotes"/> below 1 reads one note.
     /// </summary>
     public static WordDocumentTextBatch ReadNotes(IWordWindowedDocument document, int fromNote, int maxNotes)
         => Read((matcher, from, count) => WordDocumentNoteSearch.Search(document, matcher, from, count), fromNote, maxNotes);
@@ -104,14 +113,14 @@ public static class WordDocumentText
     private static WordDocumentTextBatch Read(Func<WordDocumentSearchMatcher, int, int, WordDocumentSearchBatch> scan, int from, int max)
     {
         WordDocumentSearchMatcher matcher = WordDocumentSearchMatcher.ForTextCapture();
-        WordDocumentSearchBatch batch = scan(matcher, from, max);
+        WordDocumentSearchBatch batch = scan(matcher, from, Math.Max(1, max));
         var entries = new List<WordDocumentEntryText>(batch.HitBlocks.Length);
         for (int i = 0; i < batch.HitBlocks.Length; i++)
         {
             string text = matcher.CapturedText(batch.HitCounts[i]);
             if (text.Length > 0) entries.Add(new WordDocumentEntryText(batch.HitBlocks[i], text));
         }
-        return new WordDocumentTextBatch(entries, batch.NextBlock, batch.ReachedEnd);
+        return new WordDocumentTextBatch(entries, batch.NextBlock, batch.ReachedEnd, batch.ProvisionalBlocks);
     }
 
     /// <summary>Runs a search scan batch by batch with a capturing matcher; each hit's count names its text entry.</summary>
@@ -141,5 +150,7 @@ public static class WordDocumentText
 /// <summary>One block's or note's text (<see cref="WordDocumentText.ReadBlocks"/> / <see cref="WordDocumentText.ReadNotes"/>).</summary>
 public readonly record struct WordDocumentEntryText(int Index, string Text);
 
-/// <summary>A bounded text read: the entries, where to continue (-1 at the end) and whether the end was reached.</summary>
-public sealed record WordDocumentTextBatch(IReadOnlyList<WordDocumentEntryText> Entries, int Next, bool ReachedEnd);
+/// <summary>A bounded text read: the entries, where to continue (-1 at the end), whether the end was reached, and the indexes in
+/// the read range (ascending) whose text is provisional - it needs the final index, which was still building (always empty once
+/// the index is complete).</summary>
+public sealed record WordDocumentTextBatch(IReadOnlyList<WordDocumentEntryText> Entries, int Next, bool ReachedEnd, int[] ProvisionalIndexes);

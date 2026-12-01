@@ -48,6 +48,10 @@ the search finds and the view shows:
 string body  = WordDocumentText.GetText(path, cancellation);           // body only
 string notes = WordDocumentText.GetNotes(path, cancellation);          // footnotes + endnotes, one list in body order
 string all   = WordDocumentText.GetTextWithNotes(path, cancellation);  // body, a blank line, the notes
+// per block / per note entries, by the index the view uses (open document; complete the index first to keep the text):
+WordDocumentTextBatch blocks = WordDocumentText.ReadBlocks(document, fromBlock, 1000);   // .Entries, .Next, .ReachedEnd, .ProvisionalIndexes
+WordDocumentTextBatch notes1 = WordDocumentText.ReadNotes(document, fromNote, 200);      // notes-pane index
+string noteText = WordDocumentText.NoteText(renderedNote);                                // a note from RenderNotesForDisplay
 ```
 
 One line per paragraph / cell / line break; blocks without text are left out. Overloads take an open

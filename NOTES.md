@@ -1376,6 +1376,11 @@ matcher's one sentinel character. .odt chart text joins its block's entry (`Resu
 - Cancellation: checked between batches (and passed to the open). The index cache is the opener's usual one.
 - Harness: `DocumentTextTest` (in `--search` and the default run), one file per format: for words of the returned
   text, the whole-document Search / SearchNotes count equals the count in the text.
+- Per entry (2026-12-02): `ReadBlocks` / `ReadNotes` (open document, bounded range) return one entry per block / note with
+  its index (block index as RenderBlocks, note index as the notes pane) - the same capture, one pass, no extra reads - plus
+  the batch's `ProvisionalIndexes` (text needing the final index while it builds). `NoteText` captures one note already
+  rendered by RenderNotesForDisplay (a host that also wants its Label). For hosts that index or quote single blocks
+  (KitveiHakodesh folder index).
 
 ### Search / text-only open: parts read on first use (2026-11-30)
 
