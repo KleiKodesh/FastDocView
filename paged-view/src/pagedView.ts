@@ -442,6 +442,39 @@ export class PagedView {
     await this.pump()
   }
 
+  /**
+   * Turns to the next (`1`) or previous (`-1`) leaf: a page, or the pair of pages side by side, shown at the top as a book's
+   * page is turned. Returns false at either end, or where the next pages are not laid out yet.
+   */
+  turnPage(step: 1 | -1): boolean {
+    this.rebuildStrip()
+    if (this.strip.length === 0) return false
+    // a view at the very end is clamped up to a gap short of its page's top: count the gap above the row in
+    const here = this.entryAt(this.viewRange()[0] + this.pageGap + 0.5)
+    const hereY = this.strip[here]!.y
+    let target = -1
+    if (step > 0) {
+      for (let i = here; i < this.strip.length; i++) if (this.strip[i]!.y > hereY + 0.5) { target = i; break }
+    } else {
+      for (let i = here; i >= 0; i--) if (this.strip[i]!.y < hereY - 0.5) { target = this.entryAt(this.strip[i]!.y); break }
+    }
+    const entry = target < 0 ? undefined : this.strip[target]
+    if (!entry || entry.gap) return false
+    // straight to the row's position (a blank page shares its page's start, so an anchor would land on the page after it)
+    this.jumpAnchor = null
+    this.scrollAlongAxis(entry.y <= this.pageGap && target === 0 ? 0 : Math.round(entry.y * this.zoom))
+    this.isStalled = false
+    this.render()
+    void this.pump()
+    return true
+  }
+
+  /** Scrolls to `distance` (CSS px at the current zoom) along the scrolling axis, from the start of the strip. */
+  private scrollAlongAxis(distance: number): void {
+    if (this.isSideways()) this.host.scrollLeft = this.isRightToLeftHost() ? -distance : distance
+    else this.host.scrollTop = distance
+  }
+
   /** The block's HTML as drawn: what the host marks for display (search matches) on top of the measured HTML. */
   private markedHtml(block: number): string {
     const html = this.cache.peek(block)?.html ?? ''
@@ -980,8 +1013,7 @@ export class PagedView {
     const y = this.anchorY(anchor)
     // the first page at the top of the document keeps the gap above it (the strip starts one gap down)
     const distance = y <= this.pageGap && anchor.block === 0 && anchor.offset === 0 && anchor.delta === 0 ? 0 : Math.round(y * this.zoom)
-    if (this.isSideways()) this.host.scrollLeft = this.isRightToLeftHost() ? -distance : distance
-    else this.host.scrollTop = distance
+    this.scrollAlongAxis(distance)
   }
 
   // ── rendering: only the pages near the viewport are in the DOM ─────────────────────────────────────────────
