@@ -34,8 +34,8 @@ try {
   // PAGED_ARRANGEMENT="wrapped:odd" etc.: the same pages in rows (two-page spreads, wrapped)
   if (process.env.PAGED_ARRANGEMENT) await page.evaluate(([mode, spread]) => window.__pagedViewTest.setArrangement(mode, spread), process.env.PAGED_ARRANGEMENT.split(':'))
   await page.waitForTimeout(2500)
-  // PAGED_SHOW_STORIES=1: each page also shows its header and footer text, "[header | footer]"
-  const pages = await page.evaluate(showStories => [...document.querySelectorAll('.paged-page')]
+  // PAGED_SHOW_STORIES=1: each page also shows its header and footer text, "[header | footer]"; PAGED_FULL_TEXT=1: all of a page's text
+  const pages = await page.evaluate(([showStories, limit]) => [...document.querySelectorAll('.paged-page')]
     .sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top) || parseFloat(a.style.left) - parseFloat(b.style.left))
     .map(p => {
       const stories = showStories ? ` [${(p.querySelector('.paged-page-header')?.textContent ?? '').trim()} | ${(p.querySelector('.paged-page-footer')?.textContent ?? '').trim()}]` : ''
@@ -43,16 +43,22 @@ try {
       // only the text drawn on the page: the body's later columns (the next pages' content) sit outside the page box
       const box = p.getBoundingClientRect(), body = p.querySelector('.paged-page-body')
       if (!body) return ''
+      // lines above the body's top (the part of a cut block shown on the page before) are clipped by the body, not the paper
+      const clip = body.getBoundingClientRect()
       const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), range = document.createRange()
       let text = ''
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         range.selectNodeContents(node)
         const r = range.getBoundingClientRect()
-        if (r.width > 0 && r.left >= box.left - 1 && r.right <= box.right + 1 && r.top < box.bottom && r.bottom > box.top + 1) text += node.data + (node.parentElement.closest('p, td') ? ' ' : '')
+        if (r.width > 0 && r.left >= box.left - 1 && r.right <= box.right + 1 && r.top < clip.bottom && r.bottom > clip.top + 1) text += node.data + (node.parentElement.closest('p, td') ? ' ' : '')
       }
-      return text.trim().replace(/\s+/g, ' ').slice(0, 40) + stories
-    }), !!process.env.PAGED_SHOW_STORIES)
+      return text.trim().replace(/\s+/g, ' ').slice(0, limit) + stories
+    }), [!!process.env.PAGED_SHOW_STORIES, process.env.PAGED_FULL_TEXT ? 100000 : 40])
   pages.forEach((text, i) => console.log(`  page ${i + 1}: ${text}`))
+  // PAGED_SCREENSHOT=<file.png>: a picture of the pages, for a look by hand
+  if (process.env.PAGED_SCREENSHOT) await page.screenshot({ path: process.env.PAGED_SCREENSHOT, fullPage: false })
+  // PAGED_SHOW_STARTS=1: where each measured page starts (block, offset, y0, ...)
+  if (process.env.PAGED_SHOW_STARTS) console.log(JSON.stringify(await page.evaluate(() => window.__pagedViewTest.pageStarts())))
   if (expected) {
     const wanted = expected.split('|')
     const ok = wanted.length === pages.length && wanted.every((w, i) => pages[i].startsWith(w))

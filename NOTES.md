@@ -5125,3 +5125,19 @@ search's note scan defers to the index scanner for a block with notes and a Fall
 WordFieldsFidelityTest.DocxCountersSkipFallback (fails before: windows 2 1 5). LibreOffice does the same: once a Choice is
 taken the Fallback is ignored (sw/source/writerfilter/ooxml/OOXMLFastContextHandler.cxx:119-155, prepareMceContext).
 
+
+## Paged view: merged cells crossing a page (2026-12-01; PAGED_LAYOUT_VERSION 3)
+
+- A page that starts inside a table also searches the cells of earlier rows whose row span reaches the page's first row
+  and goes on in that column (LibreOffice tabfrm.cxx:1517-1539, GetLayoutRowSpan 6669-6681: the merged cell continues on
+  the follow page). Such a row is never "whole", so the repeated-header path (repeatHeaderRows, which drops the rows before
+  the page's row) cannot drop the merged cell. Spans count inside their own row group (HTML rowspan rules); only the
+  block's own table is searched (nested tables are text of their cell).
+- Checked live (playwright/breaksCheck.mjs, PAGED_FULL_TEXT=1) on test-data/paged-tables/rowspan-*-v1.docx
+  (make-rowspan-fixtures.py) against LibreOffice's PDF: every line of the merged cell appears once, none lost or doubled.
+- The checker now clips by the page body: lines of a cut block above the body top (hidden) were counted as shown.
+- Differences left (LibreOffice): a "can't split" row group joined by a merged cell moves as one to the next page in
+  Chromium; LibreOffice breaks between its rows and splits the merged cell (rowspan-cant-split-header-v1: LO page 1 ends
+  at M14). Moving break-inside: avoid from the row to its non-spanning cells makes Chromium paint the merged cell's
+  continuation on both columns, so it is not used. Header rows are not repeated on a page that starts inside a cut row
+  or a continuing merged cell (LibreOffice repeats them, tabfrm.cxx:1470).

@@ -59,7 +59,7 @@ export interface PagedViewOptions {
 }
 
 /** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
-export const PAGED_LAYOUT_VERSION = 2   // 2: empty pages between page breaks; breaks inside table cells ignored
+export const PAGED_LAYOUT_VERSION = 3   // 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page
 
 /** A view's pages and its reading position, to open the same document again exactly where the reader was. */
 export interface PagedViewSnapshot {

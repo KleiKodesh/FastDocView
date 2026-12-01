@@ -174,10 +174,15 @@ export class PagedMeasurer {
     const rows = block.querySelectorAll<HTMLTableRowElement>('tr')
     if (rows.length > 0) {
       // a table: the first row with a piece in the column; a row cut by the page is searched cell by cell
-      const row = [...rows].find(r => [...r.getClientRects()].some(rect => rect.height > 0 && inColumn(rect)))
+      // the block's own table: rows of a table nested in a cell are searched as that cell's text
+      const table = block.querySelector('table')
+      const row = [...rows].find(r => r.closest('table') === table && [...r.getClientRects()].some(rect => rect.height > 0 && inColumn(rect)))
       if (row) {
-        const isWhole = [...row.getClientRects()].every(rect => rect.height === 0 || inColumn(rect))
-        for (const part of isWhole ? [row] : [...row.cells]) { const range = textRange(texts, part); if (range) ranges.push(range) }
+        // cells of earlier rows whose row span reaches this row and goes on in this column continue on this page too
+        // (LibreOffice tabfrm.cxx:1517-1539, GetLayoutRowSpan 6669-6681): the page starts inside them as inside a cut row
+        const spanning = spanningCells(row).filter(cell => [...cell.getClientRects()].some(rect => rect.height > 0 && inColumn(rect)))
+        const isWhole = spanning.length === 0 && [...row.getClientRects()].every(rect => rect.height === 0 || inColumn(rect))
+        for (const part of isWhole ? [row] : [...row.cells, ...spanning]) { const range = textRange(texts, part); if (range) ranges.push(range) }
         // a whole row after the table's leading header rows: the page repeats them on top (buildFlow)
         if (isWhole && headerRowCount(row) > 0) repeatsHeader = row
       }
@@ -283,6 +288,18 @@ export function headerRowCount(row: HTMLTableRowElement): number {
   let count = 0
   while (count < rows.length && rows[count]!.hasAttribute('data-header-row')) count++
   return rows.indexOf(row) >= count ? count : 0
+}
+
+/** The cells of rows before `row`, in its own row group, whose row span reaches `row` (a vertically merged cell crossing into it). */
+export function spanningCells(row: HTMLTableRowElement): HTMLTableCellElement[] {
+  // a row span stays inside its own row group (thead / tbody / tfoot; rowspan 0: to the group's end)
+  const section = row.parentElement as HTMLTableSectionElement | null
+  if (!section || !('rows' in section)) return []
+  const rows = [...section.rows]
+  const index = rows.indexOf(row)
+  const cells: HTMLTableCellElement[] = []
+  for (let r = 0; r < index; r++) for (const cell of rows[r]!.cells) if (cell.rowSpan === 0 || r + cell.rowSpan > index) cells.push(cell)
+  return cells
 }
 
 /** The text offsets [from, to) of an element inside a block whose text runs are `texts`. */
