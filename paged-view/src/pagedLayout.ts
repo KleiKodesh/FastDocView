@@ -43,6 +43,14 @@ export interface PagedGap {
   end: number
 }
 
+/** What a view keeps of its layout between two openings of the same document. */
+export interface PagedLayoutSnapshot {
+  regions: PagedRegion[]
+  weightPerPage: number
+  measuredWeight: number
+  measuredPages: number
+}
+
 export type PagedRegion = { kind: 'run'; run: PagedRun } | { kind: 'gap'; gap: PagedGap }
 
 /** A measured change, applied later in one synchronous step (the viewer keeps the reading position around it). */
@@ -127,6 +135,25 @@ export class PagedLayout {
       else this.regions.push({ kind: 'gap', gap: { first: coveredEnd, end: count } })
     }
     this.version++
+  }
+
+  /**
+   * The measured pages as plain data (page starts, geometry, notes): a reopened view restores it and shows the same pages
+   * at once, instead of measuring again from wherever the reader lands (which cuts the pages elsewhere).
+   */
+  snapshot(): PagedLayoutSnapshot {
+    return { regions: this.regions.map(region => region.kind === 'run' ? { kind: 'run', run: region.run } : { kind: 'gap', gap: { ...region.gap } }),
+      weightPerPage: this.weightPerPage, measuredWeight: this.measuredWeight, measuredPages: this.measuredPages }
+  }
+
+  /** Takes a snapshot of the same document; the known block count then extends or trims its last region. */
+  restore(snapshot: PagedLayoutSnapshot): void {
+    this.regions = snapshot.regions.map(region => region.kind === 'run' ? { kind: 'run', run: region.run } : { kind: 'gap', gap: { ...region.gap } })
+    this.weightPerPage = snapshot.weightPerPage
+    this.measuredWeight = snapshot.measuredWeight
+    this.measuredPages = snapshot.measuredPages
+    this.prefixCount = -1                                       // refreshBlockCount re-reads the covered end
+    this.refreshBlockCount()
   }
 
   /** Estimated weight of blocks [first, end). */

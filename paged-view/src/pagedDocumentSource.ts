@@ -87,6 +87,11 @@ export interface PagedDocumentSource {
   footnoteBodyMinimum?: number
   /** Rendered blocks [first, first + count) - at most a few hundred per call. */
   renderBlocks(first: number, count: number): Promise<PagedBlock[]>
+  /**
+   * Marks a block's HTML for display (search matches): applied when a page is drawn, never when it is measured, so a mark never
+   * moves a page start (marks only wrap text). Absent = the HTML as it is.
+   */
+  markForDisplay?(block: number, html: string): string
   /** A header / footer story's HTML (ids from PagedSection.headers); null when the format has none. */
   renderHeaderFooter?(id: number): Promise<string | null>
   /** The block a bookmark marks (PAGEREF); null when not found. */

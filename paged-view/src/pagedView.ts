@@ -1,7 +1,7 @@
 import type { PagedDocumentSource } from './pagedDocumentSource'
 import { PagedBlockCache } from './pagedBlockCache'
 import { PagedMeasurer, textNodes } from './pagedMeasurer'
-import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedChange, type PagedGap, type PagedPageNote, type PagedRun } from './pagedLayout'
+import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type PagedChange, type PagedGap, type PagedPageNote, type PagedRun } from './pagedLayout'
 import { sectionIndexAt, startsNewPage } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import type { PageKind } from './pagedHeaders'
@@ -19,6 +19,31 @@ export interface PagedViewOptions {
    * on every flow the measurer lays out and on every page, note area and header / footer shown, so both see the same.
    */
   decorate?: (root: HTMLElement) => void
+  /** A snapshot of an earlier view of the same document (`PagedView.snapshot()`): the pages measured then are shown at once. */
+  snapshot?: PagedViewSnapshot
+  /**
+   * Lays the whole document out first, page after page from the start, in the background (positions only: nothing is kept
+   * but page starts). The pages are then the same wherever the reader goes, a jump or a restored position never lands on
+   * pages that later change, and the page count is exact. Until a stretch is laid out the reader cannot scroll into it and a
+   * jump to it waits. Without it only the pages near the viewport are measured (estimates elsewhere).
+   */
+  layoutWholeDocument?: boolean
+  /**
+   * The layout's progress: 0-100 of the document laid out, NaN while it cannot be told (the index is still growing), null
+   * once the whole document is laid out. The host shows its progress bar.
+   */
+  onLayoutProgress?: (percent: number | null) => void
+  /** Called after a page's text is drawn (the host puts what is not part of the text on it: the current search match). */
+  onPageFilled?: (page: HTMLElement) => void
+}
+
+/** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
+export const PAGED_LAYOUT_VERSION = 1
+
+/** A view's pages and its reading position, to open the same document again exactly where the reader was. */
+export interface PagedViewSnapshot {
+  layout: PagedLayoutSnapshot
+  anchor: ReadingAnchor | null
 }
 
 /** A row of the page strip: a measured page, or a gap of estimated pages. */
@@ -41,7 +66,7 @@ interface StripEntry {
 }
 
 /** A reading position: a page start plus a distance below it, or a block inside a gap. */
-interface ReadingAnchor { block: number; offset: number; delta: number }
+export interface ReadingAnchor { block: number; offset: number; delta: number }
 
 const VIEW_CSS = `
 .paged-view { position: relative; }
@@ -54,8 +79,9 @@ const VIEW_CSS = `
 .paged-notes-separator::after { content: ''; position: absolute; top: 60%; inset-inline-start: 0; width: 144px; border-top: 1px solid currentColor; }
 .paged-note { display: flow-root; }
 .paged-page-number { position: absolute; left: 0; right: 0; text-align: center; font: 11px/1 sans-serif; opacity: .6; }
-.paged-page-loading .paged-page-body { opacity: .35; }
-.paged-gap { position: absolute; }
+.paged-page-loading .paged-page-body { animation: paged-pending 1.4s ease-in-out infinite; }
+.paged-gap { position: absolute; animation: paged-pending 1.4s ease-in-out infinite; }
+@keyframes paged-pending { 0%, 100% { opacity: .35; } 50% { opacity: .7; } }
 .paged-page-header, .paged-page-footer { position: absolute; display: flow-root; }
 .paged-page .field-page-placeholder.paged-field { border: 0; padding: 0; color: inherit; font-size: inherit; }
 .paged-notes-continued::after { width: 100%; }
@@ -90,10 +116,16 @@ export class PagedView {
   private frameRequested = false
   /** A jump's target: the view keeps it at the top until the pages around it are measured, or the reader scrolls. */
   private jumpAnchor: ReadingAnchor | null = null
-  private readonly onScroll = () => this.schedule()
+  private readonly onScroll = () => { this.clampToLaidOut(); this.schedule() }
   private readonly onInput = () => { this.jumpAnchor = null }
   private readonly resizeObserver: ResizeObserver
   private resolveReady: () => void = () => {}
+  private readonly onLayoutProgress: (percent: number | null) => void
+  private readonly wholeDocument: boolean
+  private readonly onPageFilled: (page: HTMLElement) => void
+  private reportedProgress: number | null | undefined = undefined
+  private readonly waiters: { isReady: () => boolean; resolve: () => void }[] = []
+  private startAnchor: ReadingAnchor | null = null
   /** Resolves when the first pages are shown (the index may still be building behind them). */
   readonly ready: Promise<void>
   /** The last error a measuring task or a block fetch hit (the view goes on; the next scroll retries). */
@@ -121,6 +153,10 @@ export class PagedView {
     this.decorate = options.decorate ?? (() => {})
     this.measurer = new PagedMeasurer(this.root, this.decorate)
     this.layout = new PagedLayout(source, this.cache, this.measurer)
+    this.onLayoutProgress = options.onLayoutProgress ?? (() => {})
+    this.wholeDocument = options.layoutWholeDocument ?? false
+    this.onPageFilled = options.onPageFilled ?? (() => {})
+    if (options.snapshot) { this.layout.restore(options.snapshot.layout); this.startAnchor = options.snapshot.anchor }
     host.addEventListener('scroll', this.onScroll, { passive: true })
     for (const type of ['wheel', 'pointerdown', 'keydown', 'touchstart']) host.addEventListener(type, this.onInput, { passive: true })
     this.resizeObserver = new ((this.window as Window & typeof globalThis).ResizeObserver)(() => this.schedule())
@@ -131,6 +167,7 @@ export class PagedView {
 
   dispose(): void {
     this.isDisposed = true
+    this.releaseWaiters()
     this.host.removeEventListener('scroll', this.onScroll)
     for (const type of ['wheel', 'pointerdown', 'keydown', 'touchstart']) this.host.removeEventListener(type, this.onInput)
     this.resizeObserver.disconnect()
@@ -150,10 +187,151 @@ export class PagedView {
 
   getZoom(): number { return this.zoom }
 
+  /** The pages measured so far and the reading position, to give to the next view of this document. */
+  snapshot(): PagedViewSnapshot { return { layout: this.layout.snapshot(), anchor: this.captureAnchor() } }
+
+  /** Puts the view where the snapshot's reader was (the exact pixel, on the exact pages). */
+  async restorePosition(): Promise<void> {
+    if (!this.startAnchor) return
+    if (this.wholeDocument) { await this.whenLaidOut(this.startAnchor.block); if (this.isDisposed) return }
+    this.jumpAnchor = this.startAnchor
+    this.restoreAnchor(this.startAnchor)
+    this.isStalled = false
+    this.render()
+    void this.pump()
+  }
+
+  /** The page at the top of the view and the page count (estimated until the whole document is laid out). */
+  pageInfo(): { page: number; total: number; isExact: boolean } {
+    this.rebuildStrip()
+    const total = this.totalPages()
+    if (this.strip.length === 0) return { page: 1, total: Math.max(1, total), isExact: false }
+    const entry = this.strip[this.entryAt(this.viewRange()[0])]!
+    let page = entry.ordinal + 1
+    if (entry.gap) {
+      const fraction = Math.min(1, Math.max(0, (this.viewRange()[0] - entry.y) / entry.height))
+      page += Math.floor(fraction * this.layout.estimatedPages(entry.gap))
+    }
+    return { page: Math.min(page, Math.max(1, total)), total: Math.max(1, total), isExact: this.layout.isComplete }
+  }
+
+  /** Shows page `page` (1-based) at the top. With the whole-document layout it waits until that page is laid out. */
+  async goToPage(page: number): Promise<void> {
+    this.rebuildStrip()
+    const wanted = Math.max(1, Math.floor(page)) - 1
+    const isLaidOut = () => this.strip.some(entry => !entry.gap && entry.ordinal >= wanted) || this.layout.isComplete
+    if (this.wholeDocument && !isLaidOut()) {
+      // an estimate is not a page: wait until the page exists (the layout must reach it)
+      await this.waitUntil(isLaidOut)
+      if (this.isDisposed) return
+      this.rebuildStrip()
+    }
+    const entries = this.strip.filter(entry => !entry.gap)
+    const entry = entries.find(candidate => candidate.ordinal >= wanted) ?? entries[entries.length - 1]
+    if (!entry) return
+    this.jumpAnchor = { block: entry.start.block, offset: entry.start.offset, delta: 0 }
+    this.restoreAnchor(this.jumpAnchor)
+    this.isStalled = false
+    await this.pump()
+  }
+
+  /** Resolves once the layout reaches `block` (the page holding it and the one after are laid out) or the whole document is. */
+  private whenLaidOut(block: number): Promise<void> {
+    return this.waitUntil(() => this.isLaidOutTo(block))
+  }
+
+  /** Resolves when `isReady` holds (checked after every layout pass); at once if it does now; also when the view ends or stalls. */
+  private waitUntil(isReady: () => boolean): Promise<void> {
+    if (isReady() || this.isDisposed) return Promise.resolve()
+    // a layout that stalled earlier tries again for this jump (the loop releases the waiter when it stalls again)
+    this.isStalled = false
+    void this.pump()
+    return new Promise(resolve => { this.waiters.push({ isReady, resolve }) })
+  }
+
+  /** Lets every waiting jump go on (the view ended, or the layout stalled and will not advance on its own). */
+  private releaseWaiters(): void {
+    for (const waiter of this.waiters.splice(0)) waiter.resolve()
+  }
+
+  private isLaidOutTo(block: number): boolean {
+    if (this.layout.isComplete) return true
+    const first = this.layout.regions[0]
+    return first?.kind === 'run' && (first.run.next === null || first.run.next.block > block + 1)
+  }
+
+  /** Where the laid-out part of the document (the first run) ends in strip y (zoom 1); null when it is all laid out. */
+  private laidOutEnd(): number | null {
+    if (!this.wholeDocument || this.layout.isComplete) return null
+    this.rebuildStrip()
+    const gap = this.strip.find(entry => entry.gap)
+    return gap ? gap.y : null
+  }
+
+  /** Reports the layout's progress to the host and releases the jumps that wait for the layout. */
+  private reportLayout(): void {
+    if (!this.wholeDocument) return
+    for (let i = this.waiters.length - 1; i >= 0; i--) {
+      if (this.waiters[i]!.isReady()) this.waiters.splice(i, 1)[0]!.resolve()
+    }
+    let percent: number | null
+    if (this.layout.isComplete) percent = null
+    else {
+      const first = this.layout.regions[0]
+      const count = this.layout.blockCount
+      const done = first?.kind === 'run' && first.run.next ? first.run.next.block : 0
+      const total = this.layout.weight(0, count)
+      percent = !this.source.isIndexComplete() && total > 0 && done >= count - 1 ? Number.NaN
+        : total > 0 ? Math.min(99, Math.floor(this.layout.weight(0, done) / total * 100)) : 0
+    }
+    if (Object.is(percent, this.reportedProgress)) return
+    this.reportedProgress = percent
+    this.onLayoutProgress(percent)
+  }
+
+  /** The block of the snapshot's reading position (null when none). */
+  get snapshotPositionBlock(): number | null { return this.startAnchor?.block ?? null }
+
+  /** Drops the snapshot's reading position (the host opens elsewhere); the snapshot's pages stay. */
+  clearSnapshotPosition(): void { this.startAnchor = null }
+
+  /** True when a snapshot was given, so its position, not the host's block, is where to open. */
+  get hasSnapshotPosition(): boolean { return this.startAnchor !== null }
+
   /** Shows block `block` at the top, measuring around it. */
   async jumpToBlock(block: number): Promise<void> {
+    // whole-document layout: the pages up to the target are laid out first, else they would change after the jump
+    if (this.wholeDocument) { await this.whenLaidOut(block); if (this.isDisposed) return }
     this.jumpAnchor = { block, offset: 0, delta: 0 }
     this.restoreAnchor(this.jumpAnchor)
+    this.isStalled = false
+    await this.pump()
+  }
+
+  /** The block's HTML as drawn: what the host marks for display (search matches) on top of the measured HTML. */
+  private markedHtml(block: number): string {
+    const html = this.cache.peek(block)?.html ?? ''
+    return html && this.source.markForDisplay ? this.source.markForDisplay(block, html) : html
+  }
+
+  /** Draws the shown pages again (the host's marks changed: a new search). Nothing is measured again. */
+  redraw(): void {
+    for (const element of this.mounted.values()) element.remove()
+    this.mounted.clear()
+    this.render()
+  }
+
+  /** The pages in the DOM now (the host looks for what it marked in them). */
+  shownPages(): HTMLElement[] { return [...this.mounted.values()] }
+
+  /** The exact reading position: the page start at the top and the distance below it. The host saves it; `jumpToPosition` returns to it. */
+  position(): ReadingAnchor | null { return this.captureAnchor() }
+
+  /** Returns to a saved reading position exactly (waits until the pages up to it are laid out). */
+  async jumpToPosition(anchor: ReadingAnchor): Promise<void> {
+    if (this.wholeDocument) { await this.whenLaidOut(anchor.block); if (this.isDisposed) return }
+    this.jumpAnchor = anchor
+    this.restoreAnchor(anchor)
     this.isStalled = false
     await this.pump()
   }
@@ -236,6 +414,14 @@ export class PagedView {
 
   // ── the work loop: measure what the viewport needs, one pass at a time ─────────────────────────────────────
 
+  /** Whole-document layout: the reader cannot scroll past what is laid out (it is not final yet). */
+  private clampToLaidOut(): void {
+    const end = this.laidOutEnd()
+    if (end === null) return
+    const limit = Math.max(0, Math.round((end - this.pageGap) * this.zoom) - this.host.clientHeight)
+    if (this.host.scrollTop > limit) this.host.scrollTop = limit
+  }
+
   private schedule(): void {
     if (this.frameRequested || this.isDisposed) return
     this.frameRequested = true
@@ -254,14 +440,18 @@ export class PagedView {
       for (;;) {
         this.rebuildStrip()
         const task = this.isStalled ? null : this.nextTask()
+        this.reportLayout()
+        if (this.wholeDocument && this.layout.regions[0]?.kind === 'run') this.resolveReady()
         if (!task) {
+          // a stalled layout will not advance on its own: the jumps waiting for it go on with what is laid out
+          if (this.isStalled) this.releaseWaiters()
           this.jumpAnchor = null
           this.render()
           this.resolveReady()
           if (this.source.isIndexComplete()) break
           // an on-demand index still building: extend it (positions only - nothing is read for display), so the estimate
           // of pages below, the scrollbar and the restart points grow to the whole document
-          try { await this.source.scan(20000) } catch (error) { this.lastError = error; break }
+          try { await this.source.scan(20000) } catch (error) { this.lastError = error; this.releaseWaiters(); break }
           if (this.isDisposed) return
           this.apply(() => { this.layout.refreshBlockCount(); return true })
           continue
@@ -282,7 +472,9 @@ export class PagedView {
   private apply(change: PagedChange): boolean {
     const anchor = this.jumpAnchor ?? this.captureAnchor()
     const changed = change()
-    if (changed) { this.restoreAnchor(anchor); this.render() }
+    // whole-document layout: the pages already laid out never move (only pages below them are added), so the scroll position
+    // is left alone - rewriting it on every pass made the view jump and jitter while the layout ran
+    if (changed) { if (!this.wholeDocument || this.jumpAnchor) this.restoreAnchor(anchor); this.render() }
     return changed
   }
 
@@ -292,7 +484,20 @@ export class PagedView {
     return task
   }
 
+  /** Whole-document layout: always the next pass of the run that starts at block 0 (the canonical page cuts). */
+  private findSequentialTask(): ((() => Promise<PagedChange | null>) & { label?: string }) | null {
+    const first = this.layout.regions[0]
+    if (!first) return null
+    if (first.kind === 'gap') return first.gap.first === 0 ? Object.assign(() => this.layout.planIsland(0), { label: 'start' }) : null
+    const run = first.run
+    if (run.next === null) return null
+    // the index is still growing and the layout caught up with it: wait for more blocks (the loop scans)
+    if (run.next.block >= this.layout.blockCount && !this.source.isIndexComplete()) return null
+    return Object.assign(() => this.layout.planExtend(run), { label: `layout ${run.next.block}` })
+  }
+
   private findTask(): ((() => Promise<PagedChange | null>) & { label?: string }) | null {
+    if (this.wholeDocument) return this.findSequentialTask()
     // two runs that touch with no gap between them must meet, else the text between the first's end and the second's start
     // would be missing: the first is measured on until a page start is the same in both
     const regions = this.layout.regions
@@ -471,7 +676,9 @@ export class PagedView {
   private restoreAnchor(anchor: ReadingAnchor | null): void {
     if (!anchor) return
     this.rebuildStrip()
-    this.host.scrollTop = Math.round(this.anchorY(anchor) * this.zoom)
+    const y = this.anchorY(anchor)
+    // the first page at the top of the document keeps the gap above it (the strip starts one gap down)
+    this.host.scrollTop = y <= this.pageGap && anchor.block === 0 && anchor.offset === 0 && anchor.delta === 0 ? 0 : Math.round(y * this.zoom)
   }
 
   // ── rendering: only the pages near the viewport are in the DOM ─────────────────────────────────────────────
@@ -551,13 +758,14 @@ export class PagedView {
     const fill = () => {
       if (this.mounted.get(key) !== element) return
       const items = []
-      for (let i = first; i < end; i++) items.push({ index: i, html: this.cache.peek(i)?.html ?? '' })
+      for (let i = first; i < end; i++) items.push({ index: i, html: this.markedHtml(i) })
       buildFlow(body, items, this.layout.sections, page.start)
       if (page.notes.length > 0) element.appendChild(this.notesArea(page.notes, geometry, page.bodyHeight))
       this.addHeaderFooter(element, entry)
       this.decorate(element)
       this.fillFields(element, entry)
       element.classList.remove('paged-page-loading')
+      this.onPageFilled(element)
     }
     this.mounted.set(key, element)                                                // before filling: fill checks it is still mounted
     const noteBlocks = [...new Set(page.notes.map(note => note.block))]
@@ -667,6 +875,9 @@ export class PagedView {
       if (!body) continue
       const element = this.document.createElement('div')
       element.className = 'paged-note word-document'
+      // which footnote this is (the reference in the text carries the same block and position): the host links the two
+      element.dataset.noteBlock = String(note.block)
+      element.dataset.noteOrdinal = String(note.ordinal)
       element.innerHTML = body.html
       if ((note.from ?? 0) > 0 || note.to !== undefined) {
         // the part of a note this page shows: the rest is on the page before or after

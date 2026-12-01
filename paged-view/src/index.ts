@@ -1,5 +1,7 @@
 export type { PagedDocumentSource, PagedSection, PagedAnchor, PagedBlock, PagedNote, PagedSectionStart, PagedHeaderFooterIds } from './pagedDocumentSource'
-export { PagedView, type PagedViewOptions } from './pagedView'
+export { PagedView, type PagedViewOptions, type PagedViewSnapshot, type ReadingAnchor, PAGED_LAYOUT_VERSION } from './pagedView'
 export type { PageStart } from './pagedFlow'
 export { withEndnotes, type PagedEndnotes } from './pagedEndnotes'
 export { formatPageNumber } from './pagedNumbers'
+export { encodePagedLayout, decodePagedLayout } from './pagedLayoutCodec'
+export type { PagedLayoutSnapshot } from './pagedLayout'
