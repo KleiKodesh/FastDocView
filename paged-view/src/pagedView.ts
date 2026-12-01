@@ -10,11 +10,19 @@ import { buildFlow, compareStarts, LEAF_OFFSET_BASE, PAGED_FLOW_CSS, type PageSt
 /** How the zoom follows the window: the page's width, the whole page, the text column (the margins fall outside), 100 %, or the page's width up to 100 %. */
 export type PagedFit = 'width' | 'page' | 'text' | 'actual' | 'auto'
 
+/** How the pages are laid out: one column, as many pages per row as fit, or one column that snaps to the page tops. */
+export type PagedScrollMode = 'vertical' | 'wrapped' | 'page'
+/** Two pages side by side: pairs of odd pages first (1-2, 3-4), or even pages first (page 1 alone, then 2-3, 4-5). */
+export type PagedSpreadMode = 'none' | 'odd' | 'even'
+
 export interface PagedViewOptions {
   /** Initial zoom (1 = 96 dpi). */
   zoom?: number
   /** A zoom that follows the window (see PagedFit); null = the zoom is the reader's own. */
   fit?: PagedFit | null
+  /** The pages' arrangement (default: one column). */
+  scrollMode?: PagedScrollMode
+  spread?: PagedSpreadMode
   /** Called when the view itself changes the zoom (a fit): the host shows it and keeps it with the tab. */
   onZoomChange?: (zoom: number) => void
   /** Space between pages and around the strip (CSS px at zoom 1). */
@@ -55,6 +63,8 @@ export interface PagedViewSnapshot {
 
 /** A row of the page strip: a measured page, or a gap of estimated pages. */
 interface StripEntry {
+  /** Where the entry is in the strip (zoom 1): pages of one row share y; x is the page's left edge. */
+  x: number
   y: number
   height: number
   /** Pages above this entry (estimated where a gap is above). */
@@ -85,7 +95,7 @@ const TEXT_FIT_PADDING = 12
 const VIEW_CSS = `
 .paged-view { position: relative; }
 .paged-view-layer { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
-.paged-page { position: absolute; background: var(--paged-page-background, #fff); color: var(--paged-page-color, #000);
+.paged-page { scroll-snap-align: start; position: absolute; background: var(--paged-page-background, #fff); color: var(--paged-page-color, #000);
   box-shadow: 0 1px 3px rgba(0,0,0,.25); overflow: hidden; }
 .paged-page-body { position: absolute; overflow-x: visible; overflow-y: clip; column-fill: auto; direction: ltr; }
 .paged-page-notes { position: absolute; overflow: clip; }
@@ -138,6 +148,12 @@ export class PagedView {
   private readonly wholeDocument: boolean
   private readonly onPageFilled: (page: HTMLElement) => void
   private fit: PagedFit | null
+  private scrollMode: PagedScrollMode
+  private spread: PagedSpreadMode
+  /** What the strip was built for besides the layout: the arrangement and, wrapped, how many pages fit a row. */
+  private stripSignature = ''
+  /** The widest page of the last strip (wrapped rows are counted with it). */
+  private maxPageWidth = 0
   private readonly onZoomChange: (zoom: number) => void
   /** The strip width the current fit was made for: a wider page found by the layout fits again. */
   private fittedStripWidth = -1
@@ -175,11 +191,14 @@ export class PagedView {
     this.wholeDocument = options.layoutWholeDocument ?? false
     this.onPageFilled = options.onPageFilled ?? (() => {})
     this.fit = options.fit ?? null
+    this.scrollMode = options.scrollMode ?? 'vertical'
+    this.spread = options.spread ?? 'none'
+    if (this.scrollMode === 'page') host.style.scrollSnapType = 'y proximity'
     this.onZoomChange = options.onZoomChange ?? (() => {})
     if (options.snapshot) { this.layout.restore(options.snapshot.layout); this.startAnchor = options.snapshot.anchor }
     host.addEventListener('scroll', this.onScroll, { passive: true })
     for (const type of ['wheel', 'pointerdown', 'keydown', 'touchstart']) host.addEventListener(type, this.onInput, { passive: true })
-    this.resizeObserver = new ((this.window as Window & typeof globalThis).ResizeObserver)(() => { this.applyFit(); this.schedule() })
+    this.resizeObserver = new ((this.window as Window & typeof globalThis).ResizeObserver)(() => { this.relayoutWrapped(); this.applyFit(); this.schedule() })
     this.resizeObserver.observe(host)
     this.ready = new Promise(resolve => { this.resolveReady = resolve })
     void document.fonts.ready.then(() => this.pump())
@@ -220,7 +239,8 @@ export class PagedView {
     const first = this.strip.find(entry => entry.run && !entry.isBlank)
     if (!first || !this.fit || this.host.clientWidth <= 0 || this.host.clientHeight <= 0) return null
     const geometry = first.run!.pages[first.pageIndex!]!.geometry
-    const widthFit = this.host.clientWidth / this.stripWidth
+    // wrapped rows follow the zoom, so the fit counts one page across; a spread counts its two
+    const widthFit = this.host.clientWidth / (this.scrollMode === 'wrapped' ? (this.spread === 'none' ? 1 : 2) * this.maxPageWidth + (this.spread === 'none' ? 0 : this.pageGap) + 2 * this.pageGap : this.stripWidth)
     let zoom: number
     switch (this.fit) {
       case 'width': zoom = widthFit; break
@@ -248,7 +268,7 @@ export class PagedView {
     if (!first) return
     const geometry = first.run!.pages[first.pageIndex!]!.geometry
     const layerLeft = Math.max(0, (this.host.clientWidth - this.stripWidth * this.zoom) / 2)
-    this.host.scrollLeft = Math.max(0, layerLeft + ((this.stripWidth - geometry.pageWidth) / 2 + geometry.bodyLeft + geometry.bodyWidth / 2) * this.zoom - this.host.clientWidth / 2)
+    this.host.scrollLeft = Math.max(0, layerLeft + (first.x + geometry.bodyLeft + geometry.bodyWidth / 2) * this.zoom - this.host.clientWidth / 2)
   }
 
   /** The pages measured so far and the reading position, to give to the next view of this document. */
@@ -595,10 +615,110 @@ export class PagedView {
 
   // ── the strip: entries with their y (zoom 1); rebuilt only when the layout changed ─────────────────────────
 
+  /** Pages per row for the current arrangement (one column: 1). */
+  private pagesPerRow(): number {
+    const perSpread = this.spread === 'none' ? 1 : 2
+    if (this.scrollMode !== 'wrapped') return perSpread
+    const room = this.host.clientWidth / this.zoom - this.pageGap
+    const fits = Math.max(1, Math.floor(room / (Math.max(1, this.maxPageWidth) + this.pageGap)))
+    return perSpread === 2 ? Math.max(2, fits - (fits % 2)) : fits
+  }
+
+  /** The arrangement a strip was built for: changes when the mode, the spread or (wrapped) the pages per row change. */
+  private arrangementSignature(): string {
+    return `${this.scrollMode}|${this.spread}|${this.scrollMode === 'wrapped' ? this.pagesPerRow() : 0}`
+  }
+
+  /** The width of one strip entry (CSS px, zoom 1): its page's, or the estimated pages' of a gap. */
+  private entryWidth(entry: StripEntry): number {
+    if (entry.gap) return this.layout.geometryAt(entry.gap.first).pageWidth
+    if (entry.isBlank) return this.layout.geometryAt(entry.paperBlock ?? entry.start.block).pageWidth
+    return entry.run!.pages[entry.pageIndex!]!.geometry.pageWidth
+  }
+
+  /**
+   * Gives every entry its x (and, where several pages share a row, its y): rows of `pagesPerRow()` pages, each row centred,
+   * the first page at the right in a right-to-left document. A gap (pages not laid out yet) is a row of its own. One column
+   * keeps the y the sequential build gave. Returns the strip's size.
+   */
+  private placeEntries(entries: StripEntry[], widest: number, columnHeight: number): { width: number; height: number } {
+    const gap = this.pageGap
+    const isRightToLeft = this.source.isRightToLeft
+    const perRow = this.pagesPerRow()
+    if (perRow === 1) {
+      const width = widest + 2 * gap
+      for (const entry of entries) entry.x = (width - this.entryWidth(entry)) / 2
+      return { width, height: columnHeight }
+    }
+    // rows of pages (a gap flushes the row before it and stands alone)
+    const rows: StripEntry[][] = []
+    let row: StripEntry[] = []
+    let rowSize = this.spread === 'even' ? 1 : perRow          // even spreads: page 1 alone, then pairs
+    for (const entry of entries) {
+      if (entry.gap) { if (row.length) rows.push(row); rows.push([entry]); row = []; rowSize = perRow; continue }
+      row.push(entry)
+      if (row.length >= rowSize) { rows.push(row); row = []; rowSize = perRow }
+    }
+    if (row.length) rows.push(row)
+    const rowWidth = (members: StripEntry[], loneSlot: boolean) =>
+      members.reduce((sum, entry) => sum + this.entryWidth(entry), 0) + gap * (members.length - 1 + (loneSlot ? 1 : 0)) + (loneSlot ? this.entryWidth(members[0]!) : 0)
+    // a lone first page of an even spread keeps its slot at the right (the left slot stays empty, as a book opened at its first page)
+    const isLone = (members: StripEntry[], index: number) => this.spread === 'even' && index === 0 && members.length === 1 && !members[0]!.gap
+    let width = 0
+    rows.forEach((members, index) => { width = Math.max(width, rowWidth(members, isLone(members, index))) })
+    width += 2 * gap
+    let y = gap
+    rows.forEach((members, index) => {
+      const lone = isLone(members, index)
+      const full = rowWidth(members, lone)
+      let x = (width - full) / 2
+      const ordered = members
+      if (lone) {
+        const w = this.entryWidth(ordered[0]!)
+        ordered[0]!.x = x + w + gap                    // the right slot, left to right or not: a book opens on its first page at the right
+      } else if (isRightToLeft) {
+        // the first page at the right edge, the next to its left
+        let right = x + full
+        for (const entry of ordered) { const w = this.entryWidth(entry); entry.x = right - w; right -= w + gap }
+      } else {
+        for (const entry of ordered) { entry.x = x; x += this.entryWidth(entry) + gap }
+      }
+      const height = Math.max(...members.map(entry => entry.height))
+      for (const entry of members) entry.y = y
+      if (members[0]!.gap) members[0]!.x = (width - this.entryWidth(members[0]!)) / 2
+      y += height + gap
+    })
+    return { width, height: y }
+  }
+
+  /** The window got narrower or wider: a wrapped arrangement may fit another number of pages per row. */
+  private relayoutWrapped(): void {
+    if (this.scrollMode !== 'wrapped' || this.isDisposed || this.strip.length === 0) return
+    if (this.stripSignature === this.arrangementSignature()) return
+    const anchor = this.captureAnchor(false)                    // from the strip the reader was looking at, not the one the new width needs
+    this.restoreAnchor(anchor)
+    this.render()
+  }
+
+  /** Changes how the pages are arranged (one column / wrapped / snapping; one page or two side by side); the reading position stays. */
+  setArrangement(scrollMode: PagedScrollMode, spread: PagedSpreadMode): void {
+    if (scrollMode === this.scrollMode && spread === this.spread) return
+    const anchor = this.captureAnchor()
+    this.scrollMode = scrollMode
+    this.spread = spread
+    this.host.style.scrollSnapType = scrollMode === 'page' ? 'y proximity' : ''
+    this.restoreAnchor(anchor)                                  // rebuilds the strip for the new arrangement
+    this.render()
+    this.fittedStripWidth = -1
+    this.applyFit()
+  }
+
   private rebuildStrip(): void {
     this.layout.refreshBlockCount()
-    if (this.stripVersion === this.layout.version) return
+    const signature = this.arrangementSignature()
+    if (this.stripVersion === this.layout.version && this.stripSignature === signature) return
     this.stripVersion = this.layout.version
+    this.stripSignature = signature
     const sections = this.layout.sections
     const entries: StripEntry[] = []
     let y = this.pageGap, ordinal = 0, isExact = true, width = 0, number = 0
@@ -614,7 +734,7 @@ export class PagedView {
           const blankGeometry = this.layout.geometryAt(blankPaper), blankHeight = blankGeometry.pageHeight
           if ((page.start.blanksBefore ?? 0) > 0) width = Math.max(width, blankGeometry.pageWidth)
           for (let blank = 0; blank < (page.start.blanksBefore ?? 0); blank++) {
-            entries.push({ y, height: blankHeight, ordinal, isExact, start: page.start, number: pageNumber, section: blankSection, isBlank: true, blankIndex: blank, paperBlock: blankPaper })
+            entries.push({ x: 0, y, height: blankHeight, ordinal, isExact, start: page.start, number: pageNumber, section: blankSection, isBlank: true, blankIndex: blank, paperBlock: blankPaper })
             y += blankHeight + this.pageGap
             ordinal++
             pageNumber++
@@ -624,13 +744,13 @@ export class PagedView {
             if (setup.pageNumberStart >= 0) pageNumber = setup.pageNumberStart
             // an odd / even page start that lands on the wrong side: Word prints a blank page first (ECMA-376 17.18.77)
             if ((setup.start === 'OddPage' && pageNumber % 2 === 0) || (setup.start === 'EvenPage' && pageNumber % 2 === 1)) {
-              entries.push({ y, height: page.geometry.pageHeight, ordinal, isExact, start: page.start, number: pageNumber, section, isBlank: true })
+              entries.push({ x: 0, y, height: page.geometry.pageHeight, ordinal, isExact, start: page.start, number: pageNumber, section, isBlank: true })
               y += page.geometry.pageHeight + this.pageGap
               ordinal++
               pageNumber++
             }
           }
-          entries.push({ y, height: page.geometry.pageHeight, ordinal, isExact, start: page.start, number: pageNumber, section, run: region.run, pageIndex })
+          entries.push({ x: 0, y, height: page.geometry.pageHeight, ordinal, isExact, start: page.start, number: pageNumber, section, run: region.run, pageIndex })
           y += page.geometry.pageHeight + this.pageGap
           ordinal++
           number = pageNumber
@@ -641,7 +761,7 @@ export class PagedView {
         if (pages === 0) continue
         const geometry = this.layout.geometryAt(region.gap.first)
         const height = pages * (geometry.pageHeight + this.pageGap) - this.pageGap
-        entries.push({ y, height, ordinal, isExact, start: { block: region.gap.first, offset: 0, y0: 0 }, number: number + 1, section: sectionIndexAt(sections, region.gap.first), gap: region.gap })
+        entries.push({ x: 0, y, height, ordinal, isExact, start: { block: region.gap.first, offset: 0, y0: 0 }, number: number + 1, section: sectionIndexAt(sections, region.gap.first), gap: region.gap })
         y += height + this.pageGap
         ordinal += pages
         // the last restart inside the gap sets where its numbering ends
@@ -656,8 +776,11 @@ export class PagedView {
       }
     }
     this.strip = entries
-    this.stripWidth = width + 2 * this.pageGap
-    this.stripHeight = y
+    this.maxPageWidth = width
+    const placed = this.placeEntries(entries, width, y)
+    this.stripSignature = this.arrangementSignature()           // with the page width just found (wrapped rows are counted with it)
+    this.stripWidth = placed.width
+    this.stripHeight = placed.height
     this.applyZoom()
     // a wider page found by the layout, or the first page laid out: the fit is made again (after this rebuild, not inside it)
     if (this.fit && this.fittedStripWidth !== this.stripWidth && entries.length > 0) queueMicrotask(() => this.applyFit())
@@ -712,6 +835,7 @@ export class PagedView {
       const middle = (low + high) >> 1
       if (this.strip[middle]!.y <= y) { found = middle; low = middle + 1 } else high = middle - 1
     }
+    while (found > 0 && this.strip[found - 1]!.y === this.strip[found]!.y) found--      // pages of one row share y: the row's first
     return found
   }
 
@@ -722,8 +846,9 @@ export class PagedView {
     return result
   }
 
-  private captureAnchor(): ReadingAnchor | null {
-    this.rebuildStrip()
+  /** The reading position at the top of the view; `rebuild: false` reads it from the strip as it is (a resize changed what the strip would be). */
+  private captureAnchor(rebuild = true): ReadingAnchor | null {
+    if (rebuild) this.rebuildStrip()
     if (this.strip.length === 0) return null
     const [top] = this.viewRange()
     const entry = this.strip[this.entryAt(top)]!
@@ -785,6 +910,7 @@ export class PagedView {
         this.layer.appendChild(element)
       }
       element.style.top = `${entry.y}px`
+      element.style.left = `${entry.x}px`
       if (entry.gap) element.style.height = `${entry.height}px`
       else if (!entry.isBlank && element.dataset.number !== String(entry.number) + entry.isExact) {
         element.dataset.number = String(entry.number) + entry.isExact
