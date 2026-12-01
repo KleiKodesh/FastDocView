@@ -727,7 +727,7 @@ public sealed class MarkupBlockScanner
             _rootState!.SpansBlocks = true;                                   // a block starts inside each open element
             foreach ((_, _, WebArchiveMatch? open) in _stack) if (open is not null) open.SpansBlocks = true;
         }
-        if (_isTrackingRuleTags && offset >= _toratEmetHeadEnd) CarryRuleTags(offset > _toratEmetHeadEnd);
+        if (_isTrackingRuleTags && offset >= _toratEmetHeadEnd) CarryRuleTags(offset > _toratEmetHeadEnd, offset);
         BlockStartOffsets.Add(offset);
         BlockTextLengths.Add(0);
         BlockStackIds.Add(CurrentStackId());
@@ -741,17 +741,19 @@ public sealed class MarkupBlockScanner
     /// open tags plus its rule-applied text (<see cref="ToratEmetFormat.UnclosedTags"/>), so a rule's tag closed on a later line stays open
     /// as on the program's page. Replaces the byte-level stack (the book's own tags are in the drawn text too).
     /// </summary>
-    private void CarryRuleTags(bool hasPreviousLine)
+    private void CarryRuleTags(bool hasPreviousLine, long offset)
     {
         string open = "";
         // the page header ends at the first blank line after the title line (or at the first other mark): the block that starts with a blank line (blank lines belong to
         // the block after them) is the first of the body, and what it leaves open is carried on
-        if (_isTitleSeen && !_isBodyMarkSeen && hasPreviousLine)
+        // only in the first span: a rescan from a later anchor does not know these flags, so the rule must not depend on them there
+        bool inFirstSpan = offset < MarkupRandomAccessIndex.AnchorSpanBytes;
+        if (inFirstSpan && _isTitleSeen && !_isBodyMarkSeen && hasPreviousLine)
         {
             string ended = _encoding.GetString(_lineBytes.ToArray());
             if (ended.Length > 0 && ended[0] is '\r' or '\n' && !ended.TrimStart().StartsWith("$ ", StringComparison.Ordinal)) _isBodyMarkSeen = true;
         }
-        if (hasPreviousLine && BlockStackIds.Count > 0 && !(_isTitleSeen && !_isBodyMarkSeen))
+        if (hasPreviousLine && BlockStackIds.Count > 0 && !(inFirstSpan && _isTitleSeen && !_isBodyMarkSeen))
         {
             string previous = Stacks[BlockStackIds[BlockStackIds.Count - 1]];
             open = ToratEmetFormat.UnclosedTags(previous, _toratEmetRules.Decode(ToratEmetFormat.WithoutIndexWrites(_encoding.GetString(_lineBytes.ToArray()))));

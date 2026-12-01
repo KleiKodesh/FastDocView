@@ -69,13 +69,14 @@ internal static class ToratEmetInterleaveFrame
     /// The HTML before and after the text of part <paramref name="index"/>: Prefix, title box and colour span (not for File1), then Suffix and the
     /// colour span's end; sanitized (the sanitizer closes what stays open).
     /// </summary>
-    public static (string before, string after) Build(int index, string title, string prefix, string suffix)
+    public static (string before, string after) Build(int index, string title, string prefix, string suffix, int number = 0)
     {
         string before = MapStyles(Expand(prefix)), after = MapStyles(Expand(suffix));
         if (index > 0)
         {
-            (int r, int g, int b) = ColorOf(index);
-            before += "<span style=\"background-color:" + BoxBackground(index) + ";color:#ffffff\"><b><small>&nbsp;" + Escape(BoxTitle(title)) + "&nbsp;</small></b></span>&nbsp;"
+            int colorIndex = number > 1 ? number - 1 : index;        // the part's colour is by its [FileN] number (a book with [File1] [File2] [File4] draws the third part as File4)
+            (int r, int g, int b) = ColorOf(colorIndex);
+            before += "<span style=\"background-color:" + BoxBackground(colorIndex) + ";color:#ffffff\"><b><small>&nbsp;" + Escape(BoxTitle(title)) + "&nbsp;</small></b></span>&nbsp;"
                     + "<span style=\"color:rgb(" + r + "," + g + "," + b + ")\">";
             after += "</span>";
         }

@@ -54,7 +54,7 @@ public sealed class ToratEmetInterleaveDocument : IWordWindowedDocument, IWordDo
         _framesBefore = new string[file.Sources.Count];
         _framesAfter = new string[file.Sources.Count];
         for (int i = 0; i < file.Sources.Count; i++)
-            (_framesBefore[i], _framesAfter[i]) = ToratEmetInterleaveFrame.Build(i, file.Sources[i].Title, file.Sources[i].Prefix, file.Sources[i].Suffix);
+            (_framesBefore[i], _framesAfter[i]) = ToratEmetInterleaveFrame.Build(i, file.Sources[i].Title, file.Sources[i].Prefix, file.Sources[i].Suffix, file.Sources[i].Number);
         _commonPrefixHtml = ToratEmetInterleaveFrame.BuildCommon(file.CommonPrefix);
         _commonSuffixHtml = ToratEmetInterleaveFrame.BuildCommon(file.CommonSuffix);
         _commonMiddleHtml = ToratEmetInterleaveFrame.BuildCommon(file.CommonMiddle);

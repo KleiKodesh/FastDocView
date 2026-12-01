@@ -194,6 +194,11 @@ public static class ToratEmetTest
         string picture = ToratEmetFormat.RenderInline("", "a<img style='float:top' width=517 src='..\\pics\\x.png' title=\"t&u\">b<img src='http://x/y.png'>c<img src=\"/abs.png\">d<div align=center>e</div>");
         TestReport.Check(picture.Contains("<img src=\"../pics/x.png\" width=\"517\" title=\"t&amp;u\">") && !picture.Contains("float") && !picture.Contains("http") && !picture.Contains("/abs.png")
                          && picture.Contains("<div style=\"text-align:center\">e</div>"), $"pictures: relative source, size and title kept, other sources dropped, div align drawn ({picture})");
+        // sizes: a rule's percent is pixels (floor(18.2 * p), the program's pages), the book's own percent stays a percent; a part is coloured by its [FileN] number
+        TestReport.Check(ToratEmetDisplayRules.PercentSizesToPixels("<b style='font-size:160%;'>") == "<b style='font-size:29px;'>" && ToratEmetDisplayRules.None.Css("font-size:90%").Contains("font-size:90%"),
+                         "sizes: a rule's percent becomes pixels, the book's own percent stays a percent");
+        TestReport.Check(ToratEmetInterleaveFrame.Build(2, "t", "", "", 4).before.Contains("rgb(27,141,92)") && ToratEmetInterleaveFrame.Build(2, "t", "", "", 0).before.Contains("rgb(126,26,238)"),
+                         "interleave: a part is coloured by its [FileN] number ([File1] [File2] [File4]: the third part is File4's colour)");
         static string ExportCode(string text) { var code = new System.Text.StringBuilder(); foreach (byte b in Hebrew1255.GetBytes(text)) code.Append((char)('A' + (b & 15))).Append((char)('A' + (b >> 4))); return code.ToString(); }
         string marked = ToratEmetReference.ApplyExportMarkers("<!--exb" + ExportCode("0|bm:0001161-#" + Name + "|") + "-->label\r\n<!--exa" + ExportCode("145||") + "-->other");
         TestReport.Check(ToratEmetReference.TryReadId(marked.Substring(marked.IndexOf("href=\"", StringComparison.Ordinal) + 6, marked.IndexOf("\">", StringComparison.Ordinal) - marked.IndexOf("href=\"", StringComparison.Ordinal) - 6), out int linkedId, out string linkedAnchor)

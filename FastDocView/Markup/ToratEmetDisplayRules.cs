@@ -99,8 +99,8 @@ public sealed class ToratEmetDisplayRules
             {
                 case "rlp": link.Item1 = Unescape(value); continue;
                 case "rls": link.Item2 = Unescape(value); continue;
-                case "rnp": link.Item3 = DropScripts(Unescape(value)); continue;
-                case "rns": link.Item4 = DropScripts(Unescape(value)); continue;
+                case "rnp": link.Item3 = PercentSizesToPixels(DropScripts(Unescape(value))); continue;
+                case "rns": link.Item4 = PercentSizesToPixels(DropScripts(Unescape(value))); continue;
             }
             if (key.StartsWith("rep", StringComparison.Ordinal) && IsDigits(key, 3))
             {
@@ -110,7 +110,7 @@ public sealed class ToratEmetDisplayRules
                 {
                     int equals = pair.Length < 2 ? -1 : pair.IndexOf('=', 1);
                     if (equals < 0) continue;
-                    string from = Unescape(pair.Substring(0, equals)), to = DropScripts(Unescape(pair.Substring(equals + 1)));
+                    string from = Unescape(pair.Substring(0, equals)), to = PercentSizesToPixels(DropScripts(Unescape(pair.Substring(equals + 1))));
                     if (from.Length == 0 || from == to) continue;
                     pairs.Add((from, to));
                     for (int i = 1; i < from.Length; i++)
@@ -195,7 +195,7 @@ public sealed class ToratEmetDisplayRules
             if (name == "span")
             {
                 int close = html.IndexOf('>', end);
-                string css = isEnd || close < 0 ? "" : Css(TagStyle(html.Substring(i, close - i + 1)), mix);
+                string css = isEnd || close < 0 ? "" : Css(TagStyle(html.Substring(i, close - i + 1)), mix, true);
                 frame.Append(isEnd ? "</span>" : css.Length == 0 ? "<span>" : "<span style=\"" + css + "\">");
                 continue;
             }
@@ -275,8 +275,19 @@ public sealed class ToratEmetDisplayRules
         "margin", "margin-left", "margin-right", "margin-top", "margin-bottom", "width", "text-align", "float", "direction",
     };
 
+    private static readonly System.Text.RegularExpressions.Regex PercentSize = new(@"font-size\s*:\s*(\d+(?:\.\d+)?)\s*%", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// A rule's output with its percent font sizes as pixels, floor(18.2 * percent / 100): the program writes a size a rule gives as a percent in absolute pixels
+    /// ("font-size:160%" is 29px in its pages) while a percent in the book's own text stays a percent.
+    /// </summary>
+    internal static string PercentSizesToPixels(string html) =>
+        html.IndexOf('%') < 0 ? html : PercentSize.Replace(html, match =>
+            double.TryParse(match.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double percent) && percent is >= 0 and <= 1000
+                ? "font-size:" + (int)Math.Floor(182 * percent / 1000 + 1e-9) + "px" : match.Value);
+
     /// <summary>A style attribute of the book's markup (or of a rule's output) as drawn: see <see cref="Css(string, Dictionary{int, string})"/>.</summary>
-    public string Css(string style) => Css(style, _mix);
+    public string Css(string style) => Css(style, _mix, false);
 
     /// <summary>
     /// A style attribute as the site's pages draw it: "MIXn" becomes its colour; a percent font size becomes floor(18.2 * percent / 100) px
@@ -285,7 +296,7 @@ public sealed class ToratEmetDisplayRules
     /// unknown MIX, any other property and anything unsafe are dropped. A declaration with "=" for ":" is invalid CSS and dropped, as the
     /// browser drops it on the site.
     /// </summary>
-    private static string Css(string style, Dictionary<int, string> mix)
+    private static string Css(string style, Dictionary<int, string> mix, bool percentToPixels)
     {
         if (style.Length == 0) return "";
         var css = new StringBuilder();
@@ -306,7 +317,9 @@ public sealed class ToratEmetDisplayRules
             if (name == "font-size" && value.EndsWith("%", StringComparison.Ordinal))
             {
                 if (!double.TryParse(value.Substring(0, value.Length - 1).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double percent) || percent < 0 || percent > 1000) continue;
-                size = BodyPixels((int)Math.Floor(182 * percent / 1000 + 1e-9));
+                // a percent in the book's own text stays a plain CSS percent, as the program's pages draw it (of the 16 px body: 90% = 14 px); one a rule writes
+                // was already made pixels when the rules were read (PercentSizesToPixels)
+                size = percentToPixels ? BodyPixels((int)Math.Floor(182 * percent / 1000 + 1e-9)) : percent.ToString("0.##", CultureInfo.InvariantCulture) + "%";
                 continue;
             }
             else if (name == "font-size" && value.EndsWith("px", StringComparison.OrdinalIgnoreCase))
