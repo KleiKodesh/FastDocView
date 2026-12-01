@@ -5141,3 +5141,12 @@ taken the Fallback is ignored (sw/source/writerfilter/ooxml/OOXMLFastContextHand
   at M14). Moving break-inside: avoid from the row to its non-spanning cells makes Chromium paint the merged cell's
   continuation on both columns, so it is not used. Header rows are not repeated on a page that starts inside a cut row
   or a continuing merged cell (LibreOffice repeats them, tabfrm.cxx:1470).
+
+## Paged view: PAGEREF to a paragraph cut by a page; page fields refreshed (2026-12-01)
+
+- numberAtBlock gives the page where the block starts: a page starting inside it (offset > 0, or a table page that repeats
+  its header rows) is its continuation. Before, a PAGEREF to a paragraph running from page 2 onto page 3 showed 3.
+  test-data/paged-fields/pageref-split-paragraph-v1.docx (make-pageref-fixtures.py): 2, as LibreOffice's PDF.
+- Fields that read other pages (NUMPAGES, SECTIONPAGES, PAGEREF) are filled again on shown pages whenever the layout
+  changes (passes, total pages, completeness), not only when the page's own number changes.
+- A bookmark inside a paragraph still counts as the paragraph's start page (the offset is not resolved yet).

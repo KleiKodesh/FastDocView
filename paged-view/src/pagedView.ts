@@ -921,7 +921,10 @@ export class PagedView {
     let low = 0, high = this.strip.length - 1, found = 0
     while (low <= high) {
       const middle = (low + high) >> 1
-      if (this.strip[middle]!.start.block <= block) { found = middle; low = middle + 1 } else high = middle - 1
+      // the page where the block starts: a page that starts inside it (offset > 0, or a table page repeating its header rows,
+      // whose offset can be 0) holds its continuation, not its start
+      const start = this.strip[middle]!.start
+      if (start.block < block || (start.block === block && start.offset === 0 && !start.repeatsHeader)) { found = middle; low = middle + 1 } else high = middle - 1
     }
     const entry = this.strip[found]!
     if (!entry) return { number: 1, isExact: false, section: 0 }
@@ -1030,6 +1033,8 @@ export class PagedView {
     const [top, bottom] = this.viewRange()
     const margin = (bottom - top) * 0.5
     const wanted = new Set<string>()
+    // fields that read other pages (NUMPAGES, SECTIONPAGES, PAGEREF): filled again whenever the layout changed
+    const fieldsVersion = `${this.layout.passes}:${this.totalPages()}:${this.layout.isComplete}`
     for (let i = this.entryAt(top - margin); i < this.strip.length && this.strip[i]!.y <= bottom + margin; i++) {
       const entry = this.strip[i]!
       if (entry.y + entry.height < top - margin) continue
@@ -1051,6 +1056,11 @@ export class PagedView {
         element.dataset.number = String(entry.number) + entry.isExact
         this.updateNumber(element, entry)
         if (!element.classList.contains('paged-page-loading')) this.fillFields(element, entry)
+        element.dataset.fields = fieldsVersion
+      }
+      else if ((!entry.isBlank || entry.blankIndex !== undefined) && element.dataset.fields !== fieldsVersion && !element.classList.contains('paged-page-loading')) {
+        element.dataset.fields = fieldsVersion
+        this.fillFields(element, entry)
       }
     }
     for (const [key, element] of this.mounted) if (!wanted.has(key)) { element.remove(); this.mounted.delete(key) }
