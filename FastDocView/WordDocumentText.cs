@@ -72,6 +72,48 @@ public static class WordDocumentText
         return notes.Length == 0 ? body : body.Length == 0 ? notes : body + "\n\n" + notes;
     }
 
+    /// <summary>
+    /// The text of blocks [fromBlock, fromBlock + maxBlocks) one entry per block with text, by block index (the index
+    /// <see cref="IWordWindowedDocument.RenderBlocks"/> uses) - the same scan and text as <see cref="GetText(IWordWindowedDocument, CancellationToken)"/>:
+    /// as written (Hebrew marks and quote glyphs kept), paragraphs / cells / lines split by line breaks. Continue from
+    /// <see cref="WordDocumentTextBatch.Next"/> until <see cref="WordDocumentTextBatch.ReachedEnd"/>.
+    /// </summary>
+    public static WordDocumentTextBatch ReadBlocks(IWordWindowedDocument document, int fromBlock, int maxBlocks)
+    {
+        if (document is not IWordDocumentSearchScan scanner) throw new NotSupportedException($"No text reader for {document.GetType().Name}.");
+        return Read(scanner.ScanBlocks, fromBlock, maxBlocks);
+    }
+
+    /// <summary>
+    /// The text of notes [fromNote, fromNote + maxNotes) of <see cref="IWordWindowedDocument.NoteReferences"/> (body order, the
+    /// notes pane's index), one entry per note with text - the notes pane's text as written, as <see cref="GetNotes(IWordWindowedDocument, CancellationToken)"/>
+    /// reads it. Only the notes known so far (the caller completes the index first when it needs all of them).
+    /// </summary>
+    public static WordDocumentTextBatch ReadNotes(IWordWindowedDocument document, int fromNote, int maxNotes)
+        => Read((matcher, from, count) => WordDocumentNoteSearch.Search(document, matcher, from, count), fromNote, maxNotes);
+
+    /// <summary>The text of one note already rendered for display (<see cref="WordWindowedDocumentHostExtensions.RenderNotesForDisplay"/>),
+    /// exactly as <see cref="ReadNotes"/> reads it - for a host that also needs the note's <see cref="WordDocumentNoteHtml.Label"/>.</summary>
+    public static string NoteText(WordDocumentNoteHtml note)
+    {
+        WordDocumentSearchMatcher matcher = WordDocumentSearchMatcher.ForTextCapture();
+        matcher.FeedHtml(note.Html, separatesParagraphs: true);
+        return matcher.Count > 0 ? matcher.CapturedText(matcher.Count) : "";
+    }
+
+    private static WordDocumentTextBatch Read(Func<WordDocumentSearchMatcher, int, int, WordDocumentSearchBatch> scan, int from, int max)
+    {
+        WordDocumentSearchMatcher matcher = WordDocumentSearchMatcher.ForTextCapture();
+        WordDocumentSearchBatch batch = scan(matcher, from, max);
+        var entries = new List<WordDocumentEntryText>(batch.HitBlocks.Length);
+        for (int i = 0; i < batch.HitBlocks.Length; i++)
+        {
+            string text = matcher.CapturedText(batch.HitCounts[i]);
+            if (text.Length > 0) entries.Add(new WordDocumentEntryText(batch.HitBlocks[i], text));
+        }
+        return new WordDocumentTextBatch(entries, batch.NextBlock, batch.ReachedEnd);
+    }
+
     /// <summary>Runs a search scan batch by batch with a capturing matcher; each hit's count names its text entry.</summary>
     private static string Collect(Func<WordDocumentSearchMatcher, int, int, WordDocumentSearchBatch> scan, int batchSize, CancellationToken cancellation)
     {
@@ -95,3 +137,9 @@ public static class WordDocumentText
         return text.ToString();
     }
 }
+
+/// <summary>One block's or note's text (<see cref="WordDocumentText.ReadBlocks"/> / <see cref="WordDocumentText.ReadNotes"/>).</summary>
+public readonly record struct WordDocumentEntryText(int Index, string Text);
+
+/// <summary>A bounded text read: the entries, where to continue (-1 at the end) and whether the end was reached.</summary>
+public sealed record WordDocumentTextBatch(IReadOnlyList<WordDocumentEntryText> Entries, int Next, bool ReachedEnd);
