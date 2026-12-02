@@ -8,7 +8,7 @@ namespace FastDocView.DocBinary;
 /// small files and saved as a sidecar for big ones (policy). Everything else — PAPX, CHPX, styles,
 /// fonts, note bodies — is looked up on demand. <see cref="OpenFromStream"/> is the host-agnostic (WASM) entry.
 /// </summary>
-public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithNoteNumbering
+public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithNoteNumbering, IWordDocumentWithParagraphSpacing
 {
     private readonly CompoundFileReader? _compoundFile;       // null for a Word 1.x / 2.0 file (no compound file)
     private readonly Stream? _word2File;
@@ -297,6 +297,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         _renderer.FloatingPictures = new DocBinaryFloatingPictures(_tableStream, _wordDocument, _dataStream, FileInformationBlock);
         HeaderDrawings = new DocBinaryFloatingPictures(_tableStream, _wordDocument, _dataStream, FileInformationBlock, isHeader: true);
         HasMirrorMargins = DocBinarySectionTable.IsMirrorMargins(_tableStream, FileInformationBlock.DocumentProperties);
+        UsesLargerParagraphSpacing = DocBinarySectionTable.UsesLargerParagraphSpacing(_tableStream, FileInformationBlock.DocumentProperties);
         _headerStories = DocBinaryHeaderStories.Read(_tableStream, FileInformationBlock);     // Plcfhdd: a few CPs per section, and the Dop's first word
 
         int[] sectionStartCps = DocBinarySectionTable.ReadStartCps(_tableStream, FileInformationBlock.SectionDescriptors, FileInformationBlock.IsWord2);
@@ -634,6 +635,9 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
     /// <inheritdoc/>
     /// <remarks>Dop fMirrorMargins (<see cref="DocBinarySectionTable.IsMirrorMargins"/>), read at open.</remarks>
     public bool HasMirrorMargins { get; }
+
+    /// <inheritdoc cref="IWordDocumentWithParagraphSpacing.UsesLargerParagraphSpacing"/>
+    public bool UsesLargerParagraphSpacing { get; }
 
     /// <inheritdoc/>
     /// <remarks>Dop fFacingPages ([MS-DOC] 2.7.2 DopBase: "whether even and odd pages have different headers and footers";

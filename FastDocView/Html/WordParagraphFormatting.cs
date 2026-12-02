@@ -202,9 +202,12 @@ public sealed class WordParagraphFormatting
         }
         if (hasBorder || IsBorderJoinedAbove || IsBorderJoinedBelow)
         {
-            string paddingTop = IsBorderJoinedAbove ? TwipsToPt(SpaceBeforeTwips) + "pt" : Space(BorderTopSpaceTwips, "1pt");
-            string paddingBottom = IsBorderJoinedBelow ? TwipsToPt(SpaceAfterTwips) + "pt" : Space(BorderBottomSpaceTwips, "1pt");
-            string paddingStart = Space(BorderStartSpaceTwips, "4pt"), paddingEnd = Space(BorderEndSpaceTwips, "4pt");
+            // a side without a line has no distance (Word's heading of hon-yosef.doc: a bottom border 4 pt from the text and none
+            // above, Paragraph.Borders.DistanceFromTop 0 - its first line starts right after the spacing, word-pdf.yml paragraphInfo)
+            static bool Drawn(string? line) => line is not (null or "none");
+            string paddingTop = IsBorderJoinedAbove ? TwipsToPt(SpaceBeforeTwips) + "pt" : Drawn(top) ? Space(BorderTopSpaceTwips, "1pt") : "0pt";
+            string paddingBottom = IsBorderJoinedBelow ? TwipsToPt(SpaceAfterTwips) + "pt" : Drawn(bottom) ? Space(BorderBottomSpaceTwips, "1pt") : "0pt";
+            string paddingStart = Drawn(BorderStartCss) ? Space(BorderStartSpaceTwips, "4pt") : "0pt", paddingEnd = Drawn(BorderEndCss) ? Space(BorderEndSpaceTwips, "4pt") : "0pt";
             if (paddingStart == paddingEnd) css.Append("padding:").Append(paddingTop).Append(' ').Append(paddingStart).Append(' ').Append(paddingBottom).Append(';');
             else css.Append("padding-top:").Append(paddingTop).Append(";padding-bottom:").Append(paddingBottom)
                     .Append(";padding-inline-start:").Append(paddingStart).Append(";padding-inline-end:").Append(paddingEnd).Append(';');

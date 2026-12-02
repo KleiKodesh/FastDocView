@@ -35,6 +35,12 @@ export interface PagedSection {
    * and right margins change places (LibreOffice PageStyleLayout_MIRRORED, writerfilter PropertyMap.cxx:1919-1921, 1558-1571).
    */
   hasMirrorMargins?: boolean
+  /**
+   * Two paragraphs are the larger of the first's space after and the second's space before apart, not their sum (a document
+   * setting repeated on every section: Word does so unless the .docx has w:doNotUseHTMLParagraphAutoSpacing - word-pdf.yml
+   * paragraphInfo of test-data/paged-spacing; LibreOffice PARA_SPACE_MAX, flowfrm.cxx:1652-1670).
+   */
+  usesLargerParagraphSpacing?: boolean
   /** Where the text sits between the margins (.docx w:vAlign): 'Top' (absent), 'Center', 'Bottom', 'Justified' (drawn at the top). */
   verticalAlignment?: string
   /**

@@ -203,6 +203,17 @@ internal static class DocBinarySectionTable
         return DocBinaryStructureReader.TryRead(tableStream, (dop.offset + 6, 1)) is { } bits && (bits[0] & 0x20) != 0;
     }
 
+    /// <summary>
+    /// The Dop's fDontUseHTMLAutoSpacing (compatibility options 2 at byte 512, bit 0x04; LibreOffice ww8scan.cxx:7798-7806, 7969)
+    /// clear: two paragraphs are the larger of their spacings apart (<see cref="IWordDocumentWithParagraphSpacing"/>). A Dop too
+    /// short to hold it counts as set, LibreOffice's default (ww8scan.cxx:7623).
+    /// </summary>
+    public static bool UsesLargerParagraphSpacing(Stream tableStream, (uint offset, uint length) dop)
+    {
+        if (dop.length < 516 || dop.offset + 516L > tableStream.Length) return false;
+        return DocBinaryStructureReader.TryRead(tableStream, (dop.offset + 512, 1)) is { } bits && (bits[0] & 0x04) == 0;
+    }
+
     /// <summary>The section's text width and where its column starts (left margin + a left gutter - <see cref="WordDocumentPageSetup.GutterPlacement"/>).</summary>
     internal static (int width, int columnLeft, int top, int bottom) PageSetupOf(Stream wordDocument, uint fcSepx, bool isGutterAtTop, DocBinaryWord6Sprms? word6Sprms)
     {

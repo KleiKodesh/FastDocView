@@ -92,13 +92,25 @@ export function innerWidth(section: PagedSection, bodyWidth: number, isLastSecti
  * the block stays as in the whole block): a page's first line begins at a line start anyway, and without a first-line indent
  * the lines after it break as measured.
  */
-export function buildFlow(container: HTMLElement, items: { index: number; html: string }[], sections: PagedSection[], start: PageStart): void {
+export function buildFlow(container: HTMLElement, items: { index: number; html: string }[], sections: PagedSection[], start: PageStart,
+                          previousHtml?: string): void {
   const document = container.ownerDocument             // the window the page is drawn in, never the global one
   container.textContent = ''
   let columnsWrapper: HTMLElement | null = null
   let columnsSection = -1
   /** The paragraph inline blocks are going into now (null after a block that is not inline). */
   let paragraph: HTMLElement | null = null
+  /** The previous block's paragraph and its space after (pt), for the larger-of spacing (PagedSection.usesLargerParagraphSpacing). */
+  // the block before the first one (previousHtml): its space after, so the first block is spaced as when the measurer laid it
+  // out after it - every flow from the same start must agree
+  let previousParagraph: { afterPt: number } | null = null
+  if (previousHtml) {
+    const template = document.createElement('template')
+    template.innerHTML = previousHtml
+    const before = template.content.firstElementChild
+    if (before instanceof HTMLElement && /^(P|H[1-6])$/.test(before.tagName) && !before.hasAttribute('data-paged-inline'))
+      previousParagraph = { afterPt: Math.max(0, pointsOf(before.style.marginBottom) ?? 0) }
+  }
   for (const item of items) {
     const sectionIndex = sectionIndexAt(sections, item.index)
     const section = sections[sectionIndex]!
@@ -124,6 +136,14 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
       mark.after(...moved)                                                  // in their order
     }
     if (isBreakOnly(block)) block.classList.add('paged-break-only')
+    // Each block is its own formatting context (.paged-block flow-root), so CSS adds the spacings; where Word takes the larger,
+    // the second paragraph's space before keeps only what exceeds the first's space after
+    const isParagraph = root instanceof HTMLElement && /^(P|H[1-6])$/.test(root.tagName) && !root.hasAttribute('data-paged-inline')
+    if (isParagraph && previousParagraph && section.usesLargerParagraphSpacing) {
+      const before = pointsOf(root.style.marginTop)
+      if (before != null && before > 0 && previousParagraph.afterPt > 0) root.style.marginTop = `${Math.max(0, before - previousParagraph.afterPt)}pt`
+    }
+    previousParagraph = isParagraph ? { afterPt: Math.max(0, pointsOf((root as HTMLElement).style.marginBottom) ?? 0) } : null
     const isSectionStart = sectionIndex > 0 && section.firstBlockIndex === item.index && item.index !== start.block
     const breaksPage = isSectionStart && startsNewPage(section)
     const inlineClasses = root?.getAttribute('data-paged-inline') ?? null
@@ -284,4 +304,10 @@ function hideNodesBefore(root: Node, point: Node, includePoint: boolean): void {
     if (child.contains(point)) { hideNodesBefore(child, point, includePoint); return }
     hide(child)
   }
+}
+
+/** An inline style length in points ("10pt"), null for anything else. */
+function pointsOf(value: string): number | null {
+  const match = /^(-?[\d.]+)pt$/.exec(value)
+  return match ? Number(match[1]) : null
 }

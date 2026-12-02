@@ -1109,7 +1109,7 @@ internal sealed class RtfParser
             case RtfWord.SectionColumnLine: case RtfWord.SectionBreakNone: case RtfWord.SectionBreakColumn: case RtfWord.SectionBreakPage:
             case RtfWord.SectionBreakEven: case RtfWord.SectionBreakOdd: case RtfWord.SectionTitlePage:
             case RtfWord.SectionVerticalTop: case RtfWord.SectionVerticalCenter: case RtfWord.SectionVerticalBottom: case RtfWord.SectionVerticalJustified: case RtfWord.SectionPageNumberRestart:
-            case RtfWord.SectionPageNumberContinue: case RtfWord.NoColumnBalance: case RtfWord.FacingPages: case RtfWord.MirrorMargins:
+            case RtfWord.SectionPageNumberContinue: case RtfWord.NoColumnBalance: case RtfWord.FacingPages: case RtfWord.MirrorMargins: case RtfWord.HtmlAutoSpacing:
             case RtfWord.SectionPageNumberDecimal: case RtfWord.SectionPageNumberUpperRoman: case RtfWord.SectionPageNumberLowerRoman:
             case RtfWord.SectionPageNumberUpperLetter: case RtfWord.SectionPageNumberLowerLetter:
                 if (state.Destination == RtfDestination.Body && !IsInFootnote) _sink.PageSetup(word, hasParameter ? parameter : 1);

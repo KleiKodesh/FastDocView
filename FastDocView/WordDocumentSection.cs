@@ -107,6 +107,18 @@ public interface IWordDocumentWithPageSides
 }
 
 /// <summary>
+/// How a document spaces two paragraphs (the paged view): Word takes the larger of the first's space after and the second's space
+/// before, or adds them when the document asks (word-pdf.yml paragraphInfo of test-data/paged-spacing/paragraph-spacing-v1.docx:
+/// 20 pt apart without w:doNotUseHTMLParagraphAutoSpacing, 30 pt with it; Word's own .doc / .rtf saves carry it as the Dop's
+/// fDontUseHTMLAutoSpacing and the lack of \htmautsp). LibreOffice: PARA_SPACE_MAX, flowfrm.cxx:1652-1670.
+/// </summary>
+public interface IWordDocumentWithParagraphSpacing
+{
+    /// <summary>The larger of space after and space before separates two paragraphs (else their sum).</summary>
+    bool UsesLargerParagraphSpacing { get; }
+}
+
+/// <summary>
 /// A document whose header and footer stories can be rendered (the paged view). Ids come from
 /// <see cref="WordDocumentSection.Headers"/>. A story is small and read on its own when asked for - never the body.
 /// </summary>

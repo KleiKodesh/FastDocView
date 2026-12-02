@@ -77,14 +77,15 @@ public static class DocBinaryPropertyModifiers
                     formatting.TabStops = ChangedTabStops(formatting.TabStops, grpprl, operandAt, operandAt + operandLength, opcode == 0xC615);
                     break;
                 // paragraph borders: Brc80 (Word 97, 4 bytes) and Brc (Word 2000+, 8 bytes); top, left (= start), bottom, right (= end)
-                case 0x6424: formatting.BorderTopCss = Brc80Css(grpprl, operandAt); break;
-                case 0x6425: formatting.BorderStartCss = Brc80Css(grpprl, operandAt); break;
-                case 0x6426: formatting.BorderBottomCss = Brc80Css(grpprl, operandAt); break;
-                case 0x6427: formatting.BorderEndCss = Brc80Css(grpprl, operandAt); break;
-                case 0xC64E: formatting.BorderTopCss = BrcCss(grpprl, operandAt, operandLength); break;
-                case 0xC64F: formatting.BorderStartCss = BrcCss(grpprl, operandAt, operandLength); break;
-                case 0xC650: formatting.BorderBottomCss = BrcCss(grpprl, operandAt, operandLength); break;
-                case 0xC651: formatting.BorderEndCss = BrcCss(grpprl, operandAt, operandLength); break;
+                // with each border its dptSpace, the distance from the text in points (Brc80 byte 3, Brc byte 6, 5 bits; ww8struc.hxx:280, 327)
+                case 0x6424: formatting.BorderTopCss = Brc80Css(grpprl, operandAt); formatting.BorderTopSpaceTwips = Brc80Space(grpprl, operandAt); break;
+                case 0x6425: formatting.BorderStartCss = Brc80Css(grpprl, operandAt); formatting.BorderStartSpaceTwips = Brc80Space(grpprl, operandAt); break;
+                case 0x6426: formatting.BorderBottomCss = Brc80Css(grpprl, operandAt); formatting.BorderBottomSpaceTwips = Brc80Space(grpprl, operandAt); break;
+                case 0x6427: formatting.BorderEndCss = Brc80Css(grpprl, operandAt); formatting.BorderEndSpaceTwips = Brc80Space(grpprl, operandAt); break;
+                case 0xC64E: formatting.BorderTopCss = BrcCss(grpprl, operandAt, operandLength); formatting.BorderTopSpaceTwips = BrcSpace(grpprl, operandAt, operandLength); break;
+                case 0xC64F: formatting.BorderStartCss = BrcCss(grpprl, operandAt, operandLength); formatting.BorderStartSpaceTwips = BrcSpace(grpprl, operandAt, operandLength); break;
+                case 0xC650: formatting.BorderBottomCss = BrcCss(grpprl, operandAt, operandLength); formatting.BorderBottomSpaceTwips = BrcSpace(grpprl, operandAt, operandLength); break;
+                case 0xC651: formatting.BorderEndCss = BrcCss(grpprl, operandAt, operandLength); formatting.BorderEndSpaceTwips = BrcSpace(grpprl, operandAt, operandLength); break;
             }
         }
     }
@@ -165,6 +166,9 @@ public static class DocBinaryPropertyModifiers
 
     /// <summary>An ico ([MS-DOC] 2.9.119) as "RRGGBB"; null for auto or out of range.</summary>
     internal static string? IcoColor(byte ico) => ico > 0 && ico < IcoPalette.Length ? IcoPalette[ico] : null;
+
+    private static int? Brc80Space(byte[] grpprl, int at) => at + 4 <= grpprl.Length ? (grpprl[at + 3] & 0x1F) * 20 : null;
+    private static int? BrcSpace(byte[] grpprl, int at, int operandLength) => operandLength >= 8 && at + 8 <= grpprl.Length ? (grpprl[at + 6] & 0x1F) * 20 : null;
 
     /// <summary>Brc80 ([MS-DOC] §2.9.17): dptLineWidth (eighths of a point), brcType, ico, then spacing/flags.</summary>
     internal static string? Brc80Css(byte[] grpprl, int at)

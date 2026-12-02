@@ -370,7 +370,8 @@ export class PagedLayout {
       const touched = new Set<number>()
       for (let i = sectionIndexAt(sections, start.block); i < sections.length && sections[i]!.firstBlockIndex < end; i++) touched.add(i)
       await Promise.all([...touched].map(i => this.headers.prepare(sections[i]!)))
-      const blocks = await this.cache.get(start.block, end - start.block)
+      // from the block before the start: its space after spaces the first block (buildFlow previousHtml)
+      const blocks = await this.cache.get(Math.max(0, start.block - 1), end - Math.max(0, start.block - 1))
       for (const carried of start.carry ?? []) if (!blocks.some(block => block.index === carried.block)) blocks.push(...await this.cache.get(carried.block, 1))
       const items = blocks.filter(block => block.index >= start.block).map(block => ({ index: block.index, html: block.html }))
       const isEnd = endsAtBoundary || (reachesEnd && this.source.isIndexComplete())
@@ -383,7 +384,7 @@ export class PagedLayout {
         if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }
         return { pages: [page.page], next: page.next ?? nextAfterAll, end }
       }
-      const pass = this.measurer.measure(geometry, sections, start, items, isEnd)
+      const pass = this.measurer.measure(geometry, sections, start, items, isEnd, undefined, blocks.find(block => block.index === start.block - 1)?.html)
       this.measureMilliseconds += pass.milliseconds
       this.passes++
       if (!pass.isComplete && pass.starts.length < 2) {
@@ -484,7 +485,7 @@ export class PagedLayout {
     const tried = new Set<number>()
     for (let attempt = 0; attempt < MAX_FOOTNOTE_PASSES; attempt++) {
       tried.add(Math.round(height))
-      const pass = this.measurer.measure(geometry, sections, start, items, isEnd, height)
+      const pass = this.measurer.measure(geometry, sections, start, items, isEnd, height, blocks.find(block => block.index === start.block - 1)?.html)
       this.measureMilliseconds += pass.milliseconds
       this.passes++
       const references = pass.footnotes.get(0) ?? []

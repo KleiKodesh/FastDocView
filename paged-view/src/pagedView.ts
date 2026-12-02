@@ -61,7 +61,7 @@ export interface PagedViewOptions {
 }
 
 /** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
-export const PAGED_LAYOUT_VERSION = 9   // 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
+export const PAGED_LAYOUT_VERSION = 10   // 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
 
 /** A view's pages and its reading position, to open the same document again exactly where the reader was. */
 export interface PagedViewSnapshot {
@@ -1322,7 +1322,7 @@ export class PagedView {
       const items = []
       // a thumbnail is drawn once and kept: no search marks (they change with the query)
       for (let i = first; i < end; i++) items.push({ index: i, html: isThumbnail ? this.cache.peek(i)?.html ?? '' : this.markedHtml(i) })
-      buildFlow(body, items, this.layout.sections, page.start)
+      buildFlow(body, items, this.layout.sections, page.start, first > 0 ? this.cache.peek(first - 1)?.html : undefined)
       if (page.notes.length > 0) element.appendChild(this.notesArea(page.notes, geometry, page.bodyHeight))
       this.numberFootnotesByPage(element, body, run, pageIndex, sectionIndex)
       this.addHeaderFooter(element, sectionIndex, number, isExact, this.layout.isSectionFirst(page.start), page.geometry)
@@ -1337,11 +1337,12 @@ export class PagedView {
     // placed in the document before it is filled: the host's decorate (tab stops, equations) measures what is on screen
     place?.(element)
     const noteBlocks = [...new Set(page.notes.map(note => note.block))]
-    const ready = () => this.cache.has(first, end - first) && noteBlocks.every(block => this.cache.has(block, 1))
+    const from = Math.max(0, first - 1)                                    // with the block before: its space after spaces the first (buildFlow previousHtml)
+    const ready = () => this.cache.has(from, end - from) && noteBlocks.every(block => this.cache.has(block, 1))
     const result = element as HTMLElement & { filled?: Promise<void> }
     if (ready()) { fill(); result.filled = Promise.resolve() }
     else {
-      result.filled = Promise.all([this.cache.get(first, end - first), ...noteBlocks.map(block => this.cache.get(block, 1)), this.layout.headers.prepare(section)]).then(fill, error => {
+      result.filled = Promise.all([this.cache.get(from, end - from), ...noteBlocks.map(block => this.cache.get(block, 1)), this.layout.headers.prepare(section)]).then(fill, error => {
         this.lastError = error
         console.error('PagedView: a page\'s blocks could not be read', { page: page.start, error })
         onFailed()

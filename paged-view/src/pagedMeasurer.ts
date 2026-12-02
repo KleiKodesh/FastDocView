@@ -59,13 +59,13 @@ export class PagedMeasurer {
 
   /** Measures pages from `start` over `items` (consecutive blocks from start.block) at one page geometry. */
   measure(geometry: PageGeometry, sections: PagedSection[], start: PageStart, items: { index: number; html: string }[], isLastItemTheEnd: boolean,
-          bodyHeight = geometry.bodyHeight): MeasuredPass {
+          bodyHeight = geometry.bodyHeight, previousHtml?: string): MeasuredPass {
     const began = performance.now()
     const box = this.box
     box.style.width = `${geometry.bodyWidth}px`
     box.style.height = `${bodyHeight}px`
     box.style.columnWidth = `${geometry.bodyWidth}px`
-    buildFlow(box, items, sections, start)
+    buildFlow(box, items, sections, start, previousHtml)
     this.decorate(box)
 
     const boxLeft = box.getBoundingClientRect().left

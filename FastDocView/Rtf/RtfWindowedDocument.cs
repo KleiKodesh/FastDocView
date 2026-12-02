@@ -11,7 +11,7 @@ namespace FastDocView.Rtf;
 /// <see cref="OnDemandFirstBlockCount"/> blocks; <see cref="ScanAhead"/> parses on (the same one pass, paused between calls),
 /// windows read the known blocks from the partial index, and the finished index is saved when the pass ends.
 /// </summary>
-public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides
+public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing
 {
     public const int OnDemandFirstBlockCount = RtfRandomAccessIndexBuilder.DirectionSampleBlocks;   // the direction is known by then
 
@@ -540,6 +540,9 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
     /// <inheritdoc/>
     /// <remarks>\margmirror (LibreOffice rtfdispatchflag.cxx:1294-1296: settings mirrorMargins), kept in the index.</remarks>
     public bool HasMirrorMargins { get { lock (_readLock) return _index.HasMirrorMargins; } }
+
+    /// <inheritdoc cref="IWordDocumentWithParagraphSpacing.UsesLargerParagraphSpacing"/>
+    public bool UsesLargerParagraphSpacing { get { lock (_readLock) return _index.UsesLargerParagraphSpacing; } }
 
     /// <summary>
     /// Header / footer story <paramref name="id"/>: its {\header*} / {\footer*} group alone is parsed, from the snapshot the index kept

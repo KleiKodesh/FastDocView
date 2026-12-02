@@ -15,7 +15,7 @@ namespace FastDocView.Docx;
 /// (<see cref="DocxIncrementalIndexBuilder"/>), and when the scan reaches the end the finished index
 /// replaces the builder (and is saved as the sidecar by <see cref="Open"/>).
 /// </summary>
-public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides,
+public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing,
                                            IWordDocumentWithNoteNumbering
 {
     /// <summary>Blocks scanned before an on-demand open returns — more than a first screen.</summary>
@@ -742,6 +742,9 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
     /// <inheritdoc/>
     /// <remarks>settings.xml w:mirrorMargins (<see cref="DocxCompatibilitySettings.HasMirrorMargins"/>), read at open.</remarks>
     public bool HasMirrorMargins => _parts.Compatibility.HasMirrorMargins;
+
+    /// <summary>No w:doNotUseHTMLParagraphAutoSpacing (<see cref="IWordDocumentWithParagraphSpacing"/>).</summary>
+    public bool UsesLargerParagraphSpacing => !_parts.Compatibility.DoesNotUseHtmlParagraphAutoSpacing;
 
     private readonly Dictionary<int, string> _headerFooterHtmlCache = new();
     private long _headerFooterHtmlCacheCharacters;

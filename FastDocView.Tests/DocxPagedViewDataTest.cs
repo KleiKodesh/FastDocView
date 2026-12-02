@@ -24,6 +24,7 @@ public static class DocxPagedViewDataTest
         PageAnchors();
         Attributes();
         MirrorMargins();
+        ParagraphSpacing();
         VerticalAlignment();
         PagePlacedShapes();
         PageBorders();
@@ -83,6 +84,26 @@ public static class DocxPagedViewDataTest
                 TestReport.Check(got == "Center Bottom Top", $"{extension} ({(pass == 0 ? "first open" : "reopen from the saved index")}): {setting} per section (got [{got}])");
             }
         }
+    }
+
+    // test-data/paged-spacing (word-pdf.yml paragraphInfo: 20 pt apart without w:doNotUseHTMLParagraphAutoSpacing, 30 pt with it;
+    // the .doc / .rtf are Word's own saves): the larger of the spacings, or their sum - also from the saved RTF index (format 34)
+    private static void ParagraphSpacing()
+    {
+        foreach (string extension in new[] { ".docx", ".doc", ".rtf" })
+            foreach ((string name, bool larger) in new[] { ("paragraph-spacing-v1", true), ("paragraph-spacing-html-off-v1", false) })
+            {
+                string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-spacing", name + extension));
+                if (!File.Exists(path)) { TestReport.Check(false, $"test-data/paged-spacing/{name}{extension} present"); continue; }
+                var sidecar = new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-spacing-" + extension.TrimStart('.')), ForcedMode = WordIndexMode.Sidecar };
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, sidecar);
+                    while (!document.IsIndexComplete) document.ScanAhead(1000);
+                    bool got = (document as IWordDocumentWithParagraphSpacing)?.UsesLargerParagraphSpacing ?? false;
+                    TestReport.Check(got == larger, $"{name}{extension} ({(pass == 0 ? "first open" : "reopen")}): paragraphs {(larger ? "the larger" : "the sum")} of their spacings apart (got {(got ? "larger" : "sum")})");
+                }
+            }
     }
 
     // settings.xml w:mirrorMargins: even pages swap the left and right margins (test-data/paged-sides/mirror-margins-v1.docx,

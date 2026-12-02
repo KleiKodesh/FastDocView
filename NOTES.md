@@ -5412,3 +5412,24 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   reads it (width, style, colour in any order; thin / middle / thick = 1 / 35 / 88 hundredths of a mm); a double line's
   Word width is style:border-line-width's inner line, else a third of the whole. LibreOffice's .odt of
   page-borders-v1.docx (test-data/paged-borders/page-borders-v1.odt) gives the .docx's borders and text margins.
+
+## Paged view: two paragraphs the larger of their spacings apart (2026-12-02; PAGED_LAYOUT_VERSION 10, RTF index 34)
+
+- Word's facts (word-pdf.yml paragraphInfo, Range.Information wdVerticalPositionRelativeToPage): hon-yosef.doc puts a
+  heading with 16.8 pt before 16.8 pt below a paragraph with 10 pt after (231.75 = 200.25 + 14.7 + 16.8; again at para 12).
+  test-data/paged-spacing/paragraph-spacing-v1.docx (A 10 pt after, B 20 pt before, Times New Roman 12 single): B 20 pt below
+  A's line; paragraph-spacing-html-off-v1.docx (w:doNotUseHTMLParagraphAutoSpacing): 30 pt. Word's own saves carry it as the
+  .doc Dop's fDontUseHTMLAutoSpacing (set with the option) and RTF \htmautsp (written without it). LibreOffice: PARA_SPACE_MAX
+  = fDontUseHTMLAutoSpacing (ww8par.cxx:1946), sum when set, max otherwise (flowfrm.cxx:1652-1670); a Dop too short for
+  compatibility options 2 (byte 512, bit 0x04; ww8scan.cxx:7798-7806, 7969) counts as set (ww8scan.cxx:7623).
+- IWordDocumentWithParagraphSpacing.UsesLargerParagraphSpacing (.doc, .docx, RTF; ODT not read: the sum, as before);
+  page-sections usesLargerParagraphSpacing. Each paged block is its own formatting context (.paged-block flow-root), so CSS
+  adds margins; buildFlow takes the previous paragraph's space after off the next one's space before (never below 0) where
+  Word takes the larger. Paged view on the fixtures: 26.7 px (20 pt) / 40 px (30 pt), as Word. Harness --paged-docx checks
+  the flag for all six fixtures, on first open and reopen.
+- The page's first block is spaced after the block before it in the measurer and on the page alike (buildFlow previousHtml;
+  the layout and the page both load that block).
+- Paragraph borders: Word puts the heading's bottom line 4 pt below the text and nothing above (paragraphInfo:
+  DistanceFromBottom 4, DistanceFromTop 0, the first line right after the spacing). .doc borders now carry their Brc dptSpace
+  (BorderXSpaceTwips; Word 6/95 borders arrive as Brc80); a side without a line pads 0 (it padded 1 pt / 4 pt by default);
+  .docx w:space is not read yet (a drawn side keeps 1 pt / 4 pt).
