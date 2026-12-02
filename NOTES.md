@@ -5231,14 +5231,17 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   section. The paged view draws an even page's body, header / footer and notes at pageWidth - bodyLeft - bodyWidth; the
   width and the layout do not change. A page whose number changes parity is built again (pageKey).
 - test-data/paged-sides/mirror-margins-v1.docx (left 1 in, right 2.5 in): text at 72 / 180 / 72 pt on pages 1-3, as
-  LibreOffice's PDF. Harness --paged-docx MirrorMargins. .doc (Dop fMirrorMargins), RTF (\margmirror), ODT (page-usage
-  mirrored) not read yet.
+  LibreOffice's PDF. Harness --paged-docx MirrorMargins.
 - .doc: Dop fMirrorMargins, bit 0x20 of the Dop's byte 6 in every version (LibreOffice ww8scan.cxx:7673; ww8par.cxx:4313-4316
   mirrors the page style; it also mirrors for doptypography f2on1, not read here). mirror-margins-v1.doc (LibreOffice's save
   of the .docx): 72 / 180 / 72 pt, as LibreOffice's PDF of the .doc. Harness --paged-docx checks both and a file without it.
 - RTF: \margmirror → settings mirrorMargins (LibreOffice rtfdispatchflag.cxx:1294-1296), kept in the index (RTF index format
   31). mirror-margins-v1.rtf (LibreOffice's save): 72 / 180 / 72 pt, as LibreOffice's PDF of it; the harness also reopens it
   from the saved index.
+- ODT (2026-12-02, .odt index format 31): style:page-usage="mirrored" on the default master page's style:page-layout (ODF 1.3
+  part 3 19.505). LibreOffice writes it for w:mirrorMargins (mirror-margins-v1.odt, its save of the .docx). Document-wide, like
+  Word's setting (a mirrored layout of another master page is not read); kept in the index, reopened from it in the harness.
+  Page vertical alignment has no ODT form: LibreOffice's save of vertical-alignment-v2.docx keeps none.
 
 ## Paged view: long tables with repeated header rows; PAGEREF to a bookmark inside a paragraph (2026-12-02; PAGED_LAYOUT_VERSION 5)
 

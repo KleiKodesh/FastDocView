@@ -85,6 +85,7 @@ public static class OdtRandomAccessIndexBuilder
             ConnectedShapeBlocks = scanner.ConnectedShapeBlocks.ToArray(),
             ConnectedShapes = scanner.ConnectedShapeBlocks.Count == 0 ? OdtConnectedShapeTable.Empty : null,
             HasUnreadableRest = hasUnreadableRest,
+            HasMirrorMargins = styles.PageSetup.IsDefaultMirrored,
             NoteBlocks = OdtNoteBlockTable.From(scanner, blockCount),
         };
     }

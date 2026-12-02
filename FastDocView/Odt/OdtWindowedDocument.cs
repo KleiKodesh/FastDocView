@@ -13,7 +13,7 @@ namespace FastDocView.Odt;
 /// <see cref="OnDemandFirstBlockCount"/> blocks and extends the index as blocks are asked for
 /// (<see cref="OdtIncrementalIndexBuilder"/>); the finished index is saved when the scan completes.
 /// </summary>
-public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IOdtFieldLookups, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters
+public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IOdtFieldLookups, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides
 {
     public const int OnDemandFirstBlockCount = 100;
 
@@ -70,6 +70,9 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
 
     /// <summary>1 when the body broke off (<see cref="OdtRandomAccessIndex.HasUnreadableRest"/>): one more block, the "could not be read" placeholder, follows the last one.</summary>
     private int UnreadableRestBlocks => _index is { HasUnreadableRest: true } ? 1 : 0;
+
+    /// <summary>Mirrored margins (<see cref="OdtRandomAccessIndex.HasMirrorMargins"/>); false until the index is complete.</summary>
+    public bool HasMirrorMargins => _index?.HasMirrorMargins ?? false;
 
     public bool HasSourceChanged => _releasableFile?.HasSourceChanged ?? false;
     public bool IsRightToLeft { get; }

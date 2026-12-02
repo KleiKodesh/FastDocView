@@ -31,6 +31,13 @@ public sealed class OdtPageSetup
     public static OdtPageSetup Empty { get; } = new();
 
     /// <summary>
+    /// The default master page's page layout has style:page-usage="mirrored" (ODF 1.3 part 3 19.505: left pages mirror right
+    /// pages): even pages swap the left and right margins, Word's mirrored margins (LibreOffice saves w:mirrorMargins so -
+    /// test-data/paged-sides/mirror-margins-v1.docx - and xmloff PageMasterImportContext reads it as PageStyleLayout_MIRRORED).
+    /// </summary>
+    public bool IsDefaultMirrored { get; private set; }
+
+    /// <summary>
     /// The layout of a master page's page layout as a section starting a new page (its FirstBlockIndex is 0, to be set by the
     /// caller), or null when the master page is not known.
     /// </summary>
@@ -63,6 +70,7 @@ public sealed class OdtPageSetup
         public bool HasColumnSeparator, IsRightToLeft;
         public int HeaderHeight, FooterHeight;
         public string? NumberFormat, NumberLetterSync;
+        public bool IsMirrored;
         public string? Border, BorderTop, BorderLeft, BorderBottom, BorderRight, BorderLineWidth, BorderLineWidthTop, BorderLineWidthLeft, BorderLineWidthBottom, BorderLineWidthRight;
         public int? Padding, PaddingTop, PaddingLeft, PaddingBottom, PaddingRight;
     }
@@ -133,7 +141,8 @@ public sealed class OdtPageSetup
                 case "page-layout":
                     _currentLayout = null;
                     _isInHeaderStyle = _isInFooterStyle = false;
-                    if (reader.GetAttribute("name", StyleNamespace) is { } name) _layouts[name] = _currentLayout = new PageLayoutValues();
+                    if (reader.GetAttribute("name", StyleNamespace) is { } name)
+                        _layouts[name] = _currentLayout = new PageLayoutValues { IsMirrored = reader.GetAttribute("page-usage", StyleNamespace) == "mirrored" };
                     _currentLayoutDepth = depth;
                     break;
                 case "page-layout-properties" when _currentLayout is { } layout && depth == _currentLayoutDepth + 1:
@@ -213,6 +222,8 @@ public sealed class OdtPageSetup
             string? defaultMaster = setup.LayoutOfMasterPage("Standard") is not null ? "Standard"
                                     : _masterPages.FirstOrDefault(master => master.Name is not null && master.LayoutName is not null)?.Name;
             if (setup.LayoutOfMasterPage(defaultMaster) is { } layout0) setup.DefaultLayout = layout0;
+            setup.IsDefaultMirrored = _masterPages.FirstOrDefault(master => master.Name == defaultMaster)?.LayoutName is { } defaultLayout
+                                      && _layouts.TryGetValue(defaultLayout, out PageLayoutValues? values) && values.IsMirrored;
             return setup;
         }
 
