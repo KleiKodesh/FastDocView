@@ -5446,3 +5446,9 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 - An empty paragraph was 1em high (min-height); Word gives it a line (hon-yosef para 2, empty: 24.75 pt below para 1 = a
   14.7 pt line + 10 pt after). The stylesheet's min-height is now 1lh (the paragraph's own line-height; 1em kept as the
   fallback for an engine without lh).
+- Empty paragraphs and the separator story (same day): Word's empty para 2 of hon-yosef.doc (right to left, a Calibri mark
+  with David as its complex-script font) is 14.7 pt - David's line; with min-height 1lh our empty paragraph took the
+  paragraph's Calibri 18.25 pt (the total went to 175 pages). An empty .doc paragraph's line is now its mark's face and size
+  (ParagraphMarkFormatting, read only when the paragraph has no text), in the complex-script set in a right-to-left
+  paragraph. The separator story is not empty: its 0x03 separator character (0x04 the continuation one) is a run in the
+  Latin font, Calibri in Word's PDF, so it is written as a zero-width character in its run's formatting.

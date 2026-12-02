@@ -40,6 +40,9 @@ internal static class LineHeightTest
                              && mixed.Contains("<span style=\"line-height:1.131;font-size:10pt;font-family:'David';\">")
                              && mixed.Contains("<span style=\"line-height:1.404;\">&#183;</span>"),
                 ".doc: runs of other faces and sizes: each run its own line (10 pt David 1.131, the bare Calibri dot 1.404), no strut (line-height 0: a strut of another face sticks out)");
+            // an empty paragraph is its mark's line: block 1, right to left with a Calibri mark whose complex-script font is David - Word's
+            // 14.7 pt (David's 1.131 at 13 pt)
+            TestReport.Check(document.RenderBlocks(1, 1)[0].Html.Contains("line-height:1.131;"), ".doc: an empty right-to-left paragraph is its mark's complex-script line (David 1.131)");
             TestReport.Check(trailing.Contains("<span style=\"line-height:0;font-size:16pt;font-family:'David';\"> </span></p>"),
                 ".doc: a paragraph's trailing 16 pt space adds no line (line-height 0)");
         }

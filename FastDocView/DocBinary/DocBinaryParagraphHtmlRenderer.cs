@@ -408,7 +408,18 @@ public sealed class DocBinaryParagraphHtmlRenderer
             attributes = attributes is null ? pagination : attributes + " " + pagination;
         int tagStart = html.Length;
         WordParagraphLineBoxes? outerLineBoxes = _lineBoxes;           // a paragraph inside this one (a text box) keeps its own
-        _lineBoxes = new WordParagraphLineBoxes(formatting.RunFormatting);
+        _lineBoxes = new WordParagraphLineBoxes(formatting.RunFormatting,
+            markOf: () =>
+            {
+                // in a right-to-left paragraph the mark is drawn in the complex-script set: Word's empty para 2 of hon-yosef.doc (right
+                // to left, David the complex-script font of a Calibri mark) is 14.7 pt high, David's line; the left-to-right separator
+                // story's empty paragraph is Calibri's 18.25 pt (word-pdf.yml paragraphInfo and PDF)
+                WordRunFormatting mark = ParagraphMarkFormatting(cpEnd, formatting.RunFormatting, _styles.ResolveParagraphStyle(styleIndex).RunFormatting);
+                if (!formatting.IsRightToLeft || mark.UsesComplexScriptProperties) return mark;
+                mark = mark.Clone();
+                mark.IsRightToLeft = true;
+                return mark;
+            });
         WordHtmlText.AppendOpenTag(html, tag, formatting.ToCss(previousStyleKey) + (_textBoxDepth > 0 ? "display:block;" : ""),
                                    _textBoxDepth > 0 ? "text-box-paragraph" : null, formatting.IsRightToLeft, attributes);
         _isParagraphRightToLeft = formatting.IsRightToLeft;
@@ -1091,6 +1102,10 @@ public sealed class DocBinaryParagraphHtmlRenderer
                     if (isSpecial) AppendNoteMark(visible, runCp + i, noteLabel);
                     continue;
                 case '\u0005': continue;                                                  // annotation reference
+                // the footnote separator / continuation separator ([MS-DOC] 2.4.4 special characters, a separator story's content):
+                // drawn by the paged view itself; a zero-width character in the run's own formatting keeps its line - Word's PDF of
+                // hon-yosef.doc sizes the separator paragraph by it (Calibri, in a right-to-left paragraph whose mark is David)
+                case '\u0003' or '\u0004' when isSpecial: visible.Append('\u200B'); continue;
             }
             if (c < ' ') continue;
             if (eastAsianFont is not null && WordEastAsianText.IsEastAsian(WordEastAsianText.CodePointAt(text, i, out int length), formatting))

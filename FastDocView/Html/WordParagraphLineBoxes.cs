@@ -24,13 +24,16 @@ internal sealed class WordParagraphLineBoxes
     private readonly List<int> _trailingSpaceStyles = new();
     private readonly List<(int At, int Length)> _inserted = new();
     private readonly WordRunFormatting? _paragraphRun, _mark;
+    private readonly Func<WordRunFormatting>? _markOf;
 
     /// <param name="paragraphRun">The paragraph's own run formatting (its tag's font and size); null: given to <see cref="ApplyRuns"/>.</param>
     /// <param name="mark">The paragraph mark's, when it differs: an empty paragraph's line is the mark's face.</param>
-    public WordParagraphLineBoxes(WordRunFormatting? paragraphRun = null, WordRunFormatting? mark = null)
+    /// <param name="markOf">The paragraph mark's formatting, asked for only when the paragraph has no text.</param>
+    public WordParagraphLineBoxes(WordRunFormatting? paragraphRun = null, WordRunFormatting? mark = null, Func<WordRunFormatting>? markOf = null)
     {
         _paragraphRun = paragraphRun;
         _mark = mark;
+        _markOf = markOf;
     }
 
     private static double PointsOf(WordRunFormatting run) => run.EffectiveFontSizeHalfPoints > 0 ? run.EffectiveFontSizeHalfPoints / 2.0 : 0;
@@ -102,7 +105,15 @@ internal sealed class WordParagraphLineBoxes
         _inserted.Clear();
         WordRunFormatting baseRun = paragraphRun ?? _paragraphRun ?? formatting.RunFormatting;
         double baseFaceEm = WordParagraphFormatting.SingleLineHeightEmOf(baseRun.EffectiveFontName);
-        if (_runs.Count == 0) return WordParagraphFormatting.SingleLineHeightEmOf((_mark ?? formatting.RunFormatting).EffectiveFontName);
+        if (_runs.Count == 0)
+        {
+            // an empty paragraph is its mark's line: the mark's face at the mark's size, over the paragraph's size (Word: hon-yosef.doc's
+            // empty para 2, a 13 pt David mark in a 13 pt Calibri paragraph, is 14.7 pt high - word-pdf.yml paragraphInfo)
+            WordRunFormatting mark = _mark ?? _markOf?.Invoke() ?? formatting.RunFormatting;
+            double markPoints = PointsOf(mark), paragraphPoints = PointsOf(baseRun);
+            double scale = markPoints > 0 && paragraphPoints > 0 ? markPoints / paragraphPoints : 1;
+            return WordParagraphFormatting.SingleLineHeightEmOf(mark.EffectiveFontName) * scale;
+        }
         if (formatting.HasAutoLineHeight)
             for (int i = _trailingSpaceStyles.Count - 1; i >= 0; i--) Insert(runs, _trailingSpaceStyles[i], "line-height:0;");
         double basePoints = PointsOf(baseRun) is > 0 and var points ? points : 10;
