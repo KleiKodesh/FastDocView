@@ -15,6 +15,9 @@ on:
       saveAs:
         description: Also save each document in Word's own format of this kind (rtf / doc / docx), into the artifact
         default: ''
+      paragraphInfo:
+        description: Also print Word's own facts for paragraphs N-M of each document (e.g. "1-20"), from Word's object model
+        default: ''
       fontMetrics:
         description: Font files in C:\Windows\Fonts to print the line metrics of (hhea, OS/2 typo and win), e.g. "david.ttf calibri.ttf"
         default: ''
@@ -85,6 +88,7 @@ jobs:
           FILES: ${{ inputs.files }}
           PAGE_STARTS: ${{ inputs.pageStarts }}
           SAVE_AS: ${{ inputs.saveAs }}
+          PARAGRAPH_INFO: ${{ inputs.paragraphInfo }}
         run: |
           $out = Join-Path $PWD 'word-pdf'; New-Item -ItemType Directory -Force $out | Out-Null
           $word = New-Object -ComObject Word.Application
@@ -101,6 +105,18 @@ jobs:
                 $kinds = @{ 'rtf' = 6; 'doc' = 0; 'docx' = 12 }
                 if ($env:SAVE_AS -and $kinds.ContainsKey($env:SAVE_AS)) { $doc.SaveAs2((Join-Path $out ([IO.Path]::GetFileName($file) + '.word.' + $env:SAVE_AS)), $kinds[$env:SAVE_AS]) }
                 "{0}: {1} pages" -f $relative, $doc.ComputeStatistics(2)
+                if ($env:PARAGRAPH_INFO -match '^(\d+)-(\d+)$') {
+                  # wdVerticalPositionRelativeToPage 6, wdActiveEndPageNumber 3; LineSpacingRule: 0 single, 1 1.5, 2 double, 3 at least, 4 exactly, 5 multiple
+                  for ($n = [int]$Matches[1]; $n -le [Math]::Min([int]$Matches[2], $doc.Paragraphs.Count); $n++) {
+                    $p = $doc.Paragraphs.Item($n); $f = $p.Format; $r = $p.Range
+                    $first = $doc.Range($r.Start, $r.Start); $last = $doc.Range([Math]::Max($r.Start, $r.End - 1), [Math]::Max($r.Start, $r.End - 1))
+                    $b = $f.Borders
+                    $text = ($r.Text -replace '[\r\n\a\f\v\t]+', ' '); $text = $text.Substring(0, [Math]::Min(30, $text.Length))
+                    "  para {0} page {1} top {2} lastLineTop {3} | before {4} after {5} rule {6} spacing {7} | font {8} {9} | border bottom {10}/{11}/{12} top {13} dist {14} | keepNext {15} widow {16} | {17}" -f $n, $first.Information(3), $first.Information(6), $last.Information(6),
+                      $f.SpaceBefore, $f.SpaceAfter, $f.LineSpacingRule, $f.LineSpacing, $r.Font.Name, $r.Font.Size,
+                      $b.Item(-3).LineStyle, $b.Item(-3).LineWidth, $b.DistanceFromBottom, $b.Item(-1).LineStyle, $b.DistanceFromTop, $f.KeepWithNext, $f.WidowControl, $text
+                  }
+                }
                 $pages = [Math]::Min([int]$env:PAGE_STARTS, $doc.ComputeStatistics(2))
                 for ($n = 1; $n -le $pages; $n++) {
                   $start = $doc.GoTo(1, 1, $n).Start          # wdGoToPage, wdGoToAbsolute
