@@ -12,6 +12,9 @@ on:
       pageStarts:
         description: Also print the first N pages' start positions (character position and text) of each document
         default: '0'
+      fontMetrics:
+        description: Font files in C:\Windows\Fonts to print the line metrics of (hhea, OS/2 typo and win), e.g. "david.ttf calibri.ttf"
+        default: ''
       hebrewFonts:
         description: Install the Windows Hebrew fonts first (slow, about 20 minutes)
         type: boolean
@@ -28,6 +31,27 @@ jobs:
         if: ${{ inputs.hebrewFonts }}
         shell: pwsh
         run: Add-WindowsCapability -Online -Name 'Language.Fonts.Hebr~~~und-HEBR~0.0.1.0' -ErrorAction Continue
+
+      - name: Font line metrics (hhea / OS2 typo / win, units per em)
+        if: ${{ inputs.fontMetrics != '' }}
+        shell: pwsh
+        env:
+          FONTS: ${{ inputs.fontMetrics }}
+        run: |
+          python -m pip install --quiet fonttools
+          @'
+          import os, sys
+          from fontTools.ttLib import TTFont
+          for name in os.environ['FONTS'].split():
+              path = os.path.join(os.environ['WINDIR'], 'Fonts', name)
+              if not os.path.exists(path): print(name, 'not found'); continue
+              f = TTFont(path, fontNumber=0)
+              upm = f['head'].unitsPerEm; h = f['hhea']; o = f['OS/2']
+              print(f"{name}: unitsPerEm {upm} | hhea asc {h.ascent} desc {h.descent} gap {h.lineGap} -> {(h.ascent - h.descent + h.lineGap) / upm:.4f} em"
+                    f" | typo asc {o.sTypoAscender} desc {o.sTypoDescender} gap {o.sTypoLineGap} -> {(o.sTypoAscender - o.sTypoDescender + o.sTypoLineGap) / upm:.4f} em"
+                    f" | win asc {o.usWinAscent} desc {o.usWinDescent} -> {(o.usWinAscent + o.usWinDescent) / upm:.4f} em | fsSelection {o.fsSelection:#06x}")
+          '@ | Set-Content fontmetrics.py
+          python fontmetrics.py
 
       - name: Install Word with the Office Deployment Tool (no activation)
         shell: pwsh
