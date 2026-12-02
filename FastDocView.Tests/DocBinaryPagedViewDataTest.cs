@@ -22,6 +22,7 @@ public static class DocBinaryPagedViewDataTest
         Breaks();
         PagePlacedShapes();
         VerticalAlignment();
+        PageBorders();
         CachedIndexRoundTrip();
         Sample();
     }
@@ -40,6 +41,25 @@ public static class DocBinaryPagedViewDataTest
             while (!document.IsIndexComplete) document.ScanAhead(1000);
             string got = string.Join(" ", document.Sections.Select(section => section.VerticalAlignment));
             TestReport.Check(got == "Center Bottom Top", $".doc ({(pass == 0 ? "first open" : "reopen from the saved index")}): sprmSVjc per section (got [{got}])");
+        }
+    }
+
+    // sprmSBrc* / sprmSPgbProp per section (test-data/paged-borders/page-borders-v1.doc, Word's own save of the .docx): the same
+    // borders as the .docx, also from the saved index (format 17)
+    private static void PageBorders()
+    {
+        string path = Fixture(Path.Combine("paged-borders", "page-borders-v1.doc"));
+        if (!File.Exists(path)) { TestReport.Check(false, "test-data/paged-borders/page-borders-v1.doc present"); return; }
+        var sidecar = new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-borders-doc"), ForcedMode = WordIndexMode.Sidecar };
+        try { Directory.Delete(sidecar.CacheDirectory!, true); } catch (DirectoryNotFoundException) { }
+        for (int pass = 0; pass < 2; pass++)
+        {
+            using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, sidecar);
+            while (!document.IsIndexComplete) document.ScanAhead(1000);
+            string Describe(WordDocumentPageBorders b) => $"{(b.IsFromPageEdge ? "page" : "text")} {b.Top.Style}/{b.Top.WidthEighths}/{b.Top.Color}/{b.Top.SpacePoints} {b.Right.Style} {b.Display}";
+            string got = string.Join(" | ", document.Sections.Select(section => Describe(section.PageBorders)));
+            TestReport.Check(got == "page single/12/FF0000/24 single AllPages | text double/24/0000FF/4 double AllPages",
+                $".doc ({(pass == 0 ? "first open" : "reopen from the saved index")}): sprmSBrc* / sprmSPgbProp per section (got [{got}])");
         }
     }
 

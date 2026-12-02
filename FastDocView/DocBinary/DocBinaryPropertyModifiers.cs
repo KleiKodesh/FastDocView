@@ -163,6 +163,9 @@ public static class DocBinaryPropertyModifiers
         return hex == "FFFFFF" ? null : hex;
     }
 
+    /// <summary>An ico ([MS-DOC] 2.9.119) as "RRGGBB"; null for auto or out of range.</summary>
+    internal static string? IcoColor(byte ico) => ico > 0 && ico < IcoPalette.Length ? IcoPalette[ico] : null;
+
     /// <summary>Brc80 ([MS-DOC] §2.9.17): dptLineWidth (eighths of a point), brcType, ico, then spacing/flags.</summary>
     internal static string? Brc80Css(byte[] grpprl, int at)
     {

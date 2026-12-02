@@ -422,7 +422,7 @@ public sealed class DocxRandomAccessIndex
         "thickThinSmallGap", "thinThickMediumGap", "thickThinMediumGap", "thinThickLargeGap", "thickThinLargeGap", "wave", "doubleWave", "dashSmallGap",
         "dashDotStroked", "threeDEmboss", "threeDEngrave", "outset", "inset"];
 
-    private static IEnumerable<int> BorderFields(WordDocumentPageBorderSide side)
+    internal static IEnumerable<int> BorderFields(WordDocumentPageBorderSide side)
     {
         if (!side.IsShown) { yield return 0; yield return 0; yield return 0; yield return 0; yield break; }
         int style = Array.IndexOf(BorderStyles, side.Style);
@@ -432,7 +432,7 @@ public sealed class DocxRandomAccessIndex
         yield return side.SpacePoints;
     }
 
-    private static WordDocumentPageBorderSide BorderFrom(int[] fields, int at)
+    internal static WordDocumentPageBorderSide BorderFrom(int[] fields, int at)
     {
         if ((uint)fields[at] > (uint)BorderStyles.Length || fields[at + 2] < 0 || fields[at + 2] > 0x1000000) throw new InvalidDataException("Word index: bad page border.");
         return fields[at] == 0 ? default

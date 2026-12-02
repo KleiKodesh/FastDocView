@@ -269,6 +269,9 @@ internal static class DocBinarySectionTable
         long pageNumberStart = 0;
         bool isRightToLeftGutter = false, hasSeparator = false, isRightToLeft = false, hasTitlePage = false, restartsPageNumbers = false;
         WordDocumentVerticalAlignment verticalAlignment = WordDocumentVerticalAlignment.Top;
+        var borders80 = new WordDocumentPageBorderSide[4];
+        var borders = new WordDocumentPageBorderSide?[4];
+        int pageBorderProperties = 0;
         if (ReadSepx(wordDocument, fcSepx, word6Sprms) is { } grpprl)
         {
             foreach ((ushort opcode, int at, int length) in DocBinaryPropertyModifiers.Sprms(grpprl, 0, grpprl.Length))
@@ -291,6 +294,17 @@ internal static class DocBinarySectionTable
                     continue;
                 }
                 if (opcode == SprmSPgnStart && length == 4) { pageNumberStart = BitConverter.ToUInt32(grpprl, at); continue; }
+                if (word6Sprms is null && opcode is >= SprmSBrcTop80 and <= SprmSBrcRight80 && length == 4)
+                {   // Brc80 ([MS-DOC] 2.9.17): dptLineWidth, brcType, ico, dptSpace (5 bits); ww8struc.hxx:260-281
+                    borders80[opcode - SprmSBrcTop80] = PageBorderSide(grpprl[at + 1], grpprl[at], DocBinaryPropertyModifiers.IcoColor(grpprl[at + 2]), grpprl[at + 3]);
+                    continue;
+                }
+                if (word6Sprms is null && opcode is >= SprmSBrcTop and <= SprmSBrcRight && length >= 8)
+                {   // Brc ([MS-DOC] 2.9.16): cv (COLORREF, fAuto 0xFF in its last byte), dptLineWidth, brcType, dptSpace; overrides the Brc80 (ww8par6.cxx:1370-1378)
+                    borders[opcode - SprmSBrcTop] = PageBorderSide(grpprl[at + 5], grpprl[at + 4], grpprl[at + 3] == 0xFF ? null : $"{grpprl[at]:X2}{grpprl[at + 1]:X2}{grpprl[at + 2]:X2}", grpprl[at + 6]);
+                    continue;
+                }
+                if (word6Sprms is null && opcode == SprmSPgbProp && length == 2) { pageBorderProperties = BitConverter.ToUInt16(grpprl, at); continue; }
                 if (length != 2) continue;
                 // unsigned: the paper sizes, header / footer distances (YAS_nonNeg), the column count, sprmSPgnStart97
                 int value = opcode is SprmSXaPage or SprmSYaPage or SprmSDyaHdrTop or SprmSDyaHdrBottom or SprmSCcolumns or SprmSPgnStart97
@@ -332,7 +346,42 @@ internal static class DocBinarySectionTable
                                        topMargin, WordDocumentPageSetup.VerticalMargin(bottom), PageLength(page), PageLength(pageHeight), columnCount,
                                        columnCount > 1 ? columnSpacing : -1, hasSeparator && columnCount > 1, start, isRightToLeft, hasTitlePage, IsColumnBalanceOff: false,
                                        headerDistance, footerDistance, restartsPageNumbers ? (int)Math.Min(pageNumberStart, MaximumPageNumberStart) : -1,
-                                       PageNumberFormatName(pageNumberFormat), VerticalAlignment: verticalAlignment);
+                                       PageNumberFormatName(pageNumberFormat), VerticalAlignment: verticalAlignment,
+                                       PageBorders: PageBordersOf(borders80, borders, pageBorderProperties));
+    }
+
+    // sprmSBrcTop80..Right80, sprmSPgbProp, sprmSBrcTop..Right (LibreOffice sprmids.hxx:590-602); Word 97 and later
+    // (ww8par6.cxx:1360 reads them only when !bVer67)
+    private const ushort SprmSBrcTop80 = 0x702B, SprmSBrcRight80 = 0x702E, SprmSPgbProp = 0x522F, SprmSBrcTop = 0xD234, SprmSBrcRight = 0xD237;
+
+    /// <summary>
+    /// sprmSPgbProp ([MS-DOC] 2.9.204 PGBProp; LibreOffice ww8par6.cxx:1211-1214): pgbApplyTo bits 0-2 (1 first page only, 2 all
+    /// but the first: ww8par.cxx:4303-4306), pgbOffsetFrom bits 5-7 (1 from the page edge: ww8par6.cxx:567).
+    /// </summary>
+    private static WordDocumentPageBorders PageBordersOf(WordDocumentPageBorderSide[] borders80, WordDocumentPageBorderSide?[] borders, int properties)
+    {
+        WordDocumentPageBorderSide Side(int i) => borders[i] ?? borders80[i];
+        var result = new WordDocumentPageBorders(Side(0), Side(1), Side(2), Side(3), ((properties >> 5) & 7) == 1,
+                                                 (properties & 7) switch { 1 => WordDocumentPageBorderDisplay.FirstPage, 2 => WordDocumentPageBorderDisplay.NotFirstPage, _ => WordDocumentPageBorderDisplay.AllPages });
+        return result.IsShown ? result : default;
+    }
+
+    /// <summary>
+    /// A brcType as its w:val name (ECMA-376 17.18.2 ST_Border lists them in brcType order). LibreOffice
+    /// (editeng borderline.cxx ConvertBorderStyleFromWord; ww8par6.cxx:1469-1473): hairline 5 a single line, 13 / 16 / 19
+    /// (thin-thick-thin) as thick-thin. 26 / 27 are outset / inset (LibreOffice lacks them and falls back to 0x12 / 0x11 at
+    /// ww8par6.cxx:1469-1473; the index stores them, so Word's own style is kept).
+    /// </summary>
+    private static WordDocumentPageBorderSide PageBorderSide(byte brcType, byte widthEighths, string? color, byte space)
+    {
+        string? style = brcType switch
+        {
+            1 or 5 => "single", 2 => "thick", 3 => "double", 6 => "dotted", 7 => "dashed", 8 => "dotDash", 9 => "dotDotDash", 10 => "triple",
+            11 => "thinThickSmallGap", 12 or 13 => "thickThinSmallGap", 14 => "thinThickMediumGap", 15 or 16 => "thickThinMediumGap",
+            17 => "thinThickLargeGap", 18 or 19 => "thickThinLargeGap", 20 => "wave", 21 => "doubleWave", 22 => "dashSmallGap",
+            23 => "dashDotStroked", 24 => "threeDEmboss", 25 => "threeDEngrave", 26 => "outset", 27 => "inset", _ => null,
+        };
+        return style is null ? default : new WordDocumentPageBorderSide(style, Math.Min((int)widthEighths, 96), color, space & 0x1F);
     }
 
     /// <summary>

@@ -5356,5 +5356,12 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   sz 3 pt: two 3 pt lines with a 3 pt gap, 77-86 pt for a 90 pt margin and space 4). The paged view draws a box behind the
   text with CSS borders (double at three times the width; dotted / dashed; other styles solid): page 1 at 24 pt, page 2
   outer edges 77 / 59 pt and 9 pt double, as Word.
-- w:display (all / first page / not first) is kept and honoured. Not yet: .doc (sprmSBrcTop80 ...), RTF (\pgbrdr*), ODT page borders; w:zOrder,
+- w:display (all / first page / not first) is kept and honoured. Not yet: RTF (\pgbrdr*), ODT page borders; w:zOrder,
   art borders; the margins used are the section's (a header-moved body is not used).
+- .doc (2026-12-02, .doc index format 17): sprmSBrcTop80..Right80 (0x702B-0x702E, Brc80: dptLineWidth, brcType, ico,
+  dptSpace) then sprmSBrcTop..Right (0xD234-0xD237, Brc: cv, dptLineWidth, brcType, dptSpace) which override them, and
+  sprmSPgbProp (0x522F: pgbApplyTo bits 0-2, 1 first page / 2 not first; pgbOffsetFrom bits 5-7, 1 = page edge). Word 97+
+  only. LibreOffice: sprmids.hxx:590-602, ww8par6.cxx:1210-1216 / 1348-1380, ww8par.cxx:4303-4306, ww8struc.hxx:260-345;
+  brcType to ST_Border names as editeng borderline.cxx ConvertBorderStyleFromWord (hairline single, thin-thick-thin as
+  thick-thin), outset / inset (26 / 27) kept as Word's (LibreOffice falls back, ww8par6.cxx:1469-1473). Word's own .doc of
+  page-borders-v1.docx (test-data/paged-borders/page-borders-v1.doc) reads the same borders as the .docx.

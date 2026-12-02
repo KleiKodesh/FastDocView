@@ -14,7 +14,7 @@ namespace FastDocView.DocBinary;
 public sealed class DocBinaryBlockIndex
 {
     private const string Magic = "KHDOCIDX";
-    private const int FormatVersion = 16;       // 16: each section's vertical alignment (sprmSVjc) in the layout flags; 15: each section's header / footer story ids and page number format; 14: each section's page layout (paged view: paper height, columns, break type, header / footer distances, page number restart); 13: a note in a saved field result Word replaces is not numbered or listed; 12: ANLV fPrevSpace in labels, Word 2 right-to-left runs decoded in their ftcBi / lidBi code page; 11: Word 6/95 ANLD / OLST numbering labels and per-run code pages; 10: rows merged down (vertically merged cells); 9: list labels in every Word number format + raw symbol-font bullets; 8: gutter placement (right-to-left / at top) in section widths; 5: compact per-block tables; 6: no per-block tables — span anchors + list counter state, Elias-Fano lists; 7: section first blocks
+    private const int FormatVersion = 17;       // 17: each section's page border (sprmSBrc* / sprmSPgbProp); 16: each section's vertical alignment (sprmSVjc) in the layout flags; 15: each section's header / footer story ids and page number format; 14: each section's page layout (paged view: paper height, columns, break type, header / footer distances, page number restart); 13: a note in a saved field result Word replaces is not numbered or listed; 12: ANLV fPrevSpace in labels, Word 2 right-to-left runs decoded in their ftcBi / lidBi code page; 11: Word 6/95 ANLD / OLST numbering labels and per-run code pages; 10: rows merged down (vertically merged cells); 9: list labels in every Word number format + raw symbol-font bullets; 8: gutter placement (right-to-left / at top) in section widths; 5: compact per-block tables; 6: no per-block tables — span anchors + list counter state, Elias-Fano lists; 7: section first blocks
     /// <summary>Characters between span anchors (256 KB of UTF-16 text): a random block rescans at most this much of the piece text.</summary>
     public const int AnchorSpanCharacters = 128 << 10;
 
@@ -229,8 +229,9 @@ public sealed class DocBinaryBlockIndex
     }
 
     // A section layout as small non-negative varints: each length + 1 (-1 = not known becomes 0), then the flags and the start, then
-    // the six header / footer story ids (0 = none); the page number format names follow all layouts as strings ("" = decimal).
-    private const int SectionLayoutFieldCount = 18;
+    // the six header / footer story ids (0 = none), the page border's flags (bit 0 from the page edge, bits 1-2 its display) and its
+    // four sides (Docx.DocxRandomAccessIndex.BorderFields); the page number format names follow all layouts as strings ("" = decimal).
+    private const int SectionLayoutFieldCount = 35;
 
     private static int[] SectionLayoutFields(WordDocumentSection section) =>
     [
@@ -240,6 +241,9 @@ public sealed class DocBinaryBlockIndex
         (section.HasColumnSeparator ? 1 : 0) | (section.IsRightToLeft ? 2 : 0) | (section.HasTitlePage ? 4 : 0) | (section.IsColumnBalanceOff ? 8 : 0) | ((int)section.Start << 4)
             | ((int)section.VerticalAlignment << 8),
         section.Headers.HeaderDefault, section.Headers.HeaderFirst, section.Headers.HeaderEven, section.Headers.FooterDefault, section.Headers.FooterFirst, section.Headers.FooterEven,
+        (section.PageBorders.IsFromPageEdge ? 1 : 0) | ((int)section.PageBorders.Display << 1),
+        .. Docx.DocxRandomAccessIndex.BorderFields(section.PageBorders.Top), .. Docx.DocxRandomAccessIndex.BorderFields(section.PageBorders.Left),
+        .. Docx.DocxRandomAccessIndex.BorderFields(section.PageBorders.Bottom), .. Docx.DocxRandomAccessIndex.BorderFields(section.PageBorders.Right),
     ];
 
     private static WordDocumentSection SectionLayoutOf(int[] fields, int at)
@@ -250,7 +254,11 @@ public sealed class DocBinaryBlockIndex
                                        fields[at + 6], fields[at + 7] - 1, (flags & 1) != 0, (WordDocumentSectionStart)((flags >> 4) & 15), (flags & 2) != 0, (flags & 4) != 0,
                                        (flags & 8) != 0, fields[at + 8] - 1, fields[at + 9] - 1, fields[at + 10] - 1,
                                        Headers: new WordDocumentHeaderFooterSet(fields[at + 12], fields[at + 13], fields[at + 14], fields[at + 15], fields[at + 16], fields[at + 17]),
-                                       VerticalAlignment: (WordDocumentVerticalAlignment)((flags >> 8) & 3));
+                                       VerticalAlignment: (WordDocumentVerticalAlignment)((flags >> 8) & 3),
+                                       PageBorders: fields[at + 18] >> 3 != 0 || ((fields[at + 18] >> 1) & 3) == 3 ? throw new InvalidDataException(".doc index: a page border is out of range.")
+                                           : new WordDocumentPageBorders(Docx.DocxRandomAccessIndex.BorderFrom(fields, at + 19), Docx.DocxRandomAccessIndex.BorderFrom(fields, at + 23),
+                                                                         Docx.DocxRandomAccessIndex.BorderFrom(fields, at + 27), Docx.DocxRandomAccessIndex.BorderFrom(fields, at + 31),
+                                                                         (fields[at + 18] & 1) != 0, (WordDocumentPageBorderDisplay)((fields[at + 18] >> 1) & 3)));
     }
 
     /// <summary>Saves the sidecar atomically with its record (<see cref="WordDocumentIndexCache.Save"/>); a failure leaves the old one or none - it is a cache.</summary>
