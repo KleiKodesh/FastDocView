@@ -5314,6 +5314,7 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   Calibri / Cambria / Times New Roman / Arial), else a known value (David), else 1.15. The .doc and .docx renderers note the
   largest single line among the faces of a paragraph's text (WordRunFormatting.EffectiveFontName of runs with visible text)
   and set the paragraph's unitless line-height to multiple x that after its runs (SetAutoLineHeight); an empty paragraph
-  takes its mark's face. Unitless, so each run's box is that many times its own size. Not yet: RTF / ODT; a line holding
+  takes its mark's face. Unitless, so each run's box is that many times its own size. RTF the same (its runs are noted as
+  they flush into the paragraph's inline buffer; line-height-fonts-v1.rtf, LibreOffice's save: the same values). Not yet: ODT; a line holding
   several faces takes the paragraph's largest (Word: per line); a face chosen per script inside a run (East Asian switch).
 - Harness --line-height (also in --fidelity). --fidelity: the same 262 failures as before the change, none new.

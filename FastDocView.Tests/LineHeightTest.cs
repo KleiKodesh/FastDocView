@@ -13,14 +13,15 @@ internal static class LineHeightTest
     {
         TestReport.Step("Line height of auto line spacing: the text's faces");
         string data = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data"));
-        string fonts = Path.Combine(data, "line-height", "line-height-fonts-v1.docx");
-        if (!File.Exists(fonts)) TestReport.Check(false, "test-data/line-height/line-height-fonts-v1.docx present");
-        else
+        // the .rtf is LibreOffice's save of the .docx
+        foreach (string extension in new[] { ".docx", ".rtf" })
         {
+            string fonts = Path.Combine(data, "line-height", "line-height-fonts-v1" + extension);
+            if (!File.Exists(fonts)) { TestReport.Check(false, $"test-data/line-height/line-height-fonts-v1{extension} present"); continue; }
             using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(fonts, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
             // the paragraphs with text are blocks 0, 2, 4, 6, 8 (an empty paragraph after each)
             string got = string.Join(" ", new[] { 0, 2, 4, 6, 8 }.Select(i => System.Text.RegularExpressions.Regex.Match(document.RenderBlocks(i, 1)[0].Html, "line-height:([0-9.]+)").Groups[1].Value));
-            TestReport.Check(got == "1.15 1.15 1.221 0.984 0.984", $".docx: single lines of Times New Roman, Arial, Calibri, David, David text in a Calibri paragraph as Word spaces them (got [{got}])");
+            TestReport.Check(got == "1.15 1.15 1.221 0.984 0.984", $"{extension}: single lines of Times New Roman, Arial, Calibri, David, David text in a Calibri paragraph as Word spaces them (got [{got}])");
         }
         string honYosef = Path.Combine(data, "paged-real", "hon-yosef.doc");
         if (!File.Exists(honYosef)) TestReport.Check(false, "test-data/paged-real/hon-yosef.doc present");

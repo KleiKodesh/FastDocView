@@ -32,3 +32,7 @@ para(latin.replace("Times", "Calibri"), 11, latin="Calibri", mark="Calibri")
 para(hebrew, 13, cs="David", rtl=True, mark="David")
 para(hebrew, 13, cs="David", rtl=True, mark="Calibri")
 d.save('line-height-fonts-v1.docx')
+
+# the same as RTF, saved by LibreOffice
+import subprocess
+subprocess.run(['soffice', '--headless', '--convert-to', 'rtf', 'line-height-fonts-v1.docx'], check=True, capture_output=True)

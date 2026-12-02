@@ -29,6 +29,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         public readonly StringBuilder Output = new();
         public readonly StringBuilder Inline = new();
         public bool HasInline;
+        public double LineEm;               // the largest single line (em) of the faces of the paragraph's shown text so far; 0 = none
         public (int position, string html, bool hasTab)? ListText;   // a \listtext label waiting for its paragraph
         public readonly List<TableLevel> Tables = new();
         public string? OpenLink;            // the <a> tag of a link field whose result is being read in this flow
@@ -229,7 +230,12 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         // \rtlch marks a right-to-left run (RTF 1.5 spec); inside an \ltrpar paragraph it is an RTL embedding, as w:rtl is
         bool isRunRightToLeft = _runState.RunType is RtfRunType.RightToLeftFirst or RtfRunType.LeftToRightThenRightToLeft;
         WordRunFormatting runFormatting;
-        if (_listTextTarget is null) runFormatting = RunFormatting(_runState, IsComplexScript(text));
+        if (_listTextTarget is null)
+        {
+            runFormatting = RunFormatting(_runState, IsComplexScript(text));
+            if (!runFormatting.IsHidden && !string.IsNullOrWhiteSpace(text))
+                _flow.LineEm = Math.Max(_flow.LineEm, WordParagraphFormatting.SingleLineHeightEmOf(runFormatting.EffectiveFontName));
+        }
         else
         {
             // Word's flat label ({\listtext} / {\pntext}): drawn in the Latin or complex-script set as a list number is
@@ -413,6 +419,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         if (isTopLevel && formatting.DropCapLines > 0 && _flow.ListText is null)
         {
             PendingDropCap = (formatting, _flow.Inline.ToString() + (openLink is not null ? "</a>" : ""));
+            _flow.LineEm = 0;                                              // the initial is drawn in its own span: its face sets no line
             _flow.Inline.Clear();
             _flow.HasInline = false;
             if (openLink is not null) _flow.Inline.Append(openLink);
@@ -424,6 +431,9 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         var html = new StringBuilder(_flow.Inline.Length + 64);
         int tagStart = html.Length;
         AppendParagraphTag(html, tag, formatting, _flow.IsTextBox, isTopLevel ? PaginationAttributes(state) : null);
+        // auto line spacing: a multiple of the largest single line of the text's faces (the paragraph's own when it has none)
+        formatting.SetAutoLineHeight(html, tagStart, _flow.LineEm > 0 ? _flow.LineEm : WordParagraphFormatting.SingleLineHeightEmOf(formatting.RunFormatting.EffectiveFontName));
+        _flow.LineEm = 0;
         int tagLength = html.Length - tagStart;
         if (dropCap is { } initial)
         {
