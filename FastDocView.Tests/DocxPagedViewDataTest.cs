@@ -45,16 +45,20 @@ public static class DocxPagedViewDataTest
     // w:vAlign per section (test-data/paged-sides/vertical-alignment-v2.docx: center, bottom, top), also from the saved index
     private static void VerticalAlignment()
     {
-        string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-sides", "vertical-alignment-v2.docx"));
-        if (!File.Exists(path)) { TestReport.Check(false, "test-data/paged-sides/vertical-alignment-v2.docx present"); return; }
-        var sidecar = new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-valign"), ForcedMode = WordIndexMode.Sidecar };
-        try { Directory.Delete(sidecar.CacheDirectory!, true); } catch (DirectoryNotFoundException) { }
-        for (int pass = 0; pass < 2; pass++)
+        // the .rtf is Word's own save of the .docx (\vertalc / \vertal)
+        foreach ((string extension, string setting) in new[] { (".docx", "w:vAlign"), (".rtf", "\\vertalc / \\vertal") })
         {
-            using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, sidecar);
-            while (!document.IsIndexComplete) document.ScanAhead(1000);
-            string got = string.Join(" ", document.Sections.Select(section => section.VerticalAlignment));
-            TestReport.Check(got == "Center Bottom Top", $".docx ({(pass == 0 ? "first open" : "reopen from the saved index")}): w:vAlign per section (got [{got}])");
+            string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-sides", "vertical-alignment-v2" + extension));
+            if (!File.Exists(path)) { TestReport.Check(false, $"test-data/paged-sides/vertical-alignment-v2{extension} present"); continue; }
+            var sidecar = new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-valign" + extension.TrimStart('.')), ForcedMode = WordIndexMode.Sidecar };
+            try { Directory.Delete(sidecar.CacheDirectory!, true); } catch (DirectoryNotFoundException) { }
+            for (int pass = 0; pass < 2; pass++)
+            {
+                using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, sidecar);
+                while (!document.IsIndexComplete) document.ScanAhead(1000);
+                string got = string.Join(" ", document.Sections.Select(section => section.VerticalAlignment));
+                TestReport.Check(got == "Center Bottom Top", $"{extension} ({(pass == 0 ? "first open" : "reopen from the saved index")}): {setting} per section (got [{got}])");
+            }
         }
     }
 

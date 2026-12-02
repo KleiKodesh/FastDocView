@@ -1107,7 +1107,8 @@ internal sealed class RtfParser
                 return;
             // section flags (no parameter)
             case RtfWord.SectionColumnLine: case RtfWord.SectionBreakNone: case RtfWord.SectionBreakColumn: case RtfWord.SectionBreakPage:
-            case RtfWord.SectionBreakEven: case RtfWord.SectionBreakOdd: case RtfWord.SectionTitlePage: case RtfWord.SectionPageNumberRestart:
+            case RtfWord.SectionBreakEven: case RtfWord.SectionBreakOdd: case RtfWord.SectionTitlePage:
+            case RtfWord.SectionVerticalTop: case RtfWord.SectionVerticalCenter: case RtfWord.SectionVerticalBottom: case RtfWord.SectionVerticalJustified: case RtfWord.SectionPageNumberRestart:
             case RtfWord.SectionPageNumberContinue: case RtfWord.NoColumnBalance: case RtfWord.FacingPages: case RtfWord.MirrorMargins:
             case RtfWord.SectionPageNumberDecimal: case RtfWord.SectionPageNumberUpperRoman: case RtfWord.SectionPageNumberLowerRoman:
             case RtfWord.SectionPageNumberUpperLetter: case RtfWord.SectionPageNumberLowerLetter:

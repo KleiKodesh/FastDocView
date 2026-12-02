@@ -23,9 +23,5 @@ d.save('vertical-alignment-v2.docx')
 import subprocess
 subprocess.run(['soffice', '--headless', '--convert-to', 'doc:MS Word 97', 'vertical-alignment-v2.docx'], check=True, capture_output=True)
 
-# RTF: LibreOffice's save, with \vertalc / \vertalb / \vertalt added after each \sectd (LibreOffice neither writes nor
-# reads them: rtftokenizer.cxx:1816-1820 only names them), so Word's PDF of it is the reference
-subprocess.run(['soffice', '--headless', '--convert-to', 'rtf', 'vertical-alignment-v2.docx'], check=True, capture_output=True)
-rtf = open('vertical-alignment-v2.rtf', encoding='latin-1').read().split('\\\\sectd')
-rtf = rtf[0] + '\\\\sectd\\\\vertalc' + rtf[1] + '\\\\sectd\\\\vertalb' + rtf[2] + '\\\\sectd\\\\vertalt' + rtf[3]
-open('vertical-alignment-v2.rtf', 'w', encoding='latin-1').write(rtf)
+# RTF: Word's own save of the .docx (word-pdf.yml saveAs rtf): \vertalc for the centred section, \vertal for the bottom one
+# (LibreOffice neither writes nor reads them); kept as Word wrote it, not generated here

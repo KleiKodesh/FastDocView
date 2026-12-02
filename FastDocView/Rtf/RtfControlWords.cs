@@ -26,7 +26,7 @@ internal enum RtfWord : ushort
     // the paged view's section data (RTF 1.5 spec "Section Formatting Properties"; LibreOffice rtfdispatchflag.cxx / rtfdispatchvalue.cxx)
     PaperHeight, SectionPageHeight, SectionColumns, SectionColumnSpacing, SectionColumnLine,
     SectionBreakNone, SectionBreakColumn, SectionBreakPage, SectionBreakEven, SectionBreakOdd,
-    RightToLeftSection, LeftToRightSection, SectionTitlePage, SectionHeaderDistance, SectionFooterDistance,
+    RightToLeftSection, LeftToRightSection, SectionTitlePage, SectionVerticalTop, SectionVerticalCenter, SectionVerticalBottom, SectionVerticalJustified, SectionHeaderDistance, SectionFooterDistance,
     SectionPageNumberStart, SectionPageNumberRestart, SectionPageNumberContinue, WidowControlDocument, NoColumnBalance,
     // headers / footers: the facing-pages setting and the section's page number format (RTF 1.5 spec "Document Formatting Properties",
     // "Section Formatting Properties" > Page Numbers), \chpgn (the current page number, "Special Characters")
@@ -146,6 +146,10 @@ internal static class RtfControlWords
         ("paperh", RtfWord.PaperHeight), ("pghsxn", RtfWord.SectionPageHeight), ("cols", RtfWord.SectionColumns), ("colsx", RtfWord.SectionColumnSpacing),
         ("linebetcol", RtfWord.SectionColumnLine), ("sbknone", RtfWord.SectionBreakNone), ("sbkcol", RtfWord.SectionBreakColumn), ("sbkpage", RtfWord.SectionBreakPage),
         ("sbkeven", RtfWord.SectionBreakEven), ("sbkodd", RtfWord.SectionBreakOdd), ("rtlsect", RtfWord.RightToLeftSection), ("ltrsect", RtfWord.LeftToRightSection),
+        // the section's vertical alignment as Word writes and reads it (LibreOffice only names these words, rtftokenizer.cxx:1816-1820):
+        // Word's RTF of a bottom-aligned section has \vertal, a centred one \vertalc (word-pdf.yml saveAs rtf of
+        // vertical-alignment-v2.docx), and Word's PDF draws a section marked \vertalb at the top - so \vertalb is not read
+        ("vertalt", RtfWord.SectionVerticalTop), ("vertalc", RtfWord.SectionVerticalCenter), ("vertal", RtfWord.SectionVerticalBottom), ("vertalj", RtfWord.SectionVerticalJustified),
         ("titlepg", RtfWord.SectionTitlePage), ("headery", RtfWord.SectionHeaderDistance), ("footery", RtfWord.SectionFooterDistance),
         ("pgnstarts", RtfWord.SectionPageNumberStart), ("pgnrestart", RtfWord.SectionPageNumberRestart), ("pgncont", RtfWord.SectionPageNumberContinue),
         ("widowctrl", RtfWord.WidowControlDocument),

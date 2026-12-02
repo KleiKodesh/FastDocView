@@ -125,6 +125,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     private int? _sectionPageHeight;
     private int _sectionColumns = 1, _sectionColumnSpacing = 720, _sectionHeaderDistance = 720, _sectionFooterDistance = 720, _sectionPageNumberStart = 1;
     private bool _sectionHasColumnLine, _isSectionRightToLeft, _sectionHasTitlePage, _isSectionPageNumberRestart;
+    private WordDocumentVerticalAlignment _sectionVerticalAlignment;   // \vertal* (\sectd: top)
     private bool _isColumnBalanceOff;                           // \nocolbal (document)
     private WordDocumentSectionStart _sectionStart = WordDocumentSectionStart.NextPage;
     private readonly List<int> _sectionLayouts = new();         // RtfRandomAccessIndex.SectionLayoutStride values per closed section
@@ -381,7 +382,8 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         int width = _sectionPageWidth ?? _paperWidth, height = _sectionPageHeight ?? _paperHeight;
         int flags = (int)_sectionStart | (_sectionHasColumnLine ? RtfRandomAccessIndex.SectionColumnLineFlag : 0)
                     | (_isSectionRightToLeft ? RtfRandomAccessIndex.SectionRightToLeftFlag : 0) | (_sectionHasTitlePage ? RtfRandomAccessIndex.SectionTitlePageFlag : 0)
-                    | (_isColumnBalanceOff ? RtfRandomAccessIndex.SectionColumnBalanceOffFlag : 0);
+                    | (_isColumnBalanceOff ? RtfRandomAccessIndex.SectionColumnBalanceOffFlag : 0)
+                    | ((int)_sectionVerticalAlignment << RtfRandomAccessIndex.SectionVerticalAlignmentShift);
         return
         [
             width > 0 ? Stored(width) : 0,
@@ -701,6 +703,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
                 _sectionPageHeight = null;
                 _sectionColumns = 1; _sectionColumnSpacing = 720; _sectionHeaderDistance = 720; _sectionFooterDistance = 720; _sectionPageNumberStart = 1;
                 _sectionHasColumnLine = _isSectionRightToLeft = _sectionHasTitlePage = _isSectionPageNumberRestart = false;
+                _sectionVerticalAlignment = WordDocumentVerticalAlignment.Top;
                 _sectionStart = WordDocumentSectionStart.NextPage;
                 break;
             case RtfWord.PaperHeight: _paperHeight = value; break;
@@ -716,6 +719,10 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
             case RtfWord.RightToLeftSection: _isSectionRightToLeft = true; break;
             case RtfWord.LeftToRightSection: _isSectionRightToLeft = false; break;
             case RtfWord.SectionTitlePage: _sectionHasTitlePage = value != 0; break;
+            case RtfWord.SectionVerticalTop: _sectionVerticalAlignment = WordDocumentVerticalAlignment.Top; break;
+            case RtfWord.SectionVerticalCenter: _sectionVerticalAlignment = WordDocumentVerticalAlignment.Center; break;
+            case RtfWord.SectionVerticalBottom: _sectionVerticalAlignment = WordDocumentVerticalAlignment.Bottom; break;
+            case RtfWord.SectionVerticalJustified: _sectionVerticalAlignment = WordDocumentVerticalAlignment.Justified; break;
             case RtfWord.SectionHeaderDistance: _sectionHeaderDistance = value; break;
             case RtfWord.SectionFooterDistance: _sectionFooterDistance = value; break;
             case RtfWord.SectionPageNumberStart: _sectionPageNumberStart = value; break;

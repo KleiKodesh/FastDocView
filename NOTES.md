@@ -5320,3 +5320,8 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   spaces Liberation Serif / Sans 1.150 em, Carlito 1.22, DejaVu Sans 1.165 for the missing David). Not yet: a line holding
   several faces takes the paragraph's largest (Word: per line); a face chosen per script inside a run (East Asian switch).
 - Harness --line-height (also in --fidelity). --fidelity: the same 262 failures as before the change, none new.
+- RTF (index format 32): Word writes a bottom-aligned section as \vertal and a centred one as \vertalc (word-pdf.yml saveAs
+  rtf of vertical-alignment-v2.docx); Word's PDF of an RTF with \vertalb draws that section at the top, so \vertalb is not
+  read. LibreOffice only names these words (rtftokenizer.cxx:1816-1820). vertical-alignment-v2.rtf is Word's own save:
+  371.9 / 695.9 / 74.3 pt here, Word 371.3 / 695.3 / 72.1 (the top page's 2.2 pt is the RTF paragraph spacing, not the
+  alignment). Harness --paged-docx VerticalAlignment covers the .rtf (first open and reopen).
