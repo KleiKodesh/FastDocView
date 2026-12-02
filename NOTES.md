@@ -5285,3 +5285,12 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 - Not yet: page-placed objects in .docx / RTF / ODT, centred / right / inside / outside placements, wraps other than
   through (square around a page-placed object), behind / in front order.
 - --fidelity here: the same 262 checks fail with and without this change (Linux code pages etc.), none new.
+- .docx: wp:anchor wrapNone (LibreOffice WrapTextMode_THROUGH, GraphicImport.cxx:1689-1691) with a posOffset from the page
+  or margin (ST_RelFromH / V page = PAGE_FRAME, margin = PAGE_PRINT_AREA: GraphicHelpers.cxx:65-70, 100-105) gets the same
+  --page-left / --page-top (DocxBlockHtmlRenderer.PagePlace). hon-yosef-libreoffice.docx (LibreOffice's save of the .doc,
+  which mirrored the cover's positions): Word's PDF draws the wide panel on the left as the file says, and so does the
+  paged view. Word: page 2 = cp 5 "אגב:" (word-pdf.yml page starts); the paged view now too.
+- Chromium drops a forced break (span.page-break, display block, break-before column) that follows an empty inline element
+  in its paragraph: tested in the paged view's columns, "<span></span><span class=page-break>" keeps the next block in the
+  same column, the break alone or after text moves it to the next. buildFlow removes empty class-less spans / empty text
+  right before a page or column break. hon-yosef-libreoffice.docx's cover paragraph had one.

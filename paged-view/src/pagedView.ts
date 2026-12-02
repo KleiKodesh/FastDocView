@@ -59,7 +59,7 @@ export interface PagedViewOptions {
 }
 
 /** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
-export const PAGED_LAYOUT_VERSION = 6   // 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow
+export const PAGED_LAYOUT_VERSION = 7   // 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices)
 
 /** A view's pages and its reading position, to open the same document again exactly where the reader was. */
 export interface PagedViewSnapshot {

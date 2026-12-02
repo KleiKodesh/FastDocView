@@ -25,7 +25,21 @@ public static class DocxPagedViewDataTest
         Attributes();
         MirrorMargins();
         VerticalAlignment();
+        PagePlacedShapes();
         foreach (string path in realPaths.Where(path => File.Exists(path) && path.EndsWith(".docx", StringComparison.OrdinalIgnoreCase))) RealDocument(path);
+    }
+
+    // wp:anchor wrapNone placed by posOffset from the page edge (test-data/paged-real/hon-yosef-libreoffice.docx's cover:
+    // 151130 / 5519420 EMU across, 213995 EMU down) carries its page position for the paged view
+    private static void PagePlacedShapes()
+    {
+        string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-real", "hon-yosef-libreoffice.docx"));
+        if (!File.Exists(path)) { TestReport.Check(false, "test-data/paged-real/hon-yosef-libreoffice.docx present"); return; }
+        using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        string html = document.RenderBlocks(0, 1)[0].Html;
+        TestReport.Check(html.Contains("--page-left:11.9;--page-left-origin:page;--page-top:16.85;--page-top-origin:page;")
+                         && html.Contains("--page-left:434.6;--page-left-origin:page;--page-top:16.85;--page-top-origin:page;"),
+            ".docx: wrapNone anchors placed from the page edge carry their page position (wp:positionH / positionV posOffset)");
     }
 
     // w:vAlign per section (test-data/paged-sides/vertical-alignment-v2.docx: center, bottom, top), also from the saved index

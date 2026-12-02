@@ -1185,8 +1185,21 @@ public sealed class DocxBlockHtmlRenderer
                                                          Emu("cropr") * EmuPerPoint / SourceRectangleWhole, Emu("cropb") * EmuPerPoint / SourceRectangleWhole))
                with { VerticalOffsetPt = Vertical((string?)picture.Attribute("relativeFromV"), (string?)picture.Attribute("alignV"), Emu("posOffsetV")).offset,
                       LineAlignment = Vertical((string?)picture.Attribute("relativeFromV"), (string?)picture.Attribute("alignV"), 0).alignment,
-                      FromParagraphTop = (string?)picture.Attribute("relativeFromV") == "paragraph" };
+                      FromParagraphTop = (string?)picture.Attribute("relativeFromV") == "paragraph" }
+               with { PageLeftPt = PagePlace(wrap, align, (string?)picture.Attribute("relativeFrom"), picture.Attribute("posOffset") is null ? null : Emu("posOffset")),
+                      PageLeftFromMargin = (string?)picture.Attribute("relativeFrom") == "margin",
+                      PageTopPt = PagePlace(wrap, (string?)picture.Attribute("alignV"), (string?)picture.Attribute("relativeFromV"), picture.Attribute("posOffsetV") is null ? null : Emu("posOffsetV")),
+                      PageTopFromMargin = (string?)picture.Attribute("relativeFromV") == "margin" };
     }
+
+    /// <summary>
+    /// A wrapNone anchor (the text runs through it: LibreOffice WrapTextMode_THROUGH, GraphicImport.cxx:1689-1691) placed by a
+    /// posOffset from the page edge or the margin (ST_RelFromH / ST_RelFromV page = PAGE_FRAME, margin = PAGE_PRINT_AREA:
+    /// GraphicHelpers.cxx:65-70, 100-105): its offset, which the paged view draws on the page (WordPictureHtml --page-left /
+    /// --page-top); NaN otherwise (aligned, or from the column, paragraph, character or line).
+    /// </summary>
+    private static double PagePlace(string? wrap, string? align, string? relativeFrom, double? offsetPt)
+        => wrap == "wrapNone" && align is null && relativeFrom is "page" or "margin" && offsetPt is { } offset ? offset : double.NaN;
 
     /// <summary>
     /// wp:positionV (ECMA-376 Part 1 20.4.2.11; ST_RelFromV 20.4.3.5, ST_AlignV 20.4.3.2): a posOffset from the paragraph or line

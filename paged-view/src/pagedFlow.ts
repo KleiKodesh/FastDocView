@@ -102,6 +102,12 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     }
     // a paragraph holding only a break: Word keeps its line before the break on the page (a page break right at a page's top
     // still leaves that page empty); Chromium drops a forced break at a column's start, so the line gets a sliver of height
+    // an empty inline element right before a page / column break makes Chromium drop the break (tested: a <span></span>
+    // before span.page-break keeps the next block in the same column, without it the next block starts the next column); it
+    // shows nothing, so it goes (hon-yosef-libreoffice.docx: the cover page's break paragraph)
+    for (const mark of block.querySelectorAll('.page-break, .column-break')) {
+      for (let before = mark.previousSibling; before && isEmptyInline(before); before = mark.previousSibling) before.remove()
+    }
     if (isBreakOnly(block)) block.classList.add('paged-break-only')
     const isSectionStart = sectionIndex > 0 && section.firstBlockIndex === item.index && item.index !== start.block
     const breaksPage = isSectionStart && startsNewPage(section)
@@ -191,6 +197,12 @@ function repeatHeaderOverCut(block: HTMLElement, y0: number): void {
   shifted.append(...block.childNodes)
   rest.append(shifted)
   block.append(header, rest)
+}
+
+/** An element with nothing in it (no text, no children), or an empty text node: shows nothing in the line. */
+function isEmptyInline(node: Node): boolean {
+  if (node.nodeType === Node.TEXT_NODE) return (node as Text).data === ''
+  return node.nodeType === Node.ELEMENT_NODE && node.childNodes.length === 0 && (node as Element).tagName === 'SPAN' && !(node as Element).classList.length
 }
 
 /** A block with no text and no picture whose only content is page / column breaks (not inside a table cell, where they are ignored). */
