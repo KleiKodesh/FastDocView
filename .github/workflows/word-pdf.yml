@@ -9,6 +9,9 @@ on:
       files:
         description: Space-separated document paths in the repository
         required: true
+      pageStarts:
+        description: Also print the first N pages' start positions (character position and text) of each document
+        default: '0'
       hebrewFonts:
         description: Install the Windows Hebrew fonts first (slow, about 20 minutes)
         type: boolean
@@ -53,6 +56,7 @@ jobs:
         shell: pwsh
         env:
           FILES: ${{ inputs.files }}
+          PAGE_STARTS: ${{ inputs.pageStarts }}
         run: |
           $out = Join-Path $PWD 'word-pdf'; New-Item -ItemType Directory -Force $out | Out-Null
           $word = New-Object -ComObject Word.Application
@@ -66,6 +70,14 @@ jobs:
                 $name = [IO.Path]::GetFileName($file) + '.pdf'
                 $doc.ExportAsFixedFormat((Join-Path $out $name), 17)
                 "{0}: {1} pages" -f $relative, $doc.ComputeStatistics(2)
+                $pages = [Math]::Min([int]$env:PAGE_STARTS, $doc.ComputeStatistics(2))
+                for ($n = 1; $n -le $pages; $n++) {
+                  $start = $doc.GoTo(1, 1, $n).Start          # wdGoToPage, wdGoToAbsolute
+                  $text = $doc.Range($start, [Math]::Min($start + 60, $doc.Content.End)).Text
+                  # control characters shown by their code (shape anchors, paragraph marks, page breaks)
+                  $shown = -join ($text.ToCharArray() | ForEach-Object { if ([int]$_ -lt 32) { '<' + [int]$_ + '>' } else { $_ } })
+                  "  page {0} starts at cp {1}: {2}" -f $n, $start, $shown
+                }
               } finally { $doc.Close(0) }
             }
           } finally { $word.Quit(0) }
