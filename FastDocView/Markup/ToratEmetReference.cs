@@ -68,7 +68,7 @@ public static class ToratEmetReference
         if (!href.StartsWith(IdLinkPrefix, StringComparison.Ordinal)) return false;
         string rest = href.Substring(IdLinkPrefix.Length);
         int slash = rest.IndexOf('/');
-        if (slash <= 0 || !int.TryParse(rest.AsSpan(0, slash), out uniqueId)) return false;
+        if (slash <= 0 || !int.TryParse(rest.Substring(0, slash), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out uniqueId)) return false;   // a string: net48 has no span overload
         anchor = Uri.UnescapeDataString(rest.Substring(slash + 1));
         return anchor.Length > 0;
     }

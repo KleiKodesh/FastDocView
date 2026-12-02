@@ -636,7 +636,7 @@ public static class ToratEmetFormat
     internal static string? ImageTag(string tag)
     {
         string? source = AttributeOf(tag, "src")?.Trim().Replace('\\', '/');
-        if (string.IsNullOrEmpty(source) || source.Contains(':') || source.StartsWith('/') || source.Contains('"') || source.Contains('<')) return null;
+        if (string.IsNullOrEmpty(source) || source.IndexOf(':') >= 0 || source[0] == '/' || source.IndexOf('"') >= 0 || source.IndexOf('<') >= 0) return null;   // net48: no char Contains / StartsWith
         var picture = new StringBuilder("<img src=\"").Append(source).Append('"');
         foreach (string name in new[] { "width", "height" })
             if (AttributeOf(tag, name)?.Trim() is { Length: > 0 and <= 6 } size && size.All(c => c is >= '0' and <= '9' or '%')) picture.Append(' ').Append(name).Append("=\"").Append(size).Append('"');
