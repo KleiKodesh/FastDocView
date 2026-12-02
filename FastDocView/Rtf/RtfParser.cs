@@ -1101,7 +1101,7 @@ internal sealed class RtfParser
             case RtfWord.SectionRightMargin: case RtfWord.SectionGutter: case RtfWord.RightToLeftGutter: case RtfWord.GutterAtTop:
             case RtfWord.TopMargin: case RtfWord.BottomMargin: case RtfWord.SectionTopMargin: case RtfWord.SectionBottomMargin:
             case RtfWord.PaperHeight: case RtfWord.SectionPageHeight: case RtfWord.SectionColumns: case RtfWord.SectionColumnSpacing:
-            case RtfWord.SectionHeaderDistance: case RtfWord.SectionFooterDistance: case RtfWord.SectionPageNumberStart:
+            case RtfWord.SectionHeaderDistance: case RtfWord.SectionFooterDistance: case RtfWord.SectionPageNumberStart: case RtfWord.PageBorderOptions:
                 if (state.Destination == RtfDestination.Body && !IsInFootnote && (hasParameter || word is RtfWord.SectionDefault or RtfWord.RightToLeftGutter or RtfWord.GutterAtTop))
                     _sink.PageSetup(word, hasParameter ? parameter : 1);
                 return;
@@ -1381,6 +1381,14 @@ internal sealed class RtfParser
                 return;
             case RtfWord.ParagraphBorderBetween: state.BorderBetween = new RtfBorder { Style = RtfBorderStyle.Single }; state.BorderTarget = RtfBorderTarget.Between; return;
             case RtfWord.OtherBorder: state.BorderTarget = RtfBorderTarget.Other; return;
+            case RtfWord.PageBorderTop: case RtfWord.PageBorderLeft: case RtfWord.PageBorderBottom: case RtfWord.PageBorderRight:
+                state.BorderTarget = (RtfBorderTarget)((int)RtfBorderTarget.PageTop + (word - RtfWord.PageBorderTop));
+                if (state.Destination == RtfDestination.Body && !IsInFootnote) _sink.PageSetup(word, 1);
+                return;
+            case RtfWord.BorderSpacing or RtfWord.BorderShadow or RtfWord.BorderWidth or RtfWord.BorderColor or RtfWord.BorderSingle or RtfWord.BorderDouble
+                or RtfWord.BorderDotted or RtfWord.BorderDashed or RtfWord.BorderNone when state.BorderTarget is >= RtfBorderTarget.PageTop and <= RtfBorderTarget.PageRight:
+                if (state.Destination == RtfDestination.Body && !IsInFootnote) _sink.PageBorder(state.BorderTarget - RtfBorderTarget.PageTop, word, name, parameter);
+                return;
             case RtfWord.BorderSpacing: ModifyBorder(ref state, (ref RtfBorder border, int value) => border.Space = (short)Math.Max(0, Math.Min(short.MaxValue, value)), parameter); return;
             case RtfWord.BorderShadow: ModifyBorder(ref state, (ref RtfBorder border, int _) => border.IsShadowed = 1, 0); return;
             case RtfWord.BorderWidth: ModifyBorder(ref state, (ref RtfBorder border, int value) => border.Width = (short)Math.Max(0, Math.Min(short.MaxValue, value)), parameter); return;

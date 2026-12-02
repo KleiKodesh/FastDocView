@@ -5356,7 +5356,7 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   sz 3 pt: two 3 pt lines with a 3 pt gap, 77-86 pt for a 90 pt margin and space 4). The paged view draws a box behind the
   text with CSS borders (double at three times the width; dotted / dashed; other styles solid): page 1 at 24 pt, page 2
   outer edges 77 / 59 pt and 9 pt double, as Word.
-- w:display (all / first page / not first) is kept and honoured. Not yet: RTF (\pgbrdr*), ODT page borders; w:zOrder,
+- w:display (all / first page / not first) is kept and honoured. Not yet: ODT page borders; w:zOrder,
   art borders; the margins used are the section's (a header-moved body is not used).
 - .doc (2026-12-02, .doc index format 17): sprmSBrcTop80..Right80 (0x702B-0x702E, Brc80: dptLineWidth, brcType, ico,
   dptSpace) then sprmSBrcTop..Right (0xD234-0xD237, Brc: cv, dptLineWidth, brcType, dptSpace) which override them, and
@@ -5365,3 +5365,9 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   brcType to ST_Border names as editeng borderline.cxx ConvertBorderStyleFromWord (hairline single, thin-thick-thin as
   thick-thin), outset / inset (26 / 27) kept as Word's (LibreOffice falls back, ww8par6.cxx:1469-1473). Word's own .doc of
   page-borders-v1.docx (test-data/paged-borders/page-borders-v1.doc) reads the same borders as the .docx.
+- RTF (2026-12-02, RTF index format 33): \pgbrdrt / l / b / r then the paragraph border modifiers (\brdrw twips → eighths
+  × 2 / 5, \brsp twips → points, \brdrcf, \brdr* style words), \pgbrdropt bits 5-7 = 1 from the page edge (RTF 1.5 spec:
+  8 text, 32 / 40 edge). LibreOffice rtfdispatchflag.cxx:262-325 / 732-761, rtfdispatchvalue.cxx:1032-1054 / 1802-1813.
+  The parser sends a page side's modifiers to RtfSink.PageBorder (never to a paragraph border); the section layout stores
+  17 more values. Word's own .rtf of page-borders-v1.docx (\pgbrdropt32 \pgbrdrt\brdrs\brdrw30\brsp480\brdrcf6) reads
+  the same borders as the .docx. Which pages show it: not in \pgbrdropt's documented bits, so all pages.

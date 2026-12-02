@@ -61,6 +61,7 @@ internal enum RtfWord : ushort
     UnderlineColor, CharacterPatternColor, CharacterShadingPercent, CharacterShadingPattern, Language,
     EmphasisNone, EmphasisDot, EmphasisComma, EmphasisCircle, EmphasisUnderDot,
     // ── borders and paragraph shading ──
+    PageBorderTop, PageBorderLeft, PageBorderBottom, PageBorderRight, PageBorderOptions,
     CharacterBorder, ParagraphBorderTop, ParagraphBorderLeft, ParagraphBorderBottom, ParagraphBorderRight, ParagraphBorderBox, ParagraphBorderBetween, OtherBorder,
     BorderWidth, BorderColor, BorderSpacing, BorderShadow, BorderSingle, BorderDouble, BorderDotted, BorderDashed, BorderNone,
     ParagraphBackgroundColor, ParagraphPatternColor, ParagraphShadingPercent, ParagraphShadingPattern,
@@ -230,8 +231,10 @@ internal static class RtfControlWords
         ("chbrdr", RtfWord.CharacterBorder), ("brdrt", RtfWord.ParagraphBorderTop), ("brdrl", RtfWord.ParagraphBorderLeft), ("brdrb", RtfWord.ParagraphBorderBottom),
         ("brdrr", RtfWord.ParagraphBorderRight), ("box", RtfWord.ParagraphBorderBox),
         // borders this reader does not draw: the \brdr* modifiers after them must not reach a paragraph or character border
-        ("brdrbtw", RtfWord.ParagraphBorderBetween), ("brdrbar", RtfWord.OtherBorder), ("pgbrdrt", RtfWord.OtherBorder), ("pgbrdrl", RtfWord.OtherBorder),
-        ("pgbrdrb", RtfWord.OtherBorder), ("pgbrdrr", RtfWord.OtherBorder),
+        ("brdrbtw", RtfWord.ParagraphBorderBetween), ("brdrbar", RtfWord.OtherBorder),
+        // page borders (RTF 1.5 spec "Page Borders"; LibreOffice rtfdispatchflag.cxx:732-761, rtfdispatchvalue.cxx:1802-1813)
+        ("pgbrdrt", RtfWord.PageBorderTop), ("pgbrdrl", RtfWord.PageBorderLeft), ("pgbrdrb", RtfWord.PageBorderBottom), ("pgbrdrr", RtfWord.PageBorderRight),
+        ("pgbrdropt", RtfWord.PageBorderOptions),
         ("brdrw", RtfWord.BorderWidth), ("brdrcf", RtfWord.BorderColor), ("brsp", RtfWord.BorderSpacing), ("brdrsh", RtfWord.BorderShadow),
         ("brdrs", RtfWord.BorderSingle), ("brdrhair", RtfWord.BorderSingle), ("brdrth", RtfWord.BorderSingle), ("brdrtriple", RtfWord.BorderSingle),
         ("brdrtnthsg", RtfWord.BorderSingle), ("brdrthtnsg", RtfWord.BorderSingle), ("brdrtnthtnsg", RtfWord.BorderSingle), ("brdrtnthmg", RtfWord.BorderSingle),

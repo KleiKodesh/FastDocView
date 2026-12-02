@@ -99,6 +99,8 @@ internal enum RtfAlignment : byte { Unset, Left, Right, Center, Justify }
 internal enum RtfBorderTarget : byte
 {
     None, Character, Top, Left, Bottom, Right, Box, Other, Between,
+    // a section's page border side (\pgbrdrt / l / b / r): its modifiers go to the index builder (RtfSink.PageBorder)
+    PageTop, PageLeft, PageBottom, PageRight,
     // the row definition's (parser state, not group state): the next \cellx's sides, the row's outer sides and inner lines
     CellTop, CellLeft, CellBottom, CellRight, RowTop, RowLeft, RowBottom, RowRight, RowHorizontal, RowVertical,
 }

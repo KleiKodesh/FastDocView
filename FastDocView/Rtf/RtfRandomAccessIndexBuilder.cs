@@ -126,6 +126,8 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     private int _sectionColumns = 1, _sectionColumnSpacing = 720, _sectionHeaderDistance = 720, _sectionFooterDistance = 720, _sectionPageNumberStart = 1;
     private bool _sectionHasColumnLine, _isSectionRightToLeft, _sectionHasTitlePage, _isSectionPageNumberRestart;
     private WordDocumentVerticalAlignment _sectionVerticalAlignment;   // \vertal* (\sectd: top)
+    private readonly WordDocumentPageBorderSide[] _sectionPageBorders = new WordDocumentPageBorderSide[4];   // \pgbrdrt / l / b / r (\sectd: none)
+    private bool _isSectionPageBorderFromEdge;                          // \pgbrdropt bits 5-7 = 1
     private bool _isColumnBalanceOff;                           // \nocolbal (document)
     private WordDocumentSectionStart _sectionStart = WordDocumentSectionStart.NextPage;
     private readonly List<int> _sectionLayouts = new();         // RtfRandomAccessIndex.SectionLayoutStride values per closed section
@@ -395,6 +397,9 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
             Stored(_sectionFooterDistance),
             _isSectionPageNumberRestart ? Stored(Math.Max(0, _sectionPageNumberStart)) : 0,
             _sectionPageNumberFormat,
+            _isSectionPageBorderFromEdge ? 1 : 0,
+            .. Docx.DocxRandomAccessIndex.BorderFields(_sectionPageBorders[0]), .. Docx.DocxRandomAccessIndex.BorderFields(_sectionPageBorders[1]),
+            .. Docx.DocxRandomAccessIndex.BorderFields(_sectionPageBorders[2]), .. Docx.DocxRandomAccessIndex.BorderFields(_sectionPageBorders[3]),
         ];
 
         static int Stored(int value) => value is >= 0 and < int.MaxValue ? value + 1 : 0;   // + 1, 0 = not known
@@ -684,6 +689,34 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         if (!_parser.IsInFootnote) _hasContent = true;
     }
 
+    /// <summary>
+    /// A page border side's modifiers, as LibreOffice reads them (rtfdispatchvalue.cxx:1032-1054): \brdrw twips to eighths of a point
+    /// (2 → 1, else × 2 / 5), \brsp twips to points, \brdrcf from the colour table; style words as rtfdispatchflag.cxx:262-325 (\brdrth,
+    /// \brdrtriple, \brdrwavy, \brdrwavydb, \brdrdashdotstr, \brdrtnthtn*: the RTF 1.5 spec's names, which LibreOffice does not map).
+    /// </summary>
+    public override void PageBorder(int side, RtfWord word, ReadOnlySpan<byte> name, int value)
+    {
+        ref WordDocumentPageBorderSide border = ref _sectionPageBorders[side];
+        switch (word)
+        {
+            case RtfWord.BorderWidth: border = border with { WidthEighths = Math.Min(96, value == 2 ? 1 : value > 1 ? (int)((long)value * 2 / 5) : Math.Max(0, value)) }; return;
+            case RtfWord.BorderSpacing: border = border with { SpacePoints = Math.Max(0, Math.Min(31, value / 20)) }; return;
+            case RtfWord.BorderColor: border = border with { Color = _tables.ColorHex(value) }; return;
+            case RtfWord.BorderShadow: return;
+        }
+        string? style = Encoding.ASCII.GetString(name.ToArray()) switch
+        {
+            "brdrs" or "brdrhair" => "single", "brdrth" => "thick", "brdrdb" => "double", "brdrtriple" => "triple", "brdrdot" => "dotted",
+            "brdrdash" => "dashed", "brdrdashsm" => "dashSmallGap", "brdrdashd" => "dotDash", "brdrdashdd" => "dotDotDash", "brdrdashdotstr" => "dashDotStroked",
+            "brdrtnthsg" => "thinThickSmallGap", "brdrthtnsg" => "thickThinSmallGap", "brdrtnthmg" => "thinThickMediumGap", "brdrthtnmg" => "thickThinMediumGap",
+            "brdrtnthlg" => "thinThickLargeGap", "brdrthtnlg" => "thickThinLargeGap", "brdrwavy" => "wave", "brdrwavydb" => "doubleWave",
+            "brdremboss" => "threeDEmboss", "brdrengrave" => "threeDEngrave", "brdroutset" => "outset", "brdrinset" => "inset",
+            "brdrnone" or "brdrnil" or "brdrtbl" => "none",
+            _ => "single",   // \brdrtnthtn* (thin-thick-thin, not stored) and \brdrframe
+        };
+        border = border with { Style = style };
+    }
+
     public override void PageSetup(RtfWord word, int value)
     {
         switch (word)
@@ -704,6 +737,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
                 _sectionColumns = 1; _sectionColumnSpacing = 720; _sectionHeaderDistance = 720; _sectionFooterDistance = 720; _sectionPageNumberStart = 1;
                 _sectionHasColumnLine = _isSectionRightToLeft = _sectionHasTitlePage = _isSectionPageNumberRestart = false;
                 _sectionVerticalAlignment = WordDocumentVerticalAlignment.Top;
+                Array.Clear(_sectionPageBorders, 0, 4); _isSectionPageBorderFromEdge = false;
                 _sectionStart = WordDocumentSectionStart.NextPage;
                 break;
             case RtfWord.PaperHeight: _paperHeight = value; break;
@@ -723,6 +757,12 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
             case RtfWord.SectionVerticalCenter: _sectionVerticalAlignment = WordDocumentVerticalAlignment.Center; break;
             case RtfWord.SectionVerticalBottom: _sectionVerticalAlignment = WordDocumentVerticalAlignment.Bottom; break;
             case RtfWord.SectionVerticalJustified: _sectionVerticalAlignment = WordDocumentVerticalAlignment.Justified; break;
+            // a side named is a single line until a style word says otherwise (Word writes one; LibreOffice starts it empty, rtfdispatchflag.cxx:737-760)
+            case RtfWord.PageBorderTop: case RtfWord.PageBorderLeft: case RtfWord.PageBorderBottom: case RtfWord.PageBorderRight:
+                _sectionPageBorders[word - RtfWord.PageBorderTop] = new WordDocumentPageBorderSide("single", 0, null, 0);
+                break;
+            // LibreOffice rtfdispatchvalue.cxx:1802-1813: offsetFrom = (N & 0xE0) >> 5, 1 = from the page edge (RTF 1.5 spec: 8 text, 32 / 40 page edge)
+            case RtfWord.PageBorderOptions: _isSectionPageBorderFromEdge = ((value & 0xE0) >> 5) == 1; break;
             case RtfWord.SectionHeaderDistance: _sectionHeaderDistance = value; break;
             case RtfWord.SectionFooterDistance: _sectionFooterDistance = value; break;
             case RtfWord.SectionPageNumberStart: _sectionPageNumberStart = value; break;

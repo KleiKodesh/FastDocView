@@ -63,6 +63,11 @@ internal abstract class RtfSink
     public virtual void UnhandledWord(ReadOnlySpan<byte> name) { }
     /// <summary>A page-setup word (\paperw \margl \margr \gutter, \sectd, \pgwsxn \marglsxn \margrsxn \guttersxn) in the main text.</summary>
     public virtual void PageSetup(RtfWord word, int value) { }
+    /// <summary>
+    /// A border modifier (\brdrw, \brdrcf, \brsp, a \brdr* style word; <paramref name="name"/> its name) after \pgbrdrt / l / b / r
+    /// (<paramref name="side"/> 0 top, 1 left, 2 bottom, 3 right) in the main text.
+    /// </summary>
+    public virtual void PageBorder(int side, RtfWord word, ReadOnlySpan<byte> name, int value) { }
     /// <summary>A section note-numbering word (\sftnn* \saftnn* \sftnstart \saftnstart \sftnrst* \saftnrst*) in the main text.</summary>
     public virtual void SectionNoteNumbering(RtfWord word, int value) { }
     /// <summary>\chpgn: the current page number (a PAGE field).</summary>
