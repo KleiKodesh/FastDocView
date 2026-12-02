@@ -16,6 +16,6 @@ save('continuous-format-change-v1.docx', '<w:footnotePr><w:numFmt w:val="lowerRo
 # and with no footnote references at all (is it the notes or the break itself?)
 import re
 out = dict(parts)
-out['word/document.xml'] = re.sub(r'<w:r><w:footnoteReference w:id="\d+"/></w:r>', '', xml.replace(restart, '')).encode()
+out['word/document.xml'] = re.sub(r'<w:footnoteReference w:id="\d+"/>', '', xml.replace(restart, '')).encode()
 with zipfile.ZipFile('continuous-no-notes-v1.docx', 'w', zipfile.ZIP_DEFLATED) as z:
     for n, d in out.items(): z.writestr(n, d)
