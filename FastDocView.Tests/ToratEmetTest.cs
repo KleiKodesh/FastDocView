@@ -215,6 +215,9 @@ public static class ToratEmetTest
     /// from the start, the middle and the end, and checked: detected, a heading list, no mark or foreign tag in the drawn HTML. Light: below normal
     /// priority, one file at a time.
     /// </summary>
+    /// <summary>A link that is not a cross-book reference (the only links a Torat Emet book draws).</summary>
+    private static readonly System.Text.RegularExpressions.Regex ForeignLink = new("<a (?![^>]*href=\"#torat-emet)", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     public static void RunReal(string folder, int sample, bool isFullPass)
     {
         try { Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.Idle; } catch { }
@@ -249,9 +252,11 @@ public static class ToratEmetTest
                     foreach (WordDocumentBlockHtml block in document.RenderBlocks(from, 40))
                     {
                         string html = block.Html;
-                        bool bad = html.Contains("<span") || html.Contains("<script") || html.Contains("_nbsp") || html.Contains("<img") || html.Contains("<a ") || html.Contains("&lt;90") || html.Contains("&lt;sz")
+                        // raw markup leaking into the text; spans (labels, paragraph boxes, display rule frames), pictures and cross-book
+                        // links (#torat-emet) are drawn on purpose
+                        bool bad = html.Contains("<script") || html.Contains("_nbsp") || ForeignLink.IsMatch(html) || html.Contains("&lt;90") || html.Contains("&lt;sz")
                                    || (block.BlockIndex == 0 ? html.Contains("UniqueId") : "!$#~@^".Any(mark => html.StartsWith("<div class=\"text-line\">" + mark + " ", StringComparison.Ordinal)));
-                        if (bad) { failures++; Console.WriteLine("   cond " + string.Join(",", new[] { "span", "script", "img", "a ", "&lt;90", "&lt;sz", ">! ", ">$ ", ">~ ", ">@ ", ">^ " }.Where(html.Contains))); Console.WriteLine($"   FAIL block {block.BlockIndex} of {Ascii(path)}: {Ascii(html.Length > 160 ? html.Substring(0, 160) : html)}"); break; }
+                        if (bad) { failures++; Console.WriteLine("   cond " + string.Join(",", new[] { "script", "_nbsp", "&lt;90", "&lt;sz", ">! ", ">$ ", ">~ ", ">@ ", ">^ " }.Where(html.Contains).Concat(ForeignLink.IsMatch(html) ? ["foreign link"] : []))); Console.WriteLine($"   FAIL block {block.BlockIndex} of {Ascii(path)}: {Ascii(html.Length > 160 ? html.Substring(0, 160) : html)}"); break; }
                     }
                 }
             }

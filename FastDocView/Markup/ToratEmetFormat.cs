@@ -176,6 +176,23 @@ public static class ToratEmetFormat
             string line = encoding.GetString(sample.Slice(lines[headLines].start, lines[headLines].length).ToArray());
             if (!IsMetadataLine(line, pairs)) break;
         }
+        // a later settings line before the first mark line (one book repeats its "&Key=" line after a stray line): the head runs
+        // through it and its values win key by key - the program hides everything up to it and draws with its options
+        // (toratemetfreeware.com/online f_01963: no settings text shown, the later line's display rules applied)
+        for (int i = headLines, last = Math.Min(lines.Count - 1, headLines + 3); i < last; i++)   // close to the head only, and never its last sampled line
+        {
+            if (lines[i].length >= 2 && sample[lines[i].start + 1] == (byte)' ' && "$#@^~".IndexOf((char)sample[lines[i].start]) >= 0) break;
+            if (lines[i].length == 0 || sample[lines[i].start] != (byte)'&') continue;
+            List<KeyValuePair<string, string>> later = ParseKeyValueLine(encoding.GetString(sample.Slice(lines[i].start, lines[i].length).ToArray()));
+            if (later.Count == 0) continue;
+            foreach (KeyValuePair<string, string> pair in later)
+            {
+                int known = pairs.FindIndex(p => p.Key.Equals(pair.Key, StringComparison.OrdinalIgnoreCase));
+                if (known >= 0) pairs[known] = pair; else pairs.Add(pair);
+            }
+            headLines = i + 1;
+            while (headLines < lines.Count && IsMetadataLine(encoding.GetString(sample.Slice(lines[headLines].start, lines[headLines].length).ToArray()), pairs)) headLines++;
+        }
         if (headLines >= lines.Count) return null;
         bool hasMark = false;
         for (int i = headLines; i < lines.Count && !hasMark; i++)
