@@ -110,10 +110,11 @@ try {
     }
     console.log('pages', JSON.stringify(await page.evaluate(() => window.__pagedViewTest.pageInfo())))
   }
-  // PAGED_PAGE_LINES=<n>: page n's lines (words grouped by their line's top, in reading order), and the body's width
-  if (process.env.PAGED_PAGE_LINES) {
+  // PAGED_PAGE_LINES=<n>[,<n>...]: each page's lines (words grouped by their line's top, in reading order), and the body's width
+  for (const pageNumber of (process.env.PAGED_PAGE_LINES ?? '').split(',').map(Number).filter(n => n > 0)) {
+    console.log('page lines', pageNumber)
     await page.evaluate(() => window.__pagedViewTest.setZoom(1))
-    await page.evaluate(k => window.__pagedViewTest.goToPage(k), Number(process.env.PAGED_PAGE_LINES))
+    await page.evaluate(k => window.__pagedViewTest.goToPage(k), pageNumber)
     await page.waitForTimeout(1500)
     const lines = await page.evaluate(() => {
       const top = [...document.querySelectorAll('.paged-page')].map(p => ({ p, r: p.getBoundingClientRect() }))

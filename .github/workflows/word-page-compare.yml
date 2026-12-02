@@ -15,7 +15,7 @@ on:
         description: A JavaScript expression evaluated in the paged view after the run (printed as JSON, PAGED_EVAL)
         default: ''
       pageLines:
-        description: Only print one page of ours line by line (its number), instead of every page's first words
+        description: Also print these pages of ours line by line (numbers, comma-separated)
         default: ''
 
 jobs:
@@ -95,7 +95,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm i --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install chromium
-          if [ -n "${{ inputs.pageLines }}" ]; then export PAGED_PAGE_LINES="${{ inputs.pageLines }}"; else export PAGED_PAGE_TEXTS=1; fi
+          export PAGED_PAGE_TEXTS=1 PAGED_PAGE_LINES="${{ inputs.pageLines }}"
           export PAGED_EVAL="$EVAL_EXPRESSION"
           node playwright/breaksCheck.mjs "$GITHUB_WORKSPACE/${{ inputs.file }}" 2>&1 | tee ../compare-out/paged-pages.txt
 
