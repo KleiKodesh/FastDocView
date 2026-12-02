@@ -77,8 +77,8 @@ try {
   // PAGED_PAGE_TEXTS=1 (with PAGED_TOTAL): every page's first words, one line each, "page n: words", by going to each page
   if (process.env.PAGED_PAGE_TEXTS) {
     await page.evaluate(() => window.__pagedViewTest.setZoom(1))
-    const total = (await page.evaluate(() => window.__pagedViewTest.pageInfo())).total
-    for (let n = 1; n <= total; n++) {
+    // the total is re-read at every page: each page gone to is laid out, so the estimate settles into the count
+    for (let n = 1; n <= (await page.evaluate(() => window.__pagedViewTest.pageInfo())).total; n++) {
       await page.evaluate(k => window.__pagedViewTest.goToPage(k), n)
       await page.waitForTimeout(150)
       const words = await page.evaluate(() => {
@@ -108,6 +108,7 @@ try {
       })
       console.log(`page ${n}: ${words}`)
     }
+    console.log('pages', JSON.stringify(await page.evaluate(() => window.__pagedViewTest.pageInfo())))
   }
   // PAGED_GO_TO=<n>: go to page n at full size and print the page shown at the top
   if (process.env.PAGED_GO_TO) {
