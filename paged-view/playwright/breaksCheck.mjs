@@ -57,6 +57,13 @@ try {
   pages.forEach((text, i) => console.log(`  page ${i + 1}: ${text}`))
   // PAGED_SCREENSHOT=<file.png>: a picture of the pages, for a look by hand
   if (process.env.PAGED_SCREENSHOT) await page.screenshot({ path: process.env.PAGED_SCREENSHOT, fullPage: false })
+  // PAGED_TOTAL=1: wait until the whole document is laid out and print the page count and timing
+  if (process.env.PAGED_TOTAL) {
+    const began = Date.now()
+    let state
+    while (Date.now() - began < 600000) { state = await page.evaluate(() => window.__pagedViewTest.state()); if (state?.isComplete) break; await page.evaluate(() => window.__pagedViewTest.scrollBy(4000)); await page.waitForTimeout(250) }
+    console.log('total', JSON.stringify({ pages: state?.estimatedTotalPages, isComplete: state?.isComplete, measuredPages: state?.measuredPages, pagesWithNotes: state?.pagesWithNotes, seconds: (Date.now() - began) / 1000 }))
+  }
   // PAGED_GO_TO=<n>: go to page n at full size and print the page shown at the top
   if (process.env.PAGED_GO_TO) {
     await page.evaluate(() => window.__pagedViewTest.setZoom(1))
