@@ -982,6 +982,8 @@ public sealed class DocBinaryParagraphHtmlRenderer
         DocBinaryFieldReader? outer = _fields;
         DocBinaryFieldReader fields = _fields = NewFieldReader(cpStart, restore: _textBoxDepth == 0);
         WordRunFormatting styleBase = _styles.ResolveParagraphStyle(styleIndex).RunFormatting;
+        WordParagraphLineBoxes? paragraphLines = _lineBoxes;
+        _lineBoxes = null;                                                     // the initial sets no line of the paragraph (.drop-cap line-height 1)
         foreach ((WordRunFormatting runFormatting, string text, bool isSpecial, int runCp, uint? picture) in CharacterRuns(cpStart, cpEnd, dropCap.RunFormatting, styleBase))
         {
             runFormatting.FontSizeHalfPoints = paragraphBase.FontSizeHalfPoints;
@@ -989,6 +991,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
             runFormatting.PositionHalfPoints = paragraphBase.PositionHalfPoints;
             AppendRunHtml(html, runFormatting, paragraphBase, text, isSpecial, runCp, fields, noteLabel, picture);
         }
+        _lineBoxes = paragraphLines;
         if (fields.CloseLinkAtParagraphEnd()) html.Append("</a>");
         _fields = outer;
         _baselineShift = 0;
@@ -1045,7 +1048,13 @@ public sealed class DocBinaryParagraphHtmlRenderer
                 {
                     // a computed result or placeholder, in the run's formatting, in the field's link when no link is open
                     if (step.OutputLink is { } outputLink) { Flush(); html.Append(outputLink); }
-                    if (step.Output.Html is { } markup) { Flush(); html.Append(WithNoteMarks(markup, step.OutputNoteCps)); }
+                    if (step.Output.Html is { } markup)
+                    {
+                        Flush();
+                        int outputStart = html.Length;
+                        html.Append(WithNoteMarks(markup, step.OutputNoteCps));
+                        if (!formatting.IsHidden) _lineBoxes?.Note(formatting, -1, outputStart, html.Length, css.Contains("line-height"));
+                    }
                     else visible.Append(WordHtmlText.Encode(step.Output.Text!));
                     if (step.OutputLink is not null) { Flush(); html.Append("</a>"); }
                 }

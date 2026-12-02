@@ -10,13 +10,17 @@ namespace FastDocView.Html;
 /// CSS gives every line box a strut of the paragraph's own font and line-height, so one unitless value on the paragraph makes
 /// every line at least the paragraph font's line. When the runs' lines differ, each run gets its own line-height (unitless:
 /// the multiple times its face's single line), text without a span of its own is wrapped in one, and the paragraph's
-/// line-height becomes the smallest run line over its own size - a strut no line is taller than for it. White space sets no
-/// line, and a white-space span at the paragraph's end none at all.
+/// line-height becomes 0. A strut of any height sticks out: the browser stands the paragraph font's box and each run's on one
+/// baseline, and fonts share out a line between ascent and descent differently (Calibri's win metrics 0.952 / 0.269 em, David's
+/// 0.735 / 0.249 - word-pdf.yml fontMetrics), so 13 pt Calibri and 13 pt David boxes of 14.7 pt each made hon-yosef.doc's
+/// lines 15.98 pt (measured 20.5-21 px; Word 14.7 pt); a zero strut is a point inside every text box. Only a paragraph whose
+/// runs all have its own face and size keeps one value. White space sets no line, and a white-space span at the paragraph's
+/// end none at all.
 /// </summary>
 internal sealed class WordParagraphLineBoxes
 {
     // At: a span's style content start (End -1) or a bare text range's start; Points: the run's own size, 0 = the paragraph's
-    private readonly List<(int At, int End, double FaceEm, double Points)> _runs = new();
+    private readonly List<(int At, int End, double FaceEm, double Points, string? Face)> _runs = new();
     private readonly List<int> _trailingSpaceStyles = new();
     private readonly List<(int At, int Length)> _inserted = new();
     private readonly WordRunFormatting? _paragraphRun, _mark;
@@ -41,7 +45,7 @@ internal sealed class WordParagraphLineBoxes
         _trailingSpaceStyles.Clear();
         if (hasOwnLineHeight) return;
         double faceEm = WordParagraphFormatting.SingleLineHeightEmOf(run.EffectiveFontName);
-        _runs.Add(styleAt >= 0 ? (styleAt, -1, faceEm, PointsOf(run)) : (textStart, textEnd, faceEm, PointsOf(run)));
+        _runs.Add(styleAt >= 0 ? (styleAt, -1, faceEm, PointsOf(run), run.EffectiveFontName) : (textStart, textEnd, faceEm, PointsOf(run), run.EffectiveFontName));
     }
 
     /// <summary>
@@ -59,7 +63,7 @@ internal sealed class WordParagraphLineBoxes
         if (hasStyle && html.ToString(at + 8, Math.Max(0, html.ToString(at + 8, html.Length - at - 8).IndexOf('"'))).Contains("line-height")) return;
         double faceEm = WordParagraphFormatting.SingleLineHeightEmOf(label.EffectiveFontName);
         // End -2: no style attribute yet, one is written at At
-        _runs.Add(hasStyle ? (at + 8, -1, faceEm, PointsOf(label)) : (at, -2, faceEm, PointsOf(label)));
+        _runs.Add(hasStyle ? (at + 8, -1, faceEm, PointsOf(label), label.EffectiveFontName) : (at, -2, faceEm, PointsOf(label), label.EffectiveFontName));
     }
 
     /// <summary>
@@ -90,8 +94,8 @@ internal sealed class WordParagraphLineBoxes
     /// <summary>
     /// Writes the runs' own line-heights into <paramref name="runs"/> (where they were noted) when their lines differ from each
     /// other or from the paragraph's own, and returns the single line (em) for the paragraph's tag
-    /// (<see cref="WordParagraphFormatting.SetAutoLineHeight"/>): the smallest run line over the paragraph's size then, the
-    /// largest face's when they all agree, the mark's (else the paragraph run's) face when there is no text.
+    /// (<see cref="WordParagraphFormatting.SetAutoLineHeight"/>): 0 then (no strut), the largest face's when every run has the
+    /// paragraph's own face and size, the mark's (else the paragraph run's) face when there is no text.
     /// </summary>
     public double ApplyRuns(StringBuilder runs, WordParagraphFormatting formatting, WordRunFormatting? paragraphRun = null)
     {
@@ -102,26 +106,20 @@ internal sealed class WordParagraphLineBoxes
         if (formatting.HasAutoLineHeight)
             for (int i = _trailingSpaceStyles.Count - 1; i >= 0; i--) Insert(runs, _trailingSpaceStyles[i], "line-height:0;");
         double basePoints = PointsOf(baseRun) is > 0 and var points ? points : 10;
-        double smallest = double.MaxValue, largest = 0, largestFaceEm = 0;
-        foreach ((_, _, double faceEm, double size) in _runs)
-        {
-            double line = faceEm * (size > 0 ? size : basePoints);
-            smallest = Math.Min(smallest, line);
-            largest = Math.Max(largest, line);
-            largestFaceEm = Math.Max(largestFaceEm, faceEm);
-        }
-        bool isUniform = largest - smallest < 0.01 && Math.Abs(largest - baseFaceEm * basePoints) < 0.01;
+        double largestFaceEm = _runs.Max(run => run.FaceEm);
+        bool isUniform = _runs.All(run => (run.Points <= 0 || Math.Abs(run.Points - basePoints) < 0.01)
+                                          && string.Equals(run.Face, baseRun.EffectiveFontName, StringComparison.OrdinalIgnoreCase));
         if (isUniform || !formatting.HasAutoLineHeight) return largestFaceEm;
         double multiple = formatting.AutoLineMultiple;
         for (int i = _runs.Count - 1; i >= 0; i--)
         {
-            (int at, int end, double faceEm, _) = _runs[i];
+            (int at, int end, double faceEm, _, _) = _runs[i];
             string lineHeight = "line-height:" + (multiple * faceEm).ToString("0.###", CultureInfo.InvariantCulture) + ";";
             if (end == -2) Insert(runs, at, " style=\"" + lineHeight + "\"");
             else if (end < 0) Insert(runs, at, lineHeight);
             else { Insert(runs, end, "</span>"); Insert(runs, at, "<span style=\"" + lineHeight + "\">"); }
         }
-        return smallest / basePoints;
+        return 0;
     }
 
     private void Insert(StringBuilder html, int at, string text)

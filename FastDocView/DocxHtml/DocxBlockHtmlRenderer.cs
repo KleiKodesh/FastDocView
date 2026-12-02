@@ -469,7 +469,7 @@ public sealed class DocxBlockHtmlRenderer
         if (!_isInDropCap && !css.Contains("line-height") && run.Parent?.Name.LocalName != "rt")      // a ruby guide sits above the line
         {
             if (_runLines.TrailingSpaces?.Contains(run) == true) css = "line-height:0;" + css;
-            else if (_runLines.Multiple > 0 && !string.IsNullOrWhiteSpace(string.Concat(run.Elements(W + "t").Select(t => t.Value))))   // white space sets no line
+            else if (_runLines.Multiple > 0 && (run.Elements().Any(e => e.Name.LocalName is not ("t" or "rPr" or "lastRenderedPageBreak" or "proofErr")) || !string.IsNullOrWhiteSpace(string.Concat(run.Elements(W + "t").Select(t => t.Value)))))   // white space sets no line (a field's output, a tab, a symbol: the run's)
                 css = "line-height:" + (_runLines.Multiple * WordParagraphFormatting.SingleLineHeightEmOf(formatting.EffectiveFontName)).ToString("0.###", CultureInfo.InvariantCulture) + ";" + css;
         }
         bool hasSpan = css.Length > 0;
@@ -714,9 +714,9 @@ public sealed class DocxBlockHtmlRenderer
 
     /// <summary>
     /// The paragraph's run lines (WordParagraphLineBoxes, the .doc renderer's, as Word draws hon-yosef.doc): when its runs'
-    /// lines (face em x size) differ, <see cref="Multiple"/> > 0 - each run gets the multiple times its face's em as its own
-    /// line-height and the paragraph the smallest run line over its own size (<see cref="StrutEm"/>); the white-space runs at its
-    /// end add no line.
+    /// runs are not all in its own face and size, <see cref="Multiple"/> > 0 - each run gets the multiple times its face's em as
+    /// its own line-height and the paragraph no strut (<see cref="StrutEm"/> 0: WordParagraphLineBoxes says why); the
+    /// white-space runs at its end add no line.
     /// </summary>
     private readonly record struct RunLinePlan(double Multiple, double StrutEm, HashSet<XElement>? TrailingSpaces);
     private RunLinePlan _runLines;
@@ -726,8 +726,8 @@ public sealed class DocxBlockHtmlRenderer
         if (!formatting.HasAutoLineHeight) return default;
         WordRunFormatting baseRun = formatting.RunFormatting;
         static double Points(WordRunFormatting run, double fallback) => run.EffectiveFontSizeHalfPoints > 0 ? run.EffectiveFontSizeHalfPoints / 2.0 : fallback;
-        double basePoints = Points(baseRun, 10), baseLine = WordParagraphFormatting.SingleLineHeightEmOf(baseRun.EffectiveFontName) * basePoints;
-        double smallest = double.MaxValue, largest = 0;
+        double basePoints = Points(baseRun, 10);
+        bool isUniform = true;
         var trailing = new List<XElement>();
         bool hasText = false;
         // the paragraph and those its deleted marks joined to it, as RenderInlineChildren reaches their runs
@@ -741,14 +741,12 @@ public sealed class DocxBlockHtmlRenderer
             trailing.Clear();
             if (runFormatting.IsSuperscript || runFormatting.IsSubscript) continue;
             hasText = true;
-            double line = WordParagraphFormatting.SingleLineHeightEmOf(runFormatting.EffectiveFontName) * Points(runFormatting, basePoints);
-            smallest = Math.Min(smallest, line);
-            largest = Math.Max(largest, line);
+            isUniform &= Math.Abs(Points(runFormatting, basePoints) - basePoints) < 0.01
+                         && string.Equals(runFormatting.EffectiveFontName, baseRun.EffectiveFontName, StringComparison.OrdinalIgnoreCase);
         }
         if (!hasText) return default;
         HashSet<XElement>? spaces = trailing.Count > 0 ? new HashSet<XElement>(trailing) : null;
-        bool isUniform = largest - smallest < 0.01 && Math.Abs(largest - baseLine) < 0.01;
-        return isUniform ? new RunLinePlan(0, 0, spaces) : new RunLinePlan(formatting.AutoLineMultiple, smallest / basePoints, spaces);
+        return isUniform ? new RunLinePlan(0, 0, spaces) : new RunLinePlan(formatting.AutoLineMultiple, 0, spaces);
     }
 
     /// <summary>A run drawn in its paragraph's lines: not in a text box (its own paragraphs), deleted text, a ruby guide (above

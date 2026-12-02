@@ -951,6 +951,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         if (output.Text is null && output.Html is null) return;
         bool wrap = link is not null && _flow.OpenLink is null;
         if (wrap) _flow.Inline.Append(link);
+        int outputStart = _flow.Inline.Length;
+        WordRunFormatting outputRun = RunFormatting(_parser.Current, output.Text is { } shown && IsComplexScript(shown));
         if (output.Html is { } markup)
         {
             // note marks from the field's code (RtfParser.IsNoteInFieldInstruction) where its placeholders landed; unshown ones dropped
@@ -968,6 +970,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             string encoded = WordHtmlText.Encode(output.Text!);
             if (css.Length == 0) _flow.Inline.Append(encoded); else _flow.Inline.Append("<span style=\"").Append(css).Append("\">").Append(encoded).Append("</span>");
         }
+        // the output is a run of the paragraph's lines (WordParagraphLineBoxes): wrapped with its own line when the lines differ
+        if (!outputRun.IsHidden) _flow.LineBoxes.Note(outputRun, -1, outputStart, _flow.Inline.Length, false);
         if (wrap) _flow.Inline.Append("</a>");
         _flow.HasInline = true;
     }

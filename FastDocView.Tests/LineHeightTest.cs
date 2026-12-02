@@ -36,23 +36,23 @@ internal static class LineHeightTest
             // Word's PDF, page 13: block 98 (10 pt David runs and one bare 13 pt Calibri dot in a 13 pt Calibri paragraph) has 11.3 pt
             // lines and only the dot's line taller; block 97 ends in a 16 pt space and its last line stays 14.8 pt
             string mixed = document.RenderBlocks(98, 1)[0].Html, trailing = document.RenderBlocks(97, 1)[0].Html;
-            TestReport.Check(mixed.StartsWith("<p ") && mixed.Substring(0, mixed.IndexOf('>')).Contains("line-height:0.87;")
+            TestReport.Check(mixed.StartsWith("<p ") && mixed.Substring(0, mixed.IndexOf('>')).Contains("line-height:0;")
                              && mixed.Contains("<span style=\"line-height:1.131;font-size:10pt;font-family:'David';\">")
                              && mixed.Contains("<span style=\"line-height:1.404;\">&#183;</span>"),
-                ".doc: runs of other faces and sizes: each run its own line (10 pt David 1.131, the bare Calibri dot 1.404), the paragraph's strut the smallest (0.87 x 13 pt = 11.3 pt)");
+                ".doc: runs of other faces and sizes: each run its own line (10 pt David 1.131, the bare Calibri dot 1.404), no strut (line-height 0: a strut of another face sticks out)");
             TestReport.Check(trailing.Contains("<span style=\"line-height:0;font-size:16pt;font-family:'David';\"> </span></p>"),
                 ".doc: a paragraph's trailing 16 pt space adds no line (line-height 0)");
         }
         // a list label is part of its first line like a run: Bug51834.doc block 44, a 12 pt Times New Roman paragraph whose label and
-        // text are 10 pt Tahoma - the label's own line, the paragraph's strut 1.15 x 10 / 12
+        // text are 10 pt Tahoma - the label's own line, no strut
         string labelled = Path.Combine(data, "apache-poi", "Bug51834.doc");
         if (!File.Exists(labelled)) TestReport.Check(false, "test-data/apache-poi/Bug51834.doc present");
         else
         {
             using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(labelled, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
             string html = document.RenderBlocks(44, 1)[0].Html;
-            TestReport.Check(html.Contains("line-height:0.958;") && html.Contains("<span class=\"list-marker\" style=\"line-height:1.15;font-weight:bold;font-size:10pt;font-family:'Tahoma';"),
-                ".doc: a list label in a paragraph of other sizes gets its own line (1.15 at 10 pt Tahoma), the paragraph's strut 0.958");
+            TestReport.Check(html.Substring(0, html.IndexOf('>')).Contains("line-height:0;") && html.Contains("<span class=\"list-marker\" style=\"line-height:1.15;font-weight:bold;font-size:10pt;font-family:'Tahoma';"),
+                ".doc: a list label in a paragraph of other sizes gets its own line (1.15 at 10 pt Tahoma), no strut");
         }
         string honYosefDocx = Path.Combine(data, "paged-real", "hon-yosef-libreoffice.docx");
         if (!File.Exists(honYosefDocx)) TestReport.Check(false, "test-data/paged-real/hon-yosef-libreoffice.docx present");
@@ -61,10 +61,10 @@ internal static class LineHeightTest
             // LibreOffice's .docx of hon-yosef.doc: the same paragraph (block 97; its spaces are Calibri runs, which set no line)
             using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(honYosefDocx, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
             string mixed = document.RenderBlocks(97, 1)[0].Html;
-            TestReport.Check(mixed.Substring(0, mixed.IndexOf('>')).Contains("line-height:0.87;")
+            TestReport.Check(mixed.Substring(0, mixed.IndexOf('>')).Contains("line-height:0;")
                              && mixed.Contains("<span style=\"line-height:1.131;font-size:10pt;font-family:'David';\">")
                              && mixed.Contains("<span style=\"font-size:10pt;\"> </span>"),
-                ".docx: runs of other faces and sizes: each run its own line, the paragraph's strut the smallest, white-space runs none");
+                ".docx: runs of other faces and sizes: each run its own line, no strut, white-space runs none");
         }
     }
 }

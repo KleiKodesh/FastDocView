@@ -5337,10 +5337,22 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   LibreOffice's .docx of hon-yosef (block 97). RTF: runs are noted where they sit in the paragraph's inline buffer and
   measured against the document run their spans are written against (the \listtext label's place is shifted by what was
   inserted before it). Writer does the same per line (SwLineLayout::CalcLine, porlay.cxx:256-420: the line is its tallest
-  portion; blank / space portions count only on a line of nothing else). A .doc list label is noted like a run (its
+  portion; blank / space portions count only on a line of nothing else).
+- No strut (2026-12-02): word-page-compare page 3 of hon-yosef.doc showed our 13 pt David body lines 20.5-21 px apart (15.4-
+  15.75 pt; Word 14.7) although every run had line-height 1.131 (14.7 pt). The browser stands the paragraph's strut (13 pt
+  Calibri, the paragraph run's font) and the runs' boxes on one baseline, and fonts share a line out between ascent and
+  descent differently: Calibri's win metrics 0.952 / 0.269 em, David's 0.735 / 0.249 (word-pdf.yml fontMetrics; Chromium
+  on Windows reads them through DirectWrite), so at 14.7 pt each the Calibri box reaches 11.8 pt above the baseline and the
+  David one 4.19 pt below: 15.98 pt. So a paragraph whose runs are not all in its own face and size gets line-height 0 (a
+  zero strut is a point inside every text box) and every shown run its own value; a paragraph all in its own face and size
+  keeps one value (its strut is the same box). Field output (.doc field HTML, RTF field markup) is noted as a run, and a
+  .docx run with anything but white-space w:t (a field's output, a tab, a symbol, a break) gets its line-height too.
+  The stylesheet gives text boxes, shapes, math and ruby text inside such a paragraph line-height 1.15, and a bare <br>
+  (RTF \line) line-height normal, so none collapses; a .doc drop cap's runs are not noted. Not yet (alone on a line they
+  would collapse; seen nowhere so far): .docx w:fldSimple output and RTF [image] / [object] placeholders.
+  A .doc list label is noted like a run (its
   list-marker span gets its face's line-height; Bug51834.doc block 44). Not yet: ODT (its run spans are written apart from
-  their script pieces); a .docx / RTF list label, a drop cap or a field result in a mixed paragraph is not noted (it takes
-  the paragraph's small strut value).
+  their script pieces); a .docx / RTF list label is not noted (it shares its line with text, so takes the text's line).
 - Harness --line-height (also in --fidelity). --fidelity: the same 262 failures as before the change, none new.
 - RTF (index format 32): Word writes a bottom-aligned section as \vertal and a centred one as \vertalc (word-pdf.yml saveAs
   rtf of vertical-alignment-v2.docx); Word's PDF of an RTF with \vertalb draws that section at the top, so \vertalb is not
