@@ -43,6 +43,17 @@ internal static class LineHeightTest
             TestReport.Check(trailing.Contains("<span style=\"line-height:0;font-size:16pt;font-family:'David';\"> </span></p>"),
                 ".doc: a paragraph's trailing 16 pt space adds no line (line-height 0)");
         }
+        // a list label is part of its first line like a run: Bug51834.doc block 44, a 12 pt Times New Roman paragraph whose label and
+        // text are 10 pt Tahoma - the label's own line, the paragraph's strut 1.15 x 10 / 12
+        string labelled = Path.Combine(data, "apache-poi", "Bug51834.doc");
+        if (!File.Exists(labelled)) TestReport.Check(false, "test-data/apache-poi/Bug51834.doc present");
+        else
+        {
+            using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(labelled, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+            string html = document.RenderBlocks(44, 1)[0].Html;
+            TestReport.Check(html.Contains("line-height:0.958;") && html.Contains("<span class=\"list-marker\" style=\"line-height:1.15;font-weight:bold;font-size:10pt;font-family:'Tahoma';"),
+                ".doc: a list label in a paragraph of other sizes gets its own line (1.15 at 10 pt Tahoma), the paragraph's strut 0.958");
+        }
         string honYosefDocx = Path.Combine(data, "paged-real", "hon-yosef-libreoffice.docx");
         if (!File.Exists(honYosefDocx)) TestReport.Check(false, "test-data/paged-real/hon-yosef-libreoffice.docx present");
         else

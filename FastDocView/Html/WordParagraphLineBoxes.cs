@@ -45,6 +45,24 @@ internal sealed class WordParagraphLineBoxes
     }
 
     /// <summary>
+    /// A list label written by <see cref="WordListLabelHtml.Append"/> from <paramref name="labelStart"/>: Word's first line holds
+    /// it like a run, so its outer span gets the label face's line-height (a picture bullet sets its line by its height).
+    /// </summary>
+    public void NoteListLabel(StringBuilder html, int labelStart, WordRunFormatting label)
+    {
+        const string Open = "<span class=\"list-marker\"";
+        if (html.Length < labelStart + Open.Length || html.ToString(labelStart, Open.Length) != Open) return;
+        if (html.ToString(labelStart, Math.Min(html.Length - labelStart, 512)).Contains("<img")) return;
+        int at = labelStart + Open.Length;
+        bool hasStyle = html.Length >= at + 8 && html.ToString(at, 8) == " style=\"";
+        // a super / subscript label (line-height 0 of its own) adds no line, as such a run
+        if (hasStyle && html.ToString(at + 8, Math.Max(0, html.ToString(at + 8, html.Length - at - 8).IndexOf('"'))).Contains("line-height")) return;
+        double faceEm = WordParagraphFormatting.SingleLineHeightEmOf(label.EffectiveFontName);
+        // End -2: no style attribute yet, one is written at At
+        _runs.Add(hasStyle ? (at + 8, -1, faceEm, PointsOf(label)) : (at, -2, faceEm, PointsOf(label)));
+    }
+
+    /// <summary>
     /// A run of only white space written as a span (its style content at <paramref name="styleAt"/>). At the paragraph's end it
     /// adds no line: Word's PDF of hon-yosef.doc page 13, a paragraph of 13 pt David ending in a 16 pt space, keeps its last line
     /// 14.8 pt like the others.
@@ -99,7 +117,8 @@ internal sealed class WordParagraphLineBoxes
         {
             (int at, int end, double faceEm, _) = _runs[i];
             string lineHeight = "line-height:" + (multiple * faceEm).ToString("0.###", CultureInfo.InvariantCulture) + ";";
-            if (end < 0) Insert(runs, at, lineHeight);
+            if (end == -2) Insert(runs, at, " style=\"" + lineHeight + "\"");
+            else if (end < 0) Insert(runs, at, lineHeight);
             else { Insert(runs, end, "</span>"); Insert(runs, at, "<span style=\"" + lineHeight + "\">"); }
         }
         return smallest / basePoints;

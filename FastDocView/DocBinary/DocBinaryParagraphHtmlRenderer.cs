@@ -466,7 +466,9 @@ public sealed class DocBinaryParagraphHtmlRenderer
         if (css is { Length: 0 }) css = null;
         WordListLabelSuffix suffix = level?.FollowCharacter switch { 1 => WordListLabelSuffix.Space, 2 => WordListLabelSuffix.Nothing, _ => WordListLabelSuffix.Tab };
         WordListLabelAlignment alignment = level?.Justification switch { 1 => WordListLabelAlignment.Center, 2 => WordListLabelAlignment.End, _ => WordListLabelAlignment.Start };
+        int labelStart = html.Length;
         WordListLabelHtml.Append(html, label, css, suffix, formatting, DefaultTabStopTwips, alignment, legacy: level?.Legacy);
+        _lineBoxes?.NoteListLabel(html, labelStart, labelFormatting);
     }
 
     /// <summary>
@@ -490,7 +492,9 @@ public sealed class DocBinaryParagraphHtmlRenderer
         labelFormatting = WordListLabelScript.WithScript(labelFormatting, WordListLabelScript.UsesComplexScript(label, formatting.IsRightToLeft));
         string? css = ReferenceEquals(labelFormatting, formatting.RunFormatting) ? null : labelFormatting.ToCss(formatting.RunFormatting);
         if (css is { Length: 0 }) css = null;
+        int labelStart = html.Length;
         WordListLabelHtml.Append(html, label, css, WordListLabelSuffix.Tab, formatting, DefaultTabStopTwips, legacy: spacing);
+        _lineBoxes?.NoteListLabel(html, labelStart, labelFormatting);
     }
 
     /// <summary>

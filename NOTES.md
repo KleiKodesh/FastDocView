@@ -5337,9 +5337,10 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   LibreOffice's .docx of hon-yosef (block 97). RTF: runs are noted where they sit in the paragraph's inline buffer and
   measured against the document run their spans are written against (the \listtext label's place is shifted by what was
   inserted before it). Writer does the same per line (SwLineLayout::CalcLine, porlay.cxx:256-420: the line is its tallest
-  portion; blank / space portions count only on a line of nothing else). Not yet: ODT (its run spans are written apart
-  from their script pieces); a list label, drop cap or field result in a mixed paragraph is not noted (it takes the
-  paragraph's small strut value).
+  portion; blank / space portions count only on a line of nothing else). A .doc list label is noted like a run (its
+  list-marker span gets its face's line-height; Bug51834.doc block 44). Not yet: ODT (its run spans are written apart from
+  their script pieces); a .docx / RTF list label, a drop cap or a field result in a mixed paragraph is not noted (it takes
+  the paragraph's small strut value).
 - Harness --line-height (also in --fidelity). --fidelity: the same 262 failures as before the change, none new.
 - RTF (index format 32): Word writes a bottom-aligned section as \vertal and a centred one as \vertalc (word-pdf.yml saveAs
   rtf of vertical-alignment-v2.docx); Word's PDF of an RTF with \vertalb draws that section at the top, so \vertalb is not
