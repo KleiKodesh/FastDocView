@@ -43,6 +43,10 @@ export const blockStart = (block: number): PageStart => ({ block, offset: 0, y0:
  */
 export const PAGED_FLOW_CSS = `
 .paged-block { display: flow-root; }
+/* a block that runs on in its paragraph (data-paged-inline): its text flows on the line of the block before (buildFlow) */
+.paged-block.paged-inline { display: inline; }
+.paged-paragraph { display: flow-root; }
+.paged-cut-hidden { display: none; }
 .paged-block .page-break { display: block; break-before: column; height: 0; margin: 0; border: 0; padding: 0; }
 .paged-block .column-break { display: block; break-before: column; height: 0; margin: 0; border: 0; padding: 0; }
 .paged-block hr.section-break { display: none; }
@@ -81,12 +85,20 @@ export function innerWidth(section: PagedSection, bodyWidth: number, isLastSecti
  * (Word's continuous section: balanced at its end - research-chromium-multicol.md §4). The first block is pulled up by
  * start.y0. The measurer and every displayed page build their flow with this one function, so a page shows exactly what
  * was measured.
+ *
+ * Inline blocks: a block whose root carries `data-paged-inline` runs on in a paragraph - consecutive ones go into one
+ * `.paged-paragraph` (the attribute's value: its classes), each an inline `.paged-block`. A page starting inside such a
+ * paragraph starts it again at its first letter (the block's text before it hidden, still in the DOM: every text offset in
+ * the block stays as in the whole block): a page's first line begins at a line start anyway, and without a first-line indent
+ * the lines after it break as measured.
  */
 export function buildFlow(container: HTMLElement, items: { index: number; html: string }[], sections: PagedSection[], start: PageStart): void {
   const document = container.ownerDocument             // the window the page is drawn in, never the global one
   container.textContent = ''
   let columnsWrapper: HTMLElement | null = null
   let columnsSection = -1
+  /** The paragraph inline blocks are going into now (null after a block that is not inline). */
+  let paragraph: HTMLElement | null = null
   for (const item of items) {
     const sectionIndex = sectionIndexAt(sections, item.index)
     const section = sections[sectionIndex]!
@@ -114,7 +126,14 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     if (isBreakOnly(block)) block.classList.add('paged-break-only')
     const isSectionStart = sectionIndex > 0 && section.firstBlockIndex === item.index && item.index !== start.block
     const breaksPage = isSectionStart && startsNewPage(section)
-    if (item.index === start.block && start.repeatsHeader && start.y0 > 0) repeatHeaderOverCut(block, start.y0)
+    const inlineClasses = root?.getAttribute('data-paged-inline') ?? null
+    const isInline = inlineClasses != null
+    if (isInline) {
+      // no y0: a page inside the paragraph starts it again at the cut
+      block.classList.add('paged-inline')
+      if (item.index === start.block && start.offset > 0 && start.offset < LEAF_OFFSET_BASE) hideTextBefore(block, start.offset)
+    }
+    else if (item.index === start.block && start.repeatsHeader && start.y0 > 0) repeatHeaderOverCut(block, start.y0)
     else if (item.index === start.block && start.repeatsHeader) repeatHeaderRows(block, start)
     else if (item.index === start.block && start.y0 > 0) block.style.marginTop = `${-start.y0}px`
 
@@ -134,14 +153,16 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
         columnsSection = sectionIndex
         container.appendChild(columnsWrapper)
       }
-      columnsWrapper.appendChild(block)
+      paragraph = isInline ? inlineParagraph(columnsWrapper, paragraph, inlineClasses, columnsWrapper.dir === 'rtl') : null
+      ;(paragraph ?? columnsWrapper).appendChild(block)
     } else {
       columnsWrapper = null
       columnsSection = -1
       // a block without its own direction (txt) reads in the document's, as in the continuous view (the page body is ltr)
       if (section.isRightToLeft) block.dir = 'rtl'
       if (breaksPage) block.classList.add('paged-new-page')
-      container.appendChild(block)
+      paragraph = isInline ? inlineParagraph(container, paragraph, inlineClasses, section.isRightToLeft) : null
+      ;(paragraph ?? container).appendChild(block)
     }
   }
 }
@@ -215,4 +236,52 @@ export function isBreakOnly(block: HTMLElement): boolean {
   if ((block.textContent ?? '').trim().length > 0) return false
   if (block.querySelector('img, svg, canvas, object, table, hr:not(.section-break)')) return false
   return [...block.querySelectorAll('.page-break, .column-break')].some(b => !b.closest('td, th'))
+}
+
+
+/** The paragraph an inline block goes into: the open one in `parent`, else a new one with `classes`. */
+function inlineParagraph(parent: HTMLElement, open: HTMLElement | null, classes: string | null, isRightToLeft: boolean): HTMLElement {
+  if (open && open.parentElement === parent && open === parent.lastElementChild) return open
+  const paragraph = parent.ownerDocument.createElement('div')
+  paragraph.className = `paged-paragraph ${classes ?? ''}`.trim()
+  if (isRightToLeft) paragraph.dir = 'rtl'
+  parent.appendChild(paragraph)
+  return paragraph
+}
+
+/**
+ * Hides the block's content before text offset `offset` (a page starting inside its paragraph), in place: whole nodes before it
+ * hidden, the text node holding it split there. Nothing moves, so every text offset and element of the block stays.
+ */
+function hideTextBefore(block: HTMLElement, offset: number): void {
+  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+  let seen = 0
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    const parent = node.parentElement
+    if (parent && (parent.tagName === 'STYLE' || parent.tagName === 'SCRIPT')) continue
+    if (seen + node.data.length >= offset) {
+      if (offset - seen > 0) node.splitText(offset - seen)                   // `node` is now the text before the cut
+      else node = null                                                      // the cut is at this node's start
+      hideNodesBefore(block, node ?? walker.currentNode, node !== null)
+      return
+    }
+    seen += node.data.length
+  }
+}
+
+/** Hides every node of `root` before `point` in document order, and `point` itself when `includePoint`. */
+function hideNodesBefore(root: Node, point: Node, includePoint: boolean): void {
+  const hide = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const span = node.ownerDocument!.createElement('span')
+      span.className = 'paged-cut-hidden'
+      node.parentNode!.insertBefore(span, node)
+      span.appendChild(node)
+    } else if (node instanceof Element) node.classList.add('paged-cut-hidden')
+  }
+  for (const child of [...root.childNodes]) {
+    if (child === point) { if (includePoint) hide(child); return }
+    if (child.contains(point)) { hideNodesBefore(child, point, includePoint); return }
+    hide(child)
+  }
 }

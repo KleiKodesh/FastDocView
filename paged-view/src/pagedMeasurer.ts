@@ -190,6 +190,18 @@ export class PagedMeasurer {
       }
     } else if (total > 0) ranges.push([0, total])
     let best: PageStart | null = null
+    // an inline block (buildFlow): the page starts its paragraph again at the letter - no y0 (text hidden at the block's start
+    // in this flow has no box: the search passes over it)
+    if (block.classList.contains('paged-inline')) {
+      for (const [from, to] of ranges) {
+        let offset = search(from, to)
+        // the search lands just past the previous line's last letter (its points / cantillation, a space): the page starts at
+        // the next base letter, or the hidden text before it would leave stray marks at the page's top
+        const text = texts.map(run => run.node.data).join('')
+        while (offset < to && /[\s\p{M}]/u.test(text[offset]!)) offset++
+        if (offset < to) return { block: index, offset, y0: 0 }
+      }
+    }
     for (const [from, to] of ranges) {
       const offset = search(from, to)
       if (offset >= to) continue

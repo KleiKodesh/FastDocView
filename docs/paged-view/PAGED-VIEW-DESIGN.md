@@ -476,6 +476,16 @@ metrics (GDI integer pixels) for fidelity, which is a separate question (Q15).
 
 ---
 
+### 2.x Inline blocks (a host's paragraph view)
+
+A host can mark a block as running on in a paragraph: its rendered root carries `data-paged-inline="<classes>"`. `buildFlow`
+puts consecutive such blocks, each an inline `.paged-block.paged-inline`, into one `div.paged-paragraph` with those classes.
+A page start inside the paragraph is `{block, offset, y0: 0}` at the first base letter on the page (the measurer skips spaces
+and combining marks); the page's flow hides the block's content before that offset in place (`.paged-cut-hidden`, text
+nodes split, nothing moved - text offsets stay those of the whole block), so the page starts the paragraph again there. This
+matches the measured layout because a page's first line starts at a line start anyway; it requires no first-line indent on
+the paragraph. Used by the app's book view (one block per book line). Word documents never carry the attribute.
+
 ## 3. What the library index must add (all data-only; the flow view ignores it)
 
 Each item comes from the repo inventory: what is missing today, with file:line where relevant.
