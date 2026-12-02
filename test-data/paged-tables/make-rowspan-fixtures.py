@@ -39,3 +39,16 @@ def make_long_row(path):
     d.add_paragraph("After table")
     d.save(path)
 make_long_row('long-row-header-v1.docx')
+
+# a "can't split" row taller than a page: LibreOffice splits it anyway (tabfrm.cxx:1229-1230)
+def make_tall_cant_split(path):
+    d = docx.Document()
+    d.add_paragraph("Before table")
+    t = d.add_table(rows=2, cols=1); t.style = 'Table Grid'
+    t.cell(0,0).text = 'Short row'
+    c = t.cell(1,0); c.text = 'T1'
+    for i in range(2, 101): c.add_paragraph(f"T{i}")
+    for row in t.rows: row._tr.get_or_add_trPr().append(OxmlElement('w:cantSplit'))
+    d.add_paragraph("After table")
+    d.save(path)
+make_tall_cant_split('tall-cant-split-v1.docx')
