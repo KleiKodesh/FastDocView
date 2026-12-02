@@ -14,3 +14,18 @@ for xml in ['<w:r %s><w:fldChar w:fldCharType="begin"/></w:r>', '<w:r %s><w:inst
     q._p.append(parse_xml(xml % W))
 q.add_run(" end.")
 d.save('pageref-split-paragraph-v1.docx')
+
+# PAGEREF to a bookmark in the later part of a paragraph that runs onto the next page (expected: the bookmark's page)
+d = docx.Document()
+for i in range(40): d.add_paragraph(f"Intro line {i+1}")
+p = d.add_paragraph()
+p.add_run("SplitStart " + "long text " * 300)
+p._p.append(parse_xml(f'<w:bookmarkStart {W} w:id="2" w:name="Later"/>'))
+p.add_run("LaterMark " + "more text " * 50)
+p._p.append(parse_xml(f'<w:bookmarkEnd {W} w:id="2"/>'))
+q = d.add_paragraph("Reference: page ")
+for xml in ['<w:r %s><w:fldChar w:fldCharType="begin"/></w:r>', '<w:r %s><w:instrText xml:space="preserve"> PAGEREF Later \\h </w:instrText></w:r>',
+            '<w:r %s><w:fldChar w:fldCharType="separate"/></w:r>', '<w:r %s><w:t>9</w:t></w:r>', '<w:r %s><w:fldChar w:fldCharType="end"/></w:r>']:
+    q._p.append(parse_xml(xml % W))
+q.add_run(" end.")
+d.save('pageref-bookmark-inside-v1.docx')

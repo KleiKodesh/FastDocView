@@ -265,6 +265,9 @@ export class PagedLayout {
     if (pass.pages.length === 0) return
     const first = pass.pages[0]!.start.block
     const measuredEnd = pass.next === null ? pass.end : pass.next.block
+    // pages inside one block (a long table) measure no block's weight: counting them would drive the estimate to 0, and a
+    // pass's block range (wanted = pages x weight per page) could then never grow
+    if (measuredEnd <= first) return
     this.measuredWeight += this.weight(first, measuredEnd)
     this.measuredPages += pass.pages.length
     if (this.measuredPages >= 3) this.weightPerPage = this.measuredWeight / this.measuredPages

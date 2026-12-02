@@ -57,6 +57,7 @@ export const PAGED_FLOW_CSS = `
 .paged-block [data-keep-lines], .paged-keep-lines { break-inside: avoid; }
 .paged-block [data-widow-control="0"] { orphans: 1; widows: 1; }
 .paged-block tr[data-cant-split] { break-inside: avoid; }
+.paged-block tr.paged-row-shown-before { display: none; }
 .paged-cut-rest { display: flow-root; overflow-y: clip; overflow-x: visible; }
 .paged-repeated-header { margin-bottom: 0 !important; }
 .paged-columns { column-fill: balance; }
@@ -156,7 +157,9 @@ function repeatHeaderRows(block: HTMLElement, start: PageStart): void {
   }
   const first = rows.findIndex((row, i) => i >= headers && rowStart.get(row) === start.offset)
   if (first < 0) return
-  for (let i = headers; i < first; i++) rows[i]!.remove()
+  // hidden, not removed: their text stays in the block, so every offset on this page (and the next page's start found from
+  // it) counts the whole block, as page starts and bookmarks do
+  for (let i = headers; i < first; i++) rows[i]!.classList.add('paged-row-shown-before')
 }
 
 /**

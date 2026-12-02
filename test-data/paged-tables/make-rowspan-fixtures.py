@@ -52,3 +52,14 @@ def make_tall_cant_split(path):
     d.add_paragraph("After table")
     d.save(path)
 make_tall_cant_split('tall-cant-split-v1.docx')
+
+# a header row and many short rows over several pages: the header repeats over whole rows on every page
+def make_many_rows(path):
+    d = docx.Document()
+    t = d.add_table(rows=151, cols=2); t.style = 'Table Grid'
+    t.rows[0]._tr.get_or_add_trPr().append(OxmlElement('w:tblHeader'))
+    t.cell(0,0).text = 'HeadA'; t.cell(0,1).text = 'HeadB'
+    for r in range(1, 151): t.cell(r,0).text = f"R{r}"; t.cell(r,1).text = 'x'
+    d.add_paragraph("After table")
+    d.save(path)
+make_many_rows('many-rows-header-v1.docx')

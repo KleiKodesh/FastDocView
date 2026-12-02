@@ -5239,3 +5239,18 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 - RTF: \margmirror → settings mirrorMargins (LibreOffice rtfdispatchflag.cxx:1294-1296), kept in the index (RTF index format
   31). mirror-margins-v1.rtf (LibreOffice's save): 72 / 180 / 72 pt, as LibreOffice's PDF of it; the harness also reopens it
   from the saved index.
+
+## Paged view: long tables with repeated header rows; PAGEREF to a bookmark inside a paragraph (2026-12-02; PAGED_LAYOUT_VERSION 5)
+
+- A page starting at a whole row under repeated header rows removed the rows shown before, so the next page's start was
+  counted in the shortened table's text: many-rows-header-v1.docx (150 rows) restarted at R1 on page 3 and its page starts
+  alternated forever. The rows are now hidden (tr.paged-row-shown-before, display none): offsets count the whole block, and
+  footnote ordinals and the host's search-mark occurrences (nth mark of the block) stay the same on every page.
+- PagedLayout.calibrate skips passes that end inside the block they start in: pages inside one long table weigh nothing,
+  so weightPerPage fell to 0 and measurePass's block range (pages x weight per page) never grew - an endless loop on the
+  table's last page.
+- many-rows-header-v1: 4 pages, the header on each, every row once (pages start at R1 / R48 / R95 / R142; LibreOffice
+  R1 / R49 / R97 / R145 - row heights differ by the fonts here).
+- PAGEREF: numberAtBookmark finds the bookmark's span.bookmark marker in the block (every reader writes one), counts the
+  text before it as the measurer counts page starts and takes the page holding that offset.
+  pageref-bookmark-inside-v1.docx: 3, as LibreOffice (before: 2, the paragraph's first page).

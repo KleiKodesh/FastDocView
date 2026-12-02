@@ -59,7 +59,7 @@ export interface PagedViewOptions {
 }
 
 /** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
-export const PAGED_LAYOUT_VERSION = 4   // 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row
+export const PAGED_LAYOUT_VERSION = 5   // 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets)
 
 /** A view's pages and its reading position, to open the same document again exactly where the reader was. */
 export interface PagedViewSnapshot {
@@ -941,6 +941,38 @@ export class PagedView {
     return { number: entry.number, isExact: entry.isExact, section: entry.section }
   }
 
+  /**
+   * The printed page number of the page holding bookmark `name` in block `block`: the bookmark's place in the block's text
+   * (its span.bookmark marker, as every reader writes it) when the block is at hand, so a bookmark in a paragraph's later
+   * part on the next page gives that page (Word's PAGEREF: the page of the bookmark); else the page where the block starts.
+   */
+  private numberAtBookmark(block: number, name: string): { number: number; isExact: boolean; section: number } {
+    const html = this.cache.peek(block)?.html
+    if (!html) return this.numberAtBlock(block)
+    const holder = this.document.createElement('div')
+    holder.innerHTML = html
+    // ids are "bookmark-" + the name percent-escaped by .NET (Uri.EscapeDataString), compared decoded
+    const decoded = (id: string) => { try { return decodeURIComponent(id.slice('bookmark-'.length)) } catch { return null } }
+    const marker = [...holder.querySelectorAll<HTMLElement>('span.bookmark[id^="bookmark-"]')].find(span => decoded(span.id) === name)
+    if (!marker) return this.numberAtBlock(block)
+    // the marker's offset: the text before it, counted as the measurer counts a page's start offset
+    const before = textNodes(holder).filter(run => run.node.compareDocumentPosition(marker) & Node.DOCUMENT_POSITION_FOLLOWING)
+    const offset = before.length === 0 ? 0 : before[before.length - 1]!.end
+    if (offset === 0) return this.numberAtBlock(block)
+    this.rebuildStrip()
+    let low = 0, high = this.strip.length - 1, found = -1
+    while (low <= high) {
+      const middle = (low + high) >> 1
+      const start = this.strip[middle]!.start
+      const isBefore = start.block < block || (start.block === block && start.offset <= offset && start.offset < LEAF_OFFSET_BASE)
+      if (isBefore) { found = middle; low = middle + 1 } else high = middle - 1
+    }
+    const entry = this.strip[found]
+    // the bookmark is inside a gap (not measured) or before any page: the block's page, estimated as before
+    if (!entry || entry.gap || entry.start.block !== block) return this.numberAtBlock(block)
+    return { number: entry.number, isExact: entry.isExact, section: entry.section }
+  }
+
   /** Pages of section `section` (estimated where it is not measured). */
   private sectionPages(section: number): number {
     let pages = 0
@@ -1317,7 +1349,7 @@ export class PagedView {
         const bookmark = field.dataset.bookmark
         void this.bookmarkBlock(bookmark).then(block => {
           if (block === null) return
-          const target = this.numberAtBlock(block)
+          const target = this.numberAtBookmark(block, bookmark)
           if (field.dataset.relative !== undefined) field.textContent = target.number < entry.number ? 'above' : 'below'
           else field.textContent = formatPageNumber(target.number, field.dataset.format ?? sections[target.section]!.pageNumberFormat ?? null)
           field.classList.add('paged-field')
