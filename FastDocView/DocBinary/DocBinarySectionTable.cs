@@ -193,6 +193,16 @@ internal static class DocBinarySectionTable
         return DocBinaryStructureReader.TryRead(tableStream, (dop.offset + 0x52, 2)) is { } word && (word[1] & 0x80) != 0;
     }
 
+    /// <summary>
+    /// Dop fMirrorMargins: left and right margins swap on even pages - bit 0x20 of the Dop's byte 6, the same in every version
+    /// (LibreOffice ww8scan.cxx:7673 WW8Dop; ww8par.cxx:4313-4316 makes the page style mirrored from it).
+    /// </summary>
+    public static bool IsMirrorMargins(Stream tableStream, (uint offset, uint length) dop)
+    {
+        if (dop.length < 7 || dop.offset + 7L > tableStream.Length) return false;
+        return DocBinaryStructureReader.TryRead(tableStream, (dop.offset + 6, 1)) is { } bits && (bits[0] & 0x20) != 0;
+    }
+
     /// <summary>The section's text width and where its column starts (left margin + a left gutter - <see cref="WordDocumentPageSetup.GutterPlacement"/>).</summary>
     internal static (int width, int columnLeft, int top, int bottom) PageSetupOf(Stream wordDocument, uint fcSepx, bool isGutterAtTop, DocBinaryWord6Sprms? word6Sprms)
     {

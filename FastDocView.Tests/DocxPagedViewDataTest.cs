@@ -31,10 +31,22 @@ public static class DocxPagedViewDataTest
     // LibreOffice's PDF: text at 72 pt on pages 1 and 3, 180 pt on page 2)
     private static void MirrorMargins()
     {
-        string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-sides", "mirror-margins-v1.docx"));
-        if (!File.Exists(path)) { TestReport.Check(false, "test-data/paged-sides/mirror-margins-v1.docx present"); return; }
-        using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
-        TestReport.Check((document as IWordDocumentWithPageSides)?.HasMirrorMargins == true, ".docx: settings w:mirrorMargins read (even pages swap the left and right margins)");
+        // the .doc copy is LibreOffice's save of the .docx (Dop fMirrorMargins)
+        foreach ((string extension, string setting) in new[] { (".docx", "settings w:mirrorMargins"), (".doc", "Dop fMirrorMargins") })
+        {
+            string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-sides", "mirror-margins-v1" + extension));
+            if (!File.Exists(path)) { TestReport.Check(false, $"test-data/paged-sides/mirror-margins-v1{extension} present"); continue; }
+            using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+            TestReport.Check((document as IWordDocumentWithPageSides)?.HasMirrorMargins == true, $"{extension}: {setting} read (even pages swap the left and right margins)");
+        }
+        // documents without the setting: off
+        foreach (string name in new[] { Path.Combine("paged-breaks", "blank-header-v1.docx"), Path.Combine("paged-sides", "plain-margins-v1.doc") })
+        {
+            string plain = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", name));
+            if (!File.Exists(plain)) { TestReport.Check(false, $"test-data/{name} present"); continue; }
+            using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(plain, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+            TestReport.Check((document as IWordDocumentWithPageSides)?.HasMirrorMargins == false, $"{Path.GetExtension(name)} without the setting: margins not mirrored");
+        }
     }
 
     private static string P(string text, string paragraphProperties = "", string runContent = "")
