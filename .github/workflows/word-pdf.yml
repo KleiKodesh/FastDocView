@@ -1,0 +1,78 @@
+# Word's own PDF of chosen documents (the reference where LibreOffice differs from Word or lacks a feature).
+# Word from the Office Deployment Tool, not activated (word-automation-probe.yml showed COM works so); the PDFs are the
+# artifact "word-pdf", compared with the paged view by their text positions (pdftotext -bbox).
+name: Word PDF of documents
+
+on:
+  workflow_dispatch:
+    inputs:
+      files:
+        description: Space-separated document paths in the repository
+        required: true
+      hebrewFonts:
+        description: Install the Windows Hebrew fonts first (slow, about 20 minutes)
+        type: boolean
+        default: false
+
+jobs:
+  pdf:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Windows Hebrew fonts
+        if: ${{ inputs.hebrewFonts }}
+        shell: pwsh
+        run: Add-WindowsCapability -Online -Name 'Language.Fonts.Hebr~~~und-HEBR~0.0.1.0' -ErrorAction Continue
+
+      - name: Install Word with the Office Deployment Tool (no activation)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force odt | Out-Null
+          Invoke-WebRequest https://officecdn.microsoft.com/pr/wsus/setup.exe -OutFile odt\setup.exe
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="PerpetualVL2024">
+              <Product ID="ProPlus2024Volume">
+                <Language ID="en-us" />
+                <ExcludeApp ID="Access" /><ExcludeApp ID="Excel" /><ExcludeApp ID="Lync" />
+                <ExcludeApp ID="OneDrive" /><ExcludeApp ID="OneNote" /><ExcludeApp ID="Outlook" />
+                <ExcludeApp ID="PowerPoint" /><ExcludeApp ID="Publisher" />
+              </Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Property Name="AUTOACTIVATE" Value="0" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content odt\config.xml
+          $p = Start-Process odt\setup.exe -ArgumentList '/configure', 'odt\config.xml' -Wait -PassThru
+          "ODT exit code: $($p.ExitCode)"
+
+      - name: Word - each document to PDF, with its page count
+        shell: pwsh
+        env:
+          FILES: ${{ inputs.files }}
+        run: |
+          $out = Join-Path $PWD 'word-pdf'; New-Item -ItemType Directory -Force $out | Out-Null
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            foreach ($relative in ($env:FILES -split '\s+' | Where-Object { $_ })) {
+              $file = (Resolve-Path $relative).Path
+              $doc = $word.Documents.Open($file, $false, $true)
+              try {
+                $doc.Repaginate()
+                $name = [IO.Path]::GetFileName($file) + '.pdf'
+                $doc.ExportAsFixedFormat((Join-Path $out $name), 17)
+                "{0}: {1} pages" -f $relative, $doc.ComputeStatistics(2)
+              } finally { $doc.Close(0) }
+            }
+          } finally { $word.Quit(0) }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: word-pdf
+          path: word-pdf
+          if-no-files-found: ignore
