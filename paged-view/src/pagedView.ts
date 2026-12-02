@@ -1475,13 +1475,25 @@ export class PagedView {
   }
 
   /**
+   * A block with nothing of its own in the text: no text, and no picture or table in the flow - an empty paragraph holding the
+   * section's settings (hr.section-break; Word aligns the page without it) or only objects placed on the page (drawn there,
+   * placeOnPage).
+   */
+  private static holdsNothingShown(block: HTMLElement): boolean {
+    if ((block.textContent ?? '').trim() !== '') return false
+    const inFlow = [...block.querySelectorAll('img, svg, canvas, object, table')].some(element => !element.closest('[style*="--page-top:"]'))
+    return !inFlow && (block.querySelector('hr.section-break') !== null || block.querySelector('[style*="--page-top:"]') !== null)
+  }
+
+  /**
    * A section aligned to the centre or the bottom of the page (w:vAlign, ECMA-376 17.6.23): the page's text moves down by the
    * room left under it (half of it to centre), as Word prints it (test-data/paged-sides/vertical-alignment-v2.docx, Word's PDF).
-   * The text's height is what the page's first column holds; a full page keeps its place. Justified is drawn at the top.
+   * The text's height is what the page's first column holds; a full page keeps its place. Justified shares the room out between
+   * the page's paragraphs.
    */
   private alignVertically(body: HTMLElement, geometry: PageGeometry, bodyHeight: number, section: PagedSection, isRetry = false): void {
     const alignment = section.verticalAlignment
-    if (alignment !== 'Center' && alignment !== 'Bottom') return
+    if (alignment !== 'Center' && alignment !== 'Bottom' && alignment !== 'Justified') return
     // a page is filled before it is put in the strip: measured on the next frame, once it is there (a thumbnail drawn off the
     // document stays at the top)
     if (!body.isConnected) {
@@ -1498,9 +1510,7 @@ export class PagedView {
     // (vertical-alignment-v2.docx, Word's PDF: "Bottom text" ends at the bottom margin with the section's mark paragraph after it)
     const rects: DOMRect[] = []
     for (const block of body.querySelectorAll<HTMLElement>('.paged-block')) {
-      const isSectionMark = (block.textContent ?? '').trim() === '' && block.querySelector('hr.section-break') !== null
-        && block.querySelector('img, svg, canvas, object, table') === null
-      if (isSectionMark) continue
+      if (PagedView.holdsNothingShown(block)) continue
       range.selectNodeContents(block)
       rects.push(...range.getClientRects(), ...[...block.querySelectorAll('img, svg, table, hr:not(.section-break)')].map(e => e.getBoundingClientRect()))
       // the paragraph's space after counts too (Word's PDF: the last line ends that far above the bottom margin)
@@ -1516,6 +1526,22 @@ export class PagedView {
     }
     const room = bodyHeight - Math.min(bottom, bodyHeight)
     if (room <= 0.5) return
+    if (alignment === 'Justified') {
+      // the room is shared out between the page's paragraphs: the first stays at the top, the last ends at the bottom margin,
+      // the lines inside a paragraph keep their spacing (Word's PDF of vertical-justified-v1.docx: four paragraphs at 72.1 /
+      // 279.8 / 487.6 / 695.3 pt, equal gaps; one paragraph stays at the top). Moved, not laid out again.
+      // a page with text columns: not spread (no Word fact for it yet)
+      if ([...body.querySelectorAll<HTMLElement>(':scope > .paged-columns')].some(columns => { const rect = columns.getBoundingClientRect(); return rect.height > 0 && rect.left < bodyRect.left + geometry.bodyWidth * scale && rect.right > bodyRect.left })) return
+      const shown = [...body.querySelectorAll<HTMLElement>(':scope > .paged-block')].filter(block => {
+        if (PagedView.holdsNothingShown(block)) return false
+        const rect = block.getBoundingClientRect()
+        return rect.height > 0 && rect.left < bodyRect.left + geometry.bodyWidth * scale && rect.right > bodyRect.left && rect.bottom > bodyRect.top
+      })
+      if (shown.length < 2) return
+      const gap = room / (shown.length - 1)
+      shown.forEach((block, i) => { if (i > 0) Object.assign(block.style, { position: 'relative', top: `${gap * i}px` }) })
+      return
+    }
     body.style.top = `${geometry.bodyTop + (alignment === 'Center' ? room / 2 : room)}px`
   }
 

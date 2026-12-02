@@ -5339,3 +5339,8 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   longer merges a continuous section into the one before (the paged view needs the break; RtfPagedViewDataTest updated).
   The six fixtures now give Word's 4 / 3 / 3 / 4 / 4 / 4 pages and restart-in-merged-section-v1 Word's numbers (page 2
   "3", page 3 "1", page 4 "1,2").
+- Justified (w:vAlign both / sprmSVjc 2 / \vertalj): Word's PDF of vertical-justified-v1.docx puts four paragraphs at 72.1 /
+  279.8 / 487.6 / 695.3 pt - the room shared equally between paragraphs, the last ending at the bottom margin - and leaves a
+  single two-line paragraph at the top (lines are not spread). The paged view moves each later paragraph down by its share
+  (position relative: nothing is laid out again): 72.8 / 280.5 / 488.2 / 695.9. A page with text columns is not spread
+  (no Word fact yet); blocks holding nothing shown (a section-mark paragraph, only page-placed objects) take no share.
