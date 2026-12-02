@@ -222,13 +222,21 @@ internal sealed class MarkupIncrementalIndexBuilder
     // takes it as the bytes go by): a piece end is rarely one in a book whose scanner holds the line it is in (Torat Emet rule tags),
     // so such a book kept its first anchor only and every rescan read it from its start. The piece-end anchor (AfterPlainTextPiece)
     // stays for a piece that ends on a span point.
-    private void WantLineAnchor() => _scanner.WantSpanPoint(_anchors[_anchors.Count - 1].ScanPosition + MarkupRandomAccessIndex.AnchorSpanBytes);
+    private void WantLineAnchor()
+    {
+        long last = _anchors[_anchors.Count - 1].ScanPosition;
+        // a Torat Emet book: 16 KB spans past the first (see ToratEmetAnchorSpanBytes); the first anchor stays a full span in
+        long step = _toratEmet is not null ? MarkupRandomAccessIndex.ToratEmetAnchorSpanBytes : MarkupRandomAccessIndex.AnchorSpanBytes;
+        _scanner.WantSpanPoints(last + (_anchors.Count > 1 ? step : MarkupRandomAccessIndex.AnchorSpanBytes), step);
+    }
 
     private void TakeLineAnchor()
     {
-        if (_scanner.TakeSpanPoint() is not { } point) return;
-        MarkupSpanAnchor last = _anchors[_anchors.Count - 1];
-        if (point.State.Block > last.FirstBlock && point.Position > last.ScanPosition) _anchors.Add(new MarkupSpanAnchor(point.State, point.Position, 0, 0));
+        foreach ((MarkupScanState state, long position) in _scanner.TakeSpanPoints())
+        {
+            MarkupSpanAnchor last = _anchors[_anchors.Count - 1];
+            if (state.Block > last.FirstBlock && position > last.ScanPosition) _anchors.Add(new MarkupSpanAnchor(state, position, 0, 0));
+        }
     }
 
     private MarkupRandomAccessIndex FinishPlainText()

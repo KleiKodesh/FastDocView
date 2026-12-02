@@ -87,8 +87,9 @@ public sealed class MarkupBlockScanner
     private WebArchiveMatch? _rootState;
     private WebArchiveStructure? _lastStructure;
     private bool _isRescan;                              // a span rescan: it never records element ends (the index pass did)
-    private long _spanPointFrom = -1;                    // WantSpanPoint: the first block start at or past it is taken as a span point
-    private (MarkupScanState State, long Position)? _spanPoint;
+    private long _spanPointFrom = -1;                    // WantSpanPoints: the first block start at or past it is taken as a span point,
+    private long _spanPointStep;                         // then the next one at least this far past it
+    private readonly List<(MarkupScanState State, long Position)> _spanPoints = [];
     private bool _isRootEnded;
     private bool _isTopUnmarked = true;                  // the innermost open element may still be without content (MarkContent)
     /// <summary>
@@ -219,24 +220,26 @@ public sealed class MarkupBlockScanner
             // between two units, right where a block starts: the same point a piece cut there would leave
             if (_spanPointFrom >= 0 && at + 1 >= _spanPointFrom && _blockStartOffset == at + 1 && IsAtSpanPoint)
             {
-                _spanPoint = (ExportSpanState(), at + 1);
-                _spanPointFrom = -1;
+                _spanPoints.Add((ExportSpanState(), at + 1));
+                _spanPointFrom = at + 1 + _spanPointStep;
             }
         }
     }
 
     /// <summary>
-    /// Asks for a span point at the first block start at or past <paramref name="position"/> (taken while the bytes are fed, see
-    /// <see cref="TakeSpanPoint"/>). A piece end is rarely a span point when the scanner holds a line (Torat Emet rule tags are worked
-    /// out per line), a block start always is one unless a mark, label or note decision is pending there.
+    /// Asks for span points while the bytes are fed (see <see cref="TakeSpanPoints"/>): at the first block start at or past
+    /// <paramref name="from"/>, then at the first one at least <paramref name="step"/> past each taken. A piece end is rarely a span
+    /// point when the scanner holds a line (Torat Emet rule tags are worked out per line); a block start always is one unless a mark,
+    /// label or note decision is pending there.
     /// </summary>
-    public void WantSpanPoint(long position) { _spanPointFrom = position; _spanPoint = null; }
+    public void WantSpanPoints(long from, long step) { _spanPointFrom = from; _spanPointStep = Math.Max(1, step); _spanPoints.Clear(); }
 
-    /// <summary>The span point taken since <see cref="WantSpanPoint"/> (its state and where its block starts), once; null if none yet.</summary>
-    public (MarkupScanState State, long Position)? TakeSpanPoint()
+    /// <summary>The span points taken since <see cref="WantSpanPoints"/> (each state and where its block starts), in order; once.</summary>
+    public (MarkupScanState State, long Position)[] TakeSpanPoints()
     {
-        (MarkupScanState State, long Position)? taken = _spanPoint;
-        _spanPoint = null;
+        var taken = _spanPoints.ToArray();
+        _spanPoints.Clear();
+        _spanPointFrom = -1;
         return taken;
     }
 

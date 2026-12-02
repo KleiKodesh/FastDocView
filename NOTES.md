@@ -5172,3 +5172,14 @@ backward (resumed from anchors): 0 of 799,308 differ.
 Interleave sources for a search host (`IndexesOnDemand = false`): a complete alignment (loaded from its sidecar) left each
 source's on-demand index unfinished - never saved, so every open rebuilt it and reads deep into a source scanned from its
 start. Open now finishes each source's index once (saved; later opens load it). The reader (on demand) is unchanged.
+
+## Format 28: Torat Emet .txt anchors every 16 KB (2026-12-02)
+
+With anchors fixed (27) a Torat Emet first read in a region still cost 12-36 ms: its rescan runs the display rules on every
+line (~2 MB/s). Past the first span (which stays a full 64 KB: the page header rule in CarryRuleTags holds there only), a
+Torat Emet book now takes an anchor at the first block start past every 16 KB (`ToratEmetAnchorSpanBytes`); the scanner
+takes several span points per fed piece (`WantSpanPoints(from, step)` / `TakeSpanPoints`). HavAll.txt: 40 -> 153 anchors,
+reads 2-10 ms, index 2.7 -> 3.1 KB. Folder search (1,549 Torat Emet files): first text 0.48-0.50 -> 0.32-0.40 s.
+Tried and dropped: 4x denser .doc spans (32K chars: index +18%, reads not faster - a .doc block costs 3-15 ms to render
+even next to the last) and 512 KB .docx checkpoints (index 2.2x, index pass 5 -> 23 s, reads not faster).
+Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open / first read were the process's JIT.
