@@ -1,0 +1,97 @@
+# Word vs the paged view on one document, on a Windows runner with the Hebrew fonts:
+# - Word (Office Deployment Tool, not activated; word-automation-probe.yml showed COM works so) opens the file read-only and
+#   prints its page count and every page's first words, and exports a PDF (artifact)
+# - the paged view (DevServer + demo in Chromium) prints its page count and every page's first words
+# The two lists show the first page where the layouts part.
+name: Word vs paged view (page starts)
+
+on:
+  workflow_dispatch:
+    inputs:
+      file:
+        description: Document path in the repository
+        default: test-data/paged-real/hon-yosef.doc
+
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Windows Hebrew fonts (David, Miriam, ...)
+        shell: pwsh
+        run: |
+          $r = Add-WindowsCapability -Online -Name 'Language.Fonts.Hebr~~~und-HEBR~0.0.1.0' -ErrorAction Continue; "Hebrew fonts -> restart needed: $($r.RestartNeeded)"
+          Get-ChildItem C:\Windows\Fonts -Include david*,miriam*,frank*,narkis*,times*,arial.ttf,calibri*,tahoma* -Recurse -Name
+
+      - name: Install Word with the Office Deployment Tool (no activation)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force odt | Out-Null
+          Invoke-WebRequest https://officecdn.microsoft.com/pr/wsus/setup.exe -OutFile odt\setup.exe
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="PerpetualVL2024">
+              <Product ID="ProPlus2024Volume">
+                <Language ID="en-us" />
+                <ExcludeApp ID="Access" /><ExcludeApp ID="Excel" /><ExcludeApp ID="Lync" />
+                <ExcludeApp ID="OneDrive" /><ExcludeApp ID="OneNote" /><ExcludeApp ID="Outlook" />
+                <ExcludeApp ID="PowerPoint" /><ExcludeApp ID="Publisher" />
+              </Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Property Name="AUTOACTIVATE" Value="0" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content odt\config.xml
+          $p = Start-Process odt\setup.exe -ArgumentList '/configure', 'odt\config.xml' -Wait -PassThru
+          "ODT exit code: $($p.ExitCode)"
+
+      - name: Word - page count and every page's first words
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD 'compare-out'; New-Item -ItemType Directory -Force $out | Out-Null
+          $file = (Resolve-Path '${{ inputs.file }}').Path
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            $doc = $word.Documents.Open($file, $false, $true)
+            $doc.Repaginate()
+            $pages = $doc.ComputeStatistics(2)          # wdStatisticPages
+            "Word pages: $pages" | Tee-Object (Join-Path $out 'word-pages.txt')
+            for ($n = 1; $n -le $pages; $n++) {
+              $start = $doc.GoTo(1, 1, $n).Start         # wdGoToPage, wdGoToAbsolute
+              $end = [Math]::Min($start + 50, $doc.Content.End)
+              $text = ($doc.Range($start, $end).Text -replace '[\r\n\a\f\v\t]+', ' ').Trim()
+              "page ${n}: $text" | Tee-Object (Join-Path $out 'word-pages.txt') -Append
+            }
+            $doc.ExportAsFixedFormat((Join-Path $out 'word.pdf'), 17)
+            $doc.Close(0)
+          } finally { $word.Quit(0) }
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Paged view - page count and every page's first words
+        shell: bash
+        run: |
+          dotnet build FastDocView.DevServer -c Release -nologo -v q
+          cd paged-view
+          npm ci --no-audit --no-fund
+          npm i --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install chromium
+          PAGED_TOTAL=1 PAGED_PAGE_TEXTS=1 node playwright/breaksCheck.mjs "$GITHUB_WORKSPACE/${{ inputs.file }}" 2>&1 | grep -E "^total|^page |rror" | tee ../compare-out/paged-pages.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: word-page-compare
+          path: compare-out
+          if-no-files-found: ignore

@@ -18,7 +18,7 @@ const isUp = () => new Promise(resolve => {
 })
 let devServer = null
 if (!(await isUp())) {
-  devServer = spawn(path.join(repository, 'FastDocView.DevServer/bin/Release/net10.0/FastDocView.DevServer'), [], { cwd: path.join(repository, 'FastDocView.DevServer'), stdio: 'ignore' })
+  devServer = spawn(path.join(repository, 'FastDocView.DevServer/bin/Release/net10.0/FastDocView.DevServer' + (process.platform === 'win32' ? '.exe' : '')), [], { cwd: path.join(repository, 'FastDocView.DevServer'), stdio: 'ignore' })
   for (let i = 0; i < 100 && !(await isUp()); i++) await new Promise(r => setTimeout(r, 200))
 }
 const vite = await createServer({ configFile: path.join(here, '../demo/vite.config.ts'), logLevel: 'error' })
@@ -63,6 +63,41 @@ try {
     let state
     while (Date.now() - began < 600000) { state = await page.evaluate(() => window.__pagedViewTest.state()); if (state?.isComplete) break; await page.evaluate(() => window.__pagedViewTest.scrollBy(4000)); await page.waitForTimeout(250) }
     console.log('total', JSON.stringify({ pages: state?.estimatedTotalPages, isComplete: state?.isComplete, measuredPages: state?.measuredPages, pagesWithNotes: state?.pagesWithNotes, seconds: (Date.now() - began) / 1000 }))
+  }
+  // PAGED_PAGE_TEXTS=1 (with PAGED_TOTAL): every page's first words, one line each, "page n: words", by going to each page
+  if (process.env.PAGED_PAGE_TEXTS) {
+    await page.evaluate(() => window.__pagedViewTest.setZoom(1))
+    const total = (await page.evaluate(() => window.__pagedViewTest.pageInfo())).total
+    for (let n = 1; n <= total; n++) {
+      await page.evaluate(k => window.__pagedViewTest.goToPage(k), n)
+      await page.waitForTimeout(150)
+      const words = await page.evaluate(() => {
+        // the page at the top of the view: its body text in reading order, as drawn on the page
+        const top = [...document.querySelectorAll('.paged-page')].map(p => ({ p, r: p.getBoundingClientRect() }))
+          .filter(x => x.r.bottom > 80).sort((a, b) => a.r.top - b.r.top)[0]
+        if (!top) return ''
+        if (top.p.classList.contains('paged-page-blank')) return '(blank)'
+        const body = top.p.querySelector('.paged-page-body'), clip = body?.getBoundingClientRect()
+        if (!body) return ''
+        // the first line's first character: probed along the line from the reading start (right in right-to-left pages);
+        // a paragraph's text node can run over several pages, so the caret position, not the node, gives the page's start
+        const isRightToLeft = getComputedStyle(body).direction === 'rtl' || body.querySelector('[dir=rtl]') !== null
+        let text = ''
+        for (let dy = 4; dy < 60 && !text; dy += 6) {
+          for (let step = 2; step < top.r.width - 2 && !text; step += 6) {
+            const x = isRightToLeft ? top.r.right - step : top.r.left + step
+            const caret = document.caretRangeFromPoint(x, clip.top + dy)
+            if (!caret || caret.startContainer.nodeType !== Node.TEXT_NODE || !body.contains(caret.startContainer)) continue
+            const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
+            walker.currentNode = caret.startContainer
+            text = caret.startContainer.data.slice(caret.startOffset)
+            for (let node = walker.nextNode(); node && text.length < 60; node = walker.nextNode()) text += ' ' + node.data
+          }
+        }
+        return text.replace(/\s+/g, ' ').trim().slice(0, 50)
+      })
+      console.log(`page ${n}: ${words}`)
+    }
   }
   // PAGED_GO_TO=<n>: go to page n at full size and print the page shown at the top
   if (process.env.PAGED_GO_TO) {
