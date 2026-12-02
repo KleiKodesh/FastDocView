@@ -5344,3 +5344,17 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   single two-line paragraph at the top (lines are not spread). The paged view moves each later paragraph down by its share
   (position relative: nothing is laid out again): 72.8 / 280.5 / 488.2 / 695.9. A page with text columns is not spread
   (no Word fact yet); blocks holding nothing shown (a section-mark paragraph, only page-placed objects) take no share.
+
+## Paged view: page borders (.docx w:pgBorders) (2026-12-02; .docx index format 31)
+
+- w:pgBorders (ECMA-376 17.6.10) per section: each side's w:val / w:sz (eighths of a point) / w:color / w:space (points) and
+  w:offsetFrom → WordDocumentSection.PageBorders, kept in the .docx index layout table (17 more values; 22 ST_Border
+  styles by number, others as single), page-sections pageBorders. LibreOffice: PropertyMap.cxx:649-776 (offset from the
+  page edge or the text, editeng::BorderDistanceFromWord).
+- Word's PDF of test-data/paged-borders/page-borders-v1.docx (word-pdf.yml): from the page edge the line's outer edge is
+  w:space from the edge (single 1.5 pt red at 24 pt); from the text its inner edge is w:space outside the margins (double
+  sz 3 pt: two 3 pt lines with a 3 pt gap, 77-86 pt for a 90 pt margin and space 4). The paged view draws a box behind the
+  text with CSS borders (double at three times the width; dotted / dashed; other styles solid): page 1 at 24 pt, page 2
+  outer edges 77 / 59 pt and 9 pt double, as Word.
+- w:display (all / first page / not first) is kept and honoured. Not yet: .doc (sprmSBrcTop80 ...), RTF (\pgbrdr*), ODT page borders; w:zOrder,
+  art borders; the margins used are the section's (a header-moved body is not used).

@@ -38,6 +38,16 @@ export interface PagedSection {
   /** Where the text sits between the margins (.docx w:vAlign): 'Top' (absent), 'Center', 'Bottom', 'Justified' (drawn at the top). */
   verticalAlignment?: string
   /**
+   * The page border (.docx w:pgBorders): each side's line style (ST_Border), width in eighths of a point, colour (RRGGBB, null =
+   * auto) and distance in points, from the page edge or from the text; null / absent = none.
+   */
+  pageBorders?: {
+    top?: PagedBorderSide | null; left?: PagedBorderSide | null; bottom?: PagedBorderSide | null; right?: PagedBorderSide | null
+    isFromPageEdge: boolean
+    /** w:display: 'AllPages' (absent), 'FirstPage', 'NotFirstPage' - which of the section's pages show it. */
+    display?: string
+  } | null
+  /**
    * Footnotes numbered again on every page (w:numRestart="eachPage", .doc sprmSRncFtn 2): their number format and first
    * number; absent or null = the numbers the library drew (continuous or per section).
    */
@@ -109,3 +119,6 @@ export interface PagedDocumentSource {
   /** The block a bookmark marks (PAGEREF); null when not found. */
   findBookmark?(name: string): Promise<number | null>
 }
+
+/** One side of a page border (PagedSection.pageBorders). */
+export interface PagedBorderSide { style: string; widthEighths: number; color?: string | null; spacePoints: number }

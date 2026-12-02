@@ -18,7 +18,7 @@ internal sealed class DocxBodyBlockScanner
     private enum State { Text, TagOpen, TagName, TagBody, TagQuote, Comment, ProcessingInstruction, CData, DocumentType }
 
     private enum KnownTag : byte { Other, Body, Paragraph, Table, ContentControl, Text, ParagraphProperties, ParagraphStyle, NumberingId, NumberingLevel, FootnoteReference, EndnoteReference, FieldCharacter, FieldInstruction, SimpleField, DeletedContent, SectionProperties, PageSize, PageMargins, RightToLeftGutter, BookmarkStart, FootnoteProperties, EndnoteProperties, NoteNumberFormat, NoteNumberStart, NoteNumberRestart,
-                                  SectionColumns, SectionColumn, SectionType, SectionRightToLeft, SectionTitlePage, SectionVerticalAlignment, PageNumberType, LastRenderedPageBreak, TextBoxContent,
+                                  SectionColumns, SectionColumn, SectionType, SectionRightToLeft, SectionTitlePage, SectionVerticalAlignment, PageBorders, PageBorderSide, PageNumberType, LastRenderedPageBreak, TextBoxContent,
                                   HeaderReference, FooterReference, AlternativeChoice, AlternativeFallback }
 
     private const int MaxRootTagBytes = 1 << 16;
@@ -91,6 +91,9 @@ internal sealed class DocxBodyBlockScanner
     private int? _sectionPageHeight, _sectionHeaderDistance, _sectionFooterDistance, _sectionPageNumberStart;
     private bool _sectionIsLandscape, _sectionIsRightToLeft, _sectionHasTitlePage;
     private WordDocumentVerticalAlignment _sectionVerticalAlignment;   // w:vAlign (ST_VerticalJc; absent = top)
+    private readonly WordDocumentPageBorderSide[] _sectionBorders = new WordDocumentPageBorderSide[4];   // w:pgBorders top, left, bottom, right
+    private bool _sectionBordersFromPage;                                // w:pgBorders w:offsetFrom page
+    private WordDocumentPageBorderDisplay _sectionBordersDisplay;        // w:pgBorders w:display
     private int _sectionColumnNumber, _sectionColumnSpacing, _sectionColumnChildren, _sectionColumnChildSpacing;
     private bool _sectionHasColumnSeparator, _sectionHasEqualColumns;
     private WordDocumentSectionStart _sectionStart;
@@ -415,6 +418,8 @@ internal sealed class DocxBodyBlockScanner
             KnownTag.PageSize or KnownTag.PageMargins or KnownTag.RightToLeftGutter or KnownTag.SectionColumns or KnownTag.SectionType or KnownTag.SectionRightToLeft
                 or KnownTag.SectionTitlePage or KnownTag.SectionVerticalAlignment or KnownTag.PageNumberType or KnownTag.HeaderReference or KnownTag.FooterReference => _sectionDepth >= 0 && _depth == _sectionDepth + 1,
             KnownTag.SectionColumn => _sectionDepth >= 0 && _depth == _sectionDepth + 2,
+            KnownTag.PageBorders => _sectionDepth >= 0 && _depth == _sectionDepth + 1,
+            KnownTag.PageBorderSide => _sectionDepth >= 0 && _depth == _sectionDepth + 2,
             KnownTag.FootnoteProperties or KnownTag.EndnoteProperties => _sectionDepth >= 0 && _depth == _sectionDepth + 1,
             KnownTag.NoteNumberFormat or KnownTag.NoteNumberStart or KnownTag.NoteNumberRestart => _sectionDepth >= 0 && _depth == _sectionDepth + 2 && _sectionNoteKind >= 0,
             _ => false,
@@ -474,6 +479,9 @@ internal sealed class DocxBodyBlockScanner
         if (name.SequenceEqual("w:bidi"u8)) return KnownTag.SectionRightToLeft;
         if (name.SequenceEqual("w:titlePg"u8)) return KnownTag.SectionTitlePage;
         if (name.SequenceEqual("w:vAlign"u8)) return KnownTag.SectionVerticalAlignment;
+        if (name.SequenceEqual("w:pgBorders"u8)) return KnownTag.PageBorders;
+        if (name.SequenceEqual("w:top"u8) || name.SequenceEqual("w:left"u8) || name.SequenceEqual("w:bottom"u8) || name.SequenceEqual("w:right"u8)
+            || name.SequenceEqual("w:start"u8) || name.SequenceEqual("w:end"u8)) return KnownTag.PageBorderSide;
         if (name.SequenceEqual("w:pgNumType"u8)) return KnownTag.PageNumberType;
         if (name.SequenceEqual("w:headerReference"u8)) return KnownTag.HeaderReference;
         if (name.SequenceEqual("w:footerReference"u8)) return KnownTag.FooterReference;
@@ -532,6 +540,9 @@ internal sealed class DocxBodyBlockScanner
             _sectionPageHeight = _sectionHeaderDistance = _sectionFooterDistance = _sectionPageNumberStart = null;
             _sectionIsLandscape = _sectionIsRightToLeft = _sectionHasTitlePage = _sectionHasColumnSeparator = _sectionHasEqualColumns = false;
             _sectionVerticalAlignment = WordDocumentVerticalAlignment.Top;
+            Array.Clear(_sectionBorders, 0, 4);
+            _sectionBordersFromPage = false;
+            _sectionBordersDisplay = WordDocumentPageBorderDisplay.AllPages;
             _sectionColumnNumber = 1;
             _sectionColumnSpacing = -1;
             _sectionColumnChildren = _sectionColumnChildSpacing = 0;
@@ -786,6 +797,36 @@ internal sealed class DocxBodyBlockScanner
         if (_tag is KnownTag.HeaderReference or KnownTag.FooterReference)
         {
             OnHeaderFooterReference(_tag == KnownTag.FooterReference, AttributeValue(attributes, "w:type="), AttributeValue(attributes, "r:id="));
+            return;
+        }
+        if (_tag == KnownTag.PageBorders)
+        {
+            _sectionBordersFromPage = AttributeValue(attributes, "w:offsetFrom=") == "page";
+            _sectionBordersDisplay = AttributeValue(attributes, "w:display=") switch
+            {
+                "firstPage" => WordDocumentPageBorderDisplay.FirstPage,
+                "notFirstPage" => WordDocumentPageBorderDisplay.NotFirstPage,
+                _ => WordDocumentPageBorderDisplay.AllPages,
+            };
+            return;
+        }
+        if (_tag == KnownTag.PageBorderSide)
+        {
+            // ECMA-376 17.6.10 pgBorders: w:val (ST_Border), w:sz (eighths of a point), w:color, w:space (points)
+            int side = _tagName.AsSpan(0, _tagNameLength) switch
+            {
+                var n when n.SequenceEqual("w:top"u8) => 0,
+                var n when n.SequenceEqual("w:left"u8) || n.SequenceEqual("w:start"u8) => 1,
+                var n when n.SequenceEqual("w:bottom"u8) => 2,
+                _ => 3,
+            };
+            int.TryParse(AttributeValue(attributes, "w:sz="), NumberStyles.Integer, CultureInfo.InvariantCulture, out int size);
+            int.TryParse(AttributeValue(attributes, "w:space="), NumberStyles.Integer, CultureInfo.InvariantCulture, out int space);
+            string? color = AttributeValue(attributes, "w:color=");
+            // a side with no line is no side; a style the index does not list is kept as single (DocxRandomAccessIndex.BorderStyles)
+            var read = new WordDocumentPageBorderSide(AttributeValue(attributes, "w:val="), Math.Min(Math.Max(size, 0), 96),
+                                                      color is { Length: 6 } && color != "auto" ? color.ToUpperInvariant() : null, Math.Min(Math.Max(space, 0), 31));
+            _sectionBorders[side] = !read.IsShown ? default : DocxRandomAccessIndex.IsStoredBorderStyle(read.Style!) ? read : read with { Style = "single" };
             return;
         }
         if (_tag == KnownTag.PageMargins)
@@ -1079,6 +1120,7 @@ internal sealed class DocxBodyBlockScanner
             PageHeightTwips: _sectionPageHeight is > 0 and <= 31680 * 2 ? _sectionPageHeight.Value : WordDocumentPageSetup.LetterPageHeightTwips,
             ColumnCount: columns, ColumnSpacingTwips: columns > 1 ? spacing : -1, HasColumnSeparator: columns > 1 && _sectionHasColumnSeparator,
             Start: start, IsRightToLeft: _sectionIsRightToLeft, HasTitlePage: _sectionHasTitlePage, VerticalAlignment: _sectionVerticalAlignment,
+            PageBorders: new WordDocumentPageBorders(_sectionBorders[0], _sectionBorders[1], _sectionBorders[2], _sectionBorders[3], _sectionBordersFromPage, _sectionBordersDisplay),
             IsColumnBalanceOff: columns > 1 && (_isColumnBalanceOff || isLast),
             HeaderDistanceTwips: Distance(_sectionHeaderDistance), FooterDistanceTwips: Distance(_sectionFooterDistance),
             PageNumberStart: _sectionPageNumberStart ?? -1, PageNumberFormat: _sectionPageNumberFormat,

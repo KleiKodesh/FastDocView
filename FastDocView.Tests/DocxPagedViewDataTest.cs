@@ -26,7 +26,26 @@ public static class DocxPagedViewDataTest
         MirrorMargins();
         VerticalAlignment();
         PagePlacedShapes();
+        PageBorders();
         foreach (string path in realPaths.Where(path => File.Exists(path) && path.EndsWith(".docx", StringComparison.OrdinalIgnoreCase))) RealDocument(path);
+    }
+
+    // w:pgBorders per section (test-data/paged-borders/page-borders-v1.docx), also from the saved index (format 31)
+    private static void PageBorders()
+    {
+        string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-borders", "page-borders-v1.docx"));
+        if (!File.Exists(path)) { TestReport.Check(false, "test-data/paged-borders/page-borders-v1.docx present"); return; }
+        var sidecar = new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-borders"), ForcedMode = WordIndexMode.Sidecar };
+        try { Directory.Delete(sidecar.CacheDirectory!, true); } catch (DirectoryNotFoundException) { }
+        for (int pass = 0; pass < 2; pass++)
+        {
+            using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, sidecar);
+            while (!document.IsIndexComplete) document.ScanAhead(1000);
+            string Describe(WordDocumentPageBorders b) => $"{(b.IsFromPageEdge ? "page" : "text")} {b.Top.Style}/{b.Top.WidthEighths}/{b.Top.Color}/{b.Top.SpacePoints} {b.Right.Style}";
+            string got = string.Join(" | ", document.Sections.Select(section => Describe(section.PageBorders)));
+            TestReport.Check(got == "page single/12/FF0000/24 single | text double/24/0000FF/4 double",
+                $".docx ({(pass == 0 ? "first open" : "reopen from the saved index")}): w:pgBorders per section (got [{got}])");
+        }
     }
 
     // wp:anchor wrapNone placed by posOffset from the page edge (test-data/paged-real/hon-yosef-libreoffice.docx's cover:

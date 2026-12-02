@@ -139,7 +139,13 @@ app.MapGet("/api/documents/{id}/page-sections", (string id) => UseDocument(id, d
         new HeaderFooterIdsBody(s.Headers.HeaderDefault, s.Headers.HeaderFirst, s.Headers.HeaderEven, s.Headers.FooterDefault, s.Headers.FooterFirst, s.Headers.FooterEven),
         (document as IWordDocumentWithHeadersFooters)?.HasEvenAndOddHeaders ?? false,
         PageFootnotes(document, s.FirstBlockIndex),
-        (document as IWordDocumentWithPageSides)?.HasMirrorMargins ?? false, s.VerticalAlignment.ToString())).ToList())));
+        (document as IWordDocumentWithPageSides)?.HasMirrorMargins ?? false, s.VerticalAlignment.ToString(), PageBorders(s.PageBorders))).ToList())));
+
+static PageBordersBody? PageBorders(WordDocumentPageBorders b)
+{
+    static PageBorderSideBody? Side(WordDocumentPageBorderSide side) => side.IsShown ? new(side.Style!, side.WidthEighths, side.Color, side.SpacePoints) : null;
+    return b.IsShown ? new(Side(b.Top), Side(b.Left), Side(b.Bottom), Side(b.Right), b.IsFromPageEdge, b.Display.ToString()) : null;
+}
 
 static PageFootnoteNumberingBody? PageFootnotes(IWordWindowedDocument document, int firstBlock)
     => document is IWordDocumentWithNoteNumbering notes && notes.FootnoteRuleAt(firstBlock) is { Restart: WordDocumentNoteRestart.EachPage } rule
@@ -254,7 +260,9 @@ record BookmarkBody(int? BlockIndex);
 record PageSectionBody(int FirstBlockIndex, int TextWidthTwips, int ColumnLeftTwips, int TopMarginTwips, int BottomMarginTwips, int PageWidthTwips, int PageHeightTwips,
                        int ColumnCount, int ColumnSpacingTwips, bool HasColumnSeparator, string Start, bool IsRightToLeft, bool HasTitlePage, bool IsColumnBalanceOff,
                        int HeaderDistanceTwips, int FooterDistanceTwips, int PageNumberStart, string? PageNumberFormat, HeaderFooterIdsBody Headers,
-                       bool HasEvenAndOddHeaders, PageFootnoteNumberingBody? PageFootnotes, bool HasMirrorMargins, string VerticalAlignment);
+                       bool HasEvenAndOddHeaders, PageFootnoteNumberingBody? PageFootnotes, bool HasMirrorMargins, string VerticalAlignment, PageBordersBody? PageBorders);
+record PageBorderSideBody(string Style, int WidthEighths, string? Color, int SpacePoints);
+record PageBordersBody(PageBorderSideBody? Top, PageBorderSideBody? Left, PageBorderSideBody? Bottom, PageBorderSideBody? Right, bool IsFromPageEdge, string Display);
 /// <summary>Footnotes numbered again on every page (the section's w:numRestart="eachPage"): their format and first number.</summary>
 record PageFootnoteNumberingBody(string Format, int Start);
 record HeaderFooterIdsBody(int HeaderDefault, int HeaderFirst, int HeaderEven, int FooterDefault, int FooterFirst, int FooterEven);

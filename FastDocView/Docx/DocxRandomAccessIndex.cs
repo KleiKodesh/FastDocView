@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using SeekableDeflate;
 
@@ -19,7 +20,7 @@ namespace FastDocView.Docx;
 public sealed class DocxRandomAccessIndex
 {
     private const string Magic = "KHWORDIDX";
-    private const int FormatVersion = 30;     // 30: section vertical alignment (w:vAlign) in the layout flags; 29: both 28 (paged view: section page-number format, header / footer stories) and master's mc:Fallback rule; 28: per section its page number format (w:pgNumType w:fmt) and header / footer story ids (linked-to-previous resolved), the story → part table; 27: each section's whole page layout (paper size, columns, break type, direction, title page, header / footer distance, page number start) and the saved page breaks (w:lastRenderedPageBreak); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists ; master 27: fields, note references and bookmarks in an mc:Fallback after an mc:Choice are not followed (the Choice is shown); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists
+    private const int FormatVersion = 31;     // 31: section page borders (w:pgBorders) in the layout table; 30: section vertical alignment (w:vAlign) in the layout flags; 29: both 28 (paged view: section page-number format, header / footer stories) and master's mc:Fallback rule; 28: per section its page number format (w:pgNumType w:fmt) and header / footer story ids (linked-to-previous resolved), the story → part table; 27: each section's whole page layout (paper size, columns, break type, direction, title page, header / footer distance, page number start) and the saved page breaks (w:lastRenderedPageBreak); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists ; master 27: fields, note references and bookmarks in an mc:Fallback after an mc:Choice are not followed (the Choice is shown); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists
     public const int TextLengthGroupSize = 64;
     /// <summary>Output bytes between span anchors: a random block rescans at most this much (~1-2 ms) on top of the inflate from its checkpoint.</summary>
     public const long AnchorSpanBytes = 256 << 10;
@@ -411,7 +412,32 @@ public sealed class DocxRandomAccessIndex
     }
 
     // a section layout as varints: values that may be -1 are stored + 1; the flags in one value
-    private const int LayoutFieldCount = 20;
+    private const int LayoutFieldCount = 37;
+
+    /// <summary>Whether a page border style is stored by name (else it is read back as single).</summary>
+    internal static bool IsStoredBorderStyle(string style) => Array.IndexOf(BorderStyles, style) >= 0;
+
+    // page border line styles stored by their place here + 1 (0 = none); a style not listed is kept as single
+    private static readonly string[] BorderStyles = ["single", "double", "dotted", "dashed", "thick", "triple", "dotDash", "dotDotDash", "thinThickSmallGap",
+        "thickThinSmallGap", "thinThickMediumGap", "thickThinMediumGap", "thinThickLargeGap", "thickThinLargeGap", "wave", "doubleWave", "dashSmallGap",
+        "dashDotStroked", "threeDEmboss", "threeDEngrave", "outset", "inset"];
+
+    private static IEnumerable<int> BorderFields(WordDocumentPageBorderSide side)
+    {
+        if (!side.IsShown) { yield return 0; yield return 0; yield return 0; yield return 0; yield break; }
+        int style = Array.IndexOf(BorderStyles, side.Style);
+        yield return (style < 0 ? 0 : style) + 1;
+        yield return side.WidthEighths;
+        yield return side.Color is { } color && int.TryParse(color, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int rgb) ? rgb + 1 : 0;
+        yield return side.SpacePoints;
+    }
+
+    private static WordDocumentPageBorderSide BorderFrom(int[] fields, int at)
+    {
+        if ((uint)fields[at] > (uint)BorderStyles.Length || fields[at + 2] < 0 || fields[at + 2] > 0x1000000) throw new InvalidDataException("Word index: bad page border.");
+        return fields[at] == 0 ? default
+            : new WordDocumentPageBorderSide(BorderStyles[fields[at] - 1], fields[at + 1], fields[at + 2] == 0 ? null : (fields[at + 2] - 1).ToString("X6", CultureInfo.InvariantCulture), fields[at + 3]);
+    }
 
     private static IEnumerable<int> LayoutFields(WordDocumentSection layout, List<string> pageNumberFormats)
     {
@@ -437,6 +463,10 @@ public sealed class DocxRandomAccessIndex
         yield return stories.FooterDefault;
         yield return stories.FooterFirst;
         yield return stories.FooterEven;
+        WordDocumentPageBorders borders = layout.PageBorders;
+        yield return (borders.IsFromPageEdge ? 1 : 0) | ((int)borders.Display << 1);
+        foreach (WordDocumentPageBorderSide side in new[] { borders.Top, borders.Left, borders.Bottom, borders.Right })
+            foreach (int field in BorderFields(side)) yield return field;
     }
 
     private static WordDocumentSection LayoutFrom(int[] fields, int at, string[] pageNumberFormats)
@@ -452,7 +482,9 @@ public sealed class DocxRandomAccessIndex
             fields[at + 10] - 1, fields[at + 11] - 1, fields[at + 12] - 1,
             format == 0 ? null : pageNumberFormats[format - 1],
             new WordDocumentHeaderFooterSet(fields[at + 14], fields[at + 15], fields[at + 16], fields[at + 17], fields[at + 18], fields[at + 19]),
-            (WordDocumentVerticalAlignment)((flags >> 4) & 3));
+            (WordDocumentVerticalAlignment)((flags >> 4) & 3),
+            new WordDocumentPageBorders(BorderFrom(fields, at + 21), BorderFrom(fields, at + 25), BorderFrom(fields, at + 29), BorderFrom(fields, at + 33), (fields[at + 20] & 1) != 0,
+                (WordDocumentPageBorderDisplay)Math.Min((fields[at + 20] >> 1) & 3, 2)));
     }
 
     internal static ulong Zigzag(int value) => (ulong)(uint)((value << 1) ^ (value >> 31));

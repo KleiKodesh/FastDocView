@@ -7,6 +7,30 @@ namespace FastDocView;
 public enum WordDocumentVerticalAlignment { Top, Center, Bottom, Justified }
 
 /// <summary>
+/// One side of a page border (.docx w:pgBorders w:top / w:left / w:bottom / w:right, ECMA-376 17.6.10): its line style (ST_Border,
+/// null = none), width in eighths of a point (w:sz), colour (RRGGBB, null = auto) and distance in points (w:space).
+/// </summary>
+public readonly record struct WordDocumentPageBorderSide(string? Style, int WidthEighths, string? Color, int SpacePoints)
+{
+    public bool IsShown => Style is { Length: > 0 } and not ("none" or "nil");
+}
+
+/// <summary>w:pgBorders w:display (ECMA-376 17.18.6 ST_PageBorderDisplay): the section's pages that show its border.</summary>
+public enum WordDocumentPageBorderDisplay { AllPages, FirstPage, NotFirstPage }
+
+/// <summary>
+/// A section's page border. Word's PDF (test-data/paged-borders/page-borders-v1.docx): from the page edge (w:offsetFrom page) a
+/// line's outer edge is w:space from the edge; from the text (the default) its inner edge is w:space outside the text; a double
+/// line of w:sz is two lines of w:sz with a w:sz gap (CSS double at three times the width).
+/// </summary>
+public readonly record struct WordDocumentPageBorders(WordDocumentPageBorderSide Top, WordDocumentPageBorderSide Left, WordDocumentPageBorderSide Bottom,
+                                                      WordDocumentPageBorderSide Right, bool IsFromPageEdge,
+                                                      WordDocumentPageBorderDisplay Display = WordDocumentPageBorderDisplay.AllPages)
+{
+    public bool IsShown => Top.IsShown || Left.IsShown || Bottom.IsShown || Right.IsShown;
+}
+
+/// <summary>
 /// A run of blocks laid out at one page text width - a Word section. A document's sections are
 /// listed in block order; section i covers blocks [FirstBlockIndex(i), FirstBlockIndex(i + 1)) and
 /// the last one runs to the end. <see cref="TextWidthTwips"/> is the page width minus the left and
@@ -38,7 +62,8 @@ public readonly record struct WordDocumentSection(int FirstBlockIndex, int TextW
                                                   bool IsRightToLeft = false, bool HasTitlePage = false, bool IsColumnBalanceOff = false,
                                                   int HeaderDistanceTwips = -1, int FooterDistanceTwips = -1, int PageNumberStart = -1,
                                                   string? PageNumberFormat = null, WordDocumentHeaderFooterSet Headers = default,
-                                                  WordDocumentVerticalAlignment VerticalAlignment = WordDocumentVerticalAlignment.Top)
+                                                  WordDocumentVerticalAlignment VerticalAlignment = WordDocumentVerticalAlignment.Top,
+                                                  WordDocumentPageBorders PageBorders = default)
 {
     /// <summary>
     /// Same page layout (everything but where the section starts) - adjacent sections like this merge, unless the later one
@@ -50,7 +75,7 @@ public readonly record struct WordDocumentSection(int FirstBlockIndex, int TextW
            && ColumnSpacingTwips == other.ColumnSpacingTwips && HasColumnSeparator == other.HasColumnSeparator && IsRightToLeft == other.IsRightToLeft
            && HasTitlePage == other.HasTitlePage && IsColumnBalanceOff == other.IsColumnBalanceOff
            && HeaderDistanceTwips == other.HeaderDistanceTwips && FooterDistanceTwips == other.FooterDistanceTwips
-           && PageNumberFormat == other.PageNumberFormat && Headers == other.Headers && VerticalAlignment == other.VerticalAlignment
+           && PageNumberFormat == other.PageNumberFormat && Headers == other.Headers && VerticalAlignment == other.VerticalAlignment && PageBorders == other.PageBorders
            && other.Start is WordDocumentSectionStart.Continuous or WordDocumentSectionStart.Unknown && other.PageNumberStart < 0;
 
     /// <summary>The same section starting at another block.</summary>

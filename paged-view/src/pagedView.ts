@@ -1,4 +1,4 @@
-import type { PagedDocumentSource, PagedSection } from './pagedDocumentSource'
+import type { PagedBorderSide, PagedDocumentSource, PagedSection } from './pagedDocumentSource'
 import { PagedBlockCache } from './pagedBlockCache'
 import { PagedMeasurer, textNodes } from './pagedMeasurer'
 import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type PagedChange, type PagedGap, type PagedPageNote, type PagedRun } from './pagedLayout'
@@ -1545,17 +1545,54 @@ export class PagedView {
     body.style.top = `${geometry.bodyTop + (alignment === 'Center' ? room / 2 : room)}px`
   }
 
-  /** The page's header and footer: the section's story for the page's kind (first / even / default), page fields filled. */
+  /**
+   * The section's page border, behind the text, as Word draws it (Word's PDF of test-data/paged-borders/page-borders-v1.docx):
+   * from the page edge a line's outer edge is its distance from the edge; from the text its inner edge is its distance outside
+   * the text (the margins); a double line of width w is drawn three times as wide (two lines of w with a gap of w).
+   */
+  private addPageBorder(element: HTMLElement, section: PagedSection, geometry: PageGeometry, isSectionFirst: boolean): void {
+    const borders = section.pageBorders
+    if (!borders) return
+    // w:display: on every page of the section, its first page only, or all but its first
+    if ((borders.display === 'FirstPage' && !isSectionFirst) || (borders.display === 'NotFirstPage' && isSectionFirst)) return
+    const px = (points: number) => points * 4 / 3
+    const sides = { top: borders.top, left: borders.left, bottom: borders.bottom, right: borders.right }
+    const width = (side?: PagedBorderSide | null) => side ? px(side.widthEighths / 8) * (side.style === 'double' ? 3 : 1) : 0
+    const box = this.document.createElement('div')
+    box.className = 'paged-page-border'
+    const style: Record<string, string> = { position: 'absolute', boxSizing: 'border-box', pointerEvents: 'none' }
+    // the box's outer edges: from the page edge at each side's distance; from the text, the margin less distance and width
+    const edge = (name: 'top' | 'left' | 'bottom' | 'right', textEdge: number) => {
+      const side = sides[name]
+      const distance = side ? px(side.spacePoints) : 0
+      return borders.isFromPageEdge ? distance : Math.max(0, textEdge - distance - width(side))
+    }
+    style.left = `${edge('left', geometry.bodyLeft)}px`
+    style.top = `${edge('top', geometry.bodyTop)}px`
+    style.right = `${edge('right', geometry.pageWidth - geometry.bodyLeft - geometry.bodyWidth)}px`
+    style.bottom = `${edge('bottom', geometry.pageHeight - geometry.bodyTop - geometry.bodyHeight)}px`
+    for (const name of ['top', 'left', 'bottom', 'right'] as const) {
+      const side = sides[name]
+      if (!side || side.widthEighths <= 0) continue
+      const line = side.style === 'double' ? 'double' : side.style === 'dotted' ? 'dotted' : side.style.startsWith('dash') ? 'dashed' : 'solid'
+      style[`border${name[0]!.toUpperCase()}${name.slice(1)}`] = `${width(side)}px ${line} ${side.color ? '#' + side.color : 'currentColor'}`
+    }
+    Object.assign(box.style, style)
+    element.prepend(box)
+  }
+
   /**
    * `isFirst`: the page begins its section (an empty page from page breaks never does); `paper`: the page's geometry (an
    * empty page's: its section's paper), before the mirrored-margins side is applied.
    */
+  /** The page's header and footer: the section's story for the page's kind (first / even / default), page fields filled. */
   private addHeaderFooter(element: HTMLElement, sectionIndex: number, number: number, isExact: boolean, isFirst: boolean, paper: PageGeometry): void {
     const section = this.layout.sections[sectionIndex]!
     const kind: PageKind = isFirst && section.hasTitlePage ? 'first' : number % 2 === 0 && section.hasEvenAndOddHeaders ? 'even' : 'default'
     const stories = this.layout.headers.stories(section, kind)
     const placement = this.layout.headers.placement(section)
     const geometry = this.sideGeometry(paper, sectionIndex, number)
+    this.addPageBorder(element, section, geometry, isFirst)
     const make = (id: number, className: string, style: Partial<CSSStyleDeclaration>) => {
       const html = this.layout.headers.storyHtml(id)
       if (!html) return
