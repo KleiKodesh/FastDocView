@@ -23,7 +23,18 @@ public static class DocxPagedViewDataTest
         CompatibilitySections();
         PageAnchors();
         Attributes();
+        MirrorMargins();
         foreach (string path in realPaths.Where(path => File.Exists(path) && path.EndsWith(".docx", StringComparison.OrdinalIgnoreCase))) RealDocument(path);
+    }
+
+    // settings.xml w:mirrorMargins: even pages swap the left and right margins (test-data/paged-sides/mirror-margins-v1.docx,
+    // LibreOffice's PDF: text at 72 pt on pages 1 and 3, 180 pt on page 2)
+    private static void MirrorMargins()
+    {
+        string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-sides", "mirror-margins-v1.docx"));
+        if (!File.Exists(path)) { TestReport.Check(false, "test-data/paged-sides/mirror-margins-v1.docx present"); return; }
+        using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        TestReport.Check((document as IWordDocumentWithPageSides)?.HasMirrorMargins == true, ".docx: settings w:mirrorMargins read (even pages swap the left and right margins)");
     }
 
     private static string P(string text, string paragraphProperties = "", string runContent = "")

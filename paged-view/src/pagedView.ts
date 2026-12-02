@@ -2,7 +2,7 @@ import type { PagedDocumentSource } from './pagedDocumentSource'
 import { PagedBlockCache } from './pagedBlockCache'
 import { PagedMeasurer, textNodes } from './pagedMeasurer'
 import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type PagedChange, type PagedGap, type PagedPageNote, type PagedRun } from './pagedLayout'
-import { sectionIndexAt, startsNewPage } from './pagedGeometry'
+import { sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import type { PageKind } from './pagedHeaders'
 import { buildFlow, compareStarts, LEAF_OFFSET_BASE, PAGED_FLOW_CSS, type PageStart } from './pagedFlow'
@@ -314,7 +314,7 @@ export class PagedView {
   private centreText(): void {
     const first = this.strip.find(entry => entry.run && !entry.isBlank)
     if (!first || this.isSideways()) return
-    const geometry = first.run!.pages[first.pageIndex!]!.geometry
+    const geometry = this.sideGeometry(first.run!.pages[first.pageIndex!]!.geometry, first)
     const layerLeft = Math.max(0, (this.host.clientWidth - this.stripWidth * this.zoom) / 2)
     const left = Math.max(0, layerLeft + (first.x + geometry.bodyLeft + geometry.bodyWidth / 2) * this.zoom - this.host.clientWidth / 2)
     // in a right-to-left host scrollLeft is measured from the right edge, negative
@@ -1029,7 +1029,19 @@ export class PagedView {
 
   private pageKey(entry: StripEntry): string {
     const page = entry.run!.pages[entry.pageIndex!]!
-    return `page:${page.start.block}:${page.start.offset}:${page.bodyHeight}:${page.geometry.key}`
+    // mirrored margins: a page whose number changes parity (an estimate made exact) is built again on its other side
+    const side = this.layout.sections[entry.section]?.hasMirrorMargins ? `:${entry.number % 2}` : ''
+    return `page:${page.start.block}:${page.start.offset}:${page.bodyHeight}:${page.geometry.key}${side}`
+  }
+
+  /**
+   * The page's geometry on its side: with mirrored margins an even page (a left page) has the left and right margins swapped
+   * (LibreOffice PageStyleLayout_MIRRORED from w:mirrorMargins, writerfilter PropertyMap.cxx:1919-1921 and 1558-1571), so the
+   * text area moves; its width, and so the layout, stay the same.
+   */
+  private sideGeometry(geometry: PageGeometry, entry: StripEntry): PageGeometry {
+    if (!this.layout.sections[entry.section]?.hasMirrorMargins || entry.number % 2 !== 0) return geometry
+    return { ...geometry, bodyLeft: geometry.pageWidth - geometry.bodyLeft - geometry.bodyWidth }
   }
 
   private render(): void {
@@ -1115,7 +1127,7 @@ export class PagedView {
                     place?: (element: HTMLElement) => void): HTMLElement & { filled?: Promise<void> } {
     const run = entry.run!
     const page = run.pages[entry.pageIndex!]!
-    const geometry = page.geometry
+    const geometry = this.sideGeometry(page.geometry, entry)
     const section = this.layout.sections[entry.section]!
     const element = this.document.createElement('div')
     element.className = 'paged-page paged-page-loading'
@@ -1263,7 +1275,7 @@ export class PagedView {
     const kind: PageKind = isFirst && section.hasTitlePage ? 'first' : entry.number % 2 === 0 && section.hasEvenAndOddHeaders ? 'even' : 'default'
     const stories = this.layout.headers.stories(section, kind)
     const placement = this.layout.headers.placement(section)
-    const geometry = page?.geometry ?? this.layout.geometryAt(entry.paperBlock ?? entry.start.block)
+    const geometry = this.sideGeometry(page?.geometry ?? this.layout.geometryAt(entry.paperBlock ?? entry.start.block), entry)
     const make = (id: number, className: string, style: Partial<CSSStyleDeclaration>) => {
       const html = this.layout.headers.storyHtml(id)
       if (!html) return

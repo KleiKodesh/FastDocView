@@ -51,6 +51,12 @@ public sealed class DocxCompatibilitySettings
     /// </summary>
     public bool HasEvenAndOddHeaders { get; }
 
+    /// <summary>
+    /// w:mirrorMargins (ECMA-376 17.15.1.57; CT_OnOff): on even pages the left and right margins change places. LibreOffice
+    /// SettingsTable.cxx:338-339 (m_bMirrorMargin) → PageStyleLayout_MIRRORED (writerfilter PropertyMap.cxx:1919-1921).
+    /// </summary>
+    public bool HasMirrorMargins { get; }
+
     /// <summary>w:defaultTabStop (ECMA-376 17.15.1.25): the interval of the default tab stops, twips; 720 when absent.</summary>
     public int DefaultTabStopTwips { get; } = 720;
 
@@ -66,6 +72,7 @@ public sealed class DocxCompatibilitySettings
         if (settingsDocument?.Root?.Element(W + "autoHyphenation") is { } autoHyphenation) IsAutoHyphenation = DocxStyleCascade.IsOn(autoHyphenation.Attribute(W + "val"));
         if (DocxStyleCascade.TwipsAttribute(settingsDocument?.Root?.Element(W + "defaultTabStop"), "val") is > 0 and var tabStop) DefaultTabStopTwips = tabStop;
         if (settingsDocument?.Root?.Element(W + "evenAndOddHeaders") is { } evenAndOdd) HasEvenAndOddHeaders = DocxStyleCascade.IsOn(evenAndOdd.Attribute(W + "val"));
+        if (settingsDocument?.Root?.Element(W + "mirrorMargins") is { } mirror) HasMirrorMargins = DocxStyleCascade.IsOn(mirror.Attribute(W + "val"));
         if (settingsDocument?.Root?.Element(W + "gutterAtTop") is { } gutterAtTop) IsGutterAtTop = DocxStyleCascade.IsOn(gutterAtTop.Attribute(W + "val"));
         XElement? compat = settingsDocument?.Root?.Element(W + "compat");
         if (compat is null) return;

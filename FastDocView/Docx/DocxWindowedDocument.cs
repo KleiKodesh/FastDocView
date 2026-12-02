@@ -15,7 +15,7 @@ namespace FastDocView.Docx;
 /// (<see cref="DocxIncrementalIndexBuilder"/>), and when the scan reaches the end the finished index
 /// replaces the builder (and is saved as the sidecar by <see cref="Open"/>).
 /// </summary>
-public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters,
+public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides,
                                            IWordDocumentWithNoteNumbering
 {
     /// <summary>Blocks scanned before an on-demand open returns — more than a first screen.</summary>
@@ -738,6 +738,10 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
     /// <inheritdoc/>
     /// <remarks>settings.xml w:evenAndOddHeaders (<see cref="DocxCompatibilitySettings.HasEvenAndOddHeaders"/>), read at open.</remarks>
     public bool HasEvenAndOddHeaders => _parts.Compatibility.HasEvenAndOddHeaders;
+
+    /// <inheritdoc/>
+    /// <remarks>settings.xml w:mirrorMargins (<see cref="DocxCompatibilitySettings.HasMirrorMargins"/>), read at open.</remarks>
+    public bool HasMirrorMargins => _parts.Compatibility.HasMirrorMargins;
 
     private readonly Dictionary<int, string> _headerFooterHtmlCache = new();
     private long _headerFooterHtmlCacheCharacters;

@@ -67,6 +67,13 @@ public readonly record struct WordDocumentHeaderFooterSet(int HeaderDefault, int
 /// field-page-placeholder spans the paged view fills per page; floating pictures / shapes as in the body.</param>
 public sealed record WordDocumentHeaderFooterHtml(int Id, string Html);
 
+/// <summary>A document whose pages have sides (the paged view): left and right pages lay their margins out mirrored.</summary>
+public interface IWordDocumentWithPageSides
+{
+    /// <summary>Even pages swap the left and right margins (.docx settings w:mirrorMargins).</summary>
+    bool HasMirrorMargins { get; }
+}
+
 /// <summary>
 /// A document whose header and footer stories can be rendered (the paged view). Ids come from
 /// <see cref="WordDocumentSection.Headers"/>. A story is small and read on its own when asked for - never the body.

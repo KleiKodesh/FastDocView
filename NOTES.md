@@ -5222,3 +5222,14 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   document-wide footnote numbering (its PDF restarts on every page, section 1 too), so it is no reference here; page 2's
   "3,1" (section 1's note continuous, section 2's first note 1) is not checked against Word yet.
 - Harness: --note-numbering RunDocxRestartInContinuousSection.
+
+## Paged view: mirrored margins (.docx w:mirrorMargins) (2026-12-02)
+
+- settings.xml w:mirrorMargins (ECMA-376 17.15.1.57): LibreOffice reads it (SettingsTable.cxx:338-339) and makes the page
+  style mirrored (writerfilter PropertyMap.cxx:1919-1921; even pages swap LeftMargin / RightMargin, 1558-1571).
+  DocxCompatibilitySettings.HasMirrorMargins, IWordDocumentWithPageSides; page-sections carries hasMirrorMargins on every
+  section. The paged view draws an even page's body, header / footer and notes at pageWidth - bodyLeft - bodyWidth; the
+  width and the layout do not change. A page whose number changes parity is built again (pageKey).
+- test-data/paged-sides/mirror-margins-v1.docx (left 1 in, right 2.5 in): text at 72 / 180 / 72 pt on pages 1-3, as
+  LibreOffice's PDF. Harness --paged-docx MirrorMargins. .doc (Dop fMirrorMargins), RTF (\margmirror), ODT (page-usage
+  mirrored) not read yet.
