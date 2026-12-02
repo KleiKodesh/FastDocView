@@ -5317,8 +5317,18 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   takes its mark's face. Unitless, so each run's box is that many times its own size. RTF the same (its runs are noted as
   they flush into the paragraph's inline buffer; line-height-fonts-v1.rtf, LibreOffice's save: the same values). ODT the same (its script pieces note their face;
   LibreOffice draws a line its fonts' hhea high - vcl fontmetric.cxx:461-528 - and its PDF of line-height-fonts-v1.odt here
-  spaces Liberation Serif / Sans 1.150 em, Carlito 1.22, DejaVu Sans 1.165 for the missing David). Not yet: a line holding
-  several faces takes the paragraph's largest (Word: per line); a face chosen per script inside a run (East Asian switch).
+  spaces Liberation Serif / Sans 1.150 em, Carlito 1.22, DejaVu Sans 1.165 for the missing David). Not yet: a face chosen
+  per script inside a run (East Asian switch).
+- Per line, not per paragraph (.doc, 2026-12-02; WordParagraphLineBoxes): Word's PDF of hon-yosef.doc page 13 - block 98,
+  10 pt David runs and one bare 13 pt Calibri dot in a 13 pt Calibri paragraph - has 11.3 pt lines (10 x 0.9839 x 1.15) and
+  only the dot's line 6.9 pt taller; we drew every line 18.25 pt (1.404 x 13: the largest face over the paragraph's size, and
+  CSS's strut of the paragraph's own font holds every line box at least that high). Now, when the runs' lines differ (face em x
+  size), each run gets its own unitless line-height (multiple x its face's em; bare text is wrapped in a span), and the
+  paragraph's line-height is the smallest run line over its own size: a strut no line is taller than for it. A paragraph whose
+  runs all match its own line keeps one value. A white-space run at the paragraph's end adds no line (line-height 0): block 97
+  ends in a 16 pt space and Word keeps its last line 14.8 pt. Not yet: .docx / RTF / ODT (the .docx renderer re-opens run
+  spans from stored tags, so it needs its own change); a list label, drop cap or field result in a mixed paragraph is not
+  noted (it takes the paragraph's small strut value).
 - Harness --line-height (also in --fidelity). --fidelity: the same 262 failures as before the change, none new.
 - RTF (index format 32): Word writes a bottom-aligned section as \vertal and a centred one as \vertalc (word-pdf.yml saveAs
   rtf of vertical-alignment-v2.docx); Word's PDF of an RTF with \vertalb draws that section at the top, so \vertalb is not

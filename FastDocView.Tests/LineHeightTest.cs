@@ -30,6 +30,15 @@ internal static class LineHeightTest
             using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(honYosef, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
             string html = document.RenderBlocks(4, 1)[0].Html;
             TestReport.Check(html.Contains("line-height:1.131;"), ".doc: David text at 1.15 lines in a Calibri paragraph: 1.131 (Word's 14.7 pt at 13 pt)");
+            // Word's PDF, page 13: block 98 (10 pt David runs and one bare 13 pt Calibri dot in a 13 pt Calibri paragraph) has 11.3 pt
+            // lines and only the dot's line taller; block 97 ends in a 16 pt space and its last line stays 14.8 pt
+            string mixed = document.RenderBlocks(98, 1)[0].Html, trailing = document.RenderBlocks(97, 1)[0].Html;
+            TestReport.Check(mixed.StartsWith("<p ") && mixed.Substring(0, mixed.IndexOf('>')).Contains("line-height:0.87;")
+                             && mixed.Contains("<span style=\"line-height:1.131;font-size:10pt;font-family:'David';\">")
+                             && mixed.Contains("<span style=\"line-height:1.404;\">&#183;</span>"),
+                ".doc: runs of other faces and sizes: each run its own line (10 pt David 1.131, the bare Calibri dot 1.404), the paragraph's strut the smallest (0.87 x 13 pt = 11.3 pt)");
+            TestReport.Check(trailing.Contains("<span style=\"line-height:0;font-size:16pt;font-family:'David';\"> </span></p>"),
+                ".doc: a paragraph's trailing 16 pt space adds no line (line-height 0)");
         }
     }
 }

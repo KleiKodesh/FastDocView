@@ -60,10 +60,16 @@ public sealed class WordParagraphFormatting
     /// </summary>
     private static readonly Dictionary<string, double> KnownLineHeightsEm = new(StringComparer.OrdinalIgnoreCase) { ["David"] = 2015 / 2048.0 };
 
+    /// <summary>Whether the line height is a multiple of the text's single line (auto spacing, or none given: Word's single line).</summary>
+    public bool HasAutoLineHeight => LineSpacingTwipsOrAuto <= 0 || IsLineSpacingAuto;
+
+    /// <summary>That multiple: w:line / 240 for auto spacing, 1 when none is given.</summary>
+    public double AutoLineMultiple => LineSpacingTwipsOrAuto <= 0 ? 1 : LineSpacingTwipsOrAuto / 240.0;
+
     /// <summary>
-    /// An auto-spaced paragraph whose line is the largest single line of its text's faces (<paramref name="singleLineEm"/>):
-    /// its open tag's line-height (written with <see cref="SingleLineHeightEm"/> at <paramref name="tagStart"/>) set to it.
-    /// The value is unitless, so each run's box is that many times its own size - Word's line is the largest run's.
+    /// An auto-spaced paragraph's open tag's line-height (written with <see cref="SingleLineHeightEm"/> at <paramref name="tagStart"/>)
+    /// set to the multiple times <paramref name="singleLineEm"/> (<see cref="WordParagraphLineBoxes"/> chooses it). Unitless, so a
+    /// run without a line-height of its own gets that many times its own size.
     /// </summary>
     public void SetAutoLineHeight(StringBuilder html, int tagStart, double singleLineEm)
     {

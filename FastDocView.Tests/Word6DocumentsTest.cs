@@ -26,7 +26,7 @@ public static class Word6DocumentsTest
         string word95 = Html(@"apache-poi\Word95.doc");
         TestReport.Check(word95.Contains("Paragraph 3. Has some <span style=\"color:light-dark(#FF0000"), "Word95.doc: RED run is red (sprm 98)");
         TestReport.Check(word95.Contains("font-weight:bold;color:light-dark(#0000FF") && word95.Contains(">BLUE BOLD</span>"), "Word95.doc: BLUE BOLD run is bold and blue (sprms 85, 98)");
-        TestReport.Check(word95.Contains("vertical-align:super;font-size:smaller;\">th</span>"), "Word95.doc: 4th is superscript (sprm 104)");
+        TestReport.Check(word95.Contains("vertical-align:super;font-size:smaller;line-height:0;\">th</span>"), "Word95.doc: 4th is superscript (sprm 104)");
         TestReport.Check(word95.Contains("font-size:12pt;font-family:'Times New Roman'"), "Word95.doc: Normal style size and font from the Word 6 style sheet and font table");
 
         // wIdent 0xA699 with fExtChar: every piece is UTF-16 (ww8scan.cxx WW8Cp2Fc for nVersion < 8)

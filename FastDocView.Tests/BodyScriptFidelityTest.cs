@@ -32,8 +32,9 @@ public static class BodyScriptFidelityTest
                          $"{format}: English in a right-to-left paragraph draws in the Latin set, Courier New 11 pt (got [{Ascii(mixed)}])");
         int english = mixed.IndexOf("English</span>", StringComparison.Ordinal);
         int digits = mixed.IndexOf("123", StringComparison.Ordinal);
-        TestReport.Check(english > 0 && digits > english && !mixed.Substring(english, digits - english).Contains("<span style=\"font-size:11pt")
-                         && Regex.IsMatch(mixed, "<span style=\"font-size:16pt;[^\"]*\">" + (char)0x05E9),
+        // (a run may start with its own line-height: WordParagraphLineBoxes)
+        TestReport.Check(english > 0 && digits > english && !Regex.IsMatch(mixed.Substring(english, digits - english), "<span style=\"(line-height:[0-9.]+;)?font-size:11pt")
+                         && Regex.IsMatch(mixed, "<span style=\"(line-height:[0-9.]+;)?font-size:16pt;[^\"]*\">" + (char)0x05E9),
                          $"{format}: the Hebrew words and the digits draw in the complex-script set, 16 pt (got [{Ascii(mixed)}])");
         // a symbol-code bullet whose Wingdings font is set only for complex script: the label draws in the Latin set (its code is
         // strong left-to-right), so Word looks the code up in the Latin font (Courier New) - not Wingdings (Word 16 PDF: no Wingdings glyph)
