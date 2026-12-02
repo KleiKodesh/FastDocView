@@ -5315,6 +5315,8 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   largest single line among the faces of a paragraph's text (WordRunFormatting.EffectiveFontName of runs with visible text)
   and set the paragraph's unitless line-height to multiple x that after its runs (SetAutoLineHeight); an empty paragraph
   takes its mark's face. Unitless, so each run's box is that many times its own size. RTF the same (its runs are noted as
-  they flush into the paragraph's inline buffer; line-height-fonts-v1.rtf, LibreOffice's save: the same values). Not yet: ODT; a line holding
+  they flush into the paragraph's inline buffer; line-height-fonts-v1.rtf, LibreOffice's save: the same values). ODT the same (its script pieces note their face;
+  LibreOffice draws a line its fonts' hhea high - vcl fontmetric.cxx:461-528 - and its PDF of line-height-fonts-v1.odt here
+  spaces Liberation Serif / Sans 1.150 em, Carlito 1.22, DejaVu Sans 1.165 for the missing David). Not yet: a line holding
   several faces takes the paragraph's largest (Word: per line); a face chosen per script inside a run (East Asian switch).
 - Harness --line-height (also in --fidelity). --fidelity: the same 262 failures as before the change, none new.

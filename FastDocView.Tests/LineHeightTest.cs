@@ -13,8 +13,8 @@ internal static class LineHeightTest
     {
         TestReport.Step("Line height of auto line spacing: the text's faces");
         string data = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data"));
-        // the .rtf is LibreOffice's save of the .docx
-        foreach (string extension in new[] { ".docx", ".rtf" })
+        // the .rtf / .odt are LibreOffice's saves of the .docx
+        foreach (string extension in new[] { ".docx", ".rtf", ".odt" })
         {
             string fonts = Path.Combine(data, "line-height", "line-height-fonts-v1" + extension);
             if (!File.Exists(fonts)) { TestReport.Check(false, $"test-data/line-height/line-height-fonts-v1{extension} present"); continue; }

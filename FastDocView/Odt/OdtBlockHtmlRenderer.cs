@@ -247,6 +247,9 @@ public sealed partial class OdtBlockHtmlRenderer
             (var own, null) => own,
             (var own, var paged) => own + " " + paged,
         };
+        int tagStart = html.Length;
+        double outerLineEm = _paragraphLineEm;                    // a paragraph inside this one (a text box) keeps its own
+        _paragraphLineEm = 0;
         WordHtmlText.AppendOpenTag(html, tag, css, _textBoxDepth > 0 ? "text-box-paragraph" : tag == "div" ? "word-paragraph-block" : null, formatting.IsRightToLeft,
                                    attributes);
         bool outerIsRightToLeft = _isParagraphRightToLeft;
@@ -278,6 +281,10 @@ public sealed partial class OdtBlockHtmlRenderer
         (_dropCapTarget, _dropCapInsertAt, _dropCapCaptured) = outerDropCapCapture;
         _isParagraphRightToLeft = outerIsRightToLeft;
         (_paragraphTextOffsets, _paragraphTextIsComplex) = outerScript;
+        // proportional line spacing: a multiple of the largest single line of the text's faces (the paragraph's own when none)
+        formatting.SetAutoLineHeight(html, tagStart, _paragraphLineEm > 0 ? _paragraphLineEm
+                                                     : WordParagraphFormatting.SingleLineHeightEmOf(formatting.RunFormatting.EffectiveFontName));
+        _paragraphLineEm = outerLineEm;
         html.Append("</").Append(tag).Append('>');
         if (pagination is { } after) ClosePagination(html, after);
     }
@@ -429,6 +436,7 @@ public sealed partial class OdtBlockHtmlRenderer
                 WordRunFormatting pieceRun = isComplex == current.UsesComplexScriptProperties ? current : WordListLabelScript.WithScript(current, isComplex);
                 string piece = WordEastAsianText.Encode(value.Substring(start, end - start), pieceRun);
                 string css = ReferenceEquals(pieceRun, current) ? "" : pieceRun.ToCss(current);
+                NoteFace(value.Substring(start, end - start), pieceRun);
                 if (css.Length > 0) html.Append("<span style=\"").Append(css).Append("\">");
                 WordHtmlText.AppendScaled(html, piece, current.CharacterScalePercent);
                 if (css.Length > 0) html.Append("</span>");
@@ -438,6 +446,7 @@ public sealed partial class OdtBlockHtmlRenderer
         }
         if (WordTextScript.PieceEnd(value, 0, _isParagraphRightToLeft, out bool firstIsComplex) == value.Length && firstIsComplex == current.UsesComplexScriptProperties)
         {
+            NoteFace(value, current);
             WordHtmlText.AppendScaled(html, WordEastAsianText.Encode(value, current), current.CharacterScalePercent);
             return;
         }
@@ -447,11 +456,24 @@ public sealed partial class OdtBlockHtmlRenderer
             WordRunFormatting pieceRun = isComplex == current.UsesComplexScriptProperties ? current : WordListLabelScript.WithScript(current, isComplex);
             string piece = WordEastAsianText.Encode(value.Substring(start, end - start), pieceRun);
             string css = ReferenceEquals(pieceRun, current) ? "" : pieceRun.ToCss(current);
+            NoteFace(value.Substring(start, end - start), pieceRun);
             if (css.Length > 0) html.Append("<span style=\"").Append(css).Append("\">");
             WordHtmlText.AppendScaled(html, piece, current.CharacterScalePercent);
             if (css.Length > 0) html.Append("</span>");
             start = end;
         }
+    }
+
+    /// <summary>The largest single line (em) of the faces of the paragraph being written's shown text so far; 0 = none yet.</summary>
+    private double _paragraphLineEm;
+
+    /// <summary>A piece of shown text in <paramref name="run"/>'s face: its single line may set the paragraph's (LibreOffice draws a
+    /// line as high as its fonts' ascent + descent, hhea: its PDF of line-height-fonts-v1.odt spaces Liberation Serif / Sans 1.150 em,
+    /// Carlito 1.22, DejaVu Sans 1.165).</summary>
+    private void NoteFace(string text, WordRunFormatting run)
+    {
+        if (!run.IsHidden && !string.IsNullOrWhiteSpace(text))
+            _paragraphLineEm = Math.Max(_paragraphLineEm, WordParagraphFormatting.SingleLineHeightEmOf(run.EffectiveFontName));
     }
 
     private Dictionary<XText, int>? _paragraphTextOffsets;     // each text node of the current paragraph -> its offset in the paragraph text
