@@ -5325,3 +5325,12 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   read. LibreOffice only names these words (rtftokenizer.cxx:1816-1820). vertical-alignment-v2.rtf is Word's own save:
   371.9 / 695.9 / 74.3 pt here, Word 371.3 / 695.3 / 72.1 (the top page's 2.2 pt is the RTF paragraph spacing, not the
   alignment). Harness --paged-docx VerticalAlignment covers the .rtf (first open and reopen).
+- Superscript / subscript runs get line-height 0 (WordRunFormatting): their own line box, raised, made a line with a note
+  reference 0.7-1.5 pt taller (the runner's paged view: hon-yosef.doc paragraphs at 105.7 px for 5 lines of 19.6 px), while
+  Word's PDF keeps the 14.7 pt pitch on those lines. A text box / shape / equation inside such a run gets 1.15 back
+  (stylesheet), so its own lines do not collapse. --fidelity: the same 262 failures as before.
+- Continuous section breaks and footnotes (word-pdf.yml page starts): the same file with a continuous break is 3 pages in
+  Word without footnote references and 4 with them, whatever the footnote settings (continuous-same-footnotes-v1,
+  continuous-format-change-v1, restart-in-merged-section-v1: 4; continuous-no-notes-v1: 3) - Word starts a new page there
+  when the page has footnotes. Which notes count (before / after the break) is not yet narrowed; the paged view keeps the
+  break continuous for now.

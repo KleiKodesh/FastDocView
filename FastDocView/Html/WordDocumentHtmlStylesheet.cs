@@ -44,6 +44,7 @@ public static class WordDocumentHtmlStylesheet
             .word-document .tab-space[data-underline]::after { content: "{{TabLeaders.Spaces}}"; position: absolute; inset-inline: 0; top: 0; line-height: normal; overflow: hidden; white-space: pre; pointer-events: none; text-decoration-line: underline; text-decoration-style: var(--fdv-tab-underline-style, solid); text-decoration-color: var(--fdv-tab-underline-color, currentColor); text-decoration-thickness: var(--fdv-tab-underline-thickness, auto); }
             .word-document .tab-break::before { content: "\A"; white-space: pre; }
             .word-document .tab-bar { position: absolute; top: 0; bottom: 0; border-inline-start: 0.75pt solid currentColor; pointer-events: none; }
+            .word-document [style*="vertical-align:super"] :is(.text-box, .word-shape, math), .word-document [style*="vertical-align:sub"] :is(.text-box, .word-shape, math) { line-height: 1.15; }
             .word-document .note-reference { font-size: 0.65em; line-height: 0; vertical-align: baseline; position: relative; top: -0.45em; color: var(--fdv-link, #06c); cursor: pointer; padding: 0 1px; }
             .word-document .note-mark { vertical-align: baseline; position: relative; top: -0.45em; font-size: 0.65em; line-height: 0; color: var(--fdv-link, #06c); margin-inline-end: 0.25em; }
             .word-document .page-break { display: block; border-top: 1px dashed var(--fdv-rule, #bbb); margin: 6pt 0; }

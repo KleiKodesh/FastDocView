@@ -256,8 +256,10 @@ public sealed class WordRunFormatting
         string emphasis = EmphasisCss();
         if (emphasis.Length > 0 && (baseline is null || emphasis != baseline.EmphasisCss())) css.Append(emphasis);
         else if (emphasis.Length == 0 && baseline is not null && baseline.EmphasisCss().Length > 0) css.Append("text-emphasis:none;");
-        if (IsSuperscript && (baseline is null || !baseline.IsSuperscript)) css.Append("vertical-align:super;font-size:smaller;");
-        else if (IsSubscript && (baseline is null || !baseline.IsSubscript)) css.Append("vertical-align:sub;font-size:smaller;");
+        // line-height 0: a raised or lowered run does not make its line taller - Word's PDF of hon-yosef.doc keeps its 14.7 pt
+        // pitch on lines with superscript note references, where the run's own line box, moved up, made ours 0.7-1.5 pt taller
+        if (IsSuperscript && (baseline is null || !baseline.IsSuperscript)) css.Append("vertical-align:super;font-size:smaller;line-height:0;");
+        else if (IsSubscript && (baseline is null || !baseline.IsSubscript)) css.Append("vertical-align:sub;font-size:smaller;line-height:0;");
         else if (baseline is not null && (baseline.IsSuperscript || baseline.IsSubscript) && !IsSuperscript && !IsSubscript) css.Append("vertical-align:baseline;");
         if (IsHidden) css.Append("display:none;");
         bool isFontVariantReset = IsSmallCaps && (baseline is null || !baseline.IsSmallCaps);
