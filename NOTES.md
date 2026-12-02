@@ -5294,3 +5294,6 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   in its paragraph: tested in the paged view's columns, "<span></span><span class=page-break>" keeps the next block in the
   same column, the break alone or after text moves it to the next. buildFlow removes empty class-less spans / empty text
   right before a page or column break. hon-yosef-libreoffice.docx's cover paragraph had one.
+- The same holds for a bookmark's empty span.bookmark before the break (tested: column 0 with it before, 1 after), so empty
+  spans before a break now move after it in their order, keeping their ids (a span with data-field stays: a page field
+  filled later shows where it is). bookmark-before-break-v1.docx: "Page two" on page 2, as LibreOffice (before: page 1).
