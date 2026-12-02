@@ -236,7 +236,10 @@ public static class WordDocumentPageSetup
     /// Sections from section ends with their whole page setup: <paramref name="layouts"/>[i] describes section i (its
     /// FirstBlockIndex is ignored). Adjacent sections with the same layout merge (<see cref="WordDocumentSection.HasSameLayout"/>).
     /// </summary>
-    public static IReadOnlyList<WordDocumentSection> FromSectionEnds(IReadOnlyList<int> lastBlockIndexes, IReadOnlyList<WordDocumentSection> layouts)
+    /// <param name="footnoteRules">Each section's footnote numbering rule (same order), or null: sections whose rules differ stay
+    /// apart even with the same layout - the paged view numbers footnotes per page by the rule of a page's section.</param>
+    public static IReadOnlyList<WordDocumentSection> FromSectionEnds(IReadOnlyList<int> lastBlockIndexes, IReadOnlyList<WordDocumentSection> layouts,
+                                                                     IReadOnlyList<WordDocumentNoteNumberRule>? footnoteRules = null)
     {
         if (lastBlockIndexes.Count == 0) return DefaultSections;
         var sections = new List<WordDocumentSection>(lastBlockIndexes.Count);
@@ -245,7 +248,7 @@ public static class WordDocumentPageSetup
         {
             WordDocumentSection section = layouts[i].At(first);
             if (sections.Count == 0) sections.Add(section.At(0));
-            else if (!sections[sections.Count - 1].HasSameLayout(section)) sections.Add(section);
+            else if (!sections[sections.Count - 1].HasSameLayout(section) || !HaveSameRule(footnoteRules, i - 1, i)) sections.Add(section);
             first = lastBlockIndexes[i] + 1;
         }
         return sections;
@@ -255,17 +258,23 @@ public static class WordDocumentPageSetup
     /// Sections from section starts (formats whose page setup is known where a section begins):
     /// adjacent sections with the same width are merged; the first always starts at block 0.
     /// </summary>
-    public static IReadOnlyList<WordDocumentSection> FromSectionStarts(IEnumerable<WordDocumentSection> starts)
+    /// <param name="footnoteRules">As for <see cref="FromSectionEnds(IReadOnlyList{int}, IReadOnlyList{WordDocumentSection}, IReadOnlyList{WordDocumentNoteNumberRule}?)"/>.</param>
+    public static IReadOnlyList<WordDocumentSection> FromSectionStarts(IEnumerable<WordDocumentSection> starts, IReadOnlyList<WordDocumentNoteNumberRule>? footnoteRules = null)
     {
         var sections = new List<WordDocumentSection>();
+        int i = -1;
         foreach (WordDocumentSection section in starts)
         {
+            i++;
             if (sections.Count > 0 && section.FirstBlockIndex <= sections[sections.Count - 1].FirstBlockIndex) { sections[sections.Count - 1] = section with { FirstBlockIndex = sections[sections.Count - 1].FirstBlockIndex }; continue; }
-            if (sections.Count > 0 && sections[sections.Count - 1].HasSameLayout(section)) continue;
+            if (sections.Count > 0 && sections[sections.Count - 1].HasSameLayout(section) && HaveSameRule(footnoteRules, i - 1, i)) continue;
             sections.Add(sections.Count == 0 ? section with { FirstBlockIndex = 0 } : section);
         }
         return sections.Count == 0 ? DefaultSections : sections;
     }
+
+    private static bool HaveSameRule(IReadOnlyList<WordDocumentNoteNumberRule>? rules, int previous, int current)
+        => rules is null || previous < 0 || current >= rules.Count || previous >= rules.Count || rules[previous] == rules[current];
 
     /// <summary>
     /// A length in twips from an OOXML / ODF measure: a bare number is twips (OOXML ST_TwipsMeasure);

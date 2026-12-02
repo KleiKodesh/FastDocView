@@ -62,6 +62,9 @@ public sealed class WordDocumentNoteNumbering
 
     public static readonly WordDocumentNoteNumbering Defaults = new([], [], []);
 
+    /// <summary>Each section's footnote rule, in section order (empty: one section with the defaults).</summary>
+    public IReadOnlyList<WordDocumentNoteNumberRule> FootnoteRules => _footnotes;
+
     /// <summary>The section holding <paramref name="blockIndex"/>: its first block and its rule for <paramref name="kind"/>.</summary>
     public (int firstBlock, WordDocumentNoteNumberRule rule) SectionOf(WordDocumentNoteKind kind, int blockIndex)
     {

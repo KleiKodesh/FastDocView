@@ -109,7 +109,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
     /// <summary>The page layout per section: the layouts the index pass read from the Sepx records, at the blocks the sections start in.</summary>
     public IReadOnlyList<WordDocumentSection> Sections
     {
-        get { lock (_readLock) return _sections ??= DocBinarySectionTable.Sections(_index.SectionFirstBlocks, _index.SectionLayouts); }
+        get { lock (_readLock) return _sections ??= DocBinarySectionTable.Sections(_index.SectionFirstBlocks, _index.SectionLayouts, _notes.Numbering.FootnoteRules); }
     }
     private IReadOnlyList<WordDocumentSection>? _sections;
     public bool IsIndexComplete { get { lock (_readLock) return _builder is null; } }

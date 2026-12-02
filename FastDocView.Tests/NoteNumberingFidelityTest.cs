@@ -49,6 +49,22 @@ internal static class NoteNumberingFidelityTest
         }
         RunOdtChapterRestart();
         RunDocxFirstOpenBeforeSectionEnd();
+        RunDocxRestartInContinuousSection();
+    }
+
+    // A continuous section with the same page layout but its own footnote rule (restart each page) is a section of its own
+    // for the paged view, which numbers footnotes per page by the rule of a page's section
+    // (test-data/paged-footnotes/restart-in-merged-section-v1.docx, make-restart-in-merged-section-fixture.py)
+    private static void RunDocxRestartInContinuousSection()
+    {
+        string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-footnotes", "restart-in-merged-section-v1.docx"));
+        if (!File.Exists(path)) { TestReport.Check(false, "test-data/paged-footnotes/restart-in-merged-section-v1.docx present"); return; }
+        using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        while (!document.IsIndexComplete) document.ScanAhead(1000);
+        IReadOnlyList<WordDocumentSection> sections = document.Sections;
+        WordDocumentNoteRestart? second = sections.Count == 2 ? (document as IWordDocumentWithNoteNumbering)?.FootnoteRuleAt(sections[1].FirstBlockIndex).Restart : null;
+        TestReport.Check(sections.Count == 2 && sections[1].FirstBlockIndex == 4 && second == WordDocumentNoteRestart.EachPage,
+            $".docx: a continuous section of the same layout with its own footnote rule stays a section (got {sections.Count} sections, second at {(sections.Count > 1 ? sections[1].FirstBlockIndex : -1)}, rule {second})");
     }
 
     private static void RunOdtChapterRestart()

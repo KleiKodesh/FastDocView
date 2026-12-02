@@ -723,11 +723,11 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
     {
         get
         {
-            if (_index is { } index) return _sections ??= WordDocumentPageSetup.FromSectionEnds(index.SectionLastBlocks, index.SectionLayouts);
+            if (_index is { } index) return _sections ??= WordDocumentPageSetup.FromSectionEnds(index.SectionLastBlocks, index.SectionLayouts, index.SectionFootnoteRules);
             lock (_readLock)
             {
-                if (_builder is not { } builder) return _sections ??= WordDocumentPageSetup.FromSectionEnds(_index!.SectionLastBlocks, _index.SectionLayouts);
-                return WordDocumentPageSetup.FromSectionEnds(builder.KnownSectionLastBlocks.ToArray(), builder.KnownSectionLayouts.ToArray());
+                if (_builder is not { } builder) return _sections ??= WordDocumentPageSetup.FromSectionEnds(_index!.SectionLastBlocks, _index.SectionLayouts, _index.SectionFootnoteRules);
+                return WordDocumentPageSetup.FromSectionEnds(builder.KnownSectionLastBlocks.ToArray(), builder.KnownSectionLayouts.ToArray(), builder.KnownSectionFootnoteRules.ToArray());
             }
         }
     }

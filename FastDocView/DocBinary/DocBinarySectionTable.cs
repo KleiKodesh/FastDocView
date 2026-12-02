@@ -90,11 +90,15 @@ internal static class DocBinarySectionTable
     /// (<see cref="WordDocumentPageSetup.FromSectionStarts"/>: only a continuous section of the same layout).
     /// </summary>
     /// <param name="firstBlocks">The block each section starts in, in the order of <see cref="ReadStartCps"/> (from the index).</param>
-    public static IReadOnlyList<WordDocumentSection> Sections(IReadOnlyList<int> firstBlocks, IReadOnlyList<WordDocumentSection> layouts)
+    /// <param name="footnoteRules">Each section's footnote rule (<see cref="ReadNoteNumbering"/>, same PlcfSed order), or null:
+    /// sections whose rules differ are not merged.</param>
+    public static IReadOnlyList<WordDocumentSection> Sections(IReadOnlyList<int> firstBlocks, IReadOnlyList<WordDocumentSection> layouts,
+                                                              IReadOnlyList<WordDocumentNoteNumberRule>? footnoteRules = null)
     {
         if (layouts.Count == 0) return [DefaultLayout];
         if (firstBlocks.Count != layouts.Count) throw new InvalidDataException(".doc index: the section count does not match the document.");
-        return WordDocumentPageSetup.FromSectionStarts(layouts.Select((layout, i) => layout.At(firstBlocks[i])));
+        return WordDocumentPageSetup.FromSectionStarts(layouts.Select((layout, i) => layout.At(firstBlocks[i])),
+                                                       footnoteRules?.Count == layouts.Count ? footnoteRules : null);
     }
 
     /// <summary>

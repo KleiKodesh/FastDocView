@@ -5210,3 +5210,15 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   page 3 "HeadA HeadB M20" (LibreOffice M20 too). Break counts and footnote numbers unchanged.
 - breaksCheck.mjs: lines under the repeated header (clipped by .paged-cut-rest, its piece on the same page) are not counted;
   PAGED_EVAL prints a DOM expression's value.
+
+## Sections with their own footnote rule are not merged (2026-12-02)
+
+- Adjacent sections of the same page layout merged (FromSectionEnds / FromSectionStarts), so a continuous section that
+  restarts footnotes on each page lost its rule: the paged view asks FootnoteRuleAt(section.FirstBlockIndex) and got the
+  first section's. Now they stay apart when their footnote rules differ (.docx SectionFootnoteRules, .doc PlcfSed rules).
+- restart-in-merged-section-v1.docx (make-restart-in-merged-section-fixture.py): section 1 continuous, a continuous break
+  on page 2 starts section 2 with numRestart eachPage. Paged view: page 1 "1,2", page 2 "3,1", page 3 "1,2" (before:
+  page 3 "2,3"). ECMA-376 17.11.19 numRestart eachPage: numbering restarts on each page of the section. LibreOffice has one
+  document-wide footnote numbering (its PDF restarts on every page, section 1 too), so it is no reference here; page 2's
+  "3,1" (section 1's note continuous, section 2's first note 1) is not checked against Word yet.
+- Harness: --note-numbering RunDocxRestartInContinuousSection.
