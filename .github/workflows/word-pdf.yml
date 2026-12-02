@@ -12,6 +12,9 @@ on:
       pageStarts:
         description: Also print the first N pages' start positions (character position and text) of each document
         default: '0'
+      saveAs:
+        description: Also save each document in Word's own format of this kind (rtf / doc / docx), into the artifact
+        default: ''
       fontMetrics:
         description: Font files in C:\Windows\Fonts to print the line metrics of (hhea, OS/2 typo and win), e.g. "david.ttf calibri.ttf"
         default: ''
@@ -81,6 +84,7 @@ jobs:
         env:
           FILES: ${{ inputs.files }}
           PAGE_STARTS: ${{ inputs.pageStarts }}
+          SAVE_AS: ${{ inputs.saveAs }}
         run: |
           $out = Join-Path $PWD 'word-pdf'; New-Item -ItemType Directory -Force $out | Out-Null
           $word = New-Object -ComObject Word.Application
@@ -93,6 +97,9 @@ jobs:
                 $doc.Repaginate()
                 $name = [IO.Path]::GetFileName($file) + '.pdf'
                 $doc.ExportAsFixedFormat((Join-Path $out $name), 17)
+                # wdFormatRTF 6, wdFormatDocument97 0, wdFormatXMLDocument 12
+                $kinds = @{ 'rtf' = 6; 'doc' = 0; 'docx' = 12 }
+                if ($env:SAVE_AS -and $kinds.ContainsKey($env:SAVE_AS)) { $doc.SaveAs2((Join-Path $out ([IO.Path]::GetFileName($file) + '.word.' + $env:SAVE_AS)), $kinds[$env:SAVE_AS]) }
                 "{0}: {1} pages" -f $relative, $doc.ComputeStatistics(2)
                 $pages = [Math]::Min([int]$env:PAGE_STARTS, $doc.ComputeStatistics(2))
                 for ($n = 1; $n -le $pages; $n++) {
