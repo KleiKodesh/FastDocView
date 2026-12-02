@@ -31,16 +31,26 @@ public static class DocxPagedViewDataTest
     // LibreOffice's PDF: text at 72 pt on pages 1 and 3, 180 pt on page 2)
     private static void MirrorMargins()
     {
-        // the .doc copy is LibreOffice's save of the .docx (Dop fMirrorMargins)
-        foreach ((string extension, string setting) in new[] { (".docx", "settings w:mirrorMargins"), (".doc", "Dop fMirrorMargins") })
+        // the .doc / .rtf copies are LibreOffice's saves of the .docx (Dop fMirrorMargins, \margmirror)
+        foreach ((string extension, string setting) in new[] { (".docx", "settings w:mirrorMargins"), (".doc", "Dop fMirrorMargins"), (".rtf", "\\margmirror") })
         {
             string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-sides", "mirror-margins-v1" + extension));
             if (!File.Exists(path)) { TestReport.Check(false, $"test-data/paged-sides/mirror-margins-v1{extension} present"); continue; }
             using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
             TestReport.Check((document as IWordDocumentWithPageSides)?.HasMirrorMargins == true, $"{extension}: {setting} read (even pages swap the left and right margins)");
         }
+        // RTF keeps it in its index: the reopen from the saved index reads it back (format 31)
+        string rtf = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-sides", "mirror-margins-v1.rtf"));
+        var sidecar = new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-mirror-rtf"), ForcedMode = WordIndexMode.Sidecar };
+        try { Directory.Delete(sidecar.CacheDirectory!, true); } catch (DirectoryNotFoundException) { }
+        for (int pass = 0; pass < 2 && File.Exists(rtf); pass++)
+        {
+            using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(rtf, sidecar);
+            while (!document.IsIndexComplete) document.ScanAhead(1000);
+            TestReport.Check((document as IWordDocumentWithPageSides)?.HasMirrorMargins == true, $".rtf ({(pass == 0 ? "first open" : "reopen from the saved index")}): \\margmirror kept");
+        }
         // documents without the setting: off
-        foreach (string name in new[] { Path.Combine("paged-breaks", "blank-header-v1.docx"), Path.Combine("paged-sides", "plain-margins-v1.doc") })
+        foreach (string name in new[] { Path.Combine("paged-breaks", "blank-header-v1.docx"), Path.Combine("paged-sides", "plain-margins-v1.doc"), Path.Combine("paged-sides", "plain-margins-v1.rtf") })
         {
             string plain = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", name));
             if (!File.Exists(plain)) { TestReport.Check(false, $"test-data/{name} present"); continue; }

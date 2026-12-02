@@ -22,4 +22,8 @@ mirror = d.settings.element.find('{http://schemas.openxmlformats.org/wordprocess
 d.settings.element.remove(mirror)
 d.save('plain-margins-v1.docx')
 subprocess.run(['soffice', '--headless', '--convert-to', 'doc:MS Word 97', 'plain-margins-v1.docx'], check=True, capture_output=True)
+subprocess.run(['soffice', '--headless', '--convert-to', 'rtf', 'plain-margins-v1.docx'], check=True, capture_output=True)
 import os; os.remove('plain-margins-v1.docx')
+
+# the same as RTF, saved by LibreOffice (it writes \margmirror)
+subprocess.run(['soffice', '--headless', '--convert-to', 'rtf', 'mirror-margins-v1.docx'], check=True, capture_output=True)

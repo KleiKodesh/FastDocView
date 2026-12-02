@@ -1108,7 +1108,7 @@ internal sealed class RtfParser
             // section flags (no parameter)
             case RtfWord.SectionColumnLine: case RtfWord.SectionBreakNone: case RtfWord.SectionBreakColumn: case RtfWord.SectionBreakPage:
             case RtfWord.SectionBreakEven: case RtfWord.SectionBreakOdd: case RtfWord.SectionTitlePage: case RtfWord.SectionPageNumberRestart:
-            case RtfWord.SectionPageNumberContinue: case RtfWord.NoColumnBalance: case RtfWord.FacingPages:
+            case RtfWord.SectionPageNumberContinue: case RtfWord.NoColumnBalance: case RtfWord.FacingPages: case RtfWord.MirrorMargins:
             case RtfWord.SectionPageNumberDecimal: case RtfWord.SectionPageNumberUpperRoman: case RtfWord.SectionPageNumberLowerRoman:
             case RtfWord.SectionPageNumberUpperLetter: case RtfWord.SectionPageNumberLowerLetter:
                 if (state.Destination == RtfDestination.Body && !IsInFootnote) _sink.PageSetup(word, hasParameter ? parameter : 1);

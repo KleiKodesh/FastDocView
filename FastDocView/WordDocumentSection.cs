@@ -70,7 +70,7 @@ public sealed record WordDocumentHeaderFooterHtml(int Id, string Html);
 /// <summary>A document whose pages have sides (the paged view): left and right pages lay their margins out mirrored.</summary>
 public interface IWordDocumentWithPageSides
 {
-    /// <summary>Even pages swap the left and right margins (.docx settings w:mirrorMargins, .doc Dop fMirrorMargins).</summary>
+    /// <summary>Even pages swap the left and right margins (.docx settings w:mirrorMargins, .doc Dop fMirrorMargins, RTF \margmirror).</summary>
     bool HasMirrorMargins { get; }
 }
 

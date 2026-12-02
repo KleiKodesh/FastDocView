@@ -30,7 +30,7 @@ internal enum RtfWord : ushort
     SectionPageNumberStart, SectionPageNumberRestart, SectionPageNumberContinue, WidowControlDocument, NoColumnBalance,
     // headers / footers: the facing-pages setting and the section's page number format (RTF 1.5 spec "Document Formatting Properties",
     // "Section Formatting Properties" > Page Numbers), \chpgn (the current page number, "Special Characters")
-    FacingPages, SectionPageNumberDecimal, SectionPageNumberUpperRoman, SectionPageNumberLowerRoman, SectionPageNumberUpperLetter, SectionPageNumberLowerLetter,
+    FacingPages, MirrorMargins, SectionPageNumberDecimal, SectionPageNumberUpperRoman, SectionPageNumberLowerRoman, SectionPageNumberUpperLetter, SectionPageNumberLowerLetter,
     PageNumberSymbol,
     // ── destinations rendered ──
     Footnote, FootnoteIsEndnote, Field, FieldResult, FieldInstruction, FieldLock, FieldPrivate, FormField, FormFieldType, FormFieldResult,
@@ -155,6 +155,8 @@ internal static class RtfControlWords
         // \facingp -> settings evenAndOddHeaders (LibreOffice rtfdocumentimpl.cxx:2356-2358); \pgndec \pgnucrm \pgnlcrm \pgnucltr \pgnlcltr ->
         // pgNumType fmt decimal / upperRoman / lowerRoman / upperLetter / lowerLetter (rtfdispatchflag.cxx:1314-1352); \chpgn -> a PAGE
         // field (rtfdispatchsymbol.cxx:606-613)
+        // \margmirror -> settings mirrorMargins (rtfdispatchflag.cxx:1294-1296)
+        ("margmirror", RtfWord.MirrorMargins),
         ("facingp", RtfWord.FacingPages), ("pgndec", RtfWord.SectionPageNumberDecimal), ("pgnucrm", RtfWord.SectionPageNumberUpperRoman),
         ("pgnlcrm", RtfWord.SectionPageNumberLowerRoman), ("pgnucltr", RtfWord.SectionPageNumberUpperLetter), ("pgnlcltr", RtfWord.SectionPageNumberLowerLetter),
         ("chpgn", RtfWord.PageNumberSymbol),

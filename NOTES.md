@@ -5236,3 +5236,6 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 - .doc: Dop fMirrorMargins, bit 0x20 of the Dop's byte 6 in every version (LibreOffice ww8scan.cxx:7673; ww8par.cxx:4313-4316
   mirrors the page style; it also mirrors for doptypography f2on1, not read here). mirror-margins-v1.doc (LibreOffice's save
   of the .docx): 72 / 180 / 72 pt, as LibreOffice's PDF of the .doc. Harness --paged-docx checks both and a file without it.
+- RTF: \margmirror → settings mirrorMargins (LibreOffice rtfdispatchflag.cxx:1294-1296), kept in the index (RTF index format
+  31). mirror-margins-v1.rtf (LibreOffice's save): 72 / 180 / 72 pt, as LibreOffice's PDF of it; the harness also reopens it
+  from the saved index.
