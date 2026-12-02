@@ -27,6 +27,8 @@ const browser = await chromium.launch()
 let failed = false
 try {
   const page = await browser.newPage({ viewport: { width: 1000, height: process.env.PAGED_GO_TO ? 700 : 3000 } })
+  // PAGED_CONSOLE=<prefix>: the page's console lines starting with it
+  if (process.env.PAGED_CONSOLE) page.on('console', m => { if (m.text().startsWith(process.env.PAGED_CONSOLE)) console.log(m.text()) })
   page.on('pageerror', error => { console.log('page error', error.message); failed = true })
   await page.goto((vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`))
   await page.evaluate(f => window.__pagedViewTest.open(f), file)

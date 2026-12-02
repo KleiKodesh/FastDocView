@@ -1,6 +1,12 @@
 namespace FastDocView;
 
 /// <summary>
+/// Where a section's text sits between the top and bottom margins on each page (.docx w:vAlign, ECMA-376 17.6.23 ST_VerticalJc;
+/// LibreOffice keeps it as the page style's TextVerticalAdjust, DomainMapper.cxx:3340-3360). Justified spreads the paragraphs.
+/// </summary>
+public enum WordDocumentVerticalAlignment { Top, Center, Bottom, Justified }
+
+/// <summary>
 /// A run of blocks laid out at one page text width - a Word section. A document's sections are
 /// listed in block order; section i covers blocks [FirstBlockIndex(i), FirstBlockIndex(i + 1)) and
 /// the last one runs to the end. <see cref="TextWidthTwips"/> is the page width minus the left and
@@ -31,7 +37,8 @@ public readonly record struct WordDocumentSection(int FirstBlockIndex, int TextW
                                                   bool HasColumnSeparator = false, WordDocumentSectionStart Start = WordDocumentSectionStart.Unknown,
                                                   bool IsRightToLeft = false, bool HasTitlePage = false, bool IsColumnBalanceOff = false,
                                                   int HeaderDistanceTwips = -1, int FooterDistanceTwips = -1, int PageNumberStart = -1,
-                                                  string? PageNumberFormat = null, WordDocumentHeaderFooterSet Headers = default)
+                                                  string? PageNumberFormat = null, WordDocumentHeaderFooterSet Headers = default,
+                                                  WordDocumentVerticalAlignment VerticalAlignment = WordDocumentVerticalAlignment.Top)
 {
     /// <summary>
     /// Same page layout (everything but where the section starts) - adjacent sections like this merge, unless the later one
@@ -43,7 +50,7 @@ public readonly record struct WordDocumentSection(int FirstBlockIndex, int TextW
            && ColumnSpacingTwips == other.ColumnSpacingTwips && HasColumnSeparator == other.HasColumnSeparator && IsRightToLeft == other.IsRightToLeft
            && HasTitlePage == other.HasTitlePage && IsColumnBalanceOff == other.IsColumnBalanceOff
            && HeaderDistanceTwips == other.HeaderDistanceTwips && FooterDistanceTwips == other.FooterDistanceTwips
-           && PageNumberFormat == other.PageNumberFormat && Headers == other.Headers
+           && PageNumberFormat == other.PageNumberFormat && Headers == other.Headers && VerticalAlignment == other.VerticalAlignment
            && other.Start is WordDocumentSectionStart.Continuous or WordDocumentSectionStart.Unknown && other.PageNumberStart < 0;
 
     /// <summary>The same section starting at another block.</summary>

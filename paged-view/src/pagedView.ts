@@ -1,4 +1,4 @@
-import type { PagedDocumentSource } from './pagedDocumentSource'
+import type { PagedDocumentSource, PagedSection } from './pagedDocumentSource'
 import { PagedBlockCache } from './pagedBlockCache'
 import { PagedMeasurer, textNodes } from './pagedMeasurer'
 import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type PagedChange, type PagedGap, type PagedPageNote, type PagedRun } from './pagedLayout'
@@ -1193,6 +1193,8 @@ export class PagedView {
       this.addHeaderFooter(element, entry)
       this.decorate(element)
       this.fillFields(element, entry)
+      // after the host's decoration and the fields: they can change the text's height
+      this.alignVertically(body, geometry, page.bodyHeight, section)
       element.classList.remove('paged-page-loading')
       if (!isThumbnail) this.onPageFilled(element)
     }
@@ -1296,6 +1298,51 @@ export class PagedView {
       }, error => console.error('PagedView: an empty page\'s header / footer could not be read', { page: entry.start, error }))
     }
     return element
+  }
+
+  /**
+   * A section aligned to the centre or the bottom of the page (w:vAlign, ECMA-376 17.6.23): the page's text moves down by the
+   * room left under it (half of it to centre), as Word prints it (test-data/paged-sides/vertical-alignment-v2.docx, Word's PDF).
+   * The text's height is what the page's first column holds; a full page keeps its place. Justified is drawn at the top.
+   */
+  private alignVertically(body: HTMLElement, geometry: PageGeometry, bodyHeight: number, section: PagedSection, isRetry = false): void {
+    const alignment = section.verticalAlignment
+    if (alignment !== 'Center' && alignment !== 'Bottom') return
+    // a page is filled before it is put in the strip: measured on the next frame, once it is there (a thumbnail drawn off the
+    // document stays at the top)
+    if (!body.isConnected) {
+      if (!isRetry) this.document.defaultView?.requestAnimationFrame(() => { if (!this.isDisposed) this.alignVertically(body, geometry, bodyHeight, section, true) })
+      return
+    }
+    const bodyRect = body.getBoundingClientRect()
+    const scale = bodyRect.width / geometry.bodyWidth
+    if (!(scale > 0)) return
+    const range = this.document.createRange()
+    let bottom = 0
+    // the lines and boxes of the page's own column (the next pages' columns lie far to the side); an empty paragraph that only
+    // holds the section's settings (its hr.section-break) does not count, as Word centres the page without it
+    // (vertical-alignment-v2.docx, Word's PDF: "Bottom text" ends at the bottom margin with the section's mark paragraph after it)
+    const rects: DOMRect[] = []
+    for (const block of body.querySelectorAll<HTMLElement>('.paged-block')) {
+      const isSectionMark = (block.textContent ?? '').trim() === '' && block.querySelector('hr.section-break') !== null
+        && block.querySelector('img, svg, canvas, object, table') === null
+      if (isSectionMark) continue
+      range.selectNodeContents(block)
+      rects.push(...range.getClientRects(), ...[...block.querySelectorAll('img, svg, table, hr:not(.section-break)')].map(e => e.getBoundingClientRect()))
+      // the paragraph's space after counts too (Word's PDF: the last line ends that far above the bottom margin)
+      const root = block.firstElementChild as HTMLElement | null
+      if (root) {
+        const after = parseFloat(getComputedStyle(root).marginBottom) * scale || 0
+        for (const piece of root.getClientRects()) rects.push(new DOMRect(piece.left, piece.top, piece.width, piece.height + after))
+      }
+    }
+    for (const rect of rects) {
+      if (rect.height === 0 || rect.left >= bodyRect.left + geometry.bodyWidth * scale || rect.right <= bodyRect.left) continue
+      bottom = Math.max(bottom, (rect.bottom - bodyRect.top) / scale)
+    }
+    const room = bodyHeight - Math.min(bottom, bodyHeight)
+    if (room <= 0.5) return
+    body.style.top = `${geometry.bodyTop + (alignment === 'Center' ? room / 2 : room)}px`
   }
 
   /** The page's header and footer: the section's story for the page's kind (first / even / default), page fields filled. */

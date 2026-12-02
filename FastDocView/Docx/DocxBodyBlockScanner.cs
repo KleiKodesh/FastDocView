@@ -18,7 +18,7 @@ internal sealed class DocxBodyBlockScanner
     private enum State { Text, TagOpen, TagName, TagBody, TagQuote, Comment, ProcessingInstruction, CData, DocumentType }
 
     private enum KnownTag : byte { Other, Body, Paragraph, Table, ContentControl, Text, ParagraphProperties, ParagraphStyle, NumberingId, NumberingLevel, FootnoteReference, EndnoteReference, FieldCharacter, FieldInstruction, SimpleField, DeletedContent, SectionProperties, PageSize, PageMargins, RightToLeftGutter, BookmarkStart, FootnoteProperties, EndnoteProperties, NoteNumberFormat, NoteNumberStart, NoteNumberRestart,
-                                  SectionColumns, SectionColumn, SectionType, SectionRightToLeft, SectionTitlePage, PageNumberType, LastRenderedPageBreak, TextBoxContent,
+                                  SectionColumns, SectionColumn, SectionType, SectionRightToLeft, SectionTitlePage, SectionVerticalAlignment, PageNumberType, LastRenderedPageBreak, TextBoxContent,
                                   HeaderReference, FooterReference, AlternativeChoice, AlternativeFallback }
 
     private const int MaxRootTagBytes = 1 << 16;
@@ -90,6 +90,7 @@ internal sealed class DocxBodyBlockScanner
     // columns (w:cols num / space / sep / equalWidth and its w:col children), break type, direction, title page, page number start
     private int? _sectionPageHeight, _sectionHeaderDistance, _sectionFooterDistance, _sectionPageNumberStart;
     private bool _sectionIsLandscape, _sectionIsRightToLeft, _sectionHasTitlePage;
+    private WordDocumentVerticalAlignment _sectionVerticalAlignment;   // w:vAlign (ST_VerticalJc; absent = top)
     private int _sectionColumnNumber, _sectionColumnSpacing, _sectionColumnChildren, _sectionColumnChildSpacing;
     private bool _sectionHasColumnSeparator, _sectionHasEqualColumns;
     private WordDocumentSectionStart _sectionStart;
@@ -412,7 +413,7 @@ internal sealed class DocxBodyBlockScanner
             KnownTag.FootnoteReference or KnownTag.EndnoteReference or KnownTag.FieldCharacter or KnownTag.SimpleField => _depth > _bodyDepth,
             KnownTag.BookmarkStart => _depth >= _bodyDepth,      // also between paragraphs (a body child of its own)
             KnownTag.PageSize or KnownTag.PageMargins or KnownTag.RightToLeftGutter or KnownTag.SectionColumns or KnownTag.SectionType or KnownTag.SectionRightToLeft
-                or KnownTag.SectionTitlePage or KnownTag.PageNumberType or KnownTag.HeaderReference or KnownTag.FooterReference => _sectionDepth >= 0 && _depth == _sectionDepth + 1,
+                or KnownTag.SectionTitlePage or KnownTag.SectionVerticalAlignment or KnownTag.PageNumberType or KnownTag.HeaderReference or KnownTag.FooterReference => _sectionDepth >= 0 && _depth == _sectionDepth + 1,
             KnownTag.SectionColumn => _sectionDepth >= 0 && _depth == _sectionDepth + 2,
             KnownTag.FootnoteProperties or KnownTag.EndnoteProperties => _sectionDepth >= 0 && _depth == _sectionDepth + 1,
             KnownTag.NoteNumberFormat or KnownTag.NoteNumberStart or KnownTag.NoteNumberRestart => _sectionDepth >= 0 && _depth == _sectionDepth + 2 && _sectionNoteKind >= 0,
@@ -472,6 +473,7 @@ internal sealed class DocxBodyBlockScanner
         if (name.SequenceEqual("w:type"u8)) return KnownTag.SectionType;
         if (name.SequenceEqual("w:bidi"u8)) return KnownTag.SectionRightToLeft;
         if (name.SequenceEqual("w:titlePg"u8)) return KnownTag.SectionTitlePage;
+        if (name.SequenceEqual("w:vAlign"u8)) return KnownTag.SectionVerticalAlignment;
         if (name.SequenceEqual("w:pgNumType"u8)) return KnownTag.PageNumberType;
         if (name.SequenceEqual("w:headerReference"u8)) return KnownTag.HeaderReference;
         if (name.SequenceEqual("w:footerReference"u8)) return KnownTag.FooterReference;
@@ -529,6 +531,7 @@ internal sealed class DocxBodyBlockScanner
             _sectionRightToLeftGutter = false;
             _sectionPageHeight = _sectionHeaderDistance = _sectionFooterDistance = _sectionPageNumberStart = null;
             _sectionIsLandscape = _sectionIsRightToLeft = _sectionHasTitlePage = _sectionHasColumnSeparator = _sectionHasEqualColumns = false;
+            _sectionVerticalAlignment = WordDocumentVerticalAlignment.Top;
             _sectionColumnNumber = 1;
             _sectionColumnSpacing = -1;
             _sectionColumnChildren = _sectionColumnChildSpacing = 0;
@@ -760,6 +763,18 @@ internal sealed class DocxBodyBlockScanner
         }
         if (_tag == KnownTag.SectionRightToLeft) { _sectionIsRightToLeft = IsOnAttribute(AttributeValue(attributes, "w:val="), absentIsOn: true); return; }
         if (_tag == KnownTag.SectionTitlePage) { _sectionHasTitlePage = IsOnAttribute(AttributeValue(attributes, "w:val="), absentIsOn: true); return; }
+        if (_tag == KnownTag.SectionVerticalAlignment)
+        {
+            // ST_VerticalJc (LibreOffice DomainMapper.cxx:3340-3360): center, both (justified), bottom; anything else is top
+            _sectionVerticalAlignment = AttributeValue(attributes, "w:val=") switch
+            {
+                "center" => WordDocumentVerticalAlignment.Center,
+                "both" => WordDocumentVerticalAlignment.Justified,
+                "bottom" => WordDocumentVerticalAlignment.Bottom,
+                _ => WordDocumentVerticalAlignment.Top,
+            };
+            return;
+        }
         if (_tag == KnownTag.PageNumberType)
         {
             if (int.TryParse(AttributeValue(attributes, "w:start="), NumberStyles.Integer, CultureInfo.InvariantCulture, out int start) && start >= 0) _sectionPageNumberStart = start;
@@ -1063,7 +1078,7 @@ internal sealed class DocxBodyBlockScanner
             PageWidthTwips: _sectionPageWidth is > 0 and <= 31680 * 2 ? _sectionPageWidth.Value : WordDocumentPageSetup.LetterPageWidthTwips,
             PageHeightTwips: _sectionPageHeight is > 0 and <= 31680 * 2 ? _sectionPageHeight.Value : WordDocumentPageSetup.LetterPageHeightTwips,
             ColumnCount: columns, ColumnSpacingTwips: columns > 1 ? spacing : -1, HasColumnSeparator: columns > 1 && _sectionHasColumnSeparator,
-            Start: start, IsRightToLeft: _sectionIsRightToLeft, HasTitlePage: _sectionHasTitlePage,
+            Start: start, IsRightToLeft: _sectionIsRightToLeft, HasTitlePage: _sectionHasTitlePage, VerticalAlignment: _sectionVerticalAlignment,
             IsColumnBalanceOff: columns > 1 && (_isColumnBalanceOff || isLast),
             HeaderDistanceTwips: Distance(_sectionHeaderDistance), FooterDistanceTwips: Distance(_sectionFooterDistance),
             PageNumberStart: _sectionPageNumberStart ?? -1, PageNumberFormat: _sectionPageNumberFormat,

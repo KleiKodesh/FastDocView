@@ -139,7 +139,7 @@ app.MapGet("/api/documents/{id}/page-sections", (string id) => UseDocument(id, d
         new HeaderFooterIdsBody(s.Headers.HeaderDefault, s.Headers.HeaderFirst, s.Headers.HeaderEven, s.Headers.FooterDefault, s.Headers.FooterFirst, s.Headers.FooterEven),
         (document as IWordDocumentWithHeadersFooters)?.HasEvenAndOddHeaders ?? false,
         PageFootnotes(document, s.FirstBlockIndex),
-        (document as IWordDocumentWithPageSides)?.HasMirrorMargins ?? false)).ToList())));
+        (document as IWordDocumentWithPageSides)?.HasMirrorMargins ?? false, s.VerticalAlignment.ToString())).ToList())));
 
 static PageFootnoteNumberingBody? PageFootnotes(IWordWindowedDocument document, int firstBlock)
     => document is IWordDocumentWithNoteNumbering notes && notes.FootnoteRuleAt(firstBlock) is { Restart: WordDocumentNoteRestart.EachPage } rule
@@ -254,7 +254,7 @@ record BookmarkBody(int? BlockIndex);
 record PageSectionBody(int FirstBlockIndex, int TextWidthTwips, int ColumnLeftTwips, int TopMarginTwips, int BottomMarginTwips, int PageWidthTwips, int PageHeightTwips,
                        int ColumnCount, int ColumnSpacingTwips, bool HasColumnSeparator, string Start, bool IsRightToLeft, bool HasTitlePage, bool IsColumnBalanceOff,
                        int HeaderDistanceTwips, int FooterDistanceTwips, int PageNumberStart, string? PageNumberFormat, HeaderFooterIdsBody Headers,
-                       bool HasEvenAndOddHeaders, PageFootnoteNumberingBody? PageFootnotes, bool HasMirrorMargins);
+                       bool HasEvenAndOddHeaders, PageFootnoteNumberingBody? PageFootnotes, bool HasMirrorMargins, string VerticalAlignment);
 /// <summary>Footnotes numbered again on every page (the section's w:numRestart="eachPage"): their format and first number.</summary>
 record PageFootnoteNumberingBody(string Format, int Start);
 record HeaderFooterIdsBody(int HeaderDefault, int HeaderFirst, int HeaderEven, int FooterDefault, int FooterFirst, int FooterEven);

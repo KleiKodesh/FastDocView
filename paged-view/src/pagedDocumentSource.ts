@@ -35,6 +35,8 @@ export interface PagedSection {
    * and right margins change places (LibreOffice PageStyleLayout_MIRRORED, writerfilter PropertyMap.cxx:1919-1921, 1558-1571).
    */
   hasMirrorMargins?: boolean
+  /** Where the text sits between the margins (.docx w:vAlign): 'Top' (absent), 'Center', 'Bottom', 'Justified' (drawn at the top). */
+  verticalAlignment?: string
   /**
    * Footnotes numbered again on every page (w:numRestart="eachPage", .doc sprmSRncFtn 2): their number format and first
    * number; absent or null = the numbers the library drew (continuous or per section).

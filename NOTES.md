@@ -5254,3 +5254,19 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 - PAGEREF: numberAtBookmark finds the bookmark's span.bookmark marker in the block (every reader writes one), counts the
   text before it as the measurer counts page starts and takes the page holding that offset.
   pageref-bookmark-inside-v1.docx: 3, as LibreOffice (before: 2, the paragraph's first page).
+
+## Paged view: vertical alignment of a section's text (.docx w:vAlign) (2026-12-02; .docx index format 30)
+
+- w:vAlign (ECMA-376 17.6.23 ST_VerticalJc) → WordDocumentSection.VerticalAlignment (Top / Center / Bottom / Justified),
+  kept in the .docx index layout flags (bits 4-5). LibreOffice reads it (DomainMapper.cxx:3340-3360) but its PDF of
+  vertical-alignment-v2.docx puts every page's text at the top, so Word's PDF (word-pdf.yml) is the reference.
+- The paged view moves a centred / bottom page's body down by the room under its text (half of it to centre): the text's
+  height is its lines and boxes in the page's column plus the last paragraph's space after; an empty paragraph that only
+  holds the section's settings (hr.section-break) does not count (Word ends "Bottom text" at the bottom margin with that
+  paragraph after it). Measured once the page is in the strip (the next frame when it is filled first).
+- vertical-alignment-v2.docx vs Word's PDF (glyph tops): centred 372.2 / Word 371.3 pt, bottom 696.2 / 695.3, a top page
+  72.8 / 72.1 (the same 0.7-0.9 pt line-top vs glyph-top offset on every page). Justified (both) is drawn at the top.
+  .doc (sprmSVjc), RTF (\vertal*), ODT not read yet.
+- Word's PDF of restart-in-merged-section-v1.docx has 4 pages: Word starts a new page at the continuous section break
+  there (page 2 "3", page 3 "1", page 4 "1,2"); the paged view keeps it continuous (3 pages, page 2 "3,1"). No source
+  for Word's rule found yet; not changed.
