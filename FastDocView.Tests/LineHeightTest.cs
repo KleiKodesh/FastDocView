@@ -68,6 +68,9 @@ internal static class LineHeightTest
                              && mixed.Contains("<span style=\"line-height:1.131;font-size:10pt;font-family:'David';\">")
                              && mixed.Contains("<span style=\"font-size:10pt;\"> </span>"),
                 ".docx: runs of other faces and sizes: each run its own line, no strut, white-space runs none");
+            // pBdr bottom w:space="4": the line 4 pt below the text, nothing above (Word's heading, word-pdf.yml paragraphInfo)
+            string heading = Enumerable.Range(0, 10).Select(i => document.RenderBlocks(i, 1)[0].Html).FirstOrDefault(html => html.Contains("border-bottom:")) ?? "";
+            TestReport.Check(heading.Contains("padding:0pt 0pt 4pt;"), $".docx: a paragraph border's w:space pads its side, a side without a line none (got {heading.Substring(0, Math.Min(300, heading.Length))})");
         }
     }
 }

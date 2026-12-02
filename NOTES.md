@@ -5432,7 +5432,8 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 - Paragraph borders: Word puts the heading's bottom line 4 pt below the text and nothing above (paragraphInfo:
   DistanceFromBottom 4, DistanceFromTop 0, the first line right after the spacing). .doc borders now carry their Brc dptSpace
   (BorderXSpaceTwips; Word 6/95 borders arrive as Brc80); a side without a line pads 0 (it padded 1 pt / 4 pt by default);
-  .docx w:space is not read yet (a drawn side keeps 1 pt / 4 pt).
+  .docx pBdr w:space (points, ECMA-376 17.3.4) now pads its side too (DocxStyleCascade; hon-yosef-libreoffice.docx's
+  heading: 0pt 0pt 4pt, as Word's .doc).
 
 ## Paged view: the footnote separator story's own height; empty paragraphs one line high (2026-12-02; PAGED_LAYOUT_VERSION 11)
 
