@@ -1,5 +1,6 @@
 import type { PageGeometry } from './pagedGeometry'
-import type { PagedLayoutSnapshot, PagedPage, PagedPageNote, PagedRegion } from './pagedLayout'
+import type { PagedLayoutSnapshot, PagedRegion } from './pagedLayout'
+import { PagedPageList, type PagedPageNote } from './pagedPageList'
 import type { NoteCarry, PageStart } from './pagedFlow'
 
 /**
@@ -80,7 +81,11 @@ export function encodePagedLayout(snapshot: PagedLayoutSnapshot): Uint8Array {
   const geometryIndex = new Map<string, number>()
   for (const region of snapshot.regions) {
     if (region.kind !== 'run') continue
-    for (const page of region.run.pages) if (!geometryIndex.has(page.geometry.key)) { geometryIndex.set(page.geometry.key, geometries.length); geometries.push(page.geometry) }
+    const pages = region.run.pages
+    for (let i = 0; i < pages.length; i++) {
+      const geometry = pages.geometryAt(i)
+      if (!geometryIndex.has(geometry.key)) { geometryIndex.set(geometry.key, geometries.length); geometries.push(geometry) }
+    }
   }
   out.varint(geometries.length)
   for (const geometry of geometries) {
@@ -94,18 +99,21 @@ export function encodePagedLayout(snapshot: PagedLayoutSnapshot): Uint8Array {
     const { pages, next } = region.run
     out.varint(pages.length)
     let previousBlock = 0
-    for (const page of pages) {
-      const geometry = page.geometry
-      const flags = startFlags(page.start)
-        | (Math.round(page.bodyHeight * PIXEL_STEPS) !== Math.round(geometry.bodyHeight * PIXEL_STEPS) ? HAS_OWN_BODY_HEIGHT : 0) | (page.notes.length ? HAS_NOTES : 0)
+    for (let i = 0; i < pages.length; i++) {
+      const geometry = pages.geometryAt(i)
+      const start = pages.startAt(i)
+      const bodyHeight = pages.bodyHeightAt(i)
+      const notes = pages.notesAt(i)
+      const flags = startFlags(start)
+        | (Math.round(bodyHeight * PIXEL_STEPS) !== Math.round(geometry.bodyHeight * PIXEL_STEPS) ? HAS_OWN_BODY_HEIGHT : 0) | (notes.length ? HAS_NOTES : 0)
       out.varint(geometryIndex.get(geometry.key)!)
       out.byte(flags)
-      writeStart(out, page.start, previousBlock, flags)
-      previousBlock = page.start.block
-      if (flags & HAS_OWN_BODY_HEIGHT) out.pixels(page.bodyHeight)
+      writeStart(out, start, previousBlock, flags)
+      previousBlock = start.block
+      if (flags & HAS_OWN_BODY_HEIGHT) out.pixels(bodyHeight)
       if (flags & HAS_NOTES) {
-        out.varint(page.notes.length)
-        for (const note of page.notes) {
+        out.varint(notes.length)
+        for (const note of notes) {
           // a footnote's reference is in a block at or after the page's start (a continued note sits in an earlier block: stored whole then)
           out.varint(note.block)
           out.varint(note.ordinal)
@@ -135,7 +143,7 @@ export function decodePagedLayout(bytes: Uint8Array): PagedLayoutSnapshot {
   const regions: PagedRegion[] = []
   for (let r = input.varint(); r > 0; r--) {
     if (input.byte() === 0) { regions.push({ kind: 'gap', gap: { first: input.varint(), end: input.varint() } }); continue }
-    const pages: PagedPage[] = []
+    const pages = new PagedPageList()
     let previousBlock = 0
     for (let n = input.varint(); n > 0; n--) {
       const geometry = geometries[input.varint()]
@@ -154,7 +162,7 @@ export function decodePagedLayout(bytes: Uint8Array): PagedLayoutSnapshot {
           notes.push(note)
         }
       }
-      pages.push({ start, geometry, bodyHeight, notes })
+      pages.push(start, geometry, bodyHeight, notes)
     }
     let next: PageStart | null = null
     if (input.byte() === 1) { const flags = input.byte(); next = readStart(input, 0, flags) }

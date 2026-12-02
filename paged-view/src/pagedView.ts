@@ -5,7 +5,9 @@ import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type 
 import { sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import type { PageKind } from './pagedHeaders'
-import { buildFlow, compareStarts, LEAF_OFFSET_BASE, PAGED_FLOW_CSS, type PageStart } from './pagedFlow'
+import { blockStart, buildFlow, LEAF_OFFSET_BASE, PAGED_FLOW_CSS, type PageStart } from './pagedFlow'
+import type { PagedPageList } from './pagedPageList'
+import { PagedStrip, STRIP_BLANK, STRIP_GAP, STRIP_NONE, STRIP_PAGE } from './pagedStrip'
 
 /** How the zoom follows the window: the page's width, the whole page, the text column (the margins fall outside), 100 %, or the page's width up to 100 %. */
 export type PagedFit = 'width' | 'page' | 'text' | 'actual' | 'auto'
@@ -67,38 +69,6 @@ export interface PagedViewSnapshot {
   anchor: ReadingAnchor | null
 }
 
-/** A row of the page strip: a measured page, or a gap of estimated pages. */
-interface StripEntry {
-  /** Where the entry is in the strip (zoom 1): pages of one row share y; x is the page's left edge. */
-  x: number
-  /**
-   * The entry's position along the scrolling axis and its extent there: the top and the page's height in a column, the
-   * distance from the start and the page's width in a sideways row (all the windowing works on these two).
-   */
-  y: number
-  height: number
-  /** Where the entry is drawn when that is not (x, y): the sideways row's (left, top). */
-  placeX?: number
-  placeY?: number
-  /** Pages above this entry (estimated where a gap is above). */
-  ordinal: number
-  isExact: boolean
-  /** Where the entry starts in the document: a page's start, or a gap's first block. */
-  start: PageStart
-  /** The printed page number (a page or a blank page), or the first one of a gap: section restarts applied. */
-  number: number
-  section: number
-  run?: PagedRun
-  pageIndex?: number
-  gap?: PagedGap
-  /** A blank page: Word's before an odd- or even-page section start on the wrong side, or an empty page between page breaks. */
-  isBlank?: boolean
-  /** Which of the empty pages before a page this is (several breaks in a row); the parity blank has none. */
-  blankIndex?: number
-  /** A blank page's paper: the block whose page geometry it takes (the section before, for empty pages ahead of a section). */
-  paperBlock?: number
-}
-
 /** A reading position: a page start plus a distance below it, or a block inside a gap. */
 export interface ReadingAnchor { block: number; offset: number; delta: number }
 
@@ -142,7 +112,14 @@ export class PagedView {
   private readonly decorate: (root: HTMLElement) => void
   private readonly document: Document
   private readonly window: Window
-  private strip: StripEntry[] = []
+  /** The page strip: measured pages, blank pages and gaps of estimated pages with their y (zoom 1), as columns (pagedStrip.ts). */
+  private readonly strip = new PagedStrip()
+  /** The arrangement the strip was built for (its entries' places and extents are derived with it). */
+  private stripIsSideways = false
+  private stripIsRightToLeftHost = false
+  private stripSpread: PagedSpreadMode = 'none'
+  /** A page start to ask the layout about while the strip is built (no object per page). */
+  private readonly probeStart: PageStart = { block: 0, offset: 0, y0: 0 }
   private stripVersion = -1
   private stripWidth = 0
   private stripHeight = 0
@@ -284,9 +261,9 @@ export class PagedView {
   /** The zoom that fits the strip's first page to the window; null while no page is laid out. */
   private fitZoom(): number | null {
     this.rebuildStrip()
-    const first = this.strip.find(entry => entry.run && !entry.isBlank)
-    if (!first || !this.fit || this.host.clientWidth <= 0 || this.host.clientHeight <= 0) return null
-    const geometry = first.run!.pages[first.pageIndex!]!.geometry
+    const first = this.firstPageEntry()
+    if (first < 0 || !this.fit || this.host.clientWidth <= 0 || this.host.clientHeight <= 0) return null
+    const geometry = this.entryPages(first).geometryAt(this.strip.pageIndex[first]!)
     // wrapped rows follow the zoom, so the fit counts one page across; a spread counts its two
     const widthFit = this.host.clientWidth / (this.isSideways() ? this.maxPageWidth + 2 * this.pageGap : this.scrollMode === 'wrapped' ?(this.spread === 'none' ? 1 : 2) * this.maxPageWidth + (this.spread === 'none' ? 0 : this.pageGap) + 2 * this.pageGap : this.stripWidth)
     let zoom: number
@@ -312,11 +289,11 @@ export class PagedView {
 
   /** The text column in the middle of the window (the page's margins differ on the two sides). */
   private centreText(): void {
-    const first = this.strip.find(entry => entry.run && !entry.isBlank)
-    if (!first || this.isSideways()) return
-    const geometry = this.sideGeometry(first.run!.pages[first.pageIndex!]!.geometry, first)
+    const first = this.firstPageEntry()
+    if (first < 0 || this.isSideways()) return
+    const geometry = this.sideGeometry(this.entryPages(first).geometryAt(this.strip.pageIndex[first]!), this.entrySection(first), this.strip.number[first]!)
     const layerLeft = Math.max(0, (this.host.clientWidth - this.stripWidth * this.zoom) / 2)
-    const left = Math.max(0, layerLeft + (first.x + geometry.bodyLeft + geometry.bodyWidth / 2) * this.zoom - this.host.clientWidth / 2)
+    const left = Math.max(0, layerLeft + (this.entryX(first) + geometry.bodyLeft + geometry.bodyWidth / 2) * this.zoom - this.host.clientWidth / 2)
     // in a right-to-left host scrollLeft is measured from the right edge, negative
     this.host.scrollLeft = this.window.getComputedStyle(this.host).direction === 'rtl' ? left - Math.max(0, this.host.scrollWidth - this.host.clientWidth) : left
   }
@@ -340,11 +317,12 @@ export class PagedView {
     this.rebuildStrip()
     const total = this.totalPages()
     if (this.strip.length === 0) return { page: 1, total: Math.max(1, total), isExact: false }
-    const entry = this.strip[this.entryAt(this.viewRange()[0])]!
-    let page = entry.ordinal + 1
-    if (entry.gap) {
-      const fraction = Math.min(1, Math.max(0, (this.viewRange()[0] - entry.y) / entry.height))
-      page += Math.floor(fraction * this.layout.estimatedPages(entry.gap))
+    const entry = this.entryAt(this.viewRange()[0])
+    let page = this.strip.ordinal[entry]! + 1
+    const gap = this.strip.gap(entry)
+    if (gap) {
+      const fraction = Math.min(1, Math.max(0, (this.viewRange()[0] - this.strip.y[entry]!) / this.entryHeight(entry)))
+      page += Math.floor(fraction * this.layout.estimatedPages(gap))
     }
     return { page: Math.min(page, Math.max(1, total)), total: Math.max(1, total), isExact: this.layout.isComplete }
   }
@@ -353,23 +331,31 @@ export class PagedView {
   async goToPage(page: number): Promise<void> {
     this.rebuildStrip()
     const wanted = Math.max(1, Math.floor(page)) - 1
-    const isLaidOut = () => this.strip.some(entry => !entry.gap && entry.ordinal >= wanted) || this.layout.isComplete
+    const isLaidOut = () => {
+      for (let i = 0; i < this.strip.length; i++) if (!this.strip.isGap(i) && this.strip.ordinal[i]! >= wanted) return true
+      return this.layout.isComplete
+    }
     if (this.wholeDocument && !isLaidOut()) {
       // an estimate is not a page: wait until the page exists (the layout must reach it)
       await this.waitUntil(isLaidOut)
       if (this.isDisposed) return
       this.rebuildStrip()
     }
-    const entries = this.strip.filter(entry => !entry.gap)
-    const entry = entries.find(candidate => candidate.ordinal >= wanted) ?? entries[entries.length - 1]
-    if (!entry) return
-    this.jumpAnchor = { block: entry.start.block, offset: entry.start.offset, delta: 0 }
+    let entry = -1
+    for (let i = 0; i < this.strip.length; i++) {
+      if (this.strip.isGap(i)) continue
+      entry = i
+      if (this.strip.ordinal[i]! >= wanted) break
+    }
+    if (entry < 0) return
+    const isBlank = this.strip.isBlank(entry), entryY = this.strip.y[entry]!
+    this.jumpAnchor = { block: this.entryBlock(entry), offset: this.entryOffset(entry), delta: 0 }
     this.restoreAnchor(this.jumpAnchor)
-    if (entry.isBlank) {
+    if (isBlank) {
       // an empty page shares its start with the page after it (it holds no text): the anchor finds that page, so the empty
       // one is shown by its own place in the strip, and not held there by the anchor while the layout goes on
       this.jumpAnchor = null
-      this.scrollAlongAxis(Math.round(entry.y * this.zoom))
+      this.scrollAlongAxis(Math.round(entryY * this.zoom))
     }
     this.isStalled = false
     await this.pump()
@@ -404,8 +390,8 @@ export class PagedView {
   private laidOutEnd(): number | null {
     if (!this.wholeDocument || this.layout.isComplete) return null
     this.rebuildStrip()
-    const gap = this.strip.find(entry => entry.gap)
-    return gap ? gap.y : null
+    const gap = this.firstGapEntry()
+    return gap >= 0 ? this.strip.y[gap]! : null
   }
 
   /** Reports the layout's progress to the host and releases the jumps that wait for the layout. */
@@ -457,18 +443,19 @@ export class PagedView {
     if (this.strip.length === 0) return false
     // a view at the very end is clamped up to a gap short of its page's top: count the gap above the row in
     const here = this.entryAt(this.viewRange()[0] + this.pageGap + 0.5)
-    const hereY = this.strip[here]!.y
+    const y = this.strip.y
+    const hereY = y[here]!
     let target = -1
     if (step > 0) {
-      for (let i = here; i < this.strip.length; i++) if (this.strip[i]!.y > hereY + 0.5) { target = i; break }
+      for (let i = here; i < this.strip.length; i++) if (y[i]! > hereY + 0.5) { target = i; break }
     } else {
-      for (let i = here; i >= 0; i--) if (this.strip[i]!.y < hereY - 0.5) { target = this.entryAt(this.strip[i]!.y); break }
+      for (let i = here; i >= 0; i--) if (y[i]! < hereY - 0.5) { target = this.entryAt(y[i]!); break }
     }
-    const entry = target < 0 ? undefined : this.strip[target]
-    if (!entry || entry.gap) return false
+    if (target < 0 || this.strip.isGap(target)) return false
+    const targetY = y[target]!
     // straight to the row's position (a blank page shares its page's start, so an anchor would land on the page after it)
     this.jumpAnchor = null
-    this.scrollAlongAxis(entry.y <= this.pageGap && target === 0 ? 0 : Math.round(entry.y * this.zoom))
+    this.scrollAlongAxis(targetY <= this.pageGap && target === 0 ? 0 : Math.round(targetY * this.zoom))
     this.isStalled = false
     this.render()
     void this.pump()
@@ -527,10 +514,14 @@ export class PagedView {
     return {
       zoom: this.zoom,
       regions: this.layout.regions.map(region => region.kind === 'run'
-        ? { kind: 'run', pages: region.run.pages.length, first: region.run.pages[0]?.start, next: region.run.next }
+        ? { kind: 'run', pages: region.run.pages.length, first: region.run.pages.length > 0 ? region.run.pages.startAt(0) : undefined, next: region.run.next }
         : { kind: 'gap', first: region.gap.first, end: region.gap.end, estimatedPages: this.layout.estimatedPages(region.gap) }),
       measuredPages: runs.reduce((sum, region) => sum + region.run.pages.length, 0),
-      pagesWithNotes: runs.reduce((sum, region) => sum + region.run.pages.filter(page => page.notes.length > 0).length, 0),
+      pagesWithNotes: runs.reduce((sum, region) => {
+        let withNotes = 0
+        for (let i = 0; i < region.run.pages.length; i++) if (region.run.pages.notesAt(i).length > 0) withNotes++
+        return sum + withNotes
+      }, 0),
       estimatedTotalPages: this.totalPages(),
       isComplete: this.layout.isComplete,
       isIndexComplete: this.source.isIndexComplete(),
@@ -542,8 +533,9 @@ export class PagedView {
       nextTask: this.nextTask()?.label ?? null,
       isStalled: this.isStalled,
       lastError: this.lastError ? String(this.lastError) : null,
-      visiblePages: this.visibleEntries().filter(entry => entry.run).map(entry => ({
-        ordinal: entry.ordinal + 1, isExact: entry.isExact, start: entry.start, notes: entry.run!.pages[entry.pageIndex!]!.notes.length,
+      visiblePages: this.visibleEntries().filter(entry => this.strip.isPage(entry)).map(entry => ({
+        ordinal: this.strip.ordinal[entry]! + 1, isExact: this.strip.isExact(entry), start: this.entryStart(entry),
+        notes: this.entryPages(entry).notesAt(this.strip.pageIndex[entry]!).length,
       })),
     }
   }
@@ -551,9 +543,10 @@ export class PagedView {
   /** Estimated total pages (exact once everything is measured). */
   totalPages(): number {
     this.rebuildStrip()
-    const last = this.strip[this.strip.length - 1]
-    if (!last) return 0
-    return last.ordinal + (last.gap ? this.layout.estimatedPages(last.gap) : 1)
+    const last = this.strip.length - 1
+    if (last < 0) return 0
+    const gap = this.strip.gap(last)
+    return this.strip.ordinal[last]! + (gap ? this.layout.estimatedPages(gap) : 1)
   }
 
   /**
@@ -563,12 +556,13 @@ export class PagedView {
   verifyMountedPages(): { block: number; offset: number; problem: string }[] {
     const problems: { block: number; offset: number; problem: string }[] = []
     const range = this.document.createRange()
-    for (const entry of this.strip) {
-      if (!entry.run || entry.isBlank) continue
-      const page = entry.run.pages[entry.pageIndex!]!
+    for (let entry = 0; entry < this.strip.length; entry++) {
+      const run = this.strip.run(entry)
+      if (!run) continue
+      const pageIndex = this.strip.pageIndex[entry]!
       const element = this.mounted.get(this.pageKey(entry))
       if (!element || element.classList.contains('paged-page-loading')) continue
-      const next = entry.run.pages[entry.pageIndex! + 1]?.start ?? entry.run.next
+      const next = pageIndex + 1 < run.pages.length ? run.pages.startAt(pageIndex + 1) : run.next
       if (!next || next.offset >= LEAF_OFFSET_BASE - 1000) continue
       const body = element.querySelector<HTMLElement>('.paged-page-body')!
       const bodyRect = body.getBoundingClientRect()
@@ -585,7 +579,7 @@ export class PagedView {
         }
       }
       if (first && first.left + first.width / 2 < bodyRect.right && first.top < bodyRect.bottom - 1) {
-        problems.push({ ...page.start, problem: `next page's first character (block ${next.block} offset ${next.offset}) is shown on this page` })
+        problems.push({ ...run.pages.startAt(pageIndex), problem: `next page's first character (block ${next.block} offset ${next.offset}) is shown on this page` })
       }
     }
     return problems
@@ -694,22 +688,25 @@ export class PagedView {
     const focusTop = this.jumpAnchor ? this.anchorY(this.jumpAnchor) : top
     const focusBottom = focusTop + (bottom - top)
     const reach = this.lookaheadPages * 1100
-    for (let i = this.entryAt(focusTop - reach); i < this.strip.length && this.strip[i]!.y <= focusBottom + reach; i++) {
-      const entry = this.strip[i]!
-      if (!entry.gap || entry.y + entry.height < focusTop || entry.y > focusBottom) continue
-      const previous = this.strip[i - 1]
-      if (previous?.run && previous.run.next && entry.y >= focusTop - reach) { const run = previous.run; return Object.assign(() => this.layout.planExtend(run), { label: `gap-extend ${entry.gap.first}` }) }
-      const next = this.strip[i + 1]
-      if (next?.run && entry.y + entry.height <= focusBottom + reach) { const run = next.run; return Object.assign(() => this.layout.planBefore(run), { label: `gap-before ${entry.gap.first}-${entry.gap.end}` }) }
-      const fraction = Math.min(1, Math.max(0, (Math.max(focusTop, entry.y) - entry.y) / entry.height))
-      const target = this.layout.blockAtFraction(entry.gap, fraction)
+    const strip = this.strip
+    for (let i = this.entryAt(focusTop - reach); i < strip.length && strip.y[i]! <= focusBottom + reach; i++) {
+      const gap = strip.gap(i)
+      const y = strip.y[i]!, height = this.entryHeight(i)
+      if (!gap || y + height < focusTop || y > focusBottom) continue
+      const previous = i > 0 ? strip.run(i - 1) : undefined
+      if (previous && previous.next && y >= focusTop - reach) { const run = previous; return Object.assign(() => this.layout.planExtend(run), { label: `gap-extend ${gap.first}` }) }
+      const next = i + 1 < strip.length ? strip.run(i + 1) : undefined
+      if (next && y + height <= focusBottom + reach) { const run = next; return Object.assign(() => this.layout.planBefore(run), { label: `gap-before ${gap.first}-${gap.end}` }) }
+      const fraction = Math.min(1, Math.max(0, (Math.max(focusTop, y) - y) / height))
+      const target = this.layout.blockAtFraction(gap, fraction)
       return Object.assign(() => this.layout.planIsland(target), { label: `island ${target}` })
     }
-    for (let i = this.entryAt(focusTop - reach); i < this.strip.length && this.strip[i]!.y <= focusBottom + reach; i++) {
-      const entry = this.strip[i]!
-      if (!entry.run || entry.y + entry.height < focusTop - reach) continue
-      if (entry.pageIndex === entry.run.pages.length - 1 && entry.run.next) { const run = entry.run; return Object.assign(() => this.layout.planExtend(run), { label: `extend ${JSON.stringify(run.next)}` }) }
-      if (entry.pageIndex === 0 && this.strip[i - 1]?.gap) { const run = entry.run; return Object.assign(() => this.layout.planBefore(run), { label: `before ${entry.start.block}` }) }
+    for (let i = this.entryAt(focusTop - reach); i < strip.length && strip.y[i]! <= focusBottom + reach; i++) {
+      const run = strip.run(i)
+      if (!run || strip.y[i]! + this.entryHeight(i) < focusTop - reach) continue
+      const pageIndex = strip.pageIndex[i]!
+      if (pageIndex === run.pages.length - 1 && run.next) return Object.assign(() => this.layout.planExtend(run), { label: `extend ${JSON.stringify(run.next)}` })
+      if (pageIndex === 0 && i > 0 && strip.isGap(i - 1)) { const block = this.entryBlock(i); return Object.assign(() => this.layout.planBefore(run), { label: `before ${block}` }) }
     }
     return null
   }
@@ -732,10 +729,142 @@ export class PagedView {
   }
 
   /** The width of one strip entry (CSS px, zoom 1): its page's, or the estimated pages' of a gap. */
-  private entryWidth(entry: StripEntry): number {
-    if (entry.gap) return this.layout.geometryAt(entry.gap.first).pageWidth
-    if (entry.isBlank) return this.layout.geometryAt(entry.paperBlock ?? entry.start.block).pageWidth
-    return entry.run!.pages[entry.pageIndex!]!.geometry.pageWidth
+  private entryWidth(entry: number): number {
+    const gap = this.strip.gap(entry)
+    if (gap) return this.layout.geometryAt(gap.first).pageWidth
+    if (this.strip.isBlank(entry)) return this.layout.geometryAt(this.blankPaper(entry)).pageWidth
+    return this.entryPages(entry).geometryAt(this.strip.pageIndex[entry]!).pageWidth
+  }
+
+  /**
+   * The section of the empty pages before the page starting at (`block`, `offset`): before a section's first page they
+   * belong to the section before (its paper, its numbering).
+   */
+  private blankSectionAt(block: number, offset: number): number {
+    const section = sectionIndexAt(this.layout.sections, block)
+    this.probeStart.block = block
+    this.probeStart.offset = offset
+    return this.layout.isSectionFirst(this.probeStart) && section > 0 ? section - 1 : section
+  }
+
+  /** The paper of the empty pages before the page starting at (`block`, `offset`): the block whose page geometry they take. */
+  private blankPaperAt(block: number, offset: number): number {
+    const sections = this.layout.sections
+    const section = sectionIndexAt(sections, block)
+    return this.blankSectionAt(block, offset) === section ? block : sections[section]!.firstBlockIndex - 1
+  }
+
+  /** A blank page's paper: the block whose page geometry it takes (its page's start for the parity blank). */
+  private blankPaper(entry: number): number {
+    const block = this.entryBlock(entry)
+    return this.strip.blankIndex(entry) === STRIP_NONE ? block : this.blankPaperAt(block, this.entryOffset(entry))
+  }
+
+  /** The page list of a page or blank entry (a blank's is the run of the page it stands before). */
+  private entryPages(entry: number): PagedPageList {
+    return (this.strip.regions[this.strip.region[entry]!] as { kind: 'run'; run: PagedRun }).run.pages
+  }
+
+  /** The block an entry starts in: a page's (or its blank's) start block, or a gap's first block. */
+  private entryBlock(entry: number): number {
+    const gap = this.strip.gap(entry)
+    return gap ? gap.first : this.entryPages(entry).blockAt(this.strip.pageIndex[entry]!)
+  }
+
+  /** The offset an entry starts at in its block (0 for a gap). */
+  private entryOffset(entry: number): number {
+    return this.strip.isGap(entry) ? 0 : this.entryPages(entry).offsetAt(this.strip.pageIndex[entry]!)
+  }
+
+  /** The section of an entry (an empty page before a section's first page: the section before). */
+  private entrySection(entry: number): number {
+    const block = this.entryBlock(entry)
+    if (this.strip.blankIndex(entry) !== STRIP_NONE) return this.blankSectionAt(block, this.entryOffset(entry))
+    return sectionIndexAt(this.layout.sections, block)
+  }
+
+  /**
+   * An entry's extent along the scrolling axis (zoom 1): a page's height, or in a sideways row its width; a gap: its
+   * estimated pages with the gaps between them. `sideways` defaults to the arrangement the strip was built for.
+   */
+  private entryHeight(entry: number, sideways = this.stripIsSideways): number {
+    const gap = this.strip.gap(entry)
+    if (gap) {
+      const pages = this.layout.estimatedPages(gap)
+      if (sideways) return pages * (this.entryWidth(entry) + this.pageGap) - this.pageGap
+      return pages * (this.layout.geometryAt(gap.first).pageHeight + this.pageGap) - this.pageGap
+    }
+    if (sideways) return this.entryWidth(entry)
+    const pageIndex = this.strip.pageIndex[entry]!
+    if (this.strip.blankIndex(entry) !== STRIP_NONE) return this.layout.geometryAt(this.blankPaper(entry)).pageHeight
+    return this.entryPages(entry).geometryAt(pageIndex).pageHeight         // a page, or the parity blank before it (its paper)
+  }
+
+  /** An entry's left edge in the strip (zoom 1): centred in one column; in rows, from its row (placeEntries' rule). */
+  private entryX(entry: number): number {
+    const strip = this.strip
+    if (this.stripIsSideways) return 0
+    const width = this.stripWidth
+    if (strip.rowCount === 0) return (width - this.entryWidth(entry)) / 2
+    const row = strip.rowOf(entry), first = strip.rowStarts[row]!, end = strip.rowEnd(row)
+    if (strip.isGap(first)) return (width - this.entryWidth(first)) / 2
+    const gap = this.pageGap
+    const lone = this.isLoneRow(first, end, row)
+    const full = this.rowWidth(first, end, lone)
+    let x = (width - full) / 2
+    if (lone) return this.source.isRightToLeft ? x : x + this.entryWidth(first) + gap
+    if (this.source.isRightToLeft) {
+      let right = x + full
+      for (let i = first; i < end; i++) { const w = this.entryWidth(i); if (i === entry) return right - w; right -= w + gap }
+    } else {
+      for (let i = first; i < end; i++) { if (i === entry) return x; x += this.entryWidth(i) + gap }
+    }
+    return x
+  }
+
+  /** Where an entry is drawn (zoom 1): (x, y) in a column or rows; along a sideways row its place from the row's start. */
+  private entryLeft(entry: number): number {
+    if (!this.stripIsSideways) return this.entryX(entry)
+    const distance = this.strip.y[entry]!
+    return this.stripIsRightToLeftHost ? this.stripWidth - distance - this.entryHeight(entry) : distance
+  }
+
+  private entryTop(entry: number): number {
+    return this.stripIsSideways ? this.pageGap : this.strip.y[entry]!
+  }
+
+  /** The width of row [first, end): its entries and the gaps between them; a lone first page keeps its partner's slot. */
+  private rowWidth(first: number, end: number, loneSlot: boolean): number {
+    let sum = 0
+    for (let i = first; i < end; i++) sum += this.entryWidth(i)
+    return sum + this.pageGap * (end - first - 1 + (loneSlot ? 1 : 0)) + (loneSlot ? this.entryWidth(first) : 0)
+  }
+
+  /** The lone first page of a single-first spread (the other slot stays empty, as a book opened at its first page). */
+  private isLoneRow(first: number, end: number, row: number): boolean {
+    return this.stripSpread === 'single-first' && row === 0 && end - first === 1 && !this.strip.isGap(first)
+  }
+
+  /** Where an entry starts in the document, as a fresh object: a page's (or its blank's) start, or a gap's first block. */
+  private entryStart(entry: number): PageStart {
+    return this.strip.isGap(entry) ? blockStart(this.entryBlock(entry)) : this.entryPages(entry).startAt(this.strip.pageIndex[entry]!)
+  }
+
+  /** True when an entry starts inside a table at a row boundary after its repeated header rows. */
+  private entryRepeatsHeader(entry: number): boolean {
+    return !this.strip.isGap(entry) && this.entryPages(entry).repeatsHeaderAt(this.strip.pageIndex[entry]!)
+  }
+
+  /** The first measured page (not a blank) in the strip, or -1. */
+  private firstPageEntry(): number {
+    for (let i = 0; i < this.strip.length; i++) if (this.strip.isPage(i)) return i
+    return -1
+  }
+
+  /** The first gap in the strip, or -1. */
+  private firstGapEntry(): number {
+    for (let i = 0; i < this.strip.length; i++) if (this.strip.isGap(i)) return i
+    return -1
   }
 
   /**
@@ -743,84 +872,59 @@ export class PagedView {
    * the first page at the right in a right-to-left document. A gap (pages not laid out yet) is a row of its own. One column
    * keeps the y the sequential build gave. Returns the strip's size.
    */
-  private placeEntries(entries: StripEntry[], widest: number, columnHeight: number): { width: number; height: number } {
+  private placeEntries(widest: number, columnHeight: number): { width: number; height: number } {
     const gap = this.pageGap
-    const isRightToLeft = this.source.isRightToLeft
-    if (this.isSideways()) return this.placeSideways(entries)
+    const strip = this.strip
+    this.stripIsSideways = this.isSideways()
+    this.stripIsRightToLeftHost = this.isRightToLeftHost()
+    this.stripSpread = this.spread
+    if (this.stripIsSideways) return this.placeSideways()
     const perRow = this.pagesPerRow()
-    if (perRow === 1) {
-      const width = widest + 2 * gap
-      for (const entry of entries) entry.x = (width - this.entryWidth(entry)) / 2
-      return { width, height: columnHeight }
-    }
-    // rows of pages (a gap flushes the row before it and stands alone)
-    const rows: StripEntry[][] = []
-    let row: StripEntry[] = []
+    if (perRow === 1) return { width: widest + 2 * gap, height: columnHeight }   // x: centred (entryX)
+    // rows of pages (a gap flushes the row before it and stands alone): row r is entries [rowStarts[r], rowStarts[r + 1])
     let rowSize = this.spread === 'single-first' ? 1 : perRow   // single-first: page 1 alone, then pairs
-    for (const entry of entries) {
-      if (entry.gap) { if (row.length) rows.push(row); rows.push([entry]); row = []; rowSize = perRow; continue }
-      row.push(entry)
-      if (row.length >= rowSize) { rows.push(row); row = []; rowSize = perRow }
+    let inRow = 0                                               // entries in the open row (0: none open)
+    for (let i = 0; i < strip.length; i++) {
+      if (strip.isGap(i)) { strip.addRowStart(i); inRow = 0; rowSize = perRow; continue }
+      if (inRow === 0) strip.addRowStart(i)
+      inRow++
+      if (inRow >= rowSize) { inRow = 0; rowSize = perRow }
     }
-    if (row.length) rows.push(row)
-    const rowWidth = (members: StripEntry[], loneSlot: boolean) =>
-      members.reduce((sum, entry) => sum + this.entryWidth(entry), 0) + gap * (members.length - 1 + (loneSlot ? 1 : 0)) + (loneSlot ? this.entryWidth(members[0]!) : 0)
-    // the lone first page of a single-first spread keeps its slot (the other slot stays empty, as a book opened at its first page)
-    const isLone = (members: StripEntry[], index: number) => this.spread === 'single-first' && index === 0 && members.length === 1 && !members[0]!.gap
     let width = 0
-    rows.forEach((members, index) => { width = Math.max(width, rowWidth(members, isLone(members, index))) })
+    for (let row = 0; row < strip.rowCount; row++) {
+      const first = strip.rowStarts[row]!, end = strip.rowEnd(row)
+      width = Math.max(width, this.rowWidth(first, end, this.isLoneRow(first, end, row)))
+    }
     width += 2 * gap
+    // each row's y; the x of its pages follows from the row (entryX), the first page at the right in a right-to-left document
     let y = gap
-    rows.forEach((members, index) => {
-      const lone = isLone(members, index)
-      const full = rowWidth(members, lone)
-      let x = (width - full) / 2
-      const ordered = members
-      if (lone) {
-        const w = this.entryWidth(ordered[0]!)
-        // a book opens on its first page at the free side of the spread: the right for a left-to-right text, the left for a right-to-left one
-        ordered[0]!.x = isRightToLeft ? x : x + w + gap
-      } else if (isRightToLeft) {
-        // the first page at the right edge, the next to its left
-        let right = x + full
-        for (const entry of ordered) { const w = this.entryWidth(entry); entry.x = right - w; right -= w + gap }
-      } else {
-        for (const entry of ordered) { entry.x = x; x += this.entryWidth(entry) + gap }
-      }
-      const height = Math.max(...members.map(entry => entry.height))
-      for (const entry of members) entry.y = y
-      if (members[0]!.gap) members[0]!.x = (width - this.entryWidth(members[0]!)) / 2
+    for (let row = 0; row < strip.rowCount; row++) {
+      const first = strip.rowStarts[row]!, end = strip.rowEnd(row)
+      let height = -Infinity
+      for (let i = first; i < end; i++) height = Math.max(height, this.entryHeight(i, false))
+      for (let i = first; i < end; i++) strip.y[i] = y
       y += height + gap
-    })
+    }
     return { width, height: y }
   }
 
   /**
    * One row, scrolled sideways: along the scrolling axis an entry's `y` is its distance from the start of the row and its
-   * `height` its width (a gap: its estimated pages' widths), so everything that windows by y works unchanged; `placeX` /
-   * `placeY` are where it is drawn. The row starts at the right in a right-to-left host (where scrollLeft 0 is the right end).
+   * height its width (a gap: its estimated pages' widths), so everything that windows by y works unchanged; entryLeft /
+   * entryTop are where it is drawn. The row starts at the right in a right-to-left host (where scrollLeft 0 is the right end).
    * Returns the strip's size.
    */
-  private placeSideways(entries: StripEntry[]): { width: number; height: number } {
+  private placeSideways(): { width: number; height: number } {
     const gap = this.pageGap
-    const pageHeights = entries.map(entry => entry.gap ? this.layout.geometryAt(entry.gap.first).pageHeight : entry.height)
-    let distance = gap
-    const spans = entries.map(entry => {
-      if (!entry.gap) return this.entryWidth(entry)
-      const pages = this.layout.estimatedPages(entry.gap)
-      return pages * (this.entryWidth(entry) + gap) - gap
-    })
-    const total = spans.reduce((sum, span) => sum + span + gap, gap)
-    const isRightToLeft = this.isRightToLeftHost()
-    entries.forEach((entry, index) => {
-      const span = spans[index]!
-      entry.y = distance
-      entry.height = span
-      entry.placeX = isRightToLeft ? total - distance - span : distance
-      entry.placeY = gap
-      distance += span + gap
-    })
-    return { width: total, height: Math.max(0, ...pageHeights) + 2 * gap }
+    const strip = this.strip
+    let tallest = 0, distance = gap
+    for (let i = 0; i < strip.length; i++) {
+      const entryGap = strip.gap(i)
+      tallest = Math.max(tallest, entryGap ? this.layout.geometryAt(entryGap.first).pageHeight : this.entryHeight(i, false))
+      strip.y[i] = distance
+      distance = distance + this.entryHeight(i, true) + gap
+    }
+    return { width: distance, height: tallest + 2 * gap }
   }
 
   /** How far the view is scrolled along the row (CSS px at the current zoom, from the row's start). */
@@ -861,48 +965,57 @@ export class PagedView {
     this.stripVersion = this.layout.version
     this.stripSignature = signature
     const sections = this.layout.sections
-    const entries: StripEntry[] = []
-    let y = this.pageGap, ordinal = 0, isExact = true, width = 0, number = 0
-    for (const region of this.layout.regions) {
+    const strip = this.strip
+    const regions = this.layout.regions
+    strip.reset(regions)
+    const probe = this.probeStart
+    let y = this.pageGap, ordinal = 0, width = 0, number = 0
+    for (let regionIndex = 0; regionIndex < regions.length; regionIndex++) {
+      const region = regions[regionIndex]!
       if (region.kind === 'run') {
-        region.run.pages.forEach((page, pageIndex) => {
-          const section = sectionIndexAt(sections, page.start.block)
+        const pages = region.run.pages
+        for (let pageIndex = 0; pageIndex < pages.length; pageIndex++) {
+          const block = pages.blockAt(pageIndex), offset = pages.offsetAt(pageIndex), geometry = pages.geometryAt(pageIndex)
+          probe.block = block
+          probe.offset = offset
+          const isSectionFirst = this.layout.isSectionFirst(probe)
+          const section = sectionIndexAt(sections, block)
           let pageNumber = number + 1
           // empty pages before this one (page breaks in a row): blank paper, numbered like pages; before a section's first
-          // page they belong to the section before (its paper, its numbering)
-          const blankSection = this.layout.isSectionFirst(page.start) && section > 0 ? section - 1 : section
-          const blankPaper = blankSection === section ? page.start.block : sections[section]!.firstBlockIndex - 1
-          const blankGeometry = this.layout.geometryAt(blankPaper), blankHeight = blankGeometry.pageHeight
-          if ((page.start.blanksBefore ?? 0) > 0) width = Math.max(width, blankGeometry.pageWidth)
-          for (let blank = 0; blank < (page.start.blanksBefore ?? 0); blank++) {
-            entries.push({ x: 0, y, height: blankHeight, ordinal, isExact, start: page.start, number: pageNumber, section: blankSection, isBlank: true, blankIndex: blank, paperBlock: blankPaper })
+          // page they belong to the section before (its paper, its numbering) - blankSectionAt / blankPaperAt
+          const blanksBefore = pages.blanksBeforeAt(pageIndex)
+          const blankGeometry = blanksBefore > 0 ? this.layout.geometryAt(this.blankPaperAt(block, offset)) : geometry
+          const blankHeight = blankGeometry.pageHeight
+          if (blanksBefore > 0) width = Math.max(width, blankGeometry.pageWidth)
+          for (let blank = 0; blank < blanksBefore; blank++) {
+            strip.add(STRIP_BLANK, y, ordinal, pageNumber, regionIndex, pageIndex, blank)
             y += blankHeight + this.pageGap
             ordinal++
             pageNumber++
           }
-          if (this.layout.isSectionFirst(page.start)) {
+          if (isSectionFirst) {
             const setup = sections[section]!
             if (setup.pageNumberStart >= 0) pageNumber = setup.pageNumberStart
             // an odd / even page start that lands on the wrong side: Word prints a blank page first (ECMA-376 17.18.77)
             if ((setup.start === 'OddPage' && pageNumber % 2 === 0) || (setup.start === 'EvenPage' && pageNumber % 2 === 1)) {
-              entries.push({ x: 0, y, height: page.geometry.pageHeight, ordinal, isExact, start: page.start, number: pageNumber, section, isBlank: true })
-              y += page.geometry.pageHeight + this.pageGap
+              strip.add(STRIP_BLANK, y, ordinal, pageNumber, regionIndex, pageIndex, STRIP_NONE)
+              y += geometry.pageHeight + this.pageGap
               ordinal++
               pageNumber++
             }
           }
-          entries.push({ x: 0, y, height: page.geometry.pageHeight, ordinal, isExact, start: page.start, number: pageNumber, section, run: region.run, pageIndex })
-          y += page.geometry.pageHeight + this.pageGap
+          strip.add(STRIP_PAGE, y, ordinal, pageNumber, regionIndex, pageIndex, STRIP_NONE)
+          y += geometry.pageHeight + this.pageGap
           ordinal++
           number = pageNumber
-          width = Math.max(width, page.geometry.pageWidth)
-        })
+          width = Math.max(width, geometry.pageWidth)
+        }
       } else {
         const pages = this.layout.estimatedPages(region.gap)
         if (pages === 0) continue
         const geometry = this.layout.geometryAt(region.gap.first)
         const height = pages * (geometry.pageHeight + this.pageGap) - this.pageGap
-        entries.push({ x: 0, y, height, ordinal, isExact, start: { block: region.gap.first, offset: 0, y0: 0 }, number: number + 1, section: sectionIndexAt(sections, region.gap.first), gap: region.gap })
+        strip.add(STRIP_GAP, y, ordinal, number + 1, regionIndex, STRIP_NONE, STRIP_NONE)
         y += height + this.pageGap
         ordinal += pages
         // the last restart inside the gap sets where its numbering ends
@@ -912,39 +1025,38 @@ export class PagedView {
         }
         number = restart < 0 ? number + pages
           : sections[restart]!.pageNumberStart - 1 + Math.max(1, Math.round(this.layout.weight(sections[restart]!.firstBlockIndex, region.gap.end) / this.layout.weightPerPage))
-        isExact = false
         width = Math.max(width, geometry.pageWidth)
       }
     }
-    this.strip = entries
     this.maxPageWidth = width
-    const placed = this.placeEntries(entries, width, y)
+    const placed = this.placeEntries(width, y)
     this.stripSignature = this.arrangementSignature()           // with the page width just found (wrapped rows are counted with it)
     this.stripWidth = placed.width
     this.stripHeight = placed.height
     this.applyZoom()
     // a wider page found by the layout, or the first page laid out: the fit is made again (after this rebuild, not inside it)
-    if (this.fit && this.fittedStripWidth !== this.stripWidth && entries.length > 0) queueMicrotask(() => this.applyFit())
+    if (this.fit && this.fittedStripWidth !== this.stripWidth && strip.length > 0) queueMicrotask(() => this.applyFit())
   }
 
   /** The printed page number of the page holding `block` (estimated inside a gap). */
   private numberAtBlock(block: number): { number: number; isExact: boolean; section: number } {
     this.rebuildStrip()
-    let low = 0, high = this.strip.length - 1, found = 0
+    const strip = this.strip
+    let low = 0, high = strip.length - 1, found = 0
     while (low <= high) {
       const middle = (low + high) >> 1
       // the page where the block starts: a page that starts inside it (offset > 0, or a table page repeating its header rows,
       // whose offset can be 0) holds its continuation, not its start
-      const start = this.strip[middle]!.start
-      if (start.block < block || (start.block === block && start.offset === 0 && !start.repeatsHeader)) { found = middle; low = middle + 1 } else high = middle - 1
+      const startBlock = this.entryBlock(middle)
+      if (startBlock < block || (startBlock === block && this.entryOffset(middle) === 0 && !this.entryRepeatsHeader(middle))) { found = middle; low = middle + 1 } else high = middle - 1
     }
-    const entry = this.strip[found]!
-    if (!entry) return { number: 1, isExact: false, section: 0 }
-    if (entry.gap) {
-      const fraction = this.layout.weight(entry.gap.first, block) / Math.max(1, this.layout.weight(entry.gap.first, entry.gap.end))
-      return { number: entry.number + Math.floor(fraction * this.layout.estimatedPages(entry.gap)), isExact: false, section: entry.section }
+    if (strip.length === 0) return { number: 1, isExact: false, section: 0 }
+    const gap = strip.gap(found)
+    if (gap) {
+      const fraction = this.layout.weight(gap.first, block) / Math.max(1, this.layout.weight(gap.first, gap.end))
+      return { number: strip.number[found]! + Math.floor(fraction * this.layout.estimatedPages(gap)), isExact: false, section: this.entrySection(found) }
     }
-    return { number: entry.number, isExact: entry.isExact, section: entry.section }
+    return { number: strip.number[found]!, isExact: strip.isExact(found), section: this.entrySection(found) }
   }
 
   /**
@@ -966,29 +1078,30 @@ export class PagedView {
     const offset = before.length === 0 ? 0 : before[before.length - 1]!.end
     if (offset === 0) return this.numberAtBlock(block)
     this.rebuildStrip()
-    let low = 0, high = this.strip.length - 1, found = -1
+    const strip = this.strip
+    let low = 0, high = strip.length - 1, found = -1
     while (low <= high) {
       const middle = (low + high) >> 1
-      const start = this.strip[middle]!.start
-      const isBefore = start.block < block || (start.block === block && start.offset <= offset && start.offset < LEAF_OFFSET_BASE)
+      const startBlock = this.entryBlock(middle), startOffset = this.entryOffset(middle)
+      const isBefore = startBlock < block || (startBlock === block && startOffset <= offset && startOffset < LEAF_OFFSET_BASE)
       if (isBefore) { found = middle; low = middle + 1 } else high = middle - 1
     }
-    const entry = this.strip[found]
     // the bookmark is inside a gap (not measured) or before any page: the block's page, estimated as before
-    if (!entry || entry.gap || entry.start.block !== block) return this.numberAtBlock(block)
-    return { number: entry.number, isExact: entry.isExact, section: entry.section }
+    if (found < 0 || strip.isGap(found) || this.entryBlock(found) !== block) return this.numberAtBlock(block)
+    return { number: strip.number[found]!, isExact: strip.isExact(found), section: this.entrySection(found) }
   }
 
   /** Pages of section `section` (estimated where it is not measured). */
   private sectionPages(section: number): number {
     let pages = 0
-    for (const entry of this.strip) {
-      if (entry.gap) {
+    for (let entry = 0; entry < this.strip.length; entry++) {
+      const gap = this.strip.gap(entry)
+      if (gap) {
         const sections = this.layout.sections
-        const first = Math.max(entry.gap.first, sections[section]!.firstBlockIndex)
-        const end = Math.min(entry.gap.end, sections[section + 1]?.firstBlockIndex ?? Number.MAX_SAFE_INTEGER)
+        const first = Math.max(gap.first, sections[section]!.firstBlockIndex)
+        const end = Math.min(gap.end, sections[section + 1]?.firstBlockIndex ?? Number.MAX_SAFE_INTEGER)
         if (end > first) pages += Math.max(1, Math.round(this.layout.weight(first, end) / this.layout.weightPerPage))
-      } else if (entry.section === section) pages++
+      } else if (this.entrySection(entry) === section) pages++
     }
     return Math.max(1, pages)
   }
@@ -1008,19 +1121,21 @@ export class PagedView {
 
   /** The last entry starting at or above `y`. */
   private entryAt(y: number): number {
+    const ys = this.strip.y
     let low = 0, high = this.strip.length - 1, found = 0
     while (low <= high) {
       const middle = (low + high) >> 1
-      if (this.strip[middle]!.y <= y) { found = middle; low = middle + 1 } else high = middle - 1
+      if (ys[middle]! <= y) { found = middle; low = middle + 1 } else high = middle - 1
     }
-    while (found > 0 && this.strip[found - 1]!.y === this.strip[found]!.y) found--      // pages of one row share y: the row's first
+    while (found > 0 && ys[found - 1] === ys[found]) found--      // pages of one row share y: the row's first
     return found
   }
 
-  private visibleEntries(): StripEntry[] {
+  /** The entries in view (their indices). */
+  private visibleEntries(): number[] {
     const [top, bottom] = this.viewRange()
-    const result: StripEntry[] = []
-    for (let i = this.entryAt(top); i < this.strip.length && this.strip[i]!.y <= bottom; i++) if (this.strip[i]!.y + this.strip[i]!.height >= top) result.push(this.strip[i]!)
+    const result: number[] = []
+    for (let i = this.entryAt(top); i < this.strip.length && this.strip.y[i]! <= bottom; i++) if (this.strip.y[i]! + this.entryHeight(i) >= top) result.push(i)
     return result
   }
 
@@ -1029,29 +1144,34 @@ export class PagedView {
     if (rebuild) this.rebuildStrip()
     if (this.strip.length === 0) return null
     const [top] = this.viewRange()
-    const entry = this.strip[this.entryAt(top)]!
-    if (entry.run || entry.isBlank) return { block: entry.start.block, offset: entry.start.offset, delta: entry.isBlank ? 0 : top - entry.y }
-    const fraction = Math.min(1, Math.max(0, (top - entry.y) / entry.height))
-    return { block: this.layout.blockAtFraction(entry.gap!, fraction), offset: 0, delta: 0 }
+    const entry = this.entryAt(top)
+    const strip = this.strip
+    const gap = strip.gap(entry)
+    if (!gap) return { block: this.entryBlock(entry), offset: this.entryOffset(entry), delta: strip.isBlank(entry) ? 0 : top - strip.y[entry]! }
+    const fraction = Math.min(1, Math.max(0, (top - strip.y[entry]!) / this.entryHeight(entry)))
+    return { block: this.layout.blockAtFraction(gap, fraction), offset: 0, delta: 0 }
   }
 
   /** The strip y (zoom 1) of a reading anchor: binary search by document position. */
   private anchorY(anchor: ReadingAnchor): number {
     if (this.strip.length === 0) return 0
-    const position: PageStart = { block: anchor.block, offset: anchor.offset, y0: 0 }
-    let low = 0, high = this.strip.length - 1, found = 0
+    const strip = this.strip
+    let low = 0, high = strip.length - 1, found = 0
     while (low <= high) {
       const middle = (low + high) >> 1
-      if (compareStarts(this.strip[middle]!.start, position) <= 0) { found = middle; low = middle + 1 } else high = middle - 1
+      const startBlock = this.entryBlock(middle)
+      const order = startBlock !== anchor.block ? startBlock - anchor.block : this.entryOffset(middle) - anchor.offset
+      if (order <= 0) { found = middle; low = middle + 1 } else high = middle - 1
     }
-    const entry = this.strip[found]!
-    if (entry.gap) {
-      const block = Math.min(Math.max(anchor.block, entry.gap.first), entry.gap.end)
-      const fraction = this.layout.weight(entry.gap.first, block) / Math.max(1, this.layout.weight(entry.gap.first, entry.gap.end))
-      return entry.y + Math.min(1, fraction) * entry.height
+    const y = strip.y[found]!, height = this.entryHeight(found)
+    const gap = strip.gap(found)
+    if (gap) {
+      const block = Math.min(Math.max(anchor.block, gap.first), gap.end)
+      const fraction = this.layout.weight(gap.first, block) / Math.max(1, this.layout.weight(gap.first, gap.end))
+      return y + Math.min(1, fraction) * height
     }
-    const isSame = entry.start.block === anchor.block && entry.start.offset === anchor.offset
-    return entry.y + (isSame ? Math.min(Math.max(0, anchor.delta), entry.height) : 0)
+    const isSame = this.entryBlock(found) === anchor.block && this.entryOffset(found) === anchor.offset
+    return y + (isSame ? Math.min(Math.max(0, anchor.delta), height) : 0)
   }
 
   private restoreAnchor(anchor: ReadingAnchor | null): void {
@@ -1065,11 +1185,11 @@ export class PagedView {
 
   // ── rendering: only the pages near the viewport are in the DOM ─────────────────────────────────────────────
 
-  private pageKey(entry: StripEntry): string {
-    const page = entry.run!.pages[entry.pageIndex!]!
+  private pageKey(entry: number): string {
+    const pages = this.entryPages(entry), pageIndex = this.strip.pageIndex[entry]!
     // mirrored margins: a page whose number changes parity (an estimate made exact) is built again on its other side
-    const side = this.layout.sections[entry.section]?.hasMirrorMargins ? `:${entry.number % 2}` : ''
-    return `page:${page.start.block}:${page.start.offset}:${page.bodyHeight}:${page.geometry.key}${side}`
+    const side = this.layout.sections[this.entrySection(entry)]?.hasMirrorMargins ? `:${this.strip.number[entry]! % 2}` : ''
+    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}:${pages.bodyHeightAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}`
   }
 
   /**
@@ -1077,8 +1197,8 @@ export class PagedView {
    * (LibreOffice PageStyleLayout_MIRRORED from w:mirrorMargins, writerfilter PropertyMap.cxx:1919-1921 and 1558-1571), so the
    * text area moves; its width, and so the layout, stay the same.
    */
-  private sideGeometry(geometry: PageGeometry, entry: StripEntry): PageGeometry {
-    if (!this.layout.sections[entry.section]?.hasMirrorMargins || entry.number % 2 !== 0) return geometry
+  private sideGeometry(geometry: PageGeometry, section: number, number: number): PageGeometry {
+    if (!this.layout.sections[section]?.hasMirrorMargins || number % 2 !== 0) return geometry
     return { ...geometry, bodyLeft: geometry.pageWidth - geometry.bodyLeft - geometry.bodyWidth }
   }
 
@@ -1091,39 +1211,43 @@ export class PagedView {
     const wanted = new Set<string>()
     // fields that read other pages (NUMPAGES, SECTIONPAGES, PAGEREF): filled again whenever the layout changed
     const fieldsVersion = `${this.layout.passes}:${this.totalPages()}:${this.layout.isComplete}`
-    for (let i = this.entryAt(top - margin); i < this.strip.length && this.strip[i]!.y <= bottom + margin; i++) {
-      const entry = this.strip[i]!
-      if (entry.y + entry.height < top - margin) continue
-      const key = entry.gap ? `gap:${this.isSideways() ? 'row:' : ''}${entry.gap.first}:${entry.gap.end}` : entry.isBlank ? `blank:${entry.start.block}:${entry.start.offset}:${entry.blankIndex ?? 'side'}` : this.pageKey(entry)
+    const strip = this.strip
+    for (let i = this.entryAt(top - margin); i < strip.length && strip.y[i]! <= bottom + margin; i++) {
+      const y = strip.y[i]!, height = this.entryHeight(i)
+      if (y + height < top - margin) continue
+      const gap = strip.gap(i), isBlank = strip.isBlank(i), blankIndex = this.strip.blankIndex(i)
+      const key = gap ? `gap:${this.isSideways() ? 'row:' : ''}${gap.first}:${gap.end}`
+        : isBlank ? `blank:${this.entryBlock(i)}:${this.entryOffset(i)}:${blankIndex !== STRIP_NONE ? blankIndex : 'side'}` : this.pageKey(i)
       wanted.add(key)
       let element = this.mounted.get(key)
       if (!element) {
-        element = entry.gap ? this.mountGap(entry) : entry.isBlank ? this.mountBlank(entry) : this.mountPage(key, entry)
+        element = gap ? this.mountGap(gap) : isBlank ? this.mountBlank(i) : this.mountPage(key, i)
         this.mounted.set(key, element)
         this.layer.appendChild(element)
       }
-      element.style.top = `${entry.placeY ?? entry.y}px`
-      element.style.left = `${entry.placeX ?? entry.x}px`
-      if (entry.gap) {
-        if (this.isSideways()) element.style.width = `${entry.height}px`
-        else element.style.height = `${entry.height}px`
+      element.style.top = `${this.entryTop(i)}px`
+      element.style.left = `${this.entryLeft(i)}px`
+      const number = strip.number[i]!, isExact = strip.isExact(i), section = this.entrySection(i)
+      if (gap) {
+        if (this.isSideways()) element.style.width = `${height}px`
+        else element.style.height = `${height}px`
       }
-      else if ((!entry.isBlank || entry.blankIndex !== undefined) && element.dataset.number !== String(entry.number) + entry.isExact) {
-        element.dataset.number = String(entry.number) + entry.isExact
-        this.updateNumber(element, entry)
-        if (!element.classList.contains('paged-page-loading')) this.fillFields(element, entry)
+      else if ((!isBlank || blankIndex !== STRIP_NONE) && element.dataset.number !== String(number) + isExact) {
+        element.dataset.number = String(number) + isExact
+        this.updateNumber(element, number, isExact, section)
+        if (!element.classList.contains('paged-page-loading')) this.fillFields(element, number, isExact, section)
         element.dataset.fields = fieldsVersion
       }
-      else if ((!entry.isBlank || entry.blankIndex !== undefined) && element.dataset.fields !== fieldsVersion && !element.classList.contains('paged-page-loading')) {
+      else if ((!isBlank || blankIndex !== STRIP_NONE) && element.dataset.fields !== fieldsVersion && !element.classList.contains('paged-page-loading')) {
         element.dataset.fields = fieldsVersion
-        this.fillFields(element, entry)
+        this.fillFields(element, number, isExact, section)
       }
     }
     for (const [key, element] of this.mounted) if (!wanted.has(key)) { element.remove(); this.mounted.delete(key) }
   }
 
-  private mountGap(entry: StripEntry): HTMLElement {
-    const geometry = this.layout.geometryAt(entry.gap!.first)
+  private mountGap(gap: PagedGap): HTMLElement {
+    const geometry = this.layout.geometryAt(gap.first)
     const element = this.document.createElement('div')
     element.className = 'paged-gap'
     if (this.isSideways()) {
@@ -1143,7 +1267,7 @@ export class PagedView {
     return element
   }
 
-  private mountPage(key: string, entry: StripEntry): HTMLElement {
+  private mountPage(key: string, entry: number): HTMLElement {
     let element: (HTMLElement & { filled?: Promise<void> }) | null = null
     // a page whose blocks are cached fills at once, before it is registered (element still null): wanted then too
     element = this.buildPage(entry, () => !this.isDisposed && (element === null || this.mounted.get(key) === element), () => {
@@ -1161,12 +1285,14 @@ export class PagedView {
    * meantime is not filled); `onFailed` runs when its blocks could not be read. A thumbnail is drawn without the host's
    * page-filled hook (search marks) - `filled` resolves when its text is in.
    */
-  private buildPage(entry: StripEntry, isWanted: () => boolean, onFailed: () => void, isThumbnail: boolean,
+  private buildPage(entry: number, isWanted: () => boolean, onFailed: () => void, isThumbnail: boolean,
                     place?: (element: HTMLElement) => void): HTMLElement & { filled?: Promise<void> } {
-    const run = entry.run!
-    const page = run.pages[entry.pageIndex!]!
-    const geometry = this.sideGeometry(page.geometry, entry)
-    const section = this.layout.sections[entry.section]!
+    // what the page needs later (it fills when its blocks arrive, after the strip may have been rebuilt): read now
+    const run = this.strip.run(entry)!, pageIndex = this.strip.pageIndex[entry]!
+    const sectionIndex = this.entrySection(entry), number = this.strip.number[entry]!, isExact = this.strip.isExact(entry)
+    const page = { start: run.pages.startAt(pageIndex), geometry: run.pages.geometryAt(pageIndex), bodyHeight: run.pages.bodyHeightAt(pageIndex), notes: run.pages.notesAt(pageIndex) }
+    const geometry = this.sideGeometry(page.geometry, sectionIndex, number)
+    const section = this.layout.sections[sectionIndex]!
     const element = this.document.createElement('div')
     element.className = 'paged-page paged-page-loading'
     Object.assign(element.style, { left: `${(this.stripWidth - geometry.pageWidth) / 2}px`, width: `${geometry.pageWidth}px`, height: `${geometry.pageHeight}px` })
@@ -1183,7 +1309,7 @@ export class PagedView {
     element.dataset.offset = String(page.start.offset)
 
     // the blocks from the page's start to the next page's start, plus two (keep-with-next and widows look ahead)
-    const next = run.pages[entry.pageIndex! + 1]?.start ?? run.next
+    const next = pageIndex + 1 < run.pages.length ? run.pages.startAt(pageIndex + 1) : run.next
     const count = this.layout.blockCount
     const lastNeeded = next === null ? count : next.offset > 0 ? next.block + 1 : next.block
     const first = page.start.block
@@ -1195,10 +1321,10 @@ export class PagedView {
       for (let i = first; i < end; i++) items.push({ index: i, html: isThumbnail ? this.cache.peek(i)?.html ?? '' : this.markedHtml(i) })
       buildFlow(body, items, this.layout.sections, page.start)
       if (page.notes.length > 0) element.appendChild(this.notesArea(page.notes, geometry, page.bodyHeight))
-      this.numberFootnotesByPage(element, body, entry)
-      this.addHeaderFooter(element, entry)
+      this.numberFootnotesByPage(element, body, run, pageIndex, sectionIndex)
+      this.addHeaderFooter(element, sectionIndex, number, isExact, this.layout.isSectionFirst(page.start), page.geometry)
       this.decorate(element)
-      this.fillFields(element, entry)
+      this.fillFields(element, number, isExact, sectionIndex)
       // after the host's decoration and the fields: they can change the text's height
       this.alignVertically(body, geometry, page.bodyHeight, section)
       this.placeOnPage(element, body, geometry)
@@ -1227,22 +1353,23 @@ export class PagedView {
   /** Pages laid out so far, from the first page on (exact pages, blank pages included); the rest are estimates. */
   laidOutPageCount(): number {
     this.rebuildStrip()
-    const gap = this.strip.findIndex(entry => entry.gap)
-    return gap < 0 ? this.strip.length : this.strip[gap]!.ordinal
+    const gap = this.firstGapEntry()
+    return gap < 0 ? this.strip.length : this.strip.ordinal[gap]!
   }
 
   /** Width / height of page `page` (1-based) when it is laid out, else of the first page's paper. */
   pageAspect(page: number): number {
     const entry = this.pageEntry(page)
-    const geometry = entry?.run ? entry.run.pages[entry.pageIndex!]!.geometry : this.layout.geometryAt(entry?.start.block ?? 0)
+    const geometry = entry >= 0 && this.strip.isPage(entry) ? this.entryPages(entry).geometryAt(this.strip.pageIndex[entry]!)
+      : this.layout.geometryAt(entry >= 0 ? this.entryBlock(entry) : 0)
     return geometry.pageWidth / geometry.pageHeight
   }
 
   /** The printed number of page `page` (1-based, section restarts and formats applied) when it is laid out. */
   pageLabel(page: number): string | null {
     const entry = this.pageEntry(page)
-    if (!entry) return null
-    return formatPageNumber(entry.number, this.layout.sections[entry.section]?.pageNumberFormat ?? null)
+    if (entry < 0) return null
+    return formatPageNumber(this.strip.number[entry]!, this.layout.sections[this.entrySection(entry)]?.pageNumberFormat ?? null)
   }
 
   /**
@@ -1252,8 +1379,9 @@ export class PagedView {
    */
   async drawThumbnail(page: number, container: HTMLElement, width: number): Promise<boolean> {
     const entry = this.pageEntry(page)
-    if (!entry || this.isDisposed) return false
-    const geometry = entry.run ? entry.run.pages[entry.pageIndex!]!.geometry : this.layout.geometryAt(entry.paperBlock ?? entry.start.block)
+    if (entry < 0 || this.isDisposed) return false
+    const isBlank = this.strip.isBlank(entry)
+    const geometry = isBlank ? this.layout.geometryAt(this.blankPaper(entry)) : this.entryPages(entry).geometryAt(this.strip.pageIndex[entry]!)
     const scale = width / geometry.pageWidth
     const frame = this.document.createElement('div')
     frame.className = 'paged-thumbnail'
@@ -1266,43 +1394,46 @@ export class PagedView {
       frame.appendChild(element)
     }
     let element: HTMLElement & { filled?: Promise<void> }
-    if (entry.isBlank) { element = this.mountBlank(entry); place(element) }
+    if (isBlank) { element = this.mountBlank(entry); place(element) }
     else element = this.buildPage(entry, () => !this.isDisposed && frame.isConnected, () => {}, true, place)
     try { await element.filled } catch { return false }                             // logged where it failed
     return !element.classList.contains('paged-page-loading')
   }
 
   /** The strip entry of page `page` (1-based) when it is laid out (not inside a gap): binary search by ordinal. */
-  private pageEntry(page: number): StripEntry | null {
+  private pageEntry(page: number): number {
     this.rebuildStrip()
     const ordinal = Math.floor(page) - 1
     let low = 0, high = this.strip.length - 1
     while (low <= high) {
       const middle = (low + high) >> 1
-      const entry = this.strip[middle]!
-      if (entry.ordinal === ordinal && !entry.gap) return entry
-      if (entry.ordinal <= ordinal) low = middle + 1; else high = middle - 1
+      const entryOrdinal = this.strip.ordinal[middle]!
+      if (entryOrdinal === ordinal && !this.strip.isGap(middle)) return middle
+      if (entryOrdinal <= ordinal) low = middle + 1; else high = middle - 1
     }
-    return null
+    return -1
   }
 
   /** A blank page (an odd / even section start): paper only. */
-  private mountBlank(entry: StripEntry): HTMLElement {
-    const geometry = this.layout.geometryAt(entry.paperBlock ?? entry.start.block)
+  private mountBlank(entry: number): HTMLElement {
+    // read now: the header loads later, after the strip may have been rebuilt
+    const sectionIndex = this.entrySection(entry), number = this.strip.number[entry]!, isExact = this.strip.isExact(entry)
+    const blankIndex = this.strip.blankIndex(entry), start = this.entryStart(entry)
+    const geometry = this.layout.geometryAt(this.blankPaper(entry))
     const element = this.document.createElement('div')
     element.className = 'paged-page paged-page-blank'
     Object.assign(element.style, { left: `${(this.stripWidth - geometry.pageWidth) / 2}px`, width: `${geometry.pageWidth}px`, height: `${geometry.pageHeight}px` })
-    if (entry.blankIndex !== undefined) {
+    if (blankIndex !== STRIP_NONE) {
       // an empty page left by page breaks is an ordinary page in Word (it holds an empty paragraph): its section's header,
       // footer and page number. A blank page an odd / even section start adds stays bare paper (LibreOffice prints none).
-      const section = this.layout.sections[entry.section]!
+      const section = this.layout.sections[sectionIndex]!
       void this.layout.headers.prepare(section).then(() => {
         if (this.isDisposed) return
-        this.addHeaderFooter(element, entry)
+        this.addHeaderFooter(element, sectionIndex, number, isExact, false, geometry)
         this.decorate(element)
-        this.fillFields(element, entry)
+        this.fillFields(element, number, isExact, sectionIndex)
         delete element.dataset.number          // the next render refreshes the number if it changed while the header loaded
-      }, error => console.error('PagedView: an empty page\'s header / footer could not be read', { page: entry.start, error }))
+      }, error => console.error('PagedView: an empty page\'s header / footer could not be read', { page: start, error }))
     }
     return element
   }
@@ -1386,15 +1517,16 @@ export class PagedView {
   }
 
   /** The page's header and footer: the section's story for the page's kind (first / even / default), page fields filled. */
-  private addHeaderFooter(element: HTMLElement, entry: StripEntry): void {
-    const section = this.layout.sections[entry.section]!
-    // an empty page from page breaks has no run page: its section's paper, never the section's first page
-    const page = entry.run ? entry.run.pages[entry.pageIndex!]! : null
-    const isFirst = page !== null && this.layout.isSectionFirst(page.start)
-    const kind: PageKind = isFirst && section.hasTitlePage ? 'first' : entry.number % 2 === 0 && section.hasEvenAndOddHeaders ? 'even' : 'default'
+  /**
+   * `isFirst`: the page begins its section (an empty page from page breaks never does); `paper`: the page's geometry (an
+   * empty page's: its section's paper), before the mirrored-margins side is applied.
+   */
+  private addHeaderFooter(element: HTMLElement, sectionIndex: number, number: number, isExact: boolean, isFirst: boolean, paper: PageGeometry): void {
+    const section = this.layout.sections[sectionIndex]!
+    const kind: PageKind = isFirst && section.hasTitlePage ? 'first' : number % 2 === 0 && section.hasEvenAndOddHeaders ? 'even' : 'default'
     const stories = this.layout.headers.stories(section, kind)
     const placement = this.layout.headers.placement(section)
-    const geometry = this.sideGeometry(page?.geometry ?? this.layout.geometryAt(entry.paperBlock ?? entry.start.block), entry)
+    const geometry = this.sideGeometry(paper, sectionIndex, number)
     const make = (id: number, className: string, style: Partial<CSSStyleDeclaration>) => {
       const html = this.layout.headers.storyHtml(id)
       if (!html) return
@@ -1408,16 +1540,17 @@ export class PagedView {
     make(stories.footer, 'paged-page-footer', { bottom: `${placement.footerBottom}px` })
     if (!stories.header && !stories.footer) {
       // a page without a header or footer: the page number under the body, as the view's own marker
-      const number = this.document.createElement('div')
-      number.className = 'paged-page-number'
-      number.style.top = `${geometry.pageHeight - Math.min(geometry.pageHeight - geometry.bodyTop - geometry.bodyHeight, 48) / 2 - 6}px`
-      element.appendChild(number)
-      this.updateNumber(element, entry)
+      const marker = this.document.createElement('div')
+      marker.className = 'paged-page-number'
+      marker.style.top = `${geometry.pageHeight - Math.min(geometry.pageHeight - geometry.bodyTop - geometry.bodyHeight, 48) / 2 - 6}px`
+      element.appendChild(marker)
+      this.updateNumber(element, number, isExact, sectionIndex)
     }
   }
 
   /** Fills the page fields of a page (body, notes, header, footer) from the page index (PAGINATION-CONTRACT.md §5). */
-  private fillFields(element: HTMLElement, entry: StripEntry): void {
+  private fillFields(element: HTMLElement, number: number, isExact: boolean, sectionIndex: number): void {
+    const entry = { number, isExact, section: sectionIndex }
     const sections = this.layout.sections
     const section = sections[entry.section]!
     const estimate = (isExact: boolean, text: string) => isExact ? text : text
@@ -1455,7 +1588,7 @@ export class PagedView {
   }
 
   /** A page's footnotes at the foot of its body: Word's separator, then each note (or the part of it on this page). */
-  private notesArea(notes: PagedPageNote[], geometry: { bodyLeft: number; bodyTop: number; bodyWidth: number; bodyHeight: number; pageHeight: number },
+  private notesArea(notes: readonly PagedPageNote[], geometry: { bodyLeft: number; bodyTop: number; bodyWidth: number; bodyHeight: number; pageHeight: number },
                     textHeight: number): HTMLElement {
     const area = this.document.createElement('div')
     area.className = 'paged-page-notes'
@@ -1497,34 +1630,32 @@ export class PagedView {
    * of the page holding its reference. Custom marks take no number (Word does not count them). The library drew
    * per-section numbers; only the paged view knows the pages.
    */
-  private numberFootnotesByPage(element: HTMLElement, body: HTMLElement, entry: StripEntry): void {
-    const rule = this.layout.sections[entry.section]?.pageFootnotes
+  private numberFootnotesByPage(element: HTMLElement, body: HTMLElement, run: PagedRun, pageIndex: number, section: number): void {
+    const rule = this.layout.sections[section]?.pageFootnotes
     if (!rule) return
-    const run = entry.run!, pageIndex = entry.pageIndex!
+    const pages = run.pages
+    const nextCarry = (k: number) => k + 1 < pages.length ? pages.carryAt(k + 1) : run.next?.carry
     const key = (note: { block: number; ordinal: number }) => `${note.block}:${note.ordinal}`
     const isAutoNumbered = (note: { block: number; ordinal: number }) =>
       (this.cache.peek(note.block)?.notes?.filter(n => n.kind === 'footnote')[note.ordinal]?.number ?? 1) > 0
     // the footnotes whose reference is on page k, in order (shown there, then carried whole to the next page)
     const referencedOn = (k: number): string[] => {
-      const page = run.pages[k]!
-      const carriedIn = new Set((page.start.carry ?? []).map(key))
-      const next = run.pages[k + 1]?.start ?? run.next
-      const notes = [...page.notes, ...(next?.carry ?? [])].filter(note => !carriedIn.has(key(note)) && isAutoNumbered(note)).map(key)
+      const carriedIn = new Set((pages.carryAt(k) ?? []).map(key))
+      const notes = [...pages.notesAt(k), ...(nextCarry(k) ?? [])].filter(note => !carriedIn.has(key(note)) && isAutoNumbered(note)).map(key)
       return [...new Set(notes)]
     }
     const labels = new Map<string, string>()
     referencedOn(pageIndex).forEach((note, i) => labels.set(note, formatPageNumber(rule.start + i, rule.format)))
     // continued notes: the page holding the reference (a note can run over several pages)
-    for (const carried of run.pages[pageIndex]!.start.carry ?? []) {
+    for (const carried of pages.carryAt(pageIndex) ?? []) {
       for (let k = pageIndex - 1; k >= 0; k--) {
         const position = referencedOn(k).indexOf(key(carried))
         if (position >= 0) { labels.set(key(carried), formatPageNumber(rule.start + position, rule.format)); break }
-        if (!(run.pages[k]!.start.carry ?? []).some(c => key(c) === key(carried))) break      // not here, not carried in: lost
+        if (!(pages.carryAt(k) ?? []).some(c => key(c) === key(carried))) break      // not here, not carried in: lost
       }
     }
-    const page = run.pages[pageIndex]!
-    const carriedIn = new Set((page.start.carry ?? []).map(key))
-    for (const note of page.notes) {
+    const carriedIn = new Set((pages.carryAt(pageIndex) ?? []).map(key))
+    for (const note of pages.notesAt(pageIndex)) {
       const label = labels.get(key(note))
       if (label === undefined) continue                     // a custom mark, or continued from another run: kept as drawn
       if (!carriedIn.has(key(note))) {
@@ -1536,8 +1667,7 @@ export class PagedView {
       if (mark && (mark.textContent ?? '').trim() !== '') mark.textContent = label
     }
     // references here whose notes were pushed whole to the next page: numbered here too
-    const next = run.pages[pageIndex + 1]?.start ?? run.next
-    for (const note of next?.carry ?? []) {
+    for (const note of nextCarry(pageIndex) ?? []) {
       const label = labels.get(key(note))
       if (label === undefined || carriedIn.has(key(note))) continue
       const reference = body.querySelector(`.paged-block[data-block="${note.block}"]`)
@@ -1546,11 +1676,11 @@ export class PagedView {
     }
   }
 
-  private updateNumber(element: HTMLElement, entry: StripEntry): void {
-    const section = this.layout.sections[entry.section]
-    const text = formatPageNumber(entry.number, section?.pageNumberFormat ?? null)
-    const label = entry.isExact ? text : `≈${text}`
-    const number = element.querySelector('.paged-page-number')
-    if (number && number.textContent !== label) number.textContent = label
+  private updateNumber(element: HTMLElement, number: number, isExact: boolean, sectionIndex: number): void {
+    const section = this.layout.sections[sectionIndex]
+    const text = formatPageNumber(number, section?.pageNumberFormat ?? null)
+    const label = isExact ? text : `≈${text}`
+    const marker = element.querySelector('.paged-page-number')
+    if (marker && marker.textContent !== label) marker.textContent = label
   }
 }

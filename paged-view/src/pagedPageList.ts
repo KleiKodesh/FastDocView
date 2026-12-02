@@ -1,0 +1,156 @@
+import type { PageGeometry } from './pagedGeometry'
+import type { NoteCarry, PageStart } from './pagedFlow'
+
+/**
+ * A footnote shown on a page: the block holding its reference, which footnote of that block it is, and the part shown
+ * (px from its top: from = 0 and no `to` for a whole note; a note cut by the page has `to`, its continuation `from`).
+ */
+export interface PagedPageNote {
+  block: number
+  ordinal: number
+  from?: number
+  to?: number
+}
+
+const REPEATS_HEADER = 1
+const INITIAL_CAPACITY = 16
+const NO_NOTES: readonly PagedPageNote[] = Object.freeze([])
+
+/**
+ * The measured pages of a run, held as columns of typed arrays (no object per page): block (Int32), offset (Int32: text
+ * offsets and LEAF_OFFSET_BASE + leaf index stay far below 2^31), y0 (Float64), geometry (Uint16 into a small table of
+ * distinct geometries) and flags (Uint8) - 19 bytes a page. What few pages have sits in side tables by page: continued
+ * footnotes, empty pages before, the page's notes, and a text height that differs from its geometry's body height.
+ * Logical index i is physical index first + i: dropping leading pages moves `first`, nothing is copied.
+ */
+export class PagedPageList {
+  private blocks = new Int32Array(INITIAL_CAPACITY)
+  private offsets = new Int32Array(INITIAL_CAPACITY)
+  private y0s = new Float64Array(INITIAL_CAPACITY)
+  private geometryIndexes = new Uint16Array(INITIAL_CAPACITY)
+  private flags = new Uint8Array(INITIAL_CAPACITY)
+  private first = 0
+  private end = 0
+  private readonly geometries: PageGeometry[] = []
+  private carries = new Map<number, NoteCarry[]>()
+  private blanksBefore = new Map<number, number>()
+  private notes = new Map<number, PagedPageNote[]>()
+  private ownBodyHeights = new Map<number, number>()
+
+  get length(): number { return this.end - this.first }
+
+  blockAt(i: number): number { return this.blocks[this.first + i]! }
+  offsetAt(i: number): number { return this.offsets[this.first + i]! }
+  y0At(i: number): number { return this.y0s[this.first + i]! }
+  repeatsHeaderAt(i: number): boolean { return (this.flags[this.first + i]! & REPEATS_HEADER) !== 0 }
+  carryAt(i: number): NoteCarry[] | undefined { return this.carries.get(this.first + i) }
+  blanksBeforeAt(i: number): number { return this.blanksBefore.get(this.first + i) ?? 0 }
+  geometryAt(i: number): PageGeometry { return this.geometries[this.geometryIndexes[this.first + i]!]! }
+  /** The text's height on page i: the page body less its footnotes (CSS px). */
+  bodyHeightAt(i: number): number { return this.ownBodyHeights.get(this.first + i) ?? this.geometryAt(i).bodyHeight }
+  /** The footnotes at page i's foot, in reference order. */
+  notesAt(i: number): readonly PagedPageNote[] { return this.notes.get(this.first + i) ?? NO_NOTES }
+
+  /** Page i's start as a fresh object (only the optional fields the page has). */
+  startAt(i: number): PageStart {
+    const start: PageStart = { block: this.blockAt(i), offset: this.offsetAt(i), y0: this.y0At(i) }
+    if (this.repeatsHeaderAt(i)) start.repeatsHeader = true
+    const carry = this.carryAt(i)
+    if (carry) start.carry = carry
+    const blanks = this.blanksBefore.get(this.first + i)
+    if (blanks) start.blanksBefore = blanks
+    return start
+  }
+
+  /** Page i's start compared with `start` (block, then offset), without making an object. */
+  compareStartAt(i: number, start: PageStart): number {
+    const block = this.blockAt(i)
+    return block !== start.block ? block - start.block : this.offsetAt(i) - start.offset
+  }
+
+  push(start: PageStart, geometry: PageGeometry, bodyHeight: number, notes: readonly PagedPageNote[]): void {
+    if (this.end === this.blocks.length) this.grow()
+    const physical = this.end++
+    this.writeStart(physical, start)
+    const geometryIndex = this.geometryIndex(geometry)
+    this.geometryIndexes[physical] = geometryIndex
+    if (bodyHeight !== this.geometries[geometryIndex]!.bodyHeight) this.ownBodyHeights.set(physical, bodyHeight)
+    if (notes.length > 0) this.notes.set(physical, notes as PagedPageNote[])
+  }
+
+  /** Adds every page of `other` after the last one. */
+  pushAll(other: PagedPageList): void {
+    for (let i = 0; i < other.length; i++) other.copyPageTo(i, this)
+  }
+
+  /** Drops the first page (the pages after it move down one index). */
+  dropFirst(): void {
+    if (this.end <= this.first) return
+    const physical = this.first++
+    this.carries.delete(physical)
+    this.blanksBefore.delete(physical)
+    this.notes.delete(physical)
+    this.ownBodyHeights.delete(physical)
+  }
+
+  /** Gives page i another start (its geometry, text height and notes stay). */
+  replaceStart(i: number, start: PageStart): void {
+    const physical = this.first + i
+    this.carries.delete(physical)
+    this.blanksBefore.delete(physical)
+    this.writeStart(physical, start)
+  }
+
+  private copyPageTo(i: number, target: PagedPageList): void {
+    const physical = this.first + i
+    target.push(this.startAt(i), this.geometryAt(i), this.bodyHeightAt(i), this.notes.get(physical) ?? NO_NOTES)
+  }
+
+  private writeStart(physical: number, start: PageStart): void {
+    this.blocks[physical] = start.block
+    this.offsets[physical] = start.offset
+    this.y0s[physical] = start.y0
+    this.flags[physical] = start.repeatsHeader ? REPEATS_HEADER : 0
+    if (start.carry?.length) this.carries.set(physical, start.carry)
+    if (start.blanksBefore) this.blanksBefore.set(physical, start.blanksBefore)
+  }
+
+  /** The table entry of a geometry equal to `geometry` (same key and sizes), added when new. */
+  private geometryIndex(geometry: PageGeometry): number {
+    for (let k = 0; k < this.geometries.length; k++) {
+      const known = this.geometries[k]!
+      if (known === geometry || (known.key === geometry.key && known.pageWidth === geometry.pageWidth && known.pageHeight === geometry.pageHeight
+          && known.bodyLeft === geometry.bodyLeft && known.bodyTop === geometry.bodyTop && known.bodyWidth === geometry.bodyWidth
+          && known.bodyHeight === geometry.bodyHeight)) return k
+    }
+    if (this.geometries.length > 0xffff) throw new Error('paged page list: more distinct page geometries than a Uint16 holds')
+    this.geometries.push(geometry)
+    return this.geometries.length - 1
+  }
+
+  /** Doubles the room (or reuses the room dropped pages left), moving the live pages to the front. */
+  private grow(): void {
+    const length = this.length
+    const capacity = Math.max(INITIAL_CAPACITY, length * 2)
+    const shift = this.first
+    const move = <T extends Int32Array | Float64Array | Uint16Array | Uint8Array>(column: T, make: (size: number) => T): T => {
+      const moved = make(capacity)
+      moved.set(column.subarray(shift, this.end))
+      return moved
+    }
+    this.blocks = move(this.blocks, size => new Int32Array(size))
+    this.offsets = move(this.offsets, size => new Int32Array(size))
+    this.y0s = move(this.y0s, size => new Float64Array(size))
+    this.geometryIndexes = move(this.geometryIndexes, size => new Uint16Array(size))
+    this.flags = move(this.flags, size => new Uint8Array(size))
+    if (shift > 0) {
+      const rekey = <T>(table: Map<number, T>) => { const moved = new Map<number, T>(); for (const [key, value] of table) moved.set(key - shift, value); return moved }
+      this.carries = rekey(this.carries)
+      this.blanksBefore = rekey(this.blanksBefore)
+      this.notes = rekey(this.notes)
+      this.ownBodyHeights = rekey(this.ownBodyHeights)
+    }
+    this.first = 0
+    this.end = length
+  }
+}

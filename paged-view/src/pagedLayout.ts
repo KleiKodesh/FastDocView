@@ -4,20 +4,12 @@ import { blockStart, compareStarts, sameStart, type NoteCarry, type PageStart } 
 import { PagedHeaderFooters } from './pagedHeaders'
 import type { PagedBlockCache } from './pagedBlockCache'
 import type { MeasuredNoteReference, MeasuredPass, PagedMeasurer } from './pagedMeasurer'
+import { PagedPageList, type PagedPageNote } from './pagedPageList'
 
-/**
- * A footnote shown on a page: the block holding its reference, which footnote of that block it is, and the part shown
- * (px from its top: from = 0 and no `to` for a whole note; a note cut by the page has `to`, its continuation `from`).
- */
-export interface PagedPageNote {
-  block: number
-  ordinal: number
-  from?: number
-  to?: number
-}
+export type { PagedPageNote } from './pagedPageList'
 
-/** One measured page. */
-export interface PagedPage {
+/** One page a measuring pass found, before it joins its run's page list. */
+interface PagedMeasuredPage {
   start: PageStart
   geometry: PageGeometry
   /** The text's height on this page: the page body less its footnotes (CSS px). */
@@ -33,7 +25,7 @@ export interface PagedPage {
  * the reader jumped) and is joined to the run after it where their page starts meet (docs/paged-view/PAGED-VIEW-DESIGN.md §2.5).
  */
 export interface PagedRun {
-  pages: PagedPage[]
+  pages: PagedPageList
   next: PageStart | null
 }
 
@@ -224,7 +216,7 @@ export class PagedLayout {
       const index = this.regions.findIndex(region => region.kind === 'gap' && region.gap === gap)
       if (index < 0 || restart < gap.first || restart >= gap.end) return false
       const before: PagedRegion[] = restart > gap.first ? [{ kind: 'gap', gap: { first: gap.first, end: restart } }] : []
-      const run: PagedRun = { pages: [], next: blockStart(restart) }
+      const run: PagedRun = { pages: new PagedPageList(), next: blockStart(restart) }
       const after: PagedRegion[] = [{ kind: 'gap', gap: { first: restart, end: gap.end } }]
       this.regions.splice(index, 1, ...before, { kind: 'run', run }, ...after)
       this.appendPages(index + before.length, pass.pages, pass.next)
@@ -238,7 +230,7 @@ export class PagedLayout {
     const index = this.regions.findIndex(region => region.kind === 'run' && region.run === run)
     const previous = this.regions[index - 1]!
     if (index <= 0 || previous.kind !== 'gap' || run.pages.length === 0) return null
-    const end = run.pages[0]!.start.block
+    const end = run.pages.blockAt(0)
     let target = Math.min(end, previous.gap.end) - 1
     const wanted = PAGES_PER_PASS * this.weightPerPage
     while (target > previous.gap.first && this.weight(target, end) < wanted) target--
@@ -261,7 +253,7 @@ export class PagedLayout {
     return target
   }
 
-  private calibrate(pass: { pages: PagedPage[]; next: PageStart | null; end: number }): void {
+  private calibrate(pass: { pages: PagedMeasuredPage[]; next: PageStart | null; end: number }): void {
     if (pass.pages.length === 0) return
     const first = pass.pages[0]!.start.block
     const measuredEnd = pass.next === null ? pass.end : pass.next.block
@@ -278,13 +270,13 @@ export class PagedLayout {
    * after that gap, its pages before the reached start are dropped (measured from a later restart point, they lose) and the
    * two runs join where a page start is the same in both.
    */
-  private appendPages(index: number, pages: PagedPage[], next: PageStart | null): void {
+  private appendPages(index: number, pages: PagedMeasuredPage[], next: PageStart | null): void {
     this.version++
     const run = (this.regions[index] as { kind: 'run'; run: PagedRun }).run
     for (const page of pages) {
       if (run.next && compareStarts(page.start, run.next) < 0) continue          // already measured (never: a pass starts at next)
       if (this.joinFollowing(index, page.start)) return
-      run.pages.push(page)
+      run.pages.push(page.start, page.geometry, page.bodyHeight, page.notes)
     }
     run.next = next
     if (next === null) { this.regions.splice(index + 1); return }               // the document's end: nothing follows
@@ -308,12 +300,12 @@ export class PagedLayout {
     const following = this.regions[followingIndex]
     if (following?.kind !== 'run') return false
     const pages = following.run.pages
-    while (pages.length > 0 && compareStarts(pages[0]!.start, start) < 0) pages.shift()
-    if (pages.length > 0 && sameStart(pages[0]!.start, start)) {
+    while (pages.length > 0 && pages.compareStartAt(0, start) < 0) pages.dropFirst()
+    if (pages.length > 0 && pages.compareStartAt(0, start) === 0) {
       // the empty pages before the joint were counted by the run that reached it (an island starting there cannot see them)
-      const { blanksBefore: _, ...joined } = pages[0]!.start
-      pages[0] = { ...pages[0]!, start: start.blanksBefore ? { ...joined, blanksBefore: start.blanksBefore } : joined }
-      run.pages.push(...pages)
+      const { blanksBefore: _, ...joined } = pages.startAt(0)
+      pages.replaceStart(0, start.blanksBefore ? { ...joined, blanksBefore: start.blanksBefore } : joined)
+      run.pages.pushAll(pages)
       run.next = following.run.next
       this.regions.splice(index + 1, followingIndex - index)
       return true
@@ -352,7 +344,7 @@ export class PagedLayout {
    * footnoteFixpoint), a page whose body differs (a section's first page with its own header), a page that starts inside a
    * table and repeats its header rows.
    */
-  private async measurePass(start: PageStart): Promise<{ pages: PagedPage[]; next: PageStart | null; end: number } | null> {
+  private async measurePass(start: PageStart): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null> {
     const sections = this.sections
     const baseKey = this.geometryAt(start.block).key
     let wanted = (PAGES_PER_PASS + 1) * this.weightPerPage
@@ -429,7 +421,7 @@ export class PagedLayout {
    * layouts whose notes fit, the tallest body wins.
    */
   private footnoteFixpoint(geometry: PageGeometry, start: PageStart, blocks: { index: number; html: string; notes?: { kind: string; html: string }[] }[],
-                           isEnd: boolean): { page: PagedPage; next: PageStart | null } {
+                           isEnd: boolean): { page: PagedMeasuredPage; next: PageStart | null } {
     const sections = this.sections
     const items = blocks.filter(block => block.index >= start.block).map(block => ({ index: block.index, html: block.html }))
     const full = geometry.bodyHeight
