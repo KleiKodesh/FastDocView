@@ -5356,7 +5356,7 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   sz 3 pt: two 3 pt lines with a 3 pt gap, 77-86 pt for a 90 pt margin and space 4). The paged view draws a box behind the
   text with CSS borders (double at three times the width; dotted / dashed; other styles solid): page 1 at 24 pt, page 2
   outer edges 77 / 59 pt and 9 pt double, as Word.
-- w:display (all / first page / not first) is kept and honoured. Not yet: ODT page borders; w:zOrder,
+- w:display (all / first page / not first) is kept and honoured. Not yet: w:zOrder,
   art borders; the margins used are the section's (a header-moved body is not used).
 - .doc (2026-12-02, .doc index format 17): sprmSBrcTop80..Right80 (0x702B-0x702E, Brc80: dptLineWidth, brcType, ico,
   dptSpace) then sprmSBrcTop..Right (0xD234-0xD237, Brc: cv, dptLineWidth, brcType, dptSpace) which override them, and
@@ -5371,3 +5371,10 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   The parser sends a page side's modifiers to RtfSink.PageBorder (never to a paragraph border); the section layout stores
   17 more values. Word's own .rtf of page-borders-v1.docx (\pgbrdropt32 \pgbrdrt\brdrs\brdrw30\brsp480\brdrcf6) reads
   the same borders as the .docx. Which pages show it: not in \pgbrdropt's documented bits, so all pages.
+- ODT (2026-12-02, .odt index format 30): Writer's page has margin, then the border line, then its padding, then the text
+  (SwBorderAttrs::CalcTop_ frmtool.cxx:2366 / 2503; SvxBoxItem::CalcLineSpace frmitems.cxx:3717-3756 adds the padding with
+  no line too). So fo:border* is a border from the page edge at fo:margin-*, and the text margins grow by the line and
+  fo:padding-* (a page with padding and no border also moves its text in now). fo:border as xmloff bordrhdl.cxx:178-269
+  reads it (width, style, colour in any order; thin / middle / thick = 1 / 35 / 88 hundredths of a mm); a double line's
+  Word width is style:border-line-width's inner line, else a third of the whole. LibreOffice's .odt of
+  page-borders-v1.docx (test-data/paged-borders/page-borders-v1.odt) gives the .docx's borders and text margins.

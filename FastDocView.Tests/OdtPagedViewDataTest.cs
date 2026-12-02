@@ -120,6 +120,28 @@ public static class OdtPagedViewDataTest
         TestReport.Check(bareHtml[0].Contains("data-widow-control=\"0\""), $".fodt without fo:widows / fo:orphans anywhere: widow control off: {bareHtml[0]}");
         TestReport.Check(bareSections.Count == 1 && bareSections[0] == WordDocumentPageSetup.DefaultSections[0] with { Start = WordDocumentSectionStart.NextPage },
                          $".fodt without a page layout: Letter, 1 in margins, one column: {Describe(bareSections)}");
+        PageBorders();
+    }
+
+    // fo:border* / fo:padding* / style:border-line-width (test-data/paged-borders/page-borders-v1.odt, LibreOffice's save of the
+    // .docx): a border from the page edge at fo:margin, the text inside the line and the padding - the .docx.s
+    // text margins (1.25 in left, 1 in top) - also from the saved index (format 30)
+    private static void PageBorders()
+    {
+        string path = Path.GetFullPath(Path.Combine(TestReport.OutputDirectory, "..", "test-data", "paged-borders", "page-borders-v1.odt"));
+        if (!File.Exists(path)) { TestReport.Check(false, "test-data/paged-borders/page-borders-v1.odt present"); return; }
+        var sidecar = new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-borders-odt"), ForcedMode = WordIndexMode.Sidecar };
+        try { Directory.Delete(sidecar.CacheDirectory!, true); } catch (DirectoryNotFoundException) { }
+        for (int pass = 0; pass < 2; pass++)
+        {
+            using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, sidecar);
+            while (!document.IsIndexComplete) document.ScanAhead(1000);
+            string Describe(WordDocumentSection s) => $"{(s.PageBorders.IsFromPageEdge ? "page" : "text")} {s.PageBorders.Top.Style}/{s.PageBorders.Top.WidthEighths}/{s.PageBorders.Top.Color}/{s.PageBorders.Top.SpacePoints}"
+                                                      + $" {s.PageBorders.Right.Style}/{s.PageBorders.Right.SpacePoints} left {s.ColumnLeftTwips} top {s.TopMarginTwips}";
+            string got = string.Join(" | ", document.Sections.Select(Describe));
+            TestReport.Check(got == "page single/12/FF0000/24 single/24 left 1800 top 1440 | page double/24/0000FF/59 double/77 left 1800 top 1440",
+                $".odt ({(pass == 0 ? "first open" : "reopen from the saved index")}): fo:border / fo:padding per page layout (got [{got}])");
+        }
     }
 
     private static void Check(string what, string path)

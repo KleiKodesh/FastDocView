@@ -63,6 +63,8 @@ public sealed class OdtPageSetup
         public bool HasColumnSeparator, IsRightToLeft;
         public int HeaderHeight, FooterHeight;
         public string? NumberFormat, NumberLetterSync;
+        public string? Border, BorderTop, BorderLeft, BorderBottom, BorderRight, BorderLineWidth, BorderLineWidthTop, BorderLineWidthLeft, BorderLineWidthBottom, BorderLineWidthRight;
+        public int? Padding, PaddingTop, PaddingLeft, PaddingBottom, PaddingRight;
     }
 
     /// <summary>One header / footer element of a master page as read: its story id, style:display="false", child elements.</summary>
@@ -148,6 +150,22 @@ public sealed class OdtPageSetup
                     // style:num-format / style:num-letter-sync: the page numbers' format (PageMasterStyleMap.cxx:50-51, NumberingType)
                     layout.NumberFormat = reader.GetAttribute("num-format", StyleNamespace);
                     layout.NumberLetterSync = reader.GetAttribute("num-letter-sync", StyleNamespace);
+                    // the page border (PageMasterStyleMap.cxx fo:border*, fo:padding*, style:border-line-width*)
+                    layout.Border = reader.GetAttribute("border", FoNamespace);
+                    layout.BorderTop = reader.GetAttribute("border-top", FoNamespace);
+                    layout.BorderLeft = reader.GetAttribute("border-left", FoNamespace);
+                    layout.BorderBottom = reader.GetAttribute("border-bottom", FoNamespace);
+                    layout.BorderRight = reader.GetAttribute("border-right", FoNamespace);
+                    layout.BorderLineWidth = reader.GetAttribute("border-line-width", StyleNamespace);
+                    layout.BorderLineWidthTop = reader.GetAttribute("border-line-width-top", StyleNamespace);
+                    layout.BorderLineWidthLeft = reader.GetAttribute("border-line-width-left", StyleNamespace);
+                    layout.BorderLineWidthBottom = reader.GetAttribute("border-line-width-bottom", StyleNamespace);
+                    layout.BorderLineWidthRight = reader.GetAttribute("border-line-width-right", StyleNamespace);
+                    layout.Padding = WordDocumentPageSetup.ParseTwips(reader.GetAttribute("padding", FoNamespace));
+                    layout.PaddingTop = WordDocumentPageSetup.ParseTwips(reader.GetAttribute("padding-top", FoNamespace));
+                    layout.PaddingLeft = WordDocumentPageSetup.ParseTwips(reader.GetAttribute("padding-left", FoNamespace));
+                    layout.PaddingBottom = WordDocumentPageSetup.ParseTwips(reader.GetAttribute("padding-bottom", FoNamespace));
+                    layout.PaddingRight = WordDocumentPageSetup.ParseTwips(reader.GetAttribute("padding-right", FoNamespace));
                     break;
                 }
                 case "columns" when _currentLayout is { } layout && depth == _currentLayoutDepth + 2:
@@ -234,6 +252,18 @@ public sealed class OdtPageSetup
             int pageHeight = layout.PageHeight is > 0 and <= 31680 * 2 ? layout.PageHeight.Value : WordDocumentPageSetup.LetterPageHeightTwips;
             int top = WordDocumentPageSetup.VerticalMargin(layout.MarginTop ?? layout.Margin ?? WordMargin);
             int bottom = WordDocumentPageSetup.VerticalMargin(layout.MarginBottom ?? layout.Margin ?? WordMargin);
+            // The page border sits inside the margins and the text inside the border and its padding (Writer's page print area:
+            // SwBorderAttrs::CalcTop_ = margin + SvxBoxItem::CalcLineSpace(bEvenIfNoLine) = line width + distance, frmtool.cxx:2366 /
+            // 2503, editeng frmitems.cxx:3717-3756: the padding counts with no line too). In the Word model: a border from the page
+            // edge at the margin, and margins grown by the line and the padding.
+            var (topSide, topInset) = PageBorderSide(layout.BorderTop ?? layout.Border, layout.BorderLineWidthTop ?? layout.BorderLineWidth, layout.PaddingTop ?? layout.Padding, top);
+            var (leftSide, leftInset) = PageBorderSide(layout.BorderLeft ?? layout.Border, layout.BorderLineWidthLeft ?? layout.BorderLineWidth, layout.PaddingLeft ?? layout.Padding, left);
+            var (bottomSide, bottomInset) = PageBorderSide(layout.BorderBottom ?? layout.Border, layout.BorderLineWidthBottom ?? layout.BorderLineWidth, layout.PaddingBottom ?? layout.Padding, bottom);
+            var (rightSide, rightInset) = PageBorderSide(layout.BorderRight ?? layout.Border, layout.BorderLineWidthRight ?? layout.BorderLineWidth, layout.PaddingRight ?? layout.Padding, right);
+            var pageBorders = new WordDocumentPageBorders(topSide, leftSide, bottomSide, rightSide, IsFromPageEdge: true);
+            left += leftInset; right += rightInset;
+            if (top >= 0) top += topInset;
+            if (bottom >= 0) bottom += bottomInset;
             // With a header the page's fo:margin-top is the paper's top to the header, and the body starts below the header's
             // frame (its height includes the spacing to the body): the Word model's header distance and top margin. LibreOffice's
             // Word import is the inverse (writerfilter PropertyMap.cxx:1153-1159: page top margin = w:header, header height =
@@ -246,10 +276,58 @@ public sealed class OdtPageSetup
             return new WordDocumentSection(0, WordDocumentPageSetup.TextWidth(layout.PageWidth ?? WordDocumentPageSetup.LetterPageWidthTwips, left, right, 0), WordDocumentPageSetup.ColumnLeft(left, 0), top, bottom,
                 pageWidth, pageHeight, columnCount, gap, columnCount > 1 && layout.HasColumnSeparator, WordDocumentSectionStart.NextPage,
                 layout.IsRightToLeft, stories.hasFirst, IsColumnBalanceOff: columnCount > 1, headerDistance, footerDistance,
-                PageNumberFormat: OdtPageNumberFormat.SectionFormat(layout.NumberFormat, layout.NumberLetterSync), Headers: stories.headers);
+                PageNumberFormat: OdtPageNumberFormat.SectionFormat(layout.NumberFormat, layout.NumberLetterSync), Headers: stories.headers,
+                PageBorders: pageBorders.IsShown ? pageBorders : default);
             // IsColumnBalanceOff: Writer balances only a section's columns (RES_COLUMNBALANCE is a section attribute, read for
             // section frames only: sectfrm.cxx:1538, 2349, 2486; txtprmap.cxx:1014 is the section map); page columns fill in turn
         }
+    }
+
+    /// <summary>
+    /// One side of a page border (fo:border* as xmloff bordrhdl.cxx:178-269 reads it: a width - a length or thin / middle / thick,
+    /// 1 / 35 / 88 hundredths of a mm (:35-37) -, a style and a colour, in any order) as the Word model's side, from the page edge at
+    /// the margin; and how far the text moves in: the line and the padding (twips). A double line is three widths in the Word model
+    /// (two lines and the gap): style:border-line-width's inner line when given, else a third of the whole.
+    /// </summary>
+    private static (WordDocumentPageBorderSide Side, int InsetTwips) PageBorderSide(string? border, string? lineWidths, int? padding, int marginTwips)
+    {
+        int inset = Math.Max(0, padding ?? 0);
+        if (border is null) return (default, inset);
+        string? style = null, color = null;
+        int? width = null;
+        foreach (string token in border.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        {
+            switch (token)
+            {
+                case "thin": width ??= 1; continue;                // twips of 1 / 35 / 88 hundredths of a mm
+                case "middle": width ??= 20; continue;
+                case "thick": width ??= 50; continue;
+                case "none" or "hidden": style ??= "none"; continue;
+                case "solid": style ??= "single"; continue;
+                case "double" or "double-thin": style ??= "double"; continue;
+                case "dotted": style ??= "dotted"; continue;
+                case "dashed" or "fine-dashed": style ??= token == "dashed" ? "dashed" : "dashSmallGap"; continue;
+                case "dash-dot": style ??= "dotDash"; continue;
+                case "dash-dot-dot": style ??= "dotDotDash"; continue;
+                case "groove": style ??= "threeDEngrave"; continue;
+                case "ridge": style ??= "threeDEmboss"; continue;
+                case "inset": style ??= "inset"; continue;
+                case "outset": style ??= "outset"; continue;
+            }
+            if (token.Length == 7 && token[0] == '#') { color ??= token.Substring(1).ToUpperInvariant(); continue; }
+            if (WordDocumentPageSetup.ParseTwips(token) is >= 0 and var twips) width ??= twips;
+        }
+        if (style is null or "none" || width is not > 0) return (default, inset);
+        int lineTwips = width.Value;
+        int eighths = (int)Math.Round(lineTwips * 2 / 5.0);
+        if (style == "double")
+        {
+            string[]? widths = lineWidths?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            eighths = widths is { Length: 3 } && WordDocumentPageSetup.ParseTwips(widths[0]) is > 0 and var innerTwips
+                ? (int)Math.Round(innerTwips * 2 / 5.0) : (int)Math.Round(eighths / 3.0);
+        }
+        var side = new WordDocumentPageBorderSide(style, Math.Max(1, eighths), color, (int)Math.Round(Math.Max(0, marginTwips) / 20.0));
+        return (side, inset + lineTwips);
     }
 
     /// <summary>
