@@ -45,12 +45,20 @@ try {
       if (!body) return ''
       // lines above the body's top (the part of a cut block shown on the page before) are clipped by the body, not the paper
       const clip = body.getBoundingClientRect()
+      // a page repeating a table's header over a cut row clips the row's part from the page before (.paged-cut-rest)
+      const hiddenAboveCut = (node, r) => {
+        const rest = node.parentElement.closest('.paged-cut-rest')
+        if (!rest) return false
+        // the clip's piece on this page (it runs on into the next pages' columns, so its bounding box starts higher)
+        const piece = [...rest.getClientRects()].find(c => r.left >= c.left - 1 && r.right <= c.right + 1)
+        return piece !== undefined && r.bottom <= piece.top + 1
+      }
       const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), range = document.createRange()
       let text = ''
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         range.selectNodeContents(node)
         const r = range.getBoundingClientRect()
-        if (r.width > 0 && r.left >= box.left - 1 && r.right <= box.right + 1 && r.top < clip.bottom && r.bottom > clip.top + 1) text += node.data + (node.parentElement.closest('p, td') ? ' ' : '')
+        if (r.width > 0 && r.left >= box.left - 1 && r.right <= box.right + 1 && r.top < clip.bottom && r.bottom > clip.top + 1 && !hiddenAboveCut(node, r)) text += node.data + (node.parentElement.closest('p, td') ? ' ' : '')
       }
       return text.trim().replace(/\s+/g, ' ').slice(0, limit) + stories
     }), [!!process.env.PAGED_SHOW_STORIES, process.env.PAGED_FULL_TEXT ? 100000 : 40])
@@ -106,6 +114,8 @@ try {
     await page.waitForTimeout(800)
     console.log('go to page', process.env.PAGED_GO_TO, '->', JSON.stringify(await page.evaluate(() => window.__pagedViewTest.pageInfo())))
   }
+  // PAGED_EVAL=<js expression>: printed as JSON, for a one-off look at the DOM
+  if (process.env.PAGED_EVAL) console.log('eval', JSON.stringify(await page.evaluate(process.env.PAGED_EVAL)))
   // PAGED_SHOW_STARTS=1: where each measured page starts (block, offset, y0, ...)
   if (process.env.PAGED_SHOW_STARTS) console.log(JSON.stringify(await page.evaluate(() => window.__pagedViewTest.pageStarts())))
   if (expected) {

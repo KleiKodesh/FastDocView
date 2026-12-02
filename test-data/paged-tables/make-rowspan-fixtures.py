@@ -26,3 +26,16 @@ make('rowspan-break-header-v1.docx', True)
 make('rowspan-break-v1.docx', False)
 make('rowspan-whole-row-header-v1.docx', True, True)
 make('rowspan-cant-split-header-v1.docx', True, True, True)
+
+# one row with a header row above, long enough to cross three pages: the header repeats over each cut
+def make_long_row(path):
+    d = docx.Document()
+    t = d.add_table(rows=2, cols=2); t.style = 'Table Grid'
+    trPr = t.rows[0]._tr.get_or_add_trPr(); trPr.append(OxmlElement('w:tblHeader'))
+    t.cell(0,0).text = 'HeadA'; t.cell(0,1).text = 'HeadB'
+    c = t.cell(1,0); c.text = 'L1'
+    for i in range(2, 121): c.add_paragraph(f"L{i}")
+    t.cell(1,1).text = 'Side'
+    d.add_paragraph("After table")
+    d.save(path)
+make_long_row('long-row-header-v1.docx')

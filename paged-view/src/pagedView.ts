@@ -59,7 +59,7 @@ export interface PagedViewOptions {
 }
 
 /** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
-export const PAGED_LAYOUT_VERSION = 3   // 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page
+export const PAGED_LAYOUT_VERSION = 4   // 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row
 
 /** A view's pages and its reading position, to open the same document again exactly where the reader was. */
 export interface PagedViewSnapshot {
@@ -1398,7 +1398,7 @@ export class PagedView {
       if (label === undefined) continue                     // a custom mark, or continued from another run: kept as drawn
       if (!carriedIn.has(key(note))) {
         const reference = body.querySelector(`.paged-block[data-block="${note.block}"]`)
-          ?.querySelectorAll('.note-reference[data-note-kind="footnote"]')[note.ordinal]
+          ?.querySelectorAll('.note-reference[data-note-kind="footnote"]:not(.paged-repeated-header *)')[note.ordinal]
         if (reference && (reference.textContent ?? '').trim() !== '') reference.textContent = label
       }
       const mark = element.querySelector(`.paged-note[data-note-block="${note.block}"][data-note-ordinal="${note.ordinal}"] .note-mark`)
@@ -1410,7 +1410,7 @@ export class PagedView {
       const label = labels.get(key(note))
       if (label === undefined || carriedIn.has(key(note))) continue
       const reference = body.querySelector(`.paged-block[data-block="${note.block}"]`)
-        ?.querySelectorAll('.note-reference[data-note-kind="footnote"]')[note.ordinal]
+        ?.querySelectorAll('.note-reference[data-note-kind="footnote"]:not(.paged-repeated-header *)')[note.ordinal]
       if (reference && (reference.textContent ?? '').trim() !== '') reference.textContent = label
     }
   }

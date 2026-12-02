@@ -57,6 +57,8 @@ export const PAGED_FLOW_CSS = `
 .paged-block [data-keep-lines], .paged-keep-lines { break-inside: avoid; }
 .paged-block [data-widow-control="0"] { orphans: 1; widows: 1; }
 .paged-block tr[data-cant-split] { break-inside: avoid; }
+.paged-cut-rest { display: flow-root; overflow-y: clip; overflow-x: visible; }
+.paged-repeated-header { margin-bottom: 0 !important; }
 .paged-columns { column-fill: balance; }
 .paged-endnotes-separator { height: 18px; position: relative; }
 .paged-endnotes-separator::after { content: ''; position: absolute; top: 60%; inset-inline-start: 0; width: 144px; border-top: 1px solid currentColor; }
@@ -99,7 +101,8 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     if (isBreakOnly(block)) block.classList.add('paged-break-only')
     const isSectionStart = sectionIndex > 0 && section.firstBlockIndex === item.index && item.index !== start.block
     const breaksPage = isSectionStart && startsNewPage(section)
-    if (item.index === start.block && start.repeatsHeader) repeatHeaderRows(block, start)
+    if (item.index === start.block && start.repeatsHeader && start.y0 > 0) repeatHeaderOverCut(block, start.y0)
+    else if (item.index === start.block && start.repeatsHeader) repeatHeaderRows(block, start)
     else if (item.index === start.block && start.y0 > 0) block.style.marginTop = `${-start.y0}px`
 
     if (section.columnCount > 1) {
@@ -154,6 +157,34 @@ function repeatHeaderRows(block: HTMLElement, start: PageStart): void {
   const first = rows.findIndex((row, i) => i >= headers && rowStart.get(row) === start.offset)
   if (first < 0) return
   for (let i = headers; i < first; i++) rows[i]!.remove()
+}
+
+/**
+ * A page that starts inside a table row cut by the page before (or inside a merged cell running on): the table's header
+ * rows are drawn on top, as LibreOffice repeats them over a follow flow row (SwTabFrame::Split, tabfrm.cxx:1470), and the
+ * block goes on below them from y0 - its part above y0, shown on the page before, is clipped away.
+ */
+function repeatHeaderOverCut(block: HTMLElement, y0: number): void {
+  const table = block.querySelector('table')
+  const rows = table ? [...table.rows].filter(r => r.closest('table') === table) : []
+  let headers = 0
+  while (headers < rows.length && rows[headers]!.hasAttribute('data-header-row')) headers++
+  if (!table || headers === 0) { block.style.marginTop = `${-y0}px`; return }
+  const header = table.cloneNode(true) as HTMLTableElement
+  const ownRows = [...header.rows].filter(r => r.closest('table') === header)
+  for (let i = headers; i < ownRows.length; i++) ownRows[i]!.remove()
+  header.classList.add('paged-repeated-header')
+  // a copy: ids and anchor names stay with the original rows (bookmarks, links, lookups by id)
+  for (const element of [header, ...header.querySelectorAll('[id], [name]')]) { element.removeAttribute('id'); element.removeAttribute('name') }
+  // a block formatting context: the content's negative margin stays inside and is clipped at its top
+  const rest = block.ownerDocument.createElement('div')
+  rest.className = 'paged-cut-rest'
+  // the shift on a wrapper of its own, as on the whole block otherwise: the content's own margins collapse with it the same way
+  const shifted = block.ownerDocument.createElement('div')
+  shifted.style.marginTop = `${-y0}px`
+  shifted.append(...block.childNodes)
+  rest.append(shifted)
+  block.append(header, rest)
 }
 
 /** A block with no text and no picture whose only content is page / column breaks (not inside a table cell, where they are ignored). */

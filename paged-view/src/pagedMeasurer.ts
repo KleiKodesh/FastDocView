@@ -106,7 +106,7 @@ export class PagedMeasurer {
     // footnote references, per page, with their line
     const footnotes = new Map<number, MeasuredNoteReference[]>()
     for (const block of blocks) {
-      const references = block.querySelectorAll<HTMLElement>('.note-reference[data-note-kind="footnote"]')
+      const references = block.querySelectorAll<HTMLElement>('.note-reference[data-note-kind="footnote"]:not(.paged-repeated-header *)')
       references.forEach((reference, ordinal) => {
         const rect = reference.getBoundingClientRect()
         if (rect.width === 0 && rect.height === 0) return
@@ -171,11 +171,12 @@ export class PagedMeasurer {
     }
     const ranges: [number, number][] = []
     let repeatsHeader: HTMLTableRowElement | null = null
-    const rows = block.querySelectorAll<HTMLTableRowElement>('tr')
+    let cutRow: HTMLTableRowElement | null = null
+    const rows = [...block.querySelectorAll<HTMLTableRowElement>('tr')].filter(row => !row.closest('.paged-repeated-header'))
     if (rows.length > 0) {
       // a table: the first row with a piece in the column; a row cut by the page is searched cell by cell
       // the block's own table: rows of a table nested in a cell are searched as that cell's text
-      const table = block.querySelector('table')
+      const table = block.querySelector('table:not(.paged-repeated-header)')
       const row = [...rows].find(r => r.closest('table') === table && [...r.getClientRects()].some(rect => rect.height > 0 && inColumn(rect)))
       if (row) {
         // cells of earlier rows whose row span reaches this row and goes on in this column continue on this page too
@@ -185,6 +186,7 @@ export class PagedMeasurer {
         for (const part of isWhole ? [row] : [...row.cells, ...spanning]) { const range = textRange(texts, part); if (range) ranges.push(range) }
         // a whole row after the table's leading header rows: the page repeats them on top (buildFlow)
         if (isWhole && headerRowCount(row) > 0) repeatsHeader = row
+        else if (!isWhole) cutRow = row
       }
     } else if (total > 0) ranges.push([0, total])
     let best: PageStart | null = null
@@ -197,18 +199,21 @@ export class PagedMeasurer {
       const y0 = this.probeTop(block, index, sections, geometry, probe => this.characterRect(textNodes(probe), offset), lineOffset)
       if (y0 !== null && (best === null || y0 < best.y0)) best = { block: index, offset, y0 }
     }
+    // a page starting inside a cut row (or a merged cell running on) after the table's header rows: they are repeated on top
+    // of it too (LibreOffice tabfrm.cxx:1470); buildFlow clips the block's part above y0 under them
+    if (best && !repeatsHeader && cutRow && headerRowCount(cutRow) > 0 && best.y0 > 0) return { ...best, repeatsHeader: true }
     if (best && repeatsHeader) {
       const range = textRange(texts, repeatsHeader)
       if (range && best.offset === range[0]) return { block: index, offset: best.offset, y0: 0, repeatsHeader: true }
     }
     if (best) return best
     // no text there (a picture, an empty cell): the first leaf element laid out in the column
-    const leaves = [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0)
+    const leaves = [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header'))
     for (let leaf = 0; leaf < leaves.length; leaf++) {
       const rect = leaves[leaf]!.getBoundingClientRect()
       if (rect.height === 0 || !inColumn(rect)) continue
       const y0 = this.probeTop(block, index, sections, geometry, probe => {
-        const probeLeaves = [...probe.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0)
+        const probeLeaves = [...probe.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header'))
         return probeLeaves[leaf]?.getBoundingClientRect() ?? null
       }, rect.top - boxTop)
       return { block: index, offset: LEAF_OFFSET_BASE + leaf, y0: y0 ?? 0 }
@@ -226,6 +231,9 @@ export class PagedMeasurer {
     this.probe.style.width = `${innerWidth(sections[sectionIndex]!, geometry.bodyWidth, sectionIndex === sections.length - 1)}px`
     const clone = block.cloneNode(true) as HTMLElement
     clone.style.marginTop = ''
+    // a block that repeats header rows over a cut row: probed as the plain block (its own content, unshifted)
+    const rest = clone.querySelector(':scope > .paged-cut-rest')
+    if (rest) clone.replaceChildren(...(rest.firstElementChild?.childNodes ?? []))
     clone.classList.remove('paged-new-page', 'paged-break-before')
     if (block.parentElement?.classList.contains('paged-columns')) clone.dir = block.parentElement.dir
     this.probe.replaceChildren(clone)
@@ -317,6 +325,7 @@ export function textNodes(root: HTMLElement): TextRun[] {
   for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
     const parent = node.parentElement
     if (parent && (parent.tagName === 'STYLE' || parent.tagName === 'SCRIPT')) continue
+    if (parent?.closest('.paged-repeated-header')) continue          // header rows repeated over a cut row: not the block's text
     runs.push({ node, start: offset, end: offset + node.data.length })
     offset += node.data.length
   }

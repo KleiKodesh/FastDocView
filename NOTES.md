@@ -5195,3 +5195,18 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 - Not reproduced: empty pages lost after a footnote page before a paper change. A LibreOffice-made test file gave the same
   pages with or without the footnote; LibreOffice drops an empty paragraph that holds only a section break on .docx import
   (DomainMapper.cxx:4861-4869), so its page count there is not Word's. Needs a Word-made file.
+
+## Paged view: header rows repeated over a cut row (2026-12-02; PAGED_LAYOUT_VERSION 4)
+
+- A page that starts inside a table row cut by the page before (or inside a merged cell running on), after the table's
+  header rows, repeats them on top, as LibreOffice over a follow flow row (SwTabFrame::Split, tabfrm.cxx:1470). The start
+  is repeatsHeader with y0 > 0; buildFlow (repeatHeaderOverCut) puts a copy of the table with only its header rows
+  (.paged-repeated-header, ids / names removed) above div.paged-cut-rest (flow-root, overflow-y clip) holding the block
+  shifted up by y0, so the part shown on the page before is clipped under the header.
+- The copy is not the block's text: textNodes, the measurer's rows / leaves and footnote references, and the view's
+  footnote numbering skip it; probeTop measures the plain block.
+- Checked live against LibreOffice's PDF: long-row-header-v1 (one row over three pages) starts pages at L1 / L51 / L101 with
+  the header on each, every line once; rowspan-break-header-v1 page 3 "HeadA HeadB M26", rowspan-whole-row-header-v1
+  page 3 "HeadA HeadB M20" (LibreOffice M20 too). Break counts and footnote numbers unchanged.
+- breaksCheck.mjs: lines under the repeated header (clipped by .paged-cut-rest, its piece on the same page) are not counted;
+  PAGED_EVAL prints a DOM expression's value.
