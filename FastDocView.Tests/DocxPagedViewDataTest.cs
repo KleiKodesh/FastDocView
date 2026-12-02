@@ -90,7 +90,8 @@ public static class DocxPagedViewDataTest
     // the .doc / .rtf are Word's own saves): the larger of the spacings, or their sum - also from the saved RTF index (format 34)
     private static void ParagraphSpacing()
     {
-        foreach (string extension in new[] { ".docx", ".doc", ".rtf" })
+        // the .odt are LibreOffice's saves (settings.xml AddParaTableSpacing false / true)
+        foreach (string extension in new[] { ".docx", ".doc", ".rtf", ".odt" })
             foreach ((string name, bool larger) in new[] { ("paragraph-spacing-v1", true), ("paragraph-spacing-html-off-v1", false) })
             {
                 string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-spacing", name + extension));

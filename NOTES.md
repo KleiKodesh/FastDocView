@@ -5464,3 +5464,7 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 - RTF footnote separator: {\*\ftnsep} is kept as a story of the header / footer table (RtfHeaderFooterKind.FootnoteSeparator,
   RTF index format 35; the first group counts) and rendered as IWordDocumentWithNoteSeparator; \chftnsep / \chftnsepc are a
   zero-width character in the run's formatting. ODT has no separator story: the 18 px default stays.
+- ODT paragraph spacing: settings.xml AddParaTableSpacing is Writer's PARA_SPACE_MAX (SwXDocumentSettings.cxx:1362-1364):
+  false = the larger of space after / before, true = their sum; LibreOffice writes false / true for Word's two settings
+  (test-data/paged-spacing/*.odt, its saves of the .docx). Absent: the sum, as before (Writer's default depends on the user's
+  options, DocumentSettingManager.cxx:131).

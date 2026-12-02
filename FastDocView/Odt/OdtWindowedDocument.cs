@@ -13,7 +13,7 @@ namespace FastDocView.Odt;
 /// <see cref="OnDemandFirstBlockCount"/> blocks and extends the index as blocks are asked for
 /// (<see cref="OdtIncrementalIndexBuilder"/>); the finished index is saved when the scan completes.
 /// </summary>
-public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IOdtFieldLookups, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides
+public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IOdtFieldLookups, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing
 {
     public const int OnDemandFirstBlockCount = 100;
 
@@ -249,6 +249,22 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
     }
 
     /// <summary>
+    /// settings.xml AddParaTableSpacing false: two paragraphs the larger of their spacings apart, as LibreOffice lays them
+    /// (<see cref="IWordDocumentWithParagraphSpacing"/>); absent or true: their sum.
+    /// </summary>
+    public bool UsesLargerParagraphSpacing
+    {
+        get
+        {
+            lock (_readLock)
+            {
+                try { return DocumentSettingsLocked().AddsParagraphSpacing == false; }
+                finally { _releasableFile?.Release(); }
+            }
+        }
+    }
+
+    /// <summary>
     /// The document settings, read once (call under the read lock) and handed to the renderer (generator, tab stops) before
     /// anything renders or computes a field. A file that changed since the open is not read: the host reopens.
     /// </summary>
@@ -288,14 +304,22 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         public bool IsRead { get; }
         public OdtDocumentMeta Meta { get; }
         public bool AreTabStopsRelativeToIndent { get; }
+        /// <summary>settings.xml AddParaTableSpacing (<see cref="OdtPackage.ReadSettingFlags"/>); null when absent.</summary>
+        public bool? AddsParagraphSpacing { get; }
 
-        private OdtDocumentSettings(Stream? file, bool isFlat, bool isRead, OdtDocumentMeta meta, bool areTabStopsRelativeToIndent)
-        { _file = file; _isFlat = isFlat; IsRead = isRead; Meta = meta; AreTabStopsRelativeToIndent = areTabStopsRelativeToIndent; }
+        private OdtDocumentSettings(Stream? file, bool isFlat, bool isRead, OdtDocumentMeta meta, bool areTabStopsRelativeToIndent, bool? addsParagraphSpacing)
+        {
+            _file = file; _isFlat = isFlat; IsRead = isRead; Meta = meta; AreTabStopsRelativeToIndent = areTabStopsRelativeToIndent;
+            AddsParagraphSpacing = addsParagraphSpacing;
+        }
 
         public static OdtDocumentSettings Now(Stream file, bool isFlat)
-            => new(null, isFlat, true, OdtPackage.ReadMeta(file, isFlat), OdtPackage.ReadTabsRelativeToIndent(file, isFlat));
+        {
+            (bool tabs, bool? adds) = OdtPackage.ReadSettingFlags(file, isFlat);
+            return new(null, isFlat, true, OdtPackage.ReadMeta(file, isFlat), tabs, adds);
+        }
 
-        public static OdtDocumentSettings Later(Stream file, bool isFlat) => new(file, isFlat, false, OdtDocumentMeta.Empty, true);
+        public static OdtDocumentSettings Later(Stream file, bool isFlat) => new(file, isFlat, false, OdtDocumentMeta.Empty, true, null);
 
         public OdtDocumentSettings Read() => IsRead ? this : Now(_file!, _isFlat);
     }

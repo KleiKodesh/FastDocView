@@ -174,24 +174,40 @@ public static class OdtPackage
     /// tab positions count from the paragraph's indent. Absent = true (sw DocumentSettingManager mbTabRelativeToIndent); LibreOffice
     /// writes false for documents it imported from Word (txttab.cxx NewTabPortion reads it as TABS_RELATIVE_TO_INDENT).
     /// </summary>
-    internal static bool ReadTabsRelativeToIndent(Stream file, bool isFlat)
+    internal static bool ReadTabsRelativeToIndent(Stream file, bool isFlat) => ReadSettingFlags(file, isFlat).TabsRelativeToIndent;
+
+    /// <summary>
+    /// settings.xml's TabsRelativeToIndent (see <see cref="ReadTabsRelativeToIndent"/>) and AddParaTableSpacing: Writer's
+    /// PARA_SPACE_MAX (SwXDocumentSettings.cxx:1362-1364) - true adds a paragraph's space after to the next one's space before,
+    /// false takes the larger (flowfrm.cxx:1652-1670); LibreOffice writes false / true for Word's two settings
+    /// (test-data/paged-spacing *.docx saved as .odt). Null when absent (its default depends on the user's options).
+    /// </summary>
+    internal static (bool TabsRelativeToIndent, bool? AddsParagraphSpacing) ReadSettingFlags(Stream file, bool isFlat)
     {
+        bool tabs = true;
+        bool? adds = null;
         long position = file.Position;
         try
         {
             Stream? view = null;
             if (isFlat) { file.Position = 0; view = new NonClosingStream(file); }
             else if (ZipEntryLocator.Locate(file, SettingsEntryName) is { } entry) view = OpenEntry(file, entry);
-            if (view is null) return true;
+            if (view is null) return (tabs, adds);
             using (view)
             {
                 using XmlReader reader = WordDocumentXml.CreateReader(view, tolerateUndeclaredPrefixes: true);
-                while (reader.Read())
+                // ReadElementContentAsString leaves the reader on the next node: that node is looked at without another Read
+                // (LibreOffice writes the config items back to back)
+                bool isOnNext = false;
+                while (isOnNext ? !reader.EOF : reader.Read())
                 {
+                    isOnNext = false;
                     if (reader.NodeType != XmlNodeType.Element) continue;
                     if (reader.NamespaceURI == OfficeNamespace && reader.LocalName is "body" or "master-styles") break;
-                    if (reader.LocalName == "config-item" && reader.GetAttribute("name", ConfigNamespace) == "TabsRelativeToIndent")
-                        return reader.ReadElementContentAsString().Trim() != "false";
+                    if (reader.LocalName != "config-item") continue;
+                    string? name = reader.GetAttribute("name", ConfigNamespace);
+                    if (name == "TabsRelativeToIndent") { tabs = reader.ReadElementContentAsString().Trim() != "false"; isOnNext = true; }
+                    else if (name == "AddParaTableSpacing") { adds = reader.ReadElementContentAsString().Trim() == "true"; isOnNext = true; }
                 }
             }
         }
@@ -199,7 +215,7 @@ public static class OdtPackage
         catch (IOException) { }
         catch (InvalidDataException) { }
         finally { file.Position = position; }
-        return true;
+        return (tabs, adds);
     }
 
     private const string ConfigNamespace = "urn:oasis:names:tc:opendocument:xmlns:config:1.0";
