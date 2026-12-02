@@ -65,6 +65,12 @@ internal sealed class DocBinaryHeaderStories
     private static int BitCount(byte bits) { int n = 0; for (; bits != 0; bits &= (byte)(bits - 1)) n++; return n; }
 
     /// <summary>
+    /// Word 97+: the footnote separator story (the first of the six separator stories, [MS-DOC] 2.3.3) as <see cref="RangeOf"/>
+    /// gives a story; null when it has no content (Word then draws its own) or the file is Word 6/95 and older.
+    /// </summary>
+    public (int start, int end)? FootnoteSeparatorRange() => _isWord6 || _separatorCount < 1 ? null : StoryRange(0);
+
+    /// <summary>
     /// The CP range (absolute, the guard paragraph mark left out) of story <paramref name="id"/>; null when the id names no story
     /// with content: as LibreOffice reads a story only when its length is at least 2 (contents + guard) and its start lies in
     /// the header document (ww8par.cxx:2440-2444 isValid_HdFt_CP, :2496-2500; [MS-DOC] 2.8.22: each CP below ccpHdd).
@@ -72,7 +78,12 @@ internal sealed class DocBinaryHeaderStories
     public (int start, int end)? RangeOf(int id)
     {
         long story = (long)id - 1 + _separatorCount;
-        if (id < 1 || story >= _storyCount) return null;
+        return id < 1 ? null : StoryRange(story);
+    }
+
+    private (int start, int end)? StoryRange(long story)
+    {
+        if (story < 0 || story >= _storyCount) return null;
         int start = _cps[story], end = _cps[story + 1];
         if (start < 0 || start >= _headerLength || (long)end - start < 2) return null;
         end = Math.Min(end, _headerLength);                  // [MS-DOC] 2.8.22: the last story ends at ccpHdd - 1

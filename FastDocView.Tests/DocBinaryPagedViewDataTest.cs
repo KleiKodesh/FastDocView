@@ -23,6 +23,7 @@ public static class DocBinaryPagedViewDataTest
         PagePlacedShapes();
         VerticalAlignment();
         PageBorders();
+        FootnoteSeparator();
         CachedIndexRoundTrip();
         Sample();
     }
@@ -61,6 +62,21 @@ public static class DocBinaryPagedViewDataTest
             TestReport.Check(got == "page single/12/FF0000/24 single AllPages | text double/24/0000FF/4 double AllPages",
                 $".doc ({(pass == 0 ? "first open" : "reopen from the saved index")}): sprmSBrc* / sprmSPgbProp per section (got [{got}])");
         }
+    }
+
+    // header story 0, the footnote separator: Word's PDF of hon-yosef.doc starts the notes 28.25 pt below its paragraph's top -
+    // a 13 pt Calibri line at 1.15 (line-height 1.404) and 10 pt after, the story's own formatting
+    private static void FootnoteSeparator()
+    {
+        string path = Fixture(Path.Combine("paged-real", "hon-yosef.doc"));
+        if (!File.Exists(path)) { TestReport.Check(false, "test-data/paged-real/hon-yosef.doc present"); return; }
+        using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        string? html = (document as IWordDocumentWithNoteSeparator)?.RenderFootnoteSeparator();
+        TestReport.Check(html is not null && html.Contains("margin-bottom:10pt;") && html.Contains("line-height:1.404;") && html.Contains("font-size:13pt;"),
+            $".doc: the footnote separator story (header story 0) with its own paragraph formatting (got {html})");
+        string plain = Fixture(Path.Combine("paged-sides", "plain-margins-v1.doc"));
+        using IWordWindowedDocument none = WordWindowedDocumentOpener.Open(plain, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        TestReport.Check((none as IWordDocumentWithNoteSeparator)?.RenderFootnoteSeparator() is null, ".doc without a separator story of its own: none (the default height)");
     }
 
     // The cover page of test-data/paged-real/hon-yosef.doc: two shapes placed from the page edge (FSPA bx 1 / by 1) that the

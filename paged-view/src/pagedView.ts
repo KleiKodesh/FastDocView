@@ -61,7 +61,7 @@ export interface PagedViewOptions {
 }
 
 /** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
-export const PAGED_LAYOUT_VERSION = 10   // 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
+export const PAGED_LAYOUT_VERSION = 11   // 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
 
 /** A view's pages and its reading position, to open the same document again exactly where the reader was. */
 export interface PagedViewSnapshot {
@@ -1338,11 +1338,11 @@ export class PagedView {
     place?.(element)
     const noteBlocks = [...new Set(page.notes.map(note => note.block))]
     const from = Math.max(0, first - 1)                                    // with the block before: its space after spaces the first (buildFlow previousHtml)
-    const ready = () => this.cache.has(from, end - from) && noteBlocks.every(block => this.cache.has(block, 1))
+    const ready = () => this.cache.has(from, end - from) && noteBlocks.every(block => this.cache.has(block, 1)) && (noteBlocks.length === 0 || this.layout.isSeparatorReady())
     const result = element as HTMLElement & { filled?: Promise<void> }
     if (ready()) { fill(); result.filled = Promise.resolve() }
     else {
-      result.filled = Promise.all([this.cache.get(from, end - from), ...noteBlocks.map(block => this.cache.get(block, 1)), this.layout.headers.prepare(section)]).then(fill, error => {
+      result.filled = Promise.all([this.cache.get(from, end - from), ...noteBlocks.map(block => this.cache.get(block, 1)), this.layout.headers.prepare(section), this.layout.prepareSeparator()]).then(fill, error => {
         this.lastError = error
         console.error('PagedView: a page\'s blocks could not be read', { page: page.start, error })
         onFailed()
@@ -1666,6 +1666,7 @@ export class PagedView {
     })
     const separator = this.document.createElement('div')
     separator.className = 'paged-notes-separator' + ((notes[0]?.from ?? 0) > 0 ? ' paged-notes-continued' : '')
+    separator.style.height = `${this.layout.separatorHeight(geometry.bodyWidth)}px`
     area.appendChild(separator)
     for (const note of notes) {
       const body = this.cache.peek(note.block)?.notes?.filter(n => n.kind === 'footnote')[note.ordinal]

@@ -48,6 +48,10 @@ export async function openDevServerSource(path: string): Promise<PagedDocumentSo
       const reply = await fetch(`${base}/header-footer?story=${story}`)
       return reply.ok ? (await reply.json() as { html: string }).html : null
     },
+    async renderFootnoteSeparator() {
+      const reply = await fetch(`${base}/footnote-separator`)
+      return reply.ok ? (await reply.json() as { html: string | null }).html : null
+    },
     async findBookmark(name: string) {
       const reply = await fetch(`${base}/bookmark?name=${encodeURIComponent(name)}`)
       return reply.ok ? (await reply.json() as { blockIndex: number | null }).blockIndex : null

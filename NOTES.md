@@ -5433,3 +5433,16 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   DistanceFromBottom 4, DistanceFromTop 0, the first line right after the spacing). .doc borders now carry their Brc dptSpace
   (BorderXSpaceTwips; Word 6/95 borders arrive as Brc80); a side without a line pads 0 (it padded 1 pt / 4 pt by default);
   .docx w:space is not read yet (a drawn side keeps 1 pt / 4 pt).
+
+## Paged view: the footnote separator story's own height; empty paragraphs one line high (2026-12-02; PAGED_LAYOUT_VERSION 11)
+
+- Word's PDF of hon-yosef.doc: the notes sit on the bottom margin (770 pt) and the separator's glyph is 2.55 / 2.65 pt below
+  a 28.25 pt paragraph above them on pages 2 and 3 (96 / 62 pt of notes): the separator story's paragraph, a 13 pt Calibri
+  line at 1.15 (18.25) and 10 pt after. We used a fixed 18 px (13.5 pt), so pages held two more body lines than Word's.
+- .doc: header story 0 is the footnote separator ([MS-DOC] 2.3.3; DocBinaryHeaderStories.FootnoteSeparatorRange, Word 97+
+  only), rendered by IWordDocumentWithNoteSeparator.RenderFootnoteSeparator (DevServer /footnote-separator; the app passes it
+  as header-footer story -1). The paged view measures it as a note is (PagedLayout.separatorHeight; the drawn separator gets
+  that height): hon-yosef's 28.24 pt. Without a story of its own (and for .docx / RTF / ODT for now) the 18 px default stays.
+- An empty paragraph was 1em high (min-height); Word gives it a line (hon-yosef para 2, empty: 24.75 pt below para 1 = a
+  14.7 pt line + 10 pt after). The stylesheet's min-height is now 1lh (the paragraph's own line-height; 1em kept as the
+  fallback for an engine without lh).

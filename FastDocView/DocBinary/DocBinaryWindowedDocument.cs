@@ -8,7 +8,7 @@ namespace FastDocView.DocBinary;
 /// small files and saved as a sidecar for big ones (policy). Everything else — PAPX, CHPX, styles,
 /// fonts, note bodies — is looked up on demand. <see cref="OpenFromStream"/> is the host-agnostic (WASM) entry.
 /// </summary>
-public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithNoteNumbering, IWordDocumentWithParagraphSpacing
+public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithNoteNumbering, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator
 {
     private readonly CompoundFileReader? _compoundFile;       // null for a Word 1.x / 2.0 file (no compound file)
     private readonly Stream? _word2File;
@@ -646,6 +646,26 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
 
     private const int HeaderFooterCacheSize = 32;
     private readonly Dictionary<int, WordDocumentHeaderFooterHtml?> _headerFooters = new();
+
+    private (bool isRead, string? html) _footnoteSeparator;
+
+    /// <summary>The footnote separator story (<see cref="DocBinaryHeaderStories.FootnoteSeparatorRange"/>) rendered once.</summary>
+    public string? RenderFootnoteSeparator()
+    {
+        lock (_readLock)
+        {
+            if (_footnoteSeparator.isRead) return _footnoteSeparator.html;
+            if (_releasableFile is not null && _isReadingFromFile && _releasableFile.HasSourceChanged)
+                throw new WordDocumentSourceChangedException(FilePath);
+            try
+            {
+                string? html = _headerStories.FootnoteSeparatorRange() is { } range ? RenderHeaderStory(0, range.start, range.end) : null;
+                _footnoteSeparator = (true, html);
+                return html;
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
 
     /// <inheritdoc/>
     /// <remarks>

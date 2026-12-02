@@ -122,6 +122,11 @@ export interface PagedDocumentSource {
   markForDisplay?(block: number, html: string): string
   /** A header / footer story's HTML (ids from PagedSection.headers); null when the format has none. */
   renderHeaderFooter?(id: number): Promise<string | null>
+  /**
+   * The document's own footnote separator story's HTML; null when it has none (the default height then). Word draws that story
+   * above a page's notes, so its paragraph sets the room it takes (.doc header story 0: hon-yosef.doc's is 28.25 pt).
+   */
+  renderFootnoteSeparator?(): Promise<string | null>
   /** The block a bookmark marks (PAGEREF); null when not found. */
   findBookmark?(name: string): Promise<number | null>
 }

@@ -55,7 +55,7 @@ const MAX_BLOCKS_PER_PASS = 400
 const MAX_RESTART_DISTANCE_PAGES = 6
 /** A block's weight on top of its text length: an empty paragraph still takes a line. */
 const BLOCK_WEIGHT_OVERHEAD = 40
-/** The footnote separator's height (CSS px): Word's separator paragraph, a line in the default size (ftnfrm.cxx:258-272). */
+/** The footnote separator's height (CSS px) when the document has no separator story of its own (ftnfrm.cxx:258-272). */
 export const FOOTNOTE_SEPARATOR_HEIGHT = 18
 /** Footnote layout passes per page before the best consistent one is taken. */
 const MAX_FOOTNOTE_PASSES = 6
@@ -91,6 +91,27 @@ export class PagedLayout {
   ) {
     this.headers = new PagedHeaderFooters(source, measurer)
     this.refreshBlockCount()
+  }
+
+  private separatorHtml: string | null | undefined
+  private separatorRequest: Promise<void> | null = null
+  private readonly separatorHeights = new Map<number, number>()
+
+  /** Fetches the document's footnote separator story once (PagedDocumentSource.renderFootnoteSeparator). */
+  prepareSeparator(): Promise<void> {
+    if (this.separatorHtml !== undefined || !this.source.renderFootnoteSeparator) return Promise.resolve()
+    return this.separatorRequest ??= this.source.renderFootnoteSeparator().then(html => { this.separatorHtml = html }, () => { this.separatorHtml = null })
+  }
+
+  /** Whether the separator story is known (prepareSeparator done, or the source has none): a restored layout's pages wait for it. */
+  isSeparatorReady(): boolean { return this.separatorHtml !== undefined || !this.source.renderFootnoteSeparator }
+
+  /** The footnote separator's height at `width` (CSS px): its story measured as a note is, else the default. */
+  separatorHeight(width: number): number {
+    if (!this.separatorHtml) return FOOTNOTE_SEPARATOR_HEIGHT
+    let height = this.separatorHeights.get(width)
+    if (height === undefined) { height = this.measurer.noteHeight(this.separatorHtml, width); this.separatorHeights.set(width, height) }
+    return height
   }
 
   get sections() { return this.source.sections.length > 0 ? this.source.sections : [this.source.isRightToLeft ? { ...DEFAULT_SECTION, isRightToLeft: true } : DEFAULT_SECTION] }
@@ -369,7 +390,7 @@ export class PagedLayout {
       // the headers and footers of every section the pass touches, before any body height is known
       const touched = new Set<number>()
       for (let i = sectionIndexAt(sections, start.block); i < sections.length && sections[i]!.firstBlockIndex < end; i++) touched.add(i)
-      await Promise.all([...touched].map(i => this.headers.prepare(sections[i]!)))
+      await Promise.all([...[...touched].map(i => this.headers.prepare(sections[i]!)), this.prepareSeparator()])
       // from the block before the start: its space after spaces the first block (buildFlow previousHtml)
       const blocks = await this.cache.get(Math.max(0, start.block - 1), end - Math.max(0, start.block - 1))
       for (const carried of start.carry ?? []) if (!blocks.some(block => block.index === carried.block)) blocks.push(...await this.cache.get(carried.block, 1))
@@ -478,8 +499,8 @@ export class PagedLayout {
     const carried = (start.carry ?? []).map(c => ({ ...c, height: Math.max(0, noteHeight(c.block, c.ordinal) - c.shown) }))
     const carriedNeed = carried.reduce((sum, c) => sum + c.height, 0)
     const needOf = (references: MeasuredNoteReference[]) =>
-      references.length === 0 && carried.length === 0 ? 0 : FOOTNOTE_SEPARATOR_HEIGHT + carriedNeed + references.reduce((sum, r) => sum + noteHeight(r.block, r.ordinal), 0)
-    let height = Math.max(minimum, full - (carried.length ? FOOTNOTE_SEPARATOR_HEIGHT + carriedNeed : 0))
+      references.length === 0 && carried.length === 0 ? 0 : this.separatorHeight(geometry.bodyWidth) + carriedNeed + references.reduce((sum, r) => sum + noteHeight(r.block, r.ordinal), 0)
+    let height = Math.max(minimum, full - (carried.length ? this.separatorHeight(geometry.bodyWidth) + carriedNeed : 0))
     let best: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] } | null = null
     let last: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] } | null = null
     const tried = new Set<number>()
@@ -504,7 +525,7 @@ export class PagedLayout {
     }
     const chosen = best ?? last!
     // the notes shown here, in order; what does not fit the notes area continues on the next page
-    let room = full - chosen.height - FOOTNOTE_SEPARATOR_HEIGHT
+    let room = full - chosen.height - this.separatorHeight(geometry.bodyWidth)
     const notes: PagedPageNote[] = []
     const carry: NoteCarry[] = []
     const all = [

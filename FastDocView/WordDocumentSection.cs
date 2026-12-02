@@ -107,6 +107,17 @@ public interface IWordDocumentWithPageSides
 }
 
 /// <summary>
+/// A document with its own footnote separator (the paged view): Word draws that story above a page's notes, so its paragraph
+/// sets the room the separator takes (Word's PDF of test-data/paged-real/hon-yosef.doc: the notes start 28.25 pt below the
+/// separator paragraph's top on pages 2 and 3 - its 13 pt Calibri line at 1.15 and 10 pt after, the story's formatting).
+/// </summary>
+public interface IWordDocumentWithNoteSeparator
+{
+    /// <summary>The footnote separator story's HTML; null when the document has none of its own (Word draws its default).</summary>
+    string? RenderFootnoteSeparator();
+}
+
+/// <summary>
 /// How a document spaces two paragraphs (the paged view): Word takes the larger of the first's space after and the second's space
 /// before, or adds them when the document asks (word-pdf.yml paragraphInfo of test-data/paged-spacing/paragraph-spacing-v1.docx:
 /// 20 pt apart without w:doNotUseHTMLParagraphAutoSpacing, 30 pt with it; Word's own .doc / .rtf saves carry it as the Dop's

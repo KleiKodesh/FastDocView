@@ -42,6 +42,7 @@ export function withEndnotes(source: PagedDocumentSource, endnotes: PagedEndnote
     isIndexComplete: () => source.isIndexComplete(),
     scan: async blocks => { await source.scan(blocks); return bodyCount() + noteCount() },
     renderHeaderFooter: source.renderHeaderFooter?.bind(source),
+    renderFootnoteSeparator: source.renderFootnoteSeparator?.bind(source),
     findBookmark: source.findBookmark?.bind(source),
     markForDisplay: source.markForDisplay ? (block, html) => block < bodyCount() ? source.markForDisplay!(block, html) : html : undefined,
     async renderBlocks(first: number, count: number): Promise<PagedBlock[]> {

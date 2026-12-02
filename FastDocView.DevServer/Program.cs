@@ -153,6 +153,9 @@ static PageFootnoteNumberingBody? PageFootnotes(IWordWindowedDocument document, 
        ? new(rule.Format, rule.Start) : null;
 
 // One header / footer story (ids from page-sections), rendered on its own.
+// the document's own footnote separator story (IWordDocumentWithNoteSeparator); html null when it has none
+app.MapGet("/api/documents/{id}/footnote-separator", (string id) => UseDocument(id, document =>
+    Results.Ok(new { html = (document as IWordDocumentWithNoteSeparator)?.RenderFootnoteSeparator() })));
 app.MapGet("/api/documents/{id}/header-footer", (string id, int story) => UseDocument(id, document =>
     document is IWordDocumentWithHeadersFooters headers && headers.RenderHeaderFooter(story) is { } html
         ? Results.Ok(new HeaderFooterBody(html.Id, html.Html)) : Results.NotFound()));
