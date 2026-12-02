@@ -26,7 +26,7 @@ if (!(await isUp())) {
 }
 const vite = await createServer({ configFile: path.join(here, '../demo/vite.config.ts'), logLevel: 'error' })
 await vite.listen()
-const demoUrl = `http://127.0.0.1:${vite.config.server.port}/`
+const demoUrl = (vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`)
 
 const problems = []
 const browser = await chromium.launch()

@@ -28,7 +28,7 @@ let failed = false
 try {
   const page = await browser.newPage({ viewport: { width: 1000, height: process.env.PAGED_GO_TO ? 700 : 3000 } })
   page.on('pageerror', error => { console.log('page error', error.message); failed = true })
-  await page.goto(`http://127.0.0.1:${vite.config.server.port}/`)
+  await page.goto((vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`))
   await page.evaluate(f => window.__pagedViewTest.open(f), file)
   await page.evaluate(() => window.__pagedViewTest.setZoom(0.25))
   // PAGED_ARRANGEMENT="wrapped:odd" etc.: the same pages in rows (two-page spreads, wrapped)
