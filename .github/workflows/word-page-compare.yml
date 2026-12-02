@@ -11,6 +11,9 @@ on:
       file:
         description: Document path in the repository
         default: test-data/paged-real/hon-yosef.doc
+      pageLines:
+        description: Only print one page of ours line by line (its number), instead of every page's first words
+        default: ''
 
 jobs:
   compare:
@@ -87,7 +90,8 @@ jobs:
           npm ci --no-audit --no-fund
           npm i --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install chromium
-          PAGED_PAGE_TEXTS=1 node playwright/breaksCheck.mjs "$GITHUB_WORKSPACE/${{ inputs.file }}" 2>&1 | tee ../compare-out/paged-pages.txt
+          if [ -n "${{ inputs.pageLines }}" ]; then export PAGED_PAGE_LINES="${{ inputs.pageLines }}"; else export PAGED_PAGE_TEXTS=1; fi
+          node playwright/breaksCheck.mjs "$GITHUB_WORKSPACE/${{ inputs.file }}" 2>&1 | tee ../compare-out/paged-pages.txt
 
       - uses: actions/upload-artifact@v4
         if: always()

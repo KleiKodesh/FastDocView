@@ -110,6 +110,33 @@ try {
     }
     console.log('pages', JSON.stringify(await page.evaluate(() => window.__pagedViewTest.pageInfo())))
   }
+  // PAGED_PAGE_LINES=<n>: page n's lines (words grouped by their line's top, in reading order), and the body's width
+  if (process.env.PAGED_PAGE_LINES) {
+    await page.evaluate(() => window.__pagedViewTest.setZoom(1))
+    await page.evaluate(k => window.__pagedViewTest.goToPage(k), Number(process.env.PAGED_PAGE_LINES))
+    await page.waitForTimeout(1500)
+    const lines = await page.evaluate(() => {
+      const top = [...document.querySelectorAll('.paged-page')].map(p => ({ p, r: p.getBoundingClientRect() }))
+        .filter(x => x.r.bottom > 80).sort((a, b) => a.r.top - b.r.top)[0]
+      if (!top) return []
+      const body = top.p.querySelector('.paged-page-body'), clip = body.getBoundingClientRect(), range = document.createRange()
+      const rows = new Map()
+      const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (const m of node.data.matchAll(/\S+/g)) {
+          range.setStart(node, m.index); range.setEnd(node, m.index + m[0].length)
+          const r = range.getBoundingClientRect()
+          if (r.width === 0 || r.left < top.r.left || r.right > top.r.right || r.bottom <= clip.top + 1 || r.top >= clip.bottom) continue
+          const key = Math.round(r.top)
+          if (!rows.has(key)) rows.set(key, [])
+          rows.get(key).push({ x: r.right, w: m[0] })
+        }
+      }
+      return [`body width ${Math.round(clip.width)}px`, ...[...rows.entries()].sort((a, b) => a[0] - b[0])
+        .map(([y, words]) => `${y - Math.round(top.r.top)}: ` + words.sort((a, b) => b.x - a.x).map(w => w.w).join(' '))]
+    })
+    for (const line of lines) console.log('line', line)
+  }
   // PAGED_GO_TO=<n>: go to page n at full size and print the page shown at the top
   if (process.env.PAGED_GO_TO) {
     await page.evaluate(() => window.__pagedViewTest.setZoom(1))
