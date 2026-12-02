@@ -18,3 +18,7 @@ s3 = d.add_section(WD_SECTION.NEW_PAGE)
 for old in s3._sectPr.findall(qn('w:vAlign')): s3._sectPr.remove(old)   # add_section copies the section before
 d.add_paragraph("Top text")
 d.save('vertical-alignment-v2.docx')
+
+# the same as .doc, saved by LibreOffice (it writes sprmSVjc)
+import subprocess
+subprocess.run(['soffice', '--headless', '--convert-to', 'doc:MS Word 97', 'vertical-alignment-v2.docx'], check=True, capture_output=True)

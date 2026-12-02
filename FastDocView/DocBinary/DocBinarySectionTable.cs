@@ -218,6 +218,8 @@ internal static class DocBinarySectionTable
     /// <summary>sprmSNfcPgn 0x300E (one byte, [MS-DOC] 2.6.4; LibreOffice sprmids.hxx:567); sprmSGprfIhdt 0x3014 (sprmids.hxx:65, a Word
     /// 6/95 sprm 153 / Word 2 sprm 128 translated, DocBinaryWord6Sprms).</summary>
     private const ushort SprmSNfcPgn = 0x300E, SprmSGprfIhdt = 0x3014;
+    /// <summary>sprmSVjc: the section's vertical alignment, 1 centre, 2 justified, 3 bottom, else top (LibreOffice sprmids.hxx:576 SVjc 0x301A; ww8par6.cxx:5259-5279; Word 6: 159).</summary>
+    private const ushort SprmSVjc = 0x301A;
 
     /// <summary>Sep yaPage default: 11 in ([MS-DOC] 2.6.4 sprmSYaPage; LibreOffice ww8scan.cxx:8486 SEPr yaPage lLetterHeight).</summary>
     public const int DefaultPageHeightTwips = 15840;
@@ -266,6 +268,7 @@ internal static class DocBinarySectionTable
         int columnCount = 1, columnSpacing = -1, breakCode = 2;
         long pageNumberStart = 0;
         bool isRightToLeftGutter = false, hasSeparator = false, isRightToLeft = false, hasTitlePage = false, restartsPageNumbers = false;
+        WordDocumentVerticalAlignment verticalAlignment = WordDocumentVerticalAlignment.Top;
         if (ReadSepx(wordDocument, fcSepx, word6Sprms) is { } grpprl)
         {
             foreach ((ushort opcode, int at, int length) in DocBinaryPropertyModifiers.Sprms(grpprl, 0, grpprl.Length))
@@ -282,6 +285,7 @@ internal static class DocBinarySectionTable
                         case SprmSLBetween: hasSeparator = flag; break;
                         case SprmSFBiDi: isRightToLeft = flag; break;
                         case SprmSNfcPgn: pageNumberFormat = grpprl[at]; break;
+                        case SprmSVjc: verticalAlignment = grpprl[at] switch { 1 => WordDocumentVerticalAlignment.Center, 2 => WordDocumentVerticalAlignment.Justified, 3 => WordDocumentVerticalAlignment.Bottom, _ => WordDocumentVerticalAlignment.Top }; break;
                         case SprmSGprfIhdt when word6Sprms is not null: headerBits = grpprl[at]; break;
                     }
                     continue;
@@ -328,7 +332,7 @@ internal static class DocBinarySectionTable
                                        topMargin, WordDocumentPageSetup.VerticalMargin(bottom), PageLength(page), PageLength(pageHeight), columnCount,
                                        columnCount > 1 ? columnSpacing : -1, hasSeparator && columnCount > 1, start, isRightToLeft, hasTitlePage, IsColumnBalanceOff: false,
                                        headerDistance, footerDistance, restartsPageNumbers ? (int)Math.Min(pageNumberStart, MaximumPageNumberStart) : -1,
-                                       PageNumberFormatName(pageNumberFormat));
+                                       PageNumberFormatName(pageNumberFormat), VerticalAlignment: verticalAlignment);
     }
 
     /// <summary>

@@ -5297,3 +5297,6 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 - The same holds for a bookmark's empty span.bookmark before the break (tested: column 0 with it before, 1 after), so empty
   spans before a break now move after it in their order, keeping their ids (a span with data-field stays: a page field
   filled later shows where it is). bookmark-before-break-v1.docx: "Page two" on page 2, as LibreOffice (before: page 1).
+- .doc: sprmSVjc 0x301A (Word 6: 159; LibreOffice sprmids.hxx:576, ww8par6.cxx:5259-5279: 1 centre, 2 justified, 3 bottom),
+  kept in the .doc index layout flags bits 8-9 (format 16). vertical-alignment-v2.doc (LibreOffice's save of the .docx):
+  372.2 / 696.2 / 72.8 pt, the same as the .docx. Harness --paged-doc VerticalAlignment (first open and reopen).

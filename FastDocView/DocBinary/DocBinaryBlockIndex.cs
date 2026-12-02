@@ -14,7 +14,7 @@ namespace FastDocView.DocBinary;
 public sealed class DocBinaryBlockIndex
 {
     private const string Magic = "KHDOCIDX";
-    private const int FormatVersion = 15;       // 15: each section's header / footer story ids and page number format; 14: each section's page layout (paged view: paper height, columns, break type, header / footer distances, page number restart); 13: a note in a saved field result Word replaces is not numbered or listed; 12: ANLV fPrevSpace in labels, Word 2 right-to-left runs decoded in their ftcBi / lidBi code page; 11: Word 6/95 ANLD / OLST numbering labels and per-run code pages; 10: rows merged down (vertically merged cells); 9: list labels in every Word number format + raw symbol-font bullets; 8: gutter placement (right-to-left / at top) in section widths; 5: compact per-block tables; 6: no per-block tables — span anchors + list counter state, Elias-Fano lists; 7: section first blocks
+    private const int FormatVersion = 16;       // 16: each section's vertical alignment (sprmSVjc) in the layout flags; 15: each section's header / footer story ids and page number format; 14: each section's page layout (paged view: paper height, columns, break type, header / footer distances, page number restart); 13: a note in a saved field result Word replaces is not numbered or listed; 12: ANLV fPrevSpace in labels, Word 2 right-to-left runs decoded in their ftcBi / lidBi code page; 11: Word 6/95 ANLD / OLST numbering labels and per-run code pages; 10: rows merged down (vertically merged cells); 9: list labels in every Word number format + raw symbol-font bullets; 8: gutter placement (right-to-left / at top) in section widths; 5: compact per-block tables; 6: no per-block tables — span anchors + list counter state, Elias-Fano lists; 7: section first blocks
     /// <summary>Characters between span anchors (256 KB of UTF-16 text): a random block rescans at most this much of the piece text.</summary>
     public const int AnchorSpanCharacters = 128 << 10;
 
@@ -237,18 +237,20 @@ public sealed class DocBinaryBlockIndex
         section.TextWidthTwips + 1, section.ColumnLeftTwips + 1, section.TopMarginTwips + 1, section.BottomMarginTwips + 1,
         section.PageWidthTwips + 1, section.PageHeightTwips + 1, section.ColumnCount, section.ColumnSpacingTwips + 1,
         section.HeaderDistanceTwips + 1, section.FooterDistanceTwips + 1, section.PageNumberStart + 1,
-        (section.HasColumnSeparator ? 1 : 0) | (section.IsRightToLeft ? 2 : 0) | (section.HasTitlePage ? 4 : 0) | (section.IsColumnBalanceOff ? 8 : 0) | ((int)section.Start << 4),
+        (section.HasColumnSeparator ? 1 : 0) | (section.IsRightToLeft ? 2 : 0) | (section.HasTitlePage ? 4 : 0) | (section.IsColumnBalanceOff ? 8 : 0) | ((int)section.Start << 4)
+            | ((int)section.VerticalAlignment << 8),
         section.Headers.HeaderDefault, section.Headers.HeaderFirst, section.Headers.HeaderEven, section.Headers.FooterDefault, section.Headers.FooterFirst, section.Headers.FooterEven,
     ];
 
     private static WordDocumentSection SectionLayoutOf(int[] fields, int at)
     {
         int flags = fields[at + 11];
-        if (flags >> 4 > (int)WordDocumentSectionStart.NextColumn || fields[at + 6] < 1) throw new InvalidDataException(".doc index: a section layout is out of range.");
+        if (((flags >> 4) & 15) > (int)WordDocumentSectionStart.NextColumn || flags >> 10 != 0 || fields[at + 6] < 1) throw new InvalidDataException(".doc index: a section layout is out of range.");
         return new WordDocumentSection(0, fields[at] - 1, fields[at + 1] - 1, fields[at + 2] - 1, fields[at + 3] - 1, fields[at + 4] - 1, fields[at + 5] - 1,
-                                       fields[at + 6], fields[at + 7] - 1, (flags & 1) != 0, (WordDocumentSectionStart)(flags >> 4), (flags & 2) != 0, (flags & 4) != 0,
+                                       fields[at + 6], fields[at + 7] - 1, (flags & 1) != 0, (WordDocumentSectionStart)((flags >> 4) & 15), (flags & 2) != 0, (flags & 4) != 0,
                                        (flags & 8) != 0, fields[at + 8] - 1, fields[at + 9] - 1, fields[at + 10] - 1,
-                                       Headers: new WordDocumentHeaderFooterSet(fields[at + 12], fields[at + 13], fields[at + 14], fields[at + 15], fields[at + 16], fields[at + 17]));
+                                       Headers: new WordDocumentHeaderFooterSet(fields[at + 12], fields[at + 13], fields[at + 14], fields[at + 15], fields[at + 16], fields[at + 17]),
+                                       VerticalAlignment: (WordDocumentVerticalAlignment)((flags >> 8) & 3));
     }
 
     /// <summary>Saves the sidecar atomically with its record (<see cref="WordDocumentIndexCache.Save"/>); a failure leaves the old one or none - it is a cache.</summary>

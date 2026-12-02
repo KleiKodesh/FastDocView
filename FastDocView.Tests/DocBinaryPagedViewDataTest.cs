@@ -21,8 +21,26 @@ public static class DocBinaryPagedViewDataTest
         Attributes();
         Breaks();
         PagePlacedShapes();
+        VerticalAlignment();
         CachedIndexRoundTrip();
         Sample();
+    }
+
+    // sprmSVjc per section (test-data/paged-sides/vertical-alignment-v2.doc, LibreOffice's save of the .docx: center, bottom,
+    // top), also from the saved index (format 16)
+    private static void VerticalAlignment()
+    {
+        string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-sides", "vertical-alignment-v2.doc"));
+        if (!File.Exists(path)) { TestReport.Check(false, "test-data/paged-sides/vertical-alignment-v2.doc present"); return; }
+        var sidecar = new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-valign-doc"), ForcedMode = WordIndexMode.Sidecar };
+        try { Directory.Delete(sidecar.CacheDirectory!, true); } catch (DirectoryNotFoundException) { }
+        for (int pass = 0; pass < 2; pass++)
+        {
+            using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, sidecar);
+            while (!document.IsIndexComplete) document.ScanAhead(1000);
+            string got = string.Join(" ", document.Sections.Select(section => section.VerticalAlignment));
+            TestReport.Check(got == "Center Bottom Top", $".doc ({(pass == 0 ? "first open" : "reopen from the saved index")}): sprmSVjc per section (got [{got}])");
+        }
     }
 
     // The cover page of test-data/paged-real/hon-yosef.doc: two shapes placed from the page edge (FSPA bx 1 / by 1) that the
