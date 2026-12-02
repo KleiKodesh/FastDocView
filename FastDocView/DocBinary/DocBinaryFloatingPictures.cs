@@ -73,7 +73,7 @@ internal sealed class DocBinaryFloatingPictures
         if (_pibBySpid is null) ReadDrawing();
         if (!_containerBySpid!.TryGetValue(fspa.spid, out var container)) return null;
         DocBinaryDrawing drawing = DocBinaryDrawnShapes.Read(_tableStream, container.start, container.end, container.isGroup, LayoutOf(fspa), _stories, this);
-        return drawing with { Layout = WithContour(drawing.Layout, fspa.flags, fspa.yaTop, container, () => WordShapeHtml.Outlines(drawing.Shapes)) };
+        return drawing with { Layout = WithContour(drawing.Layout, fspa.flags, fspa.xaLeft, fspa.yaTop, container, () => WordShapeHtml.Outlines(drawing.Shapes)) };
     }
 
     /// <summary>The CPs that anchor a shape (main text or header story CPs, as this table was made for).</summary>
@@ -124,7 +124,7 @@ internal sealed class DocBinaryFloatingPictures
     /// (<see cref="DocBinaryDrawnShapes.WrapPolygon"/>, ww8graf.cxx:2067-2128 scales it by the 21600 space), else
     /// <paramref name="outline"/> (a drawing's own shapes; a picture: its box, the layout as it is).
     /// </summary>
-    private WordPictureLayout WithContour(WordPictureLayout layout, int flags, int yaTop, (long start, long end, bool isGroup) container, Func<IReadOnlyList<IReadOnlyList<(double X, double Y)>>?>? outline)
+    private WordPictureLayout WithContour(WordPictureLayout layout, int flags, int xaLeft, int yaTop, (long start, long end, bool isGroup) container, Func<IReadOnlyList<IReadOnlyList<(double X, double Y)>>?>? outline)
     {
         DocBinaryShapePlacement placement = DocBinaryDrawnShapes.Placement(_tableStream, container.start, container.end, container.isGroup);
         // the gap to the text (ww8graf.cxx:2050-2062 LR / UL space) and what the offset counts from: posrelh over the FSPA's bx
@@ -144,6 +144,15 @@ internal sealed class DocBinaryFloatingPictures
         // paragraph or line the FSPA's yaTop (twips) moves it down from its anchor, posv 1 / 2 / 3 against the line aligns it there
         // (ww8graf.cxx:2393-2401 aToLineVertOriTab); page / margin positions wait for the paged view
         int verticalRelation = placement.VerticalRelation ?? ((flags >> 3) & 3);
+        // on the page (posrelv / by 0 margin, 1 page: ww8graf.cxx:2431-2436 PAGE_PRINT_AREA / PAGE_FRAME) at an absolute place
+        // (posv 0) and left-placed from the margin or the page edge (posrelh / bx 0 / 1, ww8graf.cxx:2421-2426): the paged view
+        // draws it there when the text runs through it (wr 3, ww8graf.cxx:2733-2738)
+        // xaLeft / yaTop count from the FSPA's own bx / by origin: placed only when posrelh / posrelv (if given) name the same one
+        int fspaHorizontal = (flags >> 1) & 3, fspaVertical = (flags >> 3) & 3;
+        if (verticalRelation is 0 or 1 && verticalRelation == fspaVertical && placement.VerticalAlignment == 0 && layout.Side == WordPictureSide.Left
+            && (placement.HorizontalRelation ?? fspaHorizontal) is int horizontalRelation and (0 or 1) && horizontalRelation == fspaHorizontal
+            && placement.HorizontalAlignment == 0)
+            layout = layout with { PageLeftPt = xaLeft / 20.0, PageLeftFromMargin = horizontalRelation == 0, PageTopPt = yaTop / 20.0, PageTopFromMargin = verticalRelation == 0 };
         if (verticalRelation == 3 && placement.VerticalAlignment is 1 or 2 or 3)
             layout = layout with { AlignsToLineTop = true, LineAlignment = placement.VerticalAlignment switch { 2 => WordPictureLineAlignment.Center, 3 => WordPictureLineAlignment.Bottom, _ => WordPictureLineAlignment.Top } };
         else if (verticalRelation is 2 or 3 && placement.VerticalAlignment == 0)
@@ -168,7 +177,7 @@ internal sealed class DocBinaryFloatingPictures
         if (_textBoxSpids!.Contains(fspa.spid)) return null;                                                  // a picture with a text box too
         WordPictureLayout layout = LayoutOf(fspa) with { Crop = _cropBySpid!.TryGetValue(fspa.spid, out WordPictureCrop crop) ? crop : default,
                                                          Effects = _effectsBySpid!.TryGetValue(fspa.spid, out WordPictureEffects? effects) ? effects : null };
-        return (located ? WithContour(layout, fspa.flags, fspa.yaTop, container, null) : layout, IdPrefix + fspa.spid.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return (located ? WithContour(layout, fspa.flags, fspa.xaLeft, fspa.yaTop, container, null) : layout, IdPrefix + fspa.spid.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     /// <summary>The id prefix of a fill picture: the BStore index (1-based) of a shape's fillBlip.</summary>

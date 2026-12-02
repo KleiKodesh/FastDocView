@@ -5270,3 +5270,18 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 - Word's PDF of restart-in-merged-section-v1.docx has 4 pages: Word starts a new page at the continuous section break
   there (page 2 "3", page 3 "1", page 4 "1,2"); the paged view keeps it continuous (3 pages, page 2 "3,1"). No source
   for Word's rule found yet; not changed.
+
+## Paged view: objects placed on the page that the text runs through (.doc) (2026-12-02; PAGED_LAYOUT_VERSION 6)
+
+- hon-yosef.doc's cover page is two shapes, 808 pt tall, FSPA bx 1 / by 1 (from the page edge: LibreOffice ww8graf.cxx
+  2421-2436 PAGE_FRAME) and wr 3 ("wrap as if no object present", ww8graf.cxx:2733-2738 WrapTextMode_THROUGH). The flow
+  stacked them as blocks: they filled pages 1 and 2, and an empty page 3 followed (everything after two pages late).
+- DocBinaryFloatingPictures sets WordPictureLayout.PageLeftPt / PageTopPt (+ margin / page origins) for an object at an
+  absolute place (posv 0, posh 0, left side) from the page or the margin; WordPictureHtml.AppendPlacement writes them as
+  --page-left / --page-top (+ -origin) for a wrap-none object. The paged view (PAGED_FLOW_CSS) takes such objects out of
+  the flow and placeOnPage draws each on the page holding its anchor at its place.
+- Word (word-pdf.yml, page starts): page 1 = cp 0 (two empty paragraphs and a page break), page 2 = cp 5 "אגב:"; the paged
+  view now gives page 1 the cover, page 2 "אגב: טעם הקנין". Harness --paged-doc PagePlacedShapes.
+- Not yet: page-placed objects in .docx / RTF / ODT, centred / right / inside / outside placements, wraps other than
+  through (square around a page-placed object), behind / in front order.
+- --fidelity here: the same 262 checks fail with and without this change (Linux code pages etc.), none new.

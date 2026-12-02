@@ -59,7 +59,7 @@ export interface PagedViewOptions {
 }
 
 /** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
-export const PAGED_LAYOUT_VERSION = 5   // 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets)
+export const PAGED_LAYOUT_VERSION = 6   // 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow
 
 /** A view's pages and its reading position, to open the same document again exactly where the reader was. */
 export interface PagedViewSnapshot {
@@ -1201,6 +1201,7 @@ export class PagedView {
       this.fillFields(element, entry)
       // after the host's decoration and the fields: they can change the text's height
       this.alignVertically(body, geometry, page.bodyHeight, section)
+      this.placeOnPage(element, body, geometry)
       element.classList.remove('paged-page-loading')
       if (!isThumbnail) this.onPageFilled(element)
     }
@@ -1304,6 +1305,39 @@ export class PagedView {
       }, error => console.error('PagedView: an empty page\'s header / footer could not be read', { page: entry.start, error }))
     }
     return element
+  }
+
+  /**
+   * Objects placed on the page that the text runs through (a cover page's panels: .doc FSPA bx / by page or margin, wr 3 -
+   * LibreOffice ww8graf.cxx:2421-2436, 2733-2738): out of the flow (PAGED_FLOW_CSS), so the page's text is laid out as if they
+   * were not there; drawn on this page when their anchor is in its column, at their place from the page's edge or margin.
+   */
+  private placeOnPage(element: HTMLElement, body: HTMLElement, geometry: PageGeometry, isRetry = false): void {
+    const objects = [...body.querySelectorAll<HTMLElement>('[style*="--page-top:"]')]
+    if (objects.length === 0) return
+    if (!body.isConnected) {
+      if (!isRetry) this.document.defaultView?.requestAnimationFrame(() => { if (!this.isDisposed) this.placeOnPage(element, body, geometry, true) })
+      return
+    }
+    const bodyRect = body.getBoundingClientRect()
+    const scale = bodyRect.width / geometry.bodyWidth
+    if (!(scale > 0)) return
+    const pointsToPixels = 4 / 3
+    for (const object of objects) {
+      // the anchor's place: the object's static position, in this page's column or a later page's
+      const rect = object.getBoundingClientRect()
+      if (rect.left >= bodyRect.left + geometry.bodyWidth * scale || rect.right <= bodyRect.left) continue
+      // anchored in the part of a block the page before showed (shifted above this page's body): drawn there, not here
+      if (rect.top < bodyRect.top - 0.5) continue
+      const style = object.style
+      const left = parseFloat(style.getPropertyValue('--page-left')), top = parseFloat(style.getPropertyValue('--page-top'))
+      if (!Number.isFinite(left) || !Number.isFinite(top)) continue
+      const x = (style.getPropertyValue('--page-left-origin').trim() === 'margin' ? geometry.bodyLeft : 0) + left * pointsToPixels
+      const y = (style.getPropertyValue('--page-top-origin').trim() === 'margin' ? geometry.bodyTop : 0) + top * pointsToPixels
+      element.appendChild(object)
+      object.classList.add('paged-on-page')
+      Object.assign(object.style, { position: 'absolute', left: `${x}px`, top: `${y}px`, margin: '0' })
+    }
   }
 
   /**

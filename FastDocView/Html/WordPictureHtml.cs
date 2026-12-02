@@ -42,7 +42,9 @@ public readonly record struct WordPictureLayout(double WidthPt, double HeightPt,
                                                 WordPictureOffsetOrigin OffsetOrigin = WordPictureOffsetOrigin.Column, double ColumnLeftPt = -1,
                                                 WordPictureCrop Crop = default, double VerticalOffsetPt = 0,
                                                 WordPictureLineAlignment LineAlignment = WordPictureLineAlignment.None, bool AlignsToLineTop = false,
-                                                bool FromParagraphTop = false, WordPictureEffects? Effects = null);
+                                                bool FromParagraphTop = false, WordPictureEffects? Effects = null,
+                                                double PageLeftPt = double.NaN, bool PageLeftFromMargin = false,
+                                                double PageTopPt = double.NaN, bool PageTopFromMargin = false);
 
 /// <summary>
 /// A floating object aligned to its anchor's line (DrawingML positionV relativeFrom="line" with align, OfficeArt / RTF posv with
@@ -185,6 +187,11 @@ public static class WordPictureHtml
                 break;
         }
         if (layout.Wrap != WordPictureWrap.Inline) AppendVerticalPosition(css, layout);
+        // an object placed on the page (from its edge or margin) that leaves the text alone: the paged view takes it out of the
+        // flow and draws it there (--page-left / --page-top, points; the origins page or margin); the flow view ignores them
+        if (layout.Wrap == WordPictureWrap.None && !double.IsNaN(layout.PageLeftPt) && !double.IsNaN(layout.PageTopPt))
+            css.Append("--page-left:").Append(Points(layout.PageLeftPt)).Append(";--page-left-origin:").Append(layout.PageLeftFromMargin ? "margin" : "page")
+               .Append(";--page-top:").Append(Points(layout.PageTopPt)).Append(";--page-top-origin:").Append(layout.PageTopFromMargin ? "margin" : "page").Append(';');
         if (layout.Wrap != WordPictureWrap.Inline && layout.FromParagraphTop) css.Append(WordParagraphFloats.Marker);   // lifted to its paragraph's start
     }
 

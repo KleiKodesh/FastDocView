@@ -58,6 +58,9 @@ export const PAGED_FLOW_CSS = `
 .paged-block [data-widow-control="0"] { orphans: 1; widows: 1; }
 .paged-block tr[data-cant-split] { break-inside: avoid; }
 .paged-block tr.paged-row-shown-before { display: none; }
+/* an object placed on the page that the text runs through (--page-top, WordPictureHtml.AppendPlacement): out of the flow; the
+   page view moves it onto the page where its anchor is (pagedView placeOnPage) */
+.paged-block [style*="--page-top:"] { position: absolute !important; margin: 0 !important; }
 .paged-cut-rest { display: flow-root; overflow-y: clip; overflow-x: visible; }
 .paged-repeated-header { margin-bottom: 0 !important; }
 .paged-columns { column-fill: balance; }

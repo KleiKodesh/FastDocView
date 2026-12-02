@@ -20,8 +20,22 @@ public static class DocBinaryPagedViewDataTest
         Sections();
         Attributes();
         Breaks();
+        PagePlacedShapes();
         CachedIndexRoundTrip();
         Sample();
+    }
+
+    // The cover page of test-data/paged-real/hon-yosef.doc: two shapes placed from the page edge (FSPA bx 1 / by 1) that the
+    // text runs through (wr 3; LibreOffice ww8graf.cxx:2421-2436, 2733-2738) carry their page position for the paged view
+    private static void PagePlacedShapes()
+    {
+        string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-real", "hon-yosef.doc"));
+        if (!File.Exists(path)) { TestReport.Check(false, "test-data/paged-real/hon-yosef.doc present"); return; }
+        using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        string html = document.RenderBlocks(0, 1)[0].Html;
+        TestReport.Check(html.Contains("--page-left:172.65;--page-left-origin:page;--page-top:16.85;--page-top-origin:page;")
+                         && html.Contains("--page-left:16.65;--page-left-origin:page;--page-top:16.85;--page-top-origin:page;"),
+            ".doc: shapes placed from the page edge that the text runs through carry their page position (xaLeft / yaTop of the FSPA)");
     }
 
     private static string Fixture(string relativePath) => Path.Combine(RepositoryRoot, "test-data", relativePath);
