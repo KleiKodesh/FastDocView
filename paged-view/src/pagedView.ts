@@ -365,6 +365,12 @@ export class PagedView {
     if (!entry) return
     this.jumpAnchor = { block: entry.start.block, offset: entry.start.offset, delta: 0 }
     this.restoreAnchor(this.jumpAnchor)
+    if (entry.isBlank) {
+      // an empty page shares its start with the page after it (it holds no text): the anchor finds that page, so the empty
+      // one is shown by its own place in the strip, and not held there by the anchor while the layout goes on
+      this.jumpAnchor = null
+      this.scrollAlongAxis(Math.round(entry.y * this.zoom))
+    }
     this.isStalled = false
     await this.pump()
   }

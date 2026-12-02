@@ -43,6 +43,8 @@ setInterval(() => {
   setZoom: (zoom: number) => view?.setZoom(zoom),
   setArrangement: (scrollMode: PagedScrollMode, spread: PagedSpreadMode) => view?.setArrangement(scrollMode, spread),
   verify: () => view?.verifyMountedPages(),
+  goToPage: (page: number) => view?.goToPage(page),
+  pageInfo: () => view?.pageInfo(),
   // every measured page's start, for checks
   pageStarts: () => (view as unknown as { layout: { regions: { kind: string; run?: { pages: { start: unknown }[] } }[] } } | null)?.layout.regions
     .flatMap(region => region.run?.pages.map(page => page.start) ?? []),

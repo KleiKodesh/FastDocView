@@ -26,7 +26,7 @@ await vite.listen()
 const browser = await chromium.launch()
 let failed = false
 try {
-  const page = await browser.newPage({ viewport: { width: 1000, height: 3000 } })
+  const page = await browser.newPage({ viewport: { width: 1000, height: process.env.PAGED_GO_TO ? 700 : 3000 } })
   page.on('pageerror', error => { console.log('page error', error.message); failed = true })
   await page.goto(`http://127.0.0.1:${vite.config.server.port}/`)
   await page.evaluate(f => window.__pagedViewTest.open(f), file)
@@ -57,6 +57,13 @@ try {
   pages.forEach((text, i) => console.log(`  page ${i + 1}: ${text}`))
   // PAGED_SCREENSHOT=<file.png>: a picture of the pages, for a look by hand
   if (process.env.PAGED_SCREENSHOT) await page.screenshot({ path: process.env.PAGED_SCREENSHOT, fullPage: false })
+  // PAGED_GO_TO=<n>: go to page n at full size and print the page shown at the top
+  if (process.env.PAGED_GO_TO) {
+    await page.evaluate(() => window.__pagedViewTest.setZoom(1))
+    await page.evaluate(n => window.__pagedViewTest.goToPage(n), Number(process.env.PAGED_GO_TO))
+    await page.waitForTimeout(800)
+    console.log('go to page', process.env.PAGED_GO_TO, '->', JSON.stringify(await page.evaluate(() => window.__pagedViewTest.pageInfo())))
+  }
   // PAGED_SHOW_STARTS=1: where each measured page starts (block, offset, y0, ...)
   if (process.env.PAGED_SHOW_STARTS) console.log(JSON.stringify(await page.evaluate(() => window.__pagedViewTest.pageStarts())))
   if (expected) {

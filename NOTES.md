@@ -5183,3 +5183,15 @@ reads 2-10 ms, index 2.7 -> 3.1 KB. Folder search (1,549 Torat Emet files): firs
 Tried and dropped: 4x denser .doc spans (32K chars: index +18%, reads not faster - a .doc block costs 3-15 ms to render
 even next to the last) and 512 KB .docx checkpoints (index 2.2x, index pass 5 -> 23 s, reads not faster).
 Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open / first read were the process's JIT.
+
+## Paged view: go to an empty page; first-page header on a leading break (2026-12-02)
+
+- goToPage on an empty page (from page breaks or an odd / even start) scrolls to that page's own place in the strip: it
+  shares its start with the page after it, so the anchor landed on that next page. blank-header-v1.docx (pages: text,
+  empty, text), PAGED_GO_TO in breaksCheck.mjs: page 2 now shows 2 (before: 3).
+- first-page-blank-v1.docx (make-first-page-blank-fixture.py): a document opening with a page break and "different first
+  page" shows the first-page header on page 1 and the running header after, as LibreOffice's PDF. Two breaks in one
+  paragraph at the start make one empty page in LibreOffice and here too.
+- Not reproduced: empty pages lost after a footnote page before a paper change. A LibreOffice-made test file gave the same
+  pages with or without the footnote; LibreOffice drops an empty paragraph that holds only a section break on .docx import
+  (DomainMapper.cxx:4861-4869), so its page count there is not Word's. Needs a Word-made file.
