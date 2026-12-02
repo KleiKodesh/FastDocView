@@ -19,3 +19,13 @@ out = dict(parts)
 out['word/document.xml'] = re.sub(r'<w:footnoteReference w:id="\d+"/>', '', xml.replace(restart, '')).encode()
 with zipfile.ZipFile('continuous-no-notes-v1.docx', 'w', zipfile.ZIP_DEFLATED) as z:
     for n, d in out.items(): z.writestr(n, d)
+
+# footnote references only before the break (in "Page 2 text 1", section 1) or only after it ("Page 2 text 2", section 2):
+# which side's notes make Word start a new page
+def keep_only(name, kept):
+    text = re.sub(r'<w:footnoteReference w:id="(\d+)"/>', lambda m: m.group(0) if m.group(1) == kept else '', xml.replace(restart, ''))
+    out = dict(parts); out['word/document.xml'] = text.encode()
+    with zipfile.ZipFile(name, 'w', zipfile.ZIP_DEFLATED) as z:
+        for n, d in out.items(): z.writestr(n, d)
+keep_only('continuous-note-before-v1.docx', '3')   # "Page 2 text 1", the paragraph that ends section 1
+keep_only('continuous-note-after-v1.docx', '4')    # "Page 2 text 2", section 2's first paragraph
