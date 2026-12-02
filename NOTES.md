@@ -5326,9 +5326,17 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   size), each run gets its own unitless line-height (multiple x its face's em; bare text is wrapped in a span), and the
   paragraph's line-height is the smallest run line over its own size: a strut no line is taller than for it. A paragraph whose
   runs all match its own line keeps one value. A white-space run at the paragraph's end adds no line (line-height 0): block 97
-  ends in a 16 pt space and Word keeps its last line 14.8 pt. Not yet: .docx / RTF / ODT (the .docx renderer re-opens run
-  spans from stored tags, so it needs its own change); a list label, drop cap or field result in a mixed paragraph is not
-  noted (it takes the paragraph's small strut value).
+  ends in a 16 pt space and Word keeps its last line 14.8 pt. .docx: the same plan made from the paragraph's XML before its
+  runs are written (DocxBlockHtmlRenderer.PlanRunLines: shown w:t runs of the paragraph and of those its deleted marks join
+  to it, outside text boxes, deleted text, ruby guides and the mc:AlternateContent side not drawn; not yet: a field result
+  replaced by computed text is still counted),
+  each run's span opened with its line-height (white-space runs none: they set no line, as in the .doc path); checked on
+  LibreOffice's .docx of hon-yosef (block 97). RTF: runs are noted where they sit in the paragraph's inline buffer and
+  measured against the document run their spans are written against (the \listtext label's place is shifted by what was
+  inserted before it). Writer does the same per line (SwLineLayout::CalcLine, porlay.cxx:256-420: the line is its tallest
+  portion; blank / space portions count only on a line of nothing else). Not yet: ODT (its run spans are written apart
+  from their script pieces); a list label, drop cap or field result in a mixed paragraph is not noted (it takes the
+  paragraph's small strut value).
 - Harness --line-height (also in --fidelity). --fidelity: the same 262 failures as before the change, none new.
 - RTF (index format 32): Word writes a bottom-aligned section as \vertal and a centred one as \vertalc (word-pdf.yml saveAs
   rtf of vertical-alignment-v2.docx); Word's PDF of an RTF with \vertalb draws that section at the top, so \vertalb is not

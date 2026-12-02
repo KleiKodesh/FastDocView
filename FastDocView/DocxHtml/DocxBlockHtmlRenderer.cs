@@ -333,6 +333,8 @@ public sealed class DocxBlockHtmlRenderer
         int tagStart = html.Length;
         double outerLineEm = _paragraphLineEm;                     // a paragraph inside this one (a text box) keeps its own
         _paragraphLineEm = 0;
+        RunLinePlan outerRunLines = _runLines;
+        _runLines = PlanRunLines([.. neighbours.MergedBefore ?? [], paragraph], formatting);
         WordHtmlText.AppendOpenTag(html, tag, css, _textBoxDepth > 0 ? "text-box-paragraph" : null, formatting.IsRightToLeft, attributes);
         _isParagraphRightToLeft = formatting.IsRightToLeft;
         _baselineShift = 0;
@@ -372,9 +374,10 @@ public sealed class DocxBlockHtmlRenderer
         _isTrimmingTrailingSpaces = outerTrimming;
         _openInline.RemoveRange(outerInlineDepth, _openInline.Count - outerInlineDepth);
         // auto line spacing: a multiple of the largest single line of the text's faces (the mark's when it has none)
-        formatting.SetAutoLineHeight(html, tagStart, _paragraphLineEm > 0 ? _paragraphLineEm
+        formatting.SetAutoLineHeight(html, tagStart, _runLines.Multiple > 0 ? _runLines.StrutEm : _paragraphLineEm > 0 ? _paragraphLineEm
                                                      : WordParagraphFormatting.SingleLineHeightEmOf((mark ?? formatting.RunFormatting).EffectiveFontName));
         _paragraphLineEm = outerLineEm;
+        _runLines = outerRunLines;
         html.Append("</").Append(tag).Append('>');
         _previousStyleKey = formatting.StyleKey;
 
@@ -463,6 +466,12 @@ public sealed class DocxBlockHtmlRenderer
         // The underline is drawn on the text pieces inside the run (not under word-only spaces, not under the paragraph's
         // trailing spaces); the strikethrough stays on the run's span, so the two never have to share one style.
         string css = formatting.ToCss(paragraphBase, WordDecorationOutput.StrikeOnly) + WordHtmlText.RunDirectionCss(formatting.IsRightToLeft, _isParagraphRightToLeft) + BaselineShiftCss;
+        if (!_isInDropCap && !css.Contains("line-height") && run.Parent?.Name.LocalName != "rt")      // a ruby guide sits above the line
+        {
+            if (_runLines.TrailingSpaces?.Contains(run) == true) css = "line-height:0;" + css;
+            else if (_runLines.Multiple > 0 && !string.IsNullOrWhiteSpace(string.Concat(run.Elements(W + "t").Select(t => t.Value))))   // white space sets no line
+                css = "line-height:" + (_runLines.Multiple * WordParagraphFormatting.SingleLineHeightEmOf(formatting.EffectiveFontName)).ToString("0.###", CultureInfo.InvariantCulture) + ";" + css;
+        }
         bool hasSpan = css.Length > 0;
         string openTag = "<span style=\"" + css + "\">";
         if (hasSpan) { html.Append(openTag); _openInline.Add((openTag, "</span>")); }
@@ -702,6 +711,57 @@ public sealed class DocxBlockHtmlRenderer
 
     /// <summary>The largest single line (em) of the faces of the paragraph being written's text so far; 0 = no text yet.</summary>
     private double _paragraphLineEm;
+
+    /// <summary>
+    /// The paragraph's run lines (WordParagraphLineBoxes, the .doc renderer's, as Word draws hon-yosef.doc): when its runs'
+    /// lines (face em x size) differ, <see cref="Multiple"/> > 0 - each run gets the multiple times its face's em as its own
+    /// line-height and the paragraph the smallest run line over its own size (<see cref="StrutEm"/>); the white-space runs at its
+    /// end add no line.
+    /// </summary>
+    private readonly record struct RunLinePlan(double Multiple, double StrutEm, HashSet<XElement>? TrailingSpaces);
+    private RunLinePlan _runLines;
+
+    private RunLinePlan PlanRunLines(IReadOnlyList<XElement> paragraphs, WordParagraphFormatting formatting)
+    {
+        if (!formatting.HasAutoLineHeight) return default;
+        WordRunFormatting baseRun = formatting.RunFormatting;
+        static double Points(WordRunFormatting run, double fallback) => run.EffectiveFontSizeHalfPoints > 0 ? run.EffectiveFontSizeHalfPoints / 2.0 : fallback;
+        double basePoints = Points(baseRun, 10), baseLine = WordParagraphFormatting.SingleLineHeightEmOf(baseRun.EffectiveFontName) * basePoints;
+        double smallest = double.MaxValue, largest = 0;
+        var trailing = new List<XElement>();
+        bool hasText = false;
+        // the paragraph and those its deleted marks joined to it, as RenderInlineChildren reaches their runs
+        foreach (XElement run in paragraphs.SelectMany(paragraph => paragraph.Descendants(W + "r").Where(run => IsRenderedRun(run, paragraph))))
+        {
+            string text = string.Concat(run.Elements(W + "t").Select(t => t.Value));
+            if (text.Length == 0) continue;
+            WordRunFormatting runFormatting = _styles.ResolveRun(baseRun, run.Element(W + "rPr"));
+            if (runFormatting.IsHidden) continue;
+            if (string.IsNullOrWhiteSpace(text)) { trailing.Add(run); continue; }
+            trailing.Clear();
+            if (runFormatting.IsSuperscript || runFormatting.IsSubscript) continue;
+            hasText = true;
+            double line = WordParagraphFormatting.SingleLineHeightEmOf(runFormatting.EffectiveFontName) * Points(runFormatting, basePoints);
+            smallest = Math.Min(smallest, line);
+            largest = Math.Max(largest, line);
+        }
+        if (!hasText) return default;
+        HashSet<XElement>? spaces = trailing.Count > 0 ? new HashSet<XElement>(trailing) : null;
+        bool isUniform = largest - smallest < 0.01 && Math.Abs(largest - baseLine) < 0.01;
+        return isUniform ? new RunLinePlan(0, 0, spaces) : new RunLinePlan(formatting.AutoLineMultiple, smallest / basePoints, spaces);
+    }
+
+    /// <summary>A run drawn in its paragraph's lines: not in a text box (its own paragraphs), deleted text, a ruby guide (above
+    /// the line), or the side of an mc:AlternateContent not drawn (<see cref="ChosenAlternative"/>).</summary>
+    private bool IsRenderedRun(XElement run, XElement paragraph)
+    {
+        for (XElement? up = run.Parent, below = run; up is not null && up != paragraph; below = up, up = up.Parent)
+        {
+            if (up.Name.LocalName is "txbxContent" or "del" or "moveFrom" or "rt") return false;
+            if (up.Name.LocalName == "AlternateContent" && ChosenAlternative(up) != below) return false;
+        }
+        return true;
+    }
 
     /// <summary>
     /// Run text with the run's underline drawn the way Word draws it (Word 16 PDF export, 2026-10-28): under spaces

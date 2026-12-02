@@ -29,7 +29,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         public readonly StringBuilder Output = new();
         public readonly StringBuilder Inline = new();
         public bool HasInline;
-        public double LineEm;               // the largest single line (em) of the faces of the paragraph's shown text so far; 0 = none
+        public readonly WordParagraphLineBoxes LineBoxes = new();   // the paragraph's runs' lines (noted where they sit in Inline)
         public (int position, string html, bool hasTab)? ListText;   // a \listtext label waiting for its paragraph
         public readonly List<TableLevel> Tables = new();
         public string? OpenLink;            // the <a> tag of a link field whose result is being read in this flow
@@ -233,8 +233,6 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         if (_listTextTarget is null)
         {
             runFormatting = RunFormatting(_runState, IsComplexScript(text));
-            if (!runFormatting.IsHidden && !string.IsNullOrWhiteSpace(text))
-                _flow.LineEm = Math.Max(_flow.LineEm, WordParagraphFormatting.SingleLineHeightEmOf(runFormatting.EffectiveFontName));
         }
         else
         {
@@ -260,10 +258,15 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         string css = runFormatting.ToCss(_documentRun) + BaselineShiftCss
                      + WordHtmlText.RunDirectionCss(isRunRightToLeft, _runState.Has(RtfStateFlags.RightToLeftParagraph));
         string encoded = WordHtmlText.WithWordScriptShaping(WordEastAsianText.Encode(text, runFormatting));
-        if (css.Length == 0) { WordHtmlText.AppendScaled(target, encoded, _runState.CharacterScale); return; }
-        target.Append("<span style=\"").Append(css).Append("\">");
+        WordParagraphLineBoxes? lines = _listTextTarget is null && !runFormatting.IsHidden ? _flow.LineBoxes : null;
+        bool isLine = !string.IsNullOrWhiteSpace(text), hasOwnLineHeight = css.Contains("line-height");
+        int styleAt = -1;
+        if (css.Length > 0) { target.Append("<span style=\""); styleAt = target.Length; target.Append(css).Append("\">"); }
+        int textStart = target.Length;
         WordHtmlText.AppendScaled(target, encoded, _runState.CharacterScale);
-        target.Append("</span>");
+        if (isLine) lines?.Note(runFormatting, styleAt, textStart, target.Length, hasOwnLineHeight);
+        else lines?.NoteSpace(styleAt, hasOwnLineHeight);
+        if (css.Length > 0) target.Append("</span>");
     }
 
     /// <summary>Hebrew / Arabic text takes the complex-script slot (Word picks the slot by the characters' script).</summary>
@@ -393,7 +396,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             // only the notes are wanted: the body paragraph is dropped with the same state changes as below (a note's HTML is
             // built in its own flow and never reads the body's output)
             string? link = _flow.OpenLink;
-            _flow.Inline.Clear();
+            _flow.Inline.Clear(); _flow.LineBoxes.Clear();
             _flow.HasInline = false;
             _flow.ListText = null;
             if (link is not null) _flow.Inline.Append(link);
@@ -419,7 +422,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         if (isTopLevel && formatting.DropCapLines > 0 && _flow.ListText is null)
         {
             PendingDropCap = (formatting, _flow.Inline.ToString() + (openLink is not null ? "</a>" : ""));
-            _flow.LineEm = 0;                                              // the initial is drawn in its own span: its face sets no line
+            _flow.LineBoxes.Clear();                                       // the initial is drawn in its own span: its face sets no line
             _flow.Inline.Clear();
             _flow.HasInline = false;
             if (openLink is not null) _flow.Inline.Append(openLink);
@@ -432,8 +435,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         int tagStart = html.Length;
         AppendParagraphTag(html, tag, formatting, _flow.IsTextBox, isTopLevel ? PaginationAttributes(state) : null);
         // auto line spacing: a multiple of the largest single line of the text's faces (the paragraph's own when it has none)
-        formatting.SetAutoLineHeight(html, tagStart, _flow.LineEm > 0 ? _flow.LineEm : WordParagraphFormatting.SingleLineHeightEmOf(formatting.RunFormatting.EffectiveFontName));
-        _flow.LineEm = 0;
+        // (each run its own line when they differ: WordParagraphLineBoxes)
+        formatting.SetAutoLineHeight(html, tagStart, _flow.LineBoxes.ApplyRuns(_flow.Inline, formatting, _documentRun));   // runs are written against the document run
         int tagLength = html.Length - tagStart;
         if (dropCap is { } initial)
         {
@@ -448,10 +451,11 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         WordListLabelAlignment labelAlignment = listLevel?.Justification switch { 1 => WordListLabelAlignment.Center, 2 => WordListLabelAlignment.End, _ => WordListLabelAlignment.Start };
         if (_flow.ListText is { } listText)
         {
-            html.Append(_flow.Inline.ToString(0, listText.position));            // net48 has no Append(StringBuilder, int, int)
+            int labelAt = _flow.LineBoxes.Shifted(listText.position);
+            html.Append(_flow.Inline.ToString(0, labelAt));                     // net48 has no Append(StringBuilder, int, int)
             WordListLabelHtml.Append(html, listText.html, PictureBulletCss(state, isTopLevel), listText.hasTab ? WordListLabelSuffix.Tab : WordListLabelSuffix.Nothing, formatting,
                                      WordListLabelHtml.DefaultTabStopTwips, labelAlignment, isLabelHtml: true, legacy: listLevel?.Legacy);
-            html.Append(_flow.Inline.ToString(listText.position, _flow.Inline.Length - listText.position));
+            html.Append(_flow.Inline.ToString(labelAt, _flow.Inline.Length - labelAt));
             _flow.ListText = null;
         }
         else
@@ -464,6 +468,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         html.Append("</").Append(tag).Append('>');
         if (isSectionEnd && isTopLevel) html.Append("<hr class=\"section-break\">");
         _flow.Inline.Clear();
+        _flow.LineBoxes.Clear();
         _flow.HasInline = false;
         if (openLink is not null) _flow.Inline.Append(openLink);
         if (isTopLevel) _isFirstParagraph = false;
