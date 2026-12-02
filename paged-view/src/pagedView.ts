@@ -487,6 +487,12 @@ export class PagedView {
     return html && this.source.markForDisplay ? this.source.markForDisplay(block, html) : html
   }
 
+  /**
+   * The host moved the view itself after a jump (to a word inside the jumped-to block): the jump stops holding its block at
+   * the top, as when the reader scrolls.
+   */
+  releaseJumpAnchor(): void { this.jumpAnchor = null }
+
   /** Draws the shown pages again (the host's marks changed: a new search). Nothing is measured again. */
   redraw(): void {
     for (const element of this.mounted.values()) element.remove()
