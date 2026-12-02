@@ -330,6 +330,9 @@ public sealed class DocxBlockHtmlRenderer
         string? attributes = formatting.ParagraphAttributes;
         if (_textBoxDepth == 0 && DocxStyleCascade.PaginationAttributes(_styles.ResolvePagination(styleId, pPr, _tableStyleId, _tableConditions, levelProperties)) is { } pagination)
             attributes = attributes is null ? pagination : attributes + " " + pagination;
+        int tagStart = html.Length;
+        double outerLineEm = _paragraphLineEm;                     // a paragraph inside this one (a text box) keeps its own
+        _paragraphLineEm = 0;
         WordHtmlText.AppendOpenTag(html, tag, css, _textBoxDepth > 0 ? "text-box-paragraph" : null, formatting.IsRightToLeft, attributes);
         _isParagraphRightToLeft = formatting.IsRightToLeft;
         _baselineShift = 0;
@@ -368,6 +371,10 @@ public sealed class DocxBlockHtmlRenderer
         _justifiedBreak = outerJustifiedBreak;
         _isTrimmingTrailingSpaces = outerTrimming;
         _openInline.RemoveRange(outerInlineDepth, _openInline.Count - outerInlineDepth);
+        // auto line spacing: a multiple of the largest single line of the text's faces (the mark's when it has none)
+        formatting.SetAutoLineHeight(html, tagStart, _paragraphLineEm > 0 ? _paragraphLineEm
+                                                     : WordParagraphFormatting.SingleLineHeightEmOf((mark ?? formatting.RunFormatting).EffectiveFontName));
+        _paragraphLineEm = outerLineEm;
         html.Append("</").Append(tag).Append('>');
         _previousStyleKey = formatting.StyleKey;
 
@@ -693,6 +700,9 @@ public sealed class DocxBlockHtmlRenderer
 
     private static readonly XElement JustifiedBreakReached = new(W + "tab");
 
+    /// <summary>The largest single line (em) of the faces of the paragraph being written's text so far; 0 = no text yet.</summary>
+    private double _paragraphLineEm;
+
     /// <summary>
     /// Run text with the run's underline drawn the way Word draws it (Word 16 PDF export, 2026-10-28): under spaces
     /// between words and under tabs, but not under the spaces that end the paragraph (unless the compatibility option
@@ -702,6 +712,9 @@ public sealed class DocxBlockHtmlRenderer
     private void AppendRunText(StringBuilder html, XElement textElement, WordRunFormatting formatting)
     {
         string text = textElement.Value;
+        // the faces of shown text set the line (deleted text and hidden runs draw nothing)
+        if (!formatting.IsHidden && textElement.Name.LocalName != "delText" && !string.IsNullOrWhiteSpace(text))
+            _paragraphLineEm = Math.Max(_paragraphLineEm, WordParagraphFormatting.SingleLineHeightEmOf(formatting.EffectiveFontName));
         if (_isTrimmingTrailingSpaces && text.Length > 0 && IsTrimmedSpace(text[text.Length - 1]) && IsInParagraphEnd(textElement))
             text = text.TrimEnd(' ', '\t', '\u00A0');
         if (!formatting.IsUnderlined) { AppendScriptText(html, text, formatting); return; }

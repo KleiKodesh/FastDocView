@@ -406,6 +406,9 @@ public sealed class DocBinaryParagraphHtmlRenderer
         string? attributes = formatting.ParagraphAttributes;
         if (IsBodyAt(cpStart) && PaginationAttributes(cpStart, cpEnd, styleIndex, formatting) is { } pagination)
             attributes = attributes is null ? pagination : attributes + " " + pagination;
+        int tagStart = html.Length;
+        double outerLineEm = _paragraphLineEm;                         // a paragraph inside this one (a text box) keeps its own
+        _paragraphLineEm = 0;
         WordHtmlText.AppendOpenTag(html, tag, formatting.ToCss(previousStyleKey) + (_textBoxDepth > 0 ? "display:block;" : ""),
                                    _textBoxDepth > 0 ? "text-box-paragraph" : null, formatting.IsRightToLeft, attributes);
         _isParagraphRightToLeft = formatting.IsRightToLeft;
@@ -422,6 +425,10 @@ public sealed class DocBinaryParagraphHtmlRenderer
         foreach ((WordRunFormatting runFormatting, string text, bool isSpecial, int runCp, uint? picture) in CharacterRuns(cpStart, cpEnd, formatting.RunFormatting, styleBase))
             AppendRunHtml(html, runFormatting, formatting.RunFormatting, text, isSpecial, runCp, fields, noteLabel, picture);
         if (fields.CloseLinkAtParagraphEnd()) html.Append("</a>");    // a link field that goes on past the paragraph
+        // auto line spacing: a multiple of the largest single line of the text's faces (the mark's when it has none)
+        formatting.SetAutoLineHeight(html, tagStart, _paragraphLineEm > 0 ? _paragraphLineEm
+                                                     : WordParagraphFormatting.SingleLineHeightEmOf(formatting.RunFormatting.EffectiveFontName));
+        _paragraphLineEm = outerLineEm;
         html.Append("</").Append(tag).Append('>');
         if (_textBoxDepth > 0) _isParagraphRightToLeft = outerRightToLeft;
         return formatting.StyleKey;
@@ -985,6 +992,9 @@ public sealed class DocBinaryParagraphHtmlRenderer
         WordDropCapHtml.Close(html);
     }
 
+    /// <summary>The largest single line (em) of the faces of the paragraph being written's text so far; 0 = no text yet.</summary>
+    private double _paragraphLineEm;
+
     private void AppendRunHtml(StringBuilder html, WordRunFormatting formatting, WordRunFormatting paragraphBase,
                                string text, bool isSpecial, int runCp, DocBinaryFieldReader fieldState, string? noteLabel, uint? picture = null)
     {
@@ -995,8 +1005,11 @@ public sealed class DocBinaryParagraphHtmlRenderer
         void Flush()
         {
             if (visible.Length == 0) return;
+            string shown = visible.ToString();
+            if (!formatting.IsHidden && !string.IsNullOrWhiteSpace(shown))
+                _paragraphLineEm = Math.Max(_paragraphLineEm, WordParagraphFormatting.SingleLineHeightEmOf(formatting.EffectiveFontName));
             if (css.Length > 0) html.Append("<span style=\"").Append(css).Append("\">");
-            WordHtmlText.AppendScaled(html, WordHtmlText.WithWordScriptShaping(visible.ToString()), formatting.CharacterScalePercent);
+            WordHtmlText.AppendScaled(html, WordHtmlText.WithWordScriptShaping(shown), formatting.CharacterScalePercent);
             if (css.Length > 0) html.Append("</span>");
             visible.Clear();
             eastAsianSpanEnd = -1;

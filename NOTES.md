@@ -1243,7 +1243,7 @@ median start-side shift is removed because the column estimate of a PDF is only 
 - Line spacing: auto spacing is a multiple of the font's single line height (`WordParagraphFormatting.SingleLineHeightEm`
   = 1.15 em, Times New Roman / Arial), not of the em - LibreOffice draws 12 pt lines 13.8 pt apart at line=240; exact
   (docx lineRule exact, .doc / RTF negative dyaLine / \sl, ODF fo:line-height length) is the stated height; at least
-  is `max(1.15em, value)`. Fonts with other ascent + descent (Hebrew faces) still differ - per-font metrics not modelled.
+  is `max(1.15em, value)`. Since 2026-12-02 auto spacing uses the text's faces (see "Line height of auto spacing" below; .doc / .docx).
 
 ## In-document search (branch work/doc-search, 2026-10-29)
 
@@ -5300,3 +5300,20 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 - .doc: sprmSVjc 0x301A (Word 6: 159; LibreOffice sprmids.hxx:576, ww8par6.cxx:5259-5279: 1 centre, 2 justified, 3 bottom),
   kept in the .doc index layout flags bits 8-9 (format 16). vertical-alignment-v2.doc (LibreOffice's save of the .docx):
   372.2 / 696.2 / 72.8 pt, the same as the .docx. Harness --paged-doc VerticalAlignment (first open and reopen).
+
+## Line height of auto spacing: the text's faces (2026-12-02)
+
+- Word's single line is the face's hhea ascender - descender + line gap, and the face of the text counts, not the paragraph
+  mark's: Word's PDF of test-data/line-height/line-height-fonts-v1.docx (word-pdf.yml) spaces single lines at Times New
+  Roman and Arial 13.80 pt / 12 pt = 1.150 em (hhea 1.1499; their win metrics 1.1074 / 1.1172 are not used), Calibri
+  13.43 / 11 = 1.221 (1.2207), David 12.79 / 13 = 0.984 (0.9839), and David text in a Calibri-mark paragraph 0.984. Font
+  metrics from the runner's Windows 11 files (word-pdf.yml fontMetrics): David hhea 1505 / -510 / 0 of 2048.
+- hon-yosef.doc: Word draws its 13 pt David body (line 276 auto) 14.7 pt apart = 13 x 1.15 x 0.9839; we drew 1.15 x 1.15 x 13
+  = 17.2 pt (the fixed 1.15 em), so 211 pages for Word's 168.
+- WordParagraphFormatting.SingleLineHeightEmOf(face): WordFontMetrics.LineHeightEm (the installed file; its own tables for
+  Calibri / Cambria / Times New Roman / Arial), else a known value (David), else 1.15. The .doc and .docx renderers note the
+  largest single line among the faces of a paragraph's text (WordRunFormatting.EffectiveFontName of runs with visible text)
+  and set the paragraph's unitless line-height to multiple x that after its runs (SetAutoLineHeight); an empty paragraph
+  takes its mark's face. Unitless, so each run's box is that many times its own size. Not yet: RTF / ODT; a line holding
+  several faces takes the paragraph's largest (Word: per line); a face chosen per script inside a run (East Asian switch).
+- Harness --line-height (also in --fidelity). --fidelity: the same 262 failures as before the change, none new.

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 
@@ -39,6 +40,53 @@ public sealed class WordParagraphFormatting
     /// line=240 is 13.8 pt apart, with 276 (1.15) 15.9 pt.
     /// </summary>
     public const double SingleLineHeightEm = 1.15;
+
+    /// <summary>
+    /// One single-spaced line of a face in em: its hhea ascender - descender + line gap (<see cref="WordFontMetrics.LineHeightEm"/>),
+    /// as Word spaces body text - Word's PDF of test-data/line-height/line-height-fonts-v1.docx: Times New Roman and Arial
+    /// 1.150 em (hhea 1.1499, not their win 1.1074 / 1.1172), Calibri 1.221 (1.2207), David 0.984 (0.9839); the face of the
+    /// text counts, not the paragraph mark's (David text in a Calibri-mark paragraph: 0.984). A face with no file or table:
+    /// <see cref="SingleLineHeightEm"/>.
+    /// </summary>
+    public static double SingleLineHeightEmOf(string? fontName)
+        => fontName is not { Length: > 0 } ? SingleLineHeightEm
+         : WordFontMetrics.Of(fontName) is { LineHeightEm: > 0.3 and < 4 } face ? face.LineHeightEm
+         : KnownLineHeightsEm.TryGetValue(fontName, out double known) ? known : SingleLineHeightEm;
+
+    /// <summary>
+    /// hhea line heights of faces read from Windows 11's font files (word-pdf.yml fontMetrics, 2026-12-02), for a machine
+    /// without the file: David / David Bold 1505 - (-510) + 0 over 2048 units per em. (Calibri, Cambria, Times New Roman,
+    /// Arial come from <see cref="WordFontMetrics"/>'s own tables.)
+    /// </summary>
+    private static readonly Dictionary<string, double> KnownLineHeightsEm = new(StringComparer.OrdinalIgnoreCase) { ["David"] = 2015 / 2048.0 };
+
+    /// <summary>
+    /// An auto-spaced paragraph whose line is the largest single line of its text's faces (<paramref name="singleLineEm"/>):
+    /// its open tag's line-height (written with <see cref="SingleLineHeightEm"/> at <paramref name="tagStart"/>) set to it.
+    /// The value is unitless, so each run's box is that many times its own size - Word's line is the largest run's.
+    /// </summary>
+    public void SetAutoLineHeight(StringBuilder html, int tagStart, double singleLineEm)
+    {
+        if (Math.Abs(singleLineEm - SingleLineHeightEm) < 0.0005) return;
+        int tagLength = html.ToString(tagStart, Math.Min(html.Length - tagStart, 4096)).IndexOf('>');
+        if (tagLength < 0) return;
+        if (LineSpacingTwipsOrAuto <= 0)
+        {
+            // no line spacing given anywhere: Word's single line (w:spacing line 240 auto); the stylesheet's 1.15 em otherwise
+            string tag = html.ToString(tagStart, tagLength);
+            string single = "line-height:" + singleLineEm.ToString("0.###", CultureInfo.InvariantCulture) + ";";
+            int style = tag.IndexOf("style=\"", StringComparison.Ordinal);
+            if (style >= 0) html.Insert(tagStart + style + 7, single);
+            else html.Insert(tagStart + tagLength, " style=\"" + single + "\"");
+            return;
+        }
+        if (!IsLineSpacingAuto) return;
+        string written = "line-height:" + (LineSpacingTwipsOrAuto / 240.0 * SingleLineHeightEm).ToString("0.###", CultureInfo.InvariantCulture) + ";";
+        int at = html.ToString(tagStart, tagLength).IndexOf(written, StringComparison.Ordinal);
+        if (at < 0) return;
+        html.Remove(tagStart + at, written.Length)
+            .Insert(tagStart + at, "line-height:" + (LineSpacingTwipsOrAuto / 240.0 * singleLineEm).ToString("0.###", CultureInfo.InvariantCulture) + ";");
+    }
     /// <summary>Word 6/95 .doc only: sprmPNLvlAnm (1-9 outline, 10 numbering, 11 bullets, 12 pause; 0 none) and the sprmPAnld ANLD bytes - see DocBinaryWord6Numbering.</summary>
     public int Word6NumberingLevel;
     public byte[]? Word6Numbering;
