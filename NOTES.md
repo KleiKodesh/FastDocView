@@ -798,7 +798,8 @@ Corpus sample (largest 200 + random 300 of 11,276 txt): 0 crashes; windows-1255 
 **Compact sidecar (format 6, 2026-11-03)**: no per-block table. The index keeps one `MarkupSpanAnchor` per
 ~64 KB of text (`AnchorSpanBytes`): a `MarkupBlockScanner` snapshot (`MarkupScanState`: the open block - index,
 start, stack id, text length so far - plus the live element stack as an interned stack + its tags' lengths, the
-unpushed / table depths, two flags) taken between two fed pieces where the scanner holds only text-level state
+unpushed / table depths, two flags) taken where the scanner holds only text-level state - between two fed pieces, or (.txt,
+format 27) by the scanner itself at the first block start past the span
 (`IsAtSpanPoint`: no tag, comment, raw text, pending CR or half a code unit); MHTML adds the decoder resume points of
 the snapshot position and of the open block's start. Anchor 0 is a fresh scan from the text's start. Besides the
 anchors: text-length totals per 64 blocks (scroll weights; exact once a span is scanned), the interned stacks, the
@@ -830,7 +831,7 @@ first window 0.85 ms (v5) / 3.5 ms (v6) / 0.94 ms (now); random block median 0.8
 ~25 MB/s) even when the window needed its first 40 blocks; the 0.8 ms common to all three is the reopen of the file
 handle + render. Fix: `MarkupSpanRescan` keeps the span's scanner (and MHTML decoder) alive and feeds the pass's own
 pieces only until the asked-for block is complete (its next block started), resuming there on the next ask; MHTML
-anchors every 16 KB (`WebArchiveAnchorSpanBytes`; .txt stays at its 64 KB piece boundaries). Sidecar 3,197 -> 3,359 B
+anchors every 16 KB (`WebArchiveAnchorSpanBytes`; .txt spans stay 64 KB, its anchor at the first block start past each - format 27). Sidecar 3,197 -> 3,359 B
 (base64) and 2,875 -> 3,045 B (QP): the anchors compress to ~0.8 B per KB of text. Golden dumps byte-identical for
 the 11 files. Older v6 sidecars still read (anchors are stored), with 64 KB spans.
 
@@ -5155,3 +5156,19 @@ taken the Fallback is ignored (sw/source/writerfilter/ooxml/OOXMLFastContextHand
 - Fields that read other pages (NUMPAGES, SECTIONPAGES, PAGEREF) are filled again on shown pages whenever the layout
   changes (passes, total pages, completeness), not only when the page's own number changes.
 - A bookmark inside a paragraph still counts as the paragraph's start page (the offset is not resolved yet).
+
+## Format 27: .txt anchors at block starts (2026-12-02)
+
+A piece end is rarely a span point when the scanner holds the line it is in (Torat Emet rule tags are worked out per line:
+`IsAtSpanPoint` needs `_lineBytes` empty), so a Torat Emet book with rule tags kept anchor 0 only: 429 of 494 books of
+256 KB+ (380 of 426 MB) in the Torat Emet library, and every block read rescanned the book from its start (HavAll.txt,
+2.6 MB: 170-310 ms per first read in a region). Now the builder asks the scanner for a span point at the first block start
+past each span (`WantSpanPoint` / `TakeSpanPoint`: taken between two units, the same state a piece cut there leaves) and
+the rescan reads no further than the next anchor. HavAll.txt: 1 -> 40 anchors, first read in a region 1-31 ms; no book left
+with too few anchors; the index stays ~0.1-0.3% of the file. Checks: full harness, --torat-unit, --torat-interleave, the
+--torat-emet sample (failures identical block for block to the base), every block of the 120 largest books read forward vs
+backward (resumed from anchors): 0 of 799,308 differ.
+
+Interleave sources for a search host (`IndexesOnDemand = false`): a complete alignment (loaded from its sidecar) left each
+source's on-demand index unfinished - never saved, so every open rebuilt it and reads deep into a source scanned from its
+start. Open now finishes each source's index once (saved; later opens load it). The reader (on demand) is unchanged.

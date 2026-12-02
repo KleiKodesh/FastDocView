@@ -107,7 +107,7 @@ internal sealed class MarkupSpanRescan
         }
         long stepEnd = Math.Min(_pieceEnd, _position + _step);
         _step = Math.Min(_step * 2, _chunk!.Length);
-        int want = (int)(Math.Min(stepEnd, _index.TextEnd) - _position);
+        int want = (int)(Math.Min(Math.Min(stepEnd, _index.TextEnd), _limit) - _position);   // never past the next span's start
         if (want <= 0) return false;
         _file.Position = _position;
         int read = MarkupRandomAccessIndexBuilder.ReadFully(_file, _chunk!, want);

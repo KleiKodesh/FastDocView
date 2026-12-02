@@ -198,7 +198,9 @@ internal sealed class MarkupIncrementalIndexBuilder
             // fed in steps (4 KB, doubling) so a first open stops after the blocks it needs - the scanner gives the same values
             // whatever the cuts (a span rescan feeds arbitrary pieces too)
             int count = Math.Min(_sampleStep, _sampleLength - _sampleFed);
+            WantLineAnchor();
             _scanner.Feed(_chunk!, _sampleFed, count, _sampleFed);
+            TakeLineAnchor();
             _sampleFed += count;
             _done = _sampleFed;
             _sampleStep *= 2;
@@ -208,10 +210,25 @@ internal sealed class MarkupIncrementalIndexBuilder
         _file.Position = _done;                                     // the stream may be shared (windows read between two steps)
         int read = MarkupRandomAccessIndexBuilder.ReadFully(_file, _chunk!, MarkupRandomAccessIndexBuilder.ChunkSize);   // full pieces: a rescan feeds the same boundaries
         if (read <= 0) return false;
+        WantLineAnchor();
         _scanner.Feed(_chunk!, 0, read, _done);
+        TakeLineAnchor();
         _done += read;
         AfterPlainTextPiece();
         return true;
+    }
+
+    // A span's worth of text past the last anchor, the next one is taken at the first block start that is a span point (the scanner
+    // takes it as the bytes go by): a piece end is rarely one in a book whose scanner holds the line it is in (Torat Emet rule tags),
+    // so such a book kept its first anchor only and every rescan read it from its start. The piece-end anchor (AfterPlainTextPiece)
+    // stays for a piece that ends on a span point.
+    private void WantLineAnchor() => _scanner.WantSpanPoint(_anchors[_anchors.Count - 1].ScanPosition + MarkupRandomAccessIndex.AnchorSpanBytes);
+
+    private void TakeLineAnchor()
+    {
+        if (_scanner.TakeSpanPoint() is not { } point) return;
+        MarkupSpanAnchor last = _anchors[_anchors.Count - 1];
+        if (point.State.Block > last.FirstBlock && point.Position > last.ScanPosition) _anchors.Add(new MarkupSpanAnchor(point.State, point.Position, 0, 0));
     }
 
     private MarkupRandomAccessIndex FinishPlainText()

@@ -537,3 +537,11 @@ browser decodes HTML5 named references (&colon; &Tab; &NewLine;) and unterminate
 so "javascript&colon;x" passed the .txt / MHTML URL check as a scheme-less value and ran as javascript: in the page.
 Any '&' left after decoding, before the path / query / fragment, now makes the URL unsafe. The --text check had been
 failing on a stale style expectation, which hid that it never covered these forms.
+
+## 2026-12-02 - an anchor rule that is only checked at piece ends can silently never hold
+
+The .txt compact index took span anchors only between 64 KB pieces. For Torat Emet books whose scanner carries the current
+line (rule tags), a piece end is almost never a line start, so most large books had a single anchor and every read
+rescanned from the file start - correct output, no error, just 10-100x slower. Count anchors per file when changing the
+span-point rule (anchors per MB is a cheap health check), and take the span point where the format breaks naturally (a block
+start) rather than where the bytes happen to be cut.

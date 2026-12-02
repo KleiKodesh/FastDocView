@@ -134,6 +134,17 @@ public sealed class ToratEmetInterleaveDocument : IWordWindowedDocument, IWordDo
                 if (!policy.IndexesOnDemand || isInMemory) document.AdvanceLocked(int.MaxValue, cancellation);
                 else document.AdvanceLocked(OnDemandFirstBlockCount, cancellation);
             }
+            // a caller that wants complete indexes up front (a search host) gets each source's too: a complete alignment (loaded, or
+            // done before a source's end) leaves a source's on-demand index unfinished, so it was never saved and every open (and every
+            // read deep into the source) scanned that book again from its start. Finished once, the source's sidecar serves later opens.
+            if (!policy.IndexesOnDemand && !isInMemory)
+                foreach (MarkupWindowedDocument source in opened.Values)
+                    while (!source.IsIndexComplete)
+                    {
+                        cancellation.ThrowIfCancellationRequested();
+                        int known = source.KnownBlockCount;
+                        if (source.ScanAhead(OnDemandFirstBlockCount) <= known && !source.IsIndexComplete) break;   // no progress: never spin
+                    }
             return document;
         }
         catch
