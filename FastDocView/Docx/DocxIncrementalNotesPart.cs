@@ -29,6 +29,13 @@ internal sealed class DocxIncrementalNotesPart
     public string RootOpenTag => _scanner.RootOpenTag;
     public long BytesInflated => _cursor.BytesInflated;
 
+    /// <summary>The separator note's id, scanning on until it is met or a real note is (Word writes the separators first).</summary>
+    public int? SeparatorNoteId()
+    {
+        while (_scanner.SeparatorNoteId is null && _scanner.NoteIds.Count == 0 && AdvanceOneChunk()) { }
+        return _scanner.SeparatorNoteId;
+    }
+
     public (long start, long end)? RangeOf(int noteId)
     {
         while (true)

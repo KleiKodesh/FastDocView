@@ -19,7 +19,7 @@ public sealed class DocxNoteXmlReader : IDisposable
     /// advances until the note is found), the view to read it from, and the root tag (known once
     /// the part's first bytes are scanned — resolved on first read).
     /// </summary>
-    private sealed class PartView(Func<int, (long start, long end)?> rangeOf, Stream view, Func<string> rootOpenTag)
+    private sealed class PartView(Func<int, (long start, long end)?> rangeOf, Stream view, Func<string> rootOpenTag, Func<int?> separatorNoteId)
     {
         public Func<int, (long start, long end)?> RangeOf { get; } = rangeOf;
         public Stream View { get; } = view;
@@ -40,6 +40,7 @@ public sealed class DocxNoteXmlReader : IDisposable
         }
 
         public string RootOpenTag => rootOpenTag();
+        public int? SeparatorNoteId => separatorNoteId();
 
     }
 
@@ -59,16 +60,19 @@ public sealed class DocxNoteXmlReader : IDisposable
                endnotes is null ? null : OverIncrementalPart(package, endnotes));
 
     private static PartView OverIndex(Stream view, DocxNotesPartIndex index)
-        => new(index.RangeOf, view, () => index.RootOpenTag);
+        => new(index.RangeOf, view, () => index.RootOpenTag, () => index.SeparatorNoteId);
 
     private static PartView OverIncrementalPart(Stream package, DocxIncrementalNotesPart part)
-        => new(part.RangeOf, DocxEntryInflation.OpenView(package, part.Entry, part.Checkpoints), () => part.RootOpenTag);
+        => new(part.RangeOf, DocxEntryInflation.OpenView(package, part.Entry, part.Checkpoints), () => part.RootOpenTag, part.SeparatorNoteId);
 
     private DocxNoteXmlReader(PartView? footnotes, PartView? endnotes)
     {
         _footnotes = footnotes;
         _endnotes = endnotes;
     }
+
+    /// <summary>The footnotes part's w:type="separator" note; null when it has none.</summary>
+    public XElement? ReadFootnoteSeparator() => _footnotes?.SeparatorNoteId is { } id ? _footnotes.Read(id) : null;
 
     public XElement? Read(WordDocumentNoteKind kind, int noteId)
         => (kind == WordDocumentNoteKind.Footnote ? _footnotes : _endnotes)?.Read(noteId);

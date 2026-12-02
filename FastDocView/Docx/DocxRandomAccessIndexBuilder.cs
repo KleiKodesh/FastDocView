@@ -118,7 +118,7 @@ public static class DocxRandomAccessIndexBuilder
     /// <summary>The finished notes-part index from its scanner — shared with <see cref="DocxIncrementalIndexBuilder"/> so both passes save the same sidecar.</summary>
     internal static DocxNotesPartIndex CreateNotesPartIndex(ZipEntryLocation entry, DocxNotesPartScanner notesScanner, List<DeflateCheckpoint> checkpoints)
         => new(entry, notesScanner.RootOpenTag, checkpoints,
-               notesScanner.NoteIds.ToArray(), notesScanner.NoteStarts.ToArray(), notesScanner.NoteEnds.ToArray());
+               notesScanner.NoteIds.ToArray(), notesScanner.NoteStarts.ToArray(), notesScanner.NoteEnds.ToArray()) { SeparatorNoteId = notesScanner.SeparatorNoteId };
 
     /// <summary>The finished index from a body scanner that has seen the whole part — shared with <see cref="DocxIncrementalIndexBuilder"/>.</summary>
     internal static DocxRandomAccessIndex CreateIndex(long sourceLength, long sourceLastWriteTicksUtc, ZipEntryLocation body,

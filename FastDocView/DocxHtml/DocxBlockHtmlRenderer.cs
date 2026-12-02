@@ -374,7 +374,8 @@ public sealed class DocxBlockHtmlRenderer
         _isTrimmingTrailingSpaces = outerTrimming;
         _openInline.RemoveRange(outerInlineDepth, _openInline.Count - outerInlineDepth);
         // auto line spacing: a multiple of the largest single line of the text's faces (the mark's when it has none)
-        formatting.SetAutoLineHeight(html, tagStart, _runLines.Multiple > 0 ? _runLines.StrutEm : _paragraphLineEm > 0 ? _paragraphLineEm
+        if (_runLines.ExactLineCss is not null) formatting.SetExactLineStrutZero(html, tagStart);
+        else formatting.SetAutoLineHeight(html, tagStart, _runLines.Multiple > 0 ? _runLines.StrutEm : _paragraphLineEm > 0 ? _paragraphLineEm
                                                      : WordParagraphFormatting.SingleLineHeightEmOf((mark ?? formatting.RunFormatting).EffectiveFontName));
         _paragraphLineEm = outerLineEm;
         _runLines = outerRunLines;
@@ -468,7 +469,8 @@ public sealed class DocxBlockHtmlRenderer
         string css = formatting.ToCss(paragraphBase, WordDecorationOutput.StrikeOnly) + WordHtmlText.RunDirectionCss(formatting.IsRightToLeft, _isParagraphRightToLeft) + BaselineShiftCss;
         if (!_isInDropCap && !css.Contains("line-height") && run.Parent?.Name.LocalName != "rt")      // a ruby guide sits above the line
         {
-            if (_runLines.TrailingSpaces?.Contains(run) == true) css = "line-height:0;" + css;
+            if (_runLines.ExactLineCss is { } exact) css = exact + css;
+            else if (_runLines.TrailingSpaces?.Contains(run) == true) css = "line-height:0;" + css;
             else if (_runLines.Multiple > 0 && (run.Elements().Any(e => e.Name.LocalName is not ("t" or "rPr" or "lastRenderedPageBreak" or "proofErr")) || !string.IsNullOrWhiteSpace(string.Concat(run.Elements(W + "t").Select(t => t.Value)))))   // white space sets no line (a field's output, a tab, a symbol: the run's)
                 css = "line-height:" + (_runLines.Multiple * WordParagraphFormatting.SingleLineHeightEmOf(formatting.EffectiveFontName)).ToString("0.###", CultureInfo.InvariantCulture) + ";" + css;
         }
@@ -718,12 +720,13 @@ public sealed class DocxBlockHtmlRenderer
     /// its own line-height and the paragraph no strut (<see cref="StrutEm"/> 0: WordParagraphLineBoxes says why); the
     /// white-space runs at its end add no line.
     /// </summary>
-    private readonly record struct RunLinePlan(double Multiple, double StrutEm, HashSet<XElement>? TrailingSpaces);
+    private readonly record struct RunLinePlan(double Multiple, double StrutEm, HashSet<XElement>? TrailingSpaces, string? ExactLineCss = null);
     private RunLinePlan _runLines;
 
     private RunLinePlan PlanRunLines(IReadOnlyList<XElement> paragraphs, WordParagraphFormatting formatting)
     {
-        if (!formatting.HasAutoLineHeight) return default;
+        bool isExact = !formatting.HasAutoLineHeight && formatting.IsLineSpacingExact && formatting.LineSpacingTwipsOrAuto > 0;
+        if (!formatting.HasAutoLineHeight && !isExact) return default;
         WordRunFormatting baseRun = formatting.RunFormatting;
         static double Points(WordRunFormatting run, double fallback) => run.EffectiveFontSizeHalfPoints > 0 ? run.EffectiveFontSizeHalfPoints / 2.0 : fallback;
         double basePoints = Points(baseRun, 10);
@@ -746,6 +749,8 @@ public sealed class DocxBlockHtmlRenderer
         }
         if (!hasText) return default;
         HashSet<XElement>? spaces = trailing.Count > 0 ? new HashSet<XElement>(trailing) : null;
+        // exact spacing in a paragraph of other faces: each run carries the exact value and the paragraph no strut (WordParagraphLineBoxes)
+        if (isExact) return isUniform ? default : new RunLinePlan(0, 0, null, "line-height:" + WordParagraphFormatting.TwipsToPt(formatting.LineSpacingTwipsOrAuto) + "pt;");
         return isUniform ? new RunLinePlan(0, 0, spaces) : new RunLinePlan(formatting.AutoLineMultiple, 0, spaces);
     }
 
@@ -1006,7 +1011,10 @@ public sealed class DocxBlockHtmlRenderer
                 case "instrText":
                     _fields.AppendInstruction(child.Value);
                     break;
-                case "separator": case "continuationSeparator": case "rPr": case "lastRenderedPageBreak": break;
+                // the separator character (a separator note's content): drawn by the paged view itself; a zero-width character in the
+                // run's formatting keeps its line, as Word sizes the separator paragraph by it (the .doc path's 0x03)
+                case "separator": case "continuationSeparator": html.Append('\u200B'); break;
+                case "rPr": case "lastRenderedPageBreak": break;
             }
         }
     }

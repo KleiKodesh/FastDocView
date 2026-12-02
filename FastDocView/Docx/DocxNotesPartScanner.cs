@@ -25,10 +25,13 @@ internal sealed class DocxNotesPartScanner
     private readonly MemoryStream _tag = new();       // the current tag's bytes (only kept while at depth ≤ 1)
     private long _noteStart = -1;
     private int _noteId;
-    private bool _isSeparator;
+    private bool _isSeparator, _isFootnoteSeparator;
 
     public string RootOpenTag { get; private set; } = "";
     public List<int> NoteIds { get; } = new();
+
+    /// <summary>The id of the part's w:type="separator" note (its range is among the notes'); null when none was met.</summary>
+    public int? SeparatorNoteId { get; private set; }
     public List<long> NoteStarts { get; } = new();
     public List<long> NoteEnds { get; } = new();
 
@@ -103,7 +106,9 @@ internal sealed class DocxNotesPartScanner
             string tag = Encoding.UTF8.GetString(_tag.ToArray());
             _noteStart = _tagStart;
             _noteId = int.TryParse(AttributeValue(tag, "w:id"), out int id) ? id : int.MinValue;
-            _isSeparator = AttributeValue(tag, "w:type") is "separator" or "continuationSeparator" or "continuationNotice";
+            string? type = AttributeValue(tag, "w:type");
+            _isSeparator = type is "separator" or "continuationSeparator" or "continuationNotice";
+            _isFootnoteSeparator = type == "separator";
             if (isSelfClosing) { CloseNote(_offset + 1); return; }
         }
         if (!isSelfClosing) _depth++;
@@ -111,7 +116,9 @@ internal sealed class DocxNotesPartScanner
 
     private void CloseNote(long end)
     {
-        if (!_isSeparator && _noteId != int.MinValue)
+        // the separator (w:type="separator") is kept too, under its own id: the paged view draws it (SeparatorNoteId)
+        if (_isFootnoteSeparator && _noteId != int.MinValue && SeparatorNoteId is null) SeparatorNoteId = _noteId;
+        if ((!_isSeparator || _isFootnoteSeparator) && _noteId != int.MinValue)
         {
             NoteIds.Add(_noteId);
             NoteStarts.Add(_noteStart);

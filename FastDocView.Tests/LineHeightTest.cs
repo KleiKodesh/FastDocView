@@ -40,6 +40,10 @@ internal static class LineHeightTest
                              && mixed.Contains("<span style=\"line-height:1.131;font-size:10pt;font-family:'David';\">")
                              && mixed.Contains("<span style=\"line-height:1.404;\">&#183;</span>"),
                 ".doc: runs of other faces and sizes: each run its own line (10 pt David 1.131, the bare Calibri dot 1.404), no strut (line-height 0: a strut of another face sticks out)");
+            // exact spacing with runs of another face: Word's notes are exactly 10 pt apart - each run carries 10pt, the paragraph no strut
+            string note = document.RenderNotes(0, 1)[0].Html;
+            TestReport.Check(note.Substring(0, note.IndexOf('>')).Contains("line-height:0;") && note.Contains("<span style=\"line-height:10pt;font-size:9pt;font-family:'David';\">"),
+                $".doc: exact line spacing in a note of another face: the runs 10pt, no strut (got {note.Substring(0, Math.Min(400, note.Length))})");
             // an empty paragraph is its mark's line: block 1, right to left with a Calibri mark whose complex-script font is David - Word's
             // 14.7 pt (David's 1.131 at 13 pt)
             TestReport.Check(document.RenderBlocks(1, 1)[0].Html.Contains("line-height:1.131;"), ".doc: an empty right-to-left paragraph is its mark's complex-script line (David 1.131)");
@@ -70,6 +74,9 @@ internal static class LineHeightTest
                 ".docx: runs of other faces and sizes: each run its own line, no strut, white-space runs none");
             // pBdr bottom w:space="4": the line 4 pt below the text, nothing above (Word's heading, word-pdf.yml paragraphInfo)
             string heading = Enumerable.Range(0, 10).Select(i => document.RenderBlocks(i, 1)[0].Html).FirstOrDefault(html => html.Contains("border-bottom:")) ?? "";
+            // the footnotes part's separator note (w:type="separator"), drawn by the paged view: kept in the index and rendered
+            string? separator = (document as IWordDocumentWithNoteSeparator)?.RenderFootnoteSeparator();
+            TestReport.Check(separator is not null && separator.Contains("\u200B"), $".docx: the footnote separator note is rendered (got {separator})");
             TestReport.Check(heading.Contains("padding:0pt 0pt 4pt;"), $".docx: a paragraph border's w:space pads its side, a side without a line none (got {heading.Substring(0, Math.Min(300, heading.Length))})");
         }
     }

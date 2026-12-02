@@ -92,7 +92,18 @@ internal sealed class WordParagraphLineBoxes
     /// <see cref="ApplyRuns"/>. Call before anything else is inserted into the paragraph's html.
     /// </summary>
     public void Apply(StringBuilder html, int tagStart, WordParagraphFormatting formatting)
-        => formatting.SetAutoLineHeight(html, tagStart, ApplyRuns(html, formatting));
+    {
+        double em = ApplyRuns(html, formatting);
+        if (IsExactWithoutStrut) formatting.SetExactLineStrutZero(html, tagStart);
+        else formatting.SetAutoLineHeight(html, tagStart, em);
+    }
+
+    /// <summary>
+    /// After <see cref="ApplyRuns"/>: exact line spacing written on each run, so the paragraph's tag takes no strut
+    /// (<see cref="WordParagraphFormatting.SetExactLineStrutZero"/>). Word's notes of hon-yosef.doc (exact 10 pt, 9 pt David text
+    /// in a 10 pt Calibri paragraph) are 10 pt apart; the two fonts' boxes on one baseline made our lines 11.5 pt.
+    /// </summary>
+    public bool IsExactWithoutStrut { get; private set; }
 
     /// <summary>
     /// Writes the runs' own line-heights into <paramref name="runs"/> (where they were noted) when their lines differ from each
@@ -103,6 +114,7 @@ internal sealed class WordParagraphLineBoxes
     public double ApplyRuns(StringBuilder runs, WordParagraphFormatting formatting, WordRunFormatting? paragraphRun = null)
     {
         _inserted.Clear();
+        IsExactWithoutStrut = false;
         WordRunFormatting baseRun = paragraphRun ?? _paragraphRun ?? formatting.RunFormatting;
         double baseFaceEm = WordParagraphFormatting.SingleLineHeightEmOf(baseRun.EffectiveFontName);
         if (_runs.Count == 0)
@@ -120,6 +132,19 @@ internal sealed class WordParagraphLineBoxes
         double largestFaceEm = _runs.Max(run => run.FaceEm);
         bool isUniform = _runs.All(run => (run.Points <= 0 || Math.Abs(run.Points - basePoints) < 0.01)
                                           && string.Equals(run.Face, baseRun.EffectiveFontName, StringComparison.OrdinalIgnoreCase));
+        if (!isUniform && !formatting.HasAutoLineHeight && formatting.IsLineSpacingExact && formatting.LineSpacingTwipsOrAuto > 0)
+        {
+            string exact = "line-height:" + WordParagraphFormatting.TwipsToPt(formatting.LineSpacingTwipsOrAuto) + "pt;";
+            for (int i = _runs.Count - 1; i >= 0; i--)
+            {
+                (int at, int end, _, _, _) = _runs[i];
+                if (end == -2) Insert(runs, at, " style=\"" + exact + "\"");
+                else if (end < 0) Insert(runs, at, exact);
+                else { Insert(runs, end, "</span>"); Insert(runs, at, "<span style=\"" + exact + "\">"); }
+            }
+            IsExactWithoutStrut = true;
+            return largestFaceEm;
+        }
         if (isUniform || !formatting.HasAutoLineHeight) return largestFaceEm;
         double multiple = formatting.AutoLineMultiple;
         for (int i = _runs.Count - 1; i >= 0; i--)

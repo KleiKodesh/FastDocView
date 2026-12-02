@@ -5453,3 +5453,11 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   (ParagraphMarkFormatting, read only when the paragraph has no text), in the complex-script set in a right-to-left
   paragraph. The separator story is not empty: its 0x03 separator character (0x04 the continuation one) is a run in the
   Latin font, Calibri in Word's PDF, so it is written as a zero-width character in its run's formatting.
+- Exact line spacing (same day): Word's notes of hon-yosef.doc (exact 10 pt; 9 pt David text in a 10 pt Calibri paragraph)
+  are 10 pt apart, 34 pt for a 3-line note with 4 pt after; ours were 11.5 pt (38.5) - the two fonts' 10 pt boxes on one
+  baseline. A paragraph with exact spacing whose runs are not all in its face and size now gets line-height 0 and each run
+  the exact value (WordParagraphLineBoxes.IsExactWithoutStrut, .docx PlanRunLines ExactLineCss, RTF). Notes measured: 34 / 14
+  pt, as Word.
+- .docx footnote separator: the footnotes part's w:type="separator" note is kept in the notes index (its id and range; .docx
+  index format 32) and rendered as IWordDocumentWithNoteSeparator; w:separator / w:continuationSeparator are a zero-width
+  character in the run's formatting, as the .doc 0x03.

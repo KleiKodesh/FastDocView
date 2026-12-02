@@ -15,7 +15,7 @@ namespace FastDocView.Docx;
 /// (<see cref="DocxIncrementalIndexBuilder"/>), and when the scan reaches the end the finished index
 /// replaces the builder (and is saved as the sidecar by <see cref="Open"/>).
 /// </summary>
-public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing,
+public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator,
                                            IWordDocumentWithNoteNumbering
 {
     /// <summary>Blocks scanned before an on-demand open returns — more than a first screen.</summary>
@@ -742,6 +742,27 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
     /// <inheritdoc/>
     /// <remarks>settings.xml w:mirrorMargins (<see cref="DocxCompatibilitySettings.HasMirrorMargins"/>), read at open.</remarks>
     public bool HasMirrorMargins => _parts.Compatibility.HasMirrorMargins;
+
+    private (bool isRead, string? html) _footnoteSeparator;
+
+    /// <summary>The footnotes part's w:type="separator" note rendered once (<see cref="IWordDocumentWithNoteSeparator"/>).</summary>
+    public string? RenderFootnoteSeparator()
+    {
+        lock (_readLock)
+        {
+            if (_footnoteSeparator.isRead) return _footnoteSeparator.html;
+            if (_releasableFile is not null && _isReadingFromFile && _releasableFile.HasSourceChanged)
+                throw new WordDocumentSourceChangedException(FilePath);
+            try
+            {
+                XElement? separator = _noteReader.ReadFootnoteSeparator();
+                string? html = separator is null ? null : _renderer.RenderNote(separator, WordDocumentNoteKind.Footnote, "");
+                _footnoteSeparator = (true, html is { Length: > 0 } ? html : null);
+                return _footnoteSeparator.html;
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
 
     /// <summary>No w:doNotUseHTMLParagraphAutoSpacing (<see cref="IWordDocumentWithParagraphSpacing"/>).</summary>
     public bool UsesLargerParagraphSpacing => !_parts.Compatibility.DoesNotUseHtmlParagraphAutoSpacing;

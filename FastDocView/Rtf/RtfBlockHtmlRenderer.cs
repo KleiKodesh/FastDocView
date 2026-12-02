@@ -436,7 +436,9 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         AppendParagraphTag(html, tag, formatting, _flow.IsTextBox, isTopLevel ? PaginationAttributes(state) : null);
         // auto line spacing: a multiple of the largest single line of the text's faces (the paragraph's own when it has none)
         // (each run its own line when they differ: WordParagraphLineBoxes)
-        formatting.SetAutoLineHeight(html, tagStart, _flow.LineBoxes.ApplyRuns(_flow.Inline, formatting, _documentRun));   // runs are written against the document run
+        double lineEm = _flow.LineBoxes.ApplyRuns(_flow.Inline, formatting, _documentRun);   // runs are written against the document run
+        if (_flow.LineBoxes.IsExactWithoutStrut) formatting.SetExactLineStrutZero(html, tagStart);
+        else formatting.SetAutoLineHeight(html, tagStart, lineEm);
         int tagLength = html.Length - tagStart;
         if (dropCap is { } initial)
         {

@@ -17,6 +17,9 @@ public sealed class DocxNotesPartIndex
     public long[] NoteStarts { get; }
     public long[] NoteEnds { get; }
 
+    /// <summary>The w:type="separator" note's id (its range is among <see cref="NoteIds"/>); null when the part has none.</summary>
+    public int? SeparatorNoteId { get; init; }
+
     private Dictionary<int, int>? _positionById;
 
     public DocxNotesPartIndex(ZipEntryLocation entry, string rootOpenTag, IReadOnlyList<DeflateCheckpoint> checkpoints,
@@ -58,6 +61,8 @@ public sealed class DocxNotesPartIndex
         writer.Write(idBytes.ToArray());
         IndexBinaryArrays.WriteDeltaVarints(writer, NoteStarts);
         IndexBinaryArrays.WriteBlockEnds(writer, NoteStarts, NoteEnds);
+        writer.Write(SeparatorNoteId.HasValue);
+        writer.Write(SeparatorNoteId ?? 0);
     }
 
     public static DocxNotesPartIndex Read(BinaryReader reader)
@@ -73,6 +78,9 @@ public sealed class DocxNotesPartIndex
         long[] starts = IndexBinaryArrays.ReadDeltaVarints(reader);
         long[] ends = IndexBinaryArrays.ReadBlockEnds(reader, starts);
         if (starts.Length != count) throw new InvalidDataException("Word index: notes part tables do not match.");
-        return new DocxNotesPartIndex(entry, rootOpenTag, checkpoints, ids, starts, ends);
+        bool hasSeparator = reader.ReadBoolean();
+        int separator = reader.ReadInt32();
+        if (hasSeparator && Array.IndexOf(ids, separator) < 0) throw new InvalidDataException("Word index: the notes separator is not among the notes.");
+        return new DocxNotesPartIndex(entry, rootOpenTag, checkpoints, ids, starts, ends) { SeparatorNoteId = hasSeparator ? separator : null };
     }
 }
