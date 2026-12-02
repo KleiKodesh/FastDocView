@@ -4,6 +4,8 @@ namespace FastDocView.Rtf;
 internal enum RtfHeaderFooterKind : byte
 {
     Header, HeaderLeft, HeaderRight, HeaderFirst, Footer, FooterLeft, FooterRight, FooterFirst,
+    /// <summary>{\*\ftnsep}: the document's footnote separator (one for the document; not a section's story).</summary>
+    FootnoteSeparator,
 }
 
 /// <summary>
@@ -45,6 +47,9 @@ internal sealed class RtfHeaderFooterTable
     }
 
     public bool Contains(int id) => id >= 1 && id <= _starts.Length;
+
+    /// <summary>The first {\*\ftnsep} group's story id; 0 when the document has none.</summary>
+    public int FootnoteSeparatorId => Array.IndexOf(_kinds, (byte)RtfHeaderFooterKind.FootnoteSeparator) + 1;
     public long StartOf(int id) => _starts[id - 1];
     public long EndOf(int id) => _ends[id - 1];
     public RtfHeaderFooterKind KindOf(int id) => (RtfHeaderFooterKind)_kinds[id - 1];
@@ -114,7 +119,7 @@ internal sealed class RtfHeaderFooterTable
         byte[] raw = WordIndexDeflatedBlob.Read(reader);
         int count = starts.Length;
         if (lengths.Length != count || kinds.Length != count || snapshotIds.Length != count || sectionStories.Length != sectionCount * SectionStride
-            || kinds.Any(kind => kind > (int)RtfHeaderFooterKind.FooterFirst) || sectionStories.Any(id => id < 0 || id > count))
+            || kinds.Any(kind => kind > (int)RtfHeaderFooterKind.FootnoteSeparator) || sectionStories.Any(id => id < 0 || id > count))
             throw new InvalidDataException("RTF index: header / footer stories do not match.");
         var ends = new long[count];
         for (int i = 0; i < count; i++)

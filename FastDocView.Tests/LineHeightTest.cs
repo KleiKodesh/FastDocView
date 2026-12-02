@@ -50,6 +50,14 @@ internal static class LineHeightTest
             TestReport.Check(trailing.Contains("<span style=\"line-height:0;font-size:16pt;font-family:'David';\"> </span></p>"),
                 ".doc: a paragraph's trailing 16 pt space adds no line (line-height 0)");
         }
+        // RTF {\*\ftnsep} kept as a story (index format 35) and rendered with \chftnsep as a zero-width character in its run
+        string rtfSeparator = Path.Combine(data, "word-math", "math-v2.rtf");
+        if (File.Exists(rtfSeparator))
+        {
+            using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(rtfSeparator, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+            string? html = (document as IWordDocumentWithNoteSeparator)?.RenderFootnoteSeparator();
+            TestReport.Check(html is not null && html.Contains("\u200B"), $".rtf: the {{\\*\\ftnsep}} footnote separator is rendered (got {html})");
+        }
         // a list label is part of its first line like a run: Bug51834.doc block 44, a 12 pt Times New Roman paragraph whose label and
         // text are 10 pt Tahoma - the label's own line, no strut
         string labelled = Path.Combine(data, "apache-poi", "Bug51834.doc");

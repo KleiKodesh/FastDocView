@@ -40,7 +40,7 @@ internal enum RtfWord : ushort
     // ── unicode / special characters ──
     UnicodeSkipCount, UnicodeCharacter, Binary, IgnorableDestination, HexCharacter,
     Paragraph, Section, Page, Line, Tab, Cell, Row, NestedCell, NestedRow, Column,
-    EmDash, EnDash, Bullet, LeftQuote, RightQuote, LeftDoubleQuote, RightDoubleQuote, EmSpace, EnSpace, QuarterEmSpace,
+    FootnoteSeparatorCharacter, EmDash, EnDash, Bullet, LeftQuote, RightQuote, LeftDoubleQuote, RightDoubleQuote, EmSpace, EnSpace, QuarterEmSpace,
     ZeroWidthJoiner, ZeroWidthNonJoiner, ZeroWidthBreakOpportunity, ZeroWidthNoBreak, LeftToRightMark, RightToLeftMark,
     NonBreakingSpace, OptionalHyphen, NonBreakingHyphen, Backslash, OpenBrace, CloseBrace, FootnoteMark, SubEntry, Formula,
     // ── paragraph ──
@@ -182,6 +182,8 @@ internal static class RtfControlWords
         ("uc", RtfWord.UnicodeSkipCount), ("u", RtfWord.UnicodeCharacter), ("bin", RtfWord.Binary),
         ("par", RtfWord.Paragraph), ("sect", RtfWord.Section), ("page", RtfWord.Page), ("line", RtfWord.Line), ("tab", RtfWord.Tab),
         ("cell", RtfWord.Cell), ("row", RtfWord.Row), ("nestcell", RtfWord.NestedCell), ("nestrow", RtfWord.NestedRow), ("column", RtfWord.Column),
+        // \chftnsep / \chftnsepc: the separator character of {\*\ftnsep} / {\*\ftnsepc} (RTF 1.5 spec "Special Characters")
+        ("chftnsep", RtfWord.FootnoteSeparatorCharacter), ("chftnsepc", RtfWord.FootnoteSeparatorCharacter),
         ("emdash", RtfWord.EmDash), ("endash", RtfWord.EnDash), ("bullet", RtfWord.Bullet), ("lquote", RtfWord.LeftQuote), ("rquote", RtfWord.RightQuote),
         ("ldblquote", RtfWord.LeftDoubleQuote), ("rdblquote", RtfWord.RightDoubleQuote), ("emspace", RtfWord.EmSpace), ("enspace", RtfWord.EnSpace),
         ("qmspace", RtfWord.QuarterEmSpace), ("zwj", RtfWord.ZeroWidthJoiner), ("zwnj", RtfWord.ZeroWidthNonJoiner), ("zwbo", RtfWord.ZeroWidthBreakOpportunity),

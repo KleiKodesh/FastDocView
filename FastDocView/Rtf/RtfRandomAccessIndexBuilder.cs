@@ -139,7 +139,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     private readonly List<byte> _storyKinds = new();
     private readonly List<int> _storySnapshotIds = new();
     private int _pendingStoryDepth = -1;                        // the open story group's depth (its end is where that group closes)
-    private readonly int[] _ownStories = new int[8];            // the current section's first story of each RtfHeaderFooterKind (0 = none)
+    private readonly int[] _ownStories = new int[9];            // the current section's first story of each RtfHeaderFooterKind (0 = none)
     private int[] _previousSectionStories = new int[RtfHeaderFooterTable.SectionStride];
     private readonly List<int> _sectionStories = new();         // RtfHeaderFooterTable.SectionStride ids per closed section
     private bool _hasFacingPages;                               // \facingp (document)
@@ -581,6 +581,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         if (name.SequenceEqual("footerl"u8)) return RtfHeaderFooterKind.FooterLeft;
         if (name.SequenceEqual("footerr"u8)) return RtfHeaderFooterKind.FooterRight;
         if (name.SequenceEqual("footerf"u8)) return RtfHeaderFooterKind.FooterFirst;
+        if (name.SequenceEqual("ftnsep"u8)) return RtfHeaderFooterKind.FootnoteSeparator;     // RTF 1.5 spec "Footnotes": {\*\ftnsep}
         return null;
     }
 

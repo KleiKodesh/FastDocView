@@ -11,7 +11,7 @@ namespace FastDocView.Rtf;
 /// <see cref="OnDemandFirstBlockCount"/> blocks; <see cref="ScanAhead"/> parses on (the same one pass, paused between calls),
 /// windows read the known blocks from the partial index, and the finished index is saved when the pass ends.
 /// </summary>
-public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing
+public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator
 {
     public const int OnDemandFirstBlockCount = RtfRandomAccessIndexBuilder.DirectionSampleBlocks;   // the direction is known by then
 
@@ -543,6 +543,14 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
 
     /// <inheritdoc cref="IWordDocumentWithParagraphSpacing.UsesLargerParagraphSpacing"/>
     public bool UsesLargerParagraphSpacing { get { lock (_readLock) return _index.UsesLargerParagraphSpacing; } }
+
+    /// <summary>The {\*\ftnsep} group rendered as a story (<see cref="IWordDocumentWithNoteSeparator"/>); null when the file has none.</summary>
+    public string? RenderFootnoteSeparator()
+    {
+        int id;
+        lock (_readLock) id = _index.HeadersFooters.FootnoteSeparatorId;
+        return id > 0 && RenderHeaderFooter(id) is { Html.Length: > 0 } story ? story.Html : null;
+    }
 
     /// <summary>
     /// Header / footer story <paramref name="id"/>: its {\header*} / {\footer*} group alone is parsed, from the snapshot the index kept

@@ -1163,6 +1163,8 @@ internal sealed class RtfParser
             case RtfWord.PageNumberSymbol: if (IsTextDestination(state) && _nestedFieldCaptures.Count == 0) _sink.PageNumberSymbol(state); return;
             case RtfWord.Tab: AddCharacter('\t'); return;
             // \emdash ... \rdblquote: LibreOffice rtfdispatchsymbol.cxx inserts cp1252 151, 150, 149, 145-148
+            // drawn by the paged view itself; a zero-width character in the run's formatting keeps its line (the .doc path's 0x03)
+            case RtfWord.FootnoteSeparatorCharacter: AddCharacter('\u200B'); return;
             case RtfWord.EmDash: AddCharacter('\u2014'); return;
             case RtfWord.EnDash: AddCharacter('\u2013'); return;
             case RtfWord.Bullet: AddCharacter('\u2022'); return;

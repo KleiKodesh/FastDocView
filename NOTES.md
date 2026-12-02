@@ -5461,3 +5461,6 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 - .docx footnote separator: the footnotes part's w:type="separator" note is kept in the notes index (its id and range; .docx
   index format 32) and rendered as IWordDocumentWithNoteSeparator; w:separator / w:continuationSeparator are a zero-width
   character in the run's formatting, as the .doc 0x03.
+- RTF footnote separator: {\*\ftnsep} is kept as a story of the header / footer table (RtfHeaderFooterKind.FootnoteSeparator,
+  RTF index format 35; the first group counts) and rendered as IWordDocumentWithNoteSeparator; \chftnsep / \chftnsepc are a
+  zero-width character in the run's formatting. ODT has no separator story: the 18 px default stays.
