@@ -66,9 +66,12 @@ public static class RtfPagedViewDataTest
         using (RtfWindowedDocument merged = OpenInMemory(MergedRtf))
         {
             IReadOnlyList<WordDocumentSection> sections = merged.Sections;
-            TestReport.Check(sections.Count == 2 && sections[0].FirstBlockIndex == 0 && sections[1].FirstBlockIndex == 3 && sections[1].PageNumberStart == 1
+            // a continuous section stays a section of its own (Word starts it on a new page when its page holds footnote
+            // references from before it - NOTES.md 2026-12-02), so the paged view sees the break
+            TestReport.Check(sections.Count == 3 && sections[0].FirstBlockIndex == 0 && sections[1].FirstBlockIndex == 2 && sections[1].Start == WordDocumentSectionStart.Continuous
+                             && sections[2].FirstBlockIndex == 3 && sections[2].PageNumberStart == 1
                              && sections[0].PageNumberStart == -1 && sections.All(section => section.IsColumnBalanceOff),
-                             $"a continuous section with the same layout merges; \\pgnrestart without \\pgnstarts restarts at 1; \\nocolbal in every section ({Describe(sections)})");
+                             $"a continuous section with the same layout stays apart; \\pgnrestart without \\pgnstarts restarts at 1; \\nocolbal in every section ({Describe(sections)})");
         }
 
         string[]? coldHtml = null;

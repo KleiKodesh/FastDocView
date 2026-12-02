@@ -377,7 +377,9 @@ export class PagedLayout {
       const geometry = this.measuringGeometry(start)
       const nextAfterAll = endsAtBoundary ? blockStart(end) : null
       if (start.carry?.length) {
-        const page = this.footnoteFixpoint(geometry, start, blocks, isEnd)
+        let page = this.footnoteFixpoint(geometry, start, blocks, isEnd)
+        const sectionCut = this.continuousSectionAfterNotes(start, page)
+        if (sectionCut !== null) return this.cutAtSection(geometry, start, blocks, sectionCut, end)
         if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }
         return { pages: [page.page], next: page.next ?? nextAfterAll, end }
       }
@@ -400,6 +402,8 @@ export class PagedLayout {
         // next page's start (plus a few for keep-with-next and widows) are all it can hold
         const limit = pass.starts.length > 1 ? Math.min(end, pass.starts[1]!.block + 3) : end
         const page = this.footnoteFixpoint(geometry, start, blocks.filter(block => block.index < limit), isEnd && limit >= end)
+        const sectionCut = this.continuousSectionAfterNotes(start, page)
+        if (sectionCut !== null) return this.cutAtSection(geometry, start, blocks, sectionCut, end)
         if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }
         return { pages: [page.page], next: page.next ?? nextAfterAll, end }
       }
@@ -413,6 +417,39 @@ export class PagedLayout {
   }
 
   /**
+   * The footnote page laid out again without the continuous section starting at block `sectionCut`: what it holds ends there
+   * at the latest. Its own next start when that is earlier (a reference line that moved on with its note), else the section's
+   * first block; a note cut at the page's foot goes on there (its carry).
+   */
+  private cutAtSection(geometry: PageGeometry, start: PageStart, blocks: { index: number; html: string; notes?: { kind: string; html: string }[] }[],
+                       sectionCut: number, end: number): { pages: PagedMeasuredPage[]; next: PageStart; end: number } {
+    const relaid = this.footnoteFixpoint(geometry, start, blocks.filter(block => block.index < sectionCut), true)
+    const sectionStart = blockStart(sectionCut)
+    const next = relaid.next && compareStarts(relaid.next, sectionStart) < 0 ? relaid.next
+               : relaid.carry.length > 0 ? { ...sectionStart, carry: relaid.carry } : sectionStart
+    return { pages: [relaid.page], next, end }
+  }
+
+  /**
+   * A continuous section that starts on a page holding footnote references from before it starts the next page instead, as
+   * Word lays it out (word-pdf.yml page starts: continuous-note-before-v1.docx - a note in the paragraph that ends section 1 -
+   * is 4 pages, continuous-note-after-v1 / continuous-no-notes-v1 - a note only after the break, or none - are 3). The first
+   * block of such a section on this page (after its start, before the next page's), or null.
+   */
+  private continuousSectionAfterNotes(start: PageStart, page: { page: PagedMeasuredPage; next: PageStart | null }): number | null {
+    const carried = new Set((start.carry ?? []).map(note => `${note.block}:${note.ordinal}`))
+    const referenced = page.page.notes.filter(note => !carried.has(`${note.block}:${note.ordinal}`)).map(note => note.block)
+    if (referenced.length === 0) return null
+    const nextBlock = page.next === null ? Number.MAX_SAFE_INTEGER : page.next.offset > 0 ? page.next.block + 1 : page.next.block
+    for (const section of this.sections) {
+      const first = section.firstBlockIndex
+      if (first <= start.block || first >= nextBlock || section.start !== 'Continuous') continue
+      if (referenced.some(block => block < first)) return first
+    }
+    return null
+  }
+
+  /**
    * One page with footnotes, LibreOffice's rules (docs/paged-view/research-libreoffice-pagination.md §3): the notes of the
    * references on the page (after any continued from the page before) come off the body; the body keeps at least
    * footnoteBodyMinimum of the page (ftnfrm.cxx:2721-2724); when the notes do not fit, the last reference's line moves to the
@@ -421,7 +458,7 @@ export class PagedLayout {
    * layouts whose notes fit, the tallest body wins.
    */
   private footnoteFixpoint(geometry: PageGeometry, start: PageStart, blocks: { index: number; html: string; notes?: { kind: string; html: string }[] }[],
-                           isEnd: boolean): { page: PagedMeasuredPage; next: PageStart | null } {
+                           isEnd: boolean): { page: PagedMeasuredPage; next: PageStart | null; carry: NoteCarry[] } {
     const sections = this.sections
     const items = blocks.filter(block => block.index >= start.block).map(block => ({ index: block.index, html: block.html }))
     const full = geometry.bodyHeight
@@ -484,6 +521,6 @@ export class PagedLayout {
     }
     let next = chosen.pass.starts.length > 1 ? chosen.pass.starts[1]! : null
     if (carry.length > 0) next = next ? { ...next, carry } : null
-    return { page: { start, geometry, bodyHeight: chosen.height, notes }, next }
+    return { page: { start, geometry, bodyHeight: chosen.height, notes }, next, carry }
   }
 }

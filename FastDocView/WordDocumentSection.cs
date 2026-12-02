@@ -251,7 +251,9 @@ public static class WordDocumentPageSetup
     /// FirstBlockIndex is ignored). Adjacent sections with the same layout merge (<see cref="WordDocumentSection.HasSameLayout"/>).
     /// </summary>
     /// <param name="footnoteRules">Each section's footnote numbering rule (same order), or null: sections whose rules differ stay
-    /// apart even with the same layout - the paged view numbers footnotes per page by the rule of a page's section.</param>
+    /// apart even with the same layout - the paged view numbers footnotes per page by the rule of a page's section. A section that
+    /// starts with a continuous break stays apart too: Word starts it on a new page when its page holds footnote references from
+    /// before it (NOTES.md 2026-12-02, word-pdf.yml), which the paged view needs the break for.</param>
     public static IReadOnlyList<WordDocumentSection> FromSectionEnds(IReadOnlyList<int> lastBlockIndexes, IReadOnlyList<WordDocumentSection> layouts,
                                                                      IReadOnlyList<WordDocumentNoteNumberRule>? footnoteRules = null)
     {
@@ -262,7 +264,7 @@ public static class WordDocumentPageSetup
         {
             WordDocumentSection section = layouts[i].At(first);
             if (sections.Count == 0) sections.Add(section.At(0));
-            else if (!sections[sections.Count - 1].HasSameLayout(section) || !HaveSameRule(footnoteRules, i - 1, i)) sections.Add(section);
+            else if (!sections[sections.Count - 1].HasSameLayout(section) || !HaveSameRule(footnoteRules, i - 1, i) || section.Start == WordDocumentSectionStart.Continuous) sections.Add(section);
             first = lastBlockIndexes[i] + 1;
         }
         return sections;
@@ -281,7 +283,7 @@ public static class WordDocumentPageSetup
         {
             i++;
             if (sections.Count > 0 && section.FirstBlockIndex <= sections[sections.Count - 1].FirstBlockIndex) { sections[sections.Count - 1] = section with { FirstBlockIndex = sections[sections.Count - 1].FirstBlockIndex }; continue; }
-            if (sections.Count > 0 && sections[sections.Count - 1].HasSameLayout(section) && HaveSameRule(footnoteRules, i - 1, i)) continue;
+            if (sections.Count > 0 && sections[sections.Count - 1].HasSameLayout(section) && HaveSameRule(footnoteRules, i - 1, i) && section.Start != WordDocumentSectionStart.Continuous) continue;
             sections.Add(sections.Count == 0 ? section with { FirstBlockIndex = 0 } : section);
         }
         return sections.Count == 0 ? DefaultSections : sections;

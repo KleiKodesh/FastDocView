@@ -61,7 +61,7 @@ export interface PagedViewOptions {
 }
 
 /** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
-export const PAGED_LAYOUT_VERSION = 8   // 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces
+export const PAGED_LAYOUT_VERSION = 9   // 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
 
 /** A view's pages and its reading position, to open the same document again exactly where the reader was. */
 export interface PagedViewSnapshot {
@@ -1313,7 +1313,10 @@ export class PagedView {
     const count = this.layout.blockCount
     const lastNeeded = next === null ? count : next.offset > 0 ? next.block + 1 : next.block
     const first = page.start.block
-    const end = Math.min(count, Math.max(lastNeeded, first + 1) + 2)
+    // a page that ends where a continuous section starts (the layout started it on the next page: footnotes from before it on
+    // this page, pagedLayout.continuousSectionAfterNotes): drawn up to that block, with nothing of the section after it
+    const endsAtContinuousSection = next !== null && next.offset === 0 && this.layout.sections.some(section => section.firstBlockIndex === next.block && section.start === 'Continuous')
+    const end = endsAtContinuousSection ? next!.block : Math.min(count, Math.max(lastNeeded, first + 1) + 2)
     const fill = () => {
       if (!isWanted()) return
       const items = []

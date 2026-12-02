@@ -5332,5 +5332,10 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 - Continuous section breaks and footnotes (word-pdf.yml page starts): the same file with a continuous break is 3 pages in
   Word without footnote references and 4 with them, whatever the footnote settings (continuous-same-footnotes-v1,
   continuous-format-change-v1, restart-in-merged-section-v1: 4; continuous-no-notes-v1: 3) - Word starts a new page there
-  when the page has footnotes. Which notes count (before / after the break) is not yet narrowed; the paged view keeps the
-  break continuous for now.
+  when the page has footnotes. Narrowed: one note in the paragraph that ends section 1 (continuous-note-before-v1) is 4
+  pages, one only after the break (continuous-note-after-v1) is 3 - a continuous section whose page holds footnote
+  references from before it starts the next page. PagedLayout.continuousSectionAfterNotes cuts such a footnote page at the
+  section's first block (re-laid out with the blocks before it) and the page is drawn up to there; WordDocumentPageSetup no
+  longer merges a continuous section into the one before (the paged view needs the break; RtfPagedViewDataTest updated).
+  The six fixtures now give Word's 4 / 3 / 3 / 4 / 4 / 4 pages and restart-in-merged-section-v1 Word's numbers (page 2
+  "3", page 3 "1", page 4 "1,2").
