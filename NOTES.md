@@ -5486,3 +5486,11 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 - RTF list labels: in a paragraph without a strut the label's list-marker span gets its own line-height (the exact value, or
   the multiple x the em of the last face its HTML names, the document run's otherwise) - RtfBlockHtmlRenderer.GiveLabelItsLine.
   Not exact: a counted label whose level face differs from its text's takes the level's face.
+
+## Paged view: the page's last footnote's space after may pass the bottom margin (2026-12-03; PAGED_LAYOUT_VERSION 14)
+
+- Word's PDF of test-data/paged-real/hon-yosef.doc page 4 (pymupdf): notes 8-12 (exact 10 pt lines, 4 pt space after each)
+  are 14 pt apart between notes; note 12's last line ends at ~767 pt, the bottom margin is at 770 pt, so its 4 pt space after
+  ends past it. The notes area therefore counts every note's space after but the last one's
+  (PagedMeasurer.noteTrailingSpace: the note's height with its last margin less without; pagedLayout needOf and the
+  placement loop).

@@ -79,6 +79,7 @@ export class PagedLayout {
   private prefixSections: unknown = null
   private prefixAnchors: unknown = null
   private readonly noteHeights = new Map<string, number>()
+  private readonly noteTrailingSpaces = new Map<string, number>()
   /** Total time spent measuring (ms) and passes run, for the speed numbers. */
   measureMilliseconds = 0
   passes = 0
@@ -496,10 +497,26 @@ export class PagedLayout {
       }
       return height
     }
+    // the last note's space after may pass the bottom margin (PagedMeasurer.noteTrailingSpace)
+    const trailingSpace = (block: number, ordinal: number) => {
+      const key = `${block}:${ordinal}:${geometry.bodyWidth}`
+      let space = this.noteTrailingSpaces.get(key)
+      if (space === undefined) {
+        const notes = blocks.find(b => b.index === block)?.notes?.filter(note => note.kind === 'footnote') ?? []
+        space = notes[ordinal] ? this.measurer.noteTrailingSpace(notes[ordinal].html, geometry.bodyWidth) : 0
+        if (this.noteTrailingSpaces.size > 20000) this.noteTrailingSpaces.clear()
+        this.noteTrailingSpaces.set(key, space)
+      }
+      return space
+    }
     const carried = (start.carry ?? []).map(c => ({ ...c, height: Math.max(0, noteHeight(c.block, c.ordinal) - c.shown) }))
     const carriedNeed = carried.reduce((sum, c) => sum + c.height, 0)
-    const needOf = (references: MeasuredNoteReference[]) =>
-      references.length === 0 && carried.length === 0 ? 0 : this.separatorHeight(geometry.bodyWidth) + carriedNeed + references.reduce((sum, r) => sum + noteHeight(r.block, r.ordinal), 0)
+    const needOf = (references: MeasuredNoteReference[]) => {
+      if (references.length === 0 && carried.length === 0) return 0
+      const lastNote = references.length > 0 ? references[references.length - 1]! : carried[carried.length - 1]!
+      return this.separatorHeight(geometry.bodyWidth) + carriedNeed + references.reduce((sum, r) => sum + noteHeight(r.block, r.ordinal), 0)
+        - trailingSpace(lastNote.block, lastNote.ordinal)
+    }
     let height = Math.max(minimum, full - (carried.length ? this.separatorHeight(geometry.bodyWidth) + carriedNeed : 0))
     let best: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] } | null = null
     let last: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] } | null = null
@@ -532,9 +549,10 @@ export class PagedLayout {
       ...carried.map(c => ({ block: c.block, ordinal: c.ordinal, from: c.shown, height: c.height })),
       ...chosen.references.map(r => ({ block: r.block, ordinal: r.ordinal, from: 0, height: noteHeight(r.block, r.ordinal) })),
     ]
-    for (const note of all) {
+    for (const [position, note] of all.entries()) {
       if (carry.length > 0) { carry.push({ block: note.block, ordinal: note.ordinal, shown: note.from }); continue }
-      if (note.height <= room + 0.5) { notes.push({ block: note.block, ordinal: note.ordinal, from: note.from }); room -= note.height; continue }
+      const fits = note.height - (position === all.length - 1 ? trailingSpace(note.block, note.ordinal) : 0)
+      if (fits <= room + 0.5) { notes.push({ block: note.block, ordinal: note.ordinal, from: note.from }); room -= note.height; continue }
       // cut: the part that fits stays (at least a line's worth, else all of it moves on)
       const shown = room >= 12 ? room : 0
       if (shown > 0) notes.push({ block: note.block, ordinal: note.ordinal, from: note.from, to: note.from + shown })
