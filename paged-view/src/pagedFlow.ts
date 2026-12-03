@@ -104,12 +104,14 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
   // the block before the first one (previousHtml): its space after, so the first block is spaced as when the measurer laid it
   // out after it - every flow from the same start must agree
   let previousParagraph: { afterPt: number } | null = null
+  let previousEndsWithBreak = false
   if (previousHtml) {
     const template = document.createElement('template')
     template.innerHTML = previousHtml
     const before = template.content.firstElementChild
     if (before instanceof HTMLElement && /^(P|H[1-6])$/.test(before.tagName) && !before.hasAttribute('data-paged-inline'))
       previousParagraph = { afterPt: Math.max(0, pointsOf(before.style.marginBottom) ?? 0) }
+    previousEndsWithBreak = endsWithBreak(before ?? null)
   }
   for (const item of items) {
     const sectionIndex = sectionIndexAt(sections, item.index)
@@ -139,11 +141,18 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     // Each block is its own formatting context (.paged-block flow-root), so CSS adds the spacings; where Word takes the larger,
     // the second paragraph's space before keeps only what exceeds the first's space after
     const isParagraph = root instanceof HTMLElement && /^(P|H[1-6])$/.test(root.tagName) && !root.hasAttribute('data-paged-inline')
+    // A negative space before (contextual spacing: it takes back the previous paragraph's space after) has nothing to take back
+    // at the top of a page - after a page / column break in the flow, or as the page's first block: Word never draws a paragraph
+    // above the top margin (hon-yosef.doc: the heading after a page break inside its paragraph starts below it, word-pdf.yml
+    // paragraphInfo 78.75 pt; we drew it 15 pt above the margin)
+    // decided by content only (the block before ends with a forced break), so the measurer and the page always agree
+    if (isParagraph && previousEndsWithBreak && (pointsOf((root as HTMLElement).style.marginTop) ?? 0) < 0) (root as HTMLElement).style.marginTop = '0pt'
     if (isParagraph && previousParagraph && section.usesLargerParagraphSpacing) {
       const before = pointsOf(root.style.marginTop)
       if (before != null && before > 0 && previousParagraph.afterPt > 0) root.style.marginTop = `${Math.max(0, before - previousParagraph.afterPt)}pt`
     }
     previousParagraph = isParagraph ? { afterPt: Math.max(0, pointsOf((root as HTMLElement).style.marginBottom) ?? 0) } : null
+    previousEndsWithBreak = endsWithBreak(root)
     const isSectionStart = sectionIndex > 0 && section.firstBlockIndex === item.index && item.index !== start.block
     const breaksPage = isSectionStart && startsNewPage(section)
     const inlineClasses = root?.getAttribute('data-paged-inline') ?? null
@@ -310,4 +319,17 @@ function hideNodesBefore(root: Node, point: Node, includePoint: boolean): void {
 function pointsOf(value: string): number | null {
   const match = /^(-?[\d.]+)pt$/.exec(value)
   return match ? Number(match[1]) : null
+}
+
+/** A block whose paragraph ends with a page / column break (its last content, empty inline elements after it skipped; not in a table cell): the next block starts a column. */
+function endsWithBreak(root: Element | null): boolean {
+  if (!root || root.tagName === 'TABLE') return false
+  let node: Node | null = root.lastChild
+  while (node) {
+    if (node instanceof Element && node.matches('.page-break, .column-break')) return !node.closest('td, th')
+    if (isEmptyInline(node) || (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim())) { node = node.previousSibling; continue }
+    if (node instanceof Element && node.lastChild) { node = node.lastChild; continue }              // inside a run's inline wrapper
+    return false
+  }
+  return false
 }
