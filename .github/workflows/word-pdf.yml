@@ -122,6 +122,8 @@ jobs:
                   }
                 }
                 if ($env:FOOTNOTE_INFO -match '^(\d+)-(\d+)$') {
+                  # positions on the printed page need Print Layout (wdPrintView 3); in another view a note's range sits in the notes pane
+                  try { $doc.ActiveWindow.View.Type = 3; $doc.Repaginate() } catch { "  (no window to set Print Layout: $_)" }
                   for ($n = [int]$Matches[1]; $n -le [Math]::Min([int]$Matches[2], $doc.Footnotes.Count); $n++) {
                     $r = $doc.Footnotes.Item($n).Range
                     $first = $doc.Range($r.Start, $r.Start); $last = $doc.Range([Math]::Max($r.Start, $r.End - 1), [Math]::Max($r.Start, $r.End - 1))
