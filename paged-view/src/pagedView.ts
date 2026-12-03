@@ -7,6 +7,7 @@ import { formatPageNumber } from './pagedNumbers'
 import type { PageKind } from './pagedHeaders'
 import { blockStart, buildFlow, LEAF_OFFSET_BASE, PAGED_FLOW_CSS, type PageStart } from './pagedFlow'
 import type { PagedPageList } from './pagedPageList'
+import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, STRIP_BLANK, STRIP_GAP, STRIP_NONE, STRIP_PAGE } from './pagedStrip'
 
 /** How the zoom follows the window: the page's width, the whole page, the text column (the margins fall outside), 100 %, or the page's width up to 100 %. */
@@ -58,6 +59,12 @@ export interface PagedViewOptions {
   onLayoutProgress?: (percent: number | null) => void
   /** Called after a page's text is drawn (the host puts what is not part of the text on it: the current search match). */
   onPageFilled?: (page: HTMLElement) => void
+  /**
+   * Columns that end a few lines apart on a drawn page are levelled: a short column gains a line (a paragraph's word spaces
+   * open, or the column before hands one over), its gaps between paragraphs grow, then, a little, its line pitch - until its
+   * last line sits level with the lowest. Drawing only - the page cuts stay as measured.
+   */
+  levelColumnEnds?: boolean
 }
 
 /** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
@@ -110,6 +117,7 @@ export class PagedView {
   private readonly pageGap: number
   private readonly lookaheadPages: number
   private readonly decorate: (root: HTMLElement) => void
+  private readonly levelColumnEnds: boolean
   private readonly document: Document
   private readonly window: Window
   /** The page strip: measured pages, blank pages and gaps of estimated pages with their y (zoom 1), as columns (pagedStrip.ts). */
@@ -186,6 +194,7 @@ export class PagedView {
     host.appendChild(this.root)
     this.cache = new PagedBlockCache(source)
     this.decorate = options.decorate ?? (() => {})
+    this.levelColumnEnds = options.levelColumnEnds ?? false
     this.measurer = new PagedMeasurer(this.root, this.decorate)
     this.layout = new PagedLayout(source, this.cache, this.measurer)
     this.onLayoutProgress = options.onLayoutProgress ?? (() => {})
@@ -1330,6 +1339,7 @@ export class PagedView {
       this.fillFields(element, number, isExact, sectionIndex)
       // after the host's decoration and the fields: they can change the text's height
       this.alignVertically(body, geometry, page.bodyHeight, section)
+      if (this.levelColumnEnds) this.levelColumns(body)
       this.placeOnPage(element, body, geometry)
       element.classList.remove('paged-page-loading')
       if (!isThumbnail) this.onPageFilled(element)
@@ -1484,6 +1494,221 @@ export class PagedView {
     if ((block.textContent ?? '').trim() !== '') return false
     const inFlow = [...block.querySelectorAll('img, svg, canvas, object, table')].some(element => !element.closest('[style*="--page-top:"]'))
     return !inFlow && (block.querySelector('hr.section-break') !== null || block.querySelector('[style*="--page-top:"]') !== null)
+  }
+
+  /**
+   * levelColumnEnds: a column is a page of its own - each column of a column wrapper on this page ends where the lowest one
+   * does. The means, mildest first: the space between paragraphs grows, word spaces open, the line pitch grows a few percent.
+   * - A short column whose own paragraph gaps and line pitch can take what it lacks: they grow, nothing else moves.
+   * - Otherwise a line is gained: the column before lends its last line (its own gaps, then its line pitch, grow until that
+   *   line moves over), or the word spaces of one paragraph - in this column or one before - open until its text takes one
+   *   line more (the least opening that does it, never one that leaves a line's words spread apart). What is still missing goes to the short column's gaps and line pitch.
+   * Nothing is kept if a line would leave the page or a paragraph's line would come to stand alone.
+   */
+  private levelColumns(body: HTMLElement, isRetry = false): void {
+    if (!body.isConnected) {
+      if (!isRetry) this.document.defaultView?.requestAnimationFrame(() => { if (!this.isDisposed) this.levelColumns(body, true) })
+      return
+    }
+    const view = this.document.defaultView
+    if (!view) return
+    const page = body.getBoundingClientRect()
+    const scale = page.width / body.offsetWidth || 1
+    const range = this.document.createRange()
+    type Line = { column: number; top: number; bottom: number; width: number; node: Node }
+    /** The lines on the page, and how many text boxes of the wrapper lie off it (the same after a change, or a line left the page). */
+    type Lines = Line[] & { off: number }
+    type Property = 'height' | 'columnFill' | 'marginBottom' | 'lineHeight' | 'wordSpacing'
+    const MAX_GAP_GROWTH = 0.75, MAX_PITCH_GROWTH = 0.06, WORD_SPACE_STEPS = 5, WORD_SPACE_STEP = 0.03
+    const unitOf = (node: Node) => node.parentElement?.closest<HTMLElement>('.paged-paragraph') ?? node.parentElement?.closest<HTMLElement>('.paged-block') ?? null
+    const unitsIn = (list: Line[]) => [...new Set(list.map(l => unitOf(l.node)).filter((u): u is HTMLElement => u !== null))]
+    const linesOf = (list: Line[], unit: HTMLElement) => list.filter(l => unitOf(l.node) === unit)
+    const rowsOf = (list: Line[]) => new Set(list.map(l => Math.round(l.top))).size
+    for (const wrapper of body.querySelectorAll<HTMLElement>('.paged-columns')) {
+      const count = Number(wrapper.style.columnCount) || 1
+      if (count < 2) continue
+      // the text lines of this page only (the wrapper's later pages lie far to the side), by column
+      const columnWidth = page.width / count
+      // columns in reading order: the first is the right one in a right-to-left wrapper
+      const isRightToLeft = wrapper.dir === 'rtl'
+      const readLines = () => {
+        const found: Lines = Object.assign([] as Line[], { off: 0 })
+        const walker = this.document.createTreeWalker(wrapper, NodeFilter.SHOW_TEXT)
+        for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+          if (!(text as Text).data.trim()) continue
+          range.selectNodeContents(text)
+          for (const r of range.getClientRects()) {
+            const centre = (r.left + r.right) / 2
+            if (r.height < 2) continue
+            if (centre < page.left || centre > page.right || r.bottom > page.bottom + 1) { found.off++; continue }
+            const across = Math.min(count - 1, Math.floor((centre - page.left) / columnWidth))
+            found.push({ column: isRightToLeft ? count - 1 - across : across, top: r.top, bottom: r.bottom, width: r.width, node: text })
+          }
+        }
+        return found
+      }
+      const bottomsOf = (list: Line[]) => Array.from({ length: count }, (_, c) => Math.max(-Infinity, ...list.filter(l => l.column === c).map(l => l.bottom)))
+      /** How far apart the columns end (the columns that hold text). */
+      const spreadOf = (list: Line[]) => {
+        const ends = bottomsOf(list).filter(Number.isFinite)
+        return ends.length === 0 ? 0 : Math.max(...ends) - Math.min(...ends)
+      }
+      const totalRows = (list: Line[]) => Array.from({ length: count }, (_, c) => rowsOf(list.filter(l => l.column === c))).reduce((a, b) => a + b, 0)
+      /** How many paragraphs cut between two columns have one line alone in one of them. */
+      const loneLines = (list: Line[]) => {
+        let lone = 0
+        for (const unit of unitsIn(list)) {
+          const mine = linesOf(list, unit)
+          const columns = [...new Set(mine.map(l => l.column))]
+          if (columns.length > 1 && columns.some(column => rowsOf(mine.filter(l => l.column === column)) === 1)) lone++
+        }
+        return lone
+      }
+      let lines = readLines()
+      if (lines.length === 0) continue
+      let bottoms = bottomsOf(lines)
+      let lowest = Math.max(...bottoms)
+      const adopt = (moved: Lines) => { lines = moved; bottoms = bottomsOf(lines); lowest = Math.max(...bottoms) }
+      // every style set here, with what it was: taken back if a line left its column (see the end)
+      const changed: { element: HTMLElement; property: Property; was: string }[] = []
+      const set = (element: HTMLElement, property: Property, value: string) => {
+        changed.push({ element, property, was: element.style[property] })
+        element.style[property] = value
+      }
+      const takeBack = (from: number) => {
+        for (const change of changed.splice(from).reverse()) change.element.style[change.property] = change.was
+      }
+      // the line pitch: the usual step from one line's top to the next
+      const steps: number[] = []
+      for (let c = 0; c < count; c++) {
+        const tops = [...new Set(lines.filter(l => l.column === c).map(l => Math.round(l.top)))].sort((a, b) => a - b)
+        for (let i = 1; i < tops.length; i++) steps.push(tops[i]! - tops[i - 1]!)
+      }
+      steps.sort((a, b) => a - b)
+      const pitch = (steps[steps.length >> 1] ?? 0) / scale
+      if (!(pitch > 0)) continue
+      // a balanced wrapper wholly on this page: fixed at its height and filled column after column, so the added space stays
+      // in its column (balancing again would move lines)
+      if (!wrapper.classList.contains('paged-columns-unbalanced') && wrapper.getClientRects().length === 1) {
+        // its exact height (a rounded one can be a fraction short: the last line would start a column too many)
+        set(wrapper, 'height', `${wrapper.getBoundingClientRect().height / scale}px`)
+        set(wrapper, 'columnFill', 'auto')
+      }
+      const inColumn = (column: number) => lines.filter(l => l.column === column)
+      /** The paragraphs that end in a column above its last line: the space after each can grow. */
+      const endsIn = (column: number) => {
+        const own = inColumn(column)
+        return unitsIn(own).filter(unit => Math.max(...linesOf(own, unit).map(l => l.bottom)) < bottoms[column]! - 1)
+      }
+      /** The boxes of the paragraphs wholly in a column (their line pitch can grow), and how many lines they hold. */
+      const pitchBoxes = (column: number) => {
+        const own = inColumn(column)
+        const boxes = new Set<HTMLElement>()
+        let rows = 0
+        for (const unit of unitsIn(own)) {
+          if (lines.some(l => l.column !== column && unitOf(l.node) === unit)) continue
+          const mine = linesOf(own, unit)
+          for (const l of mine) {
+            let box = l.node.parentElement
+            while (box && box !== unit && view.getComputedStyle(box).display.startsWith('inline')) box = box.parentElement
+            if (box) boxes.add(box)
+          }
+          rows += rowsOf(mine)
+        }
+        return { boxes, rows }
+      }
+      /** What a column's own gaps and line pitch can take. */
+      const capacity = (column: number) => endsIn(column).length * pitch * MAX_GAP_GROWTH + pitchBoxes(column).rows * pitch * MAX_PITCH_GROWTH
+      /** The space after a column's paragraphs grows by `amount` in all (each up to its limit); returns what was added. */
+      const growGaps = (column: number, amount: number) => {
+        const ends = endsIn(column)
+        if (ends.length === 0) return 0
+        const each = Math.min(amount / ends.length, pitch * MAX_GAP_GROWTH)
+        for (const unit of ends) set(unit, 'marginBottom', `${(parseFloat(view.getComputedStyle(unit).marginBottom) || 0) + each}px`)
+        return each * ends.length
+      }
+      /** A column's lines sit further apart, by `amount` in all (each up to its limit); returns what was added. */
+      const growPitch = (column: number, amount: number) => {
+        const { boxes, rows } = pitchBoxes(column)
+        if (rows === 0) return 0
+        const extra = Math.min(amount / rows, pitch * MAX_PITCH_GROWTH)
+        for (const box of boxes) {
+          const own = parseFloat(view.getComputedStyle(box).lineHeight)
+          if (own > 0) set(box, 'lineHeight', `${own + extra}px`)
+        }
+        return extra * rows
+      }
+      /** Column `c` gains a line from outside its own gaps (see the method's summary); true when the columns came closer. */
+      const gainLine = (c: number, gap: number): boolean => {
+        const spread = spreadOf(lines)
+        const isBetter = (moved: Lines) => moved.off === lines.off && spreadOf(moved) < spread - pitch * scale * 0.5 && loneLines(moved) <= loneLines(lines)
+        // the column before, full to the foot, lends its last line: it opens by what makes both end level
+        if (c > 0 && bottoms[c - 1]! > lowest - 2 * scale && gap < pitch * 2.2) {
+          const mark = changed.length
+          const wanted = Math.max(2, pitch * 2 - gap)
+          let added = growGaps(c - 1, wanted)
+          if (added < wanted - 1) added += growPitch(c - 1, wanted - added)
+          const moved = added >= wanted - 1 ? readLines() : null
+          if (moved && isBetter(moved)) { adopt(moved); return true }
+          takeBack(mark)
+        }
+        // word spaces: the least opening, in the paragraph that takes it - first those whose last line is fullest
+        const lastLineWidth = (unit: HTMLElement) => {
+          const mine = linesOf(lines, unit)
+          const last = Math.max(...mine.map(l => l.bottom))
+          return mine.filter(l => l.bottom > last - 2).reduce((sum, l) => sum + l.width, 0)
+        }
+        const candidates = unitsIn(lines.filter(l => l.column <= c)).filter(unit => rowsOf(linesOf(lines, unit)) >= 2)
+          .map(unit => ({ unit, width: lastLineWidth(unit) })).sort((a, b) => b.width - a.width).slice(0, 6).map(entry => entry.unit)
+        const rows = totalRows(lines)
+        // a line left with a few words spread across the column is worse than uneven columns: such an opening is not taken
+        const columnOf = (rect: DOMRect) => Math.floor(((rect.left + rect.right) / 2 - page.left) / columnWidth)
+        const looseBefore = new Map(candidates.map(unit => [unit, widestWordGap(unit, columnOf)]))
+        const isTooLoose = (unit: HTMLElement) => {
+          const gap = widestWordGap(unit, columnOf)
+          return gap > LOOSE_WORD_GAP && gap > looseBefore.get(unit)! + 0.1
+        }
+        for (let step = 1; step <= WORD_SPACE_STEPS; step++) {
+          for (const unit of candidates) {
+            const was = unit.style.wordSpacing
+            unit.style.wordSpacing = `${(pitch * WORD_SPACE_STEP * step).toFixed(2)}px`
+            const moved = readLines()
+            if (totalRows(moved) - rows === 1 && isBetter(moved) && !isTooLoose(unit)) {
+              changed.push({ element: unit, property: 'wordSpacing', was })
+              adopt(moved)
+              return true
+            }
+            unit.style.wordSpacing = was
+          }
+        }
+        return false
+      }
+      // in passes: a line gained in one column can leave another a line short - the next pass levels that one
+      for (let pass = 0; pass < 3; pass++) {
+        const passMark = pass === 0 ? 0 : changed.length
+        const spreadBefore = spreadOf(lines), loneBefore = loneLines(lines), offBefore = lines.off
+        for (let c = 0; c < count; c++) {
+          if (inColumn(c).length === 0) continue
+          let gap = (lowest - bottoms[c]!) / scale - 0.5
+          // more than a few lines short: the column ends there (the text's end), left as it is
+          if (!(gap > 1) || gap > pitch * 3.5) continue
+          // a line or more short, and more than its own gaps and line pitch can take: a line is gained
+          if (gap > pitch * 0.8 && gap > capacity(c) && gainLine(c, gap)) gap = (lowest - bottoms[c]!) / scale - 0.5
+          if (!(gap > 0.5)) continue
+          gap -= growGaps(c, gap)
+          if (gap > 0.5) growPitch(c, gap)
+        }
+        if (changed.length === passMark) break
+        // a line may change column (that is how a line is lent); the pass is not kept only when a line left the page, a
+        // paragraph's line came to stand alone, or the columns ended further apart
+        const settled = readLines()
+        if (settled.off !== offBefore || loneLines(settled) > loneBefore || spreadOf(settled) > spreadBefore + 1) { takeBack(passMark); break }
+        adopt(settled)
+        if (spreadOf(lines) <= 3 * scale) break
+      }
+      // nothing levelled: the wrapper is left as it was (not fixed at a height its text may yet outgrow)
+      if (changed.every(change => change.element === wrapper)) takeBack(0)
+    }
   }
 
   /**
