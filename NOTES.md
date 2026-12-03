@@ -5470,3 +5470,16 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   options, DocumentSettingManager.cxx:131).
 - .docx list labels: in a paragraph without a strut the label's list-marker span gets its own line-height (the multiple x
   its face's em, or the exact value), as the .doc path; RTF labels (written from stored HTML) not yet.
+
+## .doc: a page break is a character of its paragraph; a paragraph ending with a break keeps its mark's line (2026-12-03; .doc index 18, PAGED_LAYOUT_VERSION 13)
+
+- 0x0C ends a paragraph only as a section mark (the last CP of a section, SectionBoundaryCps). As a page break it stays in its
+  paragraph: Word's hon-yosef.doc holds a heading's page break and its text in one paragraph (paragraphInfo para 3: its line on
+  the next page). We split such a paragraph in two blocks, and the second took contextual spacing as a paragraph of its own.
+  Now one block, as the .docx path already had it. tdf99120.doc: "\fPage 2" is one paragraph (break at its start).
+- Word draws the mark of a paragraph that ends with a page break as a line on the next page (break-at-paragraph-end-v1.docx:
+  the mark at the top of page 5, the next paragraph 17.25 pt below). buildFlow adds that line (a zero-width character in the
+  paragraph's last run style) after a paragraph whose text ends with a break; break-only paragraphs keep their handling.
+  Ours: 20.7 pt (the run's single line) vs Word's 17.25 - not explained yet.
+- Test fixtures: test-data/paged-spacing/break-in-paragraph-v1.docx (Word: text after the break at 72 / with 16.8 pt before
+  88.5 / bordered 73.5 - ours 72 / 88.8 / 73.8), break-at-paragraph-end-v1.docx and Word's .doc of it.

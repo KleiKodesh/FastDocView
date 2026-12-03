@@ -138,6 +138,11 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
       mark.after(...moved)                                                  // in their order
     }
     if (isBreakOnly(block)) block.classList.add('paged-break-only')
+    // A paragraph whose text ends with a page / column break: Word draws its paragraph mark as a line on the next page
+    // (word-pdf.yml paragraphInfo of test-data/paged-spacing/break-at-paragraph-end-v1.docx: the mark's line at the top of
+    // page 5, the next paragraph a line below it) - an empty line after the break
+    const rootEndsWithBreak = endsWithBreak(root)                         // before the mark line is added (it is text)
+    if (!block.classList.contains('paged-break-only') && root && rootEndsWithBreak) root.appendChild(markLine(root))
     // Each block is its own formatting context (.paged-block flow-root), so CSS adds the spacings; where Word takes the larger,
     // the second paragraph's space before keeps only what exceeds the first's space after
     const isParagraph = root instanceof HTMLElement && /^(P|H[1-6])$/.test(root.tagName) && !root.hasAttribute('data-paged-inline')
@@ -152,7 +157,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
       if (before != null && before > 0 && previousParagraph.afterPt > 0) root.style.marginTop = `${Math.max(0, before - previousParagraph.afterPt)}pt`
     }
     previousParagraph = isParagraph ? { afterPt: Math.max(0, pointsOf((root as HTMLElement).style.marginBottom) ?? 0) } : null
-    previousEndsWithBreak = endsWithBreak(root)
+    previousEndsWithBreak = rootEndsWithBreak
     const isSectionStart = sectionIndex > 0 && section.firstBlockIndex === item.index && item.index !== start.block
     const breaksPage = isSectionStart && startsNewPage(section)
     const inlineClasses = root?.getAttribute('data-paged-inline') ?? null
@@ -332,4 +337,17 @@ function endsWithBreak(root: Element | null): boolean {
     return false
   }
   return false
+}
+
+/**
+ * The line of a paragraph mark after a break: a zero-width character in the paragraph's last run's style (its font and own
+ * line-height - a paragraph without a strut gives a bare line no height).
+ */
+function markLine(root: Element): HTMLElement {
+  const line = document.createElement('span')
+  const runs = [...root.querySelectorAll('span[style]')].filter(run => !run.matches('.page-break, .column-break') && run.textContent?.trim())
+  const last = runs[runs.length - 1]
+  if (last) line.setAttribute('style', last.getAttribute('style')!)
+  line.textContent = '\u200B'
+  return line
 }

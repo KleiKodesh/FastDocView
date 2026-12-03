@@ -76,8 +76,12 @@ internal sealed class DocBinaryBlockScanner
     /// <summary>Feeds one chunk of main-text characters starting at <paramref name="chunkCp"/>.</summary>
     public void Feed(char[] characters, int count, int chunkCp)
     {
+        // 0x0C ends a paragraph only as a section mark (the last CP of a section); as a page break it is a character of its
+        // paragraph: Word's hon-yosef.doc holds a heading's page break and text in one paragraph (word-pdf.yml paragraphInfo para 3,
+        // its text on the next page), and LibreOffice reads it so (ww8par.cxx: a page break is inserted in the running paragraph)
         for (int i = 0; i < count; i++)
-            if (characters[i] is '\r' or '\u0007' or '\u000C') OnParagraphEnd(chunkCp + i + 1, characters[i]);
+            if (characters[i] is '\r' or '\u0007' || characters[i] == '\u000C' && Array.BinarySearch(_renderer.SectionBoundaryCps, chunkCp + i + 1) >= 0)
+                OnParagraphEnd(chunkCp + i + 1, characters[i]);
     }
 
     /// <summary>At the main text's end: closes an unfinished row or paragraph; a text with no mark at all is one block.</summary>

@@ -275,8 +275,8 @@ public sealed class DocBinaryParagraphHtmlRenderer
     /// A page break (0x0C that ends no section) or a column break (0x0E) in the body: a marker the paged view breaks at
     /// ([MS-DOC] 2.6.4 sprmSCcolumns: "An end-of-column character (0xE) at a particular CP specifies a manual column break";
     /// LibreOffice ww8par.cxx:3522-3534 and 3581-3583 - a column break in a single-column section is a page break, which the
-    /// paginator decides). A 0x0C always ends its block (<see cref="DocBinaryBlockScanner"/>), so the marker is the block's last
-    /// child and what follows the break starts the next block, on the new page.
+    /// paginator decides). A 0x0C ends its block only as a section mark (<see cref="DocBinaryBlockScanner"/>); as a page break it
+    /// stays in its paragraph and the marker sits where it is - the text after it goes on, on the new page.
     /// </summary>
     private string? BreakMarkerAt(char c, int cp)
     {

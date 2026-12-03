@@ -122,10 +122,10 @@ public static class DocBinaryPagedViewDataTest
         Check("libreoffice/sw/qa/extras/ww8export/data/n652364.doc", s => s.Count == 2 && s[0] is { ColumnCount: 2, HasColumnSeparator: false }
                                                      && s[1] is { FirstBlockIndex: 3, Start: WordDocumentSectionStart.NextColumn, ColumnCount: 2, ColumnSpacingTwips: 720, HasColumnSeparator: true },
               "sprmSBkc 1 (new column), sprmSLBetween (a line between the columns)");
-        Check("libreoffice/sw/qa/extras/ww8export/data/tdf99120.doc", s => s.Count == 2 && s[1] is { FirstBlockIndex: 3, Start: WordDocumentSectionStart.OddPage },
+        Check("libreoffice/sw/qa/extras/ww8export/data/tdf99120.doc", s => s.Count == 2 && s[1] is { FirstBlockIndex: 2, Start: WordDocumentSectionStart.OddPage },
               "sprmSBkc 4 (odd page)");
         Check("apache-poi/53379.doc", s => s.Count == 8 && s[0] is { PageWidthTwips: 12240, PageHeightTwips: 15840, PageNumberStart: 1, HeaderDistanceTwips: 544, FooterDistanceTwips: 533 }
-                                          && s[1] is { FirstBlockIndex: 180, PageWidthTwips: 15840, PageHeightTwips: 12240, TextWidthTwips: 13320, PageNumberStart: -1 },
+                                          && s[1] is { FirstBlockIndex: 177, PageWidthTwips: 15840, PageHeightTwips: 12240, TextWidthTwips: 13320, PageNumberStart: -1 },
               "a landscape section stores its turned paper size; sprmSFPgnRestart + sprmSPgnStart97 1 on the first; header / footer distances");
         Check("libreoffice/sw/qa/extras/ww8export/data/tdf119232_startEvenPage.doc", s => s.Count == 1 && s[0] is { Start: WordDocumentSectionStart.NextPage, PageNumberStart: 2 },
               "a first section starting on an even page without a restart numbers from 2 (LibreOffice ww8par6.cxx:1127-1133); its start is a new page");
@@ -215,8 +215,9 @@ public static class DocBinaryPagedViewDataTest
             using IWordWindowedDocument document = Open(path);
             List<string> html = BlockHtml(document);
             int[] marked = html.Select((block, i) => (block, i)).Where(b => b.block.Contains("<span class=\"page-break\"></span>")).Select(b => b.i).ToArray();
-            TestReport.Check(marked.SequenceEqual([1, 4]) && html[1].EndsWith("<span class=\"page-break\"></span></p>", StringComparison.Ordinal),
-                             $"tdf99120.doc: page breaks (0x0C) marked at the end of blocks 1 and 4, the section mark ending block 2 not: [{string.Join(",", marked)}]");
+            // a page break is a character of its paragraph (block index format 18): the paragraph after it is no block of its own
+            TestReport.Check(marked.SequenceEqual([1, 3]) && html[1].Contains("<span class=\"page-break\"></span>Page 2</p>", StringComparison.Ordinal),
+                             $"tdf99120.doc: page breaks (0x0C) at the start of the paragraphs they open (blocks 1 and 3), the section mark ending block 2 none: [{string.Join(",", marked)}]");
         }
         else TestReport.Check(false, "tdf99120.doc not found");
 
