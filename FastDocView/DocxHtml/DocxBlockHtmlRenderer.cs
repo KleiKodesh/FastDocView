@@ -352,6 +352,18 @@ public sealed class DocxBlockHtmlRenderer
                 DocxStyleCascade.ResolveToggles(labelMark);
             }
             string labelCss = labelMark.ToCss(formatting.RunFormatting) + DocxStyleCascade.LevelCssFor(label.LevelCss, usesComplexScript);
+            // in a paragraph without a strut (PlanRunLines) the label is part of its first line like a run: its own line-height
+            if (!labelCss.Contains("line-height"))
+            {
+                if (_runLines.ExactLineCss is { } exactLine) labelCss = exactLine + labelCss;
+                else if (_runLines.Multiple > 0)
+                {
+                    // the face drawn: the last font-family of the label's css (the level's own font, else the mark's)
+                    int family = labelCss.LastIndexOf("font-family:'", StringComparison.Ordinal);
+                    string? face = family >= 0 && labelCss.IndexOf('\'', family + 13) is var close and > 0 ? labelCss.Substring(family + 13, close - family - 13) : labelMark.EffectiveFontName;
+                    labelCss = "line-height:" + (_runLines.Multiple * WordParagraphFormatting.SingleLineHeightEmOf(face)).ToString("0.###", CultureInfo.InvariantCulture) + ";" + labelCss;
+                }
+            }
             WordListLabelSuffix suffix = label.Suffix switch { DocxListLabelSuffix.Space => WordListLabelSuffix.Space, DocxListLabelSuffix.Nothing => WordListLabelSuffix.Nothing, _ => WordListLabelSuffix.Tab };
             WordListLabelHtml.Append(html, label.Text, labelCss.Length > 0 ? labelCss : null, suffix, formatting, _styles.Compatibility.DefaultTabStopTwips, label.Alignment, legacy: label.Legacy);
         }

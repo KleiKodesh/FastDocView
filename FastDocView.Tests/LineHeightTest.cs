@@ -69,6 +69,16 @@ internal static class LineHeightTest
             TestReport.Check(html.Substring(0, html.IndexOf('>')).Contains("line-height:0;") && html.Contains("<span class=\"list-marker\" style=\"line-height:1.15;font-weight:bold;font-size:10pt;font-family:'Tahoma';"),
                 ".doc: a list label in a paragraph of other sizes gets its own line (1.15 at 10 pt Tahoma), no strut");
         }
+        // .docx: a list label in a paragraph without a strut gets its own line-height (apache-poi/delins.docx)
+        string docxLabels = Path.Combine(data, "apache-poi", "delins.docx");
+        if (File.Exists(docxLabels))
+        {
+            using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(docxLabels, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+            while (!document.IsIndexComplete) document.ScanAhead(1000);
+            bool hasLabelLine = Enumerable.Range(0, Math.Min(200, document.BlockCount)).Select(i => document.RenderBlocks(i, 1)[0].Html)
+                                      .Any(html => html.Contains("<span class=\"list-marker\" style=\"line-height:") && html.Substring(0, html.IndexOf('>')).Contains("line-height:0;"));
+            TestReport.Check(hasLabelLine, ".docx: a list label in a paragraph without a strut carries its own line-height");
+        }
         string honYosefDocx = Path.Combine(data, "paged-real", "hon-yosef-libreoffice.docx");
         if (!File.Exists(honYosefDocx)) TestReport.Check(false, "test-data/paged-real/hon-yosef-libreoffice.docx present");
         else

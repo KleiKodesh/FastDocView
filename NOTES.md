@@ -5468,3 +5468,5 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   false = the larger of space after / before, true = their sum; LibreOffice writes false / true for Word's two settings
   (test-data/paged-spacing/*.odt, its saves of the .docx). Absent: the sum, as before (Writer's default depends on the user's
   options, DocumentSettingManager.cxx:131).
+- .docx list labels: in a paragraph without a strut the label's list-marker span gets its own line-height (the multiple x
+  its face's em, or the exact value), as the .doc path; RTF labels (written from stored HTML) not yet.
