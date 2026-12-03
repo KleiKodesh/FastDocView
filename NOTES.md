@@ -5509,3 +5509,6 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   place moves to the next page (as before). The "two lines" is an assumption matching the paragraph widow rule; one-line-paragraph
   notes in the fixtures cut anywhere, hon-yosef's 2-line note 13 did not take 1 line. pagedLayout.footnoteFixpoint;
   PagedMeasurer.noteFirstLinesHeight, MeasuredNoteReference.lineBottom (the next line's text top).
+- Fix (same day, PAGED_LAYOUT_VERSION 16): a page starting inside a cut block measured that block's references on the page
+  before too (lines above the page's top): hon-yosef.doc page 5 counted note 12 (shown on page 4) and note 13 (carried) again
+  and cut note 16; references whose line ends at or above the page's top are now left out. Page starts 1-7 match Word's PDF.

@@ -114,8 +114,10 @@ export class PagedMeasurer {
         if (rect.width === 0 && rect.height === 0) return
         const c = columnOf(rect)
         const list = footnotes.get(c) ?? []
-        list.push({ block: Number(block.dataset.block), ordinal, lineTop: this.lineTop(reference, rect) - boxTop,
-                    lineBottom: this.lineBottom(reference, rect) - boxTop })
+        const lineBottom = this.lineBottom(reference, rect) - boxTop
+        // a line above the page's top: the part of a cut block shown on the page before (its notes were placed or carried there)
+        if (c === 0 && lineBottom <= 1) return
+        list.push({ block: Number(block.dataset.block), ordinal, lineTop: this.lineTop(reference, rect) - boxTop, lineBottom })
         footnotes.set(c, list)
       })
     }
