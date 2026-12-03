@@ -1503,7 +1503,8 @@ export class PagedView {
    * - Otherwise a line is gained: the column before lends its last line (its own gaps, then its line pitch, grow until that
    *   line moves over), or the word spaces of one paragraph - in this column or one before - open until its text takes one
    *   line more (the least opening that does it, never one that leaves a line's words spread apart). What is still missing goes to the short column's gaps and line pitch.
-   * Nothing is kept if a line would leave the page or a paragraph's line would come to stand alone.
+   * - Before that line is gained, the paragraph that starts the next column, if kept whole, is freed to be cut (the short column fills).
+   * Nothing is kept if a line would leave the page or (a line gained) a paragraph's line would come to stand alone.
    */
   private levelColumns(body: HTMLElement, isRetry = false): void {
     if (!body.isConnected) {
@@ -1518,7 +1519,7 @@ export class PagedView {
     type Line = { column: number; top: number; bottom: number; width: number; node: Node }
     /** The lines on the page, and how many text boxes of the wrapper lie off it (the same after a change, or a line left the page). */
     type Lines = Line[] & { off: number }
-    type Property = 'height' | 'columnFill' | 'marginBottom' | 'lineHeight' | 'wordSpacing'
+    type Property = 'height' | 'columnFill' | 'marginBottom' | 'lineHeight' | 'wordSpacing' | 'breakInside' | 'orphans' | 'widows'
     const MAX_GAP_GROWTH = 0.75, MAX_PITCH_GROWTH = 0.06, WORD_SPACE_STEPS = 5, WORD_SPACE_STEP = 0.03
     const unitOf = (node: Node) => node.parentElement?.closest<HTMLElement>('.paged-paragraph') ?? node.parentElement?.closest<HTMLElement>('.paged-block') ?? null
     const unitsIn = (list: Line[]) => [...new Set(list.map(l => unitOf(l.node)).filter((u): u is HTMLElement => u !== null))]
@@ -1683,6 +1684,32 @@ export class PagedView {
         }
         return false
       }
+      /**
+       * A paragraph kept whole (break-inside: avoid) that starts column c + 1 may be cut with one line alone: column c fills up
+       * (level columns come before a line standing alone). Only a paragraph this page holds whole, and only when the columns
+       * end closer for it; the text on the page does not change, so the page's start and end stay where the layout put them.
+       */
+      const freed = new Set<HTMLElement>()
+      const freeBesideShort = (c: number): boolean => {
+        const next = lines.filter(l => l.column === c + 1)
+        if (next.length === 0) return false
+        const node = next.reduce((first, l) => (l.top < first.top ? l : first)).node
+        let kept: HTMLElement | null = null
+        for (let box = node.parentElement; box && box !== wrapper; box = box.parentElement) {
+          if (view.getComputedStyle(box).breakInside === 'avoid') { kept = box; break }
+        }
+        if (!kept || freed.has(kept)) return false
+        freed.add(kept)
+        // a paragraph the page starts inside has only its tail here: not decided from this page
+        if (kept.querySelector('.paged-cut-hidden') || parseFloat(kept.closest<HTMLElement>('.paged-block')?.style.marginTop ?? '') < 0) return false
+        const mark = changed.length
+        const spread = spreadOf(lines)
+        set(kept, 'breakInside', 'auto'); set(kept, 'orphans', '1'); set(kept, 'widows', '1')
+        const moved = readLines()
+        if (moved.off === lines.off && spreadOf(moved) < spread - pitch * scale * 0.5) { adopt(moved); return true }
+        takeBack(mark)
+        return false
+      }
       // in passes: a line gained in one column can leave another a line short - the next pass levels that one
       for (let pass = 0; pass < 3; pass++) {
         const passMark = pass === 0 ? 0 : changed.length
@@ -1693,7 +1720,7 @@ export class PagedView {
           // more than a few lines short: the column ends there (the text's end), left as it is
           if (!(gap > 1) || gap > pitch * 3.5) continue
           // a line or more short, and more than its own gaps and line pitch can take: a line is gained
-          if (gap > pitch * 0.8 && gap > capacity(c) && gainLine(c, gap)) gap = (lowest - bottoms[c]!) / scale - 0.5
+          if (gap > pitch * 0.8 && gap > capacity(c) && (freeBesideShort(c) || gainLine(c, gap))) gap = (lowest - bottoms[c]!) / scale - 0.5
           if (!(gap > 0.5)) continue
           gap -= growGaps(c, gap)
           if (gap > 0.5) growPitch(c, gap)
