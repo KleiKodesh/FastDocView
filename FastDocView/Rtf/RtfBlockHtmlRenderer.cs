@@ -221,6 +221,32 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
            && a.UnderlineColor == b.UnderlineColor && a.EmphasisMark == b.EmphasisMark && a.CharacterPatternColor == b.CharacterPatternColor
            && a.CharacterShading == b.CharacterShading && a.CharacterBorder.Equals(b.CharacterBorder);
 
+    /// <summary>
+    /// In a paragraph without a strut (WordParagraphLineBoxes: mixed runs, lineEm 0, or exact spacing on each run) the label is part
+    /// of its first line like a run: its list-marker span gets its own line-height - the exact value, or the multiple times the em
+    /// of the last face its HTML names (the document run's otherwise), as the .doc / .docx paths.
+    /// </summary>
+    private void GiveLabelItsLine(StringBuilder html, int labelStart, WordParagraphFormatting formatting, double lineEm)
+    {
+        bool isExact = _flow.LineBoxes.IsExactWithoutStrut;
+        if (!isExact && (lineEm != 0 || !formatting.HasAutoLineHeight)) return;
+        const string Open = "<span class=\"list-marker\"";
+        if (html.Length < labelStart + Open.Length || html.ToString(labelStart, Open.Length) != Open) return;
+        string label = html.ToString(labelStart, html.Length - labelStart);
+        if (label.Contains("<img") || label.Substring(0, Math.Max(0, label.IndexOf('>'))).Contains("line-height")) return;   // a picture, or a line-height of its own
+        string lineHeight;
+        if (isExact) lineHeight = "line-height:" + WordParagraphFormatting.TwipsToPt(formatting.LineSpacingTwipsOrAuto) + "pt;";
+        else
+        {
+            int family = label.LastIndexOf("font-family:'", StringComparison.Ordinal);
+            string? face = family >= 0 && label.IndexOf('\'', family + 13) is var close and > 0 ? label.Substring(family + 13, close - family - 13) : _documentRun.EffectiveFontName;
+            lineHeight = "line-height:" + (formatting.AutoLineMultiple * WordParagraphFormatting.SingleLineHeightEmOf(face)).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + ";";
+        }
+        int at = labelStart + Open.Length;
+        if (html.ToString(at, Math.Min(8, html.Length - at)) == " style=\"") html.Insert(at + 8, lineHeight);
+        else html.Insert(at, " style=\"" + lineHeight + "\"");
+    }
+
     private void FlushRun()
     {
         if (_runText.Length == 0) return;
@@ -455,16 +481,22 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         {
             int labelAt = _flow.LineBoxes.Shifted(listText.position);
             html.Append(_flow.Inline.ToString(0, labelAt));                     // net48 has no Append(StringBuilder, int, int)
+            int labelStart = html.Length;
             WordListLabelHtml.Append(html, listText.html, PictureBulletCss(state, isTopLevel), listText.hasTab ? WordListLabelSuffix.Tab : WordListLabelSuffix.Nothing, formatting,
                                      WordListLabelHtml.DefaultTabStopTwips, labelAlignment, isLabelHtml: true, legacy: listLevel?.Legacy);
+            GiveLabelItsLine(html, labelStart, formatting, lineEm);
             html.Append(_flow.Inline.ToString(labelAt, _flow.Inline.Length - labelAt));
             _flow.ListText = null;
         }
         else
         {
             if (isTopLevel && _isFirstParagraph && _indexListLabel is { Length: > 0 } label)
+            {
+                int labelStart = html.Length;
                 WordListLabelHtml.Append(html, label, CountedLabelCss(state, label, listLevel), listLevel?.Follow switch { 1 => WordListLabelSuffix.Space, 2 => WordListLabelSuffix.Nothing, _ => WordListLabelSuffix.Tab },
                                          formatting, WordListLabelHtml.DefaultTabStopTwips, labelAlignment, legacy: listLevel?.Legacy);
+                GiveLabelItsLine(html, labelStart, formatting, lineEm);
+            }
             html.Append(_flow.Inline);
         }
         html.Append("</").Append(tag).Append('>');

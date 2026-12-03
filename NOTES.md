@@ -5483,3 +5483,6 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   Ours: 20.7 pt (the run's single line) vs Word's 17.25 - not explained yet.
 - Test fixtures: test-data/paged-spacing/break-in-paragraph-v1.docx (Word: text after the break at 72 / with 16.8 pt before
   88.5 / bordered 73.5 - ours 72 / 88.8 / 73.8), break-at-paragraph-end-v1.docx and Word's .doc of it.
+- RTF list labels: in a paragraph without a strut the label's list-marker span gets its own line-height (the exact value, or
+  the multiple x the em of the last face its HTML names, the document run's otherwise) - RtfBlockHtmlRenderer.GiveLabelItsLine.
+  Not exact: a counted label whose level face differs from its text's takes the level's face.
