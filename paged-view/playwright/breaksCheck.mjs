@@ -67,11 +67,11 @@ try {
   pages.forEach((text, i) => console.log(`  page ${i + 1}: ${text}`))
   // PAGED_SCREENSHOT=<file.png>: a picture of the pages, for a look by hand
   if (process.env.PAGED_SCREENSHOT) await page.screenshot({ path: process.env.PAGED_SCREENSHOT, fullPage: false })
-  // PAGED_TOTAL=1: wait until the whole document is laid out and print the page count and timing
+  // PAGED_TOTAL=1: wait until the whole document is laid out and print the page count and timing (PAGED_TOTAL_SECONDS: the limit, 600)
   if (process.env.PAGED_TOTAL) {
     const began = Date.now()
     let state
-    while (Date.now() - began < 600000) { state = await page.evaluate(() => window.__pagedViewTest.state()); if (state?.isComplete) break; await page.evaluate(() => window.__pagedViewTest.scrollBy(4000)); await page.waitForTimeout(250) }
+    while (Date.now() - began < Number(process.env.PAGED_TOTAL_SECONDS ?? 600) * 1000) { state = await page.evaluate(() => window.__pagedViewTest.state()); if (state?.isComplete) break; await page.evaluate(() => window.__pagedViewTest.scrollBy(4000)); await page.waitForTimeout(250) }
     console.log('total', JSON.stringify({ pages: state?.estimatedTotalPages, isComplete: state?.isComplete, measuredPages: state?.measuredPages, pagesWithNotes: state?.pagesWithNotes, seconds: (Date.now() - began) / 1000 }))
   }
   // PAGED_PAGE_TEXTS=1 (with PAGED_TOTAL): every page's first words, one line each, "page n: words", by going to each page
