@@ -18,6 +18,9 @@ on:
       paragraphInfo:
         description: Also print Word's own facts for paragraphs N-M of each document (e.g. "1-20"), from Word's object model
         default: ''
+      footnoteInfo:
+        description: Also print Word's own facts for footnotes N-M of each document (page, first / last line top, spacing)
+        default: ''
       fontMetrics:
         description: Font files in C:\Windows\Fonts to print the line metrics of (hhea, OS/2 typo and win), e.g. "david.ttf calibri.ttf"
         default: ''
@@ -89,6 +92,7 @@ jobs:
           PAGE_STARTS: ${{ inputs.pageStarts }}
           SAVE_AS: ${{ inputs.saveAs }}
           PARAGRAPH_INFO: ${{ inputs.paragraphInfo }}
+          FOOTNOTE_INFO: ${{ inputs.footnoteInfo }}
         run: |
           $out = Join-Path $PWD 'word-pdf'; New-Item -ItemType Directory -Force $out | Out-Null
           $word = New-Object -ComObject Word.Application
@@ -115,6 +119,16 @@ jobs:
                     "  para {0} page {1} top {2} lastLineTop {3} | before {4} after {5} rule {6} spacing {7} | font {8} {9} | border bottom {10}/{11}/{12} top {13} dist {14} | keepNext {15} widow {16} | {17}" -f $n, $first.Information(3), $first.Information(6), $last.Information(6),
                       $f.SpaceBefore, $f.SpaceAfter, $f.LineSpacingRule, $f.LineSpacing, $r.Font.Name, $r.Font.Size,
                       $b.Item(-3).LineStyle, $b.Item(-3).LineWidth, $b.DistanceFromBottom, $b.Item(-1).LineStyle, $b.DistanceFromTop, $f.KeepWithNext, $f.WidowControl, $text
+                  }
+                }
+                if ($env:FOOTNOTE_INFO -match '^(\d+)-(\d+)$') {
+                  for ($n = [int]$Matches[1]; $n -le [Math]::Min([int]$Matches[2], $doc.Footnotes.Count); $n++) {
+                    $r = $doc.Footnotes.Item($n).Range
+                    $first = $doc.Range($r.Start, $r.Start); $last = $doc.Range([Math]::Max($r.Start, $r.End - 1), [Math]::Max($r.Start, $r.End - 1))
+                    $f = $r.Paragraphs.Item(1).Format
+                    $text = ($r.Text -replace '[\r\n\a\f\v\t]+', ' '); $text = $text.Substring(0, [Math]::Min(25, $text.Length))
+                    "  footnote {0} page {1} top {2} lastPage {3} lastLineTop {4} | paragraphs {5} after {6} rule {7} spacing {8} | {9}" -f $n, $first.Information(3), $first.Information(6),
+                      $last.Information(3), $last.Information(6), $r.Paragraphs.Count, $f.SpaceAfter, $f.LineSpacingRule, $f.LineSpacing, $text
                   }
                 }
                 $pages = [Math]::Min([int]$env:PAGE_STARTS, $doc.ComputeStatistics(2))
