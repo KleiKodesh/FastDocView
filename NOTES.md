@@ -5527,4 +5527,5 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   14.32 pt for 3 / 1 lines; word-page-compare evalExpression). Now the paragraph's tag keeps line-height Npt and every run,
   white space included, gets line-height 0 (WordParagraphLineBoxes.IsExactWithRunsZero, .docx RunLinePlan.ExactLineCss,
   RTF GiveLabelItsLine): a zero-height inline box sits inside the strut. The stylesheet's `> br { line-height: normal }` guard
-  for strut-less blocks no longer applies under a run span.
+  for strut-less blocks no longer applies under a run span. LibreOffice: sw/source/core/text/itrform2.cxx:2317
+  SwTextFormatter::CalcRealHeight, case SvxLineSpaceRule::Fix at :2366 (the line made the fixed height).
