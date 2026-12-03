@@ -228,14 +228,14 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     /// </summary>
     private void GiveLabelItsLine(StringBuilder html, int labelStart, WordParagraphFormatting formatting, double lineEm)
     {
-        bool isExact = _flow.LineBoxes.IsExactWithoutStrut;
+        bool isExact = _flow.LineBoxes.IsExactWithRunsZero;
         if (!isExact && (lineEm != 0 || !formatting.HasAutoLineHeight)) return;
         const string Open = "<span class=\"list-marker\"";
         if (html.Length < labelStart + Open.Length || html.ToString(labelStart, Open.Length) != Open) return;
         string label = html.ToString(labelStart, html.Length - labelStart);
         if (label.Contains("<img") || label.Substring(0, Math.Max(0, label.IndexOf('>'))).Contains("line-height")) return;   // a picture, or a line-height of its own
         string lineHeight;
-        if (isExact) lineHeight = "line-height:" + WordParagraphFormatting.TwipsToPt(formatting.LineSpacingTwipsOrAuto) + "pt;";
+        if (isExact) lineHeight = "line-height:0;";
         else
         {
             int family = label.LastIndexOf("font-family:'", StringComparison.Ordinal);
@@ -463,8 +463,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         // auto line spacing: a multiple of the largest single line of the text's faces (the paragraph's own when it has none)
         // (each run its own line when they differ: WordParagraphLineBoxes)
         double lineEm = _flow.LineBoxes.ApplyRuns(_flow.Inline, formatting, _documentRun);   // runs are written against the document run
-        if (_flow.LineBoxes.IsExactWithoutStrut) formatting.SetExactLineStrutZero(html, tagStart);
-        else formatting.SetAutoLineHeight(html, tagStart, lineEm);
+        if (!_flow.LineBoxes.IsExactWithRunsZero) formatting.SetAutoLineHeight(html, tagStart, lineEm);
         int tagLength = html.Length - tagStart;
         if (dropCap is { } initial)
         {

@@ -5512,3 +5512,19 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 - Fix (same day, PAGED_LAYOUT_VERSION 16): a page starting inside a cut block measured that block's references on the page
   before too (lines above the page's top): hon-yosef.doc page 5 counted note 12 (shown on page 4) and note 13 (carried) again
   and cut note 16; references whose line ends at or above the page's top are now left out. Page starts 1-7 match Word's PDF.
+
+## Correction: the page's last footnote's space after counts (2026-12-03; PAGED_LAYOUT_VERSION 17)
+
+- Undoes version 14. Word's PDF of hon-yosef.doc, measured with the separator line's position (word-page-compare on Windows):
+  page 2's notes area is 124.4 pt = separator 28.24 + 8 note lines of 10 pt + 4 x 4 pt space after (the last note's too); page
+  4's 198.28 = 28.24 + 15 lines + 4 x 4 pt. Note 12's last line box ends at 766 pt and its space after at exactly 770 pt (the
+  bottom margin): it fits, it does not pass the margin as 14 assumed. With 14 our page 2 took one body line more than Word.
+
+## Exact line spacing: the paragraph keeps the strut, every run line-height 0 (2026-12-03)
+
+- Word's exact lines are exactly their value. Exact spacing written on each run (paragraph strut 0) stood each run's font box
+  on one baseline: with Windows' David and Calibri each hon-yosef.doc note was 0.3 pt taller than Word's (10 pt lines: 34.31 /
+  14.32 pt for 3 / 1 lines; word-page-compare evalExpression). Now the paragraph's tag keeps line-height Npt and every run,
+  white space included, gets line-height 0 (WordParagraphLineBoxes.IsExactWithRunsZero, .docx RunLinePlan.ExactLineCss,
+  RTF GiveLabelItsLine): a zero-height inline box sits inside the strut. The stylesheet's `> br { line-height: normal }` guard
+  for strut-less blocks no longer applies under a run span.

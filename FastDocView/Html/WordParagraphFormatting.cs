@@ -71,19 +71,6 @@ public sealed class WordParagraphFormatting
     /// set to the multiple times <paramref name="singleLineEm"/> (<see cref="WordParagraphLineBoxes"/> chooses it). Unitless, so a
     /// run without a line-height of its own gets that many times its own size.
     /// </summary>
-    /// <summary>
-    /// Exact line spacing in a paragraph whose runs carry it each (<see cref="WordParagraphLineBoxes"/>): the open tag's
-    /// line-height becomes 0 (no strut), as for auto spacing.
-    /// </summary>
-    public void SetExactLineStrutZero(StringBuilder html, int tagStart)
-    {
-        int tagLength = html.ToString(tagStart, Math.Min(html.Length - tagStart, 4096)).IndexOf('>');
-        if (tagLength < 0) return;
-        string written = "line-height:" + TwipsToPt(LineSpacingTwipsOrAuto) + "pt;";
-        int at = html.ToString(tagStart, tagLength).IndexOf(written, StringComparison.Ordinal);
-        if (at >= 0) html.Remove(tagStart + at, written.Length).Insert(tagStart + at, "line-height:0;");
-    }
-
     public void SetAutoLineHeight(StringBuilder html, int tagStart, double singleLineEm)
     {
         if (Math.Abs(singleLineEm - SingleLineHeightEm) < 0.0005) return;

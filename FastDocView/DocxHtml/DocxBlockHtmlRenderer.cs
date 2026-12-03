@@ -385,9 +385,9 @@ public sealed class DocxBlockHtmlRenderer
         _justifiedBreak = outerJustifiedBreak;
         _isTrimmingTrailingSpaces = outerTrimming;
         _openInline.RemoveRange(outerInlineDepth, _openInline.Count - outerInlineDepth);
-        // auto line spacing: a multiple of the largest single line of the text's faces (the mark's when it has none)
-        if (_runLines.ExactLineCss is not null) formatting.SetExactLineStrutZero(html, tagStart);
-        else formatting.SetAutoLineHeight(html, tagStart, _runLines.Multiple > 0 ? _runLines.StrutEm : _paragraphLineEm > 0 ? _paragraphLineEm
+        // auto line spacing: a multiple of the largest single line of the text's faces (the mark's when it has none); exact spacing
+        // over runs of line-height 0 keeps the tag's exact value
+        if (_runLines.ExactLineCss is null) formatting.SetAutoLineHeight(html, tagStart, _runLines.Multiple > 0 ? _runLines.StrutEm : _paragraphLineEm > 0 ? _paragraphLineEm
                                                      : WordParagraphFormatting.SingleLineHeightEmOf((mark ?? formatting.RunFormatting).EffectiveFontName));
         _paragraphLineEm = outerLineEm;
         _runLines = outerRunLines;
@@ -762,7 +762,7 @@ public sealed class DocxBlockHtmlRenderer
         if (!hasText) return default;
         HashSet<XElement>? spaces = trailing.Count > 0 ? new HashSet<XElement>(trailing) : null;
         // exact spacing in a paragraph of other faces: each run carries the exact value and the paragraph no strut (WordParagraphLineBoxes)
-        if (isExact) return isUniform ? default : new RunLinePlan(0, 0, null, "line-height:" + WordParagraphFormatting.TwipsToPt(formatting.LineSpacingTwipsOrAuto) + "pt;");
+        if (isExact) return isUniform ? default : new RunLinePlan(0, 0, null, "line-height:0;");
         return isUniform ? new RunLinePlan(0, 0, spaces) : new RunLinePlan(formatting.AutoLineMultiple, 0, spaces);
     }
 

@@ -22,6 +22,7 @@ internal sealed class WordParagraphLineBoxes
     // At: a span's style content start (End -1) or a bare text range's start; Points: the run's own size, 0 = the paragraph's
     private readonly List<(int At, int End, double FaceEm, double Points, string? Face)> _runs = new();
     private readonly List<int> _trailingSpaceStyles = new();
+    private readonly List<int> _spaceStyles = new();                // every white-space span's style content start
     private readonly List<(int At, int Length)> _inserted = new();
     private readonly WordRunFormatting? _paragraphRun, _mark;
     private readonly Func<WordRunFormatting>? _markOf;
@@ -76,7 +77,7 @@ internal sealed class WordParagraphLineBoxes
     /// </summary>
     public void NoteSpace(int styleAt, bool hasOwnLineHeight)
     {
-        if (styleAt >= 0 && !hasOwnLineHeight) _trailingSpaceStyles.Add(styleAt);
+        if (styleAt >= 0 && !hasOwnLineHeight) { _trailingSpaceStyles.Add(styleAt); _spaceStyles.Add(styleAt); }
     }
 
     /// <summary>Forgets what was noted (a paragraph's runs moved elsewhere, e.g. into a drop-cap span).</summary>
@@ -84,6 +85,7 @@ internal sealed class WordParagraphLineBoxes
     {
         _runs.Clear();
         _trailingSpaceStyles.Clear();
+        _spaceStyles.Clear();
         _inserted.Clear();
     }
 
@@ -94,16 +96,16 @@ internal sealed class WordParagraphLineBoxes
     public void Apply(StringBuilder html, int tagStart, WordParagraphFormatting formatting)
     {
         double em = ApplyRuns(html, formatting);
-        if (IsExactWithoutStrut) formatting.SetExactLineStrutZero(html, tagStart);
-        else formatting.SetAutoLineHeight(html, tagStart, em);
+        if (!IsExactWithRunsZero) formatting.SetAutoLineHeight(html, tagStart, em);
     }
 
     /// <summary>
-    /// After <see cref="ApplyRuns"/>: exact line spacing written on each run, so the paragraph's tag takes no strut
-    /// (<see cref="WordParagraphFormatting.SetExactLineStrutZero"/>). Word's notes of hon-yosef.doc (exact 10 pt, 9 pt David text
-    /// in a 10 pt Calibri paragraph) are 10 pt apart; the two fonts' boxes on one baseline made our lines 11.5 pt.
+    /// After <see cref="ApplyRuns"/>: an exact-spaced paragraph whose runs have mixed faces or sizes; its tag keeps the exact
+    /// line-height (the strut) and every run got line-height 0, so each line is exactly that high. Word's notes of hon-yosef.doc
+    /// (exact 10 pt, 9 pt David text in a 10 pt Calibri paragraph) are 10 pt apart; the fonts' boxes on one baseline made our
+    /// lines 11.5 pt with the exact value on the tag and the runs, and 10.3 pt (Windows' fonts) with it on the runs alone.
     /// </summary>
-    public bool IsExactWithoutStrut { get; private set; }
+    public bool IsExactWithRunsZero { get; private set; }
 
     /// <summary>
     /// Writes the runs' own line-heights into <paramref name="runs"/> (where they were noted) when their lines differ from each
@@ -114,7 +116,7 @@ internal sealed class WordParagraphLineBoxes
     public double ApplyRuns(StringBuilder runs, WordParagraphFormatting formatting, WordRunFormatting? paragraphRun = null)
     {
         _inserted.Clear();
-        IsExactWithoutStrut = false;
+        IsExactWithRunsZero = false;
         WordRunFormatting baseRun = paragraphRun ?? _paragraphRun ?? formatting.RunFormatting;
         double baseFaceEm = WordParagraphFormatting.SingleLineHeightEmOf(baseRun.EffectiveFontName);
         if (_runs.Count == 0)
@@ -134,15 +136,16 @@ internal sealed class WordParagraphLineBoxes
                                           && string.Equals(run.Face, baseRun.EffectiveFontName, StringComparison.OrdinalIgnoreCase));
         if (!isUniform && !formatting.HasAutoLineHeight && formatting.IsLineSpacingExact && formatting.LineSpacingTwipsOrAuto > 0)
         {
-            string exact = "line-height:" + WordParagraphFormatting.TwipsToPt(formatting.LineSpacingTwipsOrAuto) + "pt;";
-            for (int i = _runs.Count - 1; i >= 0; i--)
+            // the paragraph keeps its exact line (the strut) and every run none, white space too: each line is exactly that high
+            var edits = _runs.Select(run => (run.At, run.End)).Concat(_spaceStyles.Select(at => (At: at, End: -1)))
+                             .OrderByDescending(edit => edit.At).ToList();
+            foreach ((int at, int end) in edits)
             {
-                (int at, int end, _, _, _) = _runs[i];
-                if (end == -2) Insert(runs, at, " style=\"" + exact + "\"");
-                else if (end < 0) Insert(runs, at, exact);
-                else { Insert(runs, end, "</span>"); Insert(runs, at, "<span style=\"" + exact + "\">"); }
+                if (end == -2) Insert(runs, at, " style=\"line-height:0;\"");
+                else if (end < 0) Insert(runs, at, "line-height:0;");
+                else { Insert(runs, end, "</span>"); Insert(runs, at, "<span style=\"line-height:0;\">"); }
             }
-            IsExactWithoutStrut = true;
+            IsExactWithRunsZero = true;
             return largestFaceEm;
         }
         if (isUniform || !formatting.HasAutoLineHeight) return largestFaceEm;

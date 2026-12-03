@@ -40,10 +40,13 @@ internal static class LineHeightTest
                              && mixed.Contains("<span style=\"line-height:1.131;font-size:10pt;font-family:'David';\">")
                              && mixed.Contains("<span style=\"line-height:1.404;\">&#183;</span>"),
                 ".doc: runs of other faces and sizes: each run its own line (10 pt David 1.131, the bare Calibri dot 1.404), no strut (line-height 0: a strut of another face sticks out)");
-            // exact spacing with runs of another face: Word's notes are exactly 10 pt apart - each run carries 10pt, the paragraph no strut
+            // exact spacing with runs of another face: Word's notes are exactly 10 pt apart - the paragraph keeps its 10pt strut and
+            // every run, white space too, line-height 0 (runs of 10pt each stood David and Calibri boxes on one baseline: 10.3 pt
+            // lines with Windows' fonts)
             string note = document.RenderNotes(0, 1)[0].Html;
-            TestReport.Check(note.Substring(0, note.IndexOf('>')).Contains("line-height:0;") && note.Contains("<span style=\"line-height:10pt;font-size:9pt;font-family:'David';\">"),
-                $".doc: exact line spacing in a note of another face: the runs 10pt, no strut (got {note.Substring(0, Math.Min(400, note.Length))})");
+            TestReport.Check(note.Substring(0, note.IndexOf('>')).Contains("line-height:10pt;") && note.Contains("<span style=\"line-height:0;font-size:9pt;font-family:'David';\">")
+                             && !note.Contains("<span style=\"font-size"),
+                $".doc: exact line spacing in a note of another face: the tag 10pt, every run 0 (got {note.Substring(0, Math.Min(500, note.Length))})");
             // an empty paragraph is its mark's line: block 1, right to left with a Calibri mark whose complex-script font is David - Word's
             // 14.7 pt (David's 1.131 at 13 pt)
             TestReport.Check(document.RenderBlocks(1, 1)[0].Html.Contains("line-height:1.131;"), ".doc: an empty right-to-left paragraph is its mark's complex-script line (David 1.131)");

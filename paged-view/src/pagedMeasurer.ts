@@ -236,27 +236,6 @@ export class PagedMeasurer {
     return height
   }
 
-  /**
-   * The space after a note's last paragraph (its height with the margin, as {@link noteHeight}, less without). Word lets the
-   * page's last note's space after pass the bottom margin: hon-yosef.doc's page 4 (Word's PDF) ends with note 12, whose last
-   * 10 pt line ends at 767 pt with 4 pt space after and the bottom margin at 770 pt.
-   */
-  noteTrailingSpace(html: string, width: number): number {
-    this.probe.style.width = `${width}px`
-    const note = this.probe.ownerDocument.createElement('div')
-    note.className = 'paged-note word-document'
-    note.innerHTML = html
-    this.probe.replaceChildren(note)
-    this.decorate(note)
-    // a top border in both measures keeps the first paragraph's space before inside: only the bottom margin differs
-    note.style.borderTop = '1px solid transparent'
-    const withMargin = note.getBoundingClientRect().height
-    note.style.display = 'block'
-    const without = note.getBoundingClientRect().height
-    this.probe.textContent = ''
-    return Math.max(0, withMargin - without)
-  }
-
   /** Where block `index`, cut by a page, continues in `column`: the first character (or leaf element) laid out there. */
   private splitStart(block: HTMLElement, index: number, column: number, pitch: number, boxLeft: number, boxTop: number,
                      sections: PagedSection[], geometry: PageGeometry): PageStart {
