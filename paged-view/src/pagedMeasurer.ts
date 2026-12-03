@@ -11,6 +11,8 @@ export interface MeasuredNoteReference {
   block: number
   ordinal: number
   lineTop: number
+  /** The bottom of the reference's line (its run's box). */
+  lineBottom: number
 }
 
 export interface MeasuredPass {
@@ -112,7 +114,8 @@ export class PagedMeasurer {
         if (rect.width === 0 && rect.height === 0) return
         const c = columnOf(rect)
         const list = footnotes.get(c) ?? []
-        list.push({ block: Number(block.dataset.block), ordinal, lineTop: this.lineTop(reference, rect) - boxTop })
+        list.push({ block: Number(block.dataset.block), ordinal, lineTop: this.lineTop(reference, rect) - boxTop,
+                    lineBottom: this.lineBottom(reference, rect) - boxTop })
         footnotes.set(c, list)
       })
     }
@@ -134,8 +137,88 @@ export class PagedMeasurer {
     // a superscript sits above the line's text: the line's top is at most the reference's top, use the parent run's box when lower
     const parent = element.parentElement
     if (!parent) return rect.top
-    for (const parentRect of parent.getClientRects()) if (parentRect.bottom >= rect.bottom - 1 && parentRect.top <= rect.bottom) return Math.min(rect.top, parentRect.top)
+    // (a box of the run in the same column: a run cut by a page has a box in each column)
+    for (const parentRect of parent.getClientRects())
+      if (parentRect.bottom >= rect.bottom - 1 && parentRect.top <= rect.bottom && parentRect.left <= rect.right && parentRect.right >= rect.left) return Math.min(rect.top, parentRect.top)
     return rect.top
+  }
+
+  /**
+   * The bottom of the line box holding an inline element: the next line's text top in its block (a character below the element),
+   * else the bottom of the block's fragment holding it, less its bottom padding and border. A run's own box is shorter than an
+   * exact or multiple line.
+   */
+  private lineBottom(element: HTMLElement, rect: DOMRect): number {
+    const block = element.closest('p, li, td, th, div') as HTMLElement | null
+    if (!block) return rect.bottom
+    // the reference's row: the run holding it (a superscript sits above the run's middle)
+    let rowTop = rect.top, rowBottom = rect.bottom
+    for (const parentRect of element.parentElement?.getClientRects() ?? [])
+      if (parentRect.bottom >= rect.bottom - 1 && parentRect.top <= rect.bottom && parentRect.left <= rect.right && parentRect.right >= rect.left) { rowTop = Math.min(rowTop, parentRect.top); rowBottom = Math.max(rowBottom, parentRect.bottom) }
+    const middle = (rowTop + rowBottom) / 2
+    // the block's fragment in the reference's column: a character outside it is in the next column
+    const fragment = [...block.getClientRects()].find(f => f.left <= rect.right && f.right >= rect.left && f.top <= rect.top + 1 && f.bottom >= rect.bottom - 1)
+    const document = element.ownerDocument
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+    walker.currentNode = element
+    const range = document.createRange()
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent ?? ''
+      for (let i = 0; i < text.length; i++) {
+        range.setStart(node, i); range.setEnd(node, i + 1)
+        const r = range.getBoundingClientRect()
+        if (r.height === 0) continue
+        if (r.top < rowTop - 1 || (fragment && (r.left > fragment.right || r.right < fragment.left))) return this.fragmentBottom(block, rect)
+        if (r.top <= middle) continue                                   // the reference's own row
+        // the next line's text top: a body ending there holds the reference's line box (its text no taller than its line) and
+        // not the next line's
+        return r.top
+      }
+    }
+    return this.fragmentBottom(block, rect)
+  }
+
+  /** The bottom of `block`'s fragment (column) holding `rect`, less its bottom padding and border. */
+  private fragmentBottom(block: HTMLElement, rect: DOMRect): number {
+    const style = getComputedStyle(block)
+    for (const fragment of block.getClientRects())
+      if (fragment.top <= rect.top + 1 && fragment.bottom >= rect.bottom - 1 && fragment.left <= rect.right && fragment.right >= rect.left)
+        return fragment.bottom - parseFloat(style.paddingBottom) - parseFloat(style.borderBottomWidth)
+    return rect.bottom
+  }
+
+  /**
+   * The height from a note's top to the bottom of its `lines`-th line (all of it when it has fewer): the least of a note a page
+   * takes. Word's PDF of test-data/paged-real/hon-yosef.doc page 4 leaves note 13 out whole with room for one of its 10 pt lines
+   * (19 pt) and puts another body line instead; test-data/paged-notes/*-v1.docx (one-line note paragraphs) cut a note anywhere.
+   */
+  noteFirstLinesHeight(html: string, width: number, lines: number): number {
+    this.probe.style.width = `${width}px`
+    const note = this.probe.ownerDocument.createElement('div')
+    note.className = 'paged-note word-document'
+    note.innerHTML = html
+    this.probe.replaceChildren(note)
+    this.decorate(note)
+    const top = note.getBoundingClientRect().top
+    let height = note.getBoundingClientRect().height
+    const rows: { top: number; bottom: number }[] = []
+    const range = this.probe.ownerDocument.createRange()
+    const walker = this.probe.ownerDocument.createTreeWalker(note, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent?.trim()) continue
+      range.selectNodeContents(node)
+      for (const rect of range.getClientRects()) {
+        if (rect.height === 0) continue
+        // one row: boxes overlapping by more than 2 px (a superscript note mark rides its line; lines' boxes barely touch)
+        const row = rows.find(r => Math.min(r.bottom, rect.bottom) - Math.max(r.top, rect.top) > 2)
+        if (!row) rows.push({ top: rect.top, bottom: rect.bottom })
+        else { row.top = Math.min(row.top, rect.top); row.bottom = Math.max(row.bottom, rect.bottom) }
+      }
+    }
+    rows.sort((a, b) => a.top - b.top)
+    if (rows.length > lines) height = rows[lines - 1]!.bottom - top
+    this.probe.textContent = ''
+    return height
   }
 
   /** The height of a note body laid out at `width` (margins included). */

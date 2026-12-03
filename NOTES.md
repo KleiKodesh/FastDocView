@@ -5494,3 +5494,18 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   ends past it. The notes area therefore counts every note's space after but the last one's
   (PagedMeasurer.noteTrailingSpace: the note's height with its last margin less without; pagedLayout needOf and the
   placement loop).
+
+## Paged view: a footnote that does not fit below its reference's line (2026-12-03; PAGED_LAYOUT_VERSION 15)
+
+- Word's PDFs of test-data/paged-notes/*-v1.docx (make-note-room-fixture.py; body exact 20 pt lines, notes exact 12 pt one-line
+  paragraphs, refs on body line 20): Word keeps the reference line on page 1 and cuts its note (two-refs-one-line: note 1 whole,
+  note 2 lines 1-15, 16-20 on page 2; one-ref: note lines 1-19, 20 on page 2); the body ends at that line (lines 21-32 on
+  page 2) though moving the line would have let all notes fit.
+- hon-yosef.doc page 4 (Word's PDF): refs 12 and 13 on one heading line; note 12 whole on page 4, none of note 13 (room for one
+  of its 10 pt lines), and one more body line below the reference line.
+- Rule taken from both (inferred, two cases): the last reference line stays when its first note gets a place; its notes fill the
+  notes area in order; a note whose first two lines fit is cut (the body ends at the line); one whose first two lines do not is
+  moved whole with every note after it, and the body takes the room the placed notes leave. Only a line whose first note gets no
+  place moves to the next page (as before). The "two lines" is an assumption matching the paragraph widow rule; one-line-paragraph
+  notes in the fixtures cut anywhere, hon-yosef's 2-line note 13 did not take 1 line. pagedLayout.footnoteFixpoint;
+  PagedMeasurer.noteFirstLinesHeight, MeasuredNoteReference.lineBottom (the next line's text top).

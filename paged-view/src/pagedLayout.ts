@@ -80,6 +80,7 @@ export class PagedLayout {
   private prefixAnchors: unknown = null
   private readonly noteHeights = new Map<string, number>()
   private readonly noteTrailingSpaces = new Map<string, number>()
+  private readonly noteFirstLines = new Map<string, number>()
   /** Total time spent measuring (ms) and passes run, for the speed numbers. */
   measureMilliseconds = 0
   passes = 0
@@ -517,30 +518,79 @@ export class PagedLayout {
       return this.separatorHeight(geometry.bodyWidth) + carriedNeed + references.reduce((sum, r) => sum + noteHeight(r.block, r.ordinal), 0)
         - trailingSpace(lastNote.block, lastNote.ordinal)
     }
+    // the least of a note this page takes: its first two lines (PagedMeasurer.noteFirstLinesHeight)
+    const firstLines = (block: number, ordinal: number) => {
+      const key = `${block}:${ordinal}:${geometry.bodyWidth}`
+      let height = this.noteFirstLines.get(key)
+      if (height === undefined) {
+        const notes = blocks.find(b => b.index === block)?.notes?.filter(note => note.kind === 'footnote') ?? []
+        height = notes[ordinal] ? this.measurer.noteFirstLinesHeight(notes[ordinal].html, geometry.bodyWidth, 2) : 0
+        if (this.noteFirstLines.size > 20000) this.noteFirstLines.clear()
+        this.noteFirstLines.set(key, height)
+      }
+      return height
+    }
     let height = Math.max(minimum, full - (carried.length ? this.separatorHeight(geometry.bodyWidth) + carriedNeed : 0))
     let best: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] } | null = null
     let last: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] } | null = null
-    const tried = new Set<number>()
+    // a page whose last reference line's notes do not all fit (Word's PDFs: test-data/paged-notes/*-v1.docx keep the line and cut
+    // its note, the body ending at that line; hon-yosef.doc page 4 keeps the line, moves the note whose first two lines do not
+    // fit whole to the next page and fills the body on)
+    let cut: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] } | null = null
+    let cutHeight = -1, cutReference = ''
+    const tried = new Map<number, { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] }>()
+    const lastReferenceOf = (references: MeasuredNoteReference[]) => references.length ? `${references[references.length - 1]!.block}:${references[references.length - 1]!.ordinal}` : ''
     for (let attempt = 0; attempt < MAX_FOOTNOTE_PASSES; attempt++) {
-      tried.add(Math.round(height))
       const pass = this.measurer.measure(geometry, sections, start, items, isEnd, height, blocks.find(block => block.index === start.block - 1)?.html)
       this.measureMilliseconds += pass.milliseconds
       this.passes++
       const references = pass.footnotes.get(0) ?? []
       const need = needOf(references)
       last = { height, pass, references }
+      tried.set(Math.round(height), last)
       if (need <= full - height + 0.5 && (!best || height > best.height)) best = last
+      // the planned height keeps the planned line last (a body never grows past a measured pass here: checked all the same)
+      if (Math.abs(height - cutHeight) < 0.5 && lastReferenceOf(references) === cutReference) { cut = last; break }
       let target: number
-      if (need > full - minimum) {
-        // the notes cannot fit: the last reference's line goes to the next page (not the page's first line)
-        const lastLine = references.length > 0 ? references[references.length - 1]!.lineTop : 0
-        if (lastLine <= 1) break                                      // nothing to move: the notes are cut and continue
-        target = Math.max(minimum, Math.min(height, lastLine))
+      const lastLine = references.length > 0 ? references[references.length - 1]!.lineTop : 0
+      const onLine = references.filter(r => Math.abs(r.lineTop - lastLine) < 1)
+      const lineBottom = Math.max(...onLine.map(r => r.lineBottom), lastLine)
+      // the last reference line would not stay with all its notes
+      if (need > full - minimum || (references.length > 0 && full - need < lineBottom - 0.5)) {
+        const before = references.filter(r => !onLine.includes(r))
+        const beforeNeed = this.separatorHeight(geometry.bodyWidth) + carriedNeed + before.reduce((sum, r) => sum + noteHeight(r.block, r.ordinal), 0)
+        // the line stays when its first note gets a place: whole, or its first two lines; then the line's notes fill the notes
+        // area in order, a note cut where at least its first two lines fit (the body ends at the line), else moved whole with
+        // every note after it (the body takes the room the placed notes leave)
+        let room = full - lineBottom - beforeNeed
+        let placed = 0, isCut = false
+        for (const r of onLine) {
+          const whole = noteHeight(r.block, r.ordinal)
+          if (whole - trailingSpace(r.block, r.ordinal) <= room + 0.5) { room -= whole; placed++; continue }
+          isCut = firstLines(r.block, r.ordinal) <= room + 0.5
+          break
+        }
+        if (lastLine > 1 && lineBottom <= height + 0.5 && (placed > 0 || isCut)) {
+          cutHeight = isCut ? lineBottom : Math.min(height, lineBottom + Math.max(0, room))
+          cutReference = lastReferenceOf(references)
+          if (Math.abs(cutHeight - height) < 0.5) { cut = last; break }
+          target = cutHeight
+        } else if (need > full - minimum) {
+          // the notes cannot fit: the last reference's line goes to the next page (not the page's first line)
+          if (lastLine <= 1) break                                      // nothing to move: the notes are cut and continue
+          target = Math.max(minimum, Math.min(height, lastLine))
+        } else target = Math.max(minimum, full - need)
       } else target = Math.max(minimum, full - need)
-      if (Math.abs(target - height) < 0.5 || tried.has(Math.round(target))) break
+      if (Math.abs(target - height) < 0.5) break
+      const earlier = tried.get(Math.round(target))
+      if (earlier) {
+        // measured before: it serves as the planned cut when it keeps the planned line last
+        if (Math.abs(target - cutHeight) < 0.5 && lastReferenceOf(earlier.references) === cutReference) cut = earlier
+        break
+      }
       height = target
     }
-    const chosen = best ?? last!
+    const chosen = cut && (!best || cut.height > best.height) ? cut : best ?? last!
     // the notes shown here, in order; what does not fit the notes area continues on the next page
     let room = full - chosen.height - this.separatorHeight(geometry.bodyWidth)
     const notes: PagedPageNote[] = []
@@ -554,7 +604,7 @@ export class PagedLayout {
       const fits = note.height - (position === all.length - 1 ? trailingSpace(note.block, note.ordinal) : 0)
       if (fits <= room + 0.5) { notes.push({ block: note.block, ordinal: note.ordinal, from: note.from }); room -= note.height; continue }
       // cut: the part that fits stays (at least a line's worth, else all of it moves on)
-      const shown = room >= 12 ? room : 0
+      const shown = room >= (note.from === 0 ? Math.max(12, firstLines(note.block, note.ordinal)) : 12) ? room : 0
       if (shown > 0) notes.push({ block: note.block, ordinal: note.ordinal, from: note.from, to: note.from + shown })
       carry.push({ block: note.block, ordinal: note.ordinal, shown: note.from + shown })
       room = 0

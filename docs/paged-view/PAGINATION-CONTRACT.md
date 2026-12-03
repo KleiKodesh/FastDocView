@@ -59,6 +59,10 @@ Break edge cases (paged-view, PAGED_LAYOUT_VERSION 2; checked with `paged-view/p
 - A break as the last content leaves the final empty paragraph on its own page (Word's paragraph mark after the break).
 - Odd / even section starts add a blank page by parity; next-page sections change paper size and orientation per page.
 
+Footnote room (PAGED_LAYOUT_VERSION 15; NOTES.md 2026-12-03): `breaksCheck.mjs test-data/paged-notes/<name>-v1.docx
+"Body line 1 Body line 2 Body line 3 Bod|Body line 21 Body line 22 Body line 23 B"` passes for two-refs-one-line, one-ref and
+two-refs-two-lines (Word keeps the reference line and cuts its note).
+
 The flow view's stylesheet already draws `.page-break` as a dashed rule. `.column-break` draws
 nothing in the flow view.
 
