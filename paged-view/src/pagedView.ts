@@ -86,7 +86,7 @@ const VIEW_CSS = `
 .paged-view { position: relative; direction: ltr; }
 .paged-view-layer { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
 .paged-page { scroll-snap-align: start; position: absolute; background: var(--paged-page-background, #fff); color: var(--paged-page-color, #000);
-  box-shadow: 0 1px 3px rgba(0,0,0,.25); overflow: hidden; }
+  box-shadow: 0 1px 3px rgba(0,0,0,.25); overflow: clip; }
 .paged-page-body { position: absolute; overflow-x: visible; overflow-y: clip; column-fill: auto; direction: ltr; }
 .paged-page-notes { position: absolute; overflow: clip; }
 .paged-notes-separator { height: ${FOOTNOTE_SEPARATOR_HEIGHT}px; position: relative; }
