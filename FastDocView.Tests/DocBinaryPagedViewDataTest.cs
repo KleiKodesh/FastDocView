@@ -72,7 +72,7 @@ public static class DocBinaryPagedViewDataTest
         if (!File.Exists(path)) { TestReport.Check(false, "test-data/paged-real/hon-yosef.doc present"); return; }
         using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
         string? html = (document as IWordDocumentWithNoteSeparator)?.RenderFootnoteSeparator();
-        TestReport.Check(html is not null && html.Contains("margin-bottom:10pt;") && html.Contains("line-height:1.404;") && html.Contains("font-size:13pt;"),
+        TestReport.Check(html is not null && html.Contains("margin-bottom:10pt;") && html.Contains("line-height:1.4038;") && html.Contains("font-size:13pt;"),
             $".doc: the footnote separator story (header story 0) with its own paragraph formatting (got {html})");
         string plain = Fixture(Path.Combine("paged-sides", "plain-margins-v1.doc"));
         using IWordWindowedDocument none = WordWindowedDocumentOpener.Open(plain, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });

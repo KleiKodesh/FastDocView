@@ -240,7 +240,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         {
             int family = label.LastIndexOf("font-family:'", StringComparison.Ordinal);
             string? face = family >= 0 && label.IndexOf('\'', family + 13) is var close and > 0 ? label.Substring(family + 13, close - family - 13) : _documentRun.EffectiveFontName;
-            lineHeight = "line-height:" + (formatting.AutoLineMultiple * WordParagraphFormatting.SingleLineHeightEmOf(face)).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + ";";
+            lineHeight = "line-height:" + (formatting.AutoLineMultiple * WordParagraphFormatting.SingleLineHeightEmOf(face)).ToString(WordParagraphFormatting.LineHeightEmFormat, System.Globalization.CultureInfo.InvariantCulture) + ";";
         }
         int at = labelStart + Open.Length;
         if (html.ToString(at, Math.Min(8, html.Length - at)) == " style=\"") html.Insert(at + 8, lineHeight);

@@ -153,7 +153,7 @@ internal sealed class WordParagraphLineBoxes
         for (int i = _runs.Count - 1; i >= 0; i--)
         {
             (int at, int end, double faceEm, _, _) = _runs[i];
-            string lineHeight = "line-height:" + (multiple * faceEm).ToString("0.###", CultureInfo.InvariantCulture) + ";";
+            string lineHeight = "line-height:" + (multiple * faceEm).ToString(WordParagraphFormatting.LineHeightEmFormat, CultureInfo.InvariantCulture) + ";";
             if (end == -2) Insert(runs, at, " style=\"" + lineHeight + "\"");
             else if (end < 0) Insert(runs, at, lineHeight);
             else { Insert(runs, end, "</span>"); Insert(runs, at, "<span style=\"" + lineHeight + "\">"); }

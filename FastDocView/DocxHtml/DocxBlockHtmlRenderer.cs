@@ -361,7 +361,7 @@ public sealed class DocxBlockHtmlRenderer
                     // the face drawn: the last font-family of the label's css (the level's own font, else the mark's)
                     int family = labelCss.LastIndexOf("font-family:'", StringComparison.Ordinal);
                     string? face = family >= 0 && labelCss.IndexOf('\'', family + 13) is var close and > 0 ? labelCss.Substring(family + 13, close - family - 13) : labelMark.EffectiveFontName;
-                    labelCss = "line-height:" + (_runLines.Multiple * WordParagraphFormatting.SingleLineHeightEmOf(face)).ToString("0.###", CultureInfo.InvariantCulture) + ";" + labelCss;
+                    labelCss = "line-height:" + (_runLines.Multiple * WordParagraphFormatting.SingleLineHeightEmOf(face)).ToString(WordParagraphFormatting.LineHeightEmFormat, CultureInfo.InvariantCulture) + ";" + labelCss;
                 }
             }
             WordListLabelSuffix suffix = label.Suffix switch { DocxListLabelSuffix.Space => WordListLabelSuffix.Space, DocxListLabelSuffix.Nothing => WordListLabelSuffix.Nothing, _ => WordListLabelSuffix.Tab };
@@ -484,7 +484,7 @@ public sealed class DocxBlockHtmlRenderer
             if (_runLines.ExactLineCss is { } exact) css = exact + css;
             else if (_runLines.TrailingSpaces?.Contains(run) == true) css = "line-height:0;" + css;
             else if (_runLines.Multiple > 0 && (run.Elements().Any(e => e.Name.LocalName is not ("t" or "rPr" or "lastRenderedPageBreak" or "proofErr")) || !string.IsNullOrWhiteSpace(string.Concat(run.Elements(W + "t").Select(t => t.Value)))))   // white space sets no line (a field's output, a tab, a symbol: the run's)
-                css = "line-height:" + (_runLines.Multiple * WordParagraphFormatting.SingleLineHeightEmOf(formatting.EffectiveFontName)).ToString("0.###", CultureInfo.InvariantCulture) + ";" + css;
+                css = "line-height:" + (_runLines.Multiple * WordParagraphFormatting.SingleLineHeightEmOf(formatting.EffectiveFontName)).ToString(WordParagraphFormatting.LineHeightEmFormat, CultureInfo.InvariantCulture) + ";" + css;
         }
         bool hasSpan = css.Length > 0;
         string openTag = "<span style=\"" + css + "\">";

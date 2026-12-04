@@ -5,7 +5,7 @@ namespace FastDocView.Tests;
 /// Auto line spacing is a multiple of the single line of the text's faces (hhea ascender - descender + line gap), not a fixed
 /// 1.15 em: Word's PDF of test-data/line-height/line-height-fonts-v1.docx (word-pdf.yml, 2026-12-02) spaces single lines at
 /// Times New Roman / Arial 1.150 em, Calibri 1.221, David 0.984, and David text in a Calibri-mark paragraph at 0.984 (the
-/// text's face, not the mark's). hon-yosef.doc's body (13 pt David, line 276 auto) is 1.15 x 0.9839 = 1.131: Word's 14.7 pt.
+/// text's face, not the mark's). hon-yosef.doc's body (13 pt David, line 276 auto) is 1.15 x 0.9839 = 1.1315 (4 decimals, WordParagraphFormatting.LineHeightEmFormat): Word's 14.71 pt.
 /// </summary>
 internal static class LineHeightTest
 {
@@ -24,7 +24,7 @@ internal static class LineHeightTest
             string got = string.Join(" ", new[] { 0, 2, 4, 6, 8 }.Select(i => document.RenderBlocks(i, 1)[0].Html).Select(html =>
                 System.Text.RegularExpressions.Regex.Match(html, "<span style=\"line-height:([0-9.]+)") is { Success: true } run ? run.Groups[1].Value
                 : System.Text.RegularExpressions.Regex.Match(html, "line-height:([0-9.]+)").Groups[1].Value));
-            TestReport.Check(got == "1.15 1.15 1.221 0.984 0.984", $"{extension}: single lines of Times New Roman, Arial, Calibri, David, David text in a Calibri paragraph as Word spaces them (got [{got}])");
+            TestReport.Check(got == (extension == ".odt" ? "1.15 1.15 1.2207 0.9839 0.9839" : "1.1499 1.1499 1.2207 0.9839 0.9839"), $"{extension}: single lines of Times New Roman, Arial, Calibri, David, David text in a Calibri paragraph as Word spaces them (got [{got}])");
         }
         string honYosef = Path.Combine(data, "paged-real", "hon-yosef.doc");
         if (!File.Exists(honYosef)) TestReport.Check(false, "test-data/paged-real/hon-yosef.doc present");
@@ -32,14 +32,14 @@ internal static class LineHeightTest
         {
             using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(honYosef, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
             string html = document.RenderBlocks(4, 1)[0].Html;
-            TestReport.Check(html.Contains("line-height:1.131;"), ".doc: David text at 1.15 lines in a Calibri paragraph: 1.131 (Word's 14.7 pt at 13 pt)");
+            TestReport.Check(html.Contains("line-height:1.1315;"), ".doc: David text at 1.15 lines in a Calibri paragraph: 1.1315 (Word's 14.71 pt at 13 pt)");
             // Word's PDF, page 13: block 97 (10 pt David runs and one bare 13 pt Calibri dot in a 13 pt Calibri paragraph) has 11.3 pt
             // lines and only the dot's line taller; block 96 ends in a 16 pt space and its last line stays 14.8 pt
             string mixed = document.RenderBlocks(97, 1)[0].Html, trailing = document.RenderBlocks(96, 1)[0].Html;
             TestReport.Check(mixed.StartsWith("<p ") && mixed.Substring(0, mixed.IndexOf('>')).Contains("line-height:0;")
-                             && mixed.Contains("<span style=\"line-height:1.131;font-size:10pt;font-family:'David';\">")
-                             && mixed.Contains("<span style=\"line-height:1.404;\">&#183;</span>"),
-                ".doc: runs of other faces and sizes: each run its own line (10 pt David 1.131, the bare Calibri dot 1.404), no strut (line-height 0: a strut of another face sticks out)");
+                             && mixed.Contains("<span style=\"line-height:1.1315;font-size:10pt;font-family:'David';\">")
+                             && mixed.Contains("<span style=\"line-height:1.4038;\">&#183;</span>"),
+                ".doc: runs of other faces and sizes: each run its own line (10 pt David 1.1315, the bare Calibri dot 1.4038), no strut (line-height 0: a strut of another face sticks out)");
             // exact spacing with runs of another face: Word's notes are exactly 10 pt apart - the paragraph keeps its 10pt strut and
             // every run, white space too, line-height 0 (runs of 10pt each stood David and Calibri boxes on one baseline: 10.3 pt
             // lines with Windows' fonts)
@@ -48,8 +48,8 @@ internal static class LineHeightTest
                              && !note.Contains("<span style=\"font-size"),
                 $".doc: exact line spacing in a note of another face: the tag 10pt, every run 0 (got {note.Substring(0, Math.Min(500, note.Length))})");
             // an empty paragraph is its mark's line: block 1, right to left with a Calibri mark whose complex-script font is David - Word's
-            // 14.7 pt (David's 1.131 at 13 pt)
-            TestReport.Check(document.RenderBlocks(1, 1)[0].Html.Contains("line-height:1.131;"), ".doc: an empty right-to-left paragraph is its mark's complex-script line (David 1.131)");
+            // 14.71 pt (David's 1.1315 at 13 pt)
+            TestReport.Check(document.RenderBlocks(1, 1)[0].Html.Contains("line-height:1.1315;"), ".doc: an empty right-to-left paragraph is its mark's complex-script line (David 1.1315)");
             TestReport.Check(trailing.Contains("<span style=\"line-height:0;font-size:16pt;font-family:'David';\"> </span></p>"),
                 ".doc: a paragraph's trailing 16 pt space adds no line (line-height 0)");
         }
@@ -90,7 +90,7 @@ internal static class LineHeightTest
             using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(honYosefDocx, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
             string mixed = document.RenderBlocks(97, 1)[0].Html;
             TestReport.Check(mixed.Substring(0, mixed.IndexOf('>')).Contains("line-height:0;")
-                             && mixed.Contains("<span style=\"line-height:1.131;font-size:10pt;font-family:'David';\">")
+                             && mixed.Contains("<span style=\"line-height:1.1315;font-size:10pt;font-family:'David';\">")
                              && mixed.Contains("<span style=\"font-size:10pt;\"> </span>"),
                 ".docx: runs of other faces and sizes: each run its own line, no strut, white-space runs none");
             // pBdr bottom w:space="4": the line 4 pt below the text, nothing above (Word's heading, word-pdf.yml paragraphInfo)

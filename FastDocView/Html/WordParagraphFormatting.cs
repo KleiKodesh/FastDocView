@@ -40,6 +40,12 @@ public sealed class WordParagraphFormatting
     /// line=240 is 13.8 pt apart, with 276 (1.15) 15.9 pt.
     /// </summary>
     public const double SingleLineHeightEm = 1.15;
+    /// <summary>
+    /// A line height in em, written to 4 decimals: 3 decimals moved hon-yosef.doc's 13 pt David lines (1.15 x 2015/2048 em =
+    /// 14.709 pt, written 1.131 = 14.703 pt, Chromium's 1/64 px floor 14.695 pt) 0.016 pt a line from Word's 14.712 pt average
+    /// (Word's PDF, 414 lines on pages 2-60), about 0.6 pt a page.
+    /// </summary>
+    public const string LineHeightEmFormat = "0.####";
 
     /// <summary>
     /// One single-spaced line of a face in em: its hhea ascender - descender + line gap (<see cref="WordFontMetrics.LineHeightEm"/>),
@@ -80,18 +86,18 @@ public sealed class WordParagraphFormatting
         {
             // no line spacing given anywhere: Word's single line (w:spacing line 240 auto); the stylesheet's 1.15 em otherwise
             string tag = html.ToString(tagStart, tagLength);
-            string single = "line-height:" + singleLineEm.ToString("0.###", CultureInfo.InvariantCulture) + ";";
+            string single = "line-height:" + singleLineEm.ToString(LineHeightEmFormat, CultureInfo.InvariantCulture) + ";";
             int style = tag.IndexOf("style=\"", StringComparison.Ordinal);
             if (style >= 0) html.Insert(tagStart + style + 7, single);
             else html.Insert(tagStart + tagLength, " style=\"" + single + "\"");
             return;
         }
         if (!IsLineSpacingAuto) return;
-        string written = "line-height:" + (LineSpacingTwipsOrAuto / 240.0 * SingleLineHeightEm).ToString("0.###", CultureInfo.InvariantCulture) + ";";
+        string written = "line-height:" + (LineSpacingTwipsOrAuto / 240.0 * SingleLineHeightEm).ToString(LineHeightEmFormat, CultureInfo.InvariantCulture) + ";";
         int at = html.ToString(tagStart, tagLength).IndexOf(written, StringComparison.Ordinal);
         if (at < 0) return;
         html.Remove(tagStart + at, written.Length)
-            .Insert(tagStart + at, "line-height:" + (LineSpacingTwipsOrAuto / 240.0 * singleLineEm).ToString("0.###", CultureInfo.InvariantCulture) + ";");
+            .Insert(tagStart + at, "line-height:" + (LineSpacingTwipsOrAuto / 240.0 * singleLineEm).ToString(LineHeightEmFormat, CultureInfo.InvariantCulture) + ";");
     }
     /// <summary>Word 6/95 .doc only: sprmPNLvlAnm (1-9 outline, 10 numbering, 11 bullets, 12 pause; 0 none) and the sprmPAnld ANLD bytes - see DocBinaryWord6Numbering.</summary>
     public int Word6NumberingLevel;
@@ -220,7 +226,7 @@ public sealed class WordParagraphFormatting
         }
         if (LineSpacingTwipsOrAuto > 0)
         {
-            if (IsLineSpacingAuto) css.Append("line-height:").Append((LineSpacingTwipsOrAuto / 240.0 * SingleLineHeightEm).ToString("0.###", CultureInfo.InvariantCulture)).Append(';');
+            if (IsLineSpacingAuto) css.Append("line-height:").Append((LineSpacingTwipsOrAuto / 240.0 * SingleLineHeightEm).ToString(LineHeightEmFormat, CultureInfo.InvariantCulture)).Append(';');
             else if (IsLineSpacingExact) css.Append("line-height:").Append(TwipsToPt(LineSpacingTwipsOrAuto)).Append("pt;");
             // at least: the single line height unless the stated minimum is larger
             else css.Append("line-height:max(").Append(SingleLineHeightEm.ToString("0.##", CultureInfo.InvariantCulture)).Append("em,").Append(TwipsToPt(LineSpacingTwipsOrAuto)).Append("pt);");

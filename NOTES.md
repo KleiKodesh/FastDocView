@@ -5529,3 +5529,17 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   RTF GiveLabelItsLine): a zero-height inline box sits inside the strut. The stylesheet's `> br { line-height: normal }` guard
   for strut-less blocks no longer applies under a run span. LibreOffice: sw/source/core/text/itrform2.cxx:2317
   SwTextFormatter::CalcRealHeight, case SvxLineSpaceRule::Fix at :2366 (the line made the fixed height).
+
+## Auto line heights to 4 decimals; the "gap after the line" fit tried and not taken (2026-12-04)
+
+- Word's PDF of hon-yosef.doc: 414 lines of 13 pt David at 1.15 lines (pages 2-60, runs of 8+ lines) average
+  14.7116 pt apart; single steps are 14.64 or 14.76 pt (122 / 123 units of 1/600 inch: Word places lines on that grid).
+- Ours: 1.15 x 2015/2048 em (David's 0.9839 single line) = 1.13147 em, written "1.131" = 14.703 pt, and Chromium floors
+  line boxes to 1/64 px: 19.59375 px = 14.695 pt, 0.016 pt a line short, about 0.6 pt over a page. Every auto line
+  height in em is now written with WordParagraphFormatting.LineHeightEmFormat ("0.####": 1.1315 = 14.7095 pt, 19.609 px
+  after the floor = 14.707 pt). hon-yosef.doc's page starts on Windows are unchanged (168 pages, word-page-compare).
+- Tried (not committed): LibreOffice puts a multiple-spaced line's gap after the line (sw/source/core/text/itrform2.cxx
+  ~2490, "Like Microsoft Word, apply the line spacing gap after the line"), so a page's last line needs only its text
+  height; on footnote pages the next page's first line was brought up when its text fit above the notes. Windows run:
+  page 2 then took one line more than Word's (Word leaves "אמיד.]" for page 3: its text would end about 1.3 pt below the
+  notes' top, that top taken 2.54 pt above the separator's Calibri glyph as measured on page 5), shifting pages 3 onward; with 4-decimal lines the same. Page 5 stays one line short of Word's.
