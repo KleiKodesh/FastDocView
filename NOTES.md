@@ -5538,8 +5538,23 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   line boxes to 1/64 px: 19.59375 px = 14.695 pt, 0.016 pt a line short, about 0.6 pt over a page. Every auto line
   height in em is now written with WordParagraphFormatting.LineHeightEmFormat ("0.####": 1.1315 = 14.7095 pt, 19.609 px
   after the floor = 14.707 pt). hon-yosef.doc's page starts on Windows are unchanged (168 pages, word-page-compare).
-- Tried (not committed): LibreOffice puts a multiple-spaced line's gap after the line (sw/source/core/text/itrform2.cxx
-  ~2490, "Like Microsoft Word, apply the line spacing gap after the line"), so a page's last line needs only its text
-  height; on footnote pages the next page's first line was brought up when its text fit above the notes. Windows run:
-  page 2 then took one line more than Word's (Word leaves "אמיד.]" for page 3: its text would end about 1.3 pt below the
-  notes' top, that top taken 2.54 pt above the separator's Calibri glyph as measured on page 5), shifting pages 3 onward; with 4-decimal lines the same. Page 5 stays one line short of Word's.
+- Tried first (dropped): LibreOffice puts a multiple-spaced line's gap after the line (sw/source/core/text/itrform2.cxx
+  ~2490, "Like Microsoft Word, apply the line spacing gap after the line"); bringing the next page's first line up when its
+  CSS line box fit within the gap moved hon-yosef.doc's page 2 off Word's, as that test let a line in whose text ends below
+  the notes' top.
+
+## A footnote page's last line needs only its text above the notes (2026-12-04, PAGED_LAYOUT_VERSION 19)
+
+- Word's PDF of hon-yosef.doc: page 5's last line (glyph top 602.3 pt) has its text end at 615.3 pt, the notes' top at
+  615.76 pt (2.54 pt above the separator's Calibri glyph); its 1.9 pt line gap lies below that. Page 2's next line (top
+  634.2 pt) would end at 647.2 pt, below the notes' top 645.76 pt: Word leaves it for page 3. Our line tops on page 2
+  match Word's within 1 px (word-page-compare pageLines 2).
+- PagedLayout.withLastLineGap: after the fixpoint, the page is laid out again with the next page's first line's gap added
+  (PagedMeasurer.nextPageFirstLineGap: the line pitch less its character box); the line is kept when its text - the last
+  character's box, the font's ascent + descent (PagedMeasurer.firstColumnLastTextBottom) - ends at or above the notes' top
+  and the notes of any reference on it still fit. The body height (the notes' top) stays.
+- Windows run (word-page-compare): hon-yosef.doc page starts match Word's on pages 2-17 (were 2-5), 168 pages.
+- Only one more line comes up: of the same block, or its last line (the next page then starts at the following block).
+- Limits: pages without footnotes are measured several at once at one column height and keep the CSS rule; the gap is read
+  from the first characters of the next page's first two lines, so a line starting with a run of another size gets the
+  gap of that run.

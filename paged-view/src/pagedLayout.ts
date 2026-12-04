@@ -473,6 +473,45 @@ export class PagedLayout {
   }
 
   /**
+   * Word's multiple line spacing puts a line's gap after the line, so the page's last line needs only its text height
+   * (PagedMeasurer.nextPageFirstLineGap; Word's PDF of hon-yosef.doc page 5: its last line's text ends at 615.3 pt, the
+   * separator at 615.76 pt, the line's gap below that). The next page's first line comes onto this page when it fits so and
+   * its notes still fit; the body height (the notes area's top) stays.
+   */
+  private withLastLineGap(geometry: PageGeometry, start: PageStart, items: { index: number; html: string }[], isEnd: boolean,
+                          blocks: { index: number; html: string }[], chosen: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] },
+                          needOf: (references: MeasuredNoteReference[]) => number, full: number) {
+    const next = chosen.pass.starts[1]
+    if (!next || chosen.pass.starts.length < 2) return chosen
+    // a page whose notes already fill the notes area (a cut note) has no room for another reference's notes either
+    if (needOf(chosen.references) > full - chosen.height + 0.5) return chosen
+    const previousHtml = blocks.find(block => block.index === start.block - 1)?.html
+    const measure = (height: number) => {
+      const pass = this.measurer.measure(geometry, this.sections, start, items, isEnd, height, previousHtml)
+      this.measureMilliseconds += pass.milliseconds
+      this.passes++
+      return pass
+    }
+    // the chosen layout in the measuring box again (another pass may have come after it)
+    const again = measure(chosen.height)
+    const gap = this.measurer.nextPageFirstLineGap(geometry, again.starts[1] ?? next)
+    if (gap < 0.5 || chosen.height + gap > full + 0.5) return chosen
+    const pass = measure(chosen.height + gap)
+    const moved = pass.starts[1]
+    // one more line: of the same block, or its last line (the next page then starts at the following block); never a
+    // further block (an empty paragraph, a space before dropped at the top)
+    const oneLine = moved && (moved.block === next.block || (moved.block === next.block + 1 && moved.offset === 0))
+    if (!moved || !oneLine || compareStarts(moved, next) <= 0) return chosen
+    // the line came up only when its text ends above the notes' top (Word's PDF of hon-yosef.doc: page 5's last line's
+    // text ends 0.46 pt above the notes, page 2's next line's would end 1.4 pt below them and goes on)
+    const textBottom = this.measurer.firstColumnLastTextBottom(geometry)
+    if (textBottom === null || textBottom > chosen.height + 0.5) return chosen
+    const references = pass.footnotes.get(0) ?? []
+    if (needOf(references) > full - chosen.height + 0.5) return chosen
+    return { height: chosen.height, pass, references }
+  }
+
+  /**
    * One page with footnotes, LibreOffice's rules (docs/paged-view/research-libreoffice-pagination.md §3): the notes of the
    * references on the page (after any continued from the page before) come off the body; the body keeps at least
    * footnoteBodyMinimum of the page (ftnfrm.cxx:2721-2724); when the notes do not fit, the last reference's line moves to the
@@ -575,7 +614,8 @@ export class PagedLayout {
       }
       height = target
     }
-    const chosen = cut && (!best || cut.height > best.height) ? cut : best ?? last!
+    let chosen = cut && (!best || cut.height > best.height) ? cut : best ?? last!
+    chosen = this.withLastLineGap(geometry, start, items, isEnd, blocks, chosen, needOf, full)
     // the notes shown here, in order; what does not fit the notes area continues on the next page
     let room = full - chosen.height - this.separatorHeight(geometry.bodyWidth)
     const notes: PagedPageNote[] = []

@@ -134,6 +134,74 @@ export class PagedMeasurer {
     return { starts, footnotes, isComplete: isLastItemTheEnd, trailingBlanks, milliseconds: performance.now() - began }
   }
 
+  /**
+   * After a measure: the line gap of the next page's first line - its line's height less its text's height - when the line is
+   * followed by another line of the same block (else 0). Word puts a multiple-spaced line's gap after the line, so a page's
+   * last line needs only its text height (LibreOffice sw/source/core/text/itrform2.cxx ~2490 "Like Microsoft Word, apply the
+   * line spacing gap after the line"); CSS splits it above and below the text and needs the whole line.
+   */
+  nextPageFirstLineGap(geometry: PageGeometry, next: PageStart): number {
+    const box = this.box
+    const block = box.querySelector<HTMLElement>(`.paged-block[data-block="${next.block}"]`)
+    if (!block) return 0
+    const boxLeft = box.getBoundingClientRect().left
+    const pitch = geometry.bodyWidth + COLUMN_GAP
+    const inNext = (r: DOMRect) => Math.floor((r.left + Math.min(r.width, pitch) / 2 - boxLeft) / pitch) === 1
+    const document = box.ownerDocument
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
+    let first: DOMRect | null = null
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent ?? ''
+      for (let i = 0; i < text.length; i++) {
+        if (text[i] === ' ' || text[i] === '\u00a0') continue
+        range.setStart(node, i); range.setEnd(node, i + 1)
+        const r = range.getBoundingClientRect()
+        if (r.height === 0 || !inNext(r)) { if (first) return 0; continue }
+        if (!first) { first = r; continue }
+        if (r.top < first.bottom - 1) continue                         // the first line still
+        return Math.max(0, r.top - first.top - first.height)
+      }
+    }
+    return 0
+  }
+
+  /**
+   * After a measure: the bottom of the text of the first column's last line, px below the column top - its last character's
+   * top plus that character's box (the font's single line: ascent + descent), not the line box, whose multiple-spacing gap
+   * Word puts after the line (nextPageFirstLineGap). Null when the column's last block-level content holds no text.
+   */
+  firstColumnLastTextBottom(geometry: PageGeometry): number | null {
+    const box = this.box
+    const boxRect = box.getBoundingClientRect()
+    const pitch = geometry.bodyWidth + COLUMN_GAP
+    const inFirst = (r: DOMRect) => r.left + Math.min(r.width, pitch) / 2 - boxRect.left < pitch
+    const document = box.ownerDocument
+    const range = document.createRange()
+    const blocks = [...box.querySelectorAll<HTMLElement>('.paged-block')]
+    for (let b = blocks.length - 1; b >= 0; b--) {
+      const block = blocks[b]!
+      if (![...block.getClientRects()].some(inFirst)) continue
+      // the last block in the column: its characters there, the last line's (the lowest top's row) lowest box bottom
+      const boxes: DOMRect[] = []
+      const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const text = node.textContent ?? ''
+        for (let i = 0; i < text.length; i++) {
+          if (/\s/.test(text[i]!)) continue
+          range.setStart(node, i); range.setEnd(node, i + 1)
+          const r = range.getBoundingClientRect()
+          if (r.height > 0 && inFirst(r)) boxes.push(r)
+        }
+      }
+      if (boxes.length === 0) return null                           // no text ends the column (a picture, an empty row)
+      const lastTop = Math.max(...boxes.map(r => r.top))
+      const row = boxes.filter(r => r.bottom > lastTop + 1)        // boxes reaching into the last line's row
+      return Math.max(...row.map(r => r.bottom)) - boxRect.top
+    }
+    return null
+  }
+
   /** The top of the line holding an inline element: its enclosing block-level box's line - the highest inline box on that row. */
   private lineTop(element: HTMLElement, rect: DOMRect): number {
     // a superscript sits above the line's text: the line's top is at most the reference's top, use the parent run's box when lower
