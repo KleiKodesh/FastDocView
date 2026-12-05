@@ -561,7 +561,7 @@ export class PagedLayout {
     // its note, the body ending at that line; hon-yosef.doc page 4 keeps the line, moves the note whose first two lines do not
     // fit whole to the next page and fills the body on)
     let cut: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] } | null = null
-    let cutHeight = -1, cutReference = '', cutPitch = 0, cutLine = 0, orphanTried = false
+    let cutHeight = -1, cutReference = '', cutPitch = 0, cutLine = 0, cutLimit = 0, orphanTried = false
     const tried = new Map<number, { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] }>()
     const lastReferenceOf = (references: MeasuredNoteReference[]) => references.length ? `${references[references.length - 1]!.block}:${references[references.length - 1]!.ordinal}` : ''
     for (let attempt = 0; attempt < MAX_FOOTNOTE_PASSES; attempt++) {
@@ -579,9 +579,13 @@ export class PagedLayout {
       // moves on - Word keeps the next line too and cuts the note shorter (its PDF of hon-yosef.doc page 17: notes 39 and 40
       // on a 4-line paragraph's first line, the body down to its second line, note 39 cut to 8 of 10 lines; one-line
       // paragraphs - test-data/paged-notes/fill-on-*-v1.docx - end at the reference line)
-      if (Math.abs(height - cutHeight) < 0.5 && cutPitch > 0 && !orphanTried) {
+      // (only when the line went: another cause keeps it; the line taller stays within the planning pass and leaves the
+      // line's first note its first two lines)
+      const lineGone = !references.some(r => `${r.block}:${r.ordinal}` === cutReference)
+      if (Math.abs(height - cutHeight) < 0.5 && cutPitch > 0 && !orphanTried && lineGone
+          && cutLine + cutPitch > cutHeight + 0.5 && cutLine + cutPitch <= cutLimit + 0.5) {
         orphanTried = true
-        cutHeight = Math.max(cutHeight + 0.5, cutLine + cutPitch)
+        cutHeight = cutLine + cutPitch
         height = cutHeight
         continue
       }
@@ -607,6 +611,7 @@ export class PagedLayout {
         if (lastLine > 1 && lineBottom <= height + 0.5 && (placed > 0 || isCut)) {
           cutHeight = isCut ? lineBottom : Math.min(height, lineBottom + Math.max(0, room))
           cutLine = lineBottom; cutPitch = lineBottom - lastLine
+          cutLimit = Math.min(height, full - beforeNeed - firstLines(onLine[0]!.block, onLine[0]!.ordinal))
           cutReference = lastReferenceOf(references)
           if (Math.abs(cutHeight - height) < 0.5) { cut = last; break }
           target = cutHeight

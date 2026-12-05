@@ -33,4 +33,11 @@ def build(name, refs_at, notes):
         z.writestr('word/document.xml', doc); z.writestr('word/footnotes.xml', foot)
 build('two-refs-one-line-v1.docx', {20: [1, 2]}, [(1, 4), (2, 20)])
 build('one-ref-v1.docx', {20: [1]}, [(1, 20)])
+# Where the body ends when a later note on the reference line does not fit (word-pdf.yml): one-line paragraphs.
+#   fill-on-a: ref 1 on line 5 (note 4 lines), refs 2 and 3 on line 20 (note 2 ten lines, note 3 three lines).
+#   fill-on-b: as fill-on-a, note 2 fifteen lines.
+#   fill-on-c: as fill-on-a, refs 2 and 3 on line 24.
+build('fill-on-a-v1.docx', {5: [1], 20: [2, 3]}, [(1, 4), (2, 10), (3, 3)])
+build('fill-on-b-v1.docx', {5: [1], 20: [2, 3]}, [(1, 4), (2, 15), (3, 3)])
+build('fill-on-c-v1.docx', {5: [1], 24: [2, 3]}, [(1, 4), (2, 10), (3, 3)])
 build('two-refs-two-lines-v1.docx', {19: [1], 20: [2]}, [(1, 4), (2, 20)])

@@ -5558,3 +5558,17 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 - Limits: pages without footnotes are measured several at once at one column height and keep the CSS rule; the gap is read
   from the first characters of the next page's first two lines, so a line starting with a run of another size gets the
   gap of that run.
+
+## A cut note's reference line that orphan control would move keeps its next line (2026-12-05, PAGED_LAYOUT_VERSION 20)
+
+- Word's PDFs of test-data/paged-notes/fill-on-{a,b,c}-v1.docx (one-line paragraphs, word-pdf.yml): with a note cut or
+  moved on, the body ends at the reference's line (b: line 20, note 2 whole, note 3 on page 2; c: line 24, note 2 cut at
+  8 of 10 lines, note 3 on page 2); a: all notes fit, 21 lines.
+- Word's PDF of hon-yosef.doc page 17: references 39 and 40 on a 4-line paragraph's first line; the body goes down to its
+  second line, note 39 is cut to 8 of its 10 lines, note 40 goes wholly to page 18. Ending at the first line would leave it
+  alone (orphan control; LibreOffice sw/source/core/text/widorp.cxx - file only, line not checked); Chromium moved the
+  line to the next page instead.
+- footnoteFixpoint: when the planned height loses its reference line, it is tried once with one more line (the line's
+  height added below it); the notes take what is left, the cut note shorter.
+- Windows run (word-page-compare): hon-yosef.doc page starts match Word's on 24 pages up to page 25 (were 17: pages
+  2-17), 168 pages. Page 18 still differs.
