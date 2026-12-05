@@ -52,6 +52,12 @@ public sealed class RtfDocumentTables
     public Dictionary<int, ListDefinition> Lists { get; } = new();
     public Dictionary<int, ListOverride> ListOverrides { get; } = new();
     public List<ListPictureEntry> ListPictures { get; } = new();
+    /// <summary>
+    /// Charts already read, by the object's place in the file and its length: a window shown again (or its neighbour re-rendered)
+    /// would decode the hex digits and parse the workbook again. Not saved; bounded (emptied when full). Lock on it.
+    /// </summary>
+    internal Dictionary<(long Offset, int Length), RtfObjectChart.Found?> ReadCharts { get; } = new();
+    internal const int ReadChartLimit = 64;
     public int DefaultFont { get; set; } = -1;
     /// <summary>\stshfdbchN: the document's East Asian face, which East Asian characters of a run without \dbch\afN draw in (Word 16).</summary>
     public int DefaultEastAsianFont { get; set; } = -1;

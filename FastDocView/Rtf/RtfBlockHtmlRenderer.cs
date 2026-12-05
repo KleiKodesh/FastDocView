@@ -712,7 +712,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     /// <summary>An {\object}: an embedded Excel chart drawn as SVG at the object's size (the \result preview is not shown); any other object shows its \result preview picture.</summary>
     public override void Object(byte[] group, in RtfGroupState state)
     {
-        if (RtfObjectChart.Read(group) is not { } found)
+        if (ReadChart(group) is not { } found)
         {
             // not a chart: the object's saved preview picture (its result group), else a placeholder
             if (RtfObjectChart.ResultPictureOffset(group) is { } at)
@@ -726,6 +726,22 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         html.Append(found.Chart.Svg(found.WidthPt, found.HeightPt));
         WordShapeHtml.CloseFrame(html);
         _flow.HasInline = true;
+    }
+
+    /// <summary>The chart of the group <see cref="_parser"/> just captured, read once per document (<see cref="RtfDocumentTables.ReadCharts"/>).
+    /// The chart is shared: its Svg keeps layout state while drawing, safe because a document renders under its read lock.</summary>
+    private RtfObjectChart.Found? ReadChart(byte[] group)
+    {
+        var key = (_parser.CapturedGroupOffset, group.Length);
+        Dictionary<(long, int), RtfObjectChart.Found?> charts = _tables.ReadCharts;
+        lock (charts) if (charts.TryGetValue(key, out RtfObjectChart.Found? known)) return known;
+        RtfObjectChart.Found? found = RtfObjectChart.Read(group);
+        lock (charts)
+        {
+            if (charts.Count >= RtfDocumentTables.ReadChartLimit) charts.Clear();
+            charts[key] = found;
+        }
+        return found;
     }
 
     private WordOfficeMathSettings? _mathSettings;     // the document's {\mmathPr} (header tables)

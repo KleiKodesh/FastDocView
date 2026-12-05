@@ -108,6 +108,8 @@ internal sealed class RtfParser
 
     /// <summary>Absolute file offset of the next unread byte.</summary>
     public long Position => _bufferOffset + _position;
+    /// <summary>Where the group last handed to <see cref="RtfSink.Object"/> starts in the source (just after its "\\object" word).</summary>
+    public long CapturedGroupOffset { get; private set; }
 
     public int Depth => _depth;
     public ref readonly RtfGroupState Current => ref _stack[_depth < 0 ? 0 : _depth];
@@ -1060,7 +1062,7 @@ internal sealed class RtfParser
                 SkipGroup(name);
                 return;
             case RtfWord.ObjectGroup:
-                if (IsTextDestination(state) && _sink.WantsObjects) { _sink.Object(CaptureGroup(name), state); return; }
+                if (IsTextDestination(state) && _sink.WantsObjects) { CapturedGroupOffset = Position; _sink.Object(CaptureGroup(name), state); return; }
                 if (IsTextDestination(state)) _sink.Embedded(RtfEmbeddedKind.Object, state);
                 SkipGroup(name);
                 return;
