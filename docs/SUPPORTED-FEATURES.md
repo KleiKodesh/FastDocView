@@ -165,6 +165,7 @@ T4. ODT: style:writing-mode / loext:writing-mode on the cell (tb-rl, bt-lr, tb-r
 | Pages view footnotes area: every note's lines and space after, the last note's included, as in Word (NOTES.md 2026-12-03 correction) | yes | yes | yes | yes | n.a. | n.a. |
 | Auto (multiple) line heights written to 4 decimals of an em, so lines keep Word's pitch down a page (NOTES.md 2026-12-04) | yes | yes | yes | yes | n.a. | n.a. |
 | Pages view: a footnote page's last line needs only its text above the notes, its multiple-spacing gap below them, as in Word (NOTES.md 2026-12-04) | yes | yes | yes | yes | n.a. | n.a. |
+| Pages view: a cut note's reference line that would stand alone keeps its paragraph's next line, the note cut shorter, as in Word (NOTES.md 2026-12-05) | yes | yes | yes | yes | n.a. | n.a. |
 | Paged-view attributes: keep with next, keep lines, widow control off, page break before; rows can't split / header row; column-break marker | - | - | yes (P1) | - | n.a. | n.a. |
 | Paged-view headers / footers: each section's header / footer stories (default, first, even; linked to previous), even-and-odd setting, page number format; a story rendered alone with PAGE / NUMPAGES / `\chpgn` as placeholders | - | - | yes (P1) | - | n.a. | n.a. |
 
