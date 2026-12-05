@@ -115,9 +115,11 @@ public sealed class DocxDocumentParts
     }
 
     private static Dictionary<string, string> LoadHyperlinkTargets(ZipArchive zip, string relationshipsPartName)
+        => HyperlinkTargetsOf(LoadPart(zip, relationshipsPartName)?.Root);
+
+    private static Dictionary<string, string> HyperlinkTargetsOf(XElement? root)
     {
         var targets = new Dictionary<string, string>(StringComparer.Ordinal);
-        XElement? root = LoadPart(zip, relationshipsPartName)?.Root;
         if (root is null) return targets;
         foreach (XElement relationship in root.Elements())
         {
@@ -132,10 +134,9 @@ public sealed class DocxDocumentParts
     public IReadOnlyDictionary<string, string> FootnoteImageParts { get; }
     public IReadOnlyDictionary<string, string> EndnoteImageParts { get; }
 
-    private static Dictionary<string, string> LoadImageParts(ZipArchive zip, string? sourcePartName)
+    private static Dictionary<string, string> ImagePartsOf(XElement? root, string? sourcePartName)
     {
         var parts = new Dictionary<string, string>(StringComparer.Ordinal);
-        XElement? root = sourcePartName is null ? null : LoadPart(zip, DocxPackagePartNames.RelationshipsPartName(sourcePartName))?.Root;
         if (root is null) return parts;
         foreach (XElement relationship in root.Elements())
         {
@@ -160,9 +161,15 @@ public sealed class DocxDocumentParts
     }
 
     private static Dictionary<string, (string Type, string PartName)> LoadRelatedParts(ZipArchive zip, string? sourcePartName)
+        => RelatedPartsOf(LoadRelationships(zip, sourcePartName), sourcePartName);
+
+    /// <summary>A part's .rels root element, or null (no source part, no .rels).</summary>
+    private static XElement? LoadRelationships(ZipArchive zip, string? sourcePartName)
+        => sourcePartName is null ? null : LoadPart(zip, DocxPackagePartNames.RelationshipsPartName(sourcePartName))?.Root;
+
+    private static Dictionary<string, (string Type, string PartName)> RelatedPartsOf(XElement? root, string? sourcePartName)
     {
         var parts = new Dictionary<string, (string, string)>(StringComparer.Ordinal);
-        XElement? root = sourcePartName is null ? null : LoadPart(zip, DocxPackagePartNames.RelationshipsPartName(sourcePartName))?.Root;
         if (root is null) return parts;
         foreach (XElement relationship in root.Elements())
         {
@@ -238,15 +245,19 @@ public sealed class DocxDocumentParts
     private DeferredParts LoadDeferred()
     {
         using var zip = new ZipArchive(_package, ZipArchiveMode.Read, leaveOpen: true);
-        IReadOnlyDictionary<string, string> hyperlinkTargets = LoadHyperlinkTargets(zip, DocxPackagePartNames.RelationshipsPartName(PartNames.Document));
-        IReadOnlyDictionary<string, string> footnoteHyperlinkTargets = PartNames.Footnotes is { } footnotes ? LoadHyperlinkTargets(zip, DocxPackagePartNames.RelationshipsPartName(footnotes)) : new Dictionary<string, string>();
-        IReadOnlyDictionary<string, string> endnoteHyperlinkTargets = PartNames.Endnotes is { } endnotes ? LoadHyperlinkTargets(zip, DocxPackagePartNames.RelationshipsPartName(endnotes)) : new Dictionary<string, string>();
-        IReadOnlyDictionary<string, string> imageParts = LoadImageParts(zip, PartNames.Document);
-        IReadOnlyDictionary<string, string> footnoteImageParts = LoadImageParts(zip, PartNames.Footnotes);
-        IReadOnlyDictionary<string, string> endnoteImageParts = LoadImageParts(zip, PartNames.Endnotes);
-        IReadOnlyDictionary<string, (string Type, string PartName)> relatedParts = LoadRelatedParts(zip, PartNames.Document);
-        IReadOnlyDictionary<string, (string Type, string PartName)> footnoteRelatedParts = LoadRelatedParts(zip, PartNames.Footnotes);
-        IReadOnlyDictionary<string, (string Type, string PartName)> endnoteRelatedParts = LoadRelatedParts(zip, PartNames.Endnotes);
+        // each .rels parsed once for its three maps (document.xml.rels is 137 KB in the sample; it was parsed four times per open)
+        XElement? documentRelationships = LoadRelationships(zip, PartNames.Document);
+        XElement? footnoteRelationships = LoadRelationships(zip, PartNames.Footnotes);
+        XElement? endnoteRelationships = LoadRelationships(zip, PartNames.Endnotes);
+        IReadOnlyDictionary<string, string> hyperlinkTargets = HyperlinkTargetsOf(documentRelationships);
+        IReadOnlyDictionary<string, string> footnoteHyperlinkTargets = HyperlinkTargetsOf(footnoteRelationships);
+        IReadOnlyDictionary<string, string> endnoteHyperlinkTargets = HyperlinkTargetsOf(endnoteRelationships);
+        IReadOnlyDictionary<string, string> imageParts = ImagePartsOf(documentRelationships, PartNames.Document);
+        IReadOnlyDictionary<string, string> footnoteImageParts = ImagePartsOf(footnoteRelationships, PartNames.Footnotes);
+        IReadOnlyDictionary<string, string> endnoteImageParts = ImagePartsOf(endnoteRelationships, PartNames.Endnotes);
+        IReadOnlyDictionary<string, (string Type, string PartName)> relatedParts = RelatedPartsOf(documentRelationships, PartNames.Document);
+        IReadOnlyDictionary<string, (string Type, string PartName)> footnoteRelatedParts = RelatedPartsOf(footnoteRelationships, PartNames.Footnotes);
+        IReadOnlyDictionary<string, (string Type, string PartName)> endnoteRelatedParts = RelatedPartsOf(endnoteRelationships, PartNames.Endnotes);
         DocxEmbeddedFonts embeddedFonts = relatedParts.Values.FirstOrDefault(p => p.Type.EndsWith("/fontTable", StringComparison.OrdinalIgnoreCase)).PartName is { } fontTable
             ? DocxEmbeddedFonts.Read(LoadPart(zip, fontTable), LoadRelatedParts(zip, fontTable).Where(r => r.Value.Type.EndsWith("/font", StringComparison.OrdinalIgnoreCase)).ToDictionary(r => r.Key, r => r.Value.PartName))
             : DocxEmbeddedFonts.None;

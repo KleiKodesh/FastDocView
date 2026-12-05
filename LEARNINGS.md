@@ -545,3 +545,11 @@ line (rule tags), a piece end is almost never a line start, so most large books 
 rescanned from the file start - correct output, no error, just 10-100x slower. Count anchors per file when changing the
 span-point rule (anchors per MB is a cheap health check), and take the span point where the format breaks naturally (a block
 start) rather than where the bytes happen to be cut.
+
+## 2026-12-05 - code that runs once per open stays tier-0 forever
+
+The tiered JIT promotes a method after ~30 calls (or OSR in a hot loop, which tier-0 + OSR still runs slowly at first). A
+byte scanner called once per document open never gets there: the styles / numbering cutters ran ~6x slower than their
+optimized code for the whole life of the process, invisible in an in-process benchmark loop that repeats the same call.
+To find these, time the step with `DOTNET_TieredCompilation=0` beside the default: a big gap on a once-per-open method means
+`[MethodImpl(MethodImplOptions.AggressiveOptimization)]` (inside `#if NET`; net48 lacks the value).
