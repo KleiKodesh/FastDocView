@@ -245,7 +245,7 @@ public sealed class DocxDocumentParts
     private DeferredParts LoadDeferred()
     {
         using var zip = new ZipArchive(_package, ZipArchiveMode.Read, leaveOpen: true);
-        // each .rels parsed once for its three maps (document.xml.rels is 137 KB in the sample; it was parsed four times per open)
+        // each .rels parsed once for its three maps (document.xml.rels is 137 KB in the sample; it was parsed three times here)
         XElement? documentRelationships = LoadRelationships(zip, PartNames.Document);
         XElement? footnoteRelationships = LoadRelationships(zip, PartNames.Footnotes);
         XElement? endnoteRelationships = LoadRelationships(zip, PartNames.Endnotes);
