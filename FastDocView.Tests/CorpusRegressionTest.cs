@@ -10,32 +10,32 @@ public static class CorpusRegressionTest
     private static readonly string[] MustOpen =
     [
         @"apache-tika\testODTStyles3.odt",                                   // deflated mimetype entry
-        @"libreoffice\sw\qa\extras\layout\data\tdf134298.ott",                // mimetype not the first entry
-        @"libreoffice\sw\qa\extras\ooxmlexport\data\tdf104713_undefinedStyles.docx",   // main part word/trial.xml via _rels/.rels
-        @"apache-poi\MultipleBodyBug.docx",                                   // three w:body elements
-        @"libreoffice\sw\qa\core\text\data\ruby.fodt",                        // undeclared namespace prefix
-        @"libreoffice\sw\qa\extras\odfimport\data\linked_ole.fodt",           // root tag attributes on separate lines
-        @"apache-poi\testCroppedPictures.doc",                                // STD running past the style sheet
-        @"libreoffice\sw\qa\core\data\ww8\pass\forcepoint50-grfanchor-1.doc", // FKP crun larger than the page holds
-        @"libreoffice\sw\qa\core\data\ww8\pass\ofz38011-1.doc",
-        @"libreoffice\sw\qa\core\data\ww8\pass\ofz18534-1.doc",
-        @"libreoffice\sw\qa\core\data\ww8\pass\hang-8.doc",                   // piece-table CPs out of order
-        @"libreoffice\sw\qa\core\data\ww8\pass\ofz47205-1.doc",
-        @"libreoffice\sw\qa\core\data\ww8\pass\ofz18554-1.doc",               // note text range past the stream
-        @"apache-poi\clusterfuzz-testcase-minimized-POIHWPFFuzzer-4951943183990784.doc",
-        @"apache-poi\clusterfuzz-testcase-minimized-POIHWPFFuzzer-6610789829836800.doc",
-        @"apache-poi\clusterfuzz-testcase-minimized-POIHWPFFuzzer-5440721166139392.doc",   // bin table outside the table stream: read without it
-        @"apache-poi\52117.doc",                                              // Word 6.0 (nFib 101): read since 2026-11-17
-        @"apache-poi\word2.doc",                                              // Word for Windows 2.0: read since 2026-11-18
+        @"libreoffice/sw/qa/extras/layout/data/tdf134298.ott",                // mimetype not the first entry
+        @"libreoffice/sw/qa/extras/ooxmlexport/data/tdf104713_undefinedStyles.docx",   // main part word/trial.xml via _rels/.rels
+        @"apache-poi/MultipleBodyBug.docx",                                   // three w:body elements
+        @"libreoffice/sw/qa/core/text/data/ruby.fodt",                        // undeclared namespace prefix
+        @"libreoffice/sw/qa/extras/odfimport/data/linked_ole.fodt",           // root tag attributes on separate lines
+        @"apache-poi/testCroppedPictures.doc",                                // STD running past the style sheet
+        @"libreoffice/sw/qa/core/data/ww8/pass/forcepoint50-grfanchor-1.doc", // FKP crun larger than the page holds
+        @"libreoffice/sw/qa/core/data/ww8/pass/ofz38011-1.doc",
+        @"libreoffice/sw/qa/core/data/ww8/pass/ofz18534-1.doc",
+        @"libreoffice/sw/qa/core/data/ww8/pass/hang-8.doc",                   // piece-table CPs out of order
+        @"libreoffice/sw/qa/core/data/ww8/pass/ofz47205-1.doc",
+        @"libreoffice/sw/qa/core/data/ww8/pass/ofz18554-1.doc",               // note text range past the stream
+        @"apache-poi/clusterfuzz-testcase-minimized-POIHWPFFuzzer-4951943183990784.doc",
+        @"apache-poi/clusterfuzz-testcase-minimized-POIHWPFFuzzer-6610789829836800.doc",
+        @"apache-poi/clusterfuzz-testcase-minimized-POIHWPFFuzzer-5440721166139392.doc",   // bin table outside the table stream: read without it
+        @"apache-poi/52117.doc",                                              // Word 6.0 (nFib 101): read since 2026-11-17
+        @"apache-poi/word2.doc",                                              // Word for Windows 2.0: read since 2026-11-18
     ];
 
     private static readonly (string file, Type exception, string messagePart)[] MustFailClearly =
     [
-        (@"apache-poi\clusterfuzz-testcase-POIHWPFFuzzer-5696094627495936.doc", typeof(InvalidDataException), "name length"),
-        (@"libreoffice\sw\qa\core\data\ww8\pass\crash-2.doc", typeof(InvalidDataException), "piece table"),
-        (@"libreoffice\sw\qa\core\data\ww8\fail\hang-2.doc", typeof(InvalidDataException), "piece table"),
-        (@"libreoffice\sw\qa\core\data\odt\fail\tdf102018.odt", typeof(InvalidDataException), "office:text body"),   // styles.xml is repaired (content before the first error); the body never closes
-        (@"libreoffice\sw\qa\extras\ooxmlexport\data\Encrypted_MSO2007_abc.docx", typeof(WordDocumentEncryptedException), "Encrypted"),
+        (@"apache-poi/clusterfuzz-testcase-POIHWPFFuzzer-5696094627495936.doc", typeof(InvalidDataException), "name length"),
+        (@"libreoffice/sw/qa/core/data/ww8/pass/crash-2.doc", typeof(InvalidDataException), "piece table"),
+        (@"libreoffice/sw/qa/core/data/ww8/fail/hang-2.doc", typeof(InvalidDataException), "piece table"),
+        (@"libreoffice/sw/qa/core/data/odt/fail/tdf102018.odt", typeof(InvalidDataException), "office:text body"),   // styles.xml is repaired (content before the first error); the body never closes
+        (@"libreoffice/sw/qa/extras/ooxmlexport/data/Encrypted_MSO2007_abc.docx", typeof(WordDocumentEncryptedException), "Encrypted"),
     ];
 
     /// <summary>
@@ -45,11 +45,11 @@ public static class CorpusRegressionTest
     private static readonly (string file, string mustShow, string? mustNotShow)[] MalformedDocxKeepContentBeforeError =
     [
         // <m:t>a</m:sPre>: the paragraph and its math up to "a" are kept (math itself is not rendered yet)
-        (@"libreoffice\sw\qa\extras\ooxmlimport\data\math-malformed_xml.docx", "<p", null),
+        (@"libreoffice/sw/qa/extras/ooxmlimport/data/math-malformed_xml.docx", "<p", null),
         // duplicate w:val on w:jc inside w:pPr: the paragraph exists, its run "test" comes after the error
-        (@"libreoffice\sw\qa\extras\ooxmlimport\data\tdf165348_broken_package.docx", "<p", "test"),
+        (@"libreoffice/sw/qa/extras/ooxmlimport/data/tdf165348_broken_package.docx", "<p", "test"),
         // <!DOCTYPE> with an external entity: the scanner steps over it; &testent; is never resolved
-        (@"apache-poi\ExternalEntityInText.docx", "<p", "poi.apache.org"),
+        (@"apache-poi/ExternalEntityInText.docx", "<p", "poi.apache.org"),
     ];
 
     public static void Run(string testDataFolder)
@@ -95,11 +95,11 @@ public static class CorpusRegressionTest
     /// <summary>Open failures a host shows as a translated message: (relative path, expected class).</summary>
     private static readonly (string file, WordDocumentOpenFailure failure)[] OpenFailureClasses =
     [
-        (@"libreoffice\sw\qa\extras\ooxmlexport\data\Encrypted_MSO2007_abc.docx", WordDocumentOpenFailure.Encrypted),
-        (@"apache-poi\PasswordProtected.doc", WordDocumentOpenFailure.Encrypted),
+        (@"libreoffice/sw/qa/extras/ooxmlexport/data/Encrypted_MSO2007_abc.docx", WordDocumentOpenFailure.Encrypted),
+        (@"apache-poi/PasswordProtected.doc", WordDocumentOpenFailure.Encrypted),
         (@"apache-tika\testODTEncrypted.odt", WordDocumentOpenFailure.Encrypted),
-        (@"libreoffice\sw\qa\core\data\ww8\pass\crash-2.doc", WordDocumentOpenFailure.Corrupt),
-        (@"apache-poi\no-such-file-exists.docx", WordDocumentOpenFailure.NotFound),
+        (@"libreoffice/sw/qa/core/data/ww8/pass/crash-2.doc", WordDocumentOpenFailure.Corrupt),
+        (@"apache-poi/no-such-file-exists.docx", WordDocumentOpenFailure.NotFound),
     ];
 
     /// <summary>Open failures classify for the host (encrypted, corrupt, unsupported, missing).</summary>
@@ -133,7 +133,7 @@ public static class CorpusRegressionTest
     public static void RunMalformedBlock(string testDataFolder)
     {
         TestReport.Step("A malformed block becomes a placeholder, its window still renders");
-        string path = Path.Combine(testDataFolder, @"apache-poi\MultipleBodyBug.docx");
+        string path = Path.Combine(testDataFolder, @"apache-poi/MultipleBodyBug.docx");
         var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory, CacheDirectory = Path.Combine(TestReport.OutputDirectory, "corpus-index-cache") };
         using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, policy);
         int count = Math.Min(document.BlockCount, 6);

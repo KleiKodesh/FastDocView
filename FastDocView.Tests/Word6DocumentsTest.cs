@@ -23,28 +23,28 @@ public static class Word6DocumentsTest
         }
 
         // Word 95 (nFib 101): character sprms 98 (ico), 85 (bold), 104 (iss) as Word 97's sprmCIco / sprmCFBold / sprmCIss
-        string word95 = Html(@"apache-poi\Word95.doc");
+        string word95 = Html(@"apache-poi/Word95.doc");
         TestReport.Check(word95.Contains("Paragraph 3. Has some <span style=\"color:light-dark(#FF0000"), "Word95.doc: RED run is red (sprm 98)");
         TestReport.Check(word95.Contains("font-weight:bold;color:light-dark(#0000FF") && word95.Contains(">BLUE BOLD</span>"), "Word95.doc: BLUE BOLD run is bold and blue (sprms 85, 98)");
         TestReport.Check(word95.Contains("vertical-align:super;font-size:smaller;line-height:0;\">th</span>"), "Word95.doc: 4th is superscript (sprm 104)");
         TestReport.Check(word95.Contains("font-size:12pt;font-family:'Times New Roman'"), "Word95.doc: Normal style size and font from the Word 6 style sheet and font table");
 
         // wIdent 0xA699 with fExtChar: every piece is UTF-16 (ww8scan.cxx WW8Cp2Fc for nVersion < 8)
-        string extended = WordFieldsFidelityTest.Strip(Html(@"apache-poi\Bug51944.doc"));
+        string extended = WordFieldsFidelityTest.Strip(Html(@"apache-poi/Bug51944.doc"));
         TestReport.Check(extended.Contains("Many thanks for"), "Bug51944.doc (0xA699, fExtChar): UTF-16 pieces read whole");
 
         // 8-bit text in the code page of the fonts' character set: Cyrillic (cp1251) and Czech (cp1250)
-        string cyrillic = WordFieldsFidelityTest.Strip(Html(@"apache-poi\Bug60942b.doc"));
+        string cyrillic = WordFieldsFidelityTest.Strip(Html(@"apache-poi/Bug60942b.doc"));
         TestReport.Check(cyrillic.Count(c => c >= (char)0x0410 && c <= (char)0x044F) >= 10, "Bug60942b.doc: Cyrillic text decoded as cp1251");
-        string czech = Html(@"libreoffice\sw\qa\core\data\ww6\pass\ofz21385-1.doc");
+        string czech = Html(@"libreoffice/sw/qa/core/data/ww6/pass/ofz21385-1.doc");
         TestReport.Check(czech.Contains((char)0x017E) && czech.Contains((char)0x0161), "ofz21385-1.doc: Czech text decoded as cp1250");
         TestReport.Check(czech.Contains("<table"), "ofz21385-1.doc: Word 6 tables (sprmTDefTable with 10-byte TCs) render as tables");
-        string tables = Html(@"libreoffice\sw\qa\extras\layout\data\forcepoint92.doc");
+        string tables = Html(@"libreoffice/sw/qa/extras/layout/data/forcepoint92.doc");
         TestReport.Check(tables.Split(new[] { "<table" }, StringSplitOptions.None).Length > 10, "forcepoint92.doc: Word 6 tables render");
 
         // Word 6 numbering (sprmPNLvlAnm 10 then 2, ANLD / OLST): 1. 2. 2.1 2.2 2.3 3. 4. 4.1 4.2 - LibreOffice's test for this
         // file (ww8export4.cxx testTdf150197_anlv2ListFormat) expects 2.1 for the third paragraph and notes it still shows 4.1
-        string numbered = WordFieldsFidelityTest.Strip(Html(@"libreoffice\sw\qa\extras\ww8export\data\tdf150197_anlv2ListFormat.doc"));
+        string numbered = WordFieldsFidelityTest.Strip(Html(@"libreoffice/sw/qa/extras/ww8export/data/tdf150197_anlv2ListFormat.doc"));
         string[] expectedLabels = ["1.", "2.", "2.1", "2.2", "2.3", "3.", "4.", "4.1", "4.2"];
         int found = 0, from = 0;
         foreach (string label in expectedLabels)
@@ -56,7 +56,7 @@ public static class Word6DocumentsTest
         TestReport.Check(found == expectedLabels.Length && !numbered.Contains("3.1"), $"tdf150197_anlv2ListFormat.doc: Word 6 outline numbers nest under the numbering ({found} of {expectedLabels.Length} in order)");
         // the same labels from a saved sidecar index (a reopen restores the Word 6 counter state from the anchors)
         var sidecar = new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-word6-sidecar") };
-        string numberedPath = Path.Combine(testData, @"libreoffice\sw\qa\extras\ww8export\data\tdf150197_anlv2ListFormat.doc");
+        string numberedPath = Path.Combine(testData, @"libreoffice/sw/qa/extras/ww8export/data/tdf150197_anlv2ListFormat.doc");
         string[] opens = new string[2];
         for (int open = 0; open < 2; open++)
         {
@@ -72,7 +72,7 @@ public static class Word6DocumentsTest
 
         // A font with character set 177 (cp1255): Word6.doc with its font's chs set to 177 and five letters 0xE0-0xE4 in place
         // of "quick" must show U+05D0..U+05D4 (the fixture is generated here from the test-data file; version suffix v1)
-        string source = Path.Combine(testData, @"apache-poi\Word6.doc");
+        string source = Path.Combine(testData, @"apache-poi/Word6.doc");
         if (File.Exists(source))
         {
             byte[] bytes = File.ReadAllBytes(source);
@@ -115,17 +115,17 @@ public static class Word6DocumentsTest
         }
 
         // Word 2.0 (wIdent 0xA5DB): bold from the CHPX toggle bits, the Normal style's size from the old-format style sheet
-        string word2 = Html(@"apache-poi\word2.doc");
+        string word2 = Html(@"apache-poi/word2.doc");
         TestReport.Check(word2.Contains("font-weight:bold;\">Member of 3GPP (ARIB)</span>"), "word2.doc: bold run from a Word 2 CHPX");
         TestReport.Check(word2.Contains("Mr. Benni Alexander\tNokia Japan Co, Ltd") && word2.Contains("font-size:10pt;font-family:'Times New Roman'"),
                          "word2.doc: text and the Normal style (10 pt) from the Word 2 style sheet");
         // a complex Word 2 file (fComplex, 2-byte Pcdt lcb) with sizes and italics from CHPX fsHps / toggles
-        string complex = Html(@"libreoffice\sw\qa\core\data\ww5\pass\ooo2535-1-WW2.doc");
+        string complex = Html(@"libreoffice/sw/qa/core/data/ww5/pass/ooo2535-1-WW2.doc");
         string complexText = WordFieldsFidelityTest.Strip(complex);
         TestReport.Check(complexText.Contains("Orden de Pago al Proveedor") && complexText.Contains("N" + (char)0x00FA + "mero:"), "ooo2535-1-WW2.doc: text and cp1252 letters");
         TestReport.Check(complex.Contains("font-size:12pt") && complex.Contains("font-style:italic"), "ooo2535-1-WW2.doc: run sizes and italics");
         // Word 1.x (wIdent 0xA59B): the shorter FIB (no fcPrDrvr / fcPrEnvLand), a complex file, justified paragraphs
-        string word1 = Html(@"libreoffice\sw\qa\core\data\ww5\pass\ooo40683-1-WW1.doc");
+        string word1 = Html(@"libreoffice/sw/qa/core/data/ww5/pass/ooo40683-1-WW1.doc");
         string word1Text = WordFieldsFidelityTest.Strip(word1);
         TestReport.Check(word1Text.Contains("Sonderaktion Winter 1990/1991") && word1Text.Contains("g" + (char)0x00FC + "nstiger"), "ooo40683-1-WW1.doc: Word 1 text");
         TestReport.Check(word1.Contains("text-align:justify"), "ooo40683-1-WW1.doc: paragraph alignment from a Word 1 PAPX");
@@ -133,7 +133,7 @@ public static class Word6DocumentsTest
         foreach (string damaged in (string[])["crash-1.doc", "crash-3.doc", "hang-1.doc", "hang-2.doc", "hang-3.doc"])
         {
             string? error = null;
-            try { _ = Html(@"libreoffice\sw\qa\core\data\ww5\pass\" + damaged); }
+            try { _ = Html(@"libreoffice/sw/qa/core/data/ww5/pass/" + damaged); }
             catch (InvalidDataException exception) when (exception.Message.StartsWith("Damaged", StringComparison.Ordinal)) { }
             catch (Exception exception) { error = exception.GetType().Name + ": " + exception.Message; }
             TestReport.Check(error is null, $"ww5/pass/{damaged}: opens or fails as damaged{(error is null ? "" : " - " + error)}");
@@ -153,7 +153,7 @@ public static class Word6DocumentsTest
         var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory, CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-word6-asian") };
         foreach ((string file, string start, int length) in AsianExpectations)
         {
-            string path = Path.Combine(testData, @"libreoffice\sw\qa\core\data\ww6\pass\" + file);
+            string path = Path.Combine(testData, @"libreoffice/sw/qa/core/data/ww6/pass/" + file);
             if (!File.Exists(path)) { TestReport.Check(false, $"test-data {file} present"); continue; }
             using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, policy);
             string text = WordFieldsFidelityTest.Strip(string.Concat(document.RenderBlocks(0, document.BlockCount).Select(block => block.Html)));
@@ -164,7 +164,7 @@ public static class Word6DocumentsTest
         }
         // 8-bit text in a font with character set 128 (Shift-JIS): Word6.doc with "quic" replaced by two cp932 pairs (0x82A0,
         // 0x82A2) - each character on its lead byte's CP, the trail's CP shows nothing (fixture generated here, version suffix v1)
-        string source = Path.Combine(testData, @"apache-poi\Word6.doc");
+        string source = Path.Combine(testData, @"apache-poi/Word6.doc");
         if (File.Exists(source))
         {
             byte[] bytes = File.ReadAllBytes(source);

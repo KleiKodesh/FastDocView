@@ -114,7 +114,7 @@ public static class DocxHeadersFootersTest
 
     /// <summary>
     /// Linked to previous: section 2 overrides only the default footer and inherits the rest (the first-page header too, without
-    /// its own w:titlePg); section 3 leaves everything out and merges with section 2; section 4's default header names no part
+    /// its own w:titlePg); section 3 leaves everything out and keeps section 2's stories (a continuous section stays apart); section 4's default header names no part
     /// (a blank header that breaks the link); a decimal format is null.
     /// </summary>
     private static void LinkedSections()
@@ -140,15 +140,18 @@ public static class DocxHeadersFootersTest
         {
             IReadOnlyList<WordDocumentSection> sections = document.Sections;
             string described = string.Join(" | ", sections.Select(section => $"{section.FirstBlockIndex}: {section.Headers}"));
-            TestReport.Check(sections.Count == 3, $"docx sections with different stories do not merge; the same ones do (3 of 5: {described})");
-            if (sections.Count != 3) return;
+            // all five stay apart: a continuous section never merges (WordDocumentSection.FromSectionEnds, the footnote page-break rule)
+            TestReport.Check(sections.Count == 5, $"docx continuous sections stay apart (5 of 5: {described})");
+            if (sections.Count != 5) return;
             TestReport.Check(sections[0].Headers == new WordDocumentHeaderFooterSet(1, 2, 0, 3, 0, 0),
                              $"docx first section: the types it leaves out are none ({sections[0].Headers})");
             TestReport.Check(sections[1].FirstBlockIndex == 1 && sections[1].Headers == new WordDocumentHeaderFooterSet(1, 2, 0, 4, 0, 0) && sections[1].PageNumberFormat is null
                              && !sections[1].HasTitlePage,
                              $"docx section 2 overrides only the footer: the header and the first-page header link to section 1 ([MS-OI29500] 2.1.298 b, 2.1.299 b); w:fmt decimal = null ({sections[1].Headers})");
-            TestReport.Check(sections[2].FirstBlockIndex == 3 && sections[2].Headers == new WordDocumentHeaderFooterSet(0, 2, 0, 4, 0, 3),
-                             $"docx a reference naming no part is a blank story that breaks the link; a second r:id for a part already seen is the same story ({sections[2].Headers})");
+            TestReport.Check(sections[2].Headers == sections[1].Headers && sections[2].HasSameLayout(sections[1]),
+                             $"docx section 3 leaves everything out: the same stories and layout as section 2 ({sections[2].Headers})");
+            TestReport.Check(sections[3].FirstBlockIndex == 3 && sections[3].Headers == new WordDocumentHeaderFooterSet(0, 2, 0, 4, 0, 3) && sections[4].Headers == sections[3].Headers,
+                             $"docx a reference naming no part is a blank story that breaks the link; a second r:id for a part already seen is the same story ({sections[3].Headers})");
             var headers = (IWordDocumentWithHeadersFooters)document;
             TestReport.Check(!headers.HasEvenAndOddHeaders, "docx without w:evenAndOddHeaders: HasEvenAndOddHeaders false");
             TestReport.Check(headers.RenderHeaderFooter(4)?.Html.Contains("Footer two") == true && headers.RenderHeaderFooter(3)?.Html.Contains("Footer one") == true,

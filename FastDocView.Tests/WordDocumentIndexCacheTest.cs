@@ -27,12 +27,14 @@ public static class WordDocumentIndexCacheTest
             StaleSidecars();
             TestReport.Step("Index cache: temp files and records left by interrupted writes");
             Orphans();
-            TestReport.Step("Index cache: a sidecar held open by another reader is not deleted");
-            HeldOpen();
+            // Windows sharing: an open handle blocks a delete and a deleted name stays pending; POSIX has neither
+            bool isWindows = System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows);
+            TestReport.Step("Index cache: a sidecar held open by another reader is not deleted" + (isWindows ? "" : " (Windows only: skipped)"));
+            if (isWindows) HeldOpen();
             TestReport.Step("Index cache: saves and reads racing trims");
             Concurrent();
-            TestReport.Step("Index cache: a sidecar pending delete is a cache miss, never an exception");
-            PendingDelete();
+            TestReport.Step("Index cache: a sidecar pending delete is a cache miss, never an exception" + (isWindows ? "" : " (Windows only: skipped)"));
+            if (isWindows) PendingDelete();
             TestReport.Step("Index cache: the real open path writes the record and marks use");
             RealOpenPath();
         }

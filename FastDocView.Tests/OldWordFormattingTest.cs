@@ -25,7 +25,7 @@ public static class OldWordFormattingTest
     private static void RunWord2()
     {
         TestReport.Step("Word 2.0 .doc: right-to-left runs (CHPX fBiDi / fBoldBi / ftcBi / hpsBi / lidBi / icoBi), sprm 50 / 20, pictures");
-        string source = Path.Combine(TestData, @"apache-poi\word2.doc");
+        string source = Path.Combine(TestData, @"apache-poi/word2.doc");
         if (!File.Exists(source)) { TestReport.Check(false, "test-data/apache-poi/word2.doc present"); return; }
         byte[] bytes = File.ReadAllBytes(source);
 
@@ -228,7 +228,7 @@ public static class OldWordFormattingTest
     private static void RunWord6Labels()
     {
         TestReport.Step("Word 6 .doc: ANLD label formatting (fSetBold / fBold, ico, hps, fPrevSpace) and spacing (dxaIndent, dxaSpace, fHang)");
-        string source = Path.Combine(TestData, @"libreoffice\sw\qa\extras\ww8export\data\tdf150197_anlv2ListFormat.doc");
+        string source = Path.Combine(TestData, @"libreoffice/sw/qa/extras/ww8export/data/tdf150197_anlv2ListFormat.doc");
         if (!File.Exists(source)) { TestReport.Check(false, "test-data tdf150197_anlv2ListFormat.doc present"); return; }
         byte[] bytes = File.ReadAllBytes(source);
         int patched = 0;
