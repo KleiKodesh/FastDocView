@@ -155,7 +155,8 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         OdtStyleCascade indexingStyles = IndexingStyles(file, isFlat);
 
         if (isFlat)
-            return OverIndex(displayPath, file, OdtRandomAccessIndexBuilder.BuildFromFlat(file, indexingStyles, sourceLength, sourceLastWriteTicksUtc, progress, cancellation), decision);
+            return OverIndex(displayPath, file, OdtRandomAccessIndexBuilder.BuildFromFlat(file, indexingStyles, sourceLength, sourceLastWriteTicksUtc, progress, cancellation), decision,
+                             OdtStyleCascade.ForRendering(indexingStyles));
 
         if (decision.Mode == WordIndexMode.InMemory)
         {
@@ -166,12 +167,12 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             OdtStorySource stories = file is WordDocumentFileStream ? OdtStorySource.Later(file, isFlat: false) : OdtStorySource.Now(file, isFlat: false);
             file.Dispose();
             return new OdtWindowedDocument(displayPath, index, null, OdtBlockXmlReader.OverBytes(content.ToArray(), index),
-                                           RenderingStyles(index.RootOpenTag, index.StyleSections), decision, sidecarPathToSave: null, settings, stories);
+                                           OdtStyleCascade.ForRendering(indexingStyles), decision, sidecarPathToSave: null, settings, stories);
         }
 
         OdtRandomAccessIndex built = OdtRandomAccessIndexBuilder.BuildFromPackage(file, indexingStyles, sourceLength, sourceLastWriteTicksUtc, progress,
                                                                                 OdtRandomAccessIndexBuilder.DefaultCheckpointSpanBytes, null, cancellation);
-        return OverIndex(displayPath, file, built, decision);
+        return OverIndex(displayPath, file, built, decision, OdtStyleCascade.ForRendering(indexingStyles));
     }
 
     private static OdtStyleCascade IndexingStyles(Stream file, bool isFlat)
@@ -182,9 +183,11 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         return styles;
     }
 
-    private static OdtWindowedDocument OverIndex(string displayPath, Stream file, OdtRandomAccessIndex index, WordIndexDecision decision)
+    /// <param name="styles">The rendering cascade; null = from the index's saved sections (a reopen never touches styles.xml).</param>
+    private static OdtWindowedDocument OverIndex(string displayPath, Stream file, OdtRandomAccessIndex index, WordIndexDecision decision,
+                                                 OdtStyleCascade? styles = null)
         => new(displayPath, index, null, index.IsFlat ? OdtBlockXmlReader.OverFlatFile(file, index) : OdtBlockXmlReader.OverPackage(file, index),
-               RenderingStyles(index.RootOpenTag, index.StyleSections), decision, sidecarPathToSave: null, OdtDocumentSettings.Later(file, index.IsFlat),
+               styles ?? RenderingStyles(index.RootOpenTag, index.StyleSections), decision, sidecarPathToSave: null, OdtDocumentSettings.Later(file, index.IsFlat),
                OdtStorySource.Later(file, index.IsFlat));
 
     /// <summary>
