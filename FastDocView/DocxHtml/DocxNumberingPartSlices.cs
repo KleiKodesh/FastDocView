@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace FastDocView.DocxHtml;
@@ -30,9 +29,6 @@ internal sealed class DocxNumberingPartSlices
         RootOpenTag = rootOpenTag;
     }
 
-#if NET
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]   // optimised from the first call: runs once per open, so the tiered JIT kept its tier-0 code (~6x slower)
-#endif
     public static DocxNumberingPartSlices? TryCut(byte[] bytes)
     {
         var span = new ReadOnlySpan<byte>(bytes);
@@ -90,9 +86,6 @@ internal sealed class DocxNumberingPartSlices
     }
 
     /// <summary>At '&lt;': skips a comment, CDATA section or processing instruction; an element start is left for <see cref="TryReadTag"/>.</summary>
-#if NET
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]   // optimised from the first call: runs once per open, so the tiered JIT kept its tier-0 code (~6x slower)
-#endif
     internal static bool TrySkipMarkup(ReadOnlySpan<byte> span, ref int position, out bool isElement)
     {
         isElement = false;
@@ -114,9 +107,6 @@ internal sealed class DocxNumberingPartSlices
     }
 
     /// <summary>Reads one start tag at '&lt;' (quotes honoured: a '&gt;' inside an attribute value does not end it); leaves the position after '&gt;'.</summary>
-#if NET
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]   // optimised from the first call: runs once per open, so the tiered JIT kept its tier-0 code (~6x slower)
-#endif
     internal static bool TryReadTag(ReadOnlySpan<byte> span, ref int position, out ReadOnlySpan<byte> name, out bool selfClosing)
     {
         name = default;
@@ -138,9 +128,6 @@ internal sealed class DocxNumberingPartSlices
     }
 
     /// <summary>After an element's start tag: skips its content and end tag, nested elements of any name included.</summary>
-#if NET
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]   // optimised from the first call: runs once per open, so the tiered JIT kept its tier-0 code (~6x slower)
-#endif
     internal static bool TrySkipElement(ReadOnlySpan<byte> span, ref int position)
     {
         int depth = 1;

@@ -123,17 +123,6 @@ machine was shared with another agent's builds, so the table's wall times are ±
   attribute bytes (no string per tag). Scan of 24 MB with labels: 244 → ~200 ms; the scan is
   ~1 s of a full render, so this is small.
 
-**2026-12-05, per-open cost of a .docx (on-demand open, no sidecar).** Measured in one process on the 87 MB sample
-(Linux, 4 cores, net10 Release): the first open of a process ~240 ms + first window ~65 ms is mostly JIT; a repeated
-open was ~50-65 ms. Of that: `DocxStylesPartSlices.TryCut` (styles.xml 850 KB) 14-24 ms and `DocxNumberingPartSlices.TryCut`
-(numbering.xml 1.15 MB) 12-19 ms - with the tiered JIT off they take 2.8 / 1.8 ms. They run once per open, so tiering
-never promotes them: tier-0 code for the life of the process. Now `AggressiveOptimization` (net10 only; net48 has no
-tiering). And `LoadDeferred` (the first `Stylesheet` / relationship lookup) parsed document.xml.rels (137 KB) four times
-(hyperlinks, images, related parts, font table lookup); now once per .rels. Repeat open + summary + first window: median
-67 -> 42 ms (40 runs); summary step 9-12 -> 4-6 ms; ColdBench cold paint median 328 -> 284 ms. Output hashes unchanged
-(first window 881C4B425BAC3DA3, all blocks B2354E514DC15ED5). ReadyToRun on the probe halved the first open + window
-(docx ~315 -> ~170 ms, doc ~150 -> ~70 ms): a host publish setting, not a library change.
-
 A random block now costs: inflate from the checkpoint (~1.2 MB at ~400 MB/s ≈ 3 ms) + rescan
 from the anchor (≤ 256 KB at ~120 MB/s ≈ 1 ms) + render. Only a faster inflater (native zlib via
 the synthetic stream, or a yet faster managed loop) moves the median much further.

@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Xml.Linq;
 
@@ -34,9 +33,6 @@ internal sealed class DocxStylesPartSlices
         RootOpenTag = rootOpenTag;
     }
 
-#if NET
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]   // optimised from the first call: runs once per open, so the tiered JIT kept its tier-0 code (~6x slower)
-#endif
     public static DocxStylesPartSlices? TryCut(byte[] bytes)
     {
         var span = new ReadOnlySpan<byte>(bytes);
