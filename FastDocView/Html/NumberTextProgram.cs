@@ -187,6 +187,10 @@ internal static class NumberTextModules
 {
     private static readonly Dictionary<string, NumberTextProgram?> Modules = new(StringComparer.Ordinal);
     private static readonly object Lock = new();
+    /// <summary>Results by language and input: a list repeats the same few numbers, and a program run is a chain of regexes.
+    /// Bounded: emptied when full.</summary>
+    private static readonly Dictionary<(string Language, string Input), string?> Results = new();
+    private const int ResultLimit = 4096;
 
     /// <summary>The text for <paramref name="input"/> in <paramref name="language"/> (language[-Script][-Country]); null when no module exists.</summary>
     public static string? Run(string input, string language)
@@ -194,14 +198,21 @@ internal static class NumberTextModules
         NumberTextProgram? program;
         lock (Lock)
         {
+            if (Results.TryGetValue((language, input), out string? known)) return known;
             if (!Modules.TryGetValue(language, out program))
             {
                 program = Load(language);
                 Modules[language] = program;
             }
         }
-        if (program is null) return null;
-        lock (program) return program.Run(input);
+        string? result = null;
+        if (program is not null) lock (program) result = program.Run(input);
+        lock (Lock)
+        {
+            if (Results.Count >= ResultLimit) Results.Clear();
+            Results[(language, input)] = result;
+        }
+        return result;
     }
 
     private static NumberTextProgram? Load(string language)
