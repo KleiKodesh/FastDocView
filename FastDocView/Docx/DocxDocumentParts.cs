@@ -114,6 +114,36 @@ public sealed class DocxDocumentParts
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
+    /// <summary>
+    /// One .rels part's three maps from one parse (it was parsed once per map; document.xml.rels a fourth time for the index
+    /// pass's header / footer references): hyperlinks (r:id -> target as written), pictures and every internal relationship
+    /// (r:id -> resolved part name). Each map keeps its own filter.
+    /// </summary>
+    private sealed class RelationshipSet
+    {
+        public readonly Dictionary<string, string> HyperlinkTargets = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, string> ImageParts = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, (string Type, string PartName)> RelatedParts = new(StringComparer.Ordinal);
+        public static readonly RelationshipSet Empty = new();
+    }
+
+    private static RelationshipSet LoadRelationshipSet(ZipArchive zip, string? sourcePartName)
+    {
+        XElement? root = sourcePartName is null ? null : LoadPart(zip, DocxPackagePartNames.RelationshipsPartName(sourcePartName))?.Root;
+        if (root is null) return new RelationshipSet();
+        var set = new RelationshipSet();
+        foreach (XElement relationship in root.Elements())
+        {
+            string? type = (string?)relationship.Attribute("Type"), id = (string?)relationship.Attribute("Id"), target = (string?)relationship.Attribute("Target");
+            if (id is not null && target is not null && type is not null && type.EndsWith("/hyperlink", StringComparison.OrdinalIgnoreCase)) set.HyperlinkTargets[id] = target;
+            if (id is null || string.IsNullOrEmpty(target) || type is null || (string?)relationship.Attribute("TargetMode") == "External") continue;
+            string partName = DocxPackagePartNames.ResolveTarget(sourcePartName!, target!);
+            if (type.EndsWith("/image", StringComparison.OrdinalIgnoreCase)) set.ImageParts[id] = partName;
+            set.RelatedParts[id] = (type, partName);
+        }
+        return set;
+    }
+
     private static Dictionary<string, string> LoadHyperlinkTargets(ZipArchive zip, string relationshipsPartName)
     {
         var targets = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -131,20 +161,6 @@ public sealed class DocxDocumentParts
     public IReadOnlyDictionary<string, string> ImageParts { get; }
     public IReadOnlyDictionary<string, string> FootnoteImageParts { get; }
     public IReadOnlyDictionary<string, string> EndnoteImageParts { get; }
-
-    private static Dictionary<string, string> LoadImageParts(ZipArchive zip, string? sourcePartName)
-    {
-        var parts = new Dictionary<string, string>(StringComparer.Ordinal);
-        XElement? root = sourcePartName is null ? null : LoadPart(zip, DocxPackagePartNames.RelationshipsPartName(sourcePartName))?.Root;
-        if (root is null) return parts;
-        foreach (XElement relationship in root.Elements())
-        {
-            string? type = (string?)relationship.Attribute("Type"), id = (string?)relationship.Attribute("Id"), target = (string?)relationship.Attribute("Target");
-            if (id is null || string.IsNullOrEmpty(target) || type is null || (string?)relationship.Attribute("TargetMode") == "External") continue;
-            if (type.EndsWith("/image", StringComparison.OrdinalIgnoreCase)) parts[id] = DocxPackagePartNames.ResolveTarget(sourcePartName!, target!);
-        }
-        return parts;
-    }
 
     /// <summary>Every internal relationship of the main part and the note parts: r:id -> (type, package part name). Small; read at open.
     /// The drawing parts a drawing names (chart, diagram data / drawing) are read from here on demand, when the block is rendered.</summary>
@@ -238,15 +254,18 @@ public sealed class DocxDocumentParts
     private DeferredParts LoadDeferred()
     {
         using var zip = new ZipArchive(_package, ZipArchiveMode.Read, leaveOpen: true);
-        IReadOnlyDictionary<string, string> hyperlinkTargets = LoadHyperlinkTargets(zip, DocxPackagePartNames.RelationshipsPartName(PartNames.Document));
-        IReadOnlyDictionary<string, string> footnoteHyperlinkTargets = PartNames.Footnotes is { } footnotes ? LoadHyperlinkTargets(zip, DocxPackagePartNames.RelationshipsPartName(footnotes)) : new Dictionary<string, string>();
-        IReadOnlyDictionary<string, string> endnoteHyperlinkTargets = PartNames.Endnotes is { } endnotes ? LoadHyperlinkTargets(zip, DocxPackagePartNames.RelationshipsPartName(endnotes)) : new Dictionary<string, string>();
-        IReadOnlyDictionary<string, string> imageParts = LoadImageParts(zip, PartNames.Document);
-        IReadOnlyDictionary<string, string> footnoteImageParts = LoadImageParts(zip, PartNames.Footnotes);
-        IReadOnlyDictionary<string, string> endnoteImageParts = LoadImageParts(zip, PartNames.Endnotes);
-        IReadOnlyDictionary<string, (string Type, string PartName)> relatedParts = LoadRelatedParts(zip, PartNames.Document);
-        IReadOnlyDictionary<string, (string Type, string PartName)> footnoteRelatedParts = LoadRelatedParts(zip, PartNames.Footnotes);
-        IReadOnlyDictionary<string, (string Type, string PartName)> endnoteRelatedParts = LoadRelatedParts(zip, PartNames.Endnotes);
+        RelationshipSet document = DocumentRelationships(zip);
+        RelationshipSet footnoteSet = PartNames.Footnotes is { } footnotes ? LoadRelationshipSet(zip, footnotes) : RelationshipSet.Empty;
+        RelationshipSet endnoteSet = PartNames.Endnotes is { } endnotes ? LoadRelationshipSet(zip, endnotes) : RelationshipSet.Empty;
+        IReadOnlyDictionary<string, string> hyperlinkTargets = document.HyperlinkTargets;
+        IReadOnlyDictionary<string, string> footnoteHyperlinkTargets = footnoteSet.HyperlinkTargets;
+        IReadOnlyDictionary<string, string> endnoteHyperlinkTargets = endnoteSet.HyperlinkTargets;
+        IReadOnlyDictionary<string, string> imageParts = document.ImageParts;
+        IReadOnlyDictionary<string, string> footnoteImageParts = footnoteSet.ImageParts;
+        IReadOnlyDictionary<string, string> endnoteImageParts = endnoteSet.ImageParts;
+        IReadOnlyDictionary<string, (string Type, string PartName)> relatedParts = document.RelatedParts;
+        IReadOnlyDictionary<string, (string Type, string PartName)> footnoteRelatedParts = footnoteSet.RelatedParts;
+        IReadOnlyDictionary<string, (string Type, string PartName)> endnoteRelatedParts = endnoteSet.RelatedParts;
         DocxEmbeddedFonts embeddedFonts = relatedParts.Values.FirstOrDefault(p => p.Type.EndsWith("/fontTable", StringComparison.OrdinalIgnoreCase)).PartName is { } fontTable
             ? DocxEmbeddedFonts.Read(LoadPart(zip, fontTable), LoadRelatedParts(zip, fontTable).Where(r => r.Value.Type.EndsWith("/font", StringComparison.OrdinalIgnoreCase)).ToDictionary(r => r.Key, r => r.Value.PartName))
             : DocxEmbeddedFonts.None;
@@ -301,7 +320,10 @@ public sealed class DocxDocumentParts
     public DocxListLabeller CreateListLabeller() => new(Numbering, Styles, PartNames.Numbering, IsShowableNumberingPicture);
 
     private Dictionary<string, (string Type, string PartName)>? _numberingRelationships;
-    private Dictionary<string, (string Type, string PartName)>? _documentRelationships;
+    private volatile RelationshipSet? _documentRelationships;
+
+    /// <summary>document.xml.rels parsed once, for the index pass (headers / footers) and the deferred maps alike (never changed after).</summary>
+    private RelationshipSet DocumentRelationships(ZipArchive zip) => _documentRelationships ??= LoadRelationshipSet(zip, PartNames.Document);
 
     /// <summary>
     /// The package part a w:headerReference / w:footerReference r:id names (the index pass's hook), or null. document.xml.rels
@@ -310,8 +332,13 @@ public sealed class DocxDocumentParts
     /// </summary>
     public string? HeaderFooterPartOf(string relationshipId)
     {
-        Dictionary<string, (string Type, string PartName)> relationships = _documentRelationships ??= ReadRelationshipsOf(PartNames.Document);
-        return relationships.TryGetValue(relationshipId, out var target) ? target.PartName : null;
+        RelationshipSet? relationships = _documentRelationships;
+        if (relationships is null)
+        {
+            using var zip = new ZipArchive(_package, ZipArchiveMode.Read, leaveOpen: true);
+            relationships = DocumentRelationships(zip);
+        }
+        return relationships.RelatedParts.TryGetValue(relationshipId, out var target) ? target.PartName : null;
     }
 
     /// <summary>The external hyperlink targets of any part's relationships (a header's links), read now.</summary>
