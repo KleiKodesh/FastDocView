@@ -171,7 +171,7 @@ public sealed class DocxDocumentParts
     /// <summary>The internal relationships of any part (its .rels), read now: r:id -> (type, resolved part name).</summary>
     public Dictionary<string, (string Type, string PartName)> ReadRelationshipsOf(string? sourcePartName)
     {
-        using var zip = new ZipArchive(_package, ZipArchiveMode.Read, leaveOpen: true);
+        ZipArchive zip = Zip;
         return LoadRelatedParts(zip, sourcePartName);
     }
 
@@ -192,7 +192,7 @@ public sealed class DocxDocumentParts
     /// <summary>A package part parsed (a chart or diagram part a drawing names), read on demand; null when absent.</summary>
     public XDocument? ReadPartXml(string partName)
     {
-        using var zip = new ZipArchive(_package, ZipArchiveMode.Read, leaveOpen: true);
+        ZipArchive zip = Zip;
         return LoadPart(zip, partName);
     }
 
@@ -200,7 +200,7 @@ public sealed class DocxDocumentParts
     public byte[]? ReadPartBytes(string partName)
     {
         if (_package is IDocxOnDemandRelationships onDemand && onDemand.ReadOnDemandPart(partName) is { } bytesOnDemand) return bytesOnDemand;
-        using var zip = new ZipArchive(_package, ZipArchiveMode.Read, leaveOpen: true);
+        ZipArchive zip = Zip;
         ZipArchiveEntry? entry = zip.GetEntry(partName);
         if (entry is null) return null;
         using Stream data = entry.Open();
@@ -227,13 +227,27 @@ public sealed class DocxDocumentParts
     public DocxNumberingDefinitions Numbering => _numbering ??= LoadNumbering();
 
     private readonly Stream _package;
+    private volatile ZipArchive? _zip;
+    /// <summary>
+    /// The package's zip, its central directory read once for the document: every part read (styles, numbering, relationships,
+    /// charts, pictures) looks entries up in it instead of re-reading the directory. Holds no handle (the stream is left open
+    /// and a save is still detected by it); a race builds two, both correct. The directory is read before the archive is shared,
+    /// so later lookups only read it.
+    /// </summary>
+    private ZipArchive Zip => _zip ??= ReadDirectory(new ZipArchive(_package, ZipArchiveMode.Read, leaveOpen: true));
+
+    private static ZipArchive ReadDirectory(ZipArchive zip)
+    {
+        _ = zip.Entries.Count;
+        return zip;
+    }
     private DocxNumberingDefinitions? _numbering;
 
     public DocxDocumentParts(Stream package)
     {
         _package = package;
         PartNames = DocxPackagePartNames.Resolve(package);
-        using var zip = new ZipArchive(package, ZipArchiveMode.Read, leaveOpen: true);
+        ZipArchive zip = Zip;
         XDocument? settings = LoadPart(zip, PartNames.Settings);          // parsed once: theme mapping, compatibility (note numbering is per section: Word ignores settings.xml footnotePr / endnotePr)
         Theme = new DocxTheme(LoadPart(zip, PartNames.Theme), settings);
         Compatibility = new DocxCompatibilitySettings(settings);
@@ -253,7 +267,7 @@ public sealed class DocxDocumentParts
 
     private DeferredParts LoadDeferred()
     {
-        using var zip = new ZipArchive(_package, ZipArchiveMode.Read, leaveOpen: true);
+        ZipArchive zip = Zip;
         RelationshipSet document = DocumentRelationships(zip);
         RelationshipSet footnoteSet = PartNames.Footnotes is { } footnotes ? LoadRelationshipSet(zip, footnotes) : RelationshipSet.Empty;
         RelationshipSet endnoteSet = PartNames.Endnotes is { } endnotes ? LoadRelationshipSet(zip, endnotes) : RelationshipSet.Empty;
@@ -300,7 +314,7 @@ public sealed class DocxDocumentParts
 
     private DocxNumberingDefinitions LoadNumbering()
     {
-        using var zip = new ZipArchive(_package, ZipArchiveMode.Read, leaveOpen: true);
+        ZipArchive zip = Zip;
         ZipArchiveEntry? entry = PartNames.Numbering is null ? null : zip.GetEntry(PartNames.Numbering);
         byte[]? bytes = null;
         if (entry is not null)
@@ -335,7 +349,7 @@ public sealed class DocxDocumentParts
         RelationshipSet? relationships = _documentRelationships;
         if (relationships is null)
         {
-            using var zip = new ZipArchive(_package, ZipArchiveMode.Read, leaveOpen: true);
+            ZipArchive zip = Zip;
             relationships = DocumentRelationships(zip);
         }
         return relationships.RelatedParts.TryGetValue(relationshipId, out var target) ? target.PartName : null;
@@ -344,7 +358,7 @@ public sealed class DocxDocumentParts
     /// <summary>The external hyperlink targets of any part's relationships (a header's links), read now.</summary>
     public Dictionary<string, string> ReadHyperlinkTargetsOf(string sourcePartName)
     {
-        using var zip = new ZipArchive(_package, ZipArchiveMode.Read, leaveOpen: true);
+        ZipArchive zip = Zip;
         return LoadHyperlinkTargets(zip, DocxPackagePartNames.RelationshipsPartName(sourcePartName));
     }
 
