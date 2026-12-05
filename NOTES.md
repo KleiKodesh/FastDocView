@@ -128,9 +128,8 @@ machine was shared with another agent's builds, so the table's wall times are ±
 open was ~50-65 ms. Of that: `DocxStylesPartSlices.TryCut` (styles.xml 850 KB) 14-24 ms and `DocxNumberingPartSlices.TryCut`
 (numbering.xml 1.15 MB) 12-19 ms - with the tiered JIT off they take 2.8 / 1.8 ms. They run once per open, so tiering
 never promotes them: tier-0 code for the life of the process. Now `AggressiveOptimization` (net10 only; net48 has no
-tiering). And `LoadDeferred` (the first `Stylesheet` / relationship lookup) parsed document.xml.rels (137 KB) three times
-(hyperlinks, images, related parts); now once per .rels. The index pass's `HeaderFooterPartOf` still reads it once more
-(4 -> 2 parses per open; sharing that map would force the deferred parts to load during indexing). Repeat open + summary + first window: median
+tiering). And `LoadDeferred` (the first `Stylesheet` / relationship lookup) parsed document.xml.rels (137 KB) four times
+(hyperlinks, images, related parts, font table lookup); now once per .rels. Repeat open + summary + first window: median
 67 -> 42 ms (40 runs); summary step 9-12 -> 4-6 ms; ColdBench cold paint median 328 -> 284 ms. Output hashes unchanged
 (first window 881C4B425BAC3DA3, all blocks B2354E514DC15ED5). ReadyToRun on the probe halved the first open + window
 (docx ~315 -> ~170 ms, doc ~150 -> ~70 ms): a host publish setting, not a library change.
