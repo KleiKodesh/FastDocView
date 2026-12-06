@@ -171,7 +171,18 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     else if (item.index === start.block && start.repeatsHeader) repeatHeaderRows(block, start)
     else if (item.index === start.block && start.y0 > 0) block.style.marginTop = `${-start.y0}px`
 
-    if (section.columnCount > 1) {
+    if (section.columnCount > 1 && root?.hasAttribute('data-column-span')) {
+      // a block across all the columns (data-column-span, CSS column-span: all): the columns before it end here, balanced (their
+      // end is in this flow, as at a continuous section break), it stands at the full width, and the blocks after it open new
+      // columns - decided by the block's own markup as it arrives, so the measurer and every page agree
+      columnsWrapper?.classList.remove('paged-columns-unbalanced')
+      columnsWrapper = null
+      columnsSection = -1
+      paragraph = null
+      if (section.isRightToLeft) block.dir = 'rtl'
+      if (breaksPage) block.classList.add('paged-new-page')
+      container.appendChild(block)
+    } else if (section.columnCount > 1) {
       if (!columnsWrapper || columnsSection !== sectionIndex) {
         // balanced only when the section's end is in this flow: a flow that stops inside the section (a pass, a page) must not
         // balance what it holds - the measurer and the page would balance different content

@@ -35,6 +35,7 @@ Block-level elements (`p`, heading elements, `table`, `tr`) may carry these attr
 | Attribute | Source | Measurer CSS |
 |---|---|---|
 | `data-keep-next` | .docx `w:keepNext`, .doc sprmPFKeepFollow, RTF `\keepn`, ODF `fo:keep-with-next="always"` (style cascade applied) | `break-after: avoid; break-inside: avoid` (LO widorp.cxx:76-77: keep-with-next also keeps the paragraph whole) |
+| `data-column-span` | host markup (the book Pages view: an h1 / h2 line in two columns) | in a section with columns: the columns before it end there, balanced; the block stands at the full width; the blocks after it open new columns (CSS `column-span: all`) |
 | `data-keep-lines` | `w:keepLines`, sprmPFKeep, `\keep`, `fo:keep-together="always"` | `break-inside: avoid` |
 | `data-widow-control="0"` | widow control off: `w:widowControl w:val=0`, sprmPFWidowControl 0, no `\widctlpar` (RTF's default is off), `fo:widows`/`fo:orphans` = 0 | `orphans: 1; widows: 1` (on is the CSS default, 2) |
 | `data-page-break-before` | `w:pageBreakBefore`, sprmPFPageBreakBefore, `\pagebb`, `fo:break-before="page"` | `break-before: column` |
