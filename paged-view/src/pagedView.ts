@@ -59,6 +59,8 @@ export interface PagedViewOptions {
   onLayoutProgress?: (percent: number | null) => void
   /** Called after a page's text is drawn (the host puts what is not part of the text on it: the current search match). */
   onPageFilled?: (page: HTMLElement) => void
+  /** The format of the view's own page-number marker (formatPageNumber), over the section's; null = the section's. */
+  markerNumberFormat?: string | null
   /**
    * Columns that end a few lines apart on a drawn page are levelled: a short column gains a line (a paragraph's word spaces
    * open, or the column before hands one over), its gaps between paragraphs grow, then, a little, its line pitch - until its
@@ -92,7 +94,8 @@ const VIEW_CSS = `
 .paged-notes-separator { height: ${FOOTNOTE_SEPARATOR_HEIGHT}px; position: relative; }
 .paged-notes-separator::after { content: ''; position: absolute; top: 60%; inset-inline-start: 0; width: 144px; border-top: 1px solid currentColor; }
 .paged-note { display: flow-root; }
-.paged-page-number { position: absolute; left: 0; right: 0; text-align: center; font: 11px/1 sans-serif; opacity: .6; }
+/* the page number: sized with the text around it (the host's font size), centred on its spot */
+.paged-page-number { position: absolute; left: 0; right: 0; text-align: center; font-size: .85em; line-height: 1; transform: translateY(-50%); opacity: .6; }
 .paged-page-loading .paged-page-body { animation: paged-pending 1.4s ease-in-out infinite; }
 .paged-gap { position: absolute; animation: paged-pending 1.4s ease-in-out infinite; }
 @keyframes paged-pending { 0%, 100% { opacity: .35; } 50% { opacity: .7; } }
@@ -176,6 +179,7 @@ export class PagedView {
 
   constructor(private readonly host: HTMLElement, private readonly source: PagedDocumentSource, options: PagedViewOptions = {}) {
     this.zoom = options.zoom ?? 1
+    this.markerNumberFormat = options.markerNumberFormat ?? null
     this.pageGap = options.pageGap ?? 16
     this.lookaheadPages = options.lookaheadPages ?? 2
     // the window the view is drawn in (an app may draw several windows from one page): never the global window / document
@@ -1872,7 +1876,15 @@ export class PagedView {
       // a page without a header or footer: the page number under the body, as the view's own marker
       const marker = this.document.createElement('div')
       marker.className = 'paged-page-number'
-      marker.style.top = `${geometry.pageHeight - Math.min(geometry.pageHeight - geometry.bodyTop - geometry.bodyHeight, 48) / 2 - 6}px`
+      // the footer spot by default; the host's CSS may move it to the header (--paged-number-header-top) and to either
+      // edge of the text (--paged-number-left / --paged-number-right, the body's insets), by data-parity
+      const bodyBottom = geometry.bodyTop + geometry.bodyHeight
+      const footerTop = bodyBottom + (geometry.pageHeight - bodyBottom) / 2 // the middle of the bottom margin
+      marker.style.top = `var(--paged-number-top, ${footerTop}px)`
+      marker.style.setProperty('--paged-number-footer-top', `${footerTop}px`)
+      marker.style.setProperty('--paged-number-header-top', `${geometry.bodyTop / 2}px`)
+      marker.style.setProperty('--paged-number-left', `${geometry.bodyLeft}px`)
+      marker.style.setProperty('--paged-number-right', `${geometry.pageWidth - geometry.bodyLeft - geometry.bodyWidth}px`)
       element.appendChild(marker)
       this.updateNumber(element, number, isExact, sectionIndex)
     }
@@ -2007,11 +2019,15 @@ export class PagedView {
     }
   }
 
+  private readonly markerNumberFormat: string | null
+
   private updateNumber(element: HTMLElement, number: number, isExact: boolean, sectionIndex: number): void {
     const section = this.layout.sections[sectionIndex]
-    const text = formatPageNumber(number, section?.pageNumberFormat ?? null)
+    const text = formatPageNumber(number, this.markerNumberFormat ?? section?.pageNumberFormat ?? null)
     const label = isExact ? text : `≈${text}`
-    const marker = element.querySelector('.paged-page-number')
+    const marker = element.querySelector<HTMLElement>('.paged-page-number')
     if (marker && marker.textContent !== label) marker.textContent = label
+    const parity = number % 2 === 0 ? 'even' : 'odd'
+    if (marker && marker.dataset.parity !== parity) marker.dataset.parity = parity
   }
 }
