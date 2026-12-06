@@ -1235,6 +1235,8 @@ export class PagedView {
         this.layer.appendChild(element)
       }
       element.style.top = `${this.entryTop(i)}px`
+      const placed = `${this.stripVersion}:${this.stripSignature}`
+      if (element.dataset.stripVersion !== placed) { element.dataset.stripY = String(y); element.dataset.stripHeight = String(height); element.dataset.stripVersion = placed }
       element.style.left = `${this.entryLeft(i)}px`
       const number = strip.number[i]!, isExact = strip.isExact(i), section = this.entrySection(i)
       if (gap) {
@@ -1252,8 +1254,17 @@ export class PagedView {
         this.fillFields(element, number, isExact, section)
       }
     }
-    for (const [key, element] of this.mounted) if (!wanted.has(key)) { element.remove(); this.mounted.delete(key) }
+    // a page drawn before stays while it is within three times the margin: a zoom step that shrinks the view range (zoom
+    // in) and grows it back must not take a page out and build it again (a whole page's layout and paint, each step)
+    const keep = margin * 3
+    for (const [key, element] of this.mounted) {
+      if (wanted.has(key)) continue
+      const y = Number(element.dataset.stripY), height = Number(element.dataset.stripHeight)
+      if (Number.isFinite(y) && y + height >= top - keep && y <= bottom + keep && element.dataset.stripVersion === `${this.stripVersion}:${this.stripSignature}`) continue
+      element.remove(); this.mounted.delete(key)
+    }
   }
+
 
   private mountGap(gap: PagedGap): HTMLElement {
     const geometry = this.layout.geometryAt(gap.first)
