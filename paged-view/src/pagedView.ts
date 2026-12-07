@@ -95,7 +95,7 @@ const VIEW_CSS = `
 .paged-notes-separator::after { content: ''; position: absolute; top: 60%; inset-inline-start: 0; width: 144px; border-top: 1px solid currentColor; }
 .paged-note { display: flow-root; }
 /* the page number: sized with the text around it (the host's font size), centred on its spot */
-.paged-page-number { position: absolute; left: 0; right: 0; text-align: center; font-size: .85em; line-height: 1; transform: translateY(-50%); opacity: .6; }
+.paged-page-number { position: absolute; left: 0; right: 0; text-align: center; unicode-bidi: isolate; font-size: .85em; line-height: 1; transform: translateY(-50%); opacity: .6; }
 .paged-page-loading .paged-page-body { animation: paged-pending 1.4s ease-in-out infinite; }
 .paged-gap { position: absolute; animation: paged-pending 1.4s ease-in-out infinite; }
 @keyframes paged-pending { 0%, 100% { opacity: .35; } 50% { opacity: .7; } }
@@ -2024,7 +2024,8 @@ export class PagedView {
   private updateNumber(element: HTMLElement, number: number, isExact: boolean, sectionIndex: number): void {
     const section = this.layout.sections[sectionIndex]
     const text = formatPageNumber(number, this.markerNumberFormat ?? section?.pageNumberFormat ?? null)
-    const label = isExact ? text : `≈${text}`
+    // the number in its own bidi isolate (FSI…PDI), so a Hebrew number's geresh and the ≈ do not reorder around it
+    const label = isExact ? text : `≈⁨${text}⁩`
     const marker = element.querySelector<HTMLElement>('.paged-page-number')
     if (marker && marker.textContent !== label) marker.textContent = label
     const parity = number % 2 === 0 ? 'even' : 'odd'
