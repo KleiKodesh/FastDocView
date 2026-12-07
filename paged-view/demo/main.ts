@@ -1,5 +1,6 @@
 import { PagedView, withEndnotes, type PagedScrollMode, type PagedSpreadMode } from '../src'
 import { devServerEndnotes, openDevServerSource } from './devServerSource'
+import { createDemoViewport } from './demoViewport'
 
 // The paged view on its own (no app): open a file through the dev server, scroll, zoom, jump.
 // window.__pagedViewTest drives it from Playwright (playwright/pagedViewCheck.mjs).
@@ -9,21 +10,27 @@ const status = document.getElementById('status') as HTMLElement
 let view: PagedView | null = null
 let close: (() => Promise<void>) | null = null
 let documentId = ''
+let viewport: ReturnType<typeof createDemoViewport> | null = null
 
 async function open(path: string) {
   view?.dispose()
+  viewport?.dispose()
   await close?.()
   const began = performance.now()
   const source = await openDevServerSource(path)
   close = () => source.close()
   documentId = source.id
   host.scrollTop = 0
-  view = new PagedView(host, withEndnotes(source, devServerEndnotes(source.id)))
+  viewport = createDemoViewport(host, () => view)
+  view = new PagedView(host, withEndnotes(source, devServerEndnotes(source.id)), { viewport })
   await view.ready
   const firstPageMilliseconds = performance.now() - began
   status.textContent = `${path}: first page ${firstPageMilliseconds.toFixed(0)} ms`
   return { firstPageMilliseconds }
 }
+
+// the reader stopped: pages whose blocks could not be read are tried again
+host.addEventListener('scrollend', () => view?.viewportMoved())
 
 const form = document.getElementById('open') as HTMLFormElement
 form.addEventListener('submit', event => { event.preventDefault(); void open((form.elements.namedItem('path') as HTMLInputElement).value) })

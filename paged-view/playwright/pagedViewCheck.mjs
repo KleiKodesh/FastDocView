@@ -37,7 +37,7 @@ try {
     page.on('pageerror', error => problems.push(`${file}: page error: ${error.message}`))
     await page.goto(demoUrl)
     const t = expression => page.evaluate(expression)
-    const settle = async () => { for (let i = 0; i < 200; i++) { await page.waitForTimeout(50); const s = await t('window.__pagedViewTest.state()'); if (s && s.visiblePages.length > 0 && !s.hasViewportWork && !(await t('document.querySelector(".paged-page-loading")'))) { await page.waitForTimeout(150); return s } } problems.push('settle timed out: ' + JSON.stringify((await t('window.__pagedViewTest.state()'))?.nextTask)); return t('window.__pagedViewTest.state()') }
+    const settle = async () => { for (let i = 0; i < 200; i++) { await page.waitForTimeout(50); const s = await t('window.__pagedViewTest.state()'); if (s && s.visiblePages.length > 0 && !(await t('document.querySelector(".paged-page-loading")'))) { await page.waitForTimeout(150); return s } } problems.push('settle timed out: ' + JSON.stringify((await t('window.__pagedViewTest.state()'))?.nextTask)); return t('window.__pagedViewTest.state()') }
     const check = async label => {
       const bad = await t('window.__pagedViewTest.verify()')
       for (const b of bad) problems.push(`${file} ${label}: page at block ${b.block}/${b.offset}: ${b.problem}`)

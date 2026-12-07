@@ -405,11 +405,15 @@ footnote area). Its body is a clipping box:
   - The cost: one duplicate paragraph per page boundary. The clipped copy is marked so that
     search highlighting and selection count each character once (the page index says which page
     owns which offsets). Q12 covers the risk to text selection and copy.
-- **Pages are virtualized.** Only pages near the viewport are in the DOM; the rest are fixed-height
-  placeholders. Each page asks the library for its blocks through the same bounded block cache.
-  Rendering a page reuses the block HTML the measurer already requested.
-- **Zoom:** `transform: scale(z)` on a wrapper of the page strip, with `transform-origin` at the
-  top centre, and a spacer sized to `z × content` so the scrollbar is correct. Changing zoom
+- **Pages are virtualized by the host's scroller.** The view owns no scroll box: it hands the host
+  ROWS - one leaf of the arrangement each (a page, a pair of pages, a row of wrapped pages), laid-out
+  pages only, each with its exact size (`pagedRows.ts`) - through the `PagedViewport` port, and draws
+  a row's pages into the element the host's scroller shows it in (`attachRow` / `detachRow`). The app's
+  scroller is its WindowedScroller (vertical or horizontal axis, snapping for page at a time). Each page
+  asks the library for its blocks through the same bounded block cache. Rendering a page reuses the
+  block HTML the measurer already requested.
+- **Zoom:** `transform: scale(z)` on each row's page layer, with `transform-origin` at its top left;
+  the rows' sizes are `z × content`, so the scroller's bar is exact. Changing zoom
   re-lays out nothing [EXP]. Set `will-change` only during a pinch gesture and remove it at the
   end [EXP]. The flow view keeps its CSS `zoom`; the two views don't share zoom code.
 - **Page geometry:** mirrored margins and the gutter (`rtlGutter` puts it on the right,

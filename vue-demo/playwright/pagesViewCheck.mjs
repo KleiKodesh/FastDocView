@@ -35,7 +35,7 @@ const headers = await page.evaluate(() => document.querySelectorAll('.fast-doc-v
 console.log(`  headers / footers drawn: ${headers}`)
 
 // scroll a little: more pages measured, still few in the DOM
-for (let i = 0; i < 10; i++) { await page.evaluate(() => { document.querySelector('.fast-doc-view-pages').scrollTop += 800 }); await page.waitForTimeout(60) }
+for (let i = 0; i < 10; i++) { await page.evaluate(() => { document.querySelector('.fast-doc-view-pages .paged-view-scroll').scrollTop += 800 }); await page.waitForTimeout(60) }
 await page.waitForTimeout(800)
 const afterScroll = await page.evaluate(() => document.querySelectorAll('.fast-doc-view-pages .paged-page').length)
 check(afterScroll <= 8, `after scrolling, ${afterScroll} pages in the DOM`)
@@ -53,7 +53,7 @@ const footnoteBlock = await page.evaluate(async () => {
 if (footnoteBlock !== null) {
   await page.evaluate(block => window.__fastDocViewTest.scrollToBlock(block), footnoteBlock)
   // the jump measures around the block; its page draws once its blocks and notes are in
-  await waitFor(() => !window.__fastDocViewTest.pagesState()?.hasViewportWork && !document.querySelector('.fast-doc-view-pages .paged-page-loading'), null, 30_000).catch(() => {})
+  await waitFor(() => !window.__fastDocViewTest.pagesState()?.hasLayoutWork && !document.querySelector('.fast-doc-view-pages .paged-page-loading'), null, 30_000).catch(() => {})
   await page.waitForTimeout(500)
   // every page shows the notes of the references it shows (a reference in a page's clipped look-ahead belongs to the next page)
   const perPage = async () => page.evaluate(() => [...document.querySelectorAll('.fast-doc-view-pages .paged-page:not(.paged-page-loading)')].map(e => {
@@ -62,7 +62,7 @@ if (footnoteBlock !== null) {
     return { block: e.dataset.block, shown: shown.length, notes: e.querySelectorAll('.paged-page-notes .paged-note').length }
   }))
   let pages = await perPage()
-  await page.evaluate(() => { document.querySelector('.fast-doc-view-pages').scrollTop += 700 })
+  await page.evaluate(() => { document.querySelector('.fast-doc-view-pages .paged-view-scroll').scrollTop += 700 })
   await page.waitForTimeout(1500)
   pages = [...pages, ...await perPage()]
   const withNotes = pages.filter(p => p.notes > 0)

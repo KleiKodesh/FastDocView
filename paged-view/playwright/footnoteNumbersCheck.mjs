@@ -35,7 +35,7 @@ try {
   if (process.env.PAGED_ARRANGEMENT) await page.evaluate(([mode, spread]) => window.__pagedViewTest.setArrangement(mode, spread), process.env.PAGED_ARRANGEMENT.split(':'))
   await page.waitForTimeout(2500)
   const pages = await page.evaluate(() => [...document.querySelectorAll('.paged-page')]
-    .sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top) || parseFloat(a.style.left) - parseFloat(b.style.left))
+    .sort((a, b) => { const x = a.getBoundingClientRect(), y = b.getBoundingClientRect(); return x.top - y.top || x.left - y.left })
     .map(p => {
       if (p.classList.contains('paged-page-blank')) return '(blank)'
       // the references drawn on the page (the body's later columns hold the next pages) and the page's note marks

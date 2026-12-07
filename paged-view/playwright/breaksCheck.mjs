@@ -38,7 +38,7 @@ try {
   await page.waitForTimeout(2500)
   // PAGED_SHOW_STORIES=1: each page also shows its header and footer text, "[header | footer]"; PAGED_FULL_TEXT=1: all of a page's text
   const pages = await page.evaluate(([showStories, limit]) => [...document.querySelectorAll('.paged-page')]
-    .sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top) || parseFloat(a.style.left) - parseFloat(b.style.left))
+    .sort((a, b) => { const x = a.getBoundingClientRect(), y = b.getBoundingClientRect(); return x.top - y.top || x.left - y.left })
     .map(p => {
       const stories = showStories ? ` [${(p.querySelector('.paged-page-header')?.textContent ?? '').trim()} | ${(p.querySelector('.paged-page-footer')?.textContent ?? '').trim()}]` : ''
       if (p.classList.contains('paged-page-blank')) return '(blank)' + stories

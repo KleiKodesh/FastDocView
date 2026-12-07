@@ -1,7 +1,7 @@
 import type { PagedBorderSide, PagedDocumentSource, PagedSection } from './pagedDocumentSource'
 import { PagedBlockCache } from './pagedBlockCache'
 import { PagedMeasurer, textNodes } from './pagedMeasurer'
-import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type PagedChange, type PagedGap, type PagedPageNote, type PagedRun } from './pagedLayout'
+import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type PagedChange, type PagedPageNote, type PagedRun } from './pagedLayout'
 import { sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import type { PageKind } from './pagedHeaders'
@@ -9,6 +9,7 @@ import { blockStart, buildFlow, LEAF_OFFSET_BASE, PAGED_FLOW_CSS, type PageStart
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, STRIP_BLANK, STRIP_GAP, STRIP_NONE, STRIP_PAGE } from './pagedStrip'
+import { PagedRows, type PagedRowsChange } from './pagedRows'
 
 /** How the zoom follows the window: the page's width, the whole page, the text column (the margins fall outside), 100 %, or the page's width up to 100 %. */
 export type PagedFit = 'width' | 'page' | 'text' | 'actual' | 'auto'
@@ -24,6 +25,32 @@ export type PagedScrollMode = 'vertical' | 'wrapped' | 'page' | 'horizontal-rtl'
  */
 export type PagedSpreadMode = 'none' | 'pair-first' | 'single-first'
 
+/**
+ * The scroller the host shows the pages in. The view never scrolls by itself: it hands the host ROWS (a page, a pair of
+ * pages, a row of pages - one leaf of the arrangement each, with its exact size: PagedView.rowCount / rowSizes) and draws a
+ * row into the element the host's scroller shows it in (PagedView.attachRow / detachRow); the host's scroller windows the
+ * rows and tells the view where it is. Positions here are rows and CSS px into them; the view turns them into reading
+ * positions.
+ */
+export interface PagedViewport {
+  /** The first row showing at the viewport's start and how far (CSS px) the viewport's start lies past the row's start; null: nothing shown yet. */
+  firstVisible(): { row: number; offset: number } | null
+  /** The viewport's client size (CSS px). */
+  size(): { width: number; height: number }
+  /** Shows `row` at the viewport's start, `offset` px into it (a jump). Resolves true when shown; false when superseded. */
+  showRow(row: number, offset: number): Promise<boolean>
+  /** Scrolls across the rows (a vertical arrangement's horizontal scroll: the column centred, the text column of a 'text' fit). */
+  scrollAcross(left: number): void
+  /**
+   * The rows changed (rowCount / rowSizes): `change` is the one contiguous run of rows that became others (none: only sizes
+   * or drawings changed - `at` is the row count). The host lists the new rows, keeping the others in place, and draws the
+   * rows it shows again (attachRow): a row's pages may have changed with its identity kept (a wrapped row gaining a page).
+   */
+  rowsChanged(change: PagedRowsChange): void
+  /** The rows are a new list (the arrangement changed: see arrangement()): the host shows them from `start`. */
+  rowsReplaced(start: { row: number; offset: number }): void
+}
+
 export interface PagedViewOptions {
   /** Initial zoom (1 = 96 dpi). */
   zoom?: number
@@ -36,22 +63,20 @@ export interface PagedViewOptions {
   onZoomChange?: (zoom: number) => void
   /** Space between pages and around the strip (CSS px at zoom 1). */
   pageGap?: number
-  /** Pages measured beyond the viewport, above and below. */
-  lookaheadPages?: number
+  /** The scroller the pages are shown in (PagedViewport). None: a view that lays out and draws pages on request only (print, thumbnails). */
+  viewport?: PagedViewport
   /**
    * Lays out what the host draws itself inside the rendered HTML (the app's tab stops, equations, shapes, Fontwork): called
    * on every flow the measurer lays out and on every page, note area and header / footer shown, so both see the same.
    */
   decorate?: (root: HTMLElement) => void
-  /** A snapshot of an earlier view of the same document (`PagedView.snapshot()`): the pages measured then are shown at once. */
-  snapshot?: PagedViewSnapshot
   /**
-   * Lays the whole document out first, page after page from the start, in the background (positions only: nothing is kept
-   * but page starts). The pages are then the same wherever the reader goes, a jump or a restored position never lands on
-   * pages that later change, and the page count is exact. Until a stretch is laid out the reader cannot scroll into it and a
-   * jump to it waits. Without it only the pages near the viewport are measured (estimates elsewhere).
+   * A snapshot of an earlier view of the same document (`PagedView.snapshot()`): the pages measured then are shown at once.
+   * The document is laid out whole, page after page from the start, in the background (positions only: nothing is kept but
+   * page starts): the pages are the same wherever the reader goes, a jump or a restored position never lands on pages that
+   * later change, and the page count is exact. The rows grow as it goes; a jump past them waits for the layout.
    */
-  layoutWholeDocument?: boolean
+  snapshot?: PagedViewSnapshot
   /**
    * The layout's progress: 0-100 of the document laid out, NaN while it cannot be told (the index is still growing), null
    * once the whole document is laid out. The host shows its progress bar.
@@ -81,13 +106,17 @@ export interface PagedViewSnapshot {
 /** A reading position: a page start plus a distance below it, or a block inside a gap. */
 export interface ReadingAnchor { block: number; offset: number; delta: number }
 
+export type { PagedRowsChange } from './pagedRows'
+
 /** Space kept at each side of the text column when the zoom fits the text (CSS px at zoom 1). */
 const TEXT_FIT_PADDING = 12
 
 const VIEW_CSS = `
 .paged-view { position: relative; direction: ltr; }
-.paged-view-layer { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
-.paged-page { scroll-snap-align: start; position: absolute; background: var(--paged-page-background, #fff); color: var(--paged-page-color, #000);
+/* a row narrower than the window stands in its middle */
+.paged-row { position: relative; overflow: clip; margin-inline: auto; flex: none; }
+.paged-view-layer { position: absolute; top: 0; left: 0; transform-origin: 0 0; direction: ltr; }
+.paged-page { position: absolute; background: var(--paged-page-background, #fff); color: var(--paged-page-color, #000);
   box-shadow: 0 1px 3px rgba(0,0,0,.25); overflow: clip; }
 .paged-page-body { position: absolute; overflow-x: visible; overflow-y: clip; column-fill: auto; direction: ltr; }
 .paged-page-notes { position: absolute; overflow: clip; }
@@ -97,7 +126,6 @@ const VIEW_CSS = `
 /* the page number: sized with the text around it (the host's font size), centred on its spot */
 .paged-page-number { position: absolute; left: 0; right: 0; text-align: center; unicode-bidi: isolate; font-size: .85em; line-height: 1; transform: translateY(-50%); opacity: .6; }
 .paged-page-loading .paged-page-body { animation: paged-pending 1.4s ease-in-out infinite; }
-.paged-gap { position: absolute; animation: paged-pending 1.4s ease-in-out infinite; }
 @keyframes paged-pending { 0%, 100% { opacity: .35; } 50% { opacity: .7; } }
 .paged-page-header, .paged-page-footer { position: absolute; display: flow-root; }
 .paged-page .field-page-placeholder.paged-field { border: 0; padding: 0; color: inherit; font-size: inherit; }
@@ -105,8 +133,9 @@ const VIEW_CSS = `
 `
 
 /**
- * A paged view of a windowed document. Only pages near the viewport are measured and only those are in the DOM; blocks come
- * through a bounded cache a window at a time. Zoom is a transform: changing it lays out nothing.
+ * A paged view of a windowed document. The document is laid out whole in the background (page starts only); only the
+ * pages of the rows the host's scroller shows (PagedViewport) are in the DOM; blocks come through a bounded cache a window
+ * at a time. Zoom is a transform: changing it lays out nothing.
  * docs/paged-view/PAGED-VIEW-DESIGN.md.
  */
 export class PagedView {
@@ -114,50 +143,36 @@ export class PagedView {
   private readonly cache: PagedBlockCache
   private readonly measurer: PagedMeasurer
   private readonly root: HTMLElement
-  private readonly sizer: HTMLElement
-  private readonly layer: HTMLElement
   private zoom: number
   private readonly pageGap: number
-  private readonly lookaheadPages: number
   private readonly decorate: (root: HTMLElement) => void
   private readonly levelColumnEnds: boolean
   private readonly document: Document
-  private readonly window: Window
+  private readonly viewport: PagedViewport | null
   /** The page strip: measured pages, blank pages and gaps of estimated pages with their y (zoom 1), as columns (pagedStrip.ts). */
   private readonly strip = new PagedStrip()
+  /** The rows the scroller shows: the laid-out strip's leaves (pagedRows.ts). */
+  private readonly rowList = new PagedRows()
+  /** The zoom the rows' sizes were published at. */
+  private rowsZoom = -1
   /** The arrangement the strip was built for (its entries' places and extents are derived with it). */
   private stripIsSideways = false
-  private stripIsRightToLeftHost = false
+  private stripIsRightToLeftRow = false
   private stripSpread: PagedSpreadMode = 'none'
   /** A page start to ask the layout about while the strip is built (no object per page). */
   private readonly probeStart: PageStart = { block: 0, offset: 0, y0: 0 }
   private stripVersion = -1
   private stripWidth = 0
   private stripHeight = 0
+  /** The pages drawn now, by page key: each in the row element of the row showing it. */
   private readonly mounted = new Map<string, HTMLElement>()
+  /** The row elements the host's scroller shows now, with their rows (only those: a few screens' worth). */
+  private readonly attached = new Map<HTMLElement, number>()
   private isPumping = false
   private isStalled = false
   private isDisposed = false
-  private frameRequested = false
-  /** A jump's target: the view keeps it at the top until the pages around it are measured, or the reader scrolls. */
-  private jumpAnchor: ReadingAnchor | null = null
-  private readonly onScroll = () => { this.clampToLaidOut(); this.schedule() }
-  private readonly onInput = () => { this.jumpAnchor = null }
-  /**
-   * The sideways row: the wheel scrolls along it (a mouse wheel only turns vertically) - but only while the pages fit the
-   * window's height. Zoomed in, the wheel scrolls up and down as ever (Shift + wheel or the scrollbar go sideways).
-   */
-  private readonly onWheel = (event: WheelEvent) => {
-    if (!this.isSideways() || event.ctrlKey || event.shiftKey || event.deltaX !== 0 || event.deltaY === 0) return
-    if (this.host.scrollHeight > this.host.clientHeight + 1) return
-    event.preventDefault()
-    const delta = event.deltaMode === 1 ? event.deltaY * 40 : event.deltaMode === 2 ? event.deltaY * this.host.clientWidth : event.deltaY
-    this.host.scrollLeft += this.isRightToLeftHost() ? -delta : delta
-  }
-  private readonly resizeObserver: ResizeObserver
   private resolveReady: () => void = () => {}
   private readonly onLayoutProgress: (percent: number | null) => void
-  private readonly wholeDocument: boolean
   private readonly onPageFilled: (page: HTMLElement) => void
   private fit: PagedFit | null
   private scrollMode: PagedScrollMode
@@ -172,29 +187,27 @@ export class PagedView {
   private reportedProgress: number | null | undefined = undefined
   private readonly waiters: { isReady: () => boolean; resolve: () => void }[] = []
   private startAnchor: ReadingAnchor | null = null
-  /** Resolves when the first pages are shown (the index may still be building behind them). */
+  /** Resolves when the first pages are laid out (the index may still be building behind them). */
   readonly ready: Promise<void>
-  /** The last error a measuring task or a block fetch hit (the view goes on; the next scroll retries). */
+  /** The last error a measuring task or a block fetch hit (the view goes on; the next move retries). */
   lastError: unknown = null
 
-  constructor(private readonly host: HTMLElement, private readonly source: PagedDocumentSource, options: PagedViewOptions = {}) {
+  /**
+   * `host`: an element of the document the pages are drawn in, inside the document's stylesheet scope: the view keeps its
+   * stylesheet and its measurer there (nothing visible). The pages are drawn into the rows of `options.viewport`.
+   */
+  constructor(host: HTMLElement, private readonly source: PagedDocumentSource, options: PagedViewOptions = {}) {
     this.zoom = options.zoom ?? 1
     this.markerNumberFormat = options.markerNumberFormat ?? null
     this.pageGap = options.pageGap ?? 16
-    this.lookaheadPages = options.lookaheadPages ?? 2
+    this.viewport = options.viewport ?? null
     // the window the view is drawn in (an app may draw several windows from one page): never the global window / document
     this.document = host.ownerDocument
-    this.window = this.document.defaultView ?? window
-    const document = this.document
-    if (this.window.getComputedStyle(host).overflowY === 'visible') host.style.overflowY = 'auto'
     this.root = this.document.createElement('div')
     this.root.className = 'paged-view'
     const style = this.document.createElement('style')
     style.textContent = source.stylesheet + '\n' + PAGED_FLOW_CSS + VIEW_CSS
-    this.sizer = this.document.createElement('div')
-    this.layer = this.document.createElement('div')
-    this.layer.className = 'paged-view-layer'
-    this.root.append(style, this.sizer, this.layer)
+    this.root.append(style)
     host.appendChild(this.root)
     this.cache = new PagedBlockCache(source)
     this.decorate = options.decorate ?? (() => {})
@@ -202,64 +215,49 @@ export class PagedView {
     this.measurer = new PagedMeasurer(this.root, this.decorate)
     this.layout = new PagedLayout(source, this.cache, this.measurer)
     this.onLayoutProgress = options.onLayoutProgress ?? (() => {})
-    this.wholeDocument = options.layoutWholeDocument ?? false
     this.onPageFilled = options.onPageFilled ?? (() => {})
     this.fit = options.fit ?? null
     this.scrollMode = options.scrollMode ?? 'vertical'
     this.spread = options.spread ?? 'none'
-    if (this.scrollMode === 'page') host.style.scrollSnapType = 'y proximity'
-    this.applyHostDirection()
     this.onZoomChange = options.onZoomChange ?? (() => {})
     if (options.snapshot) { this.layout.restore(options.snapshot.layout); this.startAnchor = options.snapshot.anchor }
-    host.addEventListener('scroll', this.onScroll, { passive: true })
-    for (const type of ['wheel', 'pointerdown', 'keydown', 'touchstart']) host.addEventListener(type, this.onInput, { passive: true })
-    host.addEventListener('wheel', this.onWheel, { passive: false })
-    this.resizeObserver = new ((this.window as Window & typeof globalThis).ResizeObserver)(() => { this.relayoutWrapped(); this.applyFit(); this.schedule() })
-    this.resizeObserver.observe(host)
     this.ready = new Promise(resolve => { this.resolveReady = resolve })
-    void document.fonts.ready.then(() => this.pump())
+    void this.document.fonts.ready.then(() => this.pump())
   }
 
   dispose(): void {
     this.isDisposed = true
     this.releaseWaiters()
-    this.host.removeEventListener('scroll', this.onScroll)
-    for (const type of ['wheel', 'pointerdown', 'keydown', 'touchstart']) this.host.removeEventListener(type, this.onInput)
-    this.host.removeEventListener('wheel', this.onWheel)
-    this.host.style.direction = ''
-    this.resizeObserver.disconnect()
+    for (const element of this.mounted.values()) element.remove()
+    this.mounted.clear()
+    this.attached.clear()
     this.measurer.dispose()
     this.root.remove()
   }
 
-  /** Zoom by transform: the pages are not laid out again; the reading position stays. */
+  /** Zoom by transform: the pages are not laid out again, the rows only change size; the scroller holds the reading position. */
   setZoom(zoom: number): void {
-    const anchor = this.captureAnchor()
     this.zoom = Math.min(5, Math.max(0.1, zoom))
-    this.applyZoom()
-    this.restoreAnchor(anchor)
+    this.rebuildStrip()
     if (!this.isSideways()) this.centreColumn()      // a sideways row's position along the row is the reading position
-    this.render()
   }
 
   /** One row of pages, scrolled sideways (either direction). */
   private isSideways(): boolean { return this.scrollMode === 'horizontal-rtl' || this.scrollMode === 'horizontal-ltr' }
 
   /**
-   * A sideways row starts at the scroll origin: the host reads right to left for `horizontal-rtl` (scrollLeft 0 is the right
-   * end, the first page is there) and left to right for `horizontal-ltr`. The strip's own root is always left to right.
+   * How the host's scroller lists the rows: down, or sideways - starting at the right for `horizontal-rtl` (the scroller's
+   * viewport reads right to left) and at the left for `horizontal-ltr`; `snap`: comes to rest at a page's top ('page').
+   * Changes with setArrangement (the host then makes a new scroller: rowsChanged(null)).
    */
-  private applyHostDirection(): void {
-    this.host.style.direction = this.scrollMode === 'horizontal-rtl' ? 'rtl' : this.scrollMode === 'horizontal-ltr' ? 'ltr' : ''
+  arrangement(): { axis: 'vertical' | 'horizontal'; isRightToLeft: boolean; snap: boolean } {
+    return { axis: this.isSideways() ? 'horizontal' : 'vertical', isRightToLeft: this.scrollMode === 'horizontal-rtl', snap: this.scrollMode === 'page' }
   }
 
-  /** The window the strip is drawn in reads right to left: its scrollLeft runs from -max (the left end) to 0 (the right end, where it starts). */
-  private isRightToLeftHost(): boolean { return this.window.getComputedStyle(this.host).direction === 'rtl' }
-
-  /** The column in the middle of the window sideways. */
+  /** The column in the middle of the window, across the rows. */
   private centreColumn(): void {
-    const middle = Math.max(0, (this.host.scrollWidth - this.host.clientWidth) / 2)
-    this.host.scrollLeft = this.isRightToLeftHost() ? -middle : middle
+    if (!this.viewport) return
+    this.viewport.scrollAcross(Math.max(0, (this.rowCrossSize() - this.viewport.size().width) / 2))
   }
 
   getZoom(): number { return this.zoom }
@@ -275,17 +273,18 @@ export class PagedView {
   private fitZoom(): number | null {
     this.rebuildStrip()
     const first = this.firstPageEntry()
-    if (first < 0 || !this.fit || this.host.clientWidth <= 0 || this.host.clientHeight <= 0) return null
+    const { width, height } = this.viewport?.size() ?? { width: 0, height: 0 }
+    if (first < 0 || !this.fit || width <= 0 || height <= 0) return null
     const geometry = this.entryPages(first).geometryAt(this.strip.pageIndex[first]!)
     // wrapped rows follow the zoom, so the fit counts one page across; a spread counts its two
-    const widthFit = this.host.clientWidth / (this.isSideways() ? this.maxPageWidth + 2 * this.pageGap : this.scrollMode === 'wrapped' ?(this.spread === 'none' ? 1 : 2) * this.maxPageWidth + (this.spread === 'none' ? 0 : this.pageGap) + 2 * this.pageGap : this.stripWidth)
+    const widthFit = width / (this.isSideways() ? this.maxPageWidth + 2 * this.pageGap : this.scrollMode === 'wrapped' ?(this.spread === 'none' ? 1 : 2) * this.maxPageWidth + (this.spread === 'none' ? 0 : this.pageGap) + 2 * this.pageGap : this.stripWidth)
     let zoom: number
     switch (this.fit) {
       case 'width': zoom = widthFit; break
       case 'auto': zoom = Math.min(widthFit, 1); break
       case 'actual': zoom = 1; break
-      case 'page': zoom = Math.min(widthFit, this.host.clientHeight / (geometry.pageHeight + 2 * this.pageGap)); break
-      case 'text': zoom = this.host.clientWidth / (geometry.bodyWidth + 2 * TEXT_FIT_PADDING); break
+      case 'page': zoom = Math.min(widthFit, height / (geometry.pageHeight + 2 * this.pageGap)); break
+      case 'text': zoom = width / (geometry.bodyWidth + 2 * TEXT_FIT_PADDING); break
     }
     return Math.min(5, Math.max(0.1, zoom))
   }
@@ -303,26 +302,41 @@ export class PagedView {
   /** The text column in the middle of the window (the page's margins differ on the two sides). */
   private centreText(): void {
     const first = this.firstPageEntry()
-    if (first < 0 || this.isSideways()) return
+    if (first < 0 || this.isSideways() || !this.viewport) return
     const geometry = this.sideGeometry(this.entryPages(first).geometryAt(this.strip.pageIndex[first]!), this.entrySection(first), this.strip.number[first]!)
-    const layerLeft = Math.max(0, (this.host.clientWidth - this.stripWidth * this.zoom) / 2)
-    const left = Math.max(0, layerLeft + (this.entryX(first) + geometry.bodyLeft + geometry.bodyWidth / 2) * this.zoom - this.host.clientWidth / 2)
-    // in a right-to-left host scrollLeft is measured from the right edge, negative
-    this.host.scrollLeft = this.window.getComputedStyle(this.host).direction === 'rtl' ? left - Math.max(0, this.host.scrollWidth - this.host.clientWidth) : left
+    const width = this.viewport.size().width
+    // a row narrower than the window stands in its middle
+    const rowLeft = Math.max(0, (width - this.rowCrossSize()) / 2)
+    this.viewport.scrollAcross(Math.max(0, rowLeft + (this.entryX(first) + geometry.bodyLeft + geometry.bodyWidth / 2) * this.zoom - width / 2))
+  }
+
+  /** The window the host shows the pages in changed size: wrapped rows may fit another number of pages, a fit zooms again. */
+  viewportResized(): void {
+    if (this.isDisposed) return
+    this.rebuildStrip()
+    this.applyFit()
+  }
+
+  /** The reader stopped moving: pages whose blocks could not be read are tried again. */
+  viewportMoved(): void {
+    if (this.isDisposed) return
+    for (const [container, row] of this.attached) this.attachRow(row, container)
   }
 
   /** The pages measured so far and the reading position, to give to the next view of this document. */
   snapshot(): PagedViewSnapshot { return { layout: this.layout.snapshot(), anchor: this.captureAnchor() } }
 
-  /** Puts the view where the snapshot's reader was (the exact pixel, on the exact pages). */
-  async restorePosition(): Promise<void> {
-    if (!this.startAnchor) return
-    if (this.wholeDocument) { await this.whenLaidOut(this.startAnchor.block); if (this.isDisposed) return }
-    this.jumpAnchor = this.startAnchor
-    this.restoreAnchor(this.startAnchor)
-    this.isStalled = false
-    this.render()
-    void this.pump()
+  /**
+   * Where the host's scroller opens: the row and the px into it of `anchor` (the top when null), once the layout has
+   * reached it - the scroller is created only then, at that row (its start row is an argument, never a scroll afterwards).
+   * A snapshot's own position, when it has one (hasSnapshotPosition), comes first.
+   */
+  async openingPosition(anchor: ReadingAnchor | null): Promise<{ row: number; offset: number }> {
+    const target = this.startAnchor ?? anchor
+    if (target) await this.whenLaidOut(target.block)
+    else await this.ready
+    if (this.isDisposed || !target) return { row: 0, offset: 0 }
+    return this.rowPositionOf(target)
   }
 
   /** The page at the top of the view and the page count (estimated until the whole document is laid out). */
@@ -340,38 +354,27 @@ export class PagedView {
     return { page: Math.min(page, Math.max(1, total)), total: Math.max(1, total), isExact: this.layout.isComplete }
   }
 
-  /** Shows page `page` (1-based) at the top. With the whole-document layout it waits until that page is laid out. */
+  /** Shows page `page` (1-based) at the top, once the layout has reached it. */
   async goToPage(page: number): Promise<void> {
     this.rebuildStrip()
     const wanted = Math.max(1, Math.floor(page)) - 1
+    const shownEntries = () => this.strip.firstGap < 0 ? this.strip.length : this.strip.firstGap
     const isLaidOut = () => {
-      for (let i = 0; i < this.strip.length; i++) if (!this.strip.isGap(i) && this.strip.ordinal[i]! >= wanted) return true
-      return this.layout.isComplete
-    }
-    if (this.wholeDocument && !isLaidOut()) {
-      // an estimate is not a page: wait until the page exists (the layout must reach it)
-      await this.waitUntil(isLaidOut)
-      if (this.isDisposed) return
       this.rebuildStrip()
+      const end = shownEntries()
+      return (end > 0 && this.strip.ordinal[end - 1]! >= wanted) || this.layout.isComplete
     }
+    // an estimate is not a page: wait until the page exists (the layout must reach it)
+    await this.waitUntil(isLaidOut)
+    if (this.isDisposed) return
+    this.rebuildStrip()
     let entry = -1
-    for (let i = 0; i < this.strip.length; i++) {
-      if (this.strip.isGap(i)) continue
+    for (let i = 0; i < shownEntries(); i++) {
       entry = i
       if (this.strip.ordinal[i]! >= wanted) break
     }
-    if (entry < 0) return
-    const isBlank = this.strip.isBlank(entry), entryY = this.strip.y[entry]!
-    this.jumpAnchor = { block: this.entryBlock(entry), offset: this.entryOffset(entry), delta: 0 }
-    this.restoreAnchor(this.jumpAnchor)
-    if (isBlank) {
-      // an empty page shares its start with the page after it (it holds no text): the anchor finds that page, so the empty
-      // one is shown by its own place in the strip, and not held there by the anchor while the layout goes on
-      this.jumpAnchor = null
-      this.scrollAlongAxis(Math.round(entryY * this.zoom))
-    }
-    this.isStalled = false
-    await this.pump()
+    // shown by its place in the strip: an empty page shares its start with the page after it (an anchor would find that one)
+    if (entry >= 0) await this.showY(this.strip.y[entry]!)
   }
 
   /** Resolves once the layout reaches `block` (the page holding it and the one after are laid out) or the whole document is. */
@@ -399,17 +402,8 @@ export class PagedView {
     return first?.kind === 'run' && (first.run.next === null || first.run.next.block > block + 1)
   }
 
-  /** Where the laid-out part of the document (the first run) ends in strip y (zoom 1); null when it is all laid out. */
-  private laidOutEnd(): number | null {
-    if (!this.wholeDocument || this.layout.isComplete) return null
-    this.rebuildStrip()
-    const gap = this.firstGapEntry()
-    return gap >= 0 ? this.strip.y[gap]! : null
-  }
-
   /** Reports the layout's progress to the host and releases the jumps that wait for the layout. */
   private reportLayout(): void {
-    if (!this.wholeDocument) return
     for (let i = this.waiters.length - 1; i >= 0; i--) {
       if (this.waiters[i]!.isReady()) this.waiters.splice(i, 1)[0]!.resolve()
     }
@@ -437,14 +431,9 @@ export class PagedView {
   /** True when a snapshot was given, so its position, not the host's block, is where to open. */
   get hasSnapshotPosition(): boolean { return this.startAnchor !== null }
 
-  /** Shows block `block` at the top, measuring around it. */
+  /** Shows block `block` at the top, once the pages up to it are laid out (else they would change after the jump). */
   async jumpToBlock(block: number): Promise<void> {
-    // whole-document layout: the pages up to the target are laid out first, else they would change after the jump
-    if (this.wholeDocument) { await this.whenLaidOut(block); if (this.isDisposed) return }
-    this.jumpAnchor = { block, offset: 0, delta: 0 }
-    this.restoreAnchor(this.jumpAnchor)
-    this.isStalled = false
-    await this.pump()
+    await this.showAnchor({ block, offset: 0, delta: 0 })
   }
 
   /**
@@ -453,32 +442,14 @@ export class PagedView {
    */
   turnPage(step: 1 | -1): boolean {
     this.rebuildStrip()
-    if (this.strip.length === 0) return false
-    // a view at the very end is clamped up to a gap short of its page's top: count the gap above the row in
-    const here = this.entryAt(this.viewRange()[0] + this.pageGap + 0.5)
-    const y = this.strip.y
-    const hereY = y[here]!
-    let target = -1
-    if (step > 0) {
-      for (let i = here; i < this.strip.length; i++) if (y[i]! > hereY + 0.5) { target = i; break }
-    } else {
-      for (let i = here; i >= 0; i--) if (y[i]! < hereY - 0.5) { target = this.entryAt(y[i]!); break }
-    }
-    if (target < 0 || this.strip.isGap(target)) return false
-    const targetY = y[target]!
-    // straight to the row's position (a blank page shares its page's start, so an anchor would land on the page after it)
-    this.jumpAnchor = null
-    this.scrollAlongAxis(targetY <= this.pageGap && target === 0 ? 0 : Math.round(targetY * this.zoom))
-    this.isStalled = false
-    this.render()
-    void this.pump()
+    const rows = this.rowList
+    if (rows.count === 0) return false
+    // the row whose page top is at or above the view's top (a row starts one gap above its pages)
+    const here = rows.rowAt(this.viewRange()[0] + 0.5)
+    const target = here + step
+    if (target < 0 || target >= rows.count) return false
+    void this.showY(this.strip.y[rows.first[target]!]!)
     return true
-  }
-
-  /** Scrolls to `distance` (CSS px at the current zoom) along the scrolling axis, from the start of the strip. */
-  private scrollAlongAxis(distance: number): void {
-    if (this.isSideways()) this.host.scrollLeft = this.isRightToLeftHost() ? -distance : distance
-    else this.host.scrollTop = distance
   }
 
   /** The block's HTML as drawn: what the host marks for display (search matches) on top of the measured HTML. */
@@ -487,17 +458,11 @@ export class PagedView {
     return html && this.source.markForDisplay ? this.source.markForDisplay(block, html) : html
   }
 
-  /**
-   * The host moved the view itself after a jump (to a word inside the jumped-to block): the jump stops holding its block at
-   * the top, as when the reader scrolls.
-   */
-  releaseJumpAnchor(): void { this.jumpAnchor = null }
-
   /** Draws the shown pages again (the host's marks changed: a new search). Nothing is measured again. */
   redraw(): void {
     for (const element of this.mounted.values()) element.remove()
     this.mounted.clear()
-    this.render()
+    for (const [container, row] of this.attached) this.attachRow(row, container)
   }
 
   /** The pages in the DOM now (the host looks for what it marked in them). */
@@ -508,11 +473,7 @@ export class PagedView {
 
   /** Returns to a saved reading position exactly (waits until the pages up to it are laid out). */
   async jumpToPosition(anchor: ReadingAnchor): Promise<void> {
-    if (this.wholeDocument) { await this.whenLaidOut(anchor.block); if (this.isDisposed) return }
-    this.jumpAnchor = anchor
-    this.restoreAnchor(anchor)
-    this.isStalled = false
-    await this.pump()
+    await this.showAnchor(anchor)
   }
 
   /** The block at the top of the view (the host saves it as the reading position, and switches views there). */
@@ -542,7 +503,7 @@ export class PagedView {
       measureMilliseconds: Math.round(this.layout.measureMilliseconds * 10) / 10,
       passes: this.layout.passes,
       mountedPages: this.mounted.size,
-      hasViewportWork: !this.isStalled && this.nextTask() !== null,
+      hasLayoutWork: !this.isStalled && this.nextTask() !== null,
       nextTask: this.nextTask()?.label ?? null,
       isStalled: this.isStalled,
       lastError: this.lastError ? String(this.lastError) : null,
@@ -598,32 +559,7 @@ export class PagedView {
     return problems
   }
 
-  // ── the work loop: measure what the viewport needs, one pass at a time ─────────────────────────────────────
-
-  /** Whole-document layout: the reader cannot scroll past what is laid out (it is not final yet). */
-  private clampToLaidOut(): void {
-    const end = this.laidOutEnd()
-    if (end === null) return
-    if (this.isSideways()) {
-      const sideLimit = Math.max(0, Math.round((end - this.pageGap) * this.zoom) - this.host.clientWidth)
-      const distance = this.axisOffset()
-      if (distance > sideLimit) this.host.scrollLeft = this.isRightToLeftHost() ? -sideLimit : sideLimit
-      return
-    }
-    const limit = Math.max(0, Math.round((end - this.pageGap) * this.zoom) - this.host.clientHeight)
-    if (this.host.scrollTop > limit) this.host.scrollTop = limit
-  }
-
-  private schedule(): void {
-    if (this.frameRequested || this.isDisposed) return
-    this.frameRequested = true
-    this.window.requestAnimationFrame(() => {
-      this.frameRequested = false
-      this.isStalled = false
-      this.render()
-      void this.pump()
-    })
-  }
+  // ── the work loop: the document is laid out whole, page after page from the start, one pass at a time ─────────
 
   private async pump(): Promise<void> {
     if (this.isPumping || this.isDisposed) return
@@ -633,16 +569,14 @@ export class PagedView {
         this.rebuildStrip()
         const task = this.isStalled ? null : this.nextTask()
         this.reportLayout()
-        if (this.wholeDocument && this.layout.regions[0]?.kind === 'run') this.resolveReady()
+        if (this.layout.regions[0]?.kind === 'run') this.resolveReady()
         if (!task) {
           // a stalled layout will not advance on its own: the jumps waiting for it go on with what is laid out
           if (this.isStalled) this.releaseWaiters()
-          this.jumpAnchor = null
-          this.render()
           this.resolveReady()
           if (this.source.isIndexComplete()) break
-          // an on-demand index still building: extend it (positions only - nothing is read for display), so the estimate
-          // of pages below, the scrollbar and the restart points grow to the whole document
+          // an on-demand index still building: extend it (positions only - nothing is read for display), so the layout
+          // and the progress grow to the whole document
           try { await this.source.scan(20000) } catch (error) { this.lastError = error; this.releaseWaiters(); break }
           if (this.isDisposed) return
           this.apply(() => { this.layout.refreshBlockCount(); return true })
@@ -651,33 +585,27 @@ export class PagedView {
         let change: PagedChange | null = null
         try { change = await task() } catch (error) { this.lastError = error }
         if (this.isDisposed) return
-        // a task that changes nothing stalls the loop until the reader scrolls (never spin on the same task)
+        // a task that changes nothing stalls the loop until a jump asks again (never spin on the same task)
         if (!change || !this.apply(change)) this.isStalled = true
-        await new Promise(resolve => this.window.requestAnimationFrame(resolve))
+        await new Promise(resolve => this.document.defaultView!.requestAnimationFrame(resolve))
       }
     } finally {
       this.isPumping = false
     }
   }
 
-  /** Applies a measured change in one synchronous step, keeping what the reader sees in place. */
+  /**
+   * Applies a measured change in one synchronous step. The pages already laid out never move (only pages after them are
+   * added): the rows are published again and the host's scroller keeps the reader where they were.
+   */
   private apply(change: PagedChange): boolean {
-    const anchor = this.jumpAnchor ?? this.captureAnchor()
     const changed = change()
-    // whole-document layout: the pages already laid out never move (only pages below them are added), so the scroll position
-    // is left alone - rewriting it on every pass made the view jump and jitter while the layout ran
-    if (changed) { if (!this.wholeDocument || this.jumpAnchor) this.restoreAnchor(anchor); this.render() }
+    if (changed) this.rebuildStrip()
     return changed
   }
 
-  /** What to measure next: a seam between runs, a gap in view, a run's end or start near the view - nearest first. */
+  /** The next pass of the run that starts at block 0 (the canonical page cuts); null when the layout is done or waits for the index. */
   private nextTask(): ((() => Promise<PagedChange | null>) & { label?: string }) | null {
-    const task = this.findTask()
-    return task
-  }
-
-  /** Whole-document layout: always the next pass of the run that starts at block 0 (the canonical page cuts). */
-  private findSequentialTask(): ((() => Promise<PagedChange | null>) & { label?: string }) | null {
     const first = this.layout.regions[0]
     if (!first) return null
     if (first.kind === 'gap') return first.gap.first === 0 ? Object.assign(() => this.layout.planIsland(0), { label: 'start' }) : null
@@ -688,42 +616,6 @@ export class PagedView {
     return Object.assign(() => this.layout.planExtend(run), { label: `layout ${run.next.block}` })
   }
 
-  private findTask(): ((() => Promise<PagedChange | null>) & { label?: string }) | null {
-    if (this.wholeDocument) return this.findSequentialTask()
-    // two runs that touch with no gap between them must meet, else the text between the first's end and the second's start
-    // would be missing: the first is measured on until a page start is the same in both
-    const regions = this.layout.regions
-    for (let i = 0; i + 1 < regions.length; i++) {
-      const region = regions[i]!, following = regions[i + 1]!
-      if (region.kind === 'run' && following.kind === 'run' && region.run.next) { const run = region.run; return Object.assign(() => this.layout.planExtend(run), { label: 'seam' }) }
-    }
-    const [top, bottom] = this.viewRange()
-    const focusTop = this.jumpAnchor ? this.anchorY(this.jumpAnchor) : top
-    const focusBottom = focusTop + (bottom - top)
-    const reach = this.lookaheadPages * 1100
-    const strip = this.strip
-    for (let i = this.entryAt(focusTop - reach); i < strip.length && strip.y[i]! <= focusBottom + reach; i++) {
-      const gap = strip.gap(i)
-      const y = strip.y[i]!, height = this.entryHeight(i)
-      if (!gap || y + height < focusTop || y > focusBottom) continue
-      const previous = i > 0 ? strip.run(i - 1) : undefined
-      if (previous && previous.next && y >= focusTop - reach) { const run = previous; return Object.assign(() => this.layout.planExtend(run), { label: `gap-extend ${gap.first}` }) }
-      const next = i + 1 < strip.length ? strip.run(i + 1) : undefined
-      if (next && y + height <= focusBottom + reach) { const run = next; return Object.assign(() => this.layout.planBefore(run), { label: `gap-before ${gap.first}-${gap.end}` }) }
-      const fraction = Math.min(1, Math.max(0, (Math.max(focusTop, y) - y) / height))
-      const target = this.layout.blockAtFraction(gap, fraction)
-      return Object.assign(() => this.layout.planIsland(target), { label: `island ${target}` })
-    }
-    for (let i = this.entryAt(focusTop - reach); i < strip.length && strip.y[i]! <= focusBottom + reach; i++) {
-      const run = strip.run(i)
-      if (!run || strip.y[i]! + this.entryHeight(i) < focusTop - reach) continue
-      const pageIndex = strip.pageIndex[i]!
-      if (pageIndex === run.pages.length - 1 && run.next) return Object.assign(() => this.layout.planExtend(run), { label: `extend ${JSON.stringify(run.next)}` })
-      if (pageIndex === 0 && i > 0 && strip.isGap(i - 1)) { const block = this.entryBlock(i); return Object.assign(() => this.layout.planBefore(run), { label: `before ${block}` }) }
-    }
-    return null
-  }
-
   // ── the strip: entries with their y (zoom 1); rebuilt only when the layout changed ─────────────────────────
 
   /** Pages per row for the current arrangement (one column: 1). */
@@ -731,7 +623,7 @@ export class PagedView {
     const perSpread = this.spread === 'none' ? 1 : 2
     if (this.isSideways()) return 1          // one row: the spread is just the next page along it
     if (this.scrollMode !== 'wrapped') return perSpread
-    const room = this.host.clientWidth / this.zoom - this.pageGap
+    const room = (this.viewport?.size().width ?? 0) / this.zoom - this.pageGap
     const fits = Math.max(1, Math.floor(room / (Math.max(1, this.maxPageWidth) + this.pageGap)))
     return perSpread === 2 ? Math.max(2, fits - (fits % 2)) : fits
   }
@@ -835,17 +727,6 @@ export class PagedView {
     return x
   }
 
-  /** Where an entry is drawn (zoom 1): (x, y) in a column or rows; along a sideways row its place from the row's start. */
-  private entryLeft(entry: number): number {
-    if (!this.stripIsSideways) return this.entryX(entry)
-    const distance = this.strip.y[entry]!
-    return this.stripIsRightToLeftHost ? this.stripWidth - distance - this.entryHeight(entry) : distance
-  }
-
-  private entryTop(entry: number): number {
-    return this.stripIsSideways ? this.pageGap : this.strip.y[entry]!
-  }
-
   /** The width of row [first, end): its entries and the gaps between them; a lone first page keeps its partner's slot. */
   private rowWidth(first: number, end: number, loneSlot: boolean): number {
     let sum = 0
@@ -889,7 +770,7 @@ export class PagedView {
     const gap = this.pageGap
     const strip = this.strip
     this.stripIsSideways = this.isSideways()
-    this.stripIsRightToLeftHost = this.isRightToLeftHost()
+    this.stripIsRightToLeftRow = this.scrollMode === 'horizontal-rtl'
     this.stripSpread = this.spread
     if (this.stripIsSideways) return this.placeSideways()
     const perRow = this.pagesPerRow()
@@ -923,9 +804,8 @@ export class PagedView {
 
   /**
    * One row, scrolled sideways: along the scrolling axis an entry's `y` is its distance from the start of the row and its
-   * height its width (a gap: its estimated pages' widths), so everything that windows by y works unchanged; entryLeft /
-   * entryTop are where it is drawn. The row starts at the right in a right-to-left host (where scrollLeft 0 is the right end).
-   * Returns the strip's size.
+   * height its width (a gap: its estimated pages' widths), so everything that reads positions by y works unchanged
+   * (attachRow places the pages, from the right in a right-to-left row). Returns the strip's size.
    */
   private placeSideways(): { width: number; height: number } {
     const gap = this.pageGap
@@ -940,41 +820,33 @@ export class PagedView {
     return { width: distance, height: tallest + 2 * gap }
   }
 
-  /** How far the view is scrolled along the row (CSS px at the current zoom, from the row's start). */
-  private axisOffset(): number {
-    return this.isSideways() ? (this.isRightToLeftHost() ? -this.host.scrollLeft : this.host.scrollLeft) : this.host.scrollTop
-  }
-
-  /** The window got narrower or wider: a wrapped arrangement may fit another number of pages per row. */
-  private relayoutWrapped(): void {
-    if (this.scrollMode !== 'wrapped' || this.isDisposed || this.strip.length === 0) return
-    if (this.stripSignature === this.arrangementSignature()) return
-    const anchor = this.captureAnchor(false)                    // from the strip the reader was looking at, not the one the new width needs
-    this.restoreAnchor(anchor)
-    this.render()
-  }
-
-  /** Changes how the pages are arranged (one column / wrapped / snapping; one page or two side by side); the reading position stays. */
+  /**
+   * Changes how the pages are arranged (one column / wrapped / snapping / sideways; one page or two side by side): the rows
+   * are a new list (PagedViewport.rowsReplaced, from the reading position), and arrangement() tells the host's scroller how
+   * to list them.
+   */
   setArrangement(scrollMode: PagedScrollMode, spread: PagedSpreadMode): void {
     if (scrollMode === this.scrollMode && spread === this.spread) return
-    const anchor = this.captureAnchor()
+    this.rebuildStrip()                                         // the strip the reader is looking at: the position is read from it
     this.scrollMode = scrollMode
     this.spread = spread
-    this.host.style.scrollSnapType = scrollMode === 'page' ? 'y proximity' : ''
-    this.applyHostDirection()
-    this.host.scrollTop = 0
-    this.host.scrollLeft = 0                                    // the old axis' offset means nothing along the new one
-    this.restoreAnchor(anchor)                                  // rebuilds the strip for the new arrangement
-    if (!scrollMode.startsWith('horizontal')) this.centreColumn()
-    this.render()
+    this.rebuildStrip()
+    if (!this.isSideways()) this.centreColumn()
     this.fittedStripWidth = -1
     this.applyFit()
   }
 
+  /** Builds the strip again when the layout or the arrangement changed, and publishes the rows (publishRows). */
   private rebuildStrip(): void {
     this.layout.refreshBlockCount()
     const signature = this.arrangementSignature()
-    if (this.stripVersion === this.layout.version && this.stripSignature === signature) return
+    const isNewArrangement = this.stripSignature !== signature
+    if (this.stripVersion === this.layout.version && !isNewArrangement) {
+      if (this.rowsZoom !== this.zoom) this.publishRows(false, null)     // a zoom: the same rows, other sizes
+      return
+    }
+    // a new arrangement keeps the reading position: read from the rows the reader is looking at, before they change
+    const anchor = isNewArrangement && this.rowList.count > 0 ? this.captureAnchor(false) : null
     this.stripVersion = this.layout.version
     this.stripSignature = signature
     const sections = this.layout.sections
@@ -1046,7 +918,7 @@ export class PagedView {
     this.stripSignature = this.arrangementSignature()           // with the page width just found (wrapped rows are counted with it)
     this.stripWidth = placed.width
     this.stripHeight = placed.height
-    this.applyZoom()
+    this.publishRows(isNewArrangement, anchor)
     // a wider page found by the layout, or the first page laid out: the fit is made again (after this rebuild, not inside it)
     if (this.fit && this.fittedStripWidth !== this.stripWidth && strip.length > 0) queueMicrotask(() => this.applyFit())
   }
@@ -1119,17 +991,16 @@ export class PagedView {
     return Math.max(1, pages)
   }
 
-  private applyZoom(): void {
-    this.sizer.style.height = `${Math.ceil(this.stripHeight * this.zoom)}px`
-    this.sizer.style.width = `${Math.ceil(this.stripWidth * this.zoom)}px`
-    // the root spans the zoomed strip: in a right-to-left host the scaled layer would otherwise overflow to the unscrollable side
-    this.root.style.minWidth = this.sizer.style.width
-    this.layer.style.transform = `scale(${this.zoom})`
-  }
-
+  /** The part of the strip in view (strip y, zoom 1): from the host's scroller's first row shown. */
   private viewRange(): [number, number] {
-    const top = this.axisOffset() / this.zoom
-    return [top, top + (this.isSideways() ? this.host.clientWidth : this.host.clientHeight) / this.zoom]
+    const size = this.viewport?.size() ?? { width: 0, height: 0 }
+    const length = (this.isSideways() ? size.width : size.height) / this.zoom
+    const at = this.viewport?.firstVisible() ?? null
+    const rows = this.rowList
+    if (!at || rows.count === 0) return [0, length]
+    const row = Math.min(at.row, rows.count - 1)
+    const top = rows.start[row]! + at.offset / this.zoom
+    return [top, top + length]
   }
 
   /** The last entry starting at or above `y`. */
@@ -1187,16 +1058,96 @@ export class PagedView {
     return y + (isSame ? Math.min(Math.max(0, anchor.delta), height) : 0)
   }
 
-  private restoreAnchor(anchor: ReadingAnchor | null): void {
-    if (!anchor) return
+  // ── the rows the host's scroller shows: the laid-out strip's leaves ───────────────────────────────────────
+
+  /** How many rows there are (the laid-out pages' rows: they grow as the layout goes). */
+  get rowCount(): number { this.rebuildStrip(); return this.rowList.count }
+
+  /** Each row's size along the scrolling axis at the zoom (CSS px, whole pixels; a new array whenever one changes). */
+  get rowSizes(): Float64Array { this.rebuildStrip(); return this.rowList.sizes }
+
+  /** A row's size across the scrolling axis at the zoom (CSS px): every row is as wide (as tall, sideways) as the strip. */
+  rowCrossSize(): number {
     this.rebuildStrip()
-    const y = this.anchorY(anchor)
-    // the first page at the top of the document keeps the gap above it (the strip starts one gap down)
-    const distance = y <= this.pageGap && anchor.block === 0 && anchor.offset === 0 && anchor.delta === 0 ? 0 : Math.round(y * this.zoom)
-    this.scrollAlongAxis(distance)
+    return Math.ceil((this.stripIsSideways ? this.stripHeight : this.stripWidth) * this.zoom)
   }
 
-  // ── rendering: only the pages near the viewport are in the DOM ─────────────────────────────────────────────
+  /** How far into a row its pages start (CSS px at the zoom): a page-at-a-time scroller comes to rest there, not at the gap above. */
+  rowLead(): number { return Math.round(this.pageGap * this.zoom) }
+
+  /** A row's identity tag: its first entry's kind, and a blank page's place among the blanks before its page. */
+  private rowTag(entry: number): number {
+    return this.strip.kinds[entry]! + 4 * (this.strip.blankIndex(entry) + 2)
+  }
+
+  /**
+   * Lists the rows of the strip just built and tells the host: a new list (`isNewArrangement`, at `anchor`), else the one
+   * run of rows that changed. Only pages laid out are rows (the estimate of the rest is not shown: the rows grow).
+   */
+  private publishRows(isNewArrangement: boolean, anchor: ReadingAnchor | null): void {
+    const strip = this.strip, rows = this.rowList, gap = this.pageGap, zoom = this.zoom
+    const end = strip.firstGap < 0 ? strip.length : strip.firstGap
+    rows.reset()
+    const add = (first: number) => rows.add(first, strip.y[first]! - gap, this.rowTag(first), this.entryBlock(first), this.entryOffset(first))
+    if (this.stripIsSideways || strip.rowCount === 0) for (let i = 0; i < end; i++) add(i)
+    else for (let row = 0; row < strip.rowCount && strip.rowStarts[row]! < end; row++) add(strip.rowStarts[row]!)
+    const count = rows.count
+    const sizes = new Float64Array(count)
+    if (count > 0) {
+      // the last row ends with its tallest page (and the gap after the strip once the document is laid out whole)
+      let lastEnd = 0
+      for (let i = rows.first[count - 1]!; i < end; i++) lastEnd = Math.max(lastEnd, strip.y[i]! + this.entryHeight(i))
+      if (end === strip.length && this.layout.isComplete) lastEnd += gap
+      // sizes from rounded ends: the rows' sum is the strip's length at the zoom, each row where the strip has it
+      for (let row = 0; row < count; row++) {
+        const rowEnd = row + 1 < count ? rows.start[row + 1]! : lastEnd
+        sizes[row] = Math.round(rowEnd * zoom) - Math.round(rows.start[row]! * zoom)
+      }
+    }
+    const change = rows.publish(sizes)
+    this.rowsZoom = zoom
+    if (!this.viewport) return
+    if (isNewArrangement) this.viewport.rowsReplaced(anchor ? this.rowPositionOf(anchor) : { row: 0, offset: 0 })
+    else this.viewport.rowsChanged(change)
+  }
+
+  /** Where strip y `y` (zoom 1) is in the rows: the row holding it and the CSS px into it (the strip's top: row 0, 0). */
+  private rowPositionAt(y: number): { row: number; offset: number } {
+    const rows = this.rowList
+    if (rows.count === 0 || y <= this.pageGap) return { row: 0, offset: 0 }
+    const row = rows.rowAt(y)
+    const offset = Math.round(y * this.zoom) - Math.round(rows.start[row]! * this.zoom)
+    return { row, offset: Math.max(0, Math.min(offset, rows.sizes[row]! - 1)) }
+  }
+
+  /** The row and the px into it of a reading position (the document's start: the strip's top). */
+  private rowPositionOf(anchor: ReadingAnchor): { row: number; offset: number } {
+    this.rebuildStrip()
+    if (anchor.block === 0 && anchor.offset === 0 && anchor.delta === 0) return { row: 0, offset: 0 }
+    return this.rowPositionAt(this.anchorY(anchor))
+  }
+
+  /** Shows strip y `y` (zoom 1) at the top of the view. */
+  private async showY(y: number): Promise<void> {
+    if (!this.viewport || this.isDisposed) return
+    const { row, offset } = this.rowPositionAt(y)
+    await this.viewport.showRow(row, offset)
+  }
+
+  /** Shows a reading position at the top of the view, once the pages up to it are laid out. */
+  private async showAnchor(anchor: ReadingAnchor): Promise<void> {
+    await this.whenLaidOut(anchor.block)
+    if (this.isDisposed || !this.viewport) return
+    const { row, offset } = this.rowPositionOf(anchor)
+    await this.viewport.showRow(row, offset)
+  }
+
+  /** Resolves once there are `end` rows, or the whole document is laid out (the host's scroller asks for rows past the last). */
+  whenRows(end: number): Promise<void> {
+    return this.waitUntil(() => { this.rebuildStrip(); return this.rowList.count >= end || this.layout.isComplete })
+  }
+
+  // ── pages: only the pages of the rows the host shows are in the DOM ──────────────────────────────────────
 
   private pageKey(entry: number): string {
     const pages = this.entryPages(entry), pageIndex = this.strip.pageIndex[entry]!
@@ -1215,91 +1166,93 @@ export class PagedView {
     return { ...geometry, bodyLeft: geometry.pageWidth - geometry.bodyLeft - geometry.bodyWidth }
   }
 
-  private render(): void {
+  // ── drawing: the host's scroller shows a few rows; the view draws their pages into them ────────────────────
+
+  /**
+   * Draws row `row` into `container`, the element the host's scroller shows it in: sizes it (along the axis: the row's size,
+   * across: the strip's) and puts the row's pages in it, drawn at zoom 1 and scaled. Called again for the same element when
+   * it shows another row, after rowsChanged, and to retry pages whose blocks could not be read; cheap when nothing changed.
+   */
+  attachRow(row: number, container: HTMLElement): void {
     if (this.isDisposed) return
     this.rebuildStrip()
-    this.layer.style.left = `${Math.max(0, (this.host.clientWidth - this.stripWidth * this.zoom) / 2)}px`
-    const [top, bottom] = this.viewRange()
-    const margin = (bottom - top) * 0.5
+    const rows = this.rowList, strip = this.strip
+    if (row < 0 || row >= rows.count) { this.detachRow(container); return }
+    this.attached.set(container, row)
+    container.classList.add('paged-row')
+    const along = `${rows.sizes[row]!}px`, across = `${this.rowCrossSize()}px`
+    const sideways = this.stripIsSideways
+    container.style.width = sideways ? along : across
+    container.style.height = sideways ? across : along
+    let layer = container.firstElementChild as HTMLElement | null
+    if (!layer?.classList.contains('paged-view-layer')) {
+      layer = this.document.createElement('div')
+      layer.className = 'paged-view-layer'
+      container.replaceChildren(layer)
+    }
+    layer.style.transform = `scale(${this.zoom})`
+    const first = rows.first[row]!, end = row + 1 < rows.count ? rows.first[row + 1]! : (strip.firstGap < 0 ? strip.length : strip.firstGap)
+    const rowStart = rows.start[row]!, rowLength = rows.sizes[row]! / this.zoom
     const wanted = new Set<string>()
     // fields that read other pages (NUMPAGES, SECTIONPAGES, PAGEREF): filled again whenever the layout changed
     const fieldsVersion = `${this.layout.passes}:${this.totalPages()}:${this.layout.isComplete}`
-    const strip = this.strip
-    for (let i = this.entryAt(top - margin); i < strip.length && strip.y[i]! <= bottom + margin; i++) {
-      const y = strip.y[i]!, height = this.entryHeight(i)
-      if (y + height < top - margin) continue
-      const gap = strip.gap(i), isBlank = strip.isBlank(i), blankIndex = this.strip.blankIndex(i)
-      const key = gap ? `gap:${this.isSideways() ? 'row:' : ''}${gap.first}:${gap.end}`
-        : isBlank ? `blank:${this.entryBlock(i)}:${this.entryOffset(i)}:${blankIndex !== STRIP_NONE ? blankIndex : 'side'}` : this.pageKey(i)
+    for (let i = first; i < end; i++) {
+      const isBlank = strip.isBlank(i), blankIndex = strip.blankIndex(i)
+      const key = isBlank ? `blank:${this.entryBlock(i)}:${this.entryOffset(i)}:${blankIndex !== STRIP_NONE ? blankIndex : 'side'}` : this.pageKey(i)
       wanted.add(key)
       let element = this.mounted.get(key)
       if (!element) {
-        element = gap ? this.mountGap(gap) : isBlank ? this.mountBlank(i) : this.mountPage(key, i)
+        element = isBlank ? this.mountBlank(i, layer) : this.mountPage(key, i, layer)
+        element.dataset.pageKey = key
         this.mounted.set(key, element)
-        this.layer.appendChild(element)
+      } else if (element.parentElement !== layer) layer.appendChild(element)
+      // in the row, at zoom 1: down the column, or along a sideways row from its start (the right, right to left)
+      const distance = strip.y[i]! - rowStart
+      if (!sideways) { element.style.left = `${this.entryX(i)}px`; element.style.top = `${distance}px` }
+      else {
+        element.style.top = `${this.pageGap}px`
+        element.style.left = `${this.stripIsRightToLeftRow ? rowLength - distance - this.entryHeight(i) : distance}px`
       }
-      element.style.top = `${this.entryTop(i)}px`
-      const placed = `${this.stripVersion}:${this.stripSignature}`
-      if (element.dataset.stripVersion !== placed) { element.dataset.stripY = String(y); element.dataset.stripHeight = String(height); element.dataset.stripVersion = placed }
-      element.style.left = `${this.entryLeft(i)}px`
       const number = strip.number[i]!, isExact = strip.isExact(i), section = this.entrySection(i)
-      if (gap) {
-        if (this.isSideways()) element.style.width = `${height}px`
-        else element.style.height = `${height}px`
-      }
-      else if ((!isBlank || blankIndex !== STRIP_NONE) && element.dataset.number !== String(number) + isExact) {
+      if (isBlank && blankIndex === STRIP_NONE) continue        // bare paper: no number, no fields
+      if (element.dataset.number !== String(number) + isExact) {
         element.dataset.number = String(number) + isExact
         this.updateNumber(element, number, isExact, section)
         if (!element.classList.contains('paged-page-loading')) this.fillFields(element, number, isExact, section)
         element.dataset.fields = fieldsVersion
-      }
-      else if ((!isBlank || blankIndex !== STRIP_NONE) && element.dataset.fields !== fieldsVersion && !element.classList.contains('paged-page-loading')) {
+      } else if (element.dataset.fields !== fieldsVersion && !element.classList.contains('paged-page-loading')) {
         element.dataset.fields = fieldsVersion
         this.fillFields(element, number, isExact, section)
       }
     }
-    // a page drawn before stays while it is within three times the margin: a zoom step that shrinks the view range (zoom
-    // in) and grows it back must not take a page out and build it again (a whole page's layout and paint, each step)
-    const keep = margin * 3
-    for (const [key, element] of this.mounted) {
-      if (wanted.has(key)) continue
-      const y = Number(element.dataset.stripY), height = Number(element.dataset.stripHeight)
-      if (Number.isFinite(y) && y + height >= top - keep && y <= bottom + keep && element.dataset.stripVersion === `${this.stripVersion}:${this.stripSignature}`) continue
-      element.remove(); this.mounted.delete(key)
+    for (const element of [...layer.children] as HTMLElement[]) {
+      const key = element.dataset.pageKey
+      if (key && wanted.has(key)) continue
+      element.remove()
+      if (key && this.mounted.get(key) === element) this.mounted.delete(key)
     }
   }
 
-
-  private mountGap(gap: PagedGap): HTMLElement {
-    const geometry = this.layout.geometryAt(gap.first)
-    const element = this.document.createElement('div')
-    element.className = 'paged-gap'
-    if (this.isSideways()) {
-      // estimated pages side by side: the height is one page's, the width (the pages' together) is set by render
-      Object.assign(element.style, {
-        height: `${geometry.pageHeight}px`,
-        backgroundImage: `linear-gradient(to right, var(--paged-page-background, #fff) ${geometry.pageWidth}px, transparent ${geometry.pageWidth}px)`,
-        backgroundSize: `${geometry.pageWidth + this.pageGap}px 100%`, opacity: '0.5',
-      })
-      return element
+  /** The host's scroller no longer shows `container`: its pages are taken out. */
+  detachRow(container: HTMLElement): void {
+    this.attached.delete(container)
+    const layer = container.firstElementChild as HTMLElement | null
+    if (!layer?.classList.contains('paged-view-layer')) return
+    for (const element of [...layer.children] as HTMLElement[]) {
+      const key = element.dataset.pageKey
+      if (key && this.mounted.get(key) === element) this.mounted.delete(key)
     }
-    Object.assign(element.style, {
-      width: `${geometry.pageWidth}px`, left: `${(this.stripWidth - geometry.pageWidth) / 2}px`,
-      backgroundImage: `linear-gradient(to bottom, var(--paged-page-background, #fff) ${geometry.pageHeight}px, transparent ${geometry.pageHeight}px)`,
-      backgroundSize: `100% ${geometry.pageHeight + this.pageGap}px`, opacity: '0.5',
-    })
-    return element
+    layer.replaceChildren()
   }
 
-  private mountPage(key: string, entry: number): HTMLElement {
+  private mountPage(key: string, entry: number, layer: HTMLElement): HTMLElement {
     let element: (HTMLElement & { filled?: Promise<void> }) | null = null
     // a page whose blocks are cached fills at once, before it is registered (element still null): wanted then too
     element = this.buildPage(entry, () => !this.isDisposed && (element === null || this.mounted.get(key) === element), () => {
-      if (element && this.mounted.get(key) === element) { element.remove(); this.mounted.delete(key) }    // mounted again (retried) on the next render
-    }, false)
+      if (element && this.mounted.get(key) === element) { element.remove(); this.mounted.delete(key) }    // drawn again when the reader stops (viewportMoved)
+    }, false, page => { page.dataset.pageKey = key; layer.appendChild(page) })
     this.mounted.set(key, element)
-    element.dataset.pageKey = key
-    element.filled?.catch(() => {})                                                 // logged where it failed; the next render retries
+    element.filled?.catch(() => {})                                                 // logged where it failed; viewportMoved retries
     return element
   }
 
@@ -1443,8 +1396,8 @@ export class PagedView {
     return -1
   }
 
-  /** A blank page (an odd / even section start): paper only. */
-  private mountBlank(entry: number): HTMLElement {
+  /** A blank page (an odd / even section start): paper only; put in `layer` when given. */
+  private mountBlank(entry: number, layer?: HTMLElement): HTMLElement {
     // read now: the header loads later, after the strip may have been rebuilt
     const sectionIndex = this.entrySection(entry), number = this.strip.number[entry]!, isExact = this.strip.isExact(entry)
     const blankIndex = this.strip.blankIndex(entry), start = this.entryStart(entry)
@@ -1461,9 +1414,10 @@ export class PagedView {
         this.addHeaderFooter(element, sectionIndex, number, isExact, false, geometry)
         this.decorate(element)
         this.fillFields(element, number, isExact, sectionIndex)
-        delete element.dataset.number          // the next render refreshes the number if it changed while the header loaded
+        delete element.dataset.number          // the next attachRow refreshes the number if it changed while the header loaded
       }, error => console.error('PagedView: an empty page\'s header / footer could not be read', { page: start, error }))
     }
+    layer?.appendChild(element)
     return element
   }
 
