@@ -17,9 +17,10 @@ namespace FastDocView;
 /// </summary>
 public sealed class WordWindowedDocumentSet : IDisposable
 {
-    private sealed class OpenDocument(IWordWindowedDocument document)
+    private sealed class OpenDocument(IWordWindowedDocument document, string cacheDirectory)
     {
         public readonly IWordWindowedDocument Document = document;
+        public readonly WordDocumentCachedSearch Search = new(document, cacheDirectory);
         public readonly object Gate = new();
         public long LastUsedTicks = Stopwatch.GetTimestamp();
     }
@@ -80,13 +81,17 @@ public sealed class WordWindowedDocumentSet : IDisposable
             cancellation.ThrowIfCancellationRequested();
         }
         string id = Guid.NewGuid().ToString("N");
-        lock (_documentsGate) _documents[id] = new OpenDocument(document);
+        lock (_documentsGate) _documents[id] = new OpenDocument(document, _policy.CacheDirectory!);
         return id;
     }
 
     /// <summary>Runs <paramref name="action"/> on the document under its lock.</summary>
     /// <exception cref="WordDocumentClosedException">The id is not open (closed, idle-closed) or the file changed on disk.</exception>
-    public T Use<T>(string documentId, Func<IWordWindowedDocument, T> action)
+    public T Use<T>(string documentId, Func<IWordWindowedDocument, T> action) => Use(documentId, (document, _) => action(document));
+
+    /// <summary><see cref="Use{T}(string, Func{IWordWindowedDocument, T})"/> with the document's cached search: in-document searches go
+    /// through it (<see cref="WordDocumentCachedSearch.Search"/>), so a query after the first matches cached text, not the file.</summary>
+    public T Use<T>(string documentId, Func<IWordWindowedDocument, WordDocumentCachedSearch, T> action)
     {
         OpenDocument? open;
         lock (_documentsGate) _documents.TryGetValue(documentId ?? "", out open);
@@ -94,7 +99,7 @@ public sealed class WordWindowedDocumentSet : IDisposable
         lock (open.Gate)
         {
             Interlocked.Exchange(ref open.LastUsedTicks, Stopwatch.GetTimestamp());
-            try { return action(open.Document); }
+            try { return action(open.Document, open.Search); }
             catch (WordDocumentSourceChangedException exception)
             {
                 Close(documentId!);
@@ -115,7 +120,11 @@ public sealed class WordWindowedDocumentSet : IDisposable
             if (!_documents.TryGetValue(documentId ?? "", out open)) return;
             _documents.Remove(documentId!);
         }
-        lock (open.Gate) open.Document.Dispose();
+        lock (open.Gate)
+        {
+            open.Search.Dispose();
+            open.Document.Dispose();
+        }
     }
 
     private void CloseIdle()

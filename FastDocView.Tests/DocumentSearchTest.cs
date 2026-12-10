@@ -54,7 +54,48 @@ public static class DocumentSearchTest
             if (result.NextBlock <= from) throw new InvalidOperationException("Search did not advance");
             from = result.NextBlock;
         }
+        CheckCachedSearch(document, query, options ?? WordDocumentSearchOptions.Default, batch, hits, counts);
         return (hits.ToArray(), counts.ToArray());
+    }
+
+    /// <summary>
+    /// The host's cached search (<see cref="WordDocumentCachedSearch"/>: the search text captured once, then matched from its
+    /// file) must give exactly the document's own results - on its first pass (capturing), its second (from the cache), after a
+    /// reopen (the text saved for the file version) and
+    /// over the hit blocks alone (<see cref="WordDocumentCachedSearch.SearchBlocks"/>). Every search check above runs through it.
+    /// </summary>
+    private static void CheckCachedSearch(IWordWindowedDocument document, string query, WordDocumentSearchOptions options, int batch, List<int> hits, List<int> counts)
+    {
+        if (!document.IsIndexComplete) return;     // the cached search is the plain search until the index is complete
+        string directory = Path.Combine(TestReport.OutputDirectory, "cached-search");
+        Directory.CreateDirectory(directory);
+        using var cached = new WordDocumentCachedSearch(document, directory);
+        for (int pass = 0; pass < 2; pass++)
+        {
+            var cachedHits = new List<int>();
+            var cachedCounts = new List<int>();
+            for (int from = 0; ;)
+            {
+                WordDocumentSearchBatch result = cached.Search(query, options, from, batch);
+                cachedHits.AddRange(result.HitBlocks);
+                cachedCounts.AddRange(result.HitCounts);
+                if (result.ReachedEnd) break;
+                if (result.NextBlock <= from) throw new InvalidOperationException("cached search did not advance");
+                from = result.NextBlock;
+            }
+            if (!cachedHits.SequenceEqual(hits) || !cachedCounts.SequenceEqual(counts))
+                throw new InvalidOperationException($"cached search (pass {pass + 1}) differs from the document's: {cachedHits.Count} vs {hits.Count} hit blocks");
+        }
+        // a reopen searches from the text saved for this file version
+        using (var reopened = new WordDocumentCachedSearch(document, directory))
+        {
+            WordDocumentSearchBatch whole = reopened.Search(query, options, 0, int.MaxValue);
+            if (!whole.HitBlocks.SequenceEqual(hits) || !whole.HitCounts.SequenceEqual(counts))
+                throw new InvalidOperationException("cached search from the saved text differs from the document's");
+        }
+        WordDocumentSearchBatch listed = cached.SearchBlocks(query, options, hits);
+        if (!listed.HitBlocks.SequenceEqual(hits) || !listed.HitCounts.SequenceEqual(counts))
+            throw new InvalidOperationException("cached search over the hit blocks differs from the document's");
     }
 
     /// <summary>Every matching note index with its count, over notes searches of <paramref name="batch"/> notes.</summary>
