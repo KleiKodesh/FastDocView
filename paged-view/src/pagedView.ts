@@ -52,6 +52,8 @@ export interface PagedViewport {
 }
 
 export interface PagedViewOptions {
+  /** Checks: every page start's y0 found without the probe is checked against the probe (state().y0Checks). Off in the app. */
+  verifyY0?: boolean
   /** Initial zoom (1 = 96 dpi). */
   zoom?: number
   /** A zoom that follows the window (see PagedFit); null = the zoom is the reader's own. */
@@ -227,6 +229,7 @@ export class PagedView {
     this.decorate = options.decorate ?? (() => {})
     this.levelColumnEnds = options.levelColumnEnds ?? false
     this.measurer = new PagedMeasurer(this.root, this.decorate)
+    this.measurer.verifyY0 = options.verifyY0 ?? false
     this.layout = new PagedLayout(source, this.cache, this.measurer)
     this.onLayoutProgress = options.onLayoutProgress ?? (() => {})
     this.onPageFilled = options.onPageFilled ?? (() => {})
@@ -517,6 +520,8 @@ export class PagedView {
       measureMilliseconds: Math.round(this.layout.measureMilliseconds * 10) / 10,
       passes: this.layout.passes,
       keptBodyHeight: Math.round(this.layout.keptBodyHeight),
+      // page starts whose y0 was found without the probe and checked against it (verifyY0), and how many differed
+      y0Checks: { checked: this.measurer.y0Checks[0], different: this.measurer.y0Checks[1] },
       // content laid out per page kept (1 = once), by cause: pass, fixpoint, lastLineGap, sectionCut, splitProbe, note; and with
       // every pass's last column counted whole
       measurementsPerPage: (({ total, byKind, columns }) => ({ total: Math.round(total * 1000) / 1000, byKind: byKind.map(v => Math.round(v * 1000) / 1000),

@@ -22,7 +22,8 @@ async function open(path: string) {
   documentId = source.id
   host.scrollTop = 0
   viewport = createDemoViewport(host, () => view)
-  view = new PagedView(host, withEndnotes(source, devServerEndnotes(source.id)), { viewport })
+  // ?verifyY0: every y0 found without the probe is checked against it (playwright/layoutGolden.mjs --verify-y0)
+  view = new PagedView(host, withEndnotes(source, devServerEndnotes(source.id)), { viewport, verifyY0: new URLSearchParams(location.search).has('verifyY0') })
   await view.ready
   const firstPageMilliseconds = performance.now() - began
   status.textContent = `${path}: first page ${firstPageMilliseconds.toFixed(0)} ms`

@@ -48,7 +48,8 @@ if (!(await isUp())) {
 }
 const vite = await createServer({ configFile: path.join(tree, 'paged-view/demo/vite.config.ts'), logLevel: 'error' })
 await vite.listen()
-const url = vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`
+// --verify-y0: every y0 the layout finds without the probe is checked against the probe (which is then used)
+const url = (vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`) + (argv.includes('--verify-y0') ? '?verifyY0' : '')
 const browser = await chromium.launch()
 
 const formatStart = s => [s.block, s.offset, s.blanksBefore ?? 0, s.repeatsHeader ? 1 : 0, s.y0, s.bodyHeight].join(',')
@@ -58,12 +59,15 @@ const formatStart = s => [s.block, s.offset, s.blanksBefore ?? 0, s.repeatsHeade
 const breakOf = start => start.split('|')[0].split(',').slice(0, 4).join(',')
 
 const out = recordFile ? fs.createWriteStream(recordFile) : null
-const totals = { documents: 0, matched: 0, breaksMatched: 0, diffs: 0, measured: 0, measuredColumns: 0, kept: 0 }
+const totals = { y0Checked: 0, y0Different: 0, documents: 0, matched: 0, breaksMatched: 0, diffs: 0, measured: 0, measuredColumns: 0, kept: 0 }
 try {
   for (const { i, file } of mine) {
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
+    if (process.env.PAGED_GOLDEN_INIT) await page.addInitScript(process.env.PAGED_GOLDEN_INIT)
     let pageError = false
     page.on('pageerror', () => { pageError = true })
+    // PAGED_GOLDEN_CPU_SLOWDOWN=<n>: the page's CPU n times slower (Chromium's throttling): the layout must not depend on timing
+    if (process.env.PAGED_GOLDEN_CPU_SLOWDOWN) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.PAGED_GOLDEN_CPU_SLOWDOWN) })
     let status = 'complete', starts = [], stats = null, reason = ''
     const began = Date.now()
     try {
@@ -80,9 +84,11 @@ try {
       }
       const layoutMs = Date.now() - began
       starts = (await page.evaluate(() => window.__pagedViewTest.pageStarts())) ?? []
+      if (process.env.PAGED_GOLDEN_EVAL) console.log('EVAL', i, JSON.stringify(await page.evaluate(process.env.PAGED_GOLDEN_EVAL)))
       const perPage = state?.measurementsPerPage
       stats = { pages: starts.length, firstPageMs: Math.round(firstPageMilliseconds), layoutMs, measureMs: state?.measureMilliseconds, passes: state?.passes,
-        perPage: perPage?.total ?? null, perPageColumns: perPage?.columns ?? null, kinds: perPage?.byKind?.join('/') ?? null, keptHeight: state?.keptBodyHeight ?? null }
+        perPage: perPage?.total ?? null, perPageColumns: perPage?.columns ?? null, kinds: perPage?.byKind?.join('/') ?? null, keptHeight: state?.keptBodyHeight ?? null,
+        ...(state?.y0Checks?.checked ? { y0Checked: state.y0Checks.checked, y0Different: state.y0Checks.different } : {}) }
     } catch (error) {
       status = 'error'
       reason = String(error?.message ?? error)
@@ -91,6 +97,7 @@ try {
     await page.close()
     const line = starts.map(formatStart).join(' ')
     totals.documents++
+    totals.y0Checked += stats?.y0Checked ?? 0; totals.y0Different += stats?.y0Different ?? 0
     if (stats?.perPage != null && stats.keptHeight) { totals.measured += stats.perPage * stats.keptHeight; totals.measuredColumns += (stats.perPageColumns ?? 0) * stats.keptHeight; totals.kept += stats.keptHeight }
     console.log(`STATS ${i} status=${status} ` + (stats ? Object.entries(stats).map(([k, v]) => `${k}=${v}`).join(' ') : '')
       // the reason in ASCII only (an exception's message can quote a document's text)
@@ -116,5 +123,6 @@ try {
 const perPage = totals.kept > 0 ? (totals.measured / totals.kept).toFixed(3) : 'n/a'
 const perPageColumns = totals.kept > 0 ? (totals.measuredColumns / totals.kept).toFixed(3) : 'n/a'
 console.log(`SUMMARY shard=${shard}/${shards} documents=${totals.documents} perPage=${perPage} perPageColumns=${perPageColumns} measured=${Math.round(totals.measured)} kept=${Math.round(totals.kept)}`
+  + (argv.includes('--verify-y0') ? ` y0Checked=${totals.y0Checked} y0Different=${totals.y0Different}` : '')
   + (checkFile ? ` matched=${totals.matched} breaksMatched=${totals.breaksMatched} breakDiffs=${totals.diffs}` : ''))
 process.exit(checkFile && totals.diffs > 0 ? 1 : 0)

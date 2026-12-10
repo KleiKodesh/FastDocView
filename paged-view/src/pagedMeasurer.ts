@@ -408,7 +408,12 @@ export class PagedMeasurer {
       const fragmentRect = this.characterRect(texts, offset)
       if (!fragmentRect) continue
       const lineOffset = fragmentRect.top - boxTop                 // the line's place below the column top
-      const y0 = this.probeTop(block, index, sections, geometry, probe => this.characterRect(textNodes(probe), offset), lineOffset)
+      // a page starting at a whole row after the table's header rows starts at the row: y0 is 0 whatever the probe says
+      const rowStart = repeatsHeader ? textRange(texts, repeatsHeader)?.[0] : undefined
+      const known = rowStart === offset ? 0 : rows.length === 0 ? this.paragraphY0(block, column, pitch, boxLeft, fragmentRect, lineOffset) : null
+      const y0 = known !== null && !this.verifyY0 ? known
+        : this.probeTop(block, index, sections, geometry, probe => this.characterRect(textNodes(probe), offset), lineOffset)
+      if (known !== null && this.verifyY0) { this.y0Checks[0]!++; if (y0 === null || (rowStart !== offset && Math.abs(y0 - known) > 1e-6)) this.y0Checks[1]!++ }
       if (y0 !== null && (best === null || y0 < best.y0)) best = { block: index, offset, y0 }
     }
     // a page starting inside a cut row (or a merged cell running on) after the table's header rows: they are repeated on top
@@ -437,6 +442,75 @@ export class PagedMeasurer {
     let y0 = 0
     for (const rect of block.getClientRects()) if (Math.floor((rect.left - boxLeft) / pitch) < column) y0 += rect.height
     return { block: index, offset: SPLIT_OFFSET_BASE + Math.round(hiddenAbove + y0), y0 }
+  }
+
+  /**
+   * Checks every y0 found without the probe against the probe (the probe's y0 is used): [found without it, different].
+   * For the corpus check (the demo's ?verifyY0); never on in the app.
+   */
+  verifyY0 = false
+  readonly y0Checks = new Float64Array(2)
+
+  /**
+   * y0 of a page starting at a line of a paragraph cut by the page, from the box's own layout - no probe - when every line
+   * box of the paragraph is provably as high as the others: one paragraph element alone in its block, only inline text
+   * elements in it (no picture, break, inline block, float, positioned or raised / lowered box, no generated content), the
+   * same font and a fixed line height everywhere (a line box is then that height whatever the text: CSS 2 §10.8.1, and
+   * Chromium places a fixed-height inline box by its primary font only). The lines stack from the paragraph's content top,
+   * so the line k lines down sits at margin + border + padding + k x the line pitch, exactly as when the block is laid out
+   * whole (the probe); a fragment's box is stretched to the column's foot, which is why the box's own heights are not y0.
+   * The pitch is read between two lines of one column, and every pair must agree. Null: not provable - probe.
+   */
+  private paragraphY0(block: HTMLElement, column: number, pitch: number, boxLeft: number, charRect: DOMRect, lineOffset: number): number | null {
+    if (block.childElementCount !== 1 || block.parentElement?.classList.contains('paged-columns')) return null
+    const paragraph = block.firstElementChild as HTMLElement
+    if (!/^(P|H[1-6])$/.test(paragraph.tagName)) return null
+    for (const node of block.childNodes) if (node !== paragraph && !(node.nodeType === Node.TEXT_NODE && !node.textContent?.trim())) return null
+    const view = block.ownerDocument.defaultView!
+    const style = view.getComputedStyle(paragraph)
+    if (!style.lineHeight.endsWith('px') || style.display !== 'block' || style.float !== 'none' || style.position !== 'static') return null
+    if (view.getComputedStyle(paragraph, '::before').content !== 'none' || view.getComputedStyle(paragraph, '::after').content !== 'none') return null
+    const font = (s: CSSStyleDeclaration) => `${s.fontFamily}|${s.fontSize}|${s.fontWeight}|${s.fontStyle}|${s.fontStretch}|${s.lineHeight}`
+    const paragraphFont = font(style)
+    for (const element of paragraph.querySelectorAll<HTMLElement>('*')) {
+      if (!INLINE_TEXT_TAGS.has(element.tagName)) return null
+      const s = view.getComputedStyle(element)
+      if (s.display !== 'inline' || s.float !== 'none' || (s.position !== 'static' && s.position !== 'relative') || s.verticalAlign !== 'baseline'
+          || font(s) !== paragraphFont || view.getComputedStyle(element, '::before').content !== 'none' || view.getComputedStyle(element, '::after').content !== 'none') return null
+      if (s.position === 'relative' && (parseFloat(s.top) || parseFloat(s.bottom))) return null
+    }
+    // a line box of a fixed line height is that height in layout units (1/64 px, rounded down)
+    const lineHeight = Math.floor(parseFloat(style.lineHeight) * 64) / 64
+    if (!(lineHeight > 0)) return null
+    // the cut line is the column's first: its line box starts at the column top (a fragment's padding is not repeated)
+    if (lineOffset < 0 || lineOffset >= lineHeight) return null
+    // the lines: the text's boxes grouped by their middles, column by column - a line's boxes (a fallback font's too) sit
+    // within half a line of each other, lines a line apart
+    // (a box whose middle is outside every column's text - a sliver at a line's end, in the gap - is left out: its line has
+    // other boxes)
+    const range = block.ownerDocument.createRange()
+    range.selectNodeContents(paragraph)
+    const boxes: { column: number; middle: number }[] = []
+    for (const rect of range.getClientRects()) {
+      if (rect.height === 0 || rect.width === 0) continue
+      const x = rect.left + rect.width / 2 - boxLeft
+      const c = Math.floor(x / pitch)
+      if (c < 0 || x - c * pitch > pitch - COLUMN_GAP) continue
+      boxes.push({ column: c, middle: rect.top + rect.height / 2 })
+    }
+    boxes.sort((a, b) => a.column - b.column || a.middle - b.middle)
+    let lines = 0, split = -1, lineMiddle = Number.NaN, lineColumn = -1
+    for (const box of boxes) {
+      if (box.column !== lineColumn || box.middle - lineMiddle > lineHeight / 2) {
+        if (box.column === column && split < 0) split = lines
+        lines++; lineMiddle = box.middle; lineColumn = box.column
+      }
+    }
+    const charMiddle = charRect.top + charRect.height / 2
+    const splitMiddle = boxes.find(box => box.column === column)?.middle
+    if (split <= 0 || splitMiddle === undefined || Math.abs(charMiddle - splitMiddle) > lineHeight / 2) return null
+    // the probe's y0: the cut line's top in the whole block - the k-th line box below the paragraph's content top
+    return Math.max(0, parseFloat(style.marginTop) + parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop) + split * lineHeight)
   }
 
   /**
@@ -533,6 +607,9 @@ export function spanningCells(row: HTMLTableRowElement): HTMLTableCellElement[] 
   for (let r = 0; r < index; r++) for (const cell of rows[r]!.cells) if (cell.rowSpan === 0 || r + cell.rowSpan > index) cells.push(cell)
   return cells
 }
+
+/** Inline elements that hold only text (no replaced content, no line break): their lines stack evenly when styled alike. */
+const INLINE_TEXT_TAGS = new Set(['SPAN', 'A', 'B', 'I', 'U', 'S', 'EM', 'STRONG', 'BDI', 'BDO', 'MARK', 'Q', 'CITE', 'DFN', 'ABBR', 'TIME', 'DATA', 'FONT', 'INS', 'DEL', 'SMALL', 'CODE', 'KBD', 'SAMP', 'VAR'])
 
 /** The text offsets [from, to) of an element inside a block whose text runs are `texts`. */
 function textRange(texts: TextRun[], element: Element): [number, number] | null {
