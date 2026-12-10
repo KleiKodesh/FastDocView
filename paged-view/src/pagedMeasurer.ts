@@ -479,9 +479,12 @@ export class PagedMeasurer {
           || font(s) !== paragraphFont || view.getComputedStyle(element, '::before').content !== 'none' || view.getComputedStyle(element, '::after').content !== 'none') return null
       if (s.position === 'relative' && (parseFloat(s.top) || parseFloat(s.bottom))) return null
     }
-    // a line box of a fixed line height is that height in layout units (1/64 px, rounded down)
-    const lineHeight = Math.floor(parseFloat(style.lineHeight) * 64) / 64
-    if (!(lineHeight > 0)) return null
+    // computed styles are serialized rounded (a line height of 15.3125 px reads 15.3281 once in layout units): a value is used
+    // only where it is exact in layout units (1/64 px); the line pitch itself is read from the line boxes below
+    const exact = (value: string) => { const v = parseFloat(value); return Number.isInteger(v * 64) ? v : Number.NaN }
+    const above = exact(style.marginTop) + exact(style.borderTopWidth) + exact(style.paddingTop)
+    const lineHeight = parseFloat(style.lineHeight)
+    if (!(lineHeight > 0) || Number.isNaN(above)) return null
     // the cut line is the column's first: its line box starts at the column top (a fragment's padding is not repeated)
     if (lineOffset < 0 || lineOffset >= lineHeight) return null
     // the lines: the text's boxes grouped by their middles, column by column - a line's boxes (a fallback font's too) sit
@@ -490,27 +493,43 @@ export class PagedMeasurer {
     // other boxes)
     const range = block.ownerDocument.createRange()
     range.selectNodeContents(paragraph)
-    const boxes: { column: number; middle: number }[] = []
+    const boxes: { column: number; middle: number; top: number; height: number }[] = []
     for (const rect of range.getClientRects()) {
       if (rect.height === 0 || rect.width === 0) continue
       const x = rect.left + rect.width / 2 - boxLeft
       const c = Math.floor(x / pitch)
       if (c < 0 || x - c * pitch > pitch - COLUMN_GAP) continue
-      boxes.push({ column: c, middle: rect.top + rect.height / 2 })
+      boxes.push({ column: c, middle: rect.top + rect.height / 2, top: rect.top, height: rect.height })
     }
     boxes.sort((a, b) => a.column - b.column || a.middle - b.middle)
     let lines = 0, split = -1, lineMiddle = Number.NaN, lineColumn = -1
+    // the pitch: the step between boxes of the same height on neighbouring lines of a column (exact layout units); every such
+    // step must agree
+    let linePitch = Number.NaN, lineBoxes: typeof boxes = [], previousBoxes: typeof boxes = []
+    const stepFrom = () => {
+      for (const box of lineBoxes) for (const before of previousBoxes) if (before.height === box.height) {
+        const step = box.top - before.top
+        if (Number.isNaN(linePitch)) linePitch = step
+        else if (step !== linePitch) linePitch = Number.POSITIVE_INFINITY
+      }
+    }
     for (const box of boxes) {
       if (box.column !== lineColumn || box.middle - lineMiddle > lineHeight / 2) {
+        stepFrom()
+        previousBoxes = box.column === lineColumn ? lineBoxes : []
+        lineBoxes = []
         if (box.column === column && split < 0) split = lines
         lines++; lineMiddle = box.middle; lineColumn = box.column
       }
+      lineBoxes.push(box)
     }
+    stepFrom()
+    if (!(linePitch > 0 && Number.isFinite(linePitch)) || Math.abs(linePitch - lineHeight) > 1 / 32) return null
     const charMiddle = charRect.top + charRect.height / 2
     const splitMiddle = boxes.find(box => box.column === column)?.middle
     if (split <= 0 || splitMiddle === undefined || Math.abs(charMiddle - splitMiddle) > lineHeight / 2) return null
     // the probe's y0: the cut line's top in the whole block - the k-th line box below the paragraph's content top
-    return Math.max(0, parseFloat(style.marginTop) + parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop) + split * lineHeight)
+    return Math.max(0, above + split * linePitch)
   }
 
   /**
