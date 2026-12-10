@@ -216,7 +216,7 @@ public sealed partial class DocxWindowedDocument
                 break;
             case DocxParagraphReplaceText replace:
                 string replaced = DocxParagraphEditor.ReplaceText(CurrentBlockXmlLocked(blockIndex), replace.Offset, replace.Length, replace.Text);
-                live.Replace(_blocks.BlockStartOffset(blockIndex), _blocks.BlockEndOffset(blockIndex), replaced, blockIndex);
+                live.Replace(_blocks.BlockStartOffset(blockIndex), _blocks.BlockEndOffset(blockIndex), replaced, blockIndex, replace.ContinuesUndoStep);
                 break;
             default: throw new ArgumentException($"Unknown paragraph edit {edit.GetType().Name}.", nameof(edit));
         }

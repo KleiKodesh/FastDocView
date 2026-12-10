@@ -15,8 +15,12 @@ public sealed record DocxParagraphSplit(int RunIndex, int Offset) : DocxParagrap
 /// Typing: <paramref name="Length"/> characters of the paragraph's text from <paramref name="Offset"/> replaced by
 /// <paramref name="Text"/>. The text is the paragraph's runs' texts one after another (see <see cref="DocxRunEditor.RunTexts"/>);
 /// new text joins the run before the place (it takes that run's formatting), at the paragraph's start the first run.
+/// <paramref name="ContinuesUndoStep"/>: the editor's typing goes on (the same kind of edit, in the same paragraph, as the
+/// one before - VS Code's <c>shouldPushStackElementBetween</c>), so an undo takes this edit back together with the edits
+/// before it, one undo step for a run of typed words. In-memory documents only; ignored where it cannot join (another
+/// paragraph, an edit in between, after an undo).
 /// </summary>
-public sealed record DocxParagraphReplaceText(int Offset, int Length, string Text) : DocxParagraphEdit;
+public sealed record DocxParagraphReplaceText(int Offset, int Length, string Text, bool ContinuesUndoStep = false) : DocxParagraphEdit;
 
 /// <summary>
 /// Backspace at the start of the next paragraph: the paragraph and the next one become one, with this paragraph's properties.

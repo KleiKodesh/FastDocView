@@ -152,6 +152,31 @@ TestReport.Check(document.BlockXml(block + 2) == after, "the next paragraph move
             recovered.ScanAhead(int.MaxValue);
             TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable, "journal found after the crash");
             TestReport.Check(recovered.BlockCount == count + 1 && recovered.RunTexts(block + 1)[0].StartsWith(MarkerB, StringComparison.Ordinal), "journal replays the paragraph edits");
+
+            // Typing as the notebook editor sends it: three edits, the last two continuing the undo step.
+            string before = recovered.ParagraphText(block);
+            recovered.ApplyParagraphEdit(block, new DocxParagraphReplaceText(0, 0, "x"));
+            recovered.ApplyParagraphEdit(block, new DocxParagraphReplaceText(1, 0, "y", ContinuesUndoStep: true));
+            recovered.ApplyParagraphEdit(block, new DocxParagraphReplaceText(2, 0, "z", ContinuesUndoStep: true));
+            recovered.Undo();
+            TestReport.Check(recovered.ParagraphText(block) == before, "one undo takes back a run of typing");
+            recovered.Redo();
+            TestReport.Check(recovered.ParagraphText(block) == "xyz" + before, "one redo makes it again");
+            recovered.ApplyParagraphEdit(block + 1, new DocxParagraphReplaceText(0, 0, "w", ContinuesUndoStep: true));
+            recovered.Undo();
+            TestReport.Check(recovered.ParagraphText(block) == "xyz" + before && !recovered.ParagraphText(block + 1).StartsWith('w'),
+                             "typing in another paragraph is its own undo step");
+        }
+
+        // Another crash: the journal replays the joined undo step as one.
+        using (DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy))
+        {
+            recovered.ScanAhead(int.MaxValue);
+            recovered.AttachJournal(journals);
+            string typed = recovered.ParagraphText(block);
+            recovered.Undo();
+            TestReport.Check(typed.StartsWith("xyz", StringComparison.Ordinal) && recovered.ParagraphText(block) == typed[3..],
+                             "the journal keeps a run of typing as one undo step");
             recovered.SaveEdits();
         }
 

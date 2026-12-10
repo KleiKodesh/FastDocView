@@ -92,8 +92,12 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
    (`DocxRandomAccessIndex.Rebased`, `DocxNotesPartIndex.At`); stored as the sidecar, so the reopen is instant.
    Checked against a full rebuild of the saved file (80,000 blocks: totals, headings, checkpoints, HTML).
    In-memory documents are small and re-read on reopen.
-5. DONE (first version) - Notebook editor in KitveiHakodesh on top of 1-4: one contenteditable whose every input is
-   turned into a service edit (`fastDocViewEdit`: replace text at a paragraph offset, split, join, undo / redo), the
-   changed blocks drawn again from the file; saved 2 s after typing stops (reopened on the saved file); crash journal
-   beside the app. Paragraphs whose drawing shows text that is not their runs' (list labels, fields) are not edited
-   there. Not yet: formatting (bold, styles), grouping typed characters into one undo step.
+5. DONE - Notebook editor in KitveiHakodesh on top of 1-4, one contenteditable, VS Code's model: typing inside one
+   paragraph (characters, deletes that leave text, an IME) is drawn by the page at once and sent as one "replace
+   paragraph text" edit when typing pauses (100 ms, at most every 500 ms) or before any other input - no round trip per
+   key. Undo groups typing like VS Code's `shouldPushStackElementBetween` (a new step on another kind of edit, a moved
+   caret, a word typed after a space): `DocxParagraphReplaceText.ContinuesUndoStep` joins the last splice, journal
+   record type 4 keeps it across a crash. Enter, joins, paste, selections over paragraphs and undo / redo are service
+   edits drawn again from the file. Saved 2 s after the last edit (reopened on the saved file); journal forced to the
+   disk 1 s after the last edit (`flush`, VS Code writes backups 1 s after a change). Paragraphs whose drawing shows
+   text that is not their runs' (list labels, fields) are not edited there. Not yet: formatting (bold, styles).
