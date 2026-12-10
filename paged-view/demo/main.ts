@@ -1,4 +1,4 @@
-import { PagedView, withEndnotes, type PagedScrollMode, type PagedSpreadMode } from '../src'
+import { PagedView, withEndnotes, type PagedPageList, type PagedScrollMode, type PagedSpreadMode } from '../src'
 import { devServerEndnotes, openDevServerSource } from './devServerSource'
 import { createDemoViewport } from './demoViewport'
 
@@ -52,9 +52,16 @@ setInterval(() => {
   verify: () => view?.verifyMountedPages(),
   goToPage: (page: number) => view?.goToPage(page),
   pageInfo: () => view?.pageInfo(),
-  // every measured page's start, for checks
-  pageStarts: () => (view as unknown as { layout: { regions: { kind: string; run?: { pages: { start: unknown }[] } }[] } } | null)?.layout.regions
-    .flatMap(region => region.run?.pages.map(page => page.start) ?? []),
+  // every measured page's start (with its body height and notes when they differ from a plain page), for checks
+  pageStarts: () => (view as unknown as { layout: { regions: { kind: string; run?: { pages: PagedPageList } }[] } } | null)?.layout.regions
+    .flatMap(region => {
+      const pages = region.run?.pages
+      if (!pages) return []
+      return Array.from({ length: pages.length }, (_, i) => {
+        const notes = pages.notesAt(i)
+        return { ...pages.startAt(i), bodyHeight: pages.bodyHeightAt(i), notes: notes.length > 0 ? notes : undefined }
+      })
+    }),
   documentId: () => documentId,
   scrollBy: (pixels: number) => { host.scrollTop += pixels },
   scrollToFraction: (fraction: number) => { host.scrollTop = fraction * (host.scrollHeight - host.clientHeight) },

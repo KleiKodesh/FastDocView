@@ -5,7 +5,8 @@
 //   STATS <i> status=... pages=... firstPageMs=... layoutMs=... measureMs=... passes=... perPage=... kinds=a/b/c/d/e/f
 //   GOLDEN <i> <status> <starts>            (--record: also written to the file, one line per document)
 //   MATCH <i> / DIFF <i> page=<k> ...       (--check)
-// A page start is "block,offset,blanksBefore,repeatsHeader" + ",y0" + carried notes ("|block.ordinal.shown").
+// A page is "block,offset,blanksBefore,repeatsHeader" (its start: the pass condition) + ",y0,bodyHeight" + notes carried onto
+// it ("|c<block>.<ordinal>.<shown>") and shown on it ("|n<block>.<ordinal>.<from>.<to>"): the rest of the layout's output.
 // --tree: the repository whose DevServer and paged-view sources are run (a baseline checkout); the corpus paths are this
 // repository's. <i> is the document's line in the corpus list.
 import { chromium } from 'playwright'
@@ -50,8 +51,9 @@ await vite.listen()
 const url = vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`
 const browser = await chromium.launch()
 
-const formatStart = s => [s.block, s.offset, s.blanksBefore ?? 0, s.repeatsHeader ? 1 : 0, s.y0].join(',')
-  + (s.carry ?? []).map(c => `|${c.block}.${c.ordinal}.${c.shown}`).join('')
+const formatStart = s => [s.block, s.offset, s.blanksBefore ?? 0, s.repeatsHeader ? 1 : 0, s.y0, s.bodyHeight].join(',')
+  + (s.carry ?? []).map(c => `|c${c.block}.${c.ordinal}.${c.shown}`).join('')
+  + (s.notes ?? []).map(n => `|n${n.block}.${n.ordinal}.${n.from}.${n.to ?? ''}`).join('')
 // the pass condition compares block, offset, blanks and header repeats; y0 and carried notes are compared and reported apart
 const breakOf = start => start.split('|')[0].split(',').slice(0, 4).join(',')
 
@@ -62,7 +64,7 @@ try {
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
     let pageError = false
     page.on('pageerror', () => { pageError = true })
-    let status = 'complete', starts = [], stats = null
+    let status = 'complete', starts = [], stats = null, reason = ''
     const began = Date.now()
     try {
       await page.goto(url)
@@ -72,7 +74,7 @@ try {
       for (;;) {
         state = await page.evaluate(() => window.__pagedViewTest.state())
         if (state?.isComplete) break
-        if (state?.isStalled || state?.lastError) { status = state.lastError ? 'error' : 'stalled'; break }
+        if (state?.isStalled || state?.lastError) { status = state.lastError ? 'error' : 'stalled'; reason = state.lastError ?? ''; break }
         if (Date.now() - began > timeoutSeconds * 1000) { status = 'timeout'; break }
         await page.waitForTimeout(50)
       }
@@ -81,15 +83,18 @@ try {
       const perPage = state?.measurementsPerPage
       stats = { pages: starts.length, firstPageMs: Math.round(firstPageMilliseconds), layoutMs, measureMs: state?.measureMilliseconds, passes: state?.passes,
         perPage: perPage?.total ?? null, kinds: perPage?.byKind?.join('/') ?? null, keptHeight: state?.keptBodyHeight ?? null }
-    } catch {
+    } catch (error) {
       status = 'error'
+      reason = String(error?.message ?? error)
     }
     if (pageError && status === 'complete') status = 'complete-pageerror'
     await page.close()
     const line = starts.map(formatStart).join(' ')
     totals.documents++
     if (stats?.perPage != null && stats.keptHeight) { totals.measured += stats.perPage * stats.keptHeight; totals.kept += stats.keptHeight }
-    console.log(`STATS ${i} status=${status} ` + (stats ? Object.entries(stats).map(([k, v]) => `${k}=${v}`).join(' ') : ''))
+    console.log(`STATS ${i} status=${status} ` + (stats ? Object.entries(stats).map(([k, v]) => `${k}=${v}`).join(' ') : '')
+      // the reason in ASCII only (an exception's message can quote a document's text)
+      + (reason ? ` reason=${reason.split('\n')[0].replace(/[^ -~]/g, '?').slice(0, 160)}` : ''))
     if (out) { out.write(`${file}\t${status}\t${line}\n`); console.log(`GOLDEN ${i} ${status} ${line}`) }
     if (checkFile) {
       const want = golden.get(file)
