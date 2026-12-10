@@ -67,7 +67,7 @@ internal sealed class MarkupIncrementalIndexBuilder
         {
             file.Position = 0;
             _chunk = new byte[Math.Max(MarkupRandomAccessIndexBuilder.ChunkSize, MarkupTextEncoding.DetectionSampleBytes)];
-            _sampleLength = MarkupRandomAccessIndexBuilder.ReadFully(file, _chunk, MarkupTextEncoding.DetectionSampleBytes);
+            using (WordDocumentRereads.Pass()) _sampleLength = MarkupRandomAccessIndexBuilder.ReadFully(file, _chunk, MarkupTextEncoding.DetectionSampleBytes);
             (_codePage, _bomLength, _reason) = MarkupTextEncoding.DetectPlainText(_chunk.AsSpan(0, _sampleLength),
                 _sampleLength < MarkupTextEncoding.DetectionSampleBytes ? _sampleLength : file.Length); // a short read (file shrank) = the file ends there
             (_, _unitSize, _encoding) = MarkupRandomAccessIndexBuilder.PlainTextEncoding(_codePage);
@@ -83,7 +83,8 @@ internal sealed class MarkupIncrementalIndexBuilder
             return;
         }
 
-        _part = WebArchiveContainer.LocateHtmlPart(file);
+        MarkupLineReader partLines;
+        using (WordDocumentRereads.Pass()) _part = WebArchiveContainer.LocateHtmlPart(file, out partLines);
         (_codePage, _reason, _unitSize, _encoding) = MarkupRandomAccessIndexBuilder.WebArchiveEncoding(_part.Charset);
         _scanner = new MarkupBlockScanner(MarkupBlockMode.Elements, _unitSize, _codePage == MarkupTextEncoding.Utf16BigEndian, _encoding);
         _decoder = new MimeTransferDecoder(_part.TransferEncoding);
@@ -95,8 +96,7 @@ internal sealed class MarkupIncrementalIndexBuilder
         _resumePiece = new long[MarkupRandomAccessIndexBuilder.FeedPieceBytes + 4];
         _bodySample = [];
         _encodedEnd = file.Length;
-        file.Position = _part.BodyStart;
-        _lines = new MarkupLineReader(file);
+        _lines = partLines;                                  // positioned at the body, its buffer kept: no head re-read
     }
 
     /// <summary>An on-demand open hands the pass to the document: later steps are not tied to the open's cancellation.</summary>
@@ -105,6 +105,7 @@ internal sealed class MarkupIncrementalIndexBuilder
     /// <summary>Feeds on until at least <paramref name="blocks"/> blocks are known or the text ends.</summary>
     public void AdvanceUntilKnown(int blocks)
     {
+        using WordDocumentRereads.Scope pass = WordDocumentRereads.Pass();     // the index pass reading the file (IndexWithText counts it)
         _cancellation.ThrowIfCancellationRequested();       // also when the blocks asked for are known already
         while (!IsEveryBlockKnown && KnownBlockCount < blocks)
         {
@@ -121,11 +122,125 @@ internal sealed class MarkupIncrementalIndexBuilder
         return _final!;
     }
 
+    // -- a reader following the pass (WordDocumentIndexing.IndexWithText) ------------------
+
+    /// <summary>
+    /// The first block a reader following the pass still needs (int.MaxValue: none): the pass keeps those blocks' values and the
+    /// text bytes from that block's start on (<see cref="TryRecentBlock"/>, <see cref="TryCopyHeld"/>), so the reader reads
+    /// neither again. Moving it on frees what lies before.
+    /// </summary>
+    public int RetainFrom
+    {
+        get => _retainFrom;
+        set
+        {
+            if (_retainFrom == int.MaxValue && value != int.MaxValue && _heldLength == 0) SeedHeld();
+            _isOpenHold = false;
+            _retainFrom = value;
+            int local = value - _scanner.BlockIndexBase;
+            if (_heldLength > 0 && local >= 0 && local < _scanner.BlockStartOffsets.Count) DropHeldBefore(_scanner.BlockStartOffsets[local]);
+            else if (value == int.MaxValue) { _heldLength = 0; _held = []; _lastPieceLength = 0; }
+        }
+    }
+    private int _retainFrom = int.MaxValue;
+    private const int MaxHeldBytes = 16 << 20;     // a follower's batch is a few hundred KB; more means it stopped following
+    private byte[] _held = [];
+    private long _heldStart;
+    private int _heldLength;
+
+    /// <summary>A reader starts following: the bytes the pass fed last are where its first batch starts (the .txt detection sample
+    /// while the pass is still in it, else the last piece).</summary>
+    private void SeedHeld()
+    {
+        if (_kind == MarkupSourceKind.PlainText && _done == _sampleFed && _sampleFed <= _sampleLength)
+        {
+            _held = _chunk!.AsSpan(0, _sampleFed).ToArray();
+            _heldStart = 0;
+            _heldLength = _sampleFed;
+            return;
+        }
+        if (_lastPieceLength == 0) return;
+        _held = _lastPiece.AsSpan(0, _lastPieceLength).ToArray();
+        _heldStart = _lastPieceStart;
+        _heldLength = _lastPieceLength;
+    }
+
+    private bool _isOpenHold = true;
+    private const int OpenHoldBytes = 256 << 10;
+    private byte[] _lastPiece = [];
+    private long _lastPieceStart;
+    private int _lastPieceLength;
+
+    private void Hold(byte[] bytes, int offset, int count, long absoluteOffset)
+    {
+        if (count <= 0) return;
+        if (_retainFrom == int.MaxValue)
+        {
+            // the open's first bytes stay held (up to 256 KB) until a reader follows or the pass moves past them: a reader that
+            // starts at block 0 reads the open's first window from here, not again from the file
+            if (_isOpenHold && _heldLength == 0) _heldStart = absoluteOffset;
+            if (_isOpenHold && _heldStart + _heldLength == absoluteOffset && _heldLength + count <= OpenHoldBytes)
+            {
+                if (_heldLength + count > _held.Length) Array.Resize(ref _held, Math.Min(OpenHoldBytes, Math.Max(_heldLength + count, Math.Max(16 << 10, _held.Length * 2))));
+                Buffer.BlockCopy(bytes, offset, _held, _heldLength, count);
+                _heldLength += count;
+                return;
+            }
+            if (_isOpenHold) { _isOpenHold = false; _held = []; _heldLength = 0; }
+            if (_lastPiece.Length < count) _lastPiece = new byte[Math.Max(count, MarkupRandomAccessIndexBuilder.FeedPieceBytes)];
+            Buffer.BlockCopy(bytes, offset, _lastPiece, 0, count);
+            (_lastPieceStart, _lastPieceLength) = (absoluteOffset, count);
+            return;
+        }
+        if (_heldLength + count > MaxHeldBytes) { RetainFrom = int.MaxValue; Hold(bytes, offset, count, absoluteOffset); return; }   // nobody follows any more
+        if (_heldLength == 0 || _heldStart + _heldLength != absoluteOffset) { _heldStart = absoluteOffset; _heldLength = 0; }
+        if (_heldLength + count > _held.Length) Array.Resize(ref _held, Math.Min(MaxHeldBytes, Math.Max(_heldLength + count, _held.Length * 2)));
+        Buffer.BlockCopy(bytes, offset, _held, _heldLength, count);
+        _heldLength += count;
+        int local = _retainFrom - _scanner.BlockIndexBase;
+        if (local >= 0 && local < _scanner.BlockStartOffsets.Count) DropHeldBefore(_scanner.BlockStartOffsets[local]);
+    }
+
+    private void DropHeldBefore(long offset)
+    {
+        int drop = (int)Math.Min(_heldLength, Math.Max(0, offset - _heldStart));
+        if (drop == 0) return;
+        Buffer.BlockCopy(_held, drop, _held, 0, _heldLength - drop);
+        _heldLength -= drop;
+        _heldStart += drop;
+    }
+
+    /// <summary>Copies text bytes [start, start + destination.Length) when the pass holds them all.</summary>
+    public bool TryCopyHeld(long start, byte[] destination)
+    {
+        if (start < _heldStart || start + destination.Length > _heldStart + _heldLength) return false;
+        Buffer.BlockCopy(_held, (int)(start - _heldStart), destination, 0, destination.Length);
+        return true;
+    }
+
+    /// <summary>A known block's values while the pass still holds them: start, end (the next block's start, or the text's end once
+    /// the pass ended), the elements open at its start and its selector state - what the compact table would rescan.</summary>
+    public bool TryRecentBlock(int block, out long start, out long end, out string openTags, out string structure)
+    {
+        start = end = 0;
+        openTags = structure = "";
+        int local = block - _scanner.BlockIndexBase;
+        if (local < 0 || block >= KnownBlockCount || local >= _scanner.BlockStartOffsets.Count) return false;
+        start = _scanner.BlockStartOffsets[local];
+        if (local + 1 < _scanner.BlockStartOffsets.Count) end = _scanner.BlockStartOffsets[local + 1];
+        else if (_final is not null) end = _final.TextEnd;
+        else return false;
+        openTags = _scanner.Stacks[_scanner.BlockStackIds[local]];
+        structure = local < _scanner.BlockStructures.Count ? _scanner.BlockStructures[local].Text : "";
+        return true;
+    }
+
     // -- groups and anchors -----------------------------------------------------------------
 
     /// <summary>Folds the scanner's first <paramref name="count"/> blocks into the text-length groups and drops them.</summary>
     private void HandOff(int count)
     {
+        count = Math.Min(count, RetainFrom - _scanner.BlockIndexBase);    // a reader following the pass still needs its blocks
         if (count <= 0) return;
         AddToGroups(_groupTotals, count);
         _scanner.RemoveFirstBlocks(count);
@@ -200,6 +315,7 @@ internal sealed class MarkupIncrementalIndexBuilder
             int count = Math.Min(_sampleStep, _sampleLength - _sampleFed);
             WantLineAnchor();
             _scanner.Feed(_chunk!, _sampleFed, count, _sampleFed);
+            Hold(_chunk!, _sampleFed, count, _sampleFed);
             TakeLineAnchor();
             _sampleFed += count;
             _done = _sampleFed;
@@ -212,6 +328,7 @@ internal sealed class MarkupIncrementalIndexBuilder
         if (read <= 0) return false;
         WantLineAnchor();
         _scanner.Feed(_chunk!, 0, read, _done);
+        Hold(_chunk!, 0, read, _done);
         TakeLineAnchor();
         _done += read;
         AfterPlainTextPiece();
@@ -276,6 +393,7 @@ internal sealed class MarkupIncrementalIndexBuilder
             if (_scanner.IsBodyStarted && _bodySample!.Count < RightToLeftSampleBytes)
                 for (int k = 0; k < produced && _bodySample.Count < RightToLeftSampleBytes; k++) _bodySample.Add(_decoded![k]);
             _scanner.Feed(_decoded!, 0, produced, _decodedTotal);
+            Hold(_decoded!, 0, produced, _decodedTotal);
             _decodedTotal += produced;
             MarkupRandomAccessIndexBuilder.MapResumePoints(_scanner, _resumes!, _resumeRing!, _decodedTotal);
             FinishPending();

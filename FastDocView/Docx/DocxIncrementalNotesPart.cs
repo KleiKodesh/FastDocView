@@ -17,6 +17,21 @@ internal sealed class DocxIncrementalNotesPart
     private readonly DocxNotesPartScanner _scanner = new();
     private readonly Dictionary<int, (long start, long end)> _rangeById = new();
     private int _notesRecorded;                      // scanner notes already copied into _rangeById
+    private readonly WordIndexByteRing _recent = new(64 << 10, 512 << 10);   // the part bytes this scan inflated last
+
+    /// <summary>Called for every note as soon as the scan has passed its end (id, byte range): its bytes are then still
+    /// held (<see cref="ReadRecent"/>) unless the note is bigger than the bounded hold - <see cref="WordDocumentIndexing.IndexWithText"/>
+    /// reads the note's text here, in the index pass.</summary>
+    public Action<int, long, long>? NoteScanned { get; set; }
+
+    /// <summary>Bytes [start, end) of the part if this scan still holds them (it inflated them last), else null.</summary>
+    public byte[]? ReadRecent(long start, long end)
+    {
+        if (!_recent.Contains(start) || end > _recent.End) return null;
+        var bytes = new byte[end - start];
+        _recent.CopyFrom(start, bytes, 0, bytes.Length);
+        return bytes;
+    }
 
     public DocxIncrementalNotesPart(Stream package, ZipEntryLocation entry, long checkpointSpanBytes)
     {
@@ -56,8 +71,14 @@ internal sealed class DocxIncrementalNotesPart
         int read = _cursor.ReadNextChunk();
         if (read == 0) return false;
         _scanner.Feed(_cursor.Chunk, read);
+        _recent.Retain(_cursor.BytesInflated - read, _cursor.Chunk, 0, read);
         for (; _notesRecorded < _scanner.NoteIds.Count; _notesRecorded++)
-            _rangeById[_scanner.NoteIds[_notesRecorded]] = (_scanner.NoteStarts[_notesRecorded], _scanner.NoteEnds[_notesRecorded]);
+        {
+            int id = _scanner.NoteIds[_notesRecorded];
+            long start = _scanner.NoteStarts[_notesRecorded], end = _scanner.NoteEnds[_notesRecorded];
+            if (NoteScanned is { } scanned) scanned(id, start, end);     // read as it is passed: no later lookup needs its range
+            else _rangeById[id] = (start, end);
+        }
         return true;
     }
 }

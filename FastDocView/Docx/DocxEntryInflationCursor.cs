@@ -59,6 +59,12 @@ internal sealed class DocxEntryInflationCursor
         };
     }
 
+    private static long _processBytesInflated;
+
+    /// <summary>Bytes every cursor of the process has inflated (an index pass's reads; harness counts with
+    /// <c>DeflateRandomAccessStream.ProcessBytesInflated</c>, the random-access reads).</summary>
+    public static long ProcessBytesInflated => Interlocked.Read(ref _processBytesInflated);
+
     /// <summary>Inflates the next chunk into <see cref="Chunk"/>; returns its length, 0 once the entry is exhausted.</summary>
     public int ReadNextChunk()
     {
@@ -68,6 +74,7 @@ internal sealed class DocxEntryInflationCursor
                  : _stored!.Read(Chunk, 0, Chunk.Length);
         if (read == 0) { IsFinished = true; _selector?.Finish(); }
         BytesInflated += read;
+        Interlocked.Add(ref _processBytesInflated, read);
         return read;
     }
 }

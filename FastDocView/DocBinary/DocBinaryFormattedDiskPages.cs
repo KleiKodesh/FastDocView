@@ -280,9 +280,12 @@ public sealed class DocBinaryFormattedDiskPages
             _pageUse.RemoveLast();
         }
         var page = new byte[PageSize];
-        _wordDocument.Position = (long)pageNumber * PageSize;
         int read = 0;
-        while (read < PageSize) { int n = _wordDocument.Read(page, read, PageSize - read); if (n <= 0) break; read += n; }
+        using (WordDocumentRereads.Structure())     // formatting, not text (IndexWithText counts it apart)
+        {
+            _wordDocument.Position = (long)pageNumber * PageSize;
+            while (read < PageSize) { int n = _wordDocument.Read(page, read, PageSize - read); if (n <= 0) break; read += n; }
+        }
         _pageCache[pageNumber] = _pageUse.AddFirst((pageNumber, page));
         return page;
     }

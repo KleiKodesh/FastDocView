@@ -110,6 +110,60 @@ public static class WordDocumentText
         return matcher.Count > 0 ? matcher.CapturedText(matcher.Count) : "";
     }
 
+    /// <summary>
+    /// The text of notes [fromNote, fromNote + maxNotes) read DIRECTLY from the note's content (no HTML render), one entry per
+    /// note with text - the same text as <see cref="ReadNotes"/> (the rendered note, its label included), from the format's own
+    /// search scanner; what <see cref="WordDocumentIndexing.IndexWithText"/> indexes. A format without a direct note reader
+    /// reads the rendered note (<see cref="ReadNotes"/>).
+    /// </summary>
+    public static WordDocumentTextBatch ReadNoteTexts(IWordWindowedDocument document, int fromNote, int maxNotes)
+        => document is IWordDocumentNoteTextScan notes ? Read(notes.ScanNotes, fromNote, maxNotes) : ReadNotes(document, fromNote, maxNotes);
+
+    /// <summary>One note's direct text (<see cref="ReadNoteTexts"/>; "" when it has none) - a snippet of an indexed note.</summary>
+    public static string ReadNoteText(IWordWindowedDocument document, int noteIndex)
+    {
+        WordDocumentTextBatch batch = ReadNoteTexts(document, noteIndex, 1);
+        return batch.Entries.Count == 1 && batch.Entries[0].Index == noteIndex ? batch.Entries[0].Text : "";
+    }
+
+    /// <summary>Text whose paragraphs are line-break separated into a matcher: each line break a separator.</summary>
+    internal static void FeedLines(WordDocumentSearchMatcher matcher, string text)
+    {
+        int start = 0;
+        for (int i = 0; i <= text.Length; i++)
+        {
+            if (i < text.Length && text[i] != '\n') continue;
+            if (i > start) matcher.Feed(text.AsSpan(start, i - start));
+            if (i < text.Length) matcher.Separator();
+            start = i + 1;
+        }
+    }
+
+    /// <summary>One block's text as <see cref="ReadBlocks"/> reads it ("" when it has none).</summary>
+    public static string ReadBlockText(IWordWindowedDocument document, int blockIndex)
+    {
+        WordDocumentTextBatch batch = ReadBlocks(document, blockIndex, 1);
+        return batch.Entries.Count == 1 && batch.Entries[0].Index == blockIndex ? batch.Entries[0].Text : "";
+    }
+
+    /// <summary>
+    /// A block's or note's text as one line for a full-text index (<see cref="WordDocumentIndexing.IndexWithText"/>): its
+    /// paragraphs / cells / lines (line-break separated) each trimmed, empty ones dropped, joined by one space.
+    /// </summary>
+    public static string ToIndexLine(string text)
+    {
+        if (text.IndexOf('\n') < 0) return text.Trim();
+        var line = new StringBuilder(text.Length);
+        foreach (string part in text.Split('\n'))
+        {
+            string trimmed = part.Trim();
+            if (trimmed.Length == 0) continue;
+            if (line.Length > 0) line.Append(' ');
+            line.Append(trimmed);
+        }
+        return line.ToString();
+    }
+
     private static WordDocumentTextBatch Read(Func<WordDocumentSearchMatcher, int, int, WordDocumentSearchBatch> scan, int from, int max)
     {
         WordDocumentSearchMatcher matcher = WordDocumentSearchMatcher.ForTextCapture();

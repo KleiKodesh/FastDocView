@@ -16,10 +16,14 @@ public sealed record WebArchiveHtmlPart(long BodyStart, MimeTransferEncoding Tra
 /// </summary>
 public static class WebArchiveContainer
 {
-    public static WebArchiveHtmlPart LocateHtmlPart(Stream file)
+    public static WebArchiveHtmlPart LocateHtmlPart(Stream file) => LocateHtmlPart(file, out _);
+
+    /// <summary><see cref="LocateHtmlPart(Stream)"/>, and the line reader it read with, positioned at the part's body: the index
+    /// pass reads on from it, so the bytes its buffer already holds are not read from the file again.</summary>
+    public static WebArchiveHtmlPart LocateHtmlPart(Stream file, out MarkupLineReader lines)
     {
         file.Position = 0;
-        var lines = new MarkupLineReader(file);
+        lines = new MarkupLineReader(file);
         Dictionary<string, string> top = ReadHeaders(lines);
         string topType = top.TryGetValue("content-type", out string? t) ? t : "";
         if (MediaType(topType) == "text/html")

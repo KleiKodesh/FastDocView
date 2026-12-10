@@ -44,6 +44,10 @@ internal sealed class DocxSearchTextScanner
     /// </summary>
     public DocxSearchFields? Fields { get; set; }
 
+    /// <summary>A note body is being read (<c>DocxWindowedDocument</c>'s note text): the label its w:footnoteRef / w:endnoteRef
+    /// shows, as the renderer draws it; null for body blocks (there the element shows nothing).</summary>
+    public string? NoteMark { get; set; }
+
     /// <summary>The r:ids of the SmartArt (dgm:relIds r:dm) and chart (c:chart r:id) drawings met since the caller last cleared it (outside mc:Fallback), as the reference reader reports them.</summary>
     public List<string> DrawingRelationshipIds { get; } = new();
 
@@ -370,6 +374,10 @@ internal sealed class DocxSearchTextScanner
                     case 2 when (Is(local, "br") || Is(local, "cr")) && Resolve(elementPrefix) == NamespaceKind.Wordprocessing:
                         if (MathKindAt(elementDepth - 1) == MathKind.Run) { if (Is(local, "br")) matcher.Feed(' '); }   // in an equation's run: w:br drawn as a space, w:cr not drawn
                         else matcher.Separator();
+                        break;
+                    case 10 or 11 when NoteMark is not null && (Is(local, "footnoteRef") || Is(local, "endnoteRef")) && Resolve(elementPrefix) == NamespaceKind.Wordprocessing:
+                        // a note body's own number: the renderer draws the note's label here (DocxBlockHtmlRenderer, "note-mark")
+                        if (fields is null || fields.Shows(NoteMark)) matcher.Feed(NoteMark.AsSpan());
                         break;
                     case 16 or 17 when (Is(local, "footnoteReference") || Is(local, "endnoteReference")) && Resolve(elementPrefix) == NamespaceKind.Wordprocessing:
                         // the note's mark is drawn here: a match never crosses it. In a field's code it is a placeholder in that

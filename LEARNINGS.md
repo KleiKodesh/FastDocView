@@ -545,3 +545,16 @@ line (rule tags), a piece end is almost never a line start, so most large books 
 rescanned from the file start - correct output, no error, just 10-100x slower. Count anchors per file when changing the
 span-point rule (anchors per MB is a cheap health check), and take the span point where the format breaks naturally (a block
 start) rather than where the bytes happen to be cut.
+
+## 2026-12-09 - "one pass" claims need a byte counter, and every per-block side read counts
+
+Building IndexWithText (index + text in one read) the sample .docx looked fine until the cursors and the random-access
+stream were counted separately: the on-demand search re-inflated every batch from a checkpoint (the builder had the bytes a
+moment earlier), the batch that ended the scan was read again from the finished table, and the notes were inflated by the
+index pass and again by the note reader. Each fix was small (keep the scan's last bytes; complete after the batch; hand a
+note as the pass passes it), but none showed in timings alone - only `DocxEntryInflationCursor.ProcessBytesInflated` vs
+`DeflateRandomAccessStream.ProcessBytesInflated` vs `WordDocumentFileStream.ProcessBytesRead` did. The same counters found
+the hidden side reads: .odt computed fields parsed their block from the index (one random read per block with a field -
+6x content.xml with a kept index), .txt span rescans re-read the file under the builder, .doc re-made its partial index per
+batch (O(n^2) copies, the extra heap). Measure the live heap with forced collections (GetTotalMemory(true) sampled), not
+GetTotalMemory(false): the latter is mostly garbage timing and swung 35-70 MB between identical runs.

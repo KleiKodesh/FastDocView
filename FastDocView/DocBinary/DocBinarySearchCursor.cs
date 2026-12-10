@@ -14,7 +14,8 @@ internal sealed class DocBinarySearchCursor
     private readonly DocBinaryPieceTable _pieces;
     private readonly DocBinaryBlockScanner _scanner;
     private readonly int _mainTextCharacterCount;
-    private readonly int _blockCount;
+    private int _blockCount;
+    private DocBinaryBlockIndexBuilder? _source;   // following an on-demand index scan: its chunks are this cursor's characters
     private readonly int _firstBlock;              // the global index of the scanner's block 0
     private int _scannedTo;
     private bool _isFinished;
@@ -45,10 +46,12 @@ internal sealed class DocBinarySearchCursor
     {
         startCp = endCp = 0;
         text = default;
+        if (_source is { } source) return TryNextFollowing(source, out startCp, out endCp, out text);
         if (NextBlock >= _blockCount) return false;
         // a block ends where the next one starts; the last one at the main text's end, which the scan must reach
+        while (!_isFinished && (isLastBlock() || _scanner.BlockCount <= _emitted + 1)) ScanMore();
+        bool isLastBlock() => NextBlock + 1 >= _blockCount;
         bool isLast = NextBlock + 1 >= _blockCount;
-        while (!_isFinished && (isLast || _scanner.BlockCount <= _emitted + 1)) ScanMore();
         if (isLast ? _scanner.BlockCount != _emitted + 1 : _scanner.BlockCount <= _emitted + 1)
             throw new InvalidDataException($".doc search: the scan from block {_firstBlock} found {_scanner.BlockCount} blocks, the index {_blockCount - _firstBlock} (the document changed?).");
         startCp = _scanner.BlockStartCps[_emitted];
@@ -63,12 +66,79 @@ internal sealed class DocBinarySearchCursor
     public void ReleaseLargeBuffer()
     {
         const int NormalBufferCharacters = 2 << 20;
-        if (_buffer.Length <= NormalBufferCharacters) return;
+        if (_buffer.Length <= NormalBufferCharacters || _source is not null) return;
         DropBefore(_scanner.BlockCount > _emitted ? _scanner.BlockStartCps[_emitted] : _scanner.ScannedEndCp);
         Array.Resize(ref _buffer, Math.Max(ChunkCharacters, _bufferLength));
     }
 
-    private void ScanMore()
+    /// <summary>
+    /// A cursor at <paramref name="firstBlock"/> that reads the main text through <paramref name="builder"/>'s scan (one read for
+    /// the index and the text): the characters are the chunks the scan reads, the block boundaries the scan's own (no second
+    /// scanner). The block must start in the chunk the scan read last; null otherwise (the caller reads on its own).
+    /// </summary>
+    public static DocBinarySearchCursor? Following(DocBinaryBlockIndexBuilder builder, DocBinaryPieceTable pieces, DocBinaryParagraphHtmlRenderer renderer,
+                                                   DocBinaryStyleSheet styles, DocBinaryListDefinitions lists, int firstBlock, int firstBlockStartCp, int mainTextCharacterCount)
+    {
+        if (builder.IsEveryBlockKnown || !builder.TryCopyLastChunkFrom(firstBlockStartCp, out char[] characters, out int count)) return null;
+        var cursor = new DocBinarySearchCursor(pieces, renderer, styles, lists, firstBlock, firstBlockStartCp, int.MaxValue, mainTextCharacterCount) { _source = builder };
+        cursor.Append(characters, count, firstBlockStartCp);
+        cursor._scannedTo = firstBlockStartCp + count;
+        builder.Follower = cursor;
+        return cursor;
+    }
+
+    /// <summary>Whether this cursor reads through an index scan (<see cref="Following"/>) and can go on doing so.</summary>
+    public bool IsFollowing => _source is not null;
+
+    private bool _isAdvancing;    // inside this cursor's own step of the scan
+
+    /// <summary>A chunk the followed scan read. A cursor nobody advances (the scan moved on under window reads) stops following
+    /// once it holds 4 M characters: it is then dropped, never resumed.</summary>
+    public void Accept(char[] characters, int count, int chunkCp)
+    {
+        if (_source is null) return;
+        if (chunkCp != _scannedTo || !_isAdvancing && _bufferLength + count > 4 << 20) { Detach(); return; }
+        Append(characters, count, chunkCp);
+        _scannedTo = chunkCp + count;
+    }
+
+    /// <summary>Stops following the scan; the cursor is not used again.</summary>
+    public void Detach()
+    {
+        if (_source is null) return;
+        if (_source.Follower == this) _source.Follower = null;
+        _source = null;
+        _blockCount = NextBlock;          // nothing more is handed out
+        _bufferLength = 0;
+        _runs.Clear();
+    }
+
+    private bool TryNextFollowing(DocBinaryBlockIndexBuilder source, out int startCp, out int endCp, out ReadOnlySpan<char> text)
+    {
+        startCp = endCp = 0;
+        text = default;
+        int block = NextBlock;
+        // the block's end is known once the next block has started, or the scan has ended
+        while (!source.IsEveryBlockKnown && source.KnownBlockCount <= block + 1)
+        {
+            if (block < source.KnownBlockCount) DropBefore(source.BlockStartCp(block));
+            _isAdvancing = true;
+            try { source.AdvanceOneChunk(); }
+            finally { _isAdvancing = false; }
+            if (_source is null) return false;
+        }
+        if (block >= source.KnownBlockCount) return false;
+        startCp = source.BlockStartCp(block);
+        endCp = block + 1 < source.KnownBlockCount ? source.BlockStartCp(block + 1) : _mainTextCharacterCount;
+        int from = BufferIndexOf(startCp), to = BufferIndexOf(endCp);
+        text = new ReadOnlySpan<char>(_buffer, from, to - from);
+        _emitted++;
+        return true;
+    }
+
+    private void ScanMore() => ScanOwn();
+
+    private void ScanOwn()
     {
         if (_scannedTo >= _mainTextCharacterCount)
         {

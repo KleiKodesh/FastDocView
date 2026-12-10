@@ -13,7 +13,7 @@ namespace FastDocView.Odt;
 /// <see cref="OnDemandFirstBlockCount"/> blocks and extends the index as blocks are asked for
 /// (<see cref="OdtIncrementalIndexBuilder"/>); the finished index is saved when the scan completes.
 /// </summary>
-public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IOdtFieldLookups, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing
+public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentNoteTextScan, IOdtFieldLookups, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing
 {
     public const int OnDemandFirstBlockCount = 100;
 
@@ -199,7 +199,9 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
                                                     long sourceLastWriteTicksUtc, IProgress<WordDocumentIndexProgress>? progress, string sidecarPathToSave)
     {
         if (!isFlat) OdtPackage.ThrowWhenEncrypted(file);
-        var builder = new OdtIncrementalIndexBuilder(file, isFlat, IndexingStyles(file, isFlat), sourceLength, sourceLastWriteTicksUtc, progress);
+        OdtStyleCascade indexingStyles;
+        using (WordDocumentRereads.Structure()) indexingStyles = IndexingStyles(file, isFlat);     // styles, not text (IndexWithText counts it apart)
+        var builder = new OdtIncrementalIndexBuilder(file, isFlat, indexingStyles, sourceLength, sourceLastWriteTicksUtc, progress);
         builder.AdvanceUntilKnown(OnDemandFirstBlockCount);
         if (builder.KnownBlockCount == 0)
         {
@@ -212,6 +214,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         var document = new OdtWindowedDocument(displayPath, null, builder, OdtBlockXmlReader.OverIncrementalBuild(file, builder),
                                                builder.StylesForRendering(), decision, sidecarPathToSave, OdtDocumentSettings.Later(file, isFlat),
                                                OdtStorySource.Later(file, isFlat));
+        document._isBuiltThisOpen = true;
         if (builder.IsEveryBlockKnown) document.CompleteIndexLocked();   // a short body: done already
         return document;
     }
@@ -276,7 +279,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         if (!_documentSettings.IsRead)
         {
             if (_releasableFile is not null && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
-            _documentSettings = _documentSettings.Read();
+            using (WordDocumentRereads.Structure()) _documentSettings = _documentSettings.Read();
         }
         if (!_isRendererSet)
         {
@@ -741,12 +744,17 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             {
                 _searchFieldsBlock = -1;               // computed values may have changed (the index grew)
                 DocumentSettingsLocked();
+                // the index was built by this open and is complete: these blocks are read again from it - a known re-read (IndexWithText counts it)
+                using WordDocumentRereads.Scope reread = _isBuiltThisOpen && _builder is null ? WordDocumentRereads.Reread()
+                                                       : !_isBuiltThisOpen ? WordDocumentRereads.Pass() : default;     // a kept index: the one read
                 int wantedEnd = (int)Math.Min(int.MaxValue, (long)fromBlock + Math.Max(1, maxBlocksToScan));
+                // the batch that ends the scan still reads its blocks from the scan's held bytes; the index completes after it
+                bool completesAfterBatch = false;
                 if (_builder is { } builder)
                 {
                     builder.AdvanceUntilKnown(wantedEnd);
-                    if (builder.IsEveryBlockKnown) CompleteIndexLocked();
-                    else CountNewNoteReferences();
+                    CountNewNoteReferences();
+                    completesAfterBatch = builder.IsEveryBlockKnown;
                 }
                 int end = Math.Min(_blocks.BlockCount, wantedEnd);
                 var hits = new List<int>();
@@ -758,6 +766,8 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
                     _searchText ??= new OdtSearchTextScanner(_blocks.RootOpenTag);
                     _searchText.ComputedFieldText = SearchFieldText;     // what is shown: computed fields searched by their shown text
                     _searchText.ParagraphHidden = IsSearchParagraphHidden;   // and a paragraph a text:hidden-paragraph hides is not searched
+                    _searchText.NoteTextSink = _noteTextSink is null ? null : (block, place, text) => HandNoteText(block, place, text, _noteTextSink);
+                    _searchText.NoteLabel = NoteLabelAt;
                     long pieceStartOffset = -1;            // a byte piece's start in the part while it is scanned: hit block starts are recorded
                     var pieceHitStarts = new List<long>();  // to verify the scanner's numbering if the piece fails
                     void BlockEnded(int blockIndex)
@@ -782,7 +792,12 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
                                 _referenceSearchText!.FeedOdf(bytes, start, length, matcher, ordinal => SearchFieldText(blockIndex, ordinal), OdtBlockHtmlRenderer.ComputedFieldElementNames,
                                                               ordinal => IsSearchParagraphHidden(blockIndex, ordinal));
                             }
-                            else _searchText.Feed(bytes, start, length, matcher, blockIndex);
+                            else
+                            {
+                                _searchBlockBytes = (bytes, start, length, blockIndex);
+                                try { _searchText.Feed(bytes, start, length, matcher, blockIndex); }
+                                finally { _searchBlockBytes = null; }
+                            }
                             BlockEnded(blockIndex);
                             if (ObjectElementAt(bytes.AsSpan(start, length)) >= 0) objectBlocks.Add(blockIndex);
                         }
@@ -808,11 +823,17 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
                             pieceHitStarts.Clear();
                             pieceStartOffset = startOffset;
                             matcher.Reset();
-                            WordSearchBlocksResult result = _searchText.FeedBlocks(buffer.AsSpan(start, length), scanFrom, pieceEnd, frames, matcher, BlockEnded, out long stoppedAt);
+                            _searchPiece = (buffer, start, length);
+                            WordSearchBlocksResult result;
+                            long stoppedAt;
+                            try { result = _searchText.FeedBlocks(buffer.AsSpan(start, length), scanFrom, pieceEnd, frames, matcher, BlockEnded, out stoppedAt); }
+                            finally { _searchPiece = null; }
                             pieceStartOffset = -1;
                             // chart objects in the piece's own blocks (bytes past pieceEnd's start belong to later batches); collected
                             // before the verdict, so a fallen-back or redone piece keeps them (the set has each block once)
-                            long pieceBytes = pieceEnd < _blocks.BlockCount ? Math.Min(length, compact.BlockStartOffset(pieceEnd) - startOffset) : length;
+                            // a scan that stopped at pieceEnd says where it starts (no span rescan for its offset: that re-read the bytes)
+                            long pieceBytes = result == WordSearchBlocksResult.Stopped ? Math.Min(length, stoppedAt)
+                                            : pieceEnd < _blocks.BlockCount ? Math.Min(length, compact.BlockStartOffset(pieceEnd) - startOffset) : length;
                             for (int at = 0, found; at < pieceBytes && (found = ObjectElementAt(buffer.AsSpan(start + at, (int)pieceBytes - at))) >= 0; at += found + 1)
                                 objectBlocks.Add(BlockAtOffset(compact, startOffset + at + found, scanFrom, pieceEnd));
                             WordSearchPieceVerdict verdict = WordSearchPiece.Judge(result, isEndExact, stoppedAt, length);
@@ -842,6 +863,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
                     if (scanFrom < end) FeedRanges(scanFrom, end);
                     foreach (int blockIndex in objectBlocks) FeedChartTexts(blockIndex, matcher, hits, counts);
                 }
+                if (completesAfterBatch && end >= _blocks.BlockCount) CompleteIndexLocked();   // the last blocks read: complete (an earlier batch leaves the held bytes for the next)
                 return WordDocumentSearchBatch.Finish(hits, counts, Math.Max(end, fromBlock), _index is not null, _blocks.BlockCount, _searchProvisional);
             }
             finally
@@ -852,6 +874,91 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         }
     }
     private OdtSearchTextScanner? _searchText;
+    private bool _isBuiltThisOpen;     // the index was built by this open (not loaded from a sidecar)
+
+    bool IWordDocumentNoteTextScan.NotesReadByIndexPass => true;     // notes are inline: the block reads read them first
+
+    // -- the notes' direct text (IWordDocumentNoteTextScan): note bodies read by the block scanner from the blocks' own bytes
+
+    private Action<int, string, bool>? _noteTextSink;
+
+    /// <summary>The note (index among the known references) at a place among its block's notes; -1 when the index does not list it.</summary>
+    private int NoteIndexAt(int block, int place)
+    {
+        IReadOnlyList<OdtNoteReference> references = KnownNoteReferences;
+        int low = 0, high = references.Count;
+        while (low < high) { int middle = (low + high) / 2; if (references[middle].BlockIndex < block) low = middle + 1; else high = middle; }
+        int note = low + place;
+        return note < references.Count && references[note].BlockIndex == block ? note : -1;
+    }
+
+    private string? NoteLabelAt(int block, int place) => NoteIndexAt(block, place) is >= 0 and var note ? KnownNoteReferences[note].Label : null;
+
+    /// <summary>A note body the block scan read: handed with its note index; provisional when its block's computed fields read the partial index.</summary>
+    private void HandNoteText(int block, int place, string text, Action<int, string, bool> onNote)
+    {
+        if (NoteIndexAt(block, place) is >= 0 and var note) onNote(note, text, _searchProvisional?.Contains(block) == true);
+    }
+
+    bool IWordDocumentNoteTextScan.CaptureNotesDuringIndex(Action<int, string, bool>? onNote)
+    {
+        lock (_readLock) _noteTextSink = onNote;
+        return true;      // the block reads (the scan's own bytes while it builds) read the note bodies too
+    }
+
+    WordDocumentSearchBatch IWordDocumentNoteTextScan.ScanNotes(WordDocumentSearchMatcher matcher, int fromNote, int maxNotes)
+    {
+        fromNote = Math.Max(0, fromNote);
+        lock (_readLock)
+        {
+            if (_releasableFile is not null && _isReadingFromFile && _releasableFile.HasSourceChanged)
+                throw new WordDocumentSourceChangedException(FilePath);
+            try
+            {
+                DocumentSettingsLocked();
+                IReadOnlyList<OdtNoteReference> references = KnownNoteReferences;
+                int end = (int)Math.Min(references.Count, (long)fromNote + Math.Max(1, maxNotes));
+                var texts = new Dictionary<int, (string text, bool isProvisional)>();
+                var scanner = new OdtSearchTextScanner(_blocks.RootOpenTag)
+                {
+                    ComputedFieldText = SearchFieldText, ParagraphHidden = IsSearchParagraphHidden, NoteLabel = NoteLabelAt,
+                };
+                _searchProvisional = new SortedSet<int>();
+                _searchFieldsBlock = -1;
+                scanner.NoteTextSink = (block, place, text) => HandNoteText(block, place, text, (note, noteText, isProvisional) =>
+                {
+                    if (note >= fromNote && note < end) texts[note] = (noteText, isProvisional);
+                });
+                for (int note = fromNote; note < end;)
+                {
+                    int block = references[note].BlockIndex;
+                    (byte[] bytes, List<(int blockIndex, int start, int length)> blocks) = _reader.ReadBlockBytes(block, 1);
+                    foreach ((int blockIndex, int start, int length) in blocks)
+                    {
+                        _searchBlockBytes = (bytes, start, length, blockIndex);
+                        try { scanner.Feed(bytes, start, length, WordDocumentSearchMatcher.ForTextCapture(), blockIndex); }
+                        finally { _searchBlockBytes = null; }
+                    }
+                    while (note < end && references[note].BlockIndex == block) note++;
+                }
+                var hits = new List<int>();
+                var counts = new List<int>();
+                var provisional = new SortedSet<int>();
+                for (int note = fromNote; note < end; note++)
+                {
+                    matcher.Reset();
+                    if (texts.TryGetValue(note, out (string text, bool isProvisional) read))
+                    {
+                        WordDocumentText.FeedLines(matcher, read.text);
+                        if (read.isProvisional) provisional.Add(note);
+                    }
+                    if (matcher.Count > 0) { hits.Add(note); counts.Add(matcher.Count); }
+                }
+                return WordDocumentSearchBatch.Finish(hits, counts, Math.Max(end, fromNote), _index is not null, references.Count, provisional);
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
 
     /// <summary>The notes search, apart from the blocks' (see <see cref="IWordWindowedDocument.SearchNotes"/>).</summary>
     public WordDocumentSearchBatch SearchNotes(string query, WordDocumentSearchOptions options, int fromNote, int maxNotesToScan)
@@ -880,8 +987,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         _searchFieldsBlock = blockIndex;
         _searchFieldTexts = [];
         _searchParagraphHidden = [];
-        if ((uint)blockIndex >= (uint)_blocks.BlockCount || _reader.ReadBlocks(blockIndex, 1) is not { Count: 1 } blocks) return;
-        XElement block = blocks[0].element;
+        if ((uint)blockIndex >= (uint)_blocks.BlockCount || SearchBlockElement(blockIndex) is not { } block) return;
         _searchFields ??= new OdtFieldComputer(this);
         _searchFields.UsedIncompleteIndex = false;
         _searchFields.BeginBlock(blockIndex, block, _blocks.FieldStateOf(blockIndex));
@@ -900,6 +1006,29 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             _searchFields.EndBlock();
             if (_searchFields.UsedIncompleteIndex) _searchProvisional?.Add(blockIndex);
         }
+    }
+
+    // the bytes the running search batch feeds the scanner: a block's computed fields are read from them, never read again
+    private (byte[] bytes, int start, int length, int block)? _searchBlockBytes;      // a per-block range
+    private (byte[] bytes, int start, int length)? _searchPiece;                       // a raw run (the scanner finds the blocks)
+    private byte[]? _rootOpenTagBytes;
+
+    /// <summary>The block being searched as an element, parsed from the batch's own bytes (a raw run: from where the scanner says the
+    /// block starts to its end tag); read from the index only when those bytes do not hold it.</summary>
+    private XElement? SearchBlockElement(int blockIndex)
+    {
+        byte[]? bytes = null;
+        int start = 0, length = 0;
+        if (_searchBlockBytes is { } block && block.block == blockIndex) (bytes, start, length) = (block.bytes, block.start, block.length);
+        else if (_searchPiece is { } piece && _searchText is not null)
+        {
+            int blockStart = (int)_searchText.CurrentBlockStart;
+            int blockEnd = OdtXmlFragment.ElementEnd(piece.bytes.AsSpan(piece.start, piece.length), blockStart);
+            if (blockEnd > blockStart) (bytes, start, length) = (piece.bytes, piece.start + blockStart, blockEnd - blockStart);
+        }
+        if (bytes is null) return _reader.ReadBlocks(blockIndex, 1) is { Count: 1 } read ? read[0].element : null;
+        _rootOpenTagBytes ??= System.Text.Encoding.UTF8.GetBytes(_blocks.RootOpenTag);
+        return OdtXmlFragment.Parse(_rootOpenTagBytes, OdtXmlFragment.RootElementName(_blocks.RootOpenTag), bytes, start, length);
     }
 
     private string? SearchFieldText(int blockIndex, int ordinal)

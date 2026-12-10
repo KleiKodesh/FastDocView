@@ -8,7 +8,7 @@ namespace FastDocView.DocBinary;
 /// small files and saved as a sidecar for big ones (policy). Everything else — PAPX, CHPX, styles,
 /// fonts, note bodies — is looked up on demand. <see cref="OpenFromStream"/> is the host-agnostic (WASM) entry.
 /// </summary>
-public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithNoteNumbering, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator
+public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentNoteTextScan, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithNoteNumbering, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator
 {
     private readonly CompoundFileReader? _compoundFile;       // null for a Word 1.x / 2.0 file (no compound file)
     private readonly Stream? _word2File;
@@ -243,6 +243,8 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
                                       long sourceLength, long sourceLastWriteTicksUtc,
                                       IProgress<WordDocumentIndexProgress>? progress, CancellationToken cancellation, string? onDemandSidecarPath = null)
     {
+        // the FIB, tables, styles, fonts, notes and sections: structure, not text (IndexWithText counts it apart) - up to the index pass
+        WordDocumentRereads.Scope structure = WordDocumentRereads.Structure();
         FilePath = displayPath;
         if (DocBinaryWord2FileStream.StartsWithWord2Identifier(file))
         {
@@ -319,6 +321,8 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
                                                          FileInformationBlock.MainTextCharacterCount, sourceLength, sourceLastWriteTicksUtc, progress, cancellation);
             // on demand also below the sidecar size (the text is read through the piece table either way): no sidecar is saved then
             bool isOnDemand = onDemandSidecarPath is not null && policy.IndexesOnDemand;
+            structure.Dispose();
+            structure = default;
             builder.AdvanceUntilKnown(isOnDemand ? OnDemandFirstBlockCount : int.MaxValue);
             if (builder.IsEveryBlockKnown) index = builder.Complete();
             else
@@ -329,9 +333,12 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
                 index = builder.CreatePartialIndex();
             }
         }
+        structure.Dispose();
         _indexField = index;
+        _isBuiltThisOpen = !isCacheValid;
         _tableField = new DocBinaryCompactBlockTable(index, PieceTable, _renderer, _styles, ListDefinitions);
-        IsRightToLeft = DetectRightToLeft();
+        // a text sample: read again after the pass (this open built the index), or the text's first read (a kept index)
+        using (!isCacheValid ? WordDocumentRereads.Reread() : WordDocumentRereads.Pass()) IsRightToLeft = DetectRightToLeft();
         if (_renderer.FieldContext is { } fieldContext) fieldContext.IsRightToLeftText = IsRightToLeft;
         // the document default in the set its (mostly right-to-left) text draws in: sprmPFBiDi no longer makes runs complex
         WordRunFormatting defaultRun = _styles.ResolveParagraphStyle(0).RunFormatting;
@@ -739,6 +746,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         => SearchBlocks(query, options, fromBlock, maxBlocksToScan, onePass: false);
 
     private DocBinarySearchCursor? _searchCursor;
+    private bool _isBuiltThisOpen;     // the index was built by this open (not loaded from a sidecar)
 
     /// <summary>The notes search, apart from the blocks' (see <see cref="IWordWindowedDocument.SearchNotes"/>).</summary>
     public WordDocumentSearchBatch SearchNotes(string query, WordDocumentSearchOptions options, int fromNote, int maxNotesToScan)
@@ -758,19 +766,34 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
                 throw new WordDocumentSourceChangedException(FilePath);
             try
             {
-                EnsureKnown((long)fromBlock + Math.Max(1, maxBlocksToScan));
-                int end = (int)Math.Min(_index.BlockCount, (long)fromBlock + Math.Max(1, maxBlocksToScan));
+                // the index was built by this open and is complete: these blocks are read again - a known re-read (IndexWithText counts it)
+                using WordDocumentRereads.Scope reread = _isBuiltThisOpen && _builder is null ? WordDocumentRereads.Reread()
+                                                       : !_isBuiltThisOpen ? WordDocumentRereads.Pass() : default;     // a kept index: the one read
+                DocBinarySearchCursor? cursor = null;
+                int wantedEnd = (int)Math.Min(int.MaxValue, (long)fromBlock + Math.Max(1, maxBlocksToScan));
+                // while the index is building, a batch that starts where the scan is reads the text and the block boundaries
+                // through the scan (one read for both - IndexWithText): no partial index is re-made for it; the next batch resumes it
+                if (onePass && _builder is { } builder && fromBlock < builder.KnownBlockCount)
+                    cursor = _searchCursor is { IsFollowing: true } following && following.NextBlock == fromBlock ? following
+                           : DocBinarySearchCursor.Following(builder, PieceTable, _renderer, _styles, ListDefinitions, fromBlock,
+                                                             builder.BlockStartCp(fromBlock), FileInformationBlock.MainTextCharacterCount);
+                DocBinarySearchCursor? previous = _searchCursor;
+                if (previous is { IsFollowing: true } && previous != cursor) previous.Detach();
+                _searchCursor = null;                      // a cursor that throws mid-batch is not resumed
+                int end = wantedEnd;
+                if (cursor is null)
+                {
+                    EnsureKnown(wantedEnd);
+                    end = Math.Min(_index.BlockCount, wantedEnd);
+                }
                 var hits = new List<int>();
                 var counts = new List<int>();
                 var provisional = new SortedSet<int>();   // a field read the partial index (RenderBlocks' IsProvisional)
-                DocBinarySearchCursor? cursor = null;
-                if (onePass && fromBlock < end)
-                {
-                    cursor = _searchCursor is { } previous && previous.NextBlock == fromBlock ? previous
+                if (cursor is null && onePass && fromBlock < end)
+                    cursor = previous is { IsFollowing: false } && previous.NextBlock == fromBlock ? previous
                            : new DocBinarySearchCursor(PieceTable, _renderer, _styles, ListDefinitions, fromBlock, _table.BlockStartCp(fromBlock),
                                                        _index.BlockCount, _index.MainTextCharacterCount);
-                    _searchCursor = null;                  // a cursor that throws mid-batch is not resumed
-                }
+                bool isFollowing = cursor is { IsFollowing: true };
                 for (int blockIndex = fromBlock; blockIndex < end; blockIndex++)
                 {
                     int start, blockEnd;
@@ -778,7 +801,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
                     if (_renderer.FieldContext is { } fieldContext) { fieldContext.CurrentBlock = blockIndex; fieldContext.UsedIncompleteIndex = false; }
                     if (cursor is not null)
                     {
-                        cursor.TryNext(out start, out blockEnd, out ReadOnlySpan<char> text);
+                        if (!cursor.TryNext(out start, out blockEnd, out ReadOnlySpan<char> text) && isFollowing) { end = blockIndex; break; }   // the text ended
                         _renderer.FeedSearchCharacters(text, start, matcher, isBlock: true);
                     }
                     else
@@ -799,9 +822,17 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
                     if (_renderer.FieldContext?.UsedIncompleteIndex == true) provisional.Add(blockIndex);
                 }
                 cursor?.ReleaseLargeBuffer();
+                if (isFollowing)
+                {
+                    // the scan ran under the cursor: the document learns what it found (the partial index is re-made when a window needs it)
+                    if (_builder is { IsEveryBlockKnown: true }) CompleteIndexLocked();
+                    else if (_builder is not null) _isIndexStale = true;
+                    if (_builder is null) cursor!.Detach();                  // the scan has ended: the cursor (and the builder it holds) goes
+                    _searchCursor = cursor is { IsFollowing: true } ? cursor : null;
+                }
                 // a cursor made over a partial index ends at its last block: not resumed while the index grows
-                _searchCursor = _builder is not null ? null : cursor ?? _searchCursor;
-                return WordDocumentSearchBatch.Finish(hits, counts, Math.Max(end, fromBlock), isIndexComplete: _builder is null, _index.BlockCount, provisional);
+                else _searchCursor = _builder is not null ? null : cursor ?? (previous is { IsFollowing: false } ? previous : null);
+                return WordDocumentSearchBatch.Finish(hits, counts, Math.Max(end, fromBlock), isIndexComplete: _builder is null, _builder?.KnownBlockCount ?? _index.BlockCount, provisional);
             }
             finally { _releasableFile?.Release(); }
         }
@@ -907,6 +938,44 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         if (context is not null) context.UsedIncompleteIndex = outer || isProvisional;
         return new WordDocumentNoteHtml(reference.Kind, reference.Number, label, html, isProvisional);
     }
+
+    /// <summary>The notes' direct text (<see cref="IWordDocumentNoteTextScan"/>): each note's own CP range fed to the search's
+    /// character path with its label at its mark - what <see cref="RenderNote"/> draws, without the HTML.</summary>
+    WordDocumentSearchBatch IWordDocumentNoteTextScan.ScanNotes(WordDocumentSearchMatcher matcher, int fromNote, int maxNotes)
+    {
+        fromNote = Math.Max(0, fromNote);
+        lock (_readLock)
+        {
+            if (_releasableFile is not null && _isReadingFromFile && _releasableFile.HasSourceChanged)
+                throw new WordDocumentSourceChangedException(FilePath);
+            try
+            {
+                int known = NoteReferences.Count;
+                int end = (int)Math.Min(known, (long)fromNote + Math.Max(1, maxNotes));
+                var hits = new List<int>();
+                var counts = new List<int>();
+                var provisional = new SortedSet<int>();
+                Fields.WordFieldContext? context = _renderer.FieldContext;
+                for (int i = fromNote; i < end; i++)
+                {
+                    DocBinaryNoteReferences.NoteReference reference = _notes.References[i];
+                    if (context is not null) context.UsedIncompleteIndex = false;
+                    matcher.Reset();
+                    _renderer.FeedSearchText(reference.TextStartCp, reference.TextEndCp, matcher, noteMark: _notes.Label(reference));
+                    if (context?.UsedIncompleteIndex == true) provisional.Add(i);
+                    if (matcher.Count > 0) { hits.Add(i); counts.Add(matcher.Count); }
+                }
+                if (context is not null) context.UsedIncompleteIndex = false;
+                return WordDocumentSearchBatch.Finish(hits, counts, Math.Max(end, fromNote), _builder is null, known, provisional);
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
+    /// <summary>The index pass reads the main text only: the notes (their own subdocument) are read once, after it.</summary>
+    bool IWordDocumentNoteTextScan.CaptureNotesDuringIndex(Action<int, string, bool>? onNote) => false;
+
+    bool IWordDocumentNoteTextScan.NotesReadByIndexPass => false;
 
     /// <summary>Notes [firstNoteIndex, +count) in body order, each rendered from its own text range only.</summary>
     public IReadOnlyList<WordDocumentNoteHtml> RenderNotes(int firstNoteIndex, int count)

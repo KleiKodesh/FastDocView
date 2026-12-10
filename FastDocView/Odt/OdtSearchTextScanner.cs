@@ -110,6 +110,20 @@ internal sealed class OdtSearchTextScanner
     private bool _lastWasSpace;
 
     /// <summary>
+    /// Set: a note's body (text:note-body, outside other notes) is read as text into its own capture - the notes' direct text, from
+    /// the same bytes and rules as the block's - and handed here: (block, the note's place among its block's notes, text). The
+    /// block's own text skips it as before. Null: note bodies are skipped.
+    /// </summary>
+    public Action<int, int, string>? NoteTextSink { get; set; }
+
+    /// <summary>The label the notes pane draws at the start of a note's first paragraph (block, place); null = none.</summary>
+    public Func<int, int, string?>? NoteLabel { get; set; }
+
+    private int _noteDepth = -1, _notePlace;
+    private bool _isNoteLabelFed;
+    private WordDocumentSearchMatcher? _blockMatcher;
+
+    /// <summary>
     /// The text a computed field shows (OdtFieldComputer), by block and the field's ordinal among the block's computed-field
     /// elements (OdtBlockHtmlRenderer.ComputedFieldElementNames, every one in document order, skipped regions included); null =
     /// its saved text. Null hook: saved text everywhere.
@@ -167,6 +181,8 @@ internal sealed class OdtSearchTextScanner
         _fieldOrdinal = 0;
         _paragraphOrdinal = 0;
         _paragraphs.Clear();
+        _noteDepth = -1;
+        _notePlace = 0;
         stoppedAt = 0;
         while (position < end)
         {
@@ -251,6 +267,13 @@ internal sealed class OdtSearchTextScanner
                     ReadOnlySpan<byte> prefix = PrefixOf(xml.Slice(nameStart, nameEnd - nameStart), out ReadOnlySpan<byte> local);
                     if (local.Length == 1 && (local[0] is (byte)'p' or (byte)'h') && Resolve(prefix) == NamespaceKind.Text) { paragraphDepth--; matcher.Separator(); }
                 }
+                if (depth == _noteDepth)
+                {
+                    // the note's body ended: its text is handed, the block's text goes on
+                    NoteTextSink!(block, _notePlace++, matcher.Count > 0 ? matcher.CapturedText(matcher.Count) : "");
+                    matcher = _blockMatcher!;
+                    _noteDepth = -1;
+                }
                 if (_namespaces.HasBlockDeclarations) _namespaces.Pop(depth);
                 if (segmented && depth == 0)
                 {
@@ -298,6 +321,7 @@ internal sealed class OdtSearchTextScanner
                 }
                 if (block == stopBlock) { stoppedAt = position; return WordSearchBlocksResult.Stopped; }
                 inBlock = true;
+                _notePlace = 0;
                 CurrentBlockStart = position;
                 _contexts.Clear();
                 depth = 0;
@@ -361,6 +385,11 @@ internal sealed class OdtSearchTextScanner
                     {
                         matcher.Separator();
                         if (!isEmpty) paragraphDepth++;
+                        if (_noteDepth >= 0 && !_isNoteLabelFed)
+                        {
+                            _isNoteLabelFed = true;                   // the notes pane draws the note's label at its first paragraph's start
+                            if (NoteLabel?.Invoke(block, _notePlace) is { Length: > 0 } label) matcher.Feed(label.AsSpan());
+                        }
                     }
                     else if (local.Length == 1 && local[0] == (byte)'s')
                     {
@@ -369,6 +398,19 @@ internal sealed class OdtSearchTextScanner
                     }
                     else if (Is(local, "tab")) matcher.Feed(' ');
                     else if (Is(local, "line-break")) matcher.Separator();
+                    else if (NoteTextSink is not null && _noteDepth < 0 && !isEmpty && Is(local, "note-body"))
+                    {
+                        matcher.Separator();                                           // the block: the note's mark is drawn here
+                        _blockMatcher = matcher;
+                        matcher = WordDocumentSearchMatcher.ForTextCapture();         // the note's own text
+                        _noteDepth = elementDepth;
+                        _isNoteLabelFed = false;
+                    }
+                    else if (NoteTextSink is not null && _noteDepth < 0 && isEmpty && Is(local, "note-body"))
+                    {
+                        matcher.Separator();
+                        NoteTextSink(block, _notePlace++, "");     // an empty body is still a note of the index (its place counts)
+                    }
                     else if (Is(local, "note-citation") || Is(local, "tracked-changes") || Is(local, "note-body"))
                     {
                         if (!Is(local, "tracked-changes")) matcher.Separator();      // the note's mark is drawn here: a match never crosses it

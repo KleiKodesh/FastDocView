@@ -38,6 +38,8 @@ internal sealed class MarkupSpanRescan
     private int _skip;
     private long _encodedAt;
     private long _decodedTotal;
+    private long _nextSpanEncodedStart = -1;
+    private const int BoundaryStepBytes = 256;
 
     public MarkupSpanRescan(Stream file, MarkupRandomAccessIndex index, int anchorIndex, WordIndexByteRing? collected = null)
     {
@@ -69,6 +71,7 @@ internal sealed class MarkupSpanRescan
             _skip = MimeTransferDecoder.SkipOf(anchor.ScanResume);
             _encodedAt = MimeTransferDecoder.EncodedOffsetOf(anchor.ScanResume);
             _decodedTotal = anchor.ScanPosition;
+            _nextSpanEncodedStart = isLastAnchor ? -1 : MimeTransferDecoder.EncodedOffsetOf(anchors[anchorIndex + 1].ScanResume);
         }
         else
         {
@@ -125,6 +128,10 @@ internal sealed class MarkupSpanRescan
         {
             if (_decodedTotal >= _limit || Scanner.IsBodyEnded || _encodedAt >= _index.EncodedEnd) return false;
             int want = (int)Math.Min(_encoded!.Length, _index.EncodedEnd - _encodedAt);
+            // up to where the next span's rescan starts reading, then in small steps: the span ends once the next block has
+            // started, a few bytes past that point - a whole piece past it was read again by the next span
+            if (_nextSpanEncodedStart >= 0)
+                want = (int)Math.Min(want, _nextSpanEncodedStart > _encodedAt ? _nextSpanEncodedStart - _encodedAt : BoundaryStepBytes);
             _file.Position = _encodedAt;
             int read = _file.Read(_encoded, 0, want);
             if (read <= 0) return false;

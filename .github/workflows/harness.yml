@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       modes:
-        description: Space-separated harness modes, each run on its own (e.g. "--fields --fidelity")
+        description: 'Harness runs, each on its own. With ";" the runs are split there and each keeps all its words, flags included (e.g. "--odt 5000 --skip-synthetic; --rtf 5000 --skip-synthetic"); without it a word starting with -- begins a run (e.g. "--fields --fidelity", "--index-text-corpus ../test-data")'
         default: --fields --fidelity
 
 jobs:
@@ -42,10 +42,24 @@ jobs:
           MODES: ${{ inputs.modes }}
         run: |
           cd FastDocView.Tests
+          set -f        # words are split, never globbed
           failed=0
-          for mode in $MODES; do
+          groups=()
+          if [[ $MODES == *";"* ]]; then
+            # ";" splits the runs: each keeps every word, flags such as --skip-synthetic included
+            IFS=';' read -ra parts <<< "$MODES"
+            for part in "${parts[@]}"; do part="${part#"${part%%[![:space:]]*}"}"; part="${part%"${part##*[![:space:]]}"}"; [[ -n $part ]] && groups+=("$part"); done
+          else
+            # a word starting with -- begins a run; the words after it (a list file, a folder) are its arguments
+            current=""
+            for word in $MODES; do
+              if [[ $word == --* && -n $current ]]; then groups+=("$current"); current="$word"; else current="${current:+$current }$word"; fi
+            done
+            [[ -n $current ]] && groups+=("$current")
+          fi
+          for mode in "${groups[@]}"; do
             echo "=== $mode"
-            dotnet run -c Release --no-build -- "$mode" 2>&1 | tee "$RUNNER_TEMP/out.txt" | grep -E "FAIL|SKIP|PASSED|FAILURE|^\[" || true
+            dotnet run -c Release --no-build -- $mode 2>&1 | tee "$RUNNER_TEMP/out.txt" | grep -E "FAIL|SKIP|PASSED|FAILURE|^\[" || true
             grep -q "ALL PASSED" "$RUNNER_TEMP/out.txt" || { echo "::error::$mode did not pass"; grep -E "FAIL" "$RUNNER_TEMP/out.txt"; failed=1; }
           done
           exit $failed

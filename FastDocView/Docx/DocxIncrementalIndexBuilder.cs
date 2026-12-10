@@ -115,6 +115,7 @@ internal sealed class DocxIncrementalIndexBuilder : IDocxBlockTable
     {
         if (CompletedIndex is not null) return CompletedIndex;
         while (!_isBodyScanned) AdvanceBodyOneChunk();
+        _recentBody = new WordIndexByteRing(1, 1);       // the body is read: its held bytes go before the notes parts are scanned
         DocxNotesPartIndex? footnotesPart = _footnotes?.Complete();
         DocxNotesPartIndex? endnotesPart = _endnotes?.Complete();
         _progress?.Report(new WordDocumentIndexProgress(_totalBytes, _totalBytes, _scanner.BlockStartOffsets.Count));
@@ -136,6 +137,7 @@ internal sealed class DocxIncrementalIndexBuilder : IDocxBlockTable
             return;
         }
         _scanner.Feed(_bodyCursor.Chunk, read);
+        _recentBody.Retain(_bodyCursor.BytesInflated - read, _bodyCursor.Chunk, 0, read);
         long done = _bodyCursor.BytesInflated + (_footnotes?.BytesInflated ?? 0) + (_endnotes?.BytesInflated ?? 0);
         _progress?.Report(new WordDocumentIndexProgress(done, _totalBytes, _scanner.BlockStartOffsets.Count));
     }
@@ -196,8 +198,32 @@ internal sealed class DocxIncrementalIndexBuilder : IDocxBlockTable
         return end > start ? references.GetRange(start, end - start).ToArray() : ReadOnlySpan<DocxNoteReference>.Empty;
     }
 
+    /// <summary>
+    /// The bytes of blocks [first, last]: from the scan's own recent chunks when they are still held (a reader that follows
+    /// the scan - <see cref="WordDocumentIndexing.IndexWithText"/>, the first windows - never inflates them a second time),
+    /// else from <paramref name="view"/>.
+    /// </summary>
     public byte[] ReadBlockBytes(Stream view, int firstBlockIndex, int lastBlockIndex)
-        => DocxXmlFragment.ReadRange(view, BlockStartOffset(firstBlockIndex), BlockEndOffset(lastBlockIndex));
+    {
+        long start = BlockStartOffset(firstBlockIndex), end = BlockEndOffset(lastBlockIndex);
+        if (_recentBody.Contains(start) && end <= _recentBody.End)
+        {
+            var bytes = new byte[end - start];
+            _recentBody.CopyFrom(start, bytes, 0, bytes.Length);
+            return bytes;
+        }
+        Interlocked.Increment(ref _processHeldMisses);
+        return DocxXmlFragment.ReadRange(view, start, end);
+    }
+
+    private static long _processHeldMisses;
+
+    /// <summary>Block reads during a build that the held bytes did not cover (read again from the part) - the harness asserts none
+    /// for IndexWithText (WordDocumentIndexing's one read).</summary>
+    public static long ProcessHeldMisses => Interlocked.Read(ref _processHeldMisses);
+
+    /// <summary>The body bytes the scan inflated last (bounded: grows to 1 MB - a batch of 250 blocks and the 256 KB chunk past it -, then drops the oldest), for <see cref="ReadBlockBytes"/>.</summary>
+    private WordIndexByteRing _recentBody = new(256 << 10, 1 << 20);
 
     private static int LowerBound(List<DocxNoteReference> references, int blockIndex)
     {

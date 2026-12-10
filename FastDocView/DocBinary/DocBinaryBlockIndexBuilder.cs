@@ -47,12 +47,16 @@ internal sealed class DocBinaryBlockIndexBuilder
     public bool IsEveryBlockKnown { get; private set; }
     public int KnownBlockCount => _scanner.BlockCount;
 
+    /// <summary>Where a known block starts (a following search cursor's boundaries).</summary>
+    public int BlockStartCp(int blockIndex) => _scanner.BlockStartCps[blockIndex];
+
     /// <summary>The open has returned: later steps run under the host's own calls, not the open's cancellation.</summary>
     public void ClearCancellation() => _cancellation = default;
 
     /// <summary>Scans on until at least <paramref name="blockCount"/> blocks are known or the text ends.</summary>
     public void AdvanceUntilKnown(int blockCount)
     {
+        using WordDocumentRereads.Scope pass = WordDocumentRereads.Pass();     // the index pass reading the file (IndexWithText counts it)
         while (!IsEveryBlockKnown && _scanner.BlockCount < blockCount)
         {
             _cancellation.ThrowIfCancellationRequested();
@@ -65,9 +69,43 @@ internal sealed class DocBinaryBlockIndexBuilder
             }
             (char[] characters, int count, int chunkCp) = _chunks.Current;
             _scanner.Feed(characters, count, chunkCp);
+            if (_lastChunk.Length < count) _lastChunk = new char[count];
+            Array.Copy(characters, _lastChunk, count);
+            (_lastChunkCount, _lastChunkCp) = (count, chunkCp);
+            Follower?.Accept(characters, count, chunkCp);
             _progress?.Report(new WordDocumentIndexProgress(chunkCp + count, _mainTextCharacterCount, _scanner.BlockCount));
         }
     }
+
+    /// <summary>Scans one more chunk (false once every block is known) - a following search cursor's step.</summary>
+    public bool AdvanceOneChunk()
+    {
+        if (IsEveryBlockKnown) return false;
+        AdvanceUntilKnown(_scanner.BlockCount + 1);
+        return true;
+    }
+
+    /// <summary>
+    /// A search cursor reading the main text through this scan (<see cref="DocBinarySearchCursor.Following"/>): every chunk the
+    /// scan reads is handed to it too, so the characters are read once for both (<see cref="WordDocumentIndexing.IndexWithText"/>).
+    /// </summary>
+    public DocBinarySearchCursor? Follower { get; set; }
+
+    /// <summary>The characters of the last chunk read from <paramref name="cp"/> on, when it lies in that chunk (a cursor starting
+    /// where the scan is follows it without reading them again).</summary>
+    public bool TryCopyLastChunkFrom(int cp, out char[] characters, out int count)
+    {
+        characters = [];
+        count = 0;
+        if (_lastChunkCount == 0 || cp < _lastChunkCp || cp > _lastChunkCp + _lastChunkCount) return false;
+        count = _lastChunkCp + _lastChunkCount - cp;
+        characters = new char[count];
+        Array.Copy(_lastChunk, cp - _lastChunkCp, characters, 0, count);
+        return true;
+    }
+
+    private char[] _lastChunk = [];
+    private int _lastChunkCount, _lastChunkCp;
 
     /// <summary>The index of the blocks known so far (at least one: call after <see cref="AdvanceUntilKnown"/>).</summary>
     public DocBinaryBlockIndex CreatePartialIndex()

@@ -14,7 +14,7 @@ namespace FastDocView.Markup;
 /// (<see cref="MarkupIncrementalIndexBuilder"/>), windows read the known blocks from the partial index, and the finished
 /// index is saved when the pass ends.
 /// </summary>
-public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithTitle
+public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentFollowsIndexPass, IWordDocumentWithTitle
 {
     /// <summary>Text and web archives carry no page setup: Word's default text width.</summary>
     /// <summary>
@@ -388,10 +388,12 @@ public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumen
             MarkupRandomAccessIndex whole = builder.Complete();
             try { whole.Save(sidecarPathToSave); }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
-            return new MarkupWindowedDocument(displayPath, file, whole, null, decision, sidecarPathToSave: null);
+            // a short text: the pass is complete already; it is kept (its held bytes, at most the 256 KB open hold) until the first
+            // read, so a reader taking the whole text in order reads it from there and not from the file again
+            return new MarkupWindowedDocument(displayPath, file, whole, null, decision, sidecarPathToSave: null) { _completedPass = builder, _isBuiltThisOpen = true };
         }
         builder.ClearCancellation();       // the open's cancellation stops the open only; later steps run under the host's own calls
-        return new MarkupWindowedDocument(displayPath, file, builder.CreatePartialIndex(), builder, decision, sidecarPathToSave);
+        return new MarkupWindowedDocument(displayPath, file, builder.CreatePartialIndex(), builder, decision, sidecarPathToSave) { _isBuiltThisOpen = true };
     }
 
     private MarkupWindowedDocument(string filePath, Stream file, MarkupRandomAccessIndex index, MarkupIncrementalIndexBuilder? builder,
@@ -462,6 +464,7 @@ public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumen
         lock (_readLock)
         {
             long wantedEnd = fromBlock + (long)Math.Max(1, maxBlocksToScan);
+            if (_followsPass && (_builder ?? _completedPass) is { } following && TryScanFollowingPass(following, matcher, fromBlock, (int)Math.Min(int.MaxValue, wantedEnd)) is { } followed) return followed;
             // the scan extends the index as far as asked (IWordWindowedDocument): without it a batch past the known blocks
             // returns no progress and GetText loops forever on a document still indexing
             if (_builder is { } builder && builder.KnownBlockCount < wantedEnd)
@@ -476,26 +479,12 @@ public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumen
                 var provisional = new SortedSet<int>();   // shown text that used an end not indexed yet (RenderBlocks' IsProvisional)
                 if (fromBlock < end)
                 {
-                    byte[] text = ReadText(fromBlock, end, out long textStart);
+                    byte[] text;
+                    long textStart;
+                    // the index was built by this open: its pass read these bytes already - a known re-read (IndexWithText counts it)
+                    using (_isBuiltThisOpen ? WordDocumentRereads.Reread() : WordDocumentRereads.Pass()) text = ReadText(fromBlock, end, out textStart);     // a kept index: the one read
                     for (int block = fromBlock; block < end; block++)
-                    {
-                        string content = DecodeBlock(text, textStart, block);
-                        matcher.Reset();
-                        if (_index.ToratEmet is not null && _index.Kind == MarkupSourceKind.PlainText)
-                        {
-                            if (block > 0 || !_index.ToratEmet.HasHead) matcher.Feed(ToratEmetFormat.ShownText(content).AsSpan());     // the drawn text: a "<" or ">" that is no tag is text, as drawn     // block 0 is the hidden metadata head
-                        }
-                        else if (_index.Kind == MarkupSourceKind.PlainText) matcher.Feed(content.AsSpan());
-                        else
-                        {
-                            // what the block shows (one path with the drawn HTML): hidden elements out, generated content in
-                            var shown = new StringBuilder(content.Length);
-                            MarkupBlockRenderer.Render(MarkupBlockRenderer.WithStructure(_table.OpenTags(block), _table.Structure(block)), content, drawsPictures: true, _webArchiveStylesheet, NextBlockOf(block), shown, _index.ElementEnds, out bool usedUnknownEnds);
-                            if (usedUnknownEnds) provisional.Add(block);
-                            matcher.FeedHtml(shown.ToString());
-                        }
-                        if (matcher.Count > 0) { hits.Add(block); counts.Add(matcher.Count); }
-                    }
+                        FeedSearchBlock(matcher, block, DecodeBlock(text, textStart, block), () => _table.OpenTags(block), () => _table.Structure(block), () => NextBlockOf(block), hits, counts, provisional);
                 }
                 return WordDocumentSearchBatch.Finish(hits, counts, Math.Max(end, fromBlock), isIndexComplete: _builder is null, _index.BlockCount, provisional);
             }
@@ -503,10 +492,98 @@ public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumen
         }
     }
 
+    private bool _followsPass;
+    private MarkupIncrementalIndexBuilder? _completedPass;    // a short text's pass, complete at the open: held for the first reading
+    private bool _isBuiltThisOpen;                            // the index was built by this open (not loaded from a sidecar)
+
+    /// <summary>Set by <see cref="WordDocumentIndexing.IndexWithText"/> for its reading: search batches read through the pass (it holds
+    /// each batch's bytes); cleared after it, so a viewer's search never makes the pass hold anything.</summary>
+    bool IWordDocumentFollowsIndexPass.FollowsIndexPass
+    {
+        get { lock (_readLock) return _followsPass; }
+        set
+        {
+            lock (_readLock)
+            {
+                _followsPass = value;
+                if (!value && _builder is { } builder) builder.RetainFrom = int.MaxValue;
+                if (!value) _completedPass = null;
+            }
+        }
+    }
+
+    /// <summary>One block's search text (one path with the drawn HTML) into the matcher.</summary>
+    private void FeedSearchBlock(WordDocumentSearchMatcher matcher, int block, string content, Func<string> openTags, Func<string> structure,
+                                 Func<MarkupBlockRenderer.NextBlock> next, List<int> hits, List<int> counts, SortedSet<int> provisional)
+    {
+        matcher.Reset();
+        if (_index.ToratEmet is not null && _index.Kind == MarkupSourceKind.PlainText)
+        {
+            if (block > 0 || !_index.ToratEmet.HasHead) matcher.Feed(ToratEmetFormat.ShownText(content).AsSpan());     // the drawn text: a "<" or ">" that is no tag is text, as drawn     // block 0 is the hidden metadata head
+        }
+        else if (_index.Kind == MarkupSourceKind.PlainText) matcher.Feed(content.AsSpan());
+        else
+        {
+            // what the block shows (one path with the drawn HTML): hidden elements out, generated content in
+            var shown = new StringBuilder(content.Length);
+            MarkupBlockRenderer.Render(MarkupBlockRenderer.WithStructure(openTags(), structure()), content, drawsPictures: true, _webArchiveStylesheet, next(), shown, _index.ElementEnds, out bool usedUnknownEnds);
+            if (usedUnknownEnds) provisional.Add(block);
+            matcher.FeedHtml(shown.ToString());
+        }
+        if (matcher.Count > 0) { hits.Add(block); counts.Add(matcher.Count); }
+    }
+
+    /// <summary>
+    /// While the index is building: a batch read through the pass itself (one read - <see cref="WordDocumentIndexing.IndexWithText"/>).
+    /// The pass keeps the batch's block values and text bytes (<see cref="MarkupIncrementalIndexBuilder.RetainFrom"/>), so neither a
+    /// span rescan nor a second read of the file is needed, and no partial index is re-made. Null when the pass no longer holds the
+    /// batch's first block (the caller reads the usual way).
+    /// </summary>
+    private WordDocumentSearchBatch? TryScanFollowingPass(MarkupIncrementalIndexBuilder builder, WordDocumentSearchMatcher matcher, int fromBlock, int wantedEnd)
+    {
+        if (!builder.TryRecentBlock(fromBlock, out _, out _, out _, out _) && fromBlock < builder.KnownBlockCount) return null;
+        if (_releasableFile is not null && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
+        try
+        {
+            builder.RetainFrom = fromBlock;
+            builder.AdvanceUntilKnown(wantedEnd);
+            int end = Math.Min(builder.KnownBlockCount, wantedEnd);
+            var hits = new List<int>();
+            var counts = new List<int>();
+            var provisional = new SortedSet<int>();
+            if (fromBlock < end)
+            {
+                if (!builder.TryRecentBlock(fromBlock, out long textStart, out _, out _, out _) || !builder.TryRecentBlock(end - 1, out _, out long textEnd, out _, out _))
+                    return null;
+                var text = new byte[checked((int)(textEnd - textStart))];
+                if (!builder.TryCopyHeld(textStart, text)) return null;     // read the usual way; the pass holds from here on
+                for (int block = fromBlock; block < end; block++)
+                {
+                    builder.TryRecentBlock(block, out long start, out long blockEnd, out string openTags, out string structure);
+                    MarkupBlockRenderer.NextBlock next = !_webArchiveStylesheet.NeedsEnds ? MarkupBlockRenderer.NextBlock.Unknown
+                        : builder.TryRecentBlock(block + 1, out _, out _, out string nextTags, out _) ? MarkupBlockRenderer.NextBlockFrom(nextTags)
+                        : builder.IsEveryBlockKnown && block + 1 >= builder.KnownBlockCount ? MarkupBlockRenderer.NextBlock.None : MarkupBlockRenderer.NextBlock.Unknown;
+                    FeedSearchBlock(matcher, block, DecodeBlock(text, textStart, block, start, blockEnd), () => openTags, () => structure, () => next, hits, counts, provisional);
+                }
+            }
+            builder.RetainFrom = end;
+            bool isLastRead = builder.IsEveryBlockKnown && end >= builder.KnownBlockCount;
+            if (ReferenceEquals(builder, _builder))
+            {
+                _isIndexStale = true;
+                if (isLastRead) { builder.RetainFrom = int.MaxValue; CompleteIndexLocked(); }      // the last blocks read: complete
+            }
+            else if (isLastRead) _completedPass = null;                                           // a short text read whole
+            return WordDocumentSearchBatch.Finish(hits, counts, Math.Max(end, fromBlock), isIndexComplete: _builder is null, _builder?.KnownBlockCount ?? _index.BlockCount, provisional);
+        }
+        finally { _releasableFile?.Release(); }
+    }
+
     public IReadOnlyList<WordDocumentBlockHtml> RenderBlocks(int firstBlockIndex, int count)
     {
         lock (_readLock)
         {
+            _completedPass = null;            // a viewer: the short text's held pass is not needed
             CoverKnownBlocks(firstBlockIndex + (long)Math.Max(0, count));
             if (_releasableFile is not null && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
             try { return _blockRenderGuard.Render(firstBlockIndex, count, _index.BlockCount, RenderBlocksLocked, _ => WordDocumentBlockKind.Paragraph); }
@@ -554,16 +631,21 @@ public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumen
     /// <summary>Torat Emet (never the head): runs of one bracket show one, then the book's CosmeticsType display rules - drawing, search and text all read this.
     /// Collapse first: it never touches a rule's brackets, and the rules' own output (" (" next to a "(") is drawn as the book's program draws it.</summary>
     private string DecodeBlock(byte[] text, long textStart, int block, bool appliesDisplayRules = true)
+        => DecodeBlock(text, textStart, block, _table.BlockStart(block), _table.BlockEnd(block), appliesDisplayRules);
+
+    private string DecodeBlock(byte[] text, long textStart, int block, long blockStart, long blockEnd, bool appliesDisplayRules = true)
     {
-        string content = DecodeBlockBytes(text, textStart, block);
+        string content = DecodeBlockBytes(text, textStart, blockStart, blockEnd);
         if (_index.ToratEmet is not { } head || _index.Kind != MarkupSourceKind.PlainText || (block == 0 && head.HasHead)) return content;
         content = ToratEmetFormat.WithoutIndexWrites(content);
         return appliesDisplayRules ? head.DisplayRules.Decode(content) : ToratEmetFormat.CollapseBracketRuns(content, head.RuleBrackets);
     }
 
     private string DecodeBlockBytes(byte[] text, long textStart, int block)
+        => DecodeBlockBytes(text, textStart, _table.BlockStart(block), _table.BlockEnd(block));
+
+    private string DecodeBlockBytes(byte[] text, long textStart, long blockStart, long blockEnd)
     {
-        long blockStart = _table.BlockStart(block), blockEnd = _table.BlockEnd(block);
         int from = (int)(blockStart - textStart);
         int length = Math.Min((int)(blockEnd - blockStart), text.Length - from);
         if (_index.ToratEmet is not { Notes.Count: > 0 } toratEmet || _index.Kind != MarkupSourceKind.PlainText || blockStart >= toratEmet.Notes[toratEmet.Notes.Count - 1].End)

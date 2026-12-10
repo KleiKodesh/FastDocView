@@ -15,7 +15,7 @@ namespace FastDocView.Docx;
 /// (<see cref="DocxIncrementalIndexBuilder"/>), and when the scan reaches the end the finished index
 /// replaces the builder (and is saved as the sidecar by <see cref="Open"/>).
 /// </summary>
-public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator,
+public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentNoteTextScan, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator,
                                            IWordDocumentWithNoteNumbering
 {
     /// <summary>Blocks scanned before an on-demand open returns — more than a first screen.</summary>
@@ -200,6 +200,7 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
         var document = new DocxWindowedDocument(displayPath, null, builder, DocxBlockXmlReader.OverIncrementalBuild(package, builder),
                                                 DocxNoteXmlReader.OverIncrementalParts(package, builder.Footnotes, builder.Endnotes),
                                                 parts, decision, sidecarPathToSave);
+        document._isBuiltThisOpen = true;
         if (builder.IsBodyScanned) document.CompleteIndexLocked();      // a short body: done already
         return document;
     }
@@ -962,12 +963,17 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
                 throw new WordDocumentSourceChangedException(FilePath);
             try
             {
+                // the index was built by this open and is complete: these blocks are read again from it - a known re-read (IndexWithText counts it)
+                using WordDocumentRereads.Scope reread = _isBuiltThisOpen && _builder is null ? WordDocumentRereads.Reread() : default;
                 int wantedEnd = (int)Math.Min(int.MaxValue, (long)fromBlock + Math.Max(1, maxBlocksToScan));
+                // the batch that ends the body scan still reads its blocks from the scan's held bytes; the index completes after it
+                // (completed first, the finished table would inflate the batch again from a checkpoint)
+                bool completesAfterBatch = false;
                 if (_builder is { } builder)
                 {
                     builder.AdvanceUntilKnown(wantedEnd);
-                    if (builder.IsBodyScanned) CompleteIndexLocked();
-                    else RecordNewNoteReferences();
+                    RecordNewNoteReferences();
+                    completesAfterBatch = builder.IsBodyScanned;
                 }
                 int known = _blocks.BlockCount;
                 int end = Math.Min(known, wantedEnd);
@@ -1061,6 +1067,7 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
                         }
                     }
                 }
+                if (completesAfterBatch && Math.Max(end, fromBlock) >= _blocks.BlockCount) CompleteIndexLocked();   // the last blocks read: complete (an earlier batch leaves the held bytes for the next)
                 return WordDocumentSearchBatch.Finish(hits, counts, Math.Max(end, fromBlock), _index is not null, _blocks.BlockCount, provisional);
             }
             finally
@@ -1072,11 +1079,139 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
         }
     }
 
+    /// <summary>The notes' direct text (<see cref="IWordDocumentNoteTextScan"/>): each note's bytes from its part, fed to the body's
+    /// byte scanner with the note's label at its w:footnoteRef - no XElement, no HTML.</summary>
+    WordDocumentSearchBatch IWordDocumentNoteTextScan.ScanNotes(WordDocumentSearchMatcher matcher, int fromNote, int maxNotes)
+    {
+        fromNote = Math.Max(0, fromNote);
+        lock (_readLock)
+        {
+            if (_releasableFile is not null && _isReadingFromFile && _releasableFile.HasSourceChanged)
+                throw new WordDocumentSourceChangedException(FilePath);
+            try
+            {
+                bool isComplete = _index is not null;
+                IReadOnlyList<DocxNoteReference> references = (IReadOnlyList<DocxNoteReference>?)_index?.NoteReferences ?? _builder!.KnownNoteReferences;
+                int end = (int)Math.Min(references.Count, (long)fromNote + Math.Max(1, maxNotes));
+                var hits = new List<int>();
+                var counts = new List<int>();
+                var provisional = new SortedSet<int>();
+                for (int i = fromNote; i < end; i++)
+                {
+                    DocxNoteReference reference = references[i];
+                    if (_noteReader.ReadBytes(reference.Kind, reference.NoteId) is not { } note) continue;
+                    if (FeedNoteText(reference, note.rootOpenTag, note.bytes, matcher)) provisional.Add(i);
+                    if (matcher.Count > 0) { hits.Add(i); counts.Add(matcher.Count); }
+                }
+                return WordDocumentSearchBatch.Finish(hits, counts, Math.Max(end, fromNote), isComplete, references.Count, provisional);
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
+    bool IWordDocumentNoteTextScan.CaptureNotesDuringIndex(Action<int, string, bool>? onNote)
+    {
+        lock (_readLock)
+        {
+            if (_builder is not { } builder) return false;
+            _capturedNoteText = onNote;
+            Action<int, long, long>? footnotes = null, endnotes = null;
+            if (onNote is not null)
+            {
+                footnotes = (id, start, end) => CaptureScannedNote(WordDocumentNoteKind.Footnote, id, start, end);
+                endnotes = (id, start, end) => CaptureScannedNote(WordDocumentNoteKind.Endnote, id, start, end);
+            }
+            if (builder.Footnotes is { } footnotePart) footnotePart.NoteScanned = footnotes;
+            if (builder.Endnotes is { } endnotePart) endnotePart.NoteScanned = endnotes;
+            return true;
+        }
+    }
+
+    private Action<int, string, bool>? _capturedNoteText;
+    private Dictionary<long, int>? _firstNoteIndexById;     // (kind, note id) -> its first reference's index; a note referenced again is rare
+
+    /// <summary>A note the index pass has just read from its part (<see cref="DocxIncrementalNotesPart.NoteScanned"/>, under the
+    /// read lock): its text, from the bytes the pass still holds. Only once the body is scanned (every reference known, every
+    /// label final); a note met before that is left to the caller's read after the pass.</summary>
+    private void CaptureScannedNote(WordDocumentNoteKind kind, int noteId, long start, long end)
+    {
+        if (_capturedNoteText is not { } onNote || _builder is not { IsBodyScanned: true } builder) return;
+        IReadOnlyList<DocxNoteReference> references = builder.KnownNoteReferences;
+        if (_firstNoteIndexById is null)
+        {
+            _firstNoteIndexById = new Dictionary<long, int>(references.Count);
+            for (int i = references.Count - 1; i >= 0; i--) _firstNoteIndexById[NoteKey(references[i].Kind, references[i].NoteId)] = i;
+        }
+        if (!_firstNoteIndexById.TryGetValue(NoteKey(kind, noteId), out int first)) return;      // no reference shows it
+        if (_noteReader.ReadRange(kind, start, end) is not { } note) return;
+        _noteReferenceCounts ??= CountReferences(references);
+        bool isReferencedAgain = _noteReferenceCounts.ContainsKey(NoteKey(kind, noteId));
+        for (int index = first; index >= 0; index = isReferencedAgain ? LaterIndex(references, index, kind, noteId) : -1)
+        {
+            WordDocumentSearchMatcher matcher = WordDocumentSearchMatcher.ForTextCapture();
+            bool isProvisional = FeedNoteText(references[index], note.rootOpenTag, note.bytes, matcher);
+            onNote(index, matcher.Count > 0 ? matcher.CapturedText(matcher.Count) : "", isProvisional);
+        }
+    }
+
+    private static long NoteKey(WordDocumentNoteKind kind, int noteId) => (long)kind << 32 | (uint)noteId;
+
+    private Dictionary<long, int>? _noteReferenceCounts;     // only notes referenced more than once
+
+    private static Dictionary<long, int> CountReferences(IReadOnlyList<DocxNoteReference> references)
+    {
+        var seen = new HashSet<long>();
+        var repeated = new Dictionary<long, int>();
+        foreach (DocxNoteReference reference in references)
+        {
+            long key = NoteKey(reference.Kind, reference.NoteId);
+            if (!seen.Add(key)) repeated[key] = repeated.TryGetValue(key, out int count) ? count + 1 : 2;
+        }
+        return repeated;
+    }
+
+    private static int LaterIndex(IReadOnlyList<DocxNoteReference> references, int index, WordDocumentNoteKind kind, int noteId)
+    {
+        for (int i = index + 1; i < references.Count; i++) if (references[i].Kind == kind && references[i].NoteId == noteId) return i;
+        return -1;
+    }
+
+    /// <summary>One note's text into <paramref name="matcher"/> (reset first); true when it is provisional (its label's section or a
+    /// field needed what the partial index does not know yet) - the flags <see cref="RenderNote"/> sets.</summary>
+    private bool FeedNoteText(DocxNoteReference reference, string rootOpenTag, byte[] bytes, WordDocumentSearchMatcher matcher)
+    {
+        bool outerSection = _usedUnknownNoteSection;
+        _usedUnknownNoteSection = false;
+        if (_renderer.FieldContext is { } context) { context.UsedIncompleteIndex = false; context.CurrentBlock = reference.BlockIndex; }
+        DocxSearchTextScanner scanner = reference.Kind == WordDocumentNoteKind.Footnote
+            ? _footnoteText ??= new DocxSearchTextScanner(rootOpenTag)
+            : _endnoteText ??= new DocxSearchTextScanner(rootOpenTag);
+        _noteFields ??= new DocxSearchFields(_renderer.FieldContext, counts: false);
+        _noteFields.Restore((string?)null);
+        scanner.Fields = _noteFields;
+        scanner.NoteMark = NoteLabel(reference);
+        scanner.DrawingRelationshipIds.Clear();
+        matcher.Reset();
+        scanner.Feed(bytes, 0, bytes.Length, matcher);
+        foreach (string drawing in scanner.DrawingRelationshipIds) FeedDrawing(reference.Kind, drawing, matcher);
+        scanner.DrawingRelationshipIds.Clear();
+        bool isProvisional = _usedUnknownNoteSection || _renderer.FieldContext?.UsedIncompleteIndex == true;
+        _usedUnknownNoteSection = outerSection;
+        if (_renderer.FieldContext is { } after) after.UsedIncompleteIndex = false;
+        return isProvisional;
+    }
+
+    private DocxSearchTextScanner? _footnoteText, _endnoteText;
+    private DocxSearchFields? _noteFields;
+
     /// <summary>The notes search, apart from the blocks' (see <see cref="IWordWindowedDocument.SearchNotes"/>).</summary>
     public WordDocumentSearchBatch SearchNotes(string query, WordDocumentSearchOptions options, int fromNote, int maxNotesToScan)
         => WordDocumentNoteSearch.Search(this, query, options, fromNote, maxNotesToScan);
 
     private DocxSearchTextScanner? _searchText;
+    private bool _isBuiltThisOpen;     // the index was built by this open (not loaded from a sidecar)
+
+    bool IWordDocumentNoteTextScan.NotesReadByIndexPass => _isBuiltThisOpen;
     private DocxSearchFields? _searchFields;
     private WordXmlSearchText? _referenceSearchText;
 

@@ -5572,3 +5572,92 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   height added below it); the notes take what is left, the cut note shorter.
 - Windows run (word-page-compare): hon-yosef.doc page starts match Word's on 24 pages up to page 25 (were 17: pages
   2-17), 168 pages. Page 18 still differs.
+
+## Index with text: one read for the index and a host's full-text index (2026-12-09)
+
+`WordDocumentIndexing.IndexWithText(path, policy, onText, token)` opens a document with its index complete (sidecar kept by
+the same rules as `WordWindowedDocumentOpener.Open`) and hands every non-empty block / note text in bounded batches
+(`WordDocumentIndexTextBatch`: kind Block / Note, index, one line - `WordDocumentText.ToIndexLine`). Block numbering and note
+indexes are the viewer's. Snippets: `WordDocumentText.ReadBlockText` (one block), `ReadNoteText` / `ReadNoteTexts` (a note read
+directly as text - no HTML render; its label fed where the renderer draws it).
+
+The open is on demand and the text scan pulls the index scan, batch by batch (500 blocks); every format reads its text from
+the bytes the index pass has just read:
+- .docx family (.docm/.dotx/.dotm, Flat OPC and Word 2003 .xml): the incremental builder keeps the body bytes it inflated last
+  (`WordIndexByteRing`, 256 KB growing to 1 MB, dropped when the body is scanned); `ReadBlockBytes` takes a batch from there.
+  The batch that reads the last blocks completes the index after it (completed first, the finished table inflated them
+  again). Notes: the notes parts are scanned at completion; `DocxIncrementalNotesPart.NoteScanned` hands each note as the scan
+  passes its end, bytes still held (64 KB ring growing to 512 KB), read by `DocxSearchTextScanner` with `NoteMark` = the label.
+- .doc: the search cursor follows the index builder (`DocBinarySearchCursor.Following`): the builder's character chunks and
+  its block boundaries (no second scanner, no partial index re-made per batch). Notes (their own subdocument, not read by the
+  index pass) are read once after it (`FeedSearchText` with the label at the 0x02 mark).
+- .rtf: the index pass pauses right after a block ends, so a batch that starts where it paused is searched by the pass itself
+  (`RtfRandomAccessIndexBuilder.SearchAhead`); the footnote groups the same parse meets are read as text (`RtfNoteText`: the
+  search sink's rules, label at \chftn). With a kept index the span rescans of the block reads hand the notes the same way
+  (`RtfCompactBlockTable.NoteTextSink`). The index pass stays context-free (the index and its sidecar never depend on who opened
+  the file): in a followed batch, each block that holds a field is read again alone with the field context, from the pass's own values (its snapshot, open fields and byte range - only its bytes), and a note that touches a
+  field - in a field result or holding one - is read after the pass from its rendered note, as are the later notes of its block (a
+  rescan with the field context may keep or drop notes in replaced results differently, so their places are not trusted). Test:
+  `field-notes-v1.rtf` (always run by `--index-text`). While IndexWithText reads, the pass's own per-block values (byte range, group-state snapshot, open fields: `BlockValues`) serve every
+  RTF block lookup (`RtfCompactBlockTable.PassValues`): a field's target, a note read after the pass (`ReadBlockNotes`: the block
+  alone through `RtfSearchTextSink` with its notes read as text), a block read again, and the open's first window are read from their
+  own bytes, never a span from its anchor (field-notes-v1.rtf: 194,149 counted re-read bytes before, 5,250 now; the file is 30,938).
+  A kept index has no pass: its lookups still rescan the span from the anchor (the compact sidecar keeps no per-block table).
+- .odt / .ott / .fodt: like .docx (`OdtIncrementalIndexBuilder` keeps its last content bytes, 1 MB; as for .docx the index completes
+  in the batch that reads the last block - a batch that only reaches the end of the scan leaves it to the next call, which
+  IndexWithText always makes and ScanAhead also does); note bodies are read by the
+  block scanner from the block's own bytes (`OdtSearchTextScanner.NoteTextSink`, label at the first paragraph). Computed fields
+  parse their block from the batch's bytes (was: one random-access read per block - 6x content.xml with a kept index), and a
+  raw piece no longer rescans a span for its end offset.
+- .txt / .mht: `MarkupIncrementalIndexBuilder.RetainFrom` - the pass keeps the batch's block values and text bytes, so neither a
+  span rescan (`MarkupCompactBlockTable.ScanThrough`, which read the file again) nor a partial index is needed. Only for
+  IndexWithText (`IWordDocumentFollowsIndexPass`, cleared after it: a viewer's search never makes the pass hold bytes); the hold is
+  capped at 16 MB (past that nobody follows: it is dropped). The open's first bytes (up to 256 KB) stay held until a reader
+  follows or the pass moves past them, so the first batch reads the open's first window from memory. A web-archive span
+  rescan reads only up to where the next span's starts, then in 256-byte steps (it read a whole piece past it, read again).
+- Only blocks / notes whose fields read the partial index (provisional) are read again, by random access, after the pass.
+- A kept sidecar: the index is complete; the text is one sequential read (notes captured by the same block reads).
+
+Remaining exceptions to "one read", each counted by the library where it reads (`WordDocumentRereads`, thread-static, only during
+an IndexWithText run) and reported in `LastRun`: re-reads - provisional blocks, notes read after the pass that were read already
+(.docx notes parts this open scanned, inline .rtf / .odt notes), .rtf blocks with fields read again alone with the field context and
+the other blocks a field reads (REF, STYLEREF, list labels), text read back from an index the open completed at once (a short
+.docx / .odt / .rtf / .doc; a short .txt / .mht keeps its finished pass for the first reading instead and reads nothing again);
+and structure - what is not the text (a .doc's FIB, tables, styles, fonts and formatting pages, .odt styles and settings). The
+harness expects exactly the text once + these: there is no flat allowance, any other read fails. A web archive's head and body
+are read through one line reader (`WebArchiveContainer.LocateHtmlPart(file, out lines)`): the head's buffer is not read again
+(the 14 KB testMHTMLFirefox.mhtml read 22 KB, now 13,759 bytes = the file).
+
+Text: identical to the two-pass path (ScanAhead + ReadBlocks + ReadNotes) entry by entry, except a note's tab: the rendered note
+kept a tab character, the direct read gives a space like every body block.
+
+Harness `--index-text [--no-synthetic] [files]` (synthetic big files of every format + the given ones): entries equal the
+two-pass path (an order-free digest, the first difference shown as code points on a failure); bytes counted per run - index
+scan cursors (`DocxEntryInflationCursor.ProcessBytesInflated`), random access (`DeflateRandomAccessStream.ProcessBytesInflated`),
+file reads (`WordDocumentFileStream.ProcessBytesRead`): .docx scan = document.xml + notes parts exactly, .odt scan = content.xml
+exactly, random access only for provisional blocks; file formats: the file once (+ the open's first window); .doc: the kept-index
+text read + provisional blocks; with a kept index the text once. Peak live heap = GetTotalMemory(true) sampled every 100 ms,
+entries not kept. `--index-text-corpus <list|folder>`: per file IndexWithText (new sidecar, then kept) vs the two-pass path -
+same entries or the same clear error, no crash; CI: `gh workflow run harness.yml -f modes="--index-text-corpus ../test-data"`.
+
+Measured 2026-12-09, Release net10, `--index-text` (the box was shared with other sessions' builds: ms are +-50 %; bytes exact):
+
+| file | two passes: read | IndexWithText, new sidecar: read | kept sidecar: read | peak live heap two passes / new |
+|---|---|---|---|---|
+| samples .docx (91.6 MB XML) | inflated 87.7 + 87.7 MB | 87.7 + 0.6 MB (1 provisional block) | 87.7 MB | +44.5 / +46.6 MB |
+| samples .doc (40 MB) | file 60.6 MB | 32.5 MB (241 provisional blocks) | 30.9 MB | +17.8 / +17.9 MB |
+| synthetic .docx, 9000 notes | 59.5 + 59.5 MB | 59.5 + 0 MB | 59.5 MB | +14.3 / +17.7 MB |
+| synthetic .rtf, 12003 notes (11.9 MB) | file 23.9 MB | 11.4 MB | 11.3 MB | +12.2 / +11.9 MB |
+| synthetic .odt, 15003 notes | 25.6 + 51.3 MB | 25.6 + 0 MB | 25.6 MB | +13.5 / +13.6 MB |
+| synthetic .fodt (26.9 MB) | file 77.0 MB | 25.8 MB | 25.6 MB | +11.9 / +13.2 MB |
+| synthetic .txt (11.8 MB) | file 22.5 MB | 11.2 MB | 11.2 MB | +6.3 / +0.7 MB |
+| synthetic .mht (5.7 MB) | file 10.9 MB | 5.6 MB | 5.4 MB | +5.8 / +1.4 MB |
+
+Peak heap: GetTotalMemory(true) sampled every 100 ms, the entries hashed, not kept. Where it stays above the old path (.docx,
+.fodt: 1-3 MB) it is structural, found with a heap dump at the peak (the end of the body scan): the on-demand open keeps the
+document's own tables (note-number map, renderer, held bytes) alive while the scanner's per-block lists peak; the two-pass
+path builds them only after those lists are freed. What IndexWithText itself added there (a list per note id, a hash set of
+handed notes, the notes part's range map) was removed; a smaller byte hold (512 KB) saved nothing and caused re-reads.
+
+Not covered: the Torat Emet interleave document (several .txt books aligned into one view): it reads its books through their
+rendered blocks; IndexWithText works on it (one text path) but not as one read.

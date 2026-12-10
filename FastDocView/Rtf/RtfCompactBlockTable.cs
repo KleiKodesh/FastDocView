@@ -58,6 +58,7 @@ internal sealed class RtfCompactBlockTable
         RtfRandomAccessIndexBuilder scanner = RtfRandomAccessIndexBuilder.ResumableSpan(_file, _index.Tables, anchor.Position, _index.ScanStateOf(anchorIndex),
                                                                                         SpanEnd(anchorIndex), isLast: anchorIndex + 1 >= Anchors.Length);
         scanner.FieldContext = FieldContext;
+        if (NoteTextSink is { } sink) scanner.NoteText = NotesByPlace(scanner, anchor.FirstBlock, (block, place, read, isPlaceSure) => sink(block, place, read, isPlaceSure));
         var span = new Span { Anchor = anchorIndex, Scanner = scanner, LastUse = ++_useCounter };
         _spans[anchorIndex] = span;
         return span;
@@ -87,6 +88,8 @@ internal sealed class RtfCompactBlockTable
     private RtfRandomAccessIndexBuilder SpanOf(int blockIndex, out int localIndex)
     {
         if ((uint)blockIndex >= (uint)BlockCount) throw new ArgumentOutOfRangeException(nameof(blockIndex));
+        // the index pass of this open, while its reader keeps it: its own per-block values, nothing read
+        if (PassValues is { } pass && blockIndex < pass.KnownBlockCount) { localIndex = blockIndex; return pass; }
         int anchorIndex = _index.AnchorIndexOf(blockIndex);
         localIndex = blockIndex - Anchors[anchorIndex].FirstBlock;
         RtfRandomAccessIndexBuilder scanner = GetSpan(anchorIndex).Scanner;
@@ -120,6 +123,87 @@ internal sealed class RtfCompactBlockTable
         }
     }
 
+    /// <summary>
+    /// The notes of blocks [firstBlock, lastBlock] read as text (<see cref="RtfNoteText"/>): each span is parsed from its anchor
+    /// through the last asked-for block with a fresh rescan (not cached) - (block, the note's place among its block's notes, text before
+    /// its mark, text after it, provisional).
+    /// </summary>
+    public void ReadNotes(int firstBlock, int lastBlock, Action<int, int, RtfNoteRead, bool> onNote)
+    {
+        if (PassValues is { } pass && lastBlock < pass.KnownBlockCount)
+        {
+            // each block holding notes parsed alone from the pass's own values: only its bytes are read
+            for (int noteBlock = firstBlock; noteBlock <= lastBlock; noteBlock++)
+            {
+                if (_index.NoteReferencesInBlock(noteBlock).Length == 0) continue;
+                ReadBlockNotes(pass, noteBlock, onNote);
+            }
+            return;
+        }
+        int block = firstBlock;
+        while (block <= lastBlock)
+        {
+            int anchorIndex = _index.AnchorIndexOf(block);
+            int spanFirst = Anchors[anchorIndex].FirstBlock;
+            int spanLast = Math.Min(lastBlock, spanFirst + SpanBlockCount(anchorIndex) - 1);
+            WordIndexSpanAnchor anchor = Anchors[anchorIndex];
+            RtfRandomAccessIndexBuilder scanner = RtfRandomAccessIndexBuilder.ResumableSpan(_file, _index.Tables, anchor.Position, _index.ScanStateOf(anchorIndex),
+                                                                                            SpanEnd(anchorIndex), isLast: anchorIndex + 1 >= Anchors.Length);
+            scanner.FieldContext = FieldContext;
+            int from = block;
+            scanner.NoteText = NotesByPlace(scanner, spanFirst, (noteBlock, place, read, isPlaceSure) =>
+            {
+                if (noteBlock >= from && noteBlock <= spanLast) onNote(noteBlock, place, read, isPlaceSure);
+            });
+            scanner.ScanThrough(spanLast - spanFirst);
+            block = spanLast + 1;
+        }
+    }
+
+    /// <summary>
+    /// A rescan's notes, each with its block and its place among the block's notes - how the index's references are found, the
+    /// rescan's own numbering being local. A place is sure until a note of the block touches a field: a rescan with a field context
+    /// may keep or drop notes in field results differently from the context-free index pass, so from there on the block's places
+    /// are not trusted (the caller reads those notes from their rendered form).
+    /// </summary>
+    private RtfNoteText NotesByPlace(RtfRandomAccessIndexBuilder scanner, int spanFirst, Action<int, int, RtfNoteRead, bool> onNote)
+    {
+        var notesInBlock = new Dictionary<int, int>();
+        var unsureBlocks = new HashSet<int>();
+        return new RtfNoteText(read =>
+        {
+            if (read.Note < 0) { unsureBlocks.Add(spanFirst + scanner.CurrentBlockIndex); return; }   // dropped: later places shift
+            int noteBlock = spanFirst + scanner.NoteBlockOf(read.Note);
+            int place = notesInBlock.TryGetValue(noteBlock, out int seen) ? seen : 0;
+            notesInBlock[noteBlock] = place + 1;
+            if (read.TouchesField) unsureBlocks.Add(noteBlock);
+            onNote(noteBlock, place, read, !unsureBlocks.Contains(noteBlock));
+        }) { FieldContext = FieldContext };
+    }
+
+    /// <summary>The index pass of this open, kept while IndexWithText reads (null otherwise): a block's values come from it instead of a
+    /// span rescan from the anchor, so a field's target, a note read after the pass or a block read again reads only its own bytes.</summary>
+    public RtfRandomAccessIndexBuilder? PassValues { get; set; }
+
+    private RtfSearchTextSink? _blockNotesSink;
+
+    /// <summary>One block parsed alone (from the pass's values) with its footnote groups read as text: each note with its place in the block,
+    /// sure until a note of the block touches a field (<see cref="NotesByPlace"/>'s rule).</summary>
+    public void ReadBlockNotes(RtfRandomAccessIndexBuilder pass, int block, Action<int, int, RtfNoteRead, bool> onNote)
+    {
+        _blockNotesSink ??= new RtfSearchTextSink(_index.Tables, FieldContext);
+        bool isUnsure = false;
+        _blockNotesSink.NoteText = new RtfNoteText(read =>
+        {
+            if (read.Note < 0) { isUnsure = true; return; }
+            if (read.TouchesField) isUnsure = true;
+            onNote(block, read.Note, read, !isUnsure);
+        }) { FieldContext = FieldContext };
+        (long start, long end, byte[] snapshot, string fieldState) = pass.BlockValues(block);
+        try { _blockNotesSink.Feed(_file, snapshot, fieldState, start, end, WordDocumentSearchMatcher.ForTextCapture()); }
+        finally { _blockNotesSink.NoteText = null; }
+    }
+
     /// <summary>The block's entry in the index's note blocks (stored values, no span rescan), or -1.</summary>
     private int NoteBlockAt(int blockIndex) => _index.NoteBlocks.Find(blockIndex);
 
@@ -131,6 +215,11 @@ internal sealed class RtfCompactBlockTable
     public byte[] SnapshotOf(int blockIndex) => NoteBlockAt(blockIndex) is >= 0 and var note ? _index.NoteBlocks.SnapshotOf(note) : SpanOf(blockIndex, out int local).SnapshotOf(local);
     /// <summary>The fields open where a block starts and the field counters there (RtfFieldTracker.Serialize).</summary>
     public string FieldStateOf(int blockIndex) => NoteBlockAt(blockIndex) is >= 0 and var note ? _index.NoteBlocks.FieldStateOf(note) : SpanOf(blockIndex, out int local).FieldStateOf(local);
+
+    /// <summary>Set: every span rescan started from now on also reads its notes as text (<see cref="RtfNoteText"/>) and hands them
+    /// here - (block, place among the block's notes, the note as read, whether that place is sure: <see cref="NotesByPlace"/>). A note
+    /// may come again when its span is rescanned.</summary>
+    public Action<int, int, RtfNoteRead, bool>? NoteTextSink { get; set; }
 
     /// <summary>What a span search computes field results from (the renderer's context).</summary>
     public Fields.WordFieldContext? FieldContext { get; set; }

@@ -215,6 +215,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     /// <summary>Parses on until at least <paramref name="blocks"/> blocks are known or the file ends.</summary>
     public void AdvanceUntilKnown(int blocks)
     {
+        using WordDocumentRereads.Scope pass = WordDocumentRereads.Pass();     // the index pass reading the file (IndexWithText counts it)
         _cancellation.ThrowIfCancellationRequested();       // also when the blocks asked for are known already
         while (!IsEveryBlockKnown && _starts.Count < blocks)
         {
@@ -301,6 +302,33 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     }
 
     private RtfSpanSearch? _search;
+
+    /// <summary>
+    /// The main pass parses on until <paramref name="blocks"/> blocks are known, feeding <paramref name="search"/> the text of the
+    /// blocks from the one it is at (the pass pauses right after a block ends, so that is where the last call stopped): the index and
+    /// the search text from one parse (<see cref="WordDocumentIndexing.IndexWithText"/>).
+    /// </summary>
+    public void SearchAhead(RtfSpanSearch search, int blocks)
+    {
+        _search = search;
+        _searchFrom = _starts.Count;
+        try { AdvanceUntilKnown(blocks); }
+        finally { _search = null; }
+    }
+
+    /// <summary>The block (this parse's index) a note of this parse is in.</summary>
+    public int NoteBlockOf(int noteIndex) => _notes[noteIndex].BlockIndex;
+
+    /// <summary>A block of this parse: its byte range, group-state snapshot and the fields open at its start (a field block read again alone).</summary>
+    public (long start, long end, byte[] snapshot, string fieldState) BlockValues(int index) => (_starts[index], _ends[index], SnapshotOf(index), FieldStateOf(index));
+
+    /// <summary>The block (this parse's index) being read.</summary>
+    public int CurrentBlockIndex => _starts.Count;
+
+    /// <summary>The notes' text while this parse reads them (<see cref="RtfNoteText"/>): the main pass of <see cref="WordDocumentIndexing.IndexWithText"/>,
+    /// or a span rescan reading one block's notes; null: notes are not read as text.</summary>
+    public RtfNoteText? NoteText { get => _noteText; set => _noteText = value; }
+    private RtfNoteText? _noteText;
     private int _searchFrom;
     private bool IsSearching => _search is not null && _starts.Count >= _searchFrom;
 
@@ -528,7 +556,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
 
     // ── parser events ───────────────────────────────────────────────────────────────
 
-    public override bool WantsText => IsSearching || IndexWantsText;
+    public override bool WantsText => IsSearching || IndexWantsText || _noteText is not null;
 
     private bool IndexWantsText
     {
@@ -597,7 +625,19 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     }
 
     // fields: tracked for the block-start state, and for the text a span search reads (the renderer's rules)
-    public override void FieldStart(int depth) => _fields.Start(depth);
+    public override void FieldStart(int depth)
+    {
+        _fields.Start(depth);
+        FieldStarts++;
+        if (_search is not null && (FieldBlocks.Count == 0 || FieldBlocks[FieldBlocks.Count - 1] != _starts.Count)) FieldBlocks.Add(_starts.Count);   // while a reader follows the pass
+        if (_parser.IsInFootnote) _noteText?.FieldStarted();
+    }
+
+    /// <summary>The blocks (this parse's index) in which a field started, in order - a reader following the pass clears it per batch.</summary>
+    public List<int> FieldBlocks { get; } = new();
+
+    /// <summary>Fields this parse has met (a reader following the pass tells whether a batch held any).</summary>
+    public long FieldStarts { get; private set; }
     public override void FieldModifier(RtfWord word) { if (word == RtfWord.FieldLock) _fields.Lock(); else _fields.Private(); }
     public override void FormField(Fields.WordFormFieldState state) => _fields.Form(state);
     public override void FieldInstruction(string instruction)
@@ -629,14 +669,18 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
 
     private void SearchOutput(Fields.WordFieldOutput output)
     {
-        if (IsSearching && output is { Text: { } text, IsSearchable: true }) _search!.Text(text.AsSpan(), _parser);
+        if (output is not { Text: { } text, IsSearchable: true }) return;
+        if (IsSearching) _search!.Text(text.AsSpan(), _parser);
+        _noteText?.Text(text.AsSpan(), _parser);
     }
 
     public override void Text(ReadOnlySpan<char> text, in RtfGroupState state)
     {
-        if (IsSearching)
+        if (IsSearching || _noteText is not null)
         {
-            if (_parser.IsNoteInFieldInstruction || _fields.IsIdle || _fields.Shows(text)) _search!.Text(text, _parser);
+            bool shows = _parser.IsNoteInFieldInstruction || _fields.IsIdle || _fields.Shows(text);
+            if (shows && IsSearching) _search!.Text(text, _parser);
+            if (shows) _noteText?.Text(text, _parser);
             if (!IndexWantsText) { TextLength(_parser.TextByteCount, state); return; }   // what the index pass saw
         }
         if (_parser.IsInTextBox) return;              // text-box text: searched, not the block's own text (the shape counts as a placeholder)
@@ -658,37 +702,47 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     public override void ListTextStart() { if (!_parser.IsInTextBox) _listText.Clear(); }
 
     /// <summary>A drawing object counts as the placeholder it was before shapes were read (block values unchanged); its text-box text is searched only.</summary>
-    public override void ShapeStart(in RtfGroupState state) { if (IsSearching) _search!.Separator(); Embedded(RtfEmbeddedKind.Picture, state); }
-    public override void ShapeEnd(RtfShapePlacement shape, in RtfGroupState state) { if (IsSearching) _search!.Separator(); }
-    public override void TextBoxParagraphEnd(in RtfGroupState state) { if (IsSearching) _search!.Separator(); }
+    public override void ShapeStart(in RtfGroupState state) { if (IsSearching) _search!.Separator(); _noteText?.Separator(_parser); Embedded(RtfEmbeddedKind.Picture, state); }
+    public override void ShapeEnd(RtfShapePlacement shape, in RtfGroupState state) { if (IsSearching) _search!.Separator(); _noteText?.Separator(_parser); }
+    public override void TextBoxParagraphEnd(in RtfGroupState state) { if (IsSearching) _search!.Separator(); _noteText?.Separator(_parser); }
 
     public override void Embedded(RtfEmbeddedKind kind, in RtfGroupState state) { if (!_parser.IsInFootnote) { _hasContent = true; _textLength += 8; } }
 
     /// <summary>A span search reads an equation's text (as RtfSearchTextSink); the block counts it as the index pass did (an embedded object).</summary>
-    public override bool WantsMath => IsSearching;
+    public override bool WantsMath => IsSearching || _noteText is not null;
 
     public override void Equation(byte[] group, in RtfGroupState state)
     {
         if (!_parser.IsInListText && (_parser.IsNoteInFieldInstruction || _fields.IsIdle || _fields.ResultShowsHere))   // the search sink's rules (RtfSpanSearch.Text drops note text when notes are not searched)
         {
-            if (RtfOfficeMath.ToOmml(group, state.CodePage, _ => null) is { } equation) _search!.Text(WordOfficeMathHtml.SearchText(equation).AsSpan(), _parser);
+            if (RtfOfficeMath.ToOmml(group, state.CodePage, _ => null) is { } equation)
+            {
+                string mathText = WordOfficeMathHtml.SearchText(equation);
+                if (IsSearching) _search!.Text(mathText.AsSpan(), _parser);
+                _noteText?.Text(mathText.AsSpan(), _parser);
+            }
         }
         Embedded(RtfEmbeddedKind.Equation, state);
     }
 
     /// <summary>A span search reads an embedded chart's texts (as RtfSearchTextSink); the block counts it as the index pass did (an embedded object).</summary>
-    public override bool WantsObjects => IsSearching;
+    public override bool WantsObjects => IsSearching || _noteText is not null;
 
     public override void Object(byte[] group, in RtfGroupState state)
     {
         if (!_parser.IsInListText && (_parser.IsNoteInFieldInstruction || _fields.IsIdle || _fields.ResultShowsHere) && RtfObjectChart.Read(group) is { } found)
-            foreach (string text in found.Chart.Texts()) { _search!.Separator(); _search.Text(text.AsSpan(), _parser); _search.Separator(); }
+            foreach (string text in found.Chart.Texts())
+            {
+                if (IsSearching) { _search!.Separator(); _search.Text(text.AsSpan(), _parser); _search.Separator(); }
+                if (_noteText is { } notes) { notes.Separator(_parser); notes.Text(text.AsSpan(), _parser); notes.Separator(_parser); }
+            }
         Embedded(RtfEmbeddedKind.Object, state);
     }
 
     public override void Break(RtfWord word, in RtfGroupState state)
     {
         if (IsSearching) _search!.Separator();
+        _noteText?.Separator(_parser);
         if (!_parser.IsInFootnote) _hasContent = true;
     }
 
@@ -853,6 +907,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     public override void ParagraphEnd(in RtfGroupState state, bool isSectionEnd)
     {
         if (IsSearching) _search!.Separator();
+        _noteText?.Separator(_parser);
         if (_parser.IsInFootnote || _parser.IsInListText) return;
         if (_blockStyle < 0 && !_parser.IsInTextBox) { _blockStyle = state.Style; _blockList = state.ListOverride; }   // the block's (first) paragraph style and list (\ls) - STYLEREF, REF \r \w
         _hasContent = true;
@@ -952,6 +1007,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     public override void CellEnd(in RtfGroupState state, bool isNested)
     {
         if (IsSearching) _search!.Separator();
+        _noteText?.Separator(_parser);
         if (_parser.IsInFootnote) return;
         _hasContent = true;
         _isRow = true;
@@ -963,6 +1019,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     public override void RowEnd(in RtfGroupState state, bool isNested)
     {
         if (IsSearching) _search!.Separator();
+        _noteText?.Separator(_parser);
         if (_parser.IsInFootnote || isNested) return;
         _hasContent = true;
         _isRow = true;
@@ -975,6 +1032,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     public override void FootnoteMark(in RtfGroupState state)
     {
         if (!_parser.IsInFootnote) _hasAutoMark = true;
+        else _noteText?.Mark();
     }
 
     /// <summary>{\*\bkmkstart name}: the block being read is the bookmark's target (in a note: the block that holds the note).</summary>
@@ -988,13 +1046,14 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     public override void FootnoteStart()
     {
         if (IsSearching && !_parser.IsNoteInFieldInstruction && !_fields.IsInReplacedResult) _search!.Separator();   // a note in a field code draws no mark (as RtfSearchTextSink)
+        _noteText?.Begin(isInField: !_fields.IsIdle || _parser.IsNoteInFieldInstruction);
         _hasContent = true;
     }
 
     public override void FootnoteEnd(bool isEndnote)
     {
         if (IsSearching && !_parser.IsNoteInFieldInstruction && !_fields.IsInReplacedResult) _search!.Separator();
-        if (!_parser.IsNoteInFieldInstruction && _fields.IsInReplacedResult) { _hasAutoMark = false; return; }   // gone with the replaced result
+        if (!_parser.IsNoteInFieldInstruction && _fields.IsInReplacedResult) { _hasAutoMark = false; _noteText?.Drop(); return; }   // gone with the replaced result
         WordDocumentNoteKind kind = isEndnote ? WordDocumentNoteKind.Endnote : WordDocumentNoteKind.Footnote;
         int number = 0;
         string label = "*";
@@ -1007,6 +1066,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         }
         _hasAutoMark = false;
         _notes.Add(new RtfNoteReference(_starts.Count, kind, number, label));
+        _noteText?.End(_notes.Count - 1, label);
     }
 
     /// <summary>\ftnn* formats; Chicago (*, †, ‡, § then doubled) is from memory, not source-checked.</summary>

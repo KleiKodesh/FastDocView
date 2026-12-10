@@ -115,6 +115,7 @@ internal sealed class OdtIncrementalIndexBuilder : IOdtBlockTable
     /// <summary>Scans on until at least <paramref name="blockCount"/> blocks are known or the body ends.</summary>
     public void AdvanceUntilKnown(int blockCount)
     {
+        using WordDocumentRereads.Scope pass = WordDocumentRereads.Pass();     // the index pass reading the file (IndexWithText counts it)
         while (!IsBodyScanned && KnownBlockCount < blockCount) AdvanceOneChunk();
     }
 
@@ -136,13 +137,13 @@ internal sealed class OdtIncrementalIndexBuilder : IOdtBlockTable
         if (_contentCursor is not null)
         {
             read = _contentCursor.ReadNextChunk();
-            if (read > 0) _scanner.Feed(_contentCursor.Chunk, read);
+            if (read > 0) { _scanner.Feed(_contentCursor.Chunk, read); _recent.Retain(_contentCursor.BytesInflated - read, _contentCursor.Chunk, 0, read); }
         }
         else
         {
             _flatFile!.Position = _flatPosition;
             read = _flatFile.Read(_flatChunk!, 0, _flatChunk!.Length);
-            if (read > 0) { _scanner.Feed(_flatChunk, read); _flatPosition += read; }
+            if (read > 0) { _scanner.Feed(_flatChunk, read); _recent.Retain(_flatPosition, _flatChunk, 0, read); _flatPosition += read; }
         }
         if (read <= 0) { IsBodyScanned = true; return; }
         _progress?.Report(new WordDocumentIndexProgress(BytesScanned, _totalBytes, _scanner.BlockStartOffsets.Count));
@@ -243,7 +244,20 @@ internal sealed class OdtIncrementalIndexBuilder : IOdtBlockTable
 
     public OdtFieldState FieldStateOf(int blockIndex) => _scanner.BlockFieldStates[blockIndex];
 
-    public byte[] ReadRange(Stream view, long start, long end) => OdtXmlFragment.ReadRange(view, start, end);
+    /// <summary>
+    /// Bytes [start, end): from the scan's own last chunks when it still holds them (a reader following the scan - IndexWithText, the
+    /// first windows - never reads them again), else from <paramref name="view"/>.
+    /// </summary>
+    public byte[] ReadRange(Stream view, long start, long end)
+    {
+        if (!_recent.Contains(start) || end > _recent.End) return OdtXmlFragment.ReadRange(view, start, end);
+        var bytes = new byte[end - start];
+        _recent.CopyFrom(start, bytes, 0, bytes.Length);
+        return bytes;
+    }
+
+    /// <summary>The content bytes the scan read last (bounded: grows to 1 MB, then drops the oldest).</summary>
+    private readonly WordIndexByteRing _recent = new(256 << 10, 1 << 20);
 
     public ReadOnlySpan<OdtNoteReference> NoteReferencesInBlocks(int firstBlockIndex, int lastBlockIndex)
     {

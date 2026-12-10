@@ -811,8 +811,9 @@ public sealed class DocBinaryParagraphHtmlRenderer
     /// </summary>
     /// <summary>Feeds a CP range's text to the matcher, read from the piece table (notes, text boxes; the golden reference for the body's one-pass search).</summary>
     /// <param name="isBlock">A main-text block: the fields open at its start are rebuilt, as the renderer does.</param>
-    public void FeedSearchText(int cpStart, int cpEnd, WordDocumentSearchMatcher matcher, bool isBlock = false)
-        => FeedSearchCharacters(_pieces.ReadText(cpStart, cpEnd).AsSpan(), cpStart, matcher, isBlock);
+    /// <param name="noteMark">A note's text: the label its own mark (0x02) shows, as <see cref="RenderNote"/> draws it; null elsewhere.</param>
+    public void FeedSearchText(int cpStart, int cpEnd, WordDocumentSearchMatcher matcher, bool isBlock = false, string? noteMark = null)
+        => FeedSearchCharacters(_pieces.ReadText(cpStart, cpEnd).AsSpan(), cpStart, matcher, isBlock, noteMark);
 
     /// <summary>
     /// Feeds one block's (or note's) characters to the matcher through the renderer's field reader: what shows is read (a
@@ -821,7 +822,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
     /// a form field's state comes from its FFData only when rendered - a checkbox is not text either way; a drop-down's
     /// shown entry is searched only through its cached result.
     /// </summary>
-    public void FeedSearchCharacters(ReadOnlySpan<char> text, int cpStart, WordDocumentSearchMatcher matcher, bool isBlock)
+    public void FeedSearchCharacters(ReadOnlySpan<char> text, int cpStart, WordDocumentSearchMatcher matcher, bool isBlock, string? noteMark = null)
     {
         DocBinaryFieldReader fields = NewFieldReader(cpStart, restore: isBlock);
         for (int i = 0; i < text.Length; i++)
@@ -832,6 +833,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
             if (step.IsConsumed) continue;
             if (c >= ' ') matcher.Feed(c);
             else if (c == '\t') matcher.Feed(' ');
+            else if (c == AutoNumberedNoteMark && noteMark is not null) matcher.Feed(noteMark.AsSpan());   // a note's own mark: its label, as drawn
             else if (c is '\r' or '\u0007' or '\u000B' or '\u000C' or AutoNumberedNoteMark) matcher.Separator();   // a note's mark is drawn here: a match never crosses it
             else if (c == '\u0001' && DataLocationAt(cpStart + i) is { } location && !IsHiddenAt(cpStart + i, ParagraphEndAfter(text, i, cpStart)))   // hidden: not drawn (AppendRunHtml), so not searched
             {

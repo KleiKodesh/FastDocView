@@ -19,7 +19,8 @@ public sealed class DocxNoteXmlReader : IDisposable
     /// advances until the note is found), the view to read it from, and the root tag (known once
     /// the part's first bytes are scanned — resolved on first read).
     /// </summary>
-    private sealed class PartView(Func<int, (long start, long end)?> rangeOf, Stream view, Func<string> rootOpenTag, Func<int?> separatorNoteId)
+    private sealed class PartView(Func<int, (long start, long end)?> rangeOf, Stream view, Func<string> rootOpenTag, Func<int?> separatorNoteId,
+                                  Func<long, long, byte[]?>? readRecent = null)
     {
         public Func<int, (long start, long end)?> RangeOf { get; } = rangeOf;
         public Stream View { get; } = view;
@@ -35,9 +36,15 @@ public sealed class DocxNoteXmlReader : IDisposable
                 _rootOpenTagBytes = Encoding.UTF8.GetBytes(tag);
                 _rootElementName = DocxXmlFragment.RootElementName(tag);
             }
-            byte[] bytes = DocxXmlFragment.ReadRange(View, range.start, range.end);
+            byte[] bytes = ReadRange(range.start, range.end);
             return DocxXmlFragment.Parse(_rootOpenTagBytes, _rootElementName!, bytes, 0, bytes.Length, $"Note {noteId}");
         }
+
+        /// <summary>The note's own bytes (the w:footnote / w:endnote element), null when the part has no such note.</summary>
+        public byte[]? ReadBytes(int noteId) => RangeOf(noteId) is { } range ? ReadRange(range.start, range.end) : null;
+
+        /// <summary>A range of the part: from the index scan's held bytes when it inflated them last, else from the view.</summary>
+        public byte[] ReadRange(long start, long end) => readRecent?.Invoke(start, end) ?? DocxXmlFragment.ReadRange(View, start, end);
 
         public string RootOpenTag => rootOpenTag();
         public int? SeparatorNoteId => separatorNoteId();
@@ -63,7 +70,7 @@ public sealed class DocxNoteXmlReader : IDisposable
         => new(index.RangeOf, view, () => index.RootOpenTag, () => index.SeparatorNoteId);
 
     private static PartView OverIncrementalPart(Stream package, DocxIncrementalNotesPart part)
-        => new(part.RangeOf, DocxEntryInflation.OpenView(package, part.Entry, part.Checkpoints), () => part.RootOpenTag, part.SeparatorNoteId);
+        => new(part.RangeOf, DocxEntryInflation.OpenView(package, part.Entry, part.Checkpoints), () => part.RootOpenTag, part.SeparatorNoteId, part.ReadRecent);
 
     private DocxNoteXmlReader(PartView? footnotes, PartView? endnotes)
     {
@@ -76,6 +83,14 @@ public sealed class DocxNoteXmlReader : IDisposable
 
     public XElement? Read(WordDocumentNoteKind kind, int noteId)
         => (kind == WordDocumentNoteKind.Footnote ? _footnotes : _endnotes)?.Read(noteId);
+
+    /// <summary>A note's bytes and its part's root opening tag (the namespaces its XML needs), or null.</summary>
+    public (string rootOpenTag, byte[] bytes)? ReadBytes(WordDocumentNoteKind kind, int noteId)
+        => (kind == WordDocumentNoteKind.Footnote ? _footnotes : _endnotes) is { } part && part.ReadBytes(noteId) is { } bytes ? (part.RootOpenTag, bytes) : null;
+
+    /// <summary>Bytes [start, end) of a part (a note the incremental scan has just passed: <see cref="DocxIncrementalNotesPart.NoteScanned"/>).</summary>
+    public (string rootOpenTag, byte[] bytes)? ReadRange(WordDocumentNoteKind kind, long start, long end)
+        => (kind == WordDocumentNoteKind.Footnote ? _footnotes : _endnotes) is { } part ? (part.RootOpenTag, part.ReadRange(start, end)) : null;
 
     /// <summary>Disposes the views only; the package stream belongs to the body reader.</summary>
     public void Dispose()
