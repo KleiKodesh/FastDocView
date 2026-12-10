@@ -1,6 +1,7 @@
 # The save half of editing (docs/EDITING-PLAN.md): the harness writes a .docx with DocxPackageWriter
 # (--editing), then real Word and LibreOffice must open it and show the added paragraph first; the same for the
-# file saved by the run-edit session (edit-v1.docx: its text must hold the edit marker).
+# file saved by the run-edit session (edit-v1.docx: its text must hold the edit marker) and by the paragraph-edit
+# session (paragraph-v1.docx: a paragraph split in two, each half holding its marker).
 # Word from the Office Deployment Tool, not activated (as word-pdf.yml); DisplayAlerts 0, so a package Word
 # finds damaged makes Open throw instead of showing a repair dialog.
 name: Docx package save opens in Word and LibreOffice
@@ -83,6 +84,13 @@ jobs:
               if ($edited.Content.Text -notmatch 'FDV-EDIT-CHECK-v1') { throw "Word: the run edit is not in edit-v1.docx" }
               'Word: PASS (edit-v1.docx opened, run edit present)'
             } finally { $edited.Close(0) }
+            $split = $word.Documents.Open((Resolve-Path 'TestOutput\package-save\paragraph-v1.docx').Path, $false, $true, $false)
+            try {
+              $texts = @(); foreach ($p in $split.Paragraphs) { $texts += $p.Range.Text }
+              $a = @($texts | Where-Object { $_ -match 'FDV-SPLIT-A-v1' }); $b = @($texts | Where-Object { $_ -match 'FDV-SPLIT-B-v1' })
+              if ($a.Count -ne 1 -or $b.Count -ne 1 -or $a[0] -match 'FDV-SPLIT-B-v1') { throw 'Word: the split markers are not in two paragraphs of paragraph-v1.docx' }
+              'Word: PASS (paragraph-v1.docx opened, split paragraph is two)'
+            } finally { $split.Close(0) }
           } finally { $word.Quit(0) }
 
       - name: Install LibreOffice
@@ -112,3 +120,11 @@ jobs:
           $editedTxt = Join-Path $out 'edit-v1.txt'
           if (-not (Test-Path $editedTxt) -or -not (Select-String -Path $editedTxt -Pattern 'FDV-EDIT-CHECK-v1' -Quiet)) { throw 'LibreOffice: the run edit is not in edit-v1.docx' }
           'LibreOffice: PASS (edit-v1.docx opened, run edit present)'
+          $split = (Resolve-Path 'TestOutput\package-save\paragraph-v1.docx').Path
+          & $exe "-env:UserInstallation=$loProfile" --headless --invisible --norestore --nologo --convert-to 'txt:Text (encoded):UTF8' --outdir $out $split
+          $splitTxt = Join-Path $out 'paragraph-v1.txt'
+          if (-not (Test-Path $splitTxt)) { throw 'LibreOffice: could not open paragraph-v1.docx' }
+          $lines = Get-Content $splitTxt -Encoding UTF8
+          $a = @($lines | Where-Object { $_ -match 'FDV-SPLIT-A-v1' }); $b = @($lines | Where-Object { $_ -match 'FDV-SPLIT-B-v1' })
+          if ($a.Count -ne 1 -or $b.Count -ne 1 -or $a[0] -match 'FDV-SPLIT-B-v1') { throw 'LibreOffice: the split markers are not in two paragraphs of paragraph-v1.docx' }
+          'LibreOffice: PASS (paragraph-v1.docx opened, split paragraph is two)'

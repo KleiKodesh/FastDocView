@@ -75,8 +75,12 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
    blocks render through `DocxBlockXmlReader`. Harness `--editing`.
    Run address: position among the paragraph's direct `w:r` children (runs inside hyperlinks, fields, content
    controls, revisions not addressable yet). After a save the host reopens the document.
-2b. Paragraph actions: split a paragraph (Enter), join two (Backspace at the start), new paragraph. These change
-   the block count, so the index needs the step 4 update first (or a reopen after each).
+2b. DONE (small documents) - Paragraph actions: split (Enter) and join (Backspace at the start): `DocxParagraphEditor`
+   (pPr copied to both halves, the section break stays on the second, Word's paragraph ids dropped from the new one, an
+   empty side gets an empty run to type in). Small documents (in-memory mode) edit their held body by splices
+   (`DocxLiveBody`: undo / redo per splice) and scan the index again after every edit (~3 ms on a notebook), so headings,
+   numbering, notes and search stay exact. Journal record `DocxEditJournalParagraph`. Big (sidecar) documents: run
+   edits only for now. Harness `--editing`; Word / LibreOffice open the split file (`paragraph-v1.docx`).
 3. DONE - Journal: `DocxEditJournal` (header with salt + document fingerprint, records length / sequence / salt /
    CRC-32, replay stops at the first bad record and cuts the tail; reset on save). `DocxWindowedDocument`
    AttachJournal / DiscardJournal / FlushJournalToDisk / EditedBlocks; the host passes the journal folder (the app:

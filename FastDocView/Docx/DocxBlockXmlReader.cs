@@ -53,8 +53,11 @@ public sealed class DocxBlockXmlReader : IDisposable
     public static DocxBlockXmlReader OverBody(byte[] body, DocxRandomAccessIndex index, DocxDocumentParts parts)
     {
         var view = new MemoryStream(body, writable: false);
-        return new DocxBlockXmlReader(view, new DocxCompactBlockTable(index, view, parts.CreateListLabeller), null);
+        return new DocxBlockXmlReader(view, new DocxCompactBlockTable(index, view, parts.CreateListLabeller), null) { Body = body };
     }
+
+    /// <summary>In-memory mode: the whole inflated body (a small document; what <see cref="DocxLiveBody"/> edits). Null in sidecar mode.</summary>
+    internal byte[]? Body { get; private init; }
 
     private DocxBlockXmlReader(Stream documentXml, IDocxBlockTable table, IDisposable? owned)
     {

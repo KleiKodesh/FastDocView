@@ -25,7 +25,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     private DocxIncrementalIndexBuilder? _builder;          // null once the index is complete
     private IDocxBlockTable _blocks;
     private readonly string? _sidecarPathToSave;
-    private readonly DocxBlockXmlReader _blockReader;
+    private DocxBlockXmlReader _blockReader;            // replaced when a small document's edited body is indexed again (DocxLiveBody)
     private readonly DocxDocumentParts _parts;
     private readonly DocxStyleCascade _styles;
     private readonly DocxBlockHtmlRenderer _renderer;

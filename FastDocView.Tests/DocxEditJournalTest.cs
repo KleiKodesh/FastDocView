@@ -51,7 +51,8 @@ public static class DocxEditJournalTest
         {
             TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable, "journal found: recoverable");
             TestReport.Check(document.RunTexts(block)[0] == afterEdits, "edits, undos and redos replayed to the same text");
-            TestReport.Check(document.EditedBlocks.SequenceEqual([block]), "the edited block is reported");
+            TestReport.Check(document.EditsParagraphs ? document.EditedBlocks.Count == 0 : document.EditedBlocks.SequenceEqual([block]),
+                             "the edited block is reported (a small document: none, it is drawn again whole)");
             TestReport.Check(document.Undo() == block && document.Redo() == block, "undo history survives the recovery");
             using DocxWindowedDocument second = Open(path, policy);
             bool refused = false;

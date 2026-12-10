@@ -1,0 +1,197 @@
+using FastDocView.Docx;
+
+namespace FastDocView.Tests;
+
+/// <summary>
+/// Step 2b of editing (docs/EDITING-PLAN.md): paragraph split / join on the XML (<see cref="DocxParagraphEditor"/>) and in a
+/// small document's live body (block count changes, the index scanned again, undo / redo, journal replay, save, reopen).
+/// Writes TestOutput/package-save/paragraph-v1.docx for the Word / LibreOffice workflow: one paragraph split in two,
+/// <see cref="MarkerA"/> in the first half, <see cref="MarkerB"/> in the second.
+/// </summary>
+public static class DocxParagraphEditTest
+{
+    public const string MarkerA = "FDV-SPLIT-A-v1";
+    public const string MarkerB = "FDV-SPLIT-B-v1";
+    private const string W = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\"";
+
+    public static void Run()
+    {
+        TestReport.Step("Docx paragraph edits: split / join; live body of a small document, undo / redo, journal, save, reopen");
+        RunUnitChecks();
+        RunDocumentChecks();
+        RunJoinKeepsBodyMarkupCheck();
+    }
+
+    /// <summary>A join keeps body-level markup between the two paragraphs (here a bookmark's end): a hand-made package.</summary>
+    private static void RunJoinKeepsBodyMarkupCheck()
+    {
+        string folder = Path.Combine(TestReport.OutputDirectory, "package-save");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "join-gap-v1.docx");
+        File.Delete(path);
+        using (System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            void Entry(string name, string text)
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(name).Open(), new System.Text.UTF8Encoding(false));
+                writer.Write(text);
+            }
+            Entry("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>");
+            Entry("_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
+            Entry("word/document.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>"
+                + "<w:p><w:bookmarkStart w:id=\"5\" w:name=\"keep\"/><w:r><w:t>one</w:t></w:r></w:p><w:bookmarkEnd w:id=\"5\"/>"
+                + "<w:p><w:r><w:t>two</w:t></w:r></w:p><w:sectPr/></w:body></w:document>");
+        }
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy);
+        document.ScanAhead(int.MaxValue);
+        int blocks = document.BlockCount;
+        document.ApplyParagraphEdit(0, new DocxParagraphJoinNext());
+        document.SaveEdits();
+        using System.IO.Compression.ZipArchive saved = System.IO.Compression.ZipFile.OpenRead(path);
+        using var reader = new StreamReader(saved.GetEntry("word/document.xml")!.Open());
+        string xml = reader.ReadToEnd();
+        TestReport.Check(document.BlockCount == blocks - 1 && xml.Contains("onetwo") == false && xml.Contains("<w:t>one</w:t></w:r><w:r><w:t>two</w:t>")
+                         && xml.Contains("<w:bookmarkEnd w:id=\"5\"/>"), "join keeps the bookmark end between the paragraphs");
+    }
+
+    private static void RunUnitChecks()
+    {
+        string paragraph = $"<w:p {W} w14:paraId=\"1A2B3C4D\" w14:textId=\"77777777\"><w:pPr><w:jc w:val=\"right\"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Hello world</w:t></w:r><w:bookmarkStart w:id=\"1\" w:name=\"m\"/><w:r><w:t>Tail</w:t></w:r></w:p>";
+        (string first, string second) = DocxParagraphEditor.Split(paragraph, 0, 5);
+        TestReport.Check(Texts(first) == "Hello" && Texts(second) == " world|Tail", "split inside a run: text on both sides");
+        TestReport.Check(first.Contains("<w:jc w:val=\"right\"/>") && second.Contains("<w:jc w:val=\"right\"/>"), "split copies the paragraph properties");
+        TestReport.Check(first.Contains("w14:paraId=\"1A2B3C4D\"") && !second.Contains("paraId") && !second.Contains("textId"), "new paragraph drops Word's paragraph ids");
+        TestReport.Check(second.Contains("<w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\"> world</w:t>"), "second half keeps the run properties");
+        TestReport.Check(second.Contains("<w:bookmarkStart"), "content after the place goes to the second half");
+
+        (string atEnd, string empty) = DocxParagraphEditor.Split(paragraph, 1, 4);
+        TestReport.Check(Texts(atEnd) == "Hello world|Tail" && Texts(empty) == "" && DocxRunEditor.RunTexts(empty).Count == 1, "Enter at the end: an empty paragraph with one run to type in");
+        TestReport.Check(DocxRunEditor.RunTexts(DocxRunEditor.Apply(empty, new DocxRunInsertText(0, 0, "x")))[0] == "x", "the empty paragraph takes typing");
+        (string emptyFirst, string whole) = DocxParagraphEditor.Split(paragraph, 0, 0);
+        TestReport.Check(Texts(emptyFirst) == "" && Texts(whole) == "Hello world|Tail" && emptyFirst.Contains("<w:b/>"), "Enter at the start: empty paragraph before, with the first run's properties");
+
+        TestReport.Check(DocxParagraphEditor.Join(first, second) is { } joined && Texts(joined) == "Hello| world|Tail"
+                         && joined.Contains("paraId") && CountOf(joined, "<w:pPr>") == 1, "join: one paragraph, first's properties, both contents");
+        string section = $"<w:p {W}><w:pPr><w:sectPr/></w:pPr><w:r><w:t>End</w:t></w:r></w:p>";
+        TestReport.Check(Throws<DocxEditRefusedException>(() => DocxParagraphEditor.Join(section, paragraph)), "join across a section break refused");
+        (string sectionFirst, string sectionSecond) = DocxParagraphEditor.Split(section, 0, 1);
+        TestReport.Check(!sectionFirst.Contains("sectPr") && sectionSecond.Contains("<w:sectPr/>"), "split leaves the section break on the second half");
+
+        string bare = $"<w:p {W}/>";
+        TestReport.Check(DocxRunEditor.RunTexts(DocxRunEditor.Apply(bare, new DocxRunInsertText(0, 0, "typed")))[0] == "typed", "typing into a paragraph without runs");
+        string withProperties = $"<w:p {W}><w:pPr><w:jc w:val=\"center\"/></w:pPr></w:p>";
+        string typed = DocxRunEditor.Apply(withProperties, new DocxRunInsertText(0, 0, "typed"));
+        TestReport.Check(typed.Contains("</w:pPr><w:r><w:t>typed</w:t></w:r></w:p>"), "the new run goes after the paragraph properties");
+        TestReport.Check(Throws<DocxEditRefusedException>(() => DocxParagraphEditor.Split($"<w:tbl {W}/>", 0, 0)), "non-paragraph refused");
+
+        string two = $"<w:p {W}><w:r><w:rPr><w:b/></w:rPr><w:t>abc</w:t></w:r><w:r><w:t>def</w:t></w:r></w:p>";
+        TestReport.Check(DocxParagraphEditor.RunAt(two, 3) == (0, 3) && DocxParagraphEditor.RunAt(two, 0) == (0, 0) && DocxParagraphEditor.RunAt(two, 4) == (1, 1),
+                         "text offset to run: the run the place ends");
+        string across = DocxParagraphEditor.ReplaceText(two, 2, 2, "XY");
+        TestReport.Check(DocxParagraphEditor.Text(across) == "abXYef" && DocxRunEditor.RunTexts(across)[0] == "abXY", "replace across two runs: new text joins the run before");
+        TestReport.Check(DocxParagraphEditor.Text(DocxParagraphEditor.ReplaceText(two, 6, 0, "!")) == "abcdef!", "type at the end");
+        TestReport.Check(DocxParagraphEditor.Text(DocxParagraphEditor.ReplaceText(two, 0, 6, "")) == "", "delete all");
+        TestReport.Check(DocxParagraphEditor.Text(DocxParagraphEditor.ReplaceText(bare, 0, 0, "first")) == "first", "type into a paragraph without runs");
+        TestReport.Check(Throws<ArgumentOutOfRangeException>(() => DocxParagraphEditor.ReplaceText(two, 5, 2, "")), "range past the end refused");
+    }
+
+    private static void RunDocumentChecks()
+    {
+        string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string source = Path.Combine(root, "test-data", "word-fields", "fields-v1.docx");
+        if (!File.Exists(source)) { TestReport.Check(false, "fields-v1.docx present"); return; }
+        string folder = Path.Combine(root, "TestOutput", "package-save");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "paragraph-v1.docx");
+        File.Copy(source, path, overwrite: true);
+        string journals = Path.Combine(folder, "paragraph-journals");
+        if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        int block, count;
+        string text;
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            TestReport.Check(document.EditsParagraphs, "a small document edits paragraphs");
+            document.AttachJournal(journals);
+            count = document.BlockCount;
+            block = LongParagraph(document);
+            TestReport.Check(block >= 0, "a paragraph with a long first run found");
+            if (block < 0) return;
+            text = document.RunTexts(block)[0];
+            string after = document.BlockXml(block + 1);
+
+            document.ApplyEdit(block, new DocxRunInsertText(0, 0, MarkerA + " "));
+            int splitAt = MarkerA.Length + 1 + text.Length / 2;
+            TestReport.Timed($"split + index scanned again ({count} blocks)", () => document.ApplyParagraphEdit(block, new DocxParagraphSplit(0, splitAt)));
+            document.ApplyEdit(block + 1, new DocxRunInsertText(0, 0, MarkerB + " "));
+            TestReport.Check(document.BlockCount == count + 1, "split adds a block");
+            TestReport.Check(document.RenderBlocks(block, 1)[0].Html.Contains(MarkerA) && !document.RenderBlocks(block, 1)[0].Html.Contains(MarkerB)
+                             && document.RenderBlocks(block + 1, 1)[0].Html.Contains(MarkerB), "the halves render in their own blocks");
+TestReport.Check(document.BlockXml(block + 2) == after, "the next paragraph moved down one block, unchanged");
+
+            document.Undo();
+            document.Undo();
+            TestReport.Check(document.BlockCount == count && document.RunTexts(block)[0] == MarkerA + " " + text, "undo of the split restores one paragraph");
+            document.Redo();
+            document.Redo();
+            TestReport.Check(document.BlockCount == count + 1 && document.RunTexts(block + 1)[0].StartsWith(MarkerB, StringComparison.Ordinal), "redo splits again");
+
+            document.ApplyParagraphEdit(block, new DocxParagraphJoinNext());
+            TestReport.Check(document.BlockCount == count && string.Concat(document.RunTexts(block)) == MarkerA + " " + text.Substring(0, text.Length / 2) + MarkerB + " " + text.Substring(text.Length / 2),
+                             "join makes one paragraph of the two");
+            document.Undo();
+            TestReport.Check(document.BlockCount == count + 1, "undo of the join splits again");
+        }
+
+        // A crash: the journal replays the session (edits, split, undo / redo, join, undo) onto the same file.
+        using (DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy))
+        {
+            recovered.ScanAhead(int.MaxValue);
+            TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable, "journal found after the crash");
+            TestReport.Check(recovered.BlockCount == count + 1 && recovered.RunTexts(block + 1)[0].StartsWith(MarkerB, StringComparison.Ordinal), "journal replays the paragraph edits");
+            recovered.SaveEdits();
+        }
+
+        using (DocxWindowedDocument reopened = DocxWindowedDocument.Open(path, policy))
+        {
+            reopened.ScanAhead(int.MaxValue);
+            TestReport.Check(reopened.BlockCount == count + 1, "the saved file has the extra paragraph");
+            TestReport.Check(reopened.RenderBlocks(block, 1)[0].Html.Contains(MarkerA) && reopened.RenderBlocks(block + 1, 1)[0].Html.Contains(MarkerB), "the saved file holds both halves");
+            TestReport.Check(reopened.AttachJournal(journals) == DocxEditJournalState.Empty, "the journal is empty after the save");
+        }
+    }
+
+    /// <summary>A plain paragraph with one long first run: room for a split in the middle.</summary>
+    private static int LongParagraph(DocxWindowedDocument document)
+    {
+        for (int block = 0; block + 2 < document.BlockCount; block++)
+        {
+            try
+            {
+                IReadOnlyList<string> runs = document.RunTexts(block);
+                if (runs.Count > 0 && runs[0].Length >= 10 && runs[0].IndexOf('\n') < 0 && runs[0].IndexOf('\t') < 0
+                    && document.BlockXml(block + 1).Length > 0) return block;
+            }
+            catch (DocxEditRefusedException) { }
+        }
+        return -1;
+    }
+
+    private static string Texts(string paragraph) => string.Join("|", DocxRunEditor.RunTexts(paragraph));
+
+    private static int CountOf(string text, string part)
+    {
+        int count = 0;
+        for (int i = text.IndexOf(part, StringComparison.Ordinal); i >= 0; i = text.IndexOf(part, i + part.Length, StringComparison.Ordinal)) count++;
+        return count;
+    }
+
+    private static bool Throws<T>(Action action) where T : Exception
+    {
+        try { action(); return false; }
+        catch (T) { return true; }
+    }
+}

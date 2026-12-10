@@ -14,6 +14,10 @@ namespace FastDocView.Docx;
 public sealed partial class DocxWindowedDocument
 {
     private readonly DocxBodyEdits _edits = new();
+    /// <summary>A small document's edited body (in-memory mode, step 2b); null until its first edit, and always in sidecar mode.</summary>
+    private DocxLiveBody? _live;
+    /// <summary>The index made at open: its source stamp and notes parts stay until the save (a live body's index is scanned again after each edit).</summary>
+    private DocxRandomAccessIndex? _openedIndex;
     private DocxEditJournal? _journal;
     /// <summary>Set by a successful <see cref="SaveEdits"/>: the file is new and this document's index describes the old one.</summary>
     private bool _savedOver;
@@ -23,9 +27,15 @@ public sealed partial class DocxWindowedDocument
         if (_savedOver) throw new InvalidOperationException("The document was saved; reopen it to read or edit the saved file.");
     }
 
-    public bool HasEdits => _edits.HasEdits;
-    public bool CanUndo => _edits.CanUndo;
-    public bool CanRedo => _edits.CanRedo;
+    public bool HasEdits => _live?.HasEdits ?? _edits.HasEdits;
+    public bool CanUndo => _live?.CanUndo ?? _edits.CanUndo;
+    public bool CanRedo => _live?.CanRedo ?? _edits.CanRedo;
+
+    /// <summary>
+    /// Whether paragraphs can be split and joined (<see cref="ApplyParagraphEdit"/>): a small document whose body is held
+    /// (in-memory mode). A big one takes run edits only for now: its index would need the block count changed in place.
+    /// </summary>
+    public bool EditsParagraphs => _live is not null || _blockReader.Body is not null;
 
     /// <summary>
     /// Starts logging this document's edits to its journal in <paramref name="journalFolder"/> (the host's folder for
@@ -58,8 +68,11 @@ public sealed partial class DocxWindowedDocument
     /// <summary>Forces the journal to the disk (survives power loss). For idle moments: it costs a disk flush.</summary>
     public void FlushJournalToDisk() { lock (_readLock) _journal?.FlushToDisk(); }
 
-    /// <summary>The blocks that hold unsaved edits, in body order (after a recovery: the ones to draw again).</summary>
-    public IReadOnlyList<int> EditedBlocks { get { lock (_readLock) return _edits.EditedBlocks.ToList(); } }
+    /// <summary>
+    /// The blocks that hold unsaved edits, in body order (after a recovery: the ones to draw again). Empty for a small
+    /// document (<see cref="EditsParagraphs"/>): its blocks may have come and gone, so the host draws it all again.
+    /// </summary>
+    public IReadOnlyList<int> EditedBlocks { get { lock (_readLock) return _live is null ? _edits.EditedBlocks.ToList() : []; } }
 
     /// <summary>
     /// Replays the journal's records. A record that no longer applies (the document reader changed its rules) ends
@@ -67,7 +80,6 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private void ReplayLocked(DocxEditJournal journal)
     {
-        _blockReader.Edits = _edits;
         var applied = new List<DocxEditJournalRecord>();
         foreach (DocxEditJournalRecord record in journal.FoundRecords)
         {
@@ -75,13 +87,10 @@ public sealed partial class DocxWindowedDocument
             {
                 switch (record)
                 {
-                    case DocxEditJournalEdit edit:
-                        if (edit.BlockIndex < 0 || edit.BlockIndex >= _blocks.BlockCount || _blocks.BlockKindOf(edit.BlockIndex) != WordDocumentBlockKind.Paragraph)
-                            throw new DocxEditRefusedException($"Journal record for block {edit.BlockIndex}, which is not a paragraph of this document.");
-                        _edits.Apply(edit.BlockIndex, CurrentBlockXmlLocked(edit.BlockIndex), edit.Edit);
-                        break;
-                    case DocxEditJournalUndo: _edits.Undo(); break;
-                    case DocxEditJournalRedo: _edits.Redo(); break;
+                    case DocxEditJournalEdit edit: ApplyEditLocked(edit.BlockIndex, edit.Edit); break;
+                    case DocxEditJournalParagraph paragraph: ApplyParagraphEditLocked(paragraph.BlockIndex, paragraph.Edit); break;
+                    case DocxEditJournalUndo: UndoLocked(); break;
+                    case DocxEditJournalRedo: RedoLocked(); break;
                 }
                 applied.Add(record);
             }
@@ -105,6 +114,9 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
+    /// <summary>The paragraph's text as <see cref="DocxParagraphReplaceText"/> counts it (its runs' texts one after another).</summary>
+    public string ParagraphText(int blockIndex) => DocxParagraphEditor.Text(BlockXml(blockIndex));
+
     /// <summary>The text of each addressable run of paragraph <paramref name="blockIndex"/> (see <see cref="DocxRunEditor"/>).</summary>
     public IReadOnlyList<string> RunTexts(int blockIndex) => DocxRunEditor.RunTexts(BlockXml(blockIndex));
 
@@ -119,16 +131,164 @@ public sealed partial class DocxWindowedDocument
             ThrowIfSavedOver();
             try
             {
-                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
-                if (_blocks.BlockKindOf(blockIndex) != WordDocumentBlockKind.Paragraph) throw new DocxEditRefusedException("Only paragraphs are edited.");
-                if (_journal?.State == DocxEditJournalState.ChangedOutside)
-                    throw new DocxEditRefusedException("Unsaved edits of another version of this document are waiting: recover or discard them first.");
-                _edits.Apply(blockIndex, CurrentBlockXmlLocked(blockIndex), edit);
-                _blockReader.Edits = _edits;
-                JournalOrTakeBack(new DocxEditJournalEdit(blockIndex, edit), () => _edits.Undo());
+                ThrowIfJournalWaiting();
+                ApplyEditLocked(blockIndex, edit);
+                JournalOrTakeBack(new DocxEditJournalEdit(blockIndex, edit), TakeBackLastLocked);
             }
             finally { _releasableFile?.Release(); }
         }
+    }
+
+    /// <summary>
+    /// Splits or joins paragraphs (Enter, Backspace at a paragraph's start): see <see cref="DocxParagraphEditor"/>. Small
+    /// documents only (<see cref="EditsParagraphs"/>). The block count changes: the host lays the document out again from
+    /// <see cref="BlockCount"/>. A split puts the new paragraph at <paramref name="blockIndex"/> + 1.
+    /// </summary>
+    public void ApplyParagraphEdit(int blockIndex, DocxParagraphEdit edit)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            try
+            {
+                ThrowIfJournalWaiting();
+                ApplyParagraphEditLocked(blockIndex, edit);
+                JournalOrTakeBack(new DocxEditJournalParagraph(blockIndex, edit), TakeBackLastLocked);
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
+    private void ThrowIfJournalWaiting()
+    {
+        if (_journal?.State == DocxEditJournalState.ChangedOutside)
+            throw new DocxEditRefusedException("Unsaved edits of another version of this document are waiting: recover or discard them first.");
+    }
+
+    private void ThrowUnlessParagraph(int blockIndex)
+    {
+        if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+        if (blockIndex < 0 || blockIndex >= _blocks.BlockCount || _blocks.BlockKindOf(blockIndex) != WordDocumentBlockKind.Paragraph)
+            throw new DocxEditRefusedException($"Block {blockIndex} is not a paragraph of this document: only paragraphs are edited.");
+    }
+
+    private void ApplyEditLocked(int blockIndex, DocxRunEdit edit)
+    {
+        ThrowUnlessParagraph(blockIndex);
+        if (LiveLocked() is { } live)
+        {
+            string edited = DocxRunEditor.Apply(CurrentBlockXmlLocked(blockIndex), edit);
+            live.Replace(_blocks.BlockStartOffset(blockIndex), _blocks.BlockEndOffset(blockIndex), edited, blockIndex);
+            ReindexLiveLocked();
+            return;
+        }
+        _edits.Apply(blockIndex, CurrentBlockXmlLocked(blockIndex), edit);
+        _blockReader.Edits = _edits;
+    }
+
+    private void ApplyParagraphEditLocked(int blockIndex, DocxParagraphEdit edit)
+    {
+        ThrowUnlessParagraph(blockIndex);
+        DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException("Paragraphs are split and joined in small documents only for now.");
+        switch (edit)
+        {
+            case DocxParagraphSplit split:
+                (string first, string second) = DocxParagraphEditor.Split(CurrentBlockXmlLocked(blockIndex), split.RunIndex, split.Offset);
+                live.Replace(_blocks.BlockStartOffset(blockIndex), _blocks.BlockEndOffset(blockIndex), first + second, blockIndex);
+                break;
+            case DocxParagraphJoinNext:
+                // The next paragraph, past body-level markup between the two (a bookmark or comment range end, a proofing mark:
+                // blocks of their own, kind Other), which is kept, after the joined paragraph.
+                int next = blockIndex + 1;
+                while (next < _blocks.BlockCount && _blocks.BlockKindOf(next) == WordDocumentBlockKind.Other)
+                {
+                    // only empty markup is passed over: a block of its own with content (a content control's paragraphs) stays between
+                    if (DocxEditXmlTags.Read(CurrentBlockXmlLocked(next)).Any(tag => tag.LocalName is "p" or "t" or "tbl" or "drawing" or "pict" or "object"))
+                        throw new DocxEditRefusedException("Content lies between the two paragraphs: they are not joined.");
+                    next++;
+                }
+                ThrowUnlessParagraph(next);
+                string joined = DocxParagraphEditor.Join(CurrentBlockXmlLocked(blockIndex), CurrentBlockXmlLocked(next));
+                long gapStart = _blocks.BlockEndOffset(blockIndex), gapEnd = _blocks.BlockStartOffset(next);
+                string gap = Encoding.UTF8.GetString(live.Body, (int)gapStart, (int)(gapEnd - gapStart));
+                live.Replace(_blocks.BlockStartOffset(blockIndex), _blocks.BlockEndOffset(next),
+                             joined + (string.IsNullOrWhiteSpace(gap) ? "" : gap), blockIndex);
+                break;
+            case DocxParagraphReplaceText replace:
+                string replaced = DocxParagraphEditor.ReplaceText(CurrentBlockXmlLocked(blockIndex), replace.Offset, replace.Length, replace.Text);
+                live.Replace(_blocks.BlockStartOffset(blockIndex), _blocks.BlockEndOffset(blockIndex), replaced, blockIndex);
+                break;
+            default: throw new ArgumentException($"Unknown paragraph edit {edit.GetType().Name}.", nameof(edit));
+        }
+        ReindexLiveLocked();
+    }
+
+    /// <summary>The live body of a small document, made at its first edit; null in sidecar mode.</summary>
+    private DocxLiveBody? LiveLocked()
+    {
+        if (_live is null && _blockReader.Body is { } body)
+        {
+            _openedIndex = _index;
+            _live = new DocxLiveBody(body);
+        }
+        return _live;
+    }
+
+    /// <summary>
+    /// The live body's index scanned again (one pass over a small body) and every fact taken from the old one dropped:
+    /// note numbers, sections, headings, cached note / header HTML (fields in them read headings and numbers).
+    /// </summary>
+    private void ReindexLiveLocked()
+    {
+        DocxLiveBody live = _live!;
+        DocxRandomAccessIndex index = DocxRandomAccessIndexBuilder.ReindexBody(live.Body, _parts, _openedIndex!);
+        DocxBlockXmlReader reader = DocxBlockXmlReader.OverBody(live.Body, index, _parts);
+        _blockReader.Dispose();
+        _blockReader = reader;
+        _index = index;
+        _blocks = reader.Table;
+        _noteNumbers.Clear();
+        _noteReferencesRecorded = 0;
+        _footnoteCount = 0;
+        _endnoteCount = 0;
+        RecordNewNoteReferences();
+        _noteNumbering = null;
+        _sections = null;
+        _headingsSnapshot = null;
+        _noteReferences = null;
+        _firstNoteIndexById = null;
+        _noteReferenceCounts = null;
+        _noteHtmlCache.Clear();
+        _noteHtmlCacheCharacters = 0;
+        _headerFooterHtmlCache.Clear();
+        _headerFooterHtmlCacheCharacters = 0;
+        _searchFields = null;
+    }
+
+    private void TakeBackLastLocked()
+    {
+        if (_live is { } live)
+        {
+            live.TakeBackLast();
+            ReindexLiveLocked();
+        }
+        else _edits.Undo();
+    }
+
+    private int? UndoLocked()
+    {
+        if (_live is not { } live) return _edits.Undo();
+        int? block = live.Undo();
+        if (block is not null) ReindexLiveLocked();
+        return block;
+    }
+
+    private int? RedoLocked()
+    {
+        if (_live is not { } live) return _edits.Redo();
+        int? block = live.Redo();
+        if (block is not null) ReindexLiveLocked();
+        return block;
     }
 
     /// <summary>Takes back the last edit; returns the block to draw again, or null.</summary>
@@ -137,8 +297,8 @@ public sealed partial class DocxWindowedDocument
         lock (_readLock)
         {
             ThrowIfSavedOver();
-            int? block = _edits.Undo();
-            if (block is not null) JournalOrTakeBack(new DocxEditJournalUndo(), () => _edits.Redo());
+            int? block = UndoLocked();
+            if (block is not null) JournalOrTakeBack(new DocxEditJournalUndo(), () => RedoLocked());
             return block;
         }
     }
@@ -149,8 +309,8 @@ public sealed partial class DocxWindowedDocument
         lock (_readLock)
         {
             ThrowIfSavedOver();
-            int? block = _edits.Redo();
-            if (block is not null) JournalOrTakeBack(new DocxEditJournalRedo(), () => _edits.Undo());
+            int? block = RedoLocked();
+            if (block is not null) JournalOrTakeBack(new DocxEditJournalRedo(), () => UndoLocked());
             return block;
         }
     }
@@ -185,6 +345,7 @@ public sealed partial class DocxWindowedDocument
             {
                 DocxRandomAccessIndex index = _index ?? throw new DocxEditRefusedException("The document is still being indexed.");
                 if (!IsZipPackage(FilePath)) throw new DocxEditRefusedException("Only .docx packages are saved.");
+                if (_live is { } live) return SaveLiveLocked(live, _openedIndex!);
                 IDocxBlockTable table = _blocks;
                 var editedRanges = _edits.EditedBlocks
                     .Select(block => (table.BlockStartOffset(block), table.BlockEndOffset(block), _edits.EditedBlock(block)!))
@@ -211,6 +372,19 @@ public sealed partial class DocxWindowedDocument
             }
             finally { _releasableFile?.Release(); }
         }
+    }
+
+    /// <summary>A small document's save: the body held is the new document.xml.</summary>
+    private (long Length, long LastWriteTicksUtc) SaveLiveLocked(DocxLiveBody live, DocxRandomAccessIndex opened)
+    {
+        using var part = new MemoryStream(live.Body, writable: false);
+        var saved = DocxPackageSave.Save(FilePath, new Dictionary<string, Stream> { [opened.DocumentEntry.Name] = part },
+                                         opened.SourceFileLength, opened.SourceLastWriteTicksUtc);
+        _savedOver = true;
+        _live = null;       // the file holds the edits now
+        try { _journal?.Reset(saved.Length, saved.LastWriteTicksUtc); }
+        catch (IOException e) { throw new IOException("The document was saved, but its edit journal could not be cleared: " + e.Message, e); }
+        return saved;       // no sidecar: a small document is indexed on open
     }
 
     private string CurrentBlockXmlLocked(int blockIndex)

@@ -42,6 +42,8 @@ public static class DocxRunEditor
     public static string Apply(string paragraphXml, DocxRunEdit edit)
     {
         List<(int start, int end)> runs = RunRanges(paragraphXml);
+        if (runs.Count == 0 && edit is DocxRunInsertText { RunIndex: 0, Offset: 0 } first)
+            return WithFirstRun(paragraphXml, first.Text);
         if (edit.RunIndex < 0 || edit.RunIndex >= runs.Count)
             throw new ArgumentOutOfRangeException(nameof(edit), $"Run {edit.RunIndex} is outside the paragraph's {runs.Count} runs.");
         (int start, int end) = runs[edit.RunIndex];
@@ -55,6 +57,27 @@ public static class DocxRunEditor
             _ => throw new ArgumentException($"Unknown edit {edit.GetType().Name}.", nameof(edit)),
         };
         return paragraphXml.Substring(0, start) + edited + paragraphXml.Substring(end);
+    }
+
+    /// <summary>
+    /// Typing into a paragraph without runs (an empty line): a new run after the paragraph properties, with no run
+    /// properties of its own (it takes the paragraph style's).
+    /// </summary>
+    private static string WithFirstRun(string paragraphXml, string text)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
+        DocxEditXmlTag open = tags[0];
+        string prefix = open.Prefix;
+        string run = $"<{prefix}r>{Pieces(prefix, ValidText(text))}</{prefix}r>";
+        if (open.Kind == DocxEditXmlTagKind.Empty)
+        {
+            int slash = paragraphXml.LastIndexOf('/', open.End - 1);
+            return paragraphXml.Substring(0, slash) + ">" + run + $"</{open.Name}>" + paragraphXml.Substring(open.End);
+        }
+        int insertAt = open.End;
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
+            if (tags[child].LocalName == "pPr") insertAt = tags[DocxEditXmlTags.CloseOf(tags, child)].End;
+        return paragraphXml.Substring(0, insertAt) + run + paragraphXml.Substring(insertAt);
     }
 
     private static List<(int start, int end)> RunRanges(string paragraphXml)

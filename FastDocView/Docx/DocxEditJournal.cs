@@ -21,6 +21,7 @@ public enum DocxEditJournalState : byte
 /// <summary>One journal record: an edit, an undo or a redo, in the order they were made.</summary>
 public abstract record DocxEditJournalRecord;
 public sealed record DocxEditJournalEdit(int BlockIndex, DocxRunEdit Edit) : DocxEditJournalRecord;
+public sealed record DocxEditJournalParagraph(int BlockIndex, DocxParagraphEdit Edit) : DocxEditJournalRecord;
 public sealed record DocxEditJournalUndo : DocxEditJournalRecord;
 public sealed record DocxEditJournalRedo : DocxEditJournalRecord;
 
@@ -43,7 +44,8 @@ public sealed class DocxEditJournal : IDisposable
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 
-    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3;
+    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4;
+    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3;
     private const byte EditInsert = 1, EditDelete = 2, EditSplit = 3, EditSetProperties = 4;
 
     private readonly string _journalPath;
@@ -300,6 +302,17 @@ public sealed class DocxEditJournal : IDisposable
                         default: throw new ArgumentException($"Unknown edit {edit.GetType().Name}.", nameof(record));
                     }
                     break;
+                case DocxEditJournalParagraph { BlockIndex: int paragraphBlock, Edit: DocxParagraphEdit paragraphEdit }:
+                    writer.Write(KindParagraph);
+                    writer.Write(paragraphBlock);
+                    switch (paragraphEdit)
+                    {
+                        case DocxParagraphSplit split: writer.Write(ParagraphSplit); writer.Write(split.RunIndex); writer.Write(split.Offset); break;
+                        case DocxParagraphJoinNext: writer.Write(ParagraphJoinNext); break;
+                        case DocxParagraphReplaceText replace: writer.Write(ParagraphReplaceText); writer.Write(replace.Offset); writer.Write(replace.Length); writer.Write(replace.Text); break;
+                        default: throw new ArgumentException($"Unknown paragraph edit {paragraphEdit.GetType().Name}.", nameof(record));
+                    }
+                    break;
                 default: throw new ArgumentException($"Unknown record {record.GetType().Name}.", nameof(record));
             }
         }
@@ -327,6 +340,17 @@ public sealed class DocxEditJournal : IDisposable
                     _ => throw new InvalidDataException($"Unknown edit type {type}."),
                 };
                 return new DocxEditJournalEdit(block, edit);
+            case KindParagraph:
+                int paragraphBlock = reader.ReadInt32();
+                byte paragraphType = reader.ReadByte();
+                DocxParagraphEdit paragraphEdit = paragraphType switch
+                {
+                    ParagraphSplit => new DocxParagraphSplit(reader.ReadInt32(), reader.ReadInt32()),
+                    ParagraphJoinNext => new DocxParagraphJoinNext(),
+                    ParagraphReplaceText => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString()),
+                    _ => throw new InvalidDataException($"Unknown paragraph edit type {paragraphType}."),
+                };
+                return new DocxEditJournalParagraph(paragraphBlock, paragraphEdit);
             default: throw new InvalidDataException($"Unknown record kind {kind}.");
         }
     }

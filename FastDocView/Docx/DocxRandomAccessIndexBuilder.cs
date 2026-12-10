@@ -38,6 +38,23 @@ public static class DocxRandomAccessIndexBuilder
         return (index, new InMemoryParts(copies[0]!.ToArray(), copies[1]?.ToArray(), copies[2]?.ToArray()));
     }
 
+    /// <summary>
+    /// In-memory mode after an edit (docs/EDITING-PLAN.md, step 2b): the index of an edited body, scanned from the
+    /// bytes held. The notes parts, the document entry and the source stamp are the open's (<paramref name="opened"/>):
+    /// the edits are not in the file yet, and the notes parts are not edited.
+    /// </summary>
+    internal static DocxRandomAccessIndex ReindexBody(byte[] body, DocxDocumentParts parts, DocxRandomAccessIndex opened)
+    {
+        DocxDocumentParts.DocxListLabeller labeller = parts.CreateListLabeller();
+        var scanner = new DocxBodyBlockScanner(labeller.Resolve, parts.Styles.HeadingLevelOf, parts.Compatibility, parts.HeaderFooterPartOf);
+        var anchors = new DocxIndexAnchorRecorder(scanner, labeller);
+        scanner.Feed(body, body.Length);
+        scanner.Finish();
+        if (scanner.BodyEndOffset < 0) throw new InvalidDataException($"{parts.PartNames.Document} has no closing <w:body>.");
+        return CreateIndex(opened.SourceFileLength, opened.SourceLastWriteTicksUtc, opened.DocumentEntry, scanner, [], anchors,
+                           opened.FootnotesPart, opened.EndnotesPart);
+    }
+
     public static ZipEntryLocation LocateDocumentEntry(Stream package) => LocateDocumentEntry(package, DocxPackagePartNames.Resolve(package));
 
     public static ZipEntryLocation LocateDocumentEntry(Stream package, DocxPackagePartNames names)
