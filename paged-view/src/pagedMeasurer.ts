@@ -77,11 +77,27 @@ export class PagedMeasurer {
 
   dispose(): void { this.box.remove(); this.probe.remove() }
 
+  /** The pass the measuring box holds now (its flow, as laid out): measuring the same again would lay out the same. */
+  private shown: MeasuredPass | null = null
+
+  /** True when the box still holds `pass`'s layout (no measure since). */
+  isShowing(pass: MeasuredPass): boolean { return this.shown === pass }
+
+  /**
+   * The block of the box laid out whole in the probe for splitStart, and its clone there: every page start the pass finds
+   * inside that block reads the same laid-out clone (until the probe is used for something else or the box changes).
+   */
+  private probed: { block: HTMLElement; clone: HTMLElement } | null = null
+
+  /** The probe emptied: what it held is laid out no more. */
+  private clearProbe(): void { this.probed = null; this.probe.textContent = '' }
+
   /** Measures pages from `start` over `items` (consecutive blocks from start.block) at one page geometry. */
   measure(geometry: PageGeometry, sections: PagedSection[], start: PageStart, items: { index: number; html: string }[], isLastItemTheEnd: boolean,
           bodyHeight = geometry.bodyHeight, previousHtml?: string): MeasuredPass {
     const began = performance.now()
     const box = this.box
+    this.clearProbe()
     box.style.width = `${geometry.bodyWidth}px`
     box.style.height = `${bodyHeight}px`
     box.style.columnWidth = `${geometry.bodyWidth}px`
@@ -153,8 +169,10 @@ export class PagedMeasurer {
     let lastColumnUsed = isLastItemTheEnd ? bodyHeight : 0
     if (!isLastItemTheEnd) for (const block of blocks) for (const rect of block.getClientRects())
       if ((rect.width > 0 || rect.height > 0) && columnOf(rect) === column - 1) lastColumnUsed = Math.max(lastColumnUsed, Math.min(bodyHeight, rect.bottom - boxTop))
-    return { starts, footnotes, isComplete: isLastItemTheEnd, trailingBlanks, milliseconds: performance.now() - began,
+    const pass = { starts, footnotes, isComplete: isLastItemTheEnd, trailingBlanks, milliseconds: performance.now() - began,
       laidOutHeight: Math.max(0, column - 1) * bodyHeight + lastColumnUsed + start.y0, laidOutColumnsHeight: column * bodyHeight + start.y0 }
+    this.shown = pass
+    return pass
   }
 
   /**
@@ -286,6 +304,7 @@ export class PagedMeasurer {
    * (19 pt) and puts another body line instead; test-data/paged-notes/*-v1.docx (one-line note paragraphs) cut a note anywhere.
    */
   noteFirstLinesHeight(html: string, width: number, lines: number): number {
+    this.probed = null
     this.probe.style.width = `${width}px`
     const note = this.probe.ownerDocument.createElement('div')
     note.className = 'paged-note word-document'
@@ -318,6 +337,7 @@ export class PagedMeasurer {
 
   /** The height of a note body laid out at `width` (margins included). */
   noteHeight(html: string, width: number): number {
+    this.probed = null
     this.probe.style.width = `${width}px`
     const note = this.probe.ownerDocument.createElement('div')
     note.className = 'paged-note word-document'
@@ -419,24 +439,31 @@ export class PagedMeasurer {
     return { block: index, offset: SPLIT_OFFSET_BASE + Math.round(hiddenAbove + y0), y0 }
   }
 
-  /** The block laid out whole at its text width; y0 = (the probe's rect top - lineOffset) - the block's top. */
+  /**
+   * The block laid out whole at its text width; y0 = (the probe's rect top - lineOffset) - the block's top. A block cut by
+   * several pages of the pass (or searched cell by cell in a cut row) is laid out once: the later reads use the same clone.
+   */
   private probeTop(block: HTMLElement, index: number, sections: PagedSection[], geometry: PageGeometry,
                    find: (probe: HTMLElement) => DOMRect | null, lineOffset: number): number | null {
-    const sectionIndex = sectionIndexAt(sections, index)
-    this.probe.style.width = `${innerWidth(sections[sectionIndex]!, geometry.bodyWidth, sectionIndex === sections.length - 1)}px`
-    const clone = block.cloneNode(true) as HTMLElement
-    clone.style.marginTop = ''
-    // a block that repeats header rows over a cut row: probed as the plain block (its own content, unshifted)
-    const rest = clone.querySelector(':scope > .paged-cut-rest')
-    if (rest) clone.replaceChildren(...(rest.firstElementChild?.childNodes ?? []))
-    clone.classList.remove('paged-new-page', 'paged-break-before')
-    if (block.parentElement?.classList.contains('paged-columns')) clone.dir = block.parentElement.dir
-    this.probe.replaceChildren(clone)
+    let clone = this.probed?.block === block ? this.probed.clone : null
+    if (!clone) {
+      const sectionIndex = sectionIndexAt(sections, index)
+      this.probe.style.width = `${innerWidth(sections[sectionIndex]!, geometry.bodyWidth, sectionIndex === sections.length - 1)}px`
+      clone = block.cloneNode(true) as HTMLElement
+      clone.style.marginTop = ''
+      // a block that repeats header rows over a cut row: probed as the plain block (its own content, unshifted)
+      const rest = clone.querySelector(':scope > .paged-cut-rest')
+      if (rest) clone.replaceChildren(...(rest.firstElementChild?.childNodes ?? []))
+      clone.classList.remove('paged-new-page', 'paged-break-before')
+      if (block.parentElement?.classList.contains('paged-columns')) clone.dir = block.parentElement.dir
+      this.probe.replaceChildren(clone)
+      this.probed = { block, clone }
+      const height = clone.getBoundingClientRect().height
+      this.measured[MeasuredKind.SplitProbe]! += height
+      this.measuredColumns[MeasuredKind.SplitProbe]! += height
+    }
     const rect = find(clone)
     const top = clone.getBoundingClientRect().top
-    this.measured[MeasuredKind.SplitProbe]! += clone.getBoundingClientRect().height
-    this.measuredColumns[MeasuredKind.SplitProbe]! += clone.getBoundingClientRect().height
-    this.probe.textContent = ''
     return rect === null ? null : Math.max(0, rect.top - lineOffset - top)
   }
 

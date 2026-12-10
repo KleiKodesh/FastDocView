@@ -1,5 +1,5 @@
 import type { PagedDocumentSource } from './pagedDocumentSource'
-import { DEFAULT_SECTION, pageGeometry, sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
+import { DEFAULT_SECTION, pageGeometry, sectionColumns, sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
 import { blockStart, compareStarts, sameStart, type NoteCarry, type PageStart } from './pagedFlow'
 import { PagedHeaderFooters } from './pagedHeaders'
 import type { PagedBlockCache } from './pagedBlockCache'
@@ -403,6 +403,7 @@ export class PagedLayout {
     }
     const baseKey = this.geometryAt(start.block).key
     let wanted = (PAGES_PER_PASS + 1) * this.weightPerPage
+    let isFirstTry = true
     for (;;) {
       const sections = this.sections
       const reach = this.settledBlockCount
@@ -452,8 +453,13 @@ export class PagedLayout {
         if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }
         return { pages: [page.page], next: page.next ?? nextAfterAll, end }
       }
-      const pass = this.measurer.measure(geometry, sections, start, items, isEnd, undefined, blocks.find(block => block.index === start.block - 1)?.html)
-      this.counted(pass, MeasuredKind.Pass)
+      const previousHtml = blocks.find(block => block.index === start.block - 1)?.html
+      // a pass that meets a footnote reference is cut at the first page holding one: laid out first only to a page past the
+      // first block with a footnote (noteBoundedPass); the whole pass when that layout does not decide the same pages
+      const bounded = isFirstTry ? this.noteBoundedPass(geometry, start, blocks.filter(block => block.index >= start.block), end, previousHtml) : null
+      const pass = bounded?.pass ?? this.measurer.measure(geometry, sections, start, items, isEnd, undefined, previousHtml)
+      if (!bounded) this.counted(pass, MeasuredKind.Pass)
+      isFirstTry = false
       if (!pass.isComplete && pass.starts.length < 2) {
         if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) { wanted *= 2; continue }
         if (!isEnd) return null                                                  // the index has not reached further yet: try later
@@ -469,19 +475,74 @@ export class PagedLayout {
         // the note page alone: its text only shrinks below what the full-height layout put on it, so the blocks up to the
         // next page's start (plus a few for keep-with-next and widows) are all it can hold
         const limit = pass.starts.length > 1 ? Math.min(end, pass.starts[1]!.block + 3) : end
-        const page = this.footnoteFixpoint(geometry, start, blocks.filter(block => block.index < limit), isEnd && limit >= end)
+        // the bounded pass over exactly the blocks below the limit is the fixpoint's first layout (full height, same flow)
+        const firstLayout = bounded && bounded.end === limit ? pass : undefined
+        const page = this.footnoteFixpoint(geometry, start, blocks.filter(block => block.index < limit), isEnd && limit >= end, firstLayout)
         const sectionCut = this.continuousSectionAfterNotes(start, page)
         if (sectionCut !== null) return this.cutAtSection(geometry, start, blocks, sectionCut, end)
         if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }
         return { pages: [page.page], next: page.next ?? nextAfterAll, end }
       }
       if (firstNotePage !== undefined) cut = firstNotePage
+      // the note page the next pass starts at, and its next page's start here: the next pass's bounded layout ends there
+      if (firstNotePage !== undefined && firstNotePage + 1 < pass.starts.length) this.notePageAhead = { start: pass.starts[firstNotePage]!, next: pass.starts[firstNotePage + 1]! }
       const pages = pass.starts.slice(0, cut).map(s => ({ start: s, geometry, bodyHeight: geometry.bodyHeight, notes: [] }))
       // a forced break right before a new-page section leaves empty pages: the section's first page counts them
       const nextAtBoundary = nextAfterAll && pass.trailingBlanks > 0 ? { ...nextAfterAll, blanksBefore: pass.trailingBlanks } : nextAfterAll
       const next = cut < pageCount ? pass.starts[cut]! : pass.isComplete ? nextAtBoundary : pass.starts[pageCount]!
       return { pages, next, end }
     }
+  }
+
+  /** A note page found by a pass (laid out there at full height in the pass's flow) and the start of the page after it. */
+  private notePageAhead: { start: PageStart; next: PageStart } | null = null
+
+  /**
+   * The pass laid out only up to about a page past its first block with a footnote, when that decides the same pages as the
+   * whole pass: a pass is cut at its first page with a footnote reference (footnoteFixpoint lays that page out on its own), so
+   * the pages after it were laid out for nothing. Chromium breaks a column by what is in it and at its end - the block cut
+   * there whole, the next blocks' keep / avoid and widows - so a column whose next column starts at block b lays out the same
+   * when the flow holds the blocks through b + 2 (the bound footnote pages use already, limit below). The layout decides when
+   * its first note page's next page starts at least 3 blocks before its end, and the end splits no paragraph of inline blocks
+   * and no section of columns (balanced over all of its blocks). Null: no footnote, or not decided - the whole pass is laid out.
+   */
+  private noteBoundedPass(geometry: PageGeometry, start: PageStart, items: { index: number; html: string; notes?: { kind: string }[] }[], end: number,
+                          previousHtml: string | undefined): { pass: MeasuredPass; end: number } | null {
+    const noteBlock = items.find(item => item.notes?.some(note => note.kind === 'footnote'))?.index
+    if (noteBlock === undefined) return null
+    // the page after the note page as the pass before saw it (where this pass starts), else about a page of weight on
+    const ahead = this.notePageAhead && sameStart(this.notePageAhead.start, start) ? this.notePageAhead.next : null
+    this.notePageAhead = null
+    let bound: number
+    if (ahead) bound = ahead.block + 3
+    else {
+      bound = noteBlock + 1
+      while (bound < end && this.weight(noteBlock, bound) < this.weightPerPage) bound++
+      bound += 3
+    }
+    if (bound >= end || !this.isFlowEnd(items, bound)) return null
+    const pass = this.measurer.measure(geometry, this.sections, start, items.filter(item => item.index < bound), false, undefined, previousHtml)
+    this.counted(pass, MeasuredKind.Pass)
+    const pageCount = pass.starts.length - 1
+    let cut = pageCount
+    for (let k = 1; k < pageCount; k++) {
+      if (pass.starts[k]!.repeatsHeader || this.measuringGeometry(pass.starts[k]!).key !== geometry.key) { cut = k; break }
+    }
+    const firstNotePage = [...pass.footnotes.keys()].filter(column => column < cut).sort((a, b) => a - b)[0]
+    // decided: the note page and every column before it laid out as in the whole pass (its next page's start, 3 blocks
+    // inside the flow's end)
+    if (firstNotePage === undefined || firstNotePage + 1 >= pass.starts.length || pass.starts[firstNotePage + 1]!.block + 3 > bound) return null
+    return { pass, end: bound }
+  }
+
+  /** True when the flow of `items` may end before block `end`: it continues no paragraph of inline blocks and splits no section of columns. */
+  private isFlowEnd(items: { index: number; html: string }[], end: number): boolean {
+    const after = items.find(item => item.index === end)
+    if (!after || /^\s*<[^>]*\bdata-paged-inline\b/.test(after.html)) return false
+    const sections = this.sections
+    const section = sectionIndexAt(sections, end)
+    if (section !== sectionIndexAt(sections, end - 1)) return true
+    return sectionColumns(sections[section]!, section === sections.length - 1).count <= 1
   }
 
   /**
@@ -538,8 +599,8 @@ export class PagedLayout {
       this.counted(pass, MeasuredKind.LastLineGap)
       return pass
     }
-    // the chosen layout in the measuring box again (another pass may have come after it)
-    const again = measure(chosen.height)
+    // the chosen layout in the measuring box again (another pass may have come after it; when none did, the box holds it)
+    const again = this.measurer.isShowing(chosen.pass) ? chosen.pass : measure(chosen.height)
     const gap = this.measurer.nextPageFirstLineGap(geometry, again.starts[1] ?? next)
     if (gap < 0.5 || chosen.height + gap > full + 0.5) return chosen
     const pass = measure(chosen.height + gap)
@@ -566,7 +627,7 @@ export class PagedLayout {
    * layouts whose notes fit, the tallest body wins.
    */
   private footnoteFixpoint(geometry: PageGeometry, start: PageStart, blocks: { index: number; html: string; notes?: { kind: string; html: string }[] }[],
-                           isEnd: boolean): { page: PagedMeasuredPage; next: PageStart | null; carry: NoteCarry[] } {
+                           isEnd: boolean, firstLayout?: MeasuredPass): { page: PagedMeasuredPage; next: PageStart | null; carry: NoteCarry[] } {
     const sections = this.sections
     const items = blocks.filter(block => block.index >= start.block).map(block => ({ index: block.index, html: block.html }))
     const full = geometry.bodyHeight
@@ -611,8 +672,10 @@ export class PagedLayout {
     const tried = new Map<number, { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] }>()
     const lastReferenceOf = (references: MeasuredNoteReference[]) => references.length ? `${references[references.length - 1]!.block}:${references[references.length - 1]!.ordinal}` : ''
     for (let attempt = 0; attempt < MAX_FOOTNOTE_PASSES; attempt++) {
-      const pass = this.measurer.measure(geometry, sections, start, items, isEnd, height, blocks.find(block => block.index === start.block - 1)?.html)
-      this.counted(pass, this.measuringSectionCut ? MeasuredKind.SectionCut : MeasuredKind.Fixpoint)
+      // the first layout at the full height may be given: the same flow laid out already (measurePass's bounded pass)
+      const given = attempt === 0 && firstLayout && height === full ? firstLayout : undefined
+      const pass = given ?? this.measurer.measure(geometry, sections, start, items, isEnd, height, blocks.find(block => block.index === start.block - 1)?.html)
+      if (!given) this.counted(pass, this.measuringSectionCut ? MeasuredKind.SectionCut : MeasuredKind.Fixpoint)
       const references = pass.footnotes.get(0) ?? []
       const need = needOf(references)
       last = { height, pass, references }
