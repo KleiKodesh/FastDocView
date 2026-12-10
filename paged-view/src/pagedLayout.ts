@@ -394,13 +394,23 @@ export class PagedLayout {
       await Promise.all([...[...touched].map(i => this.headers.prepare(sections[i]!)), this.prepareSeparator()])
       // from the block before the start: its space after spaces the first block (buildFlow previousHtml)
       const blocks = await this.cache.get(Math.max(0, start.block - 1), end - Math.max(0, start.block - 1))
+      // the next pass's blocks are asked for now, while this one measures (one request, nothing waits on it)
+      if (end < this.blockCount) void this.cache.get(end, Math.max(1, end - start.block)).catch(() => {})   // a failure shows when the next pass asks for them itself
       for (const carried of start.carry ?? []) if (!blocks.some(block => block.index === carried.block)) blocks.push(...await this.cache.get(carried.block, 1))
       const items = blocks.filter(block => block.index >= start.block).map(block => ({ index: block.index, html: block.html }))
       const isEnd = endsAtBoundary || (reachesEnd && this.source.isIndexComplete())
       const geometry = this.measuringGeometry(start)
       const nextAfterAll = endsAtBoundary ? blockStart(end) : null
       if (start.carry?.length) {
-        let page = this.footnoteFixpoint(geometry, start, blocks, isEnd)
+        // the page holds at most about the blocks of two pages' weight (it loses room to the continued notes): laid out alone
+        // over those, not over the whole pass (the fixpoint lays it out up to MAX_FOOTNOTE_PASSES times)
+        const room = 2 * wanted / (PAGES_PER_PASS + 1)
+        let limit = start.block + 1
+        while (limit < end && this.weight(start.block, limit) < room) limit++
+        limit = Math.min(end, limit + 3)
+        let page = this.footnoteFixpoint(geometry, start, blocks.filter(block => block.index < limit), isEnd && limit >= end)
+        // the page held more than the estimate: laid out over the whole pass's blocks after all
+        if (page.next === null && limit < end) page = this.footnoteFixpoint(geometry, start, blocks, isEnd)
         const sectionCut = this.continuousSectionAfterNotes(start, page)
         if (sectionCut !== null) return this.cutAtSection(geometry, start, blocks, sectionCut, end)
         if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }

@@ -55,6 +55,8 @@ async function ensureDevServer() {
 }
 
 export default defineConfig({
+  // the app's own public files (its reading fonts under /fonts, themes): the page loads them as in the app
+  publicDir: path.join(APP_FRONTEND, 'public'),
   plugins: [
     vue(),
     VueI18nPlugin({ include: [path.join(APP_SOURCE, 'i18n/locales/**')], runtimeOnly: true, compositionOnly: true, fullInstall: false }),

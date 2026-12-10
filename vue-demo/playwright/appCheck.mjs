@@ -1,6 +1,8 @@
 // Live check of the APP's FastDocView page (the demo page IS the real page; only the transport is the
 // demo's). DOM + console + the page's DEV test hook (window.__fastDocViewTest) - no screenshots.
-//   node playwright/appCheck.mjs <file> [--headed]
+//   node playwright/appCheck.mjs <file> [--pages] [--headed]
+// The continuous view by default (the page opens in the Pages view, its default: the check switches it); --pages checks the
+// Pages view instead (text shown, jumps land on the block's page, reload keeps the page; the notes' links are the continuous view's).
 // Cold first open (index rebuilt), count grows while the index builds, completes, exact jumps to the
 // middle and the last block, footnote links both ways (when the file has notes), reload shows the
 // same block at the same pixel, no console errors.
@@ -9,6 +11,7 @@ import { chromium } from 'playwright'
 const DEMO_URL = process.env.FASTDOCVIEW_DEMO_URL ?? `http://localhost:${process.env.FASTDOCVIEW_DEMO_PORT ?? 5189}/`
 const filePath = process.argv[2]
 const headed = process.argv.includes('--headed')
+const pagesMode = process.argv.includes('--pages')
 if (!filePath) { console.error('usage: node playwright/appCheck.mjs <file> [--headed]'); process.exit(2) }
 
 let failures = 0
@@ -39,9 +42,13 @@ await waitFor(() => !!window.__fastDocViewDemo, null, 120_000)
 step(`cold first open (index rebuilt) ${filePath}`)
 const openStarted = Date.now()
 await page.evaluate(path => window.__fastDocViewDemo.open(path, { rebuildIndex: true, forceSidecar: true }), filePath)
+// the view to check (the tab may remember either)
+await hookReady()
+await page.evaluate(on => window.__fastDocViewTest.setPagesView(on), pagesMode)
 // content shown: a row with text, or with a drawing (a document of charts or pictures only has rows with no text at all - waiting for
 // text there timed out although the page had drawn every chart)
-await waitFor(() => [...document.querySelectorAll('.windowed-scroller-viewport [data-index]')].some(row => (row.textContent ?? '').trim().length > 0 || !!row.querySelector('svg, img')), null, 120_000)
+await waitFor(selector => [...document.querySelectorAll(selector)].some(row => (row.textContent ?? '').trim().length > 0 || !!row.querySelector('svg, img')),
+              pagesMode ? '.fast-doc-view-pages .paged-page:not(.paged-page-loading) .paged-page-body' : '.windowed-scroller-viewport [data-index]', 120_000)
 const textShown = Date.now() - openStarted
 const opened = await state()
 console.log(`  text shown after ${textShown} ms; count ${opened?.blockCount}, complete ${opened?.isIndexComplete}`)
@@ -63,7 +70,18 @@ const complete = await state()
 console.log(`  complete: count ${complete.blockCount}, headings ${complete.headingCount}, notes ${complete.footnoteCount}+${complete.endnoteCount}`)
 check(complete.blockCount === complete.knownBlockCount, 'count exact once complete')
 
-for (const target of [Math.floor(complete.blockCount / 2), complete.blockCount - 1]) {
+// the Pages view: the page holding the block is in view (its start at or before the block, the next one's after it)
+const pageOfBlockShown = async target => {
+  const shown = (await page.evaluate(() => window.__fastDocViewTest.pagesState()))?.visiblePages ?? []
+  return shown.some((entry, i) => entry.start.block <= target && (shown[i + 1] === undefined || shown[i + 1].start.block >= target))
+}
+for (const target of pagesMode ? [Math.floor(complete.blockCount / 2), complete.blockCount - 1] : []) {
+  step(`jump to block ${target} (Pages view)`)
+  await scrollToBlock(target)
+  await page.waitForTimeout(1500)
+  check(await pageOfBlockShown(target), `block ${target}'s page is in view`)
+}
+for (const target of pagesMode ? [] : [Math.floor(complete.blockCount / 2), complete.blockCount - 1]) {
   step(`scrollToBlock(${target})`)
   await scrollToBlock(target)
   await waitFor(index => !!document.querySelector(`.windowed-scroller-viewport [data-index="${index}"]`), target, 30_000).catch(() => {})
@@ -76,7 +94,7 @@ for (const target of [Math.floor(complete.blockCount / 2), complete.blockCount -
   check(Math.abs((landed.firstVisible?.index ?? -1) - target) <= 2 || onScreen, `block ${target} is on screen (first visible ${landed.firstVisible?.index})`)
 }
 
-if (complete.footnoteCount + complete.endnoteCount > 0) {
+if (!pagesMode && complete.footnoteCount + complete.endnoteCount > 0) {
   step('footnote links both ways')
   await scrollToBlock(0)
   // straight to the first note reference: the index lists every reference's block (no window-by-window scan, which took
@@ -155,6 +173,24 @@ if (complete.footnoteCount + complete.endnoteCount > 0) {
 
 step('reload restores the position')
 const middle = Math.floor(complete.blockCount / 3)
+if (pagesMode) {
+  await scrollToBlock(middle)
+  await page.waitForTimeout(1500)                     // the page saves its position debounced
+  const topBefore = (await page.evaluate(() => window.__fastDocViewTest.pagesState()))?.visiblePages?.[0]?.start
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  // the view opens once its layout has reached the saved page (pages measured from the start, or the saved page index)
+  const reopened = Date.now()
+  await waitFor(block => window.__fastDocViewTest?.pagesState()?.visiblePages?.[0]?.start?.block === block, topBefore?.block, 120_000).catch(() => {})
+  console.log(`  the saved page is shown ${Date.now() - reopened} ms after the reload`)
+  await page.waitForTimeout(500)
+  const topAfter = (await page.evaluate(() => window.__fastDocViewTest.pagesState()))?.visiblePages?.[0]?.start
+  console.log(`  top page before: ${JSON.stringify(topBefore)}   after: ${JSON.stringify(topAfter)}`)
+  check(!!topBefore && topBefore.block === topAfter?.block && topBefore.offset === topAfter?.offset, 'the same page at the top after reload')
+  check(consoleErrors.length === 0, `no console errors${consoleErrors.length ? ': ' + consoleErrors.slice(0, 3).join(' | ') : ''}`)
+  await browser.close()
+  console.log(failures ? `${failures} FAILURE(S)` : 'ALL PASSED')
+  process.exit(failures ? 1 : 0)
+}
 await scrollToBlock(middle)
 await page.waitForTimeout(800)                        // the page saves its position debounced
 const before = await state()

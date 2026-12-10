@@ -81,10 +81,10 @@ export const fastDocViewApi: FastDocViewApi = {
   async notes(documentId, first, count) {
     return readJson<FastDocViewBlock['notes']>(await fetch(`/api/documents/${documentId}/notes?first=${first}&count=${Math.min(count, 100)}`))
   },
-  async noteBlocks(documentId) {
-    // The service sends raw Int32s; the dev server has the same data as JSON note references.
+  async noteBlocks(documentId, first = 0) {
+    // The service sends raw Int32s from note `first` on; the dev server has the same data as JSON note references (all of them).
     const references = await readJson<{ blockIndex: number }[]>(await fetch(`/api/documents/${documentId}/note-references`))
-    return Int32Array.from(references, reference => reference.blockIndex)
+    return Int32Array.from(references.slice(first), reference => reference.blockIndex)
   },
   async pictureSource(documentId, pictureId) {
     // a plain GET the <img> makes itself (lazily) - as the service's picture endpoint in the app
@@ -113,6 +113,8 @@ export const fastDocViewApi: FastDocViewApi = {
     return readJson<FastDocViewPageAnchor[]>(await fetch(`/api/documents/${documentId}/page-anchors`))
   },
   async headerFooter(documentId, story) {
+    // story -1 is the footnote separator (the app's service: FastDocViewOpenDocuments.FootnoteSeparatorStory); the dev server serves it apart
+    if (story === -1) return (await readJson<{ html?: string | null }>(await fetch(`/api/documents/${documentId}/footnote-separator`))).html ?? ''
     const response = await fetch(`/api/documents/${documentId}/header-footer?story=${story}`)
     return response.ok ? (await response.json() as { html: string }).html : ''
   },

@@ -6,6 +6,9 @@ import { createPinia } from 'pinia'
 import { i18n, uiLanguage } from '@/i18n'
 import '@/assets/styles/main.css'
 import '@/assets/styles/readingColumn.css'
+// the reading frame (toolbar at an edge, the page body below it): without it the body grows to its content and the text
+// pane's viewport becomes as tall as every mounted row - no scrolling inside it, landings and the window logic misjudged
+import '@/assets/styles/readingToolbar.css'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { useThemeStore } from '@/theme/themeStore'
 import { useTabStore } from '@/stores/tabStore'

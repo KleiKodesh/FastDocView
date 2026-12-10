@@ -1,7 +1,7 @@
 import type { PagedSection } from './pagedDocumentSource'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
-import { buildFlow, blockStart, isBreakOnly, innerWidth, LEAF_OFFSET_BASE, type PageStart } from './pagedFlow'
+import { buildFlow, blockStart, isBreakOnly, innerWidth, LEAF_OFFSET_BASE, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
 
 /** Gap between measurer columns: any positive value works; a page is one column. */
 const COLUMN_GAP = 48
@@ -103,7 +103,7 @@ export class PagedMeasurer {
       }
       // a kept break-only block starts its first page only; the pages after its break start at the next block with content
       if (breakOnly) { column = Math.max(column, first + 1); continue }
-      while (column <= last) { starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry)); column++ }
+      while (column <= last) { starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, index === start.block ? start.y0 : 0)); column++ }
     }
     // footnote references, per page, with their line
     const footnotes = new Map<number, MeasuredNoteReference[]>()
@@ -306,7 +306,7 @@ export class PagedMeasurer {
 
   /** Where block `index`, cut by a page, continues in `column`: the first character (or leaf element) laid out there. */
   private splitStart(block: HTMLElement, index: number, column: number, pitch: number, boxLeft: number, boxTop: number,
-                     sections: PagedSection[], geometry: PageGeometry): PageStart {
+                     sections: PagedSection[], geometry: PageGeometry, hiddenAbove = 0): PageStart {
     const inColumn = (rect: DOMRect | null) => rect !== null && Math.floor((rect.left + Math.min(rect.width, pitch) / 2 - boxLeft) / pitch) >= column
     const texts = textNodes(block)
     const total = texts.length === 0 ? 0 : texts[texts.length - 1]!.end
@@ -383,10 +383,13 @@ export class PagedMeasurer {
       }, rect.top - boxTop)
       return { block: index, offset: LEAF_OFFSET_BASE + leaf, y0: y0 ?? 0 }
     }
-    // nothing found (should not happen): the heights of the block's pieces before the column
+    // nothing found (should not happen): the heights of the block's pieces before the column. The offset names the page's
+    // place in the block by its distance below the block's top (the part shown on pages before this pass, hiddenAbove, counted
+    // too) - never by the pass's columns, so the same page gets the same start whichever pass measures it, and later pages of
+    // the block get larger offsets (compareStarts orders them)
     let y0 = 0
     for (const rect of block.getClientRects()) if (Math.floor((rect.left - boxLeft) / pitch) < column) y0 += rect.height
-    return { block: index, offset: LEAF_OFFSET_BASE - 1 - column, y0 }
+    return { block: index, offset: SPLIT_OFFSET_BASE + Math.round(hiddenAbove + y0), y0 }
   }
 
   /** The block laid out whole at its text width; y0 = (the probe's rect top - lineOffset) - the block's top. */

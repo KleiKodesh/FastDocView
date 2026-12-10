@@ -1,18 +1,35 @@
 import type { PagedBlock, PagedDocumentSource } from './pagedDocumentSource'
 
+/** Blocks kept for the pages on screen at most (far more than a screen of pages holds). */
+const MAX_PINNED_BLOCKS = 2000
+
 /**
  * A bounded cache of rendered block HTML (least recently used out), filled by windows: a request for a range fetches only the
  * missing blocks, in batches of at most `batchBlocks`, and joins requests already in flight. Never holds the document.
+ * Bounded by the HTML it holds (characters, notes included), not by a block count: short blocks no longer crowd out the
+ * blocks near the reader during a whole-document layout (the .doc sample, 3773 pages: 75.7 s, 6.0 s waiting for blocks,
+ * against 79-81 s and 6.4-6.6 s with 4000 blocks). The blocks `pinned` names (the pages on screen, their footnotes) are never
+ * evicted.
  */
 export class PagedBlockCache {
   private readonly entries = new Map<number, PagedBlock>()
   private readonly pending = new Map<number, Promise<void>>()
+  private characters = 0
 
   constructor(
     private readonly source: PagedDocumentSource,
-    private readonly capacity = 4000,
+    /** HTML characters held at most (~2 bytes each): many screens of pages and the passes around them. */
+    private readonly capacityCharacters = 16_000_000,
     private readonly batchBlocks = 200,
+    /** Block ranges [first, end) that must stay (the pages shown). */
+    private readonly pinned: () => Iterable<readonly [number, number]> = () => [],
   ) {}
+
+  private static sizeOf(block: PagedBlock): number {
+    let size = block.html.length
+    for (const note of block.notes ?? []) size += note.html.length
+    return size
+  }
 
   /** Block `index` if cached (refreshes its age), else undefined. */
   peek(index: number): PagedBlock | undefined {
@@ -44,7 +61,11 @@ export class PagedBlockCache {
     await Promise.all(waits)
     const result: PagedBlock[] = []
     for (let i = first; i < end; i++) {
-      const block = this.peek(i)
+      let block = this.peek(i)
+      // fetched for another request and trimmed again before this one read it (the cache is full while a whole document is
+      // laid out): asked once more, as this request's own
+      if (!block && !this.pending.has(i)) { await this.fetch(i, Math.min(this.batchBlocks, end - i)); block = this.peek(i) }
+      else if (!block) { await this.pending.get(i); block = this.peek(i) }
       if (!block) throw new Error(`block ${i} was not delivered`)       // never measure a block as empty
       result.push(block)
     }
@@ -53,10 +74,36 @@ export class PagedBlockCache {
 
   private fetch(first: number, count: number): Promise<void> {
     const request = this.source.renderBlocks(first, count).then(blocks => {
-      for (const block of blocks) this.entries.set(block.index, block)
-      while (this.entries.size > this.capacity) this.entries.delete(this.entries.keys().next().value as number)
+      for (const block of blocks) {
+        const old = this.entries.get(block.index)
+        if (old) { this.characters -= PagedBlockCache.sizeOf(old); this.entries.delete(block.index) }
+        this.entries.set(block.index, block)
+        this.characters += PagedBlockCache.sizeOf(block)
+      }
+      this.trim(first, first + count)
     }).finally(() => { for (let i = first; i < first + count; i++) this.pending.delete(i) })
     for (let i = first; i < first + count; i++) this.pending.set(i, request)
     return request
+  }
+
+  /** Oldest first, down to the capacity; never a pinned block or one just stored ([keepFirst, keepEnd): its caller reads it next). */
+  private trim(keepFirst: number, keepEnd: number): void {
+    if (this.characters <= this.capacityCharacters) return
+    // a bounded number kept so (a view that has every page mounted - a tall host - must not pin the whole cache)
+    const kept = new Set<number>()
+    for (let index = keepFirst; index < keepEnd; index++) kept.add(index)
+    for (const [first, end] of this.pinned()) {
+      for (let index = first; index < end && kept.size < MAX_PINNED_BLOCKS; index++) kept.add(index)
+      if (kept.size >= MAX_PINNED_BLOCKS) break
+    }
+    const isPinned = (index: number) => kept.has(index)
+    // down to 90 % of the capacity: the next fetches add without a trim (and its pinned set) each
+    const target = this.capacityCharacters * 0.9
+    for (const [index, block] of this.entries) {
+      if (this.characters <= target) break
+      if (isPinned(index)) continue
+      this.entries.delete(index)
+      this.characters -= PagedBlockCache.sizeOf(block)
+    }
   }
 }

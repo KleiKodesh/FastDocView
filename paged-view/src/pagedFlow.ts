@@ -31,6 +31,9 @@ export interface NoteCarry {
 }
 
 export const LEAF_OFFSET_BASE = 1_000_000_000
+/** Page starts inside a block that has no text where the page begins: SPLIT_OFFSET_BASE + px below the block's top (below the
+ * leaves' LEAF_OFFSET_BASE, far above any text offset). Offsets from here on are not text offsets. */
+export const SPLIT_OFFSET_BASE = LEAF_OFFSET_BASE - 500_000_000
 
 export const sameStart = (a: PageStart, b: PageStart) => a.block === b.block && a.offset === b.offset
 export const compareStarts = (a: PageStart, b: PageStart) => a.block !== b.block ? a.block - b.block : a.offset - b.offset

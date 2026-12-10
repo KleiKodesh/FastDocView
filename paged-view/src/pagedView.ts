@@ -5,7 +5,7 @@ import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type 
 import { sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import type { PageKind } from './pagedHeaders'
-import { blockStart, buildFlow, LEAF_OFFSET_BASE, PAGED_FLOW_CSS, type PageStart } from './pagedFlow'
+import { blockStart, buildFlow, LEAF_OFFSET_BASE, PAGED_FLOW_CSS, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, STRIP_BLANK, STRIP_GAP, STRIP_NONE, STRIP_PAGE } from './pagedStrip'
@@ -95,7 +95,7 @@ export interface PagedViewOptions {
 }
 
 /** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
-export const PAGED_LAYOUT_VERSION = 20   // 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
+export const PAGED_LAYOUT_VERSION = 21   // 21: a page start inside a block without text where the page begins is named by its distance below the block top (the same whichever pass measures it); 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
 
 /** A view's pages and its reading position, to open the same document again exactly where the reader was. */
 export interface PagedViewSnapshot {
@@ -166,6 +166,19 @@ export class PagedView {
   private stripHeight = 0
   /** The pages drawn now, by page key: each in the row element of the row showing it. */
   private readonly mounted = new Map<string, HTMLElement>()
+  /** Per built page: the blocks it draws [from, end) and the blocks of its footnotes - pinned in the cache while it is mounted. */
+  private readonly pageBlocks = new WeakMap<HTMLElement, { from: number; end: number; notes: number[] }>()
+
+  /** The pages in view first (their blocks are pinned before any other mounted page's, up to the cache's bound). */
+  private *shownBlockRanges(): Iterable<readonly [number, number]> {
+    const inView = this.visibleEntries().map(entry => this.mounted.get(this.pageKey(entry))).filter((element): element is HTMLElement => !!element)
+    for (const element of new Set([...inView, ...this.mounted.values()])) {
+      const blocks = this.pageBlocks.get(element)
+      if (!blocks) continue
+      yield [blocks.from, blocks.end]
+      for (const block of blocks.notes) yield [block, block + 1]
+    }
+  }
   /** The row elements the host's scroller shows now, with their rows (only those: a few screens' worth). */
   private readonly attached = new Map<HTMLElement, number>()
   private isPumping = false
@@ -209,7 +222,8 @@ export class PagedView {
     style.textContent = source.stylesheet + '\n' + PAGED_FLOW_CSS + VIEW_CSS
     this.root.append(style)
     host.appendChild(this.root)
-    this.cache = new PagedBlockCache(source)
+    // the blocks of the pages on screen (and their footnotes) stay while the layout reads on through the document
+    this.cache = new PagedBlockCache(source, undefined, undefined, () => this.shownBlockRanges())
     this.decorate = options.decorate ?? (() => {})
     this.levelColumnEnds = options.levelColumnEnds ?? false
     this.measurer = new PagedMeasurer(this.root, this.decorate)
@@ -537,7 +551,7 @@ export class PagedView {
       const element = this.mounted.get(this.pageKey(entry))
       if (!element || element.classList.contains('paged-page-loading')) continue
       const next = pageIndex + 1 < run.pages.length ? run.pages.startAt(pageIndex + 1) : run.next
-      if (!next || next.offset >= LEAF_OFFSET_BASE - 1000) continue
+      if (!next || next.offset >= SPLIT_OFFSET_BASE) continue      // a start that is no text offset (a split without text, a leaf): nothing to check
       const body = element.querySelector<HTMLElement>('.paged-page-body')!
       const bodyRect = body.getBoundingClientRect()
       const block = body.querySelector<HTMLElement>(`.paged-block[data-block="${next.block}"]`)
@@ -949,18 +963,29 @@ export class PagedView {
    * (its span.bookmark marker, as every reader writes it) when the block is at hand, so a bookmark in a paragraph's later
    * part on the next page gives that page (Word's PAGEREF: the page of the bookmark); else the page where the block starts.
    */
-  private numberAtBookmark(block: number, name: string): { number: number; isExact: boolean; section: number } {
-    const html = this.cache.peek(block)?.html
-    if (!html) return this.numberAtBlock(block)
+  /** A bookmark's offset in its block's text (0 = none or at the start), parsed once per block HTML (each page build asks again). */
+  private readonly bookmarkOffsets = new Map<string, { html: string; offset: number }>()
+  private bookmarkOffset(block: number, name: string, html: string): number {
+    const key = `${block}|${name}`
+    const known = this.bookmarkOffsets.get(key)
+    if (known && known.html === html) return known.offset
     const holder = this.document.createElement('div')
     holder.innerHTML = html
     // ids are "bookmark-" + the name percent-escaped by .NET (Uri.EscapeDataString), compared decoded
     const decoded = (id: string) => { try { return decodeURIComponent(id.slice('bookmark-'.length)) } catch { return null } }
     const marker = [...holder.querySelectorAll<HTMLElement>('span.bookmark[id^="bookmark-"]')].find(span => decoded(span.id) === name)
-    if (!marker) return this.numberAtBlock(block)
     // the marker's offset: the text before it, counted as the measurer counts a page's start offset
-    const before = textNodes(holder).filter(run => run.node.compareDocumentPosition(marker) & Node.DOCUMENT_POSITION_FOLLOWING)
+    const before = marker ? textNodes(holder).filter(run => run.node.compareDocumentPosition(marker) & Node.DOCUMENT_POSITION_FOLLOWING) : []
     const offset = before.length === 0 ? 0 : before[before.length - 1]!.end
+    if (this.bookmarkOffsets.size >= 2000) this.bookmarkOffsets.clear()
+    this.bookmarkOffsets.set(key, { html, offset })
+    return offset
+  }
+
+  private numberAtBookmark(block: number, name: string): { number: number; isExact: boolean; section: number } {
+    const html = this.cache.peek(block)?.html
+    if (!html) return this.numberAtBlock(block)
+    const offset = this.bookmarkOffset(block, name, html)
     if (offset === 0) return this.numberAtBlock(block)
     this.rebuildStrip()
     const strip = this.strip
@@ -1316,6 +1341,7 @@ export class PagedView {
     place?.(element)
     const noteBlocks = [...new Set(page.notes.map(note => note.block))]
     const from = Math.max(0, first - 1)                                    // with the block before: its space after spaces the first (buildFlow previousHtml)
+    this.pageBlocks.set(element, { from, end, notes: noteBlocks })
     const ready = () => this.cache.has(from, end - from) && noteBlocks.every(block => this.cache.has(block, 1)) && (noteBlocks.length === 0 || this.layout.isSeparatorReady())
     const result = element as HTMLElement & { filled?: Promise<void> }
     if (ready()) { fill(); result.filled = Promise.resolve() }
