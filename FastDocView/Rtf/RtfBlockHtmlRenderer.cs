@@ -58,6 +58,9 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     private readonly List<int> _instructionNoteStarts = new();
     private int _nextNote;
     private List<WordDocumentNoteHtml>? _renderedNotes;
+
+    /// <summary>False: a block's notes carry their keys only (kind, number, label), not their bodies.</summary>
+    public bool RendersNoteBodies { get; set; } = true;
     private string? _indexListLabel;
     private bool _isFirstParagraph;
 
@@ -1390,6 +1393,6 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             _flow.Inline.Append(mark);
             _flow.HasInline = true;
         }
-        _renderedNotes?.Add(new WordDocumentNoteHtml(kind, number, label, body, isProvisional));
+        _renderedNotes?.Add(RendersNoteBodies ? new WordDocumentNoteHtml(kind, number, label, body, isProvisional) : new WordDocumentNoteHtml(kind, number, label, ""));
     }
 }

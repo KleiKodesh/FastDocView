@@ -1538,16 +1538,20 @@ public sealed class DocxBlockHtmlRenderer
     /// </summary>
     private static string RenderSymbol(XElement symbol)
     {
-        string? code = (string?)symbol.Attribute(W + "char");
-        if (code is not { Length: > 0 and <= 4 } || !int.TryParse(code, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int value) || value == 0) return "";
         string? font = (string?)symbol.Attribute(W + "font");
-        if (string.IsNullOrEmpty(font))
-        {
-            if (value >= 0xF000) value -= 0xF000;
-            return WordHtmlText.Encode(((char)value).ToString());
-        }
-        if (value < 0x100) value += 0xF000;
-        return "<span style=\"font-family:'" + WordHtmlText.CssFontName(font!) + "'\">" + WordHtmlText.Encode(((char)value).ToString()) + "</span>";
+        if (SymbolCharacter((string?)symbol.Attribute(W + "char"), font) is not { } character) return "";
+        if (string.IsNullOrEmpty(font)) return WordHtmlText.Encode(character.ToString());
+        return "<span style=\"font-family:'" + WordHtmlText.CssFontName(font!) + "'\">" + WordHtmlText.Encode(character.ToString()) + "</span>";
+    }
+
+    /// <summary>The character a w:sym draws (its w:char, a symbol font's private-use form with a w:font), or null: the one rule the
+    /// renderer and the search (DocxSearchTextScanner, WordXmlSearchText) read a symbol by.</summary>
+    internal static char? SymbolCharacter(string? code, string? font)
+    {
+        if (code is not { Length: > 0 and <= 4 } || !int.TryParse(code, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int value) || value == 0) return null;
+        if (string.IsNullOrEmpty(font)) { if (value >= 0xF000) value -= 0xF000; }
+        else if (value < 0x100) value += 0xF000;
+        return (char)value;
     }
 
     // ── tables ───────────────────────────────────────────────────────────────────────

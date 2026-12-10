@@ -52,6 +52,9 @@ public sealed partial class OdtBlockHtmlRenderer
     private int _nextNote;
     private int _noteBodyDepth;
     private List<WordDocumentNoteHtml>? _renderedNotes;
+
+    /// <summary>False: a block's notes carry their keys only (kind, number, label) - their bodies are not rendered.</summary>
+    public bool RendersNoteBodies { get; set; } = true;
     private bool _isInsideLink;      // HTML forbids a link inside a link: an inner one renders its text only
     private int _textBoxDepth;       // inside a text box / shape: paragraphs are block spans (no <p> inside a <p>)
     private bool _isParagraphRightToLeft;
@@ -984,6 +987,7 @@ public sealed partial class OdtBlockHtmlRenderer
         html.Append("<sup class=\"note-reference\" data-note-kind=\"").Append(kindName).Append("\" data-note-number=\"")
             .Append(number.ToString(CultureInfo.InvariantCulture)).Append("\">").Append(WordHtmlText.Encode(label)).Append("</sup>");
         if (reference is null || _renderedNotes is null) return;
+        if (!RendersNoteBodies) { _renderedNotes.Add(new WordDocumentNoteHtml(kind, number, label, "")); return; }   // the note's key only
 
         // the body, rendered on its own (draft view: notes pane), never inline
         string? savedLabel = _listLabel; int savedLevel = _listLevel; string? savedPrevious = _previousStyleKey;

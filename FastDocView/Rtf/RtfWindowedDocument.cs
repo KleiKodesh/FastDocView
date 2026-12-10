@@ -11,7 +11,7 @@ namespace FastDocView.Rtf;
 /// <see cref="OnDemandFirstBlockCount"/> blocks; <see cref="ScanAhead"/> parses on (the same one pass, paused between calls),
 /// windows read the known blocks from the partial index, and the finished index is saved when the pass ends.
 /// </summary>
-public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentNoteTextScan, IWordDocumentFollowsIndexPass, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator
+public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentNoteTextScan, IWordDocumentFollowsIndexPass, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator
 {
     public const int OnDemandFirstBlockCount = RtfRandomAccessIndexBuilder.DirectionSampleBlocks;   // the direction is known by then
 
@@ -69,7 +69,7 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         _isIndexStale = false;
         _refreshedAtTicks = System.Diagnostics.Stopwatch.GetTimestamp();
         _indexField = index;
-        _tableField = new RtfCompactBlockTable(index, _file) { FieldContext = _fieldContextField, NoteTextSink = _noteTextSink, PassValues = _passValues };
+        _tableField = new RtfCompactBlockTable(index, _file) { FieldContext = _fieldContextField, NoteTextSink = _noteTextSink };
         _lookupTable = null;
         _sections = null;
         _noteReferences = null;
@@ -263,61 +263,47 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         lock (_readLock)
         {
             long wantedEnd = fromBlock + (long)Math.Max(1, maxBlocksToScan);
-            // the pass is paused right where this batch starts: the batch's text comes from the pass itself (one parse for the
-            // index and the text - IndexWithText), no span rescan, no partial index re-made. The pass stays context-free (the index
-            // must not depend on who opened the file): each block that holds a field is read again alone with the field context.
-            // While IndexWithText reads (_passValues), blocks the pass read before it was followed (the open's first window, or a
-            // short text the open read whole) are read alone from the pass's own values - only their bytes
-            if (_builder is { IsEveryBlockKnown: false } following
-                && (following.KnownBlockCount == fromBlock || _passValues is not null && fromBlock < following.KnownBlockCount)
-                || _builder is null && _passValues is { } done && fromBlock < done.KnownBlockCount)
+            // While IndexWithText reads (_passValues): the batch's text comes from the pass itself (one parse for the index and the
+            // text), no partial index re-made. The pass's index tracker stays context-free (the index never depends on who opened the
+            // file); its search text reads fields through a second tracker with the field context (SearchFieldContext), as a span
+            // search does. Blocks the pass read before it was followed (the open's first window) are read from the table first.
+            if (_passValues is not null && _builder is { IsEveryBlockKnown: false } following && fromBlock <= following.KnownBlockCount)
             {
                 if (_releasableFile is not null && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
                 try
                 {
-                    RtfRandomAccessIndexBuilder pass = _builder ?? _passValues!;
                     var hits = new List<int>();
                     var counts = new List<int>();
                     var provisional = new SortedSet<int>();
-                    int known = pass.KnownBlockCount, end = (int)Math.Min(known, wantedEnd);
-                    for (int block = fromBlock; block < end; block++)
-                        using (WordDocumentRereads.Reread()) ReadBlockFromPass(pass, block, matcher, hits, counts, provisional, readsNotes: true);
-                    int reached = Math.Max(end, fromBlock);
-                    if (_builder is { } building && known < wantedEnd && !building.IsEveryBlockKnown)
+                    int known = following.KnownBlockCount;
+                    if (fromBlock < known)
+                    {
+                        // read before the pass was followed: from the table (a known re-read of the open's first window)
+                        int end = (int)Math.Min(known, wantedEnd);
+                        CoverKnownBlocks(end);
+                        var first = new RtfSpanSearch(matcher) { FieldContext = _fieldContext };
+                        _fieldContext.CurrentBlock = fromBlock;
+                        _fieldContext.UsedIncompleteIndex = false;
+                        using (WordDocumentRereads.Reread()) _table.Search(fromBlock, end, first);
+                        hits.AddRange(first.Hits);
+                        counts.AddRange(first.Counts);
+                        provisional.UnionWith(first.Provisional);
+                    }
+                    int reached = Math.Max(fromBlock, (int)Math.Min(known, wantedEnd));
+                    if (known < wantedEnd && !following.IsEveryBlockKnown)
                     {
                         var followed = new RtfSpanSearch(matcher) { FieldContext = _fieldContext };
                         _fieldContext.CurrentBlock = known;
                         _fieldContext.UsedIncompleteIndex = false;
-                        building.FieldBlocks.Clear();
-                        building.SearchAhead(followed, (int)Math.Min(int.MaxValue, wantedEnd));
-                        reached = building.KnownBlockCount;
-                        // the blocks that hold a field: read again alone, with the field context, from the pass's own values (only their bytes)
-                        foreach (int block in building.FieldBlocks)
-                        {
-                            if (block < known || block >= reached) continue;
-                            int at = followed.Hits.IndexOf(block);
-                            if (at >= 0) { followed.Hits.RemoveAt(at); followed.Counts.RemoveAt(at); }
-                            followed.Provisional.Remove(block);
-                            var blockHits = new List<int>();
-                            var blockCounts = new List<int>();
-                            using (WordDocumentRereads.Reread()) ReadBlockFromPass(building, block, matcher, blockHits, blockCounts, followed.Provisional, readsNotes: false);
-                            if (blockHits.Count == 1)
-                            {
-                                int place = followed.Hits.BinarySearch(block);
-                                followed.Hits.Insert(~place, block);
-                                followed.Counts.Insert(~place, blockCounts[0]);
-                            }
-                            BlocksReadAgainForFields++;
-                        }
-                        building.FieldBlocks.Clear();
+                        following.SearchAhead(followed, (int)Math.Min(int.MaxValue, wantedEnd));
+                        reached = following.KnownBlockCount;
                         hits.AddRange(followed.Hits);
                         counts.AddRange(followed.Counts);
                         provisional.UnionWith(followed.Provisional);
                     }
-                    if (_builder is { IsEveryBlockKnown: true }) CompleteIndexLocked();
-                    else if (_builder is not null) _isIndexStale = true;
-                    int total = _builder?.KnownBlockCount ?? _index.BlockCount;
-                    return WordDocumentSearchBatch.Finish(hits, counts, reached, isIndexComplete: _builder is null, total, provisional);
+                    if (following.IsEveryBlockKnown) CompleteIndexLocked();
+                    else _isIndexStale = true;
+                    return WordDocumentSearchBatch.Finish(hits, counts, reached, isIndexComplete: _builder is null, _builder?.KnownBlockCount ?? _index.BlockCount, provisional);
                 }
                 finally { _releasableFile?.Release(); }
             }
@@ -452,33 +438,18 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
     bool IWordDocumentNoteTextScan.NotesReadByIndexPass => true;     // notes are inline: the block reads read them first
 
     /// <summary>Harness counters: follow batches read again because they met a field; notes read from their rendered form.</summary>
-    internal static int BlocksReadAgainForFields, NotesReadRendered;
-    private RtfSearchTextSink? _fieldBlockSink;
+    internal static int NotesReadRendered;
 
-    /// <summary>One block read alone from the pass's values with the field context (only its bytes): its search text into
-    /// <paramref name="matcher"/>, and - <paramref name="readsNotes"/> - its notes as text to the capture, by their place in the block.</summary>
-    private void ReadBlockFromPass(RtfRandomAccessIndexBuilder pass, int block, WordDocumentSearchMatcher matcher, List<int> hits, List<int> counts,
-                                   SortedSet<int> provisional, bool readsNotes)
+    /// <summary><see cref="WordWindowedDocumentHostExtensions.RenderBlocks(IWordWindowedDocument, int, int, bool)"/> without the note
+    /// bodies: each block's notes carry their keys (kind, number, label) and an empty body - nothing of a note is rendered.</summary>
+    IReadOnlyList<WordDocumentBlockHtml> IWordDocumentRendersNoteKeys.RenderBlocksWithNoteKeys(int firstBlockIndex, int count)
     {
-        _fieldBlockSink ??= new RtfSearchTextSink(_index.Tables, _fieldContext);
-        bool isUnsure = false;
-        _fieldBlockSink.NoteText = readsNotes && _noteTextSink is { } sink
-            ? new RtfNoteText(read =>
-            {
-                if (read.Note < 0) { isUnsure = true; return; }
-                if (read.TouchesField) isUnsure = true;
-                sink(block, read.Note, read, !isUnsure);
-            }) { FieldContext = _fieldContext }
-            : null;
-        (long start, long end, byte[] snapshot, string fieldState) = pass.BlockValues(block);
-        _fieldContext.CurrentBlock = block;
-        _fieldContext.UsedIncompleteIndex = false;
-        matcher.Reset();
-        try { _fieldBlockSink.Feed(_file, snapshot, fieldState, start, end, matcher); }
-        finally { _fieldBlockSink.NoteText = null; }
-        if (_fieldContext.UsedIncompleteIndex) provisional.Add(block);
-        if (matcher.Count > 0) { hits.Add(block); counts.Add(matcher.Count); }
-        matcher.Reset();
+        lock (_readLock)
+        {
+            _renderer.RendersNoteBodies = false;
+            try { return RenderBlocks(firstBlockIndex, count); }
+            finally { _renderer.RendersNoteBodies = true; }
+        }
     }
 
     private RtfRandomAccessIndexBuilder? _passValues;       // the index pass of this open, kept while IndexWithText reads
@@ -494,8 +465,8 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             lock (_readLock)
             {
                 _passValues = value ? _builder ?? _completedPass : null;
+                if (_builder is { } building) building.SearchFieldContext = value ? _fieldContext : null;
                 if (!value) _completedPass = null;
-                _tableField.PassValues = _passValues;
                 _lookupTable = null;
             }
         }
@@ -516,7 +487,7 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
     /// The block table field lookups read (REF, STYLEREF, NOTEREF, list numbers): its own span cache, whose rescans compute
     /// no fields - a lookup runs while the document's own table is mid-rescan, and must not re-enter that rescan.
     /// </summary>
-    private RtfCompactBlockTable LookupTable => _lookupTable ??= new RtfCompactBlockTable(_index, _file) { PassValues = _passValues };
+    private RtfCompactBlockTable LookupTable => _lookupTable ??= new RtfCompactBlockTable(_index, _file);
     private RtfCompactBlockTable? _lookupTable;
 
     private static string PlainHtmlText(string html) => System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(html, "<[^>]+>", ""));
@@ -531,7 +502,7 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         {
             if (properties is not null) return properties;
             long position = _file.Position;
-            try { return properties = new RtfFieldProperties(_file); }
+            try { using (WordDocumentRereads.Structure()) return properties = new RtfFieldProperties(_file); }     // the info group: structure, not text
             finally { _file.Position = position; }
         }
         long? size = null;

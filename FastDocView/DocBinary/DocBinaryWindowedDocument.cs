@@ -8,7 +8,7 @@ namespace FastDocView.DocBinary;
 /// small files and saved as a sidecar for big ones (policy). Everything else — PAPX, CHPX, styles,
 /// fonts, note bodies — is looked up on demand. <see cref="OpenFromStream"/> is the host-agnostic (WASM) entry.
 /// </summary>
-public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentNoteTextScan, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithNoteNumbering, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator
+public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentNoteTextScan, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithNoteNumbering, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator
 {
     private readonly CompoundFileReader? _compoundFile;       // null for a Word 1.x / 2.0 file (no compound file)
     private readonly Stream? _word2File;
@@ -766,9 +766,9 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
                 throw new WordDocumentSourceChangedException(FilePath);
             try
             {
-                // the index was built by this open and is complete: these blocks are read again - a known re-read (IndexWithText counts it)
-                using WordDocumentRereads.Scope reread = _isBuiltThisOpen && _builder is null ? WordDocumentRereads.Reread()
-                                                       : !_isBuiltThisOpen ? WordDocumentRereads.Pass() : default;     // a kept index: the one read
+                // what this batch reads: the index pass's chunks count as the pass (its own scope, nested: taken out of this one); any
+                // other read of text this open's pass read is a re-read (the open's first window, a complete index) - a kept index's: the one read
+                using WordDocumentRereads.Scope reread = _isBuiltThisOpen ? WordDocumentRereads.Reread() : WordDocumentRereads.Pass();
                 DocBinarySearchCursor? cursor = null;
                 int wantedEnd = (int)Math.Min(int.MaxValue, (long)fromBlock + Math.Max(1, maxBlocksToScan));
                 // while the index is building, a batch that starts where the scan is reads the text and the block boundaries
@@ -923,6 +923,21 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         return notes;
     }
 
+
+    /// <summary><see cref="WordWindowedDocumentHostExtensions.RenderBlocks(IWordWindowedDocument, int, int, bool)"/> without the note
+    /// bodies: each block's notes carry their keys (kind, number, label) and an empty body - nothing of a note is rendered.</summary>
+    IReadOnlyList<WordDocumentBlockHtml> IWordDocumentRendersNoteKeys.RenderBlocksWithNoteKeys(int firstBlockIndex, int count)
+    {
+        lock (_readLock)
+        {
+            _rendersNoteBodies = false;
+            try { return RenderBlocks(firstBlockIndex, count); }
+            finally { _rendersNoteBodies = true; }
+        }
+    }
+
+    private bool _rendersNoteBodies = true;
+
     /// <summary>
     /// One note as the notes pane shows it; provisional (<see cref="WordDocumentNoteHtml.IsProvisional"/>) when its own fields
     /// read the partial index - that flag merged back into the block's.
@@ -930,6 +945,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
     private WordDocumentNoteHtml RenderNote(DocBinaryNoteReferences.NoteReference reference)
     {
         string label = _notes.Label(reference);
+        if (!_rendersNoteBodies) return new WordDocumentNoteHtml(reference.Kind, reference.Number, label, "");
         Fields.WordFieldContext? context = _renderer.FieldContext;
         bool outer = context?.UsedIncompleteIndex == true;
         if (context is not null) context.UsedIncompleteIndex = false;

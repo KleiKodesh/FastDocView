@@ -43,6 +43,23 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     // fields open at each block start and the SEQ / AUTONUM / LISTNUM counters there (RtfFieldTracker), interned: the
     // renderer and the search restore them, so a field running across blocks and a result-less counted field read right
     private RtfFieldTracker _fields = new(null, counts: true);
+
+    /// <summary>
+    /// The main pass's search text reads fields with this context (a second tracker beside the index's context-free one): the
+    /// index never depends on who opened the file, while the text a reader following the pass gets is what a span search with the
+    /// field context reads. Null: the search reads the index's tracker.
+    /// </summary>
+    public Fields.WordFieldContext? SearchFieldContext
+    {
+        set
+        {
+            if (value is null) { _searchFields = null; return; }
+            _searchFields = new RtfFieldTracker(value, counts: true);
+            _searchFields.Restore(_fields.Serialize());
+        }
+    }
+    private RtfFieldTracker? _searchFields;
+    private RtfFieldTracker SearchFields => _searchFields ?? _fields;
     private readonly List<int> _fieldStateIds = new();
     private readonly List<string> _fieldStates = new() { "" };
     private readonly Dictionary<string, int> _fieldStateIdByText = new() { [""] = 0 };
@@ -319,8 +336,6 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     /// <summary>The block (this parse's index) a note of this parse is in.</summary>
     public int NoteBlockOf(int noteIndex) => _notes[noteIndex].BlockIndex;
 
-    /// <summary>A block of this parse: its byte range, group-state snapshot and the fields open at its start (a field block read again alone).</summary>
-    public (long start, long end, byte[] snapshot, string fieldState) BlockValues(int index) => (_starts[index], _ends[index], SnapshotOf(index), FieldStateOf(index));
 
     /// <summary>The block (this parse's index) being read.</summary>
     public int CurrentBlockIndex => _starts.Count;
@@ -620,7 +635,8 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
             _storyEnds[_storyEnds.Count - 1] = Math.Max(_storyStarts[_storyStarts.Count - 1], _parser.Position - 1);   // up to its closing brace
             _pendingStoryDepth = -1;
         }
-        if (!_fields.IsIdle) _fields.GroupClosed(depth, (output, _) => SearchOutput(output));
+        if (_searchFields is { IsIdle: false } searchFields) searchFields.GroupClosed(depth, (output, _) => SearchOutput(output));
+        if (!_fields.IsIdle) _fields.GroupClosed(depth, (output, _) => { if (_searchFields is null) SearchOutput(output); });
         if (depth == 0 && _hasStart && !_hasContent) TakeStart();          // header tables and other root-level groups before the text
     }
 
@@ -628,21 +644,21 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     public override void FieldStart(int depth)
     {
         _fields.Start(depth);
-        FieldStarts++;
-        if (_search is not null && (FieldBlocks.Count == 0 || FieldBlocks[FieldBlocks.Count - 1] != _starts.Count)) FieldBlocks.Add(_starts.Count);   // while a reader follows the pass
+        _searchFields?.Start(depth);
         if (_parser.IsInFootnote) _noteText?.FieldStarted();
     }
 
-    /// <summary>The blocks (this parse's index) in which a field started, in order - a reader following the pass clears it per batch.</summary>
-    public List<int> FieldBlocks { get; } = new();
 
-    /// <summary>Fields this parse has met (a reader following the pass tells whether a batch held any).</summary>
-    public long FieldStarts { get; private set; }
-    public override void FieldModifier(RtfWord word) { if (word == RtfWord.FieldLock) _fields.Lock(); else _fields.Private(); }
-    public override void FormField(Fields.WordFormFieldState state) => _fields.Form(state);
+    public override void FieldModifier(RtfWord word)
+    {
+        if (word == RtfWord.FieldLock) { _fields.Lock(); _searchFields?.Lock(); }
+        else { _fields.Private(); _searchFields?.Private(); }
+    }
+    public override void FormField(Fields.WordFormFieldState state) { _fields.Form(state); _searchFields?.Form(state); }
     public override void FieldInstruction(string instruction)
     {
         _fields.Instruction(instruction);
+        _searchFields?.Instruction(instruction);
         // XE / TA entries for a result-less INDEX / TOA (the full pass only; a field in another field's code is part of that code)
         // the code may come in pieces around a nested field: the entry is the field's whole code so far, replaced as it grows
         if (_isSpanScan || _fields.Depth != 1 || _fields.Innermost is not { } field) return;
@@ -665,7 +681,11 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         while (end < trimmed.Length && char.IsLetter(trimmed[end])) end++;
         return trimmed.Substring(0, end).ToUpperInvariant();
     }
-    public override void FieldResultStart() => SearchOutput(_fields.ResultStart(out _));
+    public override void FieldResultStart()
+    {
+        Fields.WordFieldOutput output = _fields.ResultStart(out _);
+        SearchOutput(_searchFields is { } searchFields ? searchFields.ResultStart(out _) : output);
+    }
 
     private void SearchOutput(Fields.WordFieldOutput output)
     {
@@ -678,7 +698,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     {
         if (IsSearching || _noteText is not null)
         {
-            bool shows = _parser.IsNoteInFieldInstruction || _fields.IsIdle || _fields.Shows(text);
+            bool shows = _parser.IsNoteInFieldInstruction || SearchFields.IsIdle || SearchFields.Shows(text);
             if (shows && IsSearching) _search!.Text(text, _parser);
             if (shows) _noteText?.Text(text, _parser);
             if (!IndexWantsText) { TextLength(_parser.TextByteCount, state); return; }   // what the index pass saw
@@ -713,7 +733,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
 
     public override void Equation(byte[] group, in RtfGroupState state)
     {
-        if (!_parser.IsInListText && (_parser.IsNoteInFieldInstruction || _fields.IsIdle || _fields.ResultShowsHere))   // the search sink's rules (RtfSpanSearch.Text drops note text when notes are not searched)
+        if (!_parser.IsInListText && (_parser.IsNoteInFieldInstruction || SearchFields.IsIdle || SearchFields.ResultShowsHere))   // the search sink's rules (RtfSpanSearch.Text drops note text when notes are not searched)
         {
             if (RtfOfficeMath.ToOmml(group, state.CodePage, _ => null) is { } equation)
             {
@@ -730,7 +750,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
 
     public override void Object(byte[] group, in RtfGroupState state)
     {
-        if (!_parser.IsInListText && (_parser.IsNoteInFieldInstruction || _fields.IsIdle || _fields.ResultShowsHere) && RtfObjectChart.Read(group) is { } found)
+        if (!_parser.IsInListText && (_parser.IsNoteInFieldInstruction || SearchFields.IsIdle || SearchFields.ResultShowsHere) && RtfObjectChart.Read(group) is { } found)
             foreach (string text in found.Chart.Texts())
             {
                 if (IsSearching) { _search!.Separator(); _search.Text(text.AsSpan(), _parser); _search.Separator(); }
@@ -1045,14 +1065,14 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
 
     public override void FootnoteStart()
     {
-        if (IsSearching && !_parser.IsNoteInFieldInstruction && !_fields.IsInReplacedResult) _search!.Separator();   // a note in a field code draws no mark (as RtfSearchTextSink)
+        if (IsSearching && !_parser.IsNoteInFieldInstruction && !SearchFields.IsInReplacedResult) _search!.Separator();   // a note in a field code draws no mark (as RtfSearchTextSink)
         _noteText?.Begin(isInField: !_fields.IsIdle || _parser.IsNoteInFieldInstruction);
         _hasContent = true;
     }
 
     public override void FootnoteEnd(bool isEndnote)
     {
-        if (IsSearching && !_parser.IsNoteInFieldInstruction && !_fields.IsInReplacedResult) _search!.Separator();
+        if (IsSearching && !_parser.IsNoteInFieldInstruction && !SearchFields.IsInReplacedResult) _search!.Separator();
         if (!_parser.IsNoteInFieldInstruction && _fields.IsInReplacedResult) { _hasAutoMark = false; _noteText?.Drop(); return; }   // gone with the replaced result
         WordDocumentNoteKind kind = isEndnote ? WordDocumentNoteKind.Endnote : WordDocumentNoteKind.Footnote;
         int number = 0;

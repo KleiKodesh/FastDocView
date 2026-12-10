@@ -115,7 +115,7 @@ internal sealed class DocxIncrementalIndexBuilder : IDocxBlockTable
     {
         if (CompletedIndex is not null) return CompletedIndex;
         while (!_isBodyScanned) AdvanceBodyOneChunk();
-        _recentBody = new WordIndexByteRing(1, 1);       // the body is read: its held bytes go before the notes parts are scanned
+        (_held, _heldLength, _holdFrom) = ([], 0, -1);   // the body is read: its held bytes go before the notes parts are scanned
         DocxNotesPartIndex? footnotesPart = _footnotes?.Complete();
         DocxNotesPartIndex? endnotesPart = _endnotes?.Complete();
         _progress?.Report(new WordDocumentIndexProgress(_totalBytes, _totalBytes, _scanner.BlockStartOffsets.Count));
@@ -137,7 +137,7 @@ internal sealed class DocxIncrementalIndexBuilder : IDocxBlockTable
             return;
         }
         _scanner.Feed(_bodyCursor.Chunk, read);
-        _recentBody.Retain(_bodyCursor.BytesInflated - read, _bodyCursor.Chunk, 0, read);
+        Hold(_bodyCursor.BytesInflated - read, _bodyCursor.Chunk, read);
         long done = _bodyCursor.BytesInflated + (_footnotes?.BytesInflated ?? 0) + (_endnotes?.BytesInflated ?? 0);
         _progress?.Report(new WordDocumentIndexProgress(done, _totalBytes, _scanner.BlockStartOffsets.Count));
     }
@@ -206,10 +206,10 @@ internal sealed class DocxIncrementalIndexBuilder : IDocxBlockTable
     public byte[] ReadBlockBytes(Stream view, int firstBlockIndex, int lastBlockIndex)
     {
         long start = BlockStartOffset(firstBlockIndex), end = BlockEndOffset(lastBlockIndex);
-        if (_recentBody.Contains(start) && end <= _recentBody.End)
+        if (start >= _heldStart && end <= _heldStart + _heldLength)
         {
             var bytes = new byte[end - start];
-            _recentBody.CopyFrom(start, bytes, 0, bytes.Length);
+            Buffer.BlockCopy(_held, (int)(start - _heldStart), bytes, 0, bytes.Length);
             return bytes;
         }
         Interlocked.Increment(ref _processHeldMisses);
@@ -222,8 +222,42 @@ internal sealed class DocxIncrementalIndexBuilder : IDocxBlockTable
     /// for IndexWithText (WordDocumentIndexing's one read).</summary>
     public static long ProcessHeldMisses => Interlocked.Read(ref _processHeldMisses);
 
-    /// <summary>The body bytes the scan inflated last (bounded: grows to 1 MB - a batch of 250 blocks and the 256 KB chunk past it -, then drops the oldest), for <see cref="ReadBlockBytes"/>.</summary>
-    private WordIndexByteRing _recentBody = new(256 << 10, 1 << 20);
+    // The body bytes the scan inflated last, for ReadBlockBytes: from HoldFrom on while a search batch reads behind the scan (its
+    // blocks, however big), else the last 1 MB (the first windows of a viewer).
+    private byte[] _held = new byte[256 << 10];
+    private long _heldStart, _holdFrom = -1;
+    private int _heldLength;
+    private const int RecentBytes = 1 << 20;
+
+    /// <summary>A reader is about to read the blocks from <paramref name="offset"/> on (-1: none): the scan keeps every byte from there
+    /// until it says otherwise, so a batch of big blocks is read from memory too.</summary>
+    public void HoldFrom(long offset)
+    {
+        _holdFrom = offset;
+        DropHeldBefore(offset >= 0 ? offset : _heldStart + _heldLength - RecentBytes);
+    }
+
+    /// <summary>Where the scan has inflated to (a reader's batch that starts at a block not known yet starts at or past it).</summary>
+    public long ScannedBytes => _bodyCursor.BytesInflated;
+
+    private void Hold(long offset, byte[] chunk, int count)
+    {
+        if (_heldLength == 0 || _heldStart + _heldLength != offset) { _heldStart = offset; _heldLength = 0; }
+        if (_heldLength + count > _held.Length) Array.Resize(ref _held, Math.Max(_heldLength + count, _held.Length * 2));
+        Buffer.BlockCopy(chunk, 0, _held, _heldLength, count);
+        _heldLength += count;
+        DropHeldBefore(_holdFrom >= 0 ? _holdFrom : _heldStart + _heldLength - RecentBytes);
+    }
+
+    private void DropHeldBefore(long offset)
+    {
+        int drop = (int)Math.Min(_heldLength, Math.Max(0, offset - _heldStart));
+        if (drop == 0) return;
+        Buffer.BlockCopy(_held, drop, _held, 0, _heldLength - drop);
+        _heldLength -= drop;
+        _heldStart += drop;
+        if (_holdFrom < 0 && _held.Length > 2 * RecentBytes && _heldLength <= RecentBytes) Array.Resize(ref _held, RecentBytes);   // a big batch's buffer goes back
+    }
 
     private static int LowerBound(List<DocxNoteReference> references, int blockIndex)
     {

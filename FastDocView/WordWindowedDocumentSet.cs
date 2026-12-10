@@ -181,13 +181,29 @@ public static class WordWindowedDocumentHostExtensions
     /// against Word, and theming is a display concern applied once, here.
     /// </summary>
     public static IReadOnlyList<WordDocumentBlockHtml> RenderBlocksForDisplay(this IWordWindowedDocument document, int firstBlockIndex, int count)
+        => RenderBlocksForDisplay(document, firstBlockIndex, count, withNoteBodies: true);
+
+    /// <summary><see cref="RenderBlocksForDisplay(IWordWindowedDocument, int, int)"/>; with <paramref name="withNoteBodies"/> false each
+    /// block's notes are keys only (kind, number, label, empty body: <see cref="RenderBlocks(IWordWindowedDocument, int, int, bool)"/>) -
+    /// for a host whose notes pane reads the bodies through <see cref="RenderNotesForDisplay"/>.</summary>
+    public static IReadOnlyList<WordDocumentBlockHtml> RenderBlocksForDisplay(this IWordWindowedDocument document, int firstBlockIndex, int count, bool withNoteBodies)
     {
-        IReadOnlyList<WordDocumentBlockHtml> blocks = document.RenderBlocks(firstBlockIndex, count);
+        IReadOnlyList<WordDocumentBlockHtml> blocks = document.RenderBlocks(firstBlockIndex, count, withNoteBodies);
         var result = new List<WordDocumentBlockHtml>(blocks.Count);
         foreach (WordDocumentBlockHtml block in blocks)
             result.Add(block with { Html = global::FastDocView.Html.WordHtmlColor.ThemeAwareMarkup(block.Html), Notes = NotesForDisplay(block.Notes) });
         return result;
     }
+
+    /// <summary>
+    /// Blocks [first, first + count) with their notes as keys only when <paramref name="withNoteBodies"/> is false: each block's
+    /// <see cref="WordDocumentBlockHtml.Notes"/> keeps every note's kind, number and label, with an empty body - for a host that
+    /// shows note bodies elsewhere (a notes pane reading <see cref="IWordWindowedDocument.RenderNotes"/>) and would throw the bodies
+    /// away. A format without notes, or another implementation, renders as <see cref="IWordWindowedDocument.RenderBlocks"/>.
+    /// </summary>
+    public static IReadOnlyList<WordDocumentBlockHtml> RenderBlocks(this IWordWindowedDocument document, int firstBlockIndex, int count, bool withNoteBodies)
+        => !withNoteBodies && document is IWordDocumentRendersNoteKeys keys ? keys.RenderBlocksWithNoteKeys(firstBlockIndex, count)
+                                                                             : document.RenderBlocks(firstBlockIndex, count);
 
     /// <summary>The notes as a viewer shows them; see <see cref="RenderBlocksForDisplay"/>.</summary>
     public static IReadOnlyList<WordDocumentNoteHtml> RenderNotesForDisplay(this IWordWindowedDocument document, int firstNoteIndex, int count)
@@ -208,4 +224,10 @@ public static class WordWindowedDocumentHostExtensions
         for (int index = 0; index < lengths.Length; index++) lengths[index] = document.EstimatedTextLength(index);
         return lengths;
     }
+}
+
+/// <summary>A format that can render blocks with their notes as keys only (<see cref="WordWindowedDocumentHostExtensions.RenderBlocks(IWordWindowedDocument, int, int, bool)"/>).</summary>
+internal interface IWordDocumentRendersNoteKeys
+{
+    IReadOnlyList<WordDocumentBlockHtml> RenderBlocksWithNoteKeys(int firstBlockIndex, int count);
 }

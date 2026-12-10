@@ -13,7 +13,7 @@ namespace FastDocView.Odt;
 /// <see cref="OnDemandFirstBlockCount"/> blocks and extends the index as blocks are asked for
 /// (<see cref="OdtIncrementalIndexBuilder"/>); the finished index is saved when the scan completes.
 /// </summary>
-public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentNoteTextScan, IOdtFieldLookups, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing
+public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentNoteTextScan, IOdtFieldLookups, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing
 {
     public const int OnDemandFirstBlockCount = 100;
 
@@ -874,6 +874,18 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         }
     }
     private OdtSearchTextScanner? _searchText;
+
+    /// <summary><see cref="WordWindowedDocumentHostExtensions.RenderBlocks(IWordWindowedDocument, int, int, bool)"/> without the note
+    /// bodies: each block's notes carry their keys (kind, number, label) and an empty body - nothing of a note is rendered.</summary>
+    IReadOnlyList<WordDocumentBlockHtml> IWordDocumentRendersNoteKeys.RenderBlocksWithNoteKeys(int firstBlockIndex, int count)
+    {
+        lock (_readLock)
+        {
+            _renderer.RendersNoteBodies = false;
+            try { return RenderBlocks(firstBlockIndex, count); }
+            finally { _renderer.RendersNoteBodies = true; }
+        }
+    }
     private bool _isBuiltThisOpen;     // the index was built by this open (not loaded from a sidecar)
 
     bool IWordDocumentNoteTextScan.NotesReadByIndexPass => true;     // notes are inline: the block reads read them first

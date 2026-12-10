@@ -368,6 +368,15 @@ internal sealed class DocxSearchTextScanner
                             && int.TryParse(symbolCode, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out int symbol))
                             matcher.Feed(Html.WordOfficeMathHtml.SymbolCharacter(symbol).AsSpan());
                         break;
+                    case 3 when Is(local, "sym") && Resolve(elementPrefix) == NamespaceKind.Wordprocessing && hasAttributes:
+                        {
+                            // a symbol in a run is drawn (DocxBlockHtmlRenderer.RenderSymbol), so searched - as a character where it shows
+                            ReadOnlySpan<byte> symbolAttributes = xml.Slice(elementNameEnd, cursor - elementNameEnd);
+                            if (DocxHtml.DocxBlockHtmlRenderer.SymbolCharacter(AttributeValue(symbolAttributes, "char"u8), AttributeValue(symbolAttributes, "font"u8)) is { } character
+                                && (fields is null || fields.IsIdle || fields.Shows(character.ToString())))
+                                matcher.Feed(character);
+                        }
+                        break;
                     case 1 when local[0] == (byte)'p':
                         if (isEmpty && Resolve(elementPrefix) == NamespaceKind.Wordprocessing) matcher.Separator();
                         break;

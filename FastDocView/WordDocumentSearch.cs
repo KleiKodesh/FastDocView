@@ -51,7 +51,9 @@ public sealed record WordDocumentSearchBatch(int[] HitBlocks, int[] HitCounts, i
         bool reachedEnd = isIndexComplete && scannedEnd >= blockCount;
         return new WordDocumentSearchBatch(hits.ToArray(), counts.ToArray(), reachedEnd ? -1 : scannedEnd, reachedEnd)
         {
-            ProvisionalBlocks = isIndexComplete || provisional is null || provisional.Count == 0 ? [] : provisional.ToArray(),
+            // kept even when this batch completed the index: its blocks were read while it was still building (the batch that ends
+            // the pass) - a block read over the complete index reads no partial data, so it is never listed
+            ProvisionalBlocks = provisional is null || provisional.Count == 0 ? [] : provisional.ToArray(),
         };
     }
 
@@ -632,6 +634,13 @@ internal sealed class WordXmlSearchText
                         }
                         if (reader.LocalName == "t" && !reader.IsEmptyElement) textDepth = reader.Depth;
                         else if (reader.LocalName == "tab") { if (fields is null || fields.Shows("\t")) matcher.Feed(' '); }
+                        else if (reader.LocalName == "sym" && IsWordprocessing(reader.NamespaceURI))
+                        {
+                            // a symbol in a run is drawn (DocxBlockHtmlRenderer.RenderSymbol), so searched
+                            if (DocxHtml.DocxBlockHtmlRenderer.SymbolCharacter(reader.GetAttribute("char", reader.NamespaceURI), reader.GetAttribute("font", reader.NamespaceURI)) is { } character
+                                && (fields is null || fields.IsIdle || fields.Shows(character.ToString())))
+                                matcher.Feed(character);
+                        }
                         else if (reader.LocalName is "br" or "cr") { if (fields is null || fields.Shows("")) matcher.Separator(); }
                         else if (reader.LocalName is "footnoteReference" or "endnoteReference" && IsWordprocessing(reader.NamespaceURI))
                         {

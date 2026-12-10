@@ -77,6 +77,9 @@ public static class IndexWithTextTest
             TestReport.Check(File.Exists(policy.IndexPathFor(path)), $"{name}: the sidecar is kept");
             EntryDigest reused = Measure($"{name}: IndexWithText, sidecar reused", () => Digest(sink => OnePass(path, policy, sink)));
             CheckOneRead(name, path, built, builtRun, _last, WordDocumentIndexing.LastRun);
+            CheckNoteKeys(name, path, policy);
+            (int differing, int notes, string firstNote) = NoteParity(path, policy);
+            if (differing > 0) Console.WriteLine($"   note parity: {differing} of {notes} notes read directly differ from the rendered notes (first: {firstNote})");
             Compare(name, path, policy, "new sidecar", before, after, deleteSidecarFirst: true);
             Compare(name, path, policy, "sidecar reused", before, reused, deleteSidecarFirst: false);
         }
@@ -131,6 +134,21 @@ public static class IndexWithTextTest
 
     private static string Describe((EntryDigest? digest, Exception? error) run)
         => run.error is { } error ? error.GetType().Name : $"{run.digest!.Value.Blocks} blocks, {run.digest.Value.Notes} notes";
+
+    /// <summary>RenderBlocksForDisplay(..., withNoteBodies: false): the same blocks and note keys (kind, number, label) as with bodies, every body empty.</summary>
+    private static void CheckNoteKeys(string name, string path, WordIndexPolicy policy)
+    {
+        using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, policy);
+        while (!document.IsIndexComplete) document.ScanAhead(1000);
+        int count = Math.Min(document.BlockCount, 2000);
+        IReadOnlyList<WordDocumentBlockHtml> full = document.RenderBlocksForDisplay(0, count);
+        IReadOnlyList<WordDocumentBlockHtml> keys = document.RenderBlocksForDisplay(0, count, withNoteBodies: false);
+        bool same = full.Count == keys.Count && full.Zip(keys).All(pair => pair.First.Html == pair.Second.Html
+            && pair.First.Notes.Select(note => (note.Kind, note.Number, note.Label)).SequenceEqual(pair.Second.Notes.Select(note => (note.Kind, note.Number, note.Label)))
+            && pair.Second.Notes.All(note => note.Html.Length == 0));
+        int notes = keys.Sum(block => block.Notes.Count);
+        TestReport.Check(same, $"{name}: blocks with note keys only = the full render's blocks and note keys ({notes} notes in the first {count} blocks, bodies empty)");
+    }
 
     /// <summary>Count + order-free hash of entries (FNV-1a per entry, summed); a note's tab counts as a space (see <see cref="IsTabAsSpace"/>).</summary>
     private readonly record struct EntryDigest(long Blocks, long Notes, ulong Hash);
@@ -264,8 +282,12 @@ public static class IndexWithTextTest
         if (!quiet) Console.WriteLine($"   after the pass: {provisionalBlocks} provisional blocks re-read; notes {capturedNotes} captured in the pass, {notesReadAfter} read after it; pass read {passFile:N0} B; counted re-reads: file {rereadFile:N0} B, inflated {rereadInflated:N0} B; structure read {structureFile:N0} B");
     }
 
-    /// <summary>The host's path before IndexWithText (UserSpaceFolderIndexFastDocViewText: OpenWithKeptIndex + ReadAllLines).</summary>
-    private static void TwoPasses(string path, WordIndexPolicy policy, Action<WordDocumentIndexTextEntry> sink)
+    /// <summary>
+    /// The two-pass reference: complete the index (OpenWithKeptIndex), then every block (ReadBlocks) and every note - read with the
+    /// same note reader IndexWithText uses (ReadNoteTexts: the note's own text, no HTML), or with <paramref name="renderedNotes"/> the
+    /// rendered note (ReadNotes, the host's path before IndexWithText; compared apart: <see cref="NoteParity"/>).
+    /// </summary>
+    private static void TwoPasses(string path, WordIndexPolicy policy, Action<WordDocumentIndexTextEntry> sink, bool renderedNotes = false)
     {
         using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, policy);
         while (!document.IsIndexComplete) document.ScanAhead(1000);
@@ -277,7 +299,32 @@ public static class IndexWithTextTest
             from = batch.Next;
         }
         for (int first = 0; first < document.NoteReferences.Count; first += 200)
-            foreach (WordDocumentEntryText entry in WordDocumentText.ReadNotes(document, first, 200).Entries) Add(sink, WordDocumentIndexTextKind.Note, entry);
+            foreach (WordDocumentEntryText entry in (renderedNotes ? WordDocumentText.ReadNotes(document, first, 200) : WordDocumentText.ReadNoteTexts(document, first, 200)).Entries)
+                Add(sink, WordDocumentIndexTextKind.Note, entry);
+    }
+
+    /// <summary>
+    /// How the notes read directly (no HTML) compare with the rendered notes (the host's text before): the count of notes whose text
+    /// differs beyond a tab drawn as a space, and the first one as code points. Informational: the direct reader follows the
+    /// format's search rules (as every body block does), the rendered note shows what the notes pane draws (list labels, collapsed
+    /// white space, a mark drawn once).
+    /// </summary>
+    private static (int differing, int notes, string first) NoteParity(string path, WordIndexPolicy policy)
+    {
+        var direct = new List<WordDocumentIndexTextEntry>();
+        var rendered = new List<WordDocumentIndexTextEntry>();
+        TwoPasses(path, policy, entry => { if (entry.Kind == WordDocumentIndexTextKind.Note) direct.Add(entry); });
+        TwoPasses(path, policy, entry => { if (entry.Kind == WordDocumentIndexTextKind.Note) rendered.Add(entry); }, renderedNotes: true);
+        var byIndex = rendered.ToDictionary(entry => entry.Index);
+        int differing = 0;
+        string first = "";
+        foreach (WordDocumentIndexTextEntry entry in direct)
+        {
+            if (byIndex.Remove(entry.Index, out WordDocumentIndexTextEntry html) && IsTabAsSpace(html, entry) || byIndex.Count >= 0 && html == entry) continue;
+            if (differing++ == 0) first = $"note {entry.Index}{Where(html.Text ?? "", entry.Text)}";
+        }
+        differing += byIndex.Count;
+        return (differing, Math.Max(direct.Count, rendered.Count), first);
     }
 
     private static void Add(Action<WordDocumentIndexTextEntry> sink, WordDocumentIndexTextKind kind, WordDocumentEntryText entry)

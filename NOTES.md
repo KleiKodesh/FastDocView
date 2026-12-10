@@ -5661,3 +5661,28 @@ handed notes, the notes part's range map) was removed; a smaller byte hold (512 
 
 Not covered: the Torat Emet interleave document (several .txt books aligned into one view): it reads its books through their
 rendered blocks; IndexWithText works on it (one text path) but not as one read.
+
+### Index with text: corpus findings (2026-12-10)
+
+- .rtf: the followed pass reads fields through a second field tracker with the field context (`SearchFieldContext`) beside the
+  index's context-free one - the per-block re-read from the pass's values read from the block's recorded start, which a
+  root-level group without content (a field without a result) moves past text a search reads (tdf158409: the block's text was
+  lost). The pass's per-block values are not the compact table's for such blocks, so they no longer serve lookups or notes
+  (span rescans again, counted re-reads).
+- `WordDocumentSearchBatch.ProvisionalBlocks` is kept for the batch that completes the index (its blocks were read while it was
+  building; dropping it lost the re-read of a REF to a later bookmark at the end of the pass).
+- .docx: a search batch behind the pass holds its bytes from its first block on (`DocxIncrementalIndexBuilder.HoldFrom`), however
+  big its blocks (hon-yosef-libreoffice.docx: 6 misses, 14 MB inflated again before); the last 1 MB otherwise.
+- .docx search text reads `w:sym` in runs as the renderer draws it (`DocxBlockHtmlRenderer.SymbolCharacter`, both the byte
+  scanner and the XmlReader reference): a note of 215 symbols read as two dots.
+- .doc: every read of a search batch is counted (the pass's chunks as the pass, nested; anything else of a built index as a
+  re-read), the right-to-left sample too.
+- The two-pass reference reads notes with the same direct reader (`ReadNoteTexts`); how the direct note text compares with the
+  rendered note (the host's text before) is reported per file as "note parity" (informational): the direct reader follows the
+  search rules - no list labels in note paragraphs, a tab a space, a note's mark drawn at its first mark only in .rtf, zero-width
+  characters kept - while the rendered note shows what the pane draws.
+- `RenderBlocksForDisplay(document, first, count, withNoteBodies: false)` (and `RenderBlocks(..., withNoteBodies)`): each block's
+  notes as keys only (kind, number, label, empty body) - .docx, .doc, .odt, .rtf render no note body (.rtf parses it with the
+  block and drops it).
+- `--streaming-incremental`: the first window's provisional blocks (a TOC over the partial index) are compared once the index is
+  complete, the rest at once.

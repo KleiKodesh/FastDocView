@@ -15,7 +15,7 @@ namespace FastDocView.Docx;
 /// (<see cref="DocxIncrementalIndexBuilder"/>), and when the scan reaches the end the finished index
 /// replaces the builder (and is saved as the sidecar by <see cref="Open"/>).
 /// </summary>
-public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentNoteTextScan, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator,
+public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentNoteTextScan, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator,
                                            IWordDocumentWithNoteNumbering
 {
     /// <summary>Blocks scanned before an on-demand open returns — more than a first screen.</summary>
@@ -374,6 +374,21 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
         }
     }
 
+
+    /// <summary><see cref="WordWindowedDocumentHostExtensions.RenderBlocks(IWordWindowedDocument, int, int, bool)"/> without the note
+    /// bodies: each block's notes carry their keys (kind, number, label) and an empty body - nothing of a note is rendered.</summary>
+    IReadOnlyList<WordDocumentBlockHtml> IWordDocumentRendersNoteKeys.RenderBlocksWithNoteKeys(int firstBlockIndex, int count)
+    {
+        lock (_readLock)
+        {
+            _rendersNoteBodies = false;
+            try { return RenderBlocks(firstBlockIndex, count); }
+            finally { _rendersNoteBodies = true; }
+        }
+    }
+
+    private bool _rendersNoteBodies = true;
+
     /// <summary>The notes a block references, rendered — what a Word-style notes pane shows for the visible text.</summary>
     private IReadOnlyList<WordDocumentNoteHtml> RenderNotesOf(int blockIndex)
     {
@@ -394,7 +409,7 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
         _usedUnknownNoteSection = false;
         if (_renderer.FieldContext is { } context) context.UsedIncompleteIndex = false;
         string label = NoteLabel(reference);
-        (string html, bool bodyProvisional) = RenderNoteBody(reference, label);
+        (string html, bool bodyProvisional) = _rendersNoteBodies ? RenderNoteBody(reference, label) : ("", false);
         bool isProvisional = _usedUnknownNoteSection || bodyProvisional;
         _usedUnknownNoteSection = outerSection || _usedUnknownNoteSection;
         if (_renderer.FieldContext is { } after) after.UsedIncompleteIndex = outerFields || after.UsedIncompleteIndex || bodyProvisional;
@@ -971,6 +986,8 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
                 bool completesAfterBatch = false;
                 if (_builder is { } builder)
                 {
+                    // the scan keeps this batch's bytes, however big its blocks, until the batch is read (then only its last 1 MB)
+                    builder.HoldFrom(fromBlock < builder.KnownBlockCount ? builder.BlockStartOffset(fromBlock) : builder.ScannedBytes);
                     builder.AdvanceUntilKnown(wantedEnd);
                     RecordNewNoteReferences();
                     completesAfterBatch = builder.IsBodyScanned;
@@ -1074,6 +1091,7 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
             {
                 // a batch that needed an oversize buffer (a huge block) drops back to the normal size
                 (_blocks as DocxCompactBlockTable)?.ShrinkSearchBuffer();
+                _builder?.HoldFrom(-1);         // the batch is read: the scan keeps only its last bytes again
                 _releasableFile?.Release();
             }
         }
