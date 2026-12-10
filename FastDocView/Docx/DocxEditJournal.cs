@@ -1,0 +1,340 @@
+using System.Security.Cryptography;
+using System.Text;
+
+namespace FastDocView.Docx;
+
+/// <summary>What <see cref="DocxEditJournal.Open"/> found for the document.</summary>
+public enum DocxEditJournalState : byte
+{
+    /// <summary>No journal, or an empty one: nothing to recover.</summary>
+    Empty,
+    /// <summary>Records of unsaved edits made on this very version of the document: they are replayed.</summary>
+    Recoverable,
+    /// <summary>
+    /// Records of unsaved edits made on another version of the document (it changed outside, or a save swapped
+    /// the file in just before a crash). They are not replayed: block positions may no longer match. The host
+    /// asks the user and calls <see cref="DocxEditJournal.Discard"/>, or leaves the journal for later.
+    /// </summary>
+    ChangedOutside,
+}
+
+/// <summary>One journal record: an edit, an undo or a redo, in the order they were made.</summary>
+public abstract record DocxEditJournalRecord;
+public sealed record DocxEditJournalEdit(int BlockIndex, DocxRunEdit Edit) : DocxEditJournalRecord;
+public sealed record DocxEditJournalUndo : DocxEditJournalRecord;
+public sealed record DocxEditJournalRedo : DocxEditJournalRecord;
+
+/// <summary>
+/// Crash recovery for unsaved edits (docs/EDITING-PLAN.md, step 3): an append-only log of the edit actions, one
+/// file per document in a folder the host chooses (the app: beside itself), named by a SHA-256 of the document's
+/// full path. The design follows SQLite's write-ahead log (sqlite.org/walformat.html): a header with a random
+/// salt and the document's fingerprint (size, last-write time); each record carries its length, a sequence
+/// number, the salt and a CRC-32, and replay stops at the first record that does not check - a torn write at
+/// the end is cut off, and records left from before a reset (old salt) never validate.
+///
+/// Records go to the OS as they are appended (an app crash loses nothing); <see cref="FlushToDisk"/> also
+/// survives power loss and is meant for idle moments. After a save <see cref="Reset"/> starts a new journal for
+/// the saved file. Pure managed, stream based; no file is created until the first record.
+/// </summary>
+public sealed class DocxEditJournal : IDisposable
+{
+    private static readonly byte[] Magic = Encoding.ASCII.GetBytes("FDVJRNL1");
+    private const ushort FormatVersion = 1;
+    private const string FileExtension = ".journal";
+    private const int MaxRecordLength = 64 << 20;
+
+    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3;
+    private const byte EditInsert = 1, EditDelete = 2, EditSplit = 3, EditSetProperties = 4;
+
+    private readonly string _journalPath;
+    private readonly string _documentPath;
+    private long _documentLength;
+    private long _documentLastWriteTicksUtc;
+    private uint _salt;
+    private uint _nextSequence;
+    private FileStream? _file;          // opened on the first append (or on open, when a journal is there)
+
+    public DocxEditJournalState State { get; private set; }
+
+    /// <summary>The records found on open (replayed when <see cref="State"/> is Recoverable).</summary>
+    public IReadOnlyList<DocxEditJournalRecord> FoundRecords { get; private set; } = [];
+
+    public string JournalPath => _journalPath;
+
+    // Journals attached in this process: a second document on the same file would write the same journal.
+    private static readonly HashSet<string> OpenJournals = new(StringComparer.OrdinalIgnoreCase);
+
+    private DocxEditJournal(string journalPath, string documentPath, long documentLength, long documentLastWriteTicksUtc)
+    {
+        _journalPath = journalPath;
+        _documentPath = documentPath;
+        _documentLength = documentLength;
+        _documentLastWriteTicksUtc = documentLastWriteTicksUtc;
+        _salt = NewSalt();
+    }
+
+    /// <summary>The journal file for <paramref name="documentPath"/> inside <paramref name="journalFolder"/>.</summary>
+    public static string PathFor(string journalFolder, string documentPath)
+    {
+        string key = Path.GetFullPath(documentPath).ToUpperInvariant();   // Windows paths compare case-insensitively
+        using var sha = SHA256.Create();
+        byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(key));
+        var name = new StringBuilder(hash.Length * 2);
+        foreach (byte b in hash) name.Append(b.ToString("x2"));
+        return Path.Combine(journalFolder, name + FileExtension);
+    }
+
+    /// <summary>
+    /// Opens the journal of the document whose current stamp is (<paramref name="documentLength"/>,
+    /// <paramref name="documentLastWriteTicksUtc"/>): reads what is there and sets <see cref="State"/>.
+    /// A Recoverable journal is cut after its last good record and appended to from there.
+    /// </summary>
+    public static DocxEditJournal Open(string journalFolder, string documentPath, long documentLength, long documentLastWriteTicksUtc)
+    {
+        string fullPath = Path.GetFullPath(documentPath);
+        var journal = new DocxEditJournal(PathFor(journalFolder, fullPath), fullPath, documentLength, documentLastWriteTicksUtc);
+        lock (OpenJournals)
+            if (!OpenJournals.Add(journal._journalPath))
+                throw new InvalidOperationException("This document's journal is already attached to another open copy of it.");
+        try { journal.ReadExisting(); }
+        catch { journal.Dispose(); throw; }
+        return journal;
+    }
+
+    public void Append(DocxEditJournalRecord record)
+    {
+        if (State == DocxEditJournalState.ChangedOutside)
+            throw new InvalidOperationException("The journal holds edits of another version of the document: discard it first.");
+        EnsureOpenForAppend();
+        byte[] payload = Encode(record);
+        WriteRecord(_file!, _nextSequence++, payload);
+        _file!.Flush(flushToDisk: false);
+    }
+
+    /// <summary>Forces the appended records to the disk (power-loss safe). Costs a disk flush: call it on idle, not per keystroke.</summary>
+    public void FlushToDisk() => _file?.Flush(flushToDisk: true);
+
+    /// <summary>After a save: the saved file is the new base (its stamp), the records are gone; a new salt invalidates any left behind.</summary>
+    public void Reset(long documentLength, long documentLastWriteTicksUtc)
+    {
+        _documentLength = documentLength;
+        _documentLastWriteTicksUtc = documentLastWriteTicksUtc;
+        _salt = NewSalt();
+        _nextSequence = 0;
+        State = DocxEditJournalState.Empty;
+        FoundRecords = [];
+        CloseFile();
+        if (File.Exists(_journalPath)) File.Delete(_journalPath);   // the next edit writes a new header
+    }
+
+    /// <summary>Drops the journal and its records (the user chose not to recover them).</summary>
+    public void Discard() => Reset(_documentLength, _documentLastWriteTicksUtc);
+
+    /// <summary>Closes the file; an empty journal (no edits since the last save) is deleted.</summary>
+    public void Dispose()
+    {
+        bool empty = _file is not null && _file.Length <= HeaderLength();
+        CloseFile();
+        lock (OpenJournals) OpenJournals.Remove(_journalPath);
+        if (empty && File.Exists(_journalPath)) File.Delete(_journalPath);
+    }
+
+    private void CloseFile()
+    {
+        _file?.Dispose();
+        _file = null;
+    }
+
+    private void EnsureOpenForAppend()
+    {
+        if (_file is not null) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(_journalPath)!);
+        _file = new FileStream(_journalPath, FileMode.Create, FileAccess.ReadWrite, FileShare.Read);
+        byte[] header = Header();
+        _file.Write(header, 0, header.Length);
+    }
+
+    // ── file format ─────────────────────────────────────────────────────────────
+    // header: magic[8] version:u16 salt:u32 length:i64 ticks:i64 pathLength:i32 path:utf8 crc:u32 (over all before it)
+    // record: length:i32 (payload) sequence:u32 salt:u32 payload crc:u32 (over sequence, salt, payload)
+
+    private byte[] Header()
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new BinaryWriter(buffer, Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write(Magic);
+            writer.Write(FormatVersion);
+            writer.Write(_salt);
+            writer.Write(_documentLength);
+            writer.Write(_documentLastWriteTicksUtc);
+            byte[] path = Encoding.UTF8.GetBytes(_documentPath);
+            writer.Write(path.Length);
+            writer.Write(path);
+        }
+        byte[] body = buffer.ToArray();
+        DocxPackageCrc32 crc = DocxPackageCrc32.Start();
+        crc.Append(body, 0, body.Length);
+        buffer.Write(BitConverter.GetBytes(crc.Value), 0, 4);
+        return buffer.ToArray();
+    }
+
+    private int HeaderLength() => Magic.Length + 2 + 4 + 8 + 8 + 4 + Encoding.UTF8.GetByteCount(_documentPath) + 4;
+
+    private void WriteRecord(Stream file, uint sequence, byte[] payload)
+    {
+        var record = new byte[4 + 4 + 4 + payload.Length + 4];
+        BitConverter.GetBytes(payload.Length).CopyTo(record, 0);
+        BitConverter.GetBytes(sequence).CopyTo(record, 4);
+        BitConverter.GetBytes(_salt).CopyTo(record, 8);
+        payload.CopyTo(record, 12);
+        DocxPackageCrc32 crc = DocxPackageCrc32.Start();
+        crc.Append(record, 4, 8 + payload.Length);
+        BitConverter.GetBytes(crc.Value).CopyTo(record, 12 + payload.Length);
+        file.Write(record, 0, record.Length);
+    }
+
+    private void ReadExisting()
+    {
+        if (!File.Exists(_journalPath)) return;
+        byte[] bytes;
+        using (var file = new FileStream(_journalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            bytes = new byte[file.Length];
+            int filled = 0;
+            while (filled < bytes.Length) filled += file.Read(bytes, filled, bytes.Length - filled);
+        }
+        if (!TryReadHeader(bytes, out uint salt, out long length, out long ticks, out string path, out int headerEnd)
+            || !string.Equals(path, _documentPath, StringComparison.OrdinalIgnoreCase))
+        {
+            File.Delete(_journalPath);           // not a journal of this document (or its header is torn): nothing to recover
+            return;
+        }
+
+        var records = new List<DocxEditJournalRecord>();
+        int position = headerEnd;
+        uint sequence = 0;
+        while (TryReadRecord(bytes, position, salt, sequence, out DocxEditJournalRecord? record, out int next))
+        {
+            records.Add(record!);
+            position = next;
+            sequence++;
+        }
+        FoundRecords = records;
+        if (records.Count == 0) { File.Delete(_journalPath); return; }
+
+        if (length != _documentLength || ticks != _documentLastWriteTicksUtc)
+        {
+            State = DocxEditJournalState.ChangedOutside;
+            return;
+        }
+        State = DocxEditJournalState.Recoverable;
+        _salt = salt;
+        _nextSequence = sequence;
+        _file = new FileStream(_journalPath, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+        _file.SetLength(position);               // a torn or stale tail is cut off
+        _file.Position = position;
+    }
+
+    private static bool TryReadHeader(byte[] bytes, out uint salt, out long length, out long ticks, out string path, out int end)
+    {
+        salt = 0; length = 0; ticks = 0; path = ""; end = 0;
+        int fixedLength = Magic.Length + 2 + 4 + 8 + 8 + 4;
+        if (bytes.Length < fixedLength + 4) return false;
+        for (int i = 0; i < Magic.Length; i++) if (bytes[i] != Magic[i]) return false;
+        if (BitConverter.ToUInt16(bytes, 8) != FormatVersion) return false;
+        salt = BitConverter.ToUInt32(bytes, 10);
+        length = BitConverter.ToInt64(bytes, 14);
+        ticks = BitConverter.ToInt64(bytes, 22);
+        int pathLength = BitConverter.ToInt32(bytes, 30);
+        if (pathLength < 0 || fixedLength + pathLength + 4 > bytes.Length) return false;
+        path = Encoding.UTF8.GetString(bytes, fixedLength, pathLength);
+        int crcAt = fixedLength + pathLength;
+        DocxPackageCrc32 crc = DocxPackageCrc32.Start();
+        crc.Append(bytes, 0, crcAt);
+        if (crc.Value != BitConverter.ToUInt32(bytes, crcAt)) return false;
+        end = crcAt + 4;
+        return true;
+    }
+
+    private static bool TryReadRecord(byte[] bytes, int position, uint salt, uint sequence, out DocxEditJournalRecord? record, out int next)
+    {
+        record = null;
+        next = position;
+        if (position + 12 > bytes.Length) return false;
+        int length = BitConverter.ToInt32(bytes, position);
+        if (length <= 0 || length > MaxRecordLength || position + 12 + length + 4 > bytes.Length) return false;
+        if (BitConverter.ToUInt32(bytes, position + 4) != sequence || BitConverter.ToUInt32(bytes, position + 8) != salt) return false;
+        DocxPackageCrc32 crc = DocxPackageCrc32.Start();
+        crc.Append(bytes, position + 4, 8 + length);
+        if (crc.Value != BitConverter.ToUInt32(bytes, position + 12 + length)) return false;
+        try { record = Decode(bytes, position + 12, length); }
+        catch (Exception e) when (e is EndOfStreamException or InvalidDataException or ArgumentException or FormatException or IOException) { return false; }   // a record this version cannot read ends the replay
+        next = position + 12 + length + 4;
+        return true;
+    }
+
+    private static byte[] Encode(DocxEditJournalRecord record)
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new BinaryWriter(buffer, Encoding.UTF8, leaveOpen: true))
+        {
+            switch (record)
+            {
+                case DocxEditJournalUndo: writer.Write(KindUndo); break;
+                case DocxEditJournalRedo: writer.Write(KindRedo); break;
+                case DocxEditJournalEdit { BlockIndex: int block, Edit: DocxRunEdit edit }:
+                    writer.Write(KindEdit);
+                    writer.Write(block);
+                    writer.Write(edit.RunIndex);
+                    switch (edit)
+                    {
+                        case DocxRunInsertText insert: writer.Write(EditInsert); writer.Write(insert.Offset); writer.Write(insert.Text); break;
+                        case DocxRunDeleteText delete: writer.Write(EditDelete); writer.Write(delete.Offset); writer.Write(delete.Length); break;
+                        case DocxRunSplit split: writer.Write(EditSplit); writer.Write(split.Offset); break;
+                        case DocxRunSetProperties properties:
+                            writer.Write(EditSetProperties);
+                            writer.Write(properties.PropertiesXml is not null);
+                            if (properties.PropertiesXml is not null) writer.Write(properties.PropertiesXml);
+                            break;
+                        default: throw new ArgumentException($"Unknown edit {edit.GetType().Name}.", nameof(record));
+                    }
+                    break;
+                default: throw new ArgumentException($"Unknown record {record.GetType().Name}.", nameof(record));
+            }
+        }
+        return buffer.ToArray();
+    }
+
+    private static DocxEditJournalRecord Decode(byte[] bytes, int offset, int length)
+    {
+        using var reader = new BinaryReader(new MemoryStream(bytes, offset, length, writable: false), Encoding.UTF8);
+        byte kind = reader.ReadByte();
+        switch (kind)
+        {
+            case KindUndo: return new DocxEditJournalUndo();
+            case KindRedo: return new DocxEditJournalRedo();
+            case KindEdit:
+                int block = reader.ReadInt32();
+                int run = reader.ReadInt32();
+                byte type = reader.ReadByte();
+                DocxRunEdit edit = type switch
+                {
+                    EditInsert => new DocxRunInsertText(run, reader.ReadInt32(), reader.ReadString()),
+                    EditDelete => new DocxRunDeleteText(run, reader.ReadInt32(), reader.ReadInt32()),
+                    EditSplit => new DocxRunSplit(run, reader.ReadInt32()),
+                    EditSetProperties => new DocxRunSetProperties(run, reader.ReadBoolean() ? reader.ReadString() : null),
+                    _ => throw new InvalidDataException($"Unknown edit type {type}."),
+                };
+                return new DocxEditJournalEdit(block, edit);
+            default: throw new InvalidDataException($"Unknown record kind {kind}.");
+        }
+    }
+
+    private static uint NewSalt()
+    {
+        var bytes = new byte[4];
+        using (var random = RandomNumberGenerator.Create()) random.GetBytes(bytes);
+        return BitConverter.ToUInt32(bytes, 0);
+    }
+}

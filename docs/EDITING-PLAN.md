@@ -77,6 +77,10 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
    controls, revisions not addressable yet). After a save the host reopens the document.
 2b. Paragraph actions: split a paragraph (Enter), join two (Backspace at the start), new paragraph. These change
    the block count, so the index needs the step 4 update first (or a reopen after each).
-3. Journal.
+3. DONE - Journal: `DocxEditJournal` (header with salt + document fingerprint, records length / sequence / salt /
+   CRC-32, replay stops at the first bad record and cuts the tail; reset on save). `DocxWindowedDocument`
+   AttachJournal / DiscardJournal / FlushJournalToDisk / EditedBlocks; the host passes the journal folder (the app:
+   beside itself, AppFileLocator). A crash between the save's swap and the journal reset reports ChangedOutside
+   (the edits are already in the file): the host offers discard. Harness `--editing`.
 4. Index update after save.
 5. Notebook editor in KitveiHakodesh on top of 1-4.
