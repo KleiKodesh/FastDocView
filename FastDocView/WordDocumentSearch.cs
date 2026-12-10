@@ -91,39 +91,19 @@ public sealed class WordDocumentSearchMatcher
     /// A block re-fed by a fallback simply opens a fresh entry; the batch's final counts point at the right ones.
     /// Separators become line breaks inside the entry.
     /// </summary>
-    internal static WordDocumentSearchMatcher ForTextCapture() => new(new List<System.Text.StringBuilder>(), normalizes: false);
+    internal static WordDocumentSearchMatcher ForTextCapture() => new(new List<System.Text.StringBuilder>());
 
-    /// <summary>
-    /// A text capture of the SEARCH text (<see cref="WordDocumentCachedSearch"/>): each entry holds exactly what a matcher
-    /// would match against - Hebrew marks dropped, quotes and the maqaf folded, an entity the matcher's one character - and
-    /// <see cref="SearchTextSeparator"/> where a matcher's state is dropped. Fed again through <see cref="Feed(char)"/> /
-    /// <see cref="Separator"/> (normalising twice changes nothing) it gives the same counts as the scan itself.
-    /// </summary>
-    internal static WordDocumentSearchMatcher ForSearchTextCapture() => new(new List<System.Text.StringBuilder>(), normalizes: true);
-
-    /// <summary>A paragraph / cell boundary in captured search text: U+FFFF is a noncharacter, never in a document's XML text or a query.</summary>
-    internal const char SearchTextSeparator = '\uFFFF';
-
-    private readonly bool _capturesSearchText;
-
-    /// <summary>Search text capture: the text itself held a <see cref="SearchTextSeparator"/> character (its capture cannot be replayed).</summary>
-    internal bool TextHoldsSeparator { get; private set; }
-
-    private WordDocumentSearchMatcher(List<System.Text.StringBuilder> captured, bool normalizes)
+    private WordDocumentSearchMatcher(List<System.Text.StringBuilder> captured)
     {
         _needle = "";
         _fail = [];
         _captured = captured;
-        _capturesSearchText = normalizes;
     }
 
     internal bool IsCapturingText => _captured is not null;
 
     /// <summary>The text of capture entry <paramref name="count"/> (a batch's hit count), without trailing line breaks.</summary>
     internal string CapturedText(int count) => _captured![count - 1].ToString().TrimEnd('\n');
-
-    /// <summary>Capture entry <paramref name="count"/> as captured (search text capture: with its separators).</summary>
-    internal System.Text.StringBuilder CapturedEntry(int count) => _captured![count - 1];
 
     /// <summary>Text capture: the next characters extend entry <paramref name="count"/> (a block's later texts, e.g. .odt charts).</summary>
     internal void ResumeCapture(int count)
@@ -221,8 +201,7 @@ public sealed class WordDocumentSearchMatcher
     {
         _state = 0;
         if (_text is { Length: > 0 } && _text[_text.Length - 1] != '\n') _text.Append('\n');
-        char separator = _capturesSearchText ? SearchTextSeparator : '\n';
-        if (_entry is { Length: > 0 } entry && entry[entry.Length - 1] != separator) entry.Append(separator);
+        if (_entry is { Length: > 0 } entry && entry[entry.Length - 1] != '\n') entry.Append('\n');
     }
 
     public static bool IsIgnoredMark(char c) => c >= '֑' && c <= 'ׇ' && c != '־';
@@ -251,78 +230,15 @@ public sealed class WordDocumentSearchMatcher
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Feed(char c)
     {
-        if (_captured is not null && !_capturesSearchText) { Capture(c); return; }
+        if (_captured is not null) { Capture(c); return; }
         if (IsIgnoredMark(c)) return;
         c = Fold(c);
-        if (_captured is not null) { if (c == SearchTextSeparator) TextHoldsSeparator = true; Capture(c); return; }
         if (_foldCase) c = char.ToLowerInvariant(c);
         if (_text is not null) { _text.Append(c == (char)0 ? ' ' : c); _textChanged = true; return; }
         while (_state > 0 && _needle[_state] != c) _state = _fail[_state - 1];
         if (_needle[_state] == c) _state++;
         if (_state == _needle.Length) { Count++; _state = 0; }
     }
-
-    /// <summary>
-    /// Text captured by <see cref="ForSearchTextCapture"/> fed again: the same counts as <see cref="Feed(char)"/> /
-    /// <see cref="Separator"/> per character (the text is already normalised). A plain exact-case search runs the automaton
-    /// directly and skips, vectorised, to the next possible first letter while no match is under way.
-    /// </summary>
-    internal void FeedCapturedSearchText(ReadOnlySpan<char> text)
-    {
-        if (_query is not null || _captured is not null)
-        {
-            foreach (char c in text) { if (c == SearchTextSeparator) Separator(); else Feed(c); }
-            return;
-        }
-        string needle = _needle;
-        char[] firstForms = _firstForms ??= FirstLetterForms();
-        bool foldCase = _foldCase;
-        int state = _state, count = _count, length = text.Length;
-        for (int i = 0; i < length; i++)
-        {
-            if (state == 0)
-            {
-                int next = firstForms.Length == 1 ? text.Slice(i).IndexOf(firstForms[0]) : text.Slice(i).IndexOfAny(firstForms);
-                if (next < 0) break;
-                i += next;
-            }
-            char c = text[i];
-            if (c == SearchTextSeparator) { state = 0; continue; }
-            if (foldCase) c = char.ToLowerInvariant(c);
-            while (state > 0 && needle[state] != c) state = _fail[state - 1];
-            if (needle[state] == c) state++;
-            if (state == needle.Length) { count++; state = 0; }
-        }
-        _state = state;
-        _count = count;
-    }
-
-    private char[]? _firstForms;
-
-    /// <summary>Every character that matches the needle's first letter: itself, and with case folded every character whose lower case it is.</summary>
-    private char[] FirstLetterForms()
-    {
-        char first = _needle[0];
-        if (!_foldCase) return [first];
-        var forms = new List<char>();
-        if (char.ToLowerInvariant(first) == first) forms.Add(first);
-        if (UpperForms.Value.TryGetValue(first, out List<char>? upper)) forms.AddRange(upper);
-        return forms.ToArray();
-    }
-
-    /// <summary>Per lower-case letter, the other characters whose <see cref="char.ToLowerInvariant"/> it is (built once per process).</summary>
-    private static readonly Lazy<Dictionary<char, List<char>>> UpperForms = new(() =>
-    {
-        var forms = new Dictionary<char, List<char>>();
-        for (int c = 0; c <= char.MaxValue; c++)
-        {
-            char lower = char.ToLowerInvariant((char)c);
-            if (lower == (char)c) continue;
-            if (!forms.TryGetValue(lower, out List<char>? list)) forms[lower] = list = new List<char>();
-            list.Add((char)c);
-        }
-        return forms;
-    });
 
     public void Feed(ReadOnlySpan<char> text)
     {
@@ -347,8 +263,18 @@ public sealed class WordDocumentSearchMatcher
     public void FeedUtf8(ReadOnlySpan<byte> text)
     {
         int length = text.Length;
+        FirstLetterBytes? skip = _captured is null && _query is null && _needle.Length > 0 ? _firstLetterBytes ??= FirstLetterBytes.For(_needle[0], _foldCase) : null;
+        if (skip is { IsUsable: false }) skip = null;
         for (int i = 0; i < length;)
         {
+            if (_state == 0 && skip is not null)
+            {
+                // no match under way: only a character that is the needle's first letter can change anything, so jump
+                // (vectorised, on the raw bytes) to the next place one can start; a lead byte is always a character boundary
+                int next = skip.IndexIn(text.Slice(i));
+                if (next < 0) return;
+                i += next;
+            }
             int b = text[i];
             if (b < 0x80) { FeedTextCharacter((char)b); i++; continue; }
             int codePoint;
@@ -361,6 +287,66 @@ public sealed class WordDocumentSearchMatcher
             else { codePoint = 0xFFFD; i++; }
             FeedCodePoint(codePoint);
         }
+    }
+
+    private FirstLetterBytes? _firstLetterBytes;
+
+    /// <summary>
+    /// The UTF-8 bytes where a plain search's needle can start: every character that <see cref="Feed(char)"/> turns into the
+    /// needle's first letter (marks, quote folding and case folding applied), as its full encoding when there is one such
+    /// character, else as the set of their lead bytes. Built once per first letter and case mode in the process.
+    /// </summary>
+    private sealed class FirstLetterBytes
+    {
+        private readonly byte[] _sequence = [];   // the one form's encoding
+        private readonly byte[] _leads = [];      // several forms: their distinct lead bytes
+
+        /// <summary>False: no skipping (a first letter that is a surrogate half or U+FFFD can come from malformed or 4-byte text).</summary>
+        public bool IsUsable { get; }
+
+        private static readonly Dictionary<(char, bool), FirstLetterBytes> Built = new();
+
+        public static FirstLetterBytes For(char first, bool foldCase)
+        {
+            lock (Built)
+            {
+                if (!Built.TryGetValue((first, foldCase), out FirstLetterBytes? bytes)) Built[(first, foldCase)] = bytes = new FirstLetterBytes(first, foldCase);
+                return bytes;
+            }
+        }
+
+        private FirstLetterBytes(char first, bool foldCase)
+        {
+            if (char.IsSurrogate(first) || first == '�') return;
+            var forms = new List<char>();
+            for (int c = 0; c <= char.MaxValue; c++)
+            {
+                char character = (char)c;
+                if (char.IsSurrogate(character) || IsIgnoredMark(character)) continue;
+                char folded = Fold(character);
+                if (foldCase) folded = char.ToLowerInvariant(folded);
+                if (folded == first) forms.Add(character);
+            }
+            if (forms.Count == 0) return;
+            var encoding = System.Text.Encoding.UTF8;
+            if (forms.Count == 1) _sequence = encoding.GetBytes(new[] { forms[0] });
+            else
+            {
+                var leads = new SortedSet<byte>();
+                foreach (char form in forms) leads.Add(encoding.GetBytes(new[] { form })[0]);
+                _leads = [.. leads];
+            }
+            IsUsable = true;
+        }
+
+        public int IndexIn(ReadOnlySpan<byte> text) => _sequence.Length > 0 ? text.IndexOf(_sequence)
+            : _leads.Length switch
+            {
+                1 => text.IndexOf(_leads[0]),
+                2 => text.IndexOfAny(_leads[0], _leads[1]),
+                3 => text.IndexOfAny(_leads[0], _leads[1], _leads[2]),
+                _ => text.IndexOfAny(_leads),
+            };
     }
 
     /// <summary>One Unicode scalar: a supplementary one is fed as its two UTF-16 halves, as a string holds it.</summary>
@@ -409,7 +395,7 @@ public sealed class WordDocumentSearchMatcher
                 }
                 if (entityEnd >= 0)
                 {
-                    if (_captured is not null && !_capturesSearchText)
+                    if (_captured is not null)
                     {
                         // the capture keeps the character the entity stands for (the matcher's one sentinel would be noise)
                         foreach (char decoded in System.Net.WebUtility.HtmlDecode(html.Substring(i, entityEnd - i + 1))) Feed(decoded);

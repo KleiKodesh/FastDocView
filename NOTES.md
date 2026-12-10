@@ -1383,35 +1383,6 @@ matcher's one sentinel character. .odt chart text joins its block's entry (`Resu
   rendered by RenderNotesForDisplay (a host that also wants its Label). For hosts that index or quote single blocks
   (KitveiHakodesh folder index).
 
-### Cached search text: the second query on matches text, not XML (2026-12-10)
-
-Measured first (in-process console, Release, `samples/dor-hamelaktim-shabbat.docx`, 123,007 blocks, 15.9M search
-chars; noisy PC): a whole-document search in the app's 2000-block steps took 1.2-3.3 s whatever the query; reading the
-blocks' bytes alone (`DocxSearchTextMode.ReadSearchBytesOnly`, the inflate) was 1.6-2.4 s of it, the XML scan + matcher
-the rest. Every query paid both again.
-
-`WordDocumentCachedSearch` (one per open document in `WordWindowedDocumentSet`, `Use(id, (document, search) => ...)`):
-the first search captures each block's SEARCH text through the one block-text path (`ScanBlocks` with
-`WordDocumentSearchMatcher.ForSearchTextCapture`: marks dropped, quotes / maqaf folded, U+FFFF where a matcher's state is
-dropped) into a file in the host's cache directory; later searches replay that text (`FeedCapturedSearchText`: KMP,
-vectorised skip to the needle's first letter, case-folded via a per-process table of upper-case forms). Only over a
-complete index and blocks with no provisional fact; a text holding U+FFFF disables it (the plain search runs). Memory:
-a start + length per block (~1.5 MB here) and bounded read buffers; the text stays on disk. Once every block is in, it is
-saved per file version as `hash.searchtext` (header: path hash name, source size + last write ticks, block count; then
-the block lengths and the text in block order - the PDF view's page text store idea), so a reopen (another window, a
-restart) starts from it; the folder keeps the 50 most recent / 1 GB. `SearchBlocks(list)` searches listed blocks only:
-the app narrows a typed-on query to the previous hit blocks in one call however widely they are spread.
-
-After (same file, case folded as the app searches): 20-126 ms per whole-document search in 2000-block steps, 17-64 ms
-in one call; first search (capturing) about the old cost (1.6-2.8 s). Results identical to the plain search for 1-5
-letter queries; `DocumentSearchTest` runs every search check through the cached search too (capture pass, cache pass,
-saved-text reopen, hit-block list).
-
-An in-memory bigram index (postings per block + this confirm pass) was measured against it: 2,659 bigrams, 8.5M
-postings, +50 MB heap, 4.5 s to build; confirm over its candidates 33-189 ms vs the scan 90-223 ms for 1-5 letters
-(1 letter: no gain, every block is a candidate). Not taken: the scan is already well under the target, holds no
-whole-document data in memory, and typed-on queries already search only the previous hits.
-
 ### Search / text-only open: parts read on first use (2026-11-30)
 
 The app's no-index folder search opens every file, runs `Search` then `SearchNotes` and renders one hit block for a
