@@ -15,18 +15,22 @@ on:
     paths: ['paged-view/**', '.github/workflows/paged-layout-golden.yml', 'test-data/paged-golden/**']
 
 env:
-  # the counter commit: the layout of master with the measurements-per-page counter only
-  DEFAULT_BASE: 0e1d1615e26635d29fbd7c03c916a1abea356ced
+  # master's layout with the measurements-per-page counter and the settled-section fix only (page starts that do not depend
+  # on index timing): the golden file comes from it
+  DEFAULT_BASE: 8a11ba747f342a5387dd6a0352a01dd825291a74
+  # stress files with 12,000+ pages need more than the default 900 s
+  PAGED_GOLDEN_TIMEOUT: 3000
 
 jobs:
   corpus:
     runs-on: windows-latest
-    timeout-minutes: 240
+    timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
-        side: [base, head]
-        shard: [0, 1, 2, 3, 4, 5]
+        # verify: this commit with every formula y0 checked against the probe (y0Checked / y0Different in STATS)
+        side: [base, head, verify]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,8 +65,9 @@ jobs:
         shell: bash
         run: |
           cd paged-view
-          args=(playwright/layout-corpus.txt --shard ${{ matrix.shard }}/6)
+          args=(playwright/layout-corpus.txt --shard ${{ matrix.shard }}/12)
           if [ "${{ matrix.side }}" = base ]; then args+=(--tree "$TREE" --record "$RUNNER_TEMP/golden.txt")
           elif [ -f ../test-data/paged-golden/page-starts.txt ]; then args+=(--check ../test-data/paged-golden/page-starts.txt)
           fi
+          if [ "${{ matrix.side }}" = verify ]; then args+=(--verify-y0); fi
           node playwright/layoutGolden.mjs "${args[@]}"
