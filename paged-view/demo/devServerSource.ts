@@ -1,6 +1,6 @@
 import type { PagedAnchor, PagedBlock, PagedDocumentSource, PagedSection, PagedEndnotes } from '../src'
 
-interface DocumentSummary { id: string; blockCount: number; isRightToLeft: boolean; stylesheet: string; knownBlockCount: number; isIndexComplete: boolean }
+interface DocumentSummary { id: string; blockCount: number; isRightToLeft: boolean; stylesheet: string; knownBlockCount: number; isIndexComplete: boolean; settledBlockCount: number }
 
 /** The paged view's source over the dev server's HTTP API (FastDocView.DevServer): the same calls the app's service makes. */
 export async function openDevServerSource(path: string): Promise<PagedDocumentSource & { id: string; close(): Promise<void> }> {
@@ -10,6 +10,7 @@ export async function openDevServerSource(path: string): Promise<PagedDocumentSo
   const base = `/api/documents/${summary.id}`
   let knownBlockCount = summary.knownBlockCount
   let isIndexComplete = summary.isIndexComplete
+  let settledBlockCount = summary.settledBlockCount
   const readWeights = async () => new Int32Array(await (await fetch(`${base}/weights`)).arrayBuffer())
   const [sections, anchors, weights] = await Promise.all([
     fetch(`${base}/page-sections`).then(r => r.json() as Promise<PagedSection[]>),
@@ -27,21 +28,25 @@ export async function openDevServerSource(path: string): Promise<PagedDocumentSo
     weights,
     knownBlockCount: () => knownBlockCount,
     isIndexComplete: () => isIndexComplete,
+    settledBlockCount: () => settledBlockCount,
     async scan(blocks: number) {
-      const body = await (await fetch(`${base}/scan?blocks=${blocks}`, { method: 'POST' })).json() as { knownBlockCount: number; isIndexComplete: boolean }
+      const body = await (await fetch(`${base}/scan?blocks=${blocks}`, { method: 'POST' })).json() as { knownBlockCount: number; isIndexComplete: boolean; settledBlockCount: number }
+      // the sections and anchors grow with the index, as in the app's source: a block past the sections read at open is laid out
+      // with its own section, not with whatever the index had reached when the page was measured
+      const [weights, sections, anchors] = await Promise.all([
+        readWeights(),
+        fetch(`${base}/page-sections`).then(r => r.json() as Promise<PagedSection[]>),
+        fetch(`${base}/page-anchors`).then(r => r.json() as Promise<PagedAnchor[]>),
+      ])
+      Object.assign(source, { weights, sections, anchors })
       knownBlockCount = body.knownBlockCount
       isIndexComplete = body.isIndexComplete
-      source.weights = await readWeights()
-      if (isIndexComplete) {
-        source.sections = await (await fetch(`${base}/page-sections`)).json() as PagedSection[]
-        source.anchors = await (await fetch(`${base}/page-anchors`)).json() as PagedAnchor[]
-      }
+      settledBlockCount = body.settledBlockCount
       return knownBlockCount
     },
     async renderBlocks(first: number, count: number): Promise<PagedBlock[]> {
       const reply = await fetch(`${base}/blocks?first=${first}&count=${count}`)
-      knownBlockCount = Number(reply.headers.get('X-Known-Block-Count') ?? knownBlockCount)
-      isIndexComplete = reply.headers.get('X-Index-Complete') === 'true' || isIndexComplete
+      // the known count and completeness move only in scan, together with the sections they need (a render may index further)
       return (await reply.json() as PagedBlock[]).map(block => ({ index: block.index, html: block.html, notes: block.notes }))
     },
     async renderHeaderFooter(story: number) {

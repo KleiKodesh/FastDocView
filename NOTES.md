@@ -5686,3 +5686,20 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
   block and drops it).
 - `--streaming-incremental`: the first window's provisional blocks (a TOC over the partial index) are compared once the index is
   complete, the rest at once.
+
+## Paged view: blocks laid out only once their section is final (2026-12-10; PAGED_LAYOUT_VERSION 22)
+
+- Page starts depended on index timing: the same file gave different pages from run to run (forcepoint-layout-1.doc: 125 or 132
+  pages; the .doc sample's page 3625 moved). A pass laid out blocks past the sections the source had read, with the last listed
+  section's paper; which blocks got which paper depended on how far the index had got.
+- Two causes. (1) The demo source refreshed `sections` only once the index was complete, and took the known block count from
+  block replies, so the count ran ahead of the sections; the app refreshed sections at most every 2 s with the same gap. Both now
+  read count, completion and sections together (demo: in `scan`; app: in `refresh`, which `scan` calls). (2) .docx reads a
+  section's w:sectPr at its END: blocks after the last one read belong to a section not known yet. `IWordDocumentWithSectionReach.
+  SettledBlockCount` (Docx: the block after the last w:sectPr read; complete index: the block count) goes to the host as
+  `settledBlockCount`; while the index builds, `measurePass` lays out no block at or past it (it scans further first).
+- Check: forcepoint-layout-1.doc gives 132 pages on 4 of 4 runs; the 52-file local set matches its golden page starts;
+  `--incremental-open` checks the settled count (within the known blocks, no listed section past it, all blocks when complete).
+- Cost: in a one-section .docx (the section's w:sectPr is the body's last element) nothing is settled until the index is
+  complete, so a first open (no sidecar) shows page 1 only after the full index: 4.3 s for the synthetic 1,000,001-block file
+  (`--incremental-open 1000000`, Linux). Before, page 1 came at once but with Word's default paper, never corrected.

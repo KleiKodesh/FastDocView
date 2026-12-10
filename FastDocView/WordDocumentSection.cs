@@ -178,6 +178,19 @@ public interface IWordDocumentWithPageAnchors
 }
 
 /// <summary>
+/// A document whose sections are known only up to a point while its on-demand index builds (.docx: a section's w:sectPr comes at
+/// its END in document.xml, so the blocks after the last one read belong to a section whose page setup is not known yet). The
+/// paged view lays out only blocks below <see cref="SettledBlockCount"/> until the index is complete, so a page never takes a
+/// provisional page setup (its breaks would then depend on how far the index had got). Formats whose page setup is known where a
+/// section begins do not implement it: every known block's section is final.
+/// </summary>
+public interface IWordDocumentWithSectionReach
+{
+    /// <summary>Blocks [0, SettledBlockCount) have their final section; the known block count once the index is complete.</summary>
+    int SettledBlockCount { get; }
+}
+
+/// <summary>
 /// Page setup defaults and the text-width rule shared by the formats. Where Word and LibreOffice differ on a default, Word's
 /// is the rule (every format, .odt and plain text included); LibreOffice's source is cited for how values are parsed only.
 /// </summary>

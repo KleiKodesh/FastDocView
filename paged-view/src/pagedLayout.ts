@@ -119,6 +119,11 @@ export class PagedLayout {
 
   get sections() { return this.source.sections.length > 0 ? this.source.sections : [this.source.isRightToLeft ? { ...DEFAULT_SECTION, isRightToLeft: true } : DEFAULT_SECTION] }
   get blockCount() { return this.source.knownBlockCount() }
+  /** Blocks a pass may lay out: those whose section is final (PagedDocumentSource.settledBlockCount) while the index builds. */
+  get settledBlockCount() {
+    const count = this.blockCount
+    return this.source.isIndexComplete() ? count : Math.min(count, this.source.settledBlockCount?.() ?? count)
+  }
 
   /**
    * Re-reads the known block count (an on-demand index grows): new blocks join the last gap, or a new gap. Per frame this
@@ -389,10 +394,18 @@ export class PagedLayout {
    * table and repeats its header rows.
    */
   private async measurePass(start: PageStart): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null> {
-    const sections = this.sections
+    // the start's own section must be final before its paper is read
+    while (!this.source.isIndexComplete() && this.settledBlockCount <= start.block) {
+      const known = this.blockCount
+      await this.source.scan(5000)
+      if (this.blockCount === known && !this.source.isIndexComplete()) break
+      this.refreshBlockCount()
+    }
     const baseKey = this.geometryAt(start.block).key
     let wanted = (PAGES_PER_PASS + 1) * this.weightPerPage
     for (;;) {
+      const sections = this.sections
+      const reach = this.settledBlockCount
       // blocks from the start: same paper, about PAGES_PER_PASS pages of weight
       let end = start.block + 1
       let endsAtBoundary = false
@@ -400,15 +413,16 @@ export class PagedLayout {
         const section = sections[sectionIndexAt(sections, block)]!
         return section.firstBlockIndex === block && startsNewPage(section) && pageGeometry(section).key !== baseKey
       }
-      while (end < this.blockCount && end - start.block < MAX_BLOCKS_PER_PASS && this.weight(start.block, end) < wanted) {
+      while (end < reach && end - start.block < MAX_BLOCKS_PER_PASS && this.weight(start.block, end) < wanted) {
         if (isGeometryBoundary(end)) { endsAtBoundary = true; break }
         end++
       }
-      if (!endsAtBoundary && end < this.blockCount) endsAtBoundary = isGeometryBoundary(end)
-      const reachesEnd = end >= this.blockCount
+      if (!endsAtBoundary && end < reach) endsAtBoundary = isGeometryBoundary(end)
+      const reachesEnd = end >= reach
       if (reachesEnd && !this.source.isIndexComplete()) {
         await this.source.scan(5000)
-        if (this.blockCount > end) { this.refreshBlockCount(); continue }
+        this.refreshBlockCount()
+        if (this.settledBlockCount > end || this.source.isIndexComplete()) continue
       }
       // the headers and footers of every section the pass touches, before any body height is known
       const touched = new Set<number>()

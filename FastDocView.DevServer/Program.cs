@@ -25,7 +25,7 @@ string Url = Environment.GetEnvironmentVariable("FASTDOCVIEW_DEV_URL") ?? "http:
 
 var builder = WebApplication.CreateSlimBuilder(args);
 builder.WebHost.UseUrls(Url);
-builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod().WithExposedHeaders("X-Render-Milliseconds", "X-Known-Block-Count", "X-Index-Complete")));
+builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod().WithExposedHeaders("X-Render-Milliseconds", "X-Known-Block-Count", "X-Index-Complete", "X-Settled-Block-Count")));
 builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.TypeInfoResolverChain.Insert(0, DevServerJsonContext.Default));
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
 
@@ -123,7 +123,7 @@ app.MapPost("/api/documents", (OpenRequest request) =>
                                               openMilliseconds, decision.Mode.ToString(), decision.HasCachedIndex, decision.Reason,
                                               document.GetType().Name, document.Headings.Count, footnotes, endnotes,
                                               document.KnownBlockCount, document.IsIndexComplete,
-                                              (document as FastDocView.IWordDocumentWithTitle)?.DocumentTitle));
+                                              (document as FastDocView.IWordDocumentWithTitle)?.DocumentTitle, SettledBlockCount(document)));
     });
 });
 
@@ -141,6 +141,10 @@ app.MapGet("/api/documents/{id}/page-sections", (string id) => UseDocument(id, d
         PageFootnotes(document, s.FirstBlockIndex),
         (document as IWordDocumentWithPageSides)?.HasMirrorMargins ?? false, s.VerticalAlignment.ToString(), PageBorders(s.PageBorders),
         (document as IWordDocumentWithParagraphSpacing)?.UsesLargerParagraphSpacing ?? false)).ToList())));
+
+// Blocks whose section is final (IWordDocumentWithSectionReach); every known block for formats that know a section where it begins.
+static int SettledBlockCount(IWordWindowedDocument document)
+    => document is IWordDocumentWithSectionReach reach && !document.IsIndexComplete ? reach.SettledBlockCount : document.KnownBlockCount;
 
 static PageBordersBody? PageBorders(WordDocumentPageBorders b)
 {
@@ -206,6 +210,7 @@ app.MapGet("/api/documents/{id}/blocks", (string id, int first, int count, HttpR
     response.Headers["X-Render-Milliseconds"] = watch.Elapsed.TotalMilliseconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
     response.Headers["X-Known-Block-Count"] = document.KnownBlockCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
     response.Headers["X-Index-Complete"] = document.IsIndexComplete ? "true" : "false";
+    response.Headers["X-Settled-Block-Count"] = SettledBlockCount(document).ToString(System.Globalization.CultureInfo.InvariantCulture);
     return Results.Ok(blocks.Select(b => new BlockBody(b.BlockIndex, (int)b.Kind, b.Html,
         b.Notes.Select(n => new NoteBody(n.Kind == WordDocumentNoteKind.Footnote ? "footnote" : "endnote", n.Number, n.Label, n.Html, n.IsProvisional ? true : null)).ToList(), b.IsProvisional)).ToList());
 }));
@@ -226,7 +231,7 @@ app.MapPost("/api/documents/{id}/scan", (string id, int blocks) => UseDocument(i
 {
     document.ScanFor(Math.Clamp(blocks, 1, 100_000), TimeSpan.FromMilliseconds(20));
     (int footnotes, int endnotes) = document.NoteCounts;
-    return Results.Ok(new ScanBody(document.KnownBlockCount, document.IsIndexComplete, footnotes, endnotes));
+    return Results.Ok(new ScanBody(document.KnownBlockCount, document.IsIndexComplete, footnotes, endnotes, SettledBlockCount(document)));
 }));
 
 app.MapDelete("/api/documents/{id}", (string id) =>
@@ -276,10 +281,10 @@ record PageAnchorBody(int BlockIndex, bool IsAtBlockStart, int PageIndex);
 record SearchBody(int[] HitBlocks, int[] HitCounts, int NextBlock, bool ReachedEnd, int[]? ProvisionalBlocks = null);
 record DocumentSummary(string Id, string FileName, string Path, int BlockCount, bool IsRightToLeft, string Stylesheet,
                        double OpenMilliseconds, string Mode, bool HasCachedIndex, string Reason, string ReaderType,
-                       int HeadingCount, int FootnoteCount, int EndnoteCount, int KnownBlockCount, bool IsIndexComplete, string? Title);
+                       int HeadingCount, int FootnoteCount, int EndnoteCount, int KnownBlockCount, bool IsIndexComplete, string? Title, int SettledBlockCount);
 record NoteBody(string Kind, int Number, string Label, string Html, bool? Provisional = null);
 record NoteReferenceBody(string Kind, int Number, int BlockIndex);
-record ScanBody(int KnownBlockCount, bool IsIndexComplete, int FootnoteCount, int EndnoteCount);
+record ScanBody(int KnownBlockCount, bool IsIndexComplete, int FootnoteCount, int EndnoteCount, int SettledBlockCount);
 record BlockBody(int Index, int Kind, string Html, List<NoteBody> Notes, bool Provisional);
 record ProgressBody(long BytesDone, long BytesTotal, int BlocksFound);
 record MemoryBody(long ManagedHeapMegabytes, long WorkingSetMegabytes, int OpenDocuments);

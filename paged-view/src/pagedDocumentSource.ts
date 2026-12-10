@@ -99,6 +99,12 @@ export interface PagedDocumentSource {
   /** Blocks known so far (grows while an on-demand index builds). */
   knownBlockCount(): number
   isIndexComplete(): boolean
+  /**
+   * While the index builds, blocks [0, settledBlockCount()) have their final section (.docx reads a section's page setup at its
+   * end); the layout lays out no block past it until the index is complete, so no page takes a provisional page setup.
+   * Absent: every known block's section is final.
+   */
+  settledBlockCount?(): number
   /** Extends an on-demand index (no rendering); resolves to the new known count. */
   scan(blocks: number): Promise<number>
   /** CSS the block HTML relies on (scoped to .word-document). */

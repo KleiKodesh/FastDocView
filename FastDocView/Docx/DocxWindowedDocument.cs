@@ -15,7 +15,7 @@ namespace FastDocView.Docx;
 /// (<see cref="DocxIncrementalIndexBuilder"/>), and when the scan reaches the end the finished index
 /// replaces the builder (and is saved as the sidecar by <see cref="Open"/>).
 /// </summary>
-public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentNoteTextScan, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator,
+public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentNoteTextScan, IWordDocumentWithPageAnchors, IWordDocumentWithSectionReach, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator,
                                            IWordDocumentWithNoteNumbering
 {
     /// <summary>Blocks scanned before an on-demand open returns — more than a first screen.</summary>
@@ -748,6 +748,21 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
         }
     }
     private IReadOnlyList<WordDocumentSection>? _sections;
+
+    /// <inheritdoc/>
+    /// <remarks>The block after the last w:sectPr the index has read (<see cref="IsSectionKnown"/>).</remarks>
+    public int SettledBlockCount
+    {
+        get
+        {
+            lock (_readLock)
+            {
+                if (_builder is not { } builder) return _index!.BlockCount;
+                IReadOnlyList<int> lastBlocks = builder.KnownSectionLastBlocks;
+                return lastBlocks.Count == 0 ? 0 : lastBlocks[lastBlocks.Count - 1] + 1;
+            }
+        }
+    }
 
     // ── headers and footers (the paged view): one story read and rendered on its own when asked for ──
 
