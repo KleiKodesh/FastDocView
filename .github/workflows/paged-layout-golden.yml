@@ -16,7 +16,7 @@ on:
 
 env:
   # the counter commit: the layout of master with the measurements-per-page counter only
-  DEFAULT_BASE: 6b4d3c3d1fbd2b4b3c8d1a3b2fbd6ac2b9a6c0b0
+  DEFAULT_BASE: 203b96bd4c9b277bf60602faf7d510814fe5f730
 
 jobs:
   corpus:
