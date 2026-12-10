@@ -1,0 +1,121 @@
+namespace FastDocView.Docx;
+
+/// <summary>One tag of an XML fragment: its range [Start, End) in the text (End is just past '>'), qualified name and kind.</summary>
+internal readonly record struct DocxEditXmlTag(int Start, int End, string Name, DocxEditXmlTagKind Kind)
+{
+    public string LocalName => Name.IndexOf(':') is int colon and >= 0 ? Name.Substring(colon + 1) : Name;
+    public string Prefix => Name.IndexOf(':') is int colon and >= 0 ? Name.Substring(0, colon + 1) : "";
+}
+
+internal enum DocxEditXmlTagKind : byte { Open, Close, Empty }
+
+/// <summary>
+/// The tags of an XML fragment with their positions, for edits that splice the raw text so every byte the edit
+/// does not touch stays as it was (docs/EDITING-PLAN.md). Comments, CDATA, processing instructions and
+/// declarations are skipped; quoted attribute values may hold '>' (XML 1.0 §3.1). Text between tags is left to
+/// the caller (<see cref="DocxEditXmlText"/>).
+/// </summary>
+internal static class DocxEditXmlTags
+{
+    public static List<DocxEditXmlTag> Read(string xml)
+    {
+        var tags = new List<DocxEditXmlTag>();
+        int i = 0;
+        while ((i = xml.IndexOf('<', i)) >= 0)
+        {
+            if (string.CompareOrdinal(xml, i, "<!--", 0, 4) == 0) { i = SkipPast(xml, i, "-->"); continue; }
+            if (string.CompareOrdinal(xml, i, "<![CDATA[", 0, 9) == 0) { i = SkipPast(xml, i, "]]>"); continue; }
+            if (string.CompareOrdinal(xml, i, "<?", 0, 2) == 0) { i = SkipPast(xml, i, "?>"); continue; }
+            if (string.CompareOrdinal(xml, i, "<!", 0, 2) == 0) { i = SkipPast(xml, i, ">"); continue; }
+            bool closing = i + 1 < xml.Length && xml[i + 1] == '/';
+            int nameStart = i + (closing ? 2 : 1);
+            int nameEnd = nameStart;
+            while (nameEnd < xml.Length && !char.IsWhiteSpace(xml[nameEnd]) && xml[nameEnd] != '/' && xml[nameEnd] != '>') nameEnd++;
+            int end = TagEnd(xml, nameEnd);
+            DocxEditXmlTagKind kind = closing ? DocxEditXmlTagKind.Close
+                                     : xml[end - 2] == '/' ? DocxEditXmlTagKind.Empty : DocxEditXmlTagKind.Open;
+            tags.Add(new DocxEditXmlTag(i, end, xml.Substring(nameStart, nameEnd - nameStart), kind));
+            i = end;
+        }
+        return tags;
+    }
+
+    /// <summary>The index of the tag that closes the element opened at <paramref name="openIndex"/> (itself when it is empty).</summary>
+    public static int CloseOf(List<DocxEditXmlTag> tags, int openIndex)
+    {
+        if (tags[openIndex].Kind == DocxEditXmlTagKind.Empty) return openIndex;
+        int depth = 0;
+        for (int i = openIndex; i < tags.Count; i++)
+        {
+            if (tags[i].Kind == DocxEditXmlTagKind.Open) depth++;
+            else if (tags[i].Kind == DocxEditXmlTagKind.Close && --depth == 0) return i;
+        }
+        throw new InvalidDataException($"Element <{tags[openIndex].Name}> is not closed.");
+    }
+
+    /// <summary>The direct children of the element opened at <paramref name="openIndex"/>: each child's open (or empty) tag index.</summary>
+    public static List<int> ChildrenOf(List<DocxEditXmlTag> tags, int openIndex)
+    {
+        var children = new List<int>();
+        int close = CloseOf(tags, openIndex);
+        for (int i = openIndex + 1; i < close; i = CloseOf(tags, i) + 1) children.Add(i);
+        return children;
+    }
+
+    private static int TagEnd(string xml, int from)
+    {
+        char quote = '\0';
+        for (int i = from; i < xml.Length; i++)
+        {
+            char c = xml[i];
+            if (quote != '\0') { if (c == quote) quote = '\0'; }
+            else if (c == '"' || c == '\'') quote = c;
+            else if (c == '>') return i + 1;
+        }
+        throw new InvalidDataException("Unterminated tag.");
+    }
+
+    private static int SkipPast(string xml, int from, string terminator)
+    {
+        int end = xml.IndexOf(terminator, from, StringComparison.Ordinal);
+        if (end < 0) throw new InvalidDataException($"Unterminated '{terminator}'.");
+        return end + terminator.Length;
+    }
+}
+
+/// <summary>Character data escaping for element text (XML 1.0 §2.4, §4.6 predefined entities, §4.1 character references).</summary>
+internal static class DocxEditXmlText
+{
+    public static string Escape(string text) => text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
+
+    public static string Unescape(string raw)
+    {
+        if (raw.IndexOf('&') < 0) return raw;
+        var builder = new System.Text.StringBuilder(raw.Length);
+        for (int i = 0; i < raw.Length; i++)
+        {
+            if (raw[i] != '&') { builder.Append(raw[i]); continue; }
+            int semicolon = raw.IndexOf(';', i);
+            if (semicolon < 0) throw new InvalidDataException("Unterminated entity in text.");
+            string entity = raw.Substring(i + 1, semicolon - i - 1);
+            switch (entity)
+            {
+                case "amp": builder.Append('&'); break;
+                case "lt": builder.Append('<'); break;
+                case "gt": builder.Append('>'); break;
+                case "quot": builder.Append('"'); break;
+                case "apos": builder.Append('\''); break;
+                default:
+                    if (entity.Length < 2 || entity[0] != '#') throw new InvalidDataException($"Unknown entity '&{entity};'.");
+                    int code = entity[1] is 'x' or 'X'
+                        ? Convert.ToInt32(entity.Substring(2), 16)
+                        : int.Parse(entity.Substring(1), System.Globalization.CultureInfo.InvariantCulture);
+                    if (code < 0 || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) throw new InvalidDataException($"Bad character reference '&{entity};'.");
+                    builder.Append(char.ConvertFromUtf32(code));
+                    break;
+            }
+            i = semicolon;
+        }
+        return builder.ToString();
+    }
+}

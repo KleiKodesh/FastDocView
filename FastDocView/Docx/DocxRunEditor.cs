@@ -1,0 +1,278 @@
+using System.Text;
+
+namespace FastDocView.Docx;
+
+/// <summary>
+/// Applies <see cref="DocxRunEdit"/>s to one paragraph's XML by splicing its text: the bytes an edit does not
+/// touch stay exactly as they were, inside the paragraph too (docs/EDITING-PLAN.md). Works on the one block
+/// being edited; never on the whole document.
+///
+/// A run's text is its <c>w:t</c> characters, a <c>w:tab</c> as '\t' and a <c>w:br</c> / <c>w:cr</c> as '\n'
+/// (ECMA-376 Part 1 §17.3.3); other run content (pictures, symbols, ...) has no length and is kept. Refused
+/// (<see cref="DocxEditRefusedException"/>): a block that is not a paragraph, and runs holding field codes or
+/// tracked deletions (<c>w:fldChar</c>, <c>w:instrText</c>, <c>w:delText</c>, <c>w:delInstrText</c>). Runs
+/// nested in hyperlinks, fields, content controls or revisions are not direct children, so they are not
+/// addressable yet.
+/// </summary>
+public static class DocxRunEditor
+{
+    private enum SegmentKind : byte { Text, Tab, Break, Other }
+
+    /// <summary>One direct child of a run: its tag range in the run's XML and its length in the run's text.</summary>
+    private readonly record struct Segment(SegmentKind Kind, int ElementStart, int ElementEnd, int ContentStart, int ContentEnd, int StartTagEnd, string Text)
+    {
+        public int Length => Kind switch { SegmentKind.Text => Text.Length, SegmentKind.Tab or SegmentKind.Break => 1, _ => 0 };
+    }
+
+    /// <summary>The text of each addressable run of the paragraph, in order.</summary>
+    public static IReadOnlyList<string> RunTexts(string paragraphXml)
+    {
+        var texts = new List<string>();
+        foreach ((int start, int end) in RunRanges(paragraphXml))
+        {
+            var builder = new StringBuilder();
+            foreach (Segment segment in Segments(paragraphXml.Substring(start, end - start), out _, out _))
+                builder.Append(segment.Kind switch { SegmentKind.Text => segment.Text, SegmentKind.Tab => "\t", SegmentKind.Break => "\n", _ => "" });
+            texts.Add(builder.ToString());
+        }
+        return texts;
+    }
+
+    /// <summary>The paragraph's XML after <paramref name="edit"/>.</summary>
+    public static string Apply(string paragraphXml, DocxRunEdit edit)
+    {
+        List<(int start, int end)> runs = RunRanges(paragraphXml);
+        if (edit.RunIndex < 0 || edit.RunIndex >= runs.Count)
+            throw new ArgumentOutOfRangeException(nameof(edit), $"Run {edit.RunIndex} is outside the paragraph's {runs.Count} runs.");
+        (int start, int end) = runs[edit.RunIndex];
+        string run = paragraphXml.Substring(start, end - start);
+        string edited = edit switch
+        {
+            DocxRunInsertText insert => Insert(run, insert.Offset, insert.Text),
+            DocxRunDeleteText delete => Delete(run, delete.Offset, delete.Length),
+            DocxRunSplit split => Split(run, split.Offset),
+            DocxRunSetProperties properties => SetProperties(run, properties.PropertiesXml),
+            _ => throw new ArgumentException($"Unknown edit {edit.GetType().Name}.", nameof(edit)),
+        };
+        return paragraphXml.Substring(0, start) + edited + paragraphXml.Substring(end);
+    }
+
+    private static List<(int start, int end)> RunRanges(string paragraphXml)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
+        if (tags.Count == 0 || tags[0].LocalName != "p" || tags[0].Kind == DocxEditXmlTagKind.Close)
+            throw new DocxEditRefusedException("Only paragraphs are edited.");
+        var runs = new List<(int, int)>();
+        if (tags[0].Kind == DocxEditXmlTagKind.Empty) return runs;
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
+            if (tags[child].LocalName == "r" && tags[child].Prefix == tags[0].Prefix)
+                runs.Add((tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End));
+        return runs;
+    }
+
+    /// <summary>The run's children as segments; <paramref name="prefix"/> is its namespace prefix ("w:"), <paramref name="contentStart"/> where new content goes at offset 0 (after w:rPr).</summary>
+    private static List<Segment> Segments(string run, out string prefix, out int contentStart)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(run);
+        prefix = tags[0].Prefix;
+        contentStart = tags[0].End;
+        var segments = new List<Segment>();
+        if (tags[0].Kind == DocxEditXmlTagKind.Empty) return segments;
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
+        {
+            DocxEditXmlTag open = tags[child];
+            DocxEditXmlTag close = tags[DocxEditXmlTags.CloseOf(tags, child)];
+            switch (open.LocalName)
+            {
+                case "rPr":
+                    contentStart = close.End;
+                    break;
+                case "fldChar": case "instrText": case "delText": case "delInstrText":
+                    throw new DocxEditRefusedException($"Runs holding <{open.Name}> are not edited yet.");
+                case "t" when open.Kind == DocxEditXmlTagKind.Open:
+                    segments.Add(new Segment(SegmentKind.Text, open.Start, close.End, open.End, close.Start, open.End,
+                                             DocxEditXmlText.Unescape(run.Substring(open.End, close.Start - open.End))));
+                    break;
+                case "tab":
+                    segments.Add(new Segment(SegmentKind.Tab, open.Start, close.End, close.End, close.End, open.End, ""));
+                    break;
+                case "br": case "cr":
+                    segments.Add(new Segment(SegmentKind.Break, open.Start, close.End, close.End, close.End, open.End, ""));
+                    break;
+                default:
+                    segments.Add(new Segment(SegmentKind.Other, open.Start, close.End, close.End, close.End, open.End, ""));
+                    break;
+            }
+        }
+        return segments;
+    }
+
+    private static int TextLength(List<Segment> segments) => segments.Sum(s => s.Length);
+
+    private static string Insert(string run, int offset, string text)
+    {
+        text = ValidText(text);
+        run = ExpandEmptyRun(run);
+        List<Segment> segments = Segments(run, out string prefix, out int contentStart);
+        int length = TextLength(segments);
+        if (offset < 0 || offset > length) throw new ArgumentOutOfRangeException(nameof(offset), $"Offset {offset} is outside the run's {length} characters.");
+        if (text.Length == 0) return run;
+        bool plain = text.IndexOf('\t') < 0 && text.IndexOf('\n') < 0;
+
+        int position = 0;
+        int insertAt = contentStart;
+        foreach (Segment segment in segments)
+        {
+            int segmentEnd = position + segment.Length;
+            if (segment.Kind == SegmentKind.Text && offset >= position && offset <= segmentEnd && (plain || (offset > position && offset < segmentEnd)))
+            {
+                int within = offset - position;
+                if (plain)
+                    return ReplaceText(run, segment, segment.Text.Insert(within, text));
+                // A tab or break inside the text: the w:t is split around the new pieces.
+                string replacement = TextElement(prefix, segment.Text.Substring(0, within)) + Pieces(prefix, text)
+                                     + TextElement(prefix, segment.Text.Substring(within));
+                return run.Substring(0, segment.ElementStart) + replacement + run.Substring(segment.ElementEnd);
+            }
+            if (segmentEnd <= offset) insertAt = segment.ElementEnd;
+            if (segmentEnd >= offset && segment.Length > 0) break;
+            position = segmentEnd;
+        }
+        return run.Substring(0, insertAt) + Pieces(prefix, text) + run.Substring(insertAt);
+    }
+
+    private static string Delete(string run, int offset, int count)
+    {
+        List<Segment> segments = Segments(run, out _, out _);
+        int length = TextLength(segments);
+        if (offset < 0 || count < 0 || offset + count > length)
+            throw new ArgumentOutOfRangeException(nameof(count), $"Range {offset}+{count} is outside the run's {length} characters.");
+        if (count == 0) return run;
+        var replacements = new List<(int start, int end, string text)>();
+        int position = 0;
+        foreach (Segment segment in segments)
+        {
+            int from = Math.Max(offset, position) - position;
+            int to = Math.Min(offset + count, position + segment.Length) - position;
+            if (segment.Length > 0 && from < to)
+            {
+                string rest = segment.Kind == SegmentKind.Text ? segment.Text.Remove(from, to - from) : "";
+                replacements.Add(rest.Length == 0
+                    ? (segment.ElementStart, segment.ElementEnd, "")
+                    : (segment.ElementStart, segment.ElementEnd, TextElementFrom(run, segment, rest)));
+            }
+            position += segment.Length;
+        }
+        for (int i = replacements.Count - 1; i >= 0; i--)
+            run = run.Substring(0, replacements[i].start) + replacements[i].text + run.Substring(replacements[i].end);
+        return run;
+    }
+
+    /// <summary>
+    /// Two runs with the run's start tag and properties: the text before <paramref name="offset"/>, then the rest.
+    /// Content without length (a picture, a symbol, ...) goes to one side only, by its position: before the offset
+    /// to the first run, at or after it to the second - a picture copied into both would repeat its drawing id.
+    /// </summary>
+    private static string Split(string run, int offset)
+    {
+        int length = TextLength(Segments(run, out _, out _));
+        if (offset <= 0 || offset >= length) throw new ArgumentOutOfRangeException(nameof(offset), $"A split needs text on both sides: offset {offset} of {length}.");
+        string first = Delete(WithoutLengthlessContent(run, position => position >= offset), offset, length - offset);
+        string second = Delete(WithoutLengthlessContent(run, position => position < offset), 0, offset);
+        return first + second;
+    }
+
+    /// <summary>The run without its content of no length whose text position matches <paramref name="remove"/>.</summary>
+    private static string WithoutLengthlessContent(string run, Func<int, bool> remove)
+    {
+        var removals = new List<Segment>();
+        int position = 0;
+        foreach (Segment segment in Segments(run, out _, out _))
+        {
+            if (segment.Kind == SegmentKind.Other && remove(position)) removals.Add(segment);
+            position += segment.Length;
+        }
+        for (int i = removals.Count - 1; i >= 0; i--)
+            run = run.Substring(0, removals[i].ElementStart) + run.Substring(removals[i].ElementEnd);
+        return run;
+    }
+
+    /// <summary>
+    /// The text as it can be written: "\r\n" and "\r" become a break ('\n'; a raw CR in w:t would read back as LF, XML 1.0 §2.11);
+    /// a character XML 1.0 forbids (§2.2: controls other than tab / LF, U+FFFE / U+FFFF, a lone surrogate) is refused.
+    /// </summary>
+    private static string ValidText(string text)
+    {
+        text = text.Replace("\r\n", "\n").Replace('\r', '\n');
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            bool valid = c == '\t' || c == '\n' || (c >= 0x20 && c <= 0xD7FF) || (c >= 0xE000 && c <= 0xFFFD);
+            if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1])) { i++; continue; }
+            if (!valid) throw new ArgumentException($"Character U+{(int)c:X4} at {i} cannot be written to a document.", nameof(text));
+        }
+        return text;
+    }
+
+    private static string SetProperties(string run, string? propertiesXml)
+    {
+        run = ExpandEmptyRun(run);
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(run);
+        string prefix = tags[0].Prefix;
+        string properties = propertiesXml is null ? "" : $"<{prefix}rPr>{propertiesXml}</{prefix}rPr>";
+        List<int> children = DocxEditXmlTags.ChildrenOf(tags, 0);
+        if (children.Count > 0 && tags[children[0]].LocalName == "rPr")
+        {
+            DocxEditXmlTag open = tags[children[0]];
+            DocxEditXmlTag close = tags[DocxEditXmlTags.CloseOf(tags, children[0])];
+            return run.Substring(0, open.Start) + properties + run.Substring(close.End);
+        }
+        return run.Substring(0, tags[0].End) + properties + run.Substring(tags[0].End);
+    }
+
+    /// <summary>&lt;w:r/&gt; and &lt;w:r attrs/&gt; as an open and a close tag, so content can go in.</summary>
+    private static string ExpandEmptyRun(string run)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(run);
+        if (tags[0].Kind != DocxEditXmlTagKind.Empty) return run;
+        int slash = run.LastIndexOf('/', tags[0].End - 1);
+        return run.Substring(0, slash) + ">" + $"</{tags[0].Name}>" + run.Substring(tags[0].End);
+    }
+
+    /// <summary>The text element with new text: the original start tag kept (xml:space added when the text needs it).</summary>
+    private static string ReplaceText(string run, Segment segment, string text)
+        => run.Substring(0, segment.ElementStart) + TextElementFrom(run, segment, text) + run.Substring(segment.ElementEnd);
+
+    private static string TextElementFrom(string run, Segment segment, string text)
+    {
+        string startTag = run.Substring(segment.ElementStart, segment.StartTagEnd - segment.ElementStart);
+        if (NeedsPreservedSpace(text) && startTag.IndexOf("xml:space", StringComparison.Ordinal) < 0)
+            startTag = startTag.Substring(0, startTag.Length - 1) + " xml:space=\"preserve\">";
+        string endTag = run.Substring(segment.ContentEnd, segment.ElementEnd - segment.ContentEnd);
+        return startTag + DocxEditXmlText.Escape(text) + endTag;
+    }
+
+    private static string TextElement(string prefix, string text)
+        => text.Length == 0 ? ""
+           : NeedsPreservedSpace(text) ? $"<{prefix}t xml:space=\"preserve\">{DocxEditXmlText.Escape(text)}</{prefix}t>"
+           : $"<{prefix}t>{DocxEditXmlText.Escape(text)}</{prefix}t>";
+
+    /// <summary>New run content for <paramref name="text"/>: text elements, w:tab for '\t', w:br for '\n'.</summary>
+    private static string Pieces(string prefix, string text)
+    {
+        var builder = new StringBuilder();
+        int start = 0;
+        for (int i = 0; i <= text.Length; i++)
+        {
+            if (i < text.Length && text[i] != '\t' && text[i] != '\n') continue;
+            builder.Append(TextElement(prefix, text.Substring(start, i - start)));
+            if (i < text.Length) builder.Append(text[i] == '\t' ? $"<{prefix}tab/>" : $"<{prefix}br/>");
+            start = i + 1;
+        }
+        return builder.ToString();
+    }
+
+    /// <summary>Leading or trailing white space is dropped by Word without xml:space="preserve" (ECMA-376 Part 1 §17.3.3.31).</summary>
+    private static bool NeedsPreservedSpace(string text)
+        => text.Length > 0 && (char.IsWhiteSpace(text[0]) || char.IsWhiteSpace(text[text.Length - 1]));
+}

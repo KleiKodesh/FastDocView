@@ -21,6 +21,12 @@ public sealed class DocxBlockXmlReader : IDisposable
     /// <summary>Where block ranges come from: the finished index, or the incremental builder's known blocks (swapped for the index when it completes).</summary>
     internal IDocxBlockTable Table { get; set; }
 
+    /// <summary>Blocks edited in this session (docs/EDITING-PLAN.md): read in place of the file's bytes. Null until the first edit.</summary>
+    internal DocxBodyEdits? Edits { get; set; }
+
+    /// <summary>The inflated view of document.xml (the original part; edits are not in it).</summary>
+    internal Stream DocumentXmlView => _documentXml;
+
     /// <summary>The package stream in sidecar mode (the note reader shares it), null in in-memory mode.</summary>
     public Stream? Package => _owned as Stream;
 
@@ -70,13 +76,10 @@ public sealed class DocxBlockXmlReader : IDisposable
             _rootElementName = DocxXmlFragment.RootElementName(table.RootOpenTag);
         }
 
-        byte[] bytes = table.ReadBlockBytes(_documentXml, firstBlockIndex, last);
-        long rangeStart = table.BlockStartOffset(firstBlockIndex);
-
-        for (int blockIndex = firstBlockIndex; blockIndex <= last; blockIndex++)
+        (byte[] bytes, List<(int blockIndex, int start, int length)> blocks) = ReadBlockBytes(firstBlockIndex, count);
+        foreach ((int blockIndex, int start, int length) in blocks)
         {
-            int start = (int)(table.BlockStartOffset(blockIndex) - rangeStart);
-            int end = (int)(table.BlockEndOffset(blockIndex) - rangeStart);
+            int end = start + length;
             result.Add((blockIndex, DocxXmlFragment.Parse(_rootOpenTagBytes, _rootElementName!, bytes, start, end - start, $"Body block {blockIndex}")));
         }
         return result;
@@ -99,7 +102,24 @@ public sealed class DocxBlockXmlReader : IDisposable
             int start = (int)(table.BlockStartOffset(blockIndex) - rangeStart);
             blocks.Add((blockIndex, start, (int)(table.BlockEndOffset(blockIndex) - rangeStart) - start));
         }
-        return (bytes, blocks);
+        return Edits is { HasEdits: true } edits ? WithEdits(bytes, blocks, edits) : (bytes, blocks);
+    }
+
+    /// <summary>The read range with each edited block's bytes in place of the file's (one new buffer; only when the range holds an edit).</summary>
+    private static (byte[] bytes, List<(int blockIndex, int start, int length)> blocks) WithEdits(
+        byte[] bytes, List<(int blockIndex, int start, int length)> blocks, DocxBodyEdits edits)
+    {
+        if (!blocks.Any(b => edits.EditedBlock(b.blockIndex) is not null)) return (bytes, blocks);
+        using var combined = new MemoryStream(bytes.Length);
+        var placed = new List<(int blockIndex, int start, int length)>(blocks.Count);
+        foreach ((int blockIndex, int start, int length) in blocks)
+        {
+            byte[]? edited = edits.EditedBlock(blockIndex);
+            placed.Add((blockIndex, (int)combined.Position, edited?.Length ?? length));
+            if (edited is not null) combined.Write(edited, 0, edited.Length);
+            else combined.Write(bytes, start, length);
+        }
+        return (combined.ToArray(), placed);
     }
 
     public void Dispose()

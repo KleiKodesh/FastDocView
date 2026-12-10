@@ -15,7 +15,7 @@ namespace FastDocView.Docx;
 /// (<see cref="DocxIncrementalIndexBuilder"/>), and when the scan reaches the end the finished index
 /// replaces the builder (and is saved as the sidecar by <see cref="Open"/>).
 /// </summary>
-public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentNoteTextScan, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator,
+public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentNoteTextScan, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator,
                                            IWordDocumentWithNoteNumbering
 {
     /// <summary>Blocks scanned before an on-demand open returns — more than a first screen.</summary>

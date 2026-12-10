@@ -1,5 +1,6 @@
 # The save half of editing (docs/EDITING-PLAN.md): the harness writes a .docx with DocxPackageWriter
-# (--package-save), then real Word and LibreOffice must open it and show the added paragraph first.
+# (--editing), then real Word and LibreOffice must open it and show the added paragraph first; the same for the
+# file saved by the run-edit session (edit-v1.docx: its text must hold the edit marker).
 # Word from the Office Deployment Tool, not activated (as word-pdf.yml); DisplayAlerts 0, so a package Word
 # finds damaged makes Open throw instead of showing a repair dialog.
 name: Docx package save opens in Word and LibreOffice
@@ -11,6 +12,11 @@ on:
     paths:
       - 'FastDocView/Docx/DocxPackage*.cs'
       - 'FastDocView.Tests/DocxPackageSaveTest.cs'
+      - 'FastDocView/Docx/DocxRunEdit*.cs'
+      - 'FastDocView/Docx/DocxBodyEdits.cs'
+      - 'FastDocView/Docx/DocxEditXml.cs'
+      - 'FastDocView/Docx/DocxWindowedDocument.Editing.cs'
+      - 'FastDocView.Tests/DocxRunEditTest.cs'
       - '.github/workflows/docx-package-save.yml'
 
 jobs:
@@ -29,7 +35,7 @@ jobs:
       - name: Harness - write the saved package
         shell: pwsh
         run: |
-          dotnet run -c Release --project FastDocView.Tests -- --package-save
+          dotnet run -c Release --project FastDocView.Tests -- --editing
           if ($LASTEXITCODE -ne 0) { throw "harness failed: $LASTEXITCODE" }
           $saved = Resolve-Path 'TestOutput\package-save\save-v1.docx'
           "saved: $saved ($((Get-Item $saved).Length) bytes)"
@@ -72,6 +78,11 @@ jobs:
               if ($first -notmatch 'FDV-SAVE-CHECK-v1') { throw "Word: first paragraph is not the added one" }
               'Word: PASS (opened, added paragraph first)'
             } finally { $doc.Close(0) }
+            $edited = $word.Documents.Open((Resolve-Path 'TestOutput\package-save\edit-v1.docx').Path, $false, $true, $false)
+            try {
+              if ($edited.Content.Text -notmatch 'FDV-EDIT-CHECK-v1') { throw "Word: the run edit is not in edit-v1.docx" }
+              'Word: PASS (edit-v1.docx opened, run edit present)'
+            } finally { $edited.Close(0) }
           } finally { $word.Quit(0) }
 
       - name: Install LibreOffice
@@ -96,3 +107,8 @@ jobs:
           $firstLine = (Get-Content $txt -Encoding UTF8 -TotalCount 1)
           if ($firstLine -notmatch 'FDV-SAVE-CHECK-v1') { throw "LibreOffice: first line is not the added paragraph" }
           'LibreOffice: PASS (opened, added paragraph first)'
+          $edited = (Resolve-Path 'TestOutput\package-save\edit-v1.docx').Path
+          & $exe "-env:UserInstallation=$loProfile" --headless --invisible --norestore --nologo --convert-to 'txt:Text (encoded):UTF8' --outdir $out $edited
+          $editedTxt = Join-Path $out 'edit-v1.txt'
+          if (-not (Test-Path $editedTxt) -or -not (Select-String -Path $editedTxt -Pattern 'FDV-EDIT-CHECK-v1' -Quiet)) { throw 'LibreOffice: the run edit is not in edit-v1.docx' }
+          'LibreOffice: PASS (edit-v1.docx opened, run edit present)'

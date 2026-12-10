@@ -67,9 +67,16 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
 
 ## Order of work
 
-1. Package writer: copy entries raw + write `document.xml` from pieces; atomic replace; tests that Word
-   and LibreOffice open the result (GitHub Actions).
-2. Run actions on one chunk's XML + undo.
+1. DONE - Package writer: copy entries raw + write `document.xml` from pieces; atomic replace; tests that Word
+   and LibreOffice open the result (GitHub Actions `docx-package-save.yml`). `DocxPackageWriter`, `DocxPackageSave`.
+2. DONE - Run actions on one paragraph's XML + undo / redo: `DocxRunEditor` (raw-text splicing, untouched bytes
+   kept), `DocxBodyEdits` (edited blocks over the file, per-block undo snapshots), `DocxEditedPartStream`
+   (document.xml composed for the writer), `DocxWindowedDocument` ApplyEdit / Undo / Redo / SaveEdits; edited
+   blocks render through `DocxBlockXmlReader`. Harness `--editing`.
+   Run address: position among the paragraph's direct `w:r` children (runs inside hyperlinks, fields, content
+   controls, revisions not addressable yet). After a save the host reopens the document.
+2b. Paragraph actions: split a paragraph (Enter), join two (Backspace at the start), new paragraph. These change
+   the block count, so the index needs the step 4 update first (or a reopen after each).
 3. Journal.
 4. Index update after save.
 5. Notebook editor in KitveiHakodesh on top of 1-4.
