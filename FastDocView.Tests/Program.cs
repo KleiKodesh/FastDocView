@@ -72,6 +72,7 @@ for (int i = 0; i < args.Length; i++)
         case "--cold-warm": QuickSearchTest.ColdWarm(QuickSearchTest.FilesOf(args.Skip(i + 1).TakeWhile(a => !a.StartsWith("--")))); return TestReport.FailureCount == 0 ? 0 : 1;   // <lists|folders|files>: today's path cold (index built on demand) vs warm (sidecar) - identical
         case "--quick-search-time": QuickSearchTest.Time(QuickSearchTest.FilesOf(args.Skip(i + 1).TakeWhile(a => !a.StartsWith("--")))); return 0;   // <lists|folders|files>: quick vs today's path ms, sequential + parallel
         case "--search": searchOnly = true; while (i + 1 < args.Length && !args[i + 1].StartsWith("--")) searchPaths.Add(args[++i]); break;   // in-document search checks (+ timings on the given files)
+        case "--package-save": DocxPackageSaveTest.Run(); skipSynthetic = true; break;   // the save half of editing: replaced document.xml, raw copy of the rest, safe swap (seconds)
         case "--index-cache": WordDocumentIndexCacheTest.Run(); skipSynthetic = true; break;   // sidecar cache LRU: eviction, caps, stale / orphan cleanup, concurrency (seconds)
         case "--connector-route": OdtConnectorRouteTest.Run(); OdtConnectedShapesTest.Run(); skipSynthetic = true; break;   // only the connector routing checks (seconds)
         case "--mhtml-pictures": WebArchivePicturesTest.Run(); skipSynthetic = true; break;   // web archive pictures (seconds)

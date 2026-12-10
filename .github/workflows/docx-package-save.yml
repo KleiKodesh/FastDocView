@@ -1,0 +1,98 @@
+# The save half of editing (docs/EDITING-PLAN.md): the harness writes a .docx with DocxPackageWriter
+# (--package-save), then real Word and LibreOffice must open it and show the added paragraph first.
+# Word from the Office Deployment Tool, not activated (as word-pdf.yml); DisplayAlerts 0, so a package Word
+# finds damaged makes Open throw instead of showing a repair dialog.
+name: Docx package save opens in Word and LibreOffice
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'FastDocView/Docx/DocxPackage*.cs'
+      - 'FastDocView.Tests/DocxPackageSaveTest.cs'
+      - '.github/workflows/docx-package-save.yml'
+
+jobs:
+  save:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Harness - write the saved package
+        shell: pwsh
+        run: |
+          dotnet run -c Release --project FastDocView.Tests -- --package-save
+          if ($LASTEXITCODE -ne 0) { throw "harness failed: $LASTEXITCODE" }
+          $saved = Resolve-Path 'TestOutput\package-save\save-v1.docx'
+          "saved: $saved ($((Get-Item $saved).Length) bytes)"
+
+      - name: Install Word with the Office Deployment Tool (no activation)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force odt | Out-Null
+          Invoke-WebRequest https://officecdn.microsoft.com/pr/wsus/setup.exe -OutFile odt\setup.exe
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="PerpetualVL2024">
+              <Product ID="ProPlus2024Volume">
+                <Language ID="en-us" />
+                <ExcludeApp ID="Access" /><ExcludeApp ID="Excel" /><ExcludeApp ID="Lync" />
+                <ExcludeApp ID="OneDrive" /><ExcludeApp ID="OneNote" /><ExcludeApp ID="Outlook" />
+                <ExcludeApp ID="PowerPoint" /><ExcludeApp ID="Publisher" />
+              </Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Property Name="AUTOACTIVATE" Value="0" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content odt\config.xml
+          $p = Start-Process odt\setup.exe -ArgumentList '/configure', 'odt\config.xml' -Wait -PassThru
+          "ODT exit code: $($p.ExitCode)"
+
+      - name: Word opens the saved package
+        shell: pwsh
+        run: |
+          $file = (Resolve-Path 'TestOutput\package-save\save-v1.docx').Path
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            # Open(FileName, ConfirmConversions, ReadOnly, AddToRecentFiles, ..., OpenAndRepair: not asked)
+            $doc = $word.Documents.Open($file, $false, $true, $false)
+            try {
+              $first = $doc.Paragraphs.Item(1).Range.Text
+              "Word: $($doc.Paragraphs.Count) paragraphs, $($doc.ComputeStatistics(2)) pages"
+              if ($first -notmatch 'FDV-SAVE-CHECK-v1') { throw "Word: first paragraph is not the added one" }
+              'Word: PASS (opened, added paragraph first)'
+            } finally { $doc.Close(0) }
+          } finally { $word.Quit(0) }
+
+      - name: Install LibreOffice
+        shell: pwsh
+        run: |
+          choco install libreoffice-fresh -y --no-progress | Out-Null
+          "choco exit: $LASTEXITCODE"
+
+      - name: LibreOffice opens the saved package
+        shell: pwsh
+        env:
+          SAL_DISABLE_PRINTERLIST: '1'
+          SAL_DISABLE_DEFAULTPRINTER: '1'
+        run: |
+          $exe = 'C:\Program Files\LibreOffice\program\soffice.com'
+          $file = (Resolve-Path 'TestOutput\package-save\save-v1.docx').Path
+          $out = Join-Path $PWD 'lo-out'; New-Item -ItemType Directory -Force $out | Out-Null
+          $loProfile = 'file:///' + ((Join-Path $PWD 'lo-profile') -replace '\\', '/')
+          & $exe "-env:UserInstallation=$loProfile" --headless --invisible --norestore --nologo --convert-to 'txt:Text (encoded):UTF8' --outdir $out $file
+          $txt = Join-Path $out 'save-v1.txt'
+          if (-not (Test-Path $txt)) { throw 'LibreOffice: no text written (could not open the package)' }
+          $firstLine = (Get-Content $txt -Encoding UTF8 -TotalCount 1)
+          if ($firstLine -notmatch 'FDV-SAVE-CHECK-v1') { throw "LibreOffice: first line is not the added paragraph" }
+          'LibreOffice: PASS (opened, added paragraph first)'

@@ -1,0 +1,75 @@
+# Editing .docx in FastDocView - plan
+
+First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing big .docx in FastDocView.
+
+## Principles
+
+- Reading stays as it is: the index (`DocxRandomAccessIndex` + SeekableDeflate checkpoints) loads only the
+  chunks on screen. Editing loads only the chunks being edited.
+- Edits are actions on text runs, never "replace the run with new HTML":
+  `InsertText(run, offset, text)`, `DeleteText(run, offset, length)`, `SplitRun(run, offset)`,
+  `SetRunProperties(run, props)`. Untouched markup is kept byte for byte.
+- The .docx is never edited in place (Word's old "fast save" was dropped for leaking deleted text and
+  corrupting files). Every save writes a full new package to a temp file and swaps it in.
+
+## Edit model
+
+- Piece table over the indexed chunks (like VS Code's piece tree): an edited chunk holds its new XML;
+  unedited chunks stay references into the original file.
+- Undo: in-memory log of inverse actions.
+- v1 scope: text and run formatting only. Edits inside fields, tracked changes (`w:ins`/`w:del`),
+  hyperlinks, `mc:AlternateContent`, smart tags are refused. New notes/images/styles come later
+  (they need relationship and content-type changes).
+- Chunk boundaries sit between top-level blocks (paragraph / table) only.
+- New runs copy the neighbouring run's attributes (rsid optional); `settings.xml` is not touched.
+
+## Journal (crash recovery)
+
+- One per document: `<app>\Journals\<sha256 of normalized full path>.journal` (through AppFileLocator;
+  never beside the document, never AppData).
+- Header: magic, version, random salt, full document path, base document fingerprint
+  (size, last-write time, hash of a few chunks).
+- Record: length, sequence number, salt, edit action (run, offset, old text, new text / props), CRC32 of
+  the record. Append only; flushed every 1-2 s or when typing stops.
+- On open: journal present -> check the fingerprint. Same -> replay up to the first bad CRC/salt and cut
+  the file there. Different (document changed outside) -> ask: recover or discard.
+- After a successful save: new salt, new fingerprint, truncate.
+- Pattern from SQLite WAL (salted, checksummed frames; recovery stops at the first bad frame).
+
+## Save
+
+- Write the new package to a temp file in the document's folder:
+  - unchanged zip entries copied raw (no recompress);
+  - `document.xml` streamed from original chunks + edited chunks, each index chunk (>= 64 KB) compressed
+    independently (deflate full flush at chunk boundaries); CRC32 combined per chunk (`crc32_combine`);
+  - sizes and CRC in the local headers (no data descriptors), ZIP64 only when needed,
+    `[Content_Types].xml` first.
+- Flush, then `File.Replace` (managed; ReplaceFileW underneath, keeps ACLs/attributes; no P/Invoke in the core).
+  Every read goes through `WordDocumentFileStream` (never get in Word's way).
+- Before writing: document changed on disk since open (size + last-write time, like VS Code's etag)
+  -> refuse, offer reload. Never merge.
+- Sharing violation (open in Word): keep the journal, tell the user, retry later. Notebook shows
+  read-only while Word holds it.
+- After save: restamp the index cache; chunks after an edit get new offsets and their own re-index
+  (anchors, bookmarks, note refs, fields, text-length groups, checkpoints), tested against a full rebuild.
+
+## When to save
+
+- Small files (notebooks): auto-save ~2 s after typing stops (VS Code `afterDelay` is 1 s).
+- Big files (threshold measured, about 5-20 MB): save on idle / close / Ctrl+S only; the journal holds
+  the edits until then.
+
+## Notebooks (KitveiHakodesh)
+
+- New notebook from a small built-in template saved by Word (right styles, RTL defaults).
+- Folder and file created on the first typed character, in the catalog's folder structure under the
+  folder the user chose.
+
+## Order of work
+
+1. Package writer: copy entries raw + write `document.xml` from pieces; atomic replace; tests that Word
+   and LibreOffice open the result (GitHub Actions).
+2. Run actions on one chunk's XML + undo.
+3. Journal.
+4. Index update after save.
+5. Notebook editor in KitveiHakodesh on top of 1-4.
