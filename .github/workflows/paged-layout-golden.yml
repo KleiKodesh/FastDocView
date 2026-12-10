@@ -10,6 +10,9 @@ on:
       base:
         description: Baseline commit (its DevServer and paged view are measured too; empty = none)
         default: ''
+      corpus:
+        description: Corpus list under paged-view/ (default playwright/layout-corpus.txt)
+        default: ''
   push:
     branches: ['claude/**']
     paths: ['paged-view/**', '.github/workflows/paged-layout-golden.yml', 'test-data/paged-golden/**']
@@ -65,7 +68,8 @@ jobs:
         shell: bash
         run: |
           cd paged-view
-          args=(playwright/layout-corpus.txt --shard ${{ matrix.shard }}/12)
+          corpus="${{ inputs.corpus }}"; corpus="${corpus:-playwright/layout-corpus.txt}"
+          args=("$corpus" --shard ${{ matrix.shard }}/12)
           if [ "${{ matrix.side }}" = base ]; then args+=(--tree "$TREE" --record "$RUNNER_TEMP/golden.txt")
           elif [ -f ../test-data/paged-golden/page-starts.txt ]; then args+=(--check ../test-data/paged-golden/page-starts.txt)
           fi
