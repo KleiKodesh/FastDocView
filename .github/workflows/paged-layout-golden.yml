@@ -1,0 +1,68 @@
+# Pages view: page starts over the layout corpus (paged-view/playwright/layout-corpus.txt) compared with the golden file
+# (test-data/paged-golden/page-starts.txt), and the layout's speed numbers - measurements per page, full layout time, time to
+# first page - for a baseline commit and this one, side by side on the same runner image. Numbers only in the log.
+# A baseline side prints its page starts (GOLDEN lines): the golden file is made from them.
+name: Pages view layout golden
+
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Baseline commit (its DevServer and paged view are measured too; empty = none)
+        default: ''
+  push:
+    branches: ['claude/**']
+    paths: ['paged-view/**', '.github/workflows/paged-layout-golden.yml', 'test-data/paged-golden/**']
+
+env:
+  # the counter commit: the layout of master with the measurements-per-page counter only
+  DEFAULT_BASE: 6b4d3c3d1fbd2b4b3c8d1a3b2fbd6ac2b9a6c0b0
+
+jobs:
+  corpus:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - name: Install Windows Hebrew fonts
+        shell: pwsh
+        run: |
+          $r = Add-WindowsCapability -Online -Name 'Language.Fonts.Hebr~~~und-HEBR~0.0.1.0' -ErrorAction Continue; "restart needed: $($r.RestartNeeded)"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Baseline tree
+        if: matrix.side == 'base'
+        shell: bash
+        run: |
+          base="${{ inputs.base }}"; base="${base:-$DEFAULT_BASE}"
+          git worktree add ../base "$base"
+          git -C ../base submodule update --init --recursive
+          echo "TREE=$(cd ../base && pwd -W 2>/dev/null || pwd)" >> "$GITHUB_ENV"
+      - name: Build and install
+        shell: bash
+        run: |
+          tree="${TREE:-$PWD}"
+          dotnet build "$tree/FastDocView.DevServer" -c Release -nologo -v q
+          (cd paged-view && npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@1.49.1 && npx playwright install chromium)
+          [ -n "$TREE" ] && (cd "$TREE/paged-view" && npm ci --no-audit --no-fund) || true
+      - name: Lay out the corpus
+        shell: bash
+        run: |
+          cd paged-view
+          args=(playwright/layout-corpus.txt --shard ${{ matrix.shard }}/6)
+          if [ "${{ matrix.side }}" = base ]; then args+=(--tree "$TREE" --record "$RUNNER_TEMP/golden.txt")
+          elif [ -f ../test-data/paged-golden/page-starts.txt ]; then args+=(--check ../test-data/paged-golden/page-starts.txt)
+          fi
+          node playwright/layoutGolden.mjs "${args[@]}"

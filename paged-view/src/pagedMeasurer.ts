@@ -26,7 +26,13 @@ export interface MeasuredPass {
   trailingBlanks: number
   /** Milliseconds spent (layout + reading). */
   milliseconds: number
+  /** Content height laid out (px): every column holding content, and the cut first block's part above the start (y0). */
+  laidOutHeight: number
 }
+
+/** What PagedMeasurer.measured counts, by cause (indexes into it). */
+export const MeasuredKind = { Pass: 0, Fixpoint: 1, LastLineGap: 2, SectionCut: 3, SplitProbe: 4, Note: 5, Count: 6 } as const
+export type MeasuredKind = typeof MeasuredKind[keyof typeof MeasuredKind]
 
 /**
  * The page measurer: a hidden box one page body high whose CSS columns are one page body wide, so each column is a page and
@@ -38,6 +44,11 @@ export class PagedMeasurer {
   private readonly box: HTMLElement
   private readonly probe: HTMLElement
   private readonly range: Range
+  /**
+   * Content height laid out so far (px), by MeasuredKind: the measuring passes (added by the layout, which knows why it measured)
+   * and the measurer's own probes. Divided by the body heights of the pages kept, it is the layout's measurements per page.
+   */
+  readonly measured = new Float64Array(MeasuredKind.Count)
 
   /** Lays out what the host draws itself inside rendered HTML (the app's tabs, equations, shapes): run on every flow, note and story. */
   constructor(host: HTMLElement, private readonly decorate: (root: HTMLElement) => void = () => {}) {
@@ -131,7 +142,8 @@ export class PagedMeasurer {
       lastBreakColumn = Math.max(lastBreakColumn, columnOf(rect))
     }
     const trailingBlanks = isLastItemTheEnd ? Math.max(0, lastBreakColumn + 1 - column) : 0
-    return { starts, footnotes, isComplete: isLastItemTheEnd, trailingBlanks, milliseconds: performance.now() - began }
+    return { starts, footnotes, isComplete: isLastItemTheEnd, trailingBlanks, milliseconds: performance.now() - began,
+      laidOutHeight: column * bodyHeight + start.y0 }
   }
 
   /**
@@ -286,6 +298,7 @@ export class PagedMeasurer {
       }
     }
     rows.sort((a, b) => a.top - b.top)
+    this.measured[MeasuredKind.Note]! += height
     if (rows.length > lines) height = rows[lines - 1]!.bottom - top
     this.probe.textContent = ''
     return height
@@ -300,6 +313,7 @@ export class PagedMeasurer {
     this.probe.replaceChildren(note)
     this.decorate(note)
     const height = note.getBoundingClientRect().height
+    this.measured[MeasuredKind.Note]! += height
     this.probe.textContent = ''
     return height
   }
@@ -407,6 +421,7 @@ export class PagedMeasurer {
     this.probe.replaceChildren(clone)
     const rect = find(clone)
     const top = clone.getBoundingClientRect().top
+    this.measured[MeasuredKind.SplitProbe]! += clone.getBoundingClientRect().height
     this.probe.textContent = ''
     return rect === null ? null : Math.max(0, rect.top - lineOffset - top)
   }

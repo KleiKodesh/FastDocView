@@ -3,7 +3,7 @@ import { DEFAULT_SECTION, pageGeometry, sectionIndexAt, startsNewPage, type Page
 import { blockStart, compareStarts, sameStart, type NoteCarry, type PageStart } from './pagedFlow'
 import { PagedHeaderFooters } from './pagedHeaders'
 import type { PagedBlockCache } from './pagedBlockCache'
-import type { MeasuredNoteReference, MeasuredPass, PagedMeasurer } from './pagedMeasurer'
+import { MeasuredKind, type MeasuredNoteReference, type MeasuredPass, type PagedMeasurer } from './pagedMeasurer'
 import { PagedPageList, type PagedPageNote } from './pagedPageList'
 
 export type { PagedPageNote } from './pagedPageList'
@@ -83,6 +83,8 @@ export class PagedLayout {
   /** Total time spent measuring (ms) and passes run, for the speed numbers. */
   measureMilliseconds = 0
   passes = 0
+  /** The body heights (px) of the pages measured and kept: measurements per page = measurer.measured's total / this. */
+  keptBodyHeight = 0
   readonly headers: PagedHeaderFooters
 
   constructor(
@@ -275,8 +277,26 @@ export class PagedLayout {
     return target
   }
 
+  /** Set while cutAtSection lays its page out again (its passes are counted apart). */
+  private measuringSectionCut = false
+
+  /** A measuring pass's time and laid-out height, counted under `kind`. */
+  private counted(pass: MeasuredPass, kind: MeasuredKind): void {
+    this.measureMilliseconds += pass.milliseconds
+    this.passes++
+    this.measurer.measured[kind]! += pass.laidOutHeight
+  }
+
+  /** Content laid out per page kept (1 = every page laid out once), and its parts by MeasuredKind. */
+  measurementsPerPage(): { total: number; byKind: number[] } {
+    const kept = Math.max(1, this.keptBodyHeight)
+    const byKind = [...this.measurer.measured].map(height => height / kept)
+    return { total: byKind.reduce((sum, value) => sum + value, 0), byKind }
+  }
+
   private calibrate(pass: { pages: PagedMeasuredPage[]; next: PageStart | null; end: number }): void {
     if (pass.pages.length === 0) return
+    for (const page of pass.pages) this.keptBodyHeight += page.geometry.bodyHeight
     const first = pass.pages[0]!.start.block
     const measuredEnd = pass.next === null ? pass.end : pass.next.block
     // pages inside one block (a long table) measure no block's weight: counting them would drive the estimate to 0, and a
@@ -417,8 +437,7 @@ export class PagedLayout {
         return { pages: [page.page], next: page.next ?? nextAfterAll, end }
       }
       const pass = this.measurer.measure(geometry, sections, start, items, isEnd, undefined, blocks.find(block => block.index === start.block - 1)?.html)
-      this.measureMilliseconds += pass.milliseconds
-      this.passes++
+      this.counted(pass, MeasuredKind.Pass)
       if (!pass.isComplete && pass.starts.length < 2) {
         if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) { wanted *= 2; continue }
         if (!isEnd) return null                                                  // the index has not reached further yet: try later
@@ -456,7 +475,9 @@ export class PagedLayout {
    */
   private cutAtSection(geometry: PageGeometry, start: PageStart, blocks: { index: number; html: string; notes?: { kind: string; html: string }[] }[],
                        sectionCut: number, end: number): { pages: PagedMeasuredPage[]; next: PageStart; end: number } {
-    const relaid = this.footnoteFixpoint(geometry, start, blocks.filter(block => block.index < sectionCut), true)
+    this.measuringSectionCut = true
+    let relaid
+    try { relaid = this.footnoteFixpoint(geometry, start, blocks.filter(block => block.index < sectionCut), true) } finally { this.measuringSectionCut = false }
     const sectionStart = blockStart(sectionCut)
     const next = relaid.next && compareStarts(relaid.next, sectionStart) < 0 ? relaid.next
                : relaid.carry.length > 0 ? { ...sectionStart, carry: relaid.carry } : sectionStart
@@ -498,8 +519,7 @@ export class PagedLayout {
     const previousHtml = blocks.find(block => block.index === start.block - 1)?.html
     const measure = (height: number) => {
       const pass = this.measurer.measure(geometry, this.sections, start, items, isEnd, height, previousHtml)
-      this.measureMilliseconds += pass.milliseconds
-      this.passes++
+      this.counted(pass, MeasuredKind.LastLineGap)
       return pass
     }
     // the chosen layout in the measuring box again (another pass may have come after it)
@@ -576,8 +596,7 @@ export class PagedLayout {
     const lastReferenceOf = (references: MeasuredNoteReference[]) => references.length ? `${references[references.length - 1]!.block}:${references[references.length - 1]!.ordinal}` : ''
     for (let attempt = 0; attempt < MAX_FOOTNOTE_PASSES; attempt++) {
       const pass = this.measurer.measure(geometry, sections, start, items, isEnd, height, blocks.find(block => block.index === start.block - 1)?.html)
-      this.measureMilliseconds += pass.milliseconds
-      this.passes++
+      this.counted(pass, this.measuringSectionCut ? MeasuredKind.SectionCut : MeasuredKind.Fixpoint)
       const references = pass.footnotes.get(0) ?? []
       const need = needOf(references)
       last = { height, pass, references }
