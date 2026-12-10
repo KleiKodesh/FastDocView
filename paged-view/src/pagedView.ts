@@ -517,8 +517,10 @@ export class PagedView {
       measureMilliseconds: Math.round(this.layout.measureMilliseconds * 10) / 10,
       passes: this.layout.passes,
       keptBodyHeight: Math.round(this.layout.keptBodyHeight),
-      // content laid out per page kept (1 = once), by cause: pass, fixpoint, lastLineGap, sectionCut, splitProbe, note
-      measurementsPerPage: (({ total, byKind }) => ({ total: Math.round(total * 1000) / 1000, byKind: byKind.map(v => Math.round(v * 1000) / 1000) }))(this.layout.measurementsPerPage()),
+      // content laid out per page kept (1 = once), by cause: pass, fixpoint, lastLineGap, sectionCut, splitProbe, note; and with
+      // every pass's last column counted whole
+      measurementsPerPage: (({ total, byKind, columns }) => ({ total: Math.round(total * 1000) / 1000, byKind: byKind.map(v => Math.round(v * 1000) / 1000),
+        columns: Math.round(columns * 1000) / 1000 }))(this.layout.measurementsPerPage()),
       mountedPages: this.mounted.size,
       hasLayoutWork: !this.isStalled && this.nextTask() !== null,
       nextTask: this.nextTask()?.label ?? null,

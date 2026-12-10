@@ -285,13 +285,15 @@ export class PagedLayout {
     this.measureMilliseconds += pass.milliseconds
     this.passes++
     this.measurer.measured[kind]! += pass.laidOutHeight
+    this.measurer.measuredColumns[kind]! += pass.laidOutColumnsHeight
   }
 
-  /** Content laid out per page kept (1 = every page laid out once), and its parts by MeasuredKind. */
-  measurementsPerPage(): { total: number; byKind: number[] } {
+  /** Content laid out per page kept (1 = every page laid out once), its parts by MeasuredKind, and the total counting whole columns. */
+  measurementsPerPage(): { total: number; byKind: number[]; columns: number } {
     const kept = Math.max(1, this.keptBodyHeight)
     const byKind = [...this.measurer.measured].map(height => height / kept)
-    return { total: byKind.reduce((sum, value) => sum + value, 0), byKind }
+    const columns = [...this.measurer.measuredColumns].reduce((sum, height) => sum + height, 0) / kept
+    return { total: byKind.reduce((sum, value) => sum + value, 0), byKind, columns }
   }
 
   private calibrate(pass: { pages: PagedMeasuredPage[]; next: PageStart | null; end: number }): void {

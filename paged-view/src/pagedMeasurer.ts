@@ -26,8 +26,13 @@ export interface MeasuredPass {
   trailingBlanks: number
   /** Milliseconds spent (layout + reading). */
   milliseconds: number
-  /** Content height laid out (px): every column holding content, and the cut first block's part above the start (y0). */
+  /**
+   * Content height laid out (px): every column before the last whole, the last one down to its content's bottom, and the
+   * cut first block's part above the start (y0, laid out above the box).
+   */
   laidOutHeight: number
+  /** The same with the last column counted whole: every column holding content, and y0. */
+  laidOutColumnsHeight: number
 }
 
 /** What PagedMeasurer.measured counts, by cause (indexes into it). */
@@ -49,6 +54,8 @@ export class PagedMeasurer {
    * and the measurer's own probes. Divided by the body heights of the pages kept, it is the layout's measurements per page.
    */
   readonly measured = new Float64Array(MeasuredKind.Count)
+  /** The same with each pass's last column counted whole (a probe counts as in `measured`). */
+  readonly measuredColumns = new Float64Array(MeasuredKind.Count)
 
   /** Lays out what the host draws itself inside rendered HTML (the app's tabs, equations, shapes): run on every flow, note and story. */
   constructor(host: HTMLElement, private readonly decorate: (root: HTMLElement) => void = () => {}) {
@@ -142,8 +149,12 @@ export class PagedMeasurer {
       lastBreakColumn = Math.max(lastBreakColumn, columnOf(rect))
     }
     const trailingBlanks = isLastItemTheEnd ? Math.max(0, lastBreakColumn + 1 - column) : 0
+    // the last column's content: down to the lowest bottom of a block's piece in it (a pass to the end keeps it: whole)
+    let lastColumnUsed = isLastItemTheEnd ? bodyHeight : 0
+    if (!isLastItemTheEnd) for (const block of blocks) for (const rect of block.getClientRects())
+      if ((rect.width > 0 || rect.height > 0) && columnOf(rect) === column - 1) lastColumnUsed = Math.max(lastColumnUsed, Math.min(bodyHeight, rect.bottom - boxTop))
     return { starts, footnotes, isComplete: isLastItemTheEnd, trailingBlanks, milliseconds: performance.now() - began,
-      laidOutHeight: column * bodyHeight + start.y0 }
+      laidOutHeight: Math.max(0, column - 1) * bodyHeight + lastColumnUsed + start.y0, laidOutColumnsHeight: column * bodyHeight + start.y0 }
   }
 
   /**
@@ -299,6 +310,7 @@ export class PagedMeasurer {
     }
     rows.sort((a, b) => a.top - b.top)
     this.measured[MeasuredKind.Note]! += height
+    this.measuredColumns[MeasuredKind.Note]! += height
     if (rows.length > lines) height = rows[lines - 1]!.bottom - top
     this.probe.textContent = ''
     return height
@@ -314,6 +326,7 @@ export class PagedMeasurer {
     this.decorate(note)
     const height = note.getBoundingClientRect().height
     this.measured[MeasuredKind.Note]! += height
+    this.measuredColumns[MeasuredKind.Note]! += height
     this.probe.textContent = ''
     return height
   }
@@ -422,6 +435,7 @@ export class PagedMeasurer {
     const rect = find(clone)
     const top = clone.getBoundingClientRect().top
     this.measured[MeasuredKind.SplitProbe]! += clone.getBoundingClientRect().height
+    this.measuredColumns[MeasuredKind.SplitProbe]! += clone.getBoundingClientRect().height
     this.probe.textContent = ''
     return rect === null ? null : Math.max(0, rect.top - lineOffset - top)
   }

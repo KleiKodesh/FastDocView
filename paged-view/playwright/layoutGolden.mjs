@@ -58,7 +58,7 @@ const formatStart = s => [s.block, s.offset, s.blanksBefore ?? 0, s.repeatsHeade
 const breakOf = start => start.split('|')[0].split(',').slice(0, 4).join(',')
 
 const out = recordFile ? fs.createWriteStream(recordFile) : null
-const totals = { documents: 0, matched: 0, breaksMatched: 0, diffs: 0, measured: 0, kept: 0 }
+const totals = { documents: 0, matched: 0, breaksMatched: 0, diffs: 0, measured: 0, measuredColumns: 0, kept: 0 }
 try {
   for (const { i, file } of mine) {
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
@@ -82,7 +82,7 @@ try {
       starts = (await page.evaluate(() => window.__pagedViewTest.pageStarts())) ?? []
       const perPage = state?.measurementsPerPage
       stats = { pages: starts.length, firstPageMs: Math.round(firstPageMilliseconds), layoutMs, measureMs: state?.measureMilliseconds, passes: state?.passes,
-        perPage: perPage?.total ?? null, kinds: perPage?.byKind?.join('/') ?? null, keptHeight: state?.keptBodyHeight ?? null }
+        perPage: perPage?.total ?? null, perPageColumns: perPage?.columns ?? null, kinds: perPage?.byKind?.join('/') ?? null, keptHeight: state?.keptBodyHeight ?? null }
     } catch (error) {
       status = 'error'
       reason = String(error?.message ?? error)
@@ -91,7 +91,7 @@ try {
     await page.close()
     const line = starts.map(formatStart).join(' ')
     totals.documents++
-    if (stats?.perPage != null && stats.keptHeight) { totals.measured += stats.perPage * stats.keptHeight; totals.kept += stats.keptHeight }
+    if (stats?.perPage != null && stats.keptHeight) { totals.measured += stats.perPage * stats.keptHeight; totals.measuredColumns += (stats.perPageColumns ?? 0) * stats.keptHeight; totals.kept += stats.keptHeight }
     console.log(`STATS ${i} status=${status} ` + (stats ? Object.entries(stats).map(([k, v]) => `${k}=${v}`).join(' ') : '')
       // the reason in ASCII only (an exception's message can quote a document's text)
       + (reason ? ` reason=${reason.split('\n')[0].replace(/[^ -~]/g, '?').slice(0, 160)}` : ''))
@@ -114,6 +114,7 @@ try {
   await browser.close(); await vite.close(); devServer?.kill()
 }
 const perPage = totals.kept > 0 ? (totals.measured / totals.kept).toFixed(3) : 'n/a'
-console.log(`SUMMARY shard=${shard}/${shards} documents=${totals.documents} perPage=${perPage} measured=${Math.round(totals.measured)} kept=${Math.round(totals.kept)}`
+const perPageColumns = totals.kept > 0 ? (totals.measuredColumns / totals.kept).toFixed(3) : 'n/a'
+console.log(`SUMMARY shard=${shard}/${shards} documents=${totals.documents} perPage=${perPage} perPageColumns=${perPageColumns} measured=${Math.round(totals.measured)} kept=${Math.round(totals.kept)}`
   + (checkFile ? ` matched=${totals.matched} breaksMatched=${totals.breaksMatched} breakDiffs=${totals.diffs}` : ''))
 process.exit(checkFile && totals.diffs > 0 ? 1 : 0)
