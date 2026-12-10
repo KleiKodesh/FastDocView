@@ -33,6 +33,9 @@ public sealed class DocxNotesPartIndex
         NoteEnds = noteEnds;
     }
 
+    /// <summary>The same part at its place in a rewritten package (its raw bytes copied unchanged, so its checkpoints still hold).</summary>
+    internal DocxNotesPartIndex At(ZipEntryLocation entry) => new(entry, RootOpenTag, Checkpoints, NoteIds, NoteStarts, NoteEnds) { SeparatorNoteId = SeparatorNoteId };
+
     /// <summary>The byte range of a note, or null when the part has no note with that id.</summary>
     public (long start, long end)? RangeOf(int noteId)
     {

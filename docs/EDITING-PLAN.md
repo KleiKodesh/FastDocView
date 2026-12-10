@@ -82,5 +82,10 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
    AttachJournal / DiscardJournal / FlushJournalToDisk / EditedBlocks; the host passes the journal folder (the app:
    beside itself, AppFileLocator). A crash between the save's swap and the journal reset reports ChangedOutside
    (the edits are already in the file): the host offers discard. Harness `--editing`.
-4. Index update after save.
+4. DONE - Index update after save (sidecar mode): `DocxWindowedDocument.IndexAfterSave` - body checkpoints captured
+   again by one inflate pass over the new part (no XML scan), positions after an edited block shifted by its size
+   change, the edited blocks' text lengths and headings read again, notes parts moved to their new place
+   (`DocxRandomAccessIndex.Rebased`, `DocxNotesPartIndex.At`); stored as the sidecar, so the reopen is instant.
+   Checked against a full rebuild of the saved file (80,000 blocks: totals, headings, checkpoints, HTML).
+   In-memory documents are small and re-read on reopen.
 5. Notebook editor in KitveiHakodesh on top of 1-4.

@@ -60,6 +60,30 @@ public sealed class DocxRandomAccessIndex
     /// <summary>XE / TA field codes with their blocks ("block U+0001 code", DocxBodyBlockScanner.IndexEntries).</summary>
     public string[] IndexEntries { get; private set; } = [];
 
+    /// <summary>
+    /// This index for the same document after a save of run edits (docs/EDITING-PLAN.md, step 4): the new file's stamp and
+    /// part locations, the new body checkpoints, every byte position shifted by <paramref name="shift"/>, the given
+    /// text-length group totals, headings and saved page breaks. Every block-level fact (kinds, styles, list state, notes, fields,
+    /// bookmarks, sections, pages) is carried over: run edits change none of them.
+    /// </summary>
+    internal DocxRandomAccessIndex Rebased(long sourceFileLength, long sourceLastWriteTicksUtc, ZipEntryLocation documentEntry,
+                                           IReadOnlyList<DeflateCheckpoint> checkpoints, Func<long, long> shift, int[] textLengthGroupTotals,
+                                           WordDocumentHeading[] headings, WordDocumentPageAnchor[] pageAnchors,
+                                           DocxNotesPartIndex? footnotesPart, DocxNotesPartIndex? endnotesPart)
+    {
+        DocxIndexAnchor[] anchors = Anchors
+            .Select(a => a with { Offset = shift(a.Offset), PreviousBlockOffset = a.PreviousBlockOffset < 0 ? a.PreviousBlockOffset : shift(a.PreviousBlockOffset) })
+            .ToArray();
+        return new DocxRandomAccessIndex(sourceFileLength, sourceLastWriteTicksUtc, documentEntry, RootOpenTag, shift(BodyEndOffset), checkpoints,
+                                         BlockCount, anchors, textLengthGroupTotals, headings, NoteReferences, footnotesPart, endnotesPart)
+        {
+            OpenFieldBlocks = OpenFieldBlocks, OpenFieldIds = OpenFieldIds, OpenFieldStacks = OpenFieldStacks,
+            SectionLastBlocks = SectionLastBlocks, SectionLayouts = SectionLayouts, HeaderFooterParts = HeaderFooterParts,
+            PageAnchors = pageAnchors, SectionFootnoteRules = SectionFootnoteRules, SectionEndnoteRules = SectionEndnoteRules,
+            BookmarkNames = BookmarkNames, BookmarkBlocks = BookmarkBlocks, IndexEntries = IndexEntries,
+        };
+    }
+
     internal DocxRandomAccessIndex WithIndexEntries(string[] entries)
     {
         IndexEntries = entries;

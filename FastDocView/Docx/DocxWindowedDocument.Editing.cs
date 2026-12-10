@@ -189,6 +189,7 @@ public sealed partial class DocxWindowedDocument
                 var editedRanges = _edits.EditedBlocks
                     .Select(block => (table.BlockStartOffset(block), table.BlockEndOffset(block), _edits.EditedBlock(block)!))
                     .ToList();
+                List<EditedBlockShape> shapes = EditedBlockShapesLocked();
                 using var part = new DocxEditedPartStream(_blockReader.DocumentXmlView, index.DocumentEntry.UncompressedSize, editedRanges);
                 var saved = DocxPackageSave.Save(FilePath, new Dictionary<string, Stream> { [index.DocumentEntry.Name] = part },
                                                  index.SourceFileLength, index.SourceLastWriteTicksUtc);
@@ -199,6 +200,12 @@ public sealed partial class DocxWindowedDocument
                 {
                     // Next open reports ChangedOutside (old fingerprint) and the host offers to discard.
                     throw new IOException("The document was saved, but its edit journal could not be cleared: " + e.Message, e);
+                }
+                try { SaveRebasedIndexLocked(index, shapes, saved); }
+                catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+                {
+                    // The sidecar keeps the old stamp, so the reopen rejects it and builds the index anew: slower, still right.
+                    throw new IOException("The document was saved, but its index could not be updated (it is rebuilt on reopen): " + e.Message, e);
                 }
                 return saved;
             }

@@ -143,6 +143,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             }
             document._releasableFile = file;
             document._isReadingFromFile = decision.Mode == WordIndexMode.Sidecar || cached is not null;
+            if (form == DocxPackageForm.Zip && decision.Mode == WordIndexMode.Sidecar) document._sidecarIndexPath = indexPath;
             file.Release();                                   // no handle on the file between windows (Word must be able to save it)
             return document;
         }
