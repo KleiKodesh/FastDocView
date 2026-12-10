@@ -83,3 +83,4 @@ records everything needed to jump anywhere; the index call returns counts, never
 "Take care of issue #N" = fix, test (targeted repro check passes), commit + push, then close the issue
 with a Hebrew comment: what was fixed, link to the fix commit, and a request to tell us if it is
 fixed in the next version.
+Session title: the issue's own title (in its language), never "issue #N" or "Fix #N".
