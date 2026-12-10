@@ -92,4 +92,8 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
    (`DocxRandomAccessIndex.Rebased`, `DocxNotesPartIndex.At`); stored as the sidecar, so the reopen is instant.
    Checked against a full rebuild of the saved file (80,000 blocks: totals, headings, checkpoints, HTML).
    In-memory documents are small and re-read on reopen.
-5. Notebook editor in KitveiHakodesh on top of 1-4.
+5. DONE (first version) - Notebook editor in KitveiHakodesh on top of 1-4: one contenteditable whose every input is
+   turned into a service edit (`fastDocViewEdit`: replace text at a paragraph offset, split, join, undo / redo), the
+   changed blocks drawn again from the file; saved 2 s after typing stops (reopened on the saved file); crash journal
+   beside the app. Paragraphs whose drawing shows text that is not their runs' (list labels, fields) are not edited
+   there. Not yet: formatting (bold, styles), grouping typed characters into one undo step.

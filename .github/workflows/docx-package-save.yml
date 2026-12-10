@@ -91,6 +91,11 @@ jobs:
               if ($a.Count -ne 1 -or $b.Count -ne 1 -or $a[0] -match 'FDV-SPLIT-B-v1') { throw 'Word: the split markers are not in two paragraphs of paragraph-v1.docx' }
               'Word: PASS (paragraph-v1.docx opened, split paragraph is two)'
             } finally { $split.Close(0) }
+            $minimal = $word.Documents.Open((Resolve-Path 'TestOutput\package-save\join-gap-v1.docx').Path, $false, $true, $false)
+            try {
+              if ($minimal.Content.Text -notmatch 'onetwo') { throw 'Word: the joined paragraph is not in join-gap-v1.docx' }
+              'Word: PASS (join-gap-v1.docx, a minimal hand-made package edited and saved, opened)'
+            } finally { $minimal.Close(0) }
           } finally { $word.Quit(0) }
 
       - name: Install LibreOffice
@@ -128,3 +133,8 @@ jobs:
           $a = @($lines | Where-Object { $_ -match 'FDV-SPLIT-A-v1' }); $b = @($lines | Where-Object { $_ -match 'FDV-SPLIT-B-v1' })
           if ($a.Count -ne 1 -or $b.Count -ne 1 -or $a[0] -match 'FDV-SPLIT-B-v1') { throw 'LibreOffice: the split markers are not in two paragraphs of paragraph-v1.docx' }
           'LibreOffice: PASS (paragraph-v1.docx opened, split paragraph is two)'
+          $minimal = (Resolve-Path 'TestOutput\package-save\join-gap-v1.docx').Path
+          & $exe "-env:UserInstallation=$loProfile" --headless --invisible --norestore --nologo --convert-to 'txt:Text (encoded):UTF8' --outdir $out $minimal
+          $minimalTxt = Join-Path $out 'join-gap-v1.txt'
+          if (-not (Test-Path $minimalTxt) -or -not (Select-String -Path $minimalTxt -Pattern 'onetwo' -Quiet)) { throw 'LibreOffice: could not read join-gap-v1.docx' }
+          'LibreOffice: PASS (join-gap-v1.docx opened)'
