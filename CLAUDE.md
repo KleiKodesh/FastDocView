@@ -77,3 +77,9 @@ records everything needed to jump anywhere; the index call returns counts, never
   `--headless --invisible --norestore --nologo`, private `-env:UserInstallation`.
 - Commits: small, as you go; QA subagent on the staged diff first; master, no branches;
   author KleiKodesh, no Co-Authored-By; push freely to this repo.
+
+## GitHub issues (user, 2026-12-10)
+
+"Take care of issue #N" = fix, test (targeted repro check passes), commit + push, then close the issue
+with a Hebrew comment: what was fixed, link to the fix commit, and a request to tell us if it is
+fixed in the next version.
