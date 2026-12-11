@@ -24,6 +24,12 @@ public sealed record DocxEditJournalEdit(int BlockIndex, DocxRunEdit Edit) : Doc
 public sealed record DocxEditJournalParagraph(int BlockIndex, DocxParagraphEdit Edit) : DocxEditJournalRecord;
 public sealed record DocxEditJournalUndo : DocxEditJournalRecord;
 public sealed record DocxEditJournalRedo : DocxEditJournalRecord;
+/// <summary>
+/// An undo or redo of a small document's held body, as the change it made: bytes [<paramref name="Start"/>,
+/// <paramref name="Start"/> + <paramref name="RemovedLength"/>) became <paramref name="Inserted"/>. Replayed exactly,
+/// whatever undo history the replaying copy has (an undo may go back past a save, whose copy has no such history).
+/// </summary>
+public sealed record DocxEditJournalBodyChange(int Start, int RemovedLength, byte[] Inserted, int CaretBlock) : DocxEditJournalRecord;
 
 /// <summary>
 /// Crash recovery for unsaved edits (docs/EDITING-PLAN.md, step 3): an append-only log of the edit actions, one
@@ -44,7 +50,7 @@ public sealed class DocxEditJournal : IDisposable
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 
-    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4;
+    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5;
     private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5;
     private static DocxParagraphReplaceRange ReadReplaceRange(BinaryReader reader)
     {
@@ -294,6 +300,11 @@ public sealed class DocxEditJournal : IDisposable
             {
                 case DocxEditJournalUndo: writer.Write(KindUndo); break;
                 case DocxEditJournalRedo: writer.Write(KindRedo); break;
+                case DocxEditJournalBodyChange change:
+                    writer.Write(KindBodyChange);
+                    writer.Write(change.Start); writer.Write(change.RemovedLength); writer.Write(change.CaretBlock);
+                    writer.Write(change.Inserted.Length); writer.Write(change.Inserted);
+                    break;
                 case DocxEditJournalEdit { BlockIndex: int block, Edit: DocxRunEdit edit }:
                     writer.Write(KindEdit);
                     writer.Write(block);
@@ -341,6 +352,12 @@ public sealed class DocxEditJournal : IDisposable
         {
             case KindUndo: return new DocxEditJournalUndo();
             case KindRedo: return new DocxEditJournalRedo();
+            case KindBodyChange:
+            {
+                int start = reader.ReadInt32(), removed = reader.ReadInt32(), caret = reader.ReadInt32(), insertedLength = reader.ReadInt32();
+                if (start < 0 || removed < 0 || insertedLength < 0 || insertedLength > MaxRecordLength) throw new InvalidDataException("Bad body change record.");
+                return new DocxEditJournalBodyChange(start, removed, reader.ReadBytes(insertedLength), caret);
+            }
             case KindEdit:
                 int block = reader.ReadInt32();
                 int run = reader.ReadInt32();

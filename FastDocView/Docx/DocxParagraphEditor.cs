@@ -178,7 +178,7 @@ public static class DocxParagraphEditor
         string joined = paragraphs[0];
         for (int i = 1; i < paragraphs.Count; i++) joined = Join(joined, paragraphs[i]);
         // the end, counted in the joined text: everything before the last paragraph's text, then its offset
-        int end = Text(joined).Length - Text(paragraphs[^1]).Length + endOffset;
+        int end = Text(joined).Length - Text(paragraphs[paragraphs.Count - 1]).Length + endOffset;
         string current = ReplaceText(joined, offset, end - offset, lines[0]);
         var result = new List<string>();
         int at = offset + lines[0].Length;

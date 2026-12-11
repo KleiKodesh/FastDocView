@@ -95,6 +95,12 @@ public sealed class WordWindowedDocumentSet : IDisposable
         {
             Interlocked.Exchange(ref open.LastUsedTicks, Stopwatch.GetTimestamp());
             try { return action(open.Document); }
+            catch (WordDocumentSourceChangedException exception) when (open.Document is Docx.DocxWindowedDocument { HasEdits: true })
+            {
+                // Unsaved edits are held: the copy stays open, so nothing is lost; the host asks the user to keep this
+                // version (save over the file) or take the file's.
+                throw new WordDocumentChangedOutsideException("the file changed on disk while it had unsaved edits", exception);
+            }
             catch (WordDocumentSourceChangedException exception)
             {
                 Close(documentId!);
@@ -146,7 +152,9 @@ public sealed class WordWindowedDocumentSet : IDisposable
         lock (_documentsGate)
         {
             foreach (KeyValuePair<string, OpenDocument> entry in _documents)
-                if (now - Interlocked.Read(ref entry.Value.LastUsedTicks) > idleTicks) idle.Add(entry.Key);
+                // a document being edited stays: its undo history and unsaved edits live in it
+                if (now - Interlocked.Read(ref entry.Value.LastUsedTicks) > idleTicks && entry.Value.Document is not Docx.DocxWindowedDocument { IsEditing: true })
+                    idle.Add(entry.Key);
         }
         foreach (string id in idle) Close(id);
     }
@@ -165,7 +173,10 @@ public sealed class WordWindowedDocumentSet : IDisposable
     }
 }
 
+/// <summary>The file changed on disk while its open copy holds unsaved edits: the copy is kept open (see <see cref="WordWindowedDocumentSet.Use"/>).</summary>
+public sealed class WordDocumentChangedOutsideException(string message, Exception? inner = null) : IOException(message, inner);
 /// <summary>The host must reopen the document: its id is not open (closed or idle-closed) or the file changed on disk.</summary>
+
 public sealed class WordDocumentClosedException : IOException
 {
     public WordDocumentClosedException(string message, Exception? inner = null) : base(message, inner) { }

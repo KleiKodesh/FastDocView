@@ -28,7 +28,8 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
 - One per document: `<app>\Journals\<sha256 of normalized full path>.journal` (through AppFileLocator;
   never beside the document, never AppData).
 - Header: magic, version, random salt, full document path, base document fingerprint
-  (size, last-write time, hash of a few chunks).
+  (size and last-write time only - no content hash yet: a tool that rewrites the file keeping both would
+  slip past it).
 - Record: length, sequence number, salt, edit action (run, offset, old text, new text / props), CRC32 of
   the record. Append only; flushed every 1-2 s or when typing stops.
 - On open: journal present -> check the fingerprint. Same -> replay up to the first bad CRC/salt and cut
@@ -61,7 +62,9 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
 
 ## Notebooks (KitveiHakodesh)
 
-- New notebook from a small built-in template saved by Word (right styles, RTL defaults).
+- New notebook from a small built-in template written by hand in code (`NotebookTemplate`: the smallest
+  package Word opens without a repair, RTL Hebrew defaults), not a file saved by Word.
+- Known gap: two books with the same title in the same catalog folder share one notebook file.
 - Folder and file created on the first typed character, in the catalog's folder structure under the
   folder the user chose.
 
@@ -97,7 +100,16 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
    paragraph text" edit when typing pauses (100 ms, at most every 500 ms) or before any other input - no round trip per
    key. Undo groups typing like VS Code's `shouldPushStackElementBetween` (a new step on another kind of edit, a moved
    caret, a word typed after a space): `DocxParagraphReplaceText.ContinuesUndoStep` joins the last splice, journal
-   record type 4 keeps it across a crash. Enter, joins, paste, selections over paragraphs and undo / redo are service
-   edits drawn again from the file. Saved 2 s after the last edit (reopened on the saved file); journal forced to the
+   record type 4 keeps it across a crash. Enter and joins are drawn by the page too (sent in order after the typing);
+   paste and selections over paragraphs are one `replace` edit (one undo step); undo / redo are service edits drawn
+   again from the file. One open copy per notebook, every window a view of it. Saved 2 s after the last edit (reopened on the saved file); journal forced to the
    disk 1 s after the last edit (`flush`, VS Code writes backups 1 s after a change). Paragraphs whose drawing shows
    text that is not their runs' (list labels, fields) are not edited there. Not yet: formatting (bold, styles).
+6. DONE - Hardening: a copy being edited is never closed for idling; a copy gone (service restart) is opened again by
+   the page, the journal bringing its edits back. Word saving the file while edits are held keeps the copy open
+   (`WordDocumentChangedOutsideException`) and the user chooses: keep this version (save with overwrite) or take the
+   file's ("revert"); a journal that cannot apply to a changed file is dropped and the user told. A save Word's lock
+   refuses is retried every 3 s. Undo goes on across a save (`TakeEditHistory` / `AdoptEditHistory`: the history moves
+   to the saved file's copy when it holds the same body; journal record `DocxEditJournalBodyChange` for undo / redo
+   after a save). Leftover `~fdv*.tmp` files are deleted on the next save; volumes without ReplaceFileW (FAT, exFAT)
+   swap by moves.

@@ -24,3 +24,6 @@ public sealed record DocxRunSetProperties(int RunIndex, string? PropertiesXml) :
 
 /// <summary>An edit the editor does not make, because the place holds structure it does not model yet (fields, tracked changes, ...).</summary>
 public sealed class DocxEditRefusedException(string message) : InvalidOperationException(message);
+
+/// <summary>Keeping this version over a changed file was refused: its other parts changed too, or it is a big document.</summary>
+public sealed class DocxOverwriteRefusedException(string message) : InvalidOperationException(message);

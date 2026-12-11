@@ -28,6 +28,12 @@ public sealed partial class DocxWindowedDocument
     }
 
     public bool HasEdits => _live?.HasEdits ?? _edits.HasEdits;
+    /// <summary>A journal is attached: the host is editing this document (it is not closed for idling).</summary>
+    public bool IsEditing => _journal is not null;
+    /// <summary>A small document's edit history after a save, for the copy the host opens on the saved file (<see cref="TakeEditHistory"/>).</summary>
+    private DocxLiveBody? _savedHistory;
+    /// <summary>The package's other parts when editing began (<see cref="AttachJournal"/>): an overwrite needs them unchanged.</summary>
+    private Dictionary<string, (uint Crc32, long Size)>? _editedOverParts;
     public bool CanUndo => _live?.CanUndo ?? _edits.CanUndo;
     public bool CanRedo => _live?.CanRedo ?? _edits.CanRedo;
 
@@ -55,6 +61,8 @@ public sealed partial class DocxWindowedDocument
                 if (_journal is not null) throw new InvalidOperationException("A journal is already attached.");
                 DocxEditJournal journal = DocxEditJournal.Open(journalFolder, FilePath, index.SourceFileLength, index.SourceLastWriteTicksUtc);
                 _journal = journal;
+                if (IsZipPackage(FilePath)) _editedOverParts = DocxPackageSave.PartStamps(FilePath, index.DocumentEntry.Name);
+                _live?.MarkJournalStart();      // a history taken over across a save: its changes are not the journal's
                 if (journal.State == DocxEditJournalState.Recoverable) ReplayLocked(journal);
                 return journal.State;
             }
@@ -83,6 +91,9 @@ public sealed partial class DocxWindowedDocument
         var applied = new List<DocxEditJournalRecord>();
         foreach (DocxEditJournalRecord record in journal.FoundRecords)
         {
+            DocxLiveBody? liveBefore = _live;
+            DocxLiveBody.State? stateBefore = _live?.Snapshot();
+            byte[]? fileBody = _live is null ? _blockReader.Body : null;
             try
             {
                 switch (record)
@@ -91,11 +102,31 @@ public sealed partial class DocxWindowedDocument
                     case DocxEditJournalParagraph paragraph: ApplyParagraphEditLocked(paragraph.BlockIndex, paragraph.Edit); break;
                     case DocxEditJournalUndo: UndoLocked(); break;
                     case DocxEditJournalRedo: RedoLocked(); break;
+                    case DocxEditJournalBodyChange change:
+                        (LiveLocked() ?? throw new InvalidDataException("A body change of a document whose body is not held."))
+                            .ReplayChange(change.Start, change.RemovedLength, change.Inserted, change.CaretBlock);
+                        ReindexLiveLocked();
+                        break;
                 }
                 applied.Add(record);
             }
-            catch (Exception e) when (e is DocxEditRefusedException or ArgumentException or InvalidDataException)
+            catch (Exception e) when (e is not OutOfMemoryException)
             {
+                // Any record that does not apply (a rule of the reader changed, a bug) ends the replay: what applied is
+                // kept, so the document always opens. A record that failed halfway (the body changed, the index not)
+                // is taken back first, so the body held is exactly what the rewritten journal replays to.
+                if (stateBefore is { } state)
+                {
+                    _live = liveBefore;
+                    liveBefore!.Restore(state);
+                    ReindexLiveLocked();
+                }
+                else if (_live is not null && fileBody is not null)
+                {
+                    // its first change made the live body: back to one with no change, indexed as the file
+                    _live = new DocxLiveBody(fileBody);
+                    ReindexLiveLocked();
+                }
                 journal.Discard();
                 foreach (DocxEditJournalRecord kept in applied) journal.Append(kept);
                 break;
@@ -298,7 +329,7 @@ public sealed partial class DocxWindowedDocument
                 DocxEditXmlTag tag = tags[i];
                 if (tag.LocalName == "rPr" && tag.Kind == DocxEditXmlTagKind.Open) { i = DocxEditXmlTags.CloseOf(tags, i); continue; }
                 if (tag.LocalName is "r" or "t" or "rPr") continue;
-                shape.Add(xml[tag.Start..tag.End]);
+                shape.Add(xml.Substring(tag.Start, tag.End - tag.Start));
             }
             return shape;
         }
@@ -373,7 +404,7 @@ public sealed partial class DocxWindowedDocument
         {
             ThrowIfSavedOver();
             int? block = UndoLocked();
-            if (block is not null) JournalOrTakeBack(new DocxEditJournalUndo(), () => RedoLocked());
+            if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalUndo()), () => RedoLocked());
             return block;
         }
     }
@@ -385,8 +416,48 @@ public sealed partial class DocxWindowedDocument
         {
             ThrowIfSavedOver();
             int? block = RedoLocked();
-            if (block is not null) JournalOrTakeBack(new DocxEditJournalRedo(), () => UndoLocked());
+            if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalRedo()), () => UndoLocked());
             return block;
+        }
+    }
+
+    /// <summary>
+    /// An undo / redo is logged as itself, but one of a change made before the journal (the history taken over across a
+    /// save) as the body change it made: replaying the journal on the saved file cannot undo what it does not hold.
+    /// </summary>
+    private DocxEditJournalRecord UndoRedoRecord(DocxEditJournalRecord record) =>
+        _live is { LastAppliedIsJournaled: false, LastApplied: var change } ? new DocxEditJournalBodyChange(change.Start, change.RemovedLength, change.Inserted, change.CaretBlock) : record;
+
+    /// <summary>
+    /// The edit history of a small document that was just saved (<see cref="SaveEdits"/>), handed to the copy the host
+    /// opens on the saved file (<see cref="AdoptEditHistory"/>), so undo goes on across the save as in VS Code; null for
+    /// a big document, or when taken already.
+    /// </summary>
+    public DocxEditHistory? TakeEditHistory()
+    {
+        lock (_readLock)
+        {
+            DocxLiveBody? live = _savedHistory;
+            _savedHistory = null;
+            return live is null ? null : new DocxEditHistory(live);
+        }
+    }
+
+    /// <summary>
+    /// Takes over the history of the copy that saved this file (<see cref="TakeEditHistory"/>): this copy's body must be
+    /// what that one saved, byte for byte, else <see cref="DocxEditRefusedException"/> (the file changed in between).
+    /// Call before <see cref="AttachJournal"/>.
+    /// </summary>
+    public void AdoptEditHistory(DocxEditHistory history)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            if (_index is null || _blockReader.Body is not { } body) throw new DocxEditRefusedException("Only a small, indexed document takes an edit history.");
+            if (_live is not null || _journal is not null) throw new InvalidOperationException("The document is already being edited.");
+            if (!body.AsSpan().SequenceEqual(history.Live.Body)) throw new DocxEditRefusedException("The file is not the one the history was saved to.");
+            _openedIndex = _index;
+            _live = history.Live;
         }
     }
 
@@ -411,7 +482,9 @@ public sealed partial class DocxWindowedDocument
     /// changed since it was opened; an <see cref="IOException"/> when Word holds it. The edits are kept on
     /// failure. After a successful save this document is stale: the host reopens the saved file.
     /// </summary>
-    public (long Length, long LastWriteTicksUtc) SaveEdits()
+    /// <param name="overwriteChangedFile">The user chose to keep this version over a file changed outside since it was opened
+    /// (VS Code's "overwrite"): the stamp check is made against the file as it is now.</param>
+    public (long Length, long LastWriteTicksUtc) SaveEdits(bool overwriteChangedFile = false)
     {
         lock (_readLock)
         {
@@ -420,7 +493,10 @@ public sealed partial class DocxWindowedDocument
             {
                 DocxRandomAccessIndex index = _index ?? throw new DocxEditRefusedException("The document is still being indexed.");
                 if (!IsZipPackage(FilePath)) throw new DocxEditRefusedException("Only .docx packages are saved.");
-                if (_live is { } live) return SaveLiveLocked(live, _openedIndex!);
+                // the stamp first: a file saved again after the part check fails the save's own stamp check
+                (long Length, long Ticks) expected = overwriteChangedFile ? CurrentStamp() : (index.SourceFileLength, index.SourceLastWriteTicksUtc);
+                if (overwriteChangedFile) ThrowIfOverwriteUnsafe(index);
+                if (_live is { } live) return SaveLiveLocked(live, _openedIndex!, overwriteChangedFile ? expected : null);
                 IDocxBlockTable table = _blocks;
                 var editedRanges = _edits.EditedBlocks
                     .Select(block => (table.BlockStartOffset(block), table.BlockEndOffset(block), _edits.EditedBlock(block)!))
@@ -428,7 +504,7 @@ public sealed partial class DocxWindowedDocument
                 List<EditedBlockShape> shapes = EditedBlockShapesLocked();
                 using var part = new DocxEditedPartStream(_blockReader.DocumentXmlView, index.DocumentEntry.UncompressedSize, editedRanges);
                 var saved = DocxPackageSave.Save(FilePath, new Dictionary<string, Stream> { [index.DocumentEntry.Name] = part },
-                                                 index.SourceFileLength, index.SourceLastWriteTicksUtc);
+                                                 expected.Length, expected.Ticks);
                 _edits.Clear();
                 _savedOver = true;
                 try { _journal?.Reset(saved.Length, saved.LastWriteTicksUtc); }     // the file holds the edits now
@@ -449,13 +525,36 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
-    /// <summary>A small document's save: the body held is the new document.xml.</summary>
-    private (long Length, long LastWriteTicksUtc) SaveLiveLocked(DocxLiveBody live, DocxRandomAccessIndex opened)
+    /// <summary>
+    /// Keeping this version over a changed file writes this document.xml with the file's other parts as they are now:
+    /// only safe when those are the ones it was edited over (Word changed the text only). New images, lists or styles
+    /// would leave its references pointing at parts that are not there: <see cref="DocxOverwriteRefusedException"/>. Big
+    /// documents read their unedited blocks from the file, which changed: never overwritten.
+    /// </summary>
+    private void ThrowIfOverwriteUnsafe(DocxRandomAccessIndex index)
+    {
+        if (_live is null || _editedOverParts is not { } before)
+            throw new DocxOverwriteRefusedException("Only a small document being edited can be saved over a changed file.");
+        Dictionary<string, (uint Crc32, long Size)> now = DocxPackageSave.PartStamps(FilePath, index.DocumentEntry.Name);
+        if (now.Count != before.Count || now.Any(part => !before.TryGetValue(part.Key, out var was) || was != part.Value))
+            throw new DocxOverwriteRefusedException("The file's other parts (images, lists, styles) changed: this version cannot be saved over it.");
+    }
+
+    private (long Length, long Ticks) CurrentStamp()
+    {
+        var file = new FileInfo(FilePath);
+        return (file.Length, file.LastWriteTimeUtc.Ticks);
+    }
+
+    /// <summary>A small document's save: the body held is the new document.xml; its history waits for the saved file's copy.</summary>
+    private (long Length, long LastWriteTicksUtc) SaveLiveLocked(DocxLiveBody live, DocxRandomAccessIndex opened, (long Length, long Ticks)? expected)
     {
         using var part = new MemoryStream(live.Body, writable: false);
         var saved = DocxPackageSave.Save(FilePath, new Dictionary<string, Stream> { [opened.DocumentEntry.Name] = part },
-                                         opened.SourceFileLength, opened.SourceLastWriteTicksUtc);
+                                         expected?.Length ?? opened.SourceFileLength, expected?.Ticks ?? opened.SourceLastWriteTicksUtc);
         _savedOver = true;
+        live.MarkSaved();
+        _savedHistory = live;
         _live = null;       // the file holds the edits now
         try { _journal?.Reset(saved.Length, saved.LastWriteTicksUtc); }
         catch (IOException e) { throw new IOException("The document was saved, but its edit journal could not be cleared: " + e.Message, e); }
@@ -475,4 +574,11 @@ public sealed partial class DocxWindowedDocument
         using FileStream file = WordDocumentFileStream.OpenShared(path);
         return file.ReadByte() == 'P' && file.ReadByte() == 'K';
     }
+}
+
+/// <summary>A small document's edit history (its body and undo / redo), carried from the copy that saved it to the copy of the saved file.</summary>
+public sealed class DocxEditHistory
+{
+    internal DocxEditHistory(DocxLiveBody live) => Live = live;
+    internal DocxLiveBody Live { get; }
 }

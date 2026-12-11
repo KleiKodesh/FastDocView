@@ -20,6 +20,7 @@ public static class DocxParagraphEditTest
         RunUnitChecks();
         RunDocumentChecks();
         RunJoinKeepsBodyMarkupCheck();
+        RunUndoAcrossSaveCheck();
         RunShiftedIndexCheck("word-fields/fields-v1.docx");
         RunShiftedIndexCheck("apache-poi/saut_page.docx");
     }
@@ -259,6 +260,71 @@ TestReport.Check(document.BlockXml(block + 2) == after, "the next paragraph move
             TestReport.Check(reopened.BlockCount == count + 1, "the saved file has the extra paragraph");
             TestReport.Check(reopened.RenderBlocks(block, 1)[0].Html.Contains(MarkerA) && reopened.RenderBlocks(block + 1, 1)[0].Html.Contains(MarkerB), "the saved file holds both halves");
             TestReport.Check(reopened.AttachJournal(journals) == DocxEditJournalState.Empty, "the journal is empty after the save");
+        }
+    }
+
+    /// <summary>
+    /// Undo goes on across a save (VS Code): the history moves to the copy opened on the saved file; undoing past the
+    /// save makes the document edited again, is journaled as the change it made (the journal cannot undo what it does
+    /// not hold) and comes back after a crash; undoing back to the saved point leaves no edits.
+    /// </summary>
+    private static void RunUndoAcrossSaveCheck()
+    {
+        string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string source = Path.Combine(root, "test-data", "word-fields", "fields-v1.docx");
+        if (!File.Exists(source)) { TestReport.Check(false, "fields-v1.docx present"); return; }
+        string folder = Path.Combine(root, "TestOutput", "package-save");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "undo-across-save-v1.docx");
+        File.Copy(source, path, overwrite: true);
+        string journals = Path.Combine(folder, "undo-across-save-journals");
+        if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+
+        int block;
+        string original;
+        DocxEditHistory? history;
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            block = LongParagraph(document);
+            original = document.ParagraphText(block);
+            document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(0, 0, "AB"));
+            document.SaveEdits();
+            history = document.TakeEditHistory();
+        }
+        TestReport.Check(history is not null, "a saved small document hands its undo history on");
+        using (DocxWindowedDocument saved = DocxWindowedDocument.Open(path, policy))
+        {
+            saved.ScanAhead(int.MaxValue);
+            saved.AdoptEditHistory(history!);
+            saved.AttachJournal(journals);
+            TestReport.Check(!saved.HasEdits && saved.CanUndo, "the saved file's copy can undo the edit before the save");
+            saved.Undo();
+            TestReport.Check(saved.HasEdits && saved.ParagraphText(block) == original, "undo past the save takes the edit back");
+            saved.Redo();
+            TestReport.Check(!saved.HasEdits && saved.ParagraphText(block) == "AB" + original, "redo back to the saved point: no edits");
+            saved.Undo();
+        }
+        using (DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy))
+        {
+            recovered.ScanAhead(int.MaxValue);
+            TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable
+                             && recovered.ParagraphText(block) == original, "the journal brings back an undo past the save");
+            recovered.SaveEdits();
+        }
+        using (DocxWindowedDocument changed = DocxWindowedDocument.Open(path, policy))
+        {
+            changed.ScanAhead(int.MaxValue);
+            changed.ApplyParagraphEdit(block, new DocxParagraphReplaceText(0, 0, "C"));
+            changed.SaveEdits();
+            DocxEditHistory? other = changed.TakeEditHistory();
+            File.Copy(source, path, overwrite: true);            // the file changed in between
+            using DocxWindowedDocument reopened = DocxWindowedDocument.Open(path, policy);
+            reopened.ScanAhead(int.MaxValue);
+            TestReport.Check(Throws<DocxEditRefusedException>(() => reopened.AdoptEditHistory(other!)),
+                             "a history is refused by a file that is not the one it was saved to");
         }
     }
 

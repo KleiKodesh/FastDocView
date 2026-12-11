@@ -11,7 +11,15 @@ namespace FastDocView.Docx;
 /// </summary>
 internal sealed class DocxLiveBody(byte[] body)
 {
-    private readonly record struct Splice(int Start, byte[] Removed, byte[] Inserted, int CaretBlock);
+    /// <param name="Id">Unique per change: the saved point is the id of the change on top of the undo stack when saved.</param>
+    internal readonly record struct Splice(int Start, byte[] Removed, byte[] Inserted, int CaretBlock, long Id);
+
+    /// <summary>A change as it was made to the body (an undo or redo applies one): for the journal, which replays it exactly.</summary>
+    internal readonly record struct AppliedChange(int Start, int RemovedLength, byte[] Inserted, int CaretBlock, long Id);
+
+    private long _nextId = 1;
+    /// <summary>The id of the change on top of the undo stack when the file was last saved (0: the opened file, no change).</summary>
+    private long _savedId;
 
     private readonly Stack<Splice> _undo = new();
     private readonly Stack<Splice> _redo = new();
@@ -21,8 +29,28 @@ internal sealed class DocxLiveBody(byte[] body)
     /// <summary>The body as it stands (a new array after each change: readers hold the one they were given).</summary>
     public byte[] Body { get; private set; } = body;
 
-    /// <summary>Whether the body differs from the file's: every change undone is none.</summary>
-    public bool HasEdits => _undo.Count > 0;
+    private long TopId => _undo.Count > 0 ? _undo.Peek().Id : 0;
+
+    /// <summary>
+    /// Whether the body differs from the file's: the undo stack is not where it was at the last save (VS Code's
+    /// alternative version id). Undo and redo go on across a save (<see cref="MarkSaved"/>).
+    /// </summary>
+    public bool HasEdits => TopId != _savedId;
+
+    /// <summary>The body was written to the file: the changes up to here are the file's; undo can still go back past them.</summary>
+    public void MarkSaved() => _savedId = TopId;
+
+    /// <summary>The change the last <see cref="Undo"/> or <see cref="Redo"/> made, as the journal records it.</summary>
+    public AppliedChange LastApplied { get; private set; }
+
+    /// <summary>
+    /// The first change id the attached journal knows (set when it is attached). An undo or redo of a change made
+    /// before - one of the history taken over across a save - cannot be replayed as "undo" from the journal: the
+    /// journal logs it as the body change it made.
+    /// </summary>
+    public long JournalFromId { get; private set; }
+    public void MarkJournalStart() => JournalFromId = _nextId;
+    public bool LastAppliedIsJournaled => LastApplied.Id >= JournalFromId;
     public bool CanUndo => _undo.Count > 0;
     public bool CanRedo => _redo.Count > 0;
 
@@ -32,19 +60,33 @@ internal sealed class DocxLiveBody(byte[] body)
     /// last undo step when that step replaced exactly these bytes (the same block, nothing undone since), so one undo
     /// takes both back: the step keeps the bytes first taken out and now puts in the newest.
     /// </summary>
-    public void Replace(long start, long end, string xml, int caretBlock, bool continuesStep = false)
+    public void Replace(long start, long end, string xml, int caretBlock, bool continuesStep = false) =>
+        Replace(start, end, xml, caretBlock, continuesStep, keepRedo: false);
+
+    private void Replace(long start, long end, string xml, int caretBlock, bool continuesStep, bool keepRedo)
     {
-        var splice = new Splice((int)start, Body.AsSpan((int)start, (int)(end - start)).ToArray(), Encoding.UTF8.GetBytes(xml), caretBlock);
+        var splice = new Splice((int)start, Body.AsSpan((int)start, (int)(end - start)).ToArray(), Encoding.UTF8.GetBytes(xml), caretBlock, _nextId++);
         Do(splice);
         _joinedStep = null;
-        if (continuesStep && _redo.Count == 0 && _undo.TryPeek(out Splice last)
+        if (continuesStep && _redo.Count == 0 && _undo.Count > 0 && _undo.Peek() is var last
             && last.CaretBlock == caretBlock && last.Start == splice.Start && last.Inserted.Length == splice.Removed.Length)
         {
             _joinedStep = _undo.Pop();
             splice = splice with { Removed = last.Removed };
         }
         _undo.Push(splice);
-        _redo.Clear();
+        if (!keepRedo) _redo.Clear();
+    }
+
+    /// <summary>
+    /// A journal's body change replayed (an undo or redo into the history before the journal): made as a new change,
+    /// the redo stack kept - the changes the journal made are still on it, and its later "redo" records take them.
+    /// </summary>
+    public void ReplayChange(int start, int removedLength, byte[] inserted, int caretBlock)
+    {
+        if (start < 0 || removedLength < 0 || start + removedLength > Body.Length)
+            throw new InvalidDataException("A journal body change lies outside the body.");
+        Replace(start, start + removedLength, Encoding.UTF8.GetString(inserted), caretBlock, continuesStep: false, keepRedo: true);
     }
 
     /// <summary>Takes back the last change; returns its block, or null when there is nothing to undo.</summary>
@@ -53,7 +95,8 @@ internal sealed class DocxLiveBody(byte[] body)
         _joinedStep = null;
         if (_undo.Count == 0) return null;
         Splice splice = _undo.Pop();
-        Do(new Splice(splice.Start, splice.Inserted, splice.Removed, splice.CaretBlock));
+        Do(splice with { Removed = splice.Inserted, Inserted = splice.Removed });
+        LastApplied = new AppliedChange(splice.Start, splice.Inserted.Length, splice.Removed, splice.CaretBlock, splice.Id);
         _redo.Push(splice);
         return splice.CaretBlock;
     }
@@ -62,7 +105,7 @@ internal sealed class DocxLiveBody(byte[] body)
     public void TakeBackLast()
     {
         Splice splice = _undo.Pop();
-        Do(new Splice(splice.Start, splice.Inserted, splice.Removed, splice.CaretBlock));
+        Do(splice with { Removed = splice.Inserted, Inserted = splice.Removed });
         if (_joinedStep is { } joined)
         {
             // the step it joined stands again on its own (its edit is still logged)
@@ -79,8 +122,26 @@ internal sealed class DocxLiveBody(byte[] body)
         if (_redo.Count == 0) return null;
         Splice splice = _redo.Pop();
         Do(splice);
+        LastApplied = new AppliedChange(splice.Start, splice.Removed.Length, splice.Inserted, splice.CaretBlock, splice.Id);
         _undo.Push(splice);
         return splice.CaretBlock;
+    }
+
+    /// <summary>The body and its history as they stand, to go back to when a journal record fails halfway (<see cref="Restore"/>).</summary>
+    internal readonly record struct State(byte[] Body, Splice[] Undo, Splice[] Redo, long NextId, long SavedId);
+
+    public State Snapshot() => new(Body, _undo.ToArray(), _redo.ToArray(), _nextId, _savedId);
+
+    public void Restore(State state)
+    {
+        Body = state.Body;
+        _undo.Clear();
+        for (int i = state.Undo.Length - 1; i >= 0; i--) _undo.Push(state.Undo[i]);     // ToArray lists the top first
+        _redo.Clear();
+        for (int i = state.Redo.Length - 1; i >= 0; i--) _redo.Push(state.Redo[i]);
+        _nextId = state.NextId;
+        _savedId = state.SavedId;
+        _joinedStep = null;
     }
 
     private void Do(Splice splice)
