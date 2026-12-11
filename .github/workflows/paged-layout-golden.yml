@@ -10,6 +10,9 @@ on:
       base:
         description: Baseline commit (its DevServer and paged view are measured too; empty = none)
         default: ''
+      warmup:
+        description: Lay out one document before measuring ('false' = no)
+        default: 'true'
       corpus:
         description: Corpus list under paged-view/ (default playwright/layout-corpus.txt)
         default: ''
@@ -64,6 +67,14 @@ jobs:
           dotnet build "$tree/FastDocView.DevServer" -c Release -nologo -v q
           (cd paged-view && npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@1.49.1 && npx playwright install chromium)
           [ -n "$TREE" ] && (cd "$TREE/paged-view" && npm ci --no-audit --no-fund) || true
+      - name: Warm up (fonts installed by this job settle before anything is measured)
+        if: inputs.warmup != 'false'
+        shell: bash
+        run: |
+          cd paged-view
+          echo samples/dor-hamelaktim-shabbat.doc > "$RUNNER_TEMP/warmup.txt"
+          args=("$RUNNER_TEMP/warmup.txt"); [ -n "$TREE" ] && args+=(--tree "$TREE")
+          node playwright/layoutGolden.mjs "${args[@]}" | grep -E '^(STATS|SUMMARY)' || true
       - name: Lay out the corpus
         shell: bash
         run: |
