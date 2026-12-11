@@ -24,19 +24,6 @@ public static class DocxPackageSave
     /// <paramref name="expectedLastWriteTicksUtc"/> are the file's stamp when it was opened.
     /// Returns the saved file's new stamp.
     /// </summary>
-    /// <summary>
-    /// Every part of the package but <paramref name="exceptPart"/>, by name: its CRC-32 and size (the central directory
-    /// only, nothing inflated). Two packages with equal maps hold the same parts but that one.
-    /// </summary>
-    public static Dictionary<string, (uint Crc32, long Size)> PartStamps(string documentPath, string exceptPart)
-    {
-        using FileStream source = WordDocumentFileStream.OpenShared(Path.GetFullPath(documentPath));
-        var stamps = new Dictionary<string, (uint, long)>(StringComparer.OrdinalIgnoreCase);
-        foreach (SeekableDeflate.ZipEntryLocation entry in SeekableDeflate.ZipEntryLocator.EnumerateEntries(source))
-            if (!string.Equals(entry.Name, exceptPart, StringComparison.OrdinalIgnoreCase)) stamps[entry.Name] = (entry.Crc32, entry.UncompressedSize);
-        return stamps;
-    }
-
     public static (long Length, long LastWriteTicksUtc) Save(string documentPath, IReadOnlyDictionary<string, Stream> replacedParts,
                                                               long expectedLength, long expectedLastWriteTicksUtc)
     {

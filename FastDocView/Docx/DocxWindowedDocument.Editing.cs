@@ -32,8 +32,8 @@ public sealed partial class DocxWindowedDocument
     public bool IsEditing => _journal is not null;
     /// <summary>A small document's edit history after a save, for the copy the host opens on the saved file (<see cref="TakeEditHistory"/>).</summary>
     private DocxLiveBody? _savedHistory;
-    /// <summary>The package's other parts when editing began (<see cref="AttachJournal"/>): an overwrite needs them unchanged.</summary>
-    private Dictionary<string, (uint Crc32, long Size)>? _editedOverParts;
+    /// <summary>The main part's relationships when editing began (<see cref="AttachJournal"/>): an overwrite needs the ones the body uses unchanged.</summary>
+    private Dictionary<string, (string Type, string Target, string Mode)>? _editedOverRelationships;
     public bool CanUndo => _live?.CanUndo ?? _edits.CanUndo;
     public bool CanRedo => _live?.CanRedo ?? _edits.CanRedo;
 
@@ -61,7 +61,7 @@ public sealed partial class DocxWindowedDocument
                 if (_journal is not null) throw new InvalidOperationException("A journal is already attached.");
                 DocxEditJournal journal = DocxEditJournal.Open(journalFolder, FilePath, index.SourceFileLength, index.SourceLastWriteTicksUtc);
                 _journal = journal;
-                if (IsZipPackage(FilePath)) _editedOverParts = DocxPackageSave.PartStamps(FilePath, index.DocumentEntry.Name);
+                if (IsZipPackage(FilePath)) _editedOverRelationships = DocxOverwriteReferences.Relationships(FilePath, index.DocumentEntry.Name);
                 _live?.MarkJournalStart();      // a history taken over across a save: its changes are not the journal's
                 if (journal.State == DocxEditJournalState.Recoverable) ReplayLocked(journal);
                 return journal.State;
@@ -526,18 +526,17 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
-    /// Keeping this version over a changed file writes this document.xml with the file's other parts as they are now:
-    /// only safe when those are the ones it was edited over (Word changed the text only). New images, lists or styles
-    /// would leave its references pointing at parts that are not there: <see cref="DocxOverwriteRefusedException"/>. Big
-    /// documents read their unedited blocks from the file, which changed: never overwritten.
+    /// Keeping this version over a changed file writes this document.xml with the file's other parts as they are now
+    /// (Word rewrites styles and settings on every save): safe when everything it refers to is still there and the same
+    /// (<see cref="DocxOverwriteReferences"/>), else <see cref="DocxOverwriteRefusedException"/>. Big documents read
+    /// their unedited blocks from the file, which changed: never overwritten.
     /// </summary>
     private void ThrowIfOverwriteUnsafe(DocxRandomAccessIndex index)
     {
-        if (_live is null || _editedOverParts is not { } before)
+        if (_live is not { } live || _editedOverRelationships is not { } before)
             throw new DocxOverwriteRefusedException("Only a small document being edited can be saved over a changed file.");
-        Dictionary<string, (uint Crc32, long Size)> now = DocxPackageSave.PartStamps(FilePath, index.DocumentEntry.Name);
-        if (now.Count != before.Count || now.Any(part => !before.TryGetValue(part.Key, out var was) || was != part.Value))
-            throw new DocxOverwriteRefusedException("The file's other parts (images, lists, styles) changed: this version cannot be saved over it.");
+        if (DocxOverwriteReferences.Conflict(FilePath, index.DocumentEntry.Name, live.Body, before) is { } conflict)
+            throw new DocxOverwriteRefusedException("This version cannot be saved over the changed file: " + conflict + ".");
     }
 
     private (long Length, long Ticks) CurrentStamp()

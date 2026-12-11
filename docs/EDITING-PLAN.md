@@ -108,7 +108,10 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
 6. DONE - Hardening: a copy being edited is never closed for idling; a copy gone (service restart) is opened again by
    the page, the journal bringing its edits back. Word saving the file while edits are held keeps the copy open
    (`WordDocumentChangedOutsideException`) and the user chooses: keep this version (save with overwrite) or take the
-   file's ("revert"); a journal that cannot apply to a changed file is dropped and the user told. A save Word's lock
+   file's ("revert"). Keeping it writes this document.xml into Word's new package when everything it refers to is
+   still there and the same (`DocxOverwriteReferences`: relationship ids, styles, lists, notes, comments - Word
+   rewrites styles and settings on every save, so byte-equal parts are never the test); else refused, and the page
+   puts the text on the clipboard. Real Word in CI: docx-package-save.yml, harness `--word-conflict`. A journal that cannot apply to a changed file is dropped and the user told. A save Word's lock
    refuses is retried every 3 s. Undo goes on across a save (`TakeEditHistory` / `AdoptEditHistory`: the history moves
    to the saved file's copy when it holds the same body; journal record `DocxEditJournalBodyChange` for undo / redo
    after a save). Leftover `~fdv*.tmp` files are deleted on the next save; volumes without ReplaceFileW (FAT, exFAT)

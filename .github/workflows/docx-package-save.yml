@@ -4,6 +4,9 @@
 # session (paragraph-v1.docx: a paragraph split in two, each half holding its marker).
 # Word from the Office Deployment Tool, not activated (as word-pdf.yml); DisplayAlerts 0, so a package Word
 # finds damaged makes Open throw instead of showing a repair dialog.
+# "Keep my version" with real Word: the harness (--word-conflict) holds an edit while Word adds a paragraph and saves
+# the file; the plain save must be refused and the overwrite go through, and Word must open the result with the
+# harness's edit and without Word's paragraph.
 name: Docx package save opens in Word and LibreOffice
 
 on:
@@ -18,6 +21,8 @@ on:
       - 'FastDocView/Docx/DocxEditXml.cs'
       - 'FastDocView/Docx/DocxWindowedDocument.Editing.cs'
       - 'FastDocView.Tests/DocxRunEditTest.cs'
+      - 'FastDocView/Docx/DocxOverwriteReferences.cs'
+      - 'FastDocView.Tests/DocxOverwriteTest.cs'
       - '.github/workflows/docx-package-save.yml'
 
 jobs:
@@ -96,6 +101,47 @@ jobs:
               if ($minimal.Content.Text -notmatch 'onetwo') { throw 'Word: the joined paragraph is not in join-gap-v1.docx' }
               'Word: PASS (join-gap-v1.docx, a minimal hand-made package edited and saved, opened)'
             } finally { $minimal.Close(0) }
+          } finally { $word.Quit(0) }
+
+      - name: Keep this version over a file Word saved meanwhile
+        shell: pwsh
+        run: |
+          $folder = Join-Path $PWD 'TestOutput\word-conflict'
+          New-Item -ItemType Directory -Force $folder | Out-Null
+          $log = Join-Path $PWD 'word-conflict.log'
+          $harness = Start-Process dotnet -ArgumentList 'run', '-c', 'Release', '--no-build', '--project', 'FastDocView.Tests', '--', '--word-conflict', $folder `
+                       -PassThru -NoNewWindow -RedirectStandardOutput $log
+          $null = $harness.Handle      # kept, so ExitCode is known after the exit
+          $ready = Join-Path $folder 'ready'
+          $deadline = (Get-Date).AddMinutes(5)
+          while (-not (Test-Path $ready) -and (Get-Date) -lt $deadline -and -not $harness.HasExited) { Start-Sleep -Milliseconds 500 }
+          if (-not (Test-Path $ready)) { Get-Content $log; throw 'the harness never got ready' }
+          $file = (Get-Content $ready -Raw).Trim()
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            $doc = $word.Documents.Open($file, $false, $false, $false)
+            try {
+              $doc.Content.InsertParagraphAfter()
+              $doc.Content.InsertAfter('FDV-WORD-v1')
+              $doc.Save()
+              'Word: added a paragraph and saved'
+            } finally { $doc.Close(0) }
+          } finally { $word.Quit(0) }
+          Set-Content (Join-Path $folder 'word-saved') 'saved'
+          $harness.WaitForExit()
+          Get-Content $log
+          if ($harness.ExitCode -ne 0) { throw "harness --word-conflict failed: $($harness.ExitCode)" }
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            $doc = $word.Documents.Open($file, $false, $true, $false)
+            try {
+              $text = $doc.Content.Text
+              if ($text -notmatch 'FDV-MINE-v1') { throw 'Word: the kept version lacks its edit' }
+              if ($text -match 'FDV-WORD-v1') { throw "Word: Word's paragraph is still there" }
+              'Word: PASS (the kept version opened, its edit present, Word''s paragraph gone)'
+            } finally { $doc.Close(0) }
           } finally { $word.Quit(0) }
 
       - name: Install LibreOffice
