@@ -11,7 +11,7 @@ on:
         description: Baseline commit (its DevServer and paged view are measured too; empty = none)
         default: ''
       warmup:
-        description: Lay out one document in the same browser before measuring ('false' = no)
+        description: Lay out one document in the same browser before measuring ('false' = no, or a path)
         default: 'true'
       corpus:
         description: Corpus list under paged-view/ (default playwright/layout-corpus.txt)
@@ -77,5 +77,6 @@ jobs:
           elif [ -f ../test-data/paged-golden/page-starts.txt ]; then args+=(--check ../test-data/paged-golden/page-starts.txt)
           fi
           if [ "${{ matrix.side }}" = verify ]; then args+=(--verify-y0); fi
-          if [ "${{ inputs.warmup }}" != false ]; then args+=(--warmup samples/dor-hamelaktim-shabbat.doc); fi
+          warmup="${{ inputs.warmup }}"; [ -z "$warmup" ] || [ "$warmup" = true ] && warmup=samples/dor-hamelaktim-shabbat.doc
+          if [ "$warmup" != false ]; then args+=(--warmup "$warmup"); fi
           node playwright/layoutGolden.mjs "${args[@]}"
