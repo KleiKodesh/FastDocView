@@ -61,7 +61,10 @@ const breakOf = start => start.split('|')[0].split(',').slice(0, 4).join(',')
 const out = recordFile ? fs.createWriteStream(recordFile) : null
 const totals = { y0Checked: 0, y0Different: 0, documents: 0, matched: 0, breaksMatched: 0, diffs: 0, measured: 0, measuredColumns: 0, kept: 0 }
 try {
-  for (const { i, file } of mine) {
+  // --warmup <file>: laid out first in this same browser and not counted (the first document a fresh browser lays out on a
+  // Windows runner measures differently; a later one in the same browser does not)
+  const warmup = option('--warmup')
+  for (const { i, file, isWarmup } of [...(warmup ? [{ i: 'warmup', file: warmup, isWarmup: true }] : []), ...mine]) {
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
     if (process.env.PAGED_GOLDEN_INIT) await page.addInitScript(process.env.PAGED_GOLDEN_INIT)
     let pageError = false
@@ -96,6 +99,7 @@ try {
     if (pageError && status === 'complete') status = 'complete-pageerror'
     await page.close()
     const line = starts.map(formatStart).join(' ')
+    if (isWarmup) { console.log(`WARMUP status=${status} pages=${starts.length}`); continue }
     totals.documents++
     totals.y0Checked += stats?.y0Checked ?? 0; totals.y0Different += stats?.y0Different ?? 0
     if (stats?.perPage != null && stats.keptHeight) { totals.measured += stats.perPage * stats.keptHeight; totals.measuredColumns += (stats.perPageColumns ?? 0) * stats.keptHeight; totals.kept += stats.keptHeight }
