@@ -11,7 +11,7 @@ on:
         description: Baseline commit (its DevServer and paged view are measured too; empty = none)
         default: ''
       warmup:
-        description: Lay out one document in the same browser before measuring ('false' = no, or a path)
+        description: Lay out one document in the same browser before measuring ('each' = every file first, default; 'false' = no; or a path)
         default: 'true'
       corpus:
         description: Corpus list under paged-view/ (default playwright/layout-corpus.txt)
@@ -25,7 +25,7 @@ env:
   # on index timing): the golden file comes from it
   DEFAULT_BASE: 8a11ba747f342a5387dd6a0352a01dd825291a74
   # stress files with 12,000+ pages need more than the default 900 s
-  PAGED_GOLDEN_TIMEOUT: 3000
+  PAGED_GOLDEN_TIMEOUT: 2400
 
 jobs:
   corpus:
@@ -77,6 +77,6 @@ jobs:
           elif [ -f ../test-data/paged-golden/page-starts.txt ]; then args+=(--check ../test-data/paged-golden/page-starts.txt)
           fi
           if [ "${{ matrix.side }}" = verify ]; then args+=(--verify-y0); fi
-          warmup="${{ inputs.warmup }}"; [ -z "$warmup" ] || [ "$warmup" = true ] && warmup=samples/dor-hamelaktim-shabbat.doc
+          warmup="${{ inputs.warmup }}"; [ -z "$warmup" ] || [ "$warmup" = true ] && warmup=each
           if [ "$warmup" != false ]; then args+=(--warmup "$warmup"); fi
           node playwright/layoutGolden.mjs "${args[@]}"

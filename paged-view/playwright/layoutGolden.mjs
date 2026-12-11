@@ -64,7 +64,11 @@ try {
   // --warmup <file>: laid out first in this same browser and not counted (the first document a fresh browser lays out on a
   // Windows runner measures differently; a later one in the same browser does not)
   const warmup = option('--warmup')
-  for (const { i, file, isWarmup } of [...(warmup ? [{ i: 'warmup', file: warmup, isWarmup: true }] : []), ...mine]) {
+  // --warmup each: every file is laid out once first in this browser, uncounted (Chromium on Windows settles the fallback
+  // font for characters it has not shaped before after the first layout: only a second layout of the same text repeats)
+  const runs = warmup === 'each' ? mine.flatMap(entry => [{ ...entry, isWarmup: true }, entry])
+    : [...(warmup ? [{ i: 'warmup', file: warmup, isWarmup: true }] : []), ...mine]
+  for (const { i, file, isWarmup } of runs) {
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
     if (process.env.PAGED_GOLDEN_INIT) await page.addInitScript(process.env.PAGED_GOLDEN_INIT)
     let pageError = false
@@ -99,7 +103,7 @@ try {
     if (pageError && status === 'complete') status = 'complete-pageerror'
     await page.close()
     const line = starts.map(formatStart).join(' ')
-    if (isWarmup) { console.log(`WARMUP status=${status} pages=${starts.length}`); continue }
+    if (isWarmup) { console.log(`WARMUP ${i} status=${status} pages=${starts.length}`); continue }
     totals.documents++
     totals.y0Checked += stats?.y0Checked ?? 0; totals.y0Different += stats?.y0Different ?? 0
     if (stats?.perPage != null && stats.keptHeight) { totals.measured += stats.perPage * stats.keptHeight; totals.measuredColumns += (stats.perPageColumns ?? 0) * stats.keptHeight; totals.kept += stats.keptHeight }
@@ -110,9 +114,14 @@ try {
     if (checkFile) {
       const want = golden.get(file)
       if (!want) { console.log(`DIFF ${i} no-golden`); totals.diffs++; continue }
-      const wanted = want.starts ? want.starts.split(' ') : [], got = line ? line.split(' ') : []
-      const breaksEqual = want.status === status && wanted.length === got.length && wanted.every((s, k) => breakOf(s) === breakOf(got[k]))
-      if (want.status === status && want.starts === line) { totals.matched++; totals.breaksMatched++; console.log(`MATCH ${i}`); continue }
+      let wanted = want.starts ? want.starts.split(' ') : [], got = line ? line.split(' ') : []
+      // a layout stopped by the time limit: the pages it reached are final (the run goes front to back), so the pages both
+      // runs reached are compared
+      const prefix = want.status === 'timeout' || status === 'timeout'
+      if (prefix) { const n = Math.min(wanted.length, got.length); wanted = wanted.slice(0, n); got = got.slice(0, n) }
+      const statusEqual = prefix || want.status === status
+      const breaksEqual = statusEqual && wanted.length === got.length && wanted.every((s, k) => breakOf(s) === breakOf(got[k]))
+      if (statusEqual && wanted.join(' ') === got.join(' ')) { totals.matched++; totals.breaksMatched++; console.log(`MATCH ${i}${prefix ? ` first-pages=${got.length}` : ''}`); continue }
       if (breaksEqual) totals.breaksMatched++
       else totals.diffs++
       const k = wanted.findIndex((s, n) => s !== got[n])
