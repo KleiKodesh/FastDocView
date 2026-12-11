@@ -33,7 +33,9 @@ export class PagedHeaderFooters {
       if (this.html.has(id)) return undefined
       let request = this.pending.get(id)
       if (!request) {
-        request = this.source.renderHeaderFooter!(id).then(html => { this.html.set(id, html ?? '') }, () => { this.html.set(id, '') })
+        // a failed fetch is not "no story": it is asked for again by the next prepare (the pass fails and is retried), so a
+        // page never takes a body height that depends on whether a request happened to fail
+        request = this.source.renderHeaderFooter!(id).then(html => { this.html.set(id, html ?? '') }, (error: unknown) => { this.pending.delete(id); throw error })
         this.pending.set(id, request)
       }
       return request

@@ -51,7 +51,9 @@ export async function openDevServerSource(path: string): Promise<PagedDocumentSo
     },
     async renderHeaderFooter(story: number) {
       const reply = await fetch(`${base}/header-footer?story=${story}`)
-      return reply.ok ? (await reply.json() as { html: string }).html : null
+      if (reply.status === 404) return null                    // the document has no such story
+      if (!reply.ok) throw new Error(`header-footer ${story}: ${reply.status}`)
+      return (await reply.json() as { html: string }).html
     },
     async renderFootnoteSeparator() {
       const reply = await fetch(`${base}/footnote-separator`)
