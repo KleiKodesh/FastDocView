@@ -20,6 +20,63 @@ public static class DocxParagraphEditTest
         RunUnitChecks();
         RunDocumentChecks();
         RunJoinKeepsBodyMarkupCheck();
+        RunShiftedIndexCheck("word-fields/fields-v1.docx");
+        RunShiftedIndexCheck("apache-poi/saut_page.docx");
+    }
+
+    /// <summary>
+    /// Typing shifts the index instead of scanning the body: every block's XML, drawing and text length and the headings
+    /// after a run of text edits (one a heading's) equal those of the saved file opened and scanned afresh.
+    /// </summary>
+    private static void RunShiftedIndexCheck(string relative)
+    {
+        string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string source = Path.Combine(root, "test-data", relative);
+        if (!File.Exists(source)) { TestReport.Check(false, relative + " present"); return; }
+        string folder = Path.Combine(root, "TestOutput", "package-save");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "shifted-" + Path.GetFileName(relative));
+        File.Copy(source, path, overwrite: true);
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        string[] xml, html;
+        int[] lengths;
+        string headings;
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            int block = LongParagraph(document);
+            if (block < 0) { TestReport.Check(false, relative + ": a paragraph to type in"); return; }
+            int heading = document.Headings.Select(h => h.BlockIndex).FirstOrDefault(b => b != block, -1);
+            var times = new List<double>();
+            for (int i = 0; i < 20; i++)
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(3 + i, 0, "q", ContinuesUndoStep: i > 0));
+                times.Add(watch.Elapsed.TotalMilliseconds);
+            }
+            document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(3, 5, ""));
+            if (heading >= 0) document.ApplyParagraphEdit(heading, new DocxParagraphReplaceText(0, 0, "Heading "));
+            var split = System.Diagnostics.Stopwatch.StartNew();
+            document.ApplyParagraphEdit(block, new DocxParagraphSplit(0, 1));
+            double splitMs = split.Elapsed.TotalMilliseconds;
+            document.Undo();
+            times.Sort();
+            Console.WriteLine($"   {relative}: {document.BlockCount} blocks; typing edit median {times[times.Count / 2]:F2} ms, worst {times[^1]:F2} ms; split (body scanned) {splitMs:F2} ms");
+            int count = document.BlockCount;
+            xml = Enumerable.Range(0, count).Select(document.BlockXml).ToArray();
+            html = document.RenderBlocks(0, count).Select(b => b.Html).ToArray();
+            lengths = Enumerable.Range(0, count).Select(document.EstimatedTextLength).ToArray();
+            headings = string.Join("|", document.Headings.Select(h => $"{h.BlockIndex}:{h.Level}:{h.Text}"));
+            document.SaveEdits();
+        }
+        using DocxWindowedDocument reopened = DocxWindowedDocument.Open(path, policy);
+        reopened.ScanAhead(int.MaxValue);
+        int blocks = reopened.BlockCount;
+        TestReport.Check(blocks == xml.Length && Enumerable.Range(0, blocks).All(b => reopened.BlockXml(b) == xml[b]),
+                         relative + ": every block where a full scan finds it after typing");
+        TestReport.Check(reopened.RenderBlocks(0, blocks).Select(b => b.Html).SequenceEqual(html), relative + ": every block drawn the same");
+        TestReport.Check(Enumerable.Range(0, blocks).Select(reopened.EstimatedTextLength).SequenceEqual(lengths), relative + ": text lengths the same");
+        TestReport.Check(string.Join("|", reopened.Headings.Select(h => $"{h.BlockIndex}:{h.Level}:{h.Text}")) == headings, relative + ": headings the same");
     }
 
     /// <summary>A join keeps body-level markup between the two paragraphs (here a bookmark's end): a hand-made package.</summary>
@@ -94,6 +151,13 @@ public static class DocxParagraphEditTest
         TestReport.Check(DocxParagraphEditor.Text(DocxParagraphEditor.ReplaceText(two, 0, 6, "")) == "", "delete all");
         TestReport.Check(DocxParagraphEditor.Text(DocxParagraphEditor.ReplaceText(bare, 0, 0, "first")) == "first", "type into a paragraph without runs");
         TestReport.Check(Throws<ArgumentOutOfRangeException>(() => DocxParagraphEditor.ReplaceText(two, 5, 2, "")), "range past the end refused");
+        string abc = $"<w:p {W}><w:r><w:t>abc</w:t></w:r></w:p>", def = $"<w:p {W}><w:r><w:t>def</w:t></w:r></w:p>";
+        TestReport.Check(DocxParagraphEditor.ReplaceRange([abc, def], 1, 2, ["X", "Y", "Z"]).Select(DocxParagraphEditor.Text).SequenceEqual(["aX", "Y", "Zf"]),
+                         "range replace: over two paragraphs, three lines in");
+        TestReport.Check(DocxParagraphEditor.ReplaceRange([abc, def], 1, 2, [""]).Select(DocxParagraphEditor.Text).SequenceEqual(["af"]),
+                         "range replace: a delete over two paragraphs leaves one");
+        TestReport.Check(DocxParagraphEditor.ReplaceRange([abc], 3, 3, ["", ""]).Select(DocxParagraphEditor.Text).SequenceEqual(["abc", ""]),
+                         "range replace: a pasted line end is an Enter");
     }
 
     private static void RunDocumentChecks()
@@ -153,7 +217,16 @@ TestReport.Check(document.BlockXml(block + 2) == after, "the next paragraph move
             TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable, "journal found after the crash");
             TestReport.Check(recovered.BlockCount == count + 1 && recovered.RunTexts(block + 1)[0].StartsWith(MarkerB, StringComparison.Ordinal), "journal replays the paragraph edits");
 
-            // Typing as the notebook editor sends it: three edits, the last two continuing the undo step.
+            // A paste of three lines: one change, one undo step, kept by the journal (checked below, after the crash).
+            int pasteBlocks = recovered.BlockCount;
+            recovered.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(0, block, 0, ["p1", "p2", "p3"]));
+            TestReport.Check(recovered.BlockCount == pasteBlocks + 2 && recovered.ParagraphText(block + 1) == "p2", "a pasted line is a paragraph");
+            recovered.Undo();
+            TestReport.Check(recovered.BlockCount == pasteBlocks, "one undo takes back the whole paste");
+            recovered.Redo();
+            recovered.Undo();
+
+                        // Typing as the notebook editor sends it: three edits, the last two continuing the undo step.
             string before = recovered.ParagraphText(block);
             recovered.ApplyParagraphEdit(block, new DocxParagraphReplaceText(0, 0, "x"));
             recovered.ApplyParagraphEdit(block, new DocxParagraphReplaceText(1, 0, "y", ContinuesUndoStep: true));

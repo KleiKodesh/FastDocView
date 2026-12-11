@@ -177,9 +177,8 @@ public sealed partial class DocxWindowedDocument
         ThrowUnlessParagraph(blockIndex);
         if (LiveLocked() is { } live)
         {
-            string edited = DocxRunEditor.Apply(CurrentBlockXmlLocked(blockIndex), edit);
-            live.Replace(_blocks.BlockStartOffset(blockIndex), _blocks.BlockEndOffset(blockIndex), edited, blockIndex);
-            ReindexLiveLocked();
+            string current = CurrentBlockXmlLocked(blockIndex);
+            ReplaceLiveBlockLocked(live, blockIndex, current, DocxRunEditor.Apply(current, edit), continuesUndoStep: false);
             return;
         }
         _edits.Apply(blockIndex, CurrentBlockXmlLocked(blockIndex), edit);
@@ -214,10 +213,30 @@ public sealed partial class DocxWindowedDocument
                 live.Replace(_blocks.BlockStartOffset(blockIndex), _blocks.BlockEndOffset(next),
                              joined + (string.IsNullOrWhiteSpace(gap) ? "" : gap), blockIndex);
                 break;
-            case DocxParagraphReplaceText replace:
-                string replaced = DocxParagraphEditor.ReplaceText(CurrentBlockXmlLocked(blockIndex), replace.Offset, replace.Length, replace.Text);
-                live.Replace(_blocks.BlockStartOffset(blockIndex), _blocks.BlockEndOffset(blockIndex), replaced, blockIndex, replace.ContinuesUndoStep);
+            case DocxParagraphReplaceRange range:
+                if (range.EndBlock < blockIndex) throw new ArgumentException("The range ends before it starts.", nameof(edit));
+                ThrowUnlessParagraph(range.EndBlock);
+                var paragraphs = new List<string>();
+                var gaps = new StringBuilder();
+                for (int block = blockIndex; block <= range.EndBlock; block++)
+                {
+                    string xml = CurrentBlockXmlLocked(block);
+                    if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph) { paragraphs.Add(xml); continue; }
+                    // as a join: only empty body-level markup is passed over, and kept after the new paragraphs
+                    if (_blocks.BlockKindOf(block) != WordDocumentBlockKind.Other
+                        || DocxEditXmlTags.Read(xml).Any(tag => tag.LocalName is "p" or "t" or "tbl" or "drawing" or "pict" or "object"))
+                        throw new DocxEditRefusedException("Content that is not a paragraph lies in the range: it is not replaced.");
+                    if (!string.IsNullOrWhiteSpace(xml)) gaps.Append(xml);
+                }
+                List<string> replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, range.Offset, range.EndOffset, range.Lines);
+                live.Replace(_blocks.BlockStartOffset(blockIndex), _blocks.BlockEndOffset(range.EndBlock),
+                             string.Concat(replacedParagraphs) + gaps, blockIndex);
                 break;
+            case DocxParagraphReplaceText replace:
+                string current = CurrentBlockXmlLocked(blockIndex);
+                ReplaceLiveBlockLocked(live, blockIndex, current, DocxParagraphEditor.ReplaceText(current, replace.Offset, replace.Length, replace.Text),
+                                       replace.ContinuesUndoStep);
+                return;
             default: throw new ArgumentException($"Unknown paragraph edit {edit.GetType().Name}.", nameof(edit));
         }
         ReindexLiveLocked();
@@ -235,6 +254,58 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
+    /// A text edit of one block of the live body (typing): when only its run texts changed - every tag but runs, run
+    /// properties and texts the same - nothing the index knows of the other blocks changed, so the index is shifted
+    /// (<see cref="DocxRandomAccessIndex.Rebased"/>, as after a save, step 4) and only this block is read again: its
+    /// text length, heading and saved page breaks. No scan of the body: typing costs the same in any document size.
+    /// Anything else (a break, a field, a note reference came or went; a block inside a field spanning paragraphs) scans
+    /// the body again.
+    /// </summary>
+    private void ReplaceLiveBlockLocked(DocxLiveBody live, int blockIndex, string current, string edited, bool continuesUndoStep)
+    {
+        DocxRandomAccessIndex old = _index!;
+        long start = _blocks.BlockStartOffset(blockIndex), end = _blocks.BlockEndOffset(blockIndex);
+        int oldTextLength = _blocks.BlockTextLengthOf(blockIndex);
+        live.Replace(start, end, edited, blockIndex, continuesUndoStep);
+        if (!SameShapeExceptRunTexts(current, edited) || old.OpenFieldsAt(blockIndex) is not null)
+        {
+            ReindexLiveLocked();
+            return;
+        }
+        byte[] newBytes = Encoding.UTF8.GetBytes(edited);
+        long delta = newBytes.LongLength - (end - start);
+        long Shift(long offset) => offset > start ? offset + delta : offset;
+        (WordDocumentHeading[] headings, WordDocumentPageAnchor[] pageAnchors) =
+            BlockFactsAfterEdits(old, [new EditedBlockShape(blockIndex, start, end, newBytes, oldTextLength)]);
+        int[] totals = (int[])old.TextLengthGroupTotals.Clone();
+        DocxRandomAccessIndex index = old.Rebased(old.SourceFileLength, old.SourceLastWriteTicksUtc, old.DocumentEntry, old.Checkpoints, Shift,
+                                                  totals, headings, pageAnchors, old.FootnotesPart, old.EndnotesPart);
+        DocxBlockXmlReader reader = DocxBlockXmlReader.OverBody(live.Body, index, _parts);
+        // Rebased keeps this very array: the block's new text length, by the table the reader uses.
+        totals[blockIndex / DocxRandomAccessIndex.TextLengthGroupSize] += reader.Table.BlockTextLengthOf(blockIndex) - oldTextLength;
+        UseLiveIndexLocked(index, reader);
+    }
+
+    /// <summary>Whether two versions of a block differ in run texts only: the same tags, runs, run properties and texts left out.</summary>
+    private static bool SameShapeExceptRunTexts(string before, string after)
+    {
+        static List<string> Shape(string xml)
+        {
+            var shape = new List<string>();
+            List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
+            for (int i = 0; i < tags.Count; i++)
+            {
+                DocxEditXmlTag tag = tags[i];
+                if (tag.LocalName == "rPr" && tag.Kind == DocxEditXmlTagKind.Open) { i = DocxEditXmlTags.CloseOf(tags, i); continue; }
+                if (tag.LocalName is "r" or "t" or "rPr") continue;
+                shape.Add(xml[tag.Start..tag.End]);
+            }
+            return shape;
+        }
+        return Shape(before).SequenceEqual(Shape(after), StringComparer.Ordinal);
+    }
+
+    /// <summary>
     /// The live body's index scanned again (one pass over a small body) and every fact taken from the old one dropped:
     /// note numbers, sections, headings, cached note / header HTML (fields in them read headings and numbers).
     /// </summary>
@@ -242,7 +313,11 @@ public sealed partial class DocxWindowedDocument
     {
         DocxLiveBody live = _live!;
         DocxRandomAccessIndex index = DocxRandomAccessIndexBuilder.ReindexBody(live.Body, _parts, _openedIndex!);
-        DocxBlockXmlReader reader = DocxBlockXmlReader.OverBody(live.Body, index, _parts);
+        UseLiveIndexLocked(index, DocxBlockXmlReader.OverBody(live.Body, index, _parts));
+    }
+
+    private void UseLiveIndexLocked(DocxRandomAccessIndex index, DocxBlockXmlReader reader)
+    {
         _blockReader.Dispose();
         _blockReader = reader;
         _index = index;

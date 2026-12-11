@@ -29,6 +29,14 @@ public sealed record DocxParagraphReplaceText(int Offset, int Length, string Tex
 public sealed record DocxParagraphJoinNext : DocxParagraphEdit;
 
 /// <summary>
+/// Paste, or typing over a selection: the text from <paramref name="Offset"/> of this paragraph to <paramref name="EndOffset"/>
+/// of paragraph <paramref name="EndBlock"/> becomes <paramref name="Lines"/>, one paragraph per line (the first line joins
+/// the text before, the last the text after). One change of the body: one undo step, one journal record. Body-level
+/// markup between the paragraphs (kind Other, no content) is kept, after the new paragraphs.
+/// </summary>
+public sealed record DocxParagraphReplaceRange(int Offset, int EndBlock, int EndOffset, string[] Lines) : DocxParagraphEdit;
+
+/// <summary>
 /// Splits and joins paragraphs by splicing their XML (the bytes an edit does not touch stay as they were).
 /// The paragraph's direct children go to one side by position; its properties (<c>w:pPr</c>) are copied to both
 /// sides of a split, and the joined paragraph keeps the first paragraph's (as a browser editor does; Word's own rule
@@ -156,6 +164,34 @@ public static class DocxParagraphEditor
         string first = startTag + WithoutSectionBreak(properties) + firstContent + closeTag;
         string second = WithoutParagraphIds(startTag) + properties + secondContent + closeTag;
         return (first, second);
+    }
+
+    /// <summary>
+    /// The paragraphs that replace <paramref name="paragraphs"/> (in order) when the text from <paramref name="offset"/> of
+    /// the first to <paramref name="endOffset"/> of the last becomes <paramref name="lines"/>: joined, replaced, split
+    /// again at each line, with the same rules as <see cref="Join"/>, <see cref="ReplaceText"/> and <see cref="Split"/>.
+    /// </summary>
+    public static List<string> ReplaceRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines)
+    {
+        if (paragraphs.Count == 0) throw new ArgumentException("No paragraphs to replace.", nameof(paragraphs));
+        if (lines.Count == 0) throw new ArgumentException("No lines: an empty replacement is one empty line.", nameof(lines));
+        string joined = paragraphs[0];
+        for (int i = 1; i < paragraphs.Count; i++) joined = Join(joined, paragraphs[i]);
+        // the end, counted in the joined text: everything before the last paragraph's text, then its offset
+        int end = Text(joined).Length - Text(paragraphs[^1]).Length + endOffset;
+        string current = ReplaceText(joined, offset, end - offset, lines[0]);
+        var result = new List<string>();
+        int at = offset + lines[0].Length;
+        for (int i = 1; i < lines.Count; i++)
+        {
+            (int run, int runOffset) = RunAt(current, at);
+            (string first, string second) = Split(current, run, runOffset);
+            result.Add(first);
+            current = lines[i].Length > 0 ? ReplaceText(second, 0, 0, lines[i]) : second;
+            at = lines[i].Length;
+        }
+        result.Add(current);
+        return result;
     }
 
     /// <summary>The two paragraphs as one: <paramref name="firstXml"/>'s start tag and properties, then both paragraphs' content.</summary>

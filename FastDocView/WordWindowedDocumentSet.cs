@@ -118,6 +118,26 @@ public sealed class WordWindowedDocumentSet : IDisposable
         lock (open.Gate) open.Document.Dispose();
     }
 
+    /// <summary>
+    /// Closes every other open copy of the same file as <paramref name="documentId"/> (a page that reloaded or went away
+    /// without closing its copy): what one of them held unsaved is in its edit journal, which the remaining copy then
+    /// attaches and replays. Returns how many were closed.
+    /// </summary>
+    public int CloseOtherCopiesOf(string documentId)
+    {
+        var others = new List<string>();
+        lock (_documentsGate)
+        {
+            if (!_documents.TryGetValue(documentId ?? "", out OpenDocument? open)) return 0;
+            string path = Path.GetFullPath(open.Document.FilePath);
+            foreach (KeyValuePair<string, OpenDocument> entry in _documents)
+                if (entry.Key != documentId && string.Equals(Path.GetFullPath(entry.Value.Document.FilePath), path, StringComparison.OrdinalIgnoreCase))
+                    others.Add(entry.Key);
+        }
+        foreach (string id in others) Close(id);
+        return others.Count;
+    }
+
     private void CloseIdle()
     {
         long now = Stopwatch.GetTimestamp();
