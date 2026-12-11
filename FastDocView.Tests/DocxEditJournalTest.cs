@@ -98,9 +98,242 @@ public static class DocxEditJournalTest
             TestReport.Check(document.RunTexts(block)[0] == "z" + afterEdits, "after discard, editing goes on");
             document.Undo();
         }
+        CloseOtherEditingCopies(path, folder, journals, block);
+        TextOnlyCopy(folder, journals);
+        NeverStartedCopyInGoneFolder(folder);
+        BigDocumentRefusal(path, folder, journals, block);
         TestReport.Check(DocxEditJournal.PathFor(journals, path) != DocxEditJournal.PathFor(journals, path + "x")
                          && DocxEditJournal.PathFor(journals, path) == DocxEditJournal.PathFor(journals, path.ToUpperInvariant()),
                          "one journal per document path (case-insensitive)");
+    }
+
+    /// <summary>
+    /// A new editing copy takes the file over: an abandoned editing copy (journal attached, unsaved edit) is closed and
+    /// its journal survives for the new copy to replay; read-only copies of the file (other views) stay open.
+    /// </summary>
+    private static void CloseOtherEditingCopies(string path, string folder, string journals, int block)
+    {
+        using var documents = new WordWindowedDocumentSet(Path.Combine(folder, "cache"));
+        string abandoned = documents.Open(path, WordIndexMode.InMemory);
+        string readOnly = documents.Open(path, WordIndexMode.InMemory);
+        string fresh = documents.Open(path, WordIndexMode.InMemory);
+        string expected = documents.Use(abandoned, document =>
+        {
+            var docx = (DocxWindowedDocument)document;
+            docx.ScanAhead(int.MaxValue);
+            docx.AttachJournal(journals);
+            docx.ApplyEdit(block, new DocxRunInsertText(0, 0, "w"));
+            return docx.RunTexts(block)[0];
+        });
+        TestReport.Check(documents.CloseOtherEditingCopiesOf(fresh) == 1, "one other copy closed: the editing one");
+        TestReport.Check(documents.Use(readOnly, document => document.BlockCount) > 0, "the read-only copy stays open");
+        TestReport.Check(documents.Use(fresh, document => document.BlockCount) > 0, "the calling copy stays open");
+        bool gone = false;
+        try { documents.Use(abandoned, document => 0); } catch (WordDocumentClosedException) { gone = true; }
+        TestReport.Check(gone, "the abandoned editing copy is closed");
+        documents.Use(fresh, document =>
+        {
+            var docx = (DocxWindowedDocument)document;
+            docx.ScanAhead(int.MaxValue);
+            TestReport.Check(docx.AttachJournal(journals) == DocxEditJournalState.Recoverable && docx.RunTexts(block)[0] == expected,
+                             "its unsaved edit comes back in the new copy from the journal");
+            TestReport.Check(docx.AttachJournal(journals) == DocxEditJournalState.Empty && docx.RunTexts(block)[0] == expected && docx.HasEdits,
+                             "start again on a copy already editing: nothing replayed, the edits held stay");
+            SaveAsCopy(docx, path, folder, block, expected);
+            docx.Undo();
+            docx.DiscardJournal();
+            return 0;
+        });
+        TestReport.Check(documents.CloseOtherEditingCopiesOf(readOnly) == 1 && documents.Count == 1,
+                         "from a read-only copy: the other editing copy closes, the caller stays");
+    }
+
+    /// <summary>The rescue copy: the held version to a new file, the original untouched, also after the file changed outside.</summary>
+    private static void SaveAsCopy(DocxWindowedDocument docx, string path, string folder, int block, string expected)
+    {
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        byte[] original = File.ReadAllBytes(path);
+        string copy = Path.Combine(folder, "copy-unchanged.docx");
+        TestReport.Check(!docx.SaveEditsAsCopy(copy) && File.Exists(copy) && File.ReadAllBytes(path).SequenceEqual(original),
+                         "copy written with formatting; the original untouched");
+        using (DocxWindowedDocument saved = Open(copy, policy))
+            TestReport.Check(saved.RunTexts(block)[0] == expected, "the copy holds the edited text");
+        bool refusedOverExisting = false;
+        try { docx.SaveEditsAsCopy(copy); } catch (IOException) { refusedOverExisting = true; }
+        TestReport.Check(refusedOverExisting, "an existing file is never written over");
+        TestReport.Check(Directory.GetFiles(folder, "~fdv*.tmp").Length == 0, "no temp file left after the refused move");
+
+        File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddMinutes(1));      // changed outside (same parts)
+        string changedCopy = Path.Combine(folder, "copy-changed.docx");
+        TestReport.Check(!docx.SaveEditsAsCopy(changedCopy) && docx.HasEdits, "file changed outside: the copy still made, the edits still held");
+        using (DocxWindowedDocument saved = Open(changedCopy, policy))
+            TestReport.Check(saved.RunTexts(block)[0] == expected, "that copy holds the edited text");
+    }
+
+    private const string WordMain = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
+    /// <summary>
+    /// The text-only rescue copy, taken for real: an edited small document whose file then changed outside so a
+    /// relationship its body uses is gone (no overwrite possible). Checks what the plain copy keeps.
+    /// </summary>
+    private static void TextOnlyCopy(string folder, string journals)
+    {
+        string path = Path.Combine(folder, "rescue.docx");
+        string body =
+            "<w:p><w:pPr><w:tabs><w:tab w:val=\"left\" w:pos=\"720\"/></w:tabs></w:pPr>"
+            + "<w:r><w:t>A&amp;B&lt;C</w:t><w:tab/><w:t>D</w:t><w:br/><w:t>E</w:t></w:r></w:p>"
+            + "<w:p><w:pPr><w:pPrChange w:id=\"1\" w:author=\"a\"><w:pPr><w:bidi w:val=\"0\"/></w:pPr></w:pPrChange></w:pPr><w:r><w:t>F</w:t><w:br w:type=\"page\"/><w:t>G</w:t></w:r></w:p>"
+            + "<w:p><w:r><mc:AlternateContent><mc:Choice Requires=\"w14\"><w:t>H</w:t></mc:Choice><mc:Fallback><w:t>H</w:t></mc:Fallback></mc:AlternateContent></w:r></w:p>"
+            + "<w:p><w:pPr><w:bidi w:val=\"0\"/></w:pPr><w:hyperlink r:id=\"rId9\"><w:r><w:t>I</w:t></w:r></w:hyperlink></w:p>"
+            + "<w:p><w:pPr><w:sectPr><w:bidi w:val=\"0\"/></w:sectPr></w:pPr><w:r><w:t xml:space=\"preserve\">J\tK\nL</w:t></w:r></w:p>"
+            + "<w:sectPr/>";
+        WritePackage(path, body, withHyperlink: true);
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        using (DocxWindowedDocument document = Open(path, policy))
+        {
+            document.AttachJournal(journals);
+            document.ApplyEdit(0, new DocxRunInsertText(0, 0, "x"));
+            WritePackage(path, body, withHyperlink: false, rightToLeftDefault: false);   // changed outside: rId9 gone, default now left-to-right
+            File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddMinutes(1));
+            string copy = Path.Combine(folder, "rescue (my version).docx");
+            TestReport.Check(document.SaveEditsAsCopy(copy) && document.HasEdits, "changed + reference gone: a text-only copy, edits still held");
+            byte[] copied;
+            using (var zip = new System.IO.Compression.ZipArchive(File.OpenRead(copy), System.IO.Compression.ZipArchiveMode.Read))
+            using (Stream part = zip.GetEntry("word/document.xml")!.Open())
+            using (var buffer = new MemoryStream()) { part.CopyTo(buffer); copied = buffer.ToArray(); }
+            List<DocxPlainTextPackage.Paragraph> paragraphs = DocxPlainTextPackage.Paragraphs(copied);
+            string[] texts = paragraphs.Select(p => p.Text).ToArray();
+            TestReport.Check(texts.Length == 5, "one paragraph each");
+            if (texts.Length == 5)
+            {
+                TestReport.Check(texts[0] == "xA&B<C\tD\nE", "edit, & and <, tab and line break kept; tab stops not turned into tabs");
+                TestReport.Check(texts[1] == "F" + DocxPlainTextPackage.PageBreak + "G", "a page break stays a page break");
+                TestReport.Check(texts[2] == "H", "AlternateContent text once");
+                TestReport.Check(texts[3] == "I", "hyperlink text kept");
+                TestReport.Check(texts[4] == "J K L", "a raw tab / newline inside w:t is white space, as in Word");
+                TestReport.Check(paragraphs[1].RightToLeft == true, "tracked old paragraph properties (w:pPrChange) do not count");
+                TestReport.Check(paragraphs[0].RightToLeft == true && paragraphs[4].RightToLeft == true && paragraphs[3].RightToLeft == false,
+                                 "right-to-left from the defaults when editing began (not the changed file's); an explicit left-to-right kept; a section's bidi ignored");
+            }
+            using (DocxWindowedDocument opened = Open(copy, policy))
+                TestReport.Check(opened.BlockCount == 5, "the text-only copy opens");
+            File.Delete(path);                                            // deleted outside
+            string goneCopy = Path.Combine(folder, "rescue (my version 2).docx");
+            bool textOnly = false;
+            try { textOnly = document.SaveEditsAsCopy(goneCopy); } catch (Exception exception) { Console.WriteLine("    " + exception.GetType().Name + ": " + exception.Message); }
+            byte[] goneBody;
+            if (File.Exists(goneCopy))
+            {
+                using var zip = new System.IO.Compression.ZipArchive(File.OpenRead(goneCopy), System.IO.Compression.ZipArchiveMode.Read);
+                using Stream part = zip.GetEntry("word/document.xml")!.Open();
+                using var buffer = new MemoryStream();
+                part.CopyTo(buffer);
+                goneBody = buffer.ToArray();
+            }
+            else goneBody = [];
+            List<DocxPlainTextPackage.Paragraph> goneParagraphs = goneBody.Length > 0 ? DocxPlainTextPackage.Paragraphs(goneBody) : [];
+            TestReport.Check(textOnly && goneParagraphs.Count == 5 && goneParagraphs[0].Text == "xA&B<C\tD\nE" && goneParagraphs[0].RightToLeft == true,
+                             "file deleted outside: the text-only copy still written beside it, direction from when editing began");
+            document.Undo();
+            document.DiscardJournal();
+        }
+        TestReport.Check(Directory.GetFiles(folder, "~fdv*.tmp").Length == 0, "no temp files left");
+    }
+
+    /// <summary>
+    /// A copy edited without ever attaching a journal, whose whole folder is then deleted: the rescue copy is written in
+    /// the folder made again, right-to-left from the styles read at the first edit. And text-box paragraphs in document order.
+    /// </summary>
+    private static void NeverStartedCopyInGoneFolder(string folder)
+    {
+        string gone = Path.Combine(folder, "gone-folder");
+        Directory.CreateDirectory(gone);
+        string path = Path.Combine(gone, "notebook.docx");
+        WritePackage(path, "<w:p><w:r><w:t>M</w:t></w:r></w:p><w:sectPr/>", withHyperlink: false);
+        using (DocxWindowedDocument document = Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            document.ApplyEdit(0, new DocxRunInsertText(0, 0, "y"));
+            Directory.Delete(gone, recursive: true);
+            string copy = Path.Combine(gone, "notebook (my version).docx");
+            bool textOnly = false;
+            try { textOnly = document.SaveEditsAsCopy(copy); } catch (Exception exception) { Console.WriteLine("    " + exception.GetType().Name + ": " + exception.Message); }
+            List<DocxPlainTextPackage.Paragraph> paragraphs = [];
+            if (File.Exists(copy))
+            {
+                using var zip = new System.IO.Compression.ZipArchive(File.OpenRead(copy), System.IO.Compression.ZipArchiveMode.Read);
+                using Stream part = zip.GetEntry("word/document.xml")!.Open();
+                using var buffer = new MemoryStream();
+                part.CopyTo(buffer);
+                paragraphs = DocxPlainTextPackage.Paragraphs(buffer.ToArray());
+            }
+            TestReport.Check(textOnly && paragraphs.Count == 1 && paragraphs[0].Text == "yM",
+                             "folder deleted outside: made again, the rescue copy written there");
+            TestReport.Check(paragraphs.Count == 1 && paragraphs[0].RightToLeft == true, "never-started copy: direction from the styles read at the first edit");
+        }
+        string unedited = Path.Combine(folder, "unedited.docx");
+        WritePackage(unedited, "<w:p><w:r><w:t>M</w:t></w:r></w:p><w:sectPr/>", withHyperlink: false);
+        using (DocxWindowedDocument document = Open(unedited, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            File.Delete(unedited);
+            string? reason = null;
+            try { document.SaveEditsAsCopy(Path.Combine(folder, "unedited (my version).docx")); } catch (DocxEditRefusedException exception) { reason = exception.Message; }
+            TestReport.Check(reason is not null && reason.StartsWith("No edits are held"), "small document, no edits, file deleted: refused as nothing to save");
+        }
+        byte[] withTextBox = System.Text.Encoding.UTF8.GetBytes(
+            $"<w:document xmlns:w=\"{WordMain}\"><w:body><w:p><w:r><w:t>host</w:t></w:r><w:r><w:txbxContent><w:p><w:r><w:t>box</w:t></w:r></w:p></w:txbxContent></w:r><w:r><w:t>tail</w:t></w:r></w:p>"
+            + "<w:p><w:r><w:t>next</w:t></w:r></w:p></w:body></w:document>");
+        string[] order = DocxPlainTextPackage.Paragraphs(withTextBox).Select(p => p.Text).ToArray();
+        TestReport.Check(order.SequenceEqual(["hosttail", "box", "next"]), "a text box's paragraphs come right after their host paragraph");
+    }
+
+    /// <summary>A big (sidecar) document reads its unedited text from the file: no copy once the file changed.</summary>
+    private static void BigDocumentRefusal(string path, string folder, string journals, int block)
+    {
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = Path.Combine(folder, "cache") };
+        using DocxWindowedDocument document = Open(path, policy);
+        document.AttachJournal(journals);
+        document.ApplyEdit(block, new DocxRunInsertText(0, 0, "q"));
+        File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddMinutes(1));
+        string? reason = null;
+        try { document.SaveEditsAsCopy(Path.Combine(folder, "big-copy.docx")); } catch (DocxEditRefusedException exception) { reason = exception.Message; }
+        TestReport.Check(reason is not null && reason.Contains("big") && !File.Exists(Path.Combine(folder, "big-copy.docx")),
+                         "big document changed outside: copy refused, nothing written");
+        document.DiscardJournal();
+    }
+
+    private static void WritePackage(string path, string body, bool withHyperlink, bool rightToLeftDefault = true)
+    {
+        if (File.Exists(path)) File.Delete(path);
+        using var zip = new System.IO.Compression.ZipArchive(File.Create(path), System.IO.Compression.ZipArchiveMode.Create);
+        void Part(string name, string xml)
+        {
+            using var writer = new StreamWriter(zip.CreateEntry(name).Open(), new System.Text.UTF8Encoding(false));
+            writer.Write("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" + xml);
+        }
+        Part("[Content_Types].xml",
+             "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+             + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+             + "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+             + "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>"
+             + "<Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>"
+             + "</Types>");
+        Part("_rels/.rels",
+             "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+             + "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/>"
+             + "</Relationships>");
+        Part("word/_rels/document.xml.rels",
+             "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+             + "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>"
+             + (withHyperlink ? "<Relationship Id=\"rId9\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"https://example.org/\" TargetMode=\"External\"/>" : "")
+             + "</Relationships>");
+        Part("word/styles.xml",
+             $"<w:styles xmlns:w=\"{WordMain}\"><w:docDefaults><w:pPrDefault><w:pPr><w:bidi w:val=\"{(rightToLeftDefault ? 1 : 0)}\"/></w:pPr></w:pPrDefault></w:docDefaults>"
+             + "<w:style w:type=\"paragraph\" w:styleId=\"Ltr\"><w:name w:val=\"Ltr\"/><w:pPr><w:bidi w:val=\"0\"/></w:pPr></w:style>"
+             + "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style></w:styles>");
+        Part("word/document.xml",
+             $"<w:document xmlns:w=\"{WordMain}\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\""
+             + " xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\""
+             + " mc:Ignorable=\"w14\"><w:body>" + body + "</w:body></w:document>");
     }
 
     private static DocxWindowedDocument Open(string path, WordIndexPolicy policy)

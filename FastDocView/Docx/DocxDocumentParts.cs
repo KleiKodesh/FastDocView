@@ -196,6 +196,9 @@ public sealed class DocxDocumentParts
         return LoadPart(zip, partName);
     }
 
+    /// <summary>Whether the package has a part of this name (zip entry names matched case-insensitively, as the package writer does).</summary>
+    public bool HasPart(string partName) => Zip.Entries.Any(entry => string.Equals(entry.FullName, partName, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>A picture part's bytes, read on demand when the host asks for that picture (never kept); null when absent.</summary>
     public byte[]? ReadPartBytes(string partName)
     {

@@ -38,6 +38,32 @@ public static class DocxRunEditor
         return texts;
     }
 
+    /// <summary>The paragraph's direct runs (start, end in <paramref name="paragraphXml"/>) and their texts: one read of the paragraph.</summary>
+    internal static List<(int start, int end, string text)> Runs(string paragraphXml)
+    {
+        var runs = new List<(int, int, string)>();
+        foreach ((int start, int end) in RunRanges(paragraphXml))
+        {
+            var builder = new StringBuilder();
+            foreach (Segment segment in Segments(paragraphXml.Substring(start, end - start), out _, out _))
+                builder.Append(segment.Kind switch { SegmentKind.Text => segment.Text, SegmentKind.Tab => "\t", SegmentKind.Break => "\n", _ => "" });
+            runs.Add((start, end, builder.ToString()));
+        }
+        return runs;
+    }
+
+    /// <summary>One run's XML split at <paramref name="offset"/> of its text: the two runs (see <see cref="DocxRunSplit"/>).</summary>
+    internal static (string first, string second) SplitRun(string run, int offset)
+    {
+        string both = Split(run, offset);
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(both);
+        int firstEnd = tags[DocxEditXmlTags.CloseOf(tags, 0)].End;
+        return (both.Substring(0, firstEnd), both.Substring(firstEnd));
+    }
+
+    /// <summary>One run's XML with its properties replaced (see <see cref="DocxRunSetProperties"/>).</summary>
+    internal static string SetRunProperties(string run, string? propertiesXml) => SetProperties(run, propertiesXml);
+
     /// <summary>The paragraph's XML after <paramref name="edit"/>.</summary>
     public static string Apply(string paragraphXml, DocxRunEdit edit)
     {
@@ -110,8 +136,10 @@ public static class DocxRunEditor
                 case "rPr":
                     contentStart = close.End;
                     break;
-                case "fldChar": case "instrText": case "delText": case "delInstrText":
-                    throw new DocxEditRefusedException($"Runs holding <{open.Name}> are not edited yet.");
+                case "fldChar": case "instrText":
+                    throw new DocxEditRefusedException($"Runs holding a field's code (<{open.Name}>) are not edited yet.", DocxEditRefusal.Field);
+                case "delText": case "delInstrText":
+                    throw new DocxEditRefusedException($"Runs holding a tracked deletion (<{open.Name}>) are not edited yet.", DocxEditRefusal.TrackedChange);
                 case "t" when open.Kind == DocxEditXmlTagKind.Open:
                     segments.Add(new Segment(SegmentKind.Text, open.Start, close.End, open.End, close.Start, open.End,
                                              DocxEditXmlText.Unescape(run.Substring(open.End, close.Start - open.End))));

@@ -125,11 +125,13 @@ public sealed class WordWindowedDocumentSet : IDisposable
     }
 
     /// <summary>
-    /// Closes every other open copy of the same file as <paramref name="documentId"/> (a page that reloaded or went away
-    /// without closing its copy): what one of them held unsaved is in its edit journal, which the remaining copy then
-    /// attaches and replays. Returns how many were closed.
+    /// Closes every other open copy of the same file as <paramref name="documentId"/> that is being edited (journal
+    /// attached; a copy with edits but no journal is never closed, its edits are nowhere else): one a page that reloaded or went away left behind. Its journal stays on disk with what it
+    /// held unsaved (closing never deletes a non-empty journal), and the remaining copy then attaches and replays it.
+    /// Read-only copies of the file stay open - other views hold them; their holders close them, or idle close does.
+    /// <paramref name="documentId"/> itself is never closed. Returns how many were closed.
     /// </summary>
-    public int CloseOtherCopiesOf(string documentId)
+    public int CloseOtherEditingCopiesOf(string documentId)
     {
         var others = new List<string>();
         lock (_documentsGate)
@@ -137,11 +139,24 @@ public sealed class WordWindowedDocumentSet : IDisposable
             if (!_documents.TryGetValue(documentId ?? "", out OpenDocument? open)) return 0;
             string path = Path.GetFullPath(open.Document.FilePath);
             foreach (KeyValuePair<string, OpenDocument> entry in _documents)
-                if (entry.Key != documentId && string.Equals(Path.GetFullPath(entry.Value.Document.FilePath), path, StringComparison.OrdinalIgnoreCase))
+                if (entry.Key != documentId
+                    && entry.Value.Document is Docx.DocxWindowedDocument other
+                    && string.Equals(Path.GetFullPath(other.FilePath), path, StringComparison.OrdinalIgnoreCase))
                     others.Add(entry.Key);
         }
-        foreach (string id in others) Close(id);
-        return others.Count;
+        int closed = 0;
+        foreach (string id in others)
+        {
+            OpenDocument? other;
+            lock (_documentsGate) _documents.TryGetValue(id, out other);
+            if (other is null) continue;
+            bool editing;
+            lock (other.Gate) editing = other.Document is Docx.DocxWindowedDocument { IsEditing: true };
+            if (!editing) continue;
+            Close(id);
+            closed++;
+        }
+        return closed;
     }
 
     private void CloseIdle()

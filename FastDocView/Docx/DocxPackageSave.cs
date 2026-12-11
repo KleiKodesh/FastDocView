@@ -15,8 +15,8 @@ namespace FastDocView.Docx;
 /// </summary>
 public static class DocxPackageSave
 {
-    private const string TempFilePrefix = "~fdv";
-    private const string TempFileExtension = ".tmp";
+    internal const string TempFilePrefix = "~fdv";
+    internal const string TempFileExtension = ".tmp";
 
     /// <summary>
     /// Writes <paramref name="documentPath"/> again with <paramref name="replacedParts"/> (see
@@ -50,6 +50,37 @@ public static class DocxPackageSave
         }
         var saved = new FileInfo(fullPath);
         return (saved.Length, saved.LastWriteTimeUtc.Ticks);
+    }
+
+    /// <summary>
+    /// Writes <paramref name="documentPath"/> with <paramref name="replacedParts"/> to the new file <paramref name="copyPath"/>
+    /// (a temp file in its folder, flushed, then moved in; an existing file there is never overwritten). The document
+    /// itself is only read; its stamp is checked as in <see cref="Save"/>.
+    /// </summary>
+    public static void SaveCopy(string documentPath, string copyPath, IReadOnlyDictionary<string, Stream> replacedParts,
+                                long expectedLength, long expectedLastWriteTicksUtc)
+    {
+        string fullPath = Path.GetFullPath(documentPath);
+        string targetPath = Path.GetFullPath(copyPath);
+        string folder = Path.GetDirectoryName(targetPath) ?? throw new ArgumentException("The copy has no folder.", nameof(copyPath));
+        Directory.CreateDirectory(folder);
+        string tempPath = Path.Combine(folder, TempFilePrefix + Guid.NewGuid().ToString("N") + TempFileExtension);
+        try
+        {
+            using (FileStream source = WordDocumentFileStream.OpenShared(fullPath))
+            {
+                ThrowIfChanged(fullPath, source.Length, expectedLength, expectedLastWriteTicksUtc);
+                using var target = new FileStream(tempPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+                DocxPackageWriter.Write(source, target, replacedParts);
+                target.Flush(flushToDisk: true);
+            }
+            ThrowIfChanged(fullPath, new FileInfo(fullPath).Length, expectedLength, expectedLastWriteTicksUtc);
+            File.Move(tempPath, targetPath);
+        }
+        finally
+        {
+            if (File.Exists(tempPath)) File.Delete(tempPath);
+        }
     }
 
     /// <summary>
@@ -107,7 +138,7 @@ public static class DocxPackageSave
         catch (UnauthorizedAccessException) { }
     }
 
-    private static void ThrowIfChanged(string path, long length, long expectedLength, long expectedLastWriteTicksUtc)
+    internal static void ThrowIfChanged(string path, long length, long expectedLength, long expectedLastWriteTicksUtc)
     {
         if (length != expectedLength || File.GetLastWriteTimeUtc(path).Ticks != expectedLastWriteTicksUtc)
             throw new WordDocumentSourceChangedException(path);

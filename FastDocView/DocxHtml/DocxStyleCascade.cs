@@ -101,6 +101,51 @@ public sealed class DocxStyleCascade
         return _stylesById.ContainsKey(name) ? name : null;
     }
 
+    /// <summary>
+    /// A style the styles part lacks, added by an edit (the save writes it to the part): known from now on; the resolved
+    /// styles are worked out again (a style chain may have looked for it).
+    /// </summary>
+    public void AddStyle(XElement style)
+    {
+        string id = (string?)style.Attribute(W + "styleId") ?? throw new ArgumentException("The style has no w:styleId.", nameof(style));
+        _stylesById[id] = style;
+        _resolvedParagraphStyles.Clear();
+        _styleChains.Clear();
+        _tableCellProperties.Clear();
+        _resolvedPaginations.Clear();
+    }
+
+    /// <summary>Takes back a style <see cref="AddStyle"/> added (the edit that brought it changed nothing or failed).</summary>
+    public void RemoveStyle(string styleId)
+    {
+        _stylesById.Remove(styleId);
+        _resolvedParagraphStyles.Clear();
+        _styleChains.Clear();
+        _tableCellProperties.Clear();
+        _resolvedPaginations.Clear();
+    }
+
+    /// <summary>The style's w:type ("paragraph", "character", "table", "numbering"), or null when no style has this id.</summary>
+    public string? StyleTypeOf(string styleId) => TryGetStyle(styleId, out XElement style) ? (string?)style.Attribute(W + "type") ?? "paragraph" : null;
+
+    /// <summary>The default paragraph style's id (w:default="1"), or null.</summary>
+    public string? DefaultParagraphStyleId => _defaultParagraphStyleId;
+
+    /// <summary>
+    /// The id of the paragraph style named <paramref name="name"/> (w:name, case ignored, as Word matches built-in names); null when
+    /// no paragraph style has it. Never matched by id: a localized Word writes other ids for its built-in styles.
+    /// </summary>
+    public string? ParagraphStyleIdByName(string name)
+    {
+        if (_slices is not null)
+            foreach (string id in _slices.StylesById.Keys) TryGetStyle(id, out _);     // a name lookup reads every style (style edits only)
+        foreach (KeyValuePair<string, XElement> pair in _stylesById)
+            if (((string?)pair.Value.Attribute(W + "type") ?? "paragraph") == "paragraph"
+                && string.Equals((string?)pair.Value.Element(W + "name")?.Attribute(W + "val"), name, StringComparison.OrdinalIgnoreCase))
+                return pair.Key;
+        return null;
+    }
+
     /// <summary>The paragraph style resolved through its chain (cached), without direct formatting.</summary>
     public WordParagraphFormatting ResolveParagraphStyle(string? styleId)
     {

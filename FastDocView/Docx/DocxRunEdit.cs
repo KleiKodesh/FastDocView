@@ -22,8 +22,24 @@ public sealed record DocxRunSplit(int RunIndex, int Offset) : DocxRunEdit(RunInd
 /// </summary>
 public sealed record DocxRunSetProperties(int RunIndex, string? PropertiesXml) : DocxRunEdit(RunIndex);
 
+/// <summary>Why an edit was refused, for the host to tell the user.</summary>
+public enum DocxEditRefusal
+{
+    /// <summary>Anything else (a block that is not a paragraph, a section break in a join, a document state, ...).</summary>
+    Other,
+    /// <summary>The place holds a field's code (<c>w:fldChar</c>, <c>w:instrText</c>): not edited yet.</summary>
+    Field,
+    /// <summary>The place holds a tracked deletion (<c>w:delText</c>, <c>w:delInstrText</c>): not edited yet.</summary>
+    TrackedChange,
+    /// <summary>A paragraph style the document lacks (and no definition came), or whose id another kind of style holds.</summary>
+    Style,
+}
+
 /// <summary>An edit the editor does not make, because the place holds structure it does not model yet (fields, tracked changes, ...).</summary>
-public sealed class DocxEditRefusedException(string message) : InvalidOperationException(message);
+public sealed class DocxEditRefusedException(string message, DocxEditRefusal reason = DocxEditRefusal.Other) : InvalidOperationException(message)
+{
+    public DocxEditRefusal Reason { get; } = reason;
+}
 
 /// <summary>Keeping this version over a changed file was refused: its other parts changed too, or it is a big document.</summary>
 public sealed class DocxOverwriteRefusedException(string message) : InvalidOperationException(message);

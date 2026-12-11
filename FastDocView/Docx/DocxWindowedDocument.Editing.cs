@@ -1,4 +1,6 @@
 using System.Text;
+using System.Xml.Linq;
+using FastDocView.DocxHtml;
 
 namespace FastDocView.Docx;
 
@@ -19,8 +21,16 @@ public sealed partial class DocxWindowedDocument
     /// <summary>The index made at open: its source stamp and notes parts stay until the save (a live body's index is scanned again after each edit).</summary>
     private DocxRandomAccessIndex? _openedIndex;
     private DocxEditJournal? _journal;
+    /// <summary>
+    /// Paragraph styles a style edit brought that the styles part lacks (<see cref="DocxParagraphSetStyle.StyleDefinition"/>):
+    /// known to the renderer at once, written into the styles part by the next save. Kept after an undo (an unused style
+    /// definition changes nothing printed).
+    /// </summary>
+    private readonly List<XElement> _addedStyles = [];
     /// <summary>Set by a successful <see cref="SaveEdits"/>: the file is new and this document's index describes the old one.</summary>
     private bool _savedOver;
+    /// <summary>The paragraphs' default direction when editing began: a text-only rescue copy uses it when the file is gone.</summary>
+    private bool _defaultRightToLeft;
 
     private void ThrowIfSavedOver()
     {
@@ -49,6 +59,8 @@ public sealed partial class DocxWindowedDocument
     /// first (<see cref="DocxEditJournalState.Recoverable"/>; the blocks to draw again are <see cref="EditedBlocks"/>).
     /// Edits of another version are not replayed (<see cref="DocxEditJournalState.ChangedOutside"/>): the host asks,
     /// then <see cref="DiscardJournal"/> - until then editing is refused, so the old records are not mixed with new ones.
+    /// Idempotent: on a copy whose journal is already attached (the host starts editing again on a copy another view
+    /// kept open) nothing is replayed; the edits held stay and <see cref="DocxEditJournalState.Empty"/> is returned.
     /// </summary>
     public DocxEditJournalState AttachJournal(string journalFolder)
     {
@@ -58,10 +70,14 @@ public sealed partial class DocxWindowedDocument
             try
             {
                 DocxRandomAccessIndex index = _index ?? throw new DocxEditRefusedException("The document is still being indexed.");
-                if (_journal is not null) throw new InvalidOperationException("A journal is already attached.");
+                if (_journal is not null) return DocxEditJournalState.Empty;
                 DocxEditJournal journal = DocxEditJournal.Open(journalFolder, FilePath, index.SourceFileLength, index.SourceLastWriteTicksUtc);
                 _journal = journal;
-                if (IsZipPackage(FilePath)) _editedOverRelationships = DocxOverwriteReferences.Relationships(FilePath, index.DocumentEntry.Name);
+                if (IsZipPackage(FilePath))
+                {
+                    _editedOverRelationships = DocxOverwriteReferences.Relationships(FilePath, index.DocumentEntry.Name);
+                    CaptureDefaultDirectionLocked();
+                }
                 _live?.MarkJournalStart();      // a history taken over across a save: its changes are not the journal's
                 if (journal.State == DocxEditJournalState.Recoverable) ReplayLocked(journal);
                 return journal.State;
@@ -170,12 +186,16 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
+    /// <summary>The document's default paragraph style id (w:default="1"), null when it has none: a style a host adds is based on it.</summary>
+    public string? DefaultParagraphStyleId => _styles.DefaultParagraphStyleId;
+
     /// <summary>
     /// Splits or joins paragraphs (Enter, Backspace at a paragraph's start): see <see cref="DocxParagraphEditor"/>. Small
     /// documents only (<see cref="EditsParagraphs"/>). The block count changes: the host lays the document out again from
-    /// <see cref="BlockCount"/>. A split puts the new paragraph at <paramref name="blockIndex"/> + 1.
+    /// <see cref="BlockCount"/>. A split puts the new paragraph at <paramref name="blockIndex"/> + 1. An edit that changes
+    /// nothing (a format the text already has) makes no undo step and no journal record.
     /// </summary>
-    public void ApplyParagraphEdit(int blockIndex, DocxParagraphEdit edit)
+    public DocxEditOutcome ApplyParagraphEdit(int blockIndex, DocxParagraphEdit edit)
     {
         lock (_readLock)
         {
@@ -183,8 +203,9 @@ public sealed partial class DocxWindowedDocument
             try
             {
                 ThrowIfJournalWaiting();
-                ApplyParagraphEditLocked(blockIndex, edit);
-                JournalOrTakeBack(new DocxEditJournalParagraph(blockIndex, edit), TakeBackLastLocked);
+                DocxEditOutcome outcome = ApplyParagraphEditLocked(blockIndex, edit);
+                if (outcome.Changed) JournalOrTakeBack(new DocxEditJournalParagraph(blockIndex, edit), TakeBackLastLocked);
+                return outcome;
             }
             finally { _releasableFile?.Release(); }
         }
@@ -216,7 +237,7 @@ public sealed partial class DocxWindowedDocument
         _blockReader.Edits = _edits;
     }
 
-    private void ApplyParagraphEditLocked(int blockIndex, DocxParagraphEdit edit)
+    private DocxEditOutcome ApplyParagraphEditLocked(int blockIndex, DocxParagraphEdit edit)
     {
         ThrowUnlessParagraph(blockIndex);
         DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException("Paragraphs are split and joined in small documents only for now.");
@@ -267,10 +288,188 @@ public sealed partial class DocxWindowedDocument
                 string current = CurrentBlockXmlLocked(blockIndex);
                 ReplaceLiveBlockLocked(live, blockIndex, current, DocxParagraphEditor.ReplaceText(current, replace.Offset, replace.Length, replace.Text),
                                        replace.ContinuesUndoStep);
-                return;
+                return new DocxEditOutcome(true);
+            case DocxParagraphFormatRange format:
+            {
+                format.Format.Validate();
+                int unformatted = 0;
+                bool changed = ReplaceParagraphsLocked(live, blockIndex, format.EndBlock, (block, xml) =>
+                {
+                    int from = block == blockIndex ? format.Offset : 0;
+                    int to = block == format.EndBlock ? format.EndOffset : DocxParagraphEditor.Text(xml).Length;
+                    // nested runs (links, content controls) count up to the range's end; in a paragraph the range runs past, to its end
+                    unformatted += DocxParagraphFormatter.NestedRunCount(xml, from, block == format.EndBlock ? format.EndOffset : int.MaxValue);
+                    if (from == to) return xml;
+                    return DocxParagraphFormatter.FormatRange(xml, from, to, format.Format);
+                });
+                int tables = 0;
+                for (int block = blockIndex; block <= format.EndBlock && block < _blocks.BlockCount; block++)
+                    if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Table) tables++;
+                if (changed) ReindexLiveLocked();
+                return new DocxEditOutcome(changed, unformatted, tables);
+            }
+            case DocxParagraphSetStyle style:
+            {
+                (string? styleId, XElement? added) = ResolveParagraphStyleLocked(style.StyleName, style.StyleDefinition);
+                if (added is not null) _styles.AddStyle(added);        // known while the paragraphs are drawn and indexed
+                bool changed;
+                try { changed = ReplaceParagraphsLocked(live, blockIndex, style.EndBlock, (_, xml) => DocxParagraphFormatter.SetStyle(xml, styleId)); }
+                catch
+                {
+                    if (added is not null) _styles.RemoveStyle(styleId!);
+                    throw;
+                }
+                if (added is not null)
+                {
+                    if (changed) _addedStyles.Add(added);
+                    else _styles.RemoveStyle(styleId!);
+                }
+                if (changed) ReindexLiveLocked();
+                return new DocxEditOutcome(changed);
+            }
             default: throw new ArgumentException($"Unknown paragraph edit {edit.GetType().Name}.", nameof(edit));
         }
         ReindexLiveLocked();
+        return new DocxEditOutcome(true);
+    }
+
+    /// <summary>
+    /// The id <see cref="DocxParagraphSetStyle"/> writes for <paramref name="name"/> (null: no w:pStyle, the default paragraph
+    /// style), found by w:name; when no paragraph style has the name, the style <paramref name="definition"/> brings (not yet
+    /// added). Refused: a missing style without a definition, a definition whose id any style holds already.
+    /// </summary>
+    private (string? styleId, XElement? added) ResolveParagraphStyleLocked(string? name, string? definition)
+    {
+        if (name is null) return (null, null);
+        if (_styles.ParagraphStyleIdByName(name) is { } found)
+            return (found == _styles.DefaultParagraphStyleId ? null : found, null);
+        if (string.Equals(name, "Normal", StringComparison.OrdinalIgnoreCase)) return (null, null);    // no style named so: the document's default
+        if (definition is null) throw new DocxEditRefusedException($"The document has no paragraph style named \"{name}\".", DocxEditRefusal.Style);
+        if (_parts.PartNames.Styles is not { } stylesPart || !_parts.HasPart(stylesPart))
+            throw new DocxEditRefusedException($"The document has no styles part to add the style \"{name}\" to.", DocxEditRefusal.Style);
+        XElement style;
+        try { style = XElement.Parse(definition); }
+        catch (System.Xml.XmlException e) { throw new ArgumentException("The style definition is not XML: " + e.Message, nameof(definition)); }
+        XNamespace w = DocxStyleCascade.W;
+        string? id = (string?)style.Attribute(w + "styleId");
+        if (style.Name != w + "style" || (string?)style.Attribute(w + "type") != "paragraph" || string.IsNullOrEmpty(id)
+            || !string.Equals((string?)style.Element(w + "name")?.Attribute(w + "val"), name, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException($"The definition is not a w:style of type paragraph named \"{name}\" with an id.", nameof(definition));
+        if (_styles.StyleTypeOf(id!) is { } taken)
+            throw new DocxEditRefusedException($"The style id \"{id}\" is held by another {taken} style: \"{name}\" is not added.", DocxEditRefusal.Style);
+        return (id, style);
+    }
+
+    /// <summary>
+    /// The styles part with <see cref="_addedStyles"/> it does not define yet put before its end tag (the rest of its bytes
+    /// as they were, in the part's own encoding: UTF-8 or UTF-16, its byte order mark kept); null when nothing is to be added.
+    /// Read from the file as it is now (an overwrite keeps Word's newer styles), after the file's stamp was checked
+    /// (<paramref name="expectedLength"/>, <paramref name="expectedTicks"/>): a file changed outside gets the save's own refusal.
+    /// </summary>
+    private MemoryStream? StylesPartWithAddedStylesLocked(long expectedLength, long expectedTicks)
+    {
+        if (_addedStyles.Count == 0 || _parts.PartNames.Styles is not { } partName) return null;
+        string fullPath = Path.GetFullPath(FilePath);
+        DocxPackageSave.ThrowIfChanged(fullPath, new FileInfo(fullPath).Length, expectedLength, expectedTicks);
+        byte[] bytes;
+        using (FileStream source = WordDocumentFileStream.OpenShared(fullPath))
+        using (var zip = new System.IO.Compression.ZipArchive(source, System.IO.Compression.ZipArchiveMode.Read))
+        {
+            System.IO.Compression.ZipArchiveEntry entry = zip.Entries.FirstOrDefault(e => string.Equals(e.FullName, partName, StringComparison.OrdinalIgnoreCase)) ?? throw new DocxEditRefusedException("The styles part is gone: the added styles cannot be saved.", DocxEditRefusal.Style);
+            using Stream data = entry.Open();
+            var buffer = new MemoryStream();
+            data.CopyTo(buffer);
+            bytes = buffer.ToArray();
+        }
+        return WithStyles(bytes, _addedStyles);
+    }
+
+    /// <summary>Whether <paramref name="at"/> lies inside a quoted attribute value of the tag starting at <paramref name="tagStart"/>.</summary>
+    private static bool InsideAttributeValue(string text, int tagStart, int at)
+    {
+        char quote = '\0';
+        for (int i = tagStart; i < at; i++)
+        {
+            char c = text[i];
+            if (quote == '\0') { if (c is '"' or '\'') quote = c; }
+            else if (c == quote) quote = '\0';
+        }
+        return quote != '\0';
+    }
+
+    /// <summary>
+    /// <paramref name="part"/> (a styles part's bytes) with the <paramref name="styles"/> it does not define put before the
+    /// root's end tag (a self-closed root is opened); null when it defines them all. Encoding from the byte order mark, else
+    /// UTF-8 (the two encodings OOXML parts use, ECMA-376 Part 2 §8.1.4 from memory; XML 1.0 §4.3.3: UTF-16 starts with the
+    /// mark), written back the same, mark kept.
+    /// </summary>
+    internal static MemoryStream? WithStyles(byte[] part, IEnumerable<XElement> styles)
+    {
+        Encoding encoding;
+        string text;
+        using (var reader = new StreamReader(new MemoryStream(part, writable: false), new UTF8Encoding(false), detectEncodingFromByteOrderMarks: true))
+        {
+            text = reader.ReadToEnd();
+            encoding = reader.CurrentEncoding;
+        }
+        byte[] preamble = encoding.GetPreamble();
+        bool hasPreamble = preamble.Length > 0 && part.AsSpan().StartsWith(preamble);
+        XDocument document = XDocument.Parse(text);
+        XElement root = document.Root!;
+        XNamespace w = DocxStyleCascade.W;
+        var defined = new HashSet<string>(root.Elements(w + "style").Select(s => (string?)s.Attribute(w + "styleId") ?? ""), StringComparer.Ordinal);
+        string added = string.Concat(styles.Where(s => !defined.Contains((string)s.Attribute(w + "styleId")!))
+                                           .Select(s => s.ToString(SaveOptions.DisableFormatting)));
+        if (added.Length == 0) return null;
+        // ECMA-376 Part 1 §17.7.4.18: the styles sit in w:styles, the root: before its end tag, or into it when self-closed
+        string? prefix = root.GetPrefixOfNamespace(root.Name.Namespace);
+        string name = string.IsNullOrEmpty(prefix) ? root.Name.LocalName : prefix + ":" + root.Name.LocalName;
+        if (!root.IsEmpty)
+        {
+            int close = text.LastIndexOf("</" + name, StringComparison.Ordinal);
+            if (close < 0) throw new InvalidDataException("The styles part's end tag was not found.");
+            text = text.Substring(0, close) + added + text.Substring(close);
+        }
+        else
+        {
+            int open = text.IndexOf("<" + name, StringComparison.Ordinal);
+            int tagEnd = open < 0 ? -1 : text.IndexOf("/>", open, StringComparison.Ordinal);
+            while (tagEnd >= 0 && InsideAttributeValue(text, open, tagEnd)) tagEnd = text.IndexOf("/>", tagEnd + 2, StringComparison.Ordinal);
+            if (tagEnd < 0) throw new InvalidDataException("The styles part's root tag was not found.");
+            text = text.Substring(0, tagEnd) + ">" + added + "</" + name + ">" + text.Substring(tagEnd + 2);
+        }
+        var result = new MemoryStream();
+        if (hasPreamble) result.Write(preamble, 0, preamble.Length);
+        byte[] encoded = encoding.GetBytes(text);
+        result.Write(encoded, 0, encoded.Length);
+        result.Position = 0;
+        return result;
+    }
+
+    /// <summary>
+    /// One splice over blocks <paramref name="firstBlock"/>..<paramref name="lastBlock"/>: each paragraph replaced by
+    /// <paramref name="edit"/>'s XML, every other byte (blocks that are not paragraphs, markup between blocks) kept. An undo
+    /// step of its own (typing never joins it). False, and no splice, when no paragraph changed.
+    /// </summary>
+    private bool ReplaceParagraphsLocked(DocxLiveBody live, int firstBlock, int lastBlock, Func<int, string, string> edit)
+    {
+        if (lastBlock < firstBlock) throw new ArgumentException("The range ends before it starts.");
+        ThrowUnlessParagraph(lastBlock);
+        long start = _blocks.BlockStartOffset(firstBlock), at = start;
+        var result = new StringBuilder();
+        bool changed = false;
+        for (int block = firstBlock; block <= lastBlock; block++)
+        {
+            if (_blocks.BlockKindOf(block) != WordDocumentBlockKind.Paragraph) continue;
+            long blockStart = _blocks.BlockStartOffset(block), blockEnd = _blocks.BlockEndOffset(block);
+            result.Append(Encoding.UTF8.GetString(live.Body, (int)at, (int)(blockStart - at)));
+            string current = CurrentBlockXmlLocked(block), edited = edit(block, current);
+            changed |= !string.Equals(current, edited, StringComparison.Ordinal);
+            result.Append(edited);
+            at = blockEnd;
+        }
+        if (changed) live.Replace(start, at, result.ToString(), firstBlock, joinable: false);
+        return changed;
     }
 
     /// <summary>The live body of a small document, made at its first edit; null in sidecar mode.</summary>
@@ -280,6 +479,7 @@ public sealed partial class DocxWindowedDocument
         {
             _openedIndex = _index;
             _live = new DocxLiveBody(body);
+            CaptureDefaultDirectionLocked();    // the first edit: a copy that never attached a journal rescues right too
         }
         return _live;
     }
@@ -458,6 +658,7 @@ public sealed partial class DocxWindowedDocument
             if (!body.AsSpan().SequenceEqual(history.Live.Body)) throw new DocxEditRefusedException("The file is not the one the history was saved to.");
             _openedIndex = _index;
             _live = history.Live;
+            CaptureDefaultDirectionLocked();
         }
     }
 
@@ -535,8 +736,96 @@ public sealed partial class DocxWindowedDocument
     {
         if (_live is not { } live || _editedOverRelationships is not { } before)
             throw new DocxOverwriteRefusedException("Only a small document being edited can be saved over a changed file.");
-        if (DocxOverwriteReferences.Conflict(FilePath, index.DocumentEntry.Name, live.Body, before) is { } conflict)
+        if (DocxOverwriteReferences.Conflict(FilePath, index.DocumentEntry.Name, live.Body, before,
+                                                       _addedStyles.Select(s => (string)s.Attribute(DocxStyleCascade.W + "styleId")!).ToList()) is { } conflict)
             throw new DocxOverwriteRefusedException("This version cannot be saved over the changed file: " + conflict + ".");
+    }
+
+    /// <summary>
+    /// Writes the edited version to a new file <paramref name="copyPath"/> (which must not exist), leaving this file
+    /// untouched - the rescue when this version cannot be saved over a file changed outside. Works while the file changed:
+    /// a small document's held body goes with the file's other parts as they are now when every reference still resolves
+    /// (as an overwrite would), else its text alone goes into a plain new .docx (paragraphs, tabs, breaks, right-to-left
+    /// kept; formatting, pictures and notes not). A big document reads its unedited text from the file, so it is copied
+    /// only while the file is unchanged (<see cref="DocxEditRefusedException"/> otherwise). The edits stay held either way.
+    /// Returns true when only the text was kept.
+    /// </summary>
+    public bool SaveEditsAsCopy(string copyPath)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            bool plainTextWritten = false;
+            try
+            {
+                DocxRandomAccessIndex index = _index ?? throw new DocxEditRefusedException("The document is still being indexed.");
+                if (!File.Exists(FilePath))
+                {
+                    // deleted or renamed outside: the held body is all there is - its text goes to the copy
+                    if (_live is not { } held)
+                        throw new DocxEditRefusedException(_blockReader.Body is not null
+                            ? "No edits are held: there is nothing to save as a copy of the file that is gone."
+                            : "The file is gone, and a big document's unedited text was in it: no copy can be made.");
+                    plainTextWritten = true;
+                    DocxPlainTextPackage.Write(copyPath, held.Body, _defaultRightToLeft);
+                    return true;
+                }
+                if (!IsZipPackage(FilePath)) throw new DocxEditRefusedException("Only .docx packages are saved.");
+                DocxRandomAccessIndex opened = _live is null ? index : _openedIndex!;
+                (long Length, long Ticks) now = CurrentStamp();
+                bool changed = now != (opened.SourceFileLength, opened.SourceLastWriteTicksUtc);
+                // the held body keeps the direction of the file it was edited from; a changed file's styles are not its own
+                if (_live is null || !changed) CaptureDefaultDirectionLocked();
+                if (_live is { } live)
+                {
+                    if (changed && (_editedOverRelationships is not { } before
+                                    || DocxOverwriteReferences.Conflict(FilePath, opened.DocumentEntry.Name, live.Body, before,
+                                           _addedStyles.Select(s => (string)s.Attribute(DocxStyleCascade.W + "styleId")!).ToList()) is not null))
+                    {
+                        plainTextWritten = true;
+                        DocxPlainTextPackage.Write(copyPath, live.Body, _defaultRightToLeft);
+                        return true;
+                    }
+                    using var body = new MemoryStream(live.Body, writable: false);
+                    var parts = new Dictionary<string, Stream> { [opened.DocumentEntry.Name] = body };
+                    using MemoryStream? styles = StylesPartWithAddedStylesLocked(now.Length, now.Ticks);
+                    if (styles is not null) parts[_parts.PartNames.Styles!] = styles;
+                    DocxPackageSave.SaveCopy(FilePath, copyPath, parts, now.Length, now.Ticks);
+                    return false;
+                }
+                if (changed)
+                    throw new DocxEditRefusedException(_blockReader.Body is not null
+                        ? "No edits are held: there is nothing to save as a copy of the changed file."
+                        : "A big document's unedited text is read from the file, which changed outside: no copy can be made.");
+                IDocxBlockTable table = _blocks;
+                var editedRanges = _edits.EditedBlocks
+                    .Select(block => (table.BlockStartOffset(block), table.BlockEndOffset(block), _edits.EditedBlock(block)!))
+                    .ToList();
+                using var part = new DocxEditedPartStream(_blockReader.DocumentXmlView, index.DocumentEntry.UncompressedSize, editedRanges);
+                DocxPackageSave.SaveCopy(FilePath, copyPath, new Dictionary<string, Stream> { [index.DocumentEntry.Name] = part },
+                                         index.SourceFileLength, index.SourceLastWriteTicksUtc);
+                return false;
+            }
+            catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException
+                                              && !File.Exists(FilePath) && _live is not null
+                                              // the copy's own folder or drive failing is not retried: only the file gone while it was read
+                                              && !plainTextWritten && Directory.Exists(Path.GetDirectoryName(Path.GetFullPath(copyPath))))
+            {
+                DocxPlainTextPackage.Write(copyPath, _live!.Body, _defaultRightToLeft);      // gone while it was read
+                return true;
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
+    /// <summary>
+    /// Reads the paragraphs' default direction from the styles part while the file is there (editing begins, a history is
+    /// taken over, a copy is made): a text-only rescue copy of a file gone since then still gets the right direction.
+    /// </summary>
+    private void CaptureDefaultDirectionLocked()
+    {
+        try { _defaultRightToLeft = DocxPlainTextPackage.DefaultRightToLeft(FilePath, _parts.PartNames.Styles); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException) { }    // kept as it was
     }
 
     private (long Length, long Ticks) CurrentStamp()
@@ -549,7 +838,10 @@ public sealed partial class DocxWindowedDocument
     private (long Length, long LastWriteTicksUtc) SaveLiveLocked(DocxLiveBody live, DocxRandomAccessIndex opened, (long Length, long Ticks)? expected)
     {
         using var part = new MemoryStream(live.Body, writable: false);
-        var saved = DocxPackageSave.Save(FilePath, new Dictionary<string, Stream> { [opened.DocumentEntry.Name] = part },
+        var parts = new Dictionary<string, Stream> { [opened.DocumentEntry.Name] = part };
+        using MemoryStream? styles = StylesPartWithAddedStylesLocked(expected?.Length ?? opened.SourceFileLength, expected?.Ticks ?? opened.SourceLastWriteTicksUtc);
+        if (styles is not null) parts[_parts.PartNames.Styles!] = styles;
+        var saved = DocxPackageSave.Save(FilePath, parts,
                                          expected?.Length ?? opened.SourceFileLength, expected?.Ticks ?? opened.SourceLastWriteTicksUtc);
         _savedOver = true;
         live.MarkSaved();

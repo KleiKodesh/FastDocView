@@ -12,7 +12,7 @@ namespace FastDocView.Docx;
 internal sealed class DocxLiveBody(byte[] body)
 {
     /// <param name="Id">Unique per change: the saved point is the id of the change on top of the undo stack when saved.</param>
-    internal readonly record struct Splice(int Start, byte[] Removed, byte[] Inserted, int CaretBlock, long Id);
+    internal readonly record struct Splice(int Start, byte[] Removed, byte[] Inserted, int CaretBlock, long Id, bool Joinable = true);
 
     /// <summary>A change as it was made to the body (an undo or redo applies one): for the journal, which replays it exactly.</summary>
     internal readonly record struct AppliedChange(int Start, int RemovedLength, byte[] Inserted, int CaretBlock, long Id);
@@ -58,18 +58,19 @@ internal sealed class DocxLiveBody(byte[] body)
     /// Replaces bytes [<paramref name="start"/>, <paramref name="end"/>) with <paramref name="xml"/>; <paramref name="caretBlock"/>
     /// is the block an undo or redo of it returns (where the change is). <paramref name="continuesStep"/>: it joins the
     /// last undo step when that step replaced exactly these bytes (the same block, nothing undone since), so one undo
-    /// takes both back: the step keeps the bytes first taken out and now puts in the newest.
+    /// takes both back: the step keeps the bytes first taken out and now puts in the newest. <paramref name="joinable"/> false:
+    /// no later change joins this step (a formatting command is an undo step of its own, typing after it never joins it).
     /// </summary>
-    public void Replace(long start, long end, string xml, int caretBlock, bool continuesStep = false) =>
-        Replace(start, end, xml, caretBlock, continuesStep, keepRedo: false);
+    public void Replace(long start, long end, string xml, int caretBlock, bool continuesStep = false, bool joinable = true) =>
+        Replace(start, end, xml, caretBlock, continuesStep, keepRedo: false, joinable);
 
-    private void Replace(long start, long end, string xml, int caretBlock, bool continuesStep, bool keepRedo)
+    private void Replace(long start, long end, string xml, int caretBlock, bool continuesStep, bool keepRedo, bool joinable = true)
     {
-        var splice = new Splice((int)start, Body.AsSpan((int)start, (int)(end - start)).ToArray(), Encoding.UTF8.GetBytes(xml), caretBlock, _nextId++);
+        var splice = new Splice((int)start, Body.AsSpan((int)start, (int)(end - start)).ToArray(), Encoding.UTF8.GetBytes(xml), caretBlock, _nextId++, joinable);
         Do(splice);
         _joinedStep = null;
         if (continuesStep && _redo.Count == 0 && _undo.Count > 0 && _undo.Peek() is var last
-            && last.CaretBlock == caretBlock && last.Start == splice.Start && last.Inserted.Length == splice.Removed.Length)
+            && last.Joinable && joinable && last.CaretBlock == caretBlock && last.Start == splice.Start && last.Inserted.Length == splice.Removed.Length)
         {
             _joinedStep = _undo.Pop();
             splice = splice with { Removed = last.Removed };
@@ -86,7 +87,7 @@ internal sealed class DocxLiveBody(byte[] body)
     {
         if (start < 0 || removedLength < 0 || start + removedLength > Body.Length)
             throw new InvalidDataException("A journal body change lies outside the body.");
-        Replace(start, start + removedLength, Encoding.UTF8.GetString(inserted), caretBlock, continuesStep: false, keepRedo: true);
+        Replace(start, start + removedLength, Encoding.UTF8.GetString(inserted), caretBlock, continuesStep: false, keepRedo: true, joinable: false);
     }
 
     /// <summary>Takes back the last change; returns its block, or null when there is nothing to undo.</summary>

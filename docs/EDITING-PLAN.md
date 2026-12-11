@@ -104,7 +104,7 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
    paste and selections over paragraphs are one `replace` edit (one undo step); undo / redo are service edits drawn
    again from the file. One open copy per notebook, every window a view of it. Saved 2 s after the last edit (reopened on the saved file); journal forced to the
    disk 1 s after the last edit (`flush`, VS Code writes backups 1 s after a change). Paragraphs whose drawing shows
-   text that is not their runs' (list labels, fields) are not edited there. Not yet: formatting (bold, styles).
+   text that is not their runs' (list labels, fields) are not edited there. Formatting: step 7.
 6. DONE - Hardening: a copy being edited is never closed for idling; a copy gone (service restart) is opened again by
    the page, the journal bringing its edits back. Word saving the file while edits are held keeps the copy open
    (`WordDocumentChangedOutsideException`) and the user chooses: keep this version (save with overwrite) or take the
@@ -116,3 +116,8 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
    to the saved file's copy when it holds the same body; journal record `DocxEditJournalBodyChange` for undo / redo
    after a save). Leftover `~fdv*.tmp` files are deleted on the next save; volumes without ReplaceFileW (FAT, exFAT)
    swap by moves.
+7. DONE (backend, small documents) - Formatting: `DocxParagraphFormatRange` (bold / italic / underline / color / highlight /
+   size over a range across paragraphs; runs split at the range's ends, never merged; rPr children in CT_RPr order; b+bCs,
+   i+iCs, sz+szCs so Hebrew shows it; false writes `w:val="0"` / `"none"`; highlight only ST_HighlightColor names) and
+   `DocxParagraphSetStyle` (`w:pStyle` first in pPr; only paragraph styles the document has). `DocxParagraphFormatter`;
+   one splice per command (one undo step), journal paragraph types 6 / 7. Harness `--editing` (`DocxFormatEditTest`).

@@ -5686,3 +5686,31 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
   block and drops it).
 - `--streaming-incremental`: the first window's provisional blocks (a TOC over the partial index) are compared once the index is
   complete, the rest at once.
+
+## Editing: formatting (2026-12-11)
+
+- `DocxParagraphFormatter` (XML splicing): `FormatRange` splits runs at the range's ends (`DocxRunSplit`) and sets each covered
+  run's properties (`DocxRunSetProperties`); neighbours with equal formatting are not merged (a merge would change bytes the
+  edit does not own). `SetStyle` replaces / inserts `w:pStyle` as pPr's first child.
+- Sources: rPr child order = EG_RPrBase then rPrChange (LibreOffice sw/source/writerfilter/ooxml/model.xml:13784; w14:* come
+  after oMath, so new elements go before any extension element). Word sizes runs with `w:rtl` / `w:cs` by szCs, others by sz
+  ([MS-OI29500] §17.3.2.38): Hebrew needs the Cs twins, so b/bCs, i/iCs, sz/szCs are written together (LibreOffice maps
+  bCs / iCs / szCs to the complex font: DomainMapper.cxx:2268-2274, 2414-2430). Word's ST_HpsMeasure is 2..3277
+  ([MS-OI29500] §17.18.42; the standard says unsignedLong). Direct `w:val="0"` turns a style's bold off: LibreOffice sets the
+  normal weight for 0 (DomainMapper.cxx:2333-2340); [MS-OI29500] §17.7.3's even/odd rule covers style levels only, "not
+  explicitly set in direct formatting" (the ECMA-376 §17.7.3 text itself was not re-read: from memory). Highlight names: ST_HighlightColor (model.xml:10978; LibreOffice also
+  takes "auto", never written here).
+- `DocxWindowedDocument`: one splice over the edited blocks (one undo step), journal paragraph types 6 (format) and 7 (style,
+  with an optional definition).
+- Styles are found by w:name, never by id (`DocxStyleCascade.ParagraphStyleIdByName`): LibreOffice picks Word's built-in
+  styles by name (StyleSheetTable.cxx:1620-1650, ConvertStyleName); that a localized Word writes other ids (Hebrew "1" for
+  heading 1) is from memory, not found in a source. The default paragraph style (and "Normal" when no style has the name)
+  removes `w:pStyle`. A missing w:type counts as paragraph (ECMA-376 §17.7.4.17, from memory).
+- No-op edits make no undo step and no journal record; format / style splices never join typing (`DocxLiveBody` Joinable).
+  Runs inside hyperlinks / content controls are left and counted (`DocxEditOutcome.UnformattedRuns`); refusals carry
+  `DocxEditRefusal` (Field, TrackedChange, Style, Other). A range end inside a surrogate pair is refused.
+- Missing styles (a notebook made before its template had headings): `DocxParagraphSetStyle.StyleDefinition` carries a whole
+  `w:style`; `DocxStyleCascade.AddStyle` makes it known at once (resolved-style caches cleared); the save puts the styles the
+  file's styles part still lacks before its end tag (other bytes kept), read from the file at save time so an overwrite keeps
+  Word's newer styles; the overwrite reference check counts them as defined. An undone style edit leaves the added
+  definition (unused, prints nothing).

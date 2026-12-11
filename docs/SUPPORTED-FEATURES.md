@@ -446,3 +446,17 @@ Read only when asked, from the small property part (never the body). Absent = no
 | Lines, paragraphs | yes | yes | n.a. | yes (row-count, paragraph-count) | n.a. | no |
 | Total editing time, revision | yes | yes | yes | yes (editing-duration, editing-cycles) | n.a. | no |
 | Application, template | yes | yes | n.a. | yes (generator, meta:template) | n.a. | no |
+
+## Editing: formatting (.docx, small documents; docs/EDITING-PLAN.md step 7)
+
+| Edit | Written | Source |
+|---|---|---|
+| Bold / italic on a range (also across paragraphs) | `w:b` + `w:bCs` / `w:i` + `w:iCs`; off = `w:val="0"` | ECMA-376 Part 1 §17.3.2.1/.2/.16/.17, §17.7.3; LibreOffice DomainMapper.cxx:2268-2274, 2333-2340 |
+| Underline | `w:u w:val="single"` / `"none"` | §17.3.2.40 |
+| Text color | `w:color` RRGGBB or auto | §17.3.2.6 |
+| Highlight | `w:highlight`, Word's 16 named colors (none removes) | §17.3.2.15; LibreOffice model.xml:10978 ST_HighlightColor |
+| Font size | `w:sz` + `w:szCs`, half-points 2..3277 | [MS-OI29500] §17.3.2.38, §17.18.42 |
+| Paragraph style (Normal, headings) | `w:pStyle` first in `w:pPr`; a missing style that comes with a definition is added to styles.xml by the save | §17.3.1.27 |
+
+Runs are split at the range's ends and never merged; `w:rPr` children go in EG_RPrBase order (LibreOffice model.xml:13784).
+Not yet: big (sidecar) documents; runs inside hyperlinks / fields / content controls. Harness `--editing` (DocxFormatEditTest).

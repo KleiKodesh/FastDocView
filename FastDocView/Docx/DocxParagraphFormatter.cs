@@ -1,0 +1,245 @@
+using System.Text.RegularExpressions;
+
+namespace FastDocView.Docx;
+
+/// <summary>
+/// Run formatting to set on a range of text. Each property left null is not touched. Values set:
+/// <list type="bullet">
+/// <item><see cref="Bold"/> / <see cref="Italic"/>: <c>w:b</c> + <c>w:bCs</c> / <c>w:i</c> + <c>w:iCs</c> (the complex-script twin too, so
+/// Hebrew text shows it: the Cs twin is the complex-script one, LibreOffice maps it to the complex font weight / posture,
+/// sw/source/writerfilter/dmapper/DomainMapper.cxx:2268-2274); false writes <c>w:val="0"</c>, which turns off a bold or
+/// italic that comes from the style (ECMA-376 Part 1 §17.3.2.1, §17.3.2.16, toggle properties §17.7.3: a value set in
+/// direct formatting is used as is; LibreOffice sets the normal weight for val 0, DomainMapper.cxx:2333-2340).</item>
+/// <item><see cref="Underline"/>: <c>w:u w:val="single"</c>, false <c>w:val="none"</c> (§17.3.2.40, ST_Underline §17.18.99).</item>
+/// <item><see cref="Color"/>: <c>w:color</c>, six hex digits RRGGBB or "auto" (§17.3.2.6, ST_HexColor §17.18.38); "" removes it.</item>
+/// <item><see cref="Highlight"/>: <c>w:highlight</c>, one of Word's named colors only (§17.3.2.15, ST_HighlightColor §17.18.40,
+/// <see cref="HighlightColors"/>; the list as in LibreOffice sw/source/writerfilter/ooxml/model.xml:10978, which also takes "auto"); "" or
+/// "none" removes it.</item>
+/// <item><see cref="FontSizeHalfPoints"/>: <c>w:sz</c> + <c>w:szCs</c> in half-points (§17.3.2.38, §17.3.2.39); 0 removes both.
+/// Range 2..3277: Word's ST_HpsMeasure ([MS-OI29500] Part 1 §17.18.42). Word sizes a run with <c>w:rtl</c> / <c>w:cs</c> by
+/// <c>w:szCs</c> and others by <c>w:sz</c> ([MS-OI29500] §17.3.2.38), so both are written.</item>
+/// </list>
+/// Toggling is the caller's choice: it knows what the selection shows and sends true or false.
+/// </summary>
+public sealed record DocxRunFormat(bool? Bold = null, bool? Italic = null, bool? Underline = null, string? Color = null,
+                                   string? Highlight = null, int? FontSizeHalfPoints = null)
+{
+    /// <summary>ST_HighlightColor (ECMA-376 Part 1 §17.18.40): the only values <c>w:highlight</c> takes.</summary>
+    public static readonly IReadOnlyList<string> HighlightColors =
+    [
+        "black", "blue", "cyan", "green", "magenta", "red", "yellow", "white", "darkBlue", "darkCyan",
+        "darkGreen", "darkMagenta", "darkRed", "darkYellow", "darkGray", "lightGray", "none",
+    ];
+
+    /// <summary>Throws <see cref="ArgumentException"/> for a value Word's XML does not take, or when nothing is set.</summary>
+    public void Validate()
+    {
+        if (Bold is null && Italic is null && Underline is null && Color is null && Highlight is null && FontSizeHalfPoints is null)
+            throw new ArgumentException("The format sets nothing.");
+        if (Color is { Length: > 0 } color && color != "auto" && !Regex.IsMatch(color, @"\A[0-9A-Fa-f]{6}\z"))
+            throw new ArgumentException($"Color \"{color}\" is not six hex digits (RRGGBB) or \"auto\".");
+        if (Highlight is { Length: > 0 } highlight && !HighlightColors.Contains(highlight))
+            throw new ArgumentException($"Highlight \"{highlight}\" is not one of Word's highlight colors ({string.Join(", ", HighlightColors)}).");
+        if (FontSizeHalfPoints is int size && size != 0 && (size < 2 || size > 3277))
+            throw new ArgumentException($"Font size {size} half-points is outside Word's 2..3277 ([MS-OI29500] §17.18.42).");
+    }
+}
+
+/// <summary>
+/// Bold, italic, ... over a range of text in one paragraph: <paramref name="Offset"/> of this paragraph to
+/// <paramref name="EndOffset"/> of paragraph <paramref name="EndBlock"/> (offsets in the paragraphs' text, as
+/// <see cref="DocxParagraphReplaceText"/>). Runs are split at the range's ends; blocks in between that are not paragraphs
+/// (tables, body-level markup) are kept as they are. One change of the body: one undo step, one journal record.
+/// </summary>
+public sealed record DocxParagraphFormatRange(int Offset, int EndBlock, int EndOffset, DocxRunFormat Format) : DocxParagraphEdit;
+
+/// <summary>
+/// The paragraph style of this paragraph through paragraph <paramref name="EndBlock"/> (paragraphs only; other blocks kept):
+/// <c>w:pStyle</c> (ECMA-376 Part 1 §17.3.1.27). The style is found by its <c>w:name</c> (<paramref name="StyleName"/>, case
+/// ignored, e.g. Word's built-in "heading 1"), never by its id: Word identifies its built-in styles by name, and a localized
+/// Word gives them other ids (LibreOffice does the same, sw/source/writerfilter/dmapper/StyleSheetTable.cxx:1620-1650,
+/// ConvertStyleName: the Word name, not the id, picks the built-in style). The id found is written. The document's default
+/// paragraph style, and null, remove <c>w:pStyle</c>; "Normal" when no style has that name too.
+/// A name no paragraph style has needs <paramref name="StyleDefinition"/>: a whole <c>w:style</c> element (type paragraph,
+/// that name, its namespace declared on it) that the document gets - the renderer knows it at once and the save adds it to
+/// the styles part (a notebook made before its template had headings). Its id must be free (refused when any style holds it).
+/// </summary>
+public sealed record DocxParagraphSetStyle(int EndBlock, string? StyleName, string? StyleDefinition = null) : DocxParagraphEdit;
+
+/// <summary>What an edit did: <see cref="Changed"/> false when it changed nothing (no undo step, no journal record);
+/// <see cref="UnformattedRuns"/>: runs in the range a format edit left as they were (inside hyperlinks, content controls, ...:
+/// v1 scope); <see cref="SkippedTables"/>: tables in the range, left as they were.</summary>
+public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns = 0, int SkippedTables = 0);
+
+/// <summary>
+/// Run formatting and paragraph styles by splicing a paragraph's XML (bytes the edit does not touch stay as they were).
+/// Runs are split at the range's ends, never merged; only direct runs (see <see cref="DocxRunEditor"/>) are formatted.
+/// </summary>
+public static class DocxParagraphFormatter
+{
+    /// <summary>
+    /// The order of <c>w:rPr</c>'s children: EG_RPrBase then rPrChange (ECMA-376 Part 1 §17.3.2.28; LibreOffice
+    /// sw/source/writerfilter/ooxml/model.xml, define EG_RPrBase, line 13784). New elements go before the first later one
+    /// present; elements of other namespaces (w14:*, which EG_RPrBase lists after oMath) count as just before rPrChange.
+    /// </summary>
+    private static readonly string[] RunPropertyOrder =
+    [
+        "rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps", "strike", "dstrike", "outline", "shadow", "emboss",
+        "imprint", "noProof", "snapToGrid", "vanish", "webHidden", "color", "spacing", "w", "kern", "position", "sz", "szCs",
+        "highlight", "u", "effect", "bdr", "shd", "fitText", "vertAlign", "rtl", "cs", "em", "lang", "eastAsianLayout",
+        "specVanish", "oMath", "rPrChange",
+    ];
+
+    /// <summary>
+    /// The paragraph with <paramref name="format"/> set on its text from <paramref name="from"/> to <paramref name="to"/>: one
+    /// read of the paragraph, each run spliced once (split at the range's ends, its properties set). A range end inside a
+    /// surrogate pair is refused (a pair is never split).
+    /// </summary>
+    public static string FormatRange(string paragraphXml, int from, int to, DocxRunFormat format)
+    {
+        format.Validate();
+        List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
+        int total = runs.Sum(r => r.text.Length);
+        if (from < 0 || to < from || to > total)
+            throw new ArgumentOutOfRangeException(nameof(to), $"Range {from}..{to} is outside the paragraph's {total} characters.");
+        if (from == to) return paragraphXml;
+        string prefix = DocxEditXmlTags.Read(paragraphXml)[0].Prefix;
+        var result = new System.Text.StringBuilder(paragraphXml.Length + 64);
+        int copied = 0, position = 0;
+        foreach ((int start, int end, string text) in runs)
+        {
+            int runFrom = Math.Max(from, position) - position, runTo = Math.Min(to, position + text.Length) - position;
+            position += text.Length;
+            if (runFrom >= runTo) continue;                     // outside the range (or no text)
+            ThrowIfInsidePair(text, runFrom);
+            ThrowIfInsidePair(text, runTo);
+            string run = paragraphXml.Substring(start, end - start);
+            string before = "", after = "";
+            if (runTo < text.Length) (run, after) = DocxRunEditor.SplitRun(run, runTo);
+            if (runFrom > 0) (before, run) = DocxRunEditor.SplitRun(run, runFrom);
+            string formatted = DocxRunEditor.SetRunProperties(run, WithFormat(RunPropertiesOf(run), prefix, format));
+            result.Append(paragraphXml, copied, start - copied).Append(before).Append(formatted).Append(after);
+            copied = end;
+        }
+        return result.Append(paragraphXml, copied, paragraphXml.Length - copied).ToString();
+    }
+
+    private static void ThrowIfInsidePair(string text, int offset)
+    {
+        if (offset > 0 && offset < text.Length && char.IsHighSurrogate(text[offset - 1]) && char.IsLowSurrogate(text[offset]))
+            throw new ArgumentOutOfRangeException(nameof(offset), $"Offset {offset} falls inside a surrogate pair: a character is never split.");
+    }
+
+    /// <summary>
+    /// Runs of the paragraph in the range <paramref name="from"/>..<paramref name="to"/> (from included, to excluded: a nested run at the range's end comes after it) that are not its direct
+    /// children (inside a hyperlink, a content control, a tracked insertion, a smart tag, ...): their text is not counted in the
+    /// paragraph's offsets - a nested run sits at the offset of the direct runs' text before it - and they are not formatted
+    /// (v1 scope).
+    /// </summary>
+    public static int NestedRunCount(string paragraphXml, int from, int to)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
+        if (tags.Count == 0 || tags[0].Kind == DocxEditXmlTagKind.Empty) return 0;
+        string prefix = tags[0].Prefix;
+        var direct = new HashSet<int>(DocxEditXmlTags.ChildrenOf(tags, 0));
+        List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
+        int count = 0, run = 0, position = 0;
+        for (int i = 1; i < tags.Count; i++)
+        {
+            if (tags[i].LocalName != "r" || tags[i].Prefix != prefix || tags[i].Kind == DocxEditXmlTagKind.Close || direct.Contains(i)) continue;
+            while (run < runs.Count && runs[run].end <= tags[i].Start) position += runs[run++].text.Length;
+            if (position >= from && position < to) count++;
+        }
+        return count;
+    }
+
+    /// <summary>The paragraph with <c>w:pStyle</c> set to <paramref name="styleId"/> (null removes it), first in <c>w:pPr</c>.</summary>
+    public static string SetStyle(string paragraphXml, string? styleId)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
+        if (tags.Count == 0 || tags[0].LocalName != "p" || tags[0].Kind == DocxEditXmlTagKind.Close)
+            throw new DocxEditRefusedException("Only paragraphs take a paragraph style.");
+        string prefix = tags[0].Prefix;
+        string element = styleId is null ? "" : $"<{prefix}pStyle {prefix}val=\"{DocxEditXmlText.EscapeAttribute(styleId)}\"/>";
+        string xml = paragraphXml;
+        if (tags[0].Kind == DocxEditXmlTagKind.Empty)
+        {
+            if (styleId is null) return xml;
+            int slash = xml.LastIndexOf('/', tags[0].End - 1);
+            return xml.Substring(0, slash) + $"><{prefix}pPr>{element}</{prefix}pPr></{tags[0].Name}>" + xml.Substring(tags[0].End);
+        }
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
+        {
+            DocxEditXmlTag pPr = tags[child];
+            if (pPr.LocalName != "pPr" || pPr.Prefix != prefix) continue;
+            if (pPr.Kind == DocxEditXmlTagKind.Empty)
+                return styleId is null ? xml : xml.Substring(0, pPr.Start) + $"<{prefix}pPr>{element}</{prefix}pPr>" + xml.Substring(pPr.End);
+            foreach (int property in DocxEditXmlTags.ChildrenOf(tags, child))
+                if (tags[property].LocalName == "pStyle")
+                    return xml.Substring(0, tags[property].Start) + element + xml.Substring(tags[DocxEditXmlTags.CloseOf(tags, property)].End);
+            return xml.Substring(0, pPr.End) + element + xml.Substring(pPr.End);    // pStyle is pPr's first child (§17.3.1.26)
+        }
+        if (styleId is null) return xml;
+        return xml.Substring(0, tags[0].End) + $"<{prefix}pPr>{element}</{prefix}pPr>" + xml.Substring(tags[0].End);
+    }
+
+    /// <summary>The inner XML of the run's <c>w:rPr</c>, "" when it has none.</summary>
+    private static string RunPropertiesOf(string run)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(run);
+        if (tags[0].Kind == DocxEditXmlTagKind.Empty) return "";
+        foreach (int property in DocxEditXmlTags.ChildrenOf(tags, 0))
+        {
+            if (tags[property].LocalName != "rPr") continue;
+            DocxEditXmlTag open = tags[property];
+            return open.Kind == DocxEditXmlTagKind.Empty ? "" : run.Substring(open.End, tags[DocxEditXmlTags.CloseOf(tags, property)].Start - open.End);
+        }
+        return "";
+    }
+
+    /// <summary>The run properties' inner XML with <paramref name="format"/> set; null when nothing is left.</summary>
+    private static string? WithFormat(string properties, string prefix, DocxRunFormat format)
+    {
+        string Element(string name, string? value) => value is null ? $"<{prefix}{name}/>" : $"<{prefix}{name} {prefix}val=\"{value}\"/>";
+        if (format.Bold is bool bold)
+            properties = Set(Set(properties, prefix, "b", Element("b", bold ? null : "0")), prefix, "bCs", Element("bCs", bold ? null : "0"));
+        if (format.Italic is bool italic)
+            properties = Set(Set(properties, prefix, "i", Element("i", italic ? null : "0")), prefix, "iCs", Element("iCs", italic ? null : "0"));
+        if (format.Underline is bool underline)
+            properties = Set(properties, prefix, "u", Element("u", underline ? "single" : "none"));
+        if (format.Color is string color)
+            properties = Set(properties, prefix, "color", color.Length == 0 ? null : Element("color", color == "auto" ? color : color.ToUpperInvariant()));
+        if (format.Highlight is string highlight)
+            properties = Set(properties, prefix, "highlight", highlight is "" or "none" ? null : Element("highlight", highlight));
+        if (format.FontSizeHalfPoints is int size)
+        {
+            string value = size.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            properties = Set(Set(properties, prefix, "sz", size == 0 ? null : Element("sz", value)), prefix, "szCs", size == 0 ? null : Element("szCs", value));
+        }
+        return properties.Trim().Length == 0 ? null : properties;
+    }
+
+    /// <summary>
+    /// <paramref name="properties"/> (rPr's inner XML) with its <paramref name="localName"/> element replaced by
+    /// <paramref name="element"/> (null removes it); a new one goes in its place in <see cref="RunPropertyOrder"/>.
+    /// </summary>
+    private static string Set(string properties, string prefix, string localName, string? element)
+    {
+        // wrapped so the reader sees one element with the properties as children
+        string wrapped = $"<{prefix}rPr>{properties}</{prefix}rPr>";
+        int shift = prefix.Length + 5;
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(wrapped);
+        int rank = Array.IndexOf(RunPropertyOrder, localName);
+        int insertAt = properties.Length;
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
+        {
+            DocxEditXmlTag tag = tags[child];
+            int start = tag.Start - shift, end = tags[DocxEditXmlTags.CloseOf(tags, child)].End - shift;
+            if (tag.LocalName == localName && tag.Prefix == prefix)
+                return properties.Substring(0, start) + element + properties.Substring(end);
+            int childRank = tag.Prefix == prefix ? Array.IndexOf(RunPropertyOrder, tag.LocalName) : RunPropertyOrder.Length - 1;
+            if (childRank > rank && insertAt == properties.Length) insertAt = start;
+        }
+        return element is null ? properties : properties.Substring(0, insertAt) + element + properties.Substring(insertAt);
+    }
+}

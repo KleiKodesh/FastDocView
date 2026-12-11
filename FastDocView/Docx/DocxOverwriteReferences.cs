@@ -33,9 +33,13 @@ internal static class DocxOverwriteReferences
         return RelationshipsOf(zip, mainPartName);
     }
 
-    /// <summary>Why <paramref name="body"/> cannot go over the package as it is now, or null when it can.</summary>
+    /// <summary>
+    /// Why <paramref name="body"/> cannot go over the package as it is now, or null when it can. <paramref name="addedStyleIds"/>:
+    /// styles the save adds to the styles part itself (a style edit brought them), so they need not be there.
+    /// </summary>
     public static string? Conflict(string packagePath, string mainPartName, byte[] body,
-                                   IReadOnlyDictionary<string, (string Type, string Target, string Mode)> relationshipsBefore)
+                                   IReadOnlyDictionary<string, (string Type, string Target, string Mode)> relationshipsBefore,
+                                   IReadOnlyCollection<string>? addedStyleIds = null)
     {
         string xml;
         using (var reader = new StreamReader(new MemoryStream(body, writable: false), Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
@@ -49,7 +53,7 @@ internal static class DocxOverwriteReferences
             if (!relationshipsBefore.TryGetValue(id, out var before)) continue;          // not a relationship of this part
             if (!now.TryGetValue(id, out var after) || after != before) return $"the relationship {id} ({before.Target}) changed";
         }
-        string? missing = Missing(StyleReference, xml, zip, mainPartName, now, "/styles", StyleDefinition, "style")
+        string? missing = Missing(StyleReference, xml, zip, mainPartName, now, "/styles", StyleDefinition, "style", alsoDefined: addedStyleIds)
                           ?? Missing(NumberingReference, xml, zip, mainPartName, now, "/numbering", NumberingDefinition, "list", skip: "0")
                           ?? Missing(FootnoteReference, xml, zip, mainPartName, now, "/footnotes", NoteDefinition, "footnote")
                           ?? Missing(EndnoteReference, xml, zip, mainPartName, now, "/endnotes", NoteDefinition, "endnote")
@@ -60,7 +64,7 @@ internal static class DocxOverwriteReferences
     /// <summary>The first value <paramref name="reference"/> finds in the body that the related part does not define.</summary>
     private static string? Missing(Regex reference, string xml, ZipArchive zip, string mainPartName,
                                    Dictionary<string, (string Type, string Target, string Mode)> relationships, string typeSuffix,
-                                   Regex definition, string what, string? skip = null)
+                                   Regex definition, string what, string? skip = null, IReadOnlyCollection<string>? alsoDefined = null)
     {
         HashSet<string> used = Values(reference, xml);
         if (skip is not null) used.Remove(skip);
@@ -73,6 +77,7 @@ internal static class DocxOverwriteReferences
         string? part = partName is null ? null : ReadText(zip, partName);
         if (part is null) return $"the {what} part is gone";
         HashSet<string> defined = Values(definition, part);
+        if (alsoDefined is not null) defined.UnionWith(alsoDefined);
         string? first = used.FirstOrDefault(value => !defined.Contains(value));
         return first is null ? null : $"the {what} {first} is not defined any more";
     }

@@ -88,6 +88,9 @@ internal static class DocxEditXmlText
 {
     public static string Escape(string text) => text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
 
+    /// <summary>Escaping for a double-quoted attribute value (XML 1.0 §3.1: no raw &lt;, &amp; or ").</summary>
+    public static string EscapeAttribute(string text) => Escape(text).Replace("\"", "&quot;");
+
     public static string Unescape(string raw)
     {
         if (raw.IndexOf('&') < 0) return raw;

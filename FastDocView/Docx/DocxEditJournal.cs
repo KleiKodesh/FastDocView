@@ -51,7 +51,33 @@ public sealed class DocxEditJournal : IDisposable
     private const int MaxRecordLength = 64 << 20;
 
     private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5;
-    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5;
+    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7;
+    /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
+    private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
+    {
+        byte mask = (byte)((format.Bold is null ? 0 : 1) | (format.Italic is null ? 0 : 2) | (format.Underline is null ? 0 : 4)
+                           | (format.Color is null ? 0 : 8) | (format.Highlight is null ? 0 : 16) | (format.FontSizeHalfPoints is null ? 0 : 32));
+        writer.Write(mask);
+        if (format.Bold is bool bold) writer.Write(bold);
+        if (format.Italic is bool italic) writer.Write(italic);
+        if (format.Underline is bool underline) writer.Write(underline);
+        if (format.Color is string color) writer.Write(color);
+        if (format.Highlight is string highlight) writer.Write(highlight);
+        if (format.FontSizeHalfPoints is int size) writer.Write(size);
+    }
+
+    private static DocxRunFormat ReadRunFormat(BinaryReader reader)
+    {
+        byte mask = reader.ReadByte();
+        return new DocxRunFormat(
+            (mask & 1) != 0 ? reader.ReadBoolean() : null,
+            (mask & 2) != 0 ? reader.ReadBoolean() : null,
+            (mask & 4) != 0 ? reader.ReadBoolean() : null,
+            (mask & 8) != 0 ? reader.ReadString() : null,
+            (mask & 16) != 0 ? reader.ReadString() : null,
+            (mask & 32) != 0 ? reader.ReadInt32() : null);
+    }
+
     private static DocxParagraphReplaceRange ReadReplaceRange(BinaryReader reader)
     {
         int offset = reader.ReadInt32(), endBlock = reader.ReadInt32(), endOffset = reader.ReadInt32(), count = reader.ReadInt32();
@@ -334,6 +360,17 @@ public sealed class DocxEditJournal : IDisposable
                             writer.Write(range.Lines.Length);
                             foreach (string line in range.Lines) writer.Write(line);
                             break;
+                        case DocxParagraphFormatRange format:
+                            writer.Write(ParagraphFormatRange); writer.Write(format.Offset); writer.Write(format.EndBlock); writer.Write(format.EndOffset);
+                            WriteRunFormat(writer, format.Format);
+                            break;
+                        case DocxParagraphSetStyle style:
+                            writer.Write(ParagraphSetStyle); writer.Write(style.EndBlock);
+                            writer.Write(style.StyleName is not null);
+                            if (style.StyleName is not null) writer.Write(style.StyleName);
+                            writer.Write(style.StyleDefinition is not null);
+                            if (style.StyleDefinition is not null) writer.Write(style.StyleDefinition);
+                            break;
                         case DocxParagraphReplaceText replace: writer.Write(replace.ContinuesUndoStep ? ParagraphReplaceTextContinuingStep : ParagraphReplaceText); writer.Write(replace.Offset); writer.Write(replace.Length); writer.Write(replace.Text); break;
                         default: throw new ArgumentException($"Unknown paragraph edit {paragraphEdit.GetType().Name}.", nameof(record));
                     }
@@ -380,6 +417,8 @@ public sealed class DocxEditJournal : IDisposable
                     ParagraphJoinNext => new DocxParagraphJoinNext(),
                     ParagraphReplaceText => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString()),
                     ParagraphReplaceRange => ReadReplaceRange(reader),
+                    ParagraphFormatRange => new DocxParagraphFormatRange(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadRunFormat(reader)),
+                    ParagraphSetStyle => new DocxParagraphSetStyle(reader.ReadInt32(), reader.ReadBoolean() ? reader.ReadString() : null, reader.ReadBoolean() ? reader.ReadString() : null),
                     ParagraphReplaceTextContinuingStep => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString(), ContinuesUndoStep: true),
                     _ => throw new InvalidDataException($"Unknown paragraph edit type {paragraphType}."),
                 };
