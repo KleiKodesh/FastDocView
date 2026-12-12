@@ -435,12 +435,15 @@ export class PagedMeasurer {
       }, rect.top - boxTop)
       return { block: index, offset: LEAF_OFFSET_BASE + leaf, y0: y0 ?? 0 }
     }
-    // nothing found (should not happen): the heights of the block's pieces before the column. The offset names the page's
-    // place in the block by its distance below the block's top (the part shown on pages before this pass, hiddenAbove, counted
-    // too) - never by the pass's columns, so the same page gets the same start whichever pass measures it, and later pages of
-    // the block get larger offsets (compareStarts orders them)
+    // no text and no leaf there (an empty paragraph's height is its min-height, which Chromium splits anywhere): the heights
+    // of the block's pieces in the columns before, each piece in its column by the same rule as the pass's columns (its
+    // middle; by its left edge a piece starting left of its column counted as shown before, and the page lost that part of
+    // the block - the next pass then laid the page out higher than the pass that went on through it). The offset names the
+    // page's place in the block by its distance below the block's top (the part shown on pages before this pass, hiddenAbove,
+    // counted too) - never by the pass's columns, so the same page gets the same start whichever pass measures it, and later
+    // pages of the block get larger offsets (compareStarts orders them)
     let y0 = 0
-    for (const rect of block.getClientRects()) if (Math.floor((rect.left - boxLeft) / pitch) < column) y0 += rect.height
+    for (const rect of block.getClientRects()) if (!inColumn(rect)) y0 += rect.height
     return { block: index, offset: SPLIT_OFFSET_BASE + Math.round(hiddenAbove + y0), y0 }
   }
 
