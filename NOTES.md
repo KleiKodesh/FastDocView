@@ -5703,3 +5703,25 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
 - Cost: in a one-section .docx (the section's w:sectPr is the body's last element) nothing is settled until the index is
   complete, so a first open (no sidecar) shows page 1 only after the full index: 4.3 s for the synthetic 1,000,001-block file
   (`--incremental-open 1000000`, Linux). Before, page 1 came at once but with Word's default paper, never corrected.
+
+## Paged view: page starts that do not depend on where a pass starts (2026-12-13; PAGED_LAYOUT_VERSION 23)
+
+- Cause: an empty paragraph's height is its min-height, which Chromium splits across columns anywhere (no line keeps it
+  whole). A page starting inside one took y0 from the paragraph's pieces in the columns before, each placed by its left edge;
+  the pass places pieces by their middle (`columnOf`). A piece starting left of its column counted as shown, y0 was the whole
+  paragraph, and the next pass laid the page out higher (about 12 px) than the pass that went through it. Pass boundaries
+  follow block weights and timing, so Bug50936_3.doc gave 50 or 51 pages run to run (base and head alike). Fix: the same
+  middle rule (`inColumn`) in `splitStart`'s last fallback.
+- Check: `layoutGolden.mjs --pages-per-pass <n>` (demo `?pagesPerPass=`, `PagedViewOptions.pagesPerPass`, unset in the app)
+  lays the corpus out with passes of another size; the golden workflow's check side uses 3 against page starts recorded
+  with 6. Bug50936_3.doc: identical page starts with 2, 3, 6 and 11 and over 5 fresh runs; without the fix 51 / 50 / 51.
+- Golden workflow: the base layout gets this fix applied on top (`BASE_FIXES`), so its page starts repeat too.
+- Also found by the corpus runs, not fixed here (both layouts alike):
+  - A browser's first layout of a text can break pages differently from later layouts of the same text in the same
+    browser (Windows runner: the .docx sample 4356-4373 pages first, 4374 every time after; Linux: the .doc sample 4009 vs
+    4010). The workflow lays each file out once first, uncounted (`--warmup each`).
+  - deep-table-cell.docx (5,000 nested tables in one block): the DevServer renders the block in 3.4 s and Chromium on the
+    Windows runner never returns from laying it out.
+  - forcepoint93-1.rtf: one pass finds 23,139 pages in 15 blocks; the frame after it takes about 19 s and the next pass
+    about 47 s, the page answering nothing meanwhile. The harness now bounds every call into the page and starts a new
+    browser after a page that does not answer.

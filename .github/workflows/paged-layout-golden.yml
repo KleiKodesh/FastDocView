@@ -24,6 +24,8 @@ env:
   # master's layout with the measurements-per-page counter and the settled-section fix only (page starts that do not depend
   # on index timing): the golden file comes from it
   DEFAULT_BASE: 8a11ba747f342a5387dd6a0352a01dd825291a74
+  # a page starting inside an empty paragraph keeps the part still to show (page starts did not repeat without it)
+  BASE_FIXES: 0e60118df21e28afe4d080f41f9feff2b06e27de
   # stress files with 12,000+ pages need more than the default 900 s
   PAGED_GOLDEN_TIMEOUT: 2400
 
@@ -59,6 +61,8 @@ jobs:
           base="${{ inputs.base }}"; base="${base:-$DEFAULT_BASE}"
           git worktree add ../base "$base"
           git -C ../base submodule update --init --recursive
+          # fixes of the base's own layout that make its page starts repeatable, applied on top (not committed there)
+          for fix in $BASE_FIXES; do git -C ../base cherry-pick --no-commit "$fix"; done
           echo "TREE=$(cd ../base && pwd -W 2>/dev/null || pwd)" >> "$GITHUB_ENV"
       - name: Build and install
         shell: bash
@@ -76,7 +80,8 @@ jobs:
           if [ "${{ matrix.side }}" = base ]; then args+=(--tree "$TREE")
           elif [ -f ../test-data/paged-golden/page-starts.txt ]; then args+=(--check ../test-data/paged-golden/page-starts.txt)
           fi
-          if [ "${{ matrix.side }}" = verify ]; then args+=(--verify-y0); fi
+          # the check side: every y0 found without the probe checked, and passes of another size (page starts must not move)
+          if [ "${{ matrix.side }}" = verify ]; then args+=(--verify-y0 --pages-per-pass 3); fi
           warmup="${{ inputs.warmup }}"; [ -z "$warmup" ] || [ "$warmup" = true ] && warmup=each
           if [ "$warmup" != false ]; then args+=(--warmup "$warmup"); fi
           node playwright/layoutGolden.mjs "${args[@]}"

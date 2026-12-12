@@ -1,5 +1,6 @@
 // Page starts of the whole layout over a corpus, recorded or compared with golden files, and the layout's speed numbers.
 //   node playwright/layoutGolden.mjs <corpus list> [--shard i/n] [--record <file>] [--check <file>] [--tree <repository>]
+//     [--warmup each|<file>] [--verify-y0] [--pages-per-pass <n>]
 // Each document is opened in the paged view's demo (DevServer + Chromium), laid out to its end from page 1 (the canonical run,
 // no scrolling), and its page starts are read. Numbers only are printed - never the document's text:
 //   STATS <i> status=... pages=... firstPageMs=... layoutMs=... measureMs=... passes=... perPage=... kinds=a/b/c/d/e/f
@@ -49,8 +50,18 @@ if (!(await isUp())) {
 const vite = await createServer({ configFile: path.join(tree, 'paged-view/demo/vite.config.ts'), logLevel: 'error' })
 await vite.listen()
 // --verify-y0: every y0 the layout finds without the probe is checked against the probe (which is then used)
-const url = (vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`) + (argv.includes('--verify-y0') ? '?verifyY0' : '')
-const browser = await chromium.launch()
+// --pages-per-pass <n>: layout passes of another size (page starts must not depend on where a pass starts)
+const query = [argv.includes('--verify-y0') ? 'verifyY0' : '', option('--pages-per-pass') ? `pagesPerPass=${option('--pages-per-pass')}` : ''].filter(Boolean).join('&')
+const url = (vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`) + (query ? `?${query}` : '')
+let browser = await chromium.launch()
+// a call into the page with a time limit: null when it did not answer in time (the page is busy for that long: a frame
+// that takes minutes on a stress file), so the run's limit holds even while the page cannot be asked anything
+const within = async (promise, milliseconds) => {
+  let limit
+  const answer = await Promise.race([promise.then(value => ({ value })), new Promise(resolve => { limit = setTimeout(() => resolve(null), Math.max(0, milliseconds)) })])
+  clearTimeout(limit)
+  return answer
+}
 
 const formatStart = s => [s.block, s.offset, s.blanksBefore ?? 0, s.repeatsHeader ? 1 : 0, s.y0, s.bodyHeight].join(',')
   + (s.carry ?? []).map(c => `|c${c.block}.${c.ordinal}.${c.shown}`).join('')
@@ -79,24 +90,24 @@ try {
     const began = Date.now()
     try {
       await page.goto(url)
-      // the open itself is bounded by the same limit (a page whose first window never returns must not stop the run)
-      let limit
-      const opened = await Promise.race([page.evaluate(f => window.__pagedViewTest.open(f), path.resolve(repository, file)),
-        new Promise(resolve => { limit = setTimeout(() => resolve(null), timeoutSeconds * 1000) })])
-      clearTimeout(limit)
+      const remaining = () => timeoutSeconds * 1000 - (Date.now() - began)
+      const opened = await within(page.evaluate(f => window.__pagedViewTest.open(f), path.resolve(repository, file)), remaining())
       if (!opened) throw Object.assign(new Error('open did not return'), { isTimeout: true })
-      const { firstPageMilliseconds } = opened
+      const { firstPageMilliseconds } = opened.value
       // the view lays the canonical run out to the end by itself (a pass per frame); wait for it, or for it to stall
       let state
       for (;;) {
-        state = await page.evaluate(() => window.__pagedViewTest.state())
+        const asked = await within(page.evaluate(() => window.__pagedViewTest.state()), remaining())
+        if (!asked) { status = 'timeout'; break }
+        state = asked.value
         if (state?.isComplete) break
         if (state?.isStalled || state?.lastError) { status = state.lastError ? 'error' : 'stalled'; reason = state.lastError ?? ''; break }
         if (Date.now() - began > timeoutSeconds * 1000) { status = 'timeout'; break }
         await page.waitForTimeout(50)
       }
       const layoutMs = Date.now() - began
-      starts = (await page.evaluate(() => window.__pagedViewTest.pageStarts())) ?? []
+      // a busy page is given a minute more for its pages so far (a timed-out layout is compared on those)
+      starts = (await within(page.evaluate(() => window.__pagedViewTest.pageStarts()), Math.max(remaining(), 60_000)))?.value ?? []
       if (process.env.PAGED_GOLDEN_EVAL) console.log('EVAL', i, JSON.stringify(await page.evaluate(process.env.PAGED_GOLDEN_EVAL)))
       const perPage = state?.measurementsPerPage
       stats = { pages: starts.length, firstPageMs: Math.round(firstPageMilliseconds), layoutMs, measureMs: state?.measureMilliseconds, passes: state?.passes,
@@ -107,7 +118,8 @@ try {
       reason = String(error?.message ?? error)
     }
     if (pageError && status === 'complete') status = 'complete-pageerror'
-    await page.close()
+    // a page that is still busy is not waited for: the browser goes and a new one lays out the next file
+    if (!(await within(page.close().catch(() => null), 30_000))) { await within(browser.close().catch(() => null), 30_000); browser = await chromium.launch() }
     const line = starts.map(formatStart).join(' ')
     if (isWarmup) { console.log(`WARMUP ${i} status=${status} pages=${starts.length}`); continue }
     totals.documents++

@@ -54,6 +54,8 @@ export interface PagedViewport {
 export interface PagedViewOptions {
   /** Checks: every page start's y0 found without the probe is checked against the probe (state().y0Checks). Off in the app. */
   verifyY0?: boolean
+  /** Checks: the pages a layout pass aims at (default 6); page starts must be the same whatever it is. Unset in the app. */
+  pagesPerPass?: number
   /** Initial zoom (1 = 96 dpi). */
   zoom?: number
   /** A zoom that follows the window (see PagedFit); null = the zoom is the reader's own. */
@@ -230,7 +232,7 @@ export class PagedView {
     this.levelColumnEnds = options.levelColumnEnds ?? false
     this.measurer = new PagedMeasurer(this.root, this.decorate)
     this.measurer.verifyY0 = options.verifyY0 ?? false
-    this.layout = new PagedLayout(source, this.cache, this.measurer)
+    this.layout = new PagedLayout(source, this.cache, this.measurer, options.pagesPerPass)
     this.onLayoutProgress = options.onLayoutProgress ?? (() => {})
     this.onPageFilled = options.onPageFilled ?? (() => {})
     this.fit = options.fit ?? null

@@ -91,6 +91,8 @@ export class PagedLayout {
     private readonly source: PagedDocumentSource,
     private readonly cache: PagedBlockCache,
     private readonly measurer: PagedMeasurer,
+    /** Pages a pass aims at (checks lay the same document out with another value: the pages must not depend on it). */
+    private readonly pagesPerPass = PAGES_PER_PASS,
   ) {
     this.headers = new PagedHeaderFooters(source, measurer)
     this.refreshBlockCount()
@@ -261,7 +263,7 @@ export class PagedLayout {
     if (index <= 0 || previous.kind !== 'gap' || run.pages.length === 0) return null
     const end = run.pages.blockAt(0)
     let target = Math.min(end, previous.gap.end) - 1
-    const wanted = PAGES_PER_PASS * this.weightPerPage
+    const wanted = this.pagesPerPass * this.weightPerPage
     while (target > previous.gap.first && this.weight(target, end) < wanted) target--
     return this.planIsland(Math.max(previous.gap.first, target))
   }
@@ -402,12 +404,12 @@ export class PagedLayout {
       this.refreshBlockCount()
     }
     const baseKey = this.geometryAt(start.block).key
-    let wanted = (PAGES_PER_PASS + 1) * this.weightPerPage
+    let wanted = (this.pagesPerPass + 1) * this.weightPerPage
     let isFirstTry = true
     for (;;) {
       const sections = this.sections
       const reach = this.settledBlockCount
-      // blocks from the start: same paper, about PAGES_PER_PASS pages of weight
+      // blocks from the start: same paper, about pagesPerPass pages of weight
       let end = start.block + 1
       let endsAtBoundary = false
       const isGeometryBoundary = (block: number) => {
@@ -441,7 +443,7 @@ export class PagedLayout {
       if (start.carry?.length) {
         // the page holds at most about the blocks of two pages' weight (it loses room to the continued notes): laid out alone
         // over those, not over the whole pass (the fixpoint lays it out up to MAX_FOOTNOTE_PASSES times)
-        const room = 2 * wanted / (PAGES_PER_PASS + 1)
+        const room = 2 * wanted / (this.pagesPerPass + 1)
         let limit = start.block + 1
         while (limit < end && this.weight(start.block, limit) < room) limit++
         limit = Math.min(end, limit + 3)

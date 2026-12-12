@@ -23,7 +23,10 @@ async function open(path: string) {
   host.scrollTop = 0
   viewport = createDemoViewport(host, () => view)
   // ?verifyY0: every y0 found without the probe is checked against it (playwright/layoutGolden.mjs --verify-y0)
-  view = new PagedView(host, withEndnotes(source, devServerEndnotes(source.id)), { viewport, verifyY0: new URLSearchParams(location.search).has('verifyY0') })
+  // ?pagesPerPass=<n>: another pass size (playwright/layoutGolden.mjs --pages-per-pass): the page starts must not change
+  const parameters = new URLSearchParams(location.search)
+  const pagesPerPass = Number(parameters.get('pagesPerPass')) || undefined
+  view = new PagedView(host, withEndnotes(source, devServerEndnotes(source.id)), { viewport, verifyY0: parameters.has('verifyY0'), pagesPerPass })
   await view.ready
   const firstPageMilliseconds = performance.now() - began
   status.textContent = `${path}: first page ${firstPageMilliseconds.toFixed(0)} ms`
