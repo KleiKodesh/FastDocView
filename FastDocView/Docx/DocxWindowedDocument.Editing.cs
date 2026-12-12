@@ -164,6 +164,63 @@ public sealed partial class DocxWindowedDocument
     /// <summary>The paragraph's text as <see cref="DocxParagraphReplaceText"/> counts it (its runs' texts one after another).</summary>
     public string ParagraphText(int blockIndex) => DocxParagraphEditor.Text(BlockXml(blockIndex));
 
+    /// <summary>
+    /// The plain text from <paramref name="offset"/> of block <paramref name="block"/> to <paramref name="endOffset"/> of
+    /// <paramref name="endBlock"/> (copy / cut of a selection, select-all included), shaped as the page's copy shapes the
+    /// drawn blocks (useFastDocViewCopy -> htmlToPlainText): every paragraph ends with '\n' - a table's or text box's
+    /// paragraphs one by one, cell after cell - and the trailing line ends are trimmed, so a select-all is exactly the
+    /// document's text (no line for the body's closing section block). A paragraph counts as <see cref="ParagraphText"/>
+    /// does (the edit offsets), with the text of nested runs (hyperlinks, content controls, tracked insertions) where they
+    /// sit (<see cref="DocxParagraphFormatter.RangeText"/>); a block the editor does not model gives all its paragraphs,
+    /// offsets not applied. Read in batches of blocks, one lock and one file read each: only the result is built. Out-of-range
+    /// blocks are clamped; an empty range gives "".
+    /// </summary>
+    public string SelectionText(int block, int offset, int endBlock, int endOffset)
+    {
+        const int BlocksPerRead = 64;
+        var text = new StringBuilder();
+        if (block < 0) { block = 0; offset = 0; }
+        // a collapsed selection takes nothing (not even a link or text box anchored at the caret)
+        if (block == endBlock && offset >= endOffset) return "";
+        for (int first = block; ; first += BlocksPerRead)
+        {
+            lock (_readLock)
+            {
+                ThrowIfSavedOver();
+                // as every read of a document that still reads its file: a changed file is the usual source-changed error
+                if (_releasableFile is not null && _isReadingFromFile && _releasableFile.HasSourceChanged)
+                    throw new WordDocumentSourceChangedException(FilePath);
+                try
+                {
+                    int last = Math.Min(endBlock, BlockCount - 1);
+                    if (first > last) break;
+                    // a small document's held body is taken whole under one lock: no edit shifts its blocks mid-copy
+                    int count = _live is not null ? last - first + 1 : Math.Min(BlocksPerRead, last - first + 1);
+                    // one read of the batch (the file opened once)
+                    (byte[] bytes, List<(int blockIndex, int start, int length)> blocks) = _blockReader.ReadBlockBytes(first, count);
+                    foreach ((int current, int start, int length) in blocks)
+                    {
+                        string xml = Encoding.UTF8.GetString(bytes, start, length);
+                        int from = current == block ? Math.Max(0, offset) : 0;
+                        int to = current == endBlock ? Math.Max(from, endOffset) : int.MaxValue;
+                        try { text.Append(DocxParagraphFormatter.RangeText(xml, from, to)).Append('\n'); }
+                        catch (DocxEditRefusedException)
+                        {
+                            // a block the editor does not model (a table, a field, a tracked deletion; nothing for a body-level
+                            // bookmark or proofing mark): its paragraphs whole, offsets not applied, as the page copy shapes them
+                            foreach (string paragraph in DocxParagraphFormatter.PlainParagraphs(xml)) text.Append(paragraph).Append('\n');
+                        }
+                    }
+                    if (first + count > last) break;
+                }
+                finally { _releasableFile?.Release(); }
+            }
+        }
+        int kept = text.Length;
+        while (kept > 0 && text[kept - 1] == '\n') kept--;
+        return text.ToString(0, kept);
+    }
+
     /// <summary>The text of each addressable run of paragraph <paramref name="blockIndex"/> (see <see cref="DocxRunEditor"/>).</summary>
     public IReadOnlyList<string> RunTexts(int blockIndex) => DocxRunEditor.RunTexts(BlockXml(blockIndex));
 

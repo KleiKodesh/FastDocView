@@ -52,6 +52,15 @@ public static class DocxRunEditor
         return runs;
     }
 
+    /// <summary>One run's text (<paramref name="runXml"/> is a whole w:r element): text, a tab as '\t', a break as '\n'.</summary>
+    internal static string RunText(string runXml)
+    {
+        var builder = new StringBuilder();
+        foreach (Segment segment in Segments(runXml, out _, out _))
+            builder.Append(segment.Kind switch { SegmentKind.Text => segment.Text, SegmentKind.Tab => "\t", SegmentKind.Break => "\n", _ => "" });
+        return builder.ToString();
+    }
+
     /// <summary>One run's XML split at <paramref name="offset"/> of its text: the two runs (see <see cref="DocxRunSplit"/>).</summary>
     internal static (string first, string second) SplitRun(string run, int offset)
     {

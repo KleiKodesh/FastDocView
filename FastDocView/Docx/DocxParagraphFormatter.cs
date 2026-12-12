@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace FastDocView.Docx;
@@ -151,6 +152,120 @@ public static class DocxParagraphFormatter
             if (position >= from && position < to) count++;
         }
         return count;
+    }
+
+    /// <summary>
+    /// The paragraph's text from <paramref name="from"/> to <paramref name="to"/> of its edit offsets (the direct runs'
+    /// text), with the text of nested runs (hyperlink, content control, tracked insertion, ...) in document order: a
+    /// nested run sits at a zero-width position p and counts when from &lt;= p &lt; to, as in <see cref="NestedRunCount"/>;
+    /// a <paramref name="to"/> at or past the paragraph's end takes what sits at its end too. A text box's paragraphs
+    /// (inside a direct run, the drawing's anchor) follow the paragraph's text one per line, as the page copy has them,
+    /// when the anchor run starts in the range. <see cref="DocxEditRefusedException"/> for a block that is not a paragraph.
+    /// </summary>
+    public static string RangeText(string paragraphXml, int from, int to)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
+        if (tags.Count == 0 || tags[0].LocalName != "p") throw new DocxEditRefusedException("Only paragraphs are edited.");
+        if (tags[0].Kind == DocxEditXmlTagKind.Empty) return "";
+        string prefix = tags[0].Prefix;
+        var direct = new HashSet<int>(DocxEditXmlTags.ChildrenOf(tags, 0));
+        List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
+        if (to >= runs.Sum(r => r.text.Length)) to = int.MaxValue;
+        var text = new StringBuilder();
+        var textBoxes = new StringBuilder();
+        int run = 0, position = 0;
+        for (int i = 1; i < tags.Count; i++)
+        {
+            if (tags[i].LocalName != "r" || tags[i].Prefix != prefix || tags[i].Kind == DocxEditXmlTagKind.Close) continue;
+            if (tags[i].Kind == DocxEditXmlTagKind.Empty)
+            {
+                if (direct.Contains(i) && run < runs.Count && runs[run].start == tags[i].Start) run++;      // an empty run: no text
+                continue;
+            }
+            int close = DocxEditXmlTags.CloseOf(tags, i);
+            if (direct.Contains(i))
+            {
+                (int start, int end, string runText) = runs[run++];
+                if (position >= from && position < to) AppendTextBoxes(paragraphXml, tags, i, close, prefix, textBoxes);
+                int clipStart = Math.Min(Math.Max(from - position, 0), runText.Length);
+                int clipEnd = Math.Min(Math.Max(to - position, clipStart), runText.Length);
+                text.Append(runText, clipStart, clipEnd - clipStart);
+                position += runText.Length;
+            }
+            else if (position >= from && position < to)
+            {
+                text.Append(DocxRunEditor.RunText(paragraphXml.Substring(tags[i].Start, tags[close].End - tags[i].Start)));
+                AppendTextBoxes(paragraphXml, tags, i, close, prefix, textBoxes);      // a text box anchored in a hyperlink / content control
+            }
+            i = close;      // what is inside a run is its own
+        }
+        return text.Append(textBoxes).ToString();
+    }
+
+    /// <summary>The paragraphs of text boxes inside run tags[open..close] (mc:Fallback copies skipped), each as "\n" + its text.</summary>
+    private static void AppendTextBoxes(string xml, List<DocxEditXmlTag> tags, int open, int close, string prefix, StringBuilder into)
+    {
+        for (int i = open + 1; i < close; i++)
+        {
+            if (tags[i].LocalName == "Fallback" && tags[i].Kind == DocxEditXmlTagKind.Open) { i = DocxEditXmlTags.CloseOf(tags, i); continue; }
+            if (tags[i].LocalName != "p" || tags[i].Prefix != prefix || tags[i].Kind == DocxEditXmlTagKind.Close) continue;
+            int end = tags[i].Kind == DocxEditXmlTagKind.Empty ? i : DocxEditXmlTags.CloseOf(tags, i);
+            string paragraph = xml.Substring(tags[i].Start, tags[end].End - tags[i].Start);
+            string? text = null;
+            try { text = RangeText(paragraph, 0, int.MaxValue); }
+            catch (DocxEditRefusedException)
+            {
+                // a field or tracked deletion in the text box's paragraph: its text read plainly
+                foreach (string line in PlainParagraphs(paragraph)) into.Append('\n').Append(line);
+            }
+            if (text != null) into.Append('\n').Append(text);
+            i = end;
+        }
+    }
+
+    /// <summary>
+    /// The text of every paragraph in a block's XML (a table's cells, a text box's paragraphs; mc:Fallback copies skipped), in
+    /// document order: w:t text (raw tab / newline kept, as <see cref="DocxRunEditor"/> reads it), a tab and a break inside a
+    /// run as '\t' and '\n'; field codes and deleted text are not text. Read by tags: no namespace declarations needed, so a
+    /// block's bytes as the reader holds them do. Nothing for a block without paragraphs (a body-level bookmark).
+    /// </summary>
+    public static List<string> PlainParagraphs(string xml)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
+        if (tags.Count == 0) return [];
+        string prefix = tags[0].Prefix;     // WordprocessingML's own elements (DrawingML's a:t is not a paragraph's text)
+        var paragraphs = new List<StringBuilder>();
+        var open = new Stack<StringBuilder>();
+        int runDepth = 0;
+        for (int i = 0; i < tags.Count; i++)
+        {
+            DocxEditXmlTag tag = tags[i];
+            if (tag.LocalName == "Fallback" && tag.Kind == DocxEditXmlTagKind.Open) { i = DocxEditXmlTags.CloseOf(tags, i); continue; }
+            if (tag.Prefix != prefix) continue;
+            switch (tag.LocalName)
+            {
+                case "p":
+                    if (tag.Kind == DocxEditXmlTagKind.Close) { if (open.Count > 0) open.Pop(); break; }
+                    var paragraph = new StringBuilder();
+                    paragraphs.Add(paragraph);
+                    if (tag.Kind == DocxEditXmlTagKind.Open) open.Push(paragraph);
+                    break;
+                case "r":
+                    if (tag.Kind == DocxEditXmlTagKind.Open) runDepth++;
+                    else if (tag.Kind == DocxEditXmlTagKind.Close && runDepth > 0) runDepth--;
+                    break;
+                case "t" when tag.Kind == DocxEditXmlTagKind.Open && open.Count > 0 && runDepth > 0:
+                {
+                    int close = DocxEditXmlTags.CloseOf(tags, i);
+                    open.Peek().Append(DocxEditXmlText.Unescape(xml.Substring(tag.End, tags[close].Start - tag.End)));
+                    i = close;
+                    break;
+                }
+                case "tab" when tag.Kind == DocxEditXmlTagKind.Empty && open.Count > 0 && runDepth > 0: open.Peek().Append('\t'); break;
+                case "br" or "cr" when tag.Kind == DocxEditXmlTagKind.Empty && open.Count > 0 && runDepth > 0: open.Peek().Append('\n'); break;
+            }
+        }
+        return paragraphs.Select(p => p.ToString()).ToList();
     }
 
     /// <summary>The paragraph with <c>w:pStyle</c> set to <paramref name="styleId"/> (null removes it), first in <c>w:pPr</c>.</summary>

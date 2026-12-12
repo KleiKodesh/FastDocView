@@ -101,6 +101,7 @@ public static class DocxEditJournalTest
         CloseOtherEditingCopies(path, folder, journals, block);
         TextOnlyCopy(folder, journals);
         NeverStartedCopyInGoneFolder(folder);
+        SelectionText(folder);
         BigDocumentRefusal(path, folder, journals, block);
         TestReport.Check(DocxEditJournal.PathFor(journals, path) != DocxEditJournal.PathFor(journals, path + "x")
                          && DocxEditJournal.PathFor(journals, path) == DocxEditJournal.PathFor(journals, path.ToUpperInvariant()),
@@ -284,6 +285,51 @@ public static class DocxEditJournalTest
             + "<w:p><w:r><w:t>next</w:t></w:r></w:p></w:body></w:document>");
         string[] order = DocxPlainTextPackage.Paragraphs(withTextBox).Select(p => p.Text).ToArray();
         TestReport.Check(order.SequenceEqual(["hosttail", "box", "next"]), "a text box's paragraphs come right after their host paragraph");
+    }
+
+    /// <summary>A selection's plain text (copy / cut): edit offsets, held edits, paragraphs joined by '\n', a table's text whole.</summary>
+    private static void SelectionText(string folder)
+    {
+        string path = Path.Combine(folder, "selection.docx");
+        WritePackage(path, "<w:p><w:r><w:t>abc</w:t></w:r></w:p><w:p><w:r><w:t>de</w:t></w:r><w:r><w:t>f</w:t></w:r></w:p>"
+                           + "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>T</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>U</w:t></w:r><w:r><mc:AlternateContent><mc:Choice Requires=\"w14\"><w:drawing><w:txbxContent><w:p><w:r><w:t>TB</w:t></w:r></w:p></w:txbxContent></w:drawing></mc:Choice>"
+                           + "<mc:Fallback><w:pict><w:txbxContent><w:p><w:r><w:t>TB</w:t></w:r></w:p></w:txbxContent></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p></w:tc></w:tr></w:tbl>"
+                           + "<w:p><w:r><w:t>ghi</w:t></w:r></w:p>"
+                           + "<w:p><w:r><w:t>ab</w:t></w:r><w:hyperlink r:id=\"rId1\"><w:r><w:t>LINK</w:t></w:r></w:hyperlink><w:r><w:t>cd</w:t></w:r></w:p>"
+                           + "<w:p><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> PAGE </w:instrText></w:r>"
+                           + "<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>7</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>"
+                           + "<w:p/><w:bookmarkStart w:id=\"0\" w:name=\"mark\"/><w:proofErr w:type=\"spellStart\"/>"
+                           + "<w:p><w:r><w:t>host</w:t></w:r><w:r><w:pict><w:txbxContent><w:p><w:r><w:t>BOX</w:t></w:r></w:p></w:txbxContent></w:pict></w:r></w:p>"
+                           + "<w:p><w:r><w:t>ab</w:t></w:r><w:hyperlink r:id=\"rId1\"><w:r><w:t>END</w:t></w:r></w:hyperlink></w:p>"
+                           + "<w:bookmarkEnd w:id=\"0\"/><w:sectPr/>", withHyperlink: false);
+        const string Whole = "xabc\ndef\nT\nU\nTB\nghi\nabLINKcd\n7\n\nhost\nBOX\nabEND";
+        foreach (WordIndexMode mode in new[] { WordIndexMode.InMemory, WordIndexMode.Sidecar })
+        {
+            string name = mode == WordIndexMode.InMemory ? "small" : "sidecar";
+            using DocxWindowedDocument document = Open(path, new WordIndexPolicy { ForcedMode = mode, CacheDirectory = Path.Combine(folder, "cache") });
+            document.ApplyEdit(0, new DocxRunInsertText(0, 0, "x"));
+            int lastBlock = document.BlockCount - 1;
+            TestReport.Check(document.SelectionText(0, 0, lastBlock, int.MaxValue) == Whole,
+                             $"{name}: select-all is exactly the text - held edit, table cells one per line, hyperlink and text-box text, a text box in a table cell once (mc:Fallback skipped), a field paragraph's result, no line for body-level bookmarks / proofing marks, no trailing line end");
+            TestReport.Check(document.SelectionText(0, 0, 999, 0) == Whole && document.SelectionText(-5, 0, lastBlock, int.MaxValue) == Whole
+                             && document.SelectionText(lastBlock + 3, 0, lastBlock + 9, 0) == "", $"{name}: out-of-range blocks clamped; an empty range gives nothing");
+            TestReport.Check(document.SelectionText(0, 2, 3, 2) == "bc\ndef\nT\nU\nTB\ngh", $"{name}: a range: start and end offsets applied");
+            TestReport.Check(document.SelectionText(1, 1, 1, 3) == "ef", $"{name}: inside one paragraph, across runs");
+            TestReport.Check(document.SelectionText(4, 2, 4, 3) == "LINKc" && document.SelectionText(4, 0, 4, 2) == "ab" && document.SelectionText(3, 1, 4, 2) == "hi\nab",
+                             $"{name}: hyperlink text at its place: in when from <= p < to, out at the range's end");
+            TestReport.Check(document.SelectionText(3, 0, 6, 0) == "ghi\nabLINKcd\n7", $"{name}: a range ending in an empty paragraph");
+            int hostBlock = -1, endLinkBlock = -1;
+            for (int b = 6; b <= lastBlock; b++)
+            {
+                string one = document.SelectionText(b, 0, b, int.MaxValue);
+                if (one.StartsWith("host")) hostBlock = b;
+                if (one == "abEND") endLinkBlock = b;
+            }
+            TestReport.Check(hostBlock > 0 && document.SelectionText(hostBlock, 0, hostBlock, 4) == "host\nBOX" && document.SelectionText(hostBlock, 0, hostBlock, 2) == "ho",
+                             $"{name}: a text box's paragraph after its host's text when its anchor is in the range");
+            TestReport.Check(endLinkBlock > 0 && document.SelectionText(endLinkBlock, 0, endLinkBlock, 2) == "abEND" && document.SelectionText(endLinkBlock, 0, endLinkBlock, 1) == "a" && document.SelectionText(endLinkBlock, 2, endLinkBlock, 2) == "",
+                             $"{name}: a hyperlink at a paragraph's end comes with a range reaching that end");
+        }
     }
 
     /// <summary>A big (sidecar) document reads its unedited text from the file: no copy once the file changed.</summary>
