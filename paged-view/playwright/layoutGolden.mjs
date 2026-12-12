@@ -79,7 +79,13 @@ try {
     const began = Date.now()
     try {
       await page.goto(url)
-      const { firstPageMilliseconds } = await page.evaluate(f => window.__pagedViewTest.open(f), path.resolve(repository, file))
+      // the open itself is bounded by the same limit (a page whose first window never returns must not stop the run)
+      let limit
+      const opened = await Promise.race([page.evaluate(f => window.__pagedViewTest.open(f), path.resolve(repository, file)),
+        new Promise(resolve => { limit = setTimeout(() => resolve(null), timeoutSeconds * 1000) })])
+      clearTimeout(limit)
+      if (!opened) throw Object.assign(new Error('open did not return'), { isTimeout: true })
+      const { firstPageMilliseconds } = opened
       // the view lays the canonical run out to the end by itself (a pass per frame); wait for it, or for it to stall
       let state
       for (;;) {
@@ -97,7 +103,7 @@ try {
         perPage: perPage?.total ?? null, perPageColumns: perPage?.columns ?? null, kinds: perPage?.byKind?.join('/') ?? null, keptHeight: state?.keptBodyHeight ?? null,
         ...(state?.y0Checks?.checked ? { y0Checked: state.y0Checks.checked, y0Different: state.y0Checks.different } : {}) }
     } catch (error) {
-      status = 'error'
+      status = error?.isTimeout ? 'timeout' : 'error'
       reason = String(error?.message ?? error)
     }
     if (pageError && status === 'complete') status = 'complete-pageerror'
