@@ -116,8 +116,14 @@ public sealed class DocxRandomAccessIndex
     {
         BlockTextLengths = lengths;
         _blockStartOffsets = startOffsets;
+        // the records' original buffer, made here while indexing (one pass over the lengths the scan just gave): every
+        // edit session starts from a one-piece tree over it, O(1) (VS Code PieceTreeBase.create keeps its original chunks)
+        _originalRecords = lengths is not null && startOffsets is not null
+            ? DocxBlockRecordTree.BuildOriginal(lengths, startOffsets, BodyEndOffset, Headings, PageAnchors, NoteReferences, Anchors) : null;
         return this;
     }
+
+    private DocxBlockRecordTree.OriginalRecords? _originalRecords;
 
     /// <summary>In-memory mode: every block's start offset (the records' byte lengths), with <see cref="BlockTextLengths"/>.</summary>
     private long[]? _blockStartOffsets;
@@ -156,11 +162,10 @@ public sealed class DocxRandomAccessIndex
     /// </summary>
     internal DocxBlockRecordTree? RecordsForEdit() =>
         _records is not null ? FreshRecords
-        : BlockTextLengths is { } lengths && _blockStartOffsets is { } starts
-            ? new DocxBlockRecordTree(lengths, starts, BodyEndOffset, Headings, PageAnchors, NoteReferences, Anchors) : null;
+        : _originalRecords is { } original ? new DocxBlockRecordTree(original) : null;
 
     /// <summary>Whether a block-changing edit can update this index locally (it knows every block's text length).</summary>
-    internal bool HasBlockRecords => _records is not null || (BlockTextLengths is not null && _blockStartOffsets is not null);
+    internal bool HasBlockRecords => _records is not null || _originalRecords is not null;
 
     /// <summary>
     /// This index (a <see cref="Rebased"/> copy) over <paramref name="records"/>, changed in place after it was made (a
@@ -191,6 +196,9 @@ public sealed class DocxRandomAccessIndex
     /// <summary>For tests: Stopwatch ticks spent in <see cref="WithBlocksReplaced"/> (the index update of a block-changing edit).</summary>
     internal static long WithBlocksReplacedTicks;
 
+    /// <summary>For tests: Stopwatch ticks spent in <see cref="RecordsForEdit"/> and in the records' Replace within it.</summary>
+    internal static long RecordsForEditTicks, RecordsReplaceTicks;
+
     internal DocxRandomAccessIndex? WithBlocksReplaced(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted, bool listItems = false)
     {
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -200,7 +208,10 @@ public sealed class DocxRandomAccessIndex
 
     private DocxRandomAccessIndex? WithBlocksReplacedTimed(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted, bool listItems)
     {
-        if (RecordsForEdit() is not { } records) return null;
+        long recordsBegan = System.Diagnostics.Stopwatch.GetTimestamp();
+        DocxBlockRecordTree? recordsOrNull = RecordsForEdit();
+        RecordsForEditTicks += System.Diagnostics.Stopwatch.GetTimestamp() - recordsBegan;
+        if (recordsOrNull is not { } records) return null;
         // list items in the old or new blocks (or states still to fold): the list states after the range are folded again
         // lazily, from the anchor after it on, until one equals its old state (VS Code TrackingTokenizationStateStore)
         bool refold = listItems || records.HasInvalidListStates;
@@ -273,8 +284,10 @@ public sealed class DocxRandomAccessIndex
             return Block(block).ToString(System.Globalization.CultureInfo.InvariantCulture) + entry.Substring(split);
         }).ToArray();
         // the block records last, every check done: blocks [first, lastOld] become the new ones (VS Code delete + insert)
+        long replaceBegan = System.Diagnostics.Stopwatch.GetTimestamp();
         records.Replace(first, removed, new DocxBlockRecordTree.NewBlocks(inserted.BlockTextLengths, byteLengths, inserted.Headings, inserted.PageAnchors,
             inserted.NoteReferences.Select(n => new DocxBlockRecordTree.NoteRecord(n.BlockIndex, n.Kind, n.NoteId, n.Number > 0)), newAnchors));
+        RecordsReplaceTicks += System.Diagnostics.Stopwatch.GetTimestamp() - replaceBegan;
         if (afterFacts is not null) records.SetAnchorFacts(after!.Value.Block + delta, afterFacts);
         if (refold)
         {
@@ -435,6 +448,19 @@ public sealed class DocxRandomAccessIndex
 
     /// <summary>Stores the list state folded again at <paramref name="anchorIndex"/> (<see cref="DocxBlockRecordTree.SetRefoldedListState"/>).</summary>
     internal bool SetRefoldedListState(int anchorIndex, byte[] state) => FreshRecords!.SetRefoldedListState(anchorIndex, state);
+
+    /// <summary>Over edited records: every footnote and endnote reference, from the totals (O(1)); null otherwise.</summary>
+    internal (int footnotes, int endnotes)? NoteReferenceCounts =>
+        _records is not null && FreshRecords!.Total is var total ? (total.FootnoteReferences, total.Notes - total.FootnoteReferences) : null;
+
+    /// <summary>The highest note id of <paramref name="kind"/> the body's references use (a bound over edited records, O(1)).</summary>
+    internal int MaxReferencedNoteId(WordDocumentNoteKind kind)
+    {
+        if (_records is not null) return FreshRecords!.MaxNoteId(kind);
+        int max = 0;
+        foreach (DocxNoteReference reference in NoteReferences) if (reference.Kind == kind) max = Math.Max(max, reference.NoteId);
+        return max;
+    }
 
     /// <summary>The number of span anchors.</summary>
     public int AnchorCount => _records is not null ? FreshRecords!.Total.Anchors : Anchors.Length;

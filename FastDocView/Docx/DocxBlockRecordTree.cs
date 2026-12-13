@@ -20,13 +20,17 @@ namespace FastDocView.Docx;
 internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree.Piece, DocxBlockRecordTree.Metrics>
 {
     /// <summary>A subtree's sums (VS Code <c>size_left</c> + <c>lf_left</c>).</summary>
-    internal readonly record struct Metrics(int Blocks, long Text, long Bytes, int Headings, int Pages, int Notes, int Footnotes, int Endnotes, int Anchors)
+    /// <remarks><c>Footnotes</c> / <c>Endnotes</c> count numbered references; <c>FootnoteReferences</c> every footnote reference.</remarks>
+    internal readonly record struct Metrics(int Blocks, long Text, long Bytes, int Headings, int Pages, int Notes, int Footnotes, int Endnotes, int Anchors,
+                                            int FootnoteReferences = 0)
         : IDocxTreeMetrics<Metrics>
     {
         public Metrics Plus(Metrics o) => new(Blocks + o.Blocks, Text + o.Text, Bytes + o.Bytes, Headings + o.Headings, Pages + o.Pages,
-                                              Notes + o.Notes, Footnotes + o.Footnotes, Endnotes + o.Endnotes, Anchors + o.Anchors);
+                                              Notes + o.Notes, Footnotes + o.Footnotes, Endnotes + o.Endnotes, Anchors + o.Anchors,
+                                              FootnoteReferences + o.FootnoteReferences);
         public Metrics Minus(Metrics o) => new(Blocks - o.Blocks, Text - o.Text, Bytes - o.Bytes, Headings - o.Headings, Pages - o.Pages,
-                                               Notes - o.Notes, Footnotes - o.Footnotes, Endnotes - o.Endnotes, Anchors - o.Anchors);
+                                               Notes - o.Notes, Footnotes - o.Footnotes, Endnotes - o.Endnotes, Anchors - o.Anchors,
+                                               FootnoteReferences - o.FootnoteReferences);
         public bool IsZero => this == default;
         /// <summary>Numbered references of <paramref name="kind"/>.</summary>
         public int Numbered(WordDocumentNoteKind kind) => kind == WordDocumentNoteKind.Footnote ? Footnotes : Endnotes;
@@ -67,12 +71,14 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         /// <c>TrackingTokenizationStateStore</c> invalid end states.
         /// </summary>
         public bool ListStateInvalid { get; set; }
+
+        public AnchorFacts Copy() => new(PreviousBlockKind, PreviousStyleId, ListStateDelta, FirstPreviousOffset) { ListState = ListState, ListStateInvalid = ListStateInvalid };
     }
 
-    private readonly record struct AnchorRecord(int Record, AnchorFacts Facts);
+    internal readonly record struct AnchorRecord(int Record, AnchorFacts Facts);
 
     /// <summary>A record buffer (VS Code <c>StringBuffer</c>): prefix sums per record and the sparse items in record order.</summary>
-    private sealed class RecordBuffer
+    internal sealed class RecordBuffer
     {
         public readonly List<long> TextBefore = [0];
         public readonly List<long> BytesBefore = [0];
@@ -80,6 +86,9 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         public readonly List<WordDocumentPageAnchor> Pages = [];          // BlockIndex = record ordinal
         public readonly List<NoteRecord> Notes = [];
         public readonly List<int> FootnotesBefore = [0], EndnotesBefore = [0];     // numbered notes before each note (Notes.Count + 1)
+        public readonly List<int> FootnoteReferencesBefore = [0];                 // every footnote reference before each note
+        // the highest note id of each kind ever put in this buffer (append-only: a bound over the ids its records hold)
+        public int MaxFootnoteId, MaxEndnoteId;
         public readonly List<AnchorRecord> Anchors = [];
         public int Count => TextBefore.Count - 1;
 
@@ -94,6 +103,8 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             bool foot = note.Kind == WordDocumentNoteKind.Footnote;
             FootnotesBefore.Add(FootnotesBefore[FootnotesBefore.Count - 1] + (note.Numbered && foot ? 1 : 0));
             EndnotesBefore.Add(EndnotesBefore[EndnotesBefore.Count - 1] + (note.Numbered && !foot ? 1 : 0));
+            FootnoteReferencesBefore.Add(FootnoteReferencesBefore[FootnoteReferencesBefore.Count - 1] + (foot ? 1 : 0));
+            if (foot) MaxFootnoteId = Math.Max(MaxFootnoteId, note.NoteId); else MaxEndnoteId = Math.Max(MaxEndnoteId, note.NoteId);
         }
 
         private static int LowerBound(int count, Func<int, int> record, int value)
@@ -136,15 +147,38 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     public DocxBlockRecordTree(IReadOnlyList<int> textLengths, IReadOnlyList<long> startOffsets, long bodyEndOffset,
                                IReadOnlyList<WordDocumentHeading> headings, IReadOnlyList<WordDocumentPageAnchor> pages,
                                IReadOnlyList<DocxNoteReference> notes, IReadOnlyList<DocxIndexAnchor> anchors)
+        : this(BuildOriginal(textLengths, startOffsets, bodyEndOffset, headings, pages, notes, anchors))
+    {
+    }
+
+    /// <summary>
+    /// The opened body's records, made once while indexing and shared, read-only, by every tree started from it (VS Code's
+    /// original buffer: <c>PieceTreeBase.create</c> keeps the chunks it is given and never writes them).
+    /// </summary>
+    internal sealed class OriginalRecords
+    {
+        internal RecordBuffer Buffer { get; }
+        internal long Origin { get; }
+        internal OriginalRecords(RecordBuffer buffer, long origin) { Buffer = buffer; Origin = origin; }
+    }
+
+    /// <summary>
+    /// The original buffer over the opened body's blocks (block order): text lengths, start offsets (the last block ends at
+    /// <paramref name="bodyEndOffset"/>), headings, page breaks, note references and anchors. One pass for the prefixes
+    /// (VS Code <c>createLineStarts</c> on an original chunk). Throws when an anchor is not at its block's start.
+    /// </summary>
+    internal static OriginalRecords BuildOriginal(IReadOnlyList<int> textLengths, IReadOnlyList<long> startOffsets, long bodyEndOffset,
+                                                  IReadOnlyList<WordDocumentHeading> headings, IReadOnlyList<WordDocumentPageAnchor> pages,
+                                                  IReadOnlyList<DocxNoteReference> notes, IReadOnlyList<DocxIndexAnchor> anchors)
     {
         if (startOffsets.Count != textLengths.Count) throw new ArgumentException("A start offset per block.");
-        RecordBuffer original = _buffers[1];
+        var original = new RecordBuffer();
         int count = textLengths.Count;
         original.TextBefore.Capacity = original.BytesBefore.Capacity = count + 1;
-        Origin = count > 0 ? startOffsets[0] : bodyEndOffset;
+        long origin = count > 0 ? startOffsets[0] : bodyEndOffset;
         long sum = 0;
         for (int i = 0; i < count; i++) original.TextBefore.Add(sum += textLengths[i]);
-        for (int i = 0; i < count; i++) original.BytesBefore.Add((i + 1 < count ? startOffsets[i + 1] : bodyEndOffset) - Origin);
+        for (int i = 0; i < count; i++) original.BytesBefore.Add((i + 1 < count ? startOffsets[i + 1] : bodyEndOffset) - origin);
         original.Headings.AddRange(headings);
         original.Pages.AddRange(pages);
         foreach (DocxNoteReference note in notes) original.AddNote(new NoteRecord(note.BlockIndex, note.Kind, note.NoteId, note.Number > 0));
@@ -156,7 +190,15 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             original.Anchors.Add(new AnchorRecord(anchor.FirstBlock,
                 new AnchorFacts(anchor.PreviousBlockKind, anchor.PreviousStyleId, anchor.ListStateDelta, anchor.PreviousBlockOffset)));
         }
-        if (count > 0) RbInsertRight(null, CreatePiece(1, 0, count));
+        return new OriginalRecords(original, origin);
+    }
+
+    /// <summary>A tree of one piece over <paramref name="original"/>: O(1), the buffer shared and never written.</summary>
+    public DocxBlockRecordTree(OriginalRecords original)
+    {
+        _buffers[1] = original.Buffer;
+        Origin = original.Origin;
+        if (original.Buffer.Count > 0) RbInsertRight(null, CreatePiece(1, 0, original.Buffer.Count));
         ComputeTotal();
     }
 
@@ -171,7 +213,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         var sums = new Metrics(count, b.TextBefore[end] - b.TextBefore[start], b.BytesBefore[end] - b.BytesBefore[start],
                                b.HeadingsBefore(end) - firstHeading, b.PagesBefore(end) - firstPage, endNote - firstNote,
                                b.FootnotesBefore[endNote] - b.FootnotesBefore[firstNote], b.EndnotesBefore[endNote] - b.EndnotesBefore[firstNote],
-                               b.AnchorsBefore(end) - firstAnchor);
+                               b.AnchorsBefore(end) - firstAnchor, b.FootnoteReferencesBefore[endNote] - b.FootnoteReferencesBefore[firstNote]);
         return new Piece(bufferIndex, start, count, sums, firstHeading, firstPage, firstNote, firstAnchor);
     }
 
@@ -283,22 +325,36 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     /// <summary>The anchors whose block is before <paramref name="block"/>.</summary>
     public int AnchorsBefore(int block) => SumsBefore(block).Anchors;
 
+    // This tree's own facts for anchors of the shared original buffer (it is never written): set or changed facts
+    // go here, by record (copy on write).
+    private readonly Dictionary<int, AnchorFacts> _ownOriginalFacts = new();
+
+    private AnchorFacts FactsOf(int bufferIndex, AnchorRecord anchor, bool forChange = false)
+    {
+        if (bufferIndex != 1) return anchor.Facts;
+        if (_ownOriginalFacts.TryGetValue(anchor.Record, out AnchorFacts? own)) return own;
+        if (!forChange) return anchor.Facts;
+        AnchorFacts copy = anchor.Facts.Copy();
+        _ownOriginalFacts[anchor.Record] = copy;
+        return copy;
+    }
+
     /// <summary>The <paramref name="ordinal"/>-th anchor: its block and facts.</summary>
-    public (int Block, AnchorFacts Facts) AnchorAt(int ordinal)
+    public (int Block, AnchorFacts Facts) AnchorAt(int ordinal, bool forChange = false)
     {
         var (node, remainder, before) = NodeAtItem(ordinal, static m => m.Anchors);
         AnchorRecord anchor = _buffers[node.Piece.Buffer].Anchors[node.Piece.FirstAnchor + remainder];
-        return (before.Blocks + anchor.Record - node.Piece.Start, anchor.Facts);
+        return (before.Blocks + anchor.Record - node.Piece.Start, FactsOf(node.Piece.Buffer, anchor, forChange));
     }
 
     /// <summary>The anchor at <paramref name="block"/>'s start, or null.</summary>
-    public AnchorFacts? AnchorFactsAtBlock(int block)
+    public AnchorFacts? AnchorFactsAtBlock(int block, bool forChange = false)
     {
         if ((uint)block >= (uint)BlockCount) return null;
         var (node, remainder, _) = NodeAtBlock(block);
         RecordBuffer buffer = _buffers[node.Piece.Buffer];
         int at = buffer.AnchorsBefore(node.Piece.Start + remainder);
-        return at < buffer.Anchors.Count && buffer.Anchors[at].Record == node.Piece.Start + remainder ? buffer.Anchors[at].Facts : null;
+        return at < buffer.Anchors.Count && buffer.Anchors[at].Record == node.Piece.Start + remainder ? FactsOf(node.Piece.Buffer, buffer.Anchors[at], forChange) : null;
     }
 
     /// <summary>Replaces the facts of the anchor at <paramref name="block"/>'s start (its record stays).</summary>
@@ -308,9 +364,18 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         RecordBuffer buffer = _buffers[node.Piece.Buffer];
         int record = node.Piece.Start + remainder, at = buffer.AnchorsBefore(record);
         if (at >= buffer.Anchors.Count || buffer.Anchors[at].Record != record) throw new InvalidOperationException($"No anchor at block {block}.");
-        buffer.Anchors[at] = new AnchorRecord(record, facts);
+        if (node.Piece.Buffer == 1) _ownOriginalFacts[record] = facts;
+        else buffer.Anchors[at] = new AnchorRecord(record, facts);
         Version++;
     }
+
+    /// <summary>
+    /// An id above every note id of <paramref name="kind"/> the records hold: the highest put into any buffer (buffers are
+    /// append-only, so a bound - O(buffers)). Not in the node sums: a maximum cannot be taken back out of a left sum the way
+    /// VS Code's <c>size_left</c> / <c>lf_left</c> deltas are (<c>updateTreeMetadata</c> adds and subtracts).
+    /// </summary>
+    public int MaxNoteId(WordDocumentNoteKind kind) =>
+        _buffers.Max(b => kind == WordDocumentNoteKind.Footnote ? b.MaxFootnoteId : b.MaxEndnoteId);
 
     /// <summary>The note references before <paramref name="block"/>.</summary>
     public int NotesBefore(int block) => SumsBefore(block).Notes;
@@ -388,7 +453,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         {
             List<AnchorRecord> source = _buffers[piece.Buffer].Anchors;
             for (int i = piece.FirstAnchor; i < piece.FirstAnchor + piece.Sums.Anchors; i++)
-                blocks.Add((blockBase + source[i].Record - piece.Start, source[i].Facts));
+                blocks.Add((blockBase + source[i].Record - piece.Start, FactsOf(piece.Buffer, source[i])));
         });
         return blocks.Select(a => ToAnchor(a.Block, a.Facts)).ToArray();
     }
@@ -439,7 +504,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         if (newHeadings.Any(h => Outside(h.BlockIndex)) || newPages.Any(p => Outside(p.BlockIndex)) || newNotes.Any(n => Outside(n.Record))
             || newAnchors.Any(a => Outside(a.Block) || a.Block == 0))
             throw new ArgumentException("A heading, page break, note or anchor lies outside the new blocks (or an anchor on the first).");
-        AnchorFacts? kept = removed > 0 && added > 0 ? AnchorFactsAtBlock(first) : null;
+        AnchorFacts? kept = removed > 0 && added > 0 ? AnchorFactsAtBlock(first)?.Copy() : null;     // a copy: the original buffer's facts are never written
         if (kept is not null) newAnchors.Insert(0, (0, kept));
 
         // append to the change buffer (VS Code appendToChangeBuffer / createNewPieces into _buffers[0])
@@ -561,7 +626,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     /// </summary>
     public void InvalidateListState(int block)
     {
-        AnchorFacts facts = AnchorFactsAtBlock(block) ?? throw new InvalidOperationException($"No anchor at block {block}.");
+        AnchorFacts facts = AnchorFactsAtBlock(block, forChange: true) ?? throw new InvalidOperationException($"No anchor at block {block}.");
         facts.ListStateInvalid = true;
         int at = _invalidListAnchorBlocks.BinarySearch(block);
         if (at < 0) _invalidListAnchorBlocks.Insert(~at, block);
@@ -575,12 +640,12 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     /// </summary>
     public bool SetRefoldedListState(int ordinal, byte[] state)
     {
-        (int block, AnchorFacts facts) = AnchorAt(ordinal);
+        (int block, AnchorFacts facts) = AnchorAt(ordinal, forChange: true);
         if (!facts.ListStateInvalid || ordinal == 0) throw new InvalidOperationException("Only an invalid anchor after the first is folded again.");
         if (FirstInvalidListAnchor(ordinal - 1) is not null) throw new InvalidOperationException("The states before it are folded first.");
         byte[]? old = facts.ListState;
         bool changed = old is null || !old.AsSpan().SequenceEqual(state);
-        AnchorFacts? next = ordinal + 1 < Total.Anchors ? AnchorAt(ordinal + 1).Facts : null;
+        AnchorFacts? next = ordinal + 1 < Total.Anchors ? AnchorAt(ordinal + 1, forChange: true).Facts : null;
         // the next anchor's old state, while this one's old state still stands (its delta is from the old chain)
         if (next is { ListState: null, ListStateInvalid: false } && old is not null) next.ListState = DocxListCounter.ApplyDelta(old, next.ListStateDelta);
         facts.ListStateDelta = DocxListCounter.DeltaState(ListStateOf(ordinal - 1), state);

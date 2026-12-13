@@ -238,19 +238,20 @@ public static class DocxParagraphEditor
         // Every later line goes before the paragraph's rest (tail) and is split off it again: a plain line's paragraph is the
         // same XML whatever its text, so it is made once with a marker and filled in per line (a 10k-line paste: one split).
         string? template = LineTemplate(tail);
+        (string Before, string After)? around = Around(template);
         for (int i = 1; i < lines.Count - 1; i++)
         {
             string line = lines[i];
-            if (template is not null && IsPlainLine(line))
+            if (around is { } filled && IsPlainLine(line))
             {
-                result.Add(template.Replace(LineMarker, DocxEditXmlText.Escape(line)));
+                result.Add(string.Concat(filled.Before, DocxEditXmlText.Escape(line), filled.After));
                 continue;
             }
             string withLine = line.Length > 0 ? ReplaceText(tail, 0, 0, line) : tail;
             (int run, int runOffset) = RunAt(withLine, line.Length);
             (string first, string second) = Split(withLine, run, runOffset);
             result.Add(first);
-            if (!string.Equals(second, tail, StringComparison.Ordinal)) { tail = second; template = LineTemplate(tail); }
+            if (!string.Equals(second, tail, StringComparison.Ordinal)) { tail = second; template = LineTemplate(tail); around = Around(template); }
         }
         string lastLine = lines[lines.Count - 1];
         result.Add(lastLine.Length > 0 ? ReplaceText(tail, 0, 0, lastLine) : tail);
@@ -275,9 +276,22 @@ public static class DocxParagraphEditor
     }
 
     /// <summary>A line written as one text element the same way whatever its characters: no control character, surrogate, edge space or marker.</summary>
-    private static bool IsPlainLine(string line) =>
-        line.Length > 0 && !char.IsWhiteSpace(line[0]) && !char.IsWhiteSpace(line[line.Length - 1])
-        && line.All(c => c >= ' ' && !char.IsSurrogate(c) && c != '\uFFFE' && c != '\uFFFF' && c != '\uE000');   // no tab, break, CR, character XML forbids, pair
+    private static bool IsPlainLine(string line)
+    {
+        if (line.Length == 0 || char.IsWhiteSpace(line[0]) || char.IsWhiteSpace(line[line.Length - 1])) return false;
+        // no tab, break, CR, character XML forbids, pair (a loop: a paste of 100k lines checks every character)
+        foreach (char c in line)
+            if (c < ' ' || char.IsSurrogate(c) || c == '\uFFFE' || c == '\uFFFF' || c == '\uE000') return false;
+        return true;
+    }
+
+    /// <summary>The template's XML before and after its one <see cref="LineMarker"/> (a line's paragraph is the two around its text).</summary>
+    private static (string Before, string After)? Around(string? template)
+    {
+        if (template is null || template.IndexOf(LineMarker, StringComparison.Ordinal) is not (>= 0 and var at)
+            || template.IndexOf(LineMarker, at + 1, StringComparison.Ordinal) >= 0) return null;
+        return (template.Substring(0, at), template.Substring(at + LineMarker.Length));
+    }
 
     /// <summary>The two paragraphs as one: <paramref name="firstXml"/>'s start tag and properties, then both paragraphs' content.</summary>
     public static string Join(string firstXml, string secondXml) => JoinAll([firstXml, secondXml]);

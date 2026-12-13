@@ -106,11 +106,14 @@ public static class DocxEditStressTest
         DocxWindowedDocument? opened = null;
         double Time(string what, Action action)
         {
+            long forEdit = DocxRandomAccessIndex.RecordsForEditTicks, replace = DocxRandomAccessIndex.RecordsReplaceTicks,
+                 index = DocxRandomAccessIndex.WithBlocksReplacedTicks, rescan = DocxWindowedDocument.WholeRescanTicksForTest;
             var watch = Stopwatch.StartNew();
             action();
             double ms = watch.Elapsed.TotalMilliseconds;
             results.Add((what, ms));
-            Console.WriteLine($"   {what,-40} {ms,10:F2}");
+            static double Ms(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
+            Console.WriteLine($"   {what,-40} {ms,10:F2}   (index update {Ms(DocxRandomAccessIndex.WithBlocksReplacedTicks - index):F2}: RecordsForEdit {Ms(DocxRandomAccessIndex.RecordsForEditTicks - forEdit):F2}, records.Replace {Ms(DocxRandomAccessIndex.RecordsReplaceTicks - replace):F2}; whole rescan {Ms(DocxWindowedDocument.WholeRescanTicksForTest - rescan):F2})");
             // after every step: the live body's piece tree has the index's blocks (not timed)
             if (opened is not null && !opened.LiveTreeMatchesIndex(out string treeProblem)) treeProblems.Add($"{what}: {treeProblem}");
             // and the index answers as a fresh scan of the body does (list labels, notes, anchors; not timed)

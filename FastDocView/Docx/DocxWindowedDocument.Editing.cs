@@ -561,7 +561,7 @@ public sealed partial class DocxWindowedDocument
             DocxNotesPartIndex? part = kind == WordDocumentNoteKind.Footnote ? _openedIndex?.FootnotesPart ?? _index!.FootnotesPart
                                                                              : _openedIndex?.EndnotesPart ?? _index!.EndnotesPart;
             if (part is not null) foreach (int id in part.NoteIds) ceiling = Math.Max(ceiling, id);
-            foreach (DocxNoteReference reference in _index!.NoteReferences) if (reference.Kind == kind) ceiling = Math.Max(ceiling, reference.NoteId);
+            ceiling = Math.Max(ceiling, (_index!.RecordsForEdit() is { } records ? records.MaxNoteId(kind) : _index.MaxReferencedNoteId(kind)));
             if (_live is { } live) foreach ((WordDocumentNoteKind Kind, int Id) key in live.Notes.Keys) if (key.Kind == kind) ceiling = Math.Max(ceiling, key.Id);
         }
         _noteIdCeiling[index] = ceiling + 1;
@@ -800,6 +800,7 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>For tests: how many times the live body was scanned whole again (an edit not kept local).</summary>
     internal static int WholeRescansForTest;
+    internal static long WholeRescanTicksForTest;
 
     /// <summary>For tests: one block's XML replaced as typing replaces it (the single-block path), raw (whitespace and all).</summary>
     internal void ReplaceBlockXmlForTest(int block, string xml)
@@ -1229,7 +1230,9 @@ public sealed partial class DocxWindowedDocument
     {
         DocxLiveBody live = _live!;
         WholeRescansForTest++;
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
         DocxRandomAccessIndex index = DocxRandomAccessIndexBuilder.ReindexBody(new DocxPieceTreeStream(live.Tree), _parts, _openedIndex!);
+        WholeRescanTicksForTest += System.Diagnostics.Stopwatch.GetTimestamp() - began;
         UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts));
     }
 

@@ -135,7 +135,7 @@ Step c (ii) done - anchors, note references and numbering in the record tree:
   `AnchorAt`, `NoteReferencesInBlocks`, `NumberedNotesBefore` are O(log n) descents. `Anchors` / `NoteReferences` arrays
   are listed only when asked (save, the host's notes list after a change that moved notes).
 - List numbering forward from anchors: each anchor keeps its full list state once computed (`AnchorFacts.ListState`);
-  local edits hold no list item, so the states stay valid across edits and a span rescans from its anchor's kept state
+  (superseded by QA 7: list items are local, states folded forward lazily) the states stay valid across edits and a span rescans from its anchor's kept state
   (no fold from the document start per edit).
 - `WithBlocksReplaced` keeps the old anchor rules (anchors inside the range go, their deltas fold into the next; new
   anchors a span apart with the carried state; the anchor after the range takes the last new block as predecessor) as
@@ -149,8 +149,25 @@ Step c (ii) done - anchors, note references and numbering in the record tree:
 - Checks: `--piece-tree` also runs DocxBlockRecordTreeRandomEditTest (random replaces vs a plain list: lengths, sums,
   group totals, headings, page breaks, left sums, red-black rules); `--edit-stress` compares totals, headings, page breaks
   and estimates with a fresh scan at every model check.
+QA 7 + lists local (2026-12-13):
+- A failed `Replace` that appended to the change buffer sets `_lastChangeBufferPos = -1` (no appendToNode over orphaned
+  bytes); `DocxAddedBuffer.Append` grows every array before writing. Record tree: VS Code's `AverageBufferSize` test on
+  its appendToNode branch.
+- List items are local edits. The anchor after the range (and new anchors in it) are marked invalid, their old state kept;
+  `DocxCompactBlockTable.ListStateAt` folds them again lazily, span by span, from the first invalid one, and
+  `SetRefoldedListState` stops at the first state equal to its old one - VS Code textModelTokens.ts
+  `TrackingTokenizationStateStore` (setEndState, acceptChange, invalidateEndStateRange), `TokenizationStateStore.setEndState`,
+  `updateTokensUntilLine`. Deltas carry absolute counters (DocxListCounter.DeltaState), so a folded anchor gets a new delta.
+- The opened index builds the records' original buffer while indexing (`BuildOriginal`); every edit session starts from a
+  one-piece tree over it, O(1). The buffer is shared and never written: a tree keeps its own facts for original anchors
+  (copy on write). Note counts come from the totals; the note id ceiling from each buffer's highest id (a max cannot ride
+  the left sums).
+- `--list-edits`: restarts (startOverride), levels, two lists, numId / level changes, numbering taken off, notes with
+  numRestart eachSect; a fresh scan after every edit compares every block's list label, anchors, note counts and every
+  note's label. `--edit-stress` runs the same comparison after every timed step.
+- Paste 10 MB: the cost was `DocxParagraphEditor.ReplaceRange` (LINQ per character + Replace per line), not the index.
 
-Next: (3) readers + `IDocxBlockTable` metadata through the tree, drop
+Next: (iii) open fields, sections, bookmarks, index entries as block-range edits in the tree; then (3) readers + `IDocxBlockTable` metadata through the tree, drop
 `ReindexLiveLocked` and the sidecar refusal; (4) save writer streaming pieces; journal replay through the
 tree; (5) before/after stress numbers, rebase on the footnote commits (coordinator signals), QA, merge.
 

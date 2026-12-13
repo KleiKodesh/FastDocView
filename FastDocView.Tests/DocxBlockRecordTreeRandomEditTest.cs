@@ -72,6 +72,23 @@ internal static class DocxBlockRecordTreeRandomEditTest
         appendTree.Replace(6, 0, [7], [], []);
         TestReport.Check(appendTree.PieceCount == piecesAfterFirst && appendTree.BlockCount == 7 && appendTree.TextBefore(7) == 28 && appendTree.Check() is null,
                          $"records put in at the end of the last change piece extend it (appendToNode): {appendTree.PieceCount} pieces");
+
+        // the original buffer is shared and never written: a tree started from it changes facts and list states of its own
+        // (only the fold cache of an original anchor's state is filled in, the same in every tree: its original state)
+        DocxIndexAnchor[] anchors = [new(0, 0, -1, WordDocumentBlockKind.Paragraph, null, []), new(2, 2, 1, WordDocumentBlockKind.Paragraph, "A", []),
+                                     new(4, 4, 3, WordDocumentBlockKind.Paragraph, "B", [])];
+        DocxBlockRecordTree.OriginalRecords original = DocxBlockRecordTree.BuildOriginal([1, 1, 1, 1, 1, 1], [0, 1, 2, 3, 4, 5], 6, [], [], [], anchors);
+        var started = new DocxBlockRecordTree(original);
+        string Facts(DocxBlockRecordTree t) => string.Join("|", Enumerable.Range(0, t.Total.Anchors).Select(i => t.AnchorAt(i))
+            .Select(a => $"{a.Block}:{a.Facts.PreviousStyleId}:{a.Facts.ListStateDelta.Length}:{a.Facts.ListStateInvalid}:{(a.Facts.ListStateInvalid ? a.Facts.ListState?.Length : 0)}"));
+        string untouched = Facts(new DocxBlockRecordTree(original));
+        started.SetAnchorFacts(2, new DocxBlockRecordTree.AnchorFacts(WordDocumentBlockKind.Paragraph, "changed", [], -1));
+        started.InvalidateListState(4);
+        started.SetRefoldedListState(2, [1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0]);     // list 0 at 1, no overrides
+        started.Replace(1, 1, [3], [], []);
+        var second = new DocxBlockRecordTree(original);
+        TestReport.Check(Facts(second) == untouched && Facts(started) != untouched && started.Check() is null && second.Check() is null,
+                         $"a tree over the shared original buffer writes nothing into it ({Facts(second)} vs {untouched})");
     }
 
     private static DocxBlockRecordTree.NewBlocks NewBlocksOf(List<Block> blocks) =>

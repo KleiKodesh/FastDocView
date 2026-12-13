@@ -697,8 +697,8 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     private string? NoteMarkOfBookmark(string name)
     {
         if (KnownBookmark(name) is not { } block) return null;
-        foreach (DocxNoteReference reference in _blocks.NoteReferencesInBlocks(block, block))
-            return ResolveNoteLabel(reference.Kind, reference.NoteId) is { } label ? label.label : null;
+        // the reference straight from its block (numbered by the records), no lookup by id
+        foreach (DocxNoteReference reference in _blocks.NoteReferencesInBlocks(block, block)) return NoteLabel(reference);
         return null;
     }
 
@@ -961,6 +961,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
 
     private (int footnotes, int endnotes) NoteCountsLocked()
     {
+        if (_index?.NoteReferenceCounts is { } counted) return counted;     // edited records: the tree's totals, O(1)
         EnsureNoteNumbersLocked();
         return (_footnoteCount, _endnoteCount);
     }
