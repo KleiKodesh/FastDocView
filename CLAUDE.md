@@ -8,6 +8,14 @@ Read first: [REFERENCES.md](REFERENCES.md) (authoritative sources, in order),
 [NOTES.md](NOTES.md) (design, measurements, limits), [LEARNINGS.md](LEARNINGS.md) (append only).
 Naming: full words, siblings share a prefix, one concept one name, no `utils`.
 
+## Verified claims only (VITAL, user 2026-12-13)
+
+Never state anything about the code, the data, Chromium, Word or LibreOffice that you did not verify yourself, in this
+session. Text you READ is not verification: NOTES.md, docs, code comments, commit messages, an earlier session's handoff,
+a subagent's report and your own memory are all unverified until you check them (read the code path, run it, measure it,
+or test it in a browser / Word). Before every claim ask: "did I check this, here, now?" If not: check it first, or say
+plainly "not checked" and how it could be checked. Never pass on a claim from a note as fact.
+
 ## The paradigm - never break it (VITAL)
 
 Data is loaded **WINDOWED, always**. Only blocks near the viewport are read, parsed, rendered and

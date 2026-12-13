@@ -17,7 +17,9 @@ Make the Pages view lay out each block about once per page. Page breaks must com
   - Every commit body ends with one of these:
     - `User-facing: new|improved|fixed - <Area>: <one plain sentence>` plus `User-facing-he: <the same sentence in Hebrew>`. Area is a name from KleiKodeshProject `.github/scripts/release-glossary.txt` (here `Open file` = `פתח קובץ`).
     - `User-facing: none` for internal work.
-- **Claims:** claim only what was checked or measured; say "not checked" otherwise.
+- **Claims (VITAL):** claim only what YOU checked or measured in this session; say "not checked" otherwise. NOTES.md,
+  docs, comments, this handoff, subagent reports and memory are unverified until checked (see CLAUDE.md, "Verified
+  claims only").
 - **Long runs:** only in GitHub Actions. Print the key numbers into the log.
 - **No hacks:**
   - No timers or threading tricks; fix root causes.
