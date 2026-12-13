@@ -606,8 +606,17 @@ export class PagedView {
   /** A page over blocks [from, end) was shown: its dirty blocks are measured again (after this drawing pass). */
   private shownBlocks(from: number, end: number): void {
     if (!this.dirty.some(range => range.last >= from && range.first < end)) return
-    queueMicrotask(() => { if (!this.isDisposed) void this.cleanDirty(from, end - 1) })
+    // the pages drawn in one pass are laid out together: one blocksChanged over their span, not one per page
+    const span = this.shownDirtySpan
+    this.shownDirtySpan = span ? { from: Math.min(span.from, from), end: Math.max(span.end, end) } : { from, end }
+    if (span) return
+    queueMicrotask(() => {
+      const taken = this.shownDirtySpan
+      this.shownDirtySpan = null
+      if (taken && !this.isDisposed) void this.cleanDirty(taken.from, taken.end - 1)
+    })
   }
+  private shownDirtySpan: { from: number; end: number } | null = null
 
   /** Draws the shown pages again (the host's marks changed: a new search). Nothing is measured again. */
   redraw(): void {
