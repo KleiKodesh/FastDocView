@@ -747,12 +747,37 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
+    /// For tests: <see cref="DocxLiveBody.Restore"/> as a failed journal record uses it - the live body's state taken, the
+    /// edits made, the state put back and the index made again: the body must read as before and the tree have its blocks.
+    /// </summary>
+    internal bool LiveRestoreRoundTrip(Action edits, out string problem)
+    {
+        DocxLiveBody live;
+        DocxLiveBody.State state;
+        byte[] before;
+        lock (_readLock)
+        {
+            live = LiveLocked() ?? throw new InvalidOperationException("No live body.");
+            state = live.Snapshot();
+            before = live.Read(0, live.Length);
+        }
+        edits();
+        lock (_readLock)
+        {
+            live.Restore(state);
+            ReindexLiveLocked();
+            if (!live.Read(0, live.Length).AsSpan().SequenceEqual(before)) { problem = "the body differs after the restore"; return false; }
+        }
+        return LiveTreeMatchesIndex(out problem);
+    }
+
+    /// <summary>
     /// A live body over the file's <paramref name="body"/>: its blocks from the file's index (<paramref name="opened"/>) through a
     /// block table of its own (the document's tables are replaced, and their views closed, as edits come); inserted blocks
     /// are found as the index pass finds them.
     /// </summary>
     private DocxLiveBody NewLiveBodyLocked(byte[] body, DocxRandomAccessIndex opened) =>
-        new(body, new DocxCompactBlockTable(opened, new MemoryStream(body, writable: false), _parts.CreateListLabeller), inserted => ScanBlocksAlone(inserted, 0, inserted.LongLength)!.BlockStartOffsets.Select(offset => (int)offset).ToArray());
+        new(body, new DocxCompactBlockTable(opened, new MemoryStream(body, writable: false), _parts.CreateListLabeller), inserted => (ScanBlocksAlone(inserted, 0, inserted.LongLength) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.")).BlockStartOffsets.Select(offset => (int)offset).ToArray());
 
     /// <summary>The live body of a small document, made at its first edit; null in sidecar mode.</summary>
     private DocxLiveBody? LiveLocked()
@@ -903,7 +928,7 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private int? TryIndexSpliceLocked(DocxLiveBody live, int first, int removed, long start, long oldEnd, byte[] inserted)
     {
-        DocxBodyBlockScanner scanner = ScanBlocksAlone(inserted, start, start + inserted.LongLength)!;
+        DocxBodyBlockScanner scanner = ScanBlocksAlone(inserted, start, start + inserted.LongLength) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.");
         if (ReachesOtherBlocks(scanner)) return null;
         DocxRandomAccessIndex? index = _index!.WithBlocksReplaced(first, removed, oldEnd, inserted.LongLength - (oldEnd - start), scanner);
         if (index is null) return null;

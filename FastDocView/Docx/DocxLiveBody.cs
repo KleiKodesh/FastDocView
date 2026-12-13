@@ -264,6 +264,10 @@ internal sealed class DocxLiveBody
         if (splice.Removed.Length == 0 && splice.Inserted.Length == 0) return;      // a note's change only: the body stays as it is
         // VS Code _doApplyEdits for one operation: delete, then insert (with the inserted blocks' starts and ends)
         int[] starts = splice.Inserted.Length == 0 ? [] : _blockStartsOf(splice.Inserted);
+        // the bytes put in are whole blocks (callers replace from a block's start): a block starts at their first byte, so
+        // the block before keeps its end where the bytes begin, as the index has it
+        if (splice.Inserted.Length > 0 && (starts.Length == 0 || starts[0] != 0))
+            throw new DocxEditRefusedException("The edit does not start at a block: it is not made.");
         var ends = new int[starts.Length];
         for (int i = 0; i < starts.Length; i++) ends[i] = i + 1 < starts.Length ? starts[i + 1] : splice.Inserted.Length;
         _tree.Replace(splice.Start, splice.Start + splice.Removed.Length, splice.Inserted, starts, ends);

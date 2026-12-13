@@ -102,6 +102,8 @@ public static class DocxEditStressTest
         }
         var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
         var results = new List<(string, double)>();
+        var treeProblems = new List<string>();
+        DocxWindowedDocument? opened = null;
         double Time(string what, Action action)
         {
             var watch = Stopwatch.StartNew();
@@ -109,11 +111,12 @@ public static class DocxEditStressTest
             double ms = watch.Elapsed.TotalMilliseconds;
             results.Add((what, ms));
             Console.WriteLine($"   {what,-40} {ms,10:F2}");
+            // after every step: the live body's piece tree has the index's blocks (not timed)
+            if (opened is not null && !opened.LiveTreeMatchesIndex(out string treeProblem)) treeProblems.Add($"{what}: {treeProblem}");
             return ms;
         }
         string journals = Path.Combine(folder, "journals");
         if (Directory.Exists(journals)) Directory.Delete(journals, true);
-        DocxWindowedDocument? opened = null;
         Time("open (in-memory, whole index)", () => { opened = DocxWindowedDocument.Open(path, policy); opened.ScanAhead(int.MaxValue); });
         using (DocxWindowedDocument document = opened!)
         {
@@ -230,8 +233,19 @@ public static class DocxEditStressTest
             }
             results.Add(("10k edits (1% Enter), total ms", tenThousand.Elapsed.TotalMilliseconds));
             results.Add(("journal growth over 10k edits, KB", (JournalBytes() - before) / 1024.0));
+            var afterTenThousand = new List<double>();
+            for (int i = 0; i < 21; i++)
+            {
+                var watch = Stopwatch.StartNew();
+                document.ApplyParagraphEdit(n / 2, new DocxParagraphReplaceText(i, 0, "y", ContinuesUndoStep: i > 0));
+                afterTenThousand.Add(watch.Elapsed.TotalMilliseconds);
+            }
+            afterTenThousand.Sort();
+            results.Add(("typing per key after the 10k edits, middle (median)", afterTenThousand[10]));
+            TestReport.Check(document.LiveTreeMatchesIndex(out string afterProblem), $"the piece tree has the index's blocks after the 10k edits {afterProblem}");
             Time("save after the 10k edits", () => document.SaveEdits());
             foreach ((string what, double value) in results) Console.WriteLine($"   {what,-40} {value,10:F2}");
+            TestReport.Check(treeProblems.Count == 0, $"the piece tree has the index's blocks after every timed step {string.Join("; ", treeProblems.Take(3))}");
             TestReport.Check(undo < Math.Max(5, typing * 10) && redo < Math.Max(5, typing * 10),
                              $"undo / redo of typing local (undo {undo:F1} ms, redo {redo:F1} ms, typing {typing:F2} ms)");
         }
@@ -329,6 +343,11 @@ public static class DocxEditStressTest
         return html.ToArray();
     }
 
+    private static void TreeMatches(DocxWindowedDocument document, string step)
+    {
+        if (!document.LiveTreeMatchesIndex(out string problem)) TestReport.Check(false, $"piece tree vs index after {step}: {problem}");
+    }
+
     /// <summary>After typing, undo and redo (the index shifted, not scanned) every block reads as a fresh scan of the saved file finds it.</summary>
     private static void CheckShiftedUndoRedo(string path, WordIndexPolicy policy)
     {
@@ -339,27 +358,52 @@ public static class DocxEditStressTest
         {
             document.ScanAhead(int.MaxValue);
             for (int i = 0; i < 5; i++) document.ApplyParagraphEdit(7, new DocxParagraphReplaceText(i, 0, "typed", ContinuesUndoStep: i > 0));
+            TreeMatches(document, "for (int i = 0; i < 5; i++) document.ApplyParagraphEdit(7, n");
             document.ApplyParagraphEdit(3, new DocxParagraphReplaceText(0, 4, ""));
+            TreeMatches(document, "document.ApplyParagraphEdit(3, new DocxParagraphReplaceText(");
             document.Undo();
+            TreeMatches(document, "document.Undo();");
             document.Undo();
+            TreeMatches(document, "document.Undo();");
             document.Redo();
+            TreeMatches(document, "document.Redo();");
             // blocks come and go (split, join, paste, delete, bold), around a heading and a page break, then undo / redo
             int middle = document.BlockCount / 2;
             document.ApplyParagraphEdit(middle, new DocxParagraphSplit(0, 4));
+            TreeMatches(document, "document.ApplyParagraphEdit(middle, new DocxParagraphSplit(0");
             document.ApplyParagraphEdit(1, new DocxParagraphSplit(0, 2));
+            TreeMatches(document, "document.ApplyParagraphEdit(1, new DocxParagraphSplit(0, 2))");
             document.ApplyParagraphEdit(HeadingBlock, new DocxParagraphSplit(0, 3));
+            TreeMatches(document, "document.ApplyParagraphEdit(HeadingBlock, new DocxParagraphS");
             document.ApplyParagraphEdit(middle, new DocxParagraphJoinNext());
+            TreeMatches(document, "document.ApplyParagraphEdit(middle, new DocxParagraphJoinNex");
             document.ApplyParagraphEdit(5, new DocxParagraphFormatRange(1, 4000, 3, new DocxRunFormat(Bold: true)));
+            TreeMatches(document, "document.ApplyParagraphEdit(5, new DocxParagraphFormatRange(");
             document.ApplyParagraphEdit(100, new DocxParagraphReplaceRange(1, 2500, 2, [""]));
+            TreeMatches(document, "document.ApplyParagraphEdit(100, new DocxParagraphReplaceRan");
             document.Undo();
+            TreeMatches(document, "document.Undo();");
             document.Undo();
+            TreeMatches(document, "document.Undo();");
             document.Redo();
+            TreeMatches(document, "document.Redo();");
             // last: a big paste whose new span anchors must carry the list state from before it (items 14-18 count on after it)
             int item40 = Enumerable.Range(0, document.BlockCount).First(b => document.ParagraphText(b) == "List item 40");
             document.ApplyParagraphEdit(item40 - 4, new DocxParagraphReplaceRange(2, item40 - 2, 5, Enumerable.Range(0, 12000).Select(i => "pasted line number " + i).ToArray()));
+            TreeMatches(document, "document.ApplyParagraphEdit(item40 - 4, new DocxParagraphRep");
             document.ApplyParagraphEdit(PageBreakBlock + 1, new DocxParagraphJoinNext());
+            TreeMatches(document, "document.ApplyParagraphEdit(PageBreakBlock + 1, new DocxPara");
             document.ApplyParagraphEdit(PageBreakBlock + 1, new DocxParagraphSplit(0, 1));
+            TreeMatches(document, "document.ApplyParagraphEdit(PageBreakBlock + 1, new DocxPara");
             document.Undo();
+            TreeMatches(document, "document.Undo();");
+            TestReport.Check(document.LiveRestoreRoundTrip(() =>
+                {
+                    document.ApplyParagraphEdit(20, new DocxParagraphSplit(0, 3));
+                    document.ApplyParagraphEdit(30, new DocxParagraphReplaceText(0, 0, "restored away"));
+                    document.ApplyParagraphEdit(30, new DocxParagraphJoinNext());
+                    document.Undo();
+                }, out string restoreProblem), $"the live body's state put back after edits reads as before, the tree with the index's blocks {restoreProblem}");
             int count = document.BlockCount;
             xml = Enumerable.Range(0, count).Select(document.BlockXml).ToArray();
             lengths = document.CurrentIndex.TextLengthGroupTotals.ToArray();      // the group totals the index keeps (EstimatedTextLength also reads scanned spans)

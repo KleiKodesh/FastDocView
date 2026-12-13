@@ -204,8 +204,9 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
             int middle = (low + high) >>> 1;
             if (anchors[middle].Offset < offset) low = middle + 1; else high = middle;
         }
-        if (low == 0) return BlockCount > 0 && BlockStartOffset(0) < offset ? 1 : 0;
-        int first = anchors[low - 1].FirstBlock, last = low < anchors.Length ? anchors[low].FirstBlock : BlockCount;
+        // blocks from anchor low on start at or after offset; those before anchor low - 1 start before it. No anchor
+        // before offset (low 0): the blocks before the first anchor, if it is not block 0, are searched.
+        int first = low == 0 ? 0 : anchors[low - 1].FirstBlock, last = low < anchors.Length ? anchors[low].FirstBlock : BlockCount;
         while (first < last)
         {
             int middle = (first + last) >>> 1;

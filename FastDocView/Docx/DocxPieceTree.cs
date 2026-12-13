@@ -48,6 +48,9 @@ internal sealed partial class DocxPieceTree
     /// <summary>Block ends in the body: equal to <see cref="BlockCount"/> whenever every edit replaces whole blocks.</summary>
     public int BlockEndCount { get; private set; }
 
+    /// <summary>Goes up on every change (VS Code's version id): a view made at one version refuses to read at another.</summary>
+    public long Version { get; private set; }
+
     #region pieces
 
     private Piece CreatePiece(int bufferIndex, long start, long length)
@@ -69,6 +72,7 @@ internal sealed partial class DocxPieceTree
             blocks += x.StartsLeft + x.Piece.StartCount;
             ends += x.EndsLeft + x.Piece.EndCount;
         }
+        Version++;
         Length = length;
         BlockCount = blocks;
         BlockEndCount = ends;
