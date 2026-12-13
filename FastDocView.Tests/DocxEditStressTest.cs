@@ -366,6 +366,8 @@ public static class DocxEditStressTest
             html = Windows(document, count);
             headings = string.Join("|", document.Headings.Select(h => $"{h.BlockIndex}:{h.Level}:{h.Text}"));
             pages = string.Join("|", document.PageAnchors.Select(p => $"{p.BlockIndex}:{p.IsAtBlockStart}:{p.PageIndex}"));
+            TestReport.Check(document.LiveTreeMatchesIndex(out string treeProblem),
+                             $"the live body's piece tree has the index's blocks after splits, joins, paste, undo / redo {treeProblem}");
             document.SaveEdits();
         }
         using DocxWindowedDocument reopened = DocxWindowedDocument.Open(path, policy);

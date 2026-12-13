@@ -56,6 +56,16 @@ public sealed class DocxBlockXmlReader : IDisposable
         return new DocxBlockXmlReader(view, new DocxCompactBlockTable(index, view, parts.CreateListLabeller), null) { Body = body };
     }
 
+    /// <summary>
+    /// An edited body (<see cref="DocxLiveBody"/>) read through its piece tree as it stands now (a snapshot of the pieces, no
+    /// copy of the body). <see cref="Body"/> is null: the file's body is not what it reads.
+    /// </summary>
+    internal static DocxBlockXmlReader OverLiveBody(DocxLiveBody live, DocxRandomAccessIndex index, DocxDocumentParts parts)
+    {
+        var view = new DocxPieceTreeSnapshotStream(live.Tree);
+        return new DocxBlockXmlReader(view, new DocxCompactBlockTable(index, view, parts.CreateListLabeller), null);
+    }
+
     /// <summary>In-memory mode: the whole inflated body (a small document; what <see cref="DocxLiveBody"/> edits). Null in sidecar mode.</summary>
     internal byte[]? Body { get; private init; }
 

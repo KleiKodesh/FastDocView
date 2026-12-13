@@ -8,9 +8,27 @@ namespace FastDocView.Docx;
 /// join alike - and the index is scanned again from it, so headings, numbering, notes and search stay exact when
 /// paragraphs come and go. Undo and redo keep each splice (its place, the bytes it took out and put in): one edit
 /// is a few hundred bytes, never a copy of the body.
+/// The body is a <see cref="DocxPieceTree"/> (VS Code's PieceTreeTextBuffer: the original body read-only, edits in the
+/// change buffer): a splice is VS Code's <c>TextChange</c>, its removed bytes read from the tree before the edit
+/// (<c>_getInverseEditRanges</c>), and a snapshot is the piece list, not a copy of the body.
 /// </summary>
-internal sealed class DocxLiveBody(byte[] body)
+internal sealed class DocxLiveBody
 {
+    private readonly DocxPieceTree _tree;
+    private readonly Func<byte[], int[]> _blockStartsOf;
+    /// <summary>The body flattened, for the readers not yet reading through the tree (piece tree step c); made on demand.</summary>
+    private byte[]? _flattened;
+
+    /// <param name="body">The file's body (in-memory mode), never copied: the original buffer reads it.</param>
+    /// <param name="table">The file's block table (the blocks of <paramref name="body"/>).</param>
+    /// <param name="blockStartsOf">The block starts in inserted whole-block XML (scanned as the index pass does); each
+    /// block ends where the next starts, the last at the end of the bytes (as the index's block ends).</param>
+    public DocxLiveBody(byte[] body, IDocxBlockTable table, Func<byte[], int[]> blockStartsOf)
+    {
+        _tree = new DocxPieceTree(DocxOriginalBodyBuffer.OverBytes(body, table));
+        _blockStartsOf = blockStartsOf;
+        _flattened = body;
+    }
     /// <param name="Id">Unique per change: the saved point is the id of the change on top of the undo stack when saved.</param>
     /// <param name="RemovedBlocks">The blocks the change took out (from <paramref name="CaretBlock"/> on), and
     /// <paramref name="InsertedBlocks"/> the blocks it put in, when the index was brought up to date locally: its undo and redo
@@ -48,8 +66,23 @@ internal sealed class DocxLiveBody(byte[] body)
     /// <summary>The undo step the last <see cref="Replace"/> joined into its own, so <see cref="TakeBackLast"/> can bring it back.</summary>
     private Splice? _joinedStep;
 
-    /// <summary>The body as it stands (a new array after each change: readers hold the one they were given).</summary>
-    public byte[] Body { get; private set; } = body;
+    /// <summary>
+    /// The body as it stands, flattened (a new array after each change: readers hold the one they were given). A whole-body
+    /// copy, made at the first ask after a change: only for the readers that do not read through the tree yet.
+    /// </summary>
+    public byte[] Body => _flattened ??= _tree.Read(0, _tree.Length);
+
+    /// <summary>The tree (tests compare its block metadata with the index).</summary>
+    internal DocxPieceTree Tree => _tree;
+
+    /// <summary>The body's length in bytes.</summary>
+    public long Length => _tree.Length;
+
+    /// <summary>Bytes [<paramref name="start"/>, start + <paramref name="length"/>) of the body, read through the tree.</summary>
+    public byte[] Read(long start, long length) => _tree.Read(start, length);
+
+    /// <summary>The body's text [<paramref name="start"/>, start + <paramref name="length"/>) as UTF-8, read through the tree.</summary>
+    public string ReadString(long start, long length) => Encoding.UTF8.GetString(_tree.Read(start, length));
 
     private Dictionary<(WordDocumentNoteKind Kind, int Id), string> _notes = new();
 
@@ -135,7 +168,8 @@ internal sealed class DocxLiveBody(byte[] body)
 
     private void Replace(long start, long end, string xml, int caretBlock, bool continuesStep, bool keepRedo, bool joinable = true, NoteChange? note = null)
     {
-        var splice = new Splice((int)start, Body.AsSpan((int)start, (int)(end - start)).ToArray(), Encoding.UTF8.GetBytes(xml), caretBlock, _nextId++, joinable,
+        // the bytes taken out, read before the edit (VS Code _getInverseEditRanges / getValueInRange)
+        var splice = new Splice((int)start, _tree.Read(start, end - start), Encoding.UTF8.GetBytes(xml), caretBlock, _nextId++, joinable,
                                 Note: note);
         Do(splice);
         _joinedStep = null;
@@ -155,7 +189,7 @@ internal sealed class DocxLiveBody(byte[] body)
     /// </summary>
     public void ReplayChange(int start, int removedLength, byte[] inserted, int caretBlock, NoteChange? note = null)
     {
-        if (start < 0 || removedLength < 0 || start + removedLength > Body.Length)
+        if (start < 0 || removedLength < 0 || start + removedLength > _tree.Length)
             throw new InvalidDataException("A journal body change lies outside the body.");
         // the note as it stands here is what the change takes back (the journal records only what it set)
         NoteChange? held = note is { } given ? given with { Before = _notes.TryGetValue((given.Kind, given.Id), out string? now) ? now : null } : null;
@@ -201,14 +235,15 @@ internal sealed class DocxLiveBody(byte[] body)
     }
 
     /// <summary>The body and its history as they stand, to go back to when a journal record fails halfway (<see cref="Restore"/>).</summary>
-    internal readonly record struct State(byte[] Body, Splice[] Undo, Splice[] Redo, long NextId, long SavedId,
+    internal readonly record struct State(DocxPieceTree.Piece[] Pieces, Splice[] Undo, Splice[] Redo, long NextId, long SavedId,
                                           Dictionary<(WordDocumentNoteKind, int), string> Notes);
 
-    public State Snapshot() => new(Body, _undo.ToArray(), _redo.ToArray(), _nextId, _savedId, new(_notes));
+    public State Snapshot() => new(_tree.Snapshot(), _undo.ToArray(), _redo.ToArray(), _nextId, _savedId, new(_notes));
 
     public void Restore(State state)
     {
-        Body = state.Body;
+        _tree.Restore(state.Pieces);
+        _flattened = null;
         _notes = new(state.Notes);
         _undo.Clear();
         for (int i = state.Undo.Length - 1; i >= 0; i--) _undo.Push(state.Undo[i]);     // ToArray lists the top first
@@ -226,12 +261,12 @@ internal sealed class DocxLiveBody(byte[] body)
             if (note.After is { } xml) _notes[(note.Kind, note.Id)] = xml;
             else _notes.Remove((note.Kind, note.Id));
         }
-        if (splice.Removed.Length == 0 && splice.Inserted.Length == 0) return;      // a note's change only: the body stays the same array
-        var next = new byte[Body.Length - splice.Removed.Length + splice.Inserted.Length];
-        Buffer.BlockCopy(Body, 0, next, 0, splice.Start);
-        Buffer.BlockCopy(splice.Inserted, 0, next, splice.Start, splice.Inserted.Length);
-        int tail = splice.Start + splice.Removed.Length;
-        Buffer.BlockCopy(Body, tail, next, splice.Start + splice.Inserted.Length, Body.Length - tail);
-        Body = next;
+        if (splice.Removed.Length == 0 && splice.Inserted.Length == 0) return;      // a note's change only: the body stays as it is
+        // VS Code _doApplyEdits for one operation: delete, then insert (with the inserted blocks' starts and ends)
+        int[] starts = splice.Inserted.Length == 0 ? [] : _blockStartsOf(splice.Inserted);
+        var ends = new int[starts.Length];
+        for (int i = 0; i < starts.Length; i++) ends[i] = i + 1 < starts.Length ? starts[i + 1] : splice.Inserted.Length;
+        _tree.Replace(splice.Start, splice.Start + splice.Removed.Length, splice.Inserted, starts, ends);
+        _flattened = null;
     }
 }

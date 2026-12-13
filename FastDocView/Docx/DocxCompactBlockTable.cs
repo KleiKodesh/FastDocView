@@ -191,6 +191,29 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         return span.Scanner.BlockStartOffsets[local];
     }
 
+    /// <summary>
+    /// How many blocks start before <paramref name="offset"/>: the anchors (in memory) narrow it to one span, so only that
+    /// span is scanned (a binary search over every block would scan a span per probe).
+    /// </summary>
+    internal int BlocksStartingBefore(long offset)
+    {
+        DocxIndexAnchor[] anchors = Anchors;
+        int low = 0, high = anchors.Length;     // the first anchor at or after offset
+        while (low < high)
+        {
+            int middle = (low + high) >>> 1;
+            if (anchors[middle].Offset < offset) low = middle + 1; else high = middle;
+        }
+        if (low == 0) return BlockCount > 0 && BlockStartOffset(0) < offset ? 1 : 0;
+        int first = anchors[low - 1].FirstBlock, last = low < anchors.Length ? anchors[low].FirstBlock : BlockCount;
+        while (first < last)
+        {
+            int middle = (first + last) >>> 1;
+            if (BlockStartOffset(middle) < offset) first = middle + 1; else last = middle;
+        }
+        return first;
+    }
+
     public long BlockEndOffset(int blockIndex)
     {
         if (blockIndex + 1 >= BlockCount) return _index.BodyEndOffset;

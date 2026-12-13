@@ -93,8 +93,19 @@ Step a) done (rebased on master af642e05; builds net48 + net10):
 - Harness `--piece-tree [edits]` (DocxPieceTreeRandomEditTest): random inserts / deletes / snapshot restores
   against a byte-array model, every node's metadata and the red-black invariants checked after each edit.
 
-Next: (2) `DocxLiveBody` over the tree (Splice kept; Removed read from the tree;
-`State` = piece snapshot); (3) readers + `IDocxBlockTable` metadata through the tree, drop
+Step b) done (in-memory documents; sidecar edits still refused until step d):
+- `DocxLiveBody` holds a `DocxPieceTree`: original = `DocxOriginalBodyBuffer.OverBytes(file body, own compact
+  table over the opened index)`, buffer 0 = change buffer. `Splice` kept (VS Code `TextChange`), `Removed` read
+  from the tree before the edit; `Do` = delete + insert (`_doApplyEdits`); `State` = piece snapshot.
+- Inserted blocks: starts from `ScanBlocksAlone` on the inserted bytes, each end = next start (as the index).
+- Readers after an edit read through `DocxPieceTreeSnapshotStream` (VS Code `PieceTreeSnapshot`, seekable);
+  slices (`ReadString`, `BlocksStayLocal`) read through the tree.
+- Still flattening the body (`DocxLiveBody.Body`, a whole copy): `ReindexLiveLocked` (whole rescan), save,
+  plain-text copy, overwrite-conflict check, history adoption - steps c and e remove them.
+- Original block lookups go through the compact table's anchors (`BlocksStartingBefore`): one span scanned.
+- `--edit-stress` checks the tree's block starts / ends against the index after splits, joins, paste, undo/redo.
+
+Next: (3) readers + `IDocxBlockTable` metadata through the tree, drop
 `ReindexLiveLocked` and the sidecar refusal; (4) save writer streaming pieces; journal replay through the
 tree; (5) before/after stress numbers, rebase on the footnote commits (coordinator signals), QA, merge.
 

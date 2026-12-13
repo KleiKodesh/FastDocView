@@ -19,12 +19,12 @@ internal abstract class DocxPieceBuffer
     public abstract void Read(long offset, Span<byte> destination);
 
     /// <summary>How many block starts lie before <paramref name="offset"/> (s &lt; offset).</summary>
-    public int StartsBefore(long offset) => LowerBound(BlockStart, BlockStartCount, offset);
+    public virtual int StartsBefore(long offset) => LowerBound(BlockStart, BlockStartCount, offset);
 
     /// <summary>How many block ends lie at or before <paramref name="offset"/> (e &lt;= offset).</summary>
-    public int EndsAtOrBefore(long offset) => LowerBound(BlockEnd, BlockEndCount, offset + 1);
+    public virtual int EndsAtOrBefore(long offset) => LowerBound(BlockEnd, BlockEndCount, offset + 1);
 
-    private static int LowerBound(Func<int, long> at, int count, long value)
+    protected static int LowerBound(Func<int, long> at, int count, long value)
     {
         int low = 0, high = count;
         while (low < high)
@@ -65,6 +65,25 @@ internal sealed class DocxOriginalBodyBuffer : DocxPieceBuffer
     public override int BlockStartCount => _table.BlockCount;
     public override int BlockEndCount => _table.BlockCount;
     public override long BlockStart(int ordinal) => _table.BlockStartOffset(ordinal);
+
+    /// <summary>A compact table answers through its anchors (one span scanned), not by a binary search over every block.</summary>
+    public override int StartsBefore(long offset) =>
+        _table is DocxCompactBlockTable compact ? compact.BlocksStartingBefore(offset) : base.StartsBefore(offset);
+
+    /// <summary>
+    /// The index's blocks touch: block i ends where block i + 1 starts, the last at the body's end. So the ends at or before
+    /// an offset are the starts at or before it past block 0's, plus the last block's end when it is there too.
+    /// </summary>
+    public override int EndsAtOrBefore(long offset)
+    {
+        if (_table is not DocxCompactBlockTable compact) return base.EndsAtOrBefore(offset);
+        int count = compact.BlockCount;
+        if (count == 0) return 0;
+        int startsAtOrBefore = compact.BlocksStartingBefore(offset + 1);
+        int ends = Math.Max(0, startsAtOrBefore - 1);
+        if (compact.BlockEndOffset(count - 1) <= offset) ends++;
+        return ends;
+    }
     public override long BlockEnd(int ordinal) => _table.BlockEndOffset(ordinal);
 
     public override void Read(long offset, Span<byte> destination)
