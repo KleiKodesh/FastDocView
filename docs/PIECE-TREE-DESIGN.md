@@ -83,18 +83,17 @@ Done: VS Code bodies read and design checked against them: `applyEdits` (sort, r
 Coordinator decision: no rescan, block metadata lives in the tree (block starts AND ends per buffer +
 per-node counts); list/note numbering forward-only from the edit.
 
-WIP, NOT BUILDING yet:
-- `FastDocView/Docx/DocxPieceBuffer.cs` - buffers (original over bytes or inflation view; added). Complete.
-- `FastDocView/Docx/DocxPieceTree.cs` - reading (`NodeAt`, `BlockStartOffset/EndOffset`, `BlocksBefore`,
-  `Read`, `Snapshot/Restore`) and editing (`Insert`, `Delete`, `Replace`, `AppendToNode`, `CreateNewPieces`,
-  head/tail/shrink). Missing partial: `DocxPieceTree.RedBlack.cs` with `Node` (Piece, Parent/Left/Right,
-  black flag, `SizeLeft`, `StartsLeft`, `EndsLeft`, `Next(sentinel)`, detach sets Parent = null),
-  `Leftest/Righttest`, `RbInsertLeft/Right`, `RbDelete`, `FixInsert`, `LeftRotate/RightRotate`,
-  `UpdateTreeMetadata(node, sizeDelta, startsDelta, endsDelta)`, `RecomputeTreeMetadata` - port
-  rbTreeBase.ts one to one (per-tree sentinel instead of the global one).
+Step a) done (rebased on master af642e05; builds net48 + net10):
+- `DocxPieceTree.RedBlack.cs` - rbTreeBase.ts ported one to one (`Node` = TreeNode, `Next/Prev/Detach`,
+  `Leftest/Righttest`, `CalculateSize`, `CalculateStarts/CalculateEnds` = calculateLF, `ResetSentinel`,
+  `LeftRotate/RightRotate`, `RbDelete` + fixup, `FixInsert`, `UpdateTreeMetadata`, `RecomputeTreeMetadata`) plus
+  `rbInsertRight/Left` from pieceTreeBase.ts. lf_left = `StartsLeft` + `EndsLeft`; sentinel per tree.
+- `DocxAddedBuffer` keeps block start and end counts apart (a chunk of a large insert may hold a start whose
+  end is in the next chunk; the old equal-count check threw there).
+- Harness `--piece-tree [edits]` (DocxPieceTreeRandomEditTest): random inserts / deletes / snapshot restores
+  against a byte-array model, every node's metadata and the red-black invariants checked after each edit.
 
-Next: (1) that partial + a FastDocView.Tests mode comparing random edits against a plain `byte[]` model
-(bytes, block starts/ends); (2) `DocxLiveBody` over the tree (Splice kept; Removed read from the tree;
+Next: (2) `DocxLiveBody` over the tree (Splice kept; Removed read from the tree;
 `State` = piece snapshot); (3) readers + `IDocxBlockTable` metadata through the tree, drop
 `ReindexLiveLocked` and the sidecar refusal; (4) save writer streaming pieces; journal replay through the
 tree; (5) before/after stress numbers, rebase on the footnote commits (coordinator signals), QA, merge.

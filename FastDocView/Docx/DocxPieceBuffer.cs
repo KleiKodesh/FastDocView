@@ -9,6 +9,9 @@ internal abstract class DocxPieceBuffer
 {
     public abstract long Length { get; }
     public abstract int BlockStartCount { get; }
+    /// <summary>Block ends in the buffer: equal to the starts in the original body, not always in a chunk of a large insert
+    /// (a block may start in one chunk and end in the next).</summary>
+    public abstract int BlockEndCount { get; }
     public abstract long BlockStart(int ordinal);
     public abstract long BlockEnd(int ordinal);
 
@@ -16,14 +19,14 @@ internal abstract class DocxPieceBuffer
     public abstract void Read(long offset, Span<byte> destination);
 
     /// <summary>How many block starts lie before <paramref name="offset"/> (s &lt; offset).</summary>
-    public int StartsBefore(long offset) => LowerBound(BlockStart, offset);
+    public int StartsBefore(long offset) => LowerBound(BlockStart, BlockStartCount, offset);
 
     /// <summary>How many block ends lie at or before <paramref name="offset"/> (e &lt;= offset).</summary>
-    public int EndsAtOrBefore(long offset) => LowerBound(BlockEnd, offset + 1);
+    public int EndsAtOrBefore(long offset) => LowerBound(BlockEnd, BlockEndCount, offset + 1);
 
-    private int LowerBound(Func<int, long> at, long value)
+    private static int LowerBound(Func<int, long> at, int count, long value)
     {
-        int low = 0, high = BlockStartCount;
+        int low = 0, high = count;
         while (low < high)
         {
             int mid = (low + high) >>> 1;
@@ -60,6 +63,7 @@ internal sealed class DocxOriginalBodyBuffer : DocxPieceBuffer
 
     public override long Length => _length;
     public override int BlockStartCount => _table.BlockCount;
+    public override int BlockEndCount => _table.BlockCount;
     public override long BlockStart(int ordinal) => _table.BlockStartOffset(ordinal);
     public override long BlockEnd(int ordinal) => _table.BlockEndOffset(ordinal);
 
@@ -93,12 +97,13 @@ internal sealed class DocxAddedBuffer : DocxPieceBuffer
     private byte[] _bytes;
     private long _length;
     private long[] _starts = new long[4], _ends = new long[4];
-    private int _blockCount;
+    private int _startCount, _endCount;
 
     public DocxAddedBuffer(int capacity = 256) => _bytes = new byte[Math.Max(16, capacity)];
 
     public override long Length => _length;
-    public override int BlockStartCount => _blockCount;
+    public override int BlockStartCount => _startCount;
+    public override int BlockEndCount => _endCount;
     public override long BlockStart(int ordinal) => _starts[ordinal];
     public override long BlockEnd(int ordinal) => _ends[ordinal];
     public override void Read(long offset, Span<byte> destination) => _bytes.AsSpan((int)offset, destination.Length).CopyTo(destination);
@@ -106,24 +111,19 @@ internal sealed class DocxAddedBuffer : DocxPieceBuffer
     /// <summary>Appends bytes and their blocks (offsets relative to <paramref name="bytes"/>); returns where they start.</summary>
     public long Append(ReadOnlySpan<byte> bytes, ReadOnlySpan<int> blockStarts, ReadOnlySpan<int> blockEnds)
     {
-        if (blockStarts.Length != blockEnds.Length) throw new ArgumentException("Every block needs a start and an end.");
         long at = _length;
         if (_length + bytes.Length > _bytes.Length)
             Array.Resize(ref _bytes, (int)Math.Max(_length + bytes.Length, Math.Min((long)_bytes.Length * 2, int.MaxValue - 64)));
         bytes.CopyTo(_bytes.AsSpan((int)_length));
         _length += bytes.Length;
-        if (_blockCount + blockStarts.Length > _starts.Length)
-        {
-            int size = Math.Max(_blockCount + blockStarts.Length, _starts.Length * 2);
-            Array.Resize(ref _starts, size);
-            Array.Resize(ref _ends, size);
-        }
-        for (int i = 0; i < blockStarts.Length; i++)
-        {
-            _starts[_blockCount] = at + blockStarts[i];
-            _ends[_blockCount] = at + blockEnds[i];
-            _blockCount++;
-        }
+        AppendOffsets(ref _starts, ref _startCount, at, blockStarts);
+        AppendOffsets(ref _ends, ref _endCount, at, blockEnds);
         return at;
+    }
+
+    private static void AppendOffsets(ref long[] offsets, ref int count, long at, ReadOnlySpan<int> added)
+    {
+        if (count + added.Length > offsets.Length) Array.Resize(ref offsets, Math.Max(count + added.Length, offsets.Length * 2));
+        foreach (int offset in added) offsets[count++] = at + offset;
     }
 }
