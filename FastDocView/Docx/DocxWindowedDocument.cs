@@ -422,7 +422,9 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     private (string html, bool isProvisional) RenderNoteBody(DocxNoteReference reference, string label)
     {
         if (_noteHtmlCache.TryGetValue((reference.Kind, reference.NoteId), out (string html, bool isProvisional) cached)) return cached;
-        XElement? body = _noteReader.Read(reference.Kind, reference.NoteId);
+        // a note made or edited in this session is held by the live body (its part does not have it yet)
+        XElement? body = _live is { } live && live.Notes.TryGetValue((reference.Kind, reference.NoteId), out string? held)
+            ? XElement.Parse(held) : _noteReader.Read(reference.Kind, reference.NoteId);
         string html = body is null ? "" : _renderer.RenderNote(body, reference.Kind, label);
         bool isProvisional = _renderer.FieldContext?.UsedIncompleteIndex == true;
         if (_noteHtmlCacheCharacters + html.Length > NoteHtmlCacheCharacterLimit) { _noteHtmlCache.Clear(); _noteHtmlCacheCharacters = 0; }

@@ -165,7 +165,7 @@ public sealed class DocxRandomAccessIndex
         WordDocumentPageAnchor[] pageAnchors = PageAnchors.Where(p => Outside(p.BlockIndex)).Select(p => p with { BlockIndex = Block(p.BlockIndex) })
             .Concat(inserted.PageAnchors.Select(p => p with { BlockIndex = p.BlockIndex + first }))
             .OrderBy(p => p.BlockIndex).Select((p, i) => p with { PageIndex = i + 1 }).ToArray();
-        DocxNoteReference[] notes = NoteReferences.Select(n => n with { BlockIndex = Block(n.BlockIndex) }).ToArray();
+        DocxNoteReference[] notes = NoteReferencesSpliced(first, lastOld, delta, inserted.NoteReferences);
         string[] indexEntries = IndexEntries.Select(entry =>
         {
             int split = entry.IndexOf('\u0001');
@@ -181,6 +181,65 @@ public sealed class DocxRandomAccessIndex
             BookmarkNames = BookmarkNames, BookmarkBlocks = BookmarkBlocks.Select(Block).ToArray(), IndexEntries = indexEntries,
             BlockTextLengths = lengths,
         };
+    }
+
+    /// <summary>
+    /// The note references after blocks [<paramref name="first"/>, <paramref name="lastOld"/>] were replaced: those before
+    /// stay, the replaced blocks' go, the new blocks' (<paramref name="inserted"/>, numbered from 1 per kind by their own scan)
+    /// come in numbered on from the last auto-numbered reference of their kind before the range, and those after move by
+    /// <paramref name="blockDelta"/> blocks and by the change in auto-numbered references of their kind. LibreOffice does the
+    /// same over its sorted footnote array (sw/source/core/doc/ftnidx.cxx SwFootnoteIdxs::UpdateFootnote: numbers counted on
+    /// from the changed position; a custom mark, GetNumStr() not empty, keeps no number). The same array when nothing moved.
+    /// </summary>
+    private DocxNoteReference[] NoteReferencesSpliced(int first, int lastOld, int blockDelta, List<DocxNoteReference> inserted)
+    {
+        int start = LowerBound(first), end = LowerBound(lastOld + 1);
+        if (start == end && inserted.Count == 0 && (blockDelta == 0 || end == NoteReferences.Length)) return NoteReferences;
+        var numberBefore = new int[2];
+        var found = new bool[2];
+        for (int i = start - 1; i >= 0 && !(found[0] && found[1]); i--)
+        {
+            DocxNoteReference reference = NoteReferences[i];
+            int kind = (int)reference.Kind;
+            if (found[kind] || reference.Number == 0) continue;
+            numberBefore[kind] = reference.Number;
+            found[kind] = true;
+        }
+        var removedNumbered = new int[2];
+        for (int i = start; i < end; i++) if (NoteReferences[i].Number > 0) removedNumbered[(int)NoteReferences[i].Kind]++;
+        var addedNumbered = new int[2];
+        if (blockDelta == 0 && end - start == inserted.Count)
+        {
+            // the same references in the same blocks (typing in a paragraph that holds one): the same array, nothing moved
+            bool same = true;
+            for (int i = 0; i < inserted.Count && same; i++)
+            {
+                DocxNoteReference was = NoteReferences[start + i], now = inserted[i];
+                same = was.Kind == now.Kind && was.NoteId == now.NoteId && was.BlockIndex == now.BlockIndex + first
+                       && (was.Number == 0) == (now.Number == 0) && (now.Number == 0 || was.Number == numberBefore[(int)now.Kind] + now.Number);
+            }
+            if (same) return NoteReferences;
+        }
+        var result = new DocxNoteReference[NoteReferences.Length - (end - start) + inserted.Count];
+        Array.Copy(NoteReferences, 0, result, 0, start);
+        int at = start;
+        foreach (DocxNoteReference reference in inserted)
+        {
+            int kind = (int)reference.Kind;
+            if (reference.Number > 0) addedNumbered[kind]++;
+            result[at++] = reference with { BlockIndex = reference.BlockIndex + first, Number = reference.Number > 0 ? numberBefore[kind] + reference.Number : 0 };
+        }
+        for (int i = end; i < NoteReferences.Length; i++)
+        {
+            DocxNoteReference reference = NoteReferences[i];
+            int kind = (int)reference.Kind;
+            result[at++] = reference with
+            {
+                BlockIndex = reference.BlockIndex + blockDelta,
+                Number = reference.Number > 0 ? reference.Number + addedNumbered[kind] - removedNumbered[kind] : 0,
+            };
+        }
+        return result;
     }
 
     internal DocxRandomAccessIndex WithIndexEntries(string[] entries)

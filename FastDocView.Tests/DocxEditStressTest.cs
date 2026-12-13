@@ -231,6 +231,88 @@ public static class DocxEditStressTest
                              $"undo / redo of typing local (undo {undo:F1} ms, redo {redo:F1} ms, typing {typing:F2} ms)");
         }
         CheckShiftedUndoRedo(path, policy);
+        RunNotes(paragraphs, folder, policy);
+    }
+
+    /// <summary>
+    /// Footnote editing on a big held body with a note every 10th paragraph: insert at the start (every later note numbered
+    /// again), middle and end, its undo / redo, the note's text, delete; each against a whole scan of the body.
+    /// </summary>
+    private static void RunNotes(int paragraphs, string folder, WordIndexPolicy policy)
+    {
+        TestReport.Step($"Docx footnote edit stress: {paragraphs} paragraphs, a note every 10th");
+        string path = Path.Combine(folder, "stress-notes-v1.docx");
+        File.Delete(path);
+        const string W = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+        using (var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            void Entry(string name, string text)
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(name).Open(), new System.Text.UTF8Encoding(false));
+                writer.Write(text);
+            }
+            Entry("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/></Types>");
+            Entry("_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
+            Entry("word/_rels/document.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes\" Target=\"footnotes.xml\"/></Relationships>");
+            var body = new System.Text.StringBuilder($"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document {W}><w:body>");
+            var notes = new System.Text.StringBuilder($"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:footnotes {W}><w:footnote w:type=\"separator\" w:id=\"0\"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type=\"continuationSeparator\" w:id=\"1\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>");
+            int id = 2;
+            for (int i = 0; i < paragraphs; i++)
+            {
+                body.Append("<w:p><w:r><w:t xml:space=\"preserve\">Paragraph ").Append(i).Append(" with some ordinary text to type in and edit.</w:t></w:r>");
+                if (i % 10 == 5)
+                {
+                    body.Append("<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"").Append(id).Append("\"/></w:r>");
+                    notes.Append("<w:footnote w:id=\"").Append(id).Append("\"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space=\"preserve\"> note of paragraph ").Append(i).Append("</w:t></w:r></w:p></w:footnote>");
+                    id++;
+                }
+                body.Append("</w:p>");
+            }
+            body.Append("<w:sectPr/></w:body></w:document>");
+            notes.Append("</w:footnotes>");
+            Entry("word/document.xml", body.ToString());
+            Entry("word/footnotes.xml", notes.ToString());
+        }
+        var watch = Stopwatch.StartNew();
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy);
+        document.ScanAhead(int.MaxValue);
+        double open = watch.Elapsed.TotalMilliseconds;
+        Console.WriteLine($"   {"open + whole index (" + document.CurrentIndex.NoteReferences.Length + " notes)",-44} {open,10:F2}");
+        document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "a"));     // the live body made (first edit)
+        double Median(Func<int, Action> make, string what)
+        {
+            var times = new List<double>();
+            for (int i = 0; i < 11; i++)
+            {
+                Action action = make(i);
+                var timer = Stopwatch.StartNew();
+                action();
+                times.Add(timer.Elapsed.TotalMilliseconds);
+            }
+            times.Sort();
+            Console.WriteLine($"   {what + " (median of 11)",-44} {times[5],10:F2}");
+            return times[5];
+        }
+        int n = document.BlockCount - 1;
+        double insertStart = 0;
+        foreach ((string where, int block) in new[] { ("start", 2), ("middle", n / 2), ("end", n - 2) })
+        {
+            double insert = Median(_ => () => { document.ApplyParagraphEdit(block, new DocxParagraphInsertNote(3)); document.Undo(); }, $"insert note + undo, {where}");
+            if (where == "start") insertStart = insert;
+        }
+        int before = document.CurrentIndex.NoteReferences.Length;
+        Median(i => () => document.ApplyParagraphEdit(2 + i, new DocxParagraphInsertNote(0)), "insert note at the start (renumbers all)");
+        int lastNumber = document.CurrentIndex.NoteReferences[^1].Number;
+        Median(_ => () => document.Undo(), "undo insert");
+        Median(_ => () => document.Redo(), "redo insert");
+        Median(i => () => document.ApplyParagraphEdit(n / 2 - n / 2 % 10 + 5, new DocxParagraphSetNoteText(0, ["edited note " + i])), "note text edit, middle");
+        Median(_ => () => document.Undo(), "undo note text");
+        Median(i => () => document.ApplyParagraphEdit(15 + i * 10, new DocxParagraphDeleteNote(0)), "delete note (renumbers the rest)");
+        TestReport.Check(lastNumber == before + 11 && document.CurrentIndex.NoteReferences.Length == before, $"numbers counted on: last {lastNumber} after 11 inserts over {before}");
+        TestReport.Check(insertStart < open / 4, $"inserting a note is local: {insertStart:F2} ms with undo, a whole open + index {open:F0} ms");
+        watch.Restart();
+        document.SaveEdits();
+        Console.WriteLine($"   {"save (footnotes.xml rewritten)",-44} {watch.Elapsed.TotalMilliseconds,10:F2}");
     }
 
     /// <summary>Every block drawn in windows of its own (each read from its span's anchor, as scrolling reads them).</summary>

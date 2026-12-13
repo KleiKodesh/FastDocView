@@ -15,11 +15,29 @@ internal sealed class DocxLiveBody(byte[] body)
     /// <param name="RemovedBlocks">The blocks the change took out (from <paramref name="CaretBlock"/> on), and
     /// <paramref name="InsertedBlocks"/> the blocks it put in, when the index was brought up to date locally: its undo and redo
     /// do the same. 0: not known (the body is scanned again).</param>
+    /// <param name="Note">A note's content the change set too (a note made, its text edited): undone and redone with the body bytes.</param>
     internal readonly record struct Splice(int Start, byte[] Removed, byte[] Inserted, int CaretBlock, long Id, bool Joinable = true,
-                                           int RemovedBlocks = 0, int InsertedBlocks = 0);
+                                           int RemovedBlocks = 0, int InsertedBlocks = 0, NoteChange? Note = null)
+    {
+        /// <summary>The change that takes this one back.</summary>
+        public Splice Inverted => this with { Removed = Inserted, Inserted = Removed, Note = Note?.Inverted };
+
+        /// <summary>A change of a note only: no body byte changes (the blocks and their index stay as they are).</summary>
+        public bool IsNoteOnly => Removed.Length == 0 && Inserted.Length == 0 && Note is not null;
+    }
+
+    /// <summary>
+    /// A note's content set by a change: <paramref name="Before"/> / <paramref name="After"/> are the note's whole XML
+    /// (a w:footnote / w:endnote element with its namespace declared on it) in <see cref="Notes"/>; null: not held there
+    /// (the note as the file's notes part has it, or none).
+    /// </summary>
+    internal readonly record struct NoteChange(WordDocumentNoteKind Kind, int Id, string? Before, string? After)
+    {
+        public NoteChange Inverted => this with { Before = After, After = Before };
+    }
 
     /// <summary>A change as it was made to the body (an undo or redo applies one): for the journal, which replays it exactly.</summary>
-    internal readonly record struct AppliedChange(int Start, int RemovedLength, byte[] Inserted, int CaretBlock, long Id);
+    internal readonly record struct AppliedChange(int Start, int RemovedLength, byte[] Inserted, int CaretBlock, long Id, NoteChange? Note = null);
 
     private long _nextId = 1;
     /// <summary>The id of the change on top of the undo stack when the file was last saved (0: the opened file, no change).</summary>
@@ -32,6 +50,14 @@ internal sealed class DocxLiveBody(byte[] body)
 
     /// <summary>The body as it stands (a new array after each change: readers hold the one they were given).</summary>
     public byte[] Body { get; private set; } = body;
+
+    private Dictionary<(WordDocumentNoteKind Kind, int Id), string> _notes = new();
+
+    /// <summary>
+    /// The notes made or edited in this history, by kind and id: their XML as it stands now (a note not here is as the file's
+    /// notes part has it). Undo and redo set them back with the body bytes; only the notes a change touched are held.
+    /// </summary>
+    public IReadOnlyDictionary<(WordDocumentNoteKind Kind, int Id), string> Notes => _notes;
 
     /// <summary>The change the next <see cref="Undo"/> takes back (null: none).</summary>
     public Splice? NextUndo => _undo.Count > 0 ? _undo.Peek() : null;
@@ -86,9 +112,31 @@ internal sealed class DocxLiveBody(byte[] body)
     public void Replace(long start, long end, string xml, int caretBlock, bool continuesStep = false, bool joinable = true) =>
         Replace(start, end, xml, caretBlock, continuesStep, keepRedo: false, joinable);
 
-    private void Replace(long start, long end, string xml, int caretBlock, bool continuesStep, bool keepRedo, bool joinable = true)
+    /// <summary>
+    /// <see cref="Replace(long, long, string, int, bool, bool)"/> that also sets a note's XML (<paramref name="noteXml"/>; null: the
+    /// note is no longer held, as the file has it): one undo step of its own. Bytes [start, start) with "" change only the note.
+    /// </summary>
+    /// <param name="noteBefore">The note's XML before the change when no edit holds it yet (read from its part): an undo puts
+    /// it back held, so it holds even after a save wrote the change into the part.</param>
+    public void Replace(long start, long end, string xml, int caretBlock, WordDocumentNoteKind noteKind, int noteId, string? noteXml, string? noteBefore = null)
     {
-        var splice = new Splice((int)start, Body.AsSpan((int)start, (int)(end - start)).ToArray(), Encoding.UTF8.GetBytes(xml), caretBlock, _nextId++, joinable);
+        if (!_notes.TryGetValue((noteKind, noteId), out string? before)) before = noteBefore;
+        Replace(start, end, xml, caretBlock, continuesStep: false, keepRedo: false, joinable: false, new NoteChange(noteKind, noteId, before, noteXml));
+    }
+
+    /// <summary>
+    /// Holds a note's XML as its part has it now, when no edit holds it (a save is about to drop it from the part: an undo
+    /// bringing its reference back finds it here). Not an undo step: the note's content does not change.
+    /// </summary>
+    public void Keep(WordDocumentNoteKind kind, int id, string xml)
+    {
+        if (!_notes.ContainsKey((kind, id))) _notes[(kind, id)] = xml;
+    }
+
+    private void Replace(long start, long end, string xml, int caretBlock, bool continuesStep, bool keepRedo, bool joinable = true, NoteChange? note = null)
+    {
+        var splice = new Splice((int)start, Body.AsSpan((int)start, (int)(end - start)).ToArray(), Encoding.UTF8.GetBytes(xml), caretBlock, _nextId++, joinable,
+                                Note: note);
         Do(splice);
         _joinedStep = null;
         if (continuesStep && _redo.Count == 0 && _undo.Count > 0 && _undo.Peek() is var last
@@ -105,11 +153,13 @@ internal sealed class DocxLiveBody(byte[] body)
     /// A journal's body change replayed (an undo or redo into the history before the journal): made as a new change,
     /// the redo stack kept - the changes the journal made are still on it, and its later "redo" records take them.
     /// </summary>
-    public void ReplayChange(int start, int removedLength, byte[] inserted, int caretBlock)
+    public void ReplayChange(int start, int removedLength, byte[] inserted, int caretBlock, NoteChange? note = null)
     {
         if (start < 0 || removedLength < 0 || start + removedLength > Body.Length)
             throw new InvalidDataException("A journal body change lies outside the body.");
-        Replace(start, start + removedLength, Encoding.UTF8.GetString(inserted), caretBlock, continuesStep: false, keepRedo: true, joinable: false);
+        // the note as it stands here is what the change takes back (the journal records only what it set)
+        NoteChange? held = note is { } given ? given with { Before = _notes.TryGetValue((given.Kind, given.Id), out string? now) ? now : null } : null;
+        Replace(start, start + removedLength, Encoding.UTF8.GetString(inserted), caretBlock, continuesStep: false, keepRedo: true, joinable: false, held);
     }
 
     /// <summary>Takes back the last change; returns its block, or null when there is nothing to undo.</summary>
@@ -118,8 +168,8 @@ internal sealed class DocxLiveBody(byte[] body)
         _joinedStep = null;
         if (_undo.Count == 0) return null;
         Splice splice = _undo.Pop();
-        Do(splice with { Removed = splice.Inserted, Inserted = splice.Removed });
-        LastApplied = new AppliedChange(splice.Start, splice.Inserted.Length, splice.Removed, splice.CaretBlock, splice.Id);
+        Do(splice.Inverted);
+        LastApplied = new AppliedChange(splice.Start, splice.Inserted.Length, splice.Removed, splice.CaretBlock, splice.Id, splice.Note?.Inverted);
         _redo.Push(splice);
         return splice.CaretBlock;
     }
@@ -128,7 +178,7 @@ internal sealed class DocxLiveBody(byte[] body)
     public void TakeBackLast()
     {
         Splice splice = _undo.Pop();
-        Do(splice with { Removed = splice.Inserted, Inserted = splice.Removed });
+        Do(splice.Inverted);
         if (_joinedStep is { } joined)
         {
             // the step it joined stands again on its own (its edit is still logged)
@@ -145,19 +195,21 @@ internal sealed class DocxLiveBody(byte[] body)
         if (_redo.Count == 0) return null;
         Splice splice = _redo.Pop();
         Do(splice);
-        LastApplied = new AppliedChange(splice.Start, splice.Removed.Length, splice.Inserted, splice.CaretBlock, splice.Id);
+        LastApplied = new AppliedChange(splice.Start, splice.Removed.Length, splice.Inserted, splice.CaretBlock, splice.Id, splice.Note);
         _undo.Push(splice);
         return splice.CaretBlock;
     }
 
     /// <summary>The body and its history as they stand, to go back to when a journal record fails halfway (<see cref="Restore"/>).</summary>
-    internal readonly record struct State(byte[] Body, Splice[] Undo, Splice[] Redo, long NextId, long SavedId);
+    internal readonly record struct State(byte[] Body, Splice[] Undo, Splice[] Redo, long NextId, long SavedId,
+                                          Dictionary<(WordDocumentNoteKind, int), string> Notes);
 
-    public State Snapshot() => new(Body, _undo.ToArray(), _redo.ToArray(), _nextId, _savedId);
+    public State Snapshot() => new(Body, _undo.ToArray(), _redo.ToArray(), _nextId, _savedId, new(_notes));
 
     public void Restore(State state)
     {
         Body = state.Body;
+        _notes = new(state.Notes);
         _undo.Clear();
         for (int i = state.Undo.Length - 1; i >= 0; i--) _undo.Push(state.Undo[i]);     // ToArray lists the top first
         _redo.Clear();
@@ -169,6 +221,12 @@ internal sealed class DocxLiveBody(byte[] body)
 
     private void Do(Splice splice)
     {
+        if (splice.Note is { } note)
+        {
+            if (note.After is { } xml) _notes[(note.Kind, note.Id)] = xml;
+            else _notes.Remove((note.Kind, note.Id));
+        }
+        if (splice.Removed.Length == 0 && splice.Inserted.Length == 0) return;      // a note's change only: the body stays the same array
         var next = new byte[Body.Length - splice.Removed.Length + splice.Inserted.Length];
         Buffer.BlockCopy(Body, 0, next, 0, splice.Start);
         Buffer.BlockCopy(splice.Inserted, 0, next, splice.Start, splice.Inserted.Length);

@@ -297,6 +297,35 @@ so the host lists the notes of the visible blocks without a second round trip.
 - Demo: notes pane under the text (All footnotes / All endnotes), click highlights, hover tooltip.
   Verified live: 239 / 234 footnotes in the samples; synthetic file checks endnotes (i, ii, iii).
 
+### Editing footnotes (small documents, 2026-12-13)
+
+- `DocxParagraphInsertNote` / `DocxParagraphSetNoteText` / `DocxParagraphDeleteNote` (`DocxNoteEditor`): a reference run
+  `<w:r><w:rPr><w:vertAlign superscript/></w:rPr><w:footnoteReference w:id/></w:r>` and a note whose first paragraph starts
+  with its `w:footnoteRef` mark, as LibreOffice writes them (sw/source/filter/ww8/docxattributeoutput.cxx
+  FootnoteEndnoteReference, FootnotesEndnotes, FootnoteEndnoteRefTag). Direct superscript: a notebook has no reference
+  character style. Note text 10 pt (Word's "footnote text", from memory). Notes are edited as plain lines.
+- New and edited notes live in `DocxLiveBody.Notes` (only the notes an edit touched); a `Splice` carries the note change,
+  so the body bytes and the note undo / redo together (VS Code `pushEditOperations`: one batch, one undo step). A note's
+  text alone changes no body byte: no index update (VS Code textModel.ts `handleBeforeFireDecorationsChangedEvent`: an
+  injected text change redraws only its lines).
+- Numbers: a reference no longer forces a scan of the body. `DocxRandomAccessIndex.WithBlocksReplaced` splices the
+  sorted reference array: the replaced blocks' references out, the new ones numbered on from the last auto-numbered
+  reference of their kind before them, the later ones shifted by the change - LibreOffice's `SwFootnoteIdxs::UpdateFootnote`
+  (sw/source/core/doc/ftnidx.cxx) over its sorted footnote array, custom marks keep no number. Section restarts stay in
+  the label (`WordDocumentNoteNumbering`). `NoteVersion` tells the host to list the notes again.
+- Deleting text over a reference deletes it (inside one paragraph only references strictly inside the range: a mark on
+  the range's edge stays); the note is dropped from the part at save when the body no longer references it.
+- Save: footnotes.xml / endnotes.xml rewritten from the file's part (dropped notes out, edited replaced, new appended);
+  a document without one gets footnotes.xml with the two separators LibreOffice writes (ids 0 and 1), its relationship
+  and content type. Placement in the Pages view is the existing layout (the foot of the page holding the reference,
+  LibreOffice sw/source/core/layout/ftnfrm.cxx `SwFootnoteBossFrame::AppendFootnote`).
+- `--edit-stress` (50k paragraphs, 5000 notes, this PC, two runs): insert + undo 3.7-7.4 ms (start / middle / end),
+  insert at the start renumbering all 5000 1.8-3.4 ms, undo 1.6-2.9, redo 1.8-3.1, delete 1.8-3.0, a note's text
+  0.03 ms; open + whole index 46-107 ms; save rewriting footnotes.xml 72-160 ms. Typing in a paragraph with a
+  reference keeps the same reference array (no `NoteVersion` change, no note list reload).
+- Not done: a custom-mark reference (`w:customMarkFollows`, text in its own run) is not deleted with a text deletion;
+  find matches across a reference mark (it has no length); settings.xml `w:footnotePr` is not written for a new part.
+
 ## Formatting coverage — audited, not guessed
 
 `FastDocView.Tests -- --audit <files>` streams every text-bearing part (.docx) or

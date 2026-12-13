@@ -70,8 +70,29 @@ public static class DocxParagraphEditor
     }
 
     /// <summary>The paragraph with <paramref name="length"/> characters from <paramref name="offset"/> replaced by <paramref name="text"/>.</summary>
-    public static string ReplaceText(string paragraphXml, int offset, int length, string text)
+    public static string ReplaceText(string paragraphXml, int offset, int length, string text) => ReplaceText(paragraphXml, offset, length, text, null);
+
+    /// <summary>
+    /// <see cref="ReplaceText(string, int, int, string)"/> as the user deletes or types over a range: the note references
+    /// strictly inside it go too (find / replace never deletes a note: it uses the plain overload).
+    /// </summary>
+    public static string ReplaceTextDeletingNotes(string paragraphXml, int offset, int length, string text) =>
+        ReplaceText(paragraphXml, offset, length, text, length > 0 ? position => position > offset && position < offset + length : null);
+
+    /// <summary>
+    /// <see cref="ReplaceText(string, int, int, string)"/>, the note references at a place <paramref name="removesReferenceAt"/>
+    /// names deleted with the text (Word: deleting over a reference mark deletes its note). A reference has no length in the
+    /// text, so a place on the range's edge is the caller's to decide: inside one paragraph only places strictly inside go.
+    /// </summary>
+    internal static string ReplaceText(string paragraphXml, int offset, int length, string text, Func<int, bool>? removesReferenceAt)
     {
+        if (removesReferenceAt is not null)
+        {
+            List<(int start, int end, int position)> references = DocxNoteEditor.ReferenceRuns(paragraphXml, DocxRunEditor.Runs(paragraphXml));
+            for (int i = references.Count - 1; i >= 0; i--)        // from the end: the earlier runs' places hold; no text moves
+                if (removesReferenceAt(references[i].position))
+                    paragraphXml = paragraphXml.Substring(0, references[i].start) + paragraphXml.Substring(references[i].end);
+        }
         IReadOnlyList<string> runs = DocxRunEditor.RunTexts(paragraphXml);
         int total = runs.Sum(r => r.Length);
         if (offset < 0 || length < 0 || offset + length > total)
@@ -180,14 +201,19 @@ public static class DocxParagraphEditor
         // first and deleting after (a deletion stays inside its runs), in time linear in the range (a select-all delete).
         int last = paragraphs.Count - 1;
         // a paragraph the range runs through loses all its text: what it brings to the join is made once per shape
-        var middle = new DocxParagraphShapeMemo(xml => (JoinedContent(ReplaceText(xml, 0, Text(xml).Length, "")), 0));
+        // (its note references go with it: a reference has no length, so the range's edges decide - the first paragraph
+        // loses those after the range's start, the last those before its end, the ones between all)
+        var middle = new DocxParagraphShapeMemo(xml => (JoinedContent(ReplaceText(xml, 0, Text(xml).Length, "", _ => true)), 0));
         string Trimmed(int i)
         {
             int length = Text(paragraphs[i]).Length;
             int from = i == 0 ? offset : 0, to = i == last ? endOffset : length;
             if (from < 0 || to > length || to < from)
                 throw new ArgumentOutOfRangeException(nameof(endOffset), $"Range {from}..{to} is outside paragraph {i}'s {length} characters.");
-            return from == to ? paragraphs[i] : ReplaceText(paragraphs[i], from, to - from, "");
+            Func<int, bool> inside = last == 0 ? position => position > from && position < to
+                                   : i == 0 ? position => position > from
+                                   : position => position < to;
+            return from == to && last == 0 ? paragraphs[i] : ReplaceText(paragraphs[i], from, to - from, "", inside);
         }
         string firstTrimmed = Trimmed(0);
         var contents = new List<string>(paragraphs.Count);

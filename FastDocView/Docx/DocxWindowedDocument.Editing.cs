@@ -123,7 +123,9 @@ public sealed partial class DocxWindowedDocument
                     case DocxEditJournalRedo: RedoLocked(); break;
                     case DocxEditJournalBodyChange change:
                         (LiveLocked() ?? throw new InvalidDataException("A body change of a document whose body is not held."))
-                            .ReplayChange(change.Start, change.RemovedLength, change.Inserted, change.CaretBlock);
+                            .ReplayChange(change.Start, change.RemovedLength, change.Inserted, change.CaretBlock,
+                                          change.Note is { } note ? new DocxLiveBody.NoteChange(note.Kind, note.Id, null, note.Xml) : null);
+                        NoteContentChangedLocked();
                         ReindexLiveLocked();
                         break;
                 }
@@ -392,7 +394,7 @@ public sealed partial class DocxWindowedDocument
                 return new DocxEditOutcome(true);
             case DocxParagraphReplaceText replace:
                 string current = CurrentBlockXmlLocked(blockIndex);
-                ReplaceLiveBlockLocked(live, blockIndex, current, DocxParagraphEditor.ReplaceText(current, replace.Offset, replace.Length, replace.Text),
+                ReplaceLiveBlockLocked(live, blockIndex, current, DocxParagraphEditor.ReplaceTextDeletingNotes(current, replace.Offset, replace.Length, replace.Text),
                                        replace.ContinuesUndoStep);
                 return new DocxEditOutcome(true);
             case DocxParagraphFormatRange format:
@@ -454,9 +456,130 @@ public sealed partial class DocxWindowedDocument
                 });
                 return new DocxEditOutcome(changed, Replaced: replaced);
             }
+            case DocxParagraphInsertNote insert:
+            {
+                int noteId = NextNoteIdLocked(WordDocumentNoteKind.Footnote);
+                string paragraph = CurrentBlockXmlLocked(blockIndex);
+                string edited = DocxNoteEditor.InsertReference(paragraph, insert.Offset, WordDocumentNoteKind.Footnote, noteId);
+                string note = DocxNoteEditor.NoteXml(WordDocumentNoteKind.Footnote, noteId, [""]);
+                SpliceBlocksLocked(live, blockIndex, blockIndex, edited, joinable: false, note: (WordDocumentNoteKind.Footnote, noteId, note));
+                ReadOnlySpan<DocxNoteReference> inBlock = _blocks.NoteReferencesInBlocks(blockIndex, blockIndex);
+                int ordinal = -1;
+                for (int i = 0; i < inBlock.Length; i++) if (inBlock[i].Kind == WordDocumentNoteKind.Footnote && inBlock[i].NoteId == noteId) ordinal = i;
+                return new DocxEditOutcome(true, NoteOrdinal: ordinal);
+            }
+            case DocxParagraphSetNoteText text:
+            {
+                DocxNoteReference reference = NoteReferenceLocked(blockIndex, text.Ordinal);
+                if (text.ExpectedNoteId >= 0 && reference.NoteId != text.ExpectedNoteId)
+                    throw new DocxEditRefusedException("The note moved since its editor opened: its text is not saved there.");
+                string note = DocxNoteEditor.NoteXml(reference.Kind, reference.NoteId, text.Lines);
+                if (live.Notes.TryGetValue((reference.Kind, reference.NoteId), out string? held) && held == note) return new DocxEditOutcome(false);
+                if (!live.Notes.ContainsKey((reference.Kind, reference.NoteId))
+                    && NoteLinesLocked(reference).SequenceEqual(text.Lines.Length == 0 ? [""] : text.Lines, StringComparer.Ordinal))
+                    return new DocxEditOutcome(false);
+                // the body is not touched: no block changes, the index stays (VS Code: a decoration's change redraws its lines only)
+                live.Replace(0, 0, "", blockIndex, reference.Kind, reference.NoteId, note, NoteXmlFromPartLocked(reference.Kind, reference.NoteId));
+                NoteContentChangedLocked();
+                return new DocxEditOutcome(true);
+            }
+            case DocxParagraphDeleteNote delete:
+            {
+                DocxNoteReference removed = NoteReferenceLocked(blockIndex, delete.Ordinal);     // the index's count, as the page's
+                string edited = DocxNoteEditor.RemoveReference(CurrentBlockXmlLocked(blockIndex), removed.Kind, removed.NoteId);
+                // the note itself stays held (an undo brings the reference back to it); a save writes only referenced notes
+                SpliceBlocksLocked(live, blockIndex, blockIndex, edited, joinable: false);
+                return new DocxEditOutcome(true);
+            }
             default: throw new ArgumentException($"Unknown paragraph edit {edit.GetType().Name}.", nameof(edit));
         }
     }
+
+    /// <summary>The note reference <paramref name="ordinal"/> of a block, as the index knows them (body order, both kinds).</summary>
+    private DocxNoteReference NoteReferenceLocked(int blockIndex, int ordinal)
+    {
+        ReadOnlySpan<DocxNoteReference> references = _blocks.NoteReferencesInBlocks(blockIndex, blockIndex);
+        if (ordinal < 0 || ordinal >= references.Length)
+            throw new DocxEditRefusedException($"Block {blockIndex} has no note reference {ordinal}.");
+        return references[ordinal];
+    }
+
+    /// <summary>A note's XML as its part has it now (namespaces declared on it), null when the part has no such note.</summary>
+    private string? NoteXmlFromPartLocked(WordDocumentNoteKind kind, int id) => _noteReader.Read(kind, id)?.ToString(SaveOptions.DisableFormatting);
+
+    /// <summary>The id of the note referenced <paramref name="ordinal"/>-th in a block (the note editor sends it back with its text).</summary>
+    public int NoteIdAt(int blockIndex, int ordinal)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+            return NoteReferenceLocked(blockIndex, ordinal).NoteId;
+        }
+    }
+
+    /// <summary>A note's text as plain lines: as an edit left it, else as its part has it.</summary>
+    private string[] NoteLinesLocked(DocxNoteReference reference)
+    {
+        XElement? note = _live is { } live && live.Notes.TryGetValue((reference.Kind, reference.NoteId), out string? held)
+            ? XElement.Parse(held) : _noteReader.Read(reference.Kind, reference.NoteId);
+        return note is null ? [""] : DocxNoteEditor.NoteLines(note);
+    }
+
+    /// <summary>
+    /// The plain text of the note referenced <paramref name="ordinal"/>-th in block <paramref name="blockIndex"/>, one line per
+    /// note paragraph (the note editor's text; see <see cref="DocxParagraphSetNoteText"/>).
+    /// </summary>
+    public string[] NoteText(int blockIndex, int ordinal)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            try
+            {
+                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+                return NoteLinesLocked(NoteReferenceLocked(blockIndex, ordinal));
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
+    /// <summary>
+    /// A new note id of a kind: above every id its part, the references and the held notes use. Found once (a walk over the
+    /// ids), then counted on; never reused in this document's life, so a note taken back and made again never meets an old id.
+    /// </summary>
+    private int NextNoteIdLocked(WordDocumentNoteKind kind)
+    {
+        int index = (int)kind;
+        if (_noteIdCeiling[index] is not { } ceiling)
+        {
+            // LibreOffice writes the two separators as ids 0 and 1, notes from 2 (docxattributeoutput.cxx FootnotesEndnotes)
+            ceiling = 1;
+            DocxNotesPartIndex? part = kind == WordDocumentNoteKind.Footnote ? _openedIndex?.FootnotesPart ?? _index!.FootnotesPart
+                                                                             : _openedIndex?.EndnotesPart ?? _index!.EndnotesPart;
+            if (part is not null) foreach (int id in part.NoteIds) ceiling = Math.Max(ceiling, id);
+            foreach (DocxNoteReference reference in _index!.NoteReferences) if (reference.Kind == kind) ceiling = Math.Max(ceiling, reference.NoteId);
+            if (_live is { } live) foreach ((WordDocumentNoteKind Kind, int Id) key in live.Notes.Keys) if (key.Kind == kind) ceiling = Math.Max(ceiling, key.Id);
+        }
+        _noteIdCeiling[index] = ceiling + 1;
+        return ceiling + 1;
+    }
+    private readonly int?[] _noteIdCeiling = new int?[2];
+
+    /// <summary>A note's content changed (no block did): its rendered HTML goes, the host is told by <see cref="NoteVersion"/>.</summary>
+    private void NoteContentChangedLocked()
+    {
+        _noteHtmlCache.Clear();
+        _noteHtmlCacheCharacters = 0;
+        _noteVersion++;
+    }
+
+    /// <summary>
+    /// Counts up whenever the notes as the host lists them may have changed: a reference came, went or moved to another block,
+    /// a number changed, a note's text changed. The host lists the notes again only then (not after typing).
+    /// </summary>
+    public int NoteVersion { get { lock (_readLock) return _noteVersion; } }
+    private int _noteVersion;
 
     /// <summary>
     /// The id <see cref="DocxParagraphSetStyle"/> writes for <paramref name="name"/> (null: no w:pStyle, the default paragraph
@@ -665,13 +788,16 @@ public sealed partial class DocxWindowedDocument
     /// step, <see cref="DocxLiveBody.Replace"/>) and brings the index up to date: locally (<see cref="TryIndexSpliceLocked"/>)
     /// when nothing in the old or new blocks reaches other blocks, else by scanning the body again.
     /// </summary>
-    private void SpliceBlocksLocked(DocxLiveBody live, int first, int last, string xml, bool continuesStep = false, bool joinable = true)
+    private void SpliceBlocksLocked(DocxLiveBody live, int first, int last, string xml, bool continuesStep = false, bool joinable = true,
+                                    (WordDocumentNoteKind kind, int id, string xml)? note = null)
     {
         long start = _blocks.BlockStartOffset(first), end = _blocks.BlockEndOffset(last);
         byte[] inserted = Encoding.UTF8.GetBytes(xml);
         bool local = IsWorthLocal(live.Body, end - start, inserted.LongLength)
                      && BlocksStayLocalLocked(live.Body, first, last) && !HoldsMarkupReachingOtherBlocks(inserted);
-        live.Replace(start, end, xml, first, continuesStep, joinable);
+        // one change of the body and the note together: one undo step (VS Code's pushEditOperations: one batch, one event)
+        if (note is { } made) live.Replace(start, end, xml, first, made.kind, made.id, made.xml);
+        else live.Replace(start, end, xml, first, continuesStep, joinable);
         int? added = local ? TryIndexSpliceLocked(live, first, last - first + 1, start, end, inserted) : null;
         if (added is { } count) live.MarkLastBlocks(last - first + 1, count);
         else ReindexLiveLocked();
@@ -693,7 +819,6 @@ public sealed partial class DocxWindowedDocument
         if (index.BlockTextLengths is null || last >= _blocks.BlockCount) return false;
         long start = _blocks.BlockStartOffset(first), end = _blocks.BlockEndOffset(last);
         if (HoldsMarkupReachingOtherBlocks(body.AsSpan((int)start, (int)(end - start)))) return false;
-        if (index.NoteReferencesInBlocks(first, last).Length > 0) return false;
         if (index.OpenFieldBlocks.Any(b => b >= first && b <= last + 1)) return false;
         // the blocks' own scan (as the new blocks get): no list item, no table
         return ScanBlocksAlone(body, start, end) is { } scanner && !ReachesOtherBlocks(scanner);
@@ -716,17 +841,18 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>Whether scanned blocks hold a list item, note reference, bookmark, index entry, section break, field or table.</summary>
     private static bool ReachesOtherBlocks(DocxBodyBlockScanner scanner) =>
-        scanner.BlockListLabelIds.Any(id => id >= 0) || scanner.NoteReferences.Count > 0 || scanner.BookmarkNames.Count > 0
+        scanner.BlockListLabelIds.Any(id => id >= 0) || scanner.BookmarkNames.Count > 0
         || scanner.IndexEntries.Count > 0 || scanner.SectionLastBlocks.Count > 0 || scanner.BlockOpenFieldIds.Any(id => id >= 0)
         || scanner.BlockKinds.Any(kind => kind == WordDocumentBlockKind.Table);
 
     private static readonly byte[][] MarkupReachingOtherBlocks =
-        new[] { "numPr", "fldChar", "fldSimple", "instrText", "sectPr", "footnoteReference", "endnoteReference", "bookmarkStart", "bookmarkEnd", "<w:tbl" }
+        new[] { "numPr", "fldChar", "fldSimple", "instrText", "sectPr", "bookmarkStart", "bookmarkEnd", "<w:tbl" }
             .Select(Encoding.ASCII.GetBytes).ToArray();
 
     /// <summary>
     /// Markup whose effect reaches past its own block: numbering, fields (SEQ, PAGEREF, XE, a field over paragraphs), section
-    /// breaks, note references, bookmarks, tables. Found by name in the bytes (a false find only costs a scan).
+    /// breaks, bookmarks, tables. Note references are not: the local index update numbers the notes after them again
+    /// (<see cref="DocxRandomAccessIndex.WithBlocksReplaced"/>). Found by name in the bytes (a false find only costs a scan).
     /// </summary>
     private static bool HoldsMarkupReachingOtherBlocks(ReadOnlySpan<byte> xml)
     {
@@ -757,6 +883,14 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private int? UndoOrRedoLocked(DocxLiveBody live, DocxLiveBody.Splice? splice, bool undo, Func<int?> apply)
     {
+        if (splice is { IsNoteOnly: true })
+        {
+            // a note's text: no block changed, the index stays
+            int? noteBlock = apply();
+            NoteContentChangedLocked();
+            return noteBlock;
+        }
+        if (splice is { Note: not null }) NoteContentChangedLocked();
         if (splice is not { InsertedBlocks: > 0 } known)
         {
             int? changed = apply();
@@ -805,6 +939,7 @@ public sealed partial class DocxWindowedDocument
 
     private void UseLiveIndexLocked(DocxRandomAccessIndex index, DocxBlockXmlReader reader)
     {
+        if (_index is null || !ReferenceEquals(_index.NoteReferences, index.NoteReferences)) _noteVersion++;
         _blockReader.Dispose();
         _blockReader = reader;
         _index = index;
@@ -831,8 +966,10 @@ public sealed partial class DocxWindowedDocument
     {
         if (_live is { } live)
         {
+            bool noteOnly = live.NextUndo is { IsNoteOnly: true };
             live.TakeBackLast();
-            ReindexLiveLocked();
+            NoteContentChangedLocked();
+            if (!noteOnly) ReindexLiveLocked();     // a note's text alone changed no block
         }
         else _edits.Undo();
     }
@@ -878,7 +1015,10 @@ public sealed partial class DocxWindowedDocument
     /// save) as the body change it made: replaying the journal on the saved file cannot undo what it does not hold.
     /// </summary>
     private DocxEditJournalRecord UndoRedoRecord(DocxEditJournalRecord record) =>
-        _live is { LastAppliedIsJournaled: false, LastApplied: var change } ? new DocxEditJournalBodyChange(change.Start, change.RemovedLength, change.Inserted, change.CaretBlock) : record;
+        _live is { LastAppliedIsJournaled: false, LastApplied: var change }
+            ? new DocxEditJournalBodyChange(change.Start, change.RemovedLength, change.Inserted, change.CaretBlock,
+                                            change.Note is { } note ? new DocxEditJournalNote(note.Kind, note.Id, note.After) : null)
+            : record;
 
     /// <summary>
     /// The edit history of a small document that was just saved (<see cref="SaveEdits"/>), handed to the copy the host
@@ -1042,7 +1182,9 @@ public sealed partial class DocxWindowedDocument
                     var parts = new Dictionary<string, Stream> { [opened.DocumentEntry.Name] = body };
                     using MemoryStream? styles = StylesPartWithAddedStylesLocked(now.Length, now.Ticks);
                     if (styles is not null) parts[_parts.PartNames.Styles!] = styles;
-                    DocxPackageSave.SaveCopy(FilePath, copyPath, parts, now.Length, now.Ticks);
+                    using NotesSaveParts notes = NotesPartsForSaveLocked(live, opened);
+                    foreach (var notesPart in notes.Replaced) parts[notesPart.Key] = notesPart.Value;
+                    DocxPackageSave.SaveCopy(FilePath, copyPath, parts, now.Length, now.Ticks, notes.Added);
                     return false;
                 }
                 if (changed)
@@ -1093,8 +1235,10 @@ public sealed partial class DocxWindowedDocument
         var parts = new Dictionary<string, Stream> { [opened.DocumentEntry.Name] = part };
         using MemoryStream? styles = StylesPartWithAddedStylesLocked(expected?.Length ?? opened.SourceFileLength, expected?.Ticks ?? opened.SourceLastWriteTicksUtc);
         if (styles is not null) parts[_parts.PartNames.Styles!] = styles;
+        using NotesSaveParts notes = NotesPartsForSaveLocked(live, opened);
+        foreach (var notesPart in notes.Replaced) parts[notesPart.Key] = notesPart.Value;
         var saved = DocxPackageSave.Save(FilePath, parts,
-                                         expected?.Length ?? opened.SourceFileLength, expected?.Ticks ?? opened.SourceLastWriteTicksUtc);
+                                         expected?.Length ?? opened.SourceFileLength, expected?.Ticks ?? opened.SourceLastWriteTicksUtc, notes.Added);
         _savedOver = true;
         live.MarkSaved();
         _savedHistory = live;
