@@ -43,12 +43,14 @@ public static class DocxRandomAccessIndexBuilder
     /// bytes held. The notes parts, the document entry and the source stamp are the open's (<paramref name="opened"/>):
     /// the edits are not in the file yet, and the notes parts are not edited.
     /// </summary>
-    internal static DocxRandomAccessIndex ReindexBody(byte[] body, DocxDocumentParts parts, DocxRandomAccessIndex opened)
+    internal static DocxRandomAccessIndex ReindexBody(Stream body, DocxDocumentParts parts, DocxRandomAccessIndex opened)
     {
         DocxDocumentParts.DocxListLabeller labeller = parts.CreateListLabeller();
         var scanner = new DocxBodyBlockScanner(labeller.Resolve, parts.Styles.HeadingLevelOf, parts.Compatibility, parts.HeaderFooterPartOf);
         var anchors = new DocxIndexAnchorRecorder(scanner, labeller);
-        scanner.Feed(body, body.Length);
+        // read in chunks from the edited body's view (its piece tree): no flattened copy of the body
+        var chunk = new byte[1 << 16];
+        for (int read; (read = body.Read(chunk, 0, chunk.Length)) > 0;) scanner.Feed(chunk, read);
         scanner.Finish();
         if (scanner.BodyEndOffset < 0) throw new InvalidDataException($"{parts.PartNames.Document} has no closing <w:body>.");
         return CreateIndex(opened.SourceFileLength, opened.SourceLastWriteTicksUtc, opened.DocumentEntry, scanner, [], anchors,

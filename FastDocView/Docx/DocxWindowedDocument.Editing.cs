@@ -992,7 +992,7 @@ public sealed partial class DocxWindowedDocument
     private void ReindexLiveLocked()
     {
         DocxLiveBody live = _live!;
-        DocxRandomAccessIndex index = DocxRandomAccessIndexBuilder.ReindexBody(live.Body, _parts, _openedIndex!);
+        DocxRandomAccessIndex index = DocxRandomAccessIndexBuilder.ReindexBody(new DocxPieceTreeStream(live.Tree), _parts, _openedIndex!);
         UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts));
     }
 
