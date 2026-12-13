@@ -205,7 +205,7 @@ QA 10 (2026-12-13):
   `forceTokenization` -> `updateTokensUntilLine` -> `setTokens` fires `onDidChangeTokens` as the background tokenizer does).
   With `ranges` null they stay pending. A new table after an edit takes them on: ranges after the edit shifted, ranges in
   the edit's own blocks dropped (the host draws those again).
-- Steps below one span: the time is checked after every 64 KB chunk scanned (VS Code checks `sw.elapsed() > 1` per line in
+- Steps below one span (16 KB units since QA 11): the time is checked after every 64 KB chunk scanned (VS Code checks `sw.elapsed() > 1` per line in
   `_backgroundTokenizeForAtLeast1ms`) and a half-scanned span is kept and resumed by the next step. Local (one list over
   50k, 33 spans): 1 ms steps 1.0-2.8 ms (rare 5-9 ms: span start / GC), 132 steps, 268 ms in all; 0 ms steps longest
   0.85 ms, median 0.32 ms. Not measured in CI yet at the time of writing (see the run in the report).
@@ -221,6 +221,19 @@ QA 10 (2026-12-13):
   O(1). A held one still walks the bookmark pieces to the first match, O(bookmarks before it + log n): VS Code reaches a
   node's offset by parent links, but here a bookmark is a buffer record and the piece holding it is not reachable from it
   without a per-buffer piece index (not built).
+
+QA 11 (2026-12-13):
+- Fold step loop as `_backgroundTokenizeForAtLeast1ms`: the time checked at the top of each unit (the first unit always
+  done); a unit is 16 KB scanned (a quarter chunk) or one state stored. Forced folds are reported as VS Code
+  tokenizerSyntaxTokenBackend.ts does: `forceTokenization` -> `_tokenizer.updateTokensUntilLine(builder, lineNumber)` ->
+  `setTokens(builder.finalize())`, and `setTokens` fires `_onDidChangeTokens` with the changed ranges whoever called it.
+- Fold-step outliers, timed per part in the --list-fold log (open span / scan / store states / first invalid / GC pause):
+  every slow step was in the scan. With 64 KB units a unit cost ~2 ms (so a 1 ms step was 2 ms); the 85-265 ms outliers
+  seen once were garbage-collection pauses inside `DocxBodyBlockScanner.Feed` (GC.GetTotalPauseDuration; the scan allocates
+  ~370 KB per 64 KB, list labels and per-block lists, in a 420 MB test process), not fold work. After: 1 ms steps 1.0-1.6 ms,
+  longest 2.66 ms; 0 ms steps median 0.08 ms, longest 2.9 ms (local, 50k items, 33 spans).
+- Pending ranges: moved by a known edit (typing and splices pass it), dropped on a whole rescan. A carried w:sectPr move
+  is passed to UseLiveIndexLocked only once the index is made.
 
 Parent repo, for the merge step (not done; parent master untouched):
 1. Core service (KitveiHakodeshService, FastDocView RPC): after every edit, while `HasListNumberingToFold` is true and the host is idle

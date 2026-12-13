@@ -186,7 +186,7 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     /// Folds list states still to fold for about <paramref name="milliseconds"/>: VS Code
     /// <c>DefaultBackgroundTokenizer._backgroundTokenizeForAtLeast1ms</c> (<c>_tokenizeOneInvalidLine</c> while
     /// <c>sw.elapsed() &lt;= 1</c>), the host calling it when idle as VS Code's <c>runWhenGlobalIdle</c> does. VS Code checks
-    /// the time per line; a span is many blocks, so the time is checked per chunk scanned (<see cref="ChunkSize"/>) and a
+    /// the time per line; a span is many blocks, so the time is checked per <see cref="FoldStepBytes"/> scanned and a
     /// half-scanned span is kept (<c>_foldSpan</c>) and resumed by the next call: a step is about one chunk at least, never
     /// a whole span. The spans are scanned outside the span cache (the viewport's spans stay cached). Hands out into
     /// <paramref name="changed"/> every range a fold changed since the last call that took them, the folds that reads,
@@ -195,33 +195,69 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     internal bool FoldListStatesFor(double milliseconds, List<(int FirstBlock, int BlockCount)>? changed = null)
     {
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
-        double Elapsed() => (System.Diagnostics.Stopwatch.GetTimestamp() - began) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-        while (_index.FirstInvalidListAnchor(int.MaxValue) is { } invalid)
+        double[]? parts = FoldStepPartsForTest is null ? null : new double[5];
+#if !NETFRAMEWORK
+        TimeSpan pausedBefore = parts is null ? default : GC.GetTotalPauseDuration();
+#endif
+        long mark = began;
+        void Spent(int part)
         {
+            if (parts is null) return;
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            parts[part] += (now - mark) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            mark = now;
+        }
+        double Elapsed() => (System.Diagnostics.Stopwatch.GetTimestamp() - began) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        bool worked = false;
+        // VS Code _backgroundTokenizeForAtLeast1ms: `do { if (sw.elapsed() > 1) break; _tokenizeOneInvalidLine(); } while
+        // (_hasLinesToTokenize())` - the time checked before each unit of work, the first unit always done. A unit here is
+        // one chunk scanned, or one state stored once its span is scanned.
+        while (true)
+        {
+            if (worked && Elapsed() > milliseconds) break;
+            int? first = _index.FirstInvalidListAnchor(int.MaxValue);
+            Spent(3);
+            if (first is not { } invalid) break;
             // the span before the first invalid state; its own state is valid, so a half-scanned one stays right until that
             // anchor is folded (by a read in between, say) - then it is dropped
-            if (_foldSpan is null || _foldSpan.Anchor != invalid - 1)
-                _foldSpan = _spans.TryGetValue(invalid - 1, out Span? cached) && !cached.Heuristic ? cached : NewSpan(invalid - 1);
-            Span before = _foldSpan;
-            bool outOfTime = false;
-            while (!before.IsComplete)
+            if (_foldSpan is not null && _foldSpan.Anchor != invalid - 1) { _foldSpan = null; FoldSpansDroppedForTest++; }
+            if (_foldSpan is null)
             {
-                ScanMore(before);
-                if (Elapsed() > milliseconds) { outOfTime = true; break; }
+                _foldSpan = _spans.TryGetValue(invalid - 1, out Span? cached) && !cached.Heuristic ? cached : NewSpan(invalid - 1);
+                Spent(0);
             }
-            if (outOfTime && !before.IsComplete) break;
+            Span before = _foldSpan;
+            worked = true;
+            if (!before.IsComplete)
+            {
+                ScanMore(before, FoldStepBytes);
+                Spent(1);
+                continue;
+            }
             _foldSpan = null;
             FoldListState(invalid, before);
             if (_spans.TryGetValue(invalid, out Span? guessed) && guessed.Heuristic) _spans.Remove(invalid);
-            if (Elapsed() > milliseconds) break;
+            Spent(2);
         }
         if (changed is not null)
         {
-            foreach (var (first, count) in _pendingChanged) AddChanged(changed, first, count);
+            foreach (var (from, count) in _pendingChanged) AddChanged(changed, from, count);
             _pendingChanged.Clear();
         }
-        return _index.FirstInvalidListAnchor(int.MaxValue) is not null;
+        bool more = _index.FirstInvalidListAnchor(int.MaxValue) is not null;
+        Spent(3);
+#if !NETFRAMEWORK
+        if (parts is not null) parts[4] = (GC.GetTotalPauseDuration() - pausedBefore).TotalMilliseconds;
+#endif
+        FoldStepPartsForTest?.Add(parts!);
+        return more;
     }
+
+    /// <summary>For tests: per FoldListStatesFor call, ms spent in [opening the span, scanning chunks, storing states, finding the first invalid anchor, garbage-collection pauses inside those (net only)].</summary>
+    internal static List<double[]>? FoldStepPartsForTest;
+
+    /// <summary>For tests: half-scanned fold spans dropped because a read folded their anchor between two steps.</summary>
+    internal static int FoldSpansDroppedForTest;
 
     private Span? _foldSpan;
 
@@ -267,10 +303,13 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         return span;
     }
 
-    private void ScanMore(Span span)
+    /// <summary>The bytes a fold step scans between two time checks: a quarter chunk (~0.5 ms), as VS Code checks per line.</summary>
+    private const int FoldStepBytes = ChunkSize / 4;
+
+    private void ScanMore(Span span, int maxBytes = ChunkSize)
     {
         long end = SpanEnd(span.Anchor);
-        int toRead = (int)Math.Min(ChunkSize, end - span.ScannedTo);
+        int toRead = (int)Math.Min(maxBytes, end - span.ScannedTo);
         if (toRead <= 0) { span.IsComplete = true; return; }
         _ring.CloseGapTo(_view, span.ScannedTo);   // the next span's anchor, just past the bytes the previous scan reached: the ring stays one piece
         if (_view.Position != span.ScannedTo) _view.Position = span.ScannedTo;

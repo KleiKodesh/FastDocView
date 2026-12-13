@@ -1090,7 +1090,7 @@ public sealed partial class DocxWindowedDocument
                 alone.NoteReferences.Where(n => n.BlockIndex == 0).Select(n => new DocxBlockRecordTree.NoteRecord(0, n.Kind, n.NoteId, n.Number > 0)), [],
                 alone.BookmarkNames.Select(name => (0, name)), alone.IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (0, e.code)),
                 records.SectionAt(blockIndex) is { } section ? [section with { Record = 0 }] : null));
-            UseLiveIndexLocked(shifted.WithRecords(records), shiftedReader);
+            UseLiveIndexLocked(shifted.WithRecords(records), shiftedReader, (blockIndex, 1, 1));
             return;
         }
         (WordDocumentHeading[] headings, WordDocumentPageAnchor[] pageAnchors) =
@@ -1102,7 +1102,7 @@ public sealed partial class DocxWindowedDocument
         // Rebased keeps this very array: the block's new text length, by the table the reader uses.
         int newTextLength = reader.Table.BlockTextLengthOf(blockIndex);
         totals[blockIndex / DocxRandomAccessIndex.TextLengthGroupSize] += newTextLength - oldTextLength;
-        UseLiveIndexLocked(index, reader);
+        UseLiveIndexLocked(index, reader, (blockIndex, 1, 1));
     }
 
     /// <summary>
@@ -1264,6 +1264,7 @@ public sealed partial class DocxWindowedDocument
         if (ReachesOtherBlocks(scanner)) return null;
         byte[]? newSectPr = SectionPropertiesOf(inserted, out int newSections);
         DocxBlockRecordTree.SectionRecord? carried = null;
+        bool sectionMoved = false;
         if (oldSection is { } old)
         {
             if (newSections != 1 || newSectPr is null || !newSectPr.AsSpan().SequenceEqual(old.Bytes) || scanner.SectionLastBlocks.Count != 1) return null;
@@ -1271,15 +1272,15 @@ public sealed partial class DocxWindowedDocument
             int lastBlock = scanner.SectionLastBlocks[0];
             carried = old.Record with { Record = Math.Min(lastBlock, scanner.BlockStartOffsets.Count - 1) };
             // the section now ends on another block (same block count): the sections' note numbering is made again
-            if (first + lastBlock != old.Block) _carriedSectionMoved = true;
+            sectionMoved = first + lastBlock != old.Block;
         }
         else if (newSections > 0) return null;
         if (openFields is not null && (HoldsFieldMarkup(inserted) || scanner.Headings.Count > 0)) return null;
         bool listItems = oldListItems || HoldsListItems(scanner) || inserted.AsSpan().IndexOf("numPr"u8) >= 0;
         DocxRandomAccessIndex? index = _index!.WithBlocksReplaced(first, removed, oldEnd, inserted.LongLength - (oldEnd - start), scanner, listItems, openFields, carried);
         if (index is null) return null;
-        _spliceForPending = (first, removed, scanner.BlockStartOffsets.Count);
-        UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts));
+        // passed only once the index is made: a refused or failed splice changes nothing
+        UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts), (first, removed, scanner.BlockStartOffsets.Count), sectionMoved);
         return scanner.BlockStartOffsets.Count;
     }
 
@@ -1355,10 +1356,32 @@ public sealed partial class DocxWindowedDocument
     }
 
     private int _sectionsInRecords = -1;
-    private bool _carriedSectionMoved;
-    private (int First, int Removed, int Added)? _spliceForPending;
 
-    private void UseLiveIndexLocked(DocxRandomAccessIndex index, DocxBlockXmlReader reader)
+    /// <summary>For tests: how many times an edit made the sections' note numbering / page setup again.</summary>
+    internal static int SectionsRemadeForTest;
+
+    /// <summary>
+    /// Pending list ranges moved by an edit of blocks [First, First + Removed) that became Added blocks: the parts before it
+    /// stay, the parts inside it go (the host draws the edited blocks again), the parts after it shift by Added - Removed.
+    /// </summary>
+    internal static List<(int FirstBlock, int BlockCount)> MovePendingRanges(IEnumerable<(int FirstBlock, int BlockCount)> pending, (int First, int Removed, int Added) edit)
+    {
+        var moved = new List<(int, int)>();
+        foreach (var (from, length) in pending)
+        {
+            int to = from + length;
+            if (from < edit.First) moved.Add((from, Math.Min(to, edit.First) - from));
+            int after = Math.Max(from, edit.First + edit.Removed);
+            if (to > after) moved.Add((after + edit.Added - edit.Removed, to - after));
+        }
+        return moved;
+    }
+
+    /// <param name="edit">The blocks the edit replaced (first, removed, added), when known: pending list ranges are moved by it;
+    /// null (a whole rescan) drops them.</param>
+    /// <param name="carriedSectionMoved">A carried w:sectPr now ends on another block (same counts).</param>
+    private void UseLiveIndexLocked(DocxRandomAccessIndex index, DocxBlockXmlReader reader, (int First, int Removed, int Added)? edit = null,
+                                   bool carriedSectionMoved = false)
     {
         bool notesMoved = _index is null || !ReferenceEquals(_index.NoteListToken, index.NoteListToken);
         // every id the body held at any time (records are append-only bounds; a fresh scan's original buffer its own maximum)
@@ -1371,29 +1394,17 @@ public sealed partial class DocxWindowedDocument
         // (their first blocks shift); typing inside a block keeps it
         int sections = index.Records?.Total.Sections ?? -1;
         bool sectionsMoved = _index is null || index.Records is null || sections != _sectionsInRecords || _index.BlockCount != index.BlockCount
-                             || _carriedSectionMoved;
+                             || carriedSectionMoved;
         _sectionsInRecords = sections;
-        _carriedSectionMoved = false;
         // list ranges a fold changed that no step handed out yet go on to the new table, moved by the edit: ranges in the
-        // edit's own blocks go (the host draws those again), ranges after it shift (an edit of unknown extent keeps them)
+        // edit's own blocks go (the host draws those again), ranges after it shift
         List<(int FirstBlock, int BlockCount)>? pending = (_blocks as DocxCompactBlockTable)?.TakePendingChanged();
         if (pending is { Count: > 0 } && reader.Table is DocxCompactBlockTable nextTable)
         {
-            if (_spliceForPending is var (editFirst, editRemoved, editAdded))
-            {
-                var moved = new List<(int, int)>();
-                foreach (var (from, length) in pending)
-                {
-                    int to = from + length;
-                    if (from < editFirst) moved.Add((from, Math.Min(to, editFirst) - from));
-                    int after = Math.Max(from, editFirst + editRemoved);
-                    if (to > after) moved.Add((after + editAdded - editRemoved, to - after));
-                }
-                pending = moved;
-            }
-            nextTable.AddPendingChanged(pending);
+            if (edit is { } known) nextTable.AddPendingChanged(MovePendingRanges(pending, known));
+            // a whole rescan (or an edit of unknown extent): the old ranges are dropped - the blocks they named may not be
+            // there any more, and the host draws the window again after such an edit
         }
-        _spliceForPending = null;
         if (notesMoved) _noteVersion++;
         _blockReader.Dispose();
         _blockReader = reader;
@@ -1404,6 +1415,7 @@ public sealed partial class DocxWindowedDocument
         if (notesMoved) _noteNumbersStale = true;
         if (sectionsMoved)
         {
+            SectionsRemadeForTest++;
             _noteNumbering = null;
             _sections = null;
         }

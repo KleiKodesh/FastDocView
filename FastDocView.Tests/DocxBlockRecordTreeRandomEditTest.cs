@@ -97,6 +97,35 @@ internal static class DocxBlockRecordTreeRandomEditTest
         TestReport.Check(appendTree.PieceCount == piecesAfterFirst && appendTree.BlockCount == 7 && appendTree.TextBefore(7) == 28 && appendTree.Check() is null,
                          $"records put in at the end of the last change piece extend it (appendToNode): {appendTree.PieceCount} pieces");
 
+        // bookmark name counts (VS Code textModel.ts _decorations: id -> node): duplicate names, a name deleted then put back,
+        // a change failing halfway (the counts rebuilt), each lookup as a walk over Bookmarks() finds it
+        {
+            var marks = new DocxBlockRecordTree(DocxBlockRecordTree.BuildOriginal([1, 1, 1, 1, 1, 1], [0, 1, 2, 3, 4, 5], 6, [], [], [], [],
+                bookmarks: [(1, "a"), (3, "a"), (4, "b")]));
+            DocxBlockRecordTree.NewBlocks Plain(params (int Block, string Name)[] bookmarks) => new([1], [1], [], [], [], [], Bookmarks: bookmarks);
+            int? Walked(string name) => marks.Bookmarks().Where(b => b.Name == name).Select(b => (int?)b.Block).FirstOrDefault();
+            var seen = new List<string>();
+            void Look(string what, string name, int? expected)
+            {
+                int? found = marks.BlockOfBookmark(name);
+                if (found != expected || found != Walked(name)) seen.Add($"{what}: {name} at {found}, expected {expected}, walk {Walked(name)}");
+            }
+            Look("start", "a", 1); Look("start", "b", 4); Look("start", "c", null);
+            marks.Replace(1, 1, Plain());                   // the first "a" goes: the duplicate answers
+            Look("first of two deleted", "a", 3);
+            marks.Replace(3, 1, Plain());                   // the second goes too
+            Look("both deleted", "a", null);
+            marks.Replace(2, 0, Plain((0, "a")));           // put back
+            Look("put back", "a", 2); Look("put back", "b", 5);
+            marks.FailAfterDeleteForTest = () => throw new InvalidOperationException("test");
+            try { marks.Replace(2, 1, Plain()); } catch (InvalidOperationException) { }
+            marks.FailAfterDeleteForTest = null;
+            Look("after a failed change", "a", 2); Look("after a failed change", "b", 5);
+            marks.Replace(2, 1, Plain());
+            Look("deleted after the failure", "a", null);
+            TestReport.Check(seen.Count == 0, $"bookmark lookups by name: duplicates, delete and put back, a failed change ({string.Join("; ", seen)})");
+        }
+
         // the original buffer is shared and never written: a tree started from it changes facts and list states of its own
         // (only the fold cache of an original anchor's state is filled in, the same in every tree: its original state)
         DocxIndexAnchor[] anchors = [new(0, 0, -1, WordDocumentBlockKind.Paragraph, null, []), new(2, 2, 1, WordDocumentBlockKind.Paragraph, "A", []),

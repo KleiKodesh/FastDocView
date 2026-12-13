@@ -111,6 +111,21 @@ public static class DocxListEditStressTest
         TestReport.Check(sectionRescans == 0 && sectionsMatch && document.LiveIndexMatchesFreshScan(out string spliceProblem),
                          $"typing in a section-ending paragraph is local ({perKey:F2} ms a key, {sectionRescans} rescans), sections as a fresh scan {sectionProblem}");
 
+        // the w:sectPr moved to the block before (two blocks became two: same counts): local, and the sections are made again
+        int remadeBefore = DocxWindowedDocument.SectionsRemadeForTest, moveRescans = DocxWindowedDocument.WholeRescansForTest;
+        string endXml = document.BlockXmlForTest(sectionEnd);
+        document.SpliceBlocksForTest(sectionEnd - 1, sectionEnd, endXml + Plain("after the moved section end"));
+        bool movedLocal = DocxWindowedDocument.WholeRescansForTest == moveRescans;
+        bool remade = DocxWindowedDocument.SectionsRemadeForTest > remadeBefore;
+        bool movedMatches = document.LiveIndexMatchesFreshScan(out string movedProblem);
+        TestReport.Check(movedLocal && remade && movedMatches,
+                         $"a section end moved to another block (same block count) remakes the sections (local {movedLocal}, remade {remade}) {movedProblem}");
+
+        // pending fold ranges moved by an edit of blocks [10, 15) that became 3: before stays, inside goes, after shifts by -2
+        var movedRanges = DocxWindowedDocument.MovePendingRanges([(0, 5), (8, 4), (12, 2), (13, 6), (20, 5)], (10, 5, 3));
+        string movedText = string.Join(" ", movedRanges.Select(r => $"{r.FirstBlock}+{r.BlockCount}"));
+        TestReport.Check(movedText == "0+5 8+2 13+4 18+5", $"pending list ranges before / across / inside / after an edit: {movedText}");
+
         // a renumber-neutral list edit (a list item's text changed, its list and level kept): folding stops at the first
         // anchor whose state is as before (VS Code TokenizationStateStore.setEndState returns false: nothing after is invalidated)
         while (document.FoldListNumbering(50)) { }
@@ -154,12 +169,14 @@ public static class DocxListEditStressTest
         // the idle steps fold the rest and report the blocks whose labels changed (VS Code onDidChangeTokens)
         var changed = new List<(int FirstBlock, int BlockCount)>();
         var stepTimes = new List<double>();
+        DocxCompactBlockTable.FoldStepPartsForTest = [];
         while (true)
         {
             bool more = false;
             stepTimes.Add(Ms(() => more = document.FoldListNumbering(1, changed)));
             if (!more) break;
         }
+        PrintSlowestSteps("1 ms", stepTimes);
         int lastBlock = document.BlockCount - 2;      // the last item (the body's last block holds no paragraph)
         bool lastReported = changed.Any(c => c.FirstBlock <= lastBlock && lastBlock < c.FirstBlock + c.BlockCount);
         string lastLabel = string.Join(" ## ", document.RenderBlocks(lastBlock - 1, 2).Select(b => b.Html));
@@ -190,6 +207,7 @@ public static class DocxListEditStressTest
         changed.Clear();
         document.SpliceBlocksForTest(1, 1, document.BlockXmlForTest(1) + ListItem(1, 0, "and one more"));
         var boundedSteps = new List<double>();
+        DocxCompactBlockTable.FoldStepPartsForTest = [];
         int foldsBeforeSteps = DocxCompactBlockTable.ListSpansFoldedForTest;
         while (true)
         {
@@ -198,10 +216,25 @@ public static class DocxListEditStressTest
             if (!more) break;
         }
         int spansStepped = DocxCompactBlockTable.ListSpansFoldedForTest - foldsBeforeSteps;
+        PrintSlowestSteps("0 ms", boundedSteps);
+        DocxCompactBlockTable.FoldStepPartsForTest = null;
         Console.WriteLine($"   0 ms steps: {boundedSteps.Count} for {spansStepped} spans, longest {boundedSteps.Max():F2} ms, median {boundedSteps.OrderBy(t => t).ElementAt(boundedSteps.Count / 2):F2} ms");
         bool steppedMatches = document.LiveIndexMatchesFreshScan(out string steppedProblem);
         TestReport.Check(boundedSteps.Count > spansStepped && steppedMatches,
                          $"fold steps stop inside a span and resume ({boundedSteps.Count} steps for {spansStepped} spans) {steppedProblem}");
+
+        // a half-scanned fold span goes stale when a read folds its anchor between two steps: the next step drops it
+        changed.Clear();
+        document.SpliceBlocksForTest(1, 1, document.BlockXmlForTest(1) + ListItem(1, 0, "one more at the top"));
+        document.FoldListNumbering(0, changed);         // one chunk of the span before the first invalid state
+        int droppedBefore = DocxCompactBlockTable.FoldSpansDroppedForTest;
+        DocxRandomAccessIndex foldIndex = document.CurrentIndex;
+        int firstInvalid = foldIndex.FirstInvalidListAnchor(int.MaxValue) ?? -1;
+        if (firstInvalid >= 0) document.BlockXmlForTest(foldIndex.AnchorAt(firstInvalid).FirstBlock);     // the read folds that anchor
+        while (document.FoldListNumbering(0, changed)) { }
+        bool staleMatches = document.LiveIndexMatchesFreshScan(out string staleProblem);
+        TestReport.Check(firstInvalid >= 0 && DocxCompactBlockTable.FoldSpansDroppedForTest > droppedBefore && staleMatches,
+                         $"a half-scanned fold span whose anchor a read folded is dropped, the labels as a fresh scan {staleProblem}");
 
         // a renumber-neutral edit: the fold confirms the guess, nothing to draw again
         changed.Clear();
@@ -211,6 +244,18 @@ public static class DocxListEditStressTest
         double readTop = Ms(() => document.RenderBlocks(0, 30));
         double readTopAgain = Ms(() => document.RenderBlocks(0, 30));
         Console.WriteLine($"   draw the top 30 blocks {readTop:F2} ms, again {readTopAgain:F2} ms");
+    }
+
+    /// <summary>The slowest fold steps with their parts: opening the span, scanning chunks, storing states, finding the first invalid anchor.</summary>
+    private static void PrintSlowestSteps(string what, List<double> stepTimes)
+    {
+        List<double[]> parts = DocxCompactBlockTable.FoldStepPartsForTest!;
+        var slowest = stepTimes.Select((t, i) => (t, i)).Where(x => x.i < parts.Count).OrderByDescending(x => x.t).Take(4);
+        Console.WriteLine($"   {what} slowest steps (total = open span + scan + store states + first invalid; GC pause within, ms): "
+                          + string.Join("; ", slowest.Select(x => $"{x.t:F2} = {parts[x.i][0]:F2} + {parts[x.i][1]:F2} + {parts[x.i][2]:F2} + {parts[x.i][3]:F2}; GC {parts[x.i][4]:F2}")));
+        double Sum(int k) => parts.Sum(p => p[k]);
+        Console.WriteLine($"   {what} all steps: open span {Sum(0):F1}, scan {Sum(1):F1}, store states {Sum(2):F1}, first invalid {Sum(3):F1}, GC pauses {Sum(4):F1} ms");
+        parts.Clear();
     }
 
     private static void WriteOneList(string path, int paragraphs)
