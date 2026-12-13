@@ -126,6 +126,26 @@ Step c (i) done - the block-record tree:
   `DocxBlockRecordTree.Replace` has VS Code's appendToNode branch (records put in right after the last change piece
   extend it). Note: a split replaces its block, so the change piece's end is cut before the insert and repeated Enter
   does not hit that branch (as in VS Code, a delete does not move `_lastChangeBufferPos`).
+Step c (ii) done - anchors, note references and numbering in the record tree:
+- Records also carry each block's byte length (a block's offset = bytes before it + block 0's offset), its note
+  references (kind, id, numbered or custom mark) and the span anchor at its start (predecessor kind / style, list-state
+  delta). Per node: bytes, notes, numbered footnotes, numbered endnotes, anchors of the left subtree.
+- Positions are never stored, so nothing shifts: anchor offsets come from the byte sums, a note's number is the numbered
+  references of its kind before it + 1 (Word / LibreOffice ftnidx.cxx: counted on from the change), `AnchorIndexOf`,
+  `AnchorAt`, `NoteReferencesInBlocks`, `NumberedNotesBefore` are O(log n) descents. `Anchors` / `NoteReferences` arrays
+  are listed only when asked (save, the host's notes list after a change that moved notes).
+- List numbering forward from anchors: each anchor keeps its full list state once computed (`AnchorFacts.ListState`);
+  local edits hold no list item, so the states stay valid across edits and a span rescans from its anchor's kept state
+  (no fold from the document start per edit).
+- `WithBlocksReplaced` keeps the old anchor rules (anchors inside the range go, their deltas fold into the next; new
+  anchors a span apart with the carried state; the anchor after the range takes the last new block as predecessor) as
+  O((anchors in the range) log n) tree operations. The opened index stays array-based (the original buffer reads it);
+  the first edit builds the tree from its arrays (O(n) once).
+- DocxWindowedDocument: the note numbers by id are rebuilt only when references came, went or moved, and only when
+  asked; a block being drawn resolves its own references from the records (O(log n)). Section restarts read
+  `NumberedNotesBefore`.
+- Measured (50k, a note every 10th): see the commit. Remaining per-edit copies: open fields, sections, bookmarks, index
+  entries (part iii).
 - Checks: `--piece-tree` also runs DocxBlockRecordTreeRandomEditTest (random replaces vs a plain list: lengths, sums,
   group totals, headings, page breaks, left sums, red-black rules); `--edit-stress` compares totals, headings, page breaks
   and estimates with a fresh scan at every model check.

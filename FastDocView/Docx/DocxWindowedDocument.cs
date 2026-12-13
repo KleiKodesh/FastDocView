@@ -235,6 +235,22 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     }
 
     /// <summary>Counts the note references found since the last call into the number lookup and the per-kind counts.</summary>
+    /// <summary>The note numbers by id are out of date (an edit moved references): made again at the next ask.</summary>
+    private bool _noteNumbersStale;
+    /// <summary>The block being drawn (its note references resolve from the index directly), or -1.</summary>
+    private int _drawingBlock = -1;
+
+    private void EnsureNoteNumbersLocked()
+    {
+        if (!_noteNumbersStale) return;
+        _noteNumbersStale = false;
+        _noteNumbers.Clear();
+        _noteReferencesRecorded = 0;
+        _footnoteCount = 0;
+        _endnoteCount = 0;
+        RecordNewNoteReferences();
+    }
+
     private void RecordNewNoteReferences()
     {
         IReadOnlyList<DocxNoteReference> references = (IReadOnlyList<DocxNoteReference>?)_index?.NoteReferences ?? _builder!.KnownNoteReferences;
@@ -345,7 +361,10 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             _usedUnknownNoteSection = false;
             _renderer.ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(Sections, blockIndex);
             _renderer.ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(Sections, blockIndex);
-            string html = _renderer.Render(element, _blocks.ListLabelOf(blockIndex), previousStyleKey, neighbours with { OpenFields = _blocks.OpenFieldsAt(groupStart) });
+            string html;
+            _drawingBlock = blockIndex;
+            try { html = _renderer.Render(element, _blocks.ListLabelOf(blockIndex), previousStyleKey, neighbours with { OpenFields = _blocks.OpenFieldsAt(groupStart) }); }
+            finally { _drawingBlock = -1; }
             IReadOnlyList<WordDocumentNoteHtml> notes = RenderNotesOf(blockIndex);
             result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), Html.WordParagraphFloats.Hoist(html), notes, _renderer.FieldContext?.UsedIncompleteIndex == true || _usedUnknownNoteSection));
         }
@@ -572,7 +591,14 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     }
 
     private (int number, string label)? ResolveNoteLabel(WordDocumentNoteKind kind, int noteId)
-        => _noteNumbers.TryGetValue((kind, noteId), out DocxNoteReference reference) ? (reference.Number, NoteLabel(reference)) : null;
+    {
+        // a reference in the block being drawn: its number and block straight from the index (O(log n) over an edited body)
+        if (_drawingBlock >= 0 && _index is not null)
+            foreach (DocxNoteReference own in _blocks.NoteReferencesInBlocks(_drawingBlock, _drawingBlock))
+                if (own.Kind == kind && own.NoteId == noteId) return (own.Number, NoteLabel(own));
+        EnsureNoteNumbersLocked();
+        return _noteNumbers.TryGetValue((kind, noteId), out DocxNoteReference reference) ? (reference.Number, NoteLabel(reference)) : null;
+    }
 
     /// <summary>The number Word prints for a note: its section's w:footnotePr / w:endnotePr (<see cref="WordDocumentNoteNumbering"/>).</summary>
     private string NoteLabel(DocxNoteReference reference)
@@ -626,6 +652,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     /// <summary>Auto-numbered notes of a kind in the blocks before <paramref name="blockIndex"/>: the last such reference's running number.</summary>
     private int NotesBefore(WordDocumentNoteKind kind, int blockIndex)
     {
+        if (_index?.NumberedNotesBefore(kind, blockIndex) is { } counted) return counted;
         IReadOnlyList<DocxNoteReference> references = (IReadOnlyList<DocxNoteReference>?)_index?.NoteReferences ?? _builder!.KnownNoteReferences;
         int low = 0, high = references.Count;
         while (low < high) { int middle = (low + high) >> 1; if (references[middle].BlockIndex < blockIndex) low = middle + 1; else high = middle; }
@@ -928,7 +955,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
 
     public (int footnotes, int endnotes) NoteCounts
     {
-        get { lock (_readLock) return (_footnoteCount, _endnoteCount); }
+        get { lock (_readLock) { EnsureNoteNumbersLocked(); return (_footnoteCount, _endnoteCount); } }
     }
 
     /// <summary>Every note reference in body order — while an on-demand open is scanning, those of the blocks known so far.</summary>

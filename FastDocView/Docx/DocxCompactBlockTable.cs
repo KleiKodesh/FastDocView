@@ -56,19 +56,21 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     public int BlockCount => _index.BlockCount;
     public string RootOpenTag => _index.RootOpenTag;
 
-    private DocxIndexAnchor[] Anchors => _index.Anchors;
+    /// <summary>Span anchor <paramref name="anchor"/> (over an edited body's records: O(log n), nothing listed).</summary>
+    private DocxIndexAnchor AnchorAt(int anchor) => _index.AnchorAt(anchor);
+    private int AnchorCount => _index.AnchorCount;
 
-    private long SpanEnd(int anchor) => anchor + 1 < Anchors.Length ? Anchors[anchor + 1].Offset : _index.BodyEndOffset;
-    private int SpanBlockCount(int anchor) => (anchor + 1 < Anchors.Length ? Anchors[anchor + 1].FirstBlock : BlockCount) - Anchors[anchor].FirstBlock;
+    private long SpanEnd(int anchor) => anchor + 1 < AnchorCount ? AnchorAt(anchor + 1).Offset : _index.BodyEndOffset;
+    private int SpanBlockCount(int anchor) => (anchor + 1 < AnchorCount ? AnchorAt(anchor + 1).FirstBlock : BlockCount) - AnchorAt(anchor).FirstBlock;
 
     /// <summary>True when the block is the one just before an anchor and its span is not scanned up to it: the anchor's record answers.</summary>
     private bool IsAnchorPredecessor(int blockIndex, out DocxIndexAnchor anchor)
     {
         int next = _index.AnchorIndexOf(blockIndex) + 1;
-        if (next < Anchors.Length && Anchors[next].FirstBlock == blockIndex + 1
-            && !(_spans.TryGetValue(next - 1, out Span? span) && span.Scanner.BlockStartOffsets.Count > blockIndex - Anchors[next - 1].FirstBlock))
+        if (next < AnchorCount && AnchorAt(next).FirstBlock == blockIndex + 1
+            && !(_spans.TryGetValue(next - 1, out Span? span) && span.Scanner.BlockStartOffsets.Count > blockIndex - AnchorAt(next - 1).FirstBlock))
         {
-            anchor = Anchors[next];
+            anchor = AnchorAt(next);
             return true;
         }
         anchor = null!;
@@ -84,7 +86,7 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
                 int oldest = _spans.OrderBy(pair => pair.Value.LastUse).First().Key;
                 _spans.Remove(oldest);
             }
-            DocxIndexAnchor anchor = Anchors[anchorIndex];
+            DocxIndexAnchor anchor = AnchorAt(anchorIndex);
             DocxDocumentParts.DocxListLabeller labeller = _labellerFactory();
             labeller.ImportState(_index.ListStateOf(anchorIndex));
             var scanner = new DocxBodyBlockScanner(labeller.Resolve, headingLevelOfStyle: null);
@@ -101,7 +103,7 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     {
         if ((uint)blockIndex >= (uint)BlockCount) throw new ArgumentOutOfRangeException(nameof(blockIndex));
         int anchorIndex = _index.AnchorIndexOf(blockIndex);
-        localIndex = blockIndex - Anchors[anchorIndex].FirstBlock;
+        localIndex = blockIndex - AnchorAt(anchorIndex).FirstBlock;
         Span span = GetSpan(anchorIndex);
         while (span.Scanner.BlockStartOffsets.Count <= localIndex)
         {
@@ -197,16 +199,15 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     /// </summary>
     internal int BlocksStartingBefore(long offset)
     {
-        DocxIndexAnchor[] anchors = Anchors;
-        int low = 0, high = anchors.Length;     // the first anchor at or after offset
+        int low = 0, high = AnchorCount;     // the first anchor at or after offset
         while (low < high)
         {
             int middle = (low + high) >>> 1;
-            if (anchors[middle].Offset < offset) low = middle + 1; else high = middle;
+            if (AnchorAt(middle).Offset < offset) low = middle + 1; else high = middle;
         }
         // blocks from anchor low on start at or after offset; those before anchor low - 1 start before it. No anchor
         // before offset (low 0): the blocks before the first anchor, if it is not block 0, are searched.
-        int first = low == 0 ? 0 : anchors[low - 1].FirstBlock, last = low < anchors.Length ? anchors[low].FirstBlock : BlockCount;
+        int first = low == 0 ? 0 : AnchorAt(low - 1).FirstBlock, last = low < AnchorCount ? AnchorAt(low).FirstBlock : BlockCount;
         while (first < last)
         {
             int middle = (first + last) >>> 1;
@@ -219,7 +220,7 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     {
         if (blockIndex + 1 >= BlockCount) return _index.BodyEndOffset;
         int next = _index.AnchorIndexOf(blockIndex + 1);
-        if (Anchors[next].FirstBlock == blockIndex + 1) return Anchors[next].Offset;
+        if (AnchorAt(next).FirstBlock == blockIndex + 1) return AnchorAt(next).Offset;
         return BlockStartOffset(blockIndex + 1);
     }
 
@@ -242,7 +243,7 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         if ((uint)blockIndex >= (uint)BlockCount) return null;
         int anchorIndex = _index.AnchorIndexOf(blockIndex);
         if (!_spans.TryGetValue(anchorIndex, out Span? span)) return null;
-        int local = blockIndex - Anchors[anchorIndex].FirstBlock;
+        int local = blockIndex - AnchorAt(anchorIndex).FirstBlock;
         bool finished = local + 1 < SpanBlockCount(anchorIndex) ? span.Scanner.BlockStartOffsets.Count > local + 1 : span.IsComplete;
         return finished ? span.Scanner.BlockTextLengths[local] : null;
     }

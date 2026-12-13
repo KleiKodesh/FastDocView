@@ -1,55 +1,100 @@
+using FastDocView.DocxHtml;
+
 namespace FastDocView.Docx;
 
 /// <summary>
-/// The held body's per-block facts the index sums or lists - text length (scroll weights), headings, saved page breaks -
-/// as a second red-black tree beside <see cref="DocxPieceTree"/>, over block records instead of bytes. It is VS Code's piece
-/// tree again (src/vs/editor/common/model/pieceTreeTextBuffer/pieceTreeBase.ts, rbTreeBase.ts; github.com/microsoft/vscode,
-/// main, read 2026-12-13) with a block as the unit: buffers of records (buffer 1 = the opened index's blocks, read-only;
-/// buffer 0 = the change buffer, append-only, VS Code <c>_buffers[0]</c>), pieces = record ranges of one buffer, every node
-/// caches its left subtree's blocks, text length, headings and page breaks (VS Code <c>size_left</c> / <c>lf_left</c>).
-/// Per buffer, the text length before each record (VS Code <c>lineStarts</c>: a prefix array, so a piece's sums and a split
-/// cost O(1) / O(log n)). A block-changing edit is VS Code's delete + insert over block positions: O((changed blocks + pieces
-/// touched) · log n), the rest of the document is never copied. Headings and page breaks are listed (with their block
-/// numbers) only when asked, by walking the subtrees that hold any: O(k log n) for k of them.
+/// The held body's per-block facts the index sums or lists - text length (scroll weights), byte length (block offsets),
+/// headings, saved page breaks, note references, span anchors - as a second red-black tree beside <see cref="DocxPieceTree"/>,
+/// over block records instead of bytes. It is VS Code's piece tree again (src/vs/editor/common/model/pieceTreeTextBuffer/
+/// pieceTreeBase.ts, rbTreeBase.ts; github.com/microsoft/vscode, main, read 2026-12-13) with a block as the unit: buffers
+/// of records (buffer 1 = the opened index's blocks, read-only; buffer 0 = the change buffer, append-only, VS Code
+/// <c>_buffers[0]</c>), pieces = record ranges of one buffer, every node caches its left subtree's sums (VS Code
+/// <c>size_left</c> / <c>lf_left</c>). Per buffer, prefix arrays (VS Code <c>lineStarts</c>): text and bytes before each
+/// record, numbered notes before each note. A block-changing edit is VS Code's delete + insert over block positions:
+/// O((changed blocks + pieces touched) · log n), the rest of the document is never copied.
+/// Positions are never stored: a block's offset is the bytes before it, a note's number the numbered notes of its kind
+/// before it plus one (Word numbers notes in reference order per kind; LibreOffice sw/source/core/doc/ftnidx.cxx
+/// SwFootnoteIdxs::UpdateFootnote counts on from the change), an anchor's index the anchors before it - each an O(log n)
+/// descent (VS Code <c>getAccumulatedValue</c> / <c>nodeAt2</c>). Lists (headings, notes, anchors) are made only when asked.
 /// </summary>
 internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree.Piece, DocxBlockRecordTree.Metrics>
 {
-    /// <summary>A subtree's blocks, text length, headings and page breaks (VS Code <c>size_left</c> + <c>lf_left</c>).</summary>
-    internal readonly record struct Metrics(int Blocks, long Text, int Headings, int Pages) : IDocxTreeMetrics<Metrics>
+    /// <summary>A subtree's sums (VS Code <c>size_left</c> + <c>lf_left</c>).</summary>
+    internal readonly record struct Metrics(int Blocks, long Text, long Bytes, int Headings, int Pages, int Notes, int Footnotes, int Endnotes, int Anchors)
+        : IDocxTreeMetrics<Metrics>
     {
-        public Metrics Plus(Metrics other) => new(Blocks + other.Blocks, Text + other.Text, Headings + other.Headings, Pages + other.Pages);
-        public Metrics Minus(Metrics other) => new(Blocks - other.Blocks, Text - other.Text, Headings - other.Headings, Pages - other.Pages);
-        public bool IsZero => Blocks == 0 && Text == 0 && Headings == 0 && Pages == 0;
+        public Metrics Plus(Metrics o) => new(Blocks + o.Blocks, Text + o.Text, Bytes + o.Bytes, Headings + o.Headings, Pages + o.Pages,
+                                              Notes + o.Notes, Footnotes + o.Footnotes, Endnotes + o.Endnotes, Anchors + o.Anchors);
+        public Metrics Minus(Metrics o) => new(Blocks - o.Blocks, Text - o.Text, Bytes - o.Bytes, Headings - o.Headings, Pages - o.Pages,
+                                               Notes - o.Notes, Footnotes - o.Footnotes, Endnotes - o.Endnotes, Anchors - o.Anchors);
+        public bool IsZero => this == default;
+        /// <summary>Numbered references of <paramref name="kind"/>.</summary>
+        public int Numbered(WordDocumentNoteKind kind) => kind == WordDocumentNoteKind.Footnote ? Footnotes : Endnotes;
     }
 
-    /// <summary>A piece (VS Code <c>Piece</c>): records [Start, Start + Count) of one buffer, with their sums.</summary>
-    internal readonly record struct Piece(int Buffer, int Start, int Count, long Text, int FirstHeading, int HeadingCount, int FirstPage, int PageCount);
+    /// <summary>A piece (VS Code <c>Piece</c>): records [Start, Start + Count) of one buffer, with its sums.</summary>
+    internal readonly record struct Piece(int Buffer, int Start, int Count, Metrics Sums, int FirstHeading, int FirstPage, int FirstNote, int FirstAnchor);
+
+    /// <summary>A note reference's record: its block (record ordinal), kind, note id, and whether it is numbered (no custom mark).</summary>
+    internal readonly record struct NoteRecord(int Record, WordDocumentNoteKind Kind, int NoteId, bool Numbered);
 
     /// <summary>
-    /// A record buffer (VS Code <c>StringBuffer</c>): the text length before each record (count + 1 entries, from 0), and the
-    /// headings / page breaks in record order, each with its record ordinal as <c>BlockIndex</c>.
+    /// A span anchor's own facts (<see cref="DocxIndexAnchor"/> without its block and offsets, which are positions): its
+    /// predecessor's kind and style, its list-state delta, and the full list state at it once computed - kept across edits,
+    /// which never change a list state (a local edit holds no list item; anything else scans the body again).
     /// </summary>
+    internal sealed class AnchorFacts(WordDocumentBlockKind previousBlockKind, string? previousStyleId, byte[] listStateDelta, long firstPreviousOffset)
+    {
+        public WordDocumentBlockKind PreviousBlockKind { get; } = previousBlockKind;
+        public string? PreviousStyleId { get; } = previousStyleId;
+        public byte[] ListStateDelta { get; } = listStateDelta;
+        /// <summary>The previous-block offset the index pass recorded for an anchor at block 0 (no block before it).</summary>
+        public long FirstPreviousOffset { get; } = firstPreviousOffset;
+        public byte[]? ListState { get; set; }
+    }
+
+    private readonly record struct AnchorRecord(int Record, AnchorFacts Facts);
+
+    /// <summary>A record buffer (VS Code <c>StringBuffer</c>): prefix sums per record and the sparse items in record order.</summary>
     private sealed class RecordBuffer
     {
         public readonly List<long> TextBefore = [0];
-        public readonly List<WordDocumentHeading> Headings = [];
-        public readonly List<WordDocumentPageAnchor> Pages = [];
+        public readonly List<long> BytesBefore = [0];
+        public readonly List<WordDocumentHeading> Headings = [];          // BlockIndex = record ordinal
+        public readonly List<WordDocumentPageAnchor> Pages = [];          // BlockIndex = record ordinal
+        public readonly List<NoteRecord> Notes = [];
+        public readonly List<int> FootnotesBefore = [0], EndnotesBefore = [0];     // numbered notes before each note (Notes.Count + 1)
+        public readonly List<AnchorRecord> Anchors = [];
         public int Count => TextBefore.Count - 1;
 
-        public int HeadingsBefore(int record) => LowerBound(Headings, record, static h => h.BlockIndex);
-        public int PagesBefore(int record) => LowerBound(Pages, record, static p => p.BlockIndex);
+        public int HeadingsBefore(int record) => LowerBound(Headings.Count, i => Headings[i].BlockIndex, record);
+        public int PagesBefore(int record) => LowerBound(Pages.Count, i => Pages[i].BlockIndex, record);
+        public int NotesBefore(int record) => LowerBound(Notes.Count, i => Notes[i].Record, record);
+        public int AnchorsBefore(int record) => LowerBound(Anchors.Count, i => Anchors[i].Record, record);
 
-        private static int LowerBound<T>(List<T> items, int record, Func<T, int> block)
+        public void AddNote(NoteRecord note)
         {
-            int low = 0, high = items.Count;
+            Notes.Add(note);
+            bool foot = note.Kind == WordDocumentNoteKind.Footnote;
+            FootnotesBefore.Add(FootnotesBefore[FootnotesBefore.Count - 1] + (note.Numbered && foot ? 1 : 0));
+            EndnotesBefore.Add(EndnotesBefore[EndnotesBefore.Count - 1] + (note.Numbered && !foot ? 1 : 0));
+        }
+
+        private static int LowerBound(int count, Func<int, int> record, int value)
+        {
+            int low = 0, high = count;
             while (low < high)
             {
                 int middle = (low + high) >> 1;
-                if (block(items[middle]) < record) low = middle + 1; else high = middle;
+                if (record(middle) < value) low = middle + 1; else high = middle;
             }
             return low;
         }
     }
+
+    /// <summary>One new block's record for <see cref="Replace"/>.</summary>
+    internal readonly record struct NewBlocks(IReadOnlyList<int> TextLengths, IReadOnlyList<long> ByteLengths, IEnumerable<WordDocumentHeading> Headings,
+                                              IEnumerable<WordDocumentPageAnchor> Pages, IEnumerable<NoteRecord> Notes, IEnumerable<(int Block, AnchorFacts Facts)> Anchors);
 
     private readonly RecordBuffer[] _buffers = [new RecordBuffer(), new RecordBuffer()];
 
@@ -64,39 +109,65 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
 
     public int BlockCount => Total.Blocks;
 
+    /// <summary>Where block 0 starts in the body (edits replace whole blocks: the bytes before it never change).</summary>
+    public long Origin { get; }
+
     /// <summary>
-    /// The tree over the opened body's blocks: their text lengths, headings and page breaks (block order). One pass over
-    /// <paramref name="textLengths"/> for the prefix (VS Code <c>createLineStarts</c> on an original chunk).
+    /// The tree over the opened body's blocks (block order): text lengths, start offsets (the last block ends at
+    /// <paramref name="bodyEndOffset"/>), headings, page breaks, note references and anchors. One pass for the prefixes
+    /// (VS Code <c>createLineStarts</c> on an original chunk). Throws when an anchor is not at its block's start.
     /// </summary>
-    public DocxBlockRecordTree(IReadOnlyList<int> textLengths, IReadOnlyList<WordDocumentHeading> headings, IReadOnlyList<WordDocumentPageAnchor> pages)
+    public DocxBlockRecordTree(IReadOnlyList<int> textLengths, IReadOnlyList<long> startOffsets, long bodyEndOffset,
+                               IReadOnlyList<WordDocumentHeading> headings, IReadOnlyList<WordDocumentPageAnchor> pages,
+                               IReadOnlyList<DocxNoteReference> notes, IReadOnlyList<DocxIndexAnchor> anchors)
     {
+        if (startOffsets.Count != textLengths.Count) throw new ArgumentException("A start offset per block.");
         RecordBuffer original = _buffers[1];
-        original.TextBefore.Capacity = textLengths.Count + 1;
+        int count = textLengths.Count;
+        original.TextBefore.Capacity = original.BytesBefore.Capacity = count + 1;
+        Origin = count > 0 ? startOffsets[0] : bodyEndOffset;
         long sum = 0;
-        for (int i = 0; i < textLengths.Count; i++) original.TextBefore.Add(sum += textLengths[i]);
+        for (int i = 0; i < count; i++) original.TextBefore.Add(sum += textLengths[i]);
+        for (int i = 0; i < count; i++) original.BytesBefore.Add((i + 1 < count ? startOffsets[i + 1] : bodyEndOffset) - Origin);
         original.Headings.AddRange(headings);
         original.Pages.AddRange(pages);
-        if (textLengths.Count > 0) RbInsertRight(null, CreatePiece(1, 0, textLengths.Count));
+        foreach (DocxNoteReference note in notes) original.AddNote(new NoteRecord(note.BlockIndex, note.Kind, note.NoteId, note.Number > 0));
+        foreach (DocxIndexAnchor anchor in anchors)
+        {
+            if (anchor.FirstBlock >= count || startOffsets[anchor.FirstBlock] != anchor.Offset
+                || (anchor.FirstBlock > 0 && startOffsets[anchor.FirstBlock - 1] != anchor.PreviousBlockOffset))
+                throw new InvalidDataException("A span anchor is not where its block starts.");
+            original.Anchors.Add(new AnchorRecord(anchor.FirstBlock,
+                new AnchorFacts(anchor.PreviousBlockKind, anchor.PreviousStyleId, anchor.ListStateDelta, anchor.PreviousBlockOffset)));
+        }
+        if (count > 0) RbInsertRight(null, CreatePiece(1, 0, count));
         ComputeTotal();
     }
 
-    protected override Metrics MetricsOf(in Piece piece) => new(piece.Count, piece.Text, piece.HeadingCount, piece.PageCount);
+    protected override Metrics MetricsOf(in Piece piece) => piece.Sums;
 
     private Piece CreatePiece(int bufferIndex, int start, int count)
     {
-        RecordBuffer buffer = _buffers[bufferIndex];
-        int firstHeading = buffer.HeadingsBefore(start), firstPage = buffer.PagesBefore(start);
-        return new Piece(bufferIndex, start, count, buffer.TextBefore[start + count] - buffer.TextBefore[start],
-                         firstHeading, buffer.HeadingsBefore(start + count) - firstHeading, firstPage, buffer.PagesBefore(start + count) - firstPage);
+        RecordBuffer b = _buffers[bufferIndex];
+        int end = start + count;
+        int firstHeading = b.HeadingsBefore(start), firstPage = b.PagesBefore(start), firstNote = b.NotesBefore(start), firstAnchor = b.AnchorsBefore(start);
+        int endNote = b.NotesBefore(end);
+        var sums = new Metrics(count, b.TextBefore[end] - b.TextBefore[start], b.BytesBefore[end] - b.BytesBefore[start],
+                               b.HeadingsBefore(end) - firstHeading, b.PagesBefore(end) - firstPage, endNote - firstNote,
+                               b.FootnotesBefore[endNote] - b.FootnotesBefore[firstNote], b.EndnotesBefore[endNote] - b.EndnotesBefore[firstNote],
+                               b.AnchorsBefore(end) - firstAnchor);
+        return new Piece(bufferIndex, start, count, sums, firstHeading, firstPage, firstNote, firstAnchor);
     }
 
     /// <summary>VS Code <c>computeBufferMetadata</c>: the totals down the right spine.</summary>
     private void ComputeTotal()
     {
         Metrics total = default;
-        for (Node x = _root; x != _sentinel; x = x.Right) total = total.Plus(x.LeftMetrics).Plus(MetricsOf(x.Piece));
+        for (Node x = _root; x != _sentinel; x = x.Right) total = total.Plus(x.LeftMetrics).Plus(x.Piece.Sums);
         Total = total;
     }
+
+    #region reading
 
     /// <summary>VS Code <c>nodeAt2</c> by block: the node holding <paramref name="block"/>, its ordinal in the piece, and the sums before the node.</summary>
     private (Node Node, int Remainder, Metrics Before) NodeAtBlock(int block)
@@ -110,11 +181,44 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             else
             {
                 block -= x.LeftMetrics.Blocks + x.Piece.Count;
-                before = before.Plus(x.LeftMetrics).Plus(MetricsOf(x.Piece));
+                before = before.Plus(x.LeftMetrics).Plus(x.Piece.Sums);
                 x = x.Right;
             }
         }
         throw new ArgumentOutOfRangeException(nameof(block));
+    }
+
+    /// <summary>
+    /// The node holding the <paramref name="ordinal"/>-th item counted by <paramref name="count"/> (anchors, notes), its
+    /// ordinal in the piece's items, and the sums before the node (VS Code <c>nodeAt2</c> by a second count).
+    /// </summary>
+    private (Node Node, int Remainder, Metrics Before) NodeAtItem(int ordinal, Func<Metrics, int> count)
+    {
+        Node x = _root;
+        Metrics before = default;
+        while (x != _sentinel)
+        {
+            int left = count(x.LeftMetrics), own = count(x.Piece.Sums);
+            if (left > ordinal) x = x.Left;
+            else if (left + own > ordinal) return (x, ordinal - left, before.Plus(x.LeftMetrics));
+            else
+            {
+                ordinal -= left + own;
+                before = before.Plus(x.LeftMetrics).Plus(x.Piece.Sums);
+                x = x.Right;
+            }
+        }
+        throw new ArgumentOutOfRangeException(nameof(ordinal));
+    }
+
+    /// <summary>The sums of blocks [0, <paramref name="block"/>) (VS Code <c>getAccumulatedValue</c>).</summary>
+    public Metrics SumsBefore(int block)
+    {
+        if (block <= 0) return default;
+        if (block >= BlockCount) return Total;
+        var (node, remainder, before) = NodeAtBlock(block);
+        Piece p = node.Piece;
+        return remainder == 0 ? before : before.Plus(CreatePiece(p.Buffer, p.Start, remainder).Sums);
     }
 
     /// <summary>The text length of one block.</summary>
@@ -126,7 +230,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         return (int)(before[at + 1] - before[at]);
     }
 
-    /// <summary>The text length of blocks [0, <paramref name="block"/>) (VS Code <c>getAccumulatedValue</c>).</summary>
+    /// <summary>The text length of blocks [0, <paramref name="block"/>).</summary>
     public long TextBefore(int block)
     {
         if (block <= 0) return 0;
@@ -134,6 +238,16 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         var (node, remainder, before) = NodeAtBlock(block);
         List<long> starts = _buffers[node.Piece.Buffer].TextBefore;
         return before.Text + starts[node.Piece.Start + remainder] - starts[node.Piece.Start];
+    }
+
+    /// <summary>Where block <paramref name="block"/> starts in the body (<see cref="BlockCount"/>: where the last block ends).</summary>
+    public long OffsetOf(int block)
+    {
+        if (block <= 0) return Origin;
+        if (block >= BlockCount) return Origin + Total.Bytes;
+        var (node, remainder, before) = NodeAtBlock(block);
+        List<long> starts = _buffers[node.Piece.Buffer].BytesBefore;
+        return Origin + before.Bytes + starts[node.Piece.Start + remainder] - starts[node.Piece.Start];
     }
 
     /// <summary>Text-length totals of every <paramref name="groupSize"/> blocks (what the index file stores): two sums a group, O(groups · log n).</summary>
@@ -150,27 +264,181 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         return totals;
     }
 
+    /// <summary>The anchors whose block is before <paramref name="block"/>.</summary>
+    public int AnchorsBefore(int block) => SumsBefore(block).Anchors;
+
+    /// <summary>The <paramref name="ordinal"/>-th anchor: its block and facts.</summary>
+    public (int Block, AnchorFacts Facts) AnchorAt(int ordinal)
+    {
+        var (node, remainder, before) = NodeAtItem(ordinal, static m => m.Anchors);
+        AnchorRecord anchor = _buffers[node.Piece.Buffer].Anchors[node.Piece.FirstAnchor + remainder];
+        return (before.Blocks + anchor.Record - node.Piece.Start, anchor.Facts);
+    }
+
+    /// <summary>The anchor at <paramref name="block"/>'s start, or null.</summary>
+    public AnchorFacts? AnchorFactsAtBlock(int block)
+    {
+        if ((uint)block >= (uint)BlockCount) return null;
+        var (node, remainder, _) = NodeAtBlock(block);
+        RecordBuffer buffer = _buffers[node.Piece.Buffer];
+        int at = buffer.AnchorsBefore(node.Piece.Start + remainder);
+        return at < buffer.Anchors.Count && buffer.Anchors[at].Record == node.Piece.Start + remainder ? buffer.Anchors[at].Facts : null;
+    }
+
+    /// <summary>Replaces the facts of the anchor at <paramref name="block"/>'s start (its record stays).</summary>
+    public void SetAnchorFacts(int block, AnchorFacts facts)
+    {
+        var (node, remainder, _) = NodeAtBlock(block);
+        RecordBuffer buffer = _buffers[node.Piece.Buffer];
+        int record = node.Piece.Start + remainder, at = buffer.AnchorsBefore(record);
+        if (at >= buffer.Anchors.Count || buffer.Anchors[at].Record != record) throw new InvalidOperationException($"No anchor at block {block}.");
+        buffer.Anchors[at] = new AnchorRecord(record, facts);
+        Version++;
+    }
+
+    /// <summary>The note references before <paramref name="block"/>.</summary>
+    public int NotesBefore(int block) => SumsBefore(block).Notes;
+
+    /// <summary>The <paramref name="ordinal"/>-th note reference, numbered: the numbered references of its kind before it plus one.</summary>
+    public DocxNoteReference NoteAt(int ordinal)
+    {
+        var (node, remainder, before) = NodeAtItem(ordinal, static m => m.Notes);
+        RecordBuffer buffer = _buffers[node.Piece.Buffer];
+        int at = node.Piece.FirstNote + remainder;
+        NoteRecord note = buffer.Notes[at];
+        List<int> numberedBefore = note.Kind == WordDocumentNoteKind.Footnote ? buffer.FootnotesBefore : buffer.EndnotesBefore;
+        int number = note.Numbered ? before.Numbered(note.Kind) + numberedBefore[at] - numberedBefore[node.Piece.FirstNote] + 1 : 0;
+        return new DocxNoteReference(before.Blocks + note.Record - node.Piece.Start, note.Kind, note.NoteId, number);
+    }
+
+    /// <summary>The note references in blocks [<paramref name="first"/>, <paramref name="last"/>], numbered.</summary>
+    public DocxNoteReference[] NotesInBlocks(int first, int last)
+    {
+        int from = NotesBefore(first), to = NotesBefore(last + 1);
+        var result = new DocxNoteReference[to - from];
+        for (int i = from; i < to; i++) result[i - from] = NoteAt(i);
+        return result;
+    }
+
+    /// <summary>The headings in block order, with their block indexes: only subtrees holding any are walked.</summary>
+    public WordDocumentHeading[] Headings()
+    {
+        var result = new List<WordDocumentHeading>(Total.Headings);
+        Walk(_root, Total.Headings, 0, static m => m.Headings, (piece, blockBase) =>
+        {
+            List<WordDocumentHeading> source = _buffers[piece.Buffer].Headings;
+            for (int i = piece.FirstHeading; i < piece.FirstHeading + piece.Sums.Headings; i++)
+                result.Add(source[i] with { BlockIndex = blockBase + source[i].BlockIndex - piece.Start });
+        });
+        return result.ToArray();
+    }
+
+    /// <summary>The saved page breaks in body order, with their block indexes and page numbers (position + 1).</summary>
+    public WordDocumentPageAnchor[] PageAnchors()
+    {
+        var result = new List<WordDocumentPageAnchor>(Total.Pages);
+        Walk(_root, Total.Pages, 0, static m => m.Pages, (piece, blockBase) =>
+        {
+            List<WordDocumentPageAnchor> source = _buffers[piece.Buffer].Pages;
+            for (int i = piece.FirstPage; i < piece.FirstPage + piece.Sums.Pages; i++)
+                result.Add(source[i] with { BlockIndex = blockBase + source[i].BlockIndex - piece.Start, PageIndex = result.Count + 1 });
+        });
+        return result.ToArray();
+    }
+
+    /// <summary>Every note reference in body order, numbered (one walk).</summary>
+    public DocxNoteReference[] NoteReferences()
+    {
+        var result = new List<DocxNoteReference>(Total.Notes);
+        int footnotes = 0, endnotes = 0;
+        Walk(_root, Total.Notes, 0, static m => m.Notes, (piece, blockBase) =>
+        {
+            List<NoteRecord> source = _buffers[piece.Buffer].Notes;
+            for (int i = piece.FirstNote; i < piece.FirstNote + piece.Sums.Notes; i++)
+            {
+                NoteRecord note = source[i];
+                int number = !note.Numbered ? 0 : note.Kind == WordDocumentNoteKind.Footnote ? ++footnotes : ++endnotes;
+                result.Add(new DocxNoteReference(blockBase + note.Record - piece.Start, note.Kind, note.NoteId, number));
+            }
+        });
+        return result.ToArray();
+    }
+
+    /// <summary>Every anchor in body order, as the index lists them (offsets from the byte lengths).</summary>
+    public DocxIndexAnchor[] Anchors()
+    {
+        var blocks = new List<(int Block, AnchorFacts Facts)>(Total.Anchors);
+        Walk(_root, Total.Anchors, 0, static m => m.Anchors, (piece, blockBase) =>
+        {
+            List<AnchorRecord> source = _buffers[piece.Buffer].Anchors;
+            for (int i = piece.FirstAnchor; i < piece.FirstAnchor + piece.Sums.Anchors; i++)
+                blocks.Add((blockBase + source[i].Record - piece.Start, source[i].Facts));
+        });
+        return blocks.Select(a => ToAnchor(a.Block, a.Facts)).ToArray();
+    }
+
+    public DocxIndexAnchor ToAnchor(int block, AnchorFacts facts) =>
+        new(block, OffsetOf(block), block > 0 ? OffsetOf(block - 1) : facts.FirstPreviousOffset, facts.PreviousBlockKind, facts.PreviousStyleId, facts.ListStateDelta);
+
+    /// <summary>In order over the subtree at <paramref name="node"/> holding <paramref name="total"/> items; empty subtrees skipped.</summary>
+    private void Walk(Node node, int total, int blockBase, Func<Metrics, int> count, Action<Piece, int> visit)
+    {
+        while (node != _sentinel && total > 0)
+        {
+            int left = count(node.LeftMetrics), own = count(node.Piece.Sums);
+            Walk(node.Left, left, blockBase, count, visit);
+            blockBase += node.LeftMetrics.Blocks;
+            if (own > 0) visit(node.Piece, blockBase);
+            blockBase += node.Piece.Count;
+            total -= left + own;
+            node = node.Right;
+        }
+    }
+
+    #endregion
+
+    #region editing
+
+    /// <summary>Simple form for tests: records with text lengths only (one byte each).</summary>
+    internal void Replace(int first, int removed, IReadOnlyList<int> textLengths, IEnumerable<WordDocumentHeading> headings, IEnumerable<WordDocumentPageAnchor> pages) =>
+        Replace(first, removed, new NewBlocks(textLengths, textLengths.Select(_ => 1L).ToArray(), headings, pages, [], []));
+
     /// <summary>
-    /// Blocks [<paramref name="first"/>, first + <paramref name="removed"/>) become records of <paramref name="textLengths"/>,
-    /// with <paramref name="headings"/> / <paramref name="pages"/> (block indexes from 0 = <paramref name="first"/>, block
-    /// order): VS Code <c>_doApplyEdits</c> for one operation - the new records appended to the change buffer
-    /// (<c>appendToChangeBuffer</c>), the range deleted (split at both ends, <c>deleteNodes</c>), one piece inserted.
+    /// Blocks [<paramref name="first"/>, first + <paramref name="removed"/>) become <paramref name="blocks"/> (items' blocks
+    /// from 0 = <paramref name="first"/>): VS Code <c>_doApplyEdits</c> for one operation - the new records appended to the
+    /// change buffer, the range deleted (split at both ends, <c>deleteNodes</c>), the records inserted (appendToNode when
+    /// they follow the last change piece, else one new piece). The anchor at <paramref name="first"/>'s start, if any, stays
+    /// on the first new block (the block before it, and so its offset, are unchanged); other anchors of the range go.
     /// </summary>
-    public void Replace(int first, int removed, IReadOnlyList<int> textLengths, IEnumerable<WordDocumentHeading> headings, IEnumerable<WordDocumentPageAnchor> pages)
+    public void Replace(int first, int removed, NewBlocks blocks)
     {
         if (first < 0 || removed < 0 || first + removed > BlockCount) throw new ArgumentOutOfRangeException(nameof(first));
-        // validate and append first: a bad record leaves the tree as it was
+        int added = blocks.TextLengths.Count;
+        if (blocks.ByteLengths.Count != added) throw new ArgumentException("A byte length per new block.");
+        var newHeadings = blocks.Headings.ToList();
+        var newPages = blocks.Pages.ToList();
+        var newNotes = blocks.Notes.ToList();
+        var newAnchors = blocks.Anchors.ToList();
+        bool Outside(int block) => block < 0 || block >= added;
+        if (newHeadings.Any(h => Outside(h.BlockIndex)) || newPages.Any(p => Outside(p.BlockIndex)) || newNotes.Any(n => Outside(n.Record))
+            || newAnchors.Any(a => Outside(a.Block) || a.Block == 0))
+            throw new ArgumentException("A heading, page break, note or anchor lies outside the new blocks (or an anchor on the first).");
+        AnchorFacts? kept = removed > 0 && added > 0 ? AnchorFactsAtBlock(first) : null;
+        if (kept is not null) newAnchors.Insert(0, (0, kept));
+
+        // append to the change buffer (VS Code appendToChangeBuffer / createNewPieces into _buffers[0])
         RecordBuffer change = _buffers[0];
         int start = change.Count;
-        var newHeadings = headings.Select(h => h with { BlockIndex = h.BlockIndex + start }).ToList();
-        var newPages = pages.Select(p => p with { BlockIndex = p.BlockIndex + start }).ToList();
-        if (newHeadings.Any(h => h.BlockIndex < start || h.BlockIndex >= start + textLengths.Count)
-            || newPages.Any(p => p.BlockIndex < start || p.BlockIndex >= start + textLengths.Count))
-            throw new ArgumentException("A heading or page break lies outside the new blocks.");
-        long sum = change.TextBefore[start];
-        for (int i = 0; i < textLengths.Count; i++) change.TextBefore.Add(sum += textLengths[i]);
-        change.Headings.AddRange(newHeadings.OrderBy(h => h.BlockIndex));
-        change.Pages.AddRange(newPages.OrderBy(p => p.BlockIndex));
+        long text = change.TextBefore[start], bytes = change.BytesBefore[start];
+        for (int i = 0; i < added; i++)
+        {
+            change.TextBefore.Add(text += blocks.TextLengths[i]);
+            change.BytesBefore.Add(bytes += blocks.ByteLengths[i]);
+        }
+        change.Headings.AddRange(newHeadings.OrderBy(h => h.BlockIndex).Select(h => h with { BlockIndex = h.BlockIndex + start }));
+        change.Pages.AddRange(newPages.OrderBy(p => p.BlockIndex).Select(p => p with { BlockIndex = p.BlockIndex + start }));
+        foreach (NoteRecord note in newNotes) change.AddNote(note with { Record = note.Record + start });     // body order as given
+        change.Anchors.AddRange(newAnchors.OrderBy(a => a.Block).Select(a => new AnchorRecord(a.Block + start, a.Facts)));
 
         Version++;
         if (removed > 0)
@@ -181,7 +449,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             for (Node node = from; node != _sentinel && node != end; node = node.Next(_sentinel)) nodesToDel.Add(node);
             foreach (Node node in nodesToDel) RbDelete(node);
         }
-        if (textLengths.Count > 0)
+        if (added > 0)
         {
             // VS Code insert: the node ending where the records go in, holding the end of the change buffer, grows
             // (appendToNode, the "changed buffer" branch); otherwise a new piece, left of the node starting there
@@ -189,16 +457,16 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             if (before is { } node && node.Piece.Buffer == 0 && node.Piece.Start + node.Piece.Count == _lastChangeBufferPos && _lastChangeBufferPos == start)
             {
                 Piece old = node.Piece;
-                node.Piece = CreatePiece(0, old.Start, old.Count + textLengths.Count);
-                UpdateTreeMetadata(node, MetricsOf(node.Piece).Minus(MetricsOf(old)));
+                node.Piece = CreatePiece(0, old.Start, old.Count + added);
+                UpdateTreeMetadata(node, node.Piece.Sums.Minus(old.Sums));
             }
             else
             {
-                Piece piece = CreatePiece(0, start, textLengths.Count);
+                Piece piece = CreatePiece(0, start, added);
                 if (first >= BlockCountNow()) RbInsertRight(_root == _sentinel ? null : Righttest(_root), piece);
                 else RbInsertLeft(SplitBefore(first), piece);
             }
-            _lastChangeBufferPos = start + textLengths.Count;
+            _lastChangeBufferPos = start + added;
         }
         ComputeTotal();
     }
@@ -229,50 +497,33 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         Piece old = node.Piece;
         Piece head = CreatePiece(old.Buffer, old.Start, remainder), tail = CreatePiece(old.Buffer, old.Start + remainder, old.Count - remainder);
         node.Piece = head;
-        UpdateTreeMetadata(node, MetricsOf(head).Minus(MetricsOf(old)));
+        UpdateTreeMetadata(node, head.Sums.Minus(old.Sums));
         return RbInsertRight(node, tail);
     }
 
-    /// <summary>The headings in block order, with their block indexes: only subtrees holding any are walked.</summary>
-    public WordDocumentHeading[] Headings()
-    {
-        var result = new List<WordDocumentHeading>(Total.Headings);
-        Walk(_root, Total.Headings, 0, static m => m.Headings, (piece, blockBase) =>
-        {
-            List<WordDocumentHeading> source = _buffers[piece.Buffer].Headings;
-            for (int i = piece.FirstHeading; i < piece.FirstHeading + piece.HeadingCount; i++)
-                result.Add(source[i] with { BlockIndex = blockBase + source[i].BlockIndex - piece.Start });
-        });
-        return result.ToArray();
-    }
+    #endregion
 
-    /// <summary>The saved page breaks in body order, with their block indexes and page numbers (position + 1).</summary>
-    public WordDocumentPageAnchor[] PageAnchors()
-    {
-        var result = new List<WordDocumentPageAnchor>(Total.Pages);
-        Walk(_root, Total.Pages, 0, static m => m.Pages, (piece, blockBase) =>
-        {
-            List<WordDocumentPageAnchor> source = _buffers[piece.Buffer].Pages;
-            for (int i = piece.FirstPage; i < piece.FirstPage + piece.PageCount; i++)
-                result.Add(source[i] with { BlockIndex = blockBase + source[i].BlockIndex - piece.Start, PageIndex = result.Count + 1 });
-        });
-        return result.ToArray();
-    }
+    #region list state
 
-    /// <summary>In order over the subtree at <paramref name="node"/> holding <paramref name="total"/> items; empty subtrees skipped.</summary>
-    private void Walk(Node node, int total, int blockBase, Func<Metrics, int> count, Action<Piece, int> visit)
+    /// <summary>
+    /// The list-numbering state at anchor <paramref name="ordinal"/>: from the nearest anchor before it whose state is known,
+    /// the deltas applied forward (each state kept on its anchor's facts, so later edits start from them).
+    /// </summary>
+    public byte[] ListStateOf(int ordinal)
     {
-        while (node != _sentinel && total > 0)
+        var chain = new List<AnchorFacts>();
+        byte[] state = [];
+        for (int i = ordinal; i >= 0; i--)
         {
-            int left = count(node.LeftMetrics), own = count(MetricsOf(node.Piece));
-            Walk(node.Left, left, blockBase, count, visit);
-            blockBase += node.LeftMetrics.Blocks;
-            if (own > 0) visit(node.Piece, blockBase);
-            blockBase += node.Piece.Count;
-            total -= left + own;
-            node = node.Right;
+            AnchorFacts facts = AnchorAt(i).Facts;
+            if (facts.ListState is { } known) { state = known; break; }
+            chain.Add(facts);
         }
+        for (int i = chain.Count - 1; i >= 0; i--) chain[i].ListState = state = DocxListCounter.ApplyDelta(state, chain[i].ListStateDelta);
+        return state;
     }
+
+    #endregion
 
     /// <summary>For tests: the pieces in the tree.</summary>
     internal int PieceCount
@@ -302,9 +553,10 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         if (node == _sentinel) return default;
         Metrics left = CheckNode(node.Left, ref error, out int leftHeight), right = CheckNode(node.Right, ref error, out int rightHeight);
         if (error is null && node.LeftMetrics != left) error = $"left metrics {node.LeftMetrics}, subtree {left}";
+        if (error is null && node.Piece.Sums != CreatePiece(node.Piece.Buffer, node.Piece.Start, node.Piece.Count).Sums) error = "piece sums out of step with its buffer";
         if (error is null && leftHeight != rightHeight) error = "black heights differ";
         if (error is null && node.Color == NodeColor.Red && (node.Left.Color == NodeColor.Red || node.Right.Color == NodeColor.Red)) error = "red node with a red child";
         blackHeight = leftHeight + (node.Color == NodeColor.Black ? 1 : 0);
-        return left.Plus(MetricsOf(node.Piece)).Plus(right);
+        return left.Plus(node.Piece.Sums).Plus(right);
     }
 }

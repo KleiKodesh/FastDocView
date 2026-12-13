@@ -835,6 +835,24 @@ public sealed partial class DocxWindowedDocument
             problem = "";
             DocxLiveBody live = _live ?? throw new InvalidOperationException("No live body.");
             if (!live.Read(0, live.Length).AsSpan().SequenceEqual(model)) { problem = $"body {live.Length} bytes differs from the model's {model.Length}"; return false; }
+            return IndexMatchesFreshScanLocked(model, out problem);
+        }
+    }
+
+    /// <summary>For tests: whether the index of the live body answers as a fresh scan of it does (see <see cref="LiveMatchesModel"/>).</summary>
+    internal bool LiveIndexMatchesFreshScan(out string problem)
+    {
+        lock (_readLock)
+        {
+            DocxLiveBody live = _live ?? throw new InvalidOperationException("No live body.");
+            return IndexMatchesFreshScanLocked(live.Read(0, live.Length), out problem);
+        }
+    }
+
+    private bool IndexMatchesFreshScanLocked(byte[] model, out string problem)
+    {
+        {
+            problem = "";
             var view = new MemoryStream(model, writable: false);
             DocxRandomAccessIndex scanned = DocxRandomAccessIndexBuilder.ReindexBody(view, _parts, _openedIndex!);
             var table = new DocxCompactBlockTable(scanned, view, _parts.CreateListLabeller);
@@ -846,6 +864,22 @@ public sealed partial class DocxWindowedDocument
             for (int block = 0; block < table.BlockCount; block += 97)
                 if (scanned.EstimatedTextLength(block) != _index.EstimatedTextLength(block)) { problem = $"block {block}: estimated text length differs from a fresh scan's"; return false; }
             if (_index.Records is { } records && records.Check() is { } treeProblem) { problem = "block-record tree: " + treeProblem; return false; }
+            if (!scanned.NoteReferences.SequenceEqual(_index.NoteReferences)) { problem = "note references (blocks, numbers) differ from a fresh scan's"; return false; }
+            for (int block = 0; block < table.BlockCount; block += 89)
+                if (!scanned.NoteReferencesInBlocks(block, block + 40).SequenceEqual(_blocks.NoteReferencesInBlocks(block, block + 40).ToArray()))
+                { problem = $"note references in blocks {block}..{block + 40} differ from a fresh scan's"; return false; }
+            // anchors may sit elsewhere than a fresh scan puts them: each must be at its block's start, with its predecessor's facts
+            // and the list state a fresh scan has at that block
+            for (int i = 0; i < _index.AnchorCount; i++)
+            {
+                DocxIndexAnchor anchor = _index.AnchorAt(i);
+                int b = anchor.FirstBlock;
+                if (anchor.Offset != table.BlockStartOffset(b) || (b > 0 && (anchor.PreviousBlockOffset != table.BlockStartOffset(b - 1)
+                    || anchor.PreviousBlockKind != table.BlockKindOf(b - 1) || anchor.PreviousStyleId != table.StyleIdOf(b - 1))))
+                { problem = $"anchor {i} (block {b}) is not where its block starts or carries the wrong predecessor"; return false; }
+                if (_index.AnchorIndexOf(b) != i) { problem = $"anchor {i}: AnchorIndexOf({b}) = {_index.AnchorIndexOf(b)}"; return false; }
+                if (table.ListLabelOf(b)?.Text != _blocks.ListLabelOf(b)?.Text) { problem = $"block {b}: list label differs from a fresh scan's"; return false; }
+            }
             for (int block = 0; block < table.BlockCount; block++)
                 if (table.BlockStartOffset(block) != _blocks.BlockStartOffset(block) || table.BlockEndOffset(block) != _blocks.BlockEndOffset(block))
                 { problem = $"block {block}: a fresh scan {table.BlockStartOffset(block)}..{table.BlockEndOffset(block)}, index {_blocks.BlockStartOffset(block)}..{_blocks.BlockEndOffset(block)}"; return false; }
@@ -959,7 +993,7 @@ public sealed partial class DocxWindowedDocument
         DocxRandomAccessIndex old = _index!;
         long delta = newBytes.LongLength - (end - start);
         long Shift(long offset) => offset > start ? offset + delta : offset;
-        if (old.Records is { } records)
+        if (old.RecordsForEdit() is { } records)
         {
             // the block's record replaced in the tree (O(log n)); the index's lists are made from the tree at their next ask
             DocxBodyBlockScanner alone = ScanBlocksAlone(newBytes, start, start + newBytes.LongLength)
@@ -969,7 +1003,9 @@ public sealed partial class DocxWindowedDocument
             DocxBlockXmlReader shiftedReader = DocxBlockXmlReader.OverLiveBody(live, shifted, _parts);
             // the block's new text length by the table the reader uses (in the block's own context, as the index pass counts)
             int length = shiftedReader.Table.BlockTextLengthOf(blockIndex);
-            records.Replace(blockIndex, 1, [length], alone.Headings.Where(h => h.BlockIndex == 0), alone.PageAnchors.Where(p => p.BlockIndex == 0));
+            records.Replace(blockIndex, 1, new DocxBlockRecordTree.NewBlocks([length], [newBytes.LongLength], alone.Headings.Where(h => h.BlockIndex == 0),
+                alone.PageAnchors.Where(p => p.BlockIndex == 0),
+                alone.NoteReferences.Where(n => n.BlockIndex == 0).Select(n => new DocxBlockRecordTree.NoteRecord(0, n.Kind, n.NoteId, n.Number > 0)), []));
             UseLiveIndexLocked(shifted.WithRecords(records), shiftedReader);
             return;
         }
@@ -982,12 +1018,6 @@ public sealed partial class DocxWindowedDocument
         // Rebased keeps this very array: the block's new text length, by the table the reader uses.
         int newTextLength = reader.Table.BlockTextLengthOf(blockIndex);
         totals[blockIndex / DocxRandomAccessIndex.TextLengthGroupSize] += newTextLength - oldTextLength;
-        if (old.BlockTextLengths is { } lengths)
-        {
-            int[] updated = (int[])lengths.Clone();
-            updated[blockIndex] = newTextLength;
-            index.WithBlockTextLengths(updated);
-        }
         UseLiveIndexLocked(index, reader);
     }
 
@@ -1150,16 +1180,15 @@ public sealed partial class DocxWindowedDocument
 
     private void UseLiveIndexLocked(DocxRandomAccessIndex index, DocxBlockXmlReader reader)
     {
-        if (_index is null || !ReferenceEquals(_index.NoteReferences, index.NoteReferences)) _noteVersion++;
+        bool notesMoved = _index is null || !ReferenceEquals(_index.NoteListToken, index.NoteListToken);
+        if (notesMoved) _noteVersion++;
         _blockReader.Dispose();
         _blockReader = reader;
         _index = index;
         _blocks = reader.Table;
-        _noteNumbers.Clear();
-        _noteReferencesRecorded = 0;
-        _footnoteCount = 0;
-        _endnoteCount = 0;
-        RecordNewNoteReferences();
+        // the note numbers by id are made again only when a reference came, went or moved, and only when asked
+        // (a block's own references are read from the index's records while it is drawn: ResolveNoteLabel)
+        if (notesMoved) _noteNumbersStale = true;
         _noteNumbering = null;
         _sections = null;
         _headingsSnapshot = null;

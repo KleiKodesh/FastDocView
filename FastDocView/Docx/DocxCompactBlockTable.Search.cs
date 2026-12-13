@@ -23,7 +23,7 @@ internal sealed partial class DocxCompactBlockTable
     internal (byte[] buffer, int start, int length) ReadSearchBytes(int fromBlock, int endBlock, out long startOffset, out bool isEndExact)
     {
         int fromAnchor = _index.AnchorIndexOf(fromBlock);
-        if (Anchors[fromAnchor].FirstBlock == fromBlock) startOffset = Anchors[fromAnchor].Offset;
+        if (AnchorAt(fromAnchor).FirstBlock == fromBlock) startOffset = AnchorAt(fromAnchor).Offset;
         else if (_searchResumeBlock == fromBlock) startOffset = _searchResumeOffset;
         else startOffset = BlockStartOffset(fromBlock);
         long endOffset;
@@ -31,8 +31,8 @@ internal sealed partial class DocxCompactBlockTable
         else
         {
             int endAnchor = _index.AnchorIndexOf(endBlock);
-            if (Anchors[endAnchor].FirstBlock == endBlock) { endOffset = Anchors[endAnchor].Offset; isEndExact = true; }
-            else { endOffset = endAnchor + 1 < Anchors.Length ? Anchors[endAnchor + 1].Offset : _index.BodyEndOffset; isEndExact = false; }
+            if (AnchorAt(endAnchor).FirstBlock == endBlock) { endOffset = AnchorAt(endAnchor).Offset; isEndExact = true; }
+            else { endOffset = endAnchor + 1 < AnchorCount ? AnchorAt(endAnchor + 1).Offset : _index.BodyEndOffset; isEndExact = false; }
         }
         int length = checked((int)(endOffset - startOffset));
         // keep what the last read already holds from startOffset on
