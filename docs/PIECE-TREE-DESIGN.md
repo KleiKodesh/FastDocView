@@ -74,6 +74,31 @@ risk: measure on the 50k-paragraph doc; if a run past the window is needed, that
 `docx-package-save` workflow: per key, Enter, paste 1 MB / 10 MB, select-all bold, save, open, process
 memory. Before-numbers are taken on master before the switch.
 
+## Status / next step (2026-12-13, handed to cloud)
+
+Done: VS Code bodies read and design checked against them: `applyEdits` (sort, reverse ops read via
+`getValueInRange` before the edit, `TextChange(oldPos, oldText, newPos, newText)`); `_doApplyEdits`
+(descending, replace = `delete` + `insert`); `EditStack.pushEditOperation` + `compressConsecutiveTextChanges`;
+`textModel._applyUndo/_applyRedo` (same apply path); builder: buffer 0 = change buffer, chunks 1..n.
+Coordinator decision: no rescan, block metadata lives in the tree (block starts AND ends per buffer +
+per-node counts); list/note numbering forward-only from the edit.
+
+WIP, NOT BUILDING yet:
+- `FastDocView/Docx/DocxPieceBuffer.cs` - buffers (original over bytes or inflation view; added). Complete.
+- `FastDocView/Docx/DocxPieceTree.cs` - reading (`NodeAt`, `BlockStartOffset/EndOffset`, `BlocksBefore`,
+  `Read`, `Snapshot/Restore`) and editing (`Insert`, `Delete`, `Replace`, `AppendToNode`, `CreateNewPieces`,
+  head/tail/shrink). Missing partial: `DocxPieceTree.RedBlack.cs` with `Node` (Piece, Parent/Left/Right,
+  black flag, `SizeLeft`, `StartsLeft`, `EndsLeft`, `Next(sentinel)`, detach sets Parent = null),
+  `Leftest/Righttest`, `RbInsertLeft/Right`, `RbDelete`, `FixInsert`, `LeftRotate/RightRotate`,
+  `UpdateTreeMetadata(node, sizeDelta, startsDelta, endsDelta)`, `RecomputeTreeMetadata` - port
+  rbTreeBase.ts one to one (per-tree sentinel instead of the global one).
+
+Next: (1) that partial + a FastDocView.Tests mode comparing random edits against a plain `byte[]` model
+(bytes, block starts/ends); (2) `DocxLiveBody` over the tree (Splice kept; Removed read from the tree;
+`State` = piece snapshot); (3) readers + `IDocxBlockTable` metadata through the tree, drop
+`ReindexLiveLocked` and the sidecar refusal; (4) save writer streaming pieces; journal replay through the
+tree; (5) before/after stress numbers, rebase on the footnote commits (coordinator signals), QA, merge.
+
 ## Steps
 
 1. `DocxPieceTree` + RB tree port, unit-checked against a plain `byte[]` model (random edits).
