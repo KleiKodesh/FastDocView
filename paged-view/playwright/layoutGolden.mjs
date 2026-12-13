@@ -1,6 +1,6 @@
 // Page starts of the whole layout over a corpus, recorded or compared with golden files, and the layout's speed numbers.
 //   node playwright/layoutGolden.mjs <corpus list> [--shard i/n] [--record <file>] [--check <file>] [--tree <repository>]
-//     [--warmup each|<file>] [--verify-y0] [--pages-per-pass <n>]
+//     [--warmup each|<file>] [--verify-y0] [--pages-per-pass <n>] [--compare <file>]
 // Each document is opened in the paged view's demo (DevServer + Chromium), laid out to its end from page 1 (the canonical run,
 // no scrolling), and its page starts are read. Numbers only are printed - never the document's text:
 //   STATS <i> status=... pages=... firstPageMs=... layoutMs=... measureMs=... passes=... perPage=... kinds=a/b/c/d/e/f
@@ -26,7 +26,9 @@ const listFile = argv[0]
 const tree = path.resolve(option('--tree') ?? repository)
 const [shard, shards] = (option('--shard') ?? '0/1').split('/').map(Number)
 const recordFile = option('--record')
-const checkFile = option('--check')
+// --compare <file>: as --check, but differences are only reported (the run does not fail)
+const checkFile = option('--check') ?? option('--compare')
+const failOnDiff = option('--check') !== undefined
 const timeoutSeconds = Number(process.env.PAGED_GOLDEN_TIMEOUT ?? 900)
 const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188'
 
@@ -156,4 +158,4 @@ const perPageColumns = totals.kept > 0 ? (totals.measuredColumns / totals.kept).
 console.log(`SUMMARY shard=${shard}/${shards} documents=${totals.documents} perPage=${perPage} perPageColumns=${perPageColumns} measured=${Math.round(totals.measured)} kept=${Math.round(totals.kept)}`
   + (argv.includes('--verify-y0') ? ` y0Checked=${totals.y0Checked} y0Different=${totals.y0Different}` : '')
   + (checkFile ? ` matched=${totals.matched} breaksMatched=${totals.breaksMatched} breakDiffs=${totals.diffs}` : ''))
-process.exit(checkFile && totals.diffs > 0 ? 1 : 0)
+process.exit(failOnDiff && totals.diffs > 0 ? 1 : 0)

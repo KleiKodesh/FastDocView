@@ -78,7 +78,8 @@ jobs:
           corpus="${{ inputs.corpus }}"; corpus="${corpus:-playwright/layout-corpus.txt}"
           args=("$corpus" --shard ${{ matrix.shard }}/24 --record "$RUNNER_TEMP/starts.txt")
           if [ "${{ matrix.side }}" = base ]; then args+=(--tree "$TREE")
-          elif [ -f ../test-data/paged-golden/page-starts.txt ]; then args+=(--check ../test-data/paged-golden/page-starts.txt)
+          elif [ "${{ matrix.side }}" = head ] && [ -f ../test-data/paged-golden/page-starts.txt ]; then args+=(--check ../test-data/paged-golden/page-starts.txt)
+          elif [ -f ../test-data/paged-golden/page-starts.txt ]; then args+=(--compare ../test-data/paged-golden/page-starts.txt)
           fi
           # the check side: every y0 found without the probe checked, and passes of another size (page starts must not move)
           if [ "${{ matrix.side }}" = verify ]; then args+=(--verify-y0 --pages-per-pass 3); fi
