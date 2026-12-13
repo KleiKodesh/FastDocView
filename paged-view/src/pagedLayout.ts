@@ -251,7 +251,11 @@ export class PagedLayout {
     // a failed pass still renumbers (the layout goes on from the cut); a later edit meanwhile: its numbering, not this one's.
     // A later edit splices the block cache under the pass (its fetches by the old numbering are dropped, so a block can come
     // back "not delivered"): that pass was superseded, not failed - the later edit measures again - and is not an error.
-    try { if (restart) pass = await this.measurePass(restart.start) } catch (error) { if (isLatest()) console.error('PagedLayout: measuring an edit failed', error) }
+    try { if (restart) pass = await this.measurePass(restart.start) } catch (error) {
+      // only a block the later edit's splice dropped is the superseded pass's to keep quiet about; any other failure is logged
+      const superseded = !isLatest() && error instanceof Error && /^block \d+ was not delivered$/.test(error.message)
+      if (!superseded) console.error('PagedLayout: measuring an edit failed', error)
+    }
     if (!isLatest()) pass = null
     return () => {
       this.version++
