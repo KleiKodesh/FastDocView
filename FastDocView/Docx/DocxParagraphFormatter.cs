@@ -411,7 +411,9 @@ public static class DocxParagraphFormatter
                 if (tag.Prefix == prefix && tag.LocalName == "rPr")
                 {
                     string inner = tag.Kind == DocxEditXmlTagKind.Empty ? "" : paragraphXml.Substring(tag.End, tags[DocxEditXmlTags.CloseOf(tags, property)].Start - tag.End);
-                    string cleared = KeepChildren(inner, prefix, "rPr", DocxRunFormat.KeptByClear);
+                    // the mark's tracked insertion / deletion / move (CT_ParaRPr) is a revision, not formatting: kept
+                    string cleared = KeepChildren(inner, prefix, "rPr", (name, word) => DocxRunFormat.KeptByClear(name, word)
+                                                  || (word && name is "ins" or "del" or "moveFrom" or "moveTo"));
                     if (cleared.Length > 0) kept.Append($"<{prefix}rPr>").Append(cleared).Append($"</{prefix}rPr>");
                 }
                 else if (tag.Prefix == prefix && ParagraphPropertiesKept.Contains(tag.LocalName))
