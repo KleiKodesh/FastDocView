@@ -30,6 +30,12 @@ public static class DocxNoteEditTest
         string after = DocxParagraphEditor.ReplaceText(typed, 3, 0, "d");
         TestReport.Check(string.Concat(DocxRunEditor.RunTexts(after)) == "abcd" && after.IndexOf("abcd", StringComparison.Ordinal) >= 0,
             "typing on after it joins that run");
+        // a place past the text (the page and the file disagree): refused with the typed code the page recovers by
+        string? code = null;
+        try { DocxParagraphEditor.ReplaceText(after, 5, 0, "x"); }
+        catch (DocxPlaceOutsideParagraphException exception) { code = exception.Message; }
+        TestReport.Check(code is not null && code.StartsWith(DocxPlaceOutsideParagraphException.Marker + ":", StringComparison.Ordinal),
+            "a place past the paragraph's text: DocxPlaceOutsideParagraphException with its code first");
     }
 
     public static void Run()

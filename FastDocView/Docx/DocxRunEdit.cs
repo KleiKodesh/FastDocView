@@ -41,5 +41,15 @@ public sealed class DocxEditRefusedException(string message, DocxEditRefusal rea
     public DocxEditRefusal Reason { get; } = reason;
 }
 
+/// <summary>
+/// An edit place past the paragraph's text or runs: the page's place and the file disagree (nothing changed). The message
+/// starts with <see cref="Marker"/>, so the page knows it by a code, not by its wording, and draws the block from the file.
+/// </summary>
+public sealed class DocxPlaceOutsideParagraphException(string paramName, string message)
+    : ArgumentOutOfRangeException(paramName, $"{Marker}: {message}")
+{
+    public const string Marker = "FastDocViewPlaceOutsideParagraph";
+}
+
 /// <summary>Keeping this version over a changed file was refused: its other parts changed too, or it is a big document.</summary>
 public sealed class DocxOverwriteRefusedException(string message) : InvalidOperationException(message);

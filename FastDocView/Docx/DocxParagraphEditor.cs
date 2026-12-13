@@ -60,7 +60,7 @@ public static class DocxParagraphEditor
     {
         IReadOnlyList<string> runs = DocxRunEditor.RunTexts(paragraphXml);
         int total = runs.Sum(r => r.Length);
-        if (textOffset < 0 || textOffset > total) throw new ArgumentOutOfRangeException(nameof(textOffset), $"Offset {textOffset} is outside the paragraph's {total} characters.");
+        if (textOffset < 0 || textOffset > total) throw new DocxPlaceOutsideParagraphException(nameof(textOffset), $"Offset {textOffset} is outside the paragraph's {total} characters.");
         int start = 0;
         for (int run = 0; run < runs.Count; run++)
         {
@@ -105,7 +105,7 @@ public static class DocxParagraphEditor
         IReadOnlyList<string> runs = DocxRunEditor.RunTexts(paragraphXml);
         int total = runs.Sum(r => r.Length);
         if (offset < 0 || length < 0 || offset + length > total)
-            throw new ArgumentOutOfRangeException(nameof(length), $"Range {offset}+{length} is outside the paragraph's {total} characters.");
+            throw new DocxPlaceOutsideParagraphException(nameof(length), $"Range {offset}+{length} is outside the paragraph's {total} characters.");
         string xml = paragraphXml;
         if (length > 0)
         {
@@ -158,7 +158,7 @@ public static class DocxParagraphEditor
         }
         else
         {
-            if (runIndex < 0 || runIndex >= runTexts.Count) throw new ArgumentOutOfRangeException(nameof(runIndex), $"Run {runIndex} is outside the paragraph's {runTexts.Count} runs.");
+            if (runIndex < 0 || runIndex >= runTexts.Count) throw new DocxPlaceOutsideParagraphException(nameof(runIndex), $"Run {runIndex} is outside the paragraph's {runTexts.Count} runs.");
             int length = runTexts[runIndex].Length;
             if (offset < 0 || offset > length) throw new ArgumentOutOfRangeException(nameof(offset), $"Offset {offset} is outside the run's {length} characters.");
             if (offset == 0) boundaryRun = runIndex;

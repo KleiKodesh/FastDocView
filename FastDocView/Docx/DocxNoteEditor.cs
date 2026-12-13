@@ -67,7 +67,7 @@ public static class DocxNoteEditor
         string reference = ReferenceRun(prefix, kind, noteId);
         List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
         int total = runs.Sum(r => r.text.Length);
-        if (offset < 0 || offset > total) throw new ArgumentOutOfRangeException(nameof(offset), $"Offset {offset} is outside the paragraph's {total} characters.");
+        if (offset < 0 || offset > total) throw new DocxPlaceOutsideParagraphException(nameof(offset), $"Offset {offset} is outside the paragraph's {total} characters.");
         if (runs.Count == 0)
         {
             if (tags[0].Kind == DocxEditXmlTagKind.Empty)

@@ -80,7 +80,7 @@ public static class DocxRunEditor
         if (runs.Count == 0 && edit is DocxRunInsertText { RunIndex: 0, Offset: 0 } first)
             return WithFirstRun(paragraphXml, first.Text);
         if (edit.RunIndex < 0 || edit.RunIndex >= runs.Count)
-            throw new ArgumentOutOfRangeException(nameof(edit), $"Run {edit.RunIndex} is outside the paragraph's {runs.Count} runs.");
+            throw new DocxPlaceOutsideParagraphException(nameof(edit), $"Run {edit.RunIndex} is outside the paragraph's {runs.Count} runs.");
         (int start, int end) = runs[edit.RunIndex];
         string run = paragraphXml.Substring(start, end - start);
         string edited = edit switch
