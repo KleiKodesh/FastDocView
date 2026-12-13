@@ -231,6 +231,9 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
     /// <summary>For tests: run between the delete and the insert of <see cref="Replace"/> (throws there to fail a change halfway).</summary>
     internal Action? FailAfterDeleteForTest { get; set; }
 
+    /// <summary>For tests: run after an insert appended its bytes to the change buffer, before any node reads them.</summary>
+    internal Action? FailAfterAppendForTest { get; set; }
+
     /// <summary>
     /// The lock every change of this tree is made under (the document's read lock), when it has one: checked before a change
     /// and before a failed change puts the old <see cref="Version"/> back (views made at it read again).
@@ -249,6 +252,7 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
         ThrowUnlessChangeLockHeld();
         (List<Piece> touched, long regionStart, long regionLength) = TouchedPieces(start, end);
         long version = Version, lastChangeBufferPos = _lastChangeBufferPos, lengthBefore = Length;
+        long changeBufferBefore = ChangeBuffer.Length;
         try
         {
             if (end > start) Delete(start, end - start);
@@ -262,7 +266,9 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
             if (regionNow > 0) Delete(regionStart, regionNow);
             InsertPiecesAt(regionStart, touched);
             _searchCache = null;
-            _lastChangeBufferPos = lastChangeBufferPos;
+            // bytes the failed insert appended stay in the change buffer (it is append-only) but no piece reads them: the old
+            // position is good only when nothing was appended, else no node may grow over them (VS Code appendToNode)
+            _lastChangeBufferPos = ChangeBuffer.Length == changeBufferBefore ? lastChangeBufferPos : -1;
             ComputeBufferMetadata();
             ThrowUnlessChangeLockHeld();
             Version = version;      // the same pieces read the same bytes: views made at this version stay valid
@@ -463,6 +469,7 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
         }
         long startOffset = ChangeBuffer.Append(text, blockStarts, blockEnds);
         _lastChangeBufferPos = ChangeBuffer.Length;
+        FailAfterAppendForTest?.Invoke();
         pieces.Add(CreatePiece(0, startOffset, text.Length));
         return pieces;
     }

@@ -225,6 +225,28 @@ public static class DocxPieceTreeRandomEditTest
         TestReport.Check(live.ReadString(0, live.Length) == System.Text.Encoding.UTF8.GetString(body) && live.Tree.BlockCount == 3, "undo after the refusal takes back the earlier edit");
     }
 
+    /// <summary>
+    /// A change that fails after appending to the change buffer, then typing at the end of the piece before it: the orphaned
+    /// bytes must not be taken into that piece (appendToNode runs only when the piece ends where the buffer ends).
+    /// </summary>
+    public static void RunFailureThenAppend()
+    {
+        TestReport.Step("Docx piece tree: a change failing after its append, then typing after the last insert");
+        byte[] body = System.Text.Encoding.UTF8.GetBytes("<w:p>one</w:p>");
+        var tree = new DocxPieceTree(DocxOriginalBodyBuffer.OverBytes(body, new FixedBlocks([0], [body.Length])));
+        tree.Insert(5, "ab"u8, [], []);                   // the change piece ends at the change buffer's end
+        tree.FailAfterAppendForTest = () => throw new InvalidOperationException("test failure");
+        bool failed = false;
+        try { tree.Replace(0, 0, "XYZ"u8, [], []); }
+        catch (InvalidOperationException) { failed = true; }
+        tree.FailAfterAppendForTest = null;
+        string afterFailure = System.Text.Encoding.UTF8.GetString(tree.Read(0, tree.Length));
+        tree.Insert(7, "c"u8, [], []);
+        string text = System.Text.Encoding.UTF8.GetString(tree.Read(0, tree.Length));
+        TestReport.Check(failed && afterFailure == "<w:p>abone</w:p>" && text == "<w:p>abcone</w:p>",
+                         $"the failed change is undone and the next append reads only its own bytes ({text})");
+    }
+
     private sealed class FixedBlocks(long[] starts, long[] ends) : IDocxBlockTable
     {
         public int BlockCount => starts.Length;

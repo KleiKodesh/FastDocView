@@ -140,22 +140,26 @@ internal sealed class DocxAddedBuffer : DocxPieceBuffer
     public override long BlockEnd(int ordinal) => _ends[ordinal];
     public override void Read(long offset, Span<byte> destination) => _bytes.AsSpan((int)offset, destination.Length).CopyTo(destination);
 
-    /// <summary>Appends bytes and their blocks (offsets relative to <paramref name="bytes"/>); returns where they start.</summary>
+    /// <summary>
+    /// Appends bytes and their blocks (offsets relative to <paramref name="bytes"/>); returns where they start. All or nothing:
+    /// every array is grown first, so nothing that can throw runs after the first write.
+    /// </summary>
     public long Append(ReadOnlySpan<byte> bytes, ReadOnlySpan<int> blockStarts, ReadOnlySpan<int> blockEnds)
     {
         long at = _length;
         if (_length + bytes.Length > _bytes.Length)
             Array.Resize(ref _bytes, (int)Math.Max(_length + bytes.Length, Math.Min((long)_bytes.Length * 2, int.MaxValue - 64)));
+        Reserve(ref _starts, _startCount, blockStarts.Length);
+        Reserve(ref _ends, _endCount, blockEnds.Length);
         bytes.CopyTo(_bytes.AsSpan((int)_length));
         _length += bytes.Length;
-        AppendOffsets(ref _starts, ref _startCount, at, blockStarts);
-        AppendOffsets(ref _ends, ref _endCount, at, blockEnds);
+        foreach (int offset in blockStarts) _starts[_startCount++] = at + offset;
+        foreach (int offset in blockEnds) _ends[_endCount++] = at + offset;
         return at;
     }
 
-    private static void AppendOffsets(ref long[] offsets, ref int count, long at, ReadOnlySpan<int> added)
+    private static void Reserve(ref long[] offsets, int count, int added)
     {
-        if (count + added.Length > offsets.Length) Array.Resize(ref offsets, Math.Max(count + added.Length, offsets.Length * 2));
-        foreach (int offset in added) offsets[count++] = at + offset;
+        if (count + added > offsets.Length) Array.Resize(ref offsets, Math.Max(count + added, offsets.Length * 2));
     }
 }

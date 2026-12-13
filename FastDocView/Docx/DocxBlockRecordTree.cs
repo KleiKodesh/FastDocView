@@ -451,10 +451,11 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         }
         if (added > 0)
         {
-            // VS Code insert: the node ending where the records go in, holding the end of the change buffer, grows
+            // VS Code insert (pieceTreeBase.ts): the node ending where the records go in, holding the end of the change buffer, grows
             // (appendToNode, the "changed buffer" branch); otherwise a new piece, left of the node starting there
             Node? before = first > 0 ? NodeEndingAt(first) : null;
-            if (before is { } node && node.Piece.Buffer == 0 && node.Piece.Start + node.Piece.Count == _lastChangeBufferPos && _lastChangeBufferPos == start)
+            if (before is { } node && node.Piece.Buffer == 0 && node.Piece.Start + node.Piece.Count == _lastChangeBufferPos && _lastChangeBufferPos == start
+                && added < AverageBufferSize)
             {
                 Piece old = node.Piece;
                 node.Piece = CreatePiece(0, old.Start, old.Count + added);
@@ -470,6 +471,12 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         }
         ComputeTotal();
     }
+
+    /// <summary>
+    /// VS Code pieceTreeBase.ts <c>AverageBufferSize</c> (65535), counted in records: an insert this large or larger gets a
+    /// piece of its own instead of growing the last change piece (VS Code's <c>value.length &lt; AverageBufferSize</c> test).
+    /// </summary>
+    internal const int AverageBufferSize = 65535;
 
     /// <summary>The node whose last block is block <paramref name="block"/> - 1, or null when that block is inside a node.</summary>
     private Node? NodeEndingAt(int block)

@@ -234,12 +234,12 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         if (WordWindowedDocumentOpener.LoadsEverythingAtOpen) { parts.LoadDeferredNow(); _ = Stylesheet; }
     }
 
-    /// <summary>Counts the note references found since the last call into the number lookup and the per-kind counts.</summary>
     /// <summary>The note numbers by id are out of date (an edit moved references): made again at the next ask.</summary>
     private bool _noteNumbersStale;
     /// <summary>The block being drawn (its note references resolve from the index directly), or -1.</summary>
     private int _drawingBlock = -1;
 
+    /// <summary>Makes the note numbers by id again when an edit made them stale (from the index's references).</summary>
     private void EnsureNoteNumbersLocked()
     {
         if (!_noteNumbersStale) return;
@@ -251,6 +251,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         RecordNewNoteReferences();
     }
 
+    /// <summary>Counts the note references found since the last call into the number lookup and the per-kind counts.</summary>
     private void RecordNewNoteReferences()
     {
         IReadOnlyList<DocxNoteReference> references = (IReadOnlyList<DocxNoteReference>?)_index?.NoteReferences ?? _builder!.KnownNoteReferences;
