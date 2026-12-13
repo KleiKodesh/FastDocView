@@ -22,22 +22,32 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     /// <summary>A subtree's sums (VS Code <c>size_left</c> + <c>lf_left</c>).</summary>
     /// <remarks><c>Footnotes</c> / <c>Endnotes</c> count numbered references; <c>FootnoteReferences</c> every footnote reference.</remarks>
     internal readonly record struct Metrics(int Blocks, long Text, long Bytes, int Headings, int Pages, int Notes, int Footnotes, int Endnotes, int Anchors,
-                                            int FootnoteReferences = 0, int InvalidAnchors = 0)
+                                            int FootnoteReferences = 0, int InvalidAnchors = 0,
+                                            int Bookmarks = 0, int IndexEntries = 0, int Sections = 0)
         : IDocxTreeMetrics<Metrics>
     {
         public Metrics Plus(Metrics o) => new(Blocks + o.Blocks, Text + o.Text, Bytes + o.Bytes, Headings + o.Headings, Pages + o.Pages,
                                               Notes + o.Notes, Footnotes + o.Footnotes, Endnotes + o.Endnotes, Anchors + o.Anchors,
-                                              FootnoteReferences + o.FootnoteReferences, InvalidAnchors + o.InvalidAnchors);
+                                              FootnoteReferences + o.FootnoteReferences, InvalidAnchors + o.InvalidAnchors,
+                                              Bookmarks + o.Bookmarks, IndexEntries + o.IndexEntries, Sections + o.Sections);
         public Metrics Minus(Metrics o) => new(Blocks - o.Blocks, Text - o.Text, Bytes - o.Bytes, Headings - o.Headings, Pages - o.Pages,
                                                Notes - o.Notes, Footnotes - o.Footnotes, Endnotes - o.Endnotes, Anchors - o.Anchors,
-                                               FootnoteReferences - o.FootnoteReferences, InvalidAnchors - o.InvalidAnchors);
+                                               FootnoteReferences - o.FootnoteReferences, InvalidAnchors - o.InvalidAnchors,
+                                               Bookmarks - o.Bookmarks, IndexEntries - o.IndexEntries, Sections - o.Sections);
         public bool IsZero => this == default;
         /// <summary>Numbered references of <paramref name="kind"/>.</summary>
         public int Numbered(WordDocumentNoteKind kind) => kind == WordDocumentNoteKind.Footnote ? Footnotes : Endnotes;
     }
 
     /// <summary>A piece (VS Code <c>Piece</c>): records [Start, Start + Count) of one buffer, with its sums.</summary>
-    internal readonly record struct Piece(int Buffer, int Start, int Count, Metrics Sums, int FirstHeading, int FirstPage, int FirstNote, int FirstAnchor);
+    internal readonly record struct Piece(int Buffer, int Start, int Count, Metrics Sums, int FirstHeading, int FirstPage, int FirstNote, int FirstAnchor,
+                                          int FirstBookmark = 0, int FirstIndexEntry = 0, int FirstSection = 0);
+
+    /// <summary>
+    /// A section break's record: the block whose paragraph ends the section (<see cref="Over"/> added: the index may name a
+    /// last block past the body's last record), its layout and note numbering rules.
+    /// </summary>
+    internal readonly record struct SectionRecord(int Record, int Over, WordDocumentSection Layout, WordDocumentNoteNumberRule FootnoteRule, WordDocumentNoteNumberRule EndnoteRule);
 
     /// <summary>A note reference's record: its block (record ordinal), kind, note id, and whether it is numbered (no custom mark).</summary>
     internal readonly record struct NoteRecord(int Record, WordDocumentNoteKind Kind, int NoteId, bool Numbered);
@@ -90,7 +100,20 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         // the highest note id of each kind ever put in this buffer (append-only: a bound over the ids its records hold)
         public int MaxFootnoteId, MaxEndnoteId;
         public readonly List<AnchorRecord> Anchors = [];
+        // Range items that move with the blocks (VS Code decorations in an IntervalTree, here per record - their positions are
+        // block sums, never stored): bookmarks (name at the block holding its start), XE / TA codes, section ends, and the
+        // fields open where a block starts (sparse: only blocks with any; the stack string interned by the scanner)
+        public readonly List<(int Record, string Name)> Bookmarks = [];
+        public readonly List<(int Record, string Code)> IndexEntries = [];
+        public readonly List<SectionRecord> Sections = [];
+        public readonly List<(int Record, string Stack)> OpenFields = [];
         public int Count => TextBefore.Count - 1;
+
+        public int BookmarksBefore(int record) => LowerBound(Bookmarks.Count, i => Bookmarks[i].Record, record);
+        public int IndexEntriesBefore(int record) => LowerBound(IndexEntries.Count, i => IndexEntries[i].Record, record);
+        public int SectionsBefore(int record) => LowerBound(Sections.Count, i => Sections[i].Record, record);
+        public string? OpenFieldsAt(int record) =>
+            LowerBound(OpenFields.Count, i => OpenFields[i].Record, record) is var at && at < OpenFields.Count && OpenFields[at].Record == record ? OpenFields[at].Stack : null;
 
         public int HeadingsBefore(int record) => LowerBound(Headings.Count, i => Headings[i].BlockIndex, record);
         public int PagesBefore(int record) => LowerBound(Pages.Count, i => Pages[i].BlockIndex, record);
@@ -121,7 +144,9 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
 
     /// <summary>One new block's record for <see cref="Replace"/>.</summary>
     internal readonly record struct NewBlocks(IReadOnlyList<int> TextLengths, IReadOnlyList<long> ByteLengths, IEnumerable<WordDocumentHeading> Headings,
-                                              IEnumerable<WordDocumentPageAnchor> Pages, IEnumerable<NoteRecord> Notes, IEnumerable<(int Block, AnchorFacts Facts)> Anchors);
+                                              IEnumerable<WordDocumentPageAnchor> Pages, IEnumerable<NoteRecord> Notes, IEnumerable<(int Block, AnchorFacts Facts)> Anchors,
+                                              IEnumerable<(int Block, string Name)>? Bookmarks = null, IEnumerable<(int Block, string Code)>? IndexEntries = null,
+                                              IEnumerable<SectionRecord>? Sections = null, IEnumerable<(int Block, string Stack)>? OpenFields = null);
 
     private readonly RecordBuffer[] _buffers = [new RecordBuffer(), new RecordBuffer()];
 
@@ -176,7 +201,9 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     /// </summary>
     internal static OriginalRecords BuildOriginal(IReadOnlyList<int> textLengths, IReadOnlyList<long> startOffsets, long bodyEndOffset,
                                                   IReadOnlyList<WordDocumentHeading> headings, IReadOnlyList<WordDocumentPageAnchor> pages,
-                                                  IReadOnlyList<DocxNoteReference> notes, IReadOnlyList<DocxIndexAnchor> anchors)
+                                                  IReadOnlyList<DocxNoteReference> notes, IReadOnlyList<DocxIndexAnchor> anchors,
+                                                  IEnumerable<(int Block, string Name)>? bookmarks = null, IEnumerable<(int Block, string Code)>? indexEntries = null,
+                                                  IEnumerable<SectionRecord>? sections = null, IEnumerable<(int Block, string Stack)>? openFields = null)
     {
         if (startOffsets.Count != textLengths.Count) throw new ArgumentException("A start offset per block.");
         var original = new RecordBuffer();
@@ -196,6 +223,14 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
                 throw new InvalidDataException("A span anchor is not where its block starts.");
             original.Anchors.Add(new AnchorRecord(anchor.FirstBlock,
                 new AnchorFacts(anchor.PreviousBlockKind, anchor.PreviousStyleId, anchor.ListStateDelta, anchor.PreviousBlockOffset)));
+        }
+        int Clamp(int block) => Math.Max(0, Math.Min(block, count - 1));
+        if (count > 0)
+        {
+            if (bookmarks is not null) original.Bookmarks.AddRange(bookmarks.Select(b => (Clamp(b.Block), b.Name)).OrderBy(b => b.Item1));
+            if (indexEntries is not null) original.IndexEntries.AddRange(indexEntries.Select(e => (Clamp(e.Block), e.Code)).OrderBy(e => e.Item1));
+            if (sections is not null) original.Sections.AddRange(sections.Select(x => x with { Record = Clamp(x.Record), Over = x.Over + x.Record - Clamp(x.Record) }));
+            if (openFields is not null) original.OpenFields.AddRange(openFields.Where(f => f.Block < count));
         }
         return new OriginalRecords(original, origin);
     }
@@ -221,9 +256,11 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
                                b.HeadingsBefore(end) - firstHeading, b.PagesBefore(end) - firstPage, endNote - firstNote,
                                b.FootnotesBefore[endNote] - b.FootnotesBefore[firstNote], b.EndnotesBefore[endNote] - b.EndnotesBefore[firstNote],
                                b.AnchorsBefore(end) - firstAnchor, b.FootnoteReferencesBefore[endNote] - b.FootnoteReferencesBefore[firstNote]);
+        int firstBookmark = b.BookmarksBefore(start), firstIndexEntry = b.IndexEntriesBefore(start), firstSection = b.SectionsBefore(start);
+        sums = sums with { Bookmarks = b.BookmarksBefore(end) - firstBookmark, IndexEntries = b.IndexEntriesBefore(end) - firstIndexEntry, Sections = b.SectionsBefore(end) - firstSection };
         DocxFenwickCounts invalid = _invalid[bufferIndex];
         if (invalid.Count > 0) sums = sums with { InvalidAnchors = invalid.Prefix(firstAnchor + sums.Anchors) - invalid.Prefix(firstAnchor) };
-        return new Piece(bufferIndex, start, count, sums, firstHeading, firstPage, firstNote, firstAnchor);
+        return new Piece(bufferIndex, start, count, sums, firstHeading, firstPage, firstNote, firstAnchor, firstBookmark, firstIndexEntry, firstSection);
     }
 
     /// <summary>VS Code <c>computeBufferMetadata</c>: the totals down the right spine.</summary>
@@ -459,6 +496,51 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         return result.ToArray();
     }
 
+    /// <summary>The fields open where <paramref name="block"/> starts (its record's stack), or null: O(log n).</summary>
+    public string? OpenFieldsAt(int block)
+    {
+        if ((uint)block >= (uint)BlockCount) return null;
+        var (node, remainder, _) = NodeAtBlock(block);
+        return _buffers[node.Piece.Buffer].OpenFieldsAt(node.Piece.Start + remainder);
+    }
+
+    /// <summary>Every bookmark in body order with its block (one walk over the subtrees holding any).</summary>
+    public (int Block, string Name)[] Bookmarks()
+    {
+        var result = new List<(int, string)>(Total.Bookmarks);
+        Walk(_root, Total.Bookmarks, 0, static m => m.Bookmarks, (piece, blockBase) =>
+        {
+            var source = _buffers[piece.Buffer].Bookmarks;
+            for (int i = piece.FirstBookmark; i < piece.FirstBookmark + piece.Sums.Bookmarks; i++) result.Add((blockBase + source[i].Record - piece.Start, source[i].Name));
+        });
+        return result.ToArray();
+    }
+
+    /// <summary>Every XE / TA code in body order with its block.</summary>
+    public (int Block, string Code)[] IndexEntries()
+    {
+        var result = new List<(int, string)>(Total.IndexEntries);
+        Walk(_root, Total.IndexEntries, 0, static m => m.IndexEntries, (piece, blockBase) =>
+        {
+            var source = _buffers[piece.Buffer].IndexEntries;
+            for (int i = piece.FirstIndexEntry; i < piece.FirstIndexEntry + piece.Sums.IndexEntries; i++) result.Add((blockBase + source[i].Record - piece.Start, source[i].Code));
+        });
+        return result.ToArray();
+    }
+
+    /// <summary>Every section end in body order: its last block (the record's block plus its Over), layout and rules.</summary>
+    public SectionRecord[] Sections()
+    {
+        var result = new List<SectionRecord>(Total.Sections);
+        Walk(_root, Total.Sections, 0, static m => m.Sections, (piece, blockBase) =>
+        {
+            var source = _buffers[piece.Buffer].Sections;
+            for (int i = piece.FirstSection; i < piece.FirstSection + piece.Sums.Sections; i++)
+                result.Add(source[i] with { Record = blockBase + source[i].Record - piece.Start + source[i].Over, Over = 0 });
+        });
+        return result.ToArray();
+    }
+
     /// <summary>Every anchor in body order, as the index lists them (offsets from the byte lengths).</summary>
     public DocxIndexAnchor[] Anchors()
     {
@@ -514,7 +596,13 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         var newPages = blocks.Pages.ToList();
         var newNotes = blocks.Notes.ToList();
         var newAnchors = blocks.Anchors.ToList();
+        var newBookmarks = blocks.Bookmarks?.ToList() ?? [];
+        var newIndexEntries = blocks.IndexEntries?.ToList() ?? [];
+        var newSections = blocks.Sections?.ToList() ?? [];
+        var newOpenFields = blocks.OpenFields?.ToList() ?? [];
         bool Outside(int block) => block < 0 || block >= added;
+        if (newBookmarks.Any(b => Outside(b.Block)) || newIndexEntries.Any(e => Outside(e.Block)) || newSections.Any(x => Outside(x.Record)) || newOpenFields.Any(f => Outside(f.Block)))
+            throw new ArgumentException("A bookmark, index entry, section end or open field lies outside the new blocks.");
         if (newHeadings.Any(h => Outside(h.BlockIndex)) || newPages.Any(p => Outside(p.BlockIndex)) || newNotes.Any(n => Outside(n.Record))
             || newAnchors.Any(a => Outside(a.Block) || a.Block == 0))
             throw new ArgumentException("A heading, page break, note or anchor lies outside the new blocks (or an anchor on the first).");
@@ -552,6 +640,10 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             change.Headings.AddRange(newHeadings.OrderBy(h => h.BlockIndex).Select(h => h with { BlockIndex = h.BlockIndex + start }));
             change.Pages.AddRange(newPages.OrderBy(p => p.BlockIndex).Select(p => p with { BlockIndex = p.BlockIndex + start }));
             foreach (NoteRecord note in newNotes) change.AddNote(note with { Record = note.Record + start });     // body order as given
+            change.Bookmarks.AddRange(newBookmarks.OrderBy(b => b.Block).Select(b => (b.Block + start, b.Name)));          // stable: body order kept
+            change.IndexEntries.AddRange(newIndexEntries.OrderBy(e => e.Block).Select(e => (e.Block + start, e.Code)));
+            change.Sections.AddRange(newSections.OrderBy(x => x.Record).Select(x => x with { Record = x.Record + start }));
+            change.OpenFields.AddRange(newOpenFields.OrderBy(f => f.Block).Select(f => (f.Block + start, f.Stack)));
             foreach (var (block, facts) in newAnchors.OrderBy(a => a.Block))
             {
                 // an anchor whose state waits to be folded again (kept, or made so by the caller) counts as invalid

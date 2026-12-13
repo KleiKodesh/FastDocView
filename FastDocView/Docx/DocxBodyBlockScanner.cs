@@ -932,6 +932,9 @@ internal sealed class DocxBodyBlockScanner
         if (parsed.Name is "XE" or "TA") IndexEntries.Add(Math.Max(0, BlockStartOffsets.Count - 1).ToString(System.Globalization.CultureInfo.InvariantCulture) + "\u0001" + code);
     }
 
+    /// <summary>Whether a field is still open where the scan ends, or a counted field (SEQ, AUTONUM, LISTNUM) advanced the counters: blocks after these see it.</summary>
+    public bool LeavesFieldState => _openFields.Count > 0 || !_fieldCounters.IsEmpty;
+
     /// <summary>XE / TA field codes and their blocks ("block U+0001 code"): an INDEX / TOA Word saved without a result is built from them.</summary>
     public List<string> IndexEntries { get; } = new();
 

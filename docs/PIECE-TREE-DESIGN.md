@@ -167,7 +167,24 @@ QA 7 + lists local (2026-12-13):
   note's label. `--edit-stress` runs the same comparison after every timed step.
 - Paste 10 MB: the cost was `DocxParagraphEditor.ReplaceRange` (LINQ per character + Replace per line), not the index.
 
-Next: (iii) open fields, sections, bookmarks, index entries as block-range edits in the tree; then (3) readers + `IDocxBlockTable` metadata through the tree, drop
+QA 8 + step c (iii) (2026-12-13):
+- Invalid list anchors: a per-buffer Fenwick count in the record tree's sums (`Metrics.InvalidAnchors`), first invalid by
+  descent, O(log n), nothing shifted (VS Code keeps `_invalidEndStatesLineNumbers` as an array RangePriorityQueueImpl).
+  Non-list edits never invalidate; `FoldListNumbering(ms)` = VS Code `_backgroundTokenizeForAtLeast1ms`, called by the host
+  when idle (NOT wired in the host yet); drawn blocks fold on demand (`forceTokenization`). VS Code's heuristic tokens for a
+  viewport past the first invalid line (`tokenizeHeuristically` / `guessStartState`) are not mirrored: a wrong label would
+  stay on screen without a redraw event. One list over 50k: read the end right after an item at the top 55 ms (33 spans);
+  background steps 1.4-1.8 ms each.
+- Record tree Replace all or nothing (touched pieces put back); own facts of removed original records dropped; note id
+  ceiling includes the undo / redo history.
+- Range items in the records (VS Code decorations / intervalTree.ts: items move with edits, positions never stored): bookmarks,
+  XE / TA entries, section ends (layout + note rules) and the fields open at a block's start, per record; listed only when
+  asked. Edits holding bookmarks, index entries and one-paragraph fields are local; an edit inside fields open over the range
+  (same stack at every block and after, no field markup or heading in old or new blocks) is local and the new blocks start
+  inside them (nodeAcceptEdit: an edit inside a range moves only its end). Still a rescan: section breaks, tables, a field
+  over a block boundary or a counted field (SEQ / AUTONUM / LISTNUM) put in or taken out.
+
+Next: (3) readers + `IDocxBlockTable` metadata through the tree, drop
 `ReindexLiveLocked` and the sidecar refusal; (4) save writer streaming pieces; journal replay through the
 tree; (5) before/after stress numbers, rebase on the footnote commits (coordinator signals), QA, merge.
 

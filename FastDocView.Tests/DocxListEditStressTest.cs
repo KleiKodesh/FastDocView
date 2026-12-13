@@ -19,7 +19,7 @@ public static class DocxListEditStressTest
         TestReport.Step($"Docx list / note numbering through local edits: {paragraphs} paragraphs, {edits} random edits (seed {seed}), a fresh scan after each");
         string folder = Path.Combine(TestReport.OutputDirectory, "list-edit-stress");
         Directory.CreateDirectory(folder);
-        string path = Path.Combine(folder, "lists-notes-v1.docx");
+        string path = Path.Combine(folder, "lists-notes-v2.docx");
         File.Delete(path);
         Write(path, paragraphs);
         var random = new Random(seed);
@@ -40,6 +40,7 @@ public static class DocxListEditStressTest
             string what;
             int rescansBefore = DocxWindowedDocument.WholeRescansForTest;
             bool listEdit = true;
+            try {
             if (kind < 18) { what = "list item put in"; document.SpliceBlocksForTest(block, block, xml + ListItem(random.Next(1, 4), random.Next(3), "new item " + edit)); }
             else if (kind < 30) { what = "block removed"; document.SpliceBlocksForTest(block, block + 1, document.BlockXmlForTest(block + 1)); }
             else if (kind < 42) { what = "level changed"; document.SpliceBlocksForTest(block, block, ListItem(LevelOrList(xml, random).numId, random.Next(3), "relevelled " + edit)); }
@@ -49,11 +50,35 @@ public static class DocxListEditStressTest
             else if (kind < 72) { what = "join"; document.ApplyParagraphEdit(block, new DocxParagraphJoinNext()); }
             else if (kind < 80) { what = "note put in"; listEdit = false; document.ApplyParagraphEdit(block, new DocxParagraphInsertNote(0)); }
             else if (kind < 85) { what = "note deleted"; listEdit = false; if (!xml.Contains("footnoteReference", StringComparison.Ordinal)) continue; document.ApplyParagraphEdit(block, new DocxParagraphDeleteNote(0)); }
-            else if (kind < 92) { what = "typing"; listEdit = false; document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(0, 0, "t")); }
-            else if (kind < 97) { what = "undo"; listEdit = false; document.Undo(); }
-            else { what = "redo"; listEdit = false; document.Redo(); }
+            else if (kind < 88) { what = "typing"; listEdit = false; document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(0, 0, "t")); }
+            else if (kind < 92) { what = "undo"; listEdit = false; document.Undo(); }
+            else if (kind < 94) { what = "redo"; listEdit = false; document.Redo(); }
+            else
+            {
+                // range items: a bookmark, a field within one paragraph (PAGE), an index entry (XE), a counted field (SEQ: the
+                // counters reach every later block, so this one is not local), a field over two paragraphs
+                listEdit = false;
+                int which = random.Next(5);
+                what = which switch { 0 => "bookmark put in", 1 => "PAGE field put in", 2 => "XE put in", 3 => "SEQ put in", _ => "field over paragraphs put in" };
+                document.SpliceBlocksForTest(block, block, which switch
+                {
+                    0 => Bookmarked("mark" + edit, "bookmarked " + edit),
+                    1 => WithField("PAGE", "page " + edit),
+                    2 => WithField("XE \"entry " + edit + "\"", "indexed " + edit),
+                    3 => WithField("SEQ Figure", "figure " + edit),
+                    _ => SpanningField("HYPERLINK \"https://example.org/" + edit + "\"", "link " + edit),
+                });
+            }
+            }
+            catch (DocxEditRefusedException) { continue; }     // the paragraph editor does not edit runs holding a field's code yet
             counts[what] = counts.GetValueOrDefault(what) + 1;
-            if (listEdit && DocxWindowedDocument.WholeRescansForTest != rescansBefore) listRescans++;
+            bool fieldsAround = xml.Contains("fldChar", StringComparison.Ordinal) || xml.Contains("instrText", StringComparison.Ordinal)
+                                || document.BlockXmlForTest(Math.Max(0, block - 1)).Contains("fldChar", StringComparison.Ordinal);
+            if (listEdit && !fieldsAround && DocxWindowedDocument.WholeRescansForTest != rescansBefore) listRescans++;
+            if (!listEdit && what.EndsWith("put in", StringComparison.Ordinal) && what != "SEQ put in" && what != "field over paragraphs put in" && what != "note put in")
+            {
+                counts["range item local" ] = counts.GetValueOrDefault("range item local") + (DocxWindowedDocument.WholeRescansForTest == rescansBefore ? 1 : 0);
+            }
             // the second half: several edits (list and not) between fresh scans, so states left to fold meet later edits
             bool check = edit < edits / 2 || edit == edits - 1 || random.Next(5) == 0;
             if (!check) { unchecked_++; continue; }
@@ -66,8 +91,10 @@ public static class DocxListEditStressTest
         Console.WriteLine($"   ({unchecked_} edits made with no fresh scan right after them: several edits between checks)");
         Console.WriteLine($"   {edits} edits + fresh scans in {watch.Elapsed.TotalSeconds:F1} s: {string.Join(", ", counts.OrderBy(c => c.Key).Select(c => $"{c.Key} {c.Value}"))}");
         TestReport.Check(failures == 0, "after every edit: list labels of every block, anchors, note counts and every note's label as a fresh scan finds them");
-        TestReport.Check(new[] { "list item put in", "block removed", "level changed", "numId changed (restart / override list)", "numbering taken off", "note put in" }.All(k => counts.GetValueOrDefault(k) > 0),
-                         "every kind of list and note edit was tried");
+        TestReport.Check(new[] { "list item put in", "block removed", "level changed", "numId changed (restart / override list)", "numbering taken off", "note put in",
+                                 "bookmark put in", "PAGE field put in", "XE put in", "SEQ put in", "field over paragraphs put in" }.All(k => counts.GetValueOrDefault(k) > 0),
+                         "every kind of list, note and range-item edit was tried");
+        TestReport.Check(counts.GetValueOrDefault("range item local") > 0, $"bookmark / one-paragraph field / XE edits stay local ({counts.GetValueOrDefault("range item local")} without a rescan)");
         TestReport.Check(listRescans == 0, $"list edits keep the index local: {listRescans} whole-body rescans");
 
         // a renumber-neutral list edit (a list item's text changed, its list and level kept): folding stops at the first
@@ -153,6 +180,19 @@ public static class DocxListEditStressTest
     private static string ListItem(int numId, int level, string text) =>
         $"<w:p><w:pPr><w:numPr><w:ilvl w:val=\"{level}\"/><w:numId w:val=\"{numId}\"/></w:numPr></w:pPr><w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>";
 
+    private static string Bookmarked(string name, string text) =>
+        $"<w:p><w:bookmarkStart w:id=\"{name.GetHashCode() & 0xFFFF}\" w:name=\"{name}\"/><w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r><w:bookmarkEnd w:id=\"{name.GetHashCode() & 0xFFFF}\"/></w:p>";
+
+    private static string FieldRuns(string code, string result) =>
+        $"<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> {code} </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>{result}</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
+
+    private static string WithField(string code, string text) =>
+        $"<w:p><w:r><w:t xml:space=\"preserve\">{text} </w:t></w:r>{FieldRuns(code, "1")}</w:p>";
+
+    private static string SpanningField(string code, string text) =>
+        $"<w:p><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> {code} </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>{text}</w:t></w:r></w:p>"
+        + $"<w:p><w:r><w:t>{text} goes on</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>";
+
     private static string Plain(string text) => $"<w:p><w:r><w:t xml:space=\"preserve\">{text} with some ordinary text to fill the line.</w:t></w:r></w:p>";
 
     private static void Write(string path, int paragraphs)
@@ -188,6 +228,10 @@ public static class DocxListEditStressTest
             if (run is >= 3 and < 9) body.Append(ListItem(1, run % 3 == 0 ? 0 : run % 3, "first list " + i));
             else if (run is >= 20 and < 23) body.Append(ListItem(2, 0, "second list " + i));
             else if (run is >= 30 and < 32) body.Append(ListItem(3, 0, "restarted list " + i));
+            else if (i % 997 == 300) body.Append(Bookmarked("base" + i, "bookmarked paragraph " + i));
+            else if (i % 997 == 400) body.Append(WithField("XE \"base " + i + "\"", "indexed paragraph " + i));
+            else if (i % 1999 == 600) body.Append(SpanningField("HYPERLINK \"https://example.org/base" + i + "\"", "linked paragraph " + i));
+            else if (i == paragraphs / 2) body.Append(WithField("SEQ Table", "table caption " + i));
             else
             {
                 body.Append("<w:p><w:r><w:t xml:space=\"preserve\">Paragraph ").Append(i).Append(" with some ordinary text to type in and edit for the numbering test.</w:t></w:r>");

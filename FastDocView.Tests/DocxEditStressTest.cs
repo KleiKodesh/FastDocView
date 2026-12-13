@@ -227,6 +227,16 @@ public static class DocxEditStressTest
             DocxEditOutcome replacedOne = default;
             int oneAt = document.FindInParagraphs(n / 2, 2000, find).HitBlocks[0];
             Time("Replace one (middle)", () => replacedOne = document.ApplyParagraphEdit(oneAt, new DocxParagraphReplaceMatches(oneAt, find, "plain", Occurrence: 0)));
+            {
+                // a paragraph holding a bookmark, a PAGE field and an XE entry put in (range items carried by the block records)
+                int at = document.BlockCount / 2;
+                string ranged = "<w:p><w:bookmarkStart w:id=\"901\" w:name=\"stressMark\"/><w:r><w:t xml:space=\"preserve\">Marked text </w:t></w:r><w:bookmarkEnd w:id=\"901\"/>"
+                    + "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>"
+                    + "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> XE \"stress\" </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>";
+                string blockBefore = document.BlockXmlForTest(at);
+                Time("bookmark + field + XE paragraph put in (middle)", () => document.SpliceBlocksForTest(at, at, blockBefore + ranged));
+                Time("undo bookmark + field paragraph", () => document.Undo());
+            }
             document.Undo();
             TestReport.Check(replacedAll.Replaced == matchesFound && replacedAll.Replaced > 0 && regexAll.Replaced > 0 && replacedOne.Replaced == 1,
                              $"Replace All replaced every match the find counted ({replacedAll.Replaced} of {matchesFound}); regex {regexAll.Replaced}; one {replacedOne.Replaced}");
