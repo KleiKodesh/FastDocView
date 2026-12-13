@@ -1,0 +1,132 @@
+using System.Diagnostics;
+using FastDocView.Docx;
+
+namespace FastDocView.Tests;
+
+/// <summary>
+/// List and note numbering through local edits: a body of several anchor spans with lists (levels, a list restarted by a
+/// num with a start override, a second list, numbering changed and taken off) and footnotes numbered per section
+/// (w:numRestart eachSect). Random edits - list items put in, removed, their level / numId changed, Enter, join, typing,
+/// notes put in and deleted, undo / redo - each followed by a whole fresh scan of the body: every block's list label, the
+/// anchors, the note counts and every note's label must be what the fresh scan finds.
+/// </summary>
+public static class DocxListEditStressTest
+{
+    private const string W = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+
+    public static void Run(int paragraphs = 8000, int edits = 300, int seed = 20261213)
+    {
+        TestReport.Step($"Docx list / note numbering through local edits: {paragraphs} paragraphs, {edits} random edits (seed {seed}), a fresh scan after each");
+        string folder = Path.Combine(TestReport.OutputDirectory, "list-edit-stress");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "lists-notes-v1.docx");
+        File.Delete(path);
+        Write(path, paragraphs);
+        var random = new Random(seed);
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        document.ScanAhead(int.MaxValue);
+        document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "a"));      // the live body made
+        TestReport.Check(document.CurrentIndex.AnchorCount >= 3, $"the body has several anchor spans ({document.CurrentIndex.AnchorCount})");
+        var counts = new Dictionary<string, int>();
+        int listRescans = 0, failures = 0;
+        var watch = Stopwatch.StartNew();
+        for (int edit = 0; edit < edits && failures == 0; edit++)
+        {
+            int blocks = document.BlockCount;
+            int block = 1 + random.Next(blocks - 3);
+            string xml = document.BlockXmlForTest(block);
+            if (xml.Contains("sectPr", StringComparison.Ordinal) || document.BlockXmlForTest(block + 1).Contains("sectPr", StringComparison.Ordinal)) continue;
+            int kind = random.Next(100);
+            string what;
+            int rescansBefore = DocxWindowedDocument.WholeRescansForTest;
+            bool listEdit = true;
+            if (kind < 18) { what = "list item put in"; document.SpliceBlocksForTest(block, block, xml + ListItem(random.Next(1, 4), random.Next(3), "new item " + edit)); }
+            else if (kind < 30) { what = "block removed"; document.SpliceBlocksForTest(block, block + 1, document.BlockXmlForTest(block + 1)); }
+            else if (kind < 42) { what = "level changed"; document.SpliceBlocksForTest(block, block, ListItem(LevelOrList(xml, random).numId, random.Next(3), "relevelled " + edit)); }
+            else if (kind < 52) { what = "numId changed (restart / override list)"; document.SpliceBlocksForTest(block, block, ListItem(random.Next(1, 4), LevelOrList(xml, random).level, "renumbered " + edit)); }
+            else if (kind < 58) { what = "numbering taken off"; document.SpliceBlocksForTest(block, block, Plain("plain again " + edit)); }
+            else if (kind < 66) { what = "Enter"; document.ApplyParagraphEdit(block, new DocxParagraphSplit(0, 0)); }
+            else if (kind < 72) { what = "join"; document.ApplyParagraphEdit(block, new DocxParagraphJoinNext()); }
+            else if (kind < 80) { what = "note put in"; listEdit = false; document.ApplyParagraphEdit(block, new DocxParagraphInsertNote(0)); }
+            else if (kind < 85) { what = "note deleted"; listEdit = false; if (!xml.Contains("footnoteReference", StringComparison.Ordinal)) continue; document.ApplyParagraphEdit(block, new DocxParagraphDeleteNote(0)); }
+            else if (kind < 92) { what = "typing"; listEdit = false; document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(0, 0, "t")); }
+            else if (kind < 97) { what = "undo"; listEdit = false; document.Undo(); }
+            else { what = "redo"; listEdit = false; document.Redo(); }
+            counts[what] = counts.GetValueOrDefault(what) + 1;
+            if (listEdit && DocxWindowedDocument.WholeRescansForTest != rescansBefore) listRescans++;
+            if (!document.LiveIndexMatchesFreshScan(out string problem))
+            {
+                failures++;
+                TestReport.Check(false, $"edit {edit} ({what} at block {block}): {problem}");
+            }
+        }
+        Console.WriteLine($"   {edits} edits + fresh scans in {watch.Elapsed.TotalSeconds:F1} s: {string.Join(", ", counts.OrderBy(c => c.Key).Select(c => $"{c.Key} {c.Value}"))}");
+        TestReport.Check(failures == 0, "after every edit: list labels of every block, anchors, note counts and every note's label as a fresh scan finds them");
+        TestReport.Check(new[] { "list item put in", "block removed", "level changed", "numId changed (restart / override list)", "numbering taken off", "note put in" }.All(k => counts.GetValueOrDefault(k) > 0),
+                         "every kind of list and note edit was tried");
+        TestReport.Check(listRescans == 0, $"list edits keep the index local: {listRescans} whole-body rescans");
+    }
+
+    private static (int numId, int level) LevelOrList(string xml, Random random)
+    {
+        int numId = xml.IndexOf("w:numId w:val=\"", StringComparison.Ordinal) is var at and >= 0 ? xml[at + 15] - '0' : random.Next(1, 4);
+        int level = xml.IndexOf("w:ilvl w:val=\"", StringComparison.Ordinal) is var l and >= 0 ? xml[l + 14] - '0' : random.Next(3);
+        return (numId, level);
+    }
+
+    private static string ListItem(int numId, int level, string text) =>
+        $"<w:p><w:pPr><w:numPr><w:ilvl w:val=\"{level}\"/><w:numId w:val=\"{numId}\"/></w:numPr></w:pPr><w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>";
+
+    private static string Plain(string text) => $"<w:p><w:r><w:t xml:space=\"preserve\">{text} with some ordinary text to fill the line.</w:t></w:r></w:p>";
+
+    private static void Write(string path, int paragraphs)
+    {
+        using var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create);
+        void Entry(string name, string text)
+        {
+            using var writer = new StreamWriter(zip.CreateEntry(name).Open(), new System.Text.UTF8Encoding(false));
+            writer.Write(text);
+        }
+        Entry("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/><Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/></Types>");
+        Entry("_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
+        Entry("word/_rels/document.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/><Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes\" Target=\"footnotes.xml\"/></Relationships>");
+        // abstract 0: three levels (deeper levels restart when a higher one is used); abstract 1: one level; num 3 restarts
+        // abstract 1 at 10 (w:lvlOverride / w:startOverride)
+        Entry("word/numbering.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:numbering {W}>"
+            + "<w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1.\"/></w:lvl>"
+            + "<w:lvl w:ilvl=\"1\"><w:start w:val=\"1\"/><w:numFmt w:val=\"lowerLetter\"/><w:lvlText w:val=\"%1.%2)\"/></w:lvl>"
+            + "<w:lvl w:ilvl=\"2\"><w:start w:val=\"1\"/><w:numFmt w:val=\"lowerRoman\"/><w:lvlText w:val=\"%3.\"/></w:lvl></w:abstractNum>"
+            + "<w:abstractNum w:abstractNumId=\"1\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"(%1)\"/></w:lvl>"
+            + "<w:lvl w:ilvl=\"1\"><w:start w:val=\"1\"/><w:numFmt w:val=\"upperLetter\"/><w:lvlText w:val=\"%2.\"/></w:lvl>"
+            + "<w:lvl w:ilvl=\"2\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%3.\"/></w:lvl></w:abstractNum>"
+            + "<w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num><w:num w:numId=\"2\"><w:abstractNumId w:val=\"1\"/></w:num>"
+            + "<w:num w:numId=\"3\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"10\"/></w:lvlOverride></w:num></w:numbering>");
+        var body = new System.Text.StringBuilder($"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document {W}><w:body>");
+        var notes = new System.Text.StringBuilder($"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:footnotes {W}><w:footnote w:type=\"separator\" w:id=\"0\"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type=\"continuationSeparator\" w:id=\"1\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>");
+        const string SectionNotes = "<w:footnotePr><w:numRestart w:val=\"eachSect\"/></w:footnotePr>";
+        int id = 2;
+        for (int i = 0; i < paragraphs; i++)
+        {
+            if (i > 0 && i % 2500 == 0) { body.Append($"<w:p><w:pPr><w:sectPr>{SectionNotes}<w:type w:val=\"continuous\"/></w:sectPr></w:pPr><w:r><w:t>section end</w:t></w:r></w:p>"); continue; }
+            int run = i % 40;
+            if (run is >= 3 and < 9) body.Append(ListItem(1, run % 3 == 0 ? 0 : run % 3, "first list " + i));
+            else if (run is >= 20 and < 23) body.Append(ListItem(2, 0, "second list " + i));
+            else if (run is >= 30 and < 32) body.Append(ListItem(3, 0, "restarted list " + i));
+            else
+            {
+                body.Append("<w:p><w:r><w:t xml:space=\"preserve\">Paragraph ").Append(i).Append(" with some ordinary text to type in and edit for the numbering test.</w:t></w:r>");
+                if (i % 13 == 5)
+                {
+                    body.Append("<w:r><w:footnoteReference w:id=\"").Append(id).Append("\"/></w:r>");
+                    notes.Append("<w:footnote w:id=\"").Append(id).Append("\"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space=\"preserve\"> note ").Append(i).Append("</w:t></w:r></w:p></w:footnote>");
+                    id++;
+                }
+                body.Append("</w:p>");
+            }
+        }
+        body.Append($"<w:sectPr>{SectionNotes}</w:sectPr></w:body></w:document>");
+        notes.Append("</w:footnotes>");
+        Entry("word/document.xml", body.ToString());
+        Entry("word/footnotes.xml", notes.ToString());
+    }
+}

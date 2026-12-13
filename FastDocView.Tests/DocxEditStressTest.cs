@@ -113,6 +113,8 @@ public static class DocxEditStressTest
             Console.WriteLine($"   {what,-40} {ms,10:F2}");
             // after every step: the live body's piece tree has the index's blocks (not timed)
             if (opened is not null && !opened.LiveTreeMatchesIndex(out string treeProblem)) treeProblems.Add($"{what}: {treeProblem}");
+            // and the index answers as a fresh scan of the body does (list labels, notes, anchors; not timed)
+            if (opened is not null && opened.HasLiveBodyForTest && !opened.LiveIndexMatchesFreshScan(out string scanProblem)) treeProblems.Add($"{what}: {scanProblem}");
             return ms;
         }
         string journals = Path.Combine(folder, "journals");
@@ -317,6 +319,8 @@ public static class DocxEditStressTest
             var times = new List<double>();
             for (int i = 0; i < 11; i++)
             {
+                // the edit before this one against a fresh scan of the body (not timed)
+                if (!document.LiveIndexMatchesFreshScan(out string problem)) TestReport.Check(false, $"{what}, step {i}: {problem}");
                 Action action = make(i);
                 var timer = Stopwatch.StartNew();
                 action();

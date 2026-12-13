@@ -789,6 +789,18 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
+    /// <summary>For tests: block <paramref name="block"/>'s XML as the live body holds it.</summary>
+    internal string BlockXmlForTest(int block)
+    {
+        lock (_readLock) return CurrentBlockXmlLocked(block);
+    }
+
+    /// <summary>For tests: whether the document holds a live (edited) body.</summary>
+    internal bool HasLiveBodyForTest { get { lock (_readLock) return _live is not null; } }
+
+    /// <summary>For tests: how many times the live body was scanned whole again (an edit not kept local).</summary>
+    internal static int WholeRescansForTest;
+
     /// <summary>For tests: one block's XML replaced as typing replaces it (the single-block path), raw (whitespace and all).</summary>
     internal void ReplaceBlockXmlForTest(int block, string xml)
     {
@@ -878,7 +890,39 @@ public sealed partial class DocxWindowedDocument
                     || anchor.PreviousBlockKind != table.BlockKindOf(b - 1) || anchor.PreviousStyleId != table.StyleIdOf(b - 1))))
                 { problem = $"anchor {i} (block {b}) is not where its block starts or carries the wrong predecessor"; return false; }
                 if (_index.AnchorIndexOf(b) != i) { problem = $"anchor {i}: AnchorIndexOf({b}) = {_index.AnchorIndexOf(b)}"; return false; }
-                if (table.ListLabelOf(b)?.Text != _blocks.ListLabelOf(b)?.Text) { problem = $"block {b}: list label differs from a fresh scan's"; return false; }
+            }
+            for (int block = 0; block < table.BlockCount; block++)
+                if (table.ListLabelOf(block) is var expected && _blocks.ListLabelOf(block) is var found
+                    && (expected?.Text != found?.Text || expected?.Context != found?.Context))
+                { problem = $"block {block}: list label '{found?.Text}', a fresh scan '{expected?.Text}'"; return false; }
+            // notes: counts and every reference's label (as drawn in its block and as looked up by id) against the fresh scan's
+            int footnotes = scanned.NoteReferences.Count(r => r.Kind == WordDocumentNoteKind.Footnote);
+            if (NoteCountsLocked() != (footnotes, scanned.NoteReferences.Length - footnotes))
+            { problem = $"note counts {NoteCountsLocked()}, a fresh scan ({footnotes}, {scanned.NoteReferences.Length - footnotes})"; return false; }
+            var firstBlocks = new List<int>();
+            for (int i = 0; i < scanned.SectionLastBlocks.Length; i++) firstBlocks.Add(i == 0 ? 0 : scanned.SectionLastBlocks[i - 1] + 1);
+            var scannedNumbering = new WordDocumentNoteNumbering(firstBlocks, scanned.SectionFootnoteRules, scanned.SectionEndnoteRules);
+            int ScannedNotesBefore(WordDocumentNoteKind kind, int blockIndex)
+            {
+                for (int i = scanned.NoteReferences.Length - 1; i >= 0; i--)
+                    if (scanned.NoteReferences[i] is var r && r.BlockIndex < blockIndex && r.Kind == kind && r.Number > 0) return r.Number;
+                return 0;
+            }
+            var seen = new HashSet<(WordDocumentNoteKind, int)>();
+            foreach (DocxNoteReference reference in scanned.NoteReferences)
+            {
+                string label = scannedNumbering.Label(reference.Kind, reference.Number, reference.BlockIndex, ScannedNotesBefore);
+                _drawingBlock = reference.BlockIndex;
+                try
+                {
+                    if (ResolveNoteLabel(reference.Kind, reference.NoteId) is not { } drawn || drawn.label != label)
+                    { problem = $"note {reference.Kind} {reference.NoteId} in block {reference.BlockIndex}: drawn as '{ResolveNoteLabel(reference.Kind, reference.NoteId)?.label}', a fresh scan '{label}'"; return false; }
+                }
+                finally { _drawingBlock = -1; }
+                // by id (the note pane): the first reference to the id (a fresh scan's dictionary keeps the last)
+                if (seen.Add((reference.Kind, reference.NoteId)) && scanned.NoteReferences.Count(r => r.Kind == reference.Kind && r.NoteId == reference.NoteId) == 1
+                    && ResolveNoteLabel(reference.Kind, reference.NoteId)?.label != label)
+                { problem = $"note {reference.Kind} {reference.NoteId}: looked up by id as '{ResolveNoteLabel(reference.Kind, reference.NoteId)?.label}', a fresh scan '{label}'"; return false; }
             }
             for (int block = 0; block < table.BlockCount; block++)
                 if (table.BlockStartOffset(block) != _blocks.BlockStartOffset(block) || table.BlockEndOffset(block) != _blocks.BlockEndOffset(block))
@@ -1032,12 +1076,13 @@ public sealed partial class DocxWindowedDocument
         long start = _blocks.BlockStartOffset(first), end = _blocks.BlockEndOffset(last);
         xml = DocxLiveBody.TrimLeadingBodyWhitespace(xml);     // once, before the body and the index see the bytes
         byte[] inserted = Encoding.UTF8.GetBytes(xml);
+        bool oldLists = false;
         bool local = IsWorthLocal(live.Length, end - start, inserted.LongLength)
-                     && BlocksStayLocalLocked(live, first, last) && !HoldsMarkupReachingOtherBlocks(inserted);
+                     && BlocksStayLocalLocked(live, first, last, out oldLists) && !HoldsMarkupReachingOtherBlocks(inserted);
         // one change of the body and the note together: one undo step (VS Code's pushEditOperations: one batch, one event)
         if (note is { } made) live.Replace(start, end, xml, first, made.kind, made.id, made.xml);
         else live.Replace(start, end, xml, first, continuesStep, joinable);
-        int? added = local ? TryIndexSpliceLocked(live, first, last - first + 1, start, end, inserted) : null;
+        int? added = local ? TryIndexSpliceLocked(live, first, last - first + 1, start, end, inserted, oldLists) : null;
         if (added is { } count) live.MarkLastBlocks(last - first + 1, count);
         else ReindexLiveLocked();
     }
@@ -1050,10 +1095,12 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// Whether blocks <paramref name="first"/>..<paramref name="last"/> (as the index knows them) hold nothing whose effect
-    /// reaches other blocks: no list item, field, note reference, bookmark, section break, table.
+    /// reaches other blocks: no field, bookmark, section break, table. List items are local (the list states after them are
+    /// folded again: <paramref name="listItems"/>), note references too (numbered by rank in the records).
     /// </summary>
-    private bool BlocksStayLocalLocked(DocxLiveBody live, int first, int last)
+    private bool BlocksStayLocalLocked(DocxLiveBody live, int first, int last, out bool listItems)
     {
+        listItems = false;
         DocxRandomAccessIndex index = _index!;
         if (!index.HasBlockRecords || last >= _blocks.BlockCount) return false;
         long start = _blocks.BlockStartOffset(first), end = _blocks.BlockEndOffset(last);
@@ -1061,7 +1108,9 @@ public sealed partial class DocxWindowedDocument
         if (HoldsMarkupReachingOtherBlocks(blocks)) return false;
         if (index.OpenFieldBlocks.Any(b => b >= first && b <= last + 1)) return false;
         // the blocks' own scan (as the new blocks get): no list item, no table
-        return ScanBlocksAlone(blocks, start, end) is { } scanner && !ReachesOtherBlocks(scanner);
+        if (ScanBlocksAlone(blocks, start, end) is not { } scanner || ReachesOtherBlocks(scanner)) return false;
+        listItems = HoldsListItems(scanner) || blocks.AsSpan().IndexOf("numPr"u8) >= 0;
+        return true;
     }
 
     /// <summary>
@@ -1079,18 +1128,21 @@ public sealed partial class DocxWindowedDocument
         return scanner;
     }
 
-    /// <summary>Whether scanned blocks hold a list item, note reference, bookmark, index entry, section break, field or table.</summary>
+    /// <summary>Whether scanned blocks hold a bookmark, index entry, section break, field or table.</summary>
     private static bool ReachesOtherBlocks(DocxBodyBlockScanner scanner) =>
-        scanner.BlockListLabelIds.Any(id => id >= 0) || scanner.BookmarkNames.Count > 0
+        scanner.BookmarkNames.Count > 0
         || scanner.IndexEntries.Count > 0 || scanner.SectionLastBlocks.Count > 0 || scanner.BlockOpenFieldIds.Any(id => id >= 0)
         || scanner.BlockKinds.Any(kind => kind == WordDocumentBlockKind.Table);
 
+    /// <summary>Whether scanned blocks hold a list item (through numPr or a numbered style).</summary>
+    private static bool HoldsListItems(DocxBodyBlockScanner scanner) => scanner.BlockListLabelIds.Any(id => id >= 0);
+
     private static readonly byte[][] MarkupReachingOtherBlocks =
-        new[] { "numPr", "fldChar", "fldSimple", "instrText", "sectPr", "bookmarkStart", "bookmarkEnd", "<w:tbl" }
+        new[] { "fldChar", "fldSimple", "instrText", "sectPr", "bookmarkStart", "bookmarkEnd", "<w:tbl" }
             .Select(Encoding.ASCII.GetBytes).ToArray();
 
     /// <summary>
-    /// Markup whose effect reaches past its own block: numbering, fields (SEQ, PAGEREF, XE, a field over paragraphs), section
+    /// Markup whose effect reaches past its own block: fields (SEQ, PAGEREF, XE, a field over paragraphs), section
     /// breaks, bookmarks, tables. Note references are not: the local index update numbers the notes after them again
     /// (<see cref="DocxRandomAccessIndex.WithBlocksReplaced"/>). Found by name in the bytes (a false find only costs a scan).
     /// </summary>
@@ -1107,11 +1159,12 @@ public sealed partial class DocxWindowedDocument
     /// the rest of the index shifted (<see cref="DocxRandomAccessIndex.WithBlocksReplaced"/>). Returns the new block count of
     /// the range, or null (nothing changed) when the new blocks reach other blocks after all.
     /// </summary>
-    private int? TryIndexSpliceLocked(DocxLiveBody live, int first, int removed, long start, long oldEnd, byte[] inserted)
+    private int? TryIndexSpliceLocked(DocxLiveBody live, int first, int removed, long start, long oldEnd, byte[] inserted, bool oldListItems)
     {
         DocxBodyBlockScanner scanner = ScanBlocksAlone(inserted, start, start + inserted.LongLength) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.");
         if (ReachesOtherBlocks(scanner)) return null;
-        DocxRandomAccessIndex? index = _index!.WithBlocksReplaced(first, removed, oldEnd, inserted.LongLength - (oldEnd - start), scanner);
+        bool listItems = oldListItems || HoldsListItems(scanner) || inserted.AsSpan().IndexOf("numPr"u8) >= 0;
+        DocxRandomAccessIndex? index = _index!.WithBlocksReplaced(first, removed, oldEnd, inserted.LongLength - (oldEnd - start), scanner, listItems);
         if (index is null) return null;
         UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts));
         return scanner.BlockStartOffsets.Count;
@@ -1140,11 +1193,12 @@ public sealed partial class DocxWindowedDocument
         int first = known.CaretBlock, blocks = undo ? known.InsertedBlocks : known.RemovedBlocks;
         byte[] now = undo ? known.Inserted : known.Removed, then = undo ? known.Removed : known.Inserted;
         int last = first + blocks - 1;
+        bool oldLists = false;
         bool local = IsWorthLocal(live.Length, now.LongLength, then.LongLength) && last < _blocks.BlockCount && _blocks.BlockStartOffset(first) == known.Start && _blocks.BlockEndOffset(last) - known.Start == now.Length
-                     && BlocksStayLocalLocked(live, first, last) && !HoldsMarkupReachingOtherBlocks(then);
+                     && BlocksStayLocalLocked(live, first, last, out oldLists) && !HoldsMarkupReachingOtherBlocks(then);
         int? result = apply();
         if (splice is { Note: not null }) NoteContentChangedLocked();
-        if (!local || TryIndexSpliceLocked(live, first, blocks, known.Start, known.Start + now.Length, then) is null) ReindexLiveLocked();
+        if (!local || TryIndexSpliceLocked(live, first, blocks, known.Start, known.Start + now.Length, then, oldLists) is null) ReindexLiveLocked();
         return result;
     }
 
@@ -1174,6 +1228,7 @@ public sealed partial class DocxWindowedDocument
     private void ReindexLiveLocked()
     {
         DocxLiveBody live = _live!;
+        WholeRescansForTest++;
         DocxRandomAccessIndex index = DocxRandomAccessIndexBuilder.ReindexBody(new DocxPieceTreeStream(live.Tree), _parts, _openedIndex!);
         UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts));
     }

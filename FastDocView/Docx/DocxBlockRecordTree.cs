@@ -47,10 +47,26 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     {
         public WordDocumentBlockKind PreviousBlockKind { get; } = previousBlockKind;
         public string? PreviousStyleId { get; } = previousStyleId;
-        public byte[] ListStateDelta { get; } = listStateDelta;
+        /// <summary>
+        /// The lists whose counters changed in the span before this anchor, with their absolute counters (and the start
+        /// overrides newly applied): <see cref="DocxListCounter.DeltaState"/> of the states at the two anchors. Set again
+        /// when the state at this anchor is folded again after an edit (<see cref="SetRefoldedListState"/>).
+        /// </summary>
+        public byte[] ListStateDelta { get; set; } = listStateDelta;
         /// <summary>The previous-block offset the index pass recorded for an anchor at block 0 (no block before it).</summary>
         public long FirstPreviousOffset { get; } = firstPreviousOffset;
+        /// <summary>
+        /// The list state at this anchor, once folded. While <see cref="ListStateInvalid"/>: the state it had before the edit
+        /// (null when unknown, a new anchor), kept to tell when folding again reaches a state that did not change (VS Code
+        /// <c>TokenizationStateStore.setEndState</c> compares with the old end state).
+        /// </summary>
         public byte[]? ListState { get; set; }
+
+        /// <summary>
+        /// The state here must be folded again from the span before it (an edit changed list items before it): VS Code's
+        /// <c>TrackingTokenizationStateStore</c> invalid end states.
+        /// </summary>
+        public bool ListStateInvalid { get; set; }
     }
 
     private readonly record struct AnchorRecord(int Record, AnchorFacts Facts);
@@ -440,6 +456,13 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         foreach (NoteRecord note in newNotes) change.AddNote(note with { Record = note.Record + start });     // body order as given
         change.Anchors.AddRange(newAnchors.OrderBy(a => a.Block).Select(a => new AnchorRecord(a.Block + start, a.Facts)));
 
+        // the invalid list states move with their anchors; those inside the range go (the kept anchor at first stays)
+        for (int i = _invalidListAnchorBlocks.Count - 1; i >= 0; i--)
+        {
+            int block = _invalidListAnchorBlocks[i];
+            if (block >= first + removed) _invalidListAnchorBlocks[i] = block + added - removed;
+            else if (block > first || (block == first && kept is null)) _invalidListAnchorBlocks.RemoveAt(i);
+        }
         Version++;
         if (removed > 0)
         {
@@ -516,7 +539,74 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     /// The list-numbering state at anchor <paramref name="ordinal"/>: from the nearest anchor before it whose state is known,
     /// the deltas applied forward (each state kept on its anchor's facts, so later edits start from them).
     /// </summary>
+    // The blocks of the anchors whose list state is invalid, ascending (VS Code TrackingTokenizationStateStore's
+    // _invalidEndStatesLineNumbers, a RangePriorityQueue: only its min is asked for). A few entries: one per edit not yet
+    // folded forward; shifted by Replace like the records.
+    private readonly List<int> _invalidListAnchorBlocks = [];
+
+    /// <summary>The first anchor whose list state must be folded again, when it is at or before <paramref name="ordinal"/>.</summary>
+    public int? FirstInvalidListAnchor(int ordinal)
+    {
+        if (_invalidListAnchorBlocks.Count == 0) return null;
+        int first = AnchorsBefore(_invalidListAnchorBlocks[0]);
+        return first <= ordinal ? first : null;
+    }
+
+    /// <summary>Whether any anchor's list state waits to be folded again.</summary>
+    public bool HasInvalidListStates => _invalidListAnchorBlocks.Count > 0;
+
+    /// <summary>
+    /// Marks the anchor at <paramref name="block"/> for folding again (VS Code <c>invalidateEndStateRange</c> /
+    /// <c>acceptChange</c>), its present state kept as the old one. No version change: the records stay as they were.
+    /// </summary>
+    public void InvalidateListState(int block)
+    {
+        AnchorFacts facts = AnchorFactsAtBlock(block) ?? throw new InvalidOperationException($"No anchor at block {block}.");
+        facts.ListStateInvalid = true;
+        int at = _invalidListAnchorBlocks.BinarySearch(block);
+        if (at < 0) _invalidListAnchorBlocks.Insert(~at, block);
+    }
+
+    /// <summary>
+    /// The anchor <paramref name="ordinal"/>'s list state, folded again from the span before it (by the caller, who reads its
+    /// bytes): VS Code <c>TrackingTokenizationStateStore.setEndState</c>. The anchor becomes valid; when the state differs from
+    /// the one before the edit, the next anchor is invalidated (its old state kept first), else folding stops here - every
+    /// state after it is as it was. Returns whether it changed. No version change: a lazily kept fact, like the cache.
+    /// </summary>
+    public bool SetRefoldedListState(int ordinal, byte[] state)
+    {
+        (int block, AnchorFacts facts) = AnchorAt(ordinal);
+        if (!facts.ListStateInvalid || ordinal == 0) throw new InvalidOperationException("Only an invalid anchor after the first is folded again.");
+        if (FirstInvalidListAnchor(ordinal - 1) is not null) throw new InvalidOperationException("The states before it are folded first.");
+        byte[]? old = facts.ListState;
+        bool changed = old is null || !old.AsSpan().SequenceEqual(state);
+        AnchorFacts? next = ordinal + 1 < Total.Anchors ? AnchorAt(ordinal + 1).Facts : null;
+        // the next anchor's old state, while this one's old state still stands (its delta is from the old chain)
+        if (next is { ListState: null, ListStateInvalid: false } && old is not null) next.ListState = DocxListCounter.ApplyDelta(old, next.ListStateDelta);
+        facts.ListStateDelta = DocxListCounter.DeltaState(ListStateOf(ordinal - 1), state);
+        facts.ListState = state;
+        facts.ListStateInvalid = false;
+        _invalidListAnchorBlocks.Remove(block);
+        if (changed && next is not null) InvalidateListState(AnchorAt(ordinal + 1).Block);
+        return changed;
+    }
+
+    /// <summary>
+    /// The list state at anchor <paramref name="ordinal"/>, folded from the nearest anchor with a known state. Refused while an
+    /// anchor at or before it waits to be folded again (<see cref="FirstInvalidListAnchor"/>; the reader folds it first).
+    /// </summary>
     public byte[] ListStateOf(int ordinal)
+    {
+        if (FirstInvalidListAnchor(ordinal) is { } invalid)
+            throw new InvalidOperationException($"The list state at anchor {invalid} must be folded again first.");
+        return ListStateBeforeEdit(ordinal)!;
+    }
+
+    /// <summary>
+    /// The state the anchor had before the edits not yet folded: the stored chain as it stands (an invalid anchor's kept
+    /// old state, else its delta over the state before it). Null when unknown (a new anchor).
+    /// </summary>
+    public byte[]? ListStateBeforeEdit(int ordinal)
     {
         var chain = new List<AnchorFacts>();
         byte[] state = [];
@@ -524,9 +614,14 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         {
             AnchorFacts facts = AnchorAt(i).Facts;
             if (facts.ListState is { } known) { state = known; break; }
+            if (facts.ListStateInvalid) return null;      // a new anchor: no state before the edit
             chain.Add(facts);
         }
-        for (int i = chain.Count - 1; i >= 0; i--) chain[i].ListState = state = DocxListCounter.ApplyDelta(state, chain[i].ListStateDelta);
+        for (int i = chain.Count - 1; i >= 0; i--)
+        {
+            state = DocxListCounter.ApplyDelta(state, chain[i].ListStateDelta);
+            if (!chain[i].ListStateInvalid) chain[i].ListState = state;
+        }
         return state;
     }
 

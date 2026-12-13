@@ -23,6 +23,7 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     {
         public int Anchor;
         public DocxBodyBlockScanner Scanner = null!;
+        public DocxDocumentParts.DocxListLabeller Labeller = null!;
         public long ScannedTo;
         public bool IsComplete;
         public long LastUse;
@@ -86,16 +87,33 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
                 int oldest = _spans.OrderBy(pair => pair.Value.LastUse).First().Key;
                 _spans.Remove(oldest);
             }
+            byte[] state = ListStateAt(anchorIndex);
             DocxIndexAnchor anchor = AnchorAt(anchorIndex);
             DocxDocumentParts.DocxListLabeller labeller = _labellerFactory();
-            labeller.ImportState(_index.ListStateOf(anchorIndex));
+            labeller.ImportState(state);
             var scanner = new DocxBodyBlockScanner(labeller.Resolve, headingLevelOfStyle: null);
             scanner.SeedAtBodyLevel(anchor.Offset);
-            span = new Span { Anchor = anchorIndex, Scanner = scanner, ScannedTo = anchor.Offset, IsComplete = anchor.Offset >= SpanEnd(anchorIndex) };
+            span = new Span { Anchor = anchorIndex, Scanner = scanner, Labeller = labeller, ScannedTo = anchor.Offset, IsComplete = anchor.Offset >= SpanEnd(anchorIndex) };
             _spans[anchorIndex] = span;
         }
         span.LastUse = ++_useCounter;
         return span;
+    }
+
+    /// <summary>
+    /// The list state at anchor <paramref name="anchorIndex"/>, after folding again the states an edit invalidated before it
+    /// (VS Code <c>TokenizerWithStateStoreAndTextModel.updateTokensUntilLine</c>: from the first invalid state on, each span
+    /// scanned from the state before it, until the anchor asked for or a state equal to its old one). O(spans folded).
+    /// </summary>
+    private byte[] ListStateAt(int anchorIndex)
+    {
+        while (_index.FirstInvalidListAnchor(anchorIndex) is { } invalid)
+        {
+            Span before = GetSpan(invalid - 1);
+            while (!before.IsComplete) ScanMore(before);
+            _index.SetRefoldedListState(invalid, before.Labeller.ExportState());
+        }
+        return _index.ListStateOf(anchorIndex);
     }
 
     /// <summary>Scans the span until block <paramref name="localIndex"/> has started (its offset and kind are known).</summary>

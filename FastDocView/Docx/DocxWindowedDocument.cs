@@ -956,7 +956,13 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
 
     public (int footnotes, int endnotes) NoteCounts
     {
-        get { lock (_readLock) { EnsureNoteNumbersLocked(); return (_footnoteCount, _endnoteCount); } }
+        get { lock (_readLock) return NoteCountsLocked(); }
+    }
+
+    private (int footnotes, int endnotes) NoteCountsLocked()
+    {
+        EnsureNoteNumbersLocked();
+        return (_footnoteCount, _endnoteCount);
     }
 
     /// <summary>Every note reference in body order — while an on-demand open is scanning, those of the blocks known so far.</summary>
