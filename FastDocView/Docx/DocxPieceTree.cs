@@ -200,8 +200,12 @@ internal sealed partial class DocxPieceTree
         return pieces.ToArray();
     }
 
-    /// <summary>Puts the tree back to a <see cref="Snapshot"/> (VS Code <c>create</c> from pieces).</summary>
-    public void Restore(Piece[] pieces)
+    /// <summary>
+    /// Puts the tree back to a <see cref="Snapshot"/> (VS Code <c>create</c> from pieces). <paramref name="version"/>: the
+    /// <see cref="Version"/> the snapshot was taken at, when nothing read the tree in between (a change failed halfway and is
+    /// taken back): the same pieces read the same bytes, so views made at that version stay valid.
+    /// </summary>
+    public void Restore(Piece[] pieces, long? version = null)
     {
         _root = _sentinel;
         _searchCache = null;    // not in VS Code (its snapshots are read-only): every node is new here
@@ -209,6 +213,7 @@ internal sealed partial class DocxPieceTree
         foreach (Piece piece in pieces) last = RbInsertRight(last, piece);
         _lastChangeBufferPos = -1;    // no append-to-node until the next insert sets it
         ComputeBufferMetadata();
+        if (version is { } same) Version = same;
     }
 
     /// <summary>The buffer a snapshot's piece reads from (for writers streaming the pieces).</summary>
@@ -223,10 +228,14 @@ internal sealed partial class DocxPieceTree
     /// at <paramref name="blockStarts"/> / <paramref name="blockEnds"/> (relative to <paramref name="bytes"/>): VS Code
     /// <c>_doApplyEdits</c> for one operation, a delete then an insert.
     /// </summary>
+    /// <summary>For tests: run between the delete and the insert of <see cref="Replace"/> (throws there to fail a change halfway).</summary>
+    internal Action? FailAfterDeleteForTest { get; set; }
+
     public void Replace(long start, long end, ReadOnlySpan<byte> bytes, ReadOnlySpan<int> blockStarts, ReadOnlySpan<int> blockEnds)
     {
         if (start < 0 || end < start || end > Length) throw new ArgumentOutOfRangeException(nameof(start));
         if (end > start) Delete(start, end - start);
+        FailAfterDeleteForTest?.Invoke();
         if (!bytes.IsEmpty) Insert(start, bytes, blockStarts, blockEnds);
     }
 

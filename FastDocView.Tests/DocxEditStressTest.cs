@@ -403,10 +403,19 @@ public static class DocxEditStressTest
             document.SpliceBlocksForTest(60, 60, "\r\n  <w:p><w:r><w:t>pasted after whitespace</w:t></w:r></w:p>\n<w:p><w:r><w:t>second</w:t></w:r></w:p>");
             TreeMatches(document, "paste with leading whitespace");
             bool pasteMatches = document.LiveMatchesModel(model, out string pasteProblem);
-            TestReport.Check(document.ParagraphText(60) == "pasted after whitespace" && document.ParagraphText(61) == "second" && pasteMatches,
-                             $"a paste with leading whitespace: blocks, body and index agree {pasteProblem}");
+            TestReport.Check(document.ParagraphText(60) == "pasted after whitespace" && document.ParagraphText(61) == "second" && pasteMatches
+                             && document.LiveBytesAtBlockForTest(60, 5) == "<w:p>",
+                             $"a paste with leading whitespace: blocks, body and index agree, block 60 starts at its <w:p> {pasteProblem}");
             document.Undo();
             TreeMatches(document, "undo paste with leading whitespace");
+            // the single-block path (typing's ReplaceLiveBlockLocked) trims the same whitespace
+            document.ReplaceBlockXmlForTest(62, "\r\n\t <w:p><w:r><w:t>typed after whitespace</w:t></w:r></w:p>");
+            TreeMatches(document, "single block with leading whitespace");
+            bool singleMatches = document.LiveMatchesModel(model, out string singleProblem);
+            TestReport.Check(document.ParagraphText(62) == "typed after whitespace" && singleMatches && document.LiveBytesAtBlockForTest(62, 5) == "<w:p>",
+                             $"one block replaced with leading whitespace: trimmed, body and index agree {singleProblem}");
+            document.Undo();
+            TreeMatches(document, "undo single block with leading whitespace");
             // last: a big paste whose new span anchors must carry the list state from before it (items 14-18 count on after it)
             int item40 = Enumerable.Range(0, document.BlockCount).First(b => document.ParagraphText(b) == "List item 40");
             document.ApplyParagraphEdit(item40 - 4, new DocxParagraphReplaceRange(2, item40 - 2, 5, Enumerable.Range(0, 12000).Select(i => "pasted line number " + i).ToArray()));
@@ -425,6 +434,10 @@ public static class DocxEditStressTest
                     document.Undo();
                 }, out string restoreProblem), $"the live body's state put back after edits reads as before, the tree with the index's blocks {restoreProblem}");
             TestReport.Check(document.LiveMatchesModel(model, out string finalModelProblem), $"the body reads as a plain model of every change, a fresh scan of it as the index {finalModelProblem}");
+            // an undo failing inside the tree (after its delete) leaves body, notes and index as they were, the stacks dropped
+            document.ApplyParagraphEdit(20, new DocxParagraphSplit(0, 3));
+            TestReport.Check(document.UndoFailingInTreeKeepsStateForTest(out string failProblem) && document.LiveMatchesModel(model, out failProblem),
+                             $"an undo failing halfway in the tree changes nothing but the stacks {failProblem}");
             int count = document.BlockCount;
             xml = Enumerable.Range(0, count).Select(document.BlockXml).ToArray();
             lengths = document.CurrentIndex.TextLengthGroupTotals.ToArray();      // the group totals the index keeps (EstimatedTextLength also reads scanned spans)

@@ -746,6 +746,39 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
+    /// <summary>
+    /// For tests: an undo that fails inside the piece tree after its delete (before its insert) must leave the body, the held
+    /// notes, the index and the note version as they were, and drop the undo / redo stacks (VS Code <c>_onError</c>).
+    /// </summary>
+    internal bool UndoFailingInTreeKeepsStateForTest(out string problem)
+    {
+        lock (_readLock)
+        {
+            problem = "";
+            DocxLiveBody live = _live ?? throw new InvalidOperationException("No live body.");
+            if (!live.CanUndo) throw new InvalidOperationException("Nothing to undo.");
+            byte[] body = live.Read(0, live.Length);
+            string notes = string.Join(";", live.Notes.OrderBy(n => n.Key.Kind).ThenBy(n => n.Key.Id).Select(n => $"{n.Key.Kind}{n.Key.Id}={n.Value}"));
+            DocxRandomAccessIndex index = _index!;
+            int blocks = _blocks.BlockCount, noteVersion = _noteVersion;
+            long[] offsets = Enumerable.Range(0, blocks).Select(b => _blocks.BlockStartOffset(b)).ToArray();
+            live.Tree.FailAfterDeleteForTest = () => throw new IOException("forced failure inside the tree");
+            bool threw = false;
+            try { UndoLocked(); }
+            catch (IOException) { threw = true; }
+            finally { live.Tree.FailAfterDeleteForTest = null; }
+            string notesAfter = string.Join(";", live.Notes.OrderBy(n => n.Key.Kind).ThenBy(n => n.Key.Id).Select(n => $"{n.Key.Kind}{n.Key.Id}={n.Value}"));
+            if (!threw) problem = "the forced failure did not surface";
+            else if (!live.Read(0, live.Length).AsSpan().SequenceEqual(body)) problem = "the body changed";
+            else if (notesAfter != notes) problem = "the held notes changed";
+            else if (!ReferenceEquals(_index, index) || _blocks.BlockCount != blocks || Enumerable.Range(0, blocks).Any(b => _blocks.BlockStartOffset(b) != offsets[b])) problem = "the index changed";
+            else if (_noteVersion != noteVersion) problem = "the note version moved";
+            else if (live.CanUndo || live.CanRedo) problem = "the undo / redo stacks were kept";
+            else if (!LiveTreeMatchesIndex(out problem)) { }
+            return problem.Length == 0;
+        }
+    }
+
     /// <summary>For tests: blocks <paramref name="first"/>..<paramref name="last"/> replaced by raw XML, as a paste's converted blocks are.</summary>
     internal void SpliceBlocksForTest(int first, int last, string xml)
     {
@@ -753,6 +786,27 @@ public sealed partial class DocxWindowedDocument
         {
             ThrowIfSavedOver();
             SpliceBlocksLocked(LiveLocked() ?? throw new InvalidOperationException("No live body."), first, last, xml);
+        }
+    }
+
+    /// <summary>For tests: one block's XML replaced as typing replaces it (the single-block path), raw (whitespace and all).</summary>
+    internal void ReplaceBlockXmlForTest(int block, string xml)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            DocxLiveBody live = LiveLocked() ?? throw new InvalidOperationException("No live body.");
+            ReplaceLiveBlockLocked(live, block, CurrentBlockXmlLocked(block), xml, continuesUndoStep: false);
+        }
+    }
+
+    /// <summary>For tests: the live body's first <paramref name="length"/> bytes at the index's start of <paramref name="block"/>.</summary>
+    internal string LiveBytesAtBlockForTest(int block, int length)
+    {
+        lock (_readLock)
+        {
+            DocxLiveBody live = _live ?? throw new InvalidOperationException("No live body.");
+            return live.ReadString(_blocks.BlockStartOffset(block), length);
         }
     }
 
@@ -1015,10 +1069,10 @@ public sealed partial class DocxWindowedDocument
             NoteContentChangedLocked();
             return noteBlock;
         }
-        if (splice is { Note: not null }) NoteContentChangedLocked();
         if (splice is not { InsertedBlocks: > 0 } known)
         {
             int? changed = apply();
+            if (splice is { Note: not null }) NoteContentChangedLocked();
             if (changed is not null) ReindexLiveLocked();
             return changed;
         }
@@ -1028,6 +1082,7 @@ public sealed partial class DocxWindowedDocument
         bool local = IsWorthLocal(live.Length, now.LongLength, then.LongLength) && last < _blocks.BlockCount && _blocks.BlockStartOffset(first) == known.Start && _blocks.BlockEndOffset(last) - known.Start == now.Length
                      && BlocksStayLocalLocked(live, first, last) && !HoldsMarkupReachingOtherBlocks(then);
         int? result = apply();
+        if (splice is { Note: not null }) NoteContentChangedLocked();
         if (!local || TryIndexSpliceLocked(live, first, blocks, known.Start, known.Start + now.Length, then) is null) ReindexLiveLocked();
         return result;
     }

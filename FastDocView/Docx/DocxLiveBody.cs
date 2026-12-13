@@ -266,12 +266,20 @@ internal sealed class DocxLiveBody
         _joinedStep = null;
     }
 
-    /// <summary>VS Code undoRedoService <c>_onError</c>: a failed undo or redo drops the undo and redo stacks, then the error goes on.</summary>
+    /// <summary>
+    /// VS Code undoRedoService <c>_onError</c>: a failed undo or redo drops the undo and redo stacks, then the error goes on.
+    /// The body goes back to its pieces before the change first (a failure halfway through the tree must not leave a body
+    /// the index and the notes no longer describe).
+    /// </summary>
     private void DoOrDropHistory(Splice splice)
     {
+        DocxPieceTree.Piece[] before = _tree.Snapshot();
+        long version = _tree.Version;
         try { Do(splice); }
         catch
         {
+            _tree.Restore(before, version);
+            _flattened = null;
             _undo.Clear();
             _redo.Clear();
             throw;
@@ -294,7 +302,6 @@ internal sealed class DocxLiveBody
             for (int i = 0; i < starts.Length; i++) ends[i] = i + 1 < starts.Length ? starts[i + 1] : splice.Inserted.Length;
             _tree.Replace(splice.Start, splice.Start + splice.Removed.Length, splice.Inserted, starts, ends);
             _flattened = null;
-            SpliceObserver?.Invoke(splice.Start, splice.Removed.Length, splice.Inserted);
         }
         // the note last: a failure in the tree leaves it as it was
         if (splice.Note is { } note)
@@ -302,6 +309,7 @@ internal sealed class DocxLiveBody
             if (note.After is { } xml) _notes[(note.Kind, note.Id)] = xml;
             else _notes.Remove((note.Kind, note.Id));
         }
+        if (bodyChanges) SpliceObserver?.Invoke(splice.Start, splice.Removed.Length, splice.Inserted);
     }
 
     /// <summary>
