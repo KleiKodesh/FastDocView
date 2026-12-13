@@ -62,8 +62,16 @@ export const PAGED_FLOW_CSS = `
 /* a page / column break before the page's start inside its block broke the page before: here it breaks nothing (buildFlow) */
 .paged-block .paged-break-done { break-before: auto; }
 .paged-break-only::before { content: ''; display: block; height: 1px; margin-bottom: -1px; }
+/* none of a break-only paragraph goes past its break: LibreOffice's Word import moves the break to the next paragraph's start
+   (DomainMapper.cxx: deferBreak(PAGE_BREAK) :4340, kept past the paragraph's end :4147-4154, BreakType_PAGE_BEFORE on the next
+   paragraph :4115-4117), so the paragraph stays one line on its page; its min-height (1lh) would otherwise carry over the
+   break and push the next page's content down a line (tdf102466.docx block 162: 15.3 px at the top of page 8) */
+.paged-break-only > p, .paged-break-only > h1, .paged-break-only > h2, .paged-break-only > h3, .paged-break-only > h4,
+.paged-break-only > h5, .paged-break-only > h6, .paged-break-only > .word-paragraph-block { min-height: 0; }
 .paged-block [data-keep-next], .paged-keep-next { break-after: avoid; break-inside: avoid; }
 .paged-block [data-keep-lines], .paged-keep-lines { break-inside: avoid; }
+/* an empty paragraph: one line, never split (buildFlow) */
+.paged-block .paged-empty-line { break-inside: avoid; }
 .paged-block [data-widow-control="0"] { orphans: 1; widows: 1; }
 .paged-block tr[data-cant-split] { break-inside: avoid; }
 .paged-block tr.paged-row-shown-before { display: none; }
@@ -143,6 +151,11 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
       mark.after(...moved)                                                  // in their order
     }
     if (isBreakOnly(block)) block.classList.add('paged-break-only')
+    // an empty paragraph is one line (LibreOffice SwTextFrame::FormatEmpty, sw/source/core/text/porrst.cxx:422-426: the frame
+    // gets EmptyHeight, the font's height), and pages break only between lines (SwTextFrameBreak::IsBreakNow, widorp.cxx:242-278:
+    // a first line that does not fit moves the whole paragraph). Here it has no line box, only min-height (1lh), which Chromium
+    // splits anywhere (tested: 11 px at a column's bottom, 9 px at the next one's top): kept whole, as a line is
+    else if (root instanceof HTMLElement && isEmptyParagraph(root)) root.classList.add('paged-empty-line')
     // A paragraph whose text ends with a page / column break: Word draws its paragraph mark as a line on the next page
     // (word-pdf.yml paragraphInfo of test-data/paged-spacing/break-at-paragraph-end-v1.docx: the mark's line at the top of
     // page 5, the next paragraph a line below it) - an empty line after the break
@@ -283,6 +296,14 @@ function isEmptyInline(node: Node): boolean {
   return node.nodeType === Node.ELEMENT_NODE && node.childNodes.length === 0 && (node as Element).tagName === 'SPAN'
     && !(node as Element).classList.contains('page-break') && !(node as Element).classList.contains('column-break')
     && !(node as Element).hasAttribute('data-field')                     // a page field filled later shows where it is
+}
+
+/** A paragraph (.odt's div.word-paragraph-block too) with no character at all (not even a space: pre-wrap keeps it as a line),
+ * picture, table or break: no line box, only min-height. */
+function isEmptyParagraph(root: HTMLElement): boolean {
+  return (/^(P|H[1-6])$/.test(root.tagName) || root.classList.contains('word-paragraph-block')) && !root.hasAttribute('data-paged-inline')
+    && (root.textContent ?? '') === ''
+    && !root.querySelector('img, svg, canvas, object, iframe, video, table, hr, br, .page-break, .column-break')
 }
 
 /** A block with no text and no picture whose only content is page / column breaks (not inside a table cell, where they are ignored). */
