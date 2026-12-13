@@ -226,7 +226,7 @@ Parent repo, for the merge step (not done; parent master untouched):
 1. Core service (KitveiHakodeshService, FastDocView RPC): after every edit, while `HasListNumberingToFold` is true and the host is idle
    (no request for ~50 ms), call `DocxWindowedDocument.FoldListNumbering(1, ranges)` in a loop while it returns true and the
    host stays idle (VS Code: runWhenGlobalIdle, steps of >= 1 ms, yield between); collect `ranges`. Also call
-   `FoldListNumbering(0, ranges)` (no folding time, only hand-out) after every read, draw and save request, so folds
+   `FoldListNumbering(0, ranges)` (one chunk of folding at most, then the hand-out) after every read, draw and save request, so folds
    those forced are pushed too. Ranges not yet pushed when an edit comes: drop the ones in the edited blocks and shift the
    ones after by the edit's block delta (the core does the same for its own pending list).
    Push them to the page as a "list labels changed" event: `{ blocks: [[first, count], ...] }`. `HasListNumberingToFold` tells
