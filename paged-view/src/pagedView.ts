@@ -484,10 +484,13 @@ export class PagedView {
    * and size stay (the browser drew the typing there already; drawing it again would take the caret and the input method).
    * Edits run one after another, in their order.
    */
-  blocksChanged(first: number, oldLast: number, newLast: number, keep: HTMLElement | null = null): Promise<void> {
+  blocksChanged(first: number, oldLast: number, newLast: number, keep: HTMLElement | null = null, drawnHtml?: string): Promise<{ fromPage: number; toPage: number } | null> {
     // the cache follows the source at once (it gives the new numbering from now on); the layout follows in order
-    if (this.isDisposed) return Promise.resolve()
+    if (this.isDisposed) return Promise.resolve(null)
+    const typed = drawnHtml !== undefined && first === oldLast && first === newLast ? this.cache.peek(first) : undefined
     this.cache.splice(first, oldLast, newLast)
+    // typing not sent yet: the block measured as the page shows it (its notes as they were)
+    if (drawnHtml !== undefined && first === oldLast && first === newLast) this.cache.store({ ...(typed ?? { index: first }), index: first, html: drawnHtml })
     const order = ++this.editCount
     const touches = (from: number, end: number, notes: number[]) => newLast !== oldLast
       ? end > first || notes.some(block => block >= first)                      // renumbered from here on: every page after
@@ -495,9 +498,13 @@ export class PagedView {
     // the layout's own passes wait from now on: they would measure the new blocks at the old page starts
     this.editsPending++
     this.layout.editStarted()
+    let changed: { fromPage: number; toPage: number } | null = null
     const run = async () => {
       try {
         if (this.isDisposed) return
+        // the first page measured again (the page before the one where the block starts), numbered before the change
+        this.rebuildStrip()
+        const fromPage = this.strip.length > 0 ? Math.max(1, this.strip.ordinal[this.entryAt(this.anchorY({ block: first, offset: 0, delta: 0 }))]!) : 1
         const change = await this.layout.planBlocksChanged(first, oldLast, newLast, () => this.editCount === order)
         if (this.isDisposed) return
         for (const [key, element] of [...this.mounted]) {
@@ -507,6 +514,8 @@ export class PagedView {
           this.mounted.delete(key)
         }
         this.apply(change)
+        const pages = this.layout.lastEditPages
+        changed = { fromPage, toPage: pages === null ? Number.MAX_SAFE_INTEGER : fromPage + pages }
       } catch (error) {
         this.lastError = error
         console.error('PagedView: laying out an edit failed', { first, oldLast, newLast, error })
@@ -519,7 +528,7 @@ export class PagedView {
       void this.pump()
     }
     this.edits = this.edits.then(run, run)
-    return this.edits
+    return this.edits.then(() => changed)
   }
 
   /** Draws the shown pages again (the host's marks changed: a new search). Nothing is measured again. */

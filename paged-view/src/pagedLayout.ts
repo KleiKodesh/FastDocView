@@ -68,6 +68,11 @@ const MAX_FOOTNOTE_PASSES = 6
 export class PagedLayout {
   regions: PagedRegion[] = []
   version = 0
+  /**
+   * The last edit's changed pages from its cut on, when the new pages met the old ones again (one pass); null when they did
+   * not (every page after it may change as the layout goes on).
+   */
+  lastEditPages: number | null = null
   /** Bumped by every edit: a pass measured before it (the old numbering) is not applied. */
   private editEpoch = 0
   /** Calibrated from measured pages: estimated weight (text length + overhead) per page. */
@@ -296,7 +301,13 @@ export class PagedLayout {
       this.regions = regions
       this.prefixCount = -1
       this.refreshBlockCount()
-      if (cutIndex >= 0 && pass && restart && cut && sameStart(cut.start, restart.start)) this.appendPages(cutIndex, pass.pages, pass.next)
+      this.lastEditPages = null
+      if (cutIndex >= 0 && pass && restart && cut && sameStart(cut.start, restart.start)) {
+        const following = regions[cutIndex + 1]
+        this.appendPages(cutIndex, pass.pages, pass.next)
+        // joined to the pages after the edit (they were taken into the cut run): only the pass's pages changed
+        if (following && !this.regions.includes(following)) this.lastEditPages = pass.pages.length + 1
+      }
       return true
     }
   }

@@ -90,6 +90,14 @@ export class PagedBlockCache {
     for (const [index, block] of moved) this.entries.set(index, block)
   }
 
+  /** A block drawn by the host itself (typing not sent yet): measured as it shows. */
+  store(block: PagedBlock): void {
+    const old = this.entries.get(block.index)
+    if (old) { this.characters -= PagedBlockCache.sizeOf(old); this.entries.delete(block.index) }
+    this.entries.set(block.index, block)
+    this.characters += PagedBlockCache.sizeOf(block)
+  }
+
   /** Bumped by every splice: a fetch begun before it brings blocks by the old numbering. */
   private epoch = 0
 
