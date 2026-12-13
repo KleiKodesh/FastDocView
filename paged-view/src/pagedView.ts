@@ -663,9 +663,9 @@ export class PagedView {
       measureMilliseconds: Math.round(this.layout.measureMilliseconds * 10) / 10,
       passes: this.layout.passes,
       mountedPages: this.mounted.size,
-      /** Blocks read again and not yet laid out again (blocksRefetched): laid out when a page over them is shown. */
       /** Layout passes measured for edits and refetches (planBlocksChanged), not the background layout's own. */
       editPasses: this.layout.editPasses,
+      /** Blocks read again and not yet laid out again (blocksRefetched): laid out when a page over them is shown. */
       dirtyBlocks: this.dirty.reduce((sum, range) => sum + range.last - range.first + 1, 0),
       hasLayoutWork: !this.isStalled && this.nextTask() !== null,
       nextTask: this.nextTask()?.label ?? null,

@@ -95,6 +95,7 @@ export class PagedBlockCache {
   splice(first: number, oldLast: number, newLast: number): void {
     this.epoch++
     this.pending.clear()
+    this.drops = []
     const delta = newLast - oldLast
     const moved: [number, PagedBlock][] = []
     for (const [index, block] of this.entries) {
@@ -109,9 +110,12 @@ export class PagedBlockCache {
   /**
    * Blocks [first, last] are to be read again (their count unchanged): dropped, fetched anew when next asked. Walks the
    * cache (bounded), never the range. Fetches in flight are kept (the numbering did not change, and pages waiting on them
-   * would fail as "not delivered"); the source reads the blocks again itself (the host marked them stale first).
+   * would fail as "not delivered"), but what they bring for [first, last] is not stored: it may be the old HTML (the
+   * fetch began before the drop). A page waiting on such a block finds it missing and asks it again (get).
    */
   dropRange(first: number, last: number): void {
+    this.generation++
+    if (this.pending.size > 0) this.drops.push({ first, last, generation: this.generation })
     for (const [index, block] of this.entries) {
       if (index < first || index > last) continue
       this.entries.delete(index)
@@ -129,19 +133,34 @@ export class PagedBlockCache {
 
   /** Bumped by every splice: a fetch begun before it brings blocks by the old numbering. */
   private epoch = 0
+  /** Bumped by every dropRange: a fetch begun before a drop brings the dropped blocks' old HTML. */
+  private generation = 0
+  /** The drops made while fetches were in flight (cleared once none is): only those fetches are checked against them. */
+  private drops: { first: number; last: number; generation: number }[] = []
+
+  /** A block a fetch begun at `generation` brought that a later dropRange made stale. */
+  private droppedSince(index: number, generation: number): boolean {
+    for (const drop of this.drops) if (drop.generation > generation && index >= drop.first && index <= drop.last) return true
+    return false
+  }
 
   private fetch(first: number, count: number): Promise<void> {
     const epoch = this.epoch
+    const generation = this.generation
     const request = this.source.renderBlocks(first, count).then(blocks => {
       if (epoch !== this.epoch) return
       for (const block of blocks) {
+        if (this.droppedSince(block.index, generation)) continue
         const old = this.entries.get(block.index)
         if (old) { this.characters -= PagedBlockCache.sizeOf(old); this.entries.delete(block.index) }
         this.entries.set(block.index, block)
         this.characters += PagedBlockCache.sizeOf(block)
       }
       this.trim(first, first + count)
-    }).finally(() => { for (let i = first; i < first + count; i++) if (this.pending.get(i) === request) this.pending.delete(i) })
+    }).finally(() => {
+      for (let i = first; i < first + count; i++) if (this.pending.get(i) === request) this.pending.delete(i)
+      if (this.pending.size === 0) this.drops = []
+    })
     for (let i = first; i < first + count; i++) this.pending.set(i, request)
     return request
   }
