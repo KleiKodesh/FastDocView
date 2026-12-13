@@ -642,9 +642,10 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     {
         get
         {
-            if (_index is { } index) return index.Headings;
+            // under the lock: the index lists them at the first ask, from the block-record tree an edit may be changing
             lock (_readLock)
             {
+                if (_index is { } index) return index.Headings;
                 if (_builder is not { } builder) return _index!.Headings;
                 IReadOnlyList<WordDocumentHeading> known = builder.KnownHeadings;
                 if (_headingsSnapshot is null || _headingsSnapshot.Length != known.Count) _headingsSnapshot = known.ToArray();
@@ -921,8 +922,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     {
         get
         {
-            if (_index is { } index) return index.PageAnchors;
-            lock (_readLock) return _builder is { } builder ? builder.KnownPageAnchors.ToArray() : _index!.PageAnchors;
+            lock (_readLock) return _index is { } index ? index.PageAnchors : _builder is { } builder ? builder.KnownPageAnchors.ToArray() : _index!.PageAnchors;
         }
     }
 

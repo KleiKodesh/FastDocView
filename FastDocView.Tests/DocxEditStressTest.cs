@@ -245,6 +245,17 @@ public static class DocxEditStressTest
             }
             afterTenThousand.Sort();
             results.Add(("typing per key after the 10k edits, middle (median)", afterTenThousand[10]));
+            var undosAfter = new List<double>();
+            for (int i = 0; i < 11; i++)
+            {
+                document.ApplyParagraphEdit(n / 3 + i * 7, new DocxParagraphReplaceText(0, 0, "u"));
+                var watch = Stopwatch.StartNew();
+                document.Undo();
+                undosAfter.Add(watch.Elapsed.TotalMilliseconds);
+                document.Redo();
+            }
+            undosAfter.Sort();
+            results.Add(($"undo after the 10k edits ({document.LivePieceCountForTest()} pieces, median of 11)", undosAfter[5]));
             TestReport.Check(document.LiveTreeMatchesIndex(out string afterProblem), $"the piece tree has the index's blocks after the 10k edits {afterProblem}");
             Time("save after the 10k edits", () => document.SaveEdits());
             foreach ((string what, double value) in results) Console.WriteLine($"   {what,-40} {value,10:F2}");
@@ -437,6 +448,15 @@ public static class DocxEditStressTest
                     document.Undo();
                 }, out string restoreProblem), $"the live body's state put back after edits reads as before, the tree with the index's blocks {restoreProblem}");
             TestReport.Check(document.LiveMatchesModel(model, out string finalModelProblem), $"the body reads as a plain model of every change, a fresh scan of it as the index {finalModelProblem}");
+            // two indexes sharing the block records: after an edit changed them in place, the older index refuses to answer
+            document.ApplyParagraphEdit(40, new DocxParagraphSplit(0, 2));
+            DocxRandomAccessIndex older = document.CurrentIndex;
+            document.ApplyParagraphEdit(44, new DocxParagraphSplit(0, 2));
+            DocxRandomAccessIndex newer = document.CurrentIndex;
+            static bool Refuses(Action read) { try { read(); return false; } catch (InvalidOperationException) { return true; } }
+            TestReport.Check(!ReferenceEquals(older, newer) && Refuses(() => _ = older.TextLengthGroupTotals) && Refuses(() => older.EstimatedTextLength(5))
+                             && Refuses(() => _ = older.Headings) && !Refuses(() => _ = newer.TextLengthGroupTotals) && !Refuses(() => newer.EstimatedTextLength(5)),
+                             "an index older than the shared block records refuses to answer; the current one answers");
             // an undo failing inside the tree (after its delete) leaves body, notes and index as they were, the stacks dropped
             document.ApplyParagraphEdit(20, new DocxParagraphSplit(0, 3));
             TestReport.Check(document.UndoFailingInTreeKeepsStateForTest(out string failProblem) && document.LiveMatchesModel(model, out failProblem),

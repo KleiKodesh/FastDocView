@@ -120,6 +120,12 @@ Step c (i) done - the block-record tree:
   `PageAnchors` are made from it at the first ask; `EstimatedTextLength` reads it directly (two O(log n) sums per group).
 - Still copied per block-changing edit (later parts): the span anchors (list state, part ii), note references
   (numbering, part ii), open fields / sections / bookmarks / index entries (part iii).
+- QA: the record tree has a `Version`; an index stamps it (as DocxPieceTreeStream) and an older index refuses to read
+  the shared tree. Headings / PageAnchors are read under the document lock. A failed `DocxPieceTree.Replace` puts back
+  only the pieces it touched (no whole snapshot; undo at 17k pieces 1.7-2.0 -> 0.05-0.09 ms), under the change lock.
+  `DocxBlockRecordTree.Replace` has VS Code's appendToNode branch (records put in right after the last change piece
+  extend it). Note: a split replaces its block, so the change piece's end is cut before the insert and repeated Enter
+  does not hit that branch (as in VS Code, a delete does not move `_lastChangeBufferPos`).
 - Checks: `--piece-tree` also runs DocxBlockRecordTreeRandomEditTest (random replaces vs a plain list: lengths, sums,
   group totals, headings, page breaks, left sums, red-black rules); `--edit-stress` compares totals, headings, page breaks
   and estimates with a fresh scan at every model check.

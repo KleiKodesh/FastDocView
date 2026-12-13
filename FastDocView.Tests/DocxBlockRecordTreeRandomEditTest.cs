@@ -32,6 +32,23 @@ internal static class DocxBlockRecordTreeRandomEditTest
             string? problem = Compare(tree, model, random);
             if (problem is not null) { failures++; TestReport.Check(false, $"edit {edit}: {problem}"); }
         }
+        // a heading or page break outside the new blocks: refused, the tree as it was
+        string before = Compare(tree, model, new Random(1)) ?? "same";
+        long version = tree.Version;
+        bool refused = false;
+        try { tree.Replace(0, 1, [5], [new WordDocumentHeading(1, 1, "outside")], []); } catch (ArgumentException) { refused = true; }
+        bool refusedPage = false;
+        try { tree.Replace(0, 1, [5], [], [new WordDocumentPageAnchor(-1, true, 0)]); } catch (ArgumentException) { refusedPage = true; }
+        TestReport.Check(refused && refusedPage && tree.Version == version && before == "same" && Compare(tree, model, new Random(1)) is null,
+                         "a heading or page break outside the new blocks is refused, the tree unchanged");
+        // VS Code appendToNode: records put in right after the last change piece extend it (no new piece)
+        var appendTree = new DocxBlockRecordTree([1, 2, 3], [], []);
+        appendTree.Replace(3, 0, [4], [], []);
+        int piecesAfterFirst = appendTree.PieceCount;
+        appendTree.Replace(4, 0, [5, 6], [], []);
+        appendTree.Replace(6, 0, [7], [], []);
+        TestReport.Check(appendTree.PieceCount == piecesAfterFirst && appendTree.BlockCount == 7 && appendTree.TextBefore(7) == 28 && appendTree.Check() is null,
+                         $"records put in at the end of the last change piece extend it (appendToNode): {appendTree.PieceCount} pieces");
         TestReport.Check(failures == 0, "block-record tree matches a plain list after every edit (lengths, sums, group totals, headings, page breaks, left sums, red-black rules)");
     }
 

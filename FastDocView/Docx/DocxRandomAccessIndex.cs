@@ -54,7 +54,7 @@ public sealed class DocxRandomAccessIndex
     /// <summary>The saved page breaks (w:lastRenderedPageBreak) in body order; PageIndex is the anchor's position + 1.</summary>
     public WordDocumentPageAnchor[] PageAnchors
     {
-        get => _pageAnchors ??= _records?.PageAnchors() ?? [];
+        get => _pageAnchors ??= FreshRecords?.PageAnchors() ?? [];
         private set => _pageAnchors = value;
     }
     private WordDocumentPageAnchor[]? _pageAnchors;
@@ -111,10 +111,29 @@ public sealed class DocxRandomAccessIndex
     /// </summary>
     internal DocxBlockRecordTree? Records
     {
-        get => _records ??= BlockTextLengths is { } lengths ? new DocxBlockRecordTree(lengths, Headings, PageAnchors) : null;
-        private set => _records = value;
+        get
+        {
+            if (_records is null && BlockTextLengths is { } lengths) Records = new DocxBlockRecordTree(lengths, Headings, PageAnchors);
+            return FreshRecords;
+        }
+        private set
+        {
+            _records = value;
+            _recordsVersion = value?.Version ?? 0;
+        }
     }
     private DocxBlockRecordTree? _records;
+    /// <summary>The <see cref="DocxBlockRecordTree.Version"/> this index describes (as DocxPieceTreeStream holds its tree's).</summary>
+    private long _recordsVersion;
+
+    /// <summary>
+    /// The shared records, when they are still the ones this index describes; an older index (an edit changed the tree in
+    /// place since) refuses to answer from them instead of answering for a newer body.
+    /// </summary>
+    private DocxBlockRecordTree? FreshRecords =>
+        _records is { } records && records.Version != _recordsVersion
+            ? throw new InvalidOperationException("This index is older than the block records it shares: an edit changed them since it was made.")
+            : _records;
 
     /// <summary>Whether a block-changing edit can update this index locally (it knows every block's text length).</summary>
     internal bool HasBlockRecords => _records is not null || BlockTextLengths is not null;
@@ -125,7 +144,7 @@ public sealed class DocxRandomAccessIndex
     /// </summary>
     internal DocxRandomAccessIndex WithRecords(DocxBlockRecordTree records)
     {
-        _records = records;
+        Records = records;
         BlockTextLengths = null;
         _textLengthGroupTotals = null;
         _headings = null;
@@ -412,7 +431,7 @@ public sealed class DocxRandomAccessIndex
         if ((uint)blockIndex >= (uint)BlockCount) return 0;
         int group = blockIndex / TextLengthGroupSize;
         int members = Math.Min(TextLengthGroupSize, BlockCount - group * TextLengthGroupSize);
-        if (_textLengthGroupTotals is null && _records is { } records)
+        if (_textLengthGroupTotals is null && FreshRecords is { } records)
         {
             // two O(log n) sums per group, the last group kept (callers walk blocks in order)
             if (_estimatedGroup != group)

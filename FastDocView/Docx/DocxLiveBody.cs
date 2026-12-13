@@ -268,18 +268,14 @@ internal sealed class DocxLiveBody
 
     /// <summary>
     /// VS Code undoRedoService <c>_onError</c>: a failed undo or redo drops the undo and redo stacks, then the error goes on.
-    /// The body goes back to its pieces before the change first (a failure halfway through the tree must not leave a body
-    /// the index and the notes no longer describe).
+    /// The body is as before the change (<see cref="DocxPieceTree.Replace"/> puts back the pieces it touched when it fails
+    /// halfway), so the index and the notes still describe it.
     /// </summary>
     private void DoOrDropHistory(Splice splice)
     {
-        DocxPieceTree.Piece[] before = _tree.Snapshot();
-        long version = _tree.Version;
         try { Do(splice); }
         catch
         {
-            _tree.Restore(before, version);
-            _flattened = null;
             _undo.Clear();
             _redo.Clear();
             throw;

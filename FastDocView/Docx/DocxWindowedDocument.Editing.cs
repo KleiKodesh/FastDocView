@@ -810,6 +810,9 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
+    /// <summary>For tests: the live body's piece count.</summary>
+    internal int LivePieceCountForTest() { lock (_readLock) return _live?.Tree.Snapshot().Length ?? 0; }
+
     /// <summary>For tests: the live body (made now if needed) and its bytes, to keep a plain model of it from here.</summary>
     internal byte[] ObserveLiveBodyForTest(Action<long, int, byte[]> observer)
     {
@@ -901,7 +904,14 @@ public sealed partial class DocxWindowedDocument
     /// block table of its own (the document's tables are replaced, and their views closed, as edits come); inserted blocks
     /// are found as the index pass finds them.
     /// </summary>
-    private DocxLiveBody NewLiveBodyLocked(byte[] body, DocxRandomAccessIndex opened) =>
+    private DocxLiveBody NewLiveBodyLocked(byte[] body, DocxRandomAccessIndex opened)
+    {
+        DocxLiveBody live = CreateLiveBody(body, opened);
+        live.Tree.ChangeLock = _readLock;
+        return live;
+    }
+
+    private DocxLiveBody CreateLiveBody(byte[] body, DocxRandomAccessIndex opened) =>
         new(body, new DocxCompactBlockTable(opened, new MemoryStream(body, writable: false), _parts.CreateListLabeller), inserted => (ScanBlocksAlone(inserted, 0, inserted.LongLength) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.")).BlockStartOffsets.Select(offset => (int)offset).ToArray());
 
     /// <summary>The live body of a small document, made at its first edit; null in sidecar mode.</summary>
@@ -1251,6 +1261,7 @@ public sealed partial class DocxWindowedDocument
             if (!body.AsSpan().SequenceEqual(history.Live.Body)) throw new DocxEditRefusedException("The file is not the one the history was saved to.");
             _openedIndex = _index;
             _live = history.Live;
+            _live.Tree.ChangeLock = _readLock;     // the history moves to this document: its changes are made under this lock now
             CaptureDefaultDirectionLocked();
         }
     }

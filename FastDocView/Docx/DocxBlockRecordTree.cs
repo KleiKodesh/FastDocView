@@ -53,6 +53,12 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
 
     private readonly RecordBuffer[] _buffers = [new RecordBuffer(), new RecordBuffer()];
 
+    /// <summary>Goes up on every change (VS Code's version id): an index made at another version refuses to read the tree.</summary>
+    public long Version { get; private set; }
+
+    /// <summary>VS Code <c>_lastChangeBufferPos</c>: where the change buffer ended after the last records put into it.</summary>
+    private int _lastChangeBufferPos;
+
     /// <summary>The whole tree's sums (VS Code <c>computeBufferMetadata</c>, after every change).</summary>
     public Metrics Total { get; private set; }
 
@@ -130,19 +136,16 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         return before.Text + starts[node.Piece.Start + remainder] - starts[node.Piece.Start];
     }
 
-    /// <summary>Text-length totals of every <paramref name="groupSize"/> blocks (what the index file stores).</summary>
+    /// <summary>Text-length totals of every <paramref name="groupSize"/> blocks (what the index file stores): two sums a group, O(groups · log n).</summary>
     public int[] GroupTotals(int groupSize)
     {
         var totals = new int[(BlockCount + groupSize - 1) / groupSize];
-        int group = 0, inGroup = 0;
-        for (Node x = _root == _sentinel ? _sentinel : Leftest(_root); x != _sentinel; x = x.Next(_sentinel))
+        long before = 0;
+        for (int group = 0; group < totals.Length; group++)
         {
-            List<long> starts = _buffers[x.Piece.Buffer].TextBefore;
-            for (int i = x.Piece.Start; i < x.Piece.Start + x.Piece.Count; i++)
-            {
-                totals[group] += (int)(starts[i + 1] - starts[i]);
-                if (++inGroup == groupSize) { group++; inGroup = 0; }
-            }
+            long through = TextBefore(Math.Min(BlockCount, (group + 1) * groupSize));
+            totals[group] = (int)(through - before);
+            before = through;
         }
         return totals;
     }
@@ -169,6 +172,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         change.Headings.AddRange(newHeadings.OrderBy(h => h.BlockIndex));
         change.Pages.AddRange(newPages.OrderBy(p => p.BlockIndex));
 
+        Version++;
         if (removed > 0)
         {
             Node? end = SplitBefore(first + removed);
@@ -179,11 +183,31 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         }
         if (textLengths.Count > 0)
         {
-            Piece piece = CreatePiece(0, start, textLengths.Count);
-            if (first >= BlockCountNow()) RbInsertRight(_root == _sentinel ? null : Righttest(_root), piece);
-            else RbInsertLeft(SplitBefore(first), piece);
+            // VS Code insert: the node ending where the records go in, holding the end of the change buffer, grows
+            // (appendToNode, the "changed buffer" branch); otherwise a new piece, left of the node starting there
+            Node? before = first > 0 ? NodeEndingAt(first) : null;
+            if (before is { } node && node.Piece.Buffer == 0 && node.Piece.Start + node.Piece.Count == _lastChangeBufferPos && _lastChangeBufferPos == start)
+            {
+                Piece old = node.Piece;
+                node.Piece = CreatePiece(0, old.Start, old.Count + textLengths.Count);
+                UpdateTreeMetadata(node, MetricsOf(node.Piece).Minus(MetricsOf(old)));
+            }
+            else
+            {
+                Piece piece = CreatePiece(0, start, textLengths.Count);
+                if (first >= BlockCountNow()) RbInsertRight(_root == _sentinel ? null : Righttest(_root), piece);
+                else RbInsertLeft(SplitBefore(first), piece);
+            }
+            _lastChangeBufferPos = start + textLengths.Count;
         }
         ComputeTotal();
+    }
+
+    /// <summary>The node whose last block is block <paramref name="block"/> - 1, or null when that block is inside a node.</summary>
+    private Node? NodeEndingAt(int block)
+    {
+        var (node, remainder, _) = NodeAtBlock(block - 1);
+        return remainder == node.Piece.Count - 1 ? node : null;
     }
 
     private int BlockCountNow()
@@ -247,6 +271,17 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             blockBase += node.Piece.Count;
             total -= left + own;
             node = node.Right;
+        }
+    }
+
+    /// <summary>For tests: the pieces in the tree.</summary>
+    internal int PieceCount
+    {
+        get
+        {
+            int count = 0;
+            for (Node x = _root == _sentinel ? _sentinel : Leftest(_root); x != _sentinel; x = x.Next(_sentinel)) count++;
+            return count;
         }
     }
 

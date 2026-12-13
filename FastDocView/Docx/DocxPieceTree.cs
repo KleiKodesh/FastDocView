@@ -205,12 +205,8 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
         return pieces.ToArray();
     }
 
-    /// <summary>
-    /// Puts the tree back to a <see cref="Snapshot"/> (VS Code <c>create</c> from pieces). <paramref name="version"/>: the
-    /// <see cref="Version"/> the snapshot was taken at, when nothing read the tree in between (a change failed halfway and is
-    /// taken back): the same pieces read the same bytes, so views made at that version stay valid.
-    /// </summary>
-    public void Restore(Piece[] pieces, long? version = null)
+    /// <summary>Puts the tree back to a <see cref="Snapshot"/> (VS Code <c>create</c> from pieces).</summary>
+    public void Restore(Piece[] pieces)
     {
         _root = _sentinel;
         _searchCache = null;    // not in VS Code (its snapshots are read-only): every node is new here
@@ -218,7 +214,6 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
         foreach (Piece piece in pieces) last = RbInsertRight(last, piece);
         _lastChangeBufferPos = -1;    // no append-to-node until the next insert sets it
         ComputeBufferMetadata();
-        if (version is { } same) Version = same;
     }
 
     /// <summary>The buffer a snapshot's piece reads from (for writers streaming the pieces).</summary>
@@ -236,12 +231,92 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
     /// <summary>For tests: run between the delete and the insert of <see cref="Replace"/> (throws there to fail a change halfway).</summary>
     internal Action? FailAfterDeleteForTest { get; set; }
 
+    /// <summary>
+    /// The lock every change of this tree is made under (the document's read lock), when it has one: checked before a change
+    /// and before a failed change puts the old <see cref="Version"/> back (views made at it read again).
+    /// </summary>
+    internal object? ChangeLock { get; set; }
+
+    /// <remarks>
+    /// All or nothing: when it fails halfway (the delete made, the insert not), the pieces it touched - the nodes holding
+    /// <paramref name="start"/> through <paramref name="end"/> - go back as they were, and with them the version and the change
+    /// buffer position: O(touched pieces · log n), the rest of the tree is not copied. (VS Code has no counterpart: its
+    /// <c>_doApplyEdits</c> cannot fail halfway; ours can refuse a change in a check made inside the insert.)
+    /// </remarks>
     public void Replace(long start, long end, ReadOnlySpan<byte> bytes, ReadOnlySpan<int> blockStarts, ReadOnlySpan<int> blockEnds)
     {
         if (start < 0 || end < start || end > Length) throw new ArgumentOutOfRangeException(nameof(start));
-        if (end > start) Delete(start, end - start);
-        FailAfterDeleteForTest?.Invoke();
-        if (!bytes.IsEmpty) Insert(start, bytes, blockStarts, blockEnds);
+        ThrowUnlessChangeLockHeld();
+        (List<Piece> touched, long regionStart, long regionLength) = TouchedPieces(start, end);
+        long version = Version, lastChangeBufferPos = _lastChangeBufferPos, lengthBefore = Length;
+        try
+        {
+            if (end > start) Delete(start, end - start);
+            FailAfterDeleteForTest?.Invoke();
+            if (!bytes.IsEmpty) Insert(start, bytes, blockStarts, blockEnds);
+        }
+        catch
+        {
+            // the region now: its old bytes less the deleted ones plus whatever the insert put in before it failed
+            long regionNow = regionLength + (Length - lengthBefore);
+            if (regionNow > 0) Delete(regionStart, regionNow);
+            InsertPiecesAt(regionStart, touched);
+            _searchCache = null;
+            _lastChangeBufferPos = lastChangeBufferPos;
+            ComputeBufferMetadata();
+            ThrowUnlessChangeLockHeld();
+            Version = version;      // the same pieces read the same bytes: views made at this version stay valid
+            throw;
+        }
+    }
+
+    private void ThrowUnlessChangeLockHeld()
+    {
+        if (ChangeLock is { } held && !System.Threading.Monitor.IsEntered(held))
+            throw new InvalidOperationException("The piece tree is changed only under the document's read lock.");
+    }
+
+    /// <summary>The pieces of the nodes holding [<paramref name="start"/>, <paramref name="end"/>], where they begin and their length.</summary>
+    private (List<Piece> Pieces, long Start, long Length) TouchedPieces(long start, long end)
+    {
+        var pieces = new List<Piece>();
+        if (_root == _sentinel) return (pieces, 0, 0);
+        var (first, _, firstStart) = NodeAt(start);
+        Node last = NodeAt(end).Node;
+        long length = 0;
+        for (Node node = first; ; node = node.Next(_sentinel))
+        {
+            pieces.Add(node.Piece);
+            length += node.Piece.Length;
+            if (node == last || node.Next(_sentinel) == _sentinel) break;
+        }
+        return (pieces, firstStart, length);
+    }
+
+    /// <summary>Puts <paramref name="pieces"/> in at <paramref name="offset"/>, a node boundary (VS Code <c>rbInsertRight</c> / <c>rbInsertLeft</c>).</summary>
+    private void InsertPiecesAt(long offset, List<Piece> pieces)
+    {
+        if (pieces.Count == 0) return;
+        Node node;
+        if (offset == 0)
+        {
+            node = RbInsertLeft(_root == _sentinel ? null : Leftest(_root), pieces[0]);
+        }
+        else
+        {
+            _searchCache = null;
+            var (at, remainder, _) = NodeAt(offset);
+            if (remainder == 0)
+            {
+                // the node starting there (nodeAt may land on either side of a boundary): the pieces go in left of it
+                Node left = RbInsertLeft(at, pieces[pieces.Count - 1]);
+                for (int k = pieces.Count - 2; k >= 0; k--) left = RbInsertLeft(left, pieces[k]);
+                return;
+            }
+            if (remainder != at.Piece.Length) throw new InvalidOperationException("The pieces go back only at a node boundary.");
+            node = RbInsertRight(at, pieces[0]);
+        }
+        for (int k = 1; k < pieces.Count; k++) node = RbInsertRight(node, pieces[k]);
     }
 
     /// <summary>VS Code <c>PieceTreeBase.insert</c> without its CRLF checks.</summary>
