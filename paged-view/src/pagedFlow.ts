@@ -59,6 +59,8 @@ export const PAGED_FLOW_CSS = `
    Word ignores them there, ww8par.cxx:3442-3444) */
 .paged-block td .page-break, .paged-block th .page-break, .paged-block td .column-break, .paged-block th .column-break { display: none; }
 .paged-block td [data-page-break-before], .paged-block th [data-page-break-before] { break-before: auto; }
+/* a page / column break before the page's start inside its block broke the page before: here it breaks nothing (buildFlow) */
+.paged-block .paged-break-done { break-before: auto; }
 .paged-break-only::before { content: ''; display: block; height: 1px; margin-bottom: -1px; }
 .paged-block [data-keep-next], .paged-keep-next { break-after: avoid; break-inside: avoid; }
 .paged-block [data-keep-lines], .paged-keep-lines { break-inside: avoid; }
@@ -173,6 +175,10 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     else if (item.index === start.block && start.repeatsHeader && start.y0 > 0) repeatHeaderOverCut(block, start.y0)
     else if (item.index === start.block && start.repeatsHeader) repeatHeaderRows(block, start)
     else if (item.index === start.block && start.y0 > 0) block.style.marginTop = `${-start.y0}px`
+    // a page starting inside its block after a page / column break of that block: the break made the page before end there,
+    // and it must not break again here (it pushed the page's text on to the next page, whose start was then the same: the
+    // page repeated without end, ofz21385-1.doc)
+    if (item.index === start.block && start.offset > 0 && start.offset < SPLIT_OFFSET_BASE) markBreaksDone(block, start.offset)
 
     if (section.columnCount > 1 && root?.hasAttribute('data-column-span')) {
       // a block across all the columns (data-column-span, CSS column-span: all): the columns before it end here, balanced (their
@@ -301,6 +307,18 @@ function inlineParagraph(parent: HTMLElement, open: HTMLElement | null, classes:
  * Hides the block's content before text offset `offset` (a page starting inside its paragraph), in place: whole nodes before it
  * hidden, the text node holding it split there. Nothing moves, so every text offset and element of the block stays.
  */
+/** Marks the page / column breaks of `block` at or before text offset `offset` (text before them, UTF-16 units) as done. */
+function markBreaksDone(block: HTMLElement, offset: number): void {
+  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  let seen = 0
+  for (let node = walker.nextNode(); node && seen <= offset; node = walker.nextNode()) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const parent = node.parentElement
+      if (!parent || (parent.tagName !== 'STYLE' && parent.tagName !== 'SCRIPT' && !parent.closest('.paged-repeated-header'))) seen += (node as Text).data.length
+    } else if ((node as Element).matches('.page-break, .column-break')) (node as Element).classList.add('paged-break-done')
+  }
+}
+
 function hideTextBefore(block: HTMLElement, offset: number): void {
   const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
   let seen = 0
