@@ -154,7 +154,7 @@ public static class DocxPieceTreeRandomEditTest
         if (sentinel.Color != DocxPieceTree.NodeColor.Black) return "sentinel not black";
         if (sentinel.Parent != sentinel) return "sentinel parent not reset (resetSentinel)";
         if (sentinel.Left != sentinel || sentinel.Right != sentinel) return "sentinel children changed";
-        if (sentinel.SizeLeft != 0 || sentinel.StartsLeft != 0 || sentinel.EndsLeft != 0) return "sentinel metadata not zero";
+        if (!sentinel.LeftMetrics.IsZero) return "sentinel metadata not zero";
         if (root != sentinel && root.Color != DocxPieceTree.NodeColor.Black) return "root not black";
         if (root != sentinel && root.Parent != sentinel) return "root parent not the sentinel";
         int count = 0;
@@ -186,9 +186,9 @@ public static class DocxPieceTreeRandomEditTest
         var left = Walk(tree, node.Left, sentinel, ref count, ref error);
         var right = Walk(tree, node.Right, sentinel, ref count, ref error);
         if (error is not null) return default;
-        if (node.SizeLeft != left.Size) error = $"size_left {node.SizeLeft}, left subtree {left.Size}";
-        else if (node.StartsLeft != left.Starts) error = $"starts_left {node.StartsLeft}, left subtree {left.Starts}";
-        else if (node.EndsLeft != left.Ends) error = $"ends_left {node.EndsLeft}, left subtree {left.Ends}";
+        if (node.LeftMetrics.Size != left.Size) error = $"size_left {node.LeftMetrics.Size}, left subtree {left.Size}";
+        else if (node.LeftMetrics.Starts != left.Starts) error = $"starts_left {node.LeftMetrics.Starts}, left subtree {left.Starts}";
+        else if (node.LeftMetrics.Ends != left.Ends) error = $"ends_left {node.LeftMetrics.Ends}, left subtree {left.Ends}";
         else if (left.BlackHeight != right.BlackHeight) error = $"black heights {left.BlackHeight} / {right.BlackHeight}";
         return (left.Size + node.Piece.Length + right.Size, left.Starts + node.Piece.StartCount + right.Starts,
                 left.Ends + node.Piece.EndCount + right.Ends,

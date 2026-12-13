@@ -8,8 +8,18 @@ namespace FastDocView.Docx;
 /// O(log n) and no edit rescans the body. VS Code's CRLF handling has no counterpart: a block boundary is one position.
 /// Buffer 0 is the change buffer (VS Code <c>_buffers[0]</c>); the original body is buffer 1.
 /// </summary>
-internal sealed partial class DocxPieceTree
+internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, DocxPieceTree.PieceMetrics>
 {
+    /// <summary>VS Code <c>size_left</c> + <c>lf_left</c>: bytes, block starts and block ends of a subtree.</summary>
+    internal readonly record struct PieceMetrics(long Size, int Starts, int Ends) : IDocxTreeMetrics<PieceMetrics>
+    {
+        public PieceMetrics Plus(PieceMetrics other) => new(Size + other.Size, Starts + other.Starts, Ends + other.Ends);
+        public PieceMetrics Minus(PieceMetrics other) => new(Size - other.Size, Starts - other.Starts, Ends - other.Ends);
+        public bool IsZero => Size == 0 && Starts == 0 && Ends == 0;
+    }
+
+    protected override PieceMetrics MetricsOf(in Piece piece) => new(piece.Length, piece.StartCount, piece.EndCount);
+
     /// <summary>VS Code <c>AverageBufferSize</c>: an insert longer than this gets buffers of its own (<c>createNewPieces</c>).</summary>
     internal const int AverageBufferSize = 65535;
 
@@ -22,8 +32,6 @@ internal sealed partial class DocxPieceTree
     }
 
     private readonly List<DocxPieceBuffer> _buffers = new();
-    private readonly Node _sentinel;
-    private Node _root;
     private DocxAddedBuffer ChangeBuffer => (DocxAddedBuffer)_buffers[0];
     /// <summary>VS Code <c>_lastChangeBufferPos</c>: where the change buffer ended after the last insert into it.</summary>
     private long _lastChangeBufferPos;
@@ -31,9 +39,6 @@ internal sealed partial class DocxPieceTree
 
     public DocxPieceTree(DocxPieceBuffer original)
     {
-        _sentinel = new Node(default, black: true);
-        _sentinel.Parent = _sentinel.Left = _sentinel.Right = _sentinel;
-        _root = _sentinel;
         _buffers.Add(new DocxAddedBuffer());
         _buffers.Add(original);
         if (original.Length > 0) RbInsertRight(null, CreatePiece(1, 0, original.Length));
@@ -68,9 +73,9 @@ internal sealed partial class DocxPieceTree
         int blocks = 0, ends = 0;
         for (Node x = _root; x != _sentinel; x = x.Right)
         {
-            length += x.SizeLeft + x.Piece.Length;
-            blocks += x.StartsLeft + x.Piece.StartCount;
-            ends += x.EndsLeft + x.Piece.EndCount;
+            length += x.LeftMetrics.Size + x.Piece.Length;
+            blocks += x.LeftMetrics.Starts + x.Piece.StartCount;
+            ends += x.LeftMetrics.Ends + x.Piece.EndCount;
         }
         Version++;
         Length = length;
@@ -92,17 +97,17 @@ internal sealed partial class DocxPieceTree
         long nodeStartOffset = 0;
         while (x != _sentinel)
         {
-            if (x.SizeLeft > offset) x = x.Left;
-            else if (x.SizeLeft + x.Piece.Length >= offset)
+            if (x.LeftMetrics.Size > offset) x = x.Left;
+            else if (x.LeftMetrics.Size + x.Piece.Length >= offset)
             {
-                nodeStartOffset += x.SizeLeft;
+                nodeStartOffset += x.LeftMetrics.Size;
                 _searchCache = (x, nodeStartOffset);
-                return (x, offset - x.SizeLeft, nodeStartOffset);
+                return (x, offset - x.LeftMetrics.Size, nodeStartOffset);
             }
             else
             {
-                offset -= x.SizeLeft + x.Piece.Length;
-                nodeStartOffset += x.SizeLeft + x.Piece.Length;
+                offset -= x.LeftMetrics.Size + x.Piece.Length;
+                nodeStartOffset += x.LeftMetrics.Size + x.Piece.Length;
                 x = x.Right;
             }
         }
@@ -122,18 +127,18 @@ internal sealed partial class DocxPieceTree
         long offset = 0;
         while (x != _sentinel)
         {
-            int left = ends ? x.EndsLeft : x.StartsLeft, inPiece = ends ? x.Piece.EndCount : x.Piece.StartCount;
+            int left = ends ? x.LeftMetrics.Ends : x.LeftMetrics.Starts, inPiece = ends ? x.Piece.EndCount : x.Piece.StartCount;
             if (left > block) x = x.Left;
             else if (left + inPiece > block)
             {
                 DocxPieceBuffer buffer = _buffers[x.Piece.BufferIndex];
                 int ordinal = (ends ? x.Piece.FirstEnd : x.Piece.FirstStart) + block - left;
-                return offset + x.SizeLeft + (ends ? buffer.BlockEnd(ordinal) : buffer.BlockStart(ordinal)) - x.Piece.Start;
+                return offset + x.LeftMetrics.Size + (ends ? buffer.BlockEnd(ordinal) : buffer.BlockStart(ordinal)) - x.Piece.Start;
             }
             else
             {
                 block -= left + inPiece;
-                offset += x.SizeLeft + x.Piece.Length;
+                offset += x.LeftMetrics.Size + x.Piece.Length;
                 x = x.Right;
             }
         }
@@ -149,17 +154,17 @@ internal sealed partial class DocxPieceTree
         int blocks = 0;
         while (x != _sentinel)
         {
-            if (x.SizeLeft >= offset) x = x.Left;
-            else if (x.SizeLeft + x.Piece.Length >= offset)
+            if (x.LeftMetrics.Size >= offset) x = x.Left;
+            else if (x.LeftMetrics.Size + x.Piece.Length >= offset)
             {
-                long remainder = offset - x.SizeLeft;
+                long remainder = offset - x.LeftMetrics.Size;
                 Piece piece = x.Piece;
-                return blocks + x.StartsLeft + _buffers[piece.BufferIndex].StartsBefore(piece.Start + remainder) - piece.FirstStart;
+                return blocks + x.LeftMetrics.Starts + _buffers[piece.BufferIndex].StartsBefore(piece.Start + remainder) - piece.FirstStart;
             }
             else
             {
-                blocks += x.StartsLeft + x.Piece.StartCount;
-                offset -= x.SizeLeft + x.Piece.Length;
+                blocks += x.LeftMetrics.Starts + x.Piece.StartCount;
+                offset -= x.LeftMetrics.Size + x.Piece.Length;
                 x = x.Right;
             }
         }
@@ -416,28 +421,28 @@ internal sealed partial class DocxPieceTree
         Piece old = node.Piece;
         node.Piece = CreatePiece(0, old.Start, old.Length + value.Length);
         _lastChangeBufferPos = ChangeBuffer.Length;
-        UpdateTreeMetadata(node, value.Length, node.Piece.StartCount - old.StartCount, node.Piece.EndCount - old.EndCount);
+        UpdateTreeMetadata(node, new PieceMetrics(value.Length, node.Piece.StartCount - old.StartCount, node.Piece.EndCount - old.EndCount));
     }
 
     private void DeleteNodeTail(Node node, long newEnd)
     {
         Piece old = node.Piece;
         node.Piece = CreatePiece(old.BufferIndex, old.Start, newEnd - old.Start);
-        UpdateTreeMetadata(node, node.Piece.Length - old.Length, node.Piece.StartCount - old.StartCount, node.Piece.EndCount - old.EndCount);
+        UpdateTreeMetadata(node, new PieceMetrics(node.Piece.Length - old.Length, node.Piece.StartCount - old.StartCount, node.Piece.EndCount - old.EndCount));
     }
 
     private void DeleteNodeHead(Node node, long newStart)
     {
         Piece old = node.Piece;
         node.Piece = CreatePiece(old.BufferIndex, newStart, old.End - newStart);
-        UpdateTreeMetadata(node, node.Piece.Length - old.Length, node.Piece.StartCount - old.StartCount, node.Piece.EndCount - old.EndCount);
+        UpdateTreeMetadata(node, new PieceMetrics(node.Piece.Length - old.Length, node.Piece.StartCount - old.StartCount, node.Piece.EndCount - old.EndCount));
     }
 
     private void ShrinkNode(Node node, long start, long end)
     {
         Piece old = node.Piece;
         node.Piece = CreatePiece(old.BufferIndex, old.Start, start - old.Start);
-        UpdateTreeMetadata(node, node.Piece.Length - old.Length, node.Piece.StartCount - old.StartCount, node.Piece.EndCount - old.EndCount);
+        UpdateTreeMetadata(node, new PieceMetrics(node.Piece.Length - old.Length, node.Piece.StartCount - old.StartCount, node.Piece.EndCount - old.EndCount));
         RbInsertRight(node, CreatePiece(old.BufferIndex, end, old.End - end));
     }
 

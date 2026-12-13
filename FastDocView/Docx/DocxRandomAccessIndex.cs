@@ -33,9 +33,12 @@ public sealed class DocxRandomAccessIndex
     public IReadOnlyList<DeflateCheckpoint> Checkpoints { get; }
     public int BlockCount { get; }
     public DocxIndexAnchor[] Anchors { get; }
-    /// <summary>Sum of the text lengths of blocks [64 i, 64 i + 64).</summary>
-    public int[] TextLengthGroupTotals { get; }
-    public WordDocumentHeading[] Headings { get; }
+    /// <summary>Sum of the text lengths of blocks [64 i, 64 i + 64) (from <see cref="Records"/> when the index has them, made at the first ask).</summary>
+    public int[] TextLengthGroupTotals => _textLengthGroupTotals ??= Records!.GroupTotals(TextLengthGroupSize);
+    private int[]? _textLengthGroupTotals;
+    /// <summary>The headings in block order (from <see cref="Records"/> when the index has them, listed at the first ask).</summary>
+    public WordDocumentHeading[] Headings => _headings ??= Records!.Headings();
+    private WordDocumentHeading[]? _headings;
     public DocxNoteReference[] NoteReferences { get; }      // in body order
     public DocxNotesPartIndex? FootnotesPart { get; }
     public DocxNotesPartIndex? EndnotesPart { get; }
@@ -49,7 +52,12 @@ public sealed class DocxRandomAccessIndex
     /// <summary>The header / footer stories (<see cref="WordDocumentSection.Headers"/>): story id i + 1 is the package part at i.</summary>
     public string[] HeaderFooterParts { get; private set; } = [];
     /// <summary>The saved page breaks (w:lastRenderedPageBreak) in body order; PageIndex is the anchor's position + 1.</summary>
-    public WordDocumentPageAnchor[] PageAnchors { get; private set; } = [];
+    public WordDocumentPageAnchor[] PageAnchors
+    {
+        get => _pageAnchors ??= _records?.PageAnchors() ?? [];
+        private set => _pageAnchors = value;
+    }
+    private WordDocumentPageAnchor[]? _pageAnchors;
     /// <summary>Per section: its footnote and endnote numbering rules (<see cref="WordDocumentNoteNumberRule.Serialize"/>).</summary>
     public WordDocumentNoteNumberRule[] SectionFootnoteRules { get; private set; } = [];
     public WordDocumentNoteNumberRule[] SectionEndnoteRules { get; private set; } = [];
@@ -67,8 +75,8 @@ public sealed class DocxRandomAccessIndex
     /// bookmarks, sections, pages) is carried over: run edits change none of them.
     /// </summary>
     internal DocxRandomAccessIndex Rebased(long sourceFileLength, long sourceLastWriteTicksUtc, ZipEntryLocation documentEntry,
-                                           IReadOnlyList<DeflateCheckpoint> checkpoints, Func<long, long> shift, int[] textLengthGroupTotals,
-                                           WordDocumentHeading[] headings, WordDocumentPageAnchor[] pageAnchors,
+                                           IReadOnlyList<DeflateCheckpoint> checkpoints, Func<long, long> shift, int[]? textLengthGroupTotals,
+                                           WordDocumentHeading[]? headings, WordDocumentPageAnchor[]? pageAnchors,
                                            DocxNotesPartIndex? footnotesPart, DocxNotesPartIndex? endnotesPart)
     {
         DocxIndexAnchor[] anchors = Anchors
@@ -79,7 +87,7 @@ public sealed class DocxRandomAccessIndex
         {
             OpenFieldBlocks = OpenFieldBlocks, OpenFieldIds = OpenFieldIds, OpenFieldStacks = OpenFieldStacks,
             SectionLastBlocks = SectionLastBlocks, SectionLayouts = SectionLayouts, HeaderFooterParts = HeaderFooterParts,
-            PageAnchors = pageAnchors, SectionFootnoteRules = SectionFootnoteRules, SectionEndnoteRules = SectionEndnoteRules,
+            _pageAnchors = pageAnchors, SectionFootnoteRules = SectionFootnoteRules, SectionEndnoteRules = SectionEndnoteRules,
             BookmarkNames = BookmarkNames, BookmarkBlocks = BookmarkBlocks, IndexEntries = IndexEntries,
         };
     }
@@ -97,16 +105,56 @@ public sealed class DocxRandomAccessIndex
     }
 
     /// <summary>
+    /// The held body's block records (text lengths, headings, page breaks) as a tree (<see cref="DocxBlockRecordTree"/>), made
+    /// from <see cref="BlockTextLengths"/> at the first block-changing edit and from then on shared by the index of every
+    /// edit (each edit changes it in place, O(changed blocks · log n)). Null when the index has no per-block lengths (sidecar).
+    /// </summary>
+    internal DocxBlockRecordTree? Records
+    {
+        get => _records ??= BlockTextLengths is { } lengths ? new DocxBlockRecordTree(lengths, Headings, PageAnchors) : null;
+        private set => _records = value;
+    }
+    private DocxBlockRecordTree? _records;
+
+    /// <summary>Whether a block-changing edit can update this index locally (it knows every block's text length).</summary>
+    internal bool HasBlockRecords => _records is not null || BlockTextLengths is not null;
+
+    /// <summary>
+    /// This index (a <see cref="Rebased"/> copy) over <paramref name="records"/>, changed in place after it was made (a
+    /// one-block edit): its lists are made from them at the next ask.
+    /// </summary>
+    internal DocxRandomAccessIndex WithRecords(DocxBlockRecordTree records)
+    {
+        _records = records;
+        BlockTextLengths = null;
+        _textLengthGroupTotals = null;
+        _headings = null;
+        _pageAnchors = null;
+        _estimatedGroup = -1;
+        return this;
+    }
+
+    /// <summary>
     /// This index after blocks [<paramref name="first"/>, first + <paramref name="removed"/>) of the held body were replaced
     /// by the blocks <paramref name="inserted"/> found (a scanner seeded at the first block's start offset and fed the new
     /// bytes): VS Code's line index after an edit - the facts of the blocks before stay, those after shift by the block and
     /// byte deltas, the new blocks' own facts come from <paramref name="inserted"/>. No scan of the body. The caller has
     /// made sure the replaced and the new blocks hold nothing whose effect reaches other blocks (list items, fields, notes,
-    /// bookmarks, section breaks, index entries). Needs <see cref="BlockTextLengths"/>; null when it is missing.
+    /// bookmarks, section breaks, index entries). Needs <see cref="Records"/>; null when the index has none (sidecar).
     /// </summary>
+    /// <summary>For tests: Stopwatch ticks spent in <see cref="WithBlocksReplaced"/> (the index update of a block-changing edit).</summary>
+    internal static long WithBlocksReplacedTicks;
+
     internal DocxRandomAccessIndex? WithBlocksReplaced(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted)
     {
-        if (BlockTextLengths is not { } oldLengths) return null;
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { return WithBlocksReplacedTimed(first, removed, oldEnd, byteDelta, inserted); }
+        finally { WithBlocksReplacedTicks += System.Diagnostics.Stopwatch.GetTimestamp() - began; }
+    }
+
+    private DocxRandomAccessIndex? WithBlocksReplacedTimed(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted)
+    {
+        if (Records is not { } records) return null;
         int added = inserted.BlockStartOffsets.Count;
         if (added == 0 || removed <= 0 || first + removed > BlockCount) return null;
         int lastOld = first + removed - 1, delta = added - removed;
@@ -151,20 +199,6 @@ public sealed class DocxRandomAccessIndex
         }
 
         int blockCount = BlockCount + delta;
-        var lengths = new int[blockCount];
-        Array.Copy(oldLengths, 0, lengths, 0, first);
-        for (int block = 0; block < added; block++) lengths[first + block] = inserted.BlockTextLengths[block];
-        Array.Copy(oldLengths, lastOld + 1, lengths, first + added, BlockCount - lastOld - 1);
-        var totals = new int[(blockCount + TextLengthGroupSize - 1) / TextLengthGroupSize];
-        for (int block = 0; block < blockCount; block++) totals[block / TextLengthGroupSize] += lengths[block];
-
-        bool Outside(int block) => block < first || block > lastOld;
-        WordDocumentHeading[] headings = Headings.Where(h => Outside(h.BlockIndex)).Select(h => h with { BlockIndex = Block(h.BlockIndex) })
-            .Concat(inserted.Headings.Select(h => h with { BlockIndex = h.BlockIndex + first }))
-            .OrderBy(h => h.BlockIndex).ToArray();
-        WordDocumentPageAnchor[] pageAnchors = PageAnchors.Where(p => Outside(p.BlockIndex)).Select(p => p with { BlockIndex = Block(p.BlockIndex) })
-            .Concat(inserted.PageAnchors.Select(p => p with { BlockIndex = p.BlockIndex + first }))
-            .OrderBy(p => p.BlockIndex).Select((p, i) => p with { PageIndex = i + 1 }).ToArray();
         DocxNoteReference[] notes = NoteReferencesSpliced(first, lastOld, delta, inserted.NoteReferences);
         string[] indexEntries = IndexEntries.Select(entry =>
         {
@@ -172,14 +206,16 @@ public sealed class DocxRandomAccessIndex
             int block = int.Parse(entry.Substring(0, split), System.Globalization.CultureInfo.InvariantCulture);
             return Block(block).ToString(System.Globalization.CultureInfo.InvariantCulture) + entry.Substring(split);
         }).ToArray();
+        // the block records last, every check done: blocks [first, lastOld] become the new ones (VS Code delete + insert)
+        records.Replace(first, removed, inserted.BlockTextLengths, inserted.Headings, inserted.PageAnchors);
         return new DocxRandomAccessIndex(SourceFileLength, SourceLastWriteTicksUtc, DocumentEntry, RootOpenTag, Shift(BodyEndOffset), Checkpoints,
-                                         blockCount, anchors.ToArray(), totals, headings, notes, FootnotesPart, EndnotesPart)
+                                         blockCount, anchors.ToArray(), null, null, notes, FootnotesPart, EndnotesPart)
         {
             OpenFieldBlocks = OpenFieldBlocks.Select(Block).ToArray(), OpenFieldIds = OpenFieldIds, OpenFieldStacks = OpenFieldStacks,
             SectionLastBlocks = SectionLastBlocks.Select(Block).ToArray(), SectionLayouts = SectionLayouts, HeaderFooterParts = HeaderFooterParts,
-            PageAnchors = pageAnchors, SectionFootnoteRules = SectionFootnoteRules, SectionEndnoteRules = SectionEndnoteRules,
+            SectionFootnoteRules = SectionFootnoteRules, SectionEndnoteRules = SectionEndnoteRules,
             BookmarkNames = BookmarkNames, BookmarkBlocks = BookmarkBlocks.Select(Block).ToArray(), IndexEntries = indexEntries,
-            BlockTextLengths = lengths,
+            Records = records,
         };
     }
 
@@ -251,8 +287,8 @@ public sealed class DocxRandomAccessIndex
 
     public DocxRandomAccessIndex(long sourceFileLength, long sourceLastWriteTicksUtc, ZipEntryLocation documentEntry,
                                  string rootOpenTag, long bodyEndOffset, IReadOnlyList<DeflateCheckpoint> checkpoints,
-                                 int blockCount, DocxIndexAnchor[] anchors, int[] textLengthGroupTotals,
-                                 WordDocumentHeading[] headings, DocxNoteReference[] noteReferences,
+                                 int blockCount, DocxIndexAnchor[] anchors, int[]? textLengthGroupTotals,
+                                 WordDocumentHeading[]? headings, DocxNoteReference[] noteReferences,
                                  DocxNotesPartIndex? footnotesPart, DocxNotesPartIndex? endnotesPart)
     {
         SourceFileLength = sourceFileLength;
@@ -263,8 +299,8 @@ public sealed class DocxRandomAccessIndex
         Checkpoints = checkpoints;
         BlockCount = blockCount;
         Anchors = anchors;
-        TextLengthGroupTotals = textLengthGroupTotals;
-        Headings = headings;
+        _textLengthGroupTotals = textLengthGroupTotals;
+        _headings = headings;
         NoteReferences = noteReferences;
         FootnotesPart = footnotesPart;
         EndnotesPart = endnotesPart;
@@ -376,8 +412,20 @@ public sealed class DocxRandomAccessIndex
         if ((uint)blockIndex >= (uint)BlockCount) return 0;
         int group = blockIndex / TextLengthGroupSize;
         int members = Math.Min(TextLengthGroupSize, BlockCount - group * TextLengthGroupSize);
+        if (_textLengthGroupTotals is null && _records is { } records)
+        {
+            // two O(log n) sums per group, the last group kept (callers walk blocks in order)
+            if (_estimatedGroup != group)
+            {
+                _estimatedGroupTotal = (int)(records.TextBefore(group * TextLengthGroupSize + members) - records.TextBefore(group * TextLengthGroupSize));
+                _estimatedGroup = group;
+            }
+            return _estimatedGroupTotal / members;
+        }
         return TextLengthGroupTotals[group] / members;
     }
+
+    private int _estimatedGroup = -1, _estimatedGroupTotal;
 
     /// <summary>The note references inside blocks [first, last] — a slice of the body-ordered array.</summary>
     public ReadOnlySpan<DocxNoteReference> NoteReferencesInBlocks(int firstBlockIndex, int lastBlockIndex)

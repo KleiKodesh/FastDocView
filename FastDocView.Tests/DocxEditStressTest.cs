@@ -156,12 +156,15 @@ public static class DocxEditStressTest
             var splits = new List<double>();
             var joins = new List<double>();
             var undoJoins = new List<double>();
+            var splitIndexUpdates = new List<double>();
             for (int i = 0; i < 11; i++)
             {
                 int at = n / 4 + i * (n / 25);
+                long ticks = DocxRandomAccessIndex.WithBlocksReplacedTicks;
                 var watch = Stopwatch.StartNew();
                 document.ApplyParagraphEdit(at, new DocxParagraphSplit(0, 3));
                 splits.Add(watch.Elapsed.TotalMilliseconds);
+                splitIndexUpdates.Add((DocxRandomAccessIndex.WithBlocksReplacedTicks - ticks) * 1000.0 / Stopwatch.Frequency);
                 watch.Restart();
                 document.ApplyParagraphEdit(at, new DocxParagraphJoinNext());
                 joins.Add(watch.Elapsed.TotalMilliseconds);
@@ -169,7 +172,7 @@ public static class DocxEditStressTest
                 document.Undo();
                 undoJoins.Add(watch.Elapsed.TotalMilliseconds);
             }
-            foreach ((string what, List<double> times) in new[] { ("Enter (split) (median of 11)", splits), ("Backspace join (median of 11)", joins), ("undo join (median of 11)", undoJoins) })
+            foreach ((string what, List<double> times) in new[] { ("Enter (split) (median of 11)", splits), ("Enter: index update alone, WithBlocksReplaced (median of 11)", splitIndexUpdates), ("Backspace join (median of 11)", joins), ("undo join (median of 11)", undoJoins) })
             {
                 times.Sort();
                 results.Add((what, times[5]));

@@ -836,6 +836,13 @@ public sealed partial class DocxWindowedDocument
             DocxRandomAccessIndex scanned = DocxRandomAccessIndexBuilder.ReindexBody(view, _parts, _openedIndex!);
             var table = new DocxCompactBlockTable(scanned, view, _parts.CreateListLabeller);
             if (table.BlockCount != _blocks.BlockCount) { problem = $"a fresh scan finds {table.BlockCount} blocks, the index {_blocks.BlockCount}"; return false; }
+            if (!scanned.TextLengthGroupTotals.SequenceEqual(_index!.TextLengthGroupTotals)) { problem = "text-length group totals differ from a fresh scan's"; return false; }
+            if (string.Join("|", scanned.Headings.Select(h => $"{h.BlockIndex}:{h.Level}:{h.Text}")) != string.Join("|", _index.Headings.Select(h => $"{h.BlockIndex}:{h.Level}:{h.Text}")))
+            { problem = "headings differ from a fresh scan's"; return false; }
+            if (!scanned.PageAnchors.SequenceEqual(_index.PageAnchors)) { problem = "saved page breaks differ from a fresh scan's"; return false; }
+            for (int block = 0; block < table.BlockCount; block += 97)
+                if (scanned.EstimatedTextLength(block) != _index.EstimatedTextLength(block)) { problem = $"block {block}: estimated text length differs from a fresh scan's"; return false; }
+            if (_index.Records is { } records && records.Check() is { } treeProblem) { problem = "block-record tree: " + treeProblem; return false; }
             for (int block = 0; block < table.BlockCount; block++)
                 if (table.BlockStartOffset(block) != _blocks.BlockStartOffset(block) || table.BlockEndOffset(block) != _blocks.BlockEndOffset(block))
                 { problem = $"block {block}: a fresh scan {table.BlockStartOffset(block)}..{table.BlockEndOffset(block)}, index {_blocks.BlockStartOffset(block)}..{_blocks.BlockEndOffset(block)}"; return false; }
@@ -942,6 +949,20 @@ public sealed partial class DocxWindowedDocument
         DocxRandomAccessIndex old = _index!;
         long delta = newBytes.LongLength - (end - start);
         long Shift(long offset) => offset > start ? offset + delta : offset;
+        if (old.Records is { } records)
+        {
+            // the block's record replaced in the tree (O(log n)); the index's lists are made from the tree at their next ask
+            DocxBodyBlockScanner alone = ScanBlocksAlone(newBytes, start, start + newBytes.LongLength)
+                                         ?? throw new DocxEditRefusedException("The edited block could not be read.");
+            DocxRandomAccessIndex shifted = old.Rebased(old.SourceFileLength, old.SourceLastWriteTicksUtc, old.DocumentEntry, old.Checkpoints, Shift,
+                                                        null, null, null, old.FootnotesPart, old.EndnotesPart).WithRecords(records);
+            DocxBlockXmlReader shiftedReader = DocxBlockXmlReader.OverLiveBody(live, shifted, _parts);
+            // the block's new text length by the table the reader uses (in the block's own context, as the index pass counts)
+            int length = shiftedReader.Table.BlockTextLengthOf(blockIndex);
+            records.Replace(blockIndex, 1, [length], alone.Headings.Where(h => h.BlockIndex == 0), alone.PageAnchors.Where(p => p.BlockIndex == 0));
+            UseLiveIndexLocked(shifted.WithRecords(records), shiftedReader);
+            return;
+        }
         (WordDocumentHeading[] headings, WordDocumentPageAnchor[] pageAnchors) =
             BlockFactsAfterEdits(old, [new EditedBlockShape(blockIndex, start, end, newBytes, oldTextLength)]);
         int[] totals = (int[])old.TextLengthGroupTotals.Clone();
@@ -994,7 +1015,7 @@ public sealed partial class DocxWindowedDocument
     private bool BlocksStayLocalLocked(DocxLiveBody live, int first, int last)
     {
         DocxRandomAccessIndex index = _index!;
-        if (index.BlockTextLengths is null || last >= _blocks.BlockCount) return false;
+        if (!index.HasBlockRecords || last >= _blocks.BlockCount) return false;
         long start = _blocks.BlockStartOffset(first), end = _blocks.BlockEndOffset(last);
         byte[] blocks = live.Read(start, end - start);
         if (HoldsMarkupReachingOtherBlocks(blocks)) return false;

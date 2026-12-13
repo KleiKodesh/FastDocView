@@ -105,6 +105,25 @@ Step b) done (in-memory documents; sidecar edits still refused until step d):
 - Original block lookups go through the compact table's anchors (`BlocksStartingBefore`): one span scanned.
 - `--edit-stress` checks the tree's block starts / ends against the index after splits, joins, paste, undo/redo.
 
+Step c (i) done - the block-record tree:
+- `DocxRedBlackTree<TPiece, TMetrics>` (DocxRedBlackTree.cs): rbTreeBase.ts ported once, generic over what a node caches of
+  its left subtree (VS Code `size_left` + `lf_left` as one metrics value). `DocxPieceTree` (size, block starts, block ends)
+  and `DocxBlockRecordTree` (blocks, text length, headings, saved page breaks) both sit on it.
+- `DocxBlockRecordTree`: pieceTreeBase.ts with a block as the unit. Buffer 1 = the opened index's records (text-length
+  prefix = VS Code lineStarts; headings, page breaks), buffer 0 = append-only change buffer. `Replace(first, removed, records)`
+  = delete (split at both ends, deleteNodes) + insert one piece: O((changed blocks + pieces touched) log n).
+  `TextBefore(block)` = getAccumulatedValue; group totals, headings and page breaks are listed only when asked (subtrees
+  without any are skipped).
+- `DocxRandomAccessIndex.Records`: made from `BlockTextLengths` at the first block-changing edit, then shared by every
+  edit's index; `WithBlocksReplaced` and the typing path (`ShiftLiveIndexLocked`) change it in place instead of copying
+  the per-block length array, the group totals, the headings and the page breaks. `TextLengthGroupTotals`, `Headings`,
+  `PageAnchors` are made from it at the first ask; `EstimatedTextLength` reads it directly (two O(log n) sums per group).
+- Still copied per block-changing edit (later parts): the span anchors (list state, part ii), note references
+  (numbering, part ii), open fields / sections / bookmarks / index entries (part iii).
+- Checks: `--piece-tree` also runs DocxBlockRecordTreeRandomEditTest (random replaces vs a plain list: lengths, sums,
+  group totals, headings, page breaks, left sums, red-black rules); `--edit-stress` compares totals, headings, page breaks
+  and estimates with a fresh scan at every model check.
+
 Next: (3) readers + `IDocxBlockTable` metadata through the tree, drop
 `ReindexLiveLocked` and the sidecar refusal; (4) save writer streaming pieces; journal replay through the
 tree; (5) before/after stress numbers, rebase on the footnote commits (coordinator signals), QA, merge.
