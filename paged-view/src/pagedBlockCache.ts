@@ -25,9 +25,12 @@ const MAX_PINNED_BLOCKS = 2000
  * Bounded by the HTML it holds (characters, notes included), not by a block count: short blocks no longer crowd out the
  * blocks near the reader during a whole-document layout (the .doc sample, 3773 pages: 75.7 s, 6.0 s waiting for blocks,
  * against 79-81 s and 6.4-6.6 s with 4000 blocks). The blocks `pinned` names (the pages on screen, their footnotes) are never
- * evicted.
+ * evicted. An edit's splice drops the fetches under way (old numbering); a dropRange keeps them but does not store what
+ * they bring for the dropped blocks (old HTML): those are fetched again when asked.
  */
 export class PagedBlockCache {
+  /** Fetches of one block per get() before it fails as not delivered (a trim or a drop can take it each time). */
+  private static readonly refetchAttempts = 3
   private readonly entries = new Map<number, PagedBlock>()
   private readonly pending = new Map<number, Promise<void>>()
   private characters = 0
@@ -78,10 +81,14 @@ export class PagedBlockCache {
     const result: PagedBlock[] = []
     for (let i = first; i < end; i++) {
       let block = this.peek(i)
-      // fetched for another request and trimmed again before this one read it (the cache is full while a whole document is
-      // laid out): asked once more, as this request's own
-      if (!block && !this.pending.has(i)) { await this.fetch(i, Math.min(this.batchBlocks, end - i)); block = this.peek(i) }
-      else if (!block) { await this.pending.get(i); block = this.peek(i) }
+      // not here: fetched for another request and trimmed again before this one read it (the cache is full while a whole
+      // document is laid out), or brought by a fetch begun before a dropRange of it (not stored, old HTML) - asked again, as
+      // this request's own, a few times (a drop can land during the new fetch too)
+      for (let attempt = 0; !block && attempt < PagedBlockCache.refetchAttempts; attempt++) {
+        if (this.pending.has(i)) await this.pending.get(i)
+        else await this.fetch(i, Math.min(this.batchBlocks, end - i))
+        block = this.peek(i)
+      }
       if (!block) throw new BlockNotDeliveredError(i)       // never measure a block as empty
       result.push(block)
     }
@@ -90,7 +97,8 @@ export class PagedBlockCache {
 
   /**
    * An edit replaced blocks [first, oldLast] by [first, newLast]: those go (read again when asked), the blocks after them
-   * move with the numbering - or go too when the count changed (list numbers after an added / removed paragraph change). Fetches under way bring the old numbering: they are dropped (asked again when needed).
+   * move with the numbering - or go too when the count changed (list numbers after an added / removed paragraph
+   * change). Fetches under way bring the old numbering: they are dropped (asked again when needed).
    */
   splice(first: number, oldLast: number, newLast: number): void {
     this.epoch++
