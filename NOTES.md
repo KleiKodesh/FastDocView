@@ -5739,3 +5739,23 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
 - Golden check criterion (user, 2026-12-13): pages must break in good places; minor differences are fine. Passes of 3 pages
   vs 6 differ on 7 of 849 files: 5 by a line or a few px on one page or a short stretch (same page count),
   parentinvguid.doc by an 8 px split of an empty paragraph, ofz21385-1.doc as above.
+
+## Paged view: a one-section .docx shows page 1 before the index is complete (2026-12-13)
+
+- Was (PAGED_LAYOUT_VERSION 22): a one-section .docx settles no block until the index reads its only w:sectPr, the body's last
+  child: page 1 waited for the full index (synthetic 1,000,001 blocks, Linux: settled 0 of 738 known; the full scan 3.8 s).
+- Now `DocxSingleSectionPrescan`: the first time the paged view asks for the settled count while the index builds
+  (`DocxIncrementalIndexBuilder.PrescanSections`, from `SettledBlockCount` only, so the text view's first window does not pay),
+  the body is inflated once as a stream (DeflateStream; nothing kept but the bytes from the first w:sectPr on, at most 64 KB)
+  and byte-searched. Exactly one "<w:sectPr" and one "<w:body", and the w:sectPr the body's last child: the document has one
+  section, and that element is read by a `DocxBodyBlockScanner` seeded at body level (same code, settings and rels as the
+  index). Until the index's own scan reads it, the builder lists it as the section of every known block (layout, note rules,
+  header / footer parts). Anything else (several sections, a w:sectPrChange, a cell's w:sectPr, several bodies): null, the
+  old rule. Page starts cannot change: the section is the same values the index reads at the end.
+- Measured (Linux, synthetic 1,000,001 blocks, 341 MB XML): settled 738 of 738 known after 311 ms (the prescan); first window
+  9.4 ms (unchanged). A full read of document.xml at open for the paged view: one streaming inflate, constant memory.
+- Check: `--section-prescan test-data samples`: 2,067 .docx, 1,833 predicted one section, 0 different from the full index;
+  `--incremental-open`: every known block settled before completion, sections listed while building == the final ones.
+- Not caused here: `--incremental-open`'s "heap at 50 % bounded" fails before and after (57 MB vs a 43 MB limit).
+- Cost to know: the prescan runs under the document's read lock, so a very large one-section body holds other reads for
+  its inflate once (341 MB XML: about 0.3 s). A damaged deflate stream gives no prediction (the old rule).

@@ -58,6 +58,8 @@ internal sealed class DocxIncrementalIndexBuilder : IDocxBlockTable
         DocxDocumentParts.DocxListLabeller labeller = parts.CreateListLabeller();
         _scanner = new DocxBodyBlockScanner(labeller.Resolve, parts.Styles.HeadingLevelOf, parts.Compatibility, parts.HeaderFooterPartOf);
         _anchors = new DocxIndexAnchorRecorder(_scanner, labeller);
+        _package = package;
+        _createSectionScanner = () => new DocxBodyBlockScanner(parts.CreateListLabeller().Resolve, parts.Styles.HeadingLevelOf, parts.Compatibility, parts.HeaderFooterPartOf);
         _footnotes = footnotes is null ? null : new DocxIncrementalNotesPart(package, footnotes, checkpointSpanBytes);
         _endnotes = endnotes is null ? null : new DocxIncrementalNotesPart(package, endnotes, checkpointSpanBytes);
     }
@@ -145,15 +147,46 @@ internal sealed class DocxIncrementalIndexBuilder : IDocxBlockTable
     /// <summary>Headings of the known blocks (body order).</summary>
     public IReadOnlyList<WordDocumentHeading> KnownHeadings => _scanner.Headings;
 
-    /// <summary>Sections whose w:sectPr has been read so far (last block inclusive, page layout).</summary>
-    public IReadOnlyList<int> KnownSectionLastBlocks => _scanner.SectionLastBlocks;
-    public IReadOnlyList<WordDocumentSection> KnownSectionLayouts => _scanner.SectionLayouts;
+    private readonly Stream _package;
+    private readonly Func<DocxBodyBlockScanner> _createSectionScanner;
+    private bool _isSectionPrescanned;
+    private DocxSingleSectionPrescan? _singleSection;
+
+    /// <summary>
+    /// A one-section body's section (<see cref="DocxSingleSectionPrescan"/>) while the scan has not read its w:sectPr yet; null
+    /// otherwise, and before <see cref="PrescanSections"/>.
+    /// </summary>
+    private DocxSingleSectionPrescan? PredictedSection => _scanner.SectionLayouts.Count > 0 || _isBodyScanned ? null : _singleSection;
+
+    /// <summary>
+    /// Reads a one-section body's section ahead of the scan (one inflate of the body, <see cref="DocxSingleSectionPrescan"/>), once,
+    /// and only while the scan has read no w:sectPr. Asked for by the paged view's settled count only: the text view's first
+    /// window does not pay for it.
+    /// </summary>
+    public bool IsSectionPrescanned => _isSectionPrescanned;
+
+    public void PrescanSections()
+    {
+        if (_isSectionPrescanned || _scanner.SectionLayouts.Count > 0 || _isBodyScanned) return;
+        _isSectionPrescanned = true;
+        _singleSection = DocxSingleSectionPrescan.Run(_package, BodyEntry, _createSectionScanner);
+    }
+
+    /// <summary>Sections whose w:sectPr has been read so far (last block inclusive, page layout); a one-section body's section
+    /// over the known blocks before the scan reaches its w:sectPr (<see cref="PredictedSection"/>: the same values).</summary>
+    public IReadOnlyList<int> KnownSectionLastBlocks
+        => PredictedSection is not null && KnownBlockCount > 0 ? [KnownBlockCount - 1] : _scanner.SectionLastBlocks;
+    public IReadOnlyList<WordDocumentSection> KnownSectionLayouts
+        => PredictedSection is { } predicted && KnownBlockCount > 0 ? [predicted.Layout] : _scanner.SectionLayouts;
     /// <summary>The header / footer stories referenced so far (story id i + 1 is the part at i).</summary>
-    public IReadOnlyList<string> KnownHeaderFooterParts => _scanner.HeaderFooterParts;
+    public IReadOnlyList<string> KnownHeaderFooterParts
+        => PredictedSection is { } predicted && KnownBlockCount > 0 ? predicted.HeaderFooterParts : _scanner.HeaderFooterParts;
     /// <summary>The saved page breaks of the known blocks (body order).</summary>
     public IReadOnlyList<WordDocumentPageAnchor> KnownPageAnchors => _scanner.PageAnchors;
-    public IReadOnlyList<WordDocumentNoteNumberRule> KnownSectionFootnoteRules => _scanner.SectionFootnoteRules;
-    public IReadOnlyList<WordDocumentNoteNumberRule> KnownSectionEndnoteRules => _scanner.SectionEndnoteRules;
+    public IReadOnlyList<WordDocumentNoteNumberRule> KnownSectionFootnoteRules
+        => PredictedSection is { } predicted && KnownBlockCount > 0 ? [predicted.FootnoteRule] : _scanner.SectionFootnoteRules;
+    public IReadOnlyList<WordDocumentNoteNumberRule> KnownSectionEndnoteRules
+        => PredictedSection is { } predicted && KnownBlockCount > 0 ? [predicted.EndnoteRule] : _scanner.SectionEndnoteRules;
 
     /// <summary>Note references of the known blocks (body order).</summary>
     public IReadOnlyList<DocxNoteReference> KnownNoteReferences => _scanner.NoteReferences;

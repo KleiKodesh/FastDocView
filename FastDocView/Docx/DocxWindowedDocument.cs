@@ -758,6 +758,12 @@ public sealed class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentS
             lock (_readLock)
             {
                 if (_builder is not { } builder) return _index!.BlockCount;
+                if (!builder.IsSectionPrescanned)
+                {
+                    if (_releasableFile is not null && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
+                    try { builder.PrescanSections(); }
+                    finally { _releasableFile?.Release(); }
+                }
                 IReadOnlyList<int> lastBlocks = builder.KnownSectionLastBlocks;
                 return lastBlocks.Count == 0 ? 0 : lastBlocks[lastBlocks.Count - 1] + 1;
             }

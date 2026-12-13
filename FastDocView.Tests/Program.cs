@@ -7,6 +7,7 @@
 //   dotnet run -c Release -- --skip-synthetic      only real files
 //   dotnet run -c Release -- --page-width [--real <path>...]   page text width per section (synthetic + the given files)
 //   dotnet run -c Release -- --huge 1000000        instant reload + flat heap on a ~350 MB body
+//   dotnet run -c Release -- --section-prescan <docx or folder...>  a one-section body's prescanned section == the full index's
 //   dotnet run -c Release -- --incremental-open [N]  first open with the index built on demand (synthetic N blocks, default 1M, + --real .docx files)
 //   dotnet run -c Release -- --notes-streaming 20000   notes read on demand from a 100 MB+ footnotes part
 //   dotnet run -c Release -- --audit <path>...     formatting constructs the renderers do not handle
@@ -139,6 +140,7 @@ for (int i = 0; i < args.Length; i++)
         case "--paged-doc": DocBinaryPagedViewDataTest.Run(i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[i + 1] : null); Console.WriteLine(TestReport.FailureCount == 0 ? "ALL PASSED" : $"{TestReport.FailureCount} FAILURE(S)"); return TestReport.FailureCount == 0 ? 0 : 1;   // [folder]: .doc paged-view data (sections, pagination attributes, breaks, samples/*.doc timing); a folder: dump each .doc of it first
         case "--page-width": pageWidthOnly = true; break;                               // only the page-text-width checks (+ --real files)                                  // only the small Word-fidelity checks (seconds)
         case "--first-window-held": { var held = new List<string>(); while (i + 1 < args.Length && !args[i + 1].StartsWith("--")) held.Add(args[++i]); DocxIncrementalOpenTest.RunFirstWindowHeld(held.Where(File.Exists)); Console.WriteLine(TestReport.FailureCount == 0 ? "ALL PASSED" : $"{TestReport.FailureCount} FAILURE(S)"); return TestReport.FailureCount == 0 ? 0 : 1; }   // <docx...>: a first open's first window comes from the open's own scan (nothing inflated twice)
+        case "--section-prescan": { var files = new List<string>(); while (i + 1 < args.Length && !args[i + 1].StartsWith("--")) files.Add(args[++i]); SectionPrescanTest.Run(files.SelectMany(f => Directory.Exists(f) ? Directory.EnumerateFiles(f, "*.docx", SearchOption.AllDirectories) : File.Exists(f) ? [f] : [])); Console.WriteLine(TestReport.FailureCount == 0 ? "ALL PASSED" : $"{TestReport.FailureCount} FAILURE(S)"); return TestReport.FailureCount == 0 ? 0 : 1; }   // <docx or folder...>: a one-section body's prescanned section == the index's
         case "--incremental-open":                                                     // optional block count, default 1000000
             incrementalOpen = true;
             if (i + 1 < args.Length && int.TryParse(args[i + 1], out int parsed)) { incrementalBlocks = parsed; i++; }
