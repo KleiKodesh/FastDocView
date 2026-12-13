@@ -13,6 +13,62 @@ public static class DocxEditStressTest
 {
     private const int HeadingBlock = 9, PageBreakBlock = 12;
 
+    /// <summary>
+    /// A real file, opened as the app opens it (its own index mode: a big one gets a sidecar index): open, typing at the
+    /// start / middle / end, undo, Enter (refused in sidecar mode), save. Times only; the file is copied first.
+    /// Run: FastDocView.Tests --edit-stress-file &lt;a .docx&gt;.
+    /// </summary>
+    public static void RunFile(string source)
+    {
+        TestReport.Step($"Docx edit stress on a real file: {Path.GetFileName(source)} ({new FileInfo(source).Length / 1024} KB)");
+        string folder = Path.Combine(TestReport.OutputDirectory, "edit-stress");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "real-" + Path.GetFileName(source));
+        File.Copy(source, path, overwrite: true);
+        void Line(string what, double ms) => Console.WriteLine($"   {what,-44} {ms,10:F2}");
+        var watch = Stopwatch.StartNew();
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path);
+        document.ScanAhead(int.MaxValue);
+        Line($"open + whole index ({document.BlockCount} blocks, {(document.EditsParagraphs ? "in-memory" : "sidecar")})", watch.Elapsed.TotalMilliseconds);
+        int Paragraph(int from)
+        {
+            for (int block = from; block < document.BlockCount; block++)
+                try { if (document.ParagraphText(block).Length > 3) return block; } catch (DocxEditRefusedException) { }
+            return -1;
+        }
+        foreach ((string where, int at) in new[] { ("start", 0), ("middle", document.BlockCount / 2), ("end", Math.Max(0, document.BlockCount - 50)) })
+        {
+            int block = Paragraph(at);
+            if (block < 0) continue;
+            var times = new List<double>();
+            for (int i = 0; i < 11; i++)
+            {
+                watch.Restart();
+                document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(i, 0, "x", ContinuesUndoStep: i > 0));
+                times.Add(watch.Elapsed.TotalMilliseconds);
+            }
+            times.Sort();
+            Line($"typing per key, {where} (median of 11)", times[5]);
+            watch.Restart();
+            document.Undo();
+            Line($"undo typing, {where}", watch.Elapsed.TotalMilliseconds);
+            watch.Restart();
+            try
+            {
+                document.ApplyParagraphEdit(block, new DocxParagraphSplit(0, 1));
+                Line($"Enter, {where}", watch.Elapsed.TotalMilliseconds);
+                watch.Restart();
+                document.Undo();
+                Line($"undo Enter, {where}", watch.Elapsed.TotalMilliseconds);
+            }
+            catch (DocxEditRefusedException refused) { Console.WriteLine($"   Enter, {where}: refused ({refused.Message})"); }
+        }
+        document.ApplyParagraphEdit(Paragraph(0), new DocxParagraphReplaceText(0, 0, "y"));
+        watch.Restart();
+        document.SaveEdits();
+        Line("save (one edit)", watch.Elapsed.TotalMilliseconds);
+    }
+
     public static void Run(int paragraphs)
     {
         TestReport.Step($"Docx edit stress: {paragraphs} paragraphs");

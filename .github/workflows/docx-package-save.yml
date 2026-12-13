@@ -21,6 +21,7 @@ on:
       - 'FastDocView/Docx/DocxEditXml.cs'
       - 'FastDocView/Docx/DocxWindowedDocument.Editing.cs'
       - 'FastDocView/Docx/DocxLiveBody.cs'
+      - 'FastDocView/Docx/DocxRandomAccessIndex*.cs'
       - 'FastDocView/Docx/DocxParagraph*.cs'
       - 'FastDocView.Tests/DocxEditStressTest.cs'
       - 'FastDocView.Tests/DocxRunEditTest.cs'
@@ -54,6 +55,8 @@ jobs:
         run: |
           dotnet run -c Release --no-build --project FastDocView.Tests -- --edit-stress 50000
           if ($LASTEXITCODE -ne 0) { throw "edit stress failed: $LASTEXITCODE" }
+          dotnet run -c Release --no-build --project FastDocView.Tests -- --edit-stress-file samples/dor-hamelaktim-shabbat.docx
+          if ($LASTEXITCODE -ne 0) { throw "edit stress on the 12 MB sample failed: $LASTEXITCODE" }
 
       - name: Install Word with the Office Deployment Tool (no activation)
         shell: pwsh
