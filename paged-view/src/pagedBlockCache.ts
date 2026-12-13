@@ -72,8 +72,31 @@ export class PagedBlockCache {
     return result
   }
 
+  /**
+   * An edit replaced blocks [first, oldLast] by [first, newLast]: those go (read again when asked), the blocks after them
+   * move with the numbering - or go too when the count changed (list numbers after an added / removed paragraph change). Fetches under way bring the old numbering: they are dropped (asked again when needed).
+   */
+  splice(first: number, oldLast: number, newLast: number): void {
+    this.epoch++
+    this.pending.clear()
+    const delta = newLast - oldLast
+    const moved: [number, PagedBlock][] = []
+    for (const [index, block] of this.entries) {
+      if (index < first) continue
+      this.entries.delete(index)
+      if (index <= oldLast || delta !== 0) { this.characters -= PagedBlockCache.sizeOf(block); continue }
+      moved.push([index + delta, block.index === index + delta ? block : { ...block, index: index + delta }])
+    }
+    for (const [index, block] of moved) this.entries.set(index, block)
+  }
+
+  /** Bumped by every splice: a fetch begun before it brings blocks by the old numbering. */
+  private epoch = 0
+
   private fetch(first: number, count: number): Promise<void> {
+    const epoch = this.epoch
     const request = this.source.renderBlocks(first, count).then(blocks => {
+      if (epoch !== this.epoch) return
       for (const block of blocks) {
         const old = this.entries.get(block.index)
         if (old) { this.characters -= PagedBlockCache.sizeOf(old); this.entries.delete(block.index) }
@@ -81,7 +104,7 @@ export class PagedBlockCache {
         this.characters += PagedBlockCache.sizeOf(block)
       }
       this.trim(first, first + count)
-    }).finally(() => { for (let i = first; i < first + count; i++) this.pending.delete(i) })
+    }).finally(() => { for (let i = first; i < first + count; i++) if (this.pending.get(i) === request) this.pending.delete(i) })
     for (let i = first; i < first + count; i++) this.pending.set(i, request)
     return request
   }

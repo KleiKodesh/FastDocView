@@ -472,6 +472,56 @@ export class PagedView {
     return html && this.source.markForDisplay ? this.source.markForDisplay(block, html) : html
   }
 
+  /** Edits being applied (blocksChanged): the layout's own passes wait for them. */
+  private editsPending = 0
+  private editCount = 0
+  private edits: Promise<void> = Promise.resolve()
+
+  /**
+   * An edit replaced blocks [first, oldLast] by [first, newLast] (the source already gives the new blocks and count). Only
+   * the pages from the edited one on are measured again (PagedLayout.planBlocksChanged), and only the mounted pages that
+   * show an edited or renumbered block are drawn again - except `keep`, the page the reader typed into, while its start
+   * and size stay (the browser drew the typing there already; drawing it again would take the caret and the input method).
+   * Edits run one after another, in their order.
+   */
+  blocksChanged(first: number, oldLast: number, newLast: number, keep: HTMLElement | null = null): Promise<void> {
+    // the cache follows the source at once (it gives the new numbering from now on); the layout follows in order
+    if (this.isDisposed) return Promise.resolve()
+    this.cache.splice(first, oldLast, newLast)
+    const order = ++this.editCount
+    const touches = (from: number, end: number, notes: number[]) => newLast !== oldLast
+      ? end > first || notes.some(block => block >= first)                      // renumbered from here on: every page after
+      : (from <= oldLast && end > first) || notes.some(block => block >= first && block <= oldLast)
+    // the layout's own passes wait from now on: they would measure the new blocks at the old page starts
+    this.editsPending++
+    this.layout.editStarted()
+    const run = async () => {
+      try {
+        if (this.isDisposed) return
+        const change = await this.layout.planBlocksChanged(first, oldLast, newLast, () => this.editCount === order)
+        if (this.isDisposed) return
+        for (const [key, element] of [...this.mounted]) {
+          const blocks = this.pageBlocks.get(element)
+          if (element === keep || (blocks && !touches(blocks.from, blocks.end, blocks.notes))) continue
+          delete element.dataset.pageKey                       // taken out when its row is drawn again (attachRow)
+          this.mounted.delete(key)
+        }
+        this.apply(change)
+      } catch (error) {
+        this.lastError = error
+        console.error('PagedView: laying out an edit failed', { first, oldLast, newLast, error })
+      } finally {
+        this.editsPending--
+      }
+      if (this.isDisposed) return
+      for (const [container, row] of this.attached) this.attachRow(row, container)
+      this.isStalled = false
+      void this.pump()
+    }
+    this.edits = this.edits.then(run, run)
+    return this.edits
+  }
+
   /** Draws the shown pages again (the host's marks changed: a new search). Nothing is measured again. */
   redraw(): void {
     for (const element of this.mounted.values()) element.remove()
@@ -621,7 +671,7 @@ export class PagedView {
   /** The next pass of the run that starts at block 0 (the canonical page cuts); null when the layout is done or waits for the index. */
   private nextTask(): ((() => Promise<PagedChange | null>) & { label?: string }) | null {
     const first = this.layout.regions[0]
-    if (!first) return null
+    if (!first || this.editsPending > 0) return null
     if (first.kind === 'gap') return first.gap.first === 0 ? Object.assign(() => this.layout.planIsland(0), { label: 'start' }) : null
     const run = first.run
     if (run.next === null) return null
