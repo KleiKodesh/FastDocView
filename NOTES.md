@@ -5725,3 +5725,17 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
   - forcepoint93-1.rtf: one pass finds 23,139 pages in 15 blocks; the frame after it takes about 19 s and the next pass
     about 47 s, the page answering nothing meanwhile. The harness now bounds every call into the page and starts a new
     browser after a page that does not answer.
+
+## Paged view: a break before the page's start inside its block (2026-12-13; PAGED_LAYOUT_VERSION 24)
+
+- Cause: a page can start inside a paragraph after a page / column break of that paragraph (y0 pulls the part above up).
+  The page's flow still held the break, which broke the column again: the text went on to the next page, whose start was
+  the same - the page repeated until the layout gave up (ofz21385-1.doc: 27,000+ identical pages at the 40 min limit).
+- Fix: `buildFlow` marks the start block's breaks at or before the start offset `.paged-break-done` (break-before: auto),
+  counting text as `textNodes` does. ofz21385-1.doc: 492 pages in 12 s.
+- Left: that fuzzing file still has 5 places where one page start comes twice in a row (a keep-lines paragraph with breaks,
+  a column left empty by a break); the old layout has them too. Two breaks with no text between them in one paragraph:
+  a page starting after the first marks both done (one offset cannot name two pages).
+- Golden check criterion (user, 2026-12-13): pages must break in good places; minor differences are fine. Passes of 3 pages
+  vs 6 differ on 7 of 849 files: 5 by a line or a few px on one page or a short stretch (same page count),
+  parentinvguid.doc by an 8 px split of an empty paragraph, ofz21385-1.doc as above.

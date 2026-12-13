@@ -25,7 +25,8 @@ env:
   # on index timing): the golden file comes from it
   DEFAULT_BASE: 8a11ba747f342a5387dd6a0352a01dd825291a74
   # a page starting inside an empty paragraph keeps the part still to show (page starts did not repeat without it)
-  BASE_FIXES: 0e60118df21e28afe4d080f41f9feff2b06e27de
+  # and a break before the page's start inside its block breaks no page again (the page repeated without end)
+  BASE_FIXES: 0e60118df21e28afe4d080f41f9feff2b06e27de c847044ccae09ce172001ab07d2273caa244b0d2
   # stress files with 12,000+ pages need more than the default 900 s
   PAGED_GOLDEN_TIMEOUT: 2400
 
