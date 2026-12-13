@@ -70,7 +70,7 @@ public sealed record DocxParagraphSetStyle(int EndBlock, string? StyleName, stri
 /// <summary>What an edit did: <see cref="Changed"/> false when it changed nothing (no undo step, no journal record);
 /// <see cref="UnformattedRuns"/>: runs in the range a format edit left as they were (inside hyperlinks, content controls, ...:
 /// v1 scope); <see cref="SkippedTables"/>: tables in the range, left as they were.</summary>
-public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns = 0, int SkippedTables = 0);
+public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns = 0, int SkippedTables = 0, int Replaced = 0);
 
 /// <summary>
 /// Run formatting and paragraph styles by splicing a paragraph's XML (bytes the edit does not touch stay as they were).

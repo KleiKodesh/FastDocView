@@ -127,7 +127,7 @@ public sealed class DocxRandomAccessIndex
         // Otherwise (no anchor there, or blocks after the range before it) those changes are not known apart: no new anchor.
         bool knowsStart = next < Anchors.Length && Anchors[next].FirstBlock == lastOld + 1 && anchors.Count > 0;
         byte[] carried = knowsStart ? DocxHtml.DocxListCounter.ApplyDelta(pending, Anchors[next].ListStateDelta) : [];
-        long nextAnchorAt = knowsStart ? anchors[^1].Offset + AnchorSpanBytes : long.MaxValue;
+        long nextAnchorAt = knowsStart ? anchors[anchors.Count - 1].Offset + AnchorSpanBytes : long.MaxValue;
         for (int block = 1; block < added; block++)
         {
             long offset = inserted.BlockStartOffsets[block];

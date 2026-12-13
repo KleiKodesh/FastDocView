@@ -224,6 +224,52 @@ public sealed partial class DocxWindowedDocument
         return text.ToString(0, kept);
     }
 
+    /// <summary>
+    /// Find (find / replace): up to <paramref name="maxBlocks"/> blocks from <paramref name="fromBlock"/> searched for
+    /// <paramref name="options"/> in each PARAGRAPH's text as the edit offsets count it (<see cref="ParagraphText"/>), so a
+    /// match is exactly what a replace changes. Tables and blocks the editor does not model are not searched (they are not
+    /// replaced either). Read in batches, one lock and one read each: only hit block numbers and counts come back.
+    /// </summary>
+    public DocxFindStep FindInParagraphs(int fromBlock, int maxBlocks, DocxFindOptions options)
+    {
+        const int BlocksPerRead = 64;
+        System.Text.RegularExpressions.Regex pattern = DocxParagraphFind.Pattern(options);
+        var hits = new List<int>();
+        var counts = new List<int>();
+        int from = Math.Max(0, fromBlock), end;
+        lock (_readLock) end = Math.Min(BlockCount, from + Math.Max(0, maxBlocks));
+        for (int first = from; first < end; first += BlocksPerRead)
+        {
+            lock (_readLock)
+            {
+                ThrowIfSavedOver();
+                if (_releasableFile is not null && _isReadingFromFile && _releasableFile.HasSourceChanged)
+                    throw new WordDocumentSourceChangedException(FilePath);
+                try
+                {
+                    int count = Math.Min(BlocksPerRead, Math.Min(end, BlockCount) - first);
+                    if (count <= 0) break;
+                    (byte[] bytes, List<(int blockIndex, int start, int length)> blocks) = _blockReader.ReadBlockBytes(first, count);
+                    foreach ((int block, int start, int length) in blocks)
+                    {
+                        if (_blocks.BlockKindOf(block) != WordDocumentBlockKind.Paragraph) continue;
+                        string text;
+                        try { text = DocxParagraphEditor.Text(Encoding.UTF8.GetString(bytes, start, length)); }
+                        catch (DocxEditRefusedException) { continue; }
+                        int found = DocxParagraphFind.Count(pattern, text, options.WholeWord);
+                        if (found == 0) continue;
+                        hits.Add(block);
+                        counts.Add(found);
+                    }
+                }
+                finally { _releasableFile?.Release(); }
+            }
+        }
+        bool reachedEnd;
+        lock (_readLock) reachedEnd = end >= BlockCount;
+        return new DocxFindStep(hits.ToArray(), counts.ToArray(), reachedEnd ? -1 : end, reachedEnd);
+    }
+
     /// <summary>The text of each addressable run of paragraph <paramref name="blockIndex"/> (see <see cref="DocxRunEditor"/>).</summary>
     public IReadOnlyList<string> RunTexts(int blockIndex) => DocxRunEditor.RunTexts(BlockXml(blockIndex));
 
@@ -393,6 +439,20 @@ public sealed partial class DocxWindowedDocument
                     else _styles.RemoveStyle(styleId!);
                 }
                 return new DocxEditOutcome(changed);
+            }
+            case DocxParagraphReplaceMatches replace:
+            {
+                System.Text.RegularExpressions.Regex pattern = DocxParagraphFind.Pattern(replace.Find, timeLimited: false);
+                int endBlock = replace.Occurrence >= 0 ? blockIndex : replace.EndBlock;
+                int replaced = 0;
+                // one splice of the range, paragraphs without a match kept byte for byte: one undo step, one index update
+                bool changed = ReplaceParagraphsLocked(live, blockIndex, endBlock, (_, xml) =>
+                {
+                    (string edited, int count) = DocxParagraphFind.Replace(xml, pattern, replace.Find, replace.Replacement, replace.Occurrence);
+                    replaced += count;
+                    return edited;
+                });
+                return new DocxEditOutcome(changed, Replaced: replaced);
             }
             default: throw new ArgumentException($"Unknown paragraph edit {edit.GetType().Name}.", nameof(edit));
         }

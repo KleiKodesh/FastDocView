@@ -121,3 +121,9 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
    i+iCs, sz+szCs so Hebrew shows it; false writes `w:val="0"` / `"none"`; highlight only ST_HighlightColor names) and
    `DocxParagraphSetStyle` (`w:pStyle` first in pPr; only paragraph styles the document has). `DocxParagraphFormatter`;
    one splice per command (one undo step), journal paragraph types 6 / 7. Harness `--editing` (`DocxFormatEditTest`).
+8. DONE (backend, small documents) - Find / replace (the notebook's find widget, VS Code's model): `FindInParagraphs`
+   (bounded steps of hit blocks + counts over each paragraph's text as the edit offsets count it; match case, whole word
+   = no letter / mark / digit / connector at either end, .NET regex; tables and unmodelled blocks not searched) and
+   `DocxParagraphReplaceMatches` (Replace one = one match of one paragraph; Replace All = one splice of the hit range, paragraphs
+   without a match kept byte for byte: one undo step, one index update, journal paragraph type 8; a replacement with a
+   line end refused). `DocxParagraphFind`. Harness `--editing` (`DocxFindReplaceTest`), `--edit-stress` times it.

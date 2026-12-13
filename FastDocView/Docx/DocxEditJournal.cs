@@ -51,7 +51,7 @@ public sealed class DocxEditJournal : IDisposable
     private const int MaxRecordLength = 64 << 20;
 
     private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5;
-    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7;
+    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8;
     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
     private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
     {
@@ -371,6 +371,11 @@ public sealed class DocxEditJournal : IDisposable
                             writer.Write(style.StyleDefinition is not null);
                             if (style.StyleDefinition is not null) writer.Write(style.StyleDefinition);
                             break;
+                        case DocxParagraphReplaceMatches matches:
+                            writer.Write(ParagraphReplaceMatches); writer.Write(matches.EndBlock); writer.Write(matches.Occurrence);
+                            writer.Write(matches.Find.Query); writer.Write(matches.Find.MatchCase); writer.Write(matches.Find.WholeWord); writer.Write(matches.Find.IsRegex);
+                            writer.Write(matches.Replacement);
+                            break;
                         case DocxParagraphReplaceText replace: writer.Write(replace.ContinuesUndoStep ? ParagraphReplaceTextContinuingStep : ParagraphReplaceText); writer.Write(replace.Offset); writer.Write(replace.Length); writer.Write(replace.Text); break;
                         default: throw new ArgumentException($"Unknown paragraph edit {paragraphEdit.GetType().Name}.", nameof(record));
                     }
@@ -379,6 +384,13 @@ public sealed class DocxEditJournal : IDisposable
             }
         }
         return buffer.ToArray();
+    }
+
+    private static DocxParagraphReplaceMatches ReadReplaceMatches(BinaryReader reader)
+    {
+        int endBlock = reader.ReadInt32(), occurrence = reader.ReadInt32();
+        var find = new DocxFindOptions(reader.ReadString(), reader.ReadBoolean(), reader.ReadBoolean(), reader.ReadBoolean());
+        return new DocxParagraphReplaceMatches(endBlock, find, reader.ReadString(), occurrence);
     }
 
     private static DocxEditJournalRecord Decode(byte[] bytes, int offset, int length)
@@ -420,6 +432,7 @@ public sealed class DocxEditJournal : IDisposable
                     ParagraphFormatRange => new DocxParagraphFormatRange(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadRunFormat(reader)),
                     ParagraphSetStyle => new DocxParagraphSetStyle(reader.ReadInt32(), reader.ReadBoolean() ? reader.ReadString() : null, reader.ReadBoolean() ? reader.ReadString() : null),
                     ParagraphReplaceTextContinuingStep => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString(), ContinuesUndoStep: true),
+                    ParagraphReplaceMatches => ReadReplaceMatches(reader),
                     _ => throw new InvalidDataException($"Unknown paragraph edit type {paragraphType}."),
                 };
                 return new DocxEditJournalParagraph(paragraphBlock, paragraphEdit);
