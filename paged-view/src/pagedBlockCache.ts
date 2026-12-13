@@ -1,5 +1,13 @@
 import type { PagedBlock, PagedDocumentSource } from './pagedDocumentSource'
 
+/** A block the cache was asked for and could not give (dropped by an edit's splice meanwhile): never measured as empty. */
+export class BlockNotDeliveredError extends Error {
+  constructor(readonly block: number) {
+    super(`block ${block} was not delivered`)
+    this.name = 'BlockNotDeliveredError'
+  }
+}
+
 /** Blocks kept for the pages on screen at most (far more than a screen of pages holds). */
 const MAX_PINNED_BLOCKS = 2000
 
@@ -66,7 +74,7 @@ export class PagedBlockCache {
       // laid out): asked once more, as this request's own
       if (!block && !this.pending.has(i)) { await this.fetch(i, Math.min(this.batchBlocks, end - i)); block = this.peek(i) }
       else if (!block) { await this.pending.get(i); block = this.peek(i) }
-      if (!block) throw new Error(`block ${i} was not delivered`)       // never measure a block as empty
+      if (!block) throw new BlockNotDeliveredError(i)       // never measure a block as empty
       result.push(block)
     }
     return result
