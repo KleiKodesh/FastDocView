@@ -1,0 +1,84 @@
+# Windowed edit layer: a piece tree like VS Code's
+
+Status: design (branch `piece-tree`). Replaces `DocxLiveBody` (whole body as one `byte[]`, copied on
+every edit, in-memory documents only) and the sidecar refusals ("Paragraphs are split and joined in
+small documents only for now").
+
+## Sources mirrored (github.com/microsoft/vscode, main, read 2026-12-13)
+
+| VS Code file | What we take |
+|---|---|
+| `src/vs/editor/common/model/pieceTreeTextBuffer/rbTreeBase.ts` | `TreeNode` (`parent/left/right/color/piece/size_left/lf_left`), `SENTINEL`, `leftest/righttest`, `next/prev`, `leftRotate/rightRotate` (fix `size_left`/`lf_left`), `rbDelete` (+ fixup), `fixInsert`, `updateTreeMetadata`, `recomputeTreeMetadata`, `calculateSize/calculateLF` - one to one |
+| `.../pieceTreeTextBuffer/pieceTreeBase.ts` | `Piece(bufferIndex,start,end,lineFeedCnt,length)`, `StringBuffer(buffer,lineStarts)`, `PieceTreeBase.insert` (append-to-node fast path at `_lastChangeBufferPos`, insert left / middle split / right), `delete` (same node: head/tail/`shrinkNode`; across nodes: tail + head + `deleteNodes`), `createNewPieces` (chunks over `AverageBufferSize` = 65535 get their own buffer), `appendToNode`, `deleteNodeHead/Tail`, `nodeAt` (+ `PieceTreeSearchCache`), `nodeAt2` (line -> node), `offsetOfNode`, `getAccumulatedValue/getIndexOf`, `rbInsertLeft/Right`, `PieceTreeSnapshot` (piece list copied, read lazily), `iterate` |
+| `.../pieceTreeTextBuffer/pieceTreeTextBuffer.ts` | `applyEdits`: validate, sort ascending, `_getInverseEditRanges` -> reverse operations (old text read from the tree before the edit), `_doApplyEdits` applies descending (delete then insert per op) |
+| `.../pieceTreeTextBuffer/pieceTreeTextBufferBuilder.ts` | original chunks become read-only buffers 1..n; buffer 0 is the change (add) buffer |
+| `src/vs/editor/common/model/editStack.ts` | `SingleModelEditStackData(beforeVersionId, afterVersionId, changes: TextChange[])`, `append` + `compressConsecutiveTextChanges` (typing joins one step), `EditStack` push/undo/redo; alternative version id = our saved point |
+
+## The two allowed differences
+
+1. **Blocks, not lines.** VS Code caches per piece `lineFeedCnt` and per node `lf_left`; per buffer
+   `lineStarts`. We cache per piece `blockCount` (block starts inside it) and per node `blocks_left`;
+   per buffer `blockStarts`. `nodeAt2(line, column)` becomes `NodeAtBlock(block, offsetInBlock)`.
+   The CRLF code (`shouldCheckCRLF`, `fixCRLF`, `validateCRLFWith*`, `adjustCarriageReturnFromNext`) has
+   no counterpart: a block boundary is one position, never a two-character pair that an edit can split.
+2. **Rich text (docx XML).** Buffers hold UTF-8 bytes of `w:body` XML, not UTF-16 strings; offsets are
+   byte offsets (the index already speaks them). Edits replace whole run/paragraph XML (the editor
+   already produces it); blocks are `w:p`/`w:tbl`/`w:sdt` top-level elements.
+
+## Buffers
+
+- **Buffer 0 - add buffer** (VS Code `_buffers[0]`, the change buffer): append-only `byte[]` chunks
+  plus `blockStarts` found when appended (the XML we insert is scanned with `DocxBodyBlockScanner`
+  on the inserted bytes only). Inserts over 64 KB (paste) get their own buffers, as `createNewPieces`.
+- **Buffer 1 - original body** (`DocxOriginalBodyBuffer`): never loaded whole.
+  - sidecar mode: reads through `DocxEntryInflation.OpenView(package, entry, index.Checkpoints)`
+    (zran checkpoints already in the index), bounded window cache;
+  - in-memory mode: the `byte[]` the open already inflated (no copy).
+  - `blockStarts` = `DocxRandomAccessIndex.BlockStartOffset` (on disk, Elias-Fano) - not copied.
+
+## Tree
+
+`DocxPieceTree` = `PieceTreeBase` ported: `DocxPieceTreeNode` (rbTreeBase), `DocxPiece`
+(`BufferIndex, Start, Length, BlockCount`; buffer position is a byte offset plus the block ordinal,
+as VS Code's `BufferCursor(line, column)`), `DocxPieceTreeSearchCache`. A fresh document is one piece
+(buffer 1, whole body). Typing at the end of the last added piece hits the `appendToNode` fast path:
+O(log n) with no allocation beyond the appended bytes.
+
+API used by the document:
+`Length`, `BlockCount`, `BlockStartOffset(block)`, `GetBytes(start, length, Span<byte>)`,
+`Replace(start, end, bytes)` (= one `applyEdits` op: delete then insert), `Snapshot()`, `Iterate`.
+
+## Block metadata (index) after edits
+
+Today `ReindexLiveLocked` rescans the whole live body. New: a second tree of the same shape over
+**block records** (kind, style, heading, text length, note refs, list info): original pieces point at
+index rows (on disk), added pieces at records made by scanning the inserted blocks. Edits to the body
+tree are mirrored as block-range edits on it (blocks removed/inserted are already known:
+`MarkLastBlocks`). Whole-document facts that depend on preceding blocks (list numbering, note numbers,
+SEQ) are recomputed from the nearest index checkpoint forward, only as far as values change. Open
+risk: measure on the 50k-paragraph doc; if a run past the window is needed, that is reported, not hidden.
+
+## Undo / journal / save
+
+- Undo: `Splice(Start, Removed, Inserted, ...)` stays (it is VS Code's `TextChange`); `Removed` is read
+  from the tree before the edit (`_getInverseEditRanges`), joining stays as `compressConsecutiveTextChanges`.
+  `Snapshot/Restore` hold a piece-list snapshot, not a body copy.
+- Journal: records unchanged (start, removed length, inserted bytes) - replay goes through the tree.
+- Save: iterate pieces in order; original pieces stream from the inflation view sequentially (one
+  forward pass, checkpoints only at the first piece), added pieces written from their buffer. After the
+  save the document reopens over the new file (as today), tree reset to one piece.
+
+## Measures (before / after)
+
+`FastDocView.Tests --edit-stress` (50k paragraphs) and `--edit-stress-file` (12 MB sample), CI
+`docx-package-save` workflow: per key, Enter, paste 1 MB / 10 MB, select-all bold, save, open, process
+memory. Before-numbers are taken on master before the switch.
+
+## Steps
+
+1. `DocxPieceTree` + RB tree port, unit-checked against a plain `byte[]` model (random edits).
+2. `DocxOriginalBodyBuffer` (both modes).
+3. `DocxLiveBody` over the tree; readers (`ReadBlockBytes`, `OverBody`) read through it.
+4. Block-record tree; drop whole-body reindex; drop sidecar refusals and the 8 MB edit limit.
+5. Save writer streaming pieces; journal replay through the tree.
+6. Rebase on footnote commits; stress numbers; QA; merge.
