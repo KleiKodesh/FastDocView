@@ -212,11 +212,13 @@ public sealed class DocxRandomAccessIndex
         DocxBlockRecordTree? recordsOrNull = RecordsForEdit();
         RecordsForEditTicks += System.Diagnostics.Stopwatch.GetTimestamp() - recordsBegan;
         if (recordsOrNull is not { } records) return null;
-        // list items in the old or new blocks (or states still to fold): the list states after the range are folded again
-        // lazily, from the anchor after it on, until one equals its old state (VS Code TrackingTokenizationStateStore)
-        bool refold = listItems || records.HasInvalidListStates;
         int added = inserted.BlockStartOffsets.Count;
         if (added == 0 || removed <= 0 || first + removed > BlockCount) return null;
+        // list items in the old or new blocks, or an anchor in the range whose state still waits to be folded (its delta is
+        // stale, so is the one it would hand on): the list states after the range are folded again lazily, from the anchor
+        // after it on, until one equals its old state (VS Code TrackingTokenizationStateStore acceptChange). Any other edit
+        // leaves the states (and the anchors still to fold elsewhere, which move with their records) as they are.
+        bool refold = listItems || records.InvalidListAnchorsIn(first + 1, first + removed) > 0;
         int lastOld = first + removed - 1, delta = added - removed;
         long Shift(long offset) => offset >= oldEnd ? offset + byteDelta : offset;
         int Block(int block) => block > lastOld ? block + delta : block;
@@ -233,7 +235,7 @@ public sealed class DocxRandomAccessIndex
         // range's start: the changes since the last kept anchor are made by blocks before the range (it holds no list item),
         // and an anchor right after the range carries exactly those (its delta's values are absolute: applied twice, the same).
         // Otherwise (no anchor there, or blocks after the range before it) those changes are not known apart: no new anchor.
-        bool knowsStart = !refold && after is { } right && right.Block == lastOld + 1 && kept > 0;
+        bool knowsStart = !refold && after is { } right && right.Block == lastOld + 1 && kept > 0 && !right.Facts.ListStateInvalid;
         byte[] carried = knowsStart ? DocxHtml.DocxListCounter.ApplyDelta(pending, after!.Value.Facts.ListStateDelta) : [];
         long nextAnchorAt = knowsStart || (refold && kept > 0) ? records.OffsetOf(records.AnchorAt(kept - 1).Block) + AnchorSpanBytes : long.MaxValue;
         var newAnchors = new List<(int Block, DocxBlockRecordTree.AnchorFacts Facts)>();
@@ -266,7 +268,7 @@ public sealed class DocxRandomAccessIndex
                                                              adjacent ? StyleOfInserted(added - 1) : was.PreviousStyleId,
                                                              pending.Length > 0 ? DocxHtml.DocxListCounter.ApplyDelta(pending, was.ListStateDelta) : was.ListStateDelta,
                                                              was.FirstPreviousOffset)
-            { ListState = was.ListState };     // the state at it is the same (the range holds no list item)
+            { ListState = was.ListState, ListStateInvalid = was.ListStateInvalid };     // the state at it is the same (the range holds no list item); still to fold if it was
         }
 
         // notes: the list moved for the host when references came or went, or blocks after them moved
@@ -457,6 +459,7 @@ public sealed class DocxRandomAccessIndex
     internal int MaxReferencedNoteId(WordDocumentNoteKind kind)
     {
         if (_records is not null) return FreshRecords!.MaxNoteId(kind);
+        if (_originalRecords is { } original) return kind == WordDocumentNoteKind.Footnote ? original.Buffer.MaxFootnoteId : original.Buffer.MaxEndnoteId;
         int max = 0;
         foreach (DocxNoteReference reference in NoteReferences) if (reference.Kind == kind) max = Math.Max(max, reference.NoteId);
         return max;

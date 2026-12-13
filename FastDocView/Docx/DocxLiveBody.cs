@@ -100,6 +100,40 @@ internal sealed class DocxLiveBody
     /// </summary>
     public IReadOnlyDictionary<(WordDocumentNoteKind Kind, int Id), string> Notes => _notes;
 
+    /// <summary>
+    /// The highest note id of <paramref name="kind"/> anywhere in the undo / redo history - the bytes each change took out
+    /// and put in, its note change - and in the held notes. A walk over the history (asked once per document, when the first
+    /// new note id is given out).
+    /// </summary>
+    public int MaxNoteIdInHistory(WordDocumentNoteKind kind)
+    {
+        byte[] tag = kind == WordDocumentNoteKind.Footnote ? "w:footnoteReference "u8.ToArray() : "w:endnoteReference "u8.ToArray();
+        int max = 0;
+        void Scan(byte[] bytes)
+        {
+            ReadOnlySpan<byte> rest = bytes;
+            for (int at; (at = rest.IndexOf(tag)) >= 0;)
+            {
+                rest = rest.Slice(at + tag.Length);
+                int end = rest.IndexOf((byte)'>');
+                ReadOnlySpan<byte> attributes = end >= 0 ? rest.Slice(0, end) : rest;
+                int id = attributes.IndexOf("w:id=\""u8);
+                if (id < 0) continue;
+                int value = 0;
+                for (int i = id + 6; i < attributes.Length && attributes[i] is >= (byte)'0' and <= (byte)'9'; i++) value = value * 10 + attributes[i] - '0';
+                max = Math.Max(max, value);
+            }
+        }
+        foreach (Splice splice in _undo.Concat(_redo))
+        {
+            Scan(splice.Removed);
+            Scan(splice.Inserted);
+            if (splice.Note is { } note && note.Kind == kind) max = Math.Max(max, note.Id);
+        }
+        foreach ((WordDocumentNoteKind Kind, int Id) key in _notes.Keys) if (key.Kind == kind) max = Math.Max(max, key.Id);
+        return max;
+    }
+
     /// <summary>The change the next <see cref="Undo"/> takes back (null: none).</summary>
     public Splice? NextUndo => _undo.Count > 0 ? _undo.Peek() : null;
 

@@ -155,6 +155,22 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
+    /// <summary>
+    /// Folds list numbering an edit left to fold again (a list item put in, removed or changed: the states after it are folded
+    /// on until one is as before) for about <paramref name="milliseconds"/>, at least one span. The blocks drawn always fold
+    /// what they need first (VS Code <c>forceTokenization</c>); this is VS Code's background tokenizer
+    /// (textModelTokens.ts <c>DefaultBackgroundTokenizer._backgroundTokenizeWithDeadline</c>): the host calls it when idle,
+    /// in short steps, so a later jump far ahead finds the states folded. Returns whether states remain to fold.
+    /// </summary>
+    public bool FoldListNumbering(double milliseconds = 1)
+    {
+        lock (_readLock)
+            return _index is not null && _blocks is DocxCompactBlockTable table && table.FoldListStatesFor(milliseconds);
+    }
+
+    /// <summary>Whether list numbering waits to be folded again (<see cref="FoldListNumbering"/>; VS Code <c>allStatesValid</c>, negated).</summary>
+    public bool HasListNumberingToFold { get { lock (_readLock) return _index?.FirstInvalidListAnchor(int.MaxValue) is not null; } }
+
     /// <summary>The block's XML as it stands (edited or as in the file), for the editor to address its runs.</summary>
     public string BlockXml(int blockIndex)
     {
@@ -561,8 +577,11 @@ public sealed partial class DocxWindowedDocument
             DocxNotesPartIndex? part = kind == WordDocumentNoteKind.Footnote ? _openedIndex?.FootnotesPart ?? _index!.FootnotesPart
                                                                              : _openedIndex?.EndnotesPart ?? _index!.EndnotesPart;
             if (part is not null) foreach (int id in part.NoteIds) ceiling = Math.Max(ceiling, id);
-            ceiling = Math.Max(ceiling, (_index!.RecordsForEdit() is { } records ? records.MaxNoteId(kind) : _index.MaxReferencedNoteId(kind)));
-            if (_live is { } live) foreach ((WordDocumentNoteKind Kind, int Id) key in live.Notes.Keys) if (key.Kind == kind) ceiling = Math.Max(ceiling, key.Id);
+            ceiling = Math.Max(ceiling, _index!.MaxReferencedNoteId(kind));
+            if (_openedIndex is { } opened && !ReferenceEquals(opened, _index)) ceiling = Math.Max(ceiling, opened.MaxReferencedNoteId(kind));
+            // the undo / redo history may hold references the body does not (a note deleted, or taken back by undo, then the
+            // index scanned again): an id it holds must not be given out again, or redo / undo would bring back a duplicate
+            if (_live is { } live) ceiling = Math.Max(ceiling, live.MaxNoteIdInHistory(kind));
         }
         _noteIdCeiling[index] = ceiling + 1;
         return ceiling + 1;

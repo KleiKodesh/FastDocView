@@ -64,6 +64,30 @@ internal static class DocxBlockRecordTreeRandomEditTest
         TestReport.Check(refusals == 4 && tree.Version == version && Compare(tree, model, new Random(1)) is null,
                          "a heading, page break, note or anchor outside the new blocks is refused, the tree unchanged");
 
+        // a change failing halfway (after its delete, or after its insert) puts back the pieces it touched: the tree as before,
+        // and the next change (appendToNode included) as on a tree that never saw it
+        int atomicFailures = 0;
+        for (int trial = 0; trial < 200; trial++)
+        {
+            int first = random.Next(0, model.Count), removed = random.Next(trial % 2 == 0 ? 1 : 0, Math.Min(model.Count - first, 5) + 1);
+            var blocks = Enumerable.Range(0, random.Next(1, 4)).Select(i => NewBlock(trial, i > 0)).ToList();
+            long before = tree.Version;
+            if (trial % 2 == 0) tree.FailAfterDeleteForTest = () => throw new InvalidOperationException("test");
+            else tree.FailAfterInsertForTest = () => throw new InvalidOperationException("test");
+            bool threw = false;
+            try { tree.Replace(first, removed, NewBlocksOf(blocks)); } catch (InvalidOperationException) { threw = true; }
+            tree.FailAfterDeleteForTest = tree.FailAfterInsertForTest = null;
+            if (!threw || tree.Version != before || Compare(tree, model, random) is { } problem) { if (atomicFailures++ == 0) Console.WriteLine($"   first: trial {trial} threw {threw} version {tree.Version}/{before} {Compare(tree, model, random)}"); continue; }
+            // then a change that succeeds, at the same place
+            var keptAnchor = removed > 0 ? model[first].Anchor : null;
+            tree.Replace(first, removed, NewBlocksOf(blocks));
+            if (keptAnchor is not null) blocks[0] = blocks[0] with { Anchor = keptAnchor };
+            model.RemoveRange(first, removed);
+            model.InsertRange(first, blocks);
+            if (Compare(tree, model, random) is not null) atomicFailures++;
+        }
+        TestReport.Check(atomicFailures == 0, $"a change failing halfway leaves the tree as it was, the next one applies as usual ({atomicFailures} of 200 differ)");
+
         // VS Code appendToNode: records put in right after the last change piece extend it (no new piece)
         var appendTree = new DocxBlockRecordTree([1, 2, 3], [0, 1, 2], 3, [], [], [], []);
         appendTree.Replace(3, 0, [4], [], []);
@@ -79,16 +103,22 @@ internal static class DocxBlockRecordTreeRandomEditTest
                                      new(4, 4, 3, WordDocumentBlockKind.Paragraph, "B", [])];
         DocxBlockRecordTree.OriginalRecords original = DocxBlockRecordTree.BuildOriginal([1, 1, 1, 1, 1, 1], [0, 1, 2, 3, 4, 5], 6, [], [], [], anchors);
         var started = new DocxBlockRecordTree(original);
+        static string State(byte[]? state) => state is null ? "-" : Convert.ToHexString(state);
         string Facts(DocxBlockRecordTree t) => string.Join("|", Enumerable.Range(0, t.Total.Anchors).Select(i => t.AnchorAt(i))
-            .Select(a => $"{a.Block}:{a.Facts.PreviousStyleId}:{a.Facts.ListStateDelta.Length}:{a.Facts.ListStateInvalid}:{(a.Facts.ListStateInvalid ? a.Facts.ListState?.Length : 0)}"));
+            .Select(a => $"{a.Block}:{a.Facts.PreviousStyleId}:{State(a.Facts.ListStateDelta)}:{a.Facts.ListStateInvalid}:{State(a.Facts.ListState)}"));
         string untouched = Facts(new DocxBlockRecordTree(original));
+        // folding the states from the deltas keeps them on the anchors: on this tree's own copies, never the shared facts
+        for (int i = 0; i < started.Total.Anchors; i++) started.ListStateOf(i);
         started.SetAnchorFacts(2, new DocxBlockRecordTree.AnchorFacts(WordDocumentBlockKind.Paragraph, "changed", [], -1));
         started.InvalidateListState(4);
         started.SetRefoldedListState(2, [1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0]);     // list 0 at 1, no overrides
         started.Replace(1, 1, [3], [], []);
+        int ownBefore = started.OwnOriginalFactsForTest;
+        started.Replace(2, 2, [3], [], []);      // original record 2 (an anchor with own facts) leaves the tree: its own facts go
+        int ownAfter = started.OwnOriginalFactsForTest;
         var second = new DocxBlockRecordTree(original);
-        TestReport.Check(Facts(second) == untouched && Facts(started) != untouched && started.Check() is null && second.Check() is null,
-                         $"a tree over the shared original buffer writes nothing into it ({Facts(second)} vs {untouched})");
+        TestReport.Check(ownAfter == ownBefore - 1 && Facts(second) == untouched && Facts(started) != untouched && started.Check() is null && second.Check() is null,
+                         $"a tree over the shared original buffer writes nothing into it ({Facts(second)} vs {untouched}; the edited tree {Facts(started)}; own facts {ownBefore} -> {ownAfter})");
     }
 
     private static DocxBlockRecordTree.NewBlocks NewBlocksOf(List<Block> blocks) =>

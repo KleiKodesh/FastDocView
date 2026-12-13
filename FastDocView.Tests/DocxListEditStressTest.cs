@@ -28,7 +28,7 @@ public static class DocxListEditStressTest
         document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "a"));      // the live body made
         TestReport.Check(document.CurrentIndex.AnchorCount >= 3, $"the body has several anchor spans ({document.CurrentIndex.AnchorCount})");
         var counts = new Dictionary<string, int>();
-        int listRescans = 0, failures = 0;
+        int listRescans = 0, failures = 0, unchecked_ = 0;
         var watch = Stopwatch.StartNew();
         for (int edit = 0; edit < edits && failures == 0; edit++)
         {
@@ -54,17 +54,93 @@ public static class DocxListEditStressTest
             else { what = "redo"; listEdit = false; document.Redo(); }
             counts[what] = counts.GetValueOrDefault(what) + 1;
             if (listEdit && DocxWindowedDocument.WholeRescansForTest != rescansBefore) listRescans++;
+            // the second half: several edits (list and not) between fresh scans, so states left to fold meet later edits
+            bool check = edit < edits / 2 || edit == edits - 1 || random.Next(5) == 0;
+            if (!check) { unchecked_++; continue; }
             if (!document.LiveIndexMatchesFreshScan(out string problem))
             {
                 failures++;
                 TestReport.Check(false, $"edit {edit} ({what} at block {block}): {problem}");
             }
         }
+        Console.WriteLine($"   ({unchecked_} edits made with no fresh scan right after them: several edits between checks)");
         Console.WriteLine($"   {edits} edits + fresh scans in {watch.Elapsed.TotalSeconds:F1} s: {string.Join(", ", counts.OrderBy(c => c.Key).Select(c => $"{c.Key} {c.Value}"))}");
         TestReport.Check(failures == 0, "after every edit: list labels of every block, anchors, note counts and every note's label as a fresh scan finds them");
         TestReport.Check(new[] { "list item put in", "block removed", "level changed", "numId changed (restart / override list)", "numbering taken off", "note put in" }.All(k => counts.GetValueOrDefault(k) > 0),
                          "every kind of list and note edit was tried");
         TestReport.Check(listRescans == 0, $"list edits keep the index local: {listRescans} whole-body rescans");
+
+        // a renumber-neutral list edit (a list item's text changed, its list and level kept): folding stops at the first
+        // anchor whose state is as before (VS Code TokenizationStateStore.setEndState returns false: nothing after is invalidated)
+        while (document.FoldListNumbering(50)) { }
+        int item = Enumerable.Range(1, 200).First(b => document.BlockXmlForTest(b).Contains("numId w:val=\"1\"", StringComparison.Ordinal));
+        var (numId, level) = LevelOrList(document.BlockXmlForTest(item), random);
+        document.SpliceBlocksForTest(item, item, ListItem(numId, level, "same list, other words"));
+        int foldedBefore = DocxCompactBlockTable.ListSpansFoldedForTest, steps = 0;
+        while (document.FoldListNumbering(1)) steps++;
+        int folded = DocxCompactBlockTable.ListSpansFoldedForTest - foldedBefore;
+        TestReport.Check(folded == 1 && document.LiveIndexMatchesFreshScan(out string neutralProblem),
+                         $"a renumber-neutral list edit folds one span and stops ({folded} of {document.CurrentIndex.AnchorCount} anchors){(folded == 1 ? "" : "")}");
+    }
+
+    /// <summary>
+    /// A list spanning the whole body (every paragraph an item of one list): an item put in at the top renumbers every item
+    /// after it. Timed: the edit, reading the last block right away (the fold runs up to it on demand, VS Code
+    /// forceTokenization), and the bounded background steps (VS Code DefaultBackgroundTokenizer) after another such edit,
+    /// then reading the end.
+    /// </summary>
+    public static void RunFold(int paragraphs)
+    {
+        TestReport.Step($"Docx list fold: one list over {paragraphs} paragraphs, an item put in at the top");
+        string folder = Path.Combine(TestReport.OutputDirectory, "list-edit-stress");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, $"one-list-{paragraphs}-v1.docx");
+        File.Delete(path);
+        WriteOneList(path, paragraphs);
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        document.ScanAhead(int.MaxValue);
+        document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "a"));      // the live body made
+        int last = document.BlockCount - 1;
+        document.RenderBlocks(last, 1);
+        static double Ms(Action action) { var watch = Stopwatch.StartNew(); action(); return watch.Elapsed.TotalMilliseconds; }
+        string top = document.BlockXmlForTest(1);
+        double edit = Ms(() => document.SpliceBlocksForTest(1, 1, top + ListItem(1, 0, "put in at the top")));
+        int foldedBefore = DocxCompactBlockTable.ListSpansFoldedForTest;
+        double readEnd = Ms(() => document.RenderBlocks(document.BlockCount - 1, 1));
+        int foldedOnDemand = DocxCompactBlockTable.ListSpansFoldedForTest - foldedBefore;
+        Console.WriteLine($"   anchors {document.CurrentIndex.AnchorCount}; edit {edit:F2} ms; read the last block right after {readEnd:F2} ms ({foldedOnDemand} spans folded on demand)");
+        TestReport.Check(document.LiveIndexMatchesFreshScan(out string problem), $"after the on-demand fold: every list label as a fresh scan {problem}");
+
+        edit = Ms(() => document.SpliceBlocksForTest(1, 1, document.BlockXmlForTest(1) + ListItem(1, 0, "another at the top")));
+        double readTop = Ms(() => document.RenderBlocks(0, 30));
+        var stepTimes = new List<double>();
+        while (true)
+        {
+            bool more = false;
+            stepTimes.Add(Ms(() => more = document.FoldListNumbering(1)));
+            if (!more) break;
+        }
+        readEnd = Ms(() => document.RenderBlocks(document.BlockCount - 1, 1));
+        Console.WriteLine($"   edit {edit:F2} ms; read the top window {readTop:F2} ms; background: {stepTimes.Count} steps, longest {stepTimes.Max():F2} ms ({string.Join(" ", stepTimes.Take(6).Select(t => t.ToString("F1")))} ...), total {stepTimes.Sum():F2} ms; then read the last block {readEnd:F2} ms");
+        TestReport.Check(document.LiveIndexMatchesFreshScan(out problem), $"after the background steps: every list label as a fresh scan {problem}");
+    }
+
+    private static void WriteOneList(string path, int paragraphs)
+    {
+        using var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create);
+        void Entry(string name, string text)
+        {
+            using var writer = new StreamWriter(zip.CreateEntry(name).Open(), new System.Text.UTF8Encoding(false));
+            writer.Write(text);
+        }
+        Entry("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/></Types>");
+        Entry("_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
+        Entry("word/_rels/document.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/></Relationships>");
+        Entry("word/numbering.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:numbering {W}><w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1.\"/></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num></w:numbering>");
+        var body = new System.Text.StringBuilder($"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document {W}><w:body>");
+        for (int i = 0; i < paragraphs; i++) body.Append(ListItem(1, 0, $"Item {i} with some ordinary text to fill the line"));
+        body.Append("<w:sectPr/></w:body></w:document>");
+        Entry("word/document.xml", body.ToString());
     }
 
     private static (int numId, int level) LevelOrList(string xml, Random random)

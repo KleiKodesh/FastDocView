@@ -78,6 +78,17 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         return false;
     }
 
+    private Span NewSpan(int anchorIndex)
+    {
+        byte[] state = ListStateAt(anchorIndex);
+        DocxIndexAnchor anchor = AnchorAt(anchorIndex);
+        DocxDocumentParts.DocxListLabeller labeller = _labellerFactory();
+        labeller.ImportState(state);
+        var scanner = new DocxBodyBlockScanner(labeller.Resolve, headingLevelOfStyle: null);
+        scanner.SeedAtBodyLevel(anchor.Offset);
+        return new Span { Anchor = anchorIndex, Scanner = scanner, Labeller = labeller, ScannedTo = anchor.Offset, IsComplete = anchor.Offset >= SpanEnd(anchorIndex) };
+    }
+
     private Span GetSpan(int anchorIndex)
     {
         if (!_spans.TryGetValue(anchorIndex, out Span? span))
@@ -87,13 +98,7 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
                 int oldest = _spans.OrderBy(pair => pair.Value.LastUse).First().Key;
                 _spans.Remove(oldest);
             }
-            byte[] state = ListStateAt(anchorIndex);
-            DocxIndexAnchor anchor = AnchorAt(anchorIndex);
-            DocxDocumentParts.DocxListLabeller labeller = _labellerFactory();
-            labeller.ImportState(state);
-            var scanner = new DocxBodyBlockScanner(labeller.Resolve, headingLevelOfStyle: null);
-            scanner.SeedAtBodyLevel(anchor.Offset);
-            span = new Span { Anchor = anchorIndex, Scanner = scanner, Labeller = labeller, ScannedTo = anchor.Offset, IsComplete = anchor.Offset >= SpanEnd(anchorIndex) };
+            span = NewSpan(anchorIndex);
             _spans[anchorIndex] = span;
         }
         span.LastUse = ++_useCounter;
@@ -102,18 +107,42 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
 
     /// <summary>
     /// The list state at anchor <paramref name="anchorIndex"/>, after folding again the states an edit invalidated before it
-    /// (VS Code <c>TokenizerWithStateStoreAndTextModel.updateTokensUntilLine</c>: from the first invalid state on, each span
-    /// scanned from the state before it, until the anchor asked for or a state equal to its old one). O(spans folded).
+    /// (VS Code <c>TokenizerWithStateStoreAndTextModel.updateTokensUntilLine</c>, as <c>forceTokenization</c> asks it for a
+    /// line: from the first invalid state on, each span scanned from the state before it, until the anchor asked for or a
+    /// state equal to its old one). O(spans folded); <see cref="FoldListStatesFor"/> folds the rest in bounded steps.
     /// </summary>
     private byte[] ListStateAt(int anchorIndex)
     {
-        while (_index.FirstInvalidListAnchor(anchorIndex) is { } invalid)
-        {
-            Span before = GetSpan(invalid - 1);
-            while (!before.IsComplete) ScanMore(before);
-            _index.SetRefoldedListState(invalid, before.Labeller.ExportState());
-        }
+        while (_index.FirstInvalidListAnchor(anchorIndex) is { } invalid) FoldListState(invalid, GetSpan(invalid - 1));
         return _index.ListStateOf(anchorIndex);
+    }
+
+    /// <summary>For tests: spans scanned to fold a list state again.</summary>
+    internal static int ListSpansFoldedForTest;
+
+    private void FoldListState(int invalid, Span before)
+    {
+        while (!before.IsComplete) ScanMore(before);
+        ListSpansFoldedForTest++;
+        _index.SetRefoldedListState(invalid, before.Labeller.ExportState());
+    }
+
+    /// <summary>
+    /// Folds list states still to fold for about <paramref name="milliseconds"/> (at least one span): VS Code
+    /// <c>DefaultBackgroundTokenizer._backgroundTokenizeForAtLeast1ms</c> (<c>_tokenizeOneInvalidLine</c> until the time is
+    /// spent or every state is valid), the host calling it when idle as VS Code's <c>runWhenGlobalIdle</c> does. The spans
+    /// are scanned outside the span cache (the viewport's spans stay cached). Returns whether states remain to fold.
+    /// </summary>
+    internal bool FoldListStatesFor(double milliseconds)
+    {
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (_index.FirstInvalidListAnchor(int.MaxValue) is { } invalid)
+        {
+            Span before = _spans.TryGetValue(invalid - 1, out Span? cached) ? cached : NewSpan(invalid - 1);
+            FoldListState(invalid, before);
+            if ((System.Diagnostics.Stopwatch.GetTimestamp() - began) * 1000.0 / System.Diagnostics.Stopwatch.Frequency > milliseconds) break;
+        }
+        return _index.FirstInvalidListAnchor(int.MaxValue) is not null;
     }
 
     /// <summary>Scans the span until block <paramref name="localIndex"/> has started (its offset and kind are known).</summary>
