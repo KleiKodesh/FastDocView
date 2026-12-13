@@ -20,6 +20,9 @@ on:
       - 'FastDocView/Docx/DocxBodyEdits.cs'
       - 'FastDocView/Docx/DocxEditXml.cs'
       - 'FastDocView/Docx/DocxWindowedDocument.Editing.cs'
+      - 'FastDocView/Docx/DocxLiveBody.cs'
+      - 'FastDocView/Docx/DocxParagraph*.cs'
+      - 'FastDocView.Tests/DocxEditStressTest.cs'
       - 'FastDocView.Tests/DocxRunEditTest.cs'
       - 'FastDocView/Docx/DocxOverwriteReferences.cs'
       - 'FastDocView.Tests/DocxOverwriteTest.cs'
@@ -45,6 +48,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "harness failed: $LASTEXITCODE" }
           $saved = Resolve-Path 'TestOutput\package-save\save-v1.docx'
           "saved: $saved ($((Get-Item $saved).Length) bytes)"
+
+      - name: Harness - editing stress on 50000 paragraphs (times in the log)
+        shell: pwsh
+        run: |
+          dotnet run -c Release --no-build --project FastDocView.Tests -- --edit-stress 50000
+          if ($LASTEXITCODE -ne 0) { throw "edit stress failed: $LASTEXITCODE" }
 
       - name: Install Word with the Office Deployment Tool (no activation)
         shell: pwsh

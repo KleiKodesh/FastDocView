@@ -560,7 +560,17 @@ public sealed partial class DocxWindowedDocument
             ReindexLiveLocked();
             return;
         }
-        byte[] newBytes = Encoding.UTF8.GetBytes(edited);
+        live.MarkLastRunTextsOnly();
+        ShiftLiveIndexLocked(live, blockIndex, start, end, Encoding.UTF8.GetBytes(edited), oldTextLength);
+    }
+
+    /// <summary>
+    /// The index after one block's run texts changed (bytes [<paramref name="start"/>, <paramref name="end"/>) are now
+    /// <paramref name="newBytes"/>): shifted, and only this block read again. No scan of the body.
+    /// </summary>
+    private void ShiftLiveIndexLocked(DocxLiveBody live, int blockIndex, long start, long end, byte[] newBytes, int oldTextLength)
+    {
+        DocxRandomAccessIndex old = _index!;
         long delta = newBytes.LongLength - (end - start);
         long Shift(long offset) => offset > start ? offset + delta : offset;
         (WordDocumentHeading[] headings, WordDocumentPageAnchor[] pageAnchors) =
@@ -572,6 +582,28 @@ public sealed partial class DocxWindowedDocument
         // Rebased keeps this very array: the block's new text length, by the table the reader uses.
         totals[blockIndex / DocxRandomAccessIndex.TextLengthGroupSize] += reader.Table.BlockTextLengthOf(blockIndex) - oldTextLength;
         UseLiveIndexLocked(index, reader);
+    }
+
+    /// <summary>
+    /// An undo or redo of <paramref name="splice"/> (applied by <paramref name="apply"/>): a run-texts-only change whose block
+    /// still spans exactly the bytes it put in shifts the index (as typing does); anything else scans the body again.
+    /// </summary>
+    private int? UndoOrRedoLocked(DocxLiveBody live, DocxLiveBody.Splice? splice, bool undo, Func<int?> apply)
+    {
+        if (splice is not { RunTextsOnly: true } typed || typed.CaretBlock >= _blocks.BlockCount)
+        {
+            int? changed = apply();
+            if (changed is not null) ReindexLiveLocked();
+            return changed;
+        }
+        int block = typed.CaretBlock;
+        long start = _blocks.BlockStartOffset(block), end = _blocks.BlockEndOffset(block);
+        byte[] now = undo ? typed.Inserted : typed.Removed, then = undo ? typed.Removed : typed.Inserted;
+        int oldTextLength = _blocks.BlockTextLengthOf(block);
+        int? result = apply();
+        if (start == typed.Start && end - start == now.Length) ShiftLiveIndexLocked(live, block, start, end, then, oldTextLength);
+        else ReindexLiveLocked();
+        return result;
     }
 
     /// <summary>Whether two versions of a block differ in run texts only: the same tags, runs, run properties and texts left out.</summary>
@@ -641,17 +673,13 @@ public sealed partial class DocxWindowedDocument
     private int? UndoLocked()
     {
         if (_live is not { } live) return _edits.Undo();
-        int? block = live.Undo();
-        if (block is not null) ReindexLiveLocked();
-        return block;
+        return UndoOrRedoLocked(live, live.NextUndo, undo: true, live.Undo);
     }
 
     private int? RedoLocked()
     {
         if (_live is not { } live) return _edits.Redo();
-        int? block = live.Redo();
-        if (block is not null) ReindexLiveLocked();
-        return block;
+        return UndoOrRedoLocked(live, live.NextRedo, undo: false, live.Redo);
     }
 
     /// <summary>Takes back the last edit; returns the block to draw again, or null.</summary>

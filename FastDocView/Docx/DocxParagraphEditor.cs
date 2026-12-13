@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace FastDocView.Docx;
@@ -175,11 +176,20 @@ public static class DocxParagraphEditor
     {
         if (paragraphs.Count == 0) throw new ArgumentException("No paragraphs to replace.", nameof(paragraphs));
         if (lines.Count == 0) throw new ArgumentException("No lines: an empty replacement is one empty line.", nameof(lines));
-        string joined = paragraphs[0];
-        for (int i = 1; i < paragraphs.Count; i++) joined = Join(joined, paragraphs[i]);
-        // the end, counted in the joined text: everything before the last paragraph's text, then its offset
-        int end = Text(joined).Length - Text(paragraphs[paragraphs.Count - 1]).Length + endOffset;
-        string current = ReplaceText(joined, offset, end - offset, lines[0]);
+        // Each paragraph's part of the range deleted on its own, then all joined in one pass: the same XML as joining
+        // first and deleting after (a deletion stays inside its runs), in time linear in the range (a select-all delete).
+        int last = paragraphs.Count - 1;
+        var trimmed = new string[paragraphs.Count];
+        for (int i = 0; i <= last; i++)
+        {
+            int length = Text(paragraphs[i]).Length;
+            int from = i == 0 ? offset : 0, to = i == last ? endOffset : length;
+            if (from < 0 || to > length || to < from)
+                throw new ArgumentOutOfRangeException(nameof(endOffset), $"Range {from}..{to} is outside paragraph {i}'s {length} characters.");
+            trimmed[i] = from == to ? paragraphs[i] : ReplaceText(paragraphs[i], from, to - from, "");
+        }
+        string current = JoinAll(trimmed);
+        if (lines[0].Length > 0) current = ReplaceText(current, offset, 0, lines[0]);
         var result = new List<string>();
         int at = offset + lines[0].Length;
         for (int i = 1; i < lines.Count; i++)
@@ -195,23 +205,39 @@ public static class DocxParagraphEditor
     }
 
     /// <summary>The two paragraphs as one: <paramref name="firstXml"/>'s start tag and properties, then both paragraphs' content.</summary>
-    public static string Join(string firstXml, string secondXml)
-    {
-        List<DocxEditXmlTag> firstTags = ParagraphTags(firstXml);
-        List<DocxEditXmlTag> secondTags = ParagraphTags(secondXml);
-        if (SectionBreakOf(firstXml, firstTags) || SectionBreakOf(secondXml, secondTags))
-            throw new DocxEditRefusedException("Paragraphs that end a section are not joined yet (the section break would move).");
+    public static string Join(string firstXml, string secondXml) => JoinAll([firstXml, secondXml]);
 
+    /// <summary>
+    /// The paragraphs as one, as <see cref="Join"/> one after another would make it, each paragraph read once: the first's
+    /// start tag and properties, then every paragraph's content.
+    /// </summary>
+    public static string JoinAll(IReadOnlyList<string> paragraphs)
+    {
+        if (paragraphs.Count == 1) return paragraphs[0];
+        List<DocxEditXmlTag> firstTags = ParagraphTags(paragraphs[0]);
+        if (SectionBreakOf(paragraphs[0], firstTags))
+            throw new DocxEditRefusedException("Paragraphs that end a section are not joined yet (the section break would move).");
+        var content = new StringBuilder();
+        for (int i = 1; i < paragraphs.Count; i++)
+        {
+            string secondXml = paragraphs[i];
+            List<DocxEditXmlTag> secondTags = ParagraphTags(secondXml);
+            if (SectionBreakOf(secondXml, secondTags))
+                throw new DocxEditRefusedException("Paragraphs that end a section are not joined yet (the section break would move).");
+            if (secondTags[0].Kind == DocxEditXmlTagKind.Empty) continue;
+            foreach (int child in DocxEditXmlTags.ChildrenOf(secondTags, 0))
+            {
+                if (secondTags[child].LocalName == "pPr" && secondTags[child].Prefix == secondTags[0].Prefix) continue;
+                content.Append(secondXml, secondTags[child].Start, secondTags[DocxEditXmlTags.CloseOf(secondTags, child)].End - secondTags[child].Start);
+            }
+        }
+        string firstXml = paragraphs[0];
         DocxEditXmlTag firstOpen = firstTags[0];
         string first = firstXml;
         if (firstOpen.Kind == DocxEditXmlTagKind.Empty) first = Regex.Replace(firstXml, @"\s*/>$", ">") + $"</{firstOpen.Name}>";
-        if (secondTags[0].Kind == DocxEditXmlTagKind.Empty) return first;
-
-        string secondContent = string.Concat(DocxEditXmlTags.ChildrenOf(secondTags, 0)
-            .Where(child => !(secondTags[child].LocalName == "pPr" && secondTags[child].Prefix == secondTags[0].Prefix))
-            .Select(child => secondXml.Substring(secondTags[child].Start, secondTags[DocxEditXmlTags.CloseOf(secondTags, child)].End - secondTags[child].Start)));
+        if (content.Length == 0) return first;
         int closeAt = first.LastIndexOf("</", StringComparison.Ordinal);
-        return first.Substring(0, closeAt) + secondContent + first.Substring(closeAt);
+        return first.Substring(0, closeAt) + content + first.Substring(closeAt);
     }
 
     private static List<DocxEditXmlTag> ParagraphTags(string xml)

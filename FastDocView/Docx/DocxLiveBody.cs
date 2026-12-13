@@ -12,7 +12,8 @@ namespace FastDocView.Docx;
 internal sealed class DocxLiveBody(byte[] body)
 {
     /// <param name="Id">Unique per change: the saved point is the id of the change on top of the undo stack when saved.</param>
-    internal readonly record struct Splice(int Start, byte[] Removed, byte[] Inserted, int CaretBlock, long Id, bool Joinable = true);
+    /// <param name="RunTextsOnly">The change was one block's run texts only (typing): its undo and redo shift the index instead of scanning the body.</param>
+    internal readonly record struct Splice(int Start, byte[] Removed, byte[] Inserted, int CaretBlock, long Id, bool Joinable = true, bool RunTextsOnly = false);
 
     /// <summary>A change as it was made to the body (an undo or redo applies one): for the journal, which replays it exactly.</summary>
     internal readonly record struct AppliedChange(int Start, int RemovedLength, byte[] Inserted, int CaretBlock, long Id);
@@ -28,6 +29,22 @@ internal sealed class DocxLiveBody(byte[] body)
 
     /// <summary>The body as it stands (a new array after each change: readers hold the one they were given).</summary>
     public byte[] Body { get; private set; } = body;
+
+    /// <summary>The change the next <see cref="Undo"/> takes back (null: none).</summary>
+    public Splice? NextUndo => _undo.Count > 0 ? _undo.Peek() : null;
+
+    /// <summary>The change the next <see cref="Redo"/> makes again (null: none).</summary>
+    public Splice? NextRedo => _redo.Count > 0 ? _redo.Peek() : null;
+
+    /// <summary>
+    /// Marks the change on top of the undo stack (the last <see cref="Replace"/>) as one block's run texts only. A step it
+    /// joined keeps the mark only when both were: the joined step covers the first change's bytes too.
+    /// </summary>
+    public void MarkLastRunTextsOnly()
+    {
+        Splice top = _undo.Pop();
+        _undo.Push(top with { RunTextsOnly = _joinedStep is not { } joined || joined.RunTextsOnly });
+    }
 
     private long TopId => _undo.Count > 0 ? _undo.Peek().Id : 0;
 
