@@ -21,7 +21,7 @@ internal sealed class DocxPieceTreeStream(DocxPieceTree tree) : Stream
     public override long Position
     {
         get => _position;
-        set => _position = value >= 0 ? value : throw new ArgumentOutOfRangeException(nameof(value));
+        set => _position = value >= 0 ? value : throw new ArgumentOutOfRangeException(nameof(value), "A position before the start of the body.");
     }
 
     public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
@@ -42,12 +42,15 @@ internal sealed class DocxPieceTreeStream(DocxPieceTree tree) : Stream
 
     public override long Seek(long offset, SeekOrigin origin)
     {
-        Position = origin switch
+        long target = origin switch
         {
             SeekOrigin.Begin => offset,
             SeekOrigin.Current => _position + offset,
             _ => _length + offset,
         };
+        // as FileStream / MemoryStream: a seek before the start is an IOException
+        if (target < 0) throw new IOException("An attempt was made to move the position before the beginning of the stream.");
+        _position = target;
         return _position;
     }
 

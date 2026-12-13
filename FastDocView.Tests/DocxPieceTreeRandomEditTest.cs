@@ -195,6 +195,51 @@ public static class DocxPieceTreeRandomEditTest
                 left.BlackHeight + (node.Color == DocxPieceTree.NodeColor.Black ? 1 : 0));
     }
 
+    /// <summary>
+    /// DocxLiveBody's whole-block rule: inserted XML with body-level whitespace before its first block is taken (the whitespace
+    /// left out); XML that starts with anything else is refused and leaves the body, the notes and the undo history as they were.
+    /// </summary>
+    public static void RunLiveBodyInserts()
+    {
+        TestReport.Step("Docx live body: leading whitespace before inserted blocks, a refused insert changes nothing");
+        byte[] body = System.Text.Encoding.UTF8.GetBytes("<w:p>one</w:p><w:p>two</w:p><w:p>three</w:p>");
+        var table = new FixedBlocks([0, 14, 28], [14, 28, body.Length]);
+        static int[] StartsOf(byte[] xml)
+        {
+            var starts = new List<int>();
+            for (int at = 0; (at = xml.AsSpan(at).IndexOf("<w:p>"u8) is var i and >= 0 ? at + i : -1) >= 0; at++) starts.Add(at);
+            return starts.ToArray();
+        }
+        var live = new DocxLiveBody(body, table, StartsOf);
+        live.Replace(14, 28, "\r\n  <w:p>TWO</w:p>", 1);
+        string text = live.ReadString(0, live.Length);
+        TestReport.Check(text == "<w:p>one</w:p><w:p>TWO</w:p><w:p>three</w:p>" && live.Tree.BlockCount == 3 && live.Tree.BlockStartOffset(1) == 14
+                         && live.Tree.BlockEndOffset(1) == 28, $"leading whitespace left out, the block counted where it starts ({text})");
+        string history = live.HistoryFingerprint();
+        bool refused = false;
+        try { live.Replace(14, 28, "text<w:p>2</w:p>", 1, WordDocumentNoteKind.Footnote, 5, "<w:footnote/>"); }
+        catch (DocxEditRefusedException) { refused = true; }
+        TestReport.Check(refused && live.ReadString(0, live.Length) == text && live.HistoryFingerprint() == history && live.Notes.Count == 0,
+                         "an insert not starting at a block is refused: body, notes and history unchanged");
+        live.Undo();
+        TestReport.Check(live.ReadString(0, live.Length) == System.Text.Encoding.UTF8.GetString(body) && live.Tree.BlockCount == 3, "undo after the refusal takes back the earlier edit");
+    }
+
+    private sealed class FixedBlocks(long[] starts, long[] ends) : IDocxBlockTable
+    {
+        public int BlockCount => starts.Length;
+        public string RootOpenTag => "<w:body>";
+        public long BlockStartOffset(int blockIndex) => starts[blockIndex];
+        public long BlockEndOffset(int blockIndex) => ends[blockIndex];
+        public WordDocumentBlockKind BlockKindOf(int blockIndex) => throw new NotSupportedException();
+        public int BlockTextLengthOf(int blockIndex) => throw new NotSupportedException();
+        public string? StyleIdOf(int blockIndex) => throw new NotSupportedException();
+        public DocxListLabel? ListLabelOf(int blockIndex) => throw new NotSupportedException();
+        public string? OpenFieldsAt(int blockIndex) => throw new NotSupportedException();
+        public ReadOnlySpan<DocxNoteReference> NoteReferencesInBlocks(int firstBlockIndex, int lastBlockIndex) => throw new NotSupportedException();
+        public byte[] ReadBlockBytes(Stream view, int firstBlockIndex, int lastBlockIndex) => throw new NotSupportedException();
+    }
+
     private static int LowerBound(List<long> sorted, long value)
     {
         int low = 0, high = sorted.Count;

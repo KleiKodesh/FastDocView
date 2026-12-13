@@ -343,11 +343,6 @@ public static class DocxEditStressTest
         return html.ToArray();
     }
 
-    private static void TreeMatches(DocxWindowedDocument document, string step)
-    {
-        if (!document.LiveTreeMatchesIndex(out string problem)) TestReport.Check(false, $"piece tree vs index after {step}: {problem}");
-    }
-
     /// <summary>After typing, undo and redo (the index shifted, not scanned) every block reads as a fresh scan of the saved file finds it.</summary>
     private static void CheckShiftedUndoRedo(string path, WordIndexPolicy policy)
     {
@@ -357,6 +352,23 @@ public static class DocxEditStressTest
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
         {
             document.ScanAhead(int.MaxValue);
+            // a plain byte-array model of the body: every change the live body makes is applied to it too
+            byte[] model = [];
+            model = document.ObserveLiveBodyForTest((start, removed, inserted) =>
+            {
+                var next = new byte[model!.Length - removed + inserted.Length];
+                Buffer.BlockCopy(model, 0, next, 0, (int)start);
+                Buffer.BlockCopy(inserted, 0, next, (int)start, inserted.Length);
+                Buffer.BlockCopy(model, (int)start + removed, next, (int)start + inserted.Length, model.Length - (int)start - removed);
+                model = next;
+            });
+            int steps = 0;
+            void TreeMatches(DocxWindowedDocument document, string step)
+            {
+                if (!document.LiveTreeMatchesIndex(out string problem)) TestReport.Check(false, $"piece tree vs index after {step}: {problem}");
+                // every 3 steps: the body against the model, and a fresh scan of the model against the index
+                if (++steps % 3 == 0 && !document.LiveMatchesModel(model, out string modelProblem)) TestReport.Check(false, $"body vs model after {step}: {modelProblem}");
+            }
             for (int i = 0; i < 5; i++) document.ApplyParagraphEdit(7, new DocxParagraphReplaceText(i, 0, "typed", ContinuesUndoStep: i > 0));
             TreeMatches(document, "for (int i = 0; i < 5; i++) document.ApplyParagraphEdit(7, n");
             document.ApplyParagraphEdit(3, new DocxParagraphReplaceText(0, 4, ""));
@@ -404,6 +416,7 @@ public static class DocxEditStressTest
                     document.ApplyParagraphEdit(30, new DocxParagraphJoinNext());
                     document.Undo();
                 }, out string restoreProblem), $"the live body's state put back after edits reads as before, the tree with the index's blocks {restoreProblem}");
+            TestReport.Check(document.LiveMatchesModel(model, out string finalModelProblem), $"the body reads as a plain model of every change, a fresh scan of it as the index {finalModelProblem}");
             int count = document.BlockCount;
             xml = Enumerable.Range(0, count).Select(document.BlockXml).ToArray();
             lengths = document.CurrentIndex.TextLengthGroupTotals.ToArray();      // the group totals the index keeps (EstimatedTextLength also reads scanned spans)

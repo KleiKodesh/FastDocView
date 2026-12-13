@@ -75,6 +75,14 @@ internal sealed class DocxLiveBody
     /// <summary>The tree (tests compare its block metadata with the index).</summary>
     internal DocxPieceTree Tree => _tree;
 
+    /// <summary>For tests: told every body change made (start, bytes removed, bytes put in), to keep a plain model of the body.</summary>
+    internal Action<long, int, byte[]>? SpliceObserver { get; set; }
+
+    /// <summary>For tests: the history as it stands (undo / redo ids, next id, saved id, held notes), to compare after a restore.</summary>
+    internal string HistoryFingerprint() =>
+        $"undo {string.Join(",", _undo.Select(x => x.Id))} redo {string.Join(",", _redo.Select(x => x.Id))} next {_nextId} saved {_savedId} notes "
+        + string.Join(";", _notes.OrderBy(n => n.Key.Kind).ThenBy(n => n.Key.Id).Select(n => $"{n.Key.Kind}{n.Key.Id}={n.Value.GetHashCode()}"));
+
     /// <summary>The body's length in bytes.</summary>
     public long Length => _tree.Length;
 
@@ -169,9 +177,10 @@ internal sealed class DocxLiveBody
     private void Replace(long start, long end, string xml, int caretBlock, bool continuesStep, bool keepRedo, bool joinable = true, NoteChange? note = null)
     {
         // the bytes taken out, read before the edit (VS Code _getInverseEditRanges / getValueInRange)
-        var splice = new Splice((int)start, _tree.Read(start, end - start), Encoding.UTF8.GetBytes(xml), caretBlock, _nextId++, joinable,
-                                Note: note);
+        var splice = new Splice((int)start, _tree.Read(start, end - start), Encoding.UTF8.GetBytes(TrimLeadingBodyWhitespace(xml)), caretBlock,
+                                _nextId, joinable, Note: note);
         Do(splice);
+        _nextId++;
         _joinedStep = null;
         if (continuesStep && _redo.Count == 0 && _undo.Count > 0 && _undo.Peek() is var last
             && last.Joinable && joinable && last.CaretBlock == caretBlock && last.Start == splice.Start && last.Inserted.Length == splice.Removed.Length)
@@ -201,8 +210,9 @@ internal sealed class DocxLiveBody
     {
         _joinedStep = null;
         if (_undo.Count == 0) return null;
-        Splice splice = _undo.Pop();
+        Splice splice = _undo.Peek();
         Do(splice.Inverted);
+        _undo.Pop();
         LastApplied = new AppliedChange(splice.Start, splice.Inserted.Length, splice.Removed, splice.CaretBlock, splice.Id, splice.Note?.Inverted);
         _redo.Push(splice);
         return splice.CaretBlock;
@@ -227,8 +237,9 @@ internal sealed class DocxLiveBody
     {
         _joinedStep = null;
         if (_redo.Count == 0) return null;
-        Splice splice = _redo.Pop();
+        Splice splice = _redo.Peek();
         Do(splice);
+        _redo.Pop();
         LastApplied = new AppliedChange(splice.Start, splice.Removed.Length, splice.Inserted, splice.CaretBlock, splice.Id, splice.Note);
         _undo.Push(splice);
         return splice.CaretBlock;
@@ -256,21 +267,35 @@ internal sealed class DocxLiveBody
 
     private void Do(Splice splice)
     {
+        // every check first: a refused change leaves the body, the notes and the stacks as they were
+        bool bodyChanges = splice.Removed.Length > 0 || splice.Inserted.Length > 0;
+        int[] starts = splice.Inserted.Length == 0 ? [] : _blockStartsOf(splice.Inserted);
+        // the bytes put in are whole blocks (callers replace from a block's start, leading whitespace trimmed): a block starts at
+        // their first byte, so the block before keeps its end where the bytes begin, as the index has it
+        if (splice.Inserted.Length > 0 && (starts.Length == 0 || starts[0] != 0))
+            throw new DocxEditRefusedException("The edit does not start at a block: it is not made.");
         if (splice.Note is { } note)
         {
             if (note.After is { } xml) _notes[(note.Kind, note.Id)] = xml;
             else _notes.Remove((note.Kind, note.Id));
         }
-        if (splice.Removed.Length == 0 && splice.Inserted.Length == 0) return;      // a note's change only: the body stays as it is
+        if (!bodyChanges) return;      // a note's change only: the body stays as it is
         // VS Code _doApplyEdits for one operation: delete, then insert (with the inserted blocks' starts and ends)
-        int[] starts = splice.Inserted.Length == 0 ? [] : _blockStartsOf(splice.Inserted);
-        // the bytes put in are whole blocks (callers replace from a block's start): a block starts at their first byte, so
-        // the block before keeps its end where the bytes begin, as the index has it
-        if (splice.Inserted.Length > 0 && (starts.Length == 0 || starts[0] != 0))
-            throw new DocxEditRefusedException("The edit does not start at a block: it is not made.");
         var ends = new int[starts.Length];
         for (int i = 0; i < starts.Length; i++) ends[i] = i + 1 < starts.Length ? starts[i + 1] : splice.Inserted.Length;
         _tree.Replace(splice.Start, splice.Start + splice.Removed.Length, splice.Inserted, starts, ends);
         _flattened = null;
+        SpliceObserver?.Invoke(splice.Start, splice.Removed.Length, splice.Inserted);
+    }
+
+    /// <summary>
+    /// Body-level whitespace before the first block of inserted XML is not content (XML 1.0 2.10; Word drops it): it is left
+    /// out, so the inserted bytes start with their first block as the index counts blocks.
+    /// </summary>
+    private static string TrimLeadingBodyWhitespace(string xml)
+    {
+        int at = 0;
+        while (at < xml.Length && xml[at] is ' ' or '\t' or '\r' or '\n') at++;
+        return at == 0 ? xml : xml.Substring(at);
     }
 }

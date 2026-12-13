@@ -746,6 +746,39 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
+    /// <summary>For tests: the live body (made now if needed) and its bytes, to keep a plain model of it from here.</summary>
+    internal byte[] ObserveLiveBodyForTest(Action<long, int, byte[]> observer)
+    {
+        lock (_readLock)
+        {
+            DocxLiveBody live = LiveLocked() ?? throw new InvalidOperationException("No live body.");
+            live.SpliceObserver = observer;
+            return live.Read(0, live.Length);
+        }
+    }
+
+    /// <summary>
+    /// For tests: whether the live body reads as <paramref name="model"/> (a plain copy every change was applied to), and a fresh
+    /// scan of the model finds the blocks the index and the piece tree have.
+    /// </summary>
+    internal bool LiveMatchesModel(byte[] model, out string problem)
+    {
+        lock (_readLock)
+        {
+            problem = "";
+            DocxLiveBody live = _live ?? throw new InvalidOperationException("No live body.");
+            if (!live.Read(0, live.Length).AsSpan().SequenceEqual(model)) { problem = $"body {live.Length} bytes differs from the model's {model.Length}"; return false; }
+            var view = new MemoryStream(model, writable: false);
+            DocxRandomAccessIndex scanned = DocxRandomAccessIndexBuilder.ReindexBody(view, _parts, _openedIndex!);
+            var table = new DocxCompactBlockTable(scanned, view, _parts.CreateListLabeller);
+            if (table.BlockCount != _blocks.BlockCount) { problem = $"a fresh scan finds {table.BlockCount} blocks, the index {_blocks.BlockCount}"; return false; }
+            for (int block = 0; block < table.BlockCount; block++)
+                if (table.BlockStartOffset(block) != _blocks.BlockStartOffset(block) || table.BlockEndOffset(block) != _blocks.BlockEndOffset(block))
+                { problem = $"block {block}: a fresh scan {table.BlockStartOffset(block)}..{table.BlockEndOffset(block)}, index {_blocks.BlockStartOffset(block)}..{_blocks.BlockEndOffset(block)}"; return false; }
+            return LiveTreeMatchesIndex(out problem);
+        }
+    }
+
     /// <summary>
     /// For tests: <see cref="DocxLiveBody.Restore"/> as a failed journal record uses it - the live body's state taken, the
     /// edits made, the state put back and the index made again: the body must read as before and the tree have its blocks.
@@ -754,21 +787,42 @@ public sealed partial class DocxWindowedDocument
     {
         DocxLiveBody live;
         DocxLiveBody.State state;
-        byte[] before;
+        byte[] before, afterOneUndo;
+        string history;
+        Action<long, int, byte[]>? observer;
         lock (_readLock)
         {
             live = LiveLocked() ?? throw new InvalidOperationException("No live body.");
+            observer = live.SpliceObserver;     // the body ends as it began: a test's model of it is left as it is
+            live.SpliceObserver = null;
+            // what one undo from here gives, then back (the history as it was)
+            if (UndoLocked() is null) throw new InvalidOperationException("Nothing to undo before the round trip.");
+            afterOneUndo = live.Read(0, live.Length);
+            RedoLocked();
             state = live.Snapshot();
             before = live.Read(0, live.Length);
+            history = live.HistoryFingerprint();
         }
+        string found = "";
+        try { bool same = RestoreAndCompare(ref found); problem = found; return same; }
+        finally { lock (_readLock) live.SpliceObserver = observer; }
+
+        bool RestoreAndCompare(ref string problem)
+        {
         edits();
         lock (_readLock)
         {
             live.Restore(state);
             ReindexLiveLocked();
             if (!live.Read(0, live.Length).AsSpan().SequenceEqual(before)) { problem = "the body differs after the restore"; return false; }
+            if (live.HistoryFingerprint() != history) { problem = $"the history differs after the restore: {live.HistoryFingerprint()} vs {history}"; return false; }
+            if (!LiveTreeMatchesIndex(out problem)) return false;
+            UndoLocked();
+            if (!live.Read(0, live.Length).AsSpan().SequenceEqual(afterOneUndo)) { problem = "one undo after the restore does not give what it gave before"; return false; }
+            RedoLocked();
         }
         return LiveTreeMatchesIndex(out problem);
+        }
     }
 
     /// <summary>
