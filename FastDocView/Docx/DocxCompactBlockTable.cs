@@ -130,18 +130,46 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     /// <summary>For tests: spans scanned to fold a list state again.</summary>
     internal static int ListSpansFoldedForTest;
 
-    private void FoldListState(int invalid, Span before, List<(int FirstBlock, int BlockCount)>? changed = null)
+    // the block ranges whose labels a fold changed and no FoldListStatesFor call has handed out yet: every fold adds to it,
+    // the one a read or a save forces as much as the idle steps' (VS Code: forceTokenization -> updateTokensUntilLine ->
+    // setTokens fires onDidChangeTokens like the background tokenizer does)
+    private readonly List<(int FirstBlock, int BlockCount)> _pendingChanged = [];
+
+    private void FoldListState(int invalid, Span before)
     {
         while (!before.IsComplete) ScanMore(before);
         ListSpansFoldedForTest++;
         bool differs = _index.SetRefoldedListState(invalid, before.Labeller.ExportState());
         if (!differs) return;
         // the span starting at this anchor counts from a new state: its labels change (VS Code onDidChangeTokens ranges)
-        int first = AnchorAt(invalid).FirstBlock, count = SpanBlockCount(invalid);
-        if (changed is null) return;
-        if (changed.Count > 0 && changed[changed.Count - 1] is var last && last.FirstBlock + last.BlockCount == first)
-            changed[changed.Count - 1] = (last.FirstBlock, last.BlockCount + count);
-        else changed.Add((first, count));
+        AddChanged(_pendingChanged, AnchorAt(invalid).FirstBlock, SpanBlockCount(invalid));
+    }
+
+    private static void AddChanged(List<(int FirstBlock, int BlockCount)> ranges, int first, int count)
+    {
+        if (count <= 0) return;
+        if (ranges.Count > 0 && ranges[ranges.Count - 1] is var last && last.FirstBlock + last.BlockCount == first)
+            ranges[ranges.Count - 1] = (last.FirstBlock, last.BlockCount + count);
+        else ranges.Add((first, count));
+    }
+
+    /// <summary>The ranges no step has handed out yet, taken (a new table after an edit carries them on, shifted by the edit).</summary>
+    internal List<(int FirstBlock, int BlockCount)> TakePendingChanged()
+    {
+        var taken = new List<(int, int)>(_pendingChanged);
+        _pendingChanged.Clear();
+        _foldSpan = null;
+        return taken;
+    }
+
+    /// <summary>Ranges carried over from the table before an edit (blocks of this table).</summary>
+    internal void AddPendingChanged(IEnumerable<(int FirstBlock, int BlockCount)> ranges)
+    {
+        foreach (var (first, count) in ranges)
+        {
+            int from = Math.Max(0, first), to = Math.Min(BlockCount, first + count);
+            AddChanged(_pendingChanged, from, to - from);
+        }
     }
 
     /// <summary>
@@ -155,22 +183,62 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     internal bool DrawsHeuristically { get; set; }
 
     /// <summary>
-    /// Folds list states still to fold for about <paramref name="milliseconds"/> (at least one span): VS Code
-    /// <c>DefaultBackgroundTokenizer._backgroundTokenizeForAtLeast1ms</c> (<c>_tokenizeOneInvalidLine</c> until the time is
-    /// spent or every state is valid), the host calling it when idle as VS Code's <c>runWhenGlobalIdle</c> does. The spans
-    /// are scanned outside the span cache (the viewport's spans stay cached). Returns whether states remain to fold.
+    /// Folds list states still to fold for about <paramref name="milliseconds"/>: VS Code
+    /// <c>DefaultBackgroundTokenizer._backgroundTokenizeForAtLeast1ms</c> (<c>_tokenizeOneInvalidLine</c> while
+    /// <c>sw.elapsed() &lt;= 1</c>), the host calling it when idle as VS Code's <c>runWhenGlobalIdle</c> does. VS Code checks
+    /// the time per line; a span is many blocks, so the time is checked per chunk scanned (<see cref="ChunkSize"/>) and a
+    /// half-scanned span is kept (<c>_foldSpan</c>) and resumed by the next call: a step is about one chunk at least, never
+    /// a whole span. The spans are scanned outside the span cache (the viewport's spans stay cached). Hands out into
+    /// <paramref name="changed"/> every range a fold changed since the last call that took them, the folds that reads,
+    /// draws and saves forced included (VS Code onDidChangeTokens); with null they stay pending. Returns whether states remain.
     /// </summary>
     internal bool FoldListStatesFor(double milliseconds, List<(int FirstBlock, int BlockCount)>? changed = null)
     {
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
+        double Elapsed() => (System.Diagnostics.Stopwatch.GetTimestamp() - began) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         while (_index.FirstInvalidListAnchor(int.MaxValue) is { } invalid)
         {
-            Span before = _spans.TryGetValue(invalid - 1, out Span? cached) && !cached.Heuristic ? cached : NewSpan(invalid - 1);
-            FoldListState(invalid, before, changed);
+            // the span before the first invalid state; its own state is valid, so a half-scanned one stays right until that
+            // anchor is folded (by a read in between, say) - then it is dropped
+            if (_foldSpan is null || _foldSpan.Anchor != invalid - 1)
+                _foldSpan = _spans.TryGetValue(invalid - 1, out Span? cached) && !cached.Heuristic ? cached : NewSpan(invalid - 1);
+            Span before = _foldSpan;
+            bool outOfTime = false;
+            while (!before.IsComplete)
+            {
+                ScanMore(before);
+                if (Elapsed() > milliseconds) { outOfTime = true; break; }
+            }
+            if (outOfTime && !before.IsComplete) break;
+            _foldSpan = null;
+            FoldListState(invalid, before);
             if (_spans.TryGetValue(invalid, out Span? guessed) && guessed.Heuristic) _spans.Remove(invalid);
-            if ((System.Diagnostics.Stopwatch.GetTimestamp() - began) * 1000.0 / System.Diagnostics.Stopwatch.Frequency > milliseconds) break;
+            if (Elapsed() > milliseconds) break;
+        }
+        if (changed is not null)
+        {
+            foreach (var (first, count) in _pendingChanged) AddChanged(changed, first, count);
+            _pendingChanged.Clear();
         }
         return _index.FirstInvalidListAnchor(int.MaxValue) is not null;
+    }
+
+    private Span? _foldSpan;
+
+    /// <summary>
+    /// Before drawing blocks [<paramref name="firstBlock"/>, + <paramref name="count"/>): VS Code
+    /// <c>TokenizerWithStateStoreAndTextModel.tokenizeHeuristically</c> - when the first state still to fold is at or past
+    /// the viewport's first anchor ("tokenization has reached the viewport start"), the states are folded synchronously up
+    /// to the viewport's last anchor (<c>updateTokensUntilLine</c>); only a viewport wholly past it draws from guessed
+    /// states (<see cref="GuessListState"/>).
+    /// </summary>
+    internal void FoldForDraw(int firstBlock, int count)
+    {
+        if (count <= 0 || BlockCount == 0) return;
+        int firstAnchor = _index.AnchorIndexOf(Math.Max(0, Math.Min(firstBlock, BlockCount - 1)));
+        int lastAnchor = _index.AnchorIndexOf(Math.Max(0, Math.Min(firstBlock + count - 1, BlockCount - 1)));
+        if (_index.FirstInvalidListAnchor(lastAnchor) is { } invalid && invalid >= firstAnchor)
+            ListStateAt(lastAnchor);
     }
 
     /// <summary>Scans the span until block <paramref name="localIndex"/> has started (its offset and kind are known).</summary>

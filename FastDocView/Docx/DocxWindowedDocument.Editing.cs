@@ -1118,7 +1118,7 @@ public sealed partial class DocxWindowedDocument
         byte[] inserted = Encoding.UTF8.GetBytes(xml);
         bool oldLists = false;
         string? openFields = null;
-        (byte[] Bytes, DocxBlockRecordTree.SectionRecord Record)? oldSection = null;
+        (byte[] Bytes, DocxBlockRecordTree.SectionRecord Record, int Block)? oldSection = null;
         bool local = IsWorthLocal(live.Length, end - start, inserted.LongLength)
                      && BlocksStayLocalLocked(live, first, last, out oldLists, out openFields, out oldSection) && !HoldsMarkupReachingOtherBlocks(inserted);
         // one change of the body and the note together: one undo step (VS Code's pushEditOperations: one batch, one event)
@@ -1141,7 +1141,7 @@ public sealed partial class DocxWindowedDocument
     /// folded again: <paramref name="listItems"/>), note references too (numbered by rank in the records).
     /// </summary>
     private bool BlocksStayLocalLocked(DocxLiveBody live, int first, int last, out bool listItems, out string? openFields,
-                                       out (byte[] Bytes, DocxBlockRecordTree.SectionRecord Record)? section)
+                                       out (byte[] Bytes, DocxBlockRecordTree.SectionRecord Record, int Block)? section)
     {
         listItems = false;
         openFields = null;
@@ -1170,7 +1170,7 @@ public sealed partial class DocxWindowedDocument
         {
             if (sectionCount != 1 || scanner.SectionLastBlocks.Count != 1 || _index!.Records is not { } records
                 || records.SectionAt(first + scanner.SectionLastBlocks[0]) is not { } carried) return false;
-            section = (sectPr, carried);
+            section = (sectPr, carried, first + scanner.SectionLastBlocks[0]);
         }
         else if (sectionCount > 0) return false;
         if (openFields is not null && (HoldsFieldMarkup(blocks) || scanner.Headings.Count > 0)) return false;
@@ -1258,7 +1258,7 @@ public sealed partial class DocxWindowedDocument
     /// the range, or null (nothing changed) when the new blocks reach other blocks after all.
     /// </summary>
     private int? TryIndexSpliceLocked(DocxLiveBody live, int first, int removed, long start, long oldEnd, byte[] inserted, bool oldListItems, string? openFields,
-                                      (byte[] Bytes, DocxBlockRecordTree.SectionRecord Record)? oldSection)
+                                      (byte[] Bytes, DocxBlockRecordTree.SectionRecord Record, int Block)? oldSection)
     {
         DocxBodyBlockScanner scanner = ScanBlocksAlone(inserted, start, start + inserted.LongLength) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.");
         if (ReachesOtherBlocks(scanner)) return null;
@@ -1267,13 +1267,18 @@ public sealed partial class DocxWindowedDocument
         if (oldSection is { } old)
         {
             if (newSections != 1 || newSectPr is null || !newSectPr.AsSpan().SequenceEqual(old.Bytes) || scanner.SectionLastBlocks.Count != 1) return null;
-            carried = old.Record with { Record = scanner.SectionLastBlocks[0] };
+            // the record clamped onto the new blocks as WithBlocksReplaced puts a fresh one (its Over kept: blocks it reaches past)
+            int lastBlock = scanner.SectionLastBlocks[0];
+            carried = old.Record with { Record = Math.Min(lastBlock, scanner.BlockStartOffsets.Count - 1) };
+            // the section now ends on another block (same block count): the sections' note numbering is made again
+            if (first + lastBlock != old.Block) _carriedSectionMoved = true;
         }
         else if (newSections > 0) return null;
         if (openFields is not null && (HoldsFieldMarkup(inserted) || scanner.Headings.Count > 0)) return null;
         bool listItems = oldListItems || HoldsListItems(scanner) || inserted.AsSpan().IndexOf("numPr"u8) >= 0;
         DocxRandomAccessIndex? index = _index!.WithBlocksReplaced(first, removed, oldEnd, inserted.LongLength - (oldEnd - start), scanner, listItems, openFields, carried);
         if (index is null) return null;
+        _spliceForPending = (first, removed, scanner.BlockStartOffsets.Count);
         UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts));
         return scanner.BlockStartOffsets.Count;
     }
@@ -1303,7 +1308,7 @@ public sealed partial class DocxWindowedDocument
         int last = first + blocks - 1;
         bool oldLists = false;
         string? openFields = null;
-        (byte[] Bytes, DocxBlockRecordTree.SectionRecord Record)? oldSection = null;
+        (byte[] Bytes, DocxBlockRecordTree.SectionRecord Record, int Block)? oldSection = null;
         bool local = IsWorthLocal(live.Length, now.LongLength, then.LongLength) && last < _blocks.BlockCount && _blocks.BlockStartOffset(first) == known.Start && _blocks.BlockEndOffset(last) - known.Start == now.Length
                      && BlocksStayLocalLocked(live, first, last, out oldLists, out openFields, out oldSection) && !HoldsMarkupReachingOtherBlocks(then);
         int? result = apply();
@@ -1350,6 +1355,8 @@ public sealed partial class DocxWindowedDocument
     }
 
     private int _sectionsInRecords = -1;
+    private bool _carriedSectionMoved;
+    private (int First, int Removed, int Added)? _spliceForPending;
 
     private void UseLiveIndexLocked(DocxRandomAccessIndex index, DocxBlockXmlReader reader)
     {
@@ -1363,8 +1370,30 @@ public sealed partial class DocxWindowedDocument
         // the sections' note numbering is made again only when a section came or went, or blocks before section ends moved
         // (their first blocks shift); typing inside a block keeps it
         int sections = index.Records?.Total.Sections ?? -1;
-        bool sectionsMoved = _index is null || index.Records is null || sections != _sectionsInRecords || _index.BlockCount != index.BlockCount;
+        bool sectionsMoved = _index is null || index.Records is null || sections != _sectionsInRecords || _index.BlockCount != index.BlockCount
+                             || _carriedSectionMoved;
         _sectionsInRecords = sections;
+        _carriedSectionMoved = false;
+        // list ranges a fold changed that no step handed out yet go on to the new table, moved by the edit: ranges in the
+        // edit's own blocks go (the host draws those again), ranges after it shift (an edit of unknown extent keeps them)
+        List<(int FirstBlock, int BlockCount)>? pending = (_blocks as DocxCompactBlockTable)?.TakePendingChanged();
+        if (pending is { Count: > 0 } && reader.Table is DocxCompactBlockTable nextTable)
+        {
+            if (_spliceForPending is var (editFirst, editRemoved, editAdded))
+            {
+                var moved = new List<(int, int)>();
+                foreach (var (from, length) in pending)
+                {
+                    int to = from + length;
+                    if (from < editFirst) moved.Add((from, Math.Min(to, editFirst) - from));
+                    int after = Math.Max(from, editFirst + editRemoved);
+                    if (to > after) moved.Add((after + editAdded - editRemoved, to - after));
+                }
+                pending = moved;
+            }
+            nextTable.AddPendingChanged(pending);
+        }
+        _spliceForPending = null;
         if (notesMoved) _noteVersion++;
         _blockReader.Dispose();
         _blockReader = reader;

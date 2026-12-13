@@ -525,6 +525,13 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     /// </summary>
     public int? BlockOfBookmark(string name)
     {
+        // VS Code textModel.ts keeps an id -> node map (_decorations): a name the body does not hold answers in O(1) here
+        // without a walk. A held one is found by a walk over the subtrees holding bookmarks, stopping at the first match:
+        // O(bookmarks before it + log n). (VS Code reaches the node's position by its parent links; a bookmark here is a
+        // record of a buffer, and the piece holding that record is not reachable from the record without a per-buffer piece
+        // index - not kept.)
+        _bookmarkCounts ??= BuildBookmarkCounts();
+        if (!_bookmarkCounts.TryGetValue(name, out int held) || held <= 0) return null;
         int? found = null;
         WalkUntil(_root, Total.Bookmarks, 0, static m => m.Bookmarks, (piece, blockBase) =>
         {
@@ -534,6 +541,25 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             return false;
         });
         return found;
+    }
+
+    // bookmark name -> how many the body holds; built on the first lookup (one walk), then kept by Replace (O(bookmarks
+    // the edit removes or adds)); dropped when a Replace fails halfway
+    private Dictionary<string, int>? _bookmarkCounts;
+
+    private Dictionary<string, int> BuildBookmarkCounts()
+    {
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (_, name) in Bookmarks()) counts[name] = counts.TryGetValue(name, out int n) ? n + 1 : 1;
+        return counts;
+    }
+
+    private void CountBookmarks(in Piece piece, int delta)
+    {
+        if (_bookmarkCounts is null || piece.Sums.Bookmarks == 0) return;
+        var source = _buffers[piece.Buffer].Bookmarks;
+        for (int i = piece.FirstBookmark; i < piece.FirstBookmark + piece.Sums.Bookmarks; i++)
+            _bookmarkCounts[source[i].Name] = _bookmarkCounts.TryGetValue(source[i].Name, out int n) ? n + delta : delta;
     }
 
     /// <summary>Every bookmark in body order with its block (one walk over the subtrees holding any).</summary>
@@ -719,6 +745,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
                 foreach (Node node in nodesToDel)
                 {
                     if (node.Piece.Buffer == 1 && node.Piece.Sums.Anchors > 0) removedOriginal.Add(node.Piece);
+                    CountBookmarks(node.Piece, -1);
                     RbDelete(node);
                 }
             }
@@ -770,10 +797,13 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             }
             // records the failed change appended stay in the change buffer (append-only) but no piece reads them
             _lastChangeBufferPos = change.Count == start ? lastChangeBufferPos : -1;
+            _bookmarkCounts = null;
             Version = version;
             ComputeTotal();
             throw;
         }
+        if (_bookmarkCounts is not null)
+            foreach (var (_, name) in newBookmarks) _bookmarkCounts[name] = _bookmarkCounts.TryGetValue(name, out int n) ? n + 1 : 1;
         // the deleted original records' own facts go (a later edit never puts an original record back: undo appends anew)
         if (_ownOriginalFacts.Count > 0)
             foreach (Piece piece in removedOriginal)

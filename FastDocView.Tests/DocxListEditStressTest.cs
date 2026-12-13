@@ -103,12 +103,11 @@ public static class DocxListEditStressTest
         var typingWatch = Stopwatch.StartNew();
         for (int key = 0; key < 5; key++) document.ApplyParagraphEdit(sectionEnd, new DocxParagraphReplaceText(0, 0, "s"));
         double perKey = typingWatch.Elapsed.TotalMilliseconds / 5;
-        int sectionRescans = DocxWindowedDocument.WholeRescansForTest - rescans;
         bool sectionsMatch = document.LiveIndexMatchesFreshScan(out string sectionProblem);
         // and a splice of the same paragraph with other text, the w:sectPr bytes unchanged
         string sectionXml = document.BlockXmlForTest(sectionEnd);
         document.SpliceBlocksForTest(sectionEnd, sectionEnd, sectionXml.Replace("section end", "the section ends here"));
-        sectionRescans += DocxWindowedDocument.WholeRescansForTest - rescans - sectionRescans;
+        int sectionRescans = DocxWindowedDocument.WholeRescansForTest - rescans;     // once, at the end: the typing and the splice
         TestReport.Check(sectionRescans == 0 && sectionsMatch && document.LiveIndexMatchesFreshScan(out string spliceProblem),
                          $"typing in a section-ending paragraph is local ({perKey:F2} ms a key, {sectionRescans} rescans), sections as a fresh scan {sectionProblem}");
 
@@ -171,6 +170,38 @@ public static class DocxListEditStressTest
         bool matches = document.LiveIndexMatchesFreshScan(out string problem);
         TestReport.Check(lastLabel.Contains($">{document.BlockCount - 1}.<", StringComparison.Ordinal) && matches,
                          $"drawn again after the fold, the last item carries its new number {document.BlockCount - 1} {problem}");
+
+        // a far span drawn from a guess, then read through a path that is not a draw (the block's XML: the fold is forced up
+        // to it, VS Code forceTokenization): the next step still reports it (setTokens fires onDidChangeTokens for forced folds too)
+        changed.Clear();
+        document.SpliceBlocksForTest(1, 1, document.BlockXmlForTest(1) + ListItem(1, 0, "another at the top"));
+        int far = document.BlockCount - 2;
+        document.RenderBlocks(far, 1);
+        int foldsBeforeRead = DocxCompactBlockTable.ListSpansFoldedForTest;
+        document.BlockXmlForTest(far);
+        int forced = DocxCompactBlockTable.ListSpansFoldedForTest - foldsBeforeRead;
+        bool stillMore = document.FoldListNumbering(0, changed);
+        bool farReported = changed.Any(c => c.FirstBlock <= far && far < c.FirstBlock + c.BlockCount);
+        TestReport.Check(forced > 1 && !stillMore && farReported,
+                         $"a fold forced by a read is still reported by the next step ({forced} spans folded by the read, far block reported: {farReported})");
+        while (document.FoldListNumbering(1, changed)) { }
+
+        // a step stops inside a span (time checked per chunk scanned, the half-scanned span resumed): one big span
+        changed.Clear();
+        document.SpliceBlocksForTest(1, 1, document.BlockXmlForTest(1) + ListItem(1, 0, "and one more"));
+        var boundedSteps = new List<double>();
+        int foldsBeforeSteps = DocxCompactBlockTable.ListSpansFoldedForTest;
+        while (true)
+        {
+            bool more = false;
+            boundedSteps.Add(Ms(() => more = document.FoldListNumbering(0, changed)));
+            if (!more) break;
+        }
+        int spansStepped = DocxCompactBlockTable.ListSpansFoldedForTest - foldsBeforeSteps;
+        Console.WriteLine($"   0 ms steps: {boundedSteps.Count} for {spansStepped} spans, longest {boundedSteps.Max():F2} ms, median {boundedSteps.OrderBy(t => t).ElementAt(boundedSteps.Count / 2):F2} ms");
+        bool steppedMatches = document.LiveIndexMatchesFreshScan(out string steppedProblem);
+        TestReport.Check(boundedSteps.Count > spansStepped && steppedMatches,
+                         $"fold steps stop inside a span and resume ({boundedSteps.Count} steps for {spansStepped} spans) {steppedProblem}");
 
         // a renumber-neutral edit: the fold confirms the guess, nothing to draw again
         changed.Clear();

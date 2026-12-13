@@ -196,18 +196,44 @@ QA 9 (2026-12-13):
   (`_backgroundTokenizeForAtLeast1ms`) and reports the block ranges whose labels changed (`setTokens` ->
   `onDidChangeTokens` ranges). The guess is the old state, the same state the fold stops at, so a confirmed guess is never
   reported and a wrong one always is (VS Code must re-request heuristic ranges, `refreshRange`; we need not).
-  A step is at least one span (256 KB): ~1.5 ms warm, 5-9 ms when the span is first inflated.
+  (Corrected in QA 10: steps measured 7.5-25 ms in CI, 2-9 ms locally - a step then folded a whole span.)
 - Note id ceiling: a running maximum on the live body (note changes pushed + every index used), O(1).
+
+QA 10 (2026-12-13):
+- Every fold reports: the ranges a fold changes go to a pending list on the table, whoever forced the fold (a draw, a read
+  of a block's XML or text, the fresh-scan compare); `FoldListNumbering(ms, ranges)` hands out all of it (VS Code
+  `forceTokenization` -> `updateTokensUntilLine` -> `setTokens` fires `onDidChangeTokens` as the background tokenizer does).
+  With `ranges` null they stay pending. A new table after an edit takes them on: ranges after the edit shifted, ranges in
+  the edit's own blocks dropped (the host draws those again).
+- Steps below one span: the time is checked after every 64 KB chunk scanned (VS Code checks `sw.elapsed() > 1` per line in
+  `_backgroundTokenizeForAtLeast1ms`) and a half-scanned span is kept and resumed by the next step. Local (one list over
+  50k, 33 spans): 1 ms steps 1.0-2.8 ms (rare 5-9 ms: span start / GC), 132 steps, 268 ms in all; 0 ms steps longest
+  0.85 ms, median 0.32 ms. Not measured in CI yet at the time of writing (see the run in the report).
+- Viewport rule (VS Code `tokenizeHeuristically`): when the first state still to fold is at or after the viewport's first
+  anchor, `RenderBlocks` folds synchronously up to the viewport's last anchor (`updateTokensUntilLine(endLineNumber)`); only a
+  viewport wholly past it draws from guessed states. The guess is the old state, not VS Code's `guessStartState`: that one
+  walks back over less-indented lines (`findLikelyRelevantLines`) - code indentation, which says nothing about docx list
+  numbering (difference 3b: a Word document, not code). The old state is also exactly where the fold stops, so a confirmed
+  guess needs no redraw.
+- Sections: a carried w:sectPr whose last block moved (same counts) makes the note numbering / page setup again; the
+  carried record is clamped onto the new blocks (Over kept), as a fresh one.
+- `BlockOfBookmark`: a name -> count map kept by Replace (VS Code textModel.ts `_decorations`, id -> node): an absent name is
+  O(1). A held one still walks the bookmark pieces to the first match, O(bookmarks before it + log n): VS Code reaches a
+  node's offset by parent links, but here a bookmark is a buffer record and the piece holding it is not reachable from it
+  without a per-buffer piece index (not built).
 
 Parent repo, for the merge step (not done; parent master untouched):
 1. Core service (KitveiHakodeshService, FastDocView RPC): after every edit, while `HasListNumberingToFold` is true and the host is idle
    (no request for ~50 ms), call `DocxWindowedDocument.FoldListNumbering(1, ranges)` in a loop while it returns true and the
-   host stays idle (VS Code: runWhenGlobalIdle, steps of >= 1 ms, yield between); collect `ranges`.
+   host stays idle (VS Code: runWhenGlobalIdle, steps of >= 1 ms, yield between); collect `ranges`. Also call
+   `FoldListNumbering(0, ranges)` (no folding time, only hand-out) after every read, draw and save request, so folds
+   those forced are pushed too. Ranges not yet pushed when an edit comes: drop the ones in the edited blocks and shift the
+   ones after by the edit's block delta (the core does the same for its own pending list).
    Push them to the page as a "list labels changed" event: `{ blocks: [[first, count], ...] }`. `HasListNumberingToFold` tells
    whether to keep the idle loop alive.
 2. vue-frontend (FastDocView editor view): on that event, redraw the blocks of the ranges that are in the rendered window only
    (VS Code's view model invalidates visible lines on onDidChangeTokens). After an edit whose result says list items changed,
-   redraw the visible blocks below the edit as well (their span holds the edit, not reported).
+   redraw the visible blocks to the end of the edit's span as well (that span holds the edit, not reported).
 3. No other API change: `RenderBlocks` draws with guesses by itself.
 
 Next: (3) readers + `IDocxBlockTable` metadata through the tree, drop
