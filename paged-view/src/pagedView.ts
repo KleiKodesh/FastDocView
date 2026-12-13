@@ -1,5 +1,5 @@
 import type { PagedBorderSide, PagedDocumentSource, PagedSection } from './pagedDocumentSource'
-import { PagedBlockCache } from './pagedBlockCache'
+import { PagedBlockCache, isSupersededFetchError } from './pagedBlockCache'
 import { PagedMeasurer, textNodes } from './pagedMeasurer'
 import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type PagedChange, type PagedPageNote, type PagedRun } from './pagedLayout'
 import { sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
@@ -664,6 +664,8 @@ export class PagedView {
       passes: this.layout.passes,
       mountedPages: this.mounted.size,
       /** Blocks read again and not yet laid out again (blocksRefetched): laid out when a page over them is shown. */
+      /** Layout passes measured for edits and refetches (planBlocksChanged), not the background layout's own. */
+      editPasses: this.layout.editPasses,
       dirtyBlocks: this.dirty.reduce((sum, range) => sum + range.last - range.first + 1, 0),
       hasLayoutWork: !this.isStalled && this.nextTask() !== null,
       nextTask: this.nextTask()?.label ?? null,
@@ -1496,9 +1498,11 @@ export class PagedView {
     if (ready()) { fill(); result.filled = Promise.resolve() }
     else {
       result.filled = Promise.all([this.cache.get(from, end - from), ...noteBlocks.map(block => this.cache.get(block, 1)), this.layout.headers.prepare(section), this.layout.prepareSeparator()]).then(fill, error => {
+        onFailed()
+        // a fetch the host superseded (its document replaced, a later edit's splice): tried again, not an error
+        if (isSupersededFetchError(error)) return
         this.lastError = error
         console.error('PagedView: a page\'s blocks could not be read', { page: page.start, error })
-        onFailed()
         throw error
       })
     }
