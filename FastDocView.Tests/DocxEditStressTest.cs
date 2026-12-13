@@ -44,11 +44,13 @@ public static class DocxEditStressTest
             for (int i = 0; i < 11; i++)
             {
                 watch.Restart();
-                document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(i, 0, "x", ContinuesUndoStep: i > 0));
+                // sidecar mode takes run edits only (the page's paragraph edits are refused there: no body held)
+                if (document.EditsParagraphs) document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(i, 0, "x", ContinuesUndoStep: i > 0));
+                else document.ApplyEdit(block, new DocxRunInsertText(0, 0, "x"));
                 times.Add(watch.Elapsed.TotalMilliseconds);
             }
             times.Sort();
-            Line($"typing per key, {where} (median of 11)", times[5]);
+            Line($"typing per key, {where} (median of 11{(document.EditsParagraphs ? "" : ", run edit")})", times[5]);
             watch.Restart();
             document.Undo();
             Line($"undo typing, {where}", watch.Elapsed.TotalMilliseconds);
@@ -63,7 +65,8 @@ public static class DocxEditStressTest
             }
             catch (DocxEditRefusedException refused) { Console.WriteLine($"   Enter, {where}: refused ({refused.Message})"); }
         }
-        document.ApplyParagraphEdit(Paragraph(0), new DocxParagraphReplaceText(0, 0, "y"));
+        if (document.EditsParagraphs) document.ApplyParagraphEdit(Paragraph(0), new DocxParagraphReplaceText(0, 0, "y"));
+        else document.ApplyEdit(Paragraph(0), new DocxRunInsertText(0, 0, "y"));
         watch.Restart();
         document.SaveEdits();
         Line("save (one edit)", watch.Elapsed.TotalMilliseconds);
