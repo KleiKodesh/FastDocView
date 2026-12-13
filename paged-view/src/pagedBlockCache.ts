@@ -108,11 +108,10 @@ export class PagedBlockCache {
 
   /**
    * Blocks [first, last] are to be read again (their count unchanged): dropped, fetched anew when next asked. Walks the
-   * cache (bounded), never the range. Fetches in flight are dropped too (they would bring the old HTML).
+   * cache (bounded), never the range. Fetches in flight are kept (the numbering did not change, and pages waiting on them
+   * would fail as "not delivered"); the source reads the blocks again itself (the host marked them stale first).
    */
   dropRange(first: number, last: number): void {
-    this.epoch++
-    this.pending.clear()
     for (const [index, block] of this.entries) {
       if (index < first || index > last) continue
       this.entries.delete(index)
