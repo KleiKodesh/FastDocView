@@ -121,6 +121,12 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
    i+iCs, sz+szCs so Hebrew shows it; false writes `w:val="0"` / `"none"`; highlight only ST_HighlightColor names) and
    `DocxParagraphSetStyle` (`w:pStyle` first in pPr; only paragraph styles the document has). `DocxParagraphFormatter`;
    one splice per command (one undo step), journal paragraph types 6 / 7. Harness `--editing` (`DocxFormatEditTest`).
+   Clear formatting (Word's Ctrl+Space / Home > Font eraser): `DocxRunFormat.Clear` removes every direct run property but
+   rStyle, lang, noProof, rtl, cs, specVanish, oMath, rPrChange; `DocxParagraphFormatRange.ResetParagraphs` also resets each
+   touched paragraph (`ResetParagraph`: pStyle and direct pPr gone, numPr / bidi / textDirection / sectPr / framePr /
+   cnfStyle / divId / pPrChange kept, the mark's rPr cleared) - as LibreOffice's FN_FORMAT_RESET
+   (sw/source/uibase/shells/textsh1.cxx, aResetableSetRange: languages and writing direction kept). Text typed after a
+   clear at a caret: `DocxParagraphReplaceText.ClearFormat`. Journal types 12 / 13, run-format mask bit 64.
 8. DONE (backend, small documents) - Find / replace (the notebook's find widget, VS Code's model): `FindInParagraphs`
    (bounded steps of hit blocks + counts over each paragraph's text as the edit offsets count it; match case, whole word
    = no letter / mark / digit / connector at either end, .NET regex; tables and unmodelled blocks not searched) and

@@ -20,11 +20,25 @@ namespace FastDocView.Docx;
 /// Range 2..3277: Word's ST_HpsMeasure ([MS-OI29500] Part 1 §17.18.42). Word sizes a run with <c>w:rtl</c> / <c>w:cs</c> by
 /// <c>w:szCs</c> and others by <c>w:sz</c> ([MS-OI29500] §17.3.2.38), so both are written.</item>
 /// </list>
+/// <item><see cref="Clear"/>: Word's "Clear character formatting" (Ctrl+Space, Selection.Font.Reset): every direct run
+/// property is removed first (the fields above, if any, are set after it), the text then looks as its paragraph style and
+/// character style say. Kept: the character style (<c>w:rStyle</c>: a style, not direct formatting) and what describes the text
+/// rather than its look - language (<c>w:lang</c>, <c>w:noProof</c>), writing direction / complex script (<c>w:rtl</c>, <c>w:cs</c>),
+/// <c>w:specVanish</c>, <c>w:oMath</c> and the tracked change (<c>w:rPrChange</c>). As LibreOffice's Clear Direct Formatting,
+/// which resets every character attribute but the languages and keeps the writing direction (tdf#40496) and the character
+/// style: sw/source/uibase/shells/textsh1.cxx, FN_FORMAT_RESET, aResetableSetRange.</item>
+/// </list>
 /// Toggling is the caller's choice: it knows what the selection shows and sends true or false.
 /// </summary>
 public sealed record DocxRunFormat(bool? Bold = null, bool? Italic = null, bool? Underline = null, string? Color = null,
-                                   string? Highlight = null, int? FontSizeHalfPoints = null)
+                                   string? Highlight = null, int? FontSizeHalfPoints = null, bool Clear = false)
 {
+    /// <summary>The direct run properties <see cref="Clear"/> keeps (see the type's summary).</summary>
+    private static readonly HashSet<string> KeptOnClear = new(StringComparer.Ordinal) { "rStyle", "lang", "noProof", "rtl", "cs", "specVanish", "oMath", "rPrChange" };
+
+    /// <summary>Whether <see cref="Clear"/> keeps a run property (its local name; another namespace's: never, e.g. w14 effects).</summary>
+    internal static bool KeptByClear(string localName, bool wordNamespace) => wordNamespace && KeptOnClear.Contains(localName);
+
     /// <summary>ST_HighlightColor (ECMA-376 Part 1 §17.18.40): the only values <c>w:highlight</c> takes.</summary>
     public static readonly IReadOnlyList<string> HighlightColors =
     [
@@ -35,7 +49,7 @@ public sealed record DocxRunFormat(bool? Bold = null, bool? Italic = null, bool?
     /// <summary>Throws <see cref="ArgumentException"/> for a value Word's XML does not take, or when nothing is set.</summary>
     public void Validate()
     {
-        if (Bold is null && Italic is null && Underline is null && Color is null && Highlight is null && FontSizeHalfPoints is null)
+        if (!Clear && Bold is null && Italic is null && Underline is null && Color is null && Highlight is null && FontSizeHalfPoints is null)
             throw new ArgumentException("The format sets nothing.");
         if (Color is { Length: > 0 } color && color != "auto" && !Regex.IsMatch(color, @"\A[0-9A-Fa-f]{6}\z"))
             throw new ArgumentException($"Color \"{color}\" is not six hex digits (RRGGBB) or \"auto\".");
@@ -52,7 +66,10 @@ public sealed record DocxRunFormat(bool? Bold = null, bool? Italic = null, bool?
 /// <see cref="DocxParagraphReplaceText"/>). Runs are split at the range's ends; blocks in between that are not paragraphs
 /// (tables, body-level markup) are kept as they are. One change of the body: one undo step, one journal record.
 /// </summary>
-public sealed record DocxParagraphFormatRange(int Offset, int EndBlock, int EndOffset, DocxRunFormat Format) : DocxParagraphEdit;
+/// <paramref name="ResetParagraphs"/>: Word's Home > Font "Clear All Formatting" (the eraser, Selection.ClearFormatting): every
+/// paragraph the range touches is reset as well (<see cref="DocxParagraphFormatter.ResetParagraph"/>: Normal style, no direct
+/// paragraph formatting) - with the run formatting, one undo step.
+public sealed record DocxParagraphFormatRange(int Offset, int EndBlock, int EndOffset, DocxRunFormat Format, bool ResetParagraphs = false) : DocxParagraphEdit;
 
 /// <summary>
 /// The paragraph style of this paragraph through paragraph <paramref name="EndBlock"/> (paragraphs only; other blocks kept):
@@ -318,6 +335,7 @@ public static class DocxParagraphFormatter
     private static string? WithFormat(string properties, string prefix, DocxRunFormat format)
     {
         string Element(string name, string? value) => value is null ? $"<{prefix}{name}/>" : $"<{prefix}{name} {prefix}val=\"{value}\"/>";
+        if (format.Clear) properties = KeepChildren(properties, prefix, "rPr", DocxRunFormat.KeptByClear);
         if (format.Bold is bool bold)
             properties = Set(Set(properties, prefix, "b", Element("b", bold ? null : "0")), prefix, "bCs", Element("bCs", bold ? null : "0"));
         if (format.Italic is bool italic)
@@ -334,6 +352,75 @@ public static class DocxParagraphFormatter
             properties = Set(Set(properties, prefix, "sz", size == 0 ? null : Element("sz", value)), prefix, "szCs", size == 0 ? null : Element("szCs", value));
         }
         return properties.Trim().Length == 0 ? null : properties;
+    }
+
+    /// <summary>
+    /// <paramref name="properties"/> (the inner XML of a <paramref name="wrapper"/> element) with only the children
+    /// <paramref name="keep"/> takes (local name, in WordprocessingML's namespace), in their order and bytes.
+    /// </summary>
+    private static string KeepChildren(string properties, string prefix, string wrapper, Func<string, bool, bool> keep)
+    {
+        if (properties.Length == 0) return properties;
+        string wrapped = $"<{prefix}{wrapper}>{properties}</{prefix}{wrapper}>";
+        int shift = prefix.Length + wrapper.Length + 2;
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(wrapped);
+        var kept = new StringBuilder(properties.Length);
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
+        {
+            DocxEditXmlTag tag = tags[child];
+            if (!keep(tag.LocalName, tag.Prefix == prefix)) continue;
+            int start = tag.Start - shift, end = tags[DocxEditXmlTags.CloseOf(tags, child)].End - shift;
+            kept.Append(properties, start, end - start);
+        }
+        return kept.ToString();
+    }
+
+    /// <summary>
+    /// The direct paragraph properties "Clear All Formatting" keeps: the paragraph's list (<c>w:numPr</c>), writing direction
+    /// (<c>w:bidi</c>, <c>w:textDirection</c>), its section (<c>w:sectPr</c>: a section break, structure), frame and table-style
+    /// conditional markers (<c>w:framePr</c>, <c>w:cnfStyle</c>, <c>w:divId</c>) and the tracked change (<c>w:pPrChange</c>).
+    /// As LibreOffice's Clear Direct Formatting (sw/source/uibase/shells/textsh1.cxx, FN_FORMAT_RESET): RES_FRAMEDIR (writing
+    /// direction) excluded from the reset (tdf#40496), and the list (RES_PARATR_LIST_*) outside aResetableSetRange.
+    /// </summary>
+    private static readonly HashSet<string> ParagraphPropertiesKept = new(StringComparer.Ordinal)
+        { "numPr", "bidi", "textDirection", "sectPr", "framePr", "cnfStyle", "divId", "pPrChange" };
+
+    /// <summary>
+    /// Word's "Clear All Formatting" on a paragraph: Normal style (<c>w:pStyle</c> removed), every direct paragraph property
+    /// removed but <see cref="ParagraphPropertiesKept"/>, and the paragraph mark's run properties (<c>w:pPr/w:rPr</c>) cleared as
+    /// <see cref="DocxRunFormat.Clear"/> clears a run. The runs' own properties are not touched (the range's format does that).
+    /// </summary>
+    public static string ResetParagraph(string paragraphXml)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
+        if (tags.Count == 0 || tags[0].LocalName != "p" || tags[0].Kind == DocxEditXmlTagKind.Close)
+            throw new DocxEditRefusedException("Only paragraphs are reset.");
+        if (tags[0].Kind == DocxEditXmlTagKind.Empty) return paragraphXml;
+        string prefix = tags[0].Prefix;
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
+        {
+            DocxEditXmlTag pPr = tags[child];
+            if (pPr.LocalName != "pPr" || pPr.Prefix != prefix) continue;
+            if (pPr.Kind == DocxEditXmlTagKind.Empty) return paragraphXml;
+            int close = DocxEditXmlTags.CloseOf(tags, child);
+            var kept = new StringBuilder();
+            foreach (int property in DocxEditXmlTags.ChildrenOf(tags, child))
+            {
+                DocxEditXmlTag tag = tags[property];
+                int end = tags[DocxEditXmlTags.CloseOf(tags, property)].End;
+                if (tag.Prefix == prefix && tag.LocalName == "rPr")
+                {
+                    string inner = tag.Kind == DocxEditXmlTagKind.Empty ? "" : paragraphXml.Substring(tag.End, tags[DocxEditXmlTags.CloseOf(tags, property)].Start - tag.End);
+                    string cleared = KeepChildren(inner, prefix, "rPr", DocxRunFormat.KeptByClear);
+                    if (cleared.Length > 0) kept.Append($"<{prefix}rPr>").Append(cleared).Append($"</{prefix}rPr>");
+                }
+                else if (tag.Prefix == prefix && ParagraphPropertiesKept.Contains(tag.LocalName))
+                    kept.Append(paragraphXml, tag.Start, end - tag.Start);
+            }
+            string replacement = kept.Length == 0 ? "" : $"<{prefix}pPr>{kept}</{prefix}pPr>";
+            return paragraphXml.Substring(0, pPr.Start) + replacement + paragraphXml.Substring(tags[close].End);
+        }
+        return paragraphXml;
     }
 
     /// <summary>

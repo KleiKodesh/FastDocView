@@ -394,14 +394,17 @@ public sealed partial class DocxWindowedDocument
                 return new DocxEditOutcome(true);
             case DocxParagraphReplaceText replace:
                 string current = CurrentBlockXmlLocked(blockIndex);
-                ReplaceLiveBlockLocked(live, blockIndex, current, DocxParagraphEditor.ReplaceTextDeletingNotes(current, replace.Offset, replace.Length, replace.Text),
-                                       replace.ContinuesUndoStep);
+                string typed = DocxParagraphEditor.ReplaceTextDeletingNotes(current, replace.Offset, replace.Length, replace.Text);
+                // typed after "Clear character formatting" at a caret (Word): the new text without direct run formatting
+                if (replace.ClearFormat && replace.Text.Length > 0)
+                    typed = DocxParagraphFormatter.FormatRange(typed, replace.Offset, replace.Offset + replace.Text.Length, new DocxRunFormat(Clear: true));
+                ReplaceLiveBlockLocked(live, blockIndex, current, typed, replace.ContinuesUndoStep && !replace.ClearFormat);
                 return new DocxEditOutcome(true);
             case DocxParagraphFormatRange format:
             {
                 format.Format.Validate();
                 int unformatted = 0;
-                var whole = DocxParagraphShapeMemo.Formatting(format.Format);
+                var whole = DocxParagraphShapeMemo.Formatting(format.Format, format.ResetParagraphs);
                 // counted before the edit: the blocks as the index read them (after it, the new index would read them all again)
                 int tables = 0;
                 for (int block = blockIndex; block <= format.EndBlock && block < _blocks.BlockCount; block++)
@@ -419,8 +422,8 @@ public sealed partial class DocxWindowedDocument
                     int to = block == format.EndBlock ? format.EndOffset : DocxParagraphEditor.Text(xml).Length;
                     // nested runs (links, content controls) count up to the range's end; in a paragraph the range runs past, to its end
                     unformatted += DocxParagraphFormatter.NestedRunCount(xml, from, block == format.EndBlock ? format.EndOffset : int.MaxValue);
-                    if (from == to) return xml;
-                    return DocxParagraphFormatter.FormatRange(xml, from, to, format.Format);
+                    string ranged = from == to ? xml : DocxParagraphFormatter.FormatRange(xml, from, to, format.Format);
+                    return format.ResetParagraphs ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
                 });
                 return new DocxEditOutcome(changed, unformatted, tables);
             }

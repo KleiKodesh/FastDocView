@@ -21,6 +21,40 @@ public static class DocxFormatEditTest
         RunStylesPartCheck();
         RunUndoAndScopeChecks();
         RunTablesAndMissingStylesPartCheck();
+        RunClearFormattingChecks();
+    }
+
+    /// <summary>Word's Clear character formatting (Ctrl+Space), typing after it at a caret, and Clear All Formatting (the eraser).</summary>
+    private static void RunClearFormattingChecks()
+    {
+        string run = $"<w:p {W}><w:r><w:rPr><w:rStyle w:val=\"Strong\"/><w:rFonts w:ascii=\"Arial\"/><w:b/><w:i/><w:color w:val=\"FF0000\"/><w:sz w:val=\"30\"/>"
+                     + "<w:highlight w:val=\"green\"/><w:u w:val=\"single\"/><w:rtl/><w:lang w:bidi=\"he-IL\"/></w:rPr><w:t>heading text</w:t></w:r></w:p>";
+        string cleared = DocxParagraphFormatter.FormatRange(run, 0, 7, new DocxRunFormat(Clear: true));
+        TestReport.Check(cleared.Contains("<w:rPr><w:rStyle w:val=\"Strong\"/><w:rtl/><w:lang w:bidi=\"he-IL\"/></w:rPr><w:t>heading</w:t>")
+                         && cleared.Contains("<w:highlight w:val=\"green\"/>"),
+                         "clear character formatting removes direct run properties in the range, keeps the character style, direction and language");
+        string plain = $"<w:p {W}><w:r><w:rPr><w:b/></w:rPr><w:t>ab</w:t></w:r></w:p>";
+        TestReport.Check(!DocxParagraphFormatter.FormatRange(plain, 0, 2, new DocxRunFormat(Clear: true)).Contains("rPr"), "a run left with no properties loses its rPr");
+        string paragraph = $"<w:p {W}><w:pPr><w:pStyle w:val=\"Heading1\"/><w:numPr><w:numId w:val=\"1\"/></w:numPr><w:spacing w:after=\"0\"/><w:jc w:val=\"center\"/><w:bidi/>"
+                           + "<w:rPr><w:b/><w:rtl/></w:rPr></w:pPr><w:r><w:t>x</w:t></w:r></w:p>";
+        TestReport.Check(DocxParagraphFormatter.ResetParagraph(paragraph).Contains("<w:pPr><w:numPr><w:numId w:val=\"1\"/></w:numPr><w:bidi/><w:rPr><w:rtl/></w:rPr></w:pPr>"),
+                         "clear all formatting: Normal style, direct paragraph formatting gone, list / direction / the mark's direction kept");
+
+        string path = WritePackage("format-clear-v1.docx", "",
+            "<w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr><w:r><w:rPr><w:i/><w:highlight w:val=\"green\"/></w:rPr><w:t>one</w:t></w:r></w:p>"
+            + "<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>two</w:t></w:r></w:p>");
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy);
+        document.ScanAhead(int.MaxValue);
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(3, 0, "!", ClearFormat: true));
+        TestReport.Check(document.ParagraphText(0) == "one!" && document.BlockXml(0).Contains("<w:r><w:t>!</w:t></w:r>"), "text typed after clearing at a caret has no direct formatting");
+        document.Undo();
+        TestReport.Check(document.ParagraphText(0) == "one", "the typed plain text is one undo step");
+        document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(1, 1, 2, new DocxRunFormat(Clear: true), ResetParagraphs: true));
+        TestReport.Check(!document.BlockXml(0).Contains("jc") && document.BlockXml(0).Contains("<w:t>o</w:t>") && !document.BlockXml(1).Contains("<w:b/><w:t>tw")
+                         && document.BlockXml(1).Contains("<w:t>o</w:t>"), "clear all formatting over two paragraphs: run range cleared, both paragraphs reset");
+        document.Undo();
+        TestReport.Check(document.BlockXml(0).Contains("jc") && document.BlockXml(1).Contains("<w:b/>") && !document.CanUndo, "clear all formatting is one undo step");
     }
 
     /// <summary>A Hebrew Word's styles: built-in names, other ids ("1" for heading 1, "a" for Normal). Found by name, no definition added.</summary>

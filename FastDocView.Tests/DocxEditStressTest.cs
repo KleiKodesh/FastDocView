@@ -179,6 +179,11 @@ public static class DocxEditStressTest
             Time("paste 100k lines (~10 MB), middle", () => document.ApplyParagraphEdit(n / 2, new DocxParagraphReplaceRange(0, n / 2, 0, big)));
             Time("undo 10 MB paste", () => document.Undo());
             Time("select-all bold", () => document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, document.BlockCount - 2, 1, new DocxRunFormat(Bold: true))));
+            // on the bolded text: the clears change every paragraph (each undone before the next; the bold undone last)
+            Time("select-all clear character formatting", () => document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, document.BlockCount - 2, 1, new DocxRunFormat(Clear: true))));
+            Time("undo clear character formatting", () => document.Undo());
+            Time("select-all clear all formatting", () => document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, document.BlockCount - 2, 1, new DocxRunFormat(Clear: true), ResetParagraphs: true)));
+            Time("undo clear all formatting", () => document.Undo());
             Time("undo bold", () => document.Undo());
             int last = document.BlockCount - 2;
             Time("select-all delete", () => document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, last, document.ParagraphText(last).Length, [""])));

@@ -18,8 +18,13 @@ public sealed class DocxParagraphShapeMemo(Func<string, (string xml, int count)>
     private readonly Dictionary<string, (string xml, int count)> _byShape = new(StringComparer.Ordinal);
 
     /// <summary>A memo formatting whole paragraphs; the count is each paragraph's nested runs (not formatted).</summary>
-    public static DocxParagraphShapeMemo Formatting(DocxRunFormat format) =>
-        new(xml => (DocxParagraphFormatter.FormatRange(xml, 0, int.MaxValue, format), DocxParagraphFormatter.NestedRunCount(xml, 0, int.MaxValue)));
+    /// <paramref name="resetParagraphs"/>: each paragraph reset too (<see cref="DocxParagraphFormatter.ResetParagraph"/>).
+    public static DocxParagraphShapeMemo Formatting(DocxRunFormat format, bool resetParagraphs = false) =>
+        new(xml =>
+        {
+            string formatted = DocxParagraphFormatter.FormatRange(xml, 0, int.MaxValue, format);
+            return (resetParagraphs ? DocxParagraphFormatter.ResetParagraph(formatted) : formatted, DocxParagraphFormatter.NestedRunCount(xml, 0, int.MaxValue));
+        });
 
     /// <summary>A memo deleting whole paragraphs' text (their markup kept).</summary>
     public static DocxParagraphShapeMemo DeletingText() =>
