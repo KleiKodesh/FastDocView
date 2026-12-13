@@ -45,10 +45,22 @@ public sealed class DocxEditRefusedException(string message, DocxEditRefusal rea
 /// An edit place past the paragraph's text or runs: the page's place and the file disagree (nothing changed). The message
 /// starts with <see cref="Marker"/>, so the page knows it by a code, not by its wording, and draws the block from the file.
 /// </summary>
-public sealed class DocxPlaceOutsideParagraphException(string paramName, string message)
-    : ArgumentOutOfRangeException(paramName, $"{Marker}: {message}")
+/// <remarks>
+/// <see cref="Block"/>: the document block the place was in, once the document knows it (-1 before); the message is then
+/// "<see cref="Marker"/>:&lt;block&gt;: detail". <see cref="Paragraph"/>: the paragraph's index among the paragraphs one edit
+/// was given (a range's), so the document can tell its block.
+/// </remarks>
+public sealed class DocxPlaceOutsideParagraphException(string paramName, string detail, int paragraph = 0, int block = -1)
+    : ArgumentOutOfRangeException(paramName, block >= 0 ? $"{Marker}:{block}: {detail}" : $"{Marker}: {detail}")
 {
     public const string Marker = "FastDocViewPlaceOutsideParagraph";
+
+    public string Detail { get; } = detail;
+    public int Paragraph { get; } = paragraph;
+    public int Block { get; } = block;
+
+    /// <summary>The same refusal, told with the document block it was in.</summary>
+    public DocxPlaceOutsideParagraphException AtBlock(int blockIndex) => new(ParamName ?? "", Detail, Paragraph, blockIndex);
 }
 
 /// <summary>Keeping this version over a changed file was refused: its other parts changed too, or it is a big document.</summary>

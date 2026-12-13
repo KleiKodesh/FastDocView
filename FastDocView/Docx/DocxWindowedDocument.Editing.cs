@@ -287,7 +287,8 @@ public sealed partial class DocxWindowedDocument
             try
             {
                 ThrowIfJournalWaiting();
-                ApplyEditLocked(blockIndex, edit);
+                try { ApplyEditLocked(blockIndex, edit); }
+                catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(blockIndex); }
                 JournalOrTakeBack(new DocxEditJournalEdit(blockIndex, edit), TakeBackLastLocked);
             }
             finally { _releasableFile?.Release(); }
@@ -311,7 +312,10 @@ public sealed partial class DocxWindowedDocument
             try
             {
                 ThrowIfJournalWaiting();
-                DocxEditOutcome outcome = ApplyParagraphEditLocked(blockIndex, edit);
+                DocxEditOutcome outcome;
+                // a place past a paragraph: told with its block (a range's paragraphs and ReplaceParagraphsLocked tell their own)
+                try { outcome = ApplyParagraphEditLocked(blockIndex, edit); }
+                catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(blockIndex + exception.Paragraph); }
                 if (outcome.Changed) JournalOrTakeBack(new DocxEditJournalParagraph(blockIndex, edit), TakeBackLastLocked);
                 return outcome;
             }
@@ -376,20 +380,24 @@ public sealed partial class DocxWindowedDocument
                 if (range.EndBlock < blockIndex) throw new ArgumentException("The range ends before it starts.", nameof(edit));
                 ThrowUnlessParagraph(range.EndBlock);
                 var paragraphs = new List<string>();
+                var paragraphBlocks = new List<int>();
                 var gaps = new StringBuilder();
                 for (int block = blockIndex; block <= range.EndBlock; block++)
                 {
                     // the live body holds every block as it stands: its bytes, not a read through the block reader
                     long blockStart = _blocks.BlockStartOffset(block);
                     string xml = Encoding.UTF8.GetString(live.Body, (int)blockStart, (int)(_blocks.BlockEndOffset(block) - blockStart));
-                    if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph) { paragraphs.Add(xml); continue; }
+                    if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph) { paragraphs.Add(xml); paragraphBlocks.Add(block); continue; }
                     // as a join: only empty body-level markup is passed over, and kept after the new paragraphs
                     if (_blocks.BlockKindOf(block) != WordDocumentBlockKind.Other
                         || DocxEditXmlTags.Read(xml).Any(tag => tag.LocalName is "p" or "t" or "tbl" or "drawing" or "pict" or "object"))
                         throw new DocxEditRefusedException("Content that is not a paragraph lies in the range: it is not replaced.");
                     if (!string.IsNullOrWhiteSpace(xml)) gaps.Append(xml);
                 }
-                List<string> replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, range.Offset, range.EndOffset, range.Lines);
+                List<string> replacedParagraphs;
+                try { replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, range.Offset, range.EndOffset, range.Lines); }
+                catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0 && exception.Paragraph < paragraphBlocks.Count)
+                { throw exception.AtBlock(paragraphBlocks[exception.Paragraph]); }
                 SpliceBlocksLocked(live, blockIndex, range.EndBlock, string.Concat(replacedParagraphs) + gaps);
                 return new DocxEditOutcome(true);
             case DocxParagraphReplaceText replace:
@@ -715,7 +723,9 @@ public sealed partial class DocxWindowedDocument
             long blockStart = _blocks.BlockStartOffset(block), blockEnd = _blocks.BlockEndOffset(block);
             result.Append(Encoding.UTF8.GetString(live.Body, (int)at, (int)(blockStart - at)));
             // the live body holds every block as it stands: its bytes, not a read through the block reader
-            string current = Encoding.UTF8.GetString(live.Body, (int)blockStart, (int)(blockEnd - blockStart)), edited = edit(block, current);
+            string current = Encoding.UTF8.GetString(live.Body, (int)blockStart, (int)(blockEnd - blockStart)), edited;
+            try { edited = edit(block, current); }
+            catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(block); }
             changed |= !string.Equals(current, edited, StringComparison.Ordinal);
             result.Append(edited);
             at = blockEnd;

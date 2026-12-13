@@ -153,14 +153,14 @@ public static class DocxParagraphEditor
         int boundaryRun;                    // the first run of the second half
         if (runTexts.Count == 0)
         {
-            if (runIndex != 0 || offset != 0) throw new ArgumentOutOfRangeException(nameof(runIndex), "The paragraph has no runs: only its start splits it.");
+            if (runIndex != 0 || offset != 0) throw new DocxPlaceOutsideParagraphException(nameof(runIndex), "The paragraph has no runs: only its start splits it.");
             boundaryRun = 0;
         }
         else
         {
             if (runIndex < 0 || runIndex >= runTexts.Count) throw new DocxPlaceOutsideParagraphException(nameof(runIndex), $"Run {runIndex} is outside the paragraph's {runTexts.Count} runs.");
             int length = runTexts[runIndex].Length;
-            if (offset < 0 || offset > length) throw new ArgumentOutOfRangeException(nameof(offset), $"Offset {offset} is outside the run's {length} characters.");
+            if (offset < 0 || offset > length) throw new DocxPlaceOutsideParagraphException(nameof(offset), $"Offset {offset} is outside the run's {length} characters.");
             if (offset == 0) boundaryRun = runIndex;
             else if (offset == length) boundaryRun = runIndex + 1;
             else
@@ -241,7 +241,7 @@ public static class DocxParagraphEditor
             int length = Text(paragraphs[i]).Length;
             int from = i == 0 ? offset : 0, to = i == last ? endOffset : length;
             if (from < 0 || to > length || to < from)
-                throw new ArgumentOutOfRangeException(nameof(endOffset), $"Range {from}..{to} is outside paragraph {i}'s {length} characters.");
+                throw new DocxPlaceOutsideParagraphException(nameof(endOffset), $"Range {from}..{to} is outside paragraph {i}'s {length} characters.", paragraph: i);
             Func<int, int, bool> inside = last == 0 ? (start, end) => Inside(start, end, from, to)
                                    : i == 0 ? (start, end) => Inside(start, end, from, int.MaxValue)
                                    : (start, end) => Inside(start, end, int.MinValue, to);

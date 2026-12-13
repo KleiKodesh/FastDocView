@@ -56,6 +56,23 @@ public static class DocxParagraphEditTest
                 times.Add(watch.Elapsed.TotalMilliseconds);
             }
             document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(3, 5, ""));
+            // a place past the paragraph's text: refused with its code and the block it was in, nothing changed
+            DocxPlaceOutsideParagraphException? past = null;
+            try { document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(document.ParagraphText(block).Length + 1, 0, "x")); }
+            catch (DocxPlaceOutsideParagraphException exception) { past = exception; }
+            TestReport.Check(past is { } p && p.Block == block && p.Message.StartsWith($"{DocxPlaceOutsideParagraphException.Marker}:{block}:", StringComparison.Ordinal),
+                relative + ": a place past the text is refused with its code and its block");
+            DocxPlaceOutsideParagraphException? pastRange = null;
+            int next = block + 1 < document.BlockCount ? block + 1 : -1;
+            bool rangeRefused = false;      // the block after is not a paragraph: the range is refused for that, not checked here
+            if (next >= 0)
+            {
+                try { document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(0, next, document.ParagraphText(next).Length + 5, [""])); }
+                catch (DocxPlaceOutsideParagraphException exception) { pastRange = exception; }
+                catch (DocxEditRefusedException) { rangeRefused = true; }
+                if (!rangeRefused)
+                    TestReport.Check(pastRange?.Block == next, relative + ": a range past its last paragraph's text is told with that paragraph's block");
+            }
             if (heading >= 0) document.ApplyParagraphEdit(heading, new DocxParagraphReplaceText(0, 0, "Heading "));
             var split = System.Diagnostics.Stopwatch.StartNew();
             document.ApplyParagraphEdit(block, new DocxParagraphSplit(0, 1));
