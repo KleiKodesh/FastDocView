@@ -399,6 +399,14 @@ public static class DocxEditStressTest
             TreeMatches(document, "document.Undo();");
             document.Redo();
             TreeMatches(document, "document.Redo();");
+            // raw pasted XML with body-level whitespace before its first block: trimmed once, body and index alike
+            document.SpliceBlocksForTest(60, 60, "\r\n  <w:p><w:r><w:t>pasted after whitespace</w:t></w:r></w:p>\n<w:p><w:r><w:t>second</w:t></w:r></w:p>");
+            TreeMatches(document, "paste with leading whitespace");
+            bool pasteMatches = document.LiveMatchesModel(model, out string pasteProblem);
+            TestReport.Check(document.ParagraphText(60) == "pasted after whitespace" && document.ParagraphText(61) == "second" && pasteMatches,
+                             $"a paste with leading whitespace: blocks, body and index agree {pasteProblem}");
+            document.Undo();
+            TreeMatches(document, "undo paste with leading whitespace");
             // last: a big paste whose new span anchors must carry the list state from before it (items 14-18 count on after it)
             int item40 = Enumerable.Range(0, document.BlockCount).First(b => document.ParagraphText(b) == "List item 40");
             document.ApplyParagraphEdit(item40 - 4, new DocxParagraphReplaceRange(2, item40 - 2, 5, Enumerable.Range(0, 12000).Select(i => "pasted line number " + i).ToArray()));

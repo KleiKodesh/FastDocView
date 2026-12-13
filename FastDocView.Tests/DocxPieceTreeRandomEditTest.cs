@@ -211,10 +211,10 @@ public static class DocxPieceTreeRandomEditTest
             return starts.ToArray();
         }
         var live = new DocxLiveBody(body, table, StartsOf);
-        live.Replace(14, 28, "\r\n  <w:p>TWO</w:p>", 1);
+        live.Replace(14, 28, DocxLiveBody.TrimLeadingBodyWhitespace("\r\n  <w:p>TWO</w:p>"), 1);
         string text = live.ReadString(0, live.Length);
         TestReport.Check(text == "<w:p>one</w:p><w:p>TWO</w:p><w:p>three</w:p>" && live.Tree.BlockCount == 3 && live.Tree.BlockStartOffset(1) == 14
-                         && live.Tree.BlockEndOffset(1) == 28, $"leading whitespace left out, the block counted where it starts ({text})");
+                         && live.Tree.BlockEndOffset(1) == 28, $"leading whitespace trimmed by the caller, the block counted where it starts ({text})");
         string history = live.HistoryFingerprint();
         bool refused = false;
         try { live.Replace(14, 28, "text<w:p>2</w:p>", 1, WordDocumentNoteKind.Footnote, 5, "<w:footnote/>"); }

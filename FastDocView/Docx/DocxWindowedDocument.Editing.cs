@@ -746,6 +746,16 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
+    /// <summary>For tests: blocks <paramref name="first"/>..<paramref name="last"/> replaced by raw XML, as a paste's converted blocks are.</summary>
+    internal void SpliceBlocksForTest(int first, int last, string xml)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            SpliceBlocksLocked(LiveLocked() ?? throw new InvalidOperationException("No live body."), first, last, xml);
+        }
+    }
+
     /// <summary>For tests: the live body (made now if needed) and its bytes, to keep a plain model of it from here.</summary>
     internal byte[] ObserveLiveBodyForTest(Action<long, int, byte[]> observer)
     {
@@ -855,6 +865,7 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private void ReplaceLiveBlockLocked(DocxLiveBody live, int blockIndex, string current, string edited, bool continuesUndoStep)
     {
+        edited = DocxLiveBody.TrimLeadingBodyWhitespace(edited);     // once, before the body and the index see the bytes
         DocxRandomAccessIndex old = _index!;
         long start = _blocks.BlockStartOffset(blockIndex), end = _blocks.BlockEndOffset(blockIndex);
         int oldTextLength = _blocks.BlockTextLengthOf(blockIndex);
@@ -904,6 +915,7 @@ public sealed partial class DocxWindowedDocument
                                     (WordDocumentNoteKind kind, int id, string xml)? note = null)
     {
         long start = _blocks.BlockStartOffset(first), end = _blocks.BlockEndOffset(last);
+        xml = DocxLiveBody.TrimLeadingBodyWhitespace(xml);     // once, before the body and the index see the bytes
         byte[] inserted = Encoding.UTF8.GetBytes(xml);
         bool local = IsWorthLocal(live.Length, end - start, inserted.LongLength)
                      && BlocksStayLocalLocked(live, first, last) && !HoldsMarkupReachingOtherBlocks(inserted);

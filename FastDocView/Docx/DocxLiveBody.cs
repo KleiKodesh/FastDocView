@@ -81,7 +81,7 @@ internal sealed class DocxLiveBody
     /// <summary>For tests: the history as it stands (undo / redo ids, next id, saved id, held notes), to compare after a restore.</summary>
     internal string HistoryFingerprint() =>
         $"undo {string.Join(",", _undo.Select(x => x.Id))} redo {string.Join(",", _redo.Select(x => x.Id))} next {_nextId} saved {_savedId} notes "
-        + string.Join(";", _notes.OrderBy(n => n.Key.Kind).ThenBy(n => n.Key.Id).Select(n => $"{n.Key.Kind}{n.Key.Id}={n.Value.GetHashCode()}"));
+        + string.Join(";", _notes.OrderBy(n => n.Key.Kind).ThenBy(n => n.Key.Id).Select(n => $"{n.Key.Kind}{n.Key.Id}={n.Value}"));
 
     /// <summary>The body's length in bytes.</summary>
     public long Length => _tree.Length;
@@ -177,7 +177,7 @@ internal sealed class DocxLiveBody
     private void Replace(long start, long end, string xml, int caretBlock, bool continuesStep, bool keepRedo, bool joinable = true, NoteChange? note = null)
     {
         // the bytes taken out, read before the edit (VS Code _getInverseEditRanges / getValueInRange)
-        var splice = new Splice((int)start, _tree.Read(start, end - start), Encoding.UTF8.GetBytes(TrimLeadingBodyWhitespace(xml)), caretBlock,
+        var splice = new Splice((int)start, _tree.Read(start, end - start), Encoding.UTF8.GetBytes(xml), caretBlock,
                                 _nextId, joinable, Note: note);
         Do(splice);
         _nextId++;
@@ -210,11 +210,12 @@ internal sealed class DocxLiveBody
     {
         _joinedStep = null;
         if (_undo.Count == 0) return null;
-        Splice splice = _undo.Peek();
-        Do(splice.Inverted);
-        _undo.Pop();
-        LastApplied = new AppliedChange(splice.Start, splice.Inserted.Length, splice.Removed, splice.CaretBlock, splice.Id, splice.Note?.Inverted);
+        // VS Code (undoRedoService.ts _undo): the element moves to the future stack (moveBackward), then its undo runs; an error
+        // drops the resource's undo / redo stacks (_onError -> removeElements)
+        Splice splice = _undo.Pop();
         _redo.Push(splice);
+        DoOrDropHistory(splice.Inverted);
+        LastApplied = new AppliedChange(splice.Start, splice.Inserted.Length, splice.Removed, splice.CaretBlock, splice.Id, splice.Note?.Inverted);
         return splice.CaretBlock;
     }
 
@@ -237,11 +238,11 @@ internal sealed class DocxLiveBody
     {
         _joinedStep = null;
         if (_redo.Count == 0) return null;
-        Splice splice = _redo.Peek();
-        Do(splice);
-        _redo.Pop();
-        LastApplied = new AppliedChange(splice.Start, splice.Removed.Length, splice.Inserted, splice.CaretBlock, splice.Id, splice.Note);
+        // VS Code (undoRedoService.ts _redo): moveForward, then redo; an error drops the stacks
+        Splice splice = _redo.Pop();
         _undo.Push(splice);
+        DoOrDropHistory(splice);
+        LastApplied = new AppliedChange(splice.Start, splice.Removed.Length, splice.Inserted, splice.CaretBlock, splice.Id, splice.Note);
         return splice.CaretBlock;
     }
 
@@ -265,6 +266,18 @@ internal sealed class DocxLiveBody
         _joinedStep = null;
     }
 
+    /// <summary>VS Code undoRedoService <c>_onError</c>: a failed undo or redo drops the undo and redo stacks, then the error goes on.</summary>
+    private void DoOrDropHistory(Splice splice)
+    {
+        try { Do(splice); }
+        catch
+        {
+            _undo.Clear();
+            _redo.Clear();
+            throw;
+        }
+    }
+
     private void Do(Splice splice)
     {
         // every check first: a refused change leaves the body, the notes and the stacks as they were
@@ -274,25 +287,29 @@ internal sealed class DocxLiveBody
         // their first byte, so the block before keeps its end where the bytes begin, as the index has it
         if (splice.Inserted.Length > 0 && (starts.Length == 0 || starts[0] != 0))
             throw new DocxEditRefusedException("The edit does not start at a block: it is not made.");
+        if (bodyChanges)
+        {
+            // VS Code _doApplyEdits for one operation: delete, then insert (with the inserted blocks' starts and ends)
+            var ends = new int[starts.Length];
+            for (int i = 0; i < starts.Length; i++) ends[i] = i + 1 < starts.Length ? starts[i + 1] : splice.Inserted.Length;
+            _tree.Replace(splice.Start, splice.Start + splice.Removed.Length, splice.Inserted, starts, ends);
+            _flattened = null;
+            SpliceObserver?.Invoke(splice.Start, splice.Removed.Length, splice.Inserted);
+        }
+        // the note last: a failure in the tree leaves it as it was
         if (splice.Note is { } note)
         {
             if (note.After is { } xml) _notes[(note.Kind, note.Id)] = xml;
             else _notes.Remove((note.Kind, note.Id));
         }
-        if (!bodyChanges) return;      // a note's change only: the body stays as it is
-        // VS Code _doApplyEdits for one operation: delete, then insert (with the inserted blocks' starts and ends)
-        var ends = new int[starts.Length];
-        for (int i = 0; i < starts.Length; i++) ends[i] = i + 1 < starts.Length ? starts[i + 1] : splice.Inserted.Length;
-        _tree.Replace(splice.Start, splice.Start + splice.Removed.Length, splice.Inserted, starts, ends);
-        _flattened = null;
-        SpliceObserver?.Invoke(splice.Start, splice.Removed.Length, splice.Inserted);
     }
 
     /// <summary>
     /// Body-level whitespace before the first block of inserted XML is not content (XML 1.0 2.10; Word drops it): it is left
-    /// out, so the inserted bytes start with their first block as the index counts blocks.
+    /// out, so the inserted bytes start with their first block as the index counts blocks. Callers trim once, before the body
+    /// and the index see the bytes (both must count the same offsets).
     /// </summary>
-    private static string TrimLeadingBodyWhitespace(string xml)
+    internal static string TrimLeadingBodyWhitespace(string xml)
     {
         int at = 0;
         while (at < xml.Length && xml[at] is ' ' or '\t' or '\r' or '\n') at++;
