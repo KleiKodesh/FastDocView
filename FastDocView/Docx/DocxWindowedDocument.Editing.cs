@@ -255,10 +255,10 @@ public sealed partial class DocxWindowedDocument
                     foreach ((int block, int start, int length) in blocks)
                     {
                         if (_blocks.BlockKindOf(block) != WordDocumentBlockKind.Paragraph) continue;
-                        string text;
-                        try { text = DocxParagraphEditor.Text(Encoding.UTF8.GetString(bytes, start, length)); }
+                        string text, xml = Encoding.UTF8.GetString(bytes, start, length);
+                        try { text = DocxParagraphEditor.Text(xml); }
                         catch (DocxEditRefusedException) { continue; }
-                        int found = DocxParagraphFind.Count(pattern, text, options.WholeWord);
+                        int found = DocxParagraphFind.Count(pattern, text, options.WholeWord, DocxParagraphFind.MarkPlaces(xml));
                         if (found == 0) continue;
                         hits.Add(block);
                         counts.Add(found);

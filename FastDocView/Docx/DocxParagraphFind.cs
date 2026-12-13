@@ -64,25 +64,51 @@ public static class DocxParagraphFind
         return left && right;
     }
 
-    /// <summary>The matches in <paramref name="text"/>, in order (VS Code's <c>Searcher.next</c>: empty matches count; a match that is not a whole word is passed over).</summary>
-    public static List<Match> Matches(Regex pattern, string text, bool wholeWord)
+    /// <summary>
+    /// The places of the paragraph's note reference marks in its text (a numbered mark has no length). Word counts a
+    /// reference mark as a character of the text (its find code ^2 / ^f matches it), so a plain match never runs across
+    /// one: a match with a mark strictly inside it is passed over (<see cref="Matches"/>). VS Code's injected text is
+    /// different - not content, searched through - but here the mark is the note's place in the text, and a replace
+    /// across it would have to move or drop the note.
+    /// </summary>
+    public static int[] MarkPlaces(string paragraphXml)
+    {
+        // most paragraphs hold no note: no run parse for them (find goes through the whole document)
+        if (paragraphXml.IndexOf("noteReference", StringComparison.Ordinal) < 0) return [];
+        List<(int start, int end, int position, int length)> references = DocxNoteEditor.ReferenceRuns(paragraphXml, DocxRunEditor.Runs(paragraphXml));
+        if (references.Count == 0) return [];
+        var places = new List<int>(references.Count);
+        foreach ((_, _, int position, int length) in references) if (length == 0) places.Add(position);
+        return places.ToArray();
+    }
+
+    /// <summary>A note mark (<see cref="MarkPlaces"/>, ascending) lies strictly inside [start, start + length).</summary>
+    private static bool SpansMark(int[]? marks, int start, int length)
+    {
+        if (marks is null) return false;
+        foreach (int mark in marks) if (mark > start && mark < start + length) return true;
+        return false;
+    }
+
+    /// <summary>The matches in <paramref name="text"/>, in order (VS Code's <c>Searcher.next</c>: empty matches count; a match that is not a whole word, or that runs across a note mark of <paramref name="marks"/>, is passed over).</summary>
+    public static List<Match> Matches(Regex pattern, string text, bool wholeWord, int[]? marks = null)
     {
         var found = new List<Match>();
         for (Match match = pattern.Match(text); match.Success; match = match.NextMatch())
         {
-            if (!wholeWord || IsWholeWord(text, match.Index, match.Length)) found.Add(match);
+            if ((!wholeWord || IsWholeWord(text, match.Index, match.Length)) && !SpansMark(marks, match.Index, match.Length)) found.Add(match);
             if (match.Index + match.Length == text.Length) break;       // Searcher.next: the end of the line reached
         }
         return found;
     }
 
     /// <summary>How many matches <paramref name="text"/> holds (as <see cref="Matches"/> counts them).</summary>
-    public static int Count(Regex pattern, string text, bool wholeWord)
+    public static int Count(Regex pattern, string text, bool wholeWord, int[]? marks = null)
     {
         int count = 0;
         for (Match match = pattern.Match(text); match.Success; match = match.NextMatch())
         {
-            if (!wholeWord || IsWholeWord(text, match.Index, match.Length)) count++;
+            if ((!wholeWord || IsWholeWord(text, match.Index, match.Length)) && !SpansMark(marks, match.Index, match.Length)) count++;
             if (match.Index + match.Length == text.Length) break;
         }
         return count;
@@ -100,7 +126,7 @@ public static class DocxParagraphFind
         string text;
         try { text = DocxParagraphEditor.Text(paragraphXml); }
         catch (DocxEditRefusedException) { return (paragraphXml, 0); }     // a paragraph the editor does not model: not found (FindInParagraphs skips it), not replaced
-        List<Match> matches = Matches(pattern, text, options.WholeWord);
+        List<Match> matches = Matches(pattern, text, options.WholeWord, MarkPlaces(paragraphXml));
         if (matches.Count == 0) return (paragraphXml, 0);
         if (occurrence >= 0)
         {

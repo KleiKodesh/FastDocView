@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Text;
 using System.Xml.Linq;
 
@@ -138,17 +139,21 @@ public static class DocxNoteEditor
     }
 
     /// <summary>
-    /// The runs of a paragraph that hold a note reference and no text (the reference runs this editor and Word write), with
-    /// their place in the paragraph's text: what a deletion over that place takes away with the text
-    /// (<see cref="DocxParagraphEditor.ReplaceText(string, int, int, string)"/>).
+    /// The note references of a paragraph with their place in the paragraph's text: what a deletion over that place takes
+    /// away with the text (<see cref="DocxParagraphEditor.ReplaceText(string, int, int, string)"/>). A numbered reference
+    /// (a run with a reference and no text, as this editor and Word write it) has no length: (start, end) is its whole run.
+    /// A custom-mark reference (w:customMarkFollows: the mark is the run's own text after it, ECMA-376 Part 1 §17.11.13)
+    /// spans its mark's text, [position, position + length): (start, end) is the reference element only, its mark text is
+    /// deleted as text.
     /// </summary>
-    internal static List<(int start, int end, int position)> ReferenceRuns(string paragraphXml, List<(int start, int end, string text)> runs)
+    internal static List<(int start, int end, int position, int length)> ReferenceRuns(string paragraphXml, List<(int start, int end, string text)> runs)
     {
-        var found = new List<(int, int, int)>();
+        var found = new List<(int, int, int, int)>();
         int position = 0;
         foreach ((int start, int end, string text) in runs)
         {
-            if (text.Length == 0 && HoldsReference(paragraphXml, start, end)) found.Add((start, end, position));
+            if (text.Length == 0 && HoldsReference(paragraphXml, start, end)) found.Add((start, end, position, 0));
+            else if (text.Length > 0 && CustomMarkReference(paragraphXml, start, end) is (int from, int to)) found.Add((from, to, position, text.Length));
             position += text.Length;
         }
         return found;
@@ -157,6 +162,22 @@ public static class DocxNoteEditor
     private static bool HoldsReference(string xml, int start, int end) =>
         xml.IndexOf("footnoteReference", start, end - start, StringComparison.Ordinal) >= 0
         || xml.IndexOf("endnoteReference", start, end - start, StringComparison.Ordinal) >= 0;
+
+    /// <summary>The span of a custom-mark reference element in the run [start, end), if it holds one.</summary>
+    private static (int start, int end)? CustomMarkReference(string xml, int start, int end)
+    {
+        if (!HoldsReference(xml, start, end) || xml.IndexOf("customMarkFollows", start, end - start, StringComparison.Ordinal) < 0) return null;
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml.Substring(start, end - start));
+        for (int i = 0; i < tags.Count; i++)
+        {
+            DocxEditXmlTag tag = tags[i];
+            if (tag.Kind == DocxEditXmlTagKind.Close || tag.LocalName is not ("footnoteReference" or "endnoteReference")) continue;
+            string text = xml.Substring(start + tag.Start, tag.End - tag.Start);
+            if (!Regex.IsMatch(text, @"customMarkFollows\s*=\s*[""'](1|true|on)[""']")) return null;
+            return (start + tag.Start, start + tags[DocxEditXmlTags.CloseOf(tags, i)].End);
+        }
+        return null;
+    }
 
     /// <summary>
     /// A note element (w:footnote / w:endnote, namespace declared on it, as <see cref="DocxLiveBody.Notes"/> holds it): one

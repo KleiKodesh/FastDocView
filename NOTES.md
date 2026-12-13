@@ -323,8 +323,17 @@ so the host lists the notes of the visible blocks without a second round trip.
   insert at the start renumbering all 5000 1.8-3.4 ms, undo 1.6-2.9, redo 1.8-3.1, delete 1.8-3.0, a note's text
   0.03 ms; open + whole index 46-107 ms; save rewriting footnotes.xml 72-160 ms. Typing in a paragraph with a
   reference keeps the same reference array (no `NoteVersion` change, no note list reload).
-- Not done: a custom-mark reference (`w:customMarkFollows`, text in its own run) is not deleted with a text deletion;
-  find matches across a reference mark (it has no length); settings.xml `w:footnotePr` is not written for a new part.
+- A custom-mark reference (`w:customMarkFollows`: the mark is its run's text, ECMA-376 §17.11.13) goes with a deletion
+  that covers its whole mark text (the reference element removed, the mark deleted as text); a numbered one (no
+  length) goes when strictly inside the deletion.
+- Find / replace never matches across a numbered reference mark (`DocxParagraphFind.MarkPlaces`; the page's highlights
+  skip the same): Word counts the mark as a character (find codes ^2 / ^f). VS Code's injected text is searched through
+  (not content), but here a replace across the mark would have to move or drop the note.
+- A new footnotes part also writes settings.xml `w:footnotePr` with `w:footnote w:id="0"` and `"1"` (the separators), as
+  LibreOffice does (sw/source/filter/ww8/docxexport.cxx WriteSettings "Has Footnotes" ->
+  docxattributeoutput.cxx:9573 WriteFootnoteEndnotePr, listtag XML_footnote), before the CT_Settings elements that follow
+  it (order from memory); an existing footnotePr is kept. Word opening the saved files (new, deleted + edited, undone):
+  docx-package-save.yml.
 
 ## Formatting coverage — audited, not guessed
 

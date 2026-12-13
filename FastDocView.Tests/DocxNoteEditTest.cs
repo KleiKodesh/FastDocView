@@ -78,7 +78,13 @@ public static class DocxNoteEditTest
             string relationships = new StreamReader(zip.GetEntry("word/_rels/document.xml.rels")!.Open()).ReadToEnd();
             TestReport.Check(real.Count == 2 && footnotes.Root.Elements(w + "footnote").Count() == 4 && types.Contains("footnotes+xml") && relationships.Contains("/footnotes\""),
                              "saved: footnotes.xml with the 2 notes left + 2 separators, its content type and relationship");
+            XElement settings = XDocument.Load(zip.GetEntry("word/settings.xml")!.Open()).Root!;
+            TestReport.Check(string.Join(",", settings.Elements().Select(e => e.Name.LocalName)) == "defaultTabStop,footnotePr,compat"
+                             && string.Join(",", settings.Element(w + "footnotePr")!.Elements(w + "footnote").Select(e => (string?)e.Attribute(w + "id"))) == "0,1",
+                             "settings.xml: w:footnotePr listing the separators 0 and 1, before w:compat (as LibreOffice writes it)");
         }
+        // each saved state kept for the Word check (docx-package-save.yml): new notes, then one deleted and one edited, then undone
+        File.Copy(path, Path.Combine(folder, "note-new-v1.docx"), true);
         DocxEditHistory? history;
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
         {
@@ -101,6 +107,7 @@ public static class DocxNoteEditTest
             List<XElement> real = footnotes.Root!.Elements(w + "footnote").Where(n => n.Attribute(w + "type") is null).ToList();
             TestReport.Check(real.Count == 1 && real[0].Value.Contains("kept"), "saved again into the existing part: the deleted note dropped, the edited one replaced");
         }
+        File.Copy(path, Path.Combine(folder, "note-deleted-edited-v1.docx"), true);
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
         {
             document.ScanAhead(int.MaxValue);
@@ -117,6 +124,26 @@ public static class DocxNoteEditTest
             TestReport.Check(Numbers(document) == "20:1,30:2" && document.NoteText(20, 0)[0] == "first line of the note" && document.NoteText(30, 0)[0] != "kept",
                              "saved after the undo: both notes in the part, the old text back");
         }
+        File.Copy(path, Path.Combine(folder, "note-undone-v1.docx"), true);
+
+        // A custom mark (w:customMarkFollows, §17.11.13): the mark is the run's text; deleting the whole mark deletes the reference.
+        string custom = $"<w:p {W}><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>*</w:t></w:r><w:r><w:t>cd</w:t></w:r></w:p>";
+        string deleted = DocxParagraphEditor.ReplaceTextDeletingNotes(custom, 1, 3, "");
+        TestReport.Check(!deleted.Contains("footnoteReference") && DocxParagraphEditor.Text(deleted) == "ad", "a deletion over a custom mark deletes its reference with the mark");
+        string edge = DocxParagraphEditor.ReplaceTextDeletingNotes(custom, 0, 2, "");
+        TestReport.Check(edge.Contains("footnoteReference") && DocxParagraphEditor.Text(edge) == "*cd", "a deletion beside a custom mark keeps it");
+        string across = string.Concat(DocxParagraphEditor.ReplaceRange([custom, $"<w:p {W}><w:r><w:t>ef</w:t></w:r></w:p>"], 2, 1, [""]));
+        TestReport.Check(!across.Contains("footnoteReference") && DocxParagraphEditor.Text(across) == "abf", "a deletion across paragraphs over a custom mark deletes it");
+
+        // Find never runs across a numbered mark (Word: the mark is a character); one ending at it matches.
+        string marked = $"<w:p {W}><w:r><w:t>abc</w:t></w:r><w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"2\"/></w:r><w:r><w:t>def</w:t></w:r></w:p>";
+        int[] places = DocxParagraphFind.MarkPlaces(marked);
+        var acrossFind = DocxParagraphFind.Pattern(new DocxFindOptions("cd"));
+        var beforeFind = DocxParagraphFind.Pattern(new DocxFindOptions("bc"));
+        TestReport.Check(places.SequenceEqual([3]) && DocxParagraphFind.Count(acrossFind, "abcdef", false, places) == 0
+                         && DocxParagraphFind.Count(beforeFind, "abcdef", false, places) == 1
+                         && DocxParagraphFind.Replace(marked, acrossFind, new DocxFindOptions("cd"), "X").Replaced == 0,
+                         "find / replace never match across a note mark; a match ending at it does");
     }
 
     /// <summary>The note numbers of a fresh index of the document's current body (reference check for the local updates).</summary>
@@ -141,9 +168,10 @@ public static class DocxNoteEditTest
             using var writer = new StreamWriter(zip.CreateEntry(entry).Open(), new System.Text.UTF8Encoding(false));
             writer.Write(text);
         }
-        Entry("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>");
+        Entry("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/></Types>");
         Entry("_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
-        Entry("word/_rels/document.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"></Relationships>");
+        Entry("word/_rels/document.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings\" Target=\"settings.xml\"/></Relationships>");
+        Entry("word/settings.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:settings {W}><w:defaultTabStop w:val=\"720\"/><w:compat/></w:settings>");
         Entry("word/document.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document {W}><w:body>{body}<w:sectPr/></w:body></w:document>");
     }
 }

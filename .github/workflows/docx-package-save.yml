@@ -23,6 +23,9 @@ on:
       - 'FastDocView/Docx/DocxLiveBody.cs'
       - 'FastDocView/Docx/DocxRandomAccessIndex*.cs'
       - 'FastDocView/Docx/DocxParagraph*.cs'
+      - 'FastDocView/Docx/DocxNoteEditor.cs'
+      - 'FastDocView/Docx/DocxWindowedDocument.NotesSave.cs'
+      - 'FastDocView.Tests/DocxNoteEditTest.cs'
       - 'FastDocView.Tests/DocxEditStressTest.cs'
       - 'FastDocView.Tests/DocxRunEditTest.cs'
       - 'FastDocView/Docx/DocxOverwriteReferences.cs'
@@ -49,6 +52,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "harness failed: $LASTEXITCODE" }
           $saved = Resolve-Path 'TestOutput\package-save\save-v1.docx'
           "saved: $saved ($((Get-Item $saved).Length) bytes)"
+
+      - name: Harness - footnotes made, deleted, edited and saved
+        shell: pwsh
+        run: |
+          dotnet run -c Release --no-build --project FastDocView.Tests -- --note-edit
+          if ($LASTEXITCODE -ne 0) { throw "note edit harness failed: $LASTEXITCODE" }
 
       - name: Harness - editing stress on 50000 paragraphs (times in the log)
         shell: pwsh
@@ -113,6 +122,31 @@ jobs:
               if ($minimal.Content.Text -notmatch 'onetwo') { throw 'Word: the joined paragraph is not in join-gap-v1.docx' }
               'Word: PASS (join-gap-v1.docx, a minimal hand-made package edited and saved, opened)'
             } finally { $minimal.Close(0) }
+          } finally { $word.Quit(0) }
+
+      - name: Word opens the notebooks with new, deleted and edited footnotes
+        shell: pwsh
+        run: |
+          # Open throws for a package Word finds damaged (DisplayAlerts 0: no repair prompt is shown, Open fails instead)
+          $cases = @(
+            @{ File = 'note-new-v1.docx'; Count = 2; First = 'first line of the note' },
+            @{ File = 'note-deleted-edited-v1.docx'; Count = 1; First = 'kept' },
+            @{ File = 'note-undone-v1.docx'; Count = 2; First = 'first line of the note' }
+          )
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            foreach ($case in $cases) {
+              $doc = $word.Documents.Open((Resolve-Path "TestOutput\note-edit\$($case.File)").Path, $false, $true, $false)
+              try {
+                $count = $doc.Footnotes.Count
+                $texts = @(); foreach ($note in $doc.Footnotes) { $texts += ($note.Range.Text -replace "`r", ' | ') }
+                "Word: $($case.File): $count footnotes: $($texts -join ' || ')"
+                if ($count -ne $case.Count) { throw "Word: $($case.File) has $count footnotes, expected $($case.Count)" }
+                if ($texts[0] -notmatch [regex]::Escape($case.First)) { throw "Word: $($case.File): the first footnote is not '$($case.First)'" }
+                "Word: PASS ($($case.File) opened without repair, footnotes as saved)"
+              } finally { $doc.Close(0) }
+            }
           } finally { $word.Quit(0) }
 
       - name: Keep this version over a file Word saved meanwhile

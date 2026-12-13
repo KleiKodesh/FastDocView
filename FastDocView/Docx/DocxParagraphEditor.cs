@@ -77,20 +77,27 @@ public static class DocxParagraphEditor
     /// strictly inside it go too (find / replace never deletes a note: it uses the plain overload).
     /// </summary>
     public static string ReplaceTextDeletingNotes(string paragraphXml, int offset, int length, string text) =>
-        ReplaceText(paragraphXml, offset, length, text, length > 0 ? position => position > offset && position < offset + length : null);
+        ReplaceText(paragraphXml, offset, length, text, length > 0 ? (from, to) => Inside(from, to, offset, offset + length) : null);
 
     /// <summary>
-    /// <see cref="ReplaceText(string, int, int, string)"/>, the note references at a place <paramref name="removesReferenceAt"/>
-    /// names deleted with the text (Word: deleting over a reference mark deletes its note). A reference has no length in the
+    /// A reference over [from, to) of the text goes with a deletion of [start, end): a numbered one (no length) when strictly
+    /// inside, a custom mark when the deletion covers its whole mark (Word deletes a note with its reference mark).
+    /// </summary>
+    private static bool Inside(int from, int to, int start, int end) => from == to ? from > start && from < end : from >= start && to <= end;
+
+    /// <summary>
+    /// <see cref="ReplaceText(string, int, int, string)"/>, the note references over a span of the text (from, to) that
+    /// <paramref name="removesReferenceAt"/> names deleted with the text (Word: deleting over a reference mark deletes its note). A reference has no length in the
     /// text, so a place on the range's edge is the caller's to decide: inside one paragraph only places strictly inside go.
     /// </summary>
-    internal static string ReplaceText(string paragraphXml, int offset, int length, string text, Func<int, bool>? removesReferenceAt)
+    internal static string ReplaceText(string paragraphXml, int offset, int length, string text, Func<int, int, bool>? removesReferenceAt)
     {
         if (removesReferenceAt is not null)
         {
-            List<(int start, int end, int position)> references = DocxNoteEditor.ReferenceRuns(paragraphXml, DocxRunEditor.Runs(paragraphXml));
-            for (int i = references.Count - 1; i >= 0; i--)        // from the end: the earlier runs' places hold; no text moves
-                if (removesReferenceAt(references[i].position))
+            List<(int start, int end, int position, int length)> references = DocxNoteEditor.ReferenceRuns(paragraphXml, DocxRunEditor.Runs(paragraphXml));
+            // from the end: the earlier runs' places hold; no text moves (a custom mark's text stays, deleted below as text)
+            for (int i = references.Count - 1; i >= 0; i--)
+                if (removesReferenceAt(references[i].position, references[i].position + references[i].length))
                     paragraphXml = paragraphXml.Substring(0, references[i].start) + paragraphXml.Substring(references[i].end);
         }
         IReadOnlyList<string> runs = DocxRunEditor.RunTexts(paragraphXml);
@@ -203,16 +210,16 @@ public static class DocxParagraphEditor
         // a paragraph the range runs through loses all its text: what it brings to the join is made once per shape
         // (its note references go with it: a reference has no length, so the range's edges decide - the first paragraph
         // loses those after the range's start, the last those before its end, the ones between all)
-        var middle = new DocxParagraphShapeMemo(xml => (JoinedContent(ReplaceText(xml, 0, Text(xml).Length, "", _ => true)), 0));
+        var middle = new DocxParagraphShapeMemo(xml => (JoinedContent(ReplaceText(xml, 0, Text(xml).Length, "", (_, _) => true)), 0));
         string Trimmed(int i)
         {
             int length = Text(paragraphs[i]).Length;
             int from = i == 0 ? offset : 0, to = i == last ? endOffset : length;
             if (from < 0 || to > length || to < from)
                 throw new ArgumentOutOfRangeException(nameof(endOffset), $"Range {from}..{to} is outside paragraph {i}'s {length} characters.");
-            Func<int, bool> inside = last == 0 ? position => position > from && position < to
-                                   : i == 0 ? position => position > from
-                                   : position => position < to;
+            Func<int, int, bool> inside = last == 0 ? (start, end) => Inside(start, end, from, to)
+                                   : i == 0 ? (start, end) => Inside(start, end, from, int.MaxValue)
+                                   : (start, end) => Inside(start, end, int.MinValue, to);
             return from == to && last == 0 ? paragraphs[i] : ReplaceText(paragraphs[i], from, to - from, "", inside);
         }
         string firstTrimmed = Trimmed(0);

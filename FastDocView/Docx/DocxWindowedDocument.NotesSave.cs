@@ -129,6 +129,7 @@ public sealed partial class DocxWindowedDocument
 
         // its relationship from the main part (ECMA-376 Part 1 §11.3.7 footnotes part, from memory) and its content type
         string relationshipsPart = DocxPackagePartNames.RelationshipsPartName(documentPart);
+        AddFootnoteSettings(parts);
         if (namedPart is not null) { AddContentType(parts, partName); return; }
         bool hasRelationships = _parts.HasPart(relationshipsPart);
         (XDocument relationships, Encoding relationshipsEncoding, bool relationshipsPreamble) = hasRelationships
@@ -144,6 +145,34 @@ public sealed partial class DocxWindowedDocument
         (hasRelationships ? parts.Replaced : parts.Added)[relationshipsPart] = WritePart(relationships, relationshipsEncoding, relationshipsPreamble);
 
         AddContentType(parts, partName);
+    }
+
+    /// <summary>
+    /// settings.xml's w:footnotePr for a document that gets its first footnotes: the list of the special notes (the two
+    /// separators, ids 0 and 1), as LibreOffice writes it (sw/source/filter/ww8/docxexport.cxx WriteSettings, "Has Footnotes"
+    /// -> docxattributeoutput.cxx WriteFootnoteEndnotePr with listtag XML_footnote: w:footnote w:id="0" and "1"; numFmt /
+    /// numStart / numRestart only when not the defaults - none here). Placed where CT_Settings' order puts it: before the
+    /// first of the elements that follow it (ECMA-376 Part 1 §17.15.1.78 settings order, from memory); kept when there is one
+    /// already, nothing written when the document has no settings part.
+    /// </summary>
+    private void AddFootnoteSettings(NotesSaveParts parts)
+    {
+        string? settingsPart = _parts.PartNames.Settings;
+        if (settingsPart is null || !_parts.HasPart(settingsPart)) return;
+        (XDocument settings, Encoding encoding, bool preamble) = ParsePart(ReadPackagePart(settingsPart));
+        XElement root = settings.Root!;
+        XNamespace w = root.Name.Namespace;
+        if (w != XNamespace.Get(DocxNoteEditor.WordNamespace) || root.Element(w + "footnotePr") is not null) return;
+        var footnotePr = new XElement(w + "footnotePr",
+            new XElement(w + "footnote", new XAttribute(w + "id", "0")),
+            new XElement(w + "footnote", new XAttribute(w + "id", "1")));
+        string[] after = ["endnotePr", "compat", "docVars", "rsids", "mathPr", "attachedSchema", "themeFontLang", "clrSchemeMapping",
+                          "doNotIncludeSubdocsInStats", "doNotAutoCompressPictures", "forceUpgrade", "captions", "readModeInkLockDown",
+                          "smartTagType", "schemaLibrary", "shapeDefaults", "doNotEmbedSmartTags", "decimalSymbol", "listSeparator"];
+        XElement? next = root.Elements().FirstOrDefault(e => after.Contains(e.Name.LocalName));
+        if (next is not null) next.AddBeforeSelf(footnotePr);
+        else root.Add(footnotePr);
+        parts.Replaced[settingsPart] = WritePart(settings, encoding, preamble);
     }
 
     /// <summary>The content type override of a new footnotes part (none added when one names it already).</summary>
