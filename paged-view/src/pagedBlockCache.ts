@@ -106,6 +106,20 @@ export class PagedBlockCache {
     for (const [index, block] of moved) this.entries.set(index, block)
   }
 
+  /**
+   * Blocks [first, last] are to be read again (their count unchanged): dropped, fetched anew when next asked. Walks the
+   * cache (bounded), never the range. Fetches in flight are dropped too (they would bring the old HTML).
+   */
+  dropRange(first: number, last: number): void {
+    this.epoch++
+    this.pending.clear()
+    for (const [index, block] of this.entries) {
+      if (index < first || index > last) continue
+      this.entries.delete(index)
+      this.characters -= PagedBlockCache.sizeOf(block)
+    }
+  }
+
   /** A block drawn by the host itself (typing not sent yet): measured as it shows. */
   store(block: PagedBlock): void {
     const old = this.entries.get(block.index)

@@ -550,7 +550,15 @@ export class PagedView {
    */
   blocksRefetched(first: number, last: number): Promise<{ fromPage: number; toPage: number } | null> {
     if (this.isDisposed || last < first) return Promise.resolve(null)
+    // the old HTML out of the cache (a thumbnail or a page drawn later reads the new), the pages over the range told
+    this.cache.dropRange(first, last)
     this.addDirty(first, last)
+    this.rebuildStrip()
+    if (this.strip.length > 0) {
+      const fromPage = Math.max(1, this.strip.ordinal[this.entryAt(this.anchorY({ block: first, offset: 0, delta: 0 }))]!)
+      const toPage = Math.max(fromPage, this.strip.ordinal[this.entryAt(this.anchorY({ block: last, offset: 0, delta: 0 }))]!)
+      this.onDirtyMeasured?.(Promise.resolve({ fromPage, toPage }))
+    }
     let from = Number.MAX_SAFE_INTEGER, end = -1
     for (const element of this.mounted.values()) {
       const blocks = this.pageBlocks.get(element)
