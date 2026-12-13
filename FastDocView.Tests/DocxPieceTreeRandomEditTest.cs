@@ -17,17 +17,23 @@ public static class DocxPieceTreeRandomEditTest
         public bool Start = start, End = end;
     }
 
-    public static void Run(int edits = 5000, int seed = 20261213)
+    /// <param name="largeEvery">About one insert in this many is over <see cref="DocxPieceTree.AverageBufferSize"/> bytes.</param>
+    public static void Run(int edits = 5000, int seed = 20261213, int largeEvery = 400)
     {
-        TestReport.Step($"Docx piece tree: {edits} random inserts / deletes (seed {seed}) against a byte-array model");
+        // the original body (buffer 1): over bytes for an even seed, read through a seekable view for an odd one,
+        // with its blocks from a block table (whole, ordered blocks, as the index gives them)
+        bool overView = seed % 2 != 0;
+        TestReport.Step($"Docx piece tree: {edits} random inserts / deletes (seed {seed}, a large insert in ~{largeEvery}, original {(overView ? "through a view" : "over bytes")}) against a byte-array model");
         var random = new Random(seed);
         var model = new List<ModelByte>();
+        long lastInsertEnd = -1;
 
-        // original body (buffer 1): an added buffer stands in for it; only the tree is under test here
-        byte[] originalBytes = RandomText(random, 4000, out int[] originalStarts, out int[] originalEnds);
-        var original = new DocxAddedBuffer(originalBytes.Length);
-        original.Append(originalBytes, originalStarts, originalEnds);
-        AddToModel(model, 0, originalBytes, originalStarts, originalEnds);
+        byte[] originalBytes = RandomText(random, 20000, out _, out _);
+        var table = new BlockTable(random, originalBytes.Length);
+        DocxPieceBuffer original = overView
+            ? DocxOriginalBodyBuffer.OverView(new MemoryStream(originalBytes, writable: false), originalBytes.Length, table)
+            : DocxOriginalBodyBuffer.OverBytes(originalBytes, table);
+        AddToModel(model, 0, originalBytes, table.Starts.Select(x => (int)x).ToArray(), table.Ends.Select(x => (int)x).ToArray());
         var tree = new DocxPieceTree(original);
 
         int failures = 0, inserts = 0, deletes = 0, big = 0, appends = 0, restores = 0;
@@ -39,15 +45,16 @@ public static class DocxPieceTreeRandomEditTest
             int kind = random.Next(100);
             if (kind < 50 || model.Count == 0)
             {
-                bool large = random.Next(400) == 0;
+                bool large = random.Next(largeEvery) == 0;
                 int length = large ? DocxPieceTree.AverageBufferSize + random.Next(1, 3 * DocxPieceTree.AverageBufferSize) : random.Next(1, 40);
                 byte[] value = RandomText(random, length, out int[] starts, out int[] ends);
-                // typing at the end of the last insert half the time (the appendToNode fast path)
-                long offset = kind < 15 && _lastInsertEnd >= 0 && _lastInsertEnd <= model.Count ? _lastInsertEnd : random.Next(model.Count + 1);
-                if (offset == _lastInsertEnd) appends++;
+                // typing at the end of the last insert in ~15% of edits (the appendToNode fast path)
+                bool append = kind < 15 && lastInsertEnd >= 0 && lastInsertEnd <= model.Count;
+                long offset = append ? lastInsertEnd : random.Next(model.Count + 1);
+                if (append) appends++;
                 tree.Insert(offset, value, starts, ends);
                 AddToModel(model, (int)offset, value, starts, ends);
-                _lastInsertEnd = offset + length;
+                lastInsertEnd = offset + length;
                 inserts++;
                 if (large) big++;
             }
@@ -57,7 +64,7 @@ public static class DocxPieceTreeRandomEditTest
                 int count = Math.Min(model.Count - start, random.Next(20) == 0 ? random.Next(1, 5000) : random.Next(1, 30));
                 tree.Delete(start, count);
                 model.RemoveRange(start, count);
-                _lastInsertEnd = -1;
+                lastInsertEnd = -1;
                 deletes++;
             }
             else if (snapshot is null || random.Next(2) == 0)
@@ -69,7 +76,7 @@ public static class DocxPieceTreeRandomEditTest
             {
                 tree.Restore(snapshot);
                 model = new List<ModelByte>(snapshotModel!);
-                _lastInsertEnd = -1;
+                lastInsertEnd = -1;
                 restores++;
             }
             string? problem = Verify(tree, model, out int nodes);
@@ -83,8 +90,6 @@ public static class DocxPieceTreeRandomEditTest
         Console.WriteLine($"  {inserts} inserts ({appends} at the last insert's end, {big} over {DocxPieceTree.AverageBufferSize} bytes), {deletes} deletes, {restores} snapshot restores; up to {maxNodes} nodes; final {model.Count} bytes, {tree.BlockCount} blocks");
         TestReport.Check(failures == 0, "piece tree matches the byte-array model after every edit (content, block boundaries, size_left / block counts per node, red-black invariants)");
     }
-
-    private static long _lastInsertEnd = -1;
 
     private static byte[] RandomText(Random random, int length, out int[] starts, out int[] ends)
     {
@@ -129,30 +134,38 @@ public static class DocxPieceTreeRandomEditTest
             if (model[i].End) endOffsets.Add(i + 1);
         }
         if (tree.BlockCount != startOffsets.Count) return $"BlockCount {tree.BlockCount}, model {startOffsets.Count}";
+        if (tree.BlockEndCount != endOffsets.Count) return $"BlockEndCount {tree.BlockEndCount}, model {endOffsets.Count}";
         for (int b = 0; b < startOffsets.Count; b++)
-        {
             if (tree.BlockStartOffset(b) != startOffsets[b]) return $"block {b} start {tree.BlockStartOffset(b)}, model {startOffsets[b]}";
-            if (b < endOffsets.Count && tree.BlockEndOffset(b) != endOffsets[b]) return $"block {b} end {tree.BlockEndOffset(b)}, model {endOffsets[b]}";
+        for (int b = 0; b < endOffsets.Count; b++)
+            if (tree.BlockEndOffset(b) != endOffsets[b]) return $"block end {b} at {tree.BlockEndOffset(b)}, model {endOffsets[b]}";
+
+        // BlocksBefore at both ends and on both sides of every block start
+        var probes = new List<long> { 0, model.Count };
+        foreach (long start in startOffsets) { probes.Add(start); probes.Add(start + 1); }
+        foreach (long probe in probes)
+        {
+            int before = LowerBound(startOffsets, probe);
+            if (tree.BlocksBefore(probe) != before) return $"BlocksBefore({probe}) {tree.BlocksBefore(probe)}, model {before}";
         }
-        int probe = model.Count == 0 ? 0 : model.Count / 3;
-        int before = startOffsets.Count(s => s < probe);
-        if (tree.BlocksBefore(probe) != before) return $"BlocksBefore({probe}) {tree.BlocksBefore(probe)}, model {before}";
 
         // red-black invariants and per-node metadata (VS Code size_left / lf_left), recomputed from scratch
         DocxPieceTree.Node sentinel = tree.Sentinel, root = tree.Root;
         if (sentinel.Color != DocxPieceTree.NodeColor.Black) return "sentinel not black";
         if (sentinel.Parent != sentinel) return "sentinel parent not reset (resetSentinel)";
+        if (sentinel.Left != sentinel || sentinel.Right != sentinel) return "sentinel children changed";
+        if (sentinel.SizeLeft != 0 || sentinel.StartsLeft != 0 || sentinel.EndsLeft != 0) return "sentinel metadata not zero";
         if (root != sentinel && root.Color != DocxPieceTree.NodeColor.Black) return "root not black";
         if (root != sentinel && root.Parent != sentinel) return "root parent not the sentinel";
         int count = 0;
         string? error = null;
-        Walk(root, sentinel, ref count, ref error);
+        Walk(tree, root, sentinel, ref count, ref error);
         nodes = count;
         return error;
     }
 
     /// <summary>Returns (size, starts, ends, black height) of the subtree, checking each node on the way.</summary>
-    private static (long Size, int Starts, int Ends, int BlackHeight) Walk(DocxPieceTree.Node node, DocxPieceTree.Node sentinel, ref int count, ref string? error)
+    private static (long Size, int Starts, int Ends, int BlackHeight) Walk(DocxPieceTree tree, DocxPieceTree.Node node, DocxPieceTree.Node sentinel, ref int count, ref string? error)
     {
         if (node == sentinel) return (0, 0, 0, 1);
         count++;
@@ -160,11 +173,18 @@ public static class DocxPieceTreeRandomEditTest
         if (node.Left != sentinel && node.Left.Parent != node) error = "left child's parent link broken";
         if (node.Right != sentinel && node.Right.Parent != node) error = "right child's parent link broken";
         if (node.Piece.Length <= 0) error ??= "empty piece left in the tree";
+        // the piece's cached block counts against its buffer (VS Code: lineFeedCnt against getLineFeedCnt)
+        DocxPieceTree.Piece piece = node.Piece;
+        DocxPieceBuffer buffer = tree.BufferOf(piece);
+        int firstStart = buffer.StartsBefore(piece.Start), firstEnd = buffer.EndsAtOrBefore(piece.Start);
+        if (piece.FirstStart != firstStart || piece.StartCount != buffer.StartsBefore(piece.End) - firstStart
+            || piece.FirstEnd != firstEnd || piece.EndCount != buffer.EndsAtOrBefore(piece.End) - firstEnd)
+            error ??= $"piece block counts stale (buffer {piece.BufferIndex}, {piece.Start}..{piece.End})";
         if (node.Color == DocxPieceTree.NodeColor.Red
             && (node.Left.Color == DocxPieceTree.NodeColor.Red || node.Right.Color == DocxPieceTree.NodeColor.Red))
             error ??= "red node with a red child";
-        var left = Walk(node.Left, sentinel, ref count, ref error);
-        var right = Walk(node.Right, sentinel, ref count, ref error);
+        var left = Walk(tree, node.Left, sentinel, ref count, ref error);
+        var right = Walk(tree, node.Right, sentinel, ref count, ref error);
         if (error is not null) return default;
         if (node.SizeLeft != left.Size) error = $"size_left {node.SizeLeft}, left subtree {left.Size}";
         else if (node.StartsLeft != left.Starts) error = $"starts_left {node.StartsLeft}, left subtree {left.Starts}";
@@ -173,5 +193,45 @@ public static class DocxPieceTreeRandomEditTest
         return (left.Size + node.Piece.Length + right.Size, left.Starts + node.Piece.StartCount + right.Starts,
                 left.Ends + node.Piece.EndCount + right.Ends,
                 left.BlackHeight + (node.Color == DocxPieceTree.NodeColor.Black ? 1 : 0));
+    }
+
+    private static int LowerBound(List<long> sorted, long value)
+    {
+        int low = 0, high = sorted.Count;
+        while (low < high)
+        {
+            int mid = (low + high) >>> 1;
+            if (sorted[mid] < value) low = mid + 1; else high = mid;
+        }
+        return low;
+    }
+
+    /// <summary>A block table over the original body: offsets only (what <see cref="DocxOriginalBodyBuffer"/> reads).</summary>
+    private sealed class BlockTable : IDocxBlockTable
+    {
+        public readonly List<long> Starts = new(), Ends = new();
+
+        public BlockTable(Random random, int length)
+        {
+            for (int at = random.Next(1, 50); at < length - 1;)
+            {
+                int end = Math.Min(length, at + random.Next(1, 300));
+                Starts.Add(at);
+                Ends.Add(end);
+                at = end + random.Next(0, 3);   // touching or a small gap (w:sectPr and the like between blocks)
+            }
+        }
+
+        public int BlockCount => Starts.Count;
+        public string RootOpenTag => "<w:body>";
+        public long BlockStartOffset(int blockIndex) => Starts[blockIndex];
+        public long BlockEndOffset(int blockIndex) => Ends[blockIndex];
+        public WordDocumentBlockKind BlockKindOf(int blockIndex) => throw new NotSupportedException();
+        public int BlockTextLengthOf(int blockIndex) => throw new NotSupportedException();
+        public string? StyleIdOf(int blockIndex) => throw new NotSupportedException();
+        public DocxListLabel? ListLabelOf(int blockIndex) => throw new NotSupportedException();
+        public string? OpenFieldsAt(int blockIndex) => throw new NotSupportedException();
+        public ReadOnlySpan<DocxNoteReference> NoteReferencesInBlocks(int firstBlockIndex, int lastBlockIndex) => throw new NotSupportedException();
+        public byte[] ReadBlockBytes(Stream view, int firstBlockIndex, int lastBlockIndex) => throw new NotSupportedException();
     }
 }

@@ -45,6 +45,9 @@ internal sealed partial class DocxPieceTree
     /// <summary>The blocks of the body as it stands (VS Code <c>getLineCount</c>).</summary>
     public int BlockCount { get; private set; }
 
+    /// <summary>Block ends in the body: equal to <see cref="BlockCount"/> whenever every edit replaces whole blocks.</summary>
+    public int BlockEndCount { get; private set; }
+
     #region pieces
 
     private Piece CreatePiece(int bufferIndex, long start, long length)
@@ -59,14 +62,17 @@ internal sealed partial class DocxPieceTree
     private void ComputeBufferMetadata()
     {
         long length = 0;
-        int blocks = 0;
+        int blocks = 0, ends = 0;
         for (Node x = _root; x != _sentinel; x = x.Right)
         {
             length += x.SizeLeft + x.Piece.Length;
             blocks += x.StartsLeft + x.Piece.StartCount;
+            ends += x.EndsLeft + x.Piece.EndCount;
         }
         Length = length;
         BlockCount = blocks;
+        BlockEndCount = ends;
+        ValidateSearchCache(Length);
     }
 
     #endregion
@@ -76,8 +82,7 @@ internal sealed partial class DocxPieceTree
     /// <summary>VS Code <c>nodeAt</c>: the node holding <paramref name="offset"/> (a node's end counts as in it).</summary>
     private (Node Node, long Remainder, long NodeStartOffset) NodeAt(long offset)
     {
-        if (_searchCache is { } cache && cache.Node.Parent is not null
-            && cache.NodeStartOffset <= offset && cache.NodeStartOffset + cache.Node.Piece.Length >= offset)
+        if (_searchCache is { } cache && cache.NodeStartOffset <= offset && cache.NodeStartOffset + cache.Node.Piece.Length >= offset)
             return (cache.Node, offset - cache.NodeStartOffset, cache.NodeStartOffset);
         Node x = _root;
         long nodeStartOffset = 0;
@@ -108,7 +113,7 @@ internal sealed partial class DocxPieceTree
 
     private long BlockBoundary(int block, bool ends)
     {
-        if ((uint)block >= (uint)BlockCount) throw new ArgumentOutOfRangeException(nameof(block));
+        if ((uint)block >= (uint)(ends ? BlockEndCount : BlockCount)) throw new ArgumentOutOfRangeException(nameof(block));
         Node x = _root;
         long offset = 0;
         while (x != _sentinel)
@@ -195,7 +200,7 @@ internal sealed partial class DocxPieceTree
     public void Restore(Piece[] pieces)
     {
         _root = _sentinel;
-        _searchCache = null;
+        _searchCache = null;    // not in VS Code (its snapshots are read-only): every node is new here
         Node? last = null;
         foreach (Piece piece in pieces) last = RbInsertRight(last, piece);
         _lastChangeBufferPos = -1;    // no append-to-node until the next insert sets it
@@ -281,7 +286,6 @@ internal sealed partial class DocxPieceTree
                 if (count == startNode.Piece.Length)
                 {
                     RbDelete(startNode);    // delete node
-                    _searchCache = null;
                     ComputeBufferMetadata();
                     return;
                 }
@@ -334,7 +338,6 @@ internal sealed partial class DocxPieceTree
     private void DeleteNodes(List<Node> nodes)
     {
         foreach (Node node in nodes) RbDelete(node);
-        _searchCache = null;
     }
 
     /// <summary>

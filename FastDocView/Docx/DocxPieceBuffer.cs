@@ -74,16 +74,29 @@ internal sealed class DocxOriginalBodyBuffer : DocxPieceBuffer
             _body.AsSpan((int)offset, destination.Length).CopyTo(destination);
             return;
         }
+        // One position per view: reads of one buffer are serialised (a piece tree is edited and read under its
+        // document's lock, but the lock here keeps the view's position safe whoever calls).
         Stream view = _view!;
-        view.Position = offset;
-        byte[] chunk = new byte[Math.Min(destination.Length, 1 << 16)];
-        int done = 0;
-        while (done < destination.Length)
+        lock (view)
         {
-            int read = view.Read(chunk, 0, Math.Min(chunk.Length, destination.Length - done));
-            if (read <= 0) throw new EndOfStreamException("The document body ended before the range read.");
-            chunk.AsSpan(0, read).CopyTo(destination.Slice(done));
-            done += read;
+            view.Position = offset;
+#if NETFRAMEWORK
+            byte[] chunk = System.Buffers.ArrayPool<byte>.Shared.Rent(Math.Min(destination.Length, 1 << 16));
+            try
+            {
+                int done = 0;
+                while (done < destination.Length)
+                {
+                    int read = view.Read(chunk, 0, Math.Min(chunk.Length, destination.Length - done));
+                    if (read <= 0) throw new EndOfStreamException("The document body ended before the range read.");
+                    chunk.AsSpan(0, read).CopyTo(destination.Slice(done));
+                    done += read;
+                }
+            }
+            finally { System.Buffers.ArrayPool<byte>.Shared.Return(chunk); }
+#else
+            view.ReadExactly(destination);
+#endif
         }
     }
 }
