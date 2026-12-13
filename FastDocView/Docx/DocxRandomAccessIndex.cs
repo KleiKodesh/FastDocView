@@ -84,6 +84,105 @@ public sealed class DocxRandomAccessIndex
         };
     }
 
+    /// <summary>
+    /// In-memory mode: every block's text length (what <see cref="TextLengthGroupTotals"/> sums), so an edit that adds or
+    /// removes blocks regroups the totals without a scan. Null in sidecar mode and in an index read from a sidecar.
+    /// </summary>
+    internal int[]? BlockTextLengths { get; private set; }
+
+    internal DocxRandomAccessIndex WithBlockTextLengths(int[]? lengths)
+    {
+        BlockTextLengths = lengths;
+        return this;
+    }
+
+    /// <summary>
+    /// This index after blocks [<paramref name="first"/>, first + <paramref name="removed"/>) of the held body were replaced
+    /// by the blocks <paramref name="inserted"/> found (a scanner seeded at the first block's start offset and fed the new
+    /// bytes): VS Code's line index after an edit - the facts of the blocks before stay, those after shift by the block and
+    /// byte deltas, the new blocks' own facts come from <paramref name="inserted"/>. No scan of the body. The caller has
+    /// made sure the replaced and the new blocks hold nothing whose effect reaches other blocks (list items, fields, notes,
+    /// bookmarks, section breaks, index entries). Needs <see cref="BlockTextLengths"/>; null when it is missing.
+    /// </summary>
+    internal DocxRandomAccessIndex? WithBlocksReplaced(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted)
+    {
+        if (BlockTextLengths is not { } oldLengths) return null;
+        int added = inserted.BlockStartOffsets.Count;
+        if (added == 0 || removed <= 0 || first + removed > BlockCount) return null;
+        int lastOld = first + removed - 1, delta = added - removed;
+        long Shift(long offset) => offset >= oldEnd ? offset + byteDelta : offset;
+        int Block(int block) => block > lastOld ? block + delta : block;
+
+        string? StyleOfInserted(int block) => inserted.BlockStyleIds[block] is var style and >= 0 ? inserted.StyleIdTable[style] : null;
+        var anchors = new List<DocxIndexAnchor>(Anchors.Length + 4);
+        byte[] pending = [];
+        int next = 0;
+        for (; next < Anchors.Length && Anchors[next].FirstBlock <= first; next++) anchors.Add(Anchors[next]);
+        // anchors inside the replaced blocks go; their list-state changes (made by blocks before the range) move on to the next anchor
+        for (; next < Anchors.Length && Anchors[next].FirstBlock <= lastOld; next++)
+            pending = DocxHtml.DocxListCounter.ApplyDelta(pending, Anchors[next].ListStateDelta);
+        // New anchors in the inserted blocks, a span apart, as the index pass places them. Their list state is the one at the
+        // range's start: the changes since the last kept anchor are made by blocks before the range (it holds no list item),
+        // and an anchor right after the range carries exactly those (its delta's values are absolute: applied twice, the same).
+        // Otherwise (no anchor there, or blocks after the range before it) those changes are not known apart: no new anchor.
+        bool knowsStart = next < Anchors.Length && Anchors[next].FirstBlock == lastOld + 1 && anchors.Count > 0;
+        byte[] carried = knowsStart ? DocxHtml.DocxListCounter.ApplyDelta(pending, Anchors[next].ListStateDelta) : [];
+        long nextAnchorAt = knowsStart ? anchors[^1].Offset + AnchorSpanBytes : long.MaxValue;
+        for (int block = 1; block < added; block++)
+        {
+            long offset = inserted.BlockStartOffsets[block];
+            if (offset < nextAnchorAt) continue;
+            anchors.Add(new DocxIndexAnchor(first + block, offset, inserted.BlockStartOffsets[block - 1], inserted.BlockKinds[block - 1],
+                                            StyleOfInserted(block - 1), carried));
+            carried = [];
+            pending = [];
+            nextAnchorAt = offset + AnchorSpanBytes;
+        }
+        for (; next < Anchors.Length; next++)
+        {
+            DocxIndexAnchor anchor = Anchors[next];
+            DocxIndexAnchor moved = anchor.FirstBlock == lastOld + 1
+                ? anchor with { PreviousBlockOffset = inserted.BlockStartOffsets[added - 1], PreviousBlockKind = inserted.BlockKinds[added - 1],
+                                PreviousStyleId = StyleOfInserted(added - 1) }
+                : anchor with { PreviousBlockOffset = anchor.PreviousBlockOffset < 0 ? anchor.PreviousBlockOffset : Shift(anchor.PreviousBlockOffset) };
+            moved = moved with { FirstBlock = anchor.FirstBlock + delta, Offset = Shift(anchor.Offset) };
+            if (pending.Length > 0) { moved = moved with { ListStateDelta = DocxHtml.DocxListCounter.ApplyDelta(pending, anchor.ListStateDelta) }; pending = []; }
+            anchors.Add(moved);
+        }
+
+        int blockCount = BlockCount + delta;
+        var lengths = new int[blockCount];
+        Array.Copy(oldLengths, 0, lengths, 0, first);
+        for (int block = 0; block < added; block++) lengths[first + block] = inserted.BlockTextLengths[block];
+        Array.Copy(oldLengths, lastOld + 1, lengths, first + added, BlockCount - lastOld - 1);
+        var totals = new int[(blockCount + TextLengthGroupSize - 1) / TextLengthGroupSize];
+        for (int block = 0; block < blockCount; block++) totals[block / TextLengthGroupSize] += lengths[block];
+
+        bool Outside(int block) => block < first || block > lastOld;
+        WordDocumentHeading[] headings = Headings.Where(h => Outside(h.BlockIndex)).Select(h => h with { BlockIndex = Block(h.BlockIndex) })
+            .Concat(inserted.Headings.Select(h => h with { BlockIndex = h.BlockIndex + first }))
+            .OrderBy(h => h.BlockIndex).ToArray();
+        WordDocumentPageAnchor[] pageAnchors = PageAnchors.Where(p => Outside(p.BlockIndex)).Select(p => p with { BlockIndex = Block(p.BlockIndex) })
+            .Concat(inserted.PageAnchors.Select(p => p with { BlockIndex = p.BlockIndex + first }))
+            .OrderBy(p => p.BlockIndex).Select((p, i) => p with { PageIndex = i + 1 }).ToArray();
+        DocxNoteReference[] notes = NoteReferences.Select(n => n with { BlockIndex = Block(n.BlockIndex) }).ToArray();
+        string[] indexEntries = IndexEntries.Select(entry =>
+        {
+            int split = entry.IndexOf('\u0001');
+            int block = int.Parse(entry.Substring(0, split), System.Globalization.CultureInfo.InvariantCulture);
+            return Block(block).ToString(System.Globalization.CultureInfo.InvariantCulture) + entry.Substring(split);
+        }).ToArray();
+        return new DocxRandomAccessIndex(SourceFileLength, SourceLastWriteTicksUtc, DocumentEntry, RootOpenTag, Shift(BodyEndOffset), Checkpoints,
+                                         blockCount, anchors.ToArray(), totals, headings, notes, FootnotesPart, EndnotesPart)
+        {
+            OpenFieldBlocks = OpenFieldBlocks.Select(Block).ToArray(), OpenFieldIds = OpenFieldIds, OpenFieldStacks = OpenFieldStacks,
+            SectionLastBlocks = SectionLastBlocks.Select(Block).ToArray(), SectionLayouts = SectionLayouts, HeaderFooterParts = HeaderFooterParts,
+            PageAnchors = pageAnchors, SectionFootnoteRules = SectionFootnoteRules, SectionEndnoteRules = SectionEndnoteRules,
+            BookmarkNames = BookmarkNames, BookmarkBlocks = BookmarkBlocks.Select(Block).ToArray(), IndexEntries = indexEntries,
+            BlockTextLengths = lengths,
+        };
+    }
+
     internal DocxRandomAccessIndex WithIndexEntries(string[] entries)
     {
         IndexEntries = entries;

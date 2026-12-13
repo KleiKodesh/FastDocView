@@ -52,7 +52,7 @@ public static class DocxRandomAccessIndexBuilder
         scanner.Finish();
         if (scanner.BodyEndOffset < 0) throw new InvalidDataException($"{parts.PartNames.Document} has no closing <w:body>.");
         return CreateIndex(opened.SourceFileLength, opened.SourceLastWriteTicksUtc, opened.DocumentEntry, scanner, [], anchors,
-                           opened.FootnotesPart, opened.EndnotesPart);
+                           opened.FootnotesPart, opened.EndnotesPart).WithBlockTextLengths(scanner.BlockTextLengths.ToArray());
     }
 
     public static ZipEntryLocation LocateDocumentEntry(Stream package) => LocateDocumentEntry(package, DocxPackagePartNames.Resolve(package));
@@ -129,7 +129,9 @@ public static class DocxRandomAccessIndexBuilder
         DocxNotesPartIndex? footnotesPart = ScanNotes(footnotes, 1);
         DocxNotesPartIndex? endnotesPart = ScanNotes(endnotes, 2);
 
-        return CreateIndex(sourceLength, sourceLastWriteTicksUtc, body, scanner, cursor.Checkpoints, anchors, footnotesPart, endnotesPart);
+        DocxRandomAccessIndex index = CreateIndex(sourceLength, sourceLastWriteTicksUtc, body, scanner, cursor.Checkpoints, anchors, footnotesPart, endnotesPart);
+        // in-memory mode: the block text lengths stay with the index (edits regroup the totals from them)
+        return copies is null ? index : index.WithBlockTextLengths(scanner.BlockTextLengths.ToArray());
     }
 
     /// <summary>The finished notes-part index from its scanner — shared with <see cref="DocxIncrementalIndexBuilder"/> so both passes save the same sidecar.</summary>

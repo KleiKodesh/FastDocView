@@ -12,8 +12,11 @@ namespace FastDocView.Docx;
 internal sealed class DocxLiveBody(byte[] body)
 {
     /// <param name="Id">Unique per change: the saved point is the id of the change on top of the undo stack when saved.</param>
-    /// <param name="RunTextsOnly">The change was one block's run texts only (typing): its undo and redo shift the index instead of scanning the body.</param>
-    internal readonly record struct Splice(int Start, byte[] Removed, byte[] Inserted, int CaretBlock, long Id, bool Joinable = true, bool RunTextsOnly = false);
+    /// <param name="RemovedBlocks">The blocks the change took out (from <paramref name="CaretBlock"/> on), and
+    /// <paramref name="InsertedBlocks"/> the blocks it put in, when the index was brought up to date locally: its undo and redo
+    /// do the same. 0: not known (the body is scanned again).</param>
+    internal readonly record struct Splice(int Start, byte[] Removed, byte[] Inserted, int CaretBlock, long Id, bool Joinable = true,
+                                           int RemovedBlocks = 0, int InsertedBlocks = 0);
 
     /// <summary>A change as it was made to the body (an undo or redo applies one): for the journal, which replays it exactly.</summary>
     internal readonly record struct AppliedChange(int Start, int RemovedLength, byte[] Inserted, int CaretBlock, long Id);
@@ -37,13 +40,15 @@ internal sealed class DocxLiveBody(byte[] body)
     public Splice? NextRedo => _redo.Count > 0 ? _redo.Peek() : null;
 
     /// <summary>
-    /// Marks the change on top of the undo stack (the last <see cref="Replace"/>) as one block's run texts only. A step it
-    /// joined keeps the mark only when both were: the joined step covers the first change's bytes too.
+    /// Records on the change on top of the undo stack (the last <see cref="Replace"/>) how many blocks it took out and put in.
+    /// A step it joined (typing in one block) keeps the counts only when that step had them too.
     /// </summary>
-    public void MarkLastRunTextsOnly()
+    public void MarkLastBlocks(int removed, int inserted)
     {
         Splice top = _undo.Pop();
-        _undo.Push(top with { RunTextsOnly = _joinedStep is not { } joined || joined.RunTextsOnly });
+        bool known = _joinedStep is not { } joined || joined.InsertedBlocks > 0;
+        _undo.Push(known ? top with { RemovedBlocks = _joinedStep?.RemovedBlocks ?? removed, InsertedBlocks = inserted }
+                         : top with { RemovedBlocks = 0, InsertedBlocks = 0 });
     }
 
     private long TopId => _undo.Count > 0 ? _undo.Peek().Id : 0;

@@ -11,6 +11,8 @@ namespace FastDocView.Tests;
 /// </summary>
 public static class DocxEditStressTest
 {
+    private const int HeadingBlock = 9, PageBreakBlock = 12;
+
     public static void Run(int paragraphs)
     {
         TestReport.Step($"Docx edit stress: {paragraphs} paragraphs");
@@ -25,11 +27,17 @@ public static class DocxEditStressTest
                 using var writer = new StreamWriter(zip.CreateEntry(name).Open(), new System.Text.UTF8Encoding(false));
                 writer.Write(text);
             }
-            Entry("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>");
+            Entry("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/></Types>");
+            Entry("word/_rels/document.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/></Relationships>");
+            Entry("word/numbering.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:numbering xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1.\"/></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num></w:numbering>");
             Entry("_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
             var body = new System.Text.StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>");
             for (int i = 0; i < paragraphs; i++)
-                body.Append("<w:p><w:r><w:t xml:space=\"preserve\">Paragraph ").Append(i).Append(" with some ordinary text to type in and edit.</w:t></w:r></w:p>");
+                if (i == HeadingBlock) body.Append("<w:p><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr><w:r><w:t>A heading here</w:t></w:r></w:p>");
+                else if (i is >= 14 and <= 18 or >= 40 and <= 45 || i % 997 == 500)
+                    body.Append("<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr><w:r><w:t>List item ").Append(i).Append("</w:t></w:r></w:p>");
+                else if (i == PageBreakBlock) body.Append("<w:p><w:r><w:t>before</w:t></w:r><w:r><w:br w:type=\"page\"/><w:t>after the break</w:t></w:r></w:p>");
+                else body.Append("<w:p><w:r><w:t xml:space=\"preserve\">Paragraph ").Append(i).Append(" with some ordinary text to type in and edit.</w:t></w:r></w:p>");
             body.Append("<w:sectPr/></w:body></w:document>");
             Entry("word/document.xml", body.ToString());
         }
@@ -46,9 +54,10 @@ public static class DocxEditStressTest
         }
         string journals = Path.Combine(folder, "journals");
         if (Directory.Exists(journals)) Directory.Delete(journals, true);
-        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        DocxWindowedDocument? opened = null;
+        Time("open (in-memory, whole index)", () => { opened = DocxWindowedDocument.Open(path, policy); opened.ScanAhead(int.MaxValue); });
+        using (DocxWindowedDocument document = opened!)
         {
-            Time("open + full scan", () => document.ScanAhead(int.MaxValue));
             document.AttachJournal(journals);
             int n = document.BlockCount - 1;
             Time("first edit (start)", () => document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "a")));
@@ -66,23 +75,67 @@ public static class DocxEditStressTest
                 results.Add(($"typing per key, {where} (median)", times[10]));
                 typing = Math.Max(typing, times[10]);
             }
-            double undo = Time("undo typing", () => document.Undo());
-            double redo = Time("redo typing", () => document.Redo());
-            Time("Enter (split), middle", () => document.ApplyParagraphEdit(n / 2, new DocxParagraphSplit(0, 3)));
-            Time("Backspace join, middle", () => document.ApplyParagraphEdit(n / 2, new DocxParagraphJoinNext()));
-            Time("undo join", () => document.Undo());
+            var undos = new List<double>();
+            var redos = new List<double>();
+            for (int i = 0; i < 11; i++)
+            {
+                var watch = Stopwatch.StartNew();
+                document.Undo();
+                undos.Add(watch.Elapsed.TotalMilliseconds);
+                watch.Restart();
+                document.Redo();
+                redos.Add(watch.Elapsed.TotalMilliseconds);
+            }
+            undos.Sort();
+            redos.Sort();
+            double undo = undos[5], redo = redos[5];
+            results.Add(("undo typing (median of 11)", undo));
+            results.Add(("redo typing (median of 11)", redo));
+            var splits = new List<double>();
+            var joins = new List<double>();
+            var undoJoins = new List<double>();
+            for (int i = 0; i < 11; i++)
+            {
+                int at = n / 4 + i * (n / 25);
+                var watch = Stopwatch.StartNew();
+                document.ApplyParagraphEdit(at, new DocxParagraphSplit(0, 3));
+                splits.Add(watch.Elapsed.TotalMilliseconds);
+                watch.Restart();
+                document.ApplyParagraphEdit(at, new DocxParagraphJoinNext());
+                joins.Add(watch.Elapsed.TotalMilliseconds);
+                watch.Restart();
+                document.Undo();
+                undoJoins.Add(watch.Elapsed.TotalMilliseconds);
+            }
+            foreach ((string what, List<double> times) in new[] { ("Enter (split) (median of 11)", splits), ("Backspace join (median of 11)", joins), ("undo join (median of 11)", undoJoins) })
+            {
+                times.Sort();
+                results.Add((what, times[5]));
+                Console.WriteLine($"   {what,-40} {times[5],10:F2}");
+            }
             string[] pasted = Enumerable.Range(0, 10000).Select(i => "pasted line " + i + " of about a hundred bytes of ordinary text for the stress run here").ToArray();
             Time("paste 10k lines (~1 MB), middle", () => document.ApplyParagraphEdit(n / 2, new DocxParagraphReplaceRange(0, n / 2, 0, pasted)));
             Time("undo paste", () => document.Undo());
+            string[] big = Enumerable.Range(0, 100000).Select(i => "pasted line " + i + " of about a hundred bytes of ordinary text for the stress run here").ToArray();
+            Time("paste 100k lines (~10 MB), middle", () => document.ApplyParagraphEdit(n / 2, new DocxParagraphReplaceRange(0, n / 2, 0, big)));
+            Time("undo 10 MB paste", () => document.Undo());
             Time("select-all bold", () => document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, document.BlockCount - 2, 1, new DocxRunFormat(Bold: true))));
             Time("undo bold", () => document.Undo());
             int last = document.BlockCount - 2;
             Time("select-all delete", () => document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, last, document.ParagraphText(last).Length, [""])));
             Time("undo select-all delete", () => document.Undo());
-            for (int i = 0; i < 1000; i++) document.ApplyParagraphEdit(3, new DocxParagraphReplaceText(0, 0, "k", ContinuesUndoStep: true));
-            long journal = Directory.GetFiles(journals, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
-            results.Add(("journal KB after ~1100 typing edits", journal / 1024.0));
-            Time("save", () => document.SaveEdits());
+            long JournalBytes() => Directory.GetFiles(journals, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
+            long before = JournalBytes();
+            var tenThousand = Stopwatch.StartNew();
+            for (int i = 0; i < 10000; i++)
+            {
+                int block = 3 + i % 1000 * (n / 1000);
+                if (i % 100 == 99) document.ApplyParagraphEdit(block, new DocxParagraphSplit(0, 2));
+                else document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(0, 0, "k"));
+            }
+            results.Add(("10k edits (1% Enter), total ms", tenThousand.Elapsed.TotalMilliseconds));
+            results.Add(("journal growth over 10k edits, KB", (JournalBytes() - before) / 1024.0));
+            Time("save after the 10k edits", () => document.SaveEdits());
             foreach ((string what, double value) in results) Console.WriteLine($"   {what,-40} {value,10:F2}");
             TestReport.Check(undo < Math.Max(5, typing * 10) && redo < Math.Max(5, typing * 10),
                              $"undo / redo of typing local (undo {undo:F1} ms, redo {redo:F1} ms, typing {typing:F2} ms)");
@@ -90,11 +143,21 @@ public static class DocxEditStressTest
         CheckShiftedUndoRedo(path, policy);
     }
 
+    /// <summary>Every block drawn in windows of its own (each read from its span's anchor, as scrolling reads them).</summary>
+    private static string[] Windows(DocxWindowedDocument document, int count)
+    {
+        var html = new List<string>();
+        for (int first = 0; first < count; first += 300)
+            html.AddRange(document.RenderBlocks(first, Math.Min(300, count - first)).Select(b => b.Html));
+        return html.ToArray();
+    }
+
     /// <summary>After typing, undo and redo (the index shifted, not scanned) every block reads as a fresh scan of the saved file finds it.</summary>
     private static void CheckShiftedUndoRedo(string path, WordIndexPolicy policy)
     {
-        string[] xml;
+        string[] xml, html;
         int[] lengths;
+        string headings, pages;
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
         {
             document.ScanAhead(int.MaxValue);
@@ -103,16 +166,40 @@ public static class DocxEditStressTest
             document.Undo();
             document.Undo();
             document.Redo();
+            // blocks come and go (split, join, paste, delete, bold), around a heading and a page break, then undo / redo
+            int middle = document.BlockCount / 2;
+            document.ApplyParagraphEdit(middle, new DocxParagraphSplit(0, 4));
+            document.ApplyParagraphEdit(1, new DocxParagraphSplit(0, 2));
+            document.ApplyParagraphEdit(HeadingBlock, new DocxParagraphSplit(0, 3));
+            document.ApplyParagraphEdit(middle, new DocxParagraphJoinNext());
+            document.ApplyParagraphEdit(5, new DocxParagraphFormatRange(1, 4000, 3, new DocxRunFormat(Bold: true)));
+            document.ApplyParagraphEdit(100, new DocxParagraphReplaceRange(1, 2500, 2, [""]));
+            document.Undo();
+            document.Undo();
+            document.Redo();
+            // last: a big paste whose new span anchors must carry the list state from before it (items 14-18 count on after it)
+            int item40 = Enumerable.Range(0, document.BlockCount).First(b => document.ParagraphText(b) == "List item 40");
+            document.ApplyParagraphEdit(item40 - 4, new DocxParagraphReplaceRange(2, item40 - 2, 5, Enumerable.Range(0, 12000).Select(i => "pasted line number " + i).ToArray()));
+            document.ApplyParagraphEdit(PageBreakBlock + 1, new DocxParagraphJoinNext());
+            document.ApplyParagraphEdit(PageBreakBlock + 1, new DocxParagraphSplit(0, 1));
+            document.Undo();
             int count = document.BlockCount;
             xml = Enumerable.Range(0, count).Select(document.BlockXml).ToArray();
-            lengths = Enumerable.Range(0, count).Select(document.EstimatedTextLength).ToArray();
+            lengths = document.CurrentIndex.TextLengthGroupTotals.ToArray();      // the group totals the index keeps (EstimatedTextLength also reads scanned spans)
+            html = Windows(document, count);
+            headings = string.Join("|", document.Headings.Select(h => $"{h.BlockIndex}:{h.Level}:{h.Text}"));
+            pages = string.Join("|", document.PageAnchors.Select(p => $"{p.BlockIndex}:{p.IsAtBlockStart}:{p.PageIndex}"));
             document.SaveEdits();
         }
         using DocxWindowedDocument reopened = DocxWindowedDocument.Open(path, policy);
         reopened.ScanAhead(int.MaxValue);
         int blocks = reopened.BlockCount;
         TestReport.Check(blocks == xml.Length && Enumerable.Range(0, blocks).All(b => reopened.BlockXml(b) == xml[b])
-                         && Enumerable.Range(0, blocks).Select(reopened.EstimatedTextLength).SequenceEqual(lengths),
-                         "undo / redo of typing: every block and text length as a fresh scan finds them");
+                         && reopened.CurrentIndex.TextLengthGroupTotals.SequenceEqual(lengths),
+                         "after typing, splits, joins, paste, bold, delete, undo / redo: every block and text length as a fresh scan finds them");
+        TestReport.Check(string.Join("|", reopened.Headings.Select(h => $"{h.BlockIndex}:{h.Level}:{h.Text}")) == headings
+                         && string.Join("|", reopened.PageAnchors.Select(p => $"{p.BlockIndex}:{p.IsAtBlockStart}:{p.PageIndex}")) == pages,
+                         "headings and page breaks as a fresh scan finds them");
+        TestReport.Check(Windows(reopened, blocks).SequenceEqual(html), "every block drawn as a fresh scan draws it (list numbers included)");
     }
 }

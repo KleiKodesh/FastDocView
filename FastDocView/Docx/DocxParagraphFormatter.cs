@@ -101,6 +101,7 @@ public static class DocxParagraphFormatter
         format.Validate();
         List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
         int total = runs.Sum(r => r.text.Length);
+        if (to == int.MaxValue) to = total;      // to the paragraph's end
         if (from < 0 || to < from || to > total)
             throw new ArgumentOutOfRangeException(nameof(to), $"Range {from}..{to} is outside the paragraph's {total} characters.");
         if (from == to) return paragraphXml;

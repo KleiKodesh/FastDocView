@@ -89,6 +89,9 @@ public sealed partial class DocxWindowedDocument
     /// <summary>Drops the attached journal's records (the user chose not to recover them); editing goes on with an empty journal.</summary>
     public void DiscardJournal() { lock (_readLock) _journal?.Discard(); }
 
+    /// <summary>The index as it stands (harness checks: an edit's index against a fresh scan's).</summary>
+    internal DocxRandomAccessIndex CurrentIndex { get { lock (_readLock) return _index!; } }
+
     /// <summary>Forces the journal to the disk (survives power loss). For idle moments: it costs a disk flush.</summary>
     public void FlushJournalToDisk() { lock (_readLock) _journal?.FlushToDisk(); }
 
@@ -302,8 +305,8 @@ public sealed partial class DocxWindowedDocument
         {
             case DocxParagraphSplit split:
                 (string first, string second) = DocxParagraphEditor.Split(CurrentBlockXmlLocked(blockIndex), split.RunIndex, split.Offset);
-                live.Replace(_blocks.BlockStartOffset(blockIndex), _blocks.BlockEndOffset(blockIndex), first + second, blockIndex);
-                break;
+                SpliceBlocksLocked(live, blockIndex, blockIndex, first + second);
+                return new DocxEditOutcome(true);
             case DocxParagraphJoinNext:
                 // The next paragraph, past body-level markup between the two (a bookmark or comment range end, a proofing mark:
                 // blocks of their own, kind Other), which is kept, after the joined paragraph.
@@ -319,9 +322,8 @@ public sealed partial class DocxWindowedDocument
                 string joined = DocxParagraphEditor.Join(CurrentBlockXmlLocked(blockIndex), CurrentBlockXmlLocked(next));
                 long gapStart = _blocks.BlockEndOffset(blockIndex), gapEnd = _blocks.BlockStartOffset(next);
                 string gap = Encoding.UTF8.GetString(live.Body, (int)gapStart, (int)(gapEnd - gapStart));
-                live.Replace(_blocks.BlockStartOffset(blockIndex), _blocks.BlockEndOffset(next),
-                             joined + (string.IsNullOrWhiteSpace(gap) ? "" : gap), blockIndex);
-                break;
+                SpliceBlocksLocked(live, blockIndex, next, joined + (string.IsNullOrWhiteSpace(gap) ? "" : gap));
+                return new DocxEditOutcome(true);
             case DocxParagraphReplaceRange range:
                 if (range.EndBlock < blockIndex) throw new ArgumentException("The range ends before it starts.", nameof(edit));
                 ThrowUnlessParagraph(range.EndBlock);
@@ -329,7 +331,9 @@ public sealed partial class DocxWindowedDocument
                 var gaps = new StringBuilder();
                 for (int block = blockIndex; block <= range.EndBlock; block++)
                 {
-                    string xml = CurrentBlockXmlLocked(block);
+                    // the live body holds every block as it stands: its bytes, not a read through the block reader
+                    long blockStart = _blocks.BlockStartOffset(block);
+                    string xml = Encoding.UTF8.GetString(live.Body, (int)blockStart, (int)(_blocks.BlockEndOffset(block) - blockStart));
                     if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph) { paragraphs.Add(xml); continue; }
                     // as a join: only empty body-level markup is passed over, and kept after the new paragraphs
                     if (_blocks.BlockKindOf(block) != WordDocumentBlockKind.Other
@@ -338,9 +342,8 @@ public sealed partial class DocxWindowedDocument
                     if (!string.IsNullOrWhiteSpace(xml)) gaps.Append(xml);
                 }
                 List<string> replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, range.Offset, range.EndOffset, range.Lines);
-                live.Replace(_blocks.BlockStartOffset(blockIndex), _blocks.BlockEndOffset(range.EndBlock),
-                             string.Concat(replacedParagraphs) + gaps, blockIndex);
-                break;
+                SpliceBlocksLocked(live, blockIndex, range.EndBlock, string.Concat(replacedParagraphs) + gaps);
+                return new DocxEditOutcome(true);
             case DocxParagraphReplaceText replace:
                 string current = CurrentBlockXmlLocked(blockIndex);
                 ReplaceLiveBlockLocked(live, blockIndex, current, DocxParagraphEditor.ReplaceText(current, replace.Offset, replace.Length, replace.Text),
@@ -350,8 +353,20 @@ public sealed partial class DocxWindowedDocument
             {
                 format.Format.Validate();
                 int unformatted = 0;
+                var whole = DocxParagraphShapeMemo.Formatting(format.Format);
+                // counted before the edit: the blocks as the index read them (after it, the new index would read them all again)
+                int tables = 0;
+                for (int block = blockIndex; block <= format.EndBlock && block < _blocks.BlockCount; block++)
+                    if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Table) tables++;
                 bool changed = ReplaceParagraphsLocked(live, blockIndex, format.EndBlock, (block, xml) =>
                 {
+                    if (block != blockIndex && block != format.EndBlock)
+                    {
+                        // a paragraph the range runs through: formatted whole (paragraphs of one shape formatted once)
+                        (string formatted, int nested) = whole.Apply(xml);
+                        unformatted += nested;
+                        return formatted;
+                    }
                     int from = block == blockIndex ? format.Offset : 0;
                     int to = block == format.EndBlock ? format.EndOffset : DocxParagraphEditor.Text(xml).Length;
                     // nested runs (links, content controls) count up to the range's end; in a paragraph the range runs past, to its end
@@ -359,10 +374,6 @@ public sealed partial class DocxWindowedDocument
                     if (from == to) return xml;
                     return DocxParagraphFormatter.FormatRange(xml, from, to, format.Format);
                 });
-                int tables = 0;
-                for (int block = blockIndex; block <= format.EndBlock && block < _blocks.BlockCount; block++)
-                    if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Table) tables++;
-                if (changed) ReindexLiveLocked();
                 return new DocxEditOutcome(changed, unformatted, tables);
             }
             case DocxParagraphSetStyle style:
@@ -381,13 +392,10 @@ public sealed partial class DocxWindowedDocument
                     if (changed) _addedStyles.Add(added);
                     else _styles.RemoveStyle(styleId!);
                 }
-                if (changed) ReindexLiveLocked();
                 return new DocxEditOutcome(changed);
             }
             default: throw new ArgumentException($"Unknown paragraph edit {edit.GetType().Name}.", nameof(edit));
         }
-        ReindexLiveLocked();
-        return new DocxEditOutcome(true);
     }
 
     /// <summary>
@@ -520,12 +528,13 @@ public sealed partial class DocxWindowedDocument
             if (_blocks.BlockKindOf(block) != WordDocumentBlockKind.Paragraph) continue;
             long blockStart = _blocks.BlockStartOffset(block), blockEnd = _blocks.BlockEndOffset(block);
             result.Append(Encoding.UTF8.GetString(live.Body, (int)at, (int)(blockStart - at)));
-            string current = CurrentBlockXmlLocked(block), edited = edit(block, current);
+            // the live body holds every block as it stands: its bytes, not a read through the block reader
+            string current = Encoding.UTF8.GetString(live.Body, (int)blockStart, (int)(blockEnd - blockStart)), edited = edit(block, current);
             changed |= !string.Equals(current, edited, StringComparison.Ordinal);
             result.Append(edited);
             at = blockEnd;
         }
-        if (changed) live.Replace(start, at, result.ToString(), firstBlock, joinable: false);
+        if (changed) SpliceBlocksLocked(live, firstBlock, lastBlock, result.ToString(), joinable: false);
         return changed;
     }
 
@@ -554,13 +563,13 @@ public sealed partial class DocxWindowedDocument
         DocxRandomAccessIndex old = _index!;
         long start = _blocks.BlockStartOffset(blockIndex), end = _blocks.BlockEndOffset(blockIndex);
         int oldTextLength = _blocks.BlockTextLengthOf(blockIndex);
-        live.Replace(start, end, edited, blockIndex, continuesUndoStep);
         if (!SameShapeExceptRunTexts(current, edited) || old.OpenFieldsAt(blockIndex) is not null)
         {
-            ReindexLiveLocked();
+            SpliceBlocksLocked(live, blockIndex, blockIndex, edited, continuesStep: continuesUndoStep);
             return;
         }
-        live.MarkLastRunTextsOnly();
+        live.Replace(start, end, edited, blockIndex, continuesUndoStep);
+        live.MarkLastBlocks(1, 1);
         ShiftLiveIndexLocked(live, blockIndex, start, end, Encoding.UTF8.GetBytes(edited), oldTextLength);
     }
 
@@ -580,8 +589,106 @@ public sealed partial class DocxWindowedDocument
                                                   totals, headings, pageAnchors, old.FootnotesPart, old.EndnotesPart);
         DocxBlockXmlReader reader = DocxBlockXmlReader.OverBody(live.Body, index, _parts);
         // Rebased keeps this very array: the block's new text length, by the table the reader uses.
-        totals[blockIndex / DocxRandomAccessIndex.TextLengthGroupSize] += reader.Table.BlockTextLengthOf(blockIndex) - oldTextLength;
+        int newTextLength = reader.Table.BlockTextLengthOf(blockIndex);
+        totals[blockIndex / DocxRandomAccessIndex.TextLengthGroupSize] += newTextLength - oldTextLength;
+        if (old.BlockTextLengths is { } lengths)
+        {
+            int[] updated = (int[])lengths.Clone();
+            updated[blockIndex] = newTextLength;
+            index.WithBlockTextLengths(updated);
+        }
         UseLiveIndexLocked(index, reader);
+    }
+
+    /// <summary>
+    /// Replaces blocks <paramref name="first"/>..<paramref name="last"/> of the live body with <paramref name="xml"/> (one undo
+    /// step, <see cref="DocxLiveBody.Replace"/>) and brings the index up to date: locally (<see cref="TryIndexSpliceLocked"/>)
+    /// when nothing in the old or new blocks reaches other blocks, else by scanning the body again.
+    /// </summary>
+    private void SpliceBlocksLocked(DocxLiveBody live, int first, int last, string xml, bool continuesStep = false, bool joinable = true)
+    {
+        long start = _blocks.BlockStartOffset(first), end = _blocks.BlockEndOffset(last);
+        byte[] inserted = Encoding.UTF8.GetBytes(xml);
+        bool local = IsWorthLocal(live.Body, end - start, inserted.LongLength)
+                     && BlocksStayLocalLocked(live.Body, first, last) && !HoldsMarkupReachingOtherBlocks(inserted);
+        live.Replace(start, end, xml, first, continuesStep, joinable);
+        int? added = local ? TryIndexSpliceLocked(live, first, last - first + 1, start, end, inserted) : null;
+        if (added is { } count) live.MarkLastBlocks(last - first + 1, count);
+        else ReindexLiveLocked();
+    }
+
+    /// <summary>
+    /// Whether a local index update pays: it scans the old and the new bytes of the range, the body scanned again reads the
+    /// whole body once - a range of most of the body (select-all) is cheaper scanned with it.
+    /// </summary>
+    private static bool IsWorthLocal(byte[] body, long removedBytes, long insertedBytes) => removedBytes + insertedBytes < body.LongLength / 2;
+
+    /// <summary>
+    /// Whether blocks <paramref name="first"/>..<paramref name="last"/> (as the index knows them) hold nothing whose effect
+    /// reaches other blocks: no list item, field, note reference, bookmark, section break, table.
+    /// </summary>
+    private bool BlocksStayLocalLocked(byte[] body, int first, int last)
+    {
+        DocxRandomAccessIndex index = _index!;
+        if (index.BlockTextLengths is null || last >= _blocks.BlockCount) return false;
+        long start = _blocks.BlockStartOffset(first), end = _blocks.BlockEndOffset(last);
+        if (HoldsMarkupReachingOtherBlocks(body.AsSpan((int)start, (int)(end - start)))) return false;
+        if (index.NoteReferencesInBlocks(first, last).Length > 0) return false;
+        if (index.OpenFieldBlocks.Any(b => b >= first && b <= last + 1)) return false;
+        // the blocks' own scan (as the new blocks get): no list item, no table
+        return ScanBlocksAlone(body, start, end) is { } scanner && !ReachesOtherBlocks(scanner);
+    }
+
+    /// <summary>
+    /// Blocks scanned on their own, as the index pass reads them (block indexes from 0): the bytes [<paramref name="from"/>,
+    /// <paramref name="to"/>) of <paramref name="bytes"/>, or all of it when it holds just those bytes (offsets from <paramref name="from"/>).
+    /// </summary>
+    private DocxBodyBlockScanner? ScanBlocksAlone(byte[] bytes, long from, long to)
+    {
+        byte[] blocks = bytes.LongLength == to - from ? bytes : bytes.AsSpan((int)from, (int)(to - from)).ToArray();
+        DocxDocumentParts.DocxListLabeller labeller = _parts.CreateListLabeller();
+        var scanner = new DocxBodyBlockScanner(labeller.Resolve, _parts.Styles.HeadingLevelOf, _parts.Compatibility, _parts.HeaderFooterPartOf);
+        scanner.SeedAtBodyLevel(from);
+        scanner.Feed(blocks, blocks.Length);
+        scanner.Finish();
+        return scanner;
+    }
+
+    /// <summary>Whether scanned blocks hold a list item, note reference, bookmark, index entry, section break, field or table.</summary>
+    private static bool ReachesOtherBlocks(DocxBodyBlockScanner scanner) =>
+        scanner.BlockListLabelIds.Any(id => id >= 0) || scanner.NoteReferences.Count > 0 || scanner.BookmarkNames.Count > 0
+        || scanner.IndexEntries.Count > 0 || scanner.SectionLastBlocks.Count > 0 || scanner.BlockOpenFieldIds.Any(id => id >= 0)
+        || scanner.BlockKinds.Any(kind => kind == WordDocumentBlockKind.Table);
+
+    private static readonly byte[][] MarkupReachingOtherBlocks =
+        new[] { "numPr", "fldChar", "fldSimple", "instrText", "sectPr", "footnoteReference", "endnoteReference", "bookmarkStart", "bookmarkEnd", "<w:tbl" }
+            .Select(Encoding.ASCII.GetBytes).ToArray();
+
+    /// <summary>
+    /// Markup whose effect reaches past its own block: numbering, fields (SEQ, PAGEREF, XE, a field over paragraphs), section
+    /// breaks, note references, bookmarks, tables. Found by name in the bytes (a false find only costs a scan).
+    /// </summary>
+    private static bool HoldsMarkupReachingOtherBlocks(ReadOnlySpan<byte> xml)
+    {
+        foreach (byte[] name in MarkupReachingOtherBlocks)
+            if (xml.IndexOf(name) >= 0) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// The index after <paramref name="removed"/> blocks from <paramref name="first"/> (bytes [<paramref name="start"/>,
+    /// <paramref name="oldEnd"/>)) became <paramref name="inserted"/> (already in the live body): only the new bytes are scanned,
+    /// the rest of the index shifted (<see cref="DocxRandomAccessIndex.WithBlocksReplaced"/>). Returns the new block count of
+    /// the range, or null (nothing changed) when the new blocks reach other blocks after all.
+    /// </summary>
+    private int? TryIndexSpliceLocked(DocxLiveBody live, int first, int removed, long start, long oldEnd, byte[] inserted)
+    {
+        DocxBodyBlockScanner scanner = ScanBlocksAlone(inserted, start, start + inserted.LongLength)!;
+        if (ReachesOtherBlocks(scanner)) return null;
+        DocxRandomAccessIndex? index = _index!.WithBlocksReplaced(first, removed, oldEnd, inserted.LongLength - (oldEnd - start), scanner);
+        if (index is null) return null;
+        UseLiveIndexLocked(index, DocxBlockXmlReader.OverBody(live.Body, index, _parts));
+        return scanner.BlockStartOffsets.Count;
     }
 
     /// <summary>
@@ -590,19 +697,19 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private int? UndoOrRedoLocked(DocxLiveBody live, DocxLiveBody.Splice? splice, bool undo, Func<int?> apply)
     {
-        if (splice is not { RunTextsOnly: true } typed || typed.CaretBlock >= _blocks.BlockCount)
+        if (splice is not { InsertedBlocks: > 0 } known)
         {
             int? changed = apply();
             if (changed is not null) ReindexLiveLocked();
             return changed;
         }
-        int block = typed.CaretBlock;
-        long start = _blocks.BlockStartOffset(block), end = _blocks.BlockEndOffset(block);
-        byte[] now = undo ? typed.Inserted : typed.Removed, then = undo ? typed.Removed : typed.Inserted;
-        int oldTextLength = _blocks.BlockTextLengthOf(block);
+        int first = known.CaretBlock, blocks = undo ? known.InsertedBlocks : known.RemovedBlocks;
+        byte[] now = undo ? known.Inserted : known.Removed, then = undo ? known.Removed : known.Inserted;
+        int last = first + blocks - 1;
+        bool local = IsWorthLocal(live.Body, now.LongLength, then.LongLength) && last < _blocks.BlockCount && _blocks.BlockStartOffset(first) == known.Start && _blocks.BlockEndOffset(last) - known.Start == now.Length
+                     && BlocksStayLocalLocked(live.Body, first, last) && !HoldsMarkupReachingOtherBlocks(then);
         int? result = apply();
-        if (start == typed.Start && end - start == now.Length) ShiftLiveIndexLocked(live, block, start, end, then, oldTextLength);
-        else ReindexLiveLocked();
+        if (!local || TryIndexSpliceLocked(live, first, blocks, known.Start, known.Start + now.Length, then) is null) ReindexLiveLocked();
         return result;
     }
 
