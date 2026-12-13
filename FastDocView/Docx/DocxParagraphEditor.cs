@@ -119,7 +119,30 @@ public static class DocxParagraphEditor
         }
         if (text.Length == 0) return xml;
         (int runIndex, int within) = RunAt(xml, offset);
-        return DocxRunEditor.Apply(xml, new DocxRunInsertText(runIndex, within, text));
+        return DocxRunEditor.Apply(BesideReference(xml, ref runIndex), new DocxRunInsertText(runIndex, within, text));
+    }
+
+    /// <summary>
+    /// Text typed where run <paramref name="runIndex"/> is a note's reference mark (no length: the place before it, at the
+    /// paragraph's start) is ordinary text, as in Word - never typed into the mark's run (its reference style, superscript).
+    /// It goes into a new run just before the mark, with the mark run's formatting less its character style and vertical
+    /// alignment; <paramref name="runIndex"/> then names that new run.
+    /// </summary>
+    private static string BesideReference(string xml, ref int runIndex)
+    {
+        List<(int start, int end, string text)> runs = DocxRunEditor.Runs(xml);
+        if (runIndex >= runs.Count || runs[runIndex].text.Length > 0) return xml;
+        (int start, int end, string _) = runs[runIndex];
+        if (!DocxNoteEditor.ReferenceRuns(xml, runs).Any(r => r.length == 0 && r.start == start)) return xml;
+        string prefix = ParagraphTags(xml)[0].Prefix;
+        string? properties = RunPropertiesOf(xml.Substring(start, end - start));
+        if (properties is not null)
+        {
+            string p = Regex.Escape(prefix);
+            properties = Regex.Replace(properties, $@"<{p}(rStyle|vertAlign)\b[^>]*?(/>|>.*?</{p}\1>)", "", RegexOptions.Singleline);
+            if (Regex.IsMatch(properties, $@"^<{p}rPr\b[^>]*>\s*</{p}rPr>$")) properties = null;
+        }
+        return xml.Insert(start, RunWithProperties(prefix, properties));
     }
 
     /// <summary>The paragraph's two halves: the text before the place, and the text from it on.</summary>

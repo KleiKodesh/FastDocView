@@ -8,6 +8,14 @@ export class BlockNotDeliveredError extends Error {
   }
 }
 
+/**
+ * A fetch a later edit made pointless: a block the cache could not give (BlockNotDeliveredError), or a source's fetch
+ * that says so itself (`staleFetch: true` - the host's document was replaced under it, e.g. by a save that reopened it).
+ */
+export function isSupersededFetchError(error: unknown): boolean {
+  return error instanceof BlockNotDeliveredError || (typeof error === 'object' && error !== null && (error as { staleFetch?: unknown }).staleFetch === true)
+}
+
 /** Blocks kept for the pages on screen at most (far more than a screen of pages holds). */
 const MAX_PINNED_BLOCKS = 2000
 

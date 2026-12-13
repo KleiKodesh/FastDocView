@@ -2,7 +2,7 @@ import type { PagedDocumentSource } from './pagedDocumentSource'
 import { DEFAULT_SECTION, pageGeometry, sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
 import { blockStart, compareStarts, sameStart, type NoteCarry, type PageStart } from './pagedFlow'
 import { PagedHeaderFooters } from './pagedHeaders'
-import { BlockNotDeliveredError, type PagedBlockCache } from './pagedBlockCache'
+import { isSupersededFetchError, type PagedBlockCache } from './pagedBlockCache'
 import type { MeasuredNoteReference, MeasuredPass, PagedMeasurer } from './pagedMeasurer'
 import { PagedPageList, type PagedPageNote } from './pagedPageList'
 
@@ -252,8 +252,9 @@ export class PagedLayout {
     // A later edit splices the block cache under the pass (its fetches by the old numbering are dropped, so a block can come
     // back "not delivered"): that pass was superseded, not failed - the later edit measures again - and is not an error.
     try { if (restart) pass = await this.measurePass(restart.start) } catch (error) {
-      // only a block the later edit's splice dropped is the superseded pass's to keep quiet about; any other failure is logged
-      const superseded = !isLatest() && error instanceof BlockNotDeliveredError
+      // only a fetch the later edit made pointless (a block its splice dropped, a document replaced) is the superseded pass's
+      // to keep quiet about; any other failure is logged
+      const superseded = !isLatest() && isSupersededFetchError(error)
       if (!superseded) console.error('PagedLayout: measuring an edit failed', error)
     }
     if (!isLatest()) pass = null
