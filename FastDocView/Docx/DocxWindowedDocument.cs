@@ -327,7 +327,12 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                     if (builder.IsBodyScanned) CompleteIndexLocked();
                     else RecordNewNoteReferences();
                 }
-                return _blockRenderGuard.Render(firstBlockIndex, count, _blocks.BlockCount, RenderBlocksLocked, _blocks.BlockKindOf);
+                // drawing: a span past the first list state still to fold is scanned from a guessed state, never folded up to
+                // synchronously (VS Code tokenizeHeuristically); FoldListNumbering reports the blocks to draw again
+                var table = _blocks as DocxCompactBlockTable;
+                if (table is not null) table.DrawsHeuristically = true;
+                try { return _blockRenderGuard.Render(firstBlockIndex, count, _blocks.BlockCount, RenderBlocksLocked, _blocks.BlockKindOf); }
+                finally { if (table is not null) table.DrawsHeuristically = false; }
             }
             finally { _releasableFile?.Release(); }
         }

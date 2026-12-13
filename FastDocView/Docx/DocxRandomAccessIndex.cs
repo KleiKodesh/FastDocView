@@ -54,16 +54,16 @@ public sealed class DocxRandomAccessIndex
     public DocxNotesPartIndex? FootnotesPart { get; }
     public DocxNotesPartIndex? EndnotesPart { get; }
     /// <summary>Blocks (ascending) where a complex field is open at the start, and the index into <see cref="OpenFieldStacks"/> for each.</summary>
-    public int[] OpenFieldBlocks { get { ListRangeItems(); return _openFieldBlocks; } private set => _openFieldBlocks = value; }
+    public int[] OpenFieldBlocks { get { ListRangeItems(RangeItems.OpenFields); return _openFieldBlocks; } private set => _openFieldBlocks = value; }
     private int[] _openFieldBlocks = [];
-    public int[] OpenFieldIds { get { ListRangeItems(); return _openFieldIds; } private set => _openFieldIds = value; }
+    public int[] OpenFieldIds { get { ListRangeItems(RangeItems.OpenFields); return _openFieldIds; } private set => _openFieldIds = value; }
     private int[] _openFieldIds = [];
-    public string[] OpenFieldStacks { get { ListRangeItems(); return _openFieldStacks; } private set => _openFieldStacks = value; }
+    public string[] OpenFieldStacks { get { ListRangeItems(RangeItems.OpenFields); return _openFieldStacks; } private set => _openFieldStacks = value; }
     private string[] _openFieldStacks = [];
     /// <summary>Per section: its last block (inclusive) and its page layout (see DocxBodyBlockScanner; FirstBlockIndex unused).</summary>
-    public int[] SectionLastBlocks { get { ListRangeItems(); return _sectionLastBlocks; } private set => _sectionLastBlocks = value; }
+    public int[] SectionLastBlocks { get { ListRangeItems(RangeItems.Sections); return _sectionLastBlocks; } private set => _sectionLastBlocks = value; }
     private int[] _sectionLastBlocks = [];
-    public WordDocumentSection[] SectionLayouts { get { ListRangeItems(); return _sectionLayouts; } private set => _sectionLayouts = value; }
+    public WordDocumentSection[] SectionLayouts { get { ListRangeItems(RangeItems.Sections); return _sectionLayouts; } private set => _sectionLayouts = value; }
     private WordDocumentSection[] _sectionLayouts = [];
     /// <summary>The header / footer stories (<see cref="WordDocumentSection.Headers"/>): story id i + 1 is the package part at i.</summary>
     public string[] HeaderFooterParts { get; private set; } = [];
@@ -75,54 +75,73 @@ public sealed class DocxRandomAccessIndex
     }
     private WordDocumentPageAnchor[]? _pageAnchors;
     /// <summary>Per section: its footnote and endnote numbering rules (<see cref="WordDocumentNoteNumberRule.Serialize"/>).</summary>
-    public WordDocumentNoteNumberRule[] SectionFootnoteRules { get { ListRangeItems(); return _sectionFootnoteRules; } private set => _sectionFootnoteRules = value; }
+    public WordDocumentNoteNumberRule[] SectionFootnoteRules { get { ListRangeItems(RangeItems.Sections); return _sectionFootnoteRules; } private set => _sectionFootnoteRules = value; }
     private WordDocumentNoteNumberRule[] _sectionFootnoteRules = [];
-    public WordDocumentNoteNumberRule[] SectionEndnoteRules { get { ListRangeItems(); return _sectionEndnoteRules; } private set => _sectionEndnoteRules = value; }
+    public WordDocumentNoteNumberRule[] SectionEndnoteRules { get { ListRangeItems(RangeItems.Sections); return _sectionEndnoteRules; } private set => _sectionEndnoteRules = value; }
     private WordDocumentNoteNumberRule[] _sectionEndnoteRules = [];
     /// <summary>Bookmarks in body order: name and the block it marks (see DocxBodyBlockScanner.BookmarkNames).</summary>
-    public string[] BookmarkNames { get { ListRangeItems(); return _bookmarkNames; } private set => _bookmarkNames = value; }
+    public string[] BookmarkNames { get { ListRangeItems(RangeItems.Bookmarks); return _bookmarkNames; } private set => _bookmarkNames = value; }
     private string[] _bookmarkNames = [];
-    public int[] BookmarkBlocks { get { ListRangeItems(); return _bookmarkBlocks; } private set => _bookmarkBlocks = value; }
+    public int[] BookmarkBlocks { get { ListRangeItems(RangeItems.Bookmarks); return _bookmarkBlocks; } private set => _bookmarkBlocks = value; }
     private int[] _bookmarkBlocks = [];
 
     // Over edited records the range items (open fields, sections, bookmarks, index entries) live in the records and move
     // with their blocks (VS Code decorations in an IntervalTree; DocxBlockRecordTree keeps them per record, positions as
     // block sums): the arrays are listed from them only when asked.
-    private bool _rangeItemsInRecords;
+    [Flags]
+    private enum RangeItems { None = 0, OpenFields = 1, Sections = 2, Bookmarks = 4, IndexEntries = 8, All = 15 }
 
-    private void ListRangeItems()
+    // the kinds still only in the records (each listed at its own first ask, from the pieces holding any)
+    private RangeItems _rangeItemsInRecords;
+
+    private void ListRangeItems(RangeItems kind)
     {
-        if (!_rangeItemsInRecords) return;
+        if ((_rangeItemsInRecords & kind) == 0) return;
         DocxBlockRecordTree records = FreshRecords!;
-        _rangeItemsInRecords = false;
-        var stacks = new List<string>();
-        var stackIds = new Dictionary<string, int>(StringComparer.Ordinal);
-        var blocks = new List<int>();
-        var ids = new List<int>();
-        for (int block = 0; block < records.BlockCount; block++)
-            if (records.OpenFieldsAt(block) is { } stack)
+        _rangeItemsInRecords &= ~kind;
+        switch (kind)
+        {
+            case RangeItems.OpenFields:
             {
-                if (!stackIds.TryGetValue(stack, out int id)) { id = stacks.Count; stackIds[stack] = id; stacks.Add(stack); }
-                blocks.Add(block);
-                ids.Add(id);
+                var stacks = new List<string>();
+                var stackIds = new Dictionary<string, int>(StringComparer.Ordinal);
+                var blocks = new List<int>();
+                var ids = new List<int>();
+                foreach ((int block, string stack) in records.OpenFields())
+                {
+                    if (!stackIds.TryGetValue(stack, out int id)) { id = stacks.Count; stackIds[stack] = id; stacks.Add(stack); }
+                    blocks.Add(block);
+                    ids.Add(id);
+                }
+                _openFieldBlocks = blocks.ToArray();
+                _openFieldIds = ids.ToArray();
+                _openFieldStacks = stacks.ToArray();
+                break;
             }
-        _openFieldBlocks = blocks.ToArray();
-        _openFieldIds = ids.ToArray();
-        _openFieldStacks = stacks.ToArray();
-        DocxBlockRecordTree.SectionRecord[] sections = records.Sections();
-        _sectionLastBlocks = sections.Select(x => x.Record).ToArray();
-        _sectionLayouts = sections.Select(x => x.Layout).ToArray();
-        _sectionFootnoteRules = sections.Select(x => x.FootnoteRule).ToArray();
-        _sectionEndnoteRules = sections.Select(x => x.EndnoteRule).ToArray();
-        (int Block, string Name)[] bookmarks = records.Bookmarks();
-        _bookmarkNames = bookmarks.Select(b => b.Name).ToArray();
-        _bookmarkBlocks = bookmarks.Select(b => b.Block).ToArray();
-        _indexEntries = records.IndexEntries().Select(e => e.Block.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\u0001" + e.Code).ToArray();
-        _bookmarkLookup = null;
+            case RangeItems.Sections:
+            {
+                DocxBlockRecordTree.SectionRecord[] sections = records.Sections();
+                _sectionLastBlocks = sections.Select(x => x.Record).ToArray();
+                _sectionLayouts = sections.Select(x => x.Layout).ToArray();
+                _sectionFootnoteRules = sections.Select(x => x.FootnoteRule).ToArray();
+                _sectionEndnoteRules = sections.Select(x => x.EndnoteRule).ToArray();
+                break;
+            }
+            case RangeItems.Bookmarks:
+            {
+                (int Block, string Name)[] bookmarks = records.Bookmarks();
+                _bookmarkNames = bookmarks.Select(b => b.Name).ToArray();
+                _bookmarkBlocks = bookmarks.Select(b => b.Block).ToArray();
+                break;
+            }
+            case RangeItems.IndexEntries:
+                _indexEntries = records.IndexEntries().Select(e => e.Block.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\u0001" + e.Code).ToArray();
+                break;
+        }
     }
 
     /// <summary>XE / TA field codes with their blocks ("block U+0001 code", DocxBodyBlockScanner.IndexEntries).</summary>
-    public string[] IndexEntries { get { ListRangeItems(); return _indexEntries; } private set => _indexEntries = value; }
+    public string[] IndexEntries { get { ListRangeItems(RangeItems.IndexEntries); return _indexEntries; } private set => _indexEntries = value; }
     private string[] _indexEntries = [];
 
     /// <summary>
@@ -146,7 +165,7 @@ public sealed class DocxRandomAccessIndex
         {
             Records = records, NoteListToken = NoteListToken, HeaderFooterParts = HeaderFooterParts, _pageAnchors = pageAnchors,
             // over records the range items stay in them (nothing copied per keystroke); otherwise the arrays are shared
-            _rangeItemsInRecords = records is not null,
+            _rangeItemsInRecords = records is not null ? RangeItems.All : RangeItems.None,
             _openFieldBlocks = records is not null ? [] : OpenFieldBlocks, _openFieldIds = records is not null ? [] : OpenFieldIds,
             _openFieldStacks = records is not null ? [] : OpenFieldStacks, _sectionLastBlocks = records is not null ? [] : SectionLastBlocks,
             _sectionLayouts = records is not null ? [] : SectionLayouts, _sectionFootnoteRules = records is not null ? [] : SectionFootnoteRules,
@@ -236,7 +255,7 @@ public sealed class DocxRandomAccessIndex
         _anchors = null;
         _noteReferences = null;
         _estimatedGroup = -1;
-        _rangeItemsInRecords = true;
+        _rangeItemsInRecords = RangeItems.All;
         _bookmarkLookup = null;
         return this;
     }
@@ -255,14 +274,16 @@ public sealed class DocxRandomAccessIndex
     /// <summary>For tests: Stopwatch ticks spent in <see cref="RecordsForEdit"/> and in the records' Replace within it.</summary>
     internal static long RecordsForEditTicks, RecordsReplaceTicks;
 
-    internal DocxRandomAccessIndex? WithBlocksReplaced(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted, bool listItems = false, string? openFieldsInside = null)
+    internal DocxRandomAccessIndex? WithBlocksReplaced(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted, bool listItems = false, string? openFieldsInside = null,
+                                                       DocxBlockRecordTree.SectionRecord? carriedSection = null)
     {
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
-        try { return WithBlocksReplacedTimed(first, removed, oldEnd, byteDelta, inserted, listItems, openFieldsInside); }
+        try { return WithBlocksReplacedTimed(first, removed, oldEnd, byteDelta, inserted, listItems, openFieldsInside, carriedSection); }
         finally { WithBlocksReplacedTicks += System.Diagnostics.Stopwatch.GetTimestamp() - began; }
     }
 
-    private DocxRandomAccessIndex? WithBlocksReplacedTimed(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted, bool listItems, string? openFieldsInside)
+    private DocxRandomAccessIndex? WithBlocksReplacedTimed(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted, bool listItems, string? openFieldsInside,
+                                                           DocxBlockRecordTree.SectionRecord? carriedSection)
     {
         long recordsBegan = System.Diagnostics.Stopwatch.GetTimestamp();
         DocxBlockRecordTree? recordsOrNull = RecordsForEdit();
@@ -340,8 +361,7 @@ public sealed class DocxRandomAccessIndex
             inserted.NoteReferences.Select(n => new DocxBlockRecordTree.NoteRecord(n.BlockIndex, n.Kind, n.NoteId, n.Number > 0)), newAnchors,
             inserted.BookmarkNames.Select((name, i) => (Math.Min(inserted.BookmarkBlocks[i], added - 1), name)),
             inserted.IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (Math.Min(e.block, added - 1), e.code)),
-            inserted.SectionLastBlocks.Select((last, i) => new DocxBlockRecordTree.SectionRecord(Math.Min(last, added - 1), last - Math.Min(last, added - 1), inserted.SectionLayouts[i],
-                inserted.SectionFootnoteRules[i], inserted.SectionEndnoteRules[i])),
+            carriedSection is { } section ? [section] : null,
             openFieldsInside is null ? null : Enumerable.Range(0, added).Select(block => (block, openFieldsInside))));
         RecordsReplaceTicks += System.Diagnostics.Stopwatch.GetTimestamp() - replaceBegan;
         if (afterFacts is not null) records.SetAnchorFacts(after!.Value.Block + delta, afterFacts);
@@ -354,7 +374,7 @@ public sealed class DocxRandomAccessIndex
                                          blockCount, null!, null, null, null!, FootnotesPart, EndnotesPart)
         {
             NoteListToken = notesMoved ? new object() : NoteListToken,
-            HeaderFooterParts = HeaderFooterParts, _rangeItemsInRecords = true,
+            HeaderFooterParts = HeaderFooterParts, _rangeItemsInRecords = RangeItems.All,
             Records = records,
         };
     }
@@ -449,6 +469,8 @@ public sealed class DocxRandomAccessIndex
     /// <summary>The block a bookmark marks (the first one of that name, as Word resolves duplicates), or null.</summary>
     public int? BlockOfBookmark(string name)
     {
+        // over records: the bookmark pieces walked in body order, the first of the name (nothing listed or cached per edit)
+        if (_records is not null) return FreshRecords!.BlockOfBookmark(name);
         if (_bookmarkLookup is null)
         {
             var lookup = new Dictionary<string, int>(BookmarkNames.Length, StringComparer.Ordinal);
@@ -502,6 +524,9 @@ public sealed class DocxRandomAccessIndex
 
     /// <summary>Stores the list state folded again at <paramref name="anchorIndex"/> (<see cref="DocxBlockRecordTree.SetRefoldedListState"/>).</summary>
     internal bool SetRefoldedListState(int anchorIndex, byte[] state) => FreshRecords!.SetRefoldedListState(anchorIndex, state);
+
+    /// <summary>The list state anchor <paramref name="anchorIndex"/> had before the edits not yet folded (edited records only; null when unknown).</summary>
+    internal byte[]? ListStateBeforeEdit(int anchorIndex) => _records is not null ? FreshRecords!.ListStateBeforeEdit(anchorIndex) : null;
 
     /// <summary>Over edited records: every footnote and endnote reference, from the totals (O(1)); null otherwise.</summary>
     internal (int footnotes, int endnotes)? NoteReferenceCounts =>

@@ -27,6 +27,8 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         public long ScannedTo;
         public bool IsComplete;
         public long LastUse;
+        /// <summary>Scanned from a guessed list state (VS Code tokenizeHeuristically): its labels may be wrong until folded.</summary>
+        public bool Heuristic;
     }
 
     private readonly DocxRandomAccessIndex _index;
@@ -78,19 +80,24 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         return false;
     }
 
-    private Span NewSpan(int anchorIndex)
+    private Span NewSpan(int anchorIndex, bool heuristic = false)
     {
-        byte[] state = ListStateAt(anchorIndex);
+        byte[] state = heuristic ? GuessListState(anchorIndex) ?? ListStateAt(anchorIndex) : ListStateAt(anchorIndex);
         DocxIndexAnchor anchor = AnchorAt(anchorIndex);
         DocxDocumentParts.DocxListLabeller labeller = _labellerFactory();
         labeller.ImportState(state);
         var scanner = new DocxBodyBlockScanner(labeller.Resolve, headingLevelOfStyle: null);
         scanner.SeedAtBodyLevel(anchor.Offset);
-        return new Span { Anchor = anchorIndex, Scanner = scanner, Labeller = labeller, ScannedTo = anchor.Offset, IsComplete = anchor.Offset >= SpanEnd(anchorIndex) };
+        return new Span { Anchor = anchorIndex, Scanner = scanner, Labeller = labeller, ScannedTo = anchor.Offset, IsComplete = anchor.Offset >= SpanEnd(anchorIndex),
+                          Heuristic = heuristic && _index.FirstInvalidListAnchor(anchorIndex) is not null };
     }
 
     private Span GetSpan(int anchorIndex)
     {
+        // a span scanned from a guessed state is used only while drawing and only while its state still waits to be folded
+        if (_spans.TryGetValue(anchorIndex, out Span? cached) && cached.Heuristic
+            && (!DrawsHeuristically || _index.FirstInvalidListAnchor(anchorIndex) is not { } stillInvalid || stillInvalid >= anchorIndex))
+            _spans.Remove(anchorIndex);
         if (!_spans.TryGetValue(anchorIndex, out Span? span))
         {
             if (_spans.Count >= MaxCachedSpans)
@@ -98,7 +105,10 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
                 int oldest = _spans.OrderBy(pair => pair.Value.LastUse).First().Key;
                 _spans.Remove(oldest);
             }
-            span = NewSpan(anchorIndex);
+            // VS Code tokenizeHeuristically: while drawing, a span past the first state still to fold (the viewport does
+            // not reach it) is scanned from a guessed state instead of folding every span before it synchronously
+            bool guess = DrawsHeuristically && _index.FirstInvalidListAnchor(anchorIndex) is { } invalid && invalid < anchorIndex;
+            span = NewSpan(anchorIndex, guess);
             _spans[anchorIndex] = span;
         }
         span.LastUse = ++_useCounter;
@@ -120,12 +130,29 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     /// <summary>For tests: spans scanned to fold a list state again.</summary>
     internal static int ListSpansFoldedForTest;
 
-    private void FoldListState(int invalid, Span before)
+    private void FoldListState(int invalid, Span before, List<(int FirstBlock, int BlockCount)>? changed = null)
     {
         while (!before.IsComplete) ScanMore(before);
         ListSpansFoldedForTest++;
-        _index.SetRefoldedListState(invalid, before.Labeller.ExportState());
+        bool differs = _index.SetRefoldedListState(invalid, before.Labeller.ExportState());
+        if (!differs) return;
+        // the span starting at this anchor counts from a new state: its labels change (VS Code onDidChangeTokens ranges)
+        int first = AnchorAt(invalid).FirstBlock, count = SpanBlockCount(invalid);
+        if (changed is null) return;
+        if (changed.Count > 0 && changed[changed.Count - 1] is var last && last.FirstBlock + last.BlockCount == first)
+            changed[changed.Count - 1] = (last.FirstBlock, last.BlockCount + count);
+        else changed.Add((first, count));
     }
+
+    /// <summary>
+    /// The guessed list state at anchor <paramref name="anchorIndex"/> (VS Code <c>guessStartState</c>): the state it had
+    /// before the edits not yet folded - folding stops where a state equals that old one, so a guess the fold confirms needs
+    /// no redraw, and one it changes lies in the ranges the fold reports. Null when unknown (a new anchor).
+    /// </summary>
+    private byte[]? GuessListState(int anchorIndex) => _index.ListStateBeforeEdit(anchorIndex);
+
+    /// <summary>Set while blocks are drawn: spans past the first state still to fold use a guessed state (VS Code viewport heuristic).</summary>
+    internal bool DrawsHeuristically { get; set; }
 
     /// <summary>
     /// Folds list states still to fold for about <paramref name="milliseconds"/> (at least one span): VS Code
@@ -133,13 +160,14 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     /// spent or every state is valid), the host calling it when idle as VS Code's <c>runWhenGlobalIdle</c> does. The spans
     /// are scanned outside the span cache (the viewport's spans stay cached). Returns whether states remain to fold.
     /// </summary>
-    internal bool FoldListStatesFor(double milliseconds)
+    internal bool FoldListStatesFor(double milliseconds, List<(int FirstBlock, int BlockCount)>? changed = null)
     {
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
         while (_index.FirstInvalidListAnchor(int.MaxValue) is { } invalid)
         {
-            Span before = _spans.TryGetValue(invalid - 1, out Span? cached) ? cached : NewSpan(invalid - 1);
-            FoldListState(invalid, before);
+            Span before = _spans.TryGetValue(invalid - 1, out Span? cached) && !cached.Heuristic ? cached : NewSpan(invalid - 1);
+            FoldListState(invalid, before, changed);
+            if (_spans.TryGetValue(invalid, out Span? guessed) && guessed.Heuristic) _spans.Remove(invalid);
             if ((System.Diagnostics.Stopwatch.GetTimestamp() - began) * 1000.0 / System.Diagnostics.Stopwatch.Frequency > milliseconds) break;
         }
         return _index.FirstInvalidListAnchor(int.MaxValue) is not null;

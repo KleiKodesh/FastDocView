@@ -184,6 +184,32 @@ QA 8 + step c (iii) (2026-12-13):
   inside them (nodeAcceptEdit: an edit inside a range moves only its end). Still a rescan: section breaks, tables, a field
   over a block boundary or a counted field (SEQ / AUTONUM / LISTNUM) put in or taken out.
 
+QA 9 (2026-12-13):
+- Range items listed per kind and only from the pieces holding any (`Metrics.OpenFields` added; `OpenFields()`, `Sections()`,
+  `Bookmarks()`, `IndexEntries()` walk those subtrees). `BlockOfBookmark` walks the bookmark pieces in body order and stops at
+  the first match (a name is no sum, so no descent by name). Note numbering / page setup are made again only when the section
+  count or the block count changed (section first blocks move with Enter / join).
+- Typing in (or splicing) a section-ending paragraph whose w:sectPr bytes stay the same is local; its SectionRecord is carried.
+- List folding (VS Code textModelTokens.ts + tokenizerSyntaxTokenBackend.ts, read 2026-12-13): drawing a span past the first
+  state still to fold uses a guessed state - the state before the edit (`tokenizeHeuristically` / `guessStartState`;
+  `refreshRange` draws with them). `FoldListNumbering(ms, changedBlocks)` folds in idle steps
+  (`_backgroundTokenizeForAtLeast1ms`) and reports the block ranges whose labels changed (`setTokens` ->
+  `onDidChangeTokens` ranges). The guess is the old state, the same state the fold stops at, so a confirmed guess is never
+  reported and a wrong one always is (VS Code must re-request heuristic ranges, `refreshRange`; we need not).
+  A step is at least one span (256 KB): ~1.5 ms warm, 5-9 ms when the span is first inflated.
+- Note id ceiling: a running maximum on the live body (note changes pushed + every index used), O(1).
+
+Parent repo, for the merge step (not done; parent master untouched):
+1. Core service (KitveiHakodeshService, FastDocView RPC): after every edit, while `HasListNumberingToFold` is true and the host is idle
+   (no request for ~50 ms), call `DocxWindowedDocument.FoldListNumbering(1, ranges)` in a loop while it returns true and the
+   host stays idle (VS Code: runWhenGlobalIdle, steps of >= 1 ms, yield between); collect `ranges`.
+   Push them to the page as a "list labels changed" event: `{ blocks: [[first, count], ...] }`. `HasListNumberingToFold` tells
+   whether to keep the idle loop alive.
+2. vue-frontend (FastDocView editor view): on that event, redraw the blocks of the ranges that are in the rendered window only
+   (VS Code's view model invalidates visible lines on onDidChangeTokens). After an edit whose result says list items changed,
+   redraw the visible blocks below the edit as well (their span holds the edit, not reported).
+3. No other API change: `RenderBlocks` draws with guesses by itself.
+
 Next: (3) readers + `IDocxBlockTable` metadata through the tree, drop
 `ReindexLiveLocked` and the sidecar refusal; (4) save writer streaming pieces; journal replay through the
 tree; (5) before/after stress numbers, rebase on the footnote commits (coordinator signals), QA, merge.

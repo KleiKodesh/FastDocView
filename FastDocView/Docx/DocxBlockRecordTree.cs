@@ -23,17 +23,17 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     /// <remarks><c>Footnotes</c> / <c>Endnotes</c> count numbered references; <c>FootnoteReferences</c> every footnote reference.</remarks>
     internal readonly record struct Metrics(int Blocks, long Text, long Bytes, int Headings, int Pages, int Notes, int Footnotes, int Endnotes, int Anchors,
                                             int FootnoteReferences = 0, int InvalidAnchors = 0,
-                                            int Bookmarks = 0, int IndexEntries = 0, int Sections = 0)
+                                            int Bookmarks = 0, int IndexEntries = 0, int Sections = 0, int OpenFields = 0)
         : IDocxTreeMetrics<Metrics>
     {
         public Metrics Plus(Metrics o) => new(Blocks + o.Blocks, Text + o.Text, Bytes + o.Bytes, Headings + o.Headings, Pages + o.Pages,
                                               Notes + o.Notes, Footnotes + o.Footnotes, Endnotes + o.Endnotes, Anchors + o.Anchors,
                                               FootnoteReferences + o.FootnoteReferences, InvalidAnchors + o.InvalidAnchors,
-                                              Bookmarks + o.Bookmarks, IndexEntries + o.IndexEntries, Sections + o.Sections);
+                                              Bookmarks + o.Bookmarks, IndexEntries + o.IndexEntries, Sections + o.Sections, OpenFields + o.OpenFields);
         public Metrics Minus(Metrics o) => new(Blocks - o.Blocks, Text - o.Text, Bytes - o.Bytes, Headings - o.Headings, Pages - o.Pages,
                                                Notes - o.Notes, Footnotes - o.Footnotes, Endnotes - o.Endnotes, Anchors - o.Anchors,
                                                FootnoteReferences - o.FootnoteReferences, InvalidAnchors - o.InvalidAnchors,
-                                               Bookmarks - o.Bookmarks, IndexEntries - o.IndexEntries, Sections - o.Sections);
+                                               Bookmarks - o.Bookmarks, IndexEntries - o.IndexEntries, Sections - o.Sections, OpenFields - o.OpenFields);
         public bool IsZero => this == default;
         /// <summary>Numbered references of <paramref name="kind"/>.</summary>
         public int Numbered(WordDocumentNoteKind kind) => kind == WordDocumentNoteKind.Footnote ? Footnotes : Endnotes;
@@ -41,7 +41,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
 
     /// <summary>A piece (VS Code <c>Piece</c>): records [Start, Start + Count) of one buffer, with its sums.</summary>
     internal readonly record struct Piece(int Buffer, int Start, int Count, Metrics Sums, int FirstHeading, int FirstPage, int FirstNote, int FirstAnchor,
-                                          int FirstBookmark = 0, int FirstIndexEntry = 0, int FirstSection = 0);
+                                          int FirstBookmark = 0, int FirstIndexEntry = 0, int FirstSection = 0, int FirstOpenField = 0);
 
     /// <summary>
     /// A section break's record: the block whose paragraph ends the section (<see cref="Over"/> added: the index may name a
@@ -112,6 +112,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         public int BookmarksBefore(int record) => LowerBound(Bookmarks.Count, i => Bookmarks[i].Record, record);
         public int IndexEntriesBefore(int record) => LowerBound(IndexEntries.Count, i => IndexEntries[i].Record, record);
         public int SectionsBefore(int record) => LowerBound(Sections.Count, i => Sections[i].Record, record);
+        public int OpenFieldsBefore(int record) => LowerBound(OpenFields.Count, i => OpenFields[i].Record, record);
         public string? OpenFieldsAt(int record) =>
             LowerBound(OpenFields.Count, i => OpenFields[i].Record, record) is var at && at < OpenFields.Count && OpenFields[at].Record == record ? OpenFields[at].Stack : null;
 
@@ -256,11 +257,12 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
                                b.HeadingsBefore(end) - firstHeading, b.PagesBefore(end) - firstPage, endNote - firstNote,
                                b.FootnotesBefore[endNote] - b.FootnotesBefore[firstNote], b.EndnotesBefore[endNote] - b.EndnotesBefore[firstNote],
                                b.AnchorsBefore(end) - firstAnchor, b.FootnoteReferencesBefore[endNote] - b.FootnoteReferencesBefore[firstNote]);
-        int firstBookmark = b.BookmarksBefore(start), firstIndexEntry = b.IndexEntriesBefore(start), firstSection = b.SectionsBefore(start);
-        sums = sums with { Bookmarks = b.BookmarksBefore(end) - firstBookmark, IndexEntries = b.IndexEntriesBefore(end) - firstIndexEntry, Sections = b.SectionsBefore(end) - firstSection };
+        int firstBookmark = b.BookmarksBefore(start), firstIndexEntry = b.IndexEntriesBefore(start), firstSection = b.SectionsBefore(start), firstOpenField = b.OpenFieldsBefore(start);
+        sums = sums with { Bookmarks = b.BookmarksBefore(end) - firstBookmark, IndexEntries = b.IndexEntriesBefore(end) - firstIndexEntry, Sections = b.SectionsBefore(end) - firstSection,
+                           OpenFields = b.OpenFieldsBefore(end) - firstOpenField };
         DocxFenwickCounts invalid = _invalid[bufferIndex];
         if (invalid.Count > 0) sums = sums with { InvalidAnchors = invalid.Prefix(firstAnchor + sums.Anchors) - invalid.Prefix(firstAnchor) };
-        return new Piece(bufferIndex, start, count, sums, firstHeading, firstPage, firstNote, firstAnchor, firstBookmark, firstIndexEntry, firstSection);
+        return new Piece(bufferIndex, start, count, sums, firstHeading, firstPage, firstNote, firstAnchor, firstBookmark, firstIndexEntry, firstSection, firstOpenField);
     }
 
     /// <summary>VS Code <c>computeBufferMetadata</c>: the totals down the right spine.</summary>
@@ -504,6 +506,36 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         return _buffers[node.Piece.Buffer].OpenFieldsAt(node.Piece.Start + remainder);
     }
 
+    /// <summary>Every block where fields are open at its start, with the stack, in body order (only pieces holding any).</summary>
+    public (int Block, string Stack)[] OpenFields()
+    {
+        var result = new List<(int, string)>(Total.OpenFields);
+        Walk(_root, Total.OpenFields, 0, static m => m.OpenFields, (piece, blockBase) =>
+        {
+            var source = _buffers[piece.Buffer].OpenFields;
+            for (int i = piece.FirstOpenField; i < piece.FirstOpenField + piece.Sums.OpenFields; i++) result.Add((blockBase + source[i].Record - piece.Start, source[i].Stack));
+        });
+        return result.ToArray();
+    }
+
+    /// <summary>
+    /// The block of the first bookmark named <paramref name="name"/> (Word resolves duplicates to the first), or null: the
+    /// pieces holding bookmarks in body order, stopping at the first match. A name cannot be found by descent (the sums
+    /// count items; a name is no sum), so this is O(bookmarks before it) - asked only when a REF / PAGEREF is drawn.
+    /// </summary>
+    public int? BlockOfBookmark(string name)
+    {
+        int? found = null;
+        WalkUntil(_root, Total.Bookmarks, 0, static m => m.Bookmarks, (piece, blockBase) =>
+        {
+            var source = _buffers[piece.Buffer].Bookmarks;
+            for (int i = piece.FirstBookmark; i < piece.FirstBookmark + piece.Sums.Bookmarks; i++)
+                if (source[i].Name == name) { found = blockBase + source[i].Record - piece.Start; return true; }
+            return false;
+        });
+        return found;
+    }
+
     /// <summary>Every bookmark in body order with its block (one walk over the subtrees holding any).</summary>
     public (int Block, string Name)[] Bookmarks()
     {
@@ -526,6 +558,16 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             for (int i = piece.FirstIndexEntry; i < piece.FirstIndexEntry + piece.Sums.IndexEntries; i++) result.Add((blockBase + source[i].Record - piece.Start, source[i].Code));
         });
         return result.ToArray();
+    }
+
+    /// <summary>The section end recorded at <paramref name="block"/> (its Over kept), or null.</summary>
+    public SectionRecord? SectionAt(int block)
+    {
+        if ((uint)block >= (uint)BlockCount) return null;
+        var (node, remainder, _) = NodeAtBlock(block);
+        RecordBuffer buffer = _buffers[node.Piece.Buffer];
+        int record = node.Piece.Start + remainder, at = buffer.SectionsBefore(record);
+        return at < buffer.Sections.Count && buffer.Sections[at].Record == record ? buffer.Sections[at] : null;
     }
 
     /// <summary>Every section end in body order: its last block (the record's block plus its Over), layout and rules.</summary>
@@ -556,6 +598,22 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
 
     public DocxIndexAnchor ToAnchor(int block, AnchorFacts facts) =>
         new(block, OffsetOf(block), block > 0 ? OffsetOf(block - 1) : facts.FirstPreviousOffset, facts.PreviousBlockKind, facts.PreviousStyleId, facts.ListStateDelta);
+
+    /// <summary><see cref="Walk"/> that stops when <paramref name="visit"/> returns true; returns whether it stopped.</summary>
+    private bool WalkUntil(Node node, int total, int blockBase, Func<Metrics, int> count, Func<Piece, int, bool> visit)
+    {
+        while (node != _sentinel && total > 0)
+        {
+            int left = count(node.LeftMetrics), own = count(node.Piece.Sums);
+            if (WalkUntil(node.Left, left, blockBase, count, visit)) return true;
+            blockBase += node.LeftMetrics.Blocks;
+            if (own > 0 && visit(node.Piece, blockBase)) return true;
+            blockBase += node.Piece.Count;
+            total -= left + own;
+            node = node.Right;
+        }
+        return false;
+    }
 
     /// <summary>In order over the subtree at <paramref name="node"/> holding <paramref name="total"/> items; empty subtrees skipped.</summary>
     private void Walk(Node node, int total, int blockBase, Func<Metrics, int> count, Action<Piece, int> visit)

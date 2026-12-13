@@ -97,6 +97,21 @@ public static class DocxListEditStressTest
         TestReport.Check(counts.GetValueOrDefault("range item local") > 0, $"bookmark / one-paragraph field / XE edits stay local ({counts.GetValueOrDefault("range item local")} without a rescan)");
         TestReport.Check(listRescans == 0, $"list edits keep the index local: {listRescans} whole-body rescans");
 
+        // typing in the paragraph that ends a section (its w:pPr holds the w:sectPr): local, the section carried over
+        int sectionEnd = Enumerable.Range(1, document.BlockCount - 2).First(b => document.BlockXmlForTest(b).Contains("<w:sectPr", StringComparison.Ordinal));
+        int rescans = DocxWindowedDocument.WholeRescansForTest;
+        var typingWatch = Stopwatch.StartNew();
+        for (int key = 0; key < 5; key++) document.ApplyParagraphEdit(sectionEnd, new DocxParagraphReplaceText(0, 0, "s"));
+        double perKey = typingWatch.Elapsed.TotalMilliseconds / 5;
+        int sectionRescans = DocxWindowedDocument.WholeRescansForTest - rescans;
+        bool sectionsMatch = document.LiveIndexMatchesFreshScan(out string sectionProblem);
+        // and a splice of the same paragraph with other text, the w:sectPr bytes unchanged
+        string sectionXml = document.BlockXmlForTest(sectionEnd);
+        document.SpliceBlocksForTest(sectionEnd, sectionEnd, sectionXml.Replace("section end", "the section ends here"));
+        sectionRescans += DocxWindowedDocument.WholeRescansForTest - rescans - sectionRescans;
+        TestReport.Check(sectionRescans == 0 && sectionsMatch && document.LiveIndexMatchesFreshScan(out string spliceProblem),
+                         $"typing in a section-ending paragraph is local ({perKey:F2} ms a key, {sectionRescans} rescans), sections as a fresh scan {sectionProblem}");
+
         // a renumber-neutral list edit (a list item's text changed, its list and level kept): folding stops at the first
         // anchor whose state is as before (VS Code TokenizationStateStore.setEndState returns false: nothing after is invalidated)
         while (document.FoldListNumbering(50)) { }
@@ -135,21 +150,36 @@ public static class DocxListEditStressTest
         int foldedBefore = DocxCompactBlockTable.ListSpansFoldedForTest;
         double readEnd = Ms(() => document.RenderBlocks(document.BlockCount - 1, 1));
         int foldedOnDemand = DocxCompactBlockTable.ListSpansFoldedForTest - foldedBefore;
-        Console.WriteLine($"   anchors {document.CurrentIndex.AnchorCount}; edit {edit:F2} ms; read the last block right after {readEnd:F2} ms ({foldedOnDemand} spans folded on demand)");
-        TestReport.Check(document.LiveIndexMatchesFreshScan(out string problem), $"after the on-demand fold: every list label as a fresh scan {problem}");
-
-        edit = Ms(() => document.SpliceBlocksForTest(1, 1, document.BlockXmlForTest(1) + ListItem(1, 0, "another at the top")));
-        double readTop = Ms(() => document.RenderBlocks(0, 30));
+        Console.WriteLine($"   anchors {document.CurrentIndex.AnchorCount}; edit {edit:F2} ms; draw the last block right after {readEnd:F2} ms ({foldedOnDemand} spans folded: a guessed state, VS Code tokenizeHeuristically)");
+        TestReport.Check(foldedOnDemand <= 1, $"drawing far past the edit folds no more than its own span ({foldedOnDemand})");
+        // the idle steps fold the rest and report the blocks whose labels changed (VS Code onDidChangeTokens)
+        var changed = new List<(int FirstBlock, int BlockCount)>();
         var stepTimes = new List<double>();
         while (true)
         {
             bool more = false;
-            stepTimes.Add(Ms(() => more = document.FoldListNumbering(1)));
+            stepTimes.Add(Ms(() => more = document.FoldListNumbering(1, changed)));
             if (!more) break;
         }
-        readEnd = Ms(() => document.RenderBlocks(document.BlockCount - 1, 1));
-        Console.WriteLine($"   edit {edit:F2} ms; read the top window {readTop:F2} ms; background: {stepTimes.Count} steps, longest {stepTimes.Max():F2} ms ({string.Join(" ", stepTimes.Take(6).Select(t => t.ToString("F1")))} ...), total {stepTimes.Sum():F2} ms; then read the last block {readEnd:F2} ms");
-        TestReport.Check(document.LiveIndexMatchesFreshScan(out problem), $"after the background steps: every list label as a fresh scan {problem}");
+        int lastBlock = document.BlockCount - 2;      // the last item (the body's last block holds no paragraph)
+        bool lastReported = changed.Any(c => c.FirstBlock <= lastBlock && lastBlock < c.FirstBlock + c.BlockCount);
+        string lastLabel = string.Join(" ## ", document.RenderBlocks(lastBlock - 1, 2).Select(b => b.Html));
+        Console.WriteLine($"   idle steps: {stepTimes.Count}, longest {stepTimes.Max():F2} ms, total {stepTimes.Sum():F2} ms; changed ranges {string.Join(" ", changed.Select(c => $"{c.FirstBlock}+{c.BlockCount}"))}; steps {string.Join(" ", stepTimes.Select(t => t.ToString("F1")))}");
+        // the first span holds the edit (the host draws again the visible blocks below an edit); every span after it is reported
+        TestReport.Check(lastReported && changed.Count == 1 && changed[0].FirstBlock + changed[0].BlockCount == document.BlockCount,
+                         $"the fold reports the renumbered blocks, the last one included ({changed.Count} ranges, {changed.Sum(c => c.BlockCount)} blocks)");
+        bool matches = document.LiveIndexMatchesFreshScan(out string problem);
+        TestReport.Check(lastLabel.Contains($">{document.BlockCount - 1}.<", StringComparison.Ordinal) && matches,
+                         $"drawn again after the fold, the last item carries its new number {document.BlockCount - 1} {problem}");
+
+        // a renumber-neutral edit: the fold confirms the guess, nothing to draw again
+        changed.Clear();
+        document.SpliceBlocksForTest(5, 5, ListItem(1, 0, "same list, other words"));
+        while (document.FoldListNumbering(1, changed)) { }
+        TestReport.Check(changed.Count == 0, $"a renumber-neutral list edit reports no block to draw again ({changed.Count} ranges)");
+        double readTop = Ms(() => document.RenderBlocks(0, 30));
+        double readTopAgain = Ms(() => document.RenderBlocks(0, 30));
+        Console.WriteLine($"   draw the top 30 blocks {readTop:F2} ms, again {readTopAgain:F2} ms");
     }
 
     private static void WriteOneList(string path, int paragraphs)

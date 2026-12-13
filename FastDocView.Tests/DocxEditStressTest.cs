@@ -235,7 +235,13 @@ public static class DocxEditStressTest
                     + "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> XE \"stress\" </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>";
                 string blockBefore = document.BlockXmlForTest(at);
                 Time("bookmark + field + XE paragraph put in (middle)", () => document.SpliceBlocksForTest(at, at, blockBefore + ranged));
+                DocxRandomAccessIndex placed = document.CurrentIndex;
+                TestReport.Check(placed.BlockOfBookmark("stressMark") == at + 1 && placed.IndexEntries.Any(e => e.EndsWith("\u0001 XE \"stress\" ", StringComparison.Ordinal) && e.StartsWith((at + 1) + "\u0001", StringComparison.Ordinal))
+                                 && placed.OpenFieldsAt(at + 1) is null && placed.OpenFieldsAt(at + 2) is null,
+                                 $"the bookmark is at block {at + 1} ({placed.BlockOfBookmark("stressMark")}), its XE entry there, no field left open after it");
                 Time("undo bookmark + field paragraph", () => document.Undo());
+                Time("the same paragraph put in again (warm)", () => document.SpliceBlocksForTest(at, at, blockBefore + ranged.Replace("stressMark", "stressMarkAgain")));
+                Time("undo it", () => document.Undo());
             }
             document.Undo();
             TestReport.Check(replacedAll.Replaced == matchesFound && replacedAll.Replaced > 0 && regexAll.Replaced > 0 && replacedOne.Replaced == 1,
