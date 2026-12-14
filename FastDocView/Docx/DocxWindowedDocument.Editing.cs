@@ -187,8 +187,10 @@ public sealed partial class DocxWindowedDocument
                 inParts = null;
                 partsRun = null;
             }
-            catch (Exception e) when (e is not OutOfMemoryException)
+            catch (Exception e) when (e is not OutOfMemoryException && e is not DocxTreeBoundsException)
             {
+                // a tree-bounds check that fails (tests, Debug) is a bug to see, never a record quietly dropped
+                ReplayRecordsNotAppliedForTest++;
                 // Any record that does not apply (a rule of the reader changed, a bug) ends the replay: what applied is
                 // kept, so the document always opens. A record that failed halfway (the body changed, the index not)
                 // is taken back first, so the body held is exactly what the rewritten journal replays to.
@@ -1137,16 +1139,16 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>The opened body's block starts, chunked (taken from the open's pass once; that pass's array then goes).</summary>
-    private (DocxRandomAccessIndex Index, DocxChunkedBlockStarts Starts)? _openedBlockStarts;
+    private (object Index, DocxChunkedBlockStarts Starts)? _openedBlockStarts;
 
     private DocxLiveBody CreateLiveBody(byte[] body, DocxRandomAccessIndex opened)
     {
         if (opened.ScannedBlockStartOffsets is { } starts)
         {
-            _openedBlockStarts = (opened, new DocxChunkedBlockStarts(starts));
+            _openedBlockStarts = (opened.Identity, new DocxChunkedBlockStarts(starts));
             opened.DropScannedBlockStartOffsets();
         }
-        return new(body, new DocxCompactBlockTable(opened, new MemoryStream(body, writable: false), _parts.CreateListLabeller), inserted => (ScanBlocksAlone(inserted, 0, inserted.LongLength) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.")).BlockStartOffsets.Select(offset => (int)offset).ToArray(), _openedBlockStarts is { } kept && ReferenceEquals(kept.Index, opened) ? kept.Starts : null);
+        return new(body, new DocxCompactBlockTable(opened, new MemoryStream(body, writable: false), _parts.CreateListLabeller), inserted => (ScanBlocksAlone(inserted, 0, inserted.LongLength) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.")).BlockStartOffsets.Select(offset => (int)offset).ToArray(), _openedBlockStarts is { } kept && ReferenceEquals(kept.Index, opened.Identity) ? kept.Starts : null);
     }
 
     /// <summary>The live body of a small document, made at its first edit; null in sidecar mode.</summary>
@@ -1398,6 +1400,9 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     internal static bool VerifiesTreeBoundsForTest;
 
+    /// <summary>For tests: how many journal replays stopped at a record that did not apply (the rest of the journal dropped).</summary>
+    internal static int ReplayRecordsNotAppliedForTest;
+
     private static bool VerifiesTreeBounds =>
 #if DEBUG
         true;
@@ -1411,7 +1416,7 @@ public sealed partial class DocxWindowedDocument
         if (!VerifiesTreeBounds) return;
         DocxPieceTree tree = live.Tree;
         if (tree.BlockStartOffset(first) != start || tree.BlockEndOffset(last) != end)
-            throw new InvalidOperationException($"{where}: blocks {first}..{last} are {start}..{end} in the index, {tree.BlockStartOffset(first)}..{tree.BlockEndOffset(last)} in the piece tree.");
+            throw new DocxTreeBoundsException($"{where}: blocks {first}..{last} are {start}..{end} in the index, {tree.BlockStartOffset(first)}..{tree.BlockEndOffset(last)} in the piece tree.");
     }
 
     /// <summary>
@@ -1503,11 +1508,15 @@ public sealed partial class DocxWindowedDocument
         if (tree.BlockCount != _blocks.BlockCount) return false;
         // an index just made by a whole rescan holds every block start its pass found: compared from there (the block
         // table would find each start by scanning its span again, a second pass over the body)
+        // (the opened index, whose array went to the edited body's chunked copy: from that copy)
         long[]? scanned = _index!.ScannedBlockStartOffsets is { } starts && starts.Length == tree.BlockCount ? starts : null;
+        DocxChunkedBlockStarts? chunked = scanned is null && _openedBlockStarts is { } kept && ReferenceEquals(kept.Index, _index.Identity)
+                                          && kept.Starts.Count == tree.BlockCount ? kept.Starts : null;
         for (int block = first; block < tree.BlockCount; block++)
         {
-            long at = scanned?[block] ?? _blocks.BlockStartOffset(block);
-            long end = scanned is not null && block + 1 < scanned.Length ? scanned[block + 1] : _blocks.BlockEndOffset(block);
+            long at = scanned?[block] ?? chunked?.Start(block) ?? _blocks.BlockStartOffset(block);
+            long end = block + 1 >= tree.BlockCount ? _blocks.BlockEndOffset(block)
+                       : scanned?[block + 1] ?? chunked?.Start(block + 1) ?? _blocks.BlockEndOffset(block);
             if (tree.BlockStartOffset(block) != at || tree.BlockEndOffset(block) != end) return false;
             if (at >= newEnd) break;
         }
@@ -1967,7 +1976,7 @@ public sealed partial class DocxWindowedDocument
         if (VerifiesTreeBounds && _live is { } checkedLive)
         {
             if (checkedLive.Tree.BlockCount != _blocks.BlockCount)
-                throw new InvalidOperationException($"index swap: {_blocks.BlockCount} blocks in the index, {checkedLive.Tree.BlockCount} in the piece tree.");
+                throw new DocxTreeBoundsException($"index swap: {_blocks.BlockCount} blocks in the index, {checkedLive.Tree.BlockCount} in the piece tree.");
             // the blocks the change made (a whole rescan: the first and the last), and the block after them
             int from = edit is { } changed ? changed.First : 0, to = edit is { } made ? made.First + Math.Max(made.Added, 1) : _blocks.BlockCount - 1;
             foreach (int block in new[] { from, to - 1, to })
@@ -2375,3 +2384,6 @@ public sealed class DocxEditHistory
     internal DocxEditHistory(DocxLiveBody live) => Live = live;
     internal DocxLiveBody Live { get; }
 }
+
+/// <summary>The index's block bounds and the piece tree's disagree (<see cref="DocxWindowedDocument.VerifiesTreeBoundsForTest"/>).</summary>
+internal sealed class DocxTreeBoundsException(string message) : InvalidOperationException(message);

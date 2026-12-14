@@ -261,6 +261,32 @@ public static class DocxEditStressTest
             document.Undo();
             MemoryBounded(document, "select-all bold", () => document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, document.BlockCount - 2, 1, new DocxRunFormat(Bold: true))));
             document.Undo();
+            // the cost of the harness's tree-bounds checks (every splice and index swap against the piece tree), off and on
+            bool verifies = DocxWindowedDocument.VerifiesTreeBoundsForTest;
+            foreach (bool on in new[] { false, true, false, true })     // twice each, alternating: the first pass also warms up
+            {
+                DocxWindowedDocument.VerifiesTreeBoundsForTest = on;
+                var keys = new List<double>();
+                var bolds = new List<double>();
+                for (int i = 0; i < 11; i++)
+                {
+                    var watch = Stopwatch.StartNew();
+                    document.ApplyParagraphEdit(n / 2, new DocxParagraphReplaceText(0, 0, "k"));
+                    keys.Add(watch.Elapsed.TotalMilliseconds);
+                    document.Undo();
+                }
+                for (int i = 0; i < 5; i++)
+                {
+                    var watch = Stopwatch.StartNew();
+                    document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, document.BlockCount - 2, 1, new DocxRunFormat(Bold: true)));
+                    bolds.Add(watch.Elapsed.TotalMilliseconds);
+                    document.Undo();
+                }
+                keys.Sort();
+                bolds.Sort();
+                Console.WriteLine($"   tree-bounds checks {(on ? "on " : "off")}: typing per key {keys[5]:F2} ms, select-all bold {bolds[2]:F2} ms (medians)");
+            }
+            DocxWindowedDocument.VerifiesTreeBoundsForTest = verifies;
             Time("select-all bold", () => document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, document.BlockCount - 2, 1, new DocxRunFormat(Bold: true))));
             // on the bolded text: the clears change every paragraph (each undone before the next; the bold undone last)
             Time("select-all clear character formatting", () => document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, document.BlockCount - 2, 1, new DocxRunFormat(Clear: true))));

@@ -233,6 +233,9 @@ public sealed class DocxRandomAccessIndex
     /// <summary>Lets the pass's block starts go (an edited body keeps its own chunked copy; the next index has its own).</summary>
     internal void DropScannedBlockStartOffsets() => _blockStartOffsets = null;
 
+    /// <summary>This index's identity, held where keeping the index itself alive is not wanted (a reference compare).</summary>
+    internal object Identity { get; } = new();
+
     /// <summary>
     /// The held body's block records (text lengths, headings, page breaks) as a tree (<see cref="DocxBlockRecordTree"/>), made
     /// from <see cref="BlockTextLengths"/> at the first block-changing edit and from then on shared by the index of every

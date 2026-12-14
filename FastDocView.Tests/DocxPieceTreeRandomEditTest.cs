@@ -258,6 +258,13 @@ public static class DocxPieceTreeRandomEditTest
     {
         var random = new Random(20261214);
         int wrong = 0, total = 0;
+        // starts exactly at chunk edges: 0, the last byte of chunk 0, the first of chunk 1, the first of chunk 2
+        long[][] edges = [[0], [0, 65535, 65536, 131072], [65535], [65536], [131072], [0, 131072], [65535, 65536, 65537, 131071, 131072, 196608]];
+        foreach (long[] edge in edges)
+        {
+            var chunked = new FastDocView.Docx.DocxChunkedBlockStarts(edge);
+            for (int i = 0; i < edge.Length; i++, total++) if (chunked.Start(i) != edge[i]) wrong++;
+        }
         foreach (int count in new[] { 0, 1, 2, 1000, 50000 })
         {
             var starts = new long[count];

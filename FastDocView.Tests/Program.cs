@@ -310,6 +310,9 @@ if (toratEmetFolder is not null) ToratEmetTest.RunReal(toratEmetFolder, toratEme
 if (textCorpus is not null) MarkupCorpusTest.RunText(textCorpus, textLargest, textRandom);
 if (mimeScan is not null) MarkupCorpusTest.RunMimeScan(mimeScan);
 
+// every journal replayed in these runs applied all its records (a record that did not apply drops the rest of the journal)
+TestReport.Check(FastDocView.Docx.DocxWindowedDocument.ReplayRecordsNotAppliedForTest == 0,
+                 $"every journal replay applied all its records ({FastDocView.Docx.DocxWindowedDocument.ReplayRecordsNotAppliedForTest} stopped at a record)");
 Console.WriteLine();
 Console.WriteLine(TestReport.FailureCount == 0 ? "ALL PASSED" : $"{TestReport.FailureCount} FAILURE(S)");
 return TestReport.FailureCount == 0 ? 0 : 1;
