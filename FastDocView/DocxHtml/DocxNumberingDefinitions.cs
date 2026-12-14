@@ -308,13 +308,32 @@ public sealed class DocxNumberingDefinitions
     }
 
     /// <summary>Fills the "%1.%2" pattern of a level with the current counters of all levels; with isLgl every number is decimal.</summary>
+    [ThreadStatic] private static StringBuilder? _labelBuilder;
+
     public string FormatLabel(int numId, int abstractId, int level, int[] counters)
     {
         LevelDefinition?[] levels = LevelsOf(numId, abstractId);
         if (levels[level] is not { } definition) return "•";
         if (definition.Format == "bullet") return BulletCharacter(definition.Text);
         if (definition.Format == "none") return "";
-        var label = new StringBuilder(definition.Text.Length + 8);
+        // one builder per thread, reused: a label per list paragraph made a builder per paragraph
+        StringBuilder label = (_labelBuilder ??= new StringBuilder(32)).Clear();
+        AppendLabel(label, levels, definition, level, counters);
+        return label.ToString();
+    }
+
+    /// <summary><see cref="FormatLabel"/> appended to <paramref name="label"/> (no string of its own).</summary>
+    public void AppendLabel(StringBuilder label, int numId, int abstractId, int level, int[] counters)
+    {
+        LevelDefinition?[] levels = LevelsOf(numId, abstractId);
+        if (levels[level] is not { } definition) { label.Append('•'); return; }
+        if (definition.Format == "bullet") { label.Append(BulletCharacter(definition.Text)); return; }
+        if (definition.Format == "none") return;
+        AppendLabel(label, levels, definition, level, counters);
+    }
+
+    private void AppendLabel(StringBuilder label, LevelDefinition?[] levels, LevelDefinition definition, int level, int[] counters)
+    {
         for (int i = 0; i < definition.Text.Length; i++)
         {
             char c = definition.Text[i];
@@ -328,7 +347,6 @@ public sealed class DocxNumberingDefinitions
             }
             else label.Append(c);
         }
-        return label.ToString();
     }
 
     /// <summary>A bullet's level text as written; a symbol-font code is resolved against the level's font by

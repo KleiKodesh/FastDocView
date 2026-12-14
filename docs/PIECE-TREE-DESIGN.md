@@ -205,7 +205,7 @@ QA 10 (2026-12-13):
   `forceTokenization` -> `updateTokensUntilLine` -> `setTokens` fires `onDidChangeTokens` as the background tokenizer does).
   With `ranges` null they stay pending. A new table after an edit takes them on: ranges after the edit shifted, ranges in
   the edit's own blocks dropped (the host draws those again).
-- Steps below one span (16 KB units since QA 11): the time is checked after every 64 KB chunk scanned (VS Code checks `sw.elapsed() > 1` per line in
+- Steps below one span: the time is checked after every unit scanned (64 KB in QA 10, 16 KB since QA 11) (VS Code checks `sw.elapsed() > 1` per line in
   `_backgroundTokenizeForAtLeast1ms`) and a half-scanned span is kept and resumed by the next step. Local (one list over
   50k, 33 spans): 1 ms steps 1.0-2.8 ms (rare 5-9 ms: span start / GC), 132 steps, 268 ms in all; 0 ms steps longest
   0.85 ms, median 0.32 ms. Not measured in CI yet at the time of writing (see the run in the report).
@@ -234,6 +234,17 @@ QA 11 (2026-12-13):
   longest 2.66 ms; 0 ms steps median 0.08 ms, longest 2.9 ms (local, 50k items, 33 spans).
 - Pending ranges: moved by a known edit (typing and splices pass it), dropped on a whole rescan. A carried w:sectPr move
   is passed to UseLiveIndexLocked only once the index is made.
+
+QA 12 (2026-12-13):
+- Scan allocation per 64 KB scanned (one numbered list, net10, GC.GetAllocatedBytesForCurrentThread around Feed and the
+  label resolver): before 405 KB (resolver 258 KB); after 65 KB (resolver 43 KB). Changes: the label context built in one
+  reused builder (no array / list / set / Join per paragraph; same string, checked against the old join over --list-edits,
+  --fields and --real); labels formatted in a reused per-thread builder; the label lookup of a finished span reused by the
+  next span (in a numbered list every label differs, so the lookup was regrown per span) and the per-block lists sized to
+  the span's known block count; field instruction streams pooled. The frequent captured attributes (pStyle, numId, ilvl)
+  were already read as bytes; the rare ones still go through a string.
+- FirstInvalidListAnchor per unit is O(log n) (descent by the invalid counts); measured 1-1.4 ms over 200 steps in all,
+  so it is not cached mid-span.
 
 Parent repo, for the merge step (not done; parent master untouched):
 1. Core service (KitveiHakodeshService, FastDocView RPC): after every edit, while `HasListNumberingToFold` is true and the host is idle

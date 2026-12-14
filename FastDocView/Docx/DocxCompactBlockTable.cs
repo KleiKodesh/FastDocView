@@ -87,6 +87,8 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         DocxDocumentParts.DocxListLabeller labeller = _labellerFactory();
         labeller.ImportState(state);
         var scanner = new DocxBodyBlockScanner(labeller.Resolve, headingLevelOfStyle: null);
+        if (_labelLookups.Count > 0) scanner.UseListLabelLookup(_labelLookups.Pop());
+        scanner.ReserveBlocks(SpanBlockCount(anchorIndex));
         scanner.SeedAtBodyLevel(anchor.Offset);
         return new Span { Anchor = anchorIndex, Scanner = scanner, Labeller = labeller, ScannedTo = anchor.Offset, IsComplete = anchor.Offset >= SpanEnd(anchorIndex),
                           Heuristic = heuristic && _index.FirstInvalidListAnchor(anchorIndex) is not null };
@@ -253,13 +255,19 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         return more;
     }
 
-    /// <summary>For tests: per FoldListStatesFor call, ms spent in [opening the span, scanning chunks, storing states, finding the first invalid anchor, garbage-collection pauses inside those (net only)].</summary>
+    /// <summary>For tests: per FoldListStatesFor call, ms spent in [opening the span, scanning chunks, storing states, finding the first invalid anchor, garbage-collection pauses (net only; they overlap the other parts, which include them)].</summary>
     internal static List<double[]>? FoldStepPartsForTest;
 
     /// <summary>For tests: half-scanned fold spans dropped because a read folded their anchor between two steps.</summary>
     internal static int FoldSpansDroppedForTest;
 
+    /// <summary>For tests (net only, with DocxBodyBlockScanner.MeasuresAllocationForTest): bytes allocated by Feed, and bytes fed.</summary>
+    internal static long FeedAllocatedForTest, FedBytesForTest;
+
     private Span? _foldSpan;
+
+    /// <summary>For tests: a fold step stopped inside a span and keeps it to resume.</summary>
+    internal bool HasHalfScannedFoldSpan => _foldSpan is { IsComplete: false };
 
     /// <summary>
     /// Before drawing blocks [<paramref name="firstBlock"/>, + <paramref name="count"/>): VS Code
@@ -310,15 +318,30 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     {
         long end = SpanEnd(span.Anchor);
         int toRead = (int)Math.Min(maxBytes, end - span.ScannedTo);
-        if (toRead <= 0) { span.IsComplete = true; return; }
+        if (toRead <= 0) { Completed(span); return; }
         _ring.CloseGapTo(_view, span.ScannedTo);   // the next span's anchor, just past the bytes the previous scan reached: the ring stays one piece
         if (_view.Position != span.ScannedTo) _view.Position = span.ScannedTo;
         int read = _view.Read(_chunk, 0, toRead);
         if (read <= 0) throw new EndOfStreamException("Part ended inside a span.");
         Retain(span.ScannedTo, _chunk, read);
+#if !NETFRAMEWORK
+        long allocatedBefore = DocxBodyBlockScanner.MeasuresAllocationForTest ? GC.GetAllocatedBytesForCurrentThread() : 0;
+#endif
         span.Scanner.Feed(_chunk, read);
+#if !NETFRAMEWORK
+        if (DocxBodyBlockScanner.MeasuresAllocationForTest) { FeedAllocatedForTest += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore; FedBytesForTest += read; }
+#endif
         span.ScannedTo += read;
-        if (span.ScannedTo >= end) span.IsComplete = true;
+        if (span.ScannedTo >= end) Completed(span);
+    }
+
+    // label lookups of finished spans, reused by the next spans (a scanner needs its lookup only while it is fed)
+    private readonly Stack<Dictionary<DocxListLabel, int>> _labelLookups = new();
+
+    private void Completed(Span span)
+    {
+        span.IsComplete = true;
+        if (_labelLookups.Count < 4) _labelLookups.Push(span.Scanner.ReleaseListLabelLookup());
     }
 
     /// <summary>Keeps a scanned chunk: in the ring, and in the read in progress when it continues that.</summary>

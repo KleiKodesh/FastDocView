@@ -1,3 +1,4 @@
+using System.Text;
 namespace FastDocView.DocxHtml;
 
 /// <summary>
@@ -137,6 +138,39 @@ public sealed class DocxListCounter
         }
         included.Insert(0, "#" + abstractId.ToString(System.Globalization.CultureInfo.InvariantCulture));
         return included.ToArray();
+    }
+
+    private readonly System.Text.StringBuilder _context = new();
+
+    /// <summary>
+    /// <see cref="ContextOf"/> joined by U+0001, built in one reused builder (no array, list or set per paragraph):
+    /// <paramref name="label"/> is the label <see cref="NextWithDefinition"/> just returned for this paragraph (its own level's
+    /// entry). The same string as <c>string.Join("\u0001", ContextOf(numId, level))</c>.
+    /// </summary>
+    public string ContextStringOf(int numId, int level, string label)
+    {
+        if (numId <= 0 || _definitions.AbstractIdOf(numId) is not { } abstractId || !_countersByAbstractId.TryGetValue(abstractId, out int[]? counters)) return "";
+        level = Math.Max(0, Math.Min(MaxLevels - 1, level));
+        DocxNumberingDefinitions.LevelDefinition?[] levels = _definitions.LevelsOf(numId, abstractId);
+        Span<int> included = stackalloc int[MaxLevels];
+        int count = 0, covered = 0;
+        for (int k = level; k >= 0; k--)
+        {
+            if ((covered & (1 << k)) != 0) continue;
+            included[count++] = k;
+            string text = levels[k]?.Text ?? "";
+            for (int i = 0; i + 1 < text.Length; i++)
+                if (text[i] == '%' && text[i + 1] is >= '1' and <= '9') covered |= 1 << (text[i + 1] - '1');
+        }
+        StringBuilder context = _context.Clear().Append('#').Append(abstractId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        for (int j = count - 1; j >= 0; j--)
+        {
+            int k = included[j];
+            context.Append('\u0001').Append((char)('0' + k)).Append('\u0002');
+            if (k == level) context.Append(label);
+            else _definitions.AppendLabel(context, numId, abstractId, k, counters);
+        }
+        return context.ToString();
     }
 
     public (string label, DocxNumberingDefinitions.LevelDefinition? definition)? NextWithDefinition(int numId, int level)

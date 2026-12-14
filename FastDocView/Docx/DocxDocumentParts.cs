@@ -413,7 +413,7 @@ public sealed class DocxDocumentParts
                 (numId, level) = _styles.NumberingOf(styleId);
             if (numId <= 0 || _counter.NextWithDefinition(numId, level) is not { } next) return null;
             DocxNumberingDefinitions.LevelDefinition? definition = next.definition;
-            string label = next.label;
+            string label = next.label, counted = next.label;
             bool isBulletMapped = false;
             // w:lvlPicBulletId (17.9.10): the picture of a numPicBullet, read through the numbering part's relationships (the "x:"
             // picture id); a missing picture or one a browser cannot show keeps the level's text bullet (resolved below)
@@ -433,7 +433,7 @@ public sealed class DocxDocumentParts
             if (definition is not null && !_levelParagraphXml.TryGetValue(definition, out paragraphXml!))
                 _levelParagraphXml[definition] = paragraphXml = definition.ParagraphProperties?.ToString(SaveOptions.DisableFormatting) ?? "";
             return new DocxListLabel(label, DocxListLabel.SuffixOf(definition?.Suffix), css, paragraphXml, DocxListLabel.AlignmentOf(definition?.Justification),
-                                     string.Join("\u0001", _counter.ContextOf(numId, level)), definition?.Legacy);
+                                     _counter.ContextStringOf(numId, level, counted), definition?.Legacy);
         }
 
         /// <summary>The counter state now (empty when the document has no numbering).</summary>

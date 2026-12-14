@@ -114,17 +114,36 @@ public static class DocxListEditStressTest
         // the w:sectPr moved to the block before (two blocks became two: same counts): local, and the sections are made again
         int remadeBefore = DocxWindowedDocument.SectionsRemadeForTest, moveRescans = DocxWindowedDocument.WholeRescansForTest;
         string endXml = document.BlockXmlForTest(sectionEnd);
+        int countBeforeMove = document.BlockCount;
         document.SpliceBlocksForTest(sectionEnd - 1, sectionEnd, endXml + Plain("after the moved section end"));
+        bool sameCount = document.BlockCount == countBeforeMove;
         bool movedLocal = DocxWindowedDocument.WholeRescansForTest == moveRescans;
         bool remade = DocxWindowedDocument.SectionsRemadeForTest > remadeBefore;
         bool movedMatches = document.LiveIndexMatchesFreshScan(out string movedProblem);
-        TestReport.Check(movedLocal && remade && movedMatches,
-                         $"a section end moved to another block (same block count) remakes the sections (local {movedLocal}, remade {remade}) {movedProblem}");
+        TestReport.Check(sameCount && movedLocal && remade && movedMatches,
+                         $"a section end moved to another block (same block count {sameCount}) remakes the sections (local {movedLocal}, remade {remade}) {movedProblem}");
+
+        // a refused splice (the index splice returns null: a rescan) and then a splice keeping the w:sectPr where it is: the
+        // second remakes nothing
+        int moveBack = Enumerable.Range(1, document.BlockCount - 2).First(b => document.BlockXmlForTest(b).Contains("<w:sectPr", StringComparison.Ordinal));
+        DocxWindowedDocument.RefuseNextIndexSpliceForTest = true;
+        document.SpliceBlocksForTest(moveBack, moveBack + 1, document.BlockXmlForTest(moveBack + 1) + document.BlockXmlForTest(moveBack));
+        bool refusedRescanned = !DocxWindowedDocument.RefuseNextIndexSpliceForTest;
+        int keptEnd = Enumerable.Range(1, document.BlockCount - 2).First(b => document.BlockXmlForTest(b).Contains("<w:sectPr", StringComparison.Ordinal));
+        int remadeBeforeKept = DocxWindowedDocument.SectionsRemadeForTest;
+        document.SpliceBlocksForTest(keptEnd, keptEnd, document.BlockXmlForTest(keptEnd).Replace("section end", "section end kept"));
+        int remadeByKept = DocxWindowedDocument.SectionsRemadeForTest - remadeBeforeKept;
+        bool keptMatches = document.LiveIndexMatchesFreshScan(out string keptProblem);
+        TestReport.Check(refusedRescanned && remadeByKept == 0 && keptMatches,
+                         $"after a refused splice, a splice keeping the w:sectPr in place remakes no section ({remadeByKept}) {keptProblem}");
 
         // pending fold ranges moved by an edit of blocks [10, 15) that became 3: before stays, inside goes, after shifts by -2
-        var movedRanges = DocxWindowedDocument.MovePendingRanges([(0, 5), (8, 4), (12, 2), (13, 6), (20, 5)], (10, 5, 3));
+        var movedRanges = DocxWindowedDocument.MovePendingRanges([(0, 5), (5, 5), (8, 4), (12, 2), (13, 6), (20, 5)], (10, 5, 3));
         string movedText = string.Join(" ", movedRanges.Select(r => $"{r.FirstBlock}+{r.BlockCount}"));
-        TestReport.Check(movedText == "0+5 8+2 13+4 18+5", $"pending list ranges before / across / inside / after an edit: {movedText}");
+        // an insert of 2 blocks at 10 (nothing removed): a range ending at 10 stays, one across 10 is cut there and goes on after the 2 new blocks
+        string insertText = string.Join(" ", DocxWindowedDocument.MovePendingRanges([(5, 5), (8, 4), (10, 3), (20, 1)], (10, 0, 2)).Select(r => $"{r.FirstBlock}+{r.BlockCount}"));
+        TestReport.Check(movedText == "0+5 5+5 8+2 13+4 18+5" && insertText == "5+5 8+2 12+2 12+3 22+1",
+                         $"pending list ranges before / ending at / across / inside / after an edit: {movedText}; an insert: {insertText}");
 
         // a renumber-neutral list edit (a list item's text changed, its list and level kept): folding stops at the first
         // anchor whose state is as before (VS Code TokenizationStateStore.setEndState returns false: nothing after is invalidated)
@@ -146,6 +165,16 @@ public static class DocxListEditStressTest
     /// then reading the end.
     /// </summary>
     public static void RunFold(int paragraphs)
+    {
+        try { RunFoldSteps(paragraphs); }
+        finally
+        {
+            DocxCompactBlockTable.FoldStepPartsForTest = null;
+            DocxBodyBlockScanner.MeasuresAllocationForTest = false;
+        }
+    }
+
+    private static void RunFoldSteps(int paragraphs)
     {
         TestReport.Step($"Docx list fold: one list over {paragraphs} paragraphs, an item put in at the top");
         string folder = Path.Combine(TestReport.OutputDirectory, "list-edit-stress");
@@ -206,6 +235,8 @@ public static class DocxListEditStressTest
         // a step stops inside a span (time checked per chunk scanned, the half-scanned span resumed): one big span
         changed.Clear();
         document.SpliceBlocksForTest(1, 1, document.BlockXmlForTest(1) + ListItem(1, 0, "and one more"));
+        DocxBodyBlockScanner.MeasuresAllocationForTest = true;
+        DocxCompactBlockTable.FeedAllocatedForTest = DocxCompactBlockTable.FedBytesForTest = DocxBodyBlockScanner.ResolveAllocatedForTest = DocxBodyBlockScanner.InternAllocatedForTest = 0;
         var boundedSteps = new List<double>();
         DocxCompactBlockTable.FoldStepPartsForTest = [];
         int foldsBeforeSteps = DocxCompactBlockTable.ListSpansFoldedForTest;
@@ -217,6 +248,9 @@ public static class DocxListEditStressTest
         }
         int spansStepped = DocxCompactBlockTable.ListSpansFoldedForTest - foldsBeforeSteps;
         PrintSlowestSteps("0 ms", boundedSteps);
+        DocxBodyBlockScanner.MeasuresAllocationForTest = false;
+        double perChunk = 65536.0 / Math.Max(1, DocxCompactBlockTable.FedBytesForTest);
+        Console.WriteLine($"   allocated per 64 KB scanned: Feed {DocxCompactBlockTable.FeedAllocatedForTest * perChunk / 1024:F0} KB, of it list-label Resolve {DocxBodyBlockScanner.ResolveAllocatedForTest * perChunk / 1024:F0} KB, Resolve + label interning {DocxBodyBlockScanner.InternAllocatedForTest * perChunk / 1024:F0} KB (net only)");
         DocxCompactBlockTable.FoldStepPartsForTest = null;
         Console.WriteLine($"   0 ms steps: {boundedSteps.Count} for {spansStepped} spans, longest {boundedSteps.Max():F2} ms, median {boundedSteps.OrderBy(t => t).ElementAt(boundedSteps.Count / 2):F2} ms");
         bool steppedMatches = document.LiveIndexMatchesFreshScan(out string steppedProblem);
@@ -226,15 +260,33 @@ public static class DocxListEditStressTest
         // a half-scanned fold span goes stale when a read folds its anchor between two steps: the next step drops it
         changed.Clear();
         document.SpliceBlocksForTest(1, 1, document.BlockXmlForTest(1) + ListItem(1, 0, "one more at the top"));
-        document.FoldListNumbering(0, changed);         // one chunk of the span before the first invalid state
+        document.FoldListNumbering(0, changed);         // one unit of the span before the first invalid state
+        bool halfScanned = document.HasHalfScannedFoldSpanForTest;
         int droppedBefore = DocxCompactBlockTable.FoldSpansDroppedForTest;
         DocxRandomAccessIndex foldIndex = document.CurrentIndex;
         int firstInvalid = foldIndex.FirstInvalidListAnchor(int.MaxValue) ?? -1;
         if (firstInvalid >= 0) document.BlockXmlForTest(foldIndex.AnchorAt(firstInvalid).FirstBlock);     // the read folds that anchor
+        int invalidAfterRead = document.CurrentIndex.FirstInvalidListAnchor(int.MaxValue) ?? int.MaxValue;
         while (document.FoldListNumbering(0, changed)) { }
         bool staleMatches = document.LiveIndexMatchesFreshScan(out string staleProblem);
-        TestReport.Check(firstInvalid >= 0 && DocxCompactBlockTable.FoldSpansDroppedForTest > droppedBefore && staleMatches,
-                         $"a half-scanned fold span whose anchor a read folded is dropped, the labels as a fresh scan {staleProblem}");
+        TestReport.Check(halfScanned && firstInvalid >= 0 && invalidAfterRead > firstInvalid && DocxCompactBlockTable.FoldSpansDroppedForTest > droppedBefore && staleMatches,
+                         $"a half-scanned fold span (kept {halfScanned}) whose anchor a read folded (first invalid {firstInvalid} -> {(invalidAfterRead == int.MaxValue ? "none" : invalidAfterRead)}) is dropped, the labels as a fresh scan {staleProblem}");
+
+        // typing in a block inside a pending range: the typed block's part goes (the host draws it), its neighbours stay
+        changed.Clear();
+        document.SpliceBlocksForTest(1, 1, document.BlockXmlForTest(1) + ListItem(1, 0, "yet one more"));
+        int farTyped = document.BlockCount - 200;
+        document.BlockXmlForTest(farTyped);                // a read folds every state up to there: pending ranges
+        int rescansBeforeTyping = DocxWindowedDocument.WholeRescansForTest;
+        document.ApplyParagraphEdit(farTyped, new DocxParagraphReplaceText(0, 0, "x"));
+        bool typedLocally = DocxWindowedDocument.WholeRescansForTest == rescansBeforeTyping;
+        document.FoldListNumbering(0, changed);
+        bool typedDropped = !changed.Any(c => c.FirstBlock <= farTyped && farTyped < c.FirstBlock + c.BlockCount);
+        bool neighboursKept = changed.Any(c => c.FirstBlock <= farTyped - 1 && farTyped - 1 < c.FirstBlock + c.BlockCount)
+                              && changed.Any(c => c.FirstBlock <= farTyped + 1 && farTyped + 1 < c.FirstBlock + c.BlockCount);
+        TestReport.Check(typedLocally && typedDropped && neighboursKept,
+                         $"typing in a block of a pending range drops that block only (local {typedLocally}, dropped {typedDropped}, neighbours kept {neighboursKept})");
+        while (document.FoldListNumbering(1, changed)) { }
 
         // a renumber-neutral edit: the fold confirms the guess, nothing to draw again
         changed.Clear();

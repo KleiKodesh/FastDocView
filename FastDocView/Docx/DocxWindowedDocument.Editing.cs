@@ -1168,7 +1168,8 @@ public sealed partial class DocxWindowedDocument
         // that ends a section) - its record (layout, note rules, as the whole scan read them) is carried over
         if (SectionPropertiesOf(blocks, out int sectionCount) is { } sectPr)
         {
-            if (sectionCount != 1 || scanner.SectionLastBlocks.Count != 1 || _index!.Records is not { } records
+            // the records as the edit will change them: the index's own, or (right after a whole rescan) a tree over its arrays, O(1)
+            if (sectionCount != 1 || scanner.SectionLastBlocks.Count != 1 || _index!.RecordsForEdit() is not { } records
                 || records.SectionAt(first + scanner.SectionLastBlocks[0]) is not { } carried) return false;
             section = (sectPr, carried, first + scanner.SectionLastBlocks[0]);
         }
@@ -1277,7 +1278,9 @@ public sealed partial class DocxWindowedDocument
         else if (newSections > 0) return null;
         if (openFields is not null && (HoldsFieldMarkup(inserted) || scanner.Headings.Count > 0)) return null;
         bool listItems = oldListItems || HoldsListItems(scanner) || inserted.AsSpan().IndexOf("numPr"u8) >= 0;
-        DocxRandomAccessIndex? index = _index!.WithBlocksReplaced(first, removed, oldEnd, inserted.LongLength - (oldEnd - start), scanner, listItems, openFields, carried);
+        DocxRandomAccessIndex? index = RefuseNextIndexSpliceForTest ? null
+            : _index!.WithBlocksReplaced(first, removed, oldEnd, inserted.LongLength - (oldEnd - start), scanner, listItems, openFields, carried);
+        RefuseNextIndexSpliceForTest = false;
         if (index is null) return null;
         // passed only once the index is made: a refused or failed splice changes nothing
         UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts), (first, removed, scanner.BlockStartOffsets.Count), sectionMoved);
@@ -1360,6 +1363,12 @@ public sealed partial class DocxWindowedDocument
     /// <summary>For tests: how many times an edit made the sections' note numbering / page setup again.</summary>
     internal static int SectionsRemadeForTest;
 
+    /// <summary>For tests: the next local index splice is refused (as WithBlocksReplaced returning null): the edit rescans.</summary>
+    internal static bool RefuseNextIndexSpliceForTest;
+
+    /// <summary>For tests: whether a fold step left a span half-scanned (to resume).</summary>
+    internal bool HasHalfScannedFoldSpanForTest { get { lock (_readLock) return _blocks is DocxCompactBlockTable table && table.HasHalfScannedFoldSpan; } }
+
     /// <summary>
     /// Pending list ranges moved by an edit of blocks [First, First + Removed) that became Added blocks: the parts before it
     /// stay, the parts inside it go (the host draws the edited blocks again), the parts after it shift by Added - Removed.
@@ -1392,7 +1401,7 @@ public sealed partial class DocxWindowedDocument
         }
         // the sections' note numbering is made again only when a section came or went, or blocks before section ends moved
         // (their first blocks shift); typing inside a block keeps it
-        int sections = index.Records?.Total.Sections ?? -1;
+        int sections = index.Records?.Total.Sections ?? index.SectionLastBlocks.Length;     // a rescanned index: its own count (the next splice compares to it)
         bool sectionsMoved = _index is null || index.Records is null || sections != _sectionsInRecords || _index.BlockCount != index.BlockCount
                              || carriedSectionMoved;
         _sectionsInRecords = sections;
