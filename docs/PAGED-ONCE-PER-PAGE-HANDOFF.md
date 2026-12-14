@@ -34,7 +34,25 @@ Make the Pages view lay out each block about once per page. Page breaks must com
 - **Replies:** the user reads this session's replies at claude.ai/code (it can't message the local session). Keep replies short, answer first.
 - **Shabbat:** no work from Friday candle lighting in Jerusalem (`TZ=Asia/Jerusalem date`) until Shabbat ends.
 
-## State (2026-12-13)
+## State (2026-12-14, moved from the cloud session to the user's PC)
+
+- **Fixes since 12-13, in their own commits:**
+  - a8cc8d3: an empty paragraph is one line and moves to the next page whole (LibreOffice porrst.cxx:422-426, widorp.cxx:242-278); PAGED_LAYOUT_VERSION 25.
+  - 5dade67 + 0c66e95: a page that starts inside a table cut by the page before, on the page where that table ends, starts a new pass when the flow's piece of the table is not as tall as the drawn page (`cutsTable`, pagedMeasurer.ts splitStart, pagedLayout.ts measurePass and noteBoundedPass); PAGED_LAYOUT_VERSION 26. This fixes lines shown twice in bug57031.docx on Windows.
+  - `BASE_FIXES` holds all 5 fixes, applied with `cherry-pick -X ours`.
+- **Golden file** (a78fdd1): recorded from the HEAD side of run 49230372079, not from base. The base (8a11ba7 + fixes) has no noteBoundedPass, so it lays out 5 files differently (corpus lines 78, 175, 550, 636, 804). On those files head's 6-page passes equal its 3-page verify. Status counts: 794 complete, 49 error, 6 timeout.
+- **Known, not fixed (user agreed):** fdo78420.docx (line 627). The last page starts at block 210 with 6-page passes and at 211 with 3-page passes. Block 210 is a 32 px empty line; 25.9 px of it fits at the foot of page 24. Only one blank line moves; 25 pages either way. 210 agrees with LibreOffice's rule. Not checked: whether the 6-page pass also draws part of it on page 24.
+- **Check run 49265342325** (push of a78fdd1): running at 14:34 on 12-14. Expected: head passes; verify differs only on line 627.
+- **KleiKodeshProject**, branch of the same name: pin at a78fdd1.
+
+## Next
+
+1. Read run 49265342325: head 849/849, verify only 627. Re-run failed jobs if a runner was lost.
+2. Update the PR #2 description and its two per-file comments (7666539421, 7666540218) with that run's numbers. Add a8cc8d3, the cut-table fix, the golden taken from head (and why), and fdo78420 under "Found, not fixed".
+3. Ask the user about the clean push to master. Never merge PR #2 or push to master without that.
+
+## Older state (2026-12-13)
+
 
 - **FastDocView branch:** has 2 fixes to the old layout in their own commits.
   - 0e60118: a page starting inside an empty paragraph; PAGED_LAYOUT_VERSION 23.
@@ -48,7 +66,7 @@ Make the Pages view lay out each block about once per page. Page breaks must com
   - The verify side differed on 7 files, all minor except ofz21385-1.doc (fixed by c847044). See NOTES.md, last sections.
 - **KleiKodeshProject**, branch of the same name: the app side (SettledBlockCount). Its FastDocView pin is at dc6a638 and must move to the final head.
 
-## Next
+## Older next steps (done)
 
 1. When run 49075818673 ends, take the base side's `GOLDEN` lines. Find each job's side from the jobs API job name (`corpus (base, N)`), never from log text. Write test-data/paged-golden/page-starts.txt: `file<TAB>status<TAB>starts`, one line per file, ordered by corpus line. Commit and push. That push starts a new run in which the head side checks against the file (`--check`): it must pass.
 2. Compare the head side's page breaks with base: block, offset, blanks and repeatsHeader per page. For timeouts, compare the pages both sides reached. Report any file that differs.
