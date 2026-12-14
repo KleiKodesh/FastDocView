@@ -216,8 +216,13 @@ public static class DocxNoteEditTest
         string markParagraph = $"<w:p {W}><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>cd</w:t></w:r><w:r><w:t>ef</w:t></w:r></w:p>";
         var cdOptions = new DocxFindOptions("cd");
         (string replacedXml, int replacedCount) = DocxParagraphFind.Replace(markParagraph, DocxParagraphFind.Pattern(cdOptions), cdOptions, "x");
-        TestReport.Check(replacedCount == 1 && DocxParagraphEditor.Text(replacedXml) == "abxef" && !replacedXml.Contains("footnoteReference", StringComparison.Ordinal),
-                         "Replace over a whole custom mark: the text replaced and the note's reference gone: " + replacedXml);
+        TestReport.Check(replacedCount == 1 && DocxParagraphEditor.Text(replacedXml) == "abxef" && !replacedXml.Contains("footnoteReference", StringComparison.Ordinal)
+                         && !System.Text.RegularExpressions.Regex.IsMatch(replacedXml, @"<w:r>(<w:rPr>.*?</w:rPr>)?</w:r>|<w:r/>"),
+                         "Replace over a whole custom mark: the text replaced, the note's reference and its emptied run gone: " + replacedXml);
+        // a run emptied with its properties (a styled mark) goes too; an empty run that was there before is kept only when no reference went
+        string styled = $"<w:p {W}><w:r><w:t>ab</w:t></w:r><w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>cd</w:t></w:r></w:p>";
+        string styledOut = DocxParagraphFind.Replace(styled, DocxParagraphFind.Pattern(cdOptions), cdOptions, "").Xml;
+        TestReport.Check(DocxParagraphEditor.Text(styledOut) == "ab" && System.Text.RegularExpressions.Regex.Matches(styledOut, "<w:r>").Count == 1, "an emptied styled mark run goes: " + styledOut);
         var cOptions = new DocxFindOptions("c");
         TestReport.Check(DocxParagraphFind.Replace(markParagraph, DocxParagraphFind.Pattern(cOptions), cOptions, "x").Replaced == 0, "Replace never takes part of a custom mark");
 
@@ -238,8 +243,10 @@ public static class DocxNoteEditTest
         {
             markedDoc.ScanAhead(int.MaxValue);
             markedDoc.AttachJournal(markJournals);
+            int versionBefore = markedDoc.NoteVersion;
             markedDoc.ApplyParagraphEdit(0, new DocxParagraphReplaceMatches(0, new DocxFindOptions("cd"), "x"));
             TestReport.Check(markedDoc.ParagraphText(0) == "abxef" && markedDoc.CurrentIndex.NoteReferences.Count() == 0, "Replace over a whole custom mark: the reference gone from the index");
+            TestReport.Check(markedDoc.NoteVersion != versionBefore, $"Replace over a whole custom mark: the note version counts up (the page lists the notes again): {versionBefore} -> {markedDoc.NoteVersion}");
             markedDoc.SaveEdits();
         }
         TestReport.Check(NotesIn(markDoc) == 0, "saved after Replace over a whole custom mark: its note's body is gone from footnotes.xml (no orphan)");

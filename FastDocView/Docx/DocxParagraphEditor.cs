@@ -94,14 +94,44 @@ public static class DocxParagraphEditor
     /// </summary>
     internal static string ReplaceText(string paragraphXml, int offset, int length, string text, Func<int, int, bool>? removesReferenceAt)
     {
+        bool removedReference = false;
         if (removesReferenceAt is not null)
         {
             List<(int start, int end, int position, int length)> references = DocxNoteEditor.ReferenceRuns(paragraphXml, DocxRunEditor.Runs(paragraphXml));
             // from the end: the earlier runs' places hold; no text moves (a custom mark's text stays, deleted below as text)
             for (int i = references.Count - 1; i >= 0; i--)
                 if (removesReferenceAt(references[i].position, references[i].position + references[i].length))
+                {
                     paragraphXml = paragraphXml.Substring(0, references[i].start) + paragraphXml.Substring(references[i].end);
+                    removedReference = true;
+                }
         }
+        if (removedReference) return WithoutEmptyRuns(ReplaceTextKeepingRuns(paragraphXml, offset, length, text));
+        return ReplaceTextKeepingRuns(paragraphXml, offset, length, text);
+    }
+
+    /// <summary>
+    /// The paragraph without its runs that hold nothing (no content, at most their properties): a custom mark's run once
+    /// its reference and its text went (Word keeps no empty run). Only after a reference was taken out.
+    /// </summary>
+    internal static string WithoutEmptyRuns(string paragraphXml)
+    {
+        List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
+        for (int i = runs.Count - 1; i >= 0; i--)
+        {
+            (int start, int end, string text) = runs[i];
+            if (text.Length == 0 && EmptyRun.IsMatch(paragraphXml.AsSpan(start, end - start)))
+                paragraphXml = paragraphXml.Substring(0, start) + paragraphXml.Substring(end);
+        }
+        return paragraphXml;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex EmptyRun = new(
+        @"^<(?:\w+:)?r\b[^>]*?(?:/>|>\s*(?:<(?:\w+:)?rPr\b[^>]*/>\s*|<(?:\w+:)?rPr\b[^>]*>.*?</(?:\w+:)?rPr>\s*)?</(?:\w+:)?r>)$",
+        System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static string ReplaceTextKeepingRuns(string paragraphXml, int offset, int length, string text)
+    {
         IReadOnlyList<string> runs = DocxRunEditor.RunTexts(paragraphXml);
         int total = runs.Sum(r => r.Length);
         if (offset < 0 || length < 0 || offset + length > total)
