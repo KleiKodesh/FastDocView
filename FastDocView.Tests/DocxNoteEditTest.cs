@@ -211,6 +211,16 @@ public static class DocxNoteEditTest
         var run = System.Xml.Linq.XElement.Parse($"<w:r {W}><w:t>q</w:t><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>x</w:t><w:tab/><w:t>y</w:t></w:r>");
         (int before, int length) = FastDocView.DocxHtml.DocxBlockHtmlRenderer.CustomMarkSpan(run, run.Element(wordNs + "footnoteReference")!);
         TestReport.Check(before == 1 && length == 4, $"the renderer's custom-mark span is the run's text as the editor counts it (before {before}, length {length})");
+
+        // the whole render path: the drawn mark carries its length
+        string rendered = Path.Combine(TestReport.OutputDirectory, "note-edit", "custom-mark-render.docx");
+        Directory.CreateDirectory(Path.GetDirectoryName(rendered)!);
+        WritePackage(rendered, "<w:p><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"1\"/><w:t>cd</w:t></w:r><w:r><w:t>ef</w:t></w:r></w:p>");
+        using (IWordWindowedDocument drawn = WordWindowedDocumentOpener.Open(rendered, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            string html = drawn.RenderBlocks(0, drawn.BlockCount).First().Html;
+            TestReport.Check(html.Contains("data-note-mark-length=\"2\"", StringComparison.Ordinal), "the drawn custom mark carries its length: " + html);
+        }
     }
 
     /// <summary>The note numbers of a fresh index of the document's current body (reference check for the local updates).</summary>
