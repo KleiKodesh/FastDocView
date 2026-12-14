@@ -39,6 +39,31 @@ public sealed record DocxParagraphJoinNext : DocxParagraphEdit;
 /// </summary>
 public sealed record DocxParagraphReplaceRange(int Offset, int EndBlock, int EndOffset, string[] Lines) : DocxParagraphEdit;
 
+/// <summary>A pasted run: its text and the direct formatting it gets (null: it takes the formatting of the text it joins).</summary>
+public sealed record DocxPastedRun(string Text, DocxRunFormat? Format = null);
+
+/// <summary>
+/// A pasted paragraph: its runs, and the paragraph style its mark carries (by Word name, as <see cref="DocxParagraphSetStyle"/>;
+/// null: the paragraph keeps the destination's). <paramref name="StyleDefinition"/>: the style's w:style element when the document may lack it.
+/// </summary>
+public sealed record DocxPastedParagraph(DocxPastedRun[] Runs, string? StyleName = null, string? StyleDefinition = null)
+{
+    /// <summary>The paragraph's text: its runs' texts one after another.</summary>
+    public string Text => string.Concat(Runs.Select(run => run.Text));
+}
+
+/// <summary>
+/// Rich paste (Word's Keep Source Formatting / Merge Formatting): as <see cref="DocxParagraphReplaceRange"/> with the lines
+/// <paramref name="Paragraphs"/>' texts, and in the same change (one undo step, one journal record) each run's formatting
+/// applied over its text and each pasted paragraph mark's style set. As Word, a paragraph's style travels with its mark:
+/// every pasted paragraph but the last (whose text joins the destination paragraph's rest, and so its mark) gets its style;
+/// the last keeps the destination's (Word's rule from memory, not checked in a source).
+/// </summary>
+public sealed record DocxParagraphReplaceRangeFormatted(int Offset, int EndBlock, int EndOffset, DocxPastedParagraph[] Paragraphs) : DocxParagraphEdit
+{
+    public string[] Lines => Paragraphs.Length == 0 ? [""] : Paragraphs.Select(paragraph => paragraph.Text).ToArray();
+}
+
 /// <summary>
 /// Splits and joins paragraphs by splicing their XML (the bytes an edit does not touch stay as they were).
 /// The paragraph's direct children go to one side by position; its properties (<c>w:pPr</c>) are copied to both

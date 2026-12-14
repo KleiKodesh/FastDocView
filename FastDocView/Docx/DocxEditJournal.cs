@@ -65,7 +65,7 @@ public sealed class DocxEditJournal : IDisposable
     private const int MaxRecordLength = 64 << 20;
 
     private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9;
-    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13;
+    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14;
     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
     private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
     {
@@ -92,6 +92,34 @@ public sealed class DocxEditJournal : IDisposable
             (mask & 16) != 0 ? reader.ReadString() : null,
             (mask & 32) != 0 ? reader.ReadInt32() : null,
             (mask & 64) != 0);
+    }
+
+    private static void WriteOptionalString(BinaryWriter writer, string? value)
+    {
+        writer.Write(value is not null);
+        if (value is not null) writer.Write(value);
+    }
+
+    private static DocxParagraphReplaceRangeFormatted ReadReplaceRangeFormatted(BinaryReader reader)
+    {
+        int offset = reader.ReadInt32(), endBlock = reader.ReadInt32(), endOffset = reader.ReadInt32(), count = reader.ReadInt32();
+        if (count < 1 || count > MaxRecordLength) throw new InvalidDataException($"Bad pasted paragraph count {count}.");
+        var paragraphs = new DocxPastedParagraph[count];
+        for (int i = 0; i < count; i++)
+        {
+            string? styleName = reader.ReadBoolean() ? reader.ReadString() : null;
+            string? styleDefinition = reader.ReadBoolean() ? reader.ReadString() : null;
+            int runCount = reader.ReadInt32();
+            if (runCount < 0 || runCount > MaxRecordLength) throw new InvalidDataException($"Bad pasted run count {runCount}.");
+            var runs = new DocxPastedRun[runCount];
+            for (int r = 0; r < runCount; r++)
+            {
+                string text = reader.ReadString();
+                runs[r] = new DocxPastedRun(text, reader.ReadBoolean() ? ReadRunFormat(reader) : null);
+            }
+            paragraphs[i] = new DocxPastedParagraph(runs, styleName, styleDefinition);
+        }
+        return new DocxParagraphReplaceRangeFormatted(offset, endBlock, endOffset, paragraphs);
     }
 
     private static DocxParagraphReplaceRange ReadReplaceRange(BinaryReader reader)
@@ -512,6 +540,22 @@ public sealed class DocxEditJournal : IDisposable
                     {
                         case DocxParagraphSplit split: writer.Write(ParagraphSplit); writer.Write(split.RunIndex); writer.Write(split.Offset); break;
                         case DocxParagraphJoinNext: writer.Write(ParagraphJoinNext); break;
+                        case DocxParagraphReplaceRangeFormatted formatted:
+                            writer.Write(ParagraphReplaceRangeFormatted); writer.Write(formatted.Offset); writer.Write(formatted.EndBlock); writer.Write(formatted.EndOffset);
+                            writer.Write(formatted.Paragraphs.Length);
+                            foreach (DocxPastedParagraph paragraph in formatted.Paragraphs)
+                            {
+                                WriteOptionalString(writer, paragraph.StyleName);
+                                WriteOptionalString(writer, paragraph.StyleDefinition);
+                                writer.Write(paragraph.Runs.Length);
+                                foreach (DocxPastedRun run in paragraph.Runs)
+                                {
+                                    writer.Write(run.Text);
+                                    writer.Write(run.Format is not null);
+                                    if (run.Format is not null) WriteRunFormat(writer, run.Format);
+                                }
+                            }
+                            break;
                         case DocxParagraphReplaceRange range:
                             writer.Write(ParagraphReplaceRange); writer.Write(range.Offset); writer.Write(range.EndBlock); writer.Write(range.EndOffset);
                             writer.Write(range.Lines.Length);
@@ -629,6 +673,7 @@ public sealed class DocxEditJournal : IDisposable
                     ParagraphDeleteNote => new DocxParagraphDeleteNote(reader.ReadInt32()),
                     ParagraphFormatRangeResetting => new DocxParagraphFormatRange(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadRunFormat(reader), ResetParagraphs: true),
                     ParagraphReplaceTextClearingFormat => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString(), ClearFormat: true),
+                    ParagraphReplaceRangeFormatted => ReadReplaceRangeFormatted(reader),
                     _ => throw new InvalidDataException($"Unknown paragraph edit type {paragraphType}."),
                 };
                 return new DocxEditJournalParagraph(paragraphBlock, paragraphEdit);

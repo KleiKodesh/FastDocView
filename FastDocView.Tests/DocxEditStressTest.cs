@@ -108,6 +108,12 @@ public static class DocxEditStressTest
             if (document.CanUndo) document.Undo();
             Timed("memory of the 10 MB paste", () => MemoryBounded(document, "paste 10 MB", () => document.ApplyParagraphEdit(middle, new DocxParagraphReplaceRange(0, middle, 0, big))));
             Timed("undo 10 MB paste", () => document.Undo());
+            DocxPastedParagraph[] rich = RichPaste(10000);
+            Timed("rich paste 10k paragraphs (~1 MB), middle", () => document.ApplyParagraphEdit(middle, new DocxParagraphReplaceRangeFormatted(0, middle, 0, rich)));
+            Timed("undo rich paste", () => document.Undo());
+            DocxPastedParagraph[] bigRich = RichPaste(100000);
+            Timed("rich paste 100k paragraphs (~10 MB), middle", () => document.ApplyParagraphEdit(middle, new DocxParagraphReplaceRangeFormatted(0, middle, 0, bigRich)));
+            Timed("undo rich 10 MB paste", () => document.Undo());
             int lastParagraph = Enumerable.Range(0, document.BlockCount).Reverse().First(b => { try { document.ParagraphText(b); return true; } catch (DocxEditRefusedException) { return false; } });
             bool bolded = false;
             Timed("select-all bold", () => { document.ApplyParagraphEdit(Paragraph(0), new DocxParagraphFormatRange(0, lastParagraph, 0, new DocxRunFormat(Bold: true))); bolded = true; });
@@ -257,6 +263,12 @@ public static class DocxEditStressTest
             string[] big = Enumerable.Range(0, 100000).Select(i => "pasted line " + i + " of about a hundred bytes of ordinary text for the stress run here").ToArray();
             Time("paste 100k lines (~10 MB), middle", () => document.ApplyParagraphEdit(n / 2, new DocxParagraphReplaceRange(0, n / 2, 0, big)));
             Time("undo 10 MB paste", () => document.Undo());
+            DocxPastedParagraph[] rich = RichPaste(10000);
+            Time("rich paste 10k paragraphs (~1 MB), middle", () => document.ApplyParagraphEdit(n / 2, new DocxParagraphReplaceRangeFormatted(0, n / 2, 0, rich)));
+            Time("undo rich paste", () => document.Undo());
+            DocxPastedParagraph[] bigRich = RichPaste(100000);
+            Time("rich paste 100k paragraphs (~10 MB), middle", () => document.ApplyParagraphEdit(n / 2, new DocxParagraphReplaceRangeFormatted(0, n / 2, 0, bigRich)));
+            Time("undo rich 10 MB paste", () => document.Undo());
             MemoryBounded(document, "paste 10 MB", () => document.ApplyParagraphEdit(n / 2, new DocxParagraphReplaceRange(0, n / 2, 0, big)));
             document.Undo();
             MemoryBounded(document, "select-all bold", () => document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, document.BlockCount - 2, 1, new DocxRunFormat(Bold: true))));
@@ -614,4 +626,12 @@ public static class DocxEditStressTest
                          "headings and page breaks as a fresh scan finds them");
         TestReport.Check(Windows(reopened, blocks).SequenceEqual(html), "every block drawn as a fresh scan draws it (list numbers included)");
     }
+
+    /// <summary>A rich paste as Word's clipboard gives it: per paragraph a plain run, a bold one, an italic coloured one (~100 bytes).</summary>
+    private static DocxPastedParagraph[] RichPaste(int count) => Enumerable.Range(0, count).Select(i => new DocxPastedParagraph(
+    [
+        new DocxPastedRun("pasted paragraph " + i + " with ", new DocxRunFormat(Clear: true)),
+        new DocxPastedRun("bold words", new DocxRunFormat(Bold: true, Clear: true)),
+        new DocxPastedRun(" and italic coloured text for the stress run of rich paste", new DocxRunFormat(Italic: true, Color: "C00000", Clear: true)),
+    ])).ToArray();
 }

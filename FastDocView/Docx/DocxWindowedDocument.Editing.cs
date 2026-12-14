@@ -403,6 +403,84 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
+    /// <summary>
+    /// [<paramref name="offset"/> of <paramref name="blockIndex"/>, <paramref name="endOffset"/> of <paramref name="endBlock"/>) becomes
+    /// <paramref name="lines"/>, one paragraph each, in one splice; with <paramref name="pastedParagraphs"/> (rich paste) their runs'
+    /// formatting and styles are applied to the new paragraphs before the splice (still one change).
+    /// </summary>
+    private DocxEditOutcome ReplaceRangeLocked(DocxLiveBody live, int blockIndex, int offset, int endBlock, int endOffset, string[] lines, DocxPastedParagraph[]? pastedParagraphs)
+    {
+        if (endBlock < blockIndex) throw new ArgumentException("The range ends before it starts.", nameof(endBlock));
+        ThrowUnlessParagraph(endBlock);
+        var paragraphs = new List<string>();
+        var paragraphBlocks = new List<int>();
+        var gaps = new StringBuilder();
+        for (int block = blockIndex; block <= endBlock; block++)
+        {
+            // the live body holds every block as it stands: its bytes, not a read through the block reader
+            long blockStart = _blocks.BlockStartOffset(block);
+            string xml = live.ReadString(blockStart, _blocks.BlockEndOffset(block) - blockStart);
+            if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph) { paragraphs.Add(xml); paragraphBlocks.Add(block); continue; }
+            // as a join: only empty body-level markup is passed over, and kept after the new paragraphs
+            if (_blocks.BlockKindOf(block) != WordDocumentBlockKind.Other
+                || DocxEditXmlTags.Read(xml).Any(tag => tag.LocalName is "p" or "t" or "tbl" or "drawing" or "pict" or "object"))
+                throw new DocxEditRefusedException("Content that is not a paragraph lies in the range: it is not replaced.");
+            if (!string.IsNullOrWhiteSpace(xml)) gaps.Append(xml);
+        }
+        List<string> replacedParagraphs;
+        try { replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, offset, endOffset, lines); }
+        catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0 && exception.Paragraph < paragraphBlocks.Count)
+        { throw exception.AtBlock(paragraphBlocks[exception.Paragraph]); }
+        if (pastedParagraphs is not null) FormatPastedLocked(replacedParagraphs, offset, pastedParagraphs);
+        // the new paragraphs go into buffers a chunk at a time (a 10 MB paste is never joined into one string);
+        // each is one block, as the editor made it
+        DocxPieceRunBuilder pasted = live.NewRunBuilder();
+        bool firstPart = true;
+        void AddPart(string xml, bool paragraph)
+        {
+            string part = firstPart ? DocxLiveBody.TrimLeadingBodyWhitespace(xml) : xml;
+            if (part.Length == 0) return;
+            firstPart = false;
+            byte[] bytes = Encoding.UTF8.GetBytes(part);
+            // gaps are body-level markup blocks, possibly several: their starts found as the index pass does
+            pasted.Add(bytes, paragraph ? OneBlock : BlockStartsOfInserted(bytes));
+        }
+        foreach (string paragraph in replacedParagraphs) AddPart(paragraph, paragraph: true);
+        if (gaps.Length > 0) AddPart(gaps.ToString(), paragraph: false);
+        SpliceRunLocked(live, blockIndex, endBlock, pasted);
+        return new DocxEditOutcome(true);
+    }
+
+    /// <summary>
+    /// The rich paste's formatting over the paragraphs <see cref="DocxParagraphEditor.ReplaceRange"/> made: paragraph i holds pasted
+    /// paragraph i's text (the first from <paramref name="offset"/>, the others from 0); each run with a format gets it over its text,
+    /// and each pasted paragraph but the last its mark's style (see <see cref="DocxParagraphReplaceRangeFormatted"/>).
+    /// </summary>
+    private void FormatPastedLocked(List<string> paragraphs, int offset, DocxPastedParagraph[] pasted)
+    {
+        // every format checked before anything changes (a bad one refuses the whole paste)
+        foreach (DocxPastedParagraph paragraph in pasted)
+            foreach (DocxPastedRun run in paragraph.Runs) run.Format?.Validate();
+        for (int i = 0; i < pasted.Length && i < paragraphs.Count; i++)
+        {
+            string xml = paragraphs[i];
+            int at = i == 0 ? offset : 0;
+            foreach (DocxPastedRun run in pasted[i].Runs)
+            {
+                if (run.Format is { } format && run.Text.Length > 0)
+                    xml = DocxParagraphFormatter.FormatRange(xml, at, at + run.Text.Length, format);
+                at += run.Text.Length;
+            }
+            if (i < pasted.Length - 1 && pasted[i].StyleName is { } styleName)
+            {
+                (string? styleId, XElement? added) = ResolveParagraphStyleLocked(styleName, pasted[i].StyleDefinition);
+                if (added is not null) { _styles.AddStyle(added); _addedStyles.Add(added); }
+                xml = DocxParagraphFormatter.SetStyle(xml, styleId);
+            }
+            paragraphs[i] = xml;
+        }
+    }
+
     private void ThrowIfJournalWaiting()
     {
         if (_journal?.State == DocxEditJournalState.ChangedOutside)
@@ -459,45 +537,10 @@ public sealed partial class DocxWindowedDocument
                 string gap = live.ReadString(gapStart, gapEnd - gapStart);
                 SpliceBlocksLocked(live, blockIndex, next, joined + (string.IsNullOrWhiteSpace(gap) ? "" : gap));
                 return new DocxEditOutcome(true);
+            case DocxParagraphReplaceRangeFormatted formatted:
+                return ReplaceRangeLocked(live, blockIndex, formatted.Offset, formatted.EndBlock, formatted.EndOffset, formatted.Lines, formatted.Paragraphs);
             case DocxParagraphReplaceRange range:
-                if (range.EndBlock < blockIndex) throw new ArgumentException("The range ends before it starts.", nameof(edit));
-                ThrowUnlessParagraph(range.EndBlock);
-                var paragraphs = new List<string>();
-                var paragraphBlocks = new List<int>();
-                var gaps = new StringBuilder();
-                for (int block = blockIndex; block <= range.EndBlock; block++)
-                {
-                    // the live body holds every block as it stands: its bytes, not a read through the block reader
-                    long blockStart = _blocks.BlockStartOffset(block);
-                    string xml = live.ReadString(blockStart, _blocks.BlockEndOffset(block) - blockStart);
-                    if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph) { paragraphs.Add(xml); paragraphBlocks.Add(block); continue; }
-                    // as a join: only empty body-level markup is passed over, and kept after the new paragraphs
-                    if (_blocks.BlockKindOf(block) != WordDocumentBlockKind.Other
-                        || DocxEditXmlTags.Read(xml).Any(tag => tag.LocalName is "p" or "t" or "tbl" or "drawing" or "pict" or "object"))
-                        throw new DocxEditRefusedException("Content that is not a paragraph lies in the range: it is not replaced.");
-                    if (!string.IsNullOrWhiteSpace(xml)) gaps.Append(xml);
-                }
-                List<string> replacedParagraphs;
-                try { replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, range.Offset, range.EndOffset, range.Lines); }
-                catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0 && exception.Paragraph < paragraphBlocks.Count)
-                { throw exception.AtBlock(paragraphBlocks[exception.Paragraph]); }
-                // the new paragraphs go into buffers a chunk at a time (a 10 MB paste is never joined into one string);
-                // each is one block, as the editor made it
-                DocxPieceRunBuilder pasted = live.NewRunBuilder();
-                bool firstPart = true;
-                void AddPart(string xml, bool paragraph)
-                {
-                    string part = firstPart ? DocxLiveBody.TrimLeadingBodyWhitespace(xml) : xml;
-                    if (part.Length == 0) return;
-                    firstPart = false;
-                    byte[] bytes = Encoding.UTF8.GetBytes(part);
-                    // gaps are body-level markup blocks, possibly several: their starts found as the index pass does
-                    pasted.Add(bytes, paragraph ? OneBlock : BlockStartsOfInserted(bytes));
-                }
-                foreach (string paragraph in replacedParagraphs) AddPart(paragraph, paragraph: true);
-                if (gaps.Length > 0) AddPart(gaps.ToString(), paragraph: false);
-                SpliceRunLocked(live, blockIndex, range.EndBlock, pasted);
-                return new DocxEditOutcome(true);
+                return ReplaceRangeLocked(live, blockIndex, range.Offset, range.EndBlock, range.EndOffset, range.Lines, null);
             case DocxParagraphReplaceText replace:
                 string current = CurrentBlockXmlLocked(blockIndex);
                 string typed = DocxParagraphEditor.ReplaceTextDeletingNotes(current, replace.Offset, replace.Length, replace.Text);

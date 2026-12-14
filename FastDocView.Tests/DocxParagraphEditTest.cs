@@ -247,6 +247,20 @@ TestReport.Check(document.BlockXml(block + 2) == after, "the next paragraph move
             recovered.Redo();
             recovered.Undo();
 
+            // A rich paste (Keep Source Formatting): runs with their formatting, one change, one undo step, in the journal.
+            string richBefore = recovered.ParagraphText(block);
+            recovered.ApplyParagraphEdit(block, new DocxParagraphReplaceRangeFormatted(0, block, 0,
+            [
+                new DocxPastedParagraph([new DocxPastedRun("r1 "), new DocxPastedRun("bold", new DocxRunFormat(Bold: true, Clear: true))]),
+                new DocxPastedParagraph([new DocxPastedRun("red", new DocxRunFormat(Color: "C00000", Italic: true, Clear: true))]),
+            ]));
+            string richFirst = recovered.BlockXml(block), richSecond = recovered.BlockXml(block + 1);
+            TestReport.Check(recovered.BlockCount == pasteBlocks + 1 && recovered.ParagraphText(block) == "r1 bold" && recovered.ParagraphText(block + 1) == "red" + richBefore
+                             && richFirst.Contains("<w:b/>") && richSecond.Contains("w:val=\"C00000\"") && richSecond.Contains("<w:i/>"),
+                             "a rich paste makes its paragraphs with each run's formatting");
+            recovered.Undo();
+            TestReport.Check(recovered.BlockCount == pasteBlocks && recovered.ParagraphText(block) == richBefore, "one undo takes back the whole rich paste");
+
                         // Typing as the notebook editor sends it: three edits, the last two continuing the undo step.
             string before = recovered.ParagraphText(block);
             recovered.ApplyParagraphEdit(block, new DocxParagraphReplaceText(0, 0, "x"));
