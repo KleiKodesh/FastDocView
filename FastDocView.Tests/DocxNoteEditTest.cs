@@ -188,6 +188,29 @@ public static class DocxNoteEditTest
         TestReport.Check(DocxParagraphFind.MarkPlaces(longer).Length == 0 && DocxParagraphFind.MarkPlaces(off).Length == 0
                          && DocxParagraphFind.MarkPlaces(onTrue).SequenceEqual([0, 1]),
                          "customMarkFollows: only the attribute itself, switched on");
+
+        // one ST_OnOff rule (DocxOnOff, as LibreOffice's GetBooleanValue): "True" / "On" on, "0" off
+        string Custom(string value) => $"<w:p {W}><w:r><w:footnoteReference w:customMarkFollows=\"{value}\" w:id=\"5\"/><w:t>*</w:t></w:r></w:p>";
+        TestReport.Check(DocxParagraphFind.MarkPlaces(Custom("True")).SequenceEqual([0, 1]) && DocxParagraphFind.MarkPlaces(Custom("On")).SequenceEqual([0, 1])
+                         && DocxParagraphFind.MarkPlaces(Custom("0")).Length == 0 && DocxParagraphFind.MarkPlaces(Custom("false")).Length == 0
+                         && FastDocView.Docx.DocxOnOff.IsOn("True") && !FastDocView.Docx.DocxOnOff.IsOn("TRUE") && !FastDocView.Docx.DocxOnOff.IsOn(null),
+                         "customMarkFollows: True / On on, 0 / false off (one rule, DocxOnOff)");
+
+        // a regex taking a whole mark, and whole word, over a custom mark
+        int FoundWith(DocxFindOptions options) => DocxParagraphFind.Count(DocxParagraphFind.Pattern(options), "abxycd", options.WholeWord, customPlaces);
+        TestReport.Check(FoundWith(new DocxFindOptions("b.+c", IsRegex: true)) == 1 && FoundWith(new DocxFindOptions("x.", IsRegex: true)) == 1
+                         && FoundWith(new DocxFindOptions("y.", IsRegex: true)) == 0 && FoundWith(new DocxFindOptions(".+", IsRegex: true)) == 1,
+                         "a regex match over a whole custom mark counts, over part of it not");
+        string spaced = $"<w:p {W}><w:r><w:t xml:space=\"preserve\">ab </w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>xy</w:t></w:r><w:r><w:t xml:space=\"preserve\"> cd</w:t></w:r></w:p>";
+        int[] spacedPlaces = DocxParagraphFind.MarkPlaces(spaced);
+        int Whole(string query) => DocxParagraphFind.Count(DocxParagraphFind.Pattern(new DocxFindOptions(query, WholeWord: true)), "ab xy cd", true, spacedPlaces);
+        TestReport.Check(Whole("xy") == 1 && Whole("x") == 0 && Whole("ab") == 1, "whole word: a custom mark that is a word is found whole, never in part");
+
+        // the renderer's custom-mark span counts the run as the editor does (a tab too, text before the reference)
+        var wordNs = System.Xml.Linq.XNamespace.Get("http://schemas.openxmlformats.org/wordprocessingml/2006/main");
+        var run = System.Xml.Linq.XElement.Parse($"<w:r {W}><w:t>q</w:t><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>x</w:t><w:tab/><w:t>y</w:t></w:r>");
+        (int before, int length) = FastDocView.DocxHtml.DocxBlockHtmlRenderer.CustomMarkSpan(run, run.Element(wordNs + "footnoteReference")!);
+        TestReport.Check(before == 1 && length == 4, $"the renderer's custom-mark span is the run's text as the editor counts it (before {before}, length {length})");
     }
 
     /// <summary>The note numbers of a fresh index of the document's current body (reference check for the local updates).</summary>

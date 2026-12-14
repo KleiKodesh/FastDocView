@@ -881,7 +881,7 @@ public sealed class DocxStyleCascade
     private static string? AnyNamespaceValue(XElement element) => element.Attributes().FirstOrDefault(a => a.Name.LocalName == "val")?.Value;
 
     /// <summary>An ST_OnOff value: missing = on.</summary>
-    private static bool IsOnValue(string? value) => value is null || value is "1" or "true" or "on";
+    private static bool IsOnValue(string? value) => value is null || Docx.DocxOnOff.IsOn(value);
 
     /// <summary>
     /// w14:reflection ([MS-DOCX] CT_Reflection, DrawingML's a:reflection: stA / endA opacity and stPos / endPos position of the
@@ -909,7 +909,7 @@ public sealed class DocxStyleCascade
     public static bool IsOn(XAttribute? value)
     {
         string? text = (string?)value;
-        return text is null || text is "1" or "true" or "on";
+        return text is null || Docx.DocxOnOff.IsOn(text);
     }
 
     public static int? TwipsAttribute(XElement? element, string attributeName)
