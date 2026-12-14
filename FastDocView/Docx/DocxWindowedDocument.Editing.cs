@@ -51,7 +51,7 @@ public sealed partial class DocxWindowedDocument
     /// Whether paragraphs can be split and joined (<see cref="ApplyParagraphEdit"/>): a small document whose body is held
     /// (in-memory mode). A big one takes run edits only for now: its index would need the block count changed in place.
     /// </summary>
-    public bool EditsParagraphs => _live is not null || _blockReader.Body is not null;
+    public bool EditsParagraphs => _live is not null || _blockReader.Body is not null || _blockReader.Package is not null;
 
     /// <summary>
     /// Starts logging this document's edits to its journal in <paramref name="journalFolder"/> (the host's folder for
@@ -108,6 +108,7 @@ public sealed partial class DocxWindowedDocument
     private void ReplayLocked(DocxEditJournal journal)
     {
         var applied = new List<DocxEditJournalRecord>();
+        if (_blockReader.Body is null) LiveLocked();     // a big document: its edited body made first, so a failed record is taken back by snapshot
         foreach (DocxEditJournalRecord record in journal.FoundRecords)
         {
             DocxLiveBody? liveBefore = _live;
@@ -353,7 +354,9 @@ public sealed partial class DocxWindowedDocument
     private void ApplyEditLocked(int blockIndex, DocxRunEdit edit)
     {
         ThrowUnlessParagraph(blockIndex);
-        if (LiveLocked() is { } live)
+        // a big document keeps run edits as block overlays (its save then rebases the sidecar index) until a paragraph edit
+        // makes its edited body (LiveLocked takes the overlays over)
+        if ((_live is not null || _blockReader.Body is not null) && LiveLocked() is { } live)
         {
             string current = CurrentBlockXmlLocked(blockIndex);
             ReplaceLiveBlockLocked(live, blockIndex, current, DocxRunEditor.Apply(current, edit), continuesUndoStep: false);
@@ -366,7 +369,8 @@ public sealed partial class DocxWindowedDocument
     private DocxEditOutcome ApplyParagraphEditLocked(int blockIndex, DocxParagraphEdit edit)
     {
         ThrowUnlessParagraph(blockIndex);
-        DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException("Paragraphs are split and joined in small documents only for now.");
+        DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
+            : "This document's body cannot be edited by paragraphs (it is not a .docx body read through an index).");
         switch (edit)
         {
             case DocxParagraphSplit split:
@@ -1036,8 +1040,38 @@ public sealed partial class DocxWindowedDocument
             _live = NewLiveBodyLocked(body, _index!);
             CaptureDefaultDirectionLocked();    // the first edit: a copy that never attached a journal rescues right too
         }
+        else if (_live is null && _builder is null && _index is { } index && _blockReader.Package is not null)
+        {
+            // a big document (sidecar mode): the edited body reads the file's body through a view of its own, the records'
+            // original buffer reads block lengths per span (UseRecordsOverSpans) - nothing of the body held, no pass over it
+            Stream package = _blockReader.DetachPackage()!;
+            _livePackage = package;
+            Stream view = DocxEntryInflation.OpenView(package, index.DocumentEntry, index.Checkpoints);
+            var table = new DocxCompactBlockTable(index, view, _parts.CreateListLabeller);
+            index.UseRecordsOverSpans(table);
+            _openedIndex = index;
+            _live = new DocxLiveBody(DocxOriginalBodyBuffer.OverView(view, view.Length, table), BlockStartsOfInserted);
+            _live.Tree.ChangeLock = _readLock;
+            CaptureDefaultDirectionLocked();
+            // run edits held as block overlays go into the edited body, one undo step a block (their own undo order is not
+            // kept): each is the typing path's local update (one block replaced, its index shifted)
+            if (_edits.HasEdits)
+            {
+                var overlays = _edits.EditedBlocks.Select(block => (block, Xml: Encoding.UTF8.GetString(_edits.EditedBlock(block)!))).ToList();
+                _edits.Clear();
+                _blockReader.Edits = null;
+                foreach (var (block, xml) in overlays)
+                    ReplaceLiveBlockLocked(_live, block, CurrentBlockXmlLocked(block), xml, continuesUndoStep: false);
+            }
+        }
         return _live;
     }
+
+    /// <summary>The package stream a big document's edited body reads the file through (taken from its first block reader); disposed with the document.</summary>
+    private Stream? _livePackage;
+
+    private int[] BlockStartsOfInserted(byte[] inserted) =>
+        (ScanBlocksAlone(inserted, 0, inserted.LongLength) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.")).BlockStartOffsets.Select(offset => (int)offset).ToArray();
 
     /// <summary>
     /// A text edit of one block of the live body (typing): when only its run texts changed - every tag but runs, run
@@ -1609,6 +1643,8 @@ public sealed partial class DocxWindowedDocument
     {
         if (_live is not { } live || _editedOverRelationships is not { } before)
             throw new DocxOverwriteRefusedException("Only a small document being edited can be saved over a changed file.");
+        if (live.IsOverFile)
+            throw new DocxOverwriteRefusedException("A big document's unedited text is read from the file, which changed outside: it is not saved over it.");
         if (DocxOverwriteReferences.Conflict(FilePath, index.DocumentEntry.Name, live.Body, before,
                                                        _addedStyles.Select(s => (string)s.Attribute(DocxStyleCascade.W + "styleId")!).ToList()) is { } conflict)
             throw new DocxOverwriteRefusedException("This version cannot be saved over the changed file: " + conflict + ".");
@@ -1635,6 +1671,8 @@ public sealed partial class DocxWindowedDocument
                 if (!File.Exists(FilePath))
                 {
                     // deleted or renamed outside: the held body is all there is - its text goes to the copy
+                    if (_live is { IsOverFile: true })
+                        throw new DocxEditRefusedException("The file is gone, and a big document's unedited text was in it: no copy can be made.");
                     if (_live is not { } held)
                         throw new DocxEditRefusedException(_blockReader.Body is not null
                             ? "No edits are held: there is nothing to save as a copy of the file that is gone."
@@ -1649,6 +1687,18 @@ public sealed partial class DocxWindowedDocument
                 bool changed = now != (opened.SourceFileLength, opened.SourceLastWriteTicksUtc);
                 // the held body keeps the direction of the file it was edited from; a changed file's styles are not its own
                 if (_live is null || !changed) CaptureDefaultDirectionLocked();
+                if (_live is { IsOverFile: true } overFile)
+                {
+                    if (changed) throw new DocxEditRefusedException("A big document's unedited text is read from the file, which changed outside: no copy can be made.");
+                    using Stream streamed = BodyStreamForSaveLocked(overFile);
+                    var overFileParts = new Dictionary<string, Stream> { [opened.DocumentEntry.Name] = streamed };
+                    using MemoryStream? overFileStyles = StylesPartWithAddedStylesLocked(now.Length, now.Ticks);
+                    if (overFileStyles is not null) overFileParts[_parts.PartNames.Styles!] = overFileStyles;
+                    using NotesSaveParts overFileNotes = NotesPartsForSaveLocked(overFile, opened);
+                    foreach (var notesPart in overFileNotes.Replaced) overFileParts[notesPart.Key] = notesPart.Value;
+                    DocxPackageSave.SaveCopy(FilePath, copyPath, overFileParts, now.Length, now.Ticks, overFileNotes.Added);
+                    return false;
+                }
                 if (_live is { } live)
                 {
                     if (changed && (_editedOverRelationships is not { } before
@@ -1684,7 +1734,7 @@ public sealed partial class DocxWindowedDocument
             catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException
                                               && !File.Exists(FilePath) && _live is not null
                                               // the copy's own folder or drive failing is not retried: only the file gone while it was read
-                                              && !plainTextWritten && Directory.Exists(Path.GetDirectoryName(Path.GetFullPath(copyPath))))
+                                              && !plainTextWritten && !_live.IsOverFile && Directory.Exists(Path.GetDirectoryName(Path.GetFullPath(copyPath))))
             {
                 DocxPlainTextPackage.Write(copyPath, _live!.Body, _defaultRightToLeft);      // gone while it was read
                 return true;
@@ -1712,7 +1762,9 @@ public sealed partial class DocxWindowedDocument
     /// <summary>A small document's save: the body held is the new document.xml; its history waits for the saved file's copy.</summary>
     private (long Length, long LastWriteTicksUtc) SaveLiveLocked(DocxLiveBody live, DocxRandomAccessIndex opened, (long Length, long Ticks)? expected)
     {
-        using var part = new MemoryStream(live.Body, writable: false);
+        // the body streamed through the pieces in order (VS Code createSnapshot -> read chunks): original pieces read from
+        // the held body or the file's inflation view, added pieces from their buffers; never flattened
+        using Stream part = BodyStreamForSaveLocked(live);
         var parts = new Dictionary<string, Stream> { [opened.DocumentEntry.Name] = part };
         using MemoryStream? styles = StylesPartWithAddedStylesLocked(expected?.Length ?? opened.SourceFileLength, expected?.Ticks ?? opened.SourceLastWriteTicksUtc);
         if (styles is not null) parts[_parts.PartNames.Styles!] = styles;
@@ -1722,12 +1774,19 @@ public sealed partial class DocxWindowedDocument
                                          expected?.Length ?? opened.SourceFileLength, expected?.Ticks ?? opened.SourceLastWriteTicksUtc, notes.Added);
         _savedOver = true;
         live.MarkSaved();
-        _savedHistory = live;
+        _savedHistory = live.IsOverFile ? null : live;     // a big document's history reads the old file: not carried to the saved one
         _live = null;       // the file holds the edits now
         try { _journal?.Reset(saved.Length, saved.LastWriteTicksUtc); }
         catch (IOException e) { throw new IOException("The document was saved, but its edit journal could not be cleared: " + e.Message, e); }
         return saved;       // no sidecar: a small document is indexed on open
     }
+
+    /// <summary>
+    /// The edited body as a stream through the piece tree (<see cref="DocxPieceTreeStream"/>). Over a big document's file it
+    /// lets the file go once read to its end: the save then replaces the file (Windows refuses to replace a file still open).
+    /// </summary>
+    private Stream BodyStreamForSaveLocked(DocxLiveBody live) =>
+        live.IsOverFile ? new DocxReleasingStream(new DocxPieceTreeStream(live.Tree), () => _releasableFile?.Release()) : new DocxPieceTreeStream(live.Tree);
 
     private string CurrentBlockXmlLocked(int blockIndex)
     {

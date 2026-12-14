@@ -246,6 +246,24 @@ QA 12 (2026-12-13):
 - FirstInvalidListAnchor per unit is O(log n) (descent by the invalid counts); measured 1-1.4 ms over 200 steps in all,
   so it is not cached mid-span.
 
+Step d (2026-12-14): sidecar documents take paragraph edits, no 8 MB edit limit:
+- The records' original buffer of a sidecar index (no per-block arrays) reads its prefixes per group of 64 blocks
+  (`DocxRecordPrefix.OverSpans`: the index's group totals, then one span scanned for a group's blocks, 32 groups kept) -
+  VS Code keeps each original chunk's `lineStarts`; here the chunk is a span, read when an edit reaches it. O(groups) sums
+  at the start, never a pass over the blocks. Sparse items (headings, notes, anchors, bookmarks, sections...) from the
+  index's lists (metadata it holds).
+- The edited body reads the file's body through a view of its own (`DocxOriginalBodyBuffer.OverView`); the document takes
+  the package stream from its first reader. Run edits stay block overlays (the sidecar index is rebased at save) until the
+  first paragraph edit, which takes them into the edited body (one undo step per block).
+- Save streams the pieces (`DocxPieceTreeStream`, VS Code createSnapshot + read): the body is never flattened, in-memory
+  documents too. A sidecar save lets the file go once its body is read (Windows replace).
+- File changed or gone outside while a big document is edited: overwrite, rescue copy and history take-over refused with
+  typed errors (its unedited text is the file's), as big documents were before.
+- `--sidecar-edits 90000 400 5`: 13 MB body (over the 8 MB limit, sidecar by policy), 3 run edits then 400 random typing /
+  Enter / join / undo / redo against a model, 0 whole rescans, the paragraphs around each edit and all of them every 50
+  edits checked; save 80 ms, reopen 173 ms, every paragraph and the block count as the model's (local).
+- Not yet: the sidecar index is not written after a paragraph-edit save (the reopen indexes the saved file again).
+
 Parent repo, for the merge step (not done; parent master untouched):
 1. Core service (KitveiHakodeshService, FastDocView RPC): after every edit, while `HasListNumberingToFold` is true and the host is idle
    (no request for ~50 ms), call `DocxWindowedDocument.FoldListNumbering(1, ranges)` in a loop while it returns true and the

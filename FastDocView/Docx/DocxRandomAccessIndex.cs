@@ -198,6 +198,23 @@ public sealed class DocxRandomAccessIndex
 
     private DocxBlockRecordTree.OriginalRecords? _originalRecords;
 
+    /// <summary>
+    /// A sidecar index (no per-block arrays) made editable: its records' original buffer reads the blocks' text lengths and
+    /// offsets per group from <paramref name="originalTable"/> (a block table over the file's body, which never changes while
+    /// the edits are held), O(groups) now and one span per group an edit reaches (<see cref="DocxBlockRecordTree.BuildOriginalOverSpans"/>).
+    /// </summary>
+    internal void UseRecordsOverSpans(IDocxBlockTable originalTable)
+    {
+        if (_originalRecords is not null || _records is not null) return;
+        _originalRecords = DocxBlockRecordTree.BuildOriginalOverSpans(originalTable, TextLengthGroupTotals, TextLengthGroupSize, BodyEndOffset,
+            Headings, PageAnchors, NoteReferences, Anchors,
+            BookmarkNames.Select((name, i) => (BookmarkBlocks[i], name)),
+            IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (e.block, e.code)),
+            SectionLastBlocks.Select((last, i) => new DocxBlockRecordTree.SectionRecord(last, 0, i < SectionLayouts.Length ? SectionLayouts[i] : default,
+                i < SectionFootnoteRules.Length ? SectionFootnoteRules[i] : default, i < SectionEndnoteRules.Length ? SectionEndnoteRules[i] : default)),
+            OpenFieldBlocks.Select((block, i) => (block, OpenFieldStacks[OpenFieldIds[i]])));
+    }
+
     /// <summary>In-memory mode: every block's start offset (the records' byte lengths), with <see cref="BlockTextLengths"/>.</summary>
     private long[]? _blockStartOffsets;
 

@@ -90,8 +90,10 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     /// <summary>A record buffer (VS Code <c>StringBuffer</c>): prefix sums per record and the sparse items in record order.</summary>
     internal sealed class RecordBuffer
     {
-        public readonly List<long> TextBefore = [0];
-        public readonly List<long> BytesBefore = [0];
+        // per record: the text / bytes before it (VS Code lineStarts). Held as lists for the change buffer and an in-memory
+        // original; a sidecar original reads them per span from the index (DocxRecordPrefix.OverSpans): never the whole list
+        public DocxRecordPrefix TextBefore = new DocxRecordPrefix.Listed();
+        public DocxRecordPrefix BytesBefore = new DocxRecordPrefix.Listed();
         public readonly List<WordDocumentHeading> Headings = [];          // BlockIndex = record ordinal
         public readonly List<WordDocumentPageAnchor> Pages = [];          // BlockIndex = record ordinal
         public readonly List<NoteRecord> Notes = [];
@@ -214,14 +216,48 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         long sum = 0;
         for (int i = 0; i < count; i++) original.TextBefore.Add(sum += textLengths[i]);
         for (int i = 0; i < count; i++) original.BytesBefore.Add((i + 1 < count ? startOffsets[i + 1] : bodyEndOffset) - origin);
+        foreach (DocxIndexAnchor anchor in anchors)
+            if (anchor.FirstBlock >= count || startOffsets[anchor.FirstBlock] != anchor.Offset
+                || (anchor.FirstBlock > 0 && startOffsets[anchor.FirstBlock - 1] != anchor.PreviousBlockOffset))
+                throw new InvalidDataException("A span anchor is not where its block starts.");
+        AddItems(original, count, headings, pages, notes, anchors, bookmarks, indexEntries, sections, openFields);
+        return new OriginalRecords(original, origin);
+    }
+
+    /// <summary>
+    /// The original buffer of a sidecar document (no per-block arrays held): the prefixes read per group of blocks from
+    /// <paramref name="table"/> over the file's body (<see cref="DocxRecordPrefix.OverSpans"/>: the index's group totals,
+    /// then one span scanned for a group's blocks), the sparse items from the index's lists (metadata it already holds).
+    /// O(groups) at the start (n / 64 sums), never a pass over the blocks: VS Code keeps each original chunk's lineStarts;
+    /// here the chunk is a span, read when an edit reaches it.
+    /// </summary>
+    internal static OriginalRecords BuildOriginalOverSpans(IDocxBlockTable table, int[] groupTotals, int groupSize, long bodyEndOffset,
+                                                           IReadOnlyList<WordDocumentHeading> headings, IReadOnlyList<WordDocumentPageAnchor> pages,
+                                                           IReadOnlyList<DocxNoteReference> notes, IReadOnlyList<DocxIndexAnchor> anchors,
+                                                           IEnumerable<(int Block, string Name)>? bookmarks, IEnumerable<(int Block, string Code)>? indexEntries,
+                                                           IEnumerable<SectionRecord>? sections, IEnumerable<(int Block, string Stack)>? openFields)
+    {
+        int count = table.BlockCount;
+        var original = new RecordBuffer
+        {
+            TextBefore = DocxRecordPrefix.OverSpans.Text(count, groupTotals, groupSize, table.BlockTextLengthOf),
+            BytesBefore = DocxRecordPrefix.OverSpans.Bytes(count, table.BlockStartOffset, bodyEndOffset),
+        };
+        AddItems(original, count, headings, pages, notes, anchors, bookmarks, indexEntries, sections, openFields);
+        return new OriginalRecords(original, count > 0 ? table.BlockStartOffset(0) : bodyEndOffset);
+    }
+
+    private static void AddItems(RecordBuffer original, int count, IReadOnlyList<WordDocumentHeading> headings, IReadOnlyList<WordDocumentPageAnchor> pages,
+                                 IReadOnlyList<DocxNoteReference> notes, IReadOnlyList<DocxIndexAnchor> anchors,
+                                 IEnumerable<(int Block, string Name)>? bookmarks, IEnumerable<(int Block, string Code)>? indexEntries,
+                                 IEnumerable<SectionRecord>? sections, IEnumerable<(int Block, string Stack)>? openFields)
+    {
         original.Headings.AddRange(headings);
         original.Pages.AddRange(pages);
         foreach (DocxNoteReference note in notes) original.AddNote(new NoteRecord(note.BlockIndex, note.Kind, note.NoteId, note.Number > 0));
         foreach (DocxIndexAnchor anchor in anchors)
         {
-            if (anchor.FirstBlock >= count || startOffsets[anchor.FirstBlock] != anchor.Offset
-                || (anchor.FirstBlock > 0 && startOffsets[anchor.FirstBlock - 1] != anchor.PreviousBlockOffset))
-                throw new InvalidDataException("A span anchor is not where its block starts.");
+            if (anchor.FirstBlock >= count) throw new InvalidDataException("A span anchor is past the last block.");
             original.Anchors.Add(new AnchorRecord(anchor.FirstBlock,
                 new AnchorFacts(anchor.PreviousBlockKind, anchor.PreviousStyleId, anchor.ListStateDelta, anchor.PreviousBlockOffset)));
         }
@@ -233,7 +269,6 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             if (sections is not null) original.Sections.AddRange(sections.Select(x => x with { Record = Clamp(x.Record), Over = x.Over + x.Record - Clamp(x.Record) }));
             if (openFields is not null) original.OpenFields.AddRange(openFields.Where(f => f.Block < count));
         }
-        return new OriginalRecords(original, origin);
     }
 
     /// <summary>A tree of one piece over <paramref name="original"/>: O(1), the buffer shared and never written.</summary>
@@ -331,7 +366,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     public int TextLengthOf(int block)
     {
         var (node, remainder, _) = NodeAtBlock(block);
-        List<long> before = _buffers[node.Piece.Buffer].TextBefore;
+        DocxRecordPrefix before = _buffers[node.Piece.Buffer].TextBefore;
         int at = node.Piece.Start + remainder;
         return (int)(before[at + 1] - before[at]);
     }
@@ -342,7 +377,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         if (block <= 0) return 0;
         if (block >= BlockCount) return Total.Text;
         var (node, remainder, before) = NodeAtBlock(block);
-        List<long> starts = _buffers[node.Piece.Buffer].TextBefore;
+        DocxRecordPrefix starts = _buffers[node.Piece.Buffer].TextBefore;
         return before.Text + starts[node.Piece.Start + remainder] - starts[node.Piece.Start];
     }
 
@@ -352,7 +387,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         if (block <= 0) return Origin;
         if (block >= BlockCount) return Origin + Total.Bytes;
         var (node, remainder, before) = NodeAtBlock(block);
-        List<long> starts = _buffers[node.Piece.Buffer].BytesBefore;
+        DocxRecordPrefix starts = _buffers[node.Piece.Buffer].BytesBefore;
         return Origin + before.Bytes + starts[node.Piece.Start + remainder] - starts[node.Piece.Start];
     }
 

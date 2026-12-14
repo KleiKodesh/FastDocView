@@ -14,7 +14,7 @@ namespace FastDocView.Docx;
 public sealed class DocxBlockXmlReader : IDisposable
 {
     private readonly Stream _documentXml;
-    private readonly IDisposable? _owned;
+    private IDisposable? _owned;
     private byte[]? _rootOpenTagBytes;            // resolved on first read: an incremental table knows it only after a block
     private string? _rootElementName;
 
@@ -29,6 +29,14 @@ public sealed class DocxBlockXmlReader : IDisposable
 
     /// <summary>The package stream in sidecar mode (the note reader shares it), null in in-memory mode.</summary>
     public Stream? Package => _owned as Stream;
+
+    /// <summary>Hands the package stream to the caller (the document keeps it while an edited body reads the file through it): not disposed with this reader.</summary>
+    internal Stream? DetachPackage()
+    {
+        Stream? package = _owned as Stream;
+        if (package is not null) _owned = null;
+        return package;
+    }
 
     /// <summary>Sidecar mode over the package stream (which this reader then owns): blocks located by rescanning spans (<see cref="DocxCompactBlockTable"/>).</summary>
     public static DocxBlockXmlReader OverPackage(Stream package, DocxRandomAccessIndex index, DocxDocumentParts parts)

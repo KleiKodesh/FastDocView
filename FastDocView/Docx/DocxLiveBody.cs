@@ -19,6 +19,21 @@ internal sealed class DocxLiveBody
     /// <summary>The body flattened, for the readers not yet reading through the tree (piece tree step c); made on demand.</summary>
     private byte[]? _flattened;
 
+    /// <summary>
+    /// A big document's body (sidecar mode): the original buffer reads the file's body through <paramref name="original"/>
+    /// (the checkpointed inflation view, windowed); nothing of it is held. <see cref="Body"/> is refused: the save streams
+    /// the pieces (<see cref="DocxPieceTreeStream"/>).
+    /// </summary>
+    public DocxLiveBody(DocxOriginalBodyBuffer original, Func<byte[], int[]> blockStartsOf)
+    {
+        _tree = new DocxPieceTree(original);
+        _blockStartsOf = blockStartsOf;
+        IsOverFile = true;
+    }
+
+    /// <summary>The original body is read from the file (sidecar mode), not held: the body is never flattened.</summary>
+    public bool IsOverFile { get; }
+
     /// <param name="body">The file's body (in-memory mode), never copied: the original buffer reads it.</param>
     /// <param name="table">The file's block table (the blocks of <paramref name="body"/>).</param>
     /// <param name="blockStartsOf">The block starts in inserted whole-block XML (scanned as the index pass does); each
@@ -70,7 +85,9 @@ internal sealed class DocxLiveBody
     /// The body as it stands, flattened (a new array after each change: readers hold the one they were given). A whole-body
     /// copy, made at the first ask after a change: only for the readers that do not read through the tree yet.
     /// </summary>
-    public byte[] Body => _flattened ??= _tree.Read(0, _tree.Length);
+    public byte[] Body => _flattened ??= IsOverFile
+        ? throw new DocxEditRefusedException("A big document's edited body is not held whole: it is read and saved in pieces.")
+        : _tree.Read(0, _tree.Length);
 
     /// <summary>The tree (tests compare its block metadata with the index).</summary>
     internal DocxPieceTree Tree => _tree;
