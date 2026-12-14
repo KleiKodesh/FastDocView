@@ -33,6 +33,12 @@ public enum DocxEditRefusal
     TrackedChange,
     /// <summary>A paragraph style the document lacks (and no definition came), or whose id another kind of style holds.</summary>
     Style,
+    /// <summary>
+    /// A big document's file changed outside while it was edited: its unedited text is read from the file, so nothing more is
+    /// edited, read from it or saved over it. The edits are kept in the edit journal (<see cref="DocxWindowedDocument.EditJournalPath"/>,
+    /// replayed when the file is back as it was), and <see cref="DocxWindowedDocument.SaveEditedTextAsCopy"/> writes their text to a new file.
+    /// </summary>
+    ChangedOutside,
 }
 
 /// <summary>An edit the editor does not make, because the place holds structure it does not model yet (fields, tracked changes, ...).</summary>

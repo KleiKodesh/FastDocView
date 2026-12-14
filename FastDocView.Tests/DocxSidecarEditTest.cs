@@ -23,6 +23,9 @@ public static class DocxSidecarEditTest
         var model = new List<string>();
         Write(path, paragraphs, model);
         var policy = new WordIndexPolicy { CacheDirectory = Path.Combine(folder, "cache") };
+        string migrationPath = Path.Combine(folder, $"big-{paragraphs}-migration-v1.docx");
+        File.Copy(path, migrationPath, overwrite: true);
+        RunMigration(migrationPath, policy, Path.Combine(folder, "migration-journals"), model);
         string journals = Path.Combine(folder, "journals");
         if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
         var random = new Random(seed);
@@ -39,15 +42,30 @@ public static class DocxSidecarEditTest
             TestReport.Check(bodyBytes > 8 * 1024 * 1024 && !document.HasLiveBodyForTest && document.EditsParagraphs,
                              "a body over 8 MB opens in sidecar mode and takes paragraph edits");
             int Block(int paragraph) => paragraph;      // one paragraph per block; after them an empty paragraph and the body end
-            // run edits first (held as block overlays until the first paragraph edit takes them into the edited body)
-            for (int k = 0; k < 3; k++)
+            // run edits first (held as block overlays until the first paragraph edit takes them into the edited body), one
+            // block edited twice
+            List<string> beforeRuns = [.. model];
+            int twice = random.Next(model.Count);
+            foreach (int p in new[] { twice, random.Next(model.Count), twice, random.Next(model.Count) })
             {
-                int p = random.Next(model.Count);
                 document.ApplyEdit(Block(p), new DocxRunInsertText(0, 0, "run"));
                 model[p] = "run" + model[p];
             }
             TestReport.Check(!document.HasLiveBodyForTest, "run edits of a big document stay block overlays");
-            history.Clear();      // the overlays become one undo step a block when taken over: not undone here
+            // the first paragraph edit takes the overlays over as one undo step a block, in block order: the model's history
+            // gets the same steps (each undoes one block's overlays), then the edit's own
+            List<int> overlaid = Enumerable.Range(0, model.Count).Where(q => model[q] != beforeRuns[q]).ToList();
+            for (int i = 0; i < overlaid.Count; i++)
+            {
+                List<string> state = [.. model];
+                foreach (int q in overlaid.Skip(i)) state[q] = beforeRuns[q];
+                history.Add(state);
+            }
+            int firstTyped = random.Next(model.Count);
+            history.Add([.. model]);
+            document.ApplyParagraphEdit(Block(firstTyped), new DocxParagraphReplaceText(0, 0, "typed"));
+            model[firstTyped] = "typed" + model[firstTyped];
+            TestReport.Check(document.HasLiveBodyForTest, "the first paragraph edit takes the overlays into the edited body");
             int problems = 0;
             var counts = new Dictionary<string, int>();
             for (int edit = 0; edit < edits; edit++)
@@ -106,8 +124,11 @@ public static class DocxSidecarEditTest
                 foreach (int q in check)
                     if (document.ParagraphText(q) != model[q]) { if (problems++ < 3) Console.WriteLine($"   edit {edit} ({kind}): paragraph {q} is '{document.ParagraphText(q)}', model '{model[q]}'"); break; }
             }
-            Console.WriteLine($"   {string.Join(", ", counts.OrderBy(c => c.Key).Select(c => $"{c.Key} {c.Value}"))} in {watch.Elapsed.TotalSeconds:F1} s; whole rescans {DocxWindowedDocument.WholeRescansForTest - rescansBefore}");
+            int rescans = DocxWindowedDocument.WholeRescansForTest - rescansBefore;
+            Console.WriteLine($"   {string.Join(", ", counts.OrderBy(c => c.Key).Select(c => $"{c.Key} {c.Value}"))} in {watch.Elapsed.TotalSeconds:F1} s; whole rescans {rescans}");
             TestReport.Check(problems == 0, $"after every edit: the block count and the paragraphs around it as the model's ({problems} differ)");
+            TestReport.Check(rescans == 0, $"no edit, undo or redo scanned the whole body ({rescans})");
+            CheckChangedOutside(document, path, folder, model);
         }
         // closed unsaved: the journal replays the edits through the tree on the next open
         watch.Restart();
@@ -118,6 +139,8 @@ public static class DocxSidecarEditTest
             DocxEditJournalState state = recovered.AttachJournal(journals);
             Console.WriteLine($"   reopen + journal replay {watch.Elapsed.TotalMilliseconds:F0} ms ({DocxWindowedDocument.WholeRescansForTest - rescansBeforeReplay} whole rescans)");
             int differ = recovered.BlockCount == model.Count + 2 ? Enumerable.Range(0, model.Count).Count(q => recovered.ParagraphText(q) != model[q]) : -1;
+            int replayRescans = DocxWindowedDocument.WholeRescansForTest - rescansBeforeReplay;
+            TestReport.Check(replayRescans == 0, $"the replay scanned the whole body {replayRescans} times (0)");
             TestReport.Check(state == DocxEditJournalState.Recoverable && differ == 0,
                              $"the journal replays the unsaved edits: {recovered.BlockCount} blocks (model {model.Count + 2}), {differ} paragraphs differ");
             watch.Restart();
@@ -133,6 +156,104 @@ public static class DocxSidecarEditTest
             TestReport.Check(reopened.BlockCount == model.Count + 2 && differ == 0,
                              $"saved and reopened: {reopened.BlockCount} blocks (model {model.Count + 2}), {differ} paragraphs differ");
         }
+    }
+
+    /// <summary>
+    /// The file changed outside while a big document is edited (its write time moved): every edit, read of the file's text
+    /// and save over it or copy of it is refused with the typed ChangedOutside reason; the edits' text can still be saved to
+    /// a new file. With the write time back, editing goes on.
+    /// </summary>
+    private static void CheckChangedOutside(DocxWindowedDocument document, string path, string folder, List<string> model)
+    {
+        DateTime written = File.GetLastWriteTimeUtc(path);
+        File.SetLastWriteTimeUtc(path, written.AddHours(1));
+        try
+        {
+            bool Refused(Action action)
+            {
+                try { action(); return false; }
+                catch (DocxEditRefusedException refused) { return refused.Reason == DocxEditRefusal.ChangedOutside; }
+            }
+            int unedited = Enumerable.Range(0, model.Count).First(q => model[q].StartsWith("Line ", StringComparison.Ordinal));
+            TestReport.Check(Refused(() => document.ApplyParagraphEdit(unedited, new DocxParagraphReplaceText(0, 0, "x"))), "changed outside: a paragraph edit is refused (ChangedOutside)");
+            TestReport.Check(Refused(() => document.Undo()), "changed outside: undo is refused (ChangedOutside)");
+            bool readRefused;
+            try { document.RenderBlocks(unedited, 1); readRefused = false; }
+            catch (DocxEditRefusedException refused) { readRefused = refused.Reason == DocxEditRefusal.ChangedOutside; }
+            catch (WordDocumentSourceChangedException) { readRefused = true; }
+            TestReport.Check(readRefused, "changed outside: drawing a block of the file's text is refused (typed)");
+            string copy = Path.Combine(folder, "changed-outside-copy.docx");
+            File.Delete(copy);
+            TestReport.Check(Refused(() => document.SaveEditsAsCopy(copy)) && !File.Exists(copy), "changed outside: a copy of the whole document is refused (ChangedOutside)");
+            TestReport.Check(Refused(() => document.SaveEdits()), "changed outside: saving over the file is refused (ChangedOutside)");
+            string rescue = Path.Combine(folder, "changed-outside-edited-text.docx");
+            File.Delete(rescue);
+            document.SaveEditedTextAsCopy(rescue);
+            string rescued;
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(rescue))
+            using (var reader = new StreamReader(zip.GetEntry("word/document.xml")!.Open()))
+                rescued = reader.ReadToEnd();
+            string typed = model.First(text => text.Contains("typed", StringComparison.Ordinal));
+            TestReport.Check(rescued.Contains("typed", StringComparison.Ordinal) && !rescued.Contains(model[unedited], StringComparison.Ordinal),
+                             "changed outside: the edits' text is saved to a new file (and none of the file's own text)");
+            TestReport.Check(document.EditJournalPath is { } journal && File.Exists(journal), "changed outside: the edit journal is named and kept");
+        }
+        finally { File.SetLastWriteTimeUtc(path, written); }
+        TestReport.Check(document.ParagraphText(0) == model[0], "the file as it was again: its text is read again");
+    }
+
+    /// <summary>
+    /// Run edits (one block twice) taken into the edited body by the first paragraph edit: a migration failing halfway leaves
+    /// the overlays as they were, with no edited body; the next one takes them over (one undo step a block). Undo past the
+    /// migration, close unsaved, reopen: the journal replays the same history (its OverlaysTaken record), so undo goes on
+    /// back to the file's text, with no whole-body scan.
+    /// </summary>
+    private static void RunMigration(string path, WordIndexPolicy policy, string journals, List<string> original)
+    {
+        if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+        int a = 5, b = 9, enter = 20;
+        string textA = "ba" + original[a], textB = "c" + original[b];
+        int rescansBefore = DocxWindowedDocument.WholeRescansForTest;
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            document.ApplyEdit(a, new DocxRunInsertText(0, 0, "a"));
+            document.ApplyEdit(a, new DocxRunInsertText(0, 0, "b"));
+            document.ApplyEdit(b, new DocxRunInsertText(0, 0, "c"));
+            DocxWindowedDocument.FailOverlayMigrationAtForTest = 1;
+            bool failed = false;
+            try { document.ApplyParagraphEdit(enter, new DocxParagraphSplit(0, 4)); }
+            catch (IOException) { failed = true; }
+            finally { DocxWindowedDocument.FailOverlayMigrationAtForTest = -1; }
+            TestReport.Check(failed && !document.HasLiveBodyForTest && document.ParagraphText(a) == textA && document.ParagraphText(b) == textB
+                             && document.BlockCount == original.Count + 2,
+                             "a migration failing halfway leaves the overlays as they were, and no edited body");
+            document.ApplyParagraphEdit(enter, new DocxParagraphSplit(0, 4));
+            TestReport.Check(document.HasLiveBodyForTest && document.BlockCount == original.Count + 3 && document.ParagraphText(a) == textA,
+                             "the next paragraph edit takes the overlays over");
+            document.Undo();     // the Enter
+            document.Undo();     // block b's overlays
+            TestReport.Check(document.ParagraphText(b) == original[b] && document.ParagraphText(a) == textA && document.BlockCount == original.Count + 2,
+                             "undo goes back past the migration one block at a time");
+            document.Redo();     // block b's overlays again
+        }
+        using (DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy))
+        {
+            recovered.ScanAhead(int.MaxValue);
+            DocxEditJournalState state = recovered.AttachJournal(journals);
+            TestReport.Check(state == DocxEditJournalState.Recoverable && recovered.ParagraphText(a) == textA && recovered.ParagraphText(b) == textB
+                             && recovered.BlockCount == original.Count + 2, "the journal replays the overlays, their migration and the undos");
+            recovered.Undo();
+            bool bBack = recovered.ParagraphText(b) == original[b] && recovered.ParagraphText(a) == textA;
+            recovered.Undo();
+            TestReport.Check(bBack && recovered.ParagraphText(a) == original[a] && !recovered.CanUndo,
+                             "after the replay, undo takes the migrated steps back as the session would, to the file's text");
+            recovered.Redo();
+            TestReport.Check(recovered.ParagraphText(a) == textA, "and redo brings them back");
+        }
+        int rescans = DocxWindowedDocument.WholeRescansForTest - rescansBefore;
+        TestReport.Check(rescans == 0, $"the migration, its undo and the replay scanned the whole body {rescans} times (0)");
     }
 
     private static void Write(string path, int paragraphs, List<string> model)

@@ -108,7 +108,18 @@ public sealed partial class DocxWindowedDocument
     private void ReplayLocked(DocxEditJournal journal)
     {
         var applied = new List<DocxEditJournalRecord>();
-        if (_blockReader.Body is null) LiveLocked();     // a big document: its edited body made first, so a failed record is taken back by snapshot
+        // a big document's run edits replay as block overlays, as they were made; its OverlaysTaken record takes them into the
+        // edited body where the session did (inside the try below: a record that fails ends the replay, the document still opens)
+        _replaying = true;
+        try { ReplayRecordsLocked(journal, applied); }
+        finally { _replaying = false; }
+    }
+
+    /// <summary>A replay runs: the edits it makes are already in the journal (nothing is appended).</summary>
+    private bool _replaying;
+
+    private void ReplayRecordsLocked(DocxEditJournal journal, List<DocxEditJournalRecord> applied)
+    {
         foreach (DocxEditJournalRecord record in journal.FoundRecords)
         {
             DocxLiveBody? liveBefore = _live;
@@ -122,6 +133,9 @@ public sealed partial class DocxWindowedDocument
                     case DocxEditJournalParagraph paragraph: ApplyParagraphEditLocked(paragraph.BlockIndex, paragraph.Edit); break;
                     case DocxEditJournalUndo: UndoLocked(); break;
                     case DocxEditJournalRedo: RedoLocked(); break;
+                    case DocxEditJournalOverlaysTaken:
+                        if (_live is null) LiveLocked();
+                        break;
                     case DocxEditJournalBodyChange change:
                         ReplayBodyChangeLocked(LiveLocked() ?? throw new InvalidDataException("A body change of a document whose body is not held."), change);
                         break;
@@ -299,6 +313,7 @@ public sealed partial class DocxWindowedDocument
         lock (_readLock)
         {
             ThrowIfSavedOver();
+            ThrowIfBigBodyChangedOutside();
             try
             {
                 ThrowIfJournalWaiting();
@@ -324,6 +339,7 @@ public sealed partial class DocxWindowedDocument
         lock (_readLock)
         {
             ThrowIfSavedOver();
+            ThrowIfBigBodyChangedOutside();
             try
             {
                 ThrowIfJournalWaiting();
@@ -1073,6 +1089,8 @@ public sealed partial class DocxWindowedDocument
         }
         else if (_live is null && _builder is null && _index is { } index && _blockReader.Package is not null)
         {
+            if (index.DocumentEntry.UncompressedSize > DocxLiveBody.MaxBodyLength)
+                throw new DocxEditRefusedException("A body over 2 GiB is not edited by paragraphs.");
             // a big document (sidecar mode): the edited body reads the file's body through a view of its own, the records'
             // original buffer reads block lengths per span (UseRecordsOverSpans) - nothing of the body held, no pass over it
             Stream package = _blockReader.DetachPackage()!;
@@ -1081,18 +1099,46 @@ public sealed partial class DocxWindowedDocument
             var table = new DocxCompactBlockTable(index, view, _parts.CreateListLabeller);
             index.UseRecordsOverSpans(table);
             _openedIndex = index;
-            _live = new DocxLiveBody(DocxOriginalBodyBuffer.OverView(view, view.Length, table), BlockStartsOfInserted);
+            // the document's start tags up to the body (namespace declarations; a few KB): kept for the edited-text rescue
+            long bodyStart = table.BlockCount > 0 ? table.BlockStartOffset(0) : 0;
+            if (bodyStart is > 0 and <= 1 << 20)
+            {
+                var head = new byte[bodyStart];
+                view.Position = 0;
+                for (int read = 0, got; read < head.Length; read += got)
+                    if ((got = view.Read(head, read, head.Length - read)) <= 0) throw new EndOfStreamException("The document ended before its body.");
+                _documentHead = head;
+            }
+            _live = new DocxLiveBody(DocxOriginalBodyBuffer.OverView(view, view.Length, table, ThrowIfBigBodyChangedOutside), BlockStartsOfInserted);
             _live.Tree.ChangeLock = _readLock;
             CaptureDefaultDirectionLocked();
             // run edits held as block overlays go into the edited body, one undo step a block (their own undo order is not
-            // kept): each is the typing path's local update (one block replaced, its index shifted)
+            // kept): each is the typing path's local update (one block replaced, its index shifted). The overlays are dropped
+            // only once every one went in; a failure puts the document back on the file with its overlays.
             if (_edits.HasEdits)
             {
                 var overlays = _edits.EditedBlocks.Select(block => (block, Xml: Encoding.UTF8.GetString(_edits.EditedBlock(block)!))).ToList();
-                _edits.Clear();
                 _blockReader.Edits = null;
-                foreach (var (block, xml) in overlays)
-                    ReplaceLiveBlockLocked(_live, block, CurrentBlockXmlLocked(block), xml, continuesUndoStep: false);
+                int taken = 0;
+                try
+                {
+                    foreach (var (block, xml) in overlays)
+                    {
+                        if (taken++ == FailOverlayMigrationAtForTest) throw new IOException("Test: the overlay migration fails here.");
+                        ReplaceLiveBlockLocked(_live, block, BodyBlockXmlLocked(block), xml, continuesUndoStep: false);
+                    }
+                }
+                catch
+                {
+                    // back to the file read through its own reader, the overlays held as before
+                    _live = null;
+                    UseLiveIndexLocked(index, DocxBlockXmlReader.OverPackage(package, index, _parts));
+                    _livePackage = null;        // the reader owns it again
+                    _blockReader.Edits = _edits;
+                    throw;
+                }
+                _edits.Clear();
+                if (_journal is not null && !_replaying) _journal.Append(new DocxEditJournalOverlaysTaken());
             }
         }
         return _live;
@@ -1119,6 +1165,68 @@ public sealed partial class DocxWindowedDocument
     internal (long Removed, long Inserted) LastChangeBytesForTest
     {
         get { lock (_readLock) return _live?.NextUndo is { } top ? (top.Removed.Length, top.Inserted.Length) : (0, 0); }
+    }
+
+    /// <summary>A big document's start tags up to its body (read when its editing began), for <see cref="SaveEditedTextAsCopy"/>.</summary>
+    private byte[]? _documentHead;
+
+    /// <summary>For tests: the overlay migration fails before taking this many overlays (-1: never).</summary>
+    internal static int FailOverlayMigrationAtForTest = -1;
+
+    /// <summary>The edit journal's file (null: none attached): where a big document's edits stay when its file changed outside.</summary>
+    public string? EditJournalPath { get { lock (_readLock) return _journal?.JournalPath; } }
+
+    /// <summary>
+    /// A big document's edited body reads its unedited text from the file: when the file changed outside since it was opened
+    /// (another length or write time, or gone), nothing more is read from it, edited or saved over it -
+    /// <see cref="DocxEditRefusedException"/> with <see cref="DocxEditRefusal.ChangedOutside"/>. Checked before each edit and
+    /// before each read of the file's body.
+    /// </summary>
+    private void ThrowIfBigBodyChangedOutside()
+    {
+        if (_live is not { IsOverFile: true } || _openedIndex is not { } opened) return;
+        bool changed;
+        try
+        {
+            var file = new FileInfo(FilePath);
+            changed = !file.Exists || file.Length != opened.SourceFileLength || file.LastWriteTimeUtc.Ticks != opened.SourceLastWriteTicksUtc;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { changed = true; }
+        if (changed)
+            throw new DocxEditRefusedException(
+                "This big document's file changed outside while it was edited: its unedited text is read from the file, so it is not edited, read or saved over any more. "
+                + "The edits are kept in the edit journal" + (_journal is { } journal ? " (" + journal.JournalPath + ")" : "")
+                + "; their text can be saved to a new file.", DocxEditRefusal.ChangedOutside);
+    }
+
+    /// <summary>
+    /// The rescue for a big document whose file changed outside while edited: the text of the blocks the edits wrote (the
+    /// pieces of the edited body that are not the file's) goes into a plain new .docx <paramref name="copyPath"/>
+    /// (paragraphs, tabs, breaks, right-to-left kept; formatting not). Only the edits are read - nothing from the file.
+    /// The edits stay held, and in the journal.
+    /// </summary>
+    public void SaveEditedTextAsCopy(string copyPath)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            if (_live is not { } live) throw new DocxEditRefusedException("No paragraph edits are held: there is no edited text to save.");
+            using var edited = new MemoryStream();
+            // the blocks go into the document's own start tags (their namespace declarations), read when editing began
+            byte[] head = _documentHead ?? System.Text.Encoding.UTF8.GetBytes("<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>");
+            edited.Write(head, 0, head.Length);
+            foreach (DocxPieceTree.Piece piece in live.Tree.Snapshot())
+            {
+                DocxPieceBuffer buffer = live.Tree.BufferOf(piece);
+                if (buffer is DocxOriginalBodyBuffer) continue;      // the file's own text
+                var bytes = new byte[piece.Length];
+                buffer.Read(piece.Start, bytes);
+                edited.Write(bytes, 0, bytes.Length);
+            }
+            byte[] tail = System.Text.Encoding.UTF8.GetBytes("</w:body></w:document>");
+            edited.Write(tail, 0, tail.Length);
+            DocxPlainTextPackage.Write(copyPath, edited.ToArray(), _defaultRightToLeft);
+        }
     }
 
     /// <summary>The package stream a big document's edited body reads the file through (taken from its first block reader); disposed with the document.</summary>
@@ -1678,6 +1786,7 @@ public sealed partial class DocxWindowedDocument
         lock (_readLock)
         {
             ThrowIfSavedOver();
+            ThrowIfBigBodyChangedOutside();
             int? block = UndoLocked();
             if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalUndo()), () => RedoLocked());
             return block;
@@ -1690,6 +1799,7 @@ public sealed partial class DocxWindowedDocument
         lock (_readLock)
         {
             ThrowIfSavedOver();
+            ThrowIfBigBodyChangedOutside();
             int? block = RedoLocked();
             if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalRedo()), () => UndoLocked());
             return block;
@@ -1776,6 +1886,7 @@ public sealed partial class DocxWindowedDocument
                 // the stamp first: a file saved again after the part check fails the save's own stamp check
                 (long Length, long Ticks) expected = overwriteChangedFile ? CurrentStamp() : (index.SourceFileLength, index.SourceLastWriteTicksUtc);
                 if (overwriteChangedFile) ThrowIfOverwriteUnsafe(index);
+                ThrowIfBigBodyChangedOutside();
                 if (_live is { } live) return SaveLiveLocked(live, _openedIndex!, overwriteChangedFile ? expected : null);
                 IDocxBlockTable table = _blocks;
                 var editedRanges = _edits.EditedBlocks
@@ -1843,8 +1954,7 @@ public sealed partial class DocxWindowedDocument
                 if (!File.Exists(FilePath))
                 {
                     // deleted or renamed outside: the held body is all there is - its text goes to the copy
-                    if (_live is { IsOverFile: true })
-                        throw new DocxEditRefusedException("The file is gone, and a big document's unedited text was in it: no copy can be made.");
+                    if (_live is { IsOverFile: true }) ThrowIfBigBodyChangedOutside();     // typed: ChangedOutside (the file is gone)
                     if (_live is not { } held)
                         throw new DocxEditRefusedException(_blockReader.Body is not null
                             ? "No edits are held: there is nothing to save as a copy of the file that is gone."
@@ -1861,7 +1971,7 @@ public sealed partial class DocxWindowedDocument
                 if (_live is null || !changed) CaptureDefaultDirectionLocked();
                 if (_live is { IsOverFile: true } overFile)
                 {
-                    if (changed) throw new DocxEditRefusedException("A big document's unedited text is read from the file, which changed outside: no copy can be made.");
+                    if (changed) ThrowIfBigBodyChangedOutside();       // typed: ChangedOutside, naming the journal and the text rescue
                     using Stream streamed = BodyStreamForSaveLocked(overFile);
                     var overFileParts = new Dictionary<string, Stream> { [opened.DocumentEntry.Name] = streamed };
                     using MemoryStream? overFileStyles = StylesPartWithAddedStylesLocked(now.Length, now.Ticks);
@@ -1959,6 +2069,14 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private Stream BodyStreamForSaveLocked(DocxLiveBody live) =>
         live.IsOverFile ? new DocxReleasingStream(new DocxPieceTreeStream(live.Tree), () => _releasableFile?.Release()) : new DocxPieceTreeStream(live.Tree);
+
+    /// <summary>A block's XML as the block reader reads it (the body as it stands), without the run-edit overlays.</summary>
+    private string BodyBlockXmlLocked(int blockIndex)
+    {
+        (byte[] bytes, List<(int blockIndex, int start, int length)> blocks) = _blockReader.ReadBlockBytes(blockIndex, 1);
+        if (blocks.Count == 0) throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block {blockIndex} is not in the document.");
+        return Encoding.UTF8.GetString(bytes, blocks[0].start, blocks[0].length);
+    }
 
     private string CurrentBlockXmlLocked(int blockIndex)
     {

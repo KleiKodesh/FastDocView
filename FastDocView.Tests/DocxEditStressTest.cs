@@ -109,10 +109,15 @@ public static class DocxEditStressTest
             Timed("memory of the 10 MB paste", () => MemoryBounded(document, "paste 10 MB", () => document.ApplyParagraphEdit(middle, new DocxParagraphReplaceRange(0, middle, 0, big))));
             Timed("undo 10 MB paste", () => document.Undo());
             int lastParagraph = Enumerable.Range(0, document.BlockCount).Reverse().First(b => { try { document.ParagraphText(b); return true; } catch (DocxEditRefusedException) { return false; } });
-            Timed("select-all bold", () => document.ApplyParagraphEdit(Paragraph(0), new DocxParagraphFormatRange(0, lastParagraph, 0, new DocxRunFormat(Bold: true))));
-            Timed("undo bold", () => document.Undo());
-            Timed("memory of select-all bold", () => MemoryBounded(document, "select-all bold", () => document.ApplyParagraphEdit(Paragraph(0), new DocxParagraphFormatRange(0, lastParagraph, 0, new DocxRunFormat(Bold: true)))));
-            Timed("undo bold", () => document.Undo());
+            bool bolded = false;
+            Timed("select-all bold", () => { document.ApplyParagraphEdit(Paragraph(0), new DocxParagraphFormatRange(0, lastParagraph, 0, new DocxRunFormat(Bold: true))); bolded = true; });
+            if (bolded)
+            {
+                // only a bold that was made is undone (a refused one changed nothing)
+                Timed("undo bold", () => document.Undo());
+                Timed("memory of select-all bold", () => MemoryBounded(document, "select-all bold", () => document.ApplyParagraphEdit(Paragraph(0), new DocxParagraphFormatRange(0, lastParagraph, 0, new DocxRunFormat(Bold: true)))));
+                Timed("undo bold", () => document.Undo());
+            }
             document.ApplyParagraphEdit(Paragraph(0), new DocxParagraphReplaceText(0, 0, "y"));
         }
         else document.ApplyEdit(Paragraph(0), new DocxRunInsertText(0, 0, "y"));

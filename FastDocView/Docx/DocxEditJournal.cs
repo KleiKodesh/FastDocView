@@ -25,6 +25,11 @@ public sealed record DocxEditJournalParagraph(int BlockIndex, DocxParagraphEdit 
 public sealed record DocxEditJournalUndo : DocxEditJournalRecord;
 public sealed record DocxEditJournalRedo : DocxEditJournalRecord;
 /// <summary>
+/// A big document's run edits, held as block overlays, taken into its edited body (one undo step a block, in block order):
+/// logged where it happened, so a replay takes them over at the same point and builds the same undo history.
+/// </summary>
+public sealed record DocxEditJournalOverlaysTaken : DocxEditJournalRecord;
+/// <summary>
 /// An undo or redo of a small document's held body, as the change it made: bytes [<paramref name="Start"/>,
 /// <paramref name="Start"/> + <paramref name="RemovedLength"/>) became <paramref name="Inserted"/>. Replayed exactly,
 /// whatever undo history the replaying copy has (an undo may go back past a save, whose copy has no such history).
@@ -54,7 +59,7 @@ public sealed class DocxEditJournal : IDisposable
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 
-    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6;
+    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7;
     private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13;
     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
     private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
@@ -332,6 +337,7 @@ public sealed class DocxEditJournal : IDisposable
             {
                 case DocxEditJournalUndo: writer.Write(KindUndo); break;
                 case DocxEditJournalRedo: writer.Write(KindRedo); break;
+                case DocxEditJournalOverlaysTaken: writer.Write(KindOverlaysTaken); break;
                 case DocxEditJournalBodyChange change:
                     writer.Write(change.Note is null ? KindBodyChange : KindBodyAndNoteChange);
                     writer.Write(change.Start); writer.Write(change.RemovedLength); writer.Write(change.CaretBlock);
@@ -420,6 +426,7 @@ public sealed class DocxEditJournal : IDisposable
         {
             case KindUndo: return new DocxEditJournalUndo();
             case KindRedo: return new DocxEditJournalRedo();
+            case KindOverlaysTaken: return new DocxEditJournalOverlaysTaken();
             case KindBodyChange:
             case KindBodyAndNoteChange:
             {
