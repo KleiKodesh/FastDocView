@@ -61,10 +61,12 @@ public sealed class WordParagraphFormatting
 
     /// <summary>
     /// hhea line heights of faces read from Windows 11's font files (word-pdf.yml fontMetrics, 2026-12-02), for a machine
-    /// without the file: David / David Bold 1505 - (-510) + 0 over 2048 units per em. (Calibri, Cambria, Times New Roman,
+    /// without the file: David / David Bold 1505 - (-510) + 0 over 2048 units per em; Tahoma / Tahoma Bold 2049 - (-423) + 0
+    /// over 2048 (word-pdf.yml run 49249344605; win ascent + descent the same), which Word spaces 10 pt lines of at 12 pt (run
+    /// 49250648412, Bug51834.doc paragraphs 108-111). (Calibri, Cambria, Times New Roman,
     /// Arial come from <see cref="WordFontMetrics"/>'s own tables.)
     /// </summary>
-    private static readonly Dictionary<string, double> KnownLineHeightsEm = new(StringComparer.OrdinalIgnoreCase) { ["David"] = 2015 / 2048.0 };
+    private static readonly Dictionary<string, double> KnownLineHeightsEm = new(StringComparer.OrdinalIgnoreCase) { ["David"] = 2015 / 2048.0, ["Tahoma"] = 2472 / 2048.0 };
 
     /// <summary>Whether the line height is a multiple of the text's single line (auto spacing, or none given: Word's single line).</summary>
     public bool HasAutoLineHeight => LineSpacingTwipsOrAuto <= 0 || IsLineSpacingAuto;
