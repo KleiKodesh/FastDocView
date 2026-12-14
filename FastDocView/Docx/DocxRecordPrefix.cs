@@ -23,10 +23,11 @@ internal abstract class DocxRecordPrefix
     }
 
     /// <summary>
-    /// A sidecar original's prefix, read where asked: the group totals the index keeps (<paramref name="groupTotals"/>, one per
-    /// <paramref name="groupSize"/> blocks, summed once into a prefix of groups - index metadata, n / 64 values) plus the
-    /// blocks of one group read from the block table (one span scanned, windowed), kept for a few groups. Bytes: the block's
-    /// start offset from the table.
+    /// A sidecar original's prefix, read where asked, per group of <c>groupSize</c> blocks (VS Code keeps <c>lineStarts</c> per
+    /// buffer chunk; ours are read from the block table a group at a time): text uses the group totals the index keeps (summed
+    /// once into a prefix of groups - index metadata, n / 64 values) plus the group's own block lengths; bytes use the group's
+    /// block starts. At most <see cref="CachedGroups"/> groups are held; the least recently used one is evicted, one at a time.
+    /// Safe from any thread: the cache is changed under its own lock (a page render and an edit may ask at once).
     /// </summary>
     internal sealed class OverSpans : DocxRecordPrefix
     {
@@ -36,8 +37,13 @@ internal abstract class DocxRecordPrefix
         private readonly long _origin, _end;
         private readonly long[]? _groupBefore;
         private readonly int _groupSize;
-        private readonly Dictionary<int, long[]> _groups = new();
-        private const int CachedGroups = 32;
+        private readonly Dictionary<int, LinkedListNode<(int Group, long[] Values)>> _groups = new();
+        private readonly LinkedList<(int Group, long[] Values)> _recent = new();     // most recently used first
+        private readonly object _lock = new();
+        internal const int CachedGroups = 32;
+
+        /// <summary>For tests: groups read from the block table (cache misses).</summary>
+        internal long GroupReadsForTest;
 
         private OverSpans(int count, Func<int, long> valueOfBlock, bool isStarts, long origin, long end, long[]? groupBefore, int groupSize)
         {
@@ -59,29 +65,58 @@ internal abstract class DocxRecordPrefix
         }
 
         /// <summary>Bytes before each block: its start offset less the first block's (the last ends at <paramref name="bodyEnd"/>).</summary>
-        public static OverSpans Bytes(int count, Func<int, long> startOffsetOf, long bodyEnd) =>
-            new(count, startOffsetOf, true, count > 0 ? startOffsetOf(0) : bodyEnd, bodyEnd, null, 0);
+        public static OverSpans Bytes(int count, Func<int, long> startOffsetOf, long bodyEnd, int groupSize) =>
+            new(count, startOffsetOf, true, count > 0 ? startOffsetOf(0) : bodyEnd, bodyEnd, null, groupSize);
 
         public override int Count => _count + 1;
+
+        /// <summary>For tests: how many groups are held.</summary>
+        internal int CachedGroupCount { get { lock (_lock) return _groups.Count; } }
 
         public override long this[int record]
         {
             get
             {
                 if ((uint)record > (uint)_count) throw new ArgumentOutOfRangeException(nameof(record));
-                if (_isStarts) return (record < _count ? _valueOfBlock(record) : _end) - _origin;
-                if (record == _count) return _end;
+                if (record == _count) return _isStarts ? _end - _origin : _end;
                 int group = record / _groupSize, first = group * _groupSize;
-                if (record == first) return _groupBefore![group];
-                if (!_groups.TryGetValue(group, out long[]? local))
+                if (!_isStarts && record == first) return _groupBefore![group];
+                long[] local = GroupValues(group, first);
+                return _isStarts ? local[record - first] - _origin : _groupBefore![group] + local[record - first];
+            }
+        }
+
+        /// <summary>A group's values (starts, or the text before each block from the group's first), read once and kept (LRU).</summary>
+        private long[] GroupValues(int group, int first)
+        {
+            lock (_lock)
+            {
+                if (_groups.TryGetValue(group, out var node))
                 {
-                    if (_groups.Count >= CachedGroups) _groups.Clear();
-                    int blocks = Math.Min(_groupSize, _count - first);
-                    local = new long[blocks + 1];
-                    for (int i = 0; i < blocks; i++) local[i + 1] = local[i] + _valueOfBlock(first + i);
-                    _groups[group] = local;
+                    if (node != _recent.First) { _recent.Remove(node); _recent.AddFirst(node); }
+                    return node.Value.Values;
                 }
-                return _groupBefore![group] + local[record - first];
+                int blocks = Math.Min(_groupSize, _count - first);
+                long[] values;
+                if (_isStarts)
+                {
+                    values = new long[blocks];
+                    for (int i = 0; i < blocks; i++) values[i] = _valueOfBlock(first + i);
+                }
+                else
+                {
+                    values = new long[blocks + 1];
+                    for (int i = 0; i < blocks; i++) values[i + 1] = values[i] + _valueOfBlock(first + i);
+                }
+                GroupReadsForTest++;
+                if (_groups.Count >= CachedGroups)
+                {
+                    var oldest = _recent.Last!;
+                    _recent.RemoveLast();
+                    _groups.Remove(oldest.Value.Group);
+                }
+                _groups[group] = _recent.AddFirst((group, values));
+                return values;
             }
         }
     }

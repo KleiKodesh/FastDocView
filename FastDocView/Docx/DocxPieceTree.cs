@@ -216,6 +216,125 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
         ComputeBufferMetadata();
     }
 
+    /// <summary>
+    /// The bytes [<paramref name="start"/>, <paramref name="end"/>) as piece references (VS Code <c>PieceTreeSnapshot</c> over a
+    /// range): the nodes' pieces cut at the two ends, nothing copied. O(log n + pieces in the range).
+    /// </summary>
+    public DocxPieceRun Slice(long start, long end)
+    {
+        if (start < 0 || end < start || end > Length) throw new ArgumentOutOfRangeException(nameof(start));
+        if (end == start) return DocxPieceRun.Empty;
+        var pieces = new List<Piece>();
+        var (node, remainder, _) = NodeAt(start);
+        if (remainder == node.Piece.Length) { node = node.Next(_sentinel); remainder = 0; }
+        long left = end - start;
+        while (left > 0 && node != _sentinel)
+        {
+            Piece piece = node.Piece;
+            long length = Math.Min(piece.Length - remainder, left);
+            pieces.Add(remainder == 0 && length == piece.Length ? piece : CreatePiece(piece.BufferIndex, piece.Start + remainder, length));
+            left -= length;
+            remainder = 0;
+            node = node.Next(_sentinel);
+        }
+        return NewRun(pieces.ToArray());
+    }
+
+    private DocxPieceRun NewRun(Piece[] pieces) => new(this, pieces, BufferOf);
+
+    /// <summary>
+    /// Buffers a <see cref="DocxPieceRunBuilder"/> filled, made part of this tree (VS Code <c>createNewPieces</c> pushes its
+    /// own buffers; ours are filled first, then pushed): one piece each. A run of one small buffer goes into the change
+    /// buffer instead (as a small insert does), so typing-sized runs add no buffer.
+    /// </summary>
+    internal DocxPieceRun RegisterRun(List<DocxAddedBuffer> buffers)
+    {
+        ThrowUnlessChangeLockHeld();
+        if (buffers.Count == 0) return DocxPieceRun.Empty;
+        if (buffers.Count == 1 && buffers[0].Length < AverageBufferSize / 4)
+        {
+            DocxAddedBuffer small = buffers[0];
+            var bytes = new byte[small.Length];
+            small.Read(0, bytes);
+            var starts = new int[small.BlockStartCount];
+            for (int i = 0; i < starts.Length; i++) starts[i] = (int)small.BlockStart(i);
+            var ends = new int[small.BlockEndCount];
+            for (int i = 0; i < ends.Length; i++) ends[i] = (int)small.BlockEnd(i);
+            long at = ChangeBuffer.Append(bytes, starts, ends);
+            _lastChangeBufferPos = -1;      // no node grows over these bytes by appendToNode: a run's piece reads them
+            return NewRun([CreatePiece(0, at, bytes.Length)]);
+        }
+        var pieces = new Piece[buffers.Count];
+        for (int i = 0; i < buffers.Count; i++)
+        {
+            _buffers.Add(buffers[i]);
+            pieces[i] = CreatePiece(_buffers.Count - 1, 0, buffers[i].Length);
+        }
+        return NewRun(pieces);
+    }
+
+    /// <summary>
+    /// Replaces bytes [<paramref name="start"/>, <paramref name="end"/>) with the pieces of <paramref name="run"/> (an undo or redo
+    /// puts back the pieces a change took out or put in; a range edit puts in the pieces it built): VS Code
+    /// <c>_doApplyEdits</c>, the insert made of existing pieces instead of new text. All or nothing, as <see cref="Replace"/>.
+    /// </summary>
+    public void ReplaceWithRun(long start, long end, DocxPieceRun run)
+    {
+        if (run.Length > 0 && !ReferenceEquals(run.Owner, this)) throw new ArgumentException("The run reads another tree's buffers.", nameof(run));
+        if (start < 0 || end < start || end > Length) throw new ArgumentOutOfRangeException(nameof(start));
+        ThrowUnlessChangeLockHeld();
+        (List<Piece> touched, long regionStart, long regionLength) = TouchedPieces(start, end);
+        long version = Version, lastChangeBufferPos = _lastChangeBufferPos, lengthBefore = Length;
+        try
+        {
+            if (end > start) Delete(start, end - start);
+            FailAfterDeleteForTest?.Invoke();
+            if (run.Length > 0) InsertRun(start, run);
+        }
+        catch
+        {
+            long regionNow = regionLength + (Length - lengthBefore);
+            if (regionNow > 0) Delete(regionStart, regionNow);
+            InsertPiecesAt(regionStart, touched);
+            _searchCache = null;
+            _lastChangeBufferPos = lastChangeBufferPos;
+            ComputeBufferMetadata();
+            ThrowUnlessChangeLockHeld();
+            Version = version;
+            throw;
+        }
+    }
+
+    /// <summary>Puts a run's pieces in at <paramref name="offset"/>: the node there split first when the offset falls inside it.</summary>
+    private void InsertRun(long offset, DocxPieceRun run)
+    {
+        var pieces = new List<Piece>(run.Pieces.Length);
+        foreach (Piece piece in run.Pieces) if (piece.Length > 0) pieces.Add(piece);
+        if (pieces.Count == 0) return;
+        if (_root == _sentinel)
+        {
+            Node node = RbInsertLeft(null, pieces[0]);
+            for (int k = 1; k < pieces.Count; k++) node = RbInsertRight(node, pieces[k]);
+            _searchCache = null;
+            ComputeBufferMetadata();
+            return;
+        }
+        var (at, remainder, _) = NodeAt(offset);
+        if (remainder > 0 && remainder < at.Piece.Length)
+        {
+            // inserting into the middle of a node (VS Code insert): the node keeps its head, its tail becomes a node of its own
+            Piece piece = at.Piece;
+            long splitInBuffer = piece.Start + remainder;
+            Piece right = CreatePiece(piece.BufferIndex, splitInBuffer, piece.End - splitInBuffer);
+            DeleteNodeTail(at, splitInBuffer);
+            RbInsertRight(at, right);
+        }
+        _searchCache = null;
+        InsertPiecesAt(offset, pieces);
+        _searchCache = null;
+        ComputeBufferMetadata();
+    }
+
     /// <summary>The buffer a snapshot's piece reads from (for writers streaming the pieces).</summary>
     public DocxPieceBuffer BufferOf(Piece piece) => _buffers[piece.BufferIndex];
 

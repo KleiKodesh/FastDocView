@@ -18,6 +18,24 @@ public static class DocxEditStressTest
     /// start / middle / end, undo, Enter (refused in sidecar mode), save. Times only; the file is copied first.
     /// Run: FastDocView.Tests --edit-stress-file &lt;a .docx&gt;.
     /// </summary>
+    /// <summary>
+    /// Runs a range edit and checks that it held what it changed once: the managed heap kept after it (full collections
+    /// before and after) grows by at most 1.25 x the bytes it put in + 16 MB (the change's new bytes are held once, in its
+    /// buffers; the undo step keeps piece references, never a copy of the removed or inserted bytes). Prints both.
+    /// </summary>
+    internal static void MemoryBounded(DocxWindowedDocument document, string what, Action action)
+    {
+        long before = GC.GetTotalMemory(true);
+        long allocatedBefore = GC.GetTotalAllocatedBytes(true);
+        action();
+        long allocated = GC.GetTotalAllocatedBytes(true) - allocatedBefore;
+        long kept = GC.GetTotalMemory(true) - before;
+        var (removed, inserted) = document.LastChangeBytesForTest;
+        double mb = 1024.0 * 1024;
+        Console.WriteLine($"   {what}: heap kept {kept / mb:F1} MB, allocated {allocated / mb:F1} MB (took out {removed / mb:F1} MB, put in {inserted / mb:F1} MB)");
+        TestReport.Check(kept <= inserted * 5 / 4 + (16L << 20), $"{what}: the heap kept {kept / mb:F1} MB <= 1.25 x the {inserted / mb:F1} MB put in + 16 MB");
+    }
+
     public static void RunFile(string source)
     {
         TestReport.Step($"Docx edit stress on a real file: {Path.GetFileName(source)} ({new FileInfo(source).Length / 1024} KB)");
@@ -29,7 +47,13 @@ public static class DocxEditStressTest
         var watch = Stopwatch.StartNew();
         DocxWindowedDocument document = DocxWindowedDocument.Open(path);
         document.ScanAhead(int.MaxValue);
-        Line($"open + whole index ({document.BlockCount} blocks, {(document.EditsParagraphs ? "in-memory" : "sidecar")})", watch.Elapsed.TotalMilliseconds);
+        Line($"open + whole index ({document.BlockCount} blocks)", watch.Elapsed.TotalMilliseconds);
+        string Holding()
+        {
+            var (whole, bytes) = document.BodyHoldingForTest;
+            return $"{(whole ? "body held whole in memory" : "body read from the file in windows")}, {bytes / (1024.0 * 1024):F1} MB";
+        }
+        Console.WriteLine($"   body at open: {Holding()}");
         int Paragraph(int from)
         {
             for (int block = from; block < document.BlockCount; block++)
@@ -81,9 +105,13 @@ public static class DocxEditStressTest
             Timed("undo paste", () => document.Undo());
             string[] big = Enumerable.Range(0, 100000).Select(i => "pasted line " + i + " of about a hundred bytes of ordinary text for the stress run here").ToArray();
             Timed("paste 100k lines (~10 MB), middle", () => document.ApplyParagraphEdit(middle, new DocxParagraphReplaceRange(0, middle, 0, big)));
+            if (document.CanUndo) document.Undo();
+            Timed("memory of the 10 MB paste", () => MemoryBounded(document, "paste 10 MB", () => document.ApplyParagraphEdit(middle, new DocxParagraphReplaceRange(0, middle, 0, big))));
             Timed("undo 10 MB paste", () => document.Undo());
             int lastParagraph = Enumerable.Range(0, document.BlockCount).Reverse().First(b => { try { document.ParagraphText(b); return true; } catch (DocxEditRefusedException) { return false; } });
             Timed("select-all bold", () => document.ApplyParagraphEdit(Paragraph(0), new DocxParagraphFormatRange(0, lastParagraph, 0, new DocxRunFormat(Bold: true))));
+            Timed("undo bold", () => document.Undo());
+            Timed("memory of select-all bold", () => MemoryBounded(document, "select-all bold", () => document.ApplyParagraphEdit(Paragraph(0), new DocxParagraphFormatRange(0, lastParagraph, 0, new DocxRunFormat(Bold: true)))));
             Timed("undo bold", () => document.Undo());
             document.ApplyParagraphEdit(Paragraph(0), new DocxParagraphReplaceText(0, 0, "y"));
         }
@@ -96,6 +124,7 @@ public static class DocxEditStressTest
         Line("save (after the edits above)", watch.Elapsed.TotalMilliseconds);
         var process = System.Diagnostics.Process.GetCurrentProcess();
         process.Refresh();
+        Console.WriteLine($"   body after the edits: {Holding()}");
         Line("process memory: peak working set (MB)", process.PeakWorkingSet64 / 1048576.0);
         Line("process memory: private bytes now (MB)", process.PrivateMemorySize64 / 1048576.0);
         Line("managed heap now (MB)", GC.GetTotalMemory(false) / 1048576.0);
@@ -223,6 +252,10 @@ public static class DocxEditStressTest
             string[] big = Enumerable.Range(0, 100000).Select(i => "pasted line " + i + " of about a hundred bytes of ordinary text for the stress run here").ToArray();
             Time("paste 100k lines (~10 MB), middle", () => document.ApplyParagraphEdit(n / 2, new DocxParagraphReplaceRange(0, n / 2, 0, big)));
             Time("undo 10 MB paste", () => document.Undo());
+            MemoryBounded(document, "paste 10 MB", () => document.ApplyParagraphEdit(n / 2, new DocxParagraphReplaceRange(0, n / 2, 0, big)));
+            document.Undo();
+            MemoryBounded(document, "select-all bold", () => document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, document.BlockCount - 2, 1, new DocxRunFormat(Bold: true))));
+            document.Undo();
             Time("select-all bold", () => document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, document.BlockCount - 2, 1, new DocxRunFormat(Bold: true))));
             // on the bolded text: the clears change every paragraph (each undone before the next; the bold undone last)
             Time("select-all clear character formatting", () => document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, document.BlockCount - 2, 1, new DocxRunFormat(Clear: true))));

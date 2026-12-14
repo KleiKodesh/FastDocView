@@ -1,8 +1,10 @@
 namespace FastDocView.Docx;
 
-/// <summary>A read-only stream over another that calls <c>atEnd</c> each time a read reaches the end (a save's part read whole).</summary>
+/// <summary>A read-only stream over another that calls <c>atEnd</c> once, when a read first reaches the end (a save's part read whole).</summary>
 internal sealed class DocxReleasingStream(Stream inner, Action atEnd) : Stream
 {
+    private bool _released;
+
     public override bool CanRead => true;
     public override bool CanSeek => inner.CanSeek;
     public override bool CanWrite => false;
@@ -12,7 +14,11 @@ internal sealed class DocxReleasingStream(Stream inner, Action atEnd) : Stream
     public override int Read(byte[] buffer, int offset, int count)
     {
         int read = inner.Read(buffer, offset, count);
-        if (read == 0 || inner.Position >= inner.Length) atEnd();
+        if (!_released && (read == 0 || inner.Position >= inner.Length))
+        {
+            _released = true;
+            atEnd();
+        }
         return read;
     }
 

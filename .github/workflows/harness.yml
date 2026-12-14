@@ -7,6 +7,10 @@ on:
       modes:
         description: 'Harness runs, each on its own. With ";" the runs are split there and each keeps all its words, flags included (e.g. "--odt 5000 --skip-synthetic; --rtf 5000 --skip-synthetic"); without it a word starting with -- begins a run (e.g. "--fields --fidelity", "--index-text-corpus ../test-data")'
         default: --fields --fidelity
+      fonts:
+        description: 'Install the Hebrew / Japanese / Mongolian Windows font features (only the font checks need them; the step can hang on the runner)'
+        type: boolean
+        default: true
 
 jobs:
   harness:
@@ -20,9 +24,15 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Install LibreOffice
+        timeout-minutes: 20
         shell: pwsh
         run: choco install libreoffice-fresh -y --no-progress | Out-Null
       - name: Install Windows font features (Hebrew, Japanese, Mongolian - the font checks measure them)
+        if: ${{ inputs.fonts }}
+        # Add-WindowsCapability has hung on the runner for over an hour (run 49190979665): capped, and a timeout does not fail
+        # the run - the font checks that need the features then report them missing
+        timeout-minutes: 15
+        continue-on-error: true
         shell: pwsh
         run: |
           foreach ($c in 'Language.Fonts.Hebr~~~und-HEBR~0.0.1.0','Language.Fonts.Jpan~~~und-JPAN~0.0.1.0','Language.Fonts.Mong~~~und-MONG~0.0.1.0') {
@@ -30,11 +40,13 @@ jobs:
           }
           Get-ChildItem C:\Windows\Fonts -Include *gothic*,*hadas*,*monbaiti*,*yugoth* -Recurse -Name
       - name: Build (net48 + net10 library, harness)
+        timeout-minutes: 20
         shell: bash
         run: |
           dotnet build FastDocView/FastDocView.csproj -c Release -nologo -v q
           dotnet build FastDocView.Tests -c Release -nologo -v q
       - name: Run modes
+        timeout-minutes: 120
         shell: bash
         env:
           SAL_DISABLE_PRINTERLIST: '1'

@@ -49,7 +49,9 @@ internal sealed class DocxLiveBody
     /// <paramref name="InsertedBlocks"/> the blocks it put in, when the index was brought up to date locally: its undo and redo
     /// do the same. 0: not known (the body is scanned again).</param>
     /// <param name="Note">A note's content the change set too (a note made, its text edited): undone and redone with the body bytes.</param>
-    internal readonly record struct Splice(int Start, byte[] Removed, byte[] Inserted, int CaretBlock, long Id, bool Joinable = true,
+    /// <param name="Removed">The bytes the change took out, and <paramref name="Inserted"/> the bytes it put in, as piece references
+    /// into the tree's append-only buffers (<see cref="DocxPieceRun"/>): an undo step never holds a copy of the bytes.</param>
+    internal readonly record struct Splice(long Start, DocxPieceRun Removed, DocxPieceRun Inserted, int CaretBlock, long Id, bool Joinable = true,
                                            int RemovedBlocks = 0, int InsertedBlocks = 0, NoteChange? Note = null)
     {
         /// <summary>The change that takes this one back.</summary>
@@ -70,7 +72,7 @@ internal sealed class DocxLiveBody
     }
 
     /// <summary>A change as it was made to the body (an undo or redo applies one): for the journal, which replays it exactly.</summary>
-    internal readonly record struct AppliedChange(int Start, int RemovedLength, byte[] Inserted, int CaretBlock, long Id, NoteChange? Note = null);
+    internal readonly record struct AppliedChange(long Start, long RemovedLength, DocxPieceRun Inserted, int CaretBlock, long Id, NoteChange? Note = null);
 
     private long _nextId = 1;
     /// <summary>The id of the change on top of the undo stack when the file was last saved (0: the opened file, no change).</summary>
@@ -108,6 +110,20 @@ internal sealed class DocxLiveBody
 
     /// <summary>The body's text [<paramref name="start"/>, start + <paramref name="length"/>) as UTF-8, read through the tree.</summary>
     public string ReadString(long start, long length) => Encoding.UTF8.GetString(_tree.Read(start, length));
+
+    /// <summary>Bytes [<paramref name="start"/>, <paramref name="end"/>) as piece references (nothing copied).</summary>
+    public DocxPieceRun Slice(long start, long end) => _tree.Slice(start, end);
+
+    /// <summary>A builder for a range edit's new blocks, written into buffers a chunk at a time (<see cref="ReplaceRun"/>).</summary>
+    public DocxPieceRunBuilder NewRunBuilder() => new(_tree);
+
+    /// <summary>The largest body edited: offsets are kept as long, but the journal and the scanners' block offsets are 32-bit.</summary>
+    internal const long MaxBodyLength = int.MaxValue;
+
+    private void ThrowIfTooLong(long length)
+    {
+        if (length > MaxBodyLength) throw new DocxEditRefusedException("A body over 2 GiB is not edited.");
+    }
 
     private Dictionary<(WordDocumentNoteKind Kind, int Id), string> _notes = new();
 
@@ -205,15 +221,53 @@ internal sealed class DocxLiveBody
 
     private void Replace(long start, long end, string xml, int caretBlock, bool continuesStep, bool keepRedo, bool joinable = true, NoteChange? note = null)
     {
-        // the bytes taken out, read before the edit (VS Code _getInverseEditRanges / getValueInRange)
-        var splice = new Splice((int)start, _tree.Read(start, end - start), Encoding.UTF8.GetBytes(xml), caretBlock,
-                                _nextId, joinable, Note: note);
+        byte[] bytes = Encoding.UTF8.GetBytes(xml);
+        ThrowIfTooLong(_tree.Length - (end - start) + bytes.LongLength);
+        // the bytes taken out, as the pieces that held them, read before the edit (VS Code _getInverseEditRanges)
+        DocxPieceRun removed = _tree.Slice(start, end);
+        int[] starts = bytes.Length == 0 ? [] : _blockStartsOf(bytes);
+        // the bytes put in are whole blocks (callers replace from a block's start, leading whitespace trimmed): a block starts at
+        // their first byte, so the block before keeps its end where the bytes begin, as the index has it
+        if (bytes.Length > 0 && (starts.Length == 0 || starts[0] != 0))
+            throw new DocxEditRefusedException("The edit does not start at a block: it is not made.");
         if (note is { } changed) SeeNoteId(changed.Kind, changed.Id);
+        DocxPieceRun inserted = DocxPieceRun.Empty;
+        if (bytes.Length > 0 || end > start)
+        {
+            // VS Code _doApplyEdits for one operation: delete, then insert (with the inserted blocks' starts and ends)
+            var ends = new int[starts.Length];
+            for (int i = 0; i < starts.Length; i++) ends[i] = i + 1 < starts.Length ? starts[i + 1] : bytes.Length;
+            _tree.Replace(start, end, bytes, starts, ends);
+            _flattened = null;
+            // the bytes put in, as the pieces now holding them (the change buffer only appends: they read the same for good)
+            inserted = _tree.Slice(start, start + bytes.Length);
+        }
+        // the note last: a failure in the tree leaves it as it was
+        if (note is { After: { } noteXml } set) _notes[(set.Kind, set.Id)] = noteXml;
+        else if (note is { } cleared) _notes.Remove((cleared.Kind, cleared.Id));
+        Pushed(new Splice(start, removed, inserted, caretBlock, _nextId, joinable, Note: note), continuesStep, keepRedo, applied: false);
+        if (bytes.Length > 0 || end > start) SpliceObserver?.Invoke(start, (int)(end - start), bytes);
+    }
+
+    /// <summary>
+    /// Replaces bytes [<paramref name="start"/>, <paramref name="end"/>) with a run a <see cref="NewRunBuilder"/> built (a range
+    /// edit: select-all formatting, a paste): one undo step of its own; neither side is copied.
+    /// </summary>
+    public void ReplaceRun(long start, long end, DocxPieceRun inserted, int caretBlock)
+    {
+        ThrowIfTooLong(_tree.Length - (end - start) + inserted.Length);
+        var splice = new Splice(start, _tree.Slice(start, end), inserted, caretBlock, _nextId, Joinable: false);
         Do(splice);
+        Pushed(splice, continuesStep: false, keepRedo: false, applied: true);
+    }
+
+    /// <summary>A change made pushed on the undo stack (joined into the last step when it continues it).</summary>
+    private void Pushed(Splice splice, bool continuesStep, bool keepRedo, bool applied)
+    {
         _nextId++;
         _joinedStep = null;
         if (continuesStep && _redo.Count == 0 && _undo.Count > 0 && _undo.Peek() is var last
-            && last.Joinable && joinable && last.CaretBlock == caretBlock && last.Start == splice.Start && last.Inserted.Length == splice.Removed.Length)
+            && last.Joinable && splice.Joinable && last.CaretBlock == splice.CaretBlock && last.Start == splice.Start && last.Inserted.Length == splice.Removed.Length)
         {
             _joinedStep = _undo.Pop();
             splice = splice with { Removed = last.Removed };
@@ -226,7 +280,7 @@ internal sealed class DocxLiveBody
     /// A journal's body change replayed (an undo or redo into the history before the journal): made as a new change,
     /// the redo stack kept - the changes the journal made are still on it, and its later "redo" records take them.
     /// </summary>
-    public void ReplayChange(int start, int removedLength, byte[] inserted, int caretBlock, NoteChange? note = null)
+    public void ReplayChange(long start, long removedLength, byte[] inserted, int caretBlock, NoteChange? note = null)
     {
         if (start < 0 || removedLength < 0 || start + removedLength > _tree.Length)
             throw new InvalidDataException("A journal body change lies outside the body.");
@@ -316,17 +370,10 @@ internal sealed class DocxLiveBody
     {
         // every check first: a refused change leaves the body, the notes and the stacks as they were
         bool bodyChanges = splice.Removed.Length > 0 || splice.Inserted.Length > 0;
-        int[] starts = splice.Inserted.Length == 0 ? [] : _blockStartsOf(splice.Inserted);
-        // the bytes put in are whole blocks (callers replace from a block's start, leading whitespace trimmed): a block starts at
-        // their first byte, so the block before keeps its end where the bytes begin, as the index has it
-        if (splice.Inserted.Length > 0 && (starts.Length == 0 || starts[0] != 0))
-            throw new DocxEditRefusedException("The edit does not start at a block: it is not made.");
         if (bodyChanges)
         {
-            // VS Code _doApplyEdits for one operation: delete, then insert (with the inserted blocks' starts and ends)
-            var ends = new int[starts.Length];
-            for (int i = 0; i < starts.Length; i++) ends[i] = i + 1 < starts.Length ? starts[i + 1] : splice.Inserted.Length;
-            _tree.Replace(splice.Start, splice.Start + splice.Removed.Length, splice.Inserted, starts, ends);
+            // VS Code _doApplyEdits for one operation: delete, then insert - here the pieces the step holds, not new text
+            _tree.ReplaceWithRun(splice.Start, splice.Start + splice.Removed.Length, splice.Inserted);
             _flattened = null;
         }
         // the note last: a failure in the tree leaves it as it was
@@ -335,7 +382,7 @@ internal sealed class DocxLiveBody
             if (note.After is { } xml) _notes[(note.Kind, note.Id)] = xml;
             else _notes.Remove((note.Kind, note.Id));
         }
-        if (bodyChanges) SpliceObserver?.Invoke(splice.Start, splice.Removed.Length, splice.Inserted);
+        if (bodyChanges && SpliceObserver is { } observer) observer(splice.Start, (int)splice.Removed.Length, splice.Inserted.ToArray());
     }
 
     /// <summary>

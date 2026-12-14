@@ -241,7 +241,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         var original = new RecordBuffer
         {
             TextBefore = DocxRecordPrefix.OverSpans.Text(count, groupTotals, groupSize, table.BlockTextLengthOf),
-            BytesBefore = DocxRecordPrefix.OverSpans.Bytes(count, table.BlockStartOffset, bodyEndOffset),
+            BytesBefore = DocxRecordPrefix.OverSpans.Bytes(count, table.BlockStartOffset, bodyEndOffset, groupSize),
         };
         AddItems(original, count, headings, pages, notes, anchors, bookmarks, indexEntries, sections, openFields);
         return new OriginalRecords(original, count > 0 ? table.BlockStartOffset(0) : bodyEndOffset);
