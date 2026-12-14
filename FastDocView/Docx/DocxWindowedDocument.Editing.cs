@@ -1366,6 +1366,9 @@ public sealed partial class DocxWindowedDocument
     /// <summary>For tests: the next local index splice is refused (as WithBlocksReplaced returning null): the edit rescans.</summary>
     internal static bool RefuseNextIndexSpliceForTest;
 
+    /// <summary>For tests: the list ranges a fold changed that no step handed out yet (a copy).</summary>
+    internal List<(int FirstBlock, int BlockCount)> PendingListRangesForTest() { lock (_readLock) return _blocks is DocxCompactBlockTable table ? table.PendingChangedCopy() : []; }
+
     /// <summary>For tests: whether a fold step left a span half-scanned (to resume).</summary>
     internal bool HasHalfScannedFoldSpanForTest { get { lock (_readLock) return _blocks is DocxCompactBlockTable table && table.HasHalfScannedFoldSpan; } }
 

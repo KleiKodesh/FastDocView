@@ -164,6 +164,8 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         return taken;
     }
 
+    internal List<(int FirstBlock, int BlockCount)> PendingChangedCopy() => new(_pendingChanged);
+
     /// <summary>Ranges carried over from the table before an edit (blocks of this table).</summary>
     internal void AddPendingChanged(IEnumerable<(int FirstBlock, int BlockCount)> ranges)
     {

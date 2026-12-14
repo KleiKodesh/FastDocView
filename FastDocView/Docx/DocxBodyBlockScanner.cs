@@ -996,7 +996,6 @@ internal sealed class DocxBodyBlockScanner
         if (!_listLabelLookup.TryGetValue(found, out int labelId))
         {
             labelId = ListLabels.Count;
-            if (ListLabels.Capacity == 0 && _reservedBlocks > 0) ListLabels.Capacity = _reservedBlocks;   // a list span: up to a label per block
             ListLabels.Add(found);
             _listLabelLookup[found] = labelId;
         }
@@ -1028,12 +1027,12 @@ internal sealed class DocxBodyBlockScanner
     }
 
     /// <summary>Sizes the per-block lists for <paramref name="blocks"/> blocks (a span's count is known): no growth copies.</summary>
-    private int _reservedBlocks;
-
     internal void ReserveBlocks(int blocks)
     {
+        // capped: a list of 16k longs is 128 KB, past it the arrays would land on the large-object heap (85 KB+ ones do
+        // anyway for the longs; the cap keeps a huge span from reserving megabytes it may never scan)
+        blocks = Math.Min(blocks, 16 * 1024);
         if (blocks <= 0) return;
-        _reservedBlocks = blocks;
         BlockStartOffsets.Capacity = Math.Max(BlockStartOffsets.Capacity, blocks);
         BlockKinds.Capacity = Math.Max(BlockKinds.Capacity, blocks);
         BlockTextLengths.Capacity = Math.Max(BlockTextLengths.Capacity, blocks);

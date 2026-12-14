@@ -126,21 +126,35 @@ public static class DocxListEditStressTest
         // a refused splice (the index splice returns null: a rescan) and then a splice keeping the w:sectPr where it is: the
         // second remakes nothing
         int moveBack = Enumerable.Range(1, document.BlockCount - 2).First(b => document.BlockXmlForTest(b).Contains("<w:sectPr", StringComparison.Ordinal));
+        int rescansAtRefused = DocxWindowedDocument.WholeRescansForTest;
         DocxWindowedDocument.RefuseNextIndexSpliceForTest = true;
-        document.SpliceBlocksForTest(moveBack, moveBack + 1, document.BlockXmlForTest(moveBack + 1) + document.BlockXmlForTest(moveBack));
-        bool refusedRescanned = !DocxWindowedDocument.RefuseNextIndexSpliceForTest;
+        try { document.SpliceBlocksForTest(moveBack, moveBack + 1, document.BlockXmlForTest(moveBack + 1) + document.BlockXmlForTest(moveBack)); }
+        finally { DocxWindowedDocument.RefuseNextIndexSpliceForTest = false; }
+        bool refusedRescanned = DocxWindowedDocument.WholeRescansForTest == rescansAtRefused + 1;
+        int rescansAtKept = DocxWindowedDocument.WholeRescansForTest;
         int keptEnd = Enumerable.Range(1, document.BlockCount - 2).First(b => document.BlockXmlForTest(b).Contains("<w:sectPr", StringComparison.Ordinal));
         int remadeBeforeKept = DocxWindowedDocument.SectionsRemadeForTest;
         document.SpliceBlocksForTest(keptEnd, keptEnd, document.BlockXmlForTest(keptEnd).Replace("section end", "section end kept"));
         int remadeByKept = DocxWindowedDocument.SectionsRemadeForTest - remadeBeforeKept;
+        bool keptLocal = DocxWindowedDocument.WholeRescansForTest == rescansAtKept;
         bool keptMatches = document.LiveIndexMatchesFreshScan(out string keptProblem);
-        TestReport.Check(refusedRescanned && remadeByKept == 0 && keptMatches,
-                         $"after a refused splice, a splice keeping the w:sectPr in place remakes no section ({remadeByKept}) {keptProblem}");
+        TestReport.Check(refusedRescanned && keptLocal && remadeByKept == 0 && keptMatches,
+                         $"a refused splice rescans once ({refusedRescanned}); after it a splice keeping the w:sectPr in place is local ({keptLocal}) and remakes no section ({remadeByKept}) {keptProblem}");
+
+        // the records an edit starts from count the sections a fresh scan finds, the body's final w:sectPr included
+        DocxWindowedDocument.RefuseNextIndexSpliceForTest = true;
+        try { document.SpliceBlocksForTest(1, 1, document.BlockXmlForTest(1)); }      // a whole rescan: a fresh index
+        finally { DocxWindowedDocument.RefuseNextIndexSpliceForTest = false; }
+        DocxRandomAccessIndex fresh = document.CurrentIndex;
+        int recordSections = fresh.RecordsForEdit()?.Total.Sections ?? -1;
+        TestReport.Check(recordSections == fresh.SectionLastBlocks.Length,
+                         $"records over a fresh scan count its sections, the final w:sectPr included ({recordSections} / {fresh.SectionLastBlocks.Length})");
 
         // pending fold ranges moved by an edit of blocks [10, 15) that became 3: before stays, inside goes, after shifts by -2
         var movedRanges = DocxWindowedDocument.MovePendingRanges([(0, 5), (5, 5), (8, 4), (12, 2), (13, 6), (20, 5)], (10, 5, 3));
         string movedText = string.Join(" ", movedRanges.Select(r => $"{r.FirstBlock}+{r.BlockCount}"));
-        // an insert of 2 blocks at 10 (nothing removed): a range ending at 10 stays, one across 10 is cut there and goes on after the 2 new blocks
+        // an insert of 2 blocks at 10 (nothing removed): a range ending at 10 stays, one across 10 is cut there and goes on after
+        // the 2 new blocks. Overlapping results (12+2, 12+3) are left as they are: the host redraws the union of the ranges
         string insertText = string.Join(" ", DocxWindowedDocument.MovePendingRanges([(5, 5), (8, 4), (10, 3), (20, 1)], (10, 0, 2)).Select(r => $"{r.FirstBlock}+{r.BlockCount}"));
         TestReport.Check(movedText == "0+5 5+5 8+2 13+4 18+5" && insertText == "5+5 8+2 12+2 12+3 22+1",
                          $"pending list ranges before / ending at / across / inside / after an edit: {movedText}; an insert: {insertText}");
@@ -277,6 +291,7 @@ public static class DocxListEditStressTest
         document.SpliceBlocksForTest(1, 1, document.BlockXmlForTest(1) + ListItem(1, 0, "yet one more"));
         int farTyped = document.BlockCount - 200;
         document.BlockXmlForTest(farTyped);                // a read folds every state up to there: pending ranges
+        bool pendingBefore = document.PendingListRangesForTest().Any(c => c.FirstBlock <= farTyped && farTyped < c.FirstBlock + c.BlockCount);
         int rescansBeforeTyping = DocxWindowedDocument.WholeRescansForTest;
         document.ApplyParagraphEdit(farTyped, new DocxParagraphReplaceText(0, 0, "x"));
         bool typedLocally = DocxWindowedDocument.WholeRescansForTest == rescansBeforeTyping;
@@ -284,8 +299,8 @@ public static class DocxListEditStressTest
         bool typedDropped = !changed.Any(c => c.FirstBlock <= farTyped && farTyped < c.FirstBlock + c.BlockCount);
         bool neighboursKept = changed.Any(c => c.FirstBlock <= farTyped - 1 && farTyped - 1 < c.FirstBlock + c.BlockCount)
                               && changed.Any(c => c.FirstBlock <= farTyped + 1 && farTyped + 1 < c.FirstBlock + c.BlockCount);
-        TestReport.Check(typedLocally && typedDropped && neighboursKept,
-                         $"typing in a block of a pending range drops that block only (local {typedLocally}, dropped {typedDropped}, neighbours kept {neighboursKept})");
+        TestReport.Check(pendingBefore && typedLocally && typedDropped && neighboursKept,
+                         $"typing in a block of a pending range (pending before {pendingBefore}) drops that block only (local {typedLocally}, dropped {typedDropped}, neighbours kept {neighboursKept})");
         while (document.FoldListNumbering(1, changed)) { }
 
         // a renumber-neutral edit: the fold confirms the guess, nothing to draw again
