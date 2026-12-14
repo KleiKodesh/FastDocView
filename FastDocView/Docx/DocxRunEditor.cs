@@ -80,7 +80,7 @@ public static class DocxRunEditor
         if (runs.Count == 0 && edit is DocxRunInsertText { RunIndex: 0, Offset: 0 } first)
             return WithFirstRun(paragraphXml, first.Text);
         if (edit.RunIndex < 0 || edit.RunIndex >= runs.Count)
-            throw new ArgumentOutOfRangeException(nameof(edit), $"Run {edit.RunIndex} is outside the paragraph's {runs.Count} runs.");
+            throw new DocxPlaceOutsideParagraphException(nameof(edit), $"Run {edit.RunIndex} is outside the paragraph's {runs.Count} runs.");
         (int start, int end) = runs[edit.RunIndex];
         string run = paragraphXml.Substring(start, end - start);
         string edited = edit switch
@@ -175,7 +175,7 @@ public static class DocxRunEditor
         run = ExpandEmptyRun(run);
         List<Segment> segments = Segments(run, out string prefix, out int contentStart);
         int length = TextLength(segments);
-        if (offset < 0 || offset > length) throw new ArgumentOutOfRangeException(nameof(offset), $"Offset {offset} is outside the run's {length} characters.");
+        if (offset < 0 || offset > length) throw new DocxPlaceOutsideParagraphException(nameof(offset), $"Offset {offset} is outside the run's {length} characters.");
         if (text.Length == 0) return run;
         bool plain = text.IndexOf('\t') < 0 && text.IndexOf('\n') < 0;
 
@@ -206,7 +206,7 @@ public static class DocxRunEditor
         List<Segment> segments = Segments(run, out _, out _);
         int length = TextLength(segments);
         if (offset < 0 || count < 0 || offset + count > length)
-            throw new ArgumentOutOfRangeException(nameof(count), $"Range {offset}+{count} is outside the run's {length} characters.");
+            throw new DocxPlaceOutsideParagraphException(nameof(count), $"Range {offset}+{count} is outside the run's {length} characters.");
         if (count == 0) return run;
         var replacements = new List<(int start, int end, string text)>();
         int position = 0;

@@ -60,7 +60,7 @@ public static class DocxParagraphEditor
     {
         IReadOnlyList<string> runs = DocxRunEditor.RunTexts(paragraphXml);
         int total = runs.Sum(r => r.Length);
-        if (textOffset < 0 || textOffset > total) throw new ArgumentOutOfRangeException(nameof(textOffset), $"Offset {textOffset} is outside the paragraph's {total} characters.");
+        if (textOffset < 0 || textOffset > total) throw new DocxPlaceOutsideParagraphException(nameof(textOffset), $"Offset {textOffset} is outside the paragraph's {total} characters.");
         int start = 0;
         for (int run = 0; run < runs.Count; run++)
         {
@@ -105,7 +105,7 @@ public static class DocxParagraphEditor
         IReadOnlyList<string> runs = DocxRunEditor.RunTexts(paragraphXml);
         int total = runs.Sum(r => r.Length);
         if (offset < 0 || length < 0 || offset + length > total)
-            throw new ArgumentOutOfRangeException(nameof(length), $"Range {offset}+{length} is outside the paragraph's {total} characters.");
+            throw new DocxPlaceOutsideParagraphException(nameof(length), $"Range {offset}+{length} is outside the paragraph's {total} characters.");
         string xml = paragraphXml;
         if (length > 0)
         {
@@ -119,7 +119,30 @@ public static class DocxParagraphEditor
         }
         if (text.Length == 0) return xml;
         (int runIndex, int within) = RunAt(xml, offset);
-        return DocxRunEditor.Apply(xml, new DocxRunInsertText(runIndex, within, text));
+        return DocxRunEditor.Apply(BesideReference(xml, ref runIndex), new DocxRunInsertText(runIndex, within, text));
+    }
+
+    /// <summary>
+    /// Text typed where run <paramref name="runIndex"/> is a note's reference mark (no length: the place before it, at the
+    /// paragraph's start) is ordinary text, as in Word - never typed into the mark's run (its reference style, superscript).
+    /// It goes into a new run just before the mark, with the mark run's formatting less its character style and vertical
+    /// alignment; <paramref name="runIndex"/> then names that new run.
+    /// </summary>
+    private static string BesideReference(string xml, ref int runIndex)
+    {
+        List<(int start, int end, string text)> runs = DocxRunEditor.Runs(xml);
+        if (runIndex >= runs.Count || runs[runIndex].text.Length > 0) return xml;
+        (int start, int end, string _) = runs[runIndex];
+        if (!DocxNoteEditor.ReferenceRuns(xml, runs).Any(r => r.length == 0 && r.start == start)) return xml;
+        string prefix = ParagraphTags(xml)[0].Prefix;
+        string? properties = RunPropertiesOf(xml.Substring(start, end - start));
+        if (properties is not null)
+        {
+            string p = Regex.Escape(prefix);
+            properties = Regex.Replace(properties, $@"<{p}(rStyle|vertAlign)\b[^>]*?(/>|>.*?</{p}\1>)", "", RegexOptions.Singleline);
+            if (Regex.IsMatch(properties, $@"^<{p}rPr\b[^>]*>\s*</{p}rPr>$")) properties = null;
+        }
+        return xml.Insert(start, RunWithProperties(prefix, properties));
     }
 
     /// <summary>The paragraph's two halves: the text before the place, and the text from it on.</summary>
@@ -130,14 +153,14 @@ public static class DocxParagraphEditor
         int boundaryRun;                    // the first run of the second half
         if (runTexts.Count == 0)
         {
-            if (runIndex != 0 || offset != 0) throw new ArgumentOutOfRangeException(nameof(runIndex), "The paragraph has no runs: only its start splits it.");
+            if (runIndex != 0 || offset != 0) throw new DocxPlaceOutsideParagraphException(nameof(runIndex), "The paragraph has no runs: only its start splits it.");
             boundaryRun = 0;
         }
         else
         {
-            if (runIndex < 0 || runIndex >= runTexts.Count) throw new ArgumentOutOfRangeException(nameof(runIndex), $"Run {runIndex} is outside the paragraph's {runTexts.Count} runs.");
+            if (runIndex < 0 || runIndex >= runTexts.Count) throw new DocxPlaceOutsideParagraphException(nameof(runIndex), $"Run {runIndex} is outside the paragraph's {runTexts.Count} runs.");
             int length = runTexts[runIndex].Length;
-            if (offset < 0 || offset > length) throw new ArgumentOutOfRangeException(nameof(offset), $"Offset {offset} is outside the run's {length} characters.");
+            if (offset < 0 || offset > length) throw new DocxPlaceOutsideParagraphException(nameof(offset), $"Offset {offset} is outside the run's {length} characters.");
             if (offset == 0) boundaryRun = runIndex;
             else if (offset == length) boundaryRun = runIndex + 1;
             else
@@ -218,7 +241,7 @@ public static class DocxParagraphEditor
             int length = Text(paragraphs[i]).Length;
             int from = i == 0 ? offset : 0, to = i == last ? endOffset : length;
             if (from < 0 || to > length || to < from)
-                throw new ArgumentOutOfRangeException(nameof(endOffset), $"Range {from}..{to} is outside paragraph {i}'s {length} characters.");
+                throw new DocxPlaceOutsideParagraphException(nameof(endOffset), $"Range {from}..{to} is outside paragraph {i}'s {length} characters.", paragraph: i);
             Func<int, int, bool> inside = last == 0 ? (start, end) => Inside(start, end, from, to)
                                    : i == 0 ? (start, end) => Inside(start, end, from, int.MaxValue)
                                    : (start, end) => Inside(start, end, int.MinValue, to);

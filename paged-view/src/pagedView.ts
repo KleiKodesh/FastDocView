@@ -1,5 +1,5 @@
 import type { PagedBorderSide, PagedDocumentSource, PagedSection } from './pagedDocumentSource'
-import { PagedBlockCache } from './pagedBlockCache'
+import { PagedBlockCache, isSupersededFetchError } from './pagedBlockCache'
 import { PagedMeasurer, textNodes } from './pagedMeasurer'
 import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type PagedChange, type PagedPageNote, type PagedRun } from './pagedLayout'
 import { sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
@@ -488,6 +488,18 @@ export class PagedView {
     // the cache follows the source at once (it gives the new numbering from now on); the layout follows in order
     if (this.isDisposed) return Promise.resolve(null)
     const typed = drawnHtml !== undefined && first === oldLast && first === newLast ? this.cache.peek(first) : undefined
+    // dirty ranges follow the new numbering (the edited blocks themselves are measured by this edit)
+    if (newLast !== oldLast && this.dirty.length > 0) {
+      const delta = newLast - oldLast
+      this.dirty = this.dirty.flatMap(range => {
+        if (range.last < first) return [range]
+        if (range.first > oldLast) return [{ first: range.first + delta, last: range.last + delta }]
+        const out: { first: number; last: number }[] = []
+        if (range.first < first) out.push({ first: range.first, last: first - 1 })
+        if (range.last > oldLast) out.push({ first: newLast + 1, last: range.last + delta })
+        return out
+      })
+    }
     this.cache.splice(first, oldLast, newLast)
     // typing not sent yet: the block measured as the page shows it (its notes as they were)
     if (drawnHtml !== undefined && first === oldLast && first === newLast) this.cache.store({ ...(typed ?? { index: first }), index: first, html: drawnHtml })
@@ -530,6 +542,81 @@ export class PagedView {
     this.edits = this.edits.then(run, run)
     return this.edits.then(() => changed)
   }
+
+  /**
+   * Blocks [first, last] are to be read again, their count unchanged (the host found its drawing differs from the file):
+   * nothing is measured now but the pages shown. The range is kept as dirty; a page is measured again (blocksChanged over
+   * its own blocks) when it is shown - so a refetch over the whole document costs the shown pages, not every page in it.
+   */
+  blocksRefetched(first: number, last: number): Promise<{ fromPage: number; toPage: number } | null> {
+    if (this.isDisposed || last < first) return Promise.resolve(null)
+    // the old HTML out of the cache (a thumbnail or a page drawn later reads the new), the pages over the range told
+    this.cache.dropRange(first, last)
+    this.addDirty(first, last)
+    this.rebuildStrip()
+    if (this.strip.length > 0) {
+      const fromPage = Math.max(1, this.strip.ordinal[this.entryAt(this.anchorY({ block: first, offset: 0, delta: 0 }))]!)
+      const toPage = Math.max(fromPage, this.strip.ordinal[this.entryAt(this.anchorY({ block: last, offset: 0, delta: 0 }))]!)
+      this.onDirtyMeasured?.(Promise.resolve({ fromPage, toPage }))
+    }
+    let from = Number.MAX_SAFE_INTEGER, end = -1
+    for (const element of this.mounted.values()) {
+      const blocks = this.pageBlocks.get(element)
+      if (blocks) { from = Math.min(from, blocks.from); end = Math.max(end, blocks.end) }
+    }
+    return end > from ? this.cleanDirty(from, end - 1) : Promise.resolve(null)
+  }
+
+  /** Dirty block ranges (blocksRefetched), sorted and disjoint: measured again when a page over them is shown. */
+  private dirty: { first: number; last: number }[] = []
+
+  private addDirty(first: number, last: number): void {
+    const kept: { first: number; last: number }[] = []
+    for (const range of this.dirty) {
+      if (range.last < first - 1 || range.first > last + 1) kept.push(range)
+      else { first = Math.min(first, range.first); last = Math.max(last, range.last) }
+    }
+    kept.push({ first, last })
+    kept.sort((a, b) => a.first - b.first)
+    this.dirty = kept
+  }
+
+  /** The dirty blocks inside [from, to] taken out and measured again (one blocksChanged over their span), or null. */
+  private cleanDirty(from: number, to: number): Promise<{ fromPage: number; toPage: number } | null> {
+    let first = Number.MAX_SAFE_INTEGER, last = -1
+    const kept: { first: number; last: number }[] = []
+    for (const range of this.dirty) {
+      if (range.last < from || range.first > to) { kept.push(range); continue }
+      const a = Math.max(range.first, from), b = Math.min(range.last, to)
+      first = Math.min(first, a); last = Math.max(last, b)
+      if (range.first < a) kept.push({ first: range.first, last: a - 1 })
+      if (range.last > b) kept.push({ first: b + 1, last: range.last })
+    }
+    if (last < first) return Promise.resolve(null)
+    kept.sort((x, y) => x.first - y.first)
+    this.dirty = kept
+    const changed = this.blocksChanged(first, last, last)
+    this.onDirtyMeasured?.(changed)
+    return changed
+  }
+
+  /** Told when pages over dirty blocks were measured again on being shown (the host drops their thumbnails). */
+  onDirtyMeasured: ((changed: Promise<{ fromPage: number; toPage: number } | null>) => void) | null = null
+
+  /** A page over blocks [from, end) was shown: its dirty blocks are measured again (after this drawing pass). */
+  private shownBlocks(from: number, end: number): void {
+    if (!this.dirty.some(range => range.last >= from && range.first < end)) return
+    // the pages drawn in one pass are laid out together: one blocksChanged over their span, not one per page
+    const span = this.shownDirtySpan
+    this.shownDirtySpan = span ? { from: Math.min(span.from, from), end: Math.max(span.end, end) } : { from, end }
+    if (span) return
+    queueMicrotask(() => {
+      const taken = this.shownDirtySpan
+      this.shownDirtySpan = null
+      if (taken && !this.isDisposed) void this.cleanDirty(taken.from, taken.end - 1)
+    })
+  }
+  private shownDirtySpan: { from: number; end: number } | null = null
 
   /** Draws the shown pages again (the host's marks changed: a new search). Nothing is measured again. */
   redraw(): void {
@@ -576,6 +663,10 @@ export class PagedView {
       measureMilliseconds: Math.round(this.layout.measureMilliseconds * 10) / 10,
       passes: this.layout.passes,
       mountedPages: this.mounted.size,
+      /** Layout passes measured for edits and refetches (planBlocksChanged), not the background layout's own. */
+      editPasses: this.layout.editPasses,
+      /** Blocks read again and not yet laid out again (blocksRefetched): laid out when a page over them is shown. */
+      dirtyBlocks: this.dirty.reduce((sum, range) => sum + range.last - range.first + 1, 0),
       hasLayoutWork: !this.isStalled && this.nextTask() !== null,
       nextTask: this.nextTask()?.label ?? null,
       isStalled: this.isStalled,
@@ -1401,14 +1492,17 @@ export class PagedView {
     const noteBlocks = [...new Set(page.notes.map(note => note.block))]
     const from = Math.max(0, first - 1)                                    // with the block before: its space after spaces the first (buildFlow previousHtml)
     this.pageBlocks.set(element, { from, end, notes: noteBlocks })
+    if (!isThumbnail) this.shownBlocks(from, end)
     const ready = () => this.cache.has(from, end - from) && noteBlocks.every(block => this.cache.has(block, 1)) && (noteBlocks.length === 0 || this.layout.isSeparatorReady())
     const result = element as HTMLElement & { filled?: Promise<void> }
     if (ready()) { fill(); result.filled = Promise.resolve() }
     else {
       result.filled = Promise.all([this.cache.get(from, end - from), ...noteBlocks.map(block => this.cache.get(block, 1)), this.layout.headers.prepare(section), this.layout.prepareSeparator()]).then(fill, error => {
+        onFailed()
+        // a fetch the host superseded (its document replaced, a later edit's splice): tried again, not an error
+        if (isSupersededFetchError(error)) return
         this.lastError = error
         console.error('PagedView: a page\'s blocks could not be read', { page: page.start, error })
-        onFailed()
         throw error
       })
     }

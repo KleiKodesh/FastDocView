@@ -14,9 +14,34 @@ public static class DocxNoteEditTest
 {
     private const string W = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
 
+    /// <summary>
+    /// Text typed at a paragraph's start before a note's reference mark (an Enter just before the mark moved it there) is
+    /// ordinary text in its own run before the mark, as in Word: never typed into the mark's run (its reference style).
+    /// </summary>
+    private static void RunTypingBeforeReferenceCheck()
+    {
+        string paragraph = $"<w:p {W}><w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/><w:b/><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"2\"/></w:r></w:p>";
+        string typed = DocxParagraphEditor.ReplaceText(paragraph, 0, 0, "abc");
+        int text = typed.IndexOf("abc", StringComparison.Ordinal), reference = typed.IndexOf("footnoteReference", StringComparison.Ordinal);
+        string textRun = text < 0 ? "" : typed.Substring(typed.LastIndexOf("<w:r>", text, StringComparison.Ordinal), text - typed.LastIndexOf("<w:r>", text, StringComparison.Ordinal));
+        TestReport.Check(text >= 0 && reference > text && !textRun.Contains("rStyle") && !textRun.Contains("vertAlign") && textRun.Contains("<w:b/>")
+            && string.Concat(DocxRunEditor.RunTexts(typed)) == "abc",
+            "typing before a reference mark at a paragraph's start: its own run before the mark, without the reference style");
+        string after = DocxParagraphEditor.ReplaceText(typed, 3, 0, "d");
+        TestReport.Check(string.Concat(DocxRunEditor.RunTexts(after)) == "abcd" && after.IndexOf("abcd", StringComparison.Ordinal) >= 0,
+            "typing on after it joins that run");
+        // a place past the text (the page and the file disagree): refused with the typed code the page recovers by
+        string? code = null;
+        try { DocxParagraphEditor.ReplaceText(after, 5, 0, "x"); }
+        catch (DocxPlaceOutsideParagraphException exception) { code = exception.Message; }
+        TestReport.Check(code is not null && code.StartsWith(DocxPlaceOutsideParagraphException.Marker + ":", StringComparison.Ordinal),
+            "a place past the paragraph's text: DocxPlaceOutsideParagraphException with its code first");
+    }
+
     public static void Run()
     {
         TestReport.Step("Docx footnote editing: insert, text, delete, numbering, undo, journal, save to footnotes.xml");
+        RunTypingBeforeReferenceCheck();
         string folder = Path.Combine(TestReport.OutputDirectory, "note-edit");
         Directory.CreateDirectory(folder);
         string path = Path.Combine(folder, "note-edit-v1.docx");
