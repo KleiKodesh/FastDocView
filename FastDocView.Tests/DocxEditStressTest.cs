@@ -27,7 +27,7 @@ public static class DocxEditStressTest
         File.Copy(source, path, overwrite: true);
         void Line(string what, double ms) => Console.WriteLine($"   {what,-44} {ms,10:F2}");
         var watch = Stopwatch.StartNew();
-        using DocxWindowedDocument document = DocxWindowedDocument.Open(path);
+        DocxWindowedDocument document = DocxWindowedDocument.Open(path);
         document.ScanAhead(int.MaxValue);
         Line($"open + whole index ({document.BlockCount} blocks, {(document.EditsParagraphs ? "in-memory" : "sidecar")})", watch.Elapsed.TotalMilliseconds);
         int Paragraph(int from)
@@ -65,11 +65,45 @@ public static class DocxEditStressTest
             }
             catch (DocxEditRefusedException refused) { Console.WriteLine($"   Enter, {where}: refused ({refused.Message})"); }
         }
-        if (document.EditsParagraphs) document.ApplyParagraphEdit(Paragraph(0), new DocxParagraphReplaceText(0, 0, "y"));
+        if (document.EditsParagraphs)
+        {
+            int middle = Paragraph(document.BlockCount / 2);
+            void Timed(string what, Action action)
+            {
+                watch.Restart();
+                try { action(); Line(what, watch.Elapsed.TotalMilliseconds); }
+                catch (DocxEditRefusedException refused) { Console.WriteLine($"   {what}: refused ({refused.Message})"); }
+            }
+            Timed("join (Backspace at a paragraph start), middle", () => document.ApplyParagraphEdit(middle, new DocxParagraphJoinNext()));
+            Timed("undo join", () => document.Undo());
+            string[] pasted = Enumerable.Range(0, 10000).Select(i => "pasted line " + i + " of about a hundred bytes of ordinary text for the stress run here").ToArray();
+            Timed("paste 10k lines (~1 MB), middle", () => document.ApplyParagraphEdit(middle, new DocxParagraphReplaceRange(0, middle, 0, pasted)));
+            Timed("undo paste", () => document.Undo());
+            string[] big = Enumerable.Range(0, 100000).Select(i => "pasted line " + i + " of about a hundred bytes of ordinary text for the stress run here").ToArray();
+            Timed("paste 100k lines (~10 MB), middle", () => document.ApplyParagraphEdit(middle, new DocxParagraphReplaceRange(0, middle, 0, big)));
+            Timed("undo 10 MB paste", () => document.Undo());
+            int lastParagraph = Enumerable.Range(0, document.BlockCount).Reverse().First(b => { try { document.ParagraphText(b); return true; } catch (DocxEditRefusedException) { return false; } });
+            Timed("select-all bold", () => document.ApplyParagraphEdit(Paragraph(0), new DocxParagraphFormatRange(0, lastParagraph, 0, new DocxRunFormat(Bold: true))));
+            Timed("undo bold", () => document.Undo());
+            document.ApplyParagraphEdit(Paragraph(0), new DocxParagraphReplaceText(0, 0, "y"));
+        }
         else document.ApplyEdit(Paragraph(0), new DocxRunInsertText(0, 0, "y"));
+        int blocksBeforeSave = document.BlockCount;
+        int firstBlock = Paragraph(0);
+        string firstText = document.ParagraphText(firstBlock);
         watch.Restart();
         document.SaveEdits();
-        Line("save (one edit)", watch.Elapsed.TotalMilliseconds);
+        Line("save (after the edits above)", watch.Elapsed.TotalMilliseconds);
+        var process = System.Diagnostics.Process.GetCurrentProcess();
+        process.Refresh();
+        Line("process memory: peak working set (MB)", process.PeakWorkingSet64 / 1048576.0);
+        Line("process memory: private bytes now (MB)", process.PrivateMemorySize64 / 1048576.0);
+        Line("managed heap now (MB)", GC.GetTotalMemory(false) / 1048576.0);
+        document.Dispose();
+        using DocxWindowedDocument reopened = DocxWindowedDocument.Open(path);
+        reopened.ScanAhead(int.MaxValue);
+        TestReport.Check(reopened.BlockCount == blocksBeforeSave && reopened.ParagraphText(firstBlock) == firstText,
+                         $"the saved file reopens with the edited document's {blocksBeforeSave} blocks ({reopened.BlockCount}) and its first edit");
     }
 
     public static void Run(int paragraphs)
