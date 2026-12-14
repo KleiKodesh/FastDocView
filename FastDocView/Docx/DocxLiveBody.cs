@@ -79,7 +79,9 @@ internal sealed class DocxLiveBody
     private long _savedId;
 
     private readonly Stack<Splice> _undo = new();
-    private readonly Stack<Splice> _redo = new();
+    private Stack<Splice> _redo = new();
+    /// <summary>The redo stack the last change cleared (put back when that change is taken back: <see cref="RestoreClearedRedo"/>).</summary>
+    private Stack<Splice>? _clearedRedo;
     /// <summary>The undo step the last <see cref="Replace"/> joined into its own, so <see cref="TakeBackLast"/> can bring it back.</summary>
     private Splice? _joinedStep;
 
@@ -120,7 +122,13 @@ internal sealed class DocxLiveBody
     /// <summary>The largest body edited: offsets are kept as long, but the journal and the scanners' block offsets are 32-bit.</summary>
     internal const long MaxBodyLength = int.MaxValue;
 
-    private void ThrowIfTooLong(long length)
+    /// <summary>Takes the change on top of the redo stack off for good (a change refused after it was made, then undone).</summary>
+    public void DropRedoTop()
+    {
+        if (_redo.Count > 0) _redo.Pop();
+    }
+
+    internal void ThrowIfTooLong(long length)
     {
         if (length > MaxBodyLength) throw new DocxEditRefusedException("A body over 2 GiB is not edited.");
     }
@@ -273,13 +281,41 @@ internal sealed class DocxLiveBody
             splice = splice with { Removed = last.Removed };
         }
         _undo.Push(splice);
-        if (!keepRedo) _redo.Clear();
+        if (!keepRedo)
+        {
+            _clearedRedo = _redo.Count > 0 ? _redo : null;
+            _redo = new Stack<Splice>();
+        }
+        else _clearedRedo = null;
+    }
+
+    /// <summary>The redo stack as it was before the last change, after that change was taken back (O(1)).</summary>
+    public void RestoreClearedRedo()
+    {
+        if (_clearedRedo is { } cleared && _redo.Count == 0) _redo = cleared;
+        _clearedRedo = null;
     }
 
     /// <summary>
     /// A journal's body change replayed (an undo or redo into the history before the journal): made as a new change,
     /// the redo stack kept - the changes the journal made are still on it, and its later "redo" records take them.
     /// </summary>
+    /// <summary>
+    /// <see cref="ReplayChange(long, long, byte[], int, NoteChange?)"/> for a change read in parts: <paramref name="inserted"/> a
+    /// run its builder wrote, put in as pieces (one undo step, the redo stack kept).
+    /// </summary>
+    public void ReplayChangeRun(long start, long removedLength, DocxPieceRun inserted, int caretBlock, NoteChange? note = null)
+    {
+        if (start < 0 || removedLength < 0 || start + removedLength > _tree.Length)
+            throw new InvalidDataException("A journal body change lies outside the body.");
+        ThrowIfTooLong(_tree.Length - removedLength + inserted.Length);
+        NoteChange? held = note is { } given ? given with { Before = _notes.TryGetValue((given.Kind, given.Id), out string? now) ? now : null } : null;
+        if (held is { } seen) SeeNoteId(seen.Kind, seen.Id);
+        var splice = new Splice(start, _tree.Slice(start, start + removedLength), inserted, caretBlock, _nextId, Joinable: false, Note: held);
+        Do(splice);
+        Pushed(splice, continuesStep: false, keepRedo: true, applied: true);
+    }
+
     public void ReplayChange(long start, long removedLength, byte[] inserted, int caretBlock, NoteChange? note = null)
     {
         if (start < 0 || removedLength < 0 || start + removedLength > _tree.Length)
@@ -293,7 +329,7 @@ internal sealed class DocxLiveBody
     public int? Undo()
     {
         _joinedStep = null;
-        if (_undo.Count == 0) return null;
+        if (_undo.Count == 0) return null;      // _clearedRedo kept: a change refused after it was made is taken back as an undo
         // VS Code (undoRedoService.ts _undo): the element moves to the future stack (moveBackward), then its undo runs; an error
         // drops the resource's undo / redo stacks (_onError -> removeElements)
         Splice splice = _undo.Pop();
@@ -308,6 +344,7 @@ internal sealed class DocxLiveBody
     {
         Splice splice = _undo.Pop();
         Do(splice.Inverted);
+        RestoreClearedRedo();
         if (_joinedStep is { } joined)
         {
             // the step it joined stands again on its own (its edit is still logged)
@@ -321,6 +358,7 @@ internal sealed class DocxLiveBody
     public int? Redo()
     {
         _joinedStep = null;
+        _clearedRedo = null;
         if (_redo.Count == 0) return null;
         // VS Code (undoRedoService.ts _redo): moveForward, then redo; an error drops the stacks
         Splice splice = _redo.Pop();
@@ -344,6 +382,7 @@ internal sealed class DocxLiveBody
         _undo.Clear();
         for (int i = state.Undo.Length - 1; i >= 0; i--) _undo.Push(state.Undo[i]);     // ToArray lists the top first
         _redo.Clear();
+        _clearedRedo = null;
         for (int i = state.Redo.Length - 1; i >= 0; i--) _redo.Push(state.Redo[i]);
         _nextId = state.NextId;
         _savedId = state.SavedId;

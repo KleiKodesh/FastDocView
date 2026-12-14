@@ -35,7 +35,12 @@ public sealed record DocxEditJournalOverlaysTaken : DocxEditJournalRecord;
 /// whatever undo history the replaying copy has (an undo may go back past a save, whose copy has no such history).
 /// </summary>
 /// <paramref name="Note"/>: the note content the change set with it (a note made or its text edited), else null.
-public sealed record DocxEditJournalBodyChange(int Start, int RemovedLength, byte[] Inserted, int CaretBlock, DocxEditJournalNote? Note = null) : DocxEditJournalRecord;
+/// <paramref name="Parts"/>: how many <see cref="DocxEditJournalBodyChangePart"/> records follow with the rest of the inserted
+/// bytes (a change larger than one part is written a part at a time, never as one array or one record).
+public sealed record DocxEditJournalBodyChange(int Start, int RemovedLength, byte[] Inserted, int CaretBlock, DocxEditJournalNote? Note = null, int Parts = 0) : DocxEditJournalRecord;
+
+/// <summary>More of a <see cref="DocxEditJournalBodyChange"/>'s inserted bytes, in order.</summary>
+public sealed record DocxEditJournalBodyChangePart(byte[] Bytes) : DocxEditJournalRecord;
 
 /// <summary>A note's XML as a body change set it (<paramref name="Xml"/> null: no longer held, the note as its part has it).</summary>
 public sealed record DocxEditJournalNote(WordDocumentNoteKind Kind, int Id, string? Xml);
@@ -59,7 +64,7 @@ public sealed class DocxEditJournal : IDisposable
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 
-    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7;
+    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9;
     private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13;
     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
     private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
@@ -338,9 +343,14 @@ public sealed class DocxEditJournal : IDisposable
                 case DocxEditJournalUndo: writer.Write(KindUndo); break;
                 case DocxEditJournalRedo: writer.Write(KindRedo); break;
                 case DocxEditJournalOverlaysTaken: writer.Write(KindOverlaysTaken); break;
+                case DocxEditJournalBodyChangePart part:
+                    writer.Write(KindBodyChangePart);
+                    writer.Write(part.Bytes.Length); writer.Write(part.Bytes);
+                    break;
                 case DocxEditJournalBodyChange change:
-                    writer.Write(change.Note is null ? KindBodyChange : KindBodyAndNoteChange);
+                    writer.Write(change.Parts > 0 ? KindBodyChangeInParts : change.Note is null ? KindBodyChange : KindBodyAndNoteChange);
                     writer.Write(change.Start); writer.Write(change.RemovedLength); writer.Write(change.CaretBlock);
+                    if (change.Parts > 0) { writer.Write(change.Parts); writer.Write(change.Note is not null); }
                     writer.Write(change.Inserted.Length); writer.Write(change.Inserted);
                     if (change.Note is { } note)
                     {
@@ -427,21 +437,37 @@ public sealed class DocxEditJournal : IDisposable
             case KindUndo: return new DocxEditJournalUndo();
             case KindRedo: return new DocxEditJournalRedo();
             case KindOverlaysTaken: return new DocxEditJournalOverlaysTaken();
+            case KindBodyChangePart:
+            {
+                int partLength = reader.ReadInt32();
+                if (partLength < 0 || partLength > MaxRecordLength) throw new InvalidDataException("Bad body change part.");
+                return new DocxEditJournalBodyChangePart(reader.ReadBytes(partLength));
+            }
             case KindBodyChange:
             case KindBodyAndNoteChange:
+            case KindBodyChangeInParts:
             {
-                int start = reader.ReadInt32(), removed = reader.ReadInt32(), caret = reader.ReadInt32(), insertedLength = reader.ReadInt32();
+                int start = reader.ReadInt32(), removed = reader.ReadInt32(), caret = reader.ReadInt32();
+                int parts = 0;
+                bool hasNote = kind == KindBodyAndNoteChange;
+                if (kind == KindBodyChangeInParts)
+                {
+                    parts = reader.ReadInt32();
+                    hasNote = reader.ReadBoolean();
+                    if (parts <= 0) throw new InvalidDataException("Bad body change part count.");
+                }
+                int insertedLength = reader.ReadInt32();
                 if (start < 0 || removed < 0 || insertedLength < 0 || insertedLength > MaxRecordLength) throw new InvalidDataException("Bad body change record.");
                 byte[] inserted = reader.ReadBytes(insertedLength);
                 DocxEditJournalNote? note = null;
-                if (kind == KindBodyAndNoteChange)
+                if (hasNote)
                 {
                     byte noteKind = reader.ReadByte();
                     if (noteKind > 1) throw new InvalidDataException("Bad note kind in a body change record.");
                     int id = reader.ReadInt32();
                     note = new DocxEditJournalNote((WordDocumentNoteKind)noteKind, id, reader.ReadBoolean() ? reader.ReadString() : null);
                 }
-                return new DocxEditJournalBodyChange(start, removed, inserted, caret, note);
+                return new DocxEditJournalBodyChange(start, removed, inserted, caret, note, parts);
             }
             case KindEdit:
                 int block = reader.ReadInt32();

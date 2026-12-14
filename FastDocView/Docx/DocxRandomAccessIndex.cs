@@ -203,9 +203,10 @@ public sealed class DocxRandomAccessIndex
     /// offsets per group from <paramref name="originalTable"/> (a block table over the file's body, which never changes while
     /// the edits are held), O(groups) now and one span per group an edit reaches (<see cref="DocxBlockRecordTree.BuildOriginalOverSpans"/>).
     /// </summary>
-    internal void UseRecordsOverSpans(IDocxBlockTable originalTable)
+    /// <returns>Whether the records were set here (false: the index had records already).</returns>
+    internal bool UseRecordsOverSpans(IDocxBlockTable originalTable)
     {
-        if (_originalRecords is not null || _records is not null) return;
+        if (_originalRecords is not null || _records is not null) return false;
         _originalRecords = DocxBlockRecordTree.BuildOriginalOverSpans(originalTable, TextLengthGroupTotals, TextLengthGroupSize, BodyEndOffset,
             Headings, PageAnchors, NoteReferences, Anchors,
             BookmarkNames.Select((name, i) => (BookmarkBlocks[i], name)),
@@ -213,6 +214,14 @@ public sealed class DocxRandomAccessIndex
             SectionLastBlocks.Select((last, i) => new DocxBlockRecordTree.SectionRecord(last, 0, i < SectionLayouts.Length ? SectionLayouts[i] : default,
                 i < SectionFootnoteRules.Length ? SectionFootnoteRules[i] : default, i < SectionEndnoteRules.Length ? SectionEndnoteRules[i] : default)),
             OpenFieldBlocks.Select((block, i) => (block, OpenFieldStacks[OpenFieldIds[i]])));
+        return true;
+    }
+
+    /// <summary>Takes back <see cref="UseRecordsOverSpans"/> (its table's view is closed): the index has no records again.</summary>
+    internal void DropRecordsOverSpans()
+    {
+        if (_records is not null) throw new InvalidOperationException("The records were already changed by an edit.");
+        _originalRecords = null;
     }
 
     /// <summary>In-memory mode: every block's start offset (the records' byte lengths), with <see cref="BlockTextLengths"/>.</summary>

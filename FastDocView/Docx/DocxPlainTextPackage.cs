@@ -42,11 +42,17 @@ public static class DocxPlainTextPackage
         internal int OpenRuns;
     }
 
-    public static List<Paragraph> Paragraphs(byte[] documentXml)
+    public static List<Paragraph> Paragraphs(byte[] documentXml) => ParagraphsOf(new MemoryStream(documentXml, writable: false)).ToList();
+
+    /// <summary>
+    /// The paragraphs of a document.xml read from <paramref name="documentXml"/> as it streams: each top-level paragraph (with the
+    /// paragraphs inside it, a text box's) is handed out when it ends, so only one is held at a time.
+    /// </summary>
+    public static IEnumerable<Paragraph> ParagraphsOf(Stream documentXml)
     {
-        var paragraphs = new List<Paragraph>();
+        var paragraphs = new List<Paragraph>();     // the top-level paragraph being read and those inside it
         var open = new Stack<Paragraph>();
-        using var reader = XmlReader.Create(new MemoryStream(documentXml, writable: false),
+        using var reader = XmlReader.Create(documentXml,
                                             new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
         while (!reader.EOF)
         {
@@ -68,6 +74,11 @@ public static class DocxPlainTextPackage
                         var paragraph = new Paragraph();
                         paragraphs.Add(paragraph);
                         if (!reader.IsEmptyElement) open.Push(paragraph);
+                        else if (open.Count == 0)
+                        {
+                            foreach (Paragraph done in paragraphs) yield return done;
+                            paragraphs.Clear();
+                        }
                         break;
                     case "r" when current is not null && !reader.IsEmptyElement:
                         current.OpenRuns++;
@@ -89,11 +100,19 @@ public static class DocxPlainTextPackage
             else if (reader.NodeType == XmlNodeType.EndElement && reader.NamespaceURI == W && current is not null)
             {
                 if (reader.LocalName == "r" && current.OpenRuns > 0) current.OpenRuns--;
-                else if (reader.LocalName == "p") open.Pop();
+                else if (reader.LocalName == "p")
+                {
+                    open.Pop();
+                    if (open.Count == 0)
+                    {
+                        foreach (Paragraph done in paragraphs) yield return done;
+                        paragraphs.Clear();
+                    }
+                }
             }
             reader.Read();
         }
-        return paragraphs;
+        foreach (Paragraph done in paragraphs) yield return done;
     }
 
     private static bool IsOn(string? value) => value is null or "1" or "true" or "on";
@@ -138,7 +157,11 @@ public static class DocxPlainTextPackage
     }
 
     /// <param name="defaultRightToLeft">The direction of paragraphs that do not set one (<see cref="DefaultRightToLeft"/>).</param>
-    public static void Write(string copyPath, byte[] documentXml, bool defaultRightToLeft)
+    public static void Write(string copyPath, byte[] documentXml, bool defaultRightToLeft) =>
+        Write(copyPath, new MemoryStream(documentXml, writable: false), defaultRightToLeft);
+
+    /// <summary><see cref="Write(string, byte[], bool)"/> from a document.xml read as it streams (one paragraph held at a time).</summary>
+    public static void Write(string copyPath, Stream documentXml, bool defaultRightToLeft)
     {
         string targetPath = Path.GetFullPath(copyPath);
         string folder = Path.GetDirectoryName(targetPath) ?? throw new ArgumentException("The copy has no folder.", nameof(copyPath));
@@ -153,7 +176,7 @@ public static class DocxPlainTextPackage
                     WriteText(zip, "[Content_Types].xml", ContentTypes);
                     WriteText(zip, "_rels/.rels", PackageRelationships);
                     using Stream part = zip.CreateEntry("word/document.xml").Open();
-                    WriteDocument(part, Paragraphs(documentXml), defaultRightToLeft);
+                    WriteDocument(part, ParagraphsOf(documentXml), defaultRightToLeft);
                 }
                 file.Flush(flushToDisk: true);
             }
@@ -172,7 +195,7 @@ public static class DocxPlainTextPackage
         entry.Write(bytes, 0, bytes.Length);
     }
 
-    private static void WriteDocument(Stream part, List<Paragraph> paragraphs, bool defaultRightToLeft)
+    private static void WriteDocument(Stream part, IEnumerable<Paragraph> paragraphs, bool defaultRightToLeft)
     {
         using var writer = XmlWriter.Create(part, new XmlWriterSettings { Encoding = new UTF8Encoding(false) });
         writer.WriteStartDocument(standalone: true);

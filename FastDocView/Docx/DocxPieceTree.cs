@@ -280,6 +280,8 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
     /// </summary>
     public void ReplaceWithRun(long start, long end, DocxPieceRun run)
     {
+        if (run.Length > 0 && run.Owner is null)
+            throw new ArgumentException("A standalone run (DocxPieceRun.OfBytes) reads a buffer of its own, not this tree's: it is only scanned, never put into a tree.", nameof(run));
         if (run.Length > 0 && !ReferenceEquals(run.Owner, this)) throw new ArgumentException("The run reads another tree's buffers.", nameof(run));
         if (start < 0 || end < start || end > Length) throw new ArgumentOutOfRangeException(nameof(start));
         ThrowUnlessChangeLockHeld();
@@ -333,6 +335,16 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
         InsertPiecesAt(offset, pieces);
         _searchCache = null;
         ComputeBufferMetadata();
+    }
+
+    /// <summary>
+    /// Puts back the version the tree had before a change that was then taken back (the same pieces read the same bytes):
+    /// views made at it - the index's block reader - read again. Only for a change no view was made at.
+    /// </summary>
+    internal void RestoreVersion(long version)
+    {
+        ThrowUnlessChangeLockHeld();
+        Version = version;
     }
 
     /// <summary>The buffer a snapshot's piece reads from (for writers streaming the pieces).</summary>

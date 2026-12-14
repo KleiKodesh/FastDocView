@@ -20,7 +20,9 @@ public static class DocxParagraphEditTest
         RunUnitChecks();
         RunDocumentChecks();
         RunJoinKeepsBodyMarkupCheck();
-        RunUndoAcrossSaveCheck();
+        RunUndoAcrossSaveCheck(journalPartBytes: null);
+        // the same with the undo past the save written in parts of 64 bytes (a change bigger than a part: never one array)
+        RunUndoAcrossSaveCheck(journalPartBytes: 64);
         RunShiftedIndexCheck("word-fields/fields-v1.docx");
         RunShiftedIndexCheck("apache-poi/saut_page.docx");
     }
@@ -285,16 +287,25 @@ TestReport.Check(document.BlockXml(block + 2) == after, "the next paragraph move
     /// save makes the document edited again, is journaled as the change it made (the journal cannot undo what it does
     /// not hold) and comes back after a crash; undoing back to the saved point leaves no edits.
     /// </summary>
-    private static void RunUndoAcrossSaveCheck()
+    private static void RunUndoAcrossSaveCheck(int? journalPartBytes)
     {
+        int partBytesBefore = DocxWindowedDocument.JournalPartBytes;
+        if (journalPartBytes is { } part) DocxWindowedDocument.JournalPartBytes = part;
+        try { RunUndoAcrossSave(journalPartBytes is not null); }
+        finally { DocxWindowedDocument.JournalPartBytes = partBytesBefore; }
+    }
+
+    private static void RunUndoAcrossSave(bool inParts)
+    {
+        string label = inParts ? " (journal record in parts)" : "";
         string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
         string source = Path.Combine(root, "test-data", "word-fields", "fields-v1.docx");
         if (!File.Exists(source)) { TestReport.Check(false, "fields-v1.docx present"); return; }
         string folder = Path.Combine(root, "TestOutput", "package-save");
         Directory.CreateDirectory(folder);
-        string path = Path.Combine(folder, "undo-across-save-v1.docx");
+        string path = Path.Combine(folder, inParts ? "undo-across-save-parts-v1.docx" : "undo-across-save-v1.docx");
         File.Copy(source, path, overwrite: true);
-        string journals = Path.Combine(folder, "undo-across-save-journals");
+        string journals = Path.Combine(folder, inParts ? "undo-across-save-parts-journals" : "undo-across-save-journals");
         if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
         var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
 
@@ -328,16 +339,18 @@ TestReport.Check(document.BlockXml(block + 2) == after, "the next paragraph move
         {
             recovered.ScanAhead(int.MaxValue);
             int rescansBeforeReplay = DocxWindowedDocument.WholeRescansForTest;
+            int partsBefore = DocxWindowedDocument.ReplayedChangesInPartsForTest;
             TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable
-                             && recovered.ParagraphText(block) == original, "the journal brings back an undo past the save");
+                             && recovered.ParagraphText(block) == original, "the journal brings back an undo past the save" + label);
             TestReport.Check(DocxWindowedDocument.WholeRescansForTest == rescansBeforeReplay,
                              $"the journal's body change is replayed through the tree, the index updated locally ({DocxWindowedDocument.WholeRescansForTest - rescansBeforeReplay} whole rescans)");
+            if (inParts) TestReport.Check(DocxWindowedDocument.ReplayedChangesInPartsForTest > partsBefore, "the undo past the save was journaled in parts and replayed from them");
             recovered.SaveEdits();
         }
         using (DocxWindowedDocument roundTrip = DocxWindowedDocument.Open(path, policy))
         {
             roundTrip.ScanAhead(int.MaxValue);
-            TestReport.Check(roundTrip.ParagraphText(block) == original, "the replayed change, saved and reopened, is in the file");
+            TestReport.Check(roundTrip.ParagraphText(block) == original, "the replayed change, saved and reopened, is in the file" + label);
         }
         using (DocxWindowedDocument changed = DocxWindowedDocument.Open(path, policy))
         {

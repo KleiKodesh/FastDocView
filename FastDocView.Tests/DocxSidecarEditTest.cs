@@ -128,6 +128,8 @@ public static class DocxSidecarEditTest
             Console.WriteLine($"   {string.Join(", ", counts.OrderBy(c => c.Key).Select(c => $"{c.Key} {c.Value}"))} in {watch.Elapsed.TotalSeconds:F1} s; whole rescans {rescans}");
             TestReport.Check(problems == 0, $"after every edit: the block count and the paragraphs around it as the model's ({problems} differ)");
             TestReport.Check(rescans == 0, $"no edit, undo or redo scanned the whole body ({rescans})");
+            CheckRangeEdits(document, model);
+            Console.WriteLine($"   outside-change checks of the view: {DocxCheckedView.ChecksForTest}, {DocxCheckedView.CheckTicksForTest * 1e6 / Stopwatch.Frequency / Math.Max(1, DocxCheckedView.ChecksForTest):F1} us each, {DocxCheckedView.CheckTicksForTest * 1000.0 / Stopwatch.Frequency:F1} ms in all");
             CheckChangedOutside(document, path, folder, model);
         }
         // closed unsaved: the journal replays the edits through the tree on the next open
@@ -169,6 +171,11 @@ public static class DocxSidecarEditTest
         File.SetLastWriteTimeUtc(path, written.AddHours(1));
         try
         {
+            bool Refused2(Action action)
+            {
+                try { action(); return false; }
+                catch (DocxEditRefusedException) { return true; }
+            }
             bool Refused(Action action)
             {
                 try { action(); return false; }
@@ -197,6 +204,7 @@ public static class DocxSidecarEditTest
             TestReport.Check(rescued.Contains("typed", StringComparison.Ordinal) && !rescued.Contains(model[unedited], StringComparison.Ordinal),
                              "changed outside: the edits' text is saved to a new file (and none of the file's own text)");
             TestReport.Check(document.EditJournalPath is { } journal && File.Exists(journal), "changed outside: the edit journal is named and kept");
+            TestReport.Check(Refused2(() => document.SaveEditedTextAsCopy(path)), "the edited text is never saved over the document itself");
         }
         finally { File.SetLastWriteTimeUtc(path, written); }
         TestReport.Check(document.ParagraphText(0) == model[0], "the file as it was again: its text is read again");
@@ -222,10 +230,13 @@ public static class DocxSidecarEditTest
             document.ApplyEdit(a, new DocxRunInsertText(0, 0, "b"));
             document.ApplyEdit(b, new DocxRunInsertText(0, 0, "c"));
             DocxWindowedDocument.FailOverlayMigrationAtForTest = 1;
-            bool failed = false;
+            bool failed = false, recordsBefore = document.HasBlockRecordsForTest;
+            DocxWindowedDocument.MigrationViewDisposedForTest = false;
             try { document.ApplyParagraphEdit(enter, new DocxParagraphSplit(0, 4)); }
             catch (IOException) { failed = true; }
             finally { DocxWindowedDocument.FailOverlayMigrationAtForTest = -1; }
+            TestReport.Check(failed && document.HasBlockRecordsForTest == recordsBefore && !document.HoldsDocumentHeadForTest && DocxWindowedDocument.MigrationViewDisposedForTest,
+                             "the failed migration puts the index's records back, closes its view and drops the held start tags");
             TestReport.Check(failed && !document.HasLiveBodyForTest && document.ParagraphText(a) == textA && document.ParagraphText(b) == textB
                              && document.BlockCount == original.Count + 2,
                              "a migration failing halfway leaves the overlays as they were, and no edited body");
@@ -254,6 +265,51 @@ public static class DocxSidecarEditTest
         }
         int rescans = DocxWindowedDocument.WholeRescansForTest - rescansBefore;
         TestReport.Check(rescans == 0, $"the migration, its undo and the replay scanned the whole body {rescans} times (0)");
+    }
+
+    /// <summary>
+    /// Range edits of a big document: a >128 KB Hebrew line pasted into a paragraph, then bold over three paragraphs (the new
+    /// blocks written into buffers a chunk at a time, a 2-byte character at a buffer's end), each undone; a range edit whose
+    /// index update fails (the file changed outside, say) and one whose new blocks are not where the index found them are
+    /// taken back - the body, the history and the index as before, with no whole-body scan.
+    /// </summary>
+    private static void CheckRangeEdits(DocxWindowedDocument document, List<string> model)
+    {
+        int p = model.Count / 3;
+        var line = new System.Text.StringBuilder();
+        while (line.Length < 80000) line.Append("שלום עולם ");
+        string hebrew = line.ToString();
+        int rescans = DocxWindowedDocument.WholeRescansForTest;
+        var watch = Stopwatch.StartNew();
+        document.ApplyParagraphEdit(p, new DocxParagraphReplaceRange(0, p, 0, [hebrew]));
+        double pasted = watch.Elapsed.TotalMilliseconds;
+        TestReport.Check(document.ParagraphText(p) == hebrew + model[p] && document.BlockCount == model.Count + 2,
+                         $"a {System.Text.Encoding.UTF8.GetByteCount(hebrew) / 1024} KB Hebrew line pasted into a paragraph ({pasted:F0} ms)");
+        watch.Restart();
+        document.ApplyParagraphEdit(p, new DocxParagraphFormatRange(0, p + 2, model[p + 2].Length, new DocxRunFormat(Bold: true)));
+        double bolded = watch.Elapsed.TotalMilliseconds;
+        TestReport.Check(document.ParagraphText(p) == hebrew + model[p] && document.ParagraphText(p + 2) == model[p + 2] && document.BlockXml(p).Contains("<w:b/>", StringComparison.Ordinal),
+                         $"bold over it and the next two paragraphs ({bolded:F0} ms)");
+        document.Undo();
+        document.Undo();
+        TestReport.Check(document.ParagraphText(p) == model[p] && !document.BlockXml(p).Contains("<w:b/>", StringComparison.Ordinal), "both undone");
+        bool canRedoBefore = document.CanRedo;
+        string xmlBefore = document.BlockXml(p);
+        DocxWindowedDocument.FailNextRunIndexUpdateForTest = true;
+        bool refused = false;
+        try { document.ApplyParagraphEdit(p, new DocxParagraphFormatRange(0, p + 2, model[p + 2].Length, new DocxRunFormat(Italic: true))); }
+        catch (DocxEditRefusedException) { refused = true; }
+        finally { DocxWindowedDocument.FailNextRunIndexUpdateForTest = false; }
+        TestReport.Check(refused && document.BlockXml(p) == xmlBefore && document.BlockCount == model.Count + 2 && document.CanRedo == canRedoBefore && document.LiveTreeMatchesIndex(out _),
+                         "a range edit whose index update fails is taken back: body, history and index as before");
+        DocxWindowedDocument.MismatchNextRunBlocksForTest = true;
+        refused = false;
+        try { document.ApplyParagraphEdit(p, new DocxParagraphFormatRange(0, p + 2, model[p + 2].Length, new DocxRunFormat(Italic: true))); }
+        catch (DocxEditRefusedException) { refused = true; }
+        finally { DocxWindowedDocument.MismatchNextRunBlocksForTest = false; }
+        TestReport.Check(refused && document.BlockXml(p) == xmlBefore && document.CanRedo == canRedoBefore && document.LiveTreeMatchesIndex(out _),
+                         "a range edit whose blocks are not where the index found them is taken back (not offered as a redo; the redo before it kept)");
+        TestReport.Check(DocxWindowedDocument.WholeRescansForTest == rescans, $"no whole-body scan in these range edits ({DocxWindowedDocument.WholeRescansForTest - rescans})");
     }
 
     private static void Write(string path, int paragraphs, List<string> model)

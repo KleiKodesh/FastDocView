@@ -247,6 +247,45 @@ public static class DocxPieceTreeRandomEditTest
                          $"the failed change is undone and the next append reads only its own bytes ({text})");
     }
 
+    /// <summary>
+    /// The range-edit builder: a block of 2-byte characters (Hebrew) over two buffers' worth, after a block that leaves one byte of
+    /// room in the first buffer (the split would fall inside a character: the buffer is closed and the character goes on, as
+    /// VS Code createNewPieces keeps a surrogate back). It finishes (no endless loop), reads back the same bytes with two
+    /// blocks, and goes into a tree. A standalone run (OfBytes) is refused by a tree with a clear error.
+    /// </summary>
+    public static void RunRunBuilder()
+    {
+        TestReport.Step("Docx piece run builder: a >128 KB Hebrew block after a buffer left with one byte of room");
+        byte[] body = System.Text.Encoding.UTF8.GetBytes("<w:p>one</w:p>");
+        var tree = new DocxPieceTree(DocxOriginalBodyBuffer.OverBytes(body, new FixedBlocks([0], [body.Length])));
+        string ascii = "<w:p><w:r><w:t>" + new string('a', DocxPieceTree.AverageBufferSize - 1 - 33) + "</w:t></w:r></w:p>";
+        var hebrew = new System.Text.StringBuilder("<w:p><w:r><w:t>");
+        while (hebrew.Length < 80000) hebrew.Append("שלום עולם ");
+        hebrew.Append("</w:t></w:r></w:p>");
+        byte[] first = System.Text.Encoding.UTF8.GetBytes(ascii), second = System.Text.Encoding.UTF8.GetBytes(hebrew.ToString());
+        DocxPieceRun? run = null;
+        var builder = new DocxPieceRunBuilder(tree);
+        var worker = new System.Threading.Thread(() =>
+        {
+            builder.Add(first, [0]);
+            builder.Add(second, [0]);
+            run = builder.Finish();
+        }) { IsBackground = true };      // a builder that loops forever fails the check, not the whole run
+        worker.Start();
+        bool finished = worker.Join(TimeSpan.FromSeconds(20));
+        TestReport.Check(finished && first.Length == DocxPieceTree.AverageBufferSize - 1 && second.Length > 128 * 1024,
+                         $"the builder finishes ({first.Length} + {second.Length} bytes, one byte of room before a 2-byte character)");
+        if (!finished || run is null) return;
+        TestReport.Check(run.ToArray().AsSpan().SequenceEqual([.. first, .. second]), "the run reads back the same bytes");
+        tree.ReplaceWithRun(body.Length, body.Length, run);
+        TestReport.Check(tree.BlockCount == 3 && tree.BlockStartOffset(2) == body.Length + first.Length && tree.BlockEndOffset(2) == tree.Length,
+                         $"in the tree: 3 blocks, the Hebrew one where it starts ({tree.BlockCount})");
+        string? message = null;
+        try { tree.ReplaceWithRun(0, 0, DocxPieceRun.OfBytes(body)); }
+        catch (ArgumentException refused) { message = refused.Message; }
+        TestReport.Check(message is not null && message.Contains("standalone", StringComparison.Ordinal), $"a standalone run is refused by a tree ({message})");
+    }
+
     private sealed class FixedBlocks(long[] starts, long[] ends) : IDocxBlockTable
     {
         public int BlockCount => starts.Length;

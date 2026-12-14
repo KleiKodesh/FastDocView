@@ -27,7 +27,9 @@ internal abstract class DocxRecordPrefix
     /// buffer chunk; ours are read from the block table a group at a time): text uses the group totals the index keeps (summed
     /// once into a prefix of groups - index metadata, n / 64 values) plus the group's own block lengths; bytes use the group's
     /// block starts. At most <see cref="CachedGroups"/> groups are held; the least recently used one is evicted, one at a time.
-    /// Safe from any thread: the cache is changed under its own lock (a page render and an edit may ask at once).
+    /// Read under the document's read lock: every document member that reads the records takes it (the block table this
+    /// reads is not safe from two threads; its view takes its own lock per read, DocxCheckedView). The cache's own lock only
+    /// keeps the group list whole.
     /// </summary>
     internal sealed class OverSpans : DocxRecordPrefix
     {

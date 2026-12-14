@@ -43,6 +43,22 @@ internal sealed class DocxPieceRun
         return new DocxPieceRun(null, [new DocxPieceTree.Piece(0, 0, bytes.Length, 0, 0, 0, 0)], _ => buffer);
     }
 
+    /// <summary>Byte arrays held as one run of their own, one buffer each (a journal change read in parts): only scanned, never put into a tree.</summary>
+    public static DocxPieceRun OfChunks(IReadOnlyList<byte[]> chunks)
+    {
+        var buffers = new List<DocxAddedBuffer>();
+        var pieces = new List<DocxPieceTree.Piece>();
+        foreach (byte[] chunk in chunks)
+        {
+            if (chunk.Length == 0) continue;
+            var buffer = new DocxAddedBuffer(chunk.Length);
+            buffer.Append(chunk, [], []);
+            pieces.Add(new DocxPieceTree.Piece(buffers.Count, 0, chunk.Length, 0, 0, 0, 0));
+            buffers.Add(buffer);
+        }
+        return pieces.Count == 0 ? Empty : new DocxPieceRun(null, pieces.ToArray(), piece => buffers[piece.BufferIndex]);
+    }
+
     /// <summary>The chunk size reads go by (VS Code <c>AverageBufferSize</c>).</summary>
     internal const int ChunkSize = DocxPieceTree.AverageBufferSize;
 
@@ -150,12 +166,26 @@ internal sealed class DocxPieceRunBuilder
     /// </summary>
     public void Add(ReadOnlySpan<byte> bytes, ReadOnlySpan<int> blockStarts)
     {
-        if (_finished) throw new InvalidOperationException("The run is already finished.");
         if (bytes.IsEmpty) return;
         if (blockStarts.Length == 0 || blockStarts[0] != 0)
             throw new DocxEditRefusedException("The edit does not start at a block: it is not made.");
+        // block ends: each next start, and the end of the bytes
+        var ends = new int[blockStarts.Length];
+        for (int k = 0; k < blockStarts.Length; k++) ends[k] = k + 1 < blockStarts.Length ? blockStarts[k + 1] : bytes.Length;
+        AddRaw(bytes, blockStarts, ends);
+    }
+
+    /// <summary>
+    /// Appends bytes that need not start or end at a block (a journal's change read in parts): <paramref name="blockStarts"/> /
+    /// <paramref name="blockEnds"/> are the block starts and ends inside them (relative, ascending), each kept in the buffer
+    /// that holds its position, as <see cref="DocxPieceTree"/>'s createNewPieces splits them.
+    /// </summary>
+    public void AddRaw(ReadOnlySpan<byte> bytes, ReadOnlySpan<int> blockStarts, ReadOnlySpan<int> blockEnds)
+    {
+        if (_finished) throw new InvalidOperationException("The run is already finished.");
+        if (bytes.IsEmpty) return;
         int capacity = DocxPieceTree.AverageBufferSize;
-        int startAt = 0;
+        int startAt = 0, endAt = 0;
         int at = 0;
         while (at < bytes.Length)
         {
@@ -170,14 +200,20 @@ internal sealed class DocxPieceRunBuilder
             }
             int length = Math.Min(room, bytes.Length - at);
             if (at + length < bytes.Length) length = Utf8CharBoundaryBefore(bytes, at + length) - at;
+            if (length <= 0)
+            {
+                // the room left ends inside a character: the buffer is closed and the character goes to a fresh one, as
+                // VS Code createNewPieces keeps a high surrogate back for the next chunk (pieceTreeBase.ts); a fresh buffer
+                // always takes at least one whole character, so the loop moves on
+                _full.Add(_current);
+                _current = new DocxAddedBuffer(capacity);
+                continue;
+            }
             int end = at + length;
             _starts.Clear();
             _ends.Clear();
-            while (startAt < blockStarts.Length && blockStarts[startAt] < end) { if (blockStarts[startAt] >= at) _starts.Add(blockStarts[startAt] - at); startAt++; }
-            // block ends: each next start, and the end of the bytes
-            for (int k = 1; k < blockStarts.Length; k++)
-                if (blockStarts[k] > at && blockStarts[k] <= end) _ends.Add(blockStarts[k] - at);
-            if (end == bytes.Length) _ends.Add(length);
+            while (startAt < blockStarts.Length && blockStarts[startAt] < end) { _starts.Add(blockStarts[startAt] - at); startAt++; }
+            while (endAt < blockEnds.Length && blockEnds[endAt] <= end) { _ends.Add(blockEnds[endAt] - at); endAt++; }
             _current.Append(bytes.Slice(at, length), _starts.ToArray(), _ends.ToArray());
             _length += length;
             at = end;

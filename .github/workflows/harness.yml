@@ -15,7 +15,7 @@ on:
 jobs:
   harness:
     runs-on: windows-latest
-    timeout-minutes: 180
+    timeout-minutes: 210        # the steps' own caps: 20 + 45 + 20 + 120 = 205, plus checkout and setup
     steps:
       - uses: actions/checkout@v4
         with:

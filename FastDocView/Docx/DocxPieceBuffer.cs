@@ -59,11 +59,7 @@ internal sealed class DocxOriginalBodyBuffer : DocxPieceBuffer
     public static DocxOriginalBodyBuffer OverBytes(byte[] body, IDocxBlockTable table) => new(table, body, null, body.Length);
 
     /// <summary>A body read in windows through a seekable view (the checkpointed inflation of document.xml).</summary>
-    public static DocxOriginalBodyBuffer OverView(Stream view, long length, IDocxBlockTable table, Action? throwIfSourceChanged = null) =>
-        new(table, null, view, length) { _throwIfSourceChanged = throwIfSourceChanged };
-
-    /// <summary>Checked before every read of the file (a big document's original body): throws when the file changed outside.</summary>
-    private Action? _throwIfSourceChanged;
+    public static DocxOriginalBodyBuffer OverView(Stream view, long length, IDocxBlockTable table) => new(table, null, view, length);
 
     public override long Length => _length;
     public override int BlockStartCount => _table.BlockCount;
@@ -97,7 +93,12 @@ internal sealed class DocxOriginalBodyBuffer : DocxPieceBuffer
             _body.AsSpan((int)offset, destination.Length).CopyTo(destination);
             return;
         }
-        _throwIfSourceChanged?.Invoke();
+        // a big document's checked view: one operation under the view's lock, after the outside-change check
+        if (_view is DocxCheckedView checkedView)
+        {
+            checkedView.ReadAt(offset, destination);
+            return;
+        }
         // One position per view: reads of one buffer are serialised (a piece tree is edited and read under its
         // document's lock, but the lock here keeps the view's position safe whoever calls).
         Stream view = _view!;
