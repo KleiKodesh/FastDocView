@@ -165,10 +165,29 @@ public static class DocxNoteEditTest
         int[] places = DocxParagraphFind.MarkPlaces(marked);
         var acrossFind = DocxParagraphFind.Pattern(new DocxFindOptions("cd"));
         var beforeFind = DocxParagraphFind.Pattern(new DocxFindOptions("bc"));
-        TestReport.Check(places.SequenceEqual([3]) && DocxParagraphFind.Count(acrossFind, "abcdef", false, places) == 0
+        TestReport.Check(places.SequenceEqual([3, 3]) && DocxParagraphFind.Count(acrossFind, "abcdef", false, places) == 0
                          && DocxParagraphFind.Count(beforeFind, "abcdef", false, places) == 1
                          && DocxParagraphFind.Replace(marked, acrossFind, new DocxFindOptions("cd"), "X").Replaced == 0,
                          "find / replace never match across a note mark; a match ending at it does");
+
+        // A custom mark ("xy", w:customMarkFollows) is one character to find, as in Word: a match taking part of it is passed
+        // over, one taking all of it is a match (its replace deletes the note with the mark).
+        string customTwo = $"<w:p {W}><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>xy</w:t></w:r><w:r><w:t>cd</w:t></w:r></w:p>";
+        int[] customPlaces = DocxParagraphFind.MarkPlaces(customTwo);
+        int Found(string query) => DocxParagraphFind.Count(DocxParagraphFind.Pattern(new DocxFindOptions(query)), "abxycd", false, customPlaces);
+        TestReport.Check(customPlaces.SequenceEqual([2, 4]) && Found("bx") == 0 && Found("x") == 0 && Found("yc") == 0
+                         && Found("xy") == 1 && Found("bxyc") == 1 && Found("ab") == 1,
+                         "find never takes part of a custom mark; the whole mark (alone or with text) is a match");
+        TestReport.Check(DocxParagraphFind.Replace(customTwo, DocxParagraphFind.Pattern(new DocxFindOptions("x")), new DocxFindOptions("x"), "Q").Replaced == 0,
+                         "replace never changes part of a custom mark");
+
+        // w:customMarkFollows read only as that attribute switched on: not a longer name ending in it, not off
+        string longer = $"<w:p {W}><w:r><w:footnoteReference w:xcustomMarkFollows=\"1\" w:id=\"5\"/><w:t>*</w:t></w:r></w:p>";
+        string off = $"<w:p {W}><w:r><w:footnoteReference w:customMarkFollows=\"0\" w:id=\"5\"/><w:t>*</w:t></w:r></w:p>";
+        string onTrue = $"<w:p {W}><w:r><w:footnoteReference w:id=\"5\" w:customMarkFollows='true'/><w:t>*</w:t></w:r></w:p>";
+        TestReport.Check(DocxParagraphFind.MarkPlaces(longer).Length == 0 && DocxParagraphFind.MarkPlaces(off).Length == 0
+                         && DocxParagraphFind.MarkPlaces(onTrue).SequenceEqual([0, 1]),
+                         "customMarkFollows: only the attribute itself, switched on");
     }
 
     /// <summary>The note numbers of a fresh index of the document's current body (reference check for the local updates).</summary>

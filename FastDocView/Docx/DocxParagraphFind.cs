@@ -65,9 +65,11 @@ public static class DocxParagraphFind
     }
 
     /// <summary>
-    /// The places of the paragraph's note reference marks in its text (a numbered mark has no length). Word counts a
-    /// reference mark as a character of the text (its find code ^2 / ^f matches it), so a plain match never runs across
-    /// one: a match with a mark strictly inside it is passed over (<see cref="Matches"/>). VS Code's injected text is
+    /// The spans of the paragraph's note reference marks in its text, as pairs [start0, end0, start1, end1, ...]: a numbered
+    /// mark has no length (start == end), a custom mark (w:customMarkFollows) is its own text. Word counts a reference mark
+    /// as a character of the text (its find code ^2 / ^f matches it), so a plain match never runs across one, nor takes
+    /// part of a custom mark: such a match is passed over (<see cref="Matches"/>); one taking a whole custom mark is a
+    /// match (its replace deletes the note with its mark, as a deletion over it does). VS Code's injected text is
     /// different - not content, searched through - but here the mark is the note's place in the text, and a replace
     /// across it would have to move or drop the note.
     /// </summary>
@@ -77,16 +79,29 @@ public static class DocxParagraphFind
         if (paragraphXml.IndexOf("noteReference", StringComparison.Ordinal) < 0) return [];
         List<(int start, int end, int position, int length)> references = DocxNoteEditor.ReferenceRuns(paragraphXml, DocxRunEditor.Runs(paragraphXml));
         if (references.Count == 0) return [];
-        var places = new List<int>(references.Count);
-        foreach ((_, _, int position, int length) in references) if (length == 0) places.Add(position);
-        return places.ToArray();
+        var places = new int[references.Count * 2];
+        for (int i = 0; i < references.Count; i++)
+        {
+            places[2 * i] = references[i].position;
+            places[2 * i + 1] = references[i].position + references[i].length;
+        }
+        return places;
     }
 
-    /// <summary>A note mark (<see cref="MarkPlaces"/>, ascending) lies strictly inside [start, start + length).</summary>
+    /// <summary>
+    /// A match [start, start + length) runs across a note mark of <paramref name="marks"/> (<see cref="MarkPlaces"/>): a
+    /// numbered mark strictly inside it, or part of a custom mark's text (overlapping it without taking all of it).
+    /// </summary>
     private static bool SpansMark(int[]? marks, int start, int length)
     {
         if (marks is null) return false;
-        foreach (int mark in marks) if (mark > start && mark < start + length) return true;
+        int end = start + length;
+        for (int i = 0; i + 1 < marks.Length; i += 2)
+        {
+            int from = marks[i], to = marks[i + 1];
+            if (from == to) { if (from > start && from < end) return true; }
+            else if (start < to && end > from && !(start <= from && end >= to)) return true;
+        }
         return false;
     }
 

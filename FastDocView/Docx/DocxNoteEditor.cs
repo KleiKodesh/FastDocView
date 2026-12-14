@@ -163,6 +163,12 @@ public static class DocxNoteEditor
         xml.IndexOf("footnoteReference", start, end - start, StringComparison.Ordinal) >= 0
         || xml.IndexOf("endnoteReference", start, end - start, StringComparison.Ordinal) >= 0;
 
+    /// <summary>
+    /// The w:customMarkFollows attribute itself switched on (ST_OnOff: 1, true, on - §17.17.4), any namespace prefix: anchored
+    /// on the whitespace before the attribute name, so a longer name ending in it or a value holding it does not count.
+    /// </summary>
+    private static readonly Regex CustomMarkFollowsOn = new(@"\s(?:[A-Za-z_][\w.-]*:)?customMarkFollows\s*=\s*(?:""(?:1|true|on)""|'(?:1|true|on)')", RegexOptions.CultureInvariant);
+
     /// <summary>The span of a custom-mark reference element in the run [start, end), if it holds one.</summary>
     private static (int start, int end)? CustomMarkReference(string xml, int start, int end)
     {
@@ -173,7 +179,7 @@ public static class DocxNoteEditor
             DocxEditXmlTag tag = tags[i];
             if (tag.Kind == DocxEditXmlTagKind.Close || tag.LocalName is not ("footnoteReference" or "endnoteReference")) continue;
             string text = xml.Substring(start + tag.Start, tag.End - tag.Start);
-            if (!Regex.IsMatch(text, @"customMarkFollows\s*=\s*[""'](1|true|on)[""']")) return null;
+            if (!CustomMarkFollowsOn.IsMatch(text)) return null;
             return (start + tag.Start, start + tags[DocxEditXmlTags.CloseOf(tags, i)].End);
         }
         return null;

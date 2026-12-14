@@ -1525,7 +1525,12 @@ public sealed class DocxBlockHtmlRenderer
         string kindName = kind == WordDocumentNoteKind.Footnote ? "footnote" : "endnote";
         bool isCustomMark = reference.Attribute(W + "customMarkFollows") is { } custom && DocxStyleCascade.IsOn(custom);
         html.Append("<sup class=\"note-reference\" data-note-kind=\"").Append(kindName)
-            .Append("\" data-note-number=\"").Append(resolved?.number ?? 0).Append("\" data-note-id=\"").Append(noteId).Append("\">");
+            .Append("\" data-note-number=\"").Append(resolved?.number ?? 0).Append("\" data-note-id=\"").Append(noteId).Append('"');
+        // a custom mark is the run's text after the reference: its length, so find in the page passes over a match taking
+        // part of it, as the service's does (DocxParagraphFind.MarkPlaces)
+        if (isCustomMark)
+            html.Append(" data-note-mark-length=\"").Append(reference.ElementsAfterSelf(W + "t").Sum(text => text.Value.Length)).Append('"');
+        html.Append('>');
         if (!isCustomMark) html.Append(WordHtmlText.Encode(resolved?.label ?? "*"));     // a custom mark is the run text that follows
         html.Append("</sup>");
     }
