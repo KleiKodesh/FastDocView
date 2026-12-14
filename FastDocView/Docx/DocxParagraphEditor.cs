@@ -120,7 +120,7 @@ public static class DocxParagraphEditor
         for (int i = runs.Count - 1; i >= 0; i--)
         {
             (int start, int end, string text) = runs[i];
-            if (text.Length == 0 && EmptyRun.IsMatch(paragraphXml.AsSpan(start, end - start)))
+            if (text.Length == 0 && EmptyRun.IsMatch(paragraphXml.Substring(start, end - start)))
                 paragraphXml = paragraphXml.Substring(0, start) + paragraphXml.Substring(end);
         }
         return paragraphXml;
