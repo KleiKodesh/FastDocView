@@ -56,7 +56,7 @@ var readCountPaths = new List<string>();
 var rtfSearchGoldenPaths = new List<string>();
 var docReadPaths = new List<string>();
 var docSearchGoldenPaths = new List<string>();
-// every splice and index swap checked against the piece tree's own block bounds (O(log n) each; a Release build skips it)
+// every splice and index swap checked against the piece tree's own block bounds (O(log n) each; a Debug build always checks)
 FastDocView.Docx.DocxWindowedDocument.VerifiesTreeBoundsForTest = true;
 
 for (int i = 0; i < args.Length; i++)
