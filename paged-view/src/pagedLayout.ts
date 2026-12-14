@@ -258,7 +258,10 @@ export class PagedLayout {
     try { if (restart) pass = await this.measurePass(restart.start) } catch (error) {
       // only a fetch the later edit made pointless (a block its splice dropped, a document replaced) is the superseded pass's
       // to keep quiet about; any other failure is logged
-      const superseded = !isLatest() && isSupersededFetchError(error)
+      // a document replaced under the pass (staleFetch: its id is no longer shown) makes the pass pointless whichever edit is
+      // the latest - dropped quietly, as VS Code drops view work made stale by a model change; the host asks again
+      const replaced = typeof error === 'object' && error !== null && (error as { staleFetch?: unknown }).staleFetch === true
+      const superseded = replaced || (!isLatest() && isSupersededFetchError(error))
       if (!superseded) console.error('PagedLayout: measuring an edit failed', error)
     }
     if (!isLatest()) pass = null
