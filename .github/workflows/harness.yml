@@ -30,8 +30,9 @@ jobs:
       - name: Install Windows font features (Hebrew, Japanese, Mongolian - the font checks measure them)
         if: ${{ inputs.fonts }}
         # Add-WindowsCapability has hung on the runner for over an hour (run 49190979665): capped, and a timeout does not fail
-        # the run - the font checks that need the features then report them missing
-        timeout-minutes: 15
+        # the run - the font checks that need the features then report them missing. 15 minutes cut a normal Japanese
+        # install short (run 49218059958); 45 leaves room for it
+        timeout-minutes: 45
         continue-on-error: true
         shell: pwsh
         run: |
