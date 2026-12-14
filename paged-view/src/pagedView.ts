@@ -1428,6 +1428,8 @@ export class PagedView {
       void Promise.all(loading).then(() => {
         for (const element of retiring) element.remove()
         for (const page of loadingPages) page.style.visibility = ''
+        // told again now the pages they replaced are gone (a caret in a replaced page is put back in its replacement)
+        for (const page of loadingPages) if (page.isConnected && !page.classList.contains('paged-page-loading') && !this.isDisposed) this.onPageFilled(page)
       })
     }
   }
