@@ -65,7 +65,8 @@ jobs:
           git worktree add ../base "$base"
           git -C ../base submodule update --init --recursive
           # fixes of the base's own layout that make its page starts repeatable, applied on top (not committed there)
-          for fix in $BASE_FIXES; do git -C ../base cherry-pick --no-commit "$fix"; done
+          # -X ours: a fix's hunk in code the base does not have yet (noteBoundedPass) keeps the base's side
+          for fix in $BASE_FIXES; do git -C ../base cherry-pick --no-commit -X ours "$fix"; done
           echo "TREE=$(cd ../base && pwd -W 2>/dev/null || pwd)" >> "$GITHUB_ENV"
       - name: Build and install
         shell: bash
