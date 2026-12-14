@@ -423,7 +423,7 @@ export class PagedMeasurer {
       const range = textRange(texts, repeatsHeader)
       if (range && best.offset === range[0]) return { block: index, offset: best.offset, y0: 0, repeatsHeader: true }
     }
-    if (best) return best
+    if (best) return rows.length > 0 && best.y0 > 0 ? { ...best, cutsTable: true } : best
     // no text there (a picture, an empty cell): the first leaf element laid out in the column
     const leaves = [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header'))
     for (let leaf = 0; leaf < leaves.length; leaf++) {
@@ -433,7 +433,7 @@ export class PagedMeasurer {
         const probeLeaves = [...probe.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header'))
         return probeLeaves[leaf]?.getBoundingClientRect() ?? null
       }, rect.top - boxTop)
-      return { block: index, offset: LEAF_OFFSET_BASE + leaf, y0: y0 ?? 0 }
+      return { block: index, offset: LEAF_OFFSET_BASE + leaf, y0: y0 ?? 0, ...(rows.length > 0 && (y0 ?? 0) > 0 ? { cutsTable: true } : {}) }
     }
     // no text and no leaf there (an empty paragraph's height is its min-height, which Chromium splits anywhere): the heights
     // of the block's pieces in the columns before, each piece in its column by the same rule as the pass's columns (its
@@ -444,7 +444,7 @@ export class PagedMeasurer {
     // pages of the block get larger offsets (compareStarts orders them)
     let y0 = 0
     for (const rect of block.getClientRects()) if (!inColumn(rect)) y0 += rect.height
-    return { block: index, offset: SPLIT_OFFSET_BASE + Math.round(hiddenAbove + y0), y0 }
+    return { block: index, offset: SPLIT_OFFSET_BASE + Math.round(hiddenAbove + y0), y0, ...(rows.length > 0 && y0 > 0 ? { cutsTable: true } : {}) }
   }
 
   /**

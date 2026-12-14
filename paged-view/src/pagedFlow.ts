@@ -14,6 +14,12 @@ export interface PageStart {
   y0: number
   /** The page starts inside a table at a row boundary after the table's header rows: the header rows are repeated on top. */
   repeatsHeader?: boolean
+  /**
+   * Set by the measurer only, never stored: the page starts inside a table cut by the page before. Chromium lays a table it
+   * fragments out taller than the page draws it (the page shows the block from y0 with the part above clipped), so the
+   * page gets a layout of its own, as the page draws it (measurePass).
+   */
+  cutsTable?: boolean
   /** Footnotes continued from the previous page (shown first at this page's foot): the first was cut `shown` px into it. */
   carry?: NoteCarry[]
   /**
