@@ -27,7 +27,8 @@ env:
   # a page starting inside an empty paragraph keeps the part still to show (page starts did not repeat without it)
   # and a break before the page's start inside its block breaks no page again (the page repeated without end)
   # and an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break
-  BASE_FIXES: 0e60118df21e28afe4d080f41f9feff2b06e27de c847044ccae09ce172001ab07d2273caa244b0d2 a8cc8d359cc86987724246cc5c98a418de943a47
+  # and a page starting inside a table cut by the page before is laid out on its own (its lines were shown twice)
+  BASE_FIXES: 0e60118df21e28afe4d080f41f9feff2b06e27de c847044ccae09ce172001ab07d2273caa244b0d2 a8cc8d359cc86987724246cc5c98a418de943a47 5dade6738641a108e8f8789f7b4bebba13905ce8
   # stress files with 12,000+ pages need more than the default 900 s
   PAGED_GOLDEN_TIMEOUT: 2400
 
