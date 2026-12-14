@@ -284,10 +284,18 @@ public static class DocxEditStressTest
                 }
                 keys.Sort();
                 bolds.Sort();
-                Console.WriteLine($"   tree-bounds checks {(on ? "on " : "off")}: typing per key {keys[5]:F2} ms, select-all bold {bolds[2]:F2} ms (medians)");
+#if DEBUG
+                const string build = "Debug build: the checks are always on, off means nothing";
+#else
+                const string build = "Release build";
+#endif
+                Console.WriteLine($"   tree-bounds checks {(on ? "on " : "off")} ({build}): typing per key {keys[5]:F2} ms, select-all bold {bolds[2]:F2} ms (medians)");
             }
             DocxWindowedDocument.VerifiesTreeBoundsForTest = verifies;
+            int scannedChecks = DocxWindowedDocument.TreeMatchFromScannedStartsForTest;
             Time("select-all bold", () => document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, document.BlockCount - 2, 1, new DocxRunFormat(Bold: true))));
+            TestReport.Check(DocxWindowedDocument.TreeMatchFromScannedStartsForTest > scannedChecks,
+                             "select-all bold checks the tree against the rescan's own block starts (no span scan)");
             // on the bolded text: the clears change every paragraph (each undone before the next; the bold undone last)
             Time("select-all clear character formatting", () => document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, document.BlockCount - 2, 1, new DocxRunFormat(Clear: true))));
             Time("undo clear character formatting", () => document.Undo());

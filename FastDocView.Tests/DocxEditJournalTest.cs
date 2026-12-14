@@ -12,6 +12,46 @@ public static class DocxEditJournalTest
 {
     private const string Inserted = "FDV-JOURNAL-v1 ";
 
+    /// <summary>
+    /// A replay whose tree-bounds check fails throws (never a journal quietly cut); a record that really does not apply ends
+    /// the replay and is counted (ReplayRecordsNotAppliedForTest).
+    /// </summary>
+    private static void RunReplayFailureChecks(string source, string folder, WordIndexPolicy policy)
+    {
+        string path = Path.Combine(folder, "journal-replay-failure-v1.docx");
+        string journals = Path.Combine(folder, "journals-replay-failure");
+        File.Copy(source, path, overwrite: true);
+        using (DocxWindowedDocument document = Open(path, policy))
+        {
+            document.AttachJournal(journals);
+            int paragraph = FirstEditableParagraph(document);
+            document.ApplyParagraphEdit(paragraph, new DocxParagraphReplaceText(0, 0, "a"));
+            document.ApplyParagraphEdit(paragraph, new DocxParagraphReplaceText(1, 0, "b"));
+            document.FlushJournalToDisk();
+        }
+        string journalPath = DocxEditJournal.PathFor(journals, path);
+        long journalLength = new FileInfo(journalPath).Length;
+        bool thrown = false;
+        using (DocxWindowedDocument document = Open(path, policy))
+        {
+            DocxWindowedDocument.FailNextReplayTreeBoundsForTest = true;
+            try { document.AttachJournal(journals); }
+            catch (DocxTreeBoundsException) { thrown = true; }
+            finally { DocxWindowedDocument.FailNextReplayTreeBoundsForTest = false; }
+        }
+        TestReport.Check(thrown && new FileInfo(journalPath).Length == journalLength,
+                         "a replay whose tree-bounds check fails throws, and the journal is not cut");
+        Interlocked.Exchange(ref DocxWindowedDocument.ReplayRecordsNotAppliedForTest, 0);
+        using (DocxWindowedDocument document = Open(path, policy))
+        {
+            DocxWindowedDocument.FailNextReplayRecordForTest = true;
+            try { document.AttachJournal(journals); }
+            finally { DocxWindowedDocument.FailNextReplayRecordForTest = false; }
+        }
+        int stopped = Interlocked.Exchange(ref DocxWindowedDocument.ReplayRecordsNotAppliedForTest, 0);
+        TestReport.Check(stopped == 1, $"a record that does not apply ends the replay and is counted ({stopped})");
+    }
+
     public static void Run()
     {
         TestReport.Step("Docx edit journal: recover unsaved edits, cut a torn tail, reset on save, changed-outside guard");
@@ -29,6 +69,8 @@ public static class DocxEditJournalTest
 
         int block;
         string afterEdits;
+        RunReplayFailureChecks(source, folder, policy);
+
         using (DocxWindowedDocument document = Open(path, policy))
         {
             block = FirstEditableParagraph(document);
