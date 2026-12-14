@@ -123,11 +123,7 @@ public sealed partial class DocxWindowedDocument
                     case DocxEditJournalUndo: UndoLocked(); break;
                     case DocxEditJournalRedo: RedoLocked(); break;
                     case DocxEditJournalBodyChange change:
-                        (LiveLocked() ?? throw new InvalidDataException("A body change of a document whose body is not held."))
-                            .ReplayChange(change.Start, change.RemovedLength, change.Inserted, change.CaretBlock,
-                                          change.Note is { } note ? new DocxLiveBody.NoteChange(note.Kind, note.Id, null, note.Xml) : null);
-                        NoteContentChangedLocked();
-                        ReindexLiveLocked();
+                        ReplayBodyChangeLocked(LiveLocked() ?? throw new InvalidDataException("A body change of a document whose body is not held."), change);
                         break;
                 }
                 applied.Add(record);
@@ -1161,6 +1157,41 @@ public sealed partial class DocxWindowedDocument
         int? added = local ? TryIndexSpliceLocked(live, first, last - first + 1, start, end, inserted, oldLists, openFields, oldSection) : null;
         if (added is { } count) live.MarkLastBlocks(last - first + 1, count);
         else ReindexLiveLocked();
+    }
+
+    /// <summary>
+    /// A journal's body change replayed through the tree: the blocks it touches (from its byte range, through the block
+    /// table: O(log n) + one span) are spliced as an edit's blocks are, the index brought up to date locally when nothing
+    /// in them reaches other blocks (<see cref="TryIndexSpliceLocked"/>), else by a scan of the body (as an edit would).
+    /// </summary>
+    private void ReplayBodyChangeLocked(DocxLiveBody live, DocxEditJournalBodyChange change)
+    {
+        if (change.Start < 0 || change.RemovedLength < 0 || change.Start + (long)change.RemovedLength > live.Length)
+            throw new InvalidDataException("A journal body change lies outside the body.");
+        int first = -1, last = -1;
+        if (_blocks is DocxCompactBlockTable table && _blocks.BlockCount > 0)
+        {
+            first = Math.Max(0, table.BlocksStartingBefore(change.Start + 1L) - 1);
+            last = Math.Max(first, table.BlocksStartingBefore(change.Start + (long)Math.Max(1, change.RemovedLength)) - 1);
+        }
+        long blockStart = first >= 0 ? _blocks.BlockStartOffset(first) : 0, blockEnd = last >= 0 ? _blocks.BlockEndOffset(last) : 0;
+        bool oldLists = false;
+        string? openFields = null;
+        (byte[] Bytes, DocxBlockRecordTree.SectionRecord Record, int Block)? oldSection = null;
+        bool inside = first >= 0 && blockStart <= change.Start && change.Start + (long)change.RemovedLength <= blockEnd;
+        byte[]? newBlocks = null;
+        if (inside)
+        {
+            byte[] before = live.Read(blockStart, change.Start - blockStart), after = live.Read(change.Start + change.RemovedLength, blockEnd - change.Start - change.RemovedLength);
+            newBlocks = [.. before, .. change.Inserted, .. after];
+        }
+        bool local = inside && IsWorthLocal(live.Length, blockEnd - blockStart, newBlocks!.LongLength)
+                     && BlocksStayLocalLocked(live, first, last, out oldLists, out openFields, out oldSection) && !HoldsMarkupReachingOtherBlocks(newBlocks);
+        live.ReplayChange(change.Start, change.RemovedLength, change.Inserted, change.CaretBlock,
+                          change.Note is { } note ? new DocxLiveBody.NoteChange(note.Kind, note.Id, null, note.Xml) : null);
+        NoteContentChangedLocked();
+        if (!local || TryIndexSpliceLocked(live, first, last - first + 1, blockStart, blockEnd, newBlocks!, oldLists, openFields, oldSection) is null)
+            ReindexLiveLocked();
     }
 
     /// <summary>

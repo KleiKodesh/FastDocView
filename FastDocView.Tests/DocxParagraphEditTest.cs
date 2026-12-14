@@ -310,9 +310,17 @@ TestReport.Check(document.BlockXml(block + 2) == after, "the next paragraph move
         using (DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy))
         {
             recovered.ScanAhead(int.MaxValue);
+            int rescansBeforeReplay = DocxWindowedDocument.WholeRescansForTest;
             TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable
                              && recovered.ParagraphText(block) == original, "the journal brings back an undo past the save");
+            TestReport.Check(DocxWindowedDocument.WholeRescansForTest == rescansBeforeReplay,
+                             $"the journal's body change is replayed through the tree, the index updated locally ({DocxWindowedDocument.WholeRescansForTest - rescansBeforeReplay} whole rescans)");
             recovered.SaveEdits();
+        }
+        using (DocxWindowedDocument roundTrip = DocxWindowedDocument.Open(path, policy))
+        {
+            roundTrip.ScanAhead(int.MaxValue);
+            TestReport.Check(roundTrip.ParagraphText(block) == original, "the replayed change, saved and reopened, is in the file");
         }
         using (DocxWindowedDocument changed = DocxWindowedDocument.Open(path, policy))
         {

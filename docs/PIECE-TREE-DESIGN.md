@@ -264,6 +264,14 @@ Step d (2026-12-14): sidecar documents take paragraph edits, no 8 MB edit limit:
   edits checked; save 80 ms, reopen 173 ms, every paragraph and the block count as the model's (local).
 - Not yet: the sidecar index is not written after a paragraph-edit save (the reopen indexes the saved file again).
 
+Step e (2026-12-14): streaming save (step d) and journal replay through the tree:
+- Paragraph / run edits in the journal replay through the same local paths as live edits. A body-change record (an
+  undo / redo of a history taken over across a save) maps its byte range to its blocks through the block table and is
+  spliced as an edit's blocks are (`TryIndexSpliceLocked`), a whole scan only where an edit would scan too.
+- Tests: the undo-past-save journal replays with 0 whole rescans and round-trips through save + reopen; the sidecar test
+  closes 400 unsaved edits, reopens, replays (0 whole rescans, 694 ms on 13 MB), compares every paragraph to the model,
+  saves, reopens and compares again.
+
 Parent repo, for the merge step (not done; parent master untouched):
 1. Core service (KitveiHakodeshService, FastDocView RPC): after every edit, while `HasListNumberingToFold` is true and the host is idle
    (no request for ~50 ms), call `DocxWindowedDocument.FoldListNumbering(1, ranges)` in a loop while it returns true and the

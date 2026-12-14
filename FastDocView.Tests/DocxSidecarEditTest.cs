@@ -23,6 +23,8 @@ public static class DocxSidecarEditTest
         var model = new List<string>();
         Write(path, paragraphs, model);
         var policy = new WordIndexPolicy { CacheDirectory = Path.Combine(folder, "cache") };
+        string journals = Path.Combine(folder, "journals");
+        if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
         var random = new Random(seed);
         var watch = Stopwatch.StartNew();
         var history = new List<List<string>>();
@@ -31,6 +33,7 @@ public static class DocxSidecarEditTest
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
         {
             document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
             long bodyBytes = document.CurrentIndex.DocumentEntry.UncompressedSize;
             Console.WriteLine($"   body {bodyBytes / 1024 / 1024.0:F1} MB, {document.BlockCount} blocks, open {watch.Elapsed.TotalMilliseconds:F0} ms, edits paragraphs: {document.EditsParagraphs}");
             TestReport.Check(bodyBytes > 8 * 1024 * 1024 && !document.HasLiveBodyForTest && document.EditsParagraphs,
@@ -105,8 +108,20 @@ public static class DocxSidecarEditTest
             }
             Console.WriteLine($"   {string.Join(", ", counts.OrderBy(c => c.Key).Select(c => $"{c.Key} {c.Value}"))} in {watch.Elapsed.TotalSeconds:F1} s; whole rescans {DocxWindowedDocument.WholeRescansForTest - rescansBefore}");
             TestReport.Check(problems == 0, $"after every edit: the block count and the paragraphs around it as the model's ({problems} differ)");
+        }
+        // closed unsaved: the journal replays the edits through the tree on the next open
+        watch.Restart();
+        using (DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy))
+        {
+            recovered.ScanAhead(int.MaxValue);
+            int rescansBeforeReplay = DocxWindowedDocument.WholeRescansForTest;
+            DocxEditJournalState state = recovered.AttachJournal(journals);
+            Console.WriteLine($"   reopen + journal replay {watch.Elapsed.TotalMilliseconds:F0} ms ({DocxWindowedDocument.WholeRescansForTest - rescansBeforeReplay} whole rescans)");
+            int differ = recovered.BlockCount == model.Count + 2 ? Enumerable.Range(0, model.Count).Count(q => recovered.ParagraphText(q) != model[q]) : -1;
+            TestReport.Check(state == DocxEditJournalState.Recoverable && differ == 0,
+                             $"the journal replays the unsaved edits: {recovered.BlockCount} blocks (model {model.Count + 2}), {differ} paragraphs differ");
             watch.Restart();
-            document.SaveEdits();
+            recovered.SaveEdits();
             Console.WriteLine($"   save {watch.Elapsed.TotalMilliseconds:F0} ms");
         }
         watch.Restart();
