@@ -1369,6 +1369,8 @@ export class PagedView {
     const first = rows.first[row]!, end = row + 1 < rows.count ? rows.first[row + 1]! : (strip.firstGap < 0 ? strip.length : strip.firstGap)
     const rowStart = rows.start[row]!, rowLength = rows.sizes[row]! / this.zoom
     const wanted = new Set<string>()
+    // pages mounted now whose blocks are still being read: the pages they replace stay drawn until they are filled
+    const loading: Promise<void>[] = [], loadingPages: HTMLElement[] = []
     // fields that read other pages (NUMPAGES, SECTIONPAGES, PAGEREF): filled again whenever the layout changed
     const fieldsVersion = `${this.layout.passes}:${this.totalPages()}:${this.layout.isComplete}`
     for (let i = first; i < end; i++) {
@@ -1380,6 +1382,11 @@ export class PagedView {
         element = isBlank ? this.mountBlank(i, layer) : this.mountPage(key, i, layer)
         element.dataset.pageKey = key
         this.mounted.set(key, element)
+        const filled = (element as HTMLElement & { filled?: Promise<void> }).filled
+        if (filled && element.classList.contains('paged-page-loading')) {
+          loadingPages.push(element)
+          loading.push(filled.catch(() => {}))
+        }
       } else if (element.parentElement !== layer) layer.appendChild(element)
       // in the row, at zoom 1: down the column, or along a sideways row from its start (the right, right to left)
       const distance = strip.y[i]! - rowStart
@@ -1400,11 +1407,28 @@ export class PagedView {
         this.fillFields(element, number, isExact, section)
       }
     }
+    // VS Code's view layer never takes a visible line out before its replacement is drawn: an invalid line's new DOM is
+    // built first and swapped in with replaceWith in the same step (viewLayer.ts ViewLayerRenderer._finishRenderingInvalidLines).
+    // Here a page a relayout replaced stays in the row (its text keeps the caret and the keys typed meanwhile) until the
+    // pages mounted for it are filled; then it goes in the same task as they are shown - no frame without the text.
+    const retiring: HTMLElement[] = []
     for (const element of [...layer.children] as HTMLElement[]) {
       const key = element.dataset.pageKey
-      if (key && wanted.has(key)) continue
-      element.remove()
+      if (element.dataset.retiring) continue
+      if (key && wanted.has(key) && this.mounted.get(key) === element) continue
       if (key && this.mounted.get(key) === element) this.mounted.delete(key)
+      if (loading.length > 0 && !element.classList.contains('paged-page-loading')) {
+        element.dataset.retiring = '1'
+        retiring.push(element)
+      } else element.remove()
+    }
+    if (retiring.length > 0) {
+      // the new pages are laid out (the host's decorate measures them) but not seen over the old ones until they are filled
+      for (const page of loadingPages) page.style.visibility = 'hidden'
+      void Promise.all(loading).then(() => {
+        for (const element of retiring) element.remove()
+        for (const page of loadingPages) page.style.visibility = ''
+      })
     }
   }
 
