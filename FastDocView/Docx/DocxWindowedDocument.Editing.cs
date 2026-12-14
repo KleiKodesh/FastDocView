@@ -119,8 +119,9 @@ public sealed partial class DocxWindowedDocument
 
     private void ReplayRecordsLocked(DocxEditJournal journal)
     {
-        DocxEditJournalBodyChange? inParts = null;      // a change whose parts are being gathered
-        var parts = new List<DocxEditJournalRecord>();
+        DocxEditJournalBodyChange? inParts = null;      // a change whose parts are being written into the tree's buffers
+        DocxPieceRunBuilder? partsRun = null;            // its bytes, part by part as they are read (no part is kept)
+        int partsRead = 0;
         int read = 0, applied = 0;                       // records read from the journal (one at a time), and the first ones that applied
         // the journal cut after the records that applied (a change's parts with it), so it matches the edits held
         using IEnumerator<DocxEditJournalRecord> reader = journal.FoundRecords.GetEnumerator();
@@ -133,17 +134,28 @@ public sealed partial class DocxWindowedDocument
         {
             read++;
             DocxEditJournalRecord record = reader.Current;
-            if (inParts is { } gathering && record is DocxEditJournalBodyChangePart)
+            if (inParts is { } gathering && record is DocxEditJournalBodyChangePart part)
             {
-                parts.Add(record);
-                if (parts.Count < gathering.Parts) continue;
+                try
+                {
+                    partsRun!.AddRaw(part.Bytes, [], []);
+                    _live!.ThrowIfTooLong(_live.Length + partsRun.Length);
+                }
+                catch (Exception e) when (e is not OutOfMemoryException) { KeepOnlyApplied(); return; }
+                if (++partsRead < gathering.Parts) continue;
                 record = gathering;     // complete: replayed now
             }
             else if (record is DocxEditJournalBodyChange { Parts: > 0 } first)
             {
                 if (inParts is not null) { KeepOnlyApplied(); return; }    // the change before lost its parts
+                try
+                {
+                    partsRun = (LiveLocked() ?? throw new InvalidDataException("A body change of a document whose body is not held.")).NewRunBuilder();
+                    partsRun.AddRaw(first.Inserted, [], []);
+                }
+                catch (Exception e) when (e is not OutOfMemoryException) { KeepOnlyApplied(); return; }
                 inParts = first;
-                parts.Clear();
+                partsRead = 0;
                 continue;
             }
             else if (inParts is not null)
@@ -168,12 +180,12 @@ public sealed partial class DocxWindowedDocument
                         break;
                     case DocxEditJournalBodyChange change:
                         ReplayBodyChangeLocked(LiveLocked() ?? throw new InvalidDataException("A body change of a document whose body is not held."), change,
-                                               change.Parts > 0 ? parts.Cast<DocxEditJournalBodyChangePart>().Select(part => part.Bytes).ToList() : null);
+                                               change.Parts > 0 ? partsRun : null);
                         break;
                 }
                 applied = read;
                 inParts = null;
-                parts.Clear();
+                partsRun = null;
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
@@ -1162,6 +1174,8 @@ public sealed partial class DocxWindowedDocument
                         if (taken++ == FailOverlayMigrationAtForTest) throw new IOException("Test: the overlay migration fails here.");
                         ReplaceLiveBlockLocked(_live, block, BodyBlockXmlLocked(block), xml, continuesUndoStep: false);
                     }
+                    // journaled as every change is (all or nothing): a failed write takes the migration back below
+                    if (_journal is not null && !_replaying) _journal.AppendChange([new DocxEditJournalOverlaysTaken()]);
                 }
                 catch
                 {
@@ -1178,7 +1192,6 @@ public sealed partial class DocxWindowedDocument
                     throw;
                 }
                 _edits.Clear();
-                if (_journal is not null && !_replaying) _journal.Append(new DocxEditJournalOverlaysTaken());
             }
         }
         return _live;
@@ -1400,11 +1413,31 @@ public sealed partial class DocxWindowedDocument
         MismatchNextRunBlocksForTest = false;
         if (mismatch || !TreeBlocksMatchIndexLocked(live, first, start + inserted.Length))
         {
-            // taken back as an undo (local where the change was), then dropped from the redo stack
-            UndoOrRedoLocked(live, live.NextUndo, undo: true, live.Undo);
-            live.DropRedoTop();
-            live.RestoreClearedRedo();
-            throw new DocxEditRefusedException("The edit's new blocks were not where they were expected: it is not made.");
+            // taken back as an undo (local where the change was), then dropped from the redo stack. When the undo itself fails
+            // (the file changed outside while the blocks were read), the body is put back to before the change all the same
+            // (taken back directly when the undo did not get to it), the redo stack restored, the index scanned again where
+            // it can be, and the refusal carries the undo's reason.
+            long versionChanged = live.Tree.Version;
+            DocxEditRefusal reason = DocxEditRefusal.Other;
+            try
+            {
+                if (FailNextMismatchUndoForTest) { FailNextMismatchUndoForTest = false; throw new DocxEditRefusedException("Test: the take-back undo fails.", DocxEditRefusal.ChangedOutside); }
+                UndoOrRedoLocked(live, live.NextUndo, undo: true, live.Undo);
+                live.DropRedoTop();
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                reason = e is DocxEditRefusedException refused ? refused.Reason : DocxEditRefusal.ChangedOutside;
+                if (live.Tree.Version == versionChanged) live.TakeBackLast();     // the undo did not reach the body
+                else live.DropRedoTop();
+                live.Tree.RestoreVersion(versionBefore);
+                try { ReindexLiveLocked(); }
+                catch (Exception again) when (again is not OutOfMemoryException) { }   // the file is gone or changed: the host reopens it (every read refuses meanwhile)
+            }
+            finally { live.RestoreClearedRedo(); }
+            throw reason == DocxEditRefusal.Other
+                ? new DocxEditRefusedException("The edit's new blocks were not where they were expected: it is not made.")
+                : new DocxEditRefusedException("The edit's new blocks were not where they were expected, and the file changed outside: it is not made.", reason);
         }
     }
 
@@ -1434,6 +1467,11 @@ public sealed partial class DocxWindowedDocument
                                                   bool failForTest = false, long? versionBefore = null)
     {
         long versionAfter = live.Tree.Version;
+        // the index before: a local update builds a new index (WithBlocksReplaced) but changes the block records it shares in
+        // place, as the last step; a whole rescan builds one on the side; either is swapped in at the end (UseLiveIndexLocked)
+        DocxRandomAccessIndex? indexBefore = _index;
+        DocxBlockRecordTree? recordsBefore = indexBefore?.Records;
+        long recordsVersion = recordsBefore?.Version ?? 0;
         try
         {
             if (failForTest) throw new DocxEditRefusedException("Test: the index update fails.", DocxEditRefusal.ChangedOutside);
@@ -1445,6 +1483,14 @@ public sealed partial class DocxWindowedDocument
             // goes back to it, version and all, so those views read again
             live.TakeBackLast();
             if (live.Tree.Version > versionAfter && versionBefore is { } before) live.Tree.RestoreVersion(before);
+            // a failure after the shared records changed (or after the new index was swapped in): the old index no longer
+            // describes the body, so one is built again from the body as it is now (a whole scan, only on this failure)
+            if (!ReferenceEquals(_index, indexBefore) || recordsBefore is not null && recordsBefore.Version != recordsVersion)
+            {
+                IndexRebuiltAfterFailureForTest++;
+                try { ReindexLiveLocked(); }
+                catch (Exception again) when (again is not OutOfMemoryException) { }   // the file is gone or changed: the host reopens it
+            }
             throw;
         }
     }
@@ -1469,9 +1515,9 @@ public sealed partial class DocxWindowedDocument
     /// table: O(log n) + one span) are spliced as an edit's blocks are, the index brought up to date locally when nothing
     /// in them reaches other blocks (<see cref="TryIndexSpliceLocked"/>), else by a scan of the body (as an edit would).
     /// </summary>
-    private void ReplayBodyChangeLocked(DocxLiveBody live, DocxEditJournalBodyChange change, List<byte[]>? moreParts = null)
+    private void ReplayBodyChangeLocked(DocxLiveBody live, DocxEditJournalBodyChange change, DocxPieceRunBuilder? partsRun = null)
     {
-        long insertedLength = change.Inserted.LongLength + (moreParts?.Sum(part => (long)part.Length) ?? 0);
+        long insertedLength = partsRun?.Length ?? change.Inserted.LongLength;
         if (change.Start < 0 || change.RemovedLength < 0 || change.Start + (long)change.RemovedLength > live.Length)
             throw new InvalidDataException("A journal body change lies outside the body.");
         int first = -1, last = -1;
@@ -1489,10 +1535,10 @@ public sealed partial class DocxWindowedDocument
         bool local = inside && IsWorthLocal(live.Length, blockEnd - blockStart, newLength)
                      && BlocksStayLocalLocked(live, first, last, out oldLists, out openFields, out oldSection);
         DocxLiveBody.NoteChange? noteChange = change.Note is { } note ? new DocxLiveBody.NoteChange(note.Kind, note.Id, null, note.Xml) : null;
-        if (moreParts is null) live.ReplayChange(change.Start, change.RemovedLength, change.Inserted, change.CaretBlock, noteChange);
+        if (partsRun is null) live.ReplayChange(change.Start, change.RemovedLength, change.Inserted, change.CaretBlock, noteChange);
         else
         {
-            live.ReplayChangeRun(change.Start, change.RemovedLength, RunOfPartsLocked(live, [change.Inserted, .. moreParts]), change.CaretBlock, noteChange);
+            live.ReplayChangeRun(change.Start, change.RemovedLength, RunOfPartsLocked(live, partsRun), change.CaretBlock, noteChange);
             ReplayedChangesInPartsForTest++;
         }
         NoteContentChangedLocked();
@@ -1508,34 +1554,15 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
-    /// A change's bytes read in parts (whole blocks together, a block may cross parts) written into the tree's buffers a part at
-    /// a time: their block starts found by one scan over the parts in order, each block's end where the next starts.
+    /// A change's bytes, written into the tree's buffers part by part as the journal was read (raw, VS Code createNewPieces'
+    /// chunks): the blocks found by one scan of those buffers themselves (no copy), then set where each start / end falls.
     /// </summary>
-    private DocxPieceRun RunOfPartsLocked(DocxLiveBody live, List<byte[]> parts)
+    private DocxPieceRun RunOfPartsLocked(DocxLiveBody live, DocxPieceRunBuilder builder)
     {
-        DocxBodyBlockScanner scanner = ScanRunAlone(DocxPieceRun.OfChunks(parts), 0) ?? throw new DocxEditRefusedException("The change's blocks could not be read.");
+        DocxBodyBlockScanner scanner = ScanRunAlone(builder.Unfinished(), 0) ?? throw new DocxEditRefusedException("The change's blocks could not be read.");
         IReadOnlyList<long> starts = scanner.BlockStartOffsets;
-        long total = parts.Sum(part => (long)part.Length);
-        if (total > 0 && (starts.Count == 0 || starts[0] != 0)) throw new DocxEditRefusedException("The change does not start at a block: it is not made.");
-        DocxPieceRunBuilder builder = live.NewRunBuilder();
-        long at = 0;
-        int next = 0, nextEnd = 1;      // ends: every start but the first, then the total
-        foreach (byte[] part in parts)
-        {
-            long partEnd = at + part.Length;
-            var partStarts = new List<int>();
-            while (next < starts.Count && starts[next] < partEnd) partStarts.Add((int)(starts[next++] - at));
-            var partEnds = new List<int>();
-            while (nextEnd <= starts.Count)
-            {
-                long end = nextEnd < starts.Count ? starts[nextEnd] : total;
-                if (end > partEnd) break;
-                partEnds.Add((int)(end - at));
-                nextEnd++;
-            }
-            builder.AddRaw(part, partStarts.ToArray(), partEnds.ToArray());
-            at = partEnd;
-        }
+        if (builder.Length > 0 && (starts.Count == 0 || starts[0] != 0)) throw new DocxEditRefusedException("The change does not start at a block: it is not made.");
+        builder.SetBlocks(starts);
         live.ThrowIfTooLong(live.Length + builder.Length);
         return builder.Finish();
     }
@@ -1738,6 +1765,7 @@ public sealed partial class DocxWindowedDocument
             : _index!.WithBlocksReplaced(first, removed, oldEnd, inserted.Length - (oldEnd - start), scanner, listItems, openFields, carried);
         RefuseNextIndexSpliceForTest = false;
         if (index is null) return null;
+        if (FailAfterIndexSpliceForTest) { FailAfterIndexSpliceForTest = false; throw new DocxEditRefusedException("Test: the index update fails after the records changed.", DocxEditRefusal.ChangedOutside); }
         // passed only once the index is made: a refused or failed splice changes nothing
         UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts), (first, removed, scanner.BlockStartOffsets.Count), sectionMoved);
         return scanner.BlockStartOffsets.Count;
@@ -1975,6 +2003,15 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>For tests: the next range edit's new blocks are taken as not where the index found them.</summary>
     internal static bool MismatchNextRunBlocksForTest;
+
+    /// <summary>For tests: the undo that takes back a range edit whose blocks did not match fails (as when the file changed outside).</summary>
+    internal static bool FailNextMismatchUndoForTest;
+
+    /// <summary>For tests: the next local index update fails after the shared block records changed (before the swap).</summary>
+    internal static bool FailAfterIndexSpliceForTest;
+
+    /// <summary>For tests: how many times an index update that failed after changing the records had the index built again.</summary>
+    internal static int IndexRebuiltAfterFailureForTest;
 
     /// <summary>For tests: body changes replayed from records in parts.</summary>
     internal static int ReplayedChangesInPartsForTest;

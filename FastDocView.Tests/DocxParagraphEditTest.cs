@@ -23,6 +23,7 @@ public static class DocxParagraphEditTest
         RunUndoAcrossSaveCheck(journalPartBytes: null);
         // the same with the undo past the save written in parts of 64 bytes (a change bigger than a part: never one array)
         RunUndoAcrossSaveCheck(journalPartBytes: 64);
+        RunBigChangeInPartsReplay();
         RunShiftedIndexCheck("word-fields/fields-v1.docx");
         RunShiftedIndexCheck("apache-poi/saut_page.docx");
     }
@@ -292,6 +293,64 @@ TestReport.Check(document.BlockXml(block + 2) == after, "the next paragraph move
         int partBytesBefore = DocxWindowedDocument.JournalPartBytes;
         if (journalPartBytes is { } part) DocxWindowedDocument.JournalPartBytes = part;
         try { RunUndoAcrossSave(journalPartBytes is not null); }
+        finally { DocxWindowedDocument.JournalPartBytes = partBytesBefore; }
+    }
+
+    /// <summary>
+    /// A redo past a save of a paragraph of about 400 KB, journaled in 16 KB parts, replayed: each part goes into the tree's
+    /// buffers as it is read (no list of parts, no joined copy), the blocks found by scanning those buffers.
+    /// </summary>
+    private static void RunBigChangeInPartsReplay()
+    {
+        string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string source = Path.Combine(root, "test-data", "word-fields", "fields-v1.docx");
+        if (!File.Exists(source)) { TestReport.Check(false, "fields-v1.docx present"); return; }
+        string folder = Path.Combine(root, "TestOutput", "package-save");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "big-change-parts-v1.docx");
+        File.Copy(source, path, overwrite: true);
+        string journals = Path.Combine(folder, "big-change-parts-journals");
+        if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        int partBytesBefore = DocxWindowedDocument.JournalPartBytes;
+        DocxWindowedDocument.JournalPartBytes = 16 << 10;
+        try
+        {
+            string big = string.Concat(Enumerable.Repeat("a line of plain test text, ", 15000));
+            int block;
+            string edited;
+            DocxEditHistory? history;
+            using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+            {
+                document.ScanAhead(int.MaxValue);
+                block = LongParagraph(document);
+                document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(0, 0, big));
+                edited = document.ParagraphText(block);
+                document.SaveEdits();
+                history = document.TakeEditHistory();
+            }
+            using (DocxWindowedDocument saved = DocxWindowedDocument.Open(path, policy))
+            {
+                saved.ScanAhead(int.MaxValue);
+                saved.AdoptEditHistory(history!);
+                saved.AttachJournal(journals);
+                saved.Undo();
+                saved.Redo();       // the big paragraph back: a body change of about 400 KB, in parts
+            }
+            using DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy);
+            recovered.ScanAhead(int.MaxValue);
+            int partsBefore = DocxWindowedDocument.ReplayedChangesInPartsForTest;
+            DocxEditJournal.LargestReadForTest = 0;
+            long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+            DocxEditJournalState state = recovered.AttachJournal(journals);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+            TestReport.Check(state == DocxEditJournalState.Recoverable && recovered.ParagraphText(block) == edited
+                             && DocxWindowedDocument.ReplayedChangesInPartsForTest >= partsBefore + 1,
+                             $"a change of about 400 KB journaled in 16 KB parts replays (undo, redo) ({state}, {recovered.ParagraphText(block).Length} chars, {edited.Length} expected, {DocxWindowedDocument.ReplayedChangesInPartsForTest - partsBefore} in parts)");
+            TestReport.Check(DocxEditJournal.LargestReadForTest < 20 << 10,
+                             $"its parts are read one at a time (largest read {DocxEditJournal.LargestReadForTest} bytes)");
+            Console.WriteLine($"   replay of the changes in parts: {allocated / 1024} KB allocated in all for {big.Length / 1024} KB in the big change");
+        }
         finally { DocxWindowedDocument.JournalPartBytes = partBytesBefore; }
     }
 

@@ -164,6 +164,15 @@ internal sealed class DocxAddedBuffer : DocxPieceBuffer
         return at;
     }
 
+    /// <summary>Block starts / ends (offsets in this buffer, ascending, after any held) of bytes appended without them.</summary>
+    public void AddBlocks(IReadOnlyList<long> blockStarts, IReadOnlyList<long> blockEnds)
+    {
+        Reserve(ref _starts, _startCount, blockStarts.Count);
+        Reserve(ref _ends, _endCount, blockEnds.Count);
+        foreach (long offset in blockStarts) _starts[_startCount++] = offset;
+        foreach (long offset in blockEnds) _ends[_endCount++] = offset;
+    }
+
     private static void Reserve(ref long[] offsets, int count, int added)
     {
         if (count + added > offsets.Length) Array.Resize(ref offsets, Math.Max(count + added, offsets.Length * 2));

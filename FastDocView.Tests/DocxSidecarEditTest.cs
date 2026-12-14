@@ -129,6 +129,17 @@ public static class DocxSidecarEditTest
             TestReport.Check(problems == 0, $"after every edit: the block count and the paragraphs around it as the model's ({problems} differ)");
             TestReport.Check(rescans == 0, $"no edit, undo or redo scanned the whole body ({rescans})");
             CheckRangeEdits(document, model);
+            {
+                // the render read path: a window of 40 blocks drawn, its outside-change checks counted and timed
+                long checks = DocxCheckedView.ChecksForTest, ticks = DocxCheckedView.CheckTicksForTest;
+                var render = Stopwatch.StartNew();
+                document.RenderBlocks(model.Count / 2, 40);
+                render.Stop();
+                long n = DocxCheckedView.ChecksForTest - checks;
+                double ms = (DocxCheckedView.CheckTicksForTest - ticks) * 1000.0 / Stopwatch.Frequency;
+                Console.WriteLine($"   outside-change checks drawing 40 blocks: {n} checks, {ms:F2} ms of {render.Elapsed.TotalMilliseconds:F1} ms");
+                TestReport.Check(n <= 2, $"drawing a window of blocks checks the file at most twice ({n})");
+            }
             Console.WriteLine($"   outside-change checks of the view: {DocxCheckedView.ChecksForTest}, {DocxCheckedView.CheckTicksForTest * 1e6 / Stopwatch.Frequency / Math.Max(1, DocxCheckedView.ChecksForTest):F1} us each, {DocxCheckedView.CheckTicksForTest * 1000.0 / Stopwatch.Frequency:F1} ms in all");
             CheckChangedOutside(document, path, folder, model);
         }
@@ -240,6 +251,16 @@ public static class DocxSidecarEditTest
             TestReport.Check(failed && !document.HasLiveBodyForTest && document.ParagraphText(a) == textA && document.ParagraphText(b) == textB
                              && document.BlockCount == original.Count + 2,
                              "a migration failing halfway leaves the overlays as they were, and no edited body");
+            // its journal record failing to write: taken back the same way (a big document's changes journaled all or nothing, as a small one's)
+            long journalBefore = new FileInfo(document.EditJournalPath!).Length;
+            DocxEditJournal.FailWriteAfterBytesForTest = 0;
+            failed = false;
+            try { document.ApplyParagraphEdit(enter, new DocxParagraphSplit(0, 4)); }
+            catch (IOException) { failed = true; }
+            finally { DocxEditJournal.FailWriteAfterBytesForTest = -1; }
+            TestReport.Check(failed && !document.HasLiveBodyForTest && document.ParagraphText(a) == textA && document.ParagraphText(b) == textB
+                             && document.BlockCount == original.Count + 2 && new FileInfo(document.EditJournalPath!).Length == journalBefore,
+                             "a migration whose journal record fails to write is taken back; the journal as before");
             document.ApplyParagraphEdit(enter, new DocxParagraphSplit(0, 4));
             TestReport.Check(document.HasLiveBodyForTest && document.BlockCount == original.Count + 3 && document.ParagraphText(a) == textA,
                              "the next paragraph edit takes the overlays over");
@@ -310,6 +331,30 @@ public static class DocxSidecarEditTest
         TestReport.Check(refused && document.BlockXml(p) == xmlBefore && document.CanRedo == canRedoBefore && document.LiveTreeMatchesIndex(out _),
                          "a range edit whose blocks are not where the index found them is taken back (not offered as a redo; the redo before it kept)");
         TestReport.Check(DocxWindowedDocument.WholeRescansForTest == rescans, $"no whole-body scan in these range edits ({DocxWindowedDocument.WholeRescansForTest - rescans})");
+        // the take-back undo itself refused (as when the file changed outside): the body, the redo stack and the index come back all the same
+        DocxWindowedDocument.MismatchNextRunBlocksForTest = true;
+        DocxWindowedDocument.FailNextMismatchUndoForTest = true;
+        DocxEditRefusal? reason = null;
+        try { document.ApplyParagraphEdit(p, new DocxParagraphFormatRange(0, p + 2, model[p + 2].Length, new DocxRunFormat(Italic: true))); }
+        catch (DocxEditRefusedException e) { reason = e.Reason; }
+        finally { DocxWindowedDocument.MismatchNextRunBlocksForTest = false; DocxWindowedDocument.FailNextMismatchUndoForTest = false; }
+        TestReport.Check(reason == DocxEditRefusal.ChangedOutside && document.BlockXml(p) == xmlBefore && document.CanRedo == canRedoBefore && document.LiveTreeMatchesIndex(out _),
+                         $"a mismatched range edit whose take-back undo fails is still taken back, the redo stack kept, refused cleanly ({reason})");
+        // the local index update failing after it changed the block records the index shares: the body is taken back and the
+        // index built again from it (the old one no longer describes it)
+        document.ApplyParagraphEdit(p, new DocxParagraphFormatRange(0, p + 2, model[p + 2].Length, new DocxRunFormat(Underline: true)));   // a local update: the index's records shared from here on
+        string xmlMid = document.BlockXml(p);
+        int rebuilt = DocxWindowedDocument.IndexRebuiltAfterFailureForTest;
+        DocxWindowedDocument.FailAfterIndexSpliceForTest = true;
+        refused = false;
+        try { document.ApplyParagraphEdit(p, new DocxParagraphFormatRange(0, p + 2, model[p + 2].Length, new DocxRunFormat(Italic: true))); }
+        catch (DocxEditRefusedException) { refused = true; }
+        finally { DocxWindowedDocument.FailAfterIndexSpliceForTest = false; }
+        TestReport.Check(refused && DocxWindowedDocument.IndexRebuiltAfterFailureForTest == rebuilt + 1 && document.BlockXml(p) == xmlMid
+                         && document.BlockCount == model.Count + 2 && document.LiveTreeMatchesIndex(out _),
+                         $"an index update failing after the shared records changed: the change taken back, the index built again ({DocxWindowedDocument.IndexRebuiltAfterFailureForTest - rebuilt} rebuilds)");
+        document.Undo();
+        TestReport.Check(document.BlockXml(p) == xmlBefore && document.LiveTreeMatchesIndex(out _), "the edit before it still undoes");
     }
 
     private static void Write(string path, int paragraphs, List<string> model)

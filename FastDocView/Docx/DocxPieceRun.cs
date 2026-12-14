@@ -43,22 +43,6 @@ internal sealed class DocxPieceRun
         return new DocxPieceRun(null, [new DocxPieceTree.Piece(0, 0, bytes.Length, 0, 0, 0, 0)], _ => buffer);
     }
 
-    /// <summary>Byte arrays held as one run of their own, one buffer each (a journal change read in parts): only scanned, never put into a tree.</summary>
-    public static DocxPieceRun OfChunks(IReadOnlyList<byte[]> chunks)
-    {
-        var buffers = new List<DocxAddedBuffer>();
-        var pieces = new List<DocxPieceTree.Piece>();
-        foreach (byte[] chunk in chunks)
-        {
-            if (chunk.Length == 0) continue;
-            var buffer = new DocxAddedBuffer(chunk.Length);
-            buffer.Append(chunk, [], []);
-            pieces.Add(new DocxPieceTree.Piece(buffers.Count, 0, chunk.Length, 0, 0, 0, 0));
-            buffers.Add(buffer);
-        }
-        return pieces.Count == 0 ? Empty : new DocxPieceRun(null, pieces.ToArray(), piece => buffers[piece.BufferIndex]);
-    }
-
     /// <summary>The chunk size reads go by (VS Code <c>AverageBufferSize</c>).</summary>
     internal const int ChunkSize = DocxPieceTree.AverageBufferSize;
 
@@ -225,6 +209,53 @@ internal sealed class DocxPieceRunBuilder
         int at = index;
         while (at > 0 && (text[at] & 0xC0) == 0x80) at--;
         return at > 0 ? at : index;
+    }
+
+    /// <summary>
+    /// The bytes added so far, as a run of their own over the builder's buffers (no copy), to be scanned for their blocks
+    /// before <see cref="SetBlocks"/> and <see cref="Finish"/> (a journal's change read in parts: added raw, part by part).
+    /// </summary>
+    public DocxPieceRun Unfinished()
+    {
+        if (_finished) throw new InvalidOperationException("The run is already finished.");
+        var buffers = new List<DocxAddedBuffer>(_full);
+        if (_current is { Length: > 0 }) buffers.Add(_current);
+        if (buffers.Count == 0) return DocxPieceRun.Empty;
+        var pieces = new DocxPieceTree.Piece[buffers.Count];
+        for (int i = 0; i < buffers.Count; i++) pieces[i] = new DocxPieceTree.Piece(i, 0, buffers[i].Length, 0, 0, 0, 0);
+        return new DocxPieceRun(null, pieces, piece => buffers[piece.BufferIndex]);
+    }
+
+    /// <summary>
+    /// The blocks of bytes added raw with none (<see cref="AddRaw"/> with no starts or ends): <paramref name="starts"/> are the
+    /// block starts (ascending, the first at 0), each block ending where the next starts and the last at <see cref="Length"/>;
+    /// each start / end kept in the buffer that holds it, as <see cref="AddRaw"/> keeps them.
+    /// </summary>
+    public void SetBlocks(IReadOnlyList<long> starts)
+    {
+        if (_finished) throw new InvalidOperationException("The run is already finished.");
+        var buffers = new List<DocxAddedBuffer>(_full);
+        if (_current is { Length: > 0 }) buffers.Add(_current);
+        foreach (DocxAddedBuffer buffer in buffers)
+            if (buffer.BlockStartCount > 0 || buffer.BlockEndCount > 0) throw new InvalidOperationException("The run's blocks are already set.");
+        long bufferStart = 0;
+        int nextStart = 0, nextEnd = 1;     // ends: every start but the first, then the length
+        foreach (DocxAddedBuffer buffer in buffers)
+        {
+            long bufferEnd = bufferStart + buffer.Length;
+            var relativeStarts = new List<long>();
+            while (nextStart < starts.Count && starts[nextStart] < bufferEnd) relativeStarts.Add(starts[nextStart++] - bufferStart);
+            var relativeEnds = new List<long>();
+            while (nextEnd <= starts.Count)
+            {
+                long end = nextEnd < starts.Count ? starts[nextEnd] : _length;
+                if (end > bufferEnd) break;
+                relativeEnds.Add(end - bufferStart);
+                nextEnd++;
+            }
+            buffer.AddBlocks(relativeStarts, relativeEnds);
+            bufferStart = bufferEnd;
+        }
     }
 
     /// <summary>The run: its buffers registered with the tree (append-only; called under the tree's change lock).</summary>
