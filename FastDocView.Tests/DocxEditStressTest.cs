@@ -124,6 +124,20 @@ public static class DocxEditStressTest
                 Timed("memory of select-all bold", () => MemoryBounded(document, "select-all bold", () => document.ApplyParagraphEdit(Paragraph(0), new DocxParagraphFormatRange(0, lastParagraph, 0, new DocxRunFormat(Bold: true)))));
                 Timed("undo bold", () => document.Undo());
             }
+            // Home > Font's newer kinds over the whole document (one edit each, one undo step)
+            foreach ((string name, DocxRunFormat font) in new (string, DocxRunFormat)[]
+            {
+                ("strikethrough", new DocxRunFormat { Strike = true }),
+                ("superscript", new DocxRunFormat { VertAlign = "superscript" }),
+                ("grow font", new DocxRunFormat { GrowSteps = 1 }),
+                ("font name", new DocxRunFormat { FontName = "David" }),
+                ("change case upper", new DocxRunFormat { ChangeCase = "upper" }),
+            })
+            {
+                bool made = false;
+                Timed($"select-all {name}", () => { made = document.ApplyParagraphEdit(Paragraph(0), new DocxParagraphFormatRange(0, lastParagraph, 0, font)).Changed; });
+                if (made) Timed($"undo {name}", () => document.Undo());
+            }
             document.ApplyParagraphEdit(Paragraph(0), new DocxParagraphReplaceText(0, 0, "y"));
         }
         else document.ApplyEdit(Paragraph(0), new DocxRunInsertText(0, 0, "y"));

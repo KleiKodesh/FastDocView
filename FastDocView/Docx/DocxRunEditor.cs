@@ -70,6 +70,32 @@ public static class DocxRunEditor
         return (both.Substring(0, firstEnd), both.Substring(firstEnd));
     }
 
+    /// <summary>
+    /// One run's XML with its text replaced by <paramref name="text"/> of the same length (a change of case): each text element
+    /// whose characters differ is written anew, tabs, breaks and everything else kept.
+    /// </summary>
+    internal static string WithText(string run, string text)
+    {
+        List<Segment> segments = Segments(run, out _, out _);
+        if (TextLength(segments) != text.Length)
+            throw new ArgumentException($"The run's new text has {text.Length} characters, not its {TextLength(segments)}.", nameof(text));
+        int position = 0;
+        var replacements = new List<(int start, int end, string xml)>();
+        foreach (Segment segment in segments)
+        {
+            if (segment.Kind == SegmentKind.Text && segment.Length > 0)
+            {
+                string now = text.Substring(position, segment.Length);
+                if (!string.Equals(now, segment.Text, StringComparison.Ordinal))
+                    replacements.Add((segment.ElementStart, segment.ElementEnd, TextElementFrom(run, segment, now)));
+            }
+            position += segment.Length;
+        }
+        for (int i = replacements.Count - 1; i >= 0; i--)
+            run = run.Substring(0, replacements[i].start) + replacements[i].xml + run.Substring(replacements[i].end);
+        return run;
+    }
+
     /// <summary>One run's XML with its properties replaced (see <see cref="DocxRunSetProperties"/>).</summary>
     internal static string SetRunProperties(string run, string? propertiesXml) => SetProperties(run, propertiesXml);
 

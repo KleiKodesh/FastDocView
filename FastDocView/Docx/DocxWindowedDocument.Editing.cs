@@ -558,7 +558,8 @@ public sealed partial class DocxWindowedDocument
                 int tables = 0;
                 bool changed = ReplaceParagraphsLocked(live, blockIndex, format.EndBlock, (block, xml) =>
                 {
-                    if (block != blockIndex && block != format.EndBlock)
+                    // a change of case reads the text: no paragraph is formatted by its shape
+                    if (block != blockIndex && block != format.EndBlock && !format.Format.DependsOnText)
                     {
                         // a paragraph the range runs through: formatted whole (paragraphs of one shape formatted once)
                         (string formatted, int nested) = whole.Apply(xml);

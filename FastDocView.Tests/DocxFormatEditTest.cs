@@ -23,6 +23,58 @@ public static class DocxFormatEditTest
         RunTablesAndMissingStylesPartCheck();
         RunClearFormattingChecks();
         RunShapeTextMatcherCheck();
+        RunFontGroupChecks();
+    }
+
+    /// <summary>Home > Font's strike, sub / superscript, underline styles, font name, grow / shrink and change case.</summary>
+    private static void RunFontGroupChecks()
+    {
+        string p = $"<w:p {W}><w:r><w:rPr><w:dstrike/><w:sz w:val=\"24\"/></w:rPr><w:t>the cat. a dog</w:t></w:r></w:p>";
+        string strike = DocxParagraphFormatter.FormatRange(p, 0, 3, new DocxRunFormat { Strike = true });
+        TestReport.Check(strike.Contains("<w:rPr><w:strike/><w:sz w:val=\"24\"/></w:rPr><w:t>the</w:t>"), "strikethrough set in rPr order, double strike dropped");
+        string sup = DocxParagraphFormatter.FormatRange(p, 0, 3, new DocxRunFormat { VertAlign = "superscript" });
+        TestReport.Check(sup.Contains("<w:vertAlign w:val=\"superscript\"/></w:rPr><w:t>the</w:t>"), "superscript written");
+        TestReport.Check(!DocxParagraphFormatter.FormatRange(sup, 0, 3, new DocxRunFormat { VertAlign = "baseline" }).Contains("vertAlign"), "baseline removes the vertical alignment");
+        TestReport.Check(DocxParagraphFormatter.FormatRange(p, 0, 3, new DocxRunFormat { UnderlineStyle = "double" }).Contains("<w:u w:val=\"double\"/>"), "an underline style is written");
+        string font = DocxParagraphFormatter.FormatRange(p, 0, 3, new DocxRunFormat { FontName = "David & Co" });
+        TestReport.Check(font.Contains("<w:rPr><w:rFonts w:ascii=\"David &amp; Co\" w:hAnsi=\"David &amp; Co\" w:eastAsia=\"David &amp; Co\" w:cs=\"David &amp; Co\"/><w:dstrike/>"), "the font name set on all four faces, first in rPr");
+        string grown = DocxParagraphFormatter.FormatRange(p, 0, 3, new DocxRunFormat { GrowSteps = 1 });
+        TestReport.Check(grown.Contains("<w:sz w:val=\"28\"/><w:szCs w:val=\"28\"/></w:rPr><w:t>the</w:t>"), "grow font: 12 pt to 14 pt");
+        TestReport.Check(DocxRunFormat.GrowHalfPoints(22, -1) == 20 && DocxRunFormat.GrowHalfPoints(144, 1) == 160 && DocxRunFormat.GrowHalfPoints(16, -1) == 14
+                         && DocxRunFormat.GrowHalfPoints(25, 1) == 28 && DocxRunFormat.GrowHalfPoints(2, -1) == 2, "Word's grow / shrink steps");
+        string plain = $"<w:p {W}><w:r><w:t>the cat. a dog</w:t></w:r></w:p>";
+        TestReport.Check(DocxParagraphFormatter.FormatRange(plain, 4, 14, new DocxRunFormat(Bold: true) { ChangeCase = "upper" }).Contains("<w:t xml:space=\"preserve\">the </w:t></w:r><w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t>CAT. A DOG</w:t>")
+                         || DocxParagraphFormatter.FormatRange(plain, 4, 14, new DocxRunFormat(Bold: true) { ChangeCase = "upper" }).Contains(">CAT. A DOG</w:t>"), "change case changes only the range's text");
+        TestReport.Check(DocxCaseChange.Apply("the CAT. a dog", 0, 14, "sentence") == "The cat. A dog" && DocxCaseChange.Apply("the CAT. a dog", 0, 14, "title") == "The Cat. A Dog"
+                         && DocxCaseChange.Apply("aB", 0, 2, "toggle") == "Ab" && DocxCaseChange.Apply("\u05e9a", 0, 2, "upper") == "\u05e9A", "sentence / title / toggle case, Hebrew kept");
+        string path = WritePackage("font-group-v1.docx", "", "<w:p><w:r><w:t>one two</w:t></w:r></w:p><w:p><w:r><w:t>three</w:t></w:r></w:p><w:p><w:r><w:t>four</w:t></w:r></w:p>");
+        string journals = path + "-journals";
+        if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        int last;
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            last = document.BlockCount - 1;
+            while (!document.BlockXml(last).Contains("four")) last--;
+            int middle = Enumerable.Range(1, last - 1).First(b => document.BlockXml(b).Contains("three"));
+            document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, last, 4, new DocxRunFormat { ChangeCase = "upper", Strike = true }));
+            TestReport.Check(document.ParagraphText(0) == "ONE TWO" && document.ParagraphText(middle) == "THREE" && document.BlockXml(middle).Contains("<w:strike/>"),
+                             "select-all upper case + strike through the middle paragraph");
+            document.Undo();
+            TestReport.Check(document.ParagraphText(middle) == "three" && !document.BlockXml(middle).Contains("strike") && !document.CanUndo, "one undo step takes the case change back");
+            document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 0, 3, new DocxRunFormat { GrowSteps = -1, GrowBaseHalfPoints = 24, UnderlineStyle = "wave", FontName = "Arial", VertAlign = "subscript", ChangeCase = "title" }));
+            document.FlushJournalToDisk();
+        }
+        using (DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy))
+        {
+            recovered.ScanAhead(int.MaxValue);
+            TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable, "the font group's journal is found");
+            string xml = recovered.BlockXml(0);
+            TestReport.Check(recovered.ParagraphText(0) == "One two" && xml.Contains("<w:sz w:val=\"22\"/>") && xml.Contains("\"wave\"") && xml.Contains("\"subscript\"")
+                             && xml.Contains("w:cs=\"Arial\""), "the new kinds replay from the journal: " + xml);
+        }
     }
 
     /// <summary>The shape memo's hand matcher of text elements finds exactly the regex's matches (random markup, fixed seed).</summary>

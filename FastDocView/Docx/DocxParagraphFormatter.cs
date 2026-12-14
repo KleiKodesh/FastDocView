@@ -19,6 +19,19 @@ namespace FastDocView.Docx;
 /// <item><see cref="FontSizeHalfPoints"/>: <c>w:sz</c> + <c>w:szCs</c> in half-points (§17.3.2.38, §17.3.2.39); 0 removes both.
 /// Range 2..3277: Word's ST_HpsMeasure ([MS-OI29500] Part 1 §17.18.42). Word sizes a run with <c>w:rtl</c> / <c>w:cs</c> by
 /// <c>w:szCs</c> and others by <c>w:sz</c> ([MS-OI29500] §17.3.2.38), so both are written.</item>
+/// <item><see cref="UnderlineStyle"/>: <c>w:u</c> with that ST_Underline value (§17.18.99, <see cref="UnderlineStyles"/>; Word's Home >
+/// Font underline menu); "none" turns an underline off. Wins over <see cref="Underline"/> when both are set.</item>
+/// <item><see cref="Strike"/>: <c>w:strike</c> (§17.3.2.37); on removes <c>w:dstrike</c> (Word's Font dialog: the two exclude each other),
+/// false writes <c>w:val="0"</c>.</item>
+/// <item><see cref="VertAlign"/>: <c>w:vertAlign</c> "superscript" / "subscript" (§17.3.2.42, ST_VerticalAlignRun §17.18.96);
+/// "baseline" removes it (one element: the two exclude each other, as Word's Ctrl+= / Ctrl+Shift+=).</item>
+/// <item><see cref="FontName"/>: <c>w:rFonts</c> with ascii, hAnsi, eastAsia and cs all that face (§17.3.2.26; the Cs face draws Hebrew,
+/// so all four are set, theme fonts dropped); "" removes it.</item>
+/// <item><see cref="GrowSteps"/>: Word's Grow / Shrink Font (Ctrl+Shift+&gt; / &lt;): each run's size moves that many steps on Word's
+/// size list (<see cref="GrowHalfPoints"/>); a run without its own <c>w:sz</c> grows from <see cref="GrowBaseHalfPoints"/>.</item>
+/// <item><see cref="ChangeCase"/>: Word's Change Case (Home > Font Aa): the range's characters themselves change ("lower", "upper",
+/// "sentence", "title" = Capitalize Each Word, "toggle"), one character for one (lengths and offsets kept); text without case
+/// (Hebrew) stays. It depends on the text, so whole paragraphs are not formatted by shape (<see cref="DependsOnText"/>).</item>
 /// </list>
 /// <item><see cref="Clear"/>: Word's "Clear character formatting" (Ctrl+Space, Selection.Font.Reset): every direct run
 /// property is removed first (the fields above, if any, are set after it), the text then looks as its paragraph style and
@@ -33,6 +46,51 @@ namespace FastDocView.Docx;
 public sealed record DocxRunFormat(bool? Bold = null, bool? Italic = null, bool? Underline = null, string? Color = null,
                                    string? Highlight = null, int? FontSizeHalfPoints = null, bool Clear = false)
 {
+    public string? UnderlineStyle { get; init; }
+    public bool? Strike { get; init; }
+    public string? VertAlign { get; init; }
+    public string? FontName { get; init; }
+    public string? ChangeCase { get; init; }
+    public int? GrowSteps { get; init; }
+    /// <summary>The size (half-points) <see cref="GrowSteps"/> starts from for a run without its own <c>w:sz</c>.</summary>
+    public int GrowBaseHalfPoints { get; init; } = 22;
+
+    /// <summary>Whether the edit reads the text itself (a change of case), not only the runs' markup.</summary>
+    public bool DependsOnText => ChangeCase is not null;
+
+    /// <summary>ST_Underline (ECMA-376 Part 1 §17.18.99).</summary>
+    public static readonly IReadOnlyList<string> UnderlineStyles =
+    [
+        "single", "words", "double", "thick", "dotted", "dottedHeavy", "dash", "dashedHeavy", "dashLong", "dashLongHeavy", "dotDash",
+        "dashDotHeavy", "dotDotDash", "dashDotDotHeavy", "wave", "wavyHeavy", "wavyDouble", "none",
+    ];
+    public static readonly IReadOnlyList<string> CaseChanges = ["lower", "upper", "sentence", "title", "toggle"];
+
+    /// <summary>Word's font size list (points) that Grow / Shrink Font steps on; below it 1 pt steps, above it 10 pt steps, 1..1638.</summary>
+    private static readonly int[] SizeSteps = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
+
+    /// <summary>
+    /// <paramref name="halfPoints"/> moved <paramref name="steps"/> steps on Word's size list (a size between two steps goes to the
+    /// next one in that direction first), kept in 1..1638 pt.
+    /// </summary>
+    public static int GrowHalfPoints(int halfPoints, int steps)
+    {
+        double points = halfPoints / 2.0;
+        for (; steps > 0; steps--)
+        {
+            if (points < SizeSteps[0]) points = Math.Floor(points) + 1;
+            else if (points >= SizeSteps[^1]) points = Math.Floor(points / 10) * 10 + 10;
+            else points = SizeSteps.First(step => step > points);
+        }
+        for (; steps < 0; steps++)
+        {
+            if (points <= SizeSteps[0]) points = Math.Ceiling(points) - 1;
+            else if (points > SizeSteps[^1]) points = Math.Max(SizeSteps[^1], Math.Ceiling(points / 10) * 10 - 10);
+            else points = SizeSteps.Last(step => step < points);
+        }
+        return (int)Math.Clamp(points * 2, 2, 3276);
+    }
+
     /// <summary>The direct run properties <see cref="Clear"/> keeps (see the type's summary).</summary>
     private static readonly HashSet<string> KeptOnClear = new(StringComparer.Ordinal) { "rStyle", "lang", "noProof", "rtl", "cs", "specVanish", "oMath", "rPrChange" };
 
@@ -49,7 +107,8 @@ public sealed record DocxRunFormat(bool? Bold = null, bool? Italic = null, bool?
     /// <summary>Throws <see cref="ArgumentException"/> for a value Word's XML does not take, or when nothing is set.</summary>
     public void Validate()
     {
-        if (!Clear && Bold is null && Italic is null && Underline is null && Color is null && Highlight is null && FontSizeHalfPoints is null)
+        if (!Clear && Bold is null && Italic is null && Underline is null && Color is null && Highlight is null && FontSizeHalfPoints is null
+            && UnderlineStyle is null && Strike is null && VertAlign is null && FontName is null && ChangeCase is null && GrowSteps is null)
             throw new ArgumentException("The format sets nothing.");
         if (Color is { Length: > 0 } color && color != "auto" && !Regex.IsMatch(color, @"\A[0-9A-Fa-f]{6}\z"))
             throw new ArgumentException($"Color \"{color}\" is not six hex digits (RRGGBB) or \"auto\".");
@@ -57,6 +116,16 @@ public sealed record DocxRunFormat(bool? Bold = null, bool? Italic = null, bool?
             throw new ArgumentException($"Highlight \"{highlight}\" is not one of Word's highlight colors ({string.Join(", ", HighlightColors)}).");
         if (FontSizeHalfPoints is int size && size != 0 && (size < 2 || size > 3277))
             throw new ArgumentException($"Font size {size} half-points is outside Word's 2..3277 ([MS-OI29500] §17.18.42).");
+        if (UnderlineStyle is not null && !UnderlineStyles.Contains(UnderlineStyle))
+            throw new ArgumentException($"Underline \"{UnderlineStyle}\" is not an ST_Underline value.");
+        if (VertAlign is not null && VertAlign is not ("superscript" or "subscript" or "baseline"))
+            throw new ArgumentException($"Vertical alignment \"{VertAlign}\" is not superscript, subscript or baseline.");
+        if (ChangeCase is not null && !CaseChanges.Contains(ChangeCase))
+            throw new ArgumentException($"Change case \"{ChangeCase}\" is not one of {string.Join(", ", CaseChanges)}.");
+        if (FontName is { Length: > 0 } font && (font.Length > 31 || font.Any(char.IsControl)))
+            throw new ArgumentException($"Font name \"{font}\" is not a font name (at most 31 characters, ST_String §17.3.2.26).");
+        if (GrowBaseHalfPoints < 2 || GrowBaseHalfPoints > 3277)
+            throw new ArgumentException($"Grow base {GrowBaseHalfPoints} half-points is outside 2..3277.");
     }
 }
 
@@ -124,6 +193,8 @@ public static class DocxParagraphFormatter
             throw new DocxPlaceOutsideParagraphException(nameof(to), $"Range {from}..{to} is outside the paragraph's {total} characters.");
         if (from == to) return paragraphXml;
         string prefix = DocxEditXmlTags.Read(paragraphXml)[0].Prefix;
+        // a change of case: the paragraph's text with the range changed (the text before it says where sentences and words start)
+        string? cased = format.ChangeCase is null ? null : DocxCaseChange.Apply(string.Concat(runs.Select(r => r.text)), from, to, format.ChangeCase);
         var result = new System.Text.StringBuilder(paragraphXml.Length + 64);
         int copied = 0, position = 0;
         foreach ((int start, int end, string text) in runs)
@@ -134,6 +205,7 @@ public static class DocxParagraphFormatter
             ThrowIfInsidePair(text, runFrom);
             ThrowIfInsidePair(text, runTo);
             string run = paragraphXml.Substring(start, end - start);
+            if (cased is not null) run = DocxRunEditor.WithText(run, cased.Substring(position - text.Length, text.Length));
             string before = "", after = "";
             if (runTo < text.Length) (run, after) = DocxRunEditor.SplitRun(run, runTo);
             if (runFrom > 0) (before, run) = DocxRunEditor.SplitRun(run, runFrom);
@@ -346,6 +418,28 @@ public static class DocxParagraphFormatter
             properties = Set(properties, prefix, "color", color.Length == 0 ? null : Element("color", color == "auto" ? color : color.ToUpperInvariant()));
         if (format.Highlight is string highlight)
             properties = Set(properties, prefix, "highlight", highlight is "" or "none" ? null : Element("highlight", highlight));
+        if (format.UnderlineStyle is string underlineStyle)
+            properties = Set(properties, prefix, "u", Element("u", underlineStyle));
+        if (format.Strike is bool strike)
+        {
+            properties = Set(properties, prefix, "strike", Element("strike", strike ? null : "0"));
+            if (strike) properties = Set(properties, prefix, "dstrike", null);
+        }
+        if (format.VertAlign is string vertAlign)
+            properties = Set(properties, prefix, "vertAlign", vertAlign == "baseline" ? null : Element("vertAlign", vertAlign));
+        if (format.FontName is string font)
+        {
+            string face = DocxEditXmlText.EscapeAttribute(font);
+            properties = Set(properties, prefix, "rFonts", font.Length == 0 ? null
+                : $"<{prefix}rFonts {prefix}ascii=\"{face}\" {prefix}hAnsi=\"{face}\" {prefix}eastAsia=\"{face}\" {prefix}cs=\"{face}\"/>");
+        }
+        if (format.GrowSteps is int steps && steps != 0)
+        {
+            Match own = Regex.Match(properties, $@"<{Regex.Escape(prefix)}sz\s+{Regex.Escape(prefix)}val=""(\d+)""");
+            int from = own.Success && int.TryParse(own.Groups[1].Value, out int value) ? value : format.GrowBaseHalfPoints;
+            string grown = DocxRunFormat.GrowHalfPoints(from, steps).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            properties = Set(Set(properties, prefix, "sz", Element("sz", grown)), prefix, "szCs", Element("szCs", grown));
+        }
         if (format.FontSizeHalfPoints is int size)
         {
             string value = size.ToString(System.Globalization.CultureInfo.InvariantCulture);

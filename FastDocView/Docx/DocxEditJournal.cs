@@ -72,19 +72,30 @@ public sealed class DocxEditJournal : IDisposable
         byte mask = (byte)((format.Bold is null ? 0 : 1) | (format.Italic is null ? 0 : 2) | (format.Underline is null ? 0 : 4)
                            | (format.Color is null ? 0 : 8) | (format.Highlight is null ? 0 : 16) | (format.FontSizeHalfPoints is null ? 0 : 32)
                            | (format.Clear ? 64 : 0));
-        writer.Write(mask);
+        // bit 128: a second mask for the properties added later (journals written before it read as they were)
+        byte more = (byte)((format.UnderlineStyle is null ? 0 : 1) | (format.Strike is null ? 0 : 2) | (format.VertAlign is null ? 0 : 4)
+                           | (format.FontName is null ? 0 : 8) | (format.ChangeCase is null ? 0 : 16) | (format.GrowSteps is null ? 0 : 32));
+        writer.Write((byte)(mask | (more != 0 ? 128 : 0)));
         if (format.Bold is bool bold) writer.Write(bold);
         if (format.Italic is bool italic) writer.Write(italic);
         if (format.Underline is bool underline) writer.Write(underline);
         if (format.Color is string color) writer.Write(color);
         if (format.Highlight is string highlight) writer.Write(highlight);
         if (format.FontSizeHalfPoints is int size) writer.Write(size);
+        if (more == 0) return;
+        writer.Write(more);
+        if (format.UnderlineStyle is string underlineStyle) writer.Write(underlineStyle);
+        if (format.Strike is bool strike) writer.Write(strike);
+        if (format.VertAlign is string vertAlign) writer.Write(vertAlign);
+        if (format.FontName is string font) writer.Write(font);
+        if (format.ChangeCase is string changeCase) writer.Write(changeCase);
+        if (format.GrowSteps is int steps) { writer.Write(steps); writer.Write(format.GrowBaseHalfPoints); }
     }
 
     private static DocxRunFormat ReadRunFormat(BinaryReader reader)
     {
         byte mask = reader.ReadByte();
-        return new DocxRunFormat(
+        var format = new DocxRunFormat(
             (mask & 1) != 0 ? reader.ReadBoolean() : null,
             (mask & 2) != 0 ? reader.ReadBoolean() : null,
             (mask & 4) != 0 ? reader.ReadBoolean() : null,
@@ -92,6 +103,18 @@ public sealed class DocxEditJournal : IDisposable
             (mask & 16) != 0 ? reader.ReadString() : null,
             (mask & 32) != 0 ? reader.ReadInt32() : null,
             (mask & 64) != 0);
+        if ((mask & 128) == 0) return format;
+        byte more = reader.ReadByte();
+        format = format with
+        {
+            UnderlineStyle = (more & 1) != 0 ? reader.ReadString() : null,
+            Strike = (more & 2) != 0 ? reader.ReadBoolean() : null,
+            VertAlign = (more & 4) != 0 ? reader.ReadString() : null,
+            FontName = (more & 8) != 0 ? reader.ReadString() : null,
+            ChangeCase = (more & 16) != 0 ? reader.ReadString() : null,
+        };
+        if ((more & 32) != 0) format = format with { GrowSteps = reader.ReadInt32(), GrowBaseHalfPoints = reader.ReadInt32() };
+        return format;
     }
 
     private static void WriteOptionalString(BinaryWriter writer, string? value)
