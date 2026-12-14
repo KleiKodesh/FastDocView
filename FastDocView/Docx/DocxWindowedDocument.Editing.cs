@@ -107,30 +107,32 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private void ReplayLocked(DocxEditJournal journal)
     {
-        var applied = new List<DocxEditJournalRecord>();
         // a big document's run edits replay as block overlays, as they were made; its OverlaysTaken record takes them into the
         // edited body where the session did (inside the try below: a record that fails ends the replay, the document still opens)
         _replaying = true;
-        try { ReplayRecordsLocked(journal, applied); }
+        try { ReplayRecordsLocked(journal); }
         finally { _replaying = false; }
     }
 
     /// <summary>A replay runs: the edits it makes are already in the journal (nothing is appended).</summary>
     private bool _replaying;
 
-    private void ReplayRecordsLocked(DocxEditJournal journal, List<DocxEditJournalRecord> applied)
+    private void ReplayRecordsLocked(DocxEditJournal journal)
     {
         DocxEditJournalBodyChange? inParts = null;      // a change whose parts are being gathered
         var parts = new List<DocxEditJournalRecord>();
+        int read = 0, applied = 0;                       // records read from the journal (one at a time), and the first ones that applied
+        // the journal cut after the records that applied (a change's parts with it), so it matches the edits held
+        using IEnumerator<DocxEditJournalRecord> reader = journal.FoundRecords.GetEnumerator();
         void KeepOnlyApplied()
         {
-            // the journal rewritten with the records that applied (a change's parts with it), so it matches the edits held
-            journal.Discard();
-            foreach (DocxEditJournalRecord kept in applied) journal.Append(kept);
+            reader.Dispose();       // the journal's read handle closed before the file is cut
+            journal.KeepFound(applied);
         }
-        foreach (DocxEditJournalRecord found in journal.FoundRecords)
+        while (reader.MoveNext())
         {
-            DocxEditJournalRecord record = found;
+            read++;
+            DocxEditJournalRecord record = reader.Current;
             if (inParts is { } gathering && record is DocxEditJournalBodyChangePart)
             {
                 parts.Add(record);
@@ -169,9 +171,9 @@ public sealed partial class DocxWindowedDocument
                                                change.Parts > 0 ? parts.Cast<DocxEditJournalBodyChangePart>().Select(part => part.Bytes).ToList() : null);
                         break;
                 }
-                applied.Add(record);
-                if (record is DocxEditJournalBodyChange { Parts: > 0 }) applied.AddRange(parts);
+                applied = read;
                 inParts = null;
+                parts.Clear();
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
@@ -194,7 +196,7 @@ public sealed partial class DocxWindowedDocument
                 return;
             }
         }
-        if (inParts is not null) KeepOnlyApplied();     // the journal ended inside a change's parts
+        if (inParts is not null || applied < journal.FoundRecordCount) KeepOnlyApplied();     // the journal ended inside a change's parts, or a record could not be read
     }
 
     /// <summary>
@@ -2023,12 +2025,12 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// <see cref="JournalOrTakeBack(DocxEditJournalRecord, Action)"/> for the records of one change (made one at a time as they
-    /// are written). A failure halfway leaves a change without all its parts in the journal: its replay stops there.
+    /// are written), all or nothing: a failure halfway cuts the journal back to before the change (<see cref="DocxEditJournal.AppendChange"/>).
     /// </summary>
     private void JournalOrTakeBack(IEnumerable<DocxEditJournalRecord> records, Action takeBack)
     {
         if (_journal is null) return;
-        try { foreach (DocxEditJournalRecord record in records) _journal.Append(record); }
+        try { _journal.AppendChange(records); }
         catch
         {
             takeBack();

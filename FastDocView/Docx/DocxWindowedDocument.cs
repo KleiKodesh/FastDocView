@@ -50,8 +50,13 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     private string? _stylesheet;
     public WordIndexDecision Decision { get; }
 
-    /// <summary>The finished index. Throws while an on-demand open is still scanning (see <see cref="CompleteIndex"/>).</summary>
-    public DocxRandomAccessIndex Index => _index ?? throw new InvalidOperationException("The index is still being built on demand; call CompleteIndex() first.");
+    /// <summary>The finished index. Throws while an on-demand open is still scanning (see <see cref="CompleteIndex"/>).
+    /// Internal: edits read and replace it under the document read lock; a caller outside the library reads it through
+    /// <see cref="ReadIndex{T}"/>, which holds that lock.</summary>
+    internal DocxRandomAccessIndex Index => _index ?? throw new InvalidOperationException("The index is still being built on demand; call CompleteIndex() first.");
+
+    /// <summary>Reads the finished index under the document read lock (no edit changes it meanwhile). Keep <paramref name="read"/> short and do not keep the index.</summary>
+    public T ReadIndex<T>(Func<DocxRandomAccessIndex, T> read) { lock (_readLock) return read(Index); }
 
     public bool IsIndexComplete => _index is not null;
 

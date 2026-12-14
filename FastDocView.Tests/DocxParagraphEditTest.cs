@@ -333,7 +333,47 @@ TestReport.Check(document.BlockXml(block + 2) == after, "the next paragraph move
             TestReport.Check(saved.HasEdits && saved.ParagraphText(block) == original, "undo past the save takes the edit back");
             saved.Redo();
             TestReport.Check(!saved.HasEdits && saved.ParagraphText(block) == "AB" + original, "redo back to the saved point: no edits");
+            if (inParts)
+            {
+                // a journal write that fails halfway through the change's parts: the change is taken back and the
+                // journal cut back to before it (all or nothing), so what is held matches what is logged
+                string journalFile = Directory.GetFiles(journals).Single();
+                long lengthBefore = new FileInfo(journalFile).Length;
+                DocxEditJournal.FailWriteAfterBytesForTest = 200;
+                bool failed = false;
+                try { saved.Undo(); }
+                catch (IOException) { failed = true; }
+                finally { DocxEditJournal.FailWriteAfterBytesForTest = -1; }
+                TestReport.Check(failed && !saved.HasEdits && saved.ParagraphText(block) == "AB" + original && saved.CanUndo,
+                                 "a journal write failing halfway through a change's parts takes the change back");
+                TestReport.Check(new FileInfo(journalFile).Length == lengthBefore,
+                                 $"the journal is cut back to before the failed change ({new FileInfo(journalFile).Length} bytes, was {lengthBefore})");
+            }
             saved.Undo();
+        }
+        if (inParts)
+        {
+            // a crash halfway through the last change's parts (the file torn inside them): on open the torn change is cut
+            // off whole, the changes before it replay
+            string journalFile = Directory.GetFiles(journals).Single();
+            string whole = journalFile + ".whole";
+            File.Copy(journalFile, whole, overwrite: true);
+            long fullLength = new FileInfo(journalFile).Length;
+            using (var torn = new FileStream(journalFile, FileMode.Open)) torn.SetLength(fullLength - 150);
+            using (DocxWindowedDocument tornOpen = DocxWindowedDocument.Open(path, policy))
+            {
+                tornOpen.ScanAhead(int.MaxValue);
+                DocxEditJournal.LargestReadForTest = 0;
+                DocxEditJournalState tornState = tornOpen.AttachJournal(journals);
+                TestReport.Check(tornState == DocxEditJournalState.Recoverable && tornOpen.ParagraphText(block) == "AB" + original,
+                                 $"a change torn inside its parts is not replayed; the changes before it are ({tornState}, edits {tornOpen.HasEdits}, starts '{tornOpen.ParagraphText(block).Substring(0, 2)}')");
+                TestReport.Check(DocxEditJournal.LargestReadForTest > 0 && DocxEditJournal.LargestReadForTest < fullLength / 2,
+                                 $"the journal is read one record at a time (largest read {DocxEditJournal.LargestReadForTest} bytes of {fullLength})");
+            }
+            long cutLength = new FileInfo(journalFile).Length;
+            TestReport.Check(cutLength < fullLength - 150, $"the torn change is cut off the journal on open ({cutLength} bytes of {fullLength - 150})");
+            File.Copy(whole, journalFile, overwrite: true);
+            File.Delete(whole);
         }
         using (DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy))
         {
@@ -351,6 +391,9 @@ TestReport.Check(document.BlockXml(block + 2) == after, "the next paragraph move
         {
             roundTrip.ScanAhead(int.MaxValue);
             TestReport.Check(roundTrip.ParagraphText(block) == original, "the replayed change, saved and reopened, is in the file" + label);
+            TestReport.Check(typeof(DocxWindowedDocument).GetProperty(nameof(DocxWindowedDocument.Index)) is null
+                             && roundTrip.ReadIndex(index => index.BlockCount) == roundTrip.BlockCount,
+                             "the index is handed out only under the read lock (ReadIndex); the Index property is not public");
         }
         using (DocxWindowedDocument changed = DocxWindowedDocument.Open(path, policy))
         {

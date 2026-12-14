@@ -115,8 +115,44 @@ public sealed class DocxEditJournal : IDisposable
 
     public DocxEditJournalState State { get; private set; }
 
-    /// <summary>The records found on open (replayed when <see cref="State"/> is Recoverable).</summary>
-    public IReadOnlyList<DocxEditJournalRecord> FoundRecords { get; private set; } = [];
+    /// <summary>
+    /// The records found on open (replayed when <see cref="State"/> is Recoverable), read from the file one record at a
+    /// time as they are enumerated: the journal is never read whole. Only whole changes are found: a change in parts
+    /// whose parts were not all written (a crash, a failed write) is a torn tail, cut off on open.
+    /// </summary>
+    public IEnumerable<DocxEditJournalRecord> FoundRecords
+    {
+        get
+        {
+            if (_foundCount == 0) yield break;
+            using var file = new FileStream(_journalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
+            file.Position = _foundStart;
+            for (int i = 0; i < _foundCount; i++)
+            {
+                if (!TryReadRecord(file, _foundSalt, (uint)i, out DocxEditJournalRecord? record)) yield break;
+                yield return record!;
+            }
+        }
+    }
+
+    /// <summary>How many records <see cref="FoundRecords"/> holds.</summary>
+    public int FoundRecordCount => _foundCount;
+
+    private int _foundCount;
+    private long _foundStart;
+    private uint _foundSalt;
+
+    /// <summary>Test hook: the largest single read the journal made from its file (records are read one at a time).</summary>
+    internal static long LargestReadForTest;
+
+    /// <summary>Test hook: the next write fails (an <see cref="IOException"/>) after this many more bytes; -1 = never.</summary>
+    internal static long FailWriteAfterBytesForTest = -1;
+
+    /// <summary>
+    /// After a write failed and the file could not be cut back to its last whole record: every later append is refused,
+    /// so no edit is held that the journal does not have.
+    /// </summary>
+    private bool _broken;
 
     public string JournalPath => _journalPath;
 
@@ -160,14 +196,44 @@ public sealed class DocxEditJournal : IDisposable
         return journal;
     }
 
-    public void Append(DocxEditJournalRecord record)
+    public void Append(DocxEditJournalRecord record) => AppendChange([record]);
+
+    /// <summary>
+    /// Appends the records of one change, all or nothing: when a write fails, the file is cut back to where the change
+    /// began (and the error goes to the caller), so the journal never holds part of a change followed by later records.
+    /// Should the cut fail too, the journal refuses every later append; on open, a change in parts missing parts is cut
+    /// off as a torn tail (each record also carries its length and a CRC, so a torn record ends the replay).
+    /// </summary>
+    public void AppendChange(IEnumerable<DocxEditJournalRecord> records)
     {
         if (State == DocxEditJournalState.ChangedOutside)
             throw new InvalidOperationException("The journal holds edits of another version of the document: discard it first.");
+        if (_broken)
+            throw new IOException("A journal write failed and the journal could not be cut back: edits are refused until the document is reopened.");
         EnsureOpenForAppend();
-        byte[] payload = Encode(record);
-        WriteRecord(_file!, _nextSequence++, payload);
-        _file!.Flush(flushToDisk: false);
+        long start = _file!.Position;
+        uint sequence = _nextSequence;
+        try
+        {
+            foreach (DocxEditJournalRecord record in records)
+            {
+                WriteRecord(_file, sequence, Encode(record));
+                sequence++;
+            }
+            _file.Flush(flushToDisk: false);
+            _nextSequence = sequence;
+        }
+        catch
+        {
+            try
+            {
+                _file.Flush(flushToDisk: false);
+                _file.SetLength(start);
+                _file.Position = start;
+            }
+            catch { _broken = true; }
+            throw;
+        }
     }
 
     /// <summary>Forces the appended records to the disk (power-loss safe). Costs a disk flush: call it on idle, not per keystroke.</summary>
@@ -181,7 +247,8 @@ public sealed class DocxEditJournal : IDisposable
         _salt = NewSalt();
         _nextSequence = 0;
         State = DocxEditJournalState.Empty;
-        FoundRecords = [];
+        _foundCount = 0;
+        _broken = false;
         CloseFile();
         if (File.Exists(_journalPath)) File.Delete(_journalPath);   // the next edit writes a new header
     }
@@ -250,37 +317,72 @@ public sealed class DocxEditJournal : IDisposable
         DocxPackageCrc32 crc = DocxPackageCrc32.Start();
         crc.Append(record, 4, 8 + payload.Length);
         BitConverter.GetBytes(crc.Value).CopyTo(record, 12 + payload.Length);
+        if (FailWriteAfterBytesForTest >= 0)
+        {
+            long allowed = FailWriteAfterBytesForTest;
+            if (allowed < record.Length)
+            {
+                FailWriteAfterBytesForTest = -1;
+                file.Write(record, 0, (int)allowed);
+                throw new IOException("Test: the journal write failed halfway.");
+            }
+            FailWriteAfterBytesForTest -= record.Length;
+        }
         file.Write(record, 0, record.Length);
+    }
+
+    /// <summary>Cuts the found records after the first <paramref name="count"/> (a replay that stopped there): read again one at a time.</summary>
+    public void KeepFound(int count)
+    {
+        if (count >= _foundCount || _file is null) return;
+        long end = _foundStart;
+        using (var file = new FileStream(_journalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16))
+        {
+            file.Position = _foundStart;
+            for (int i = 0; i < count; i++)
+                if (!SkipRecord(file, _foundSalt, (uint)i)) break;
+            end = file.Position;
+        }
+        if (count == 0) { Discard(); return; }
+        _file.SetLength(end);
+        _file.Position = end;
+        _nextSequence = (uint)count;
+        _foundCount = count;
     }
 
     private void ReadExisting()
     {
         if (!File.Exists(_journalPath)) return;
-        byte[] bytes;
-        using (var file = new FileStream(_journalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        uint salt; long length, ticks; long end; int count = 0;
+        using (var file = new FileStream(_journalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16))
         {
-            bytes = new byte[file.Length];
-            int filled = 0;
-            while (filled < bytes.Length) filled += file.Read(bytes, filled, bytes.Length - filled);
+            bool ours = TryReadHeader(file, out salt, out length, out ticks, out string path)
+                        && string.Equals(path, _documentPath, StringComparison.OrdinalIgnoreCase);
+            _foundStart = file.Position;
+            end = _foundStart;
+            if (ours)
+            {
+                // record by record; a change in parts counts only once its last part is read (all or nothing)
+                int partsDue = 0, read = 0;
+                while (TryReadRecord(file, salt, (uint)read, out DocxEditJournalRecord? record))
+                {
+                    read++;
+                    if (partsDue > 0)
+                    {
+                        if (record is not DocxEditJournalBodyChangePart) break;          // a part was due: the change is torn
+                        if (--partsDue > 0) continue;
+                    }
+                    else if (record is DocxEditJournalBodyChange { Parts: > 0 } head) { partsDue = head.Parts; continue; }
+                    else if (record is DocxEditJournalBodyChangePart) break;
+                    count = read;
+                    end = file.Position;
+                }
+            }
+            else { file.Dispose(); File.Delete(_journalPath); return; }   // not a journal of this document (or its header is torn)
         }
-        if (!TryReadHeader(bytes, out uint salt, out long length, out long ticks, out string path, out int headerEnd)
-            || !string.Equals(path, _documentPath, StringComparison.OrdinalIgnoreCase))
-        {
-            File.Delete(_journalPath);           // not a journal of this document (or its header is torn): nothing to recover
-            return;
-        }
-
-        var records = new List<DocxEditJournalRecord>();
-        int position = headerEnd;
-        uint sequence = 0;
-        while (TryReadRecord(bytes, position, salt, sequence, out DocxEditJournalRecord? record, out int next))
-        {
-            records.Add(record!);
-            position = next;
-            sequence++;
-        }
-        FoundRecords = records;
-        if (records.Count == 0) { File.Delete(_journalPath); return; }
+        _foundCount = count;
+        _foundSalt = salt;
+        if (count == 0) { File.Delete(_journalPath); return; }
 
         if (length != _documentLength || ticks != _documentLastWriteTicksUtc)
         {
@@ -289,48 +391,75 @@ public sealed class DocxEditJournal : IDisposable
         }
         State = DocxEditJournalState.Recoverable;
         _salt = salt;
-        _nextSequence = sequence;
+        _nextSequence = (uint)count;
         _file = new FileStream(_journalPath, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
-        _file.SetLength(position);               // a torn or stale tail is cut off
-        _file.Position = position;
+        _file.SetLength(end);                    // a torn or stale tail (a record, or a change missing parts) is cut off
+        _file.Position = end;
     }
 
-    private static bool TryReadHeader(byte[] bytes, out uint salt, out long length, out long ticks, out string path, out int end)
+    private static bool ReadExactly(Stream file, byte[] buffer, int count)
     {
-        salt = 0; length = 0; ticks = 0; path = ""; end = 0;
-        int fixedLength = Magic.Length + 2 + 4 + 8 + 8 + 4;
-        if (bytes.Length < fixedLength + 4) return false;
-        for (int i = 0; i < Magic.Length; i++) if (bytes[i] != Magic[i]) return false;
-        if (BitConverter.ToUInt16(bytes, 8) != FormatVersion) return false;
-        salt = BitConverter.ToUInt32(bytes, 10);
-        length = BitConverter.ToInt64(bytes, 14);
-        ticks = BitConverter.ToInt64(bytes, 22);
-        int pathLength = BitConverter.ToInt32(bytes, 30);
-        if (pathLength < 0 || fixedLength + pathLength + 4 > bytes.Length) return false;
-        path = Encoding.UTF8.GetString(bytes, fixedLength, pathLength);
-        int crcAt = fixedLength + pathLength;
-        DocxPackageCrc32 crc = DocxPackageCrc32.Start();
-        crc.Append(bytes, 0, crcAt);
-        if (crc.Value != BitConverter.ToUInt32(bytes, crcAt)) return false;
-        end = crcAt + 4;
+        if (count > LargestReadForTest) LargestReadForTest = count;
+        int filled = 0;
+        while (filled < count)
+        {
+            int n = file.Read(buffer, filled, count - filled);
+            if (n <= 0) return false;
+            filled += n;
+        }
         return true;
     }
 
-    private static bool TryReadRecord(byte[] bytes, int position, uint salt, uint sequence, out DocxEditJournalRecord? record, out int next)
+    private static bool TryReadHeader(Stream file, out uint salt, out long length, out long ticks, out string path)
+    {
+        salt = 0; length = 0; ticks = 0; path = "";
+        int fixedLength = Magic.Length + 2 + 4 + 8 + 8 + 4;
+        var head = new byte[fixedLength];
+        if (!ReadExactly(file, head, fixedLength)) return false;
+        for (int i = 0; i < Magic.Length; i++) if (head[i] != Magic[i]) return false;
+        if (BitConverter.ToUInt16(head, 8) != FormatVersion) return false;
+        int pathLength = BitConverter.ToInt32(head, 30);
+        if (pathLength < 0 || pathLength > 1 << 16) return false;
+        var rest = new byte[pathLength + 4];
+        if (!ReadExactly(file, rest, rest.Length)) return false;
+        DocxPackageCrc32 crc = DocxPackageCrc32.Start();
+        crc.Append(head, 0, fixedLength);
+        crc.Append(rest, 0, pathLength);
+        if (crc.Value != BitConverter.ToUInt32(rest, pathLength)) return false;
+        salt = BitConverter.ToUInt32(head, 10);
+        length = BitConverter.ToInt64(head, 14);
+        ticks = BitConverter.ToInt64(head, 22);
+        path = Encoding.UTF8.GetString(rest, 0, pathLength);
+        return true;
+    }
+
+    /// <summary>Reads the next record (length, sequence, salt, payload, CRC) and decodes it; false (position unknown) when it is torn or not this journal's.</summary>
+    private static bool TryReadRecord(Stream file, uint salt, uint sequence, out DocxEditJournalRecord? record)
     {
         record = null;
-        next = position;
-        if (position + 12 > bytes.Length) return false;
-        int length = BitConverter.ToInt32(bytes, position);
-        if (length <= 0 || length > MaxRecordLength || position + 12 + length + 4 > bytes.Length) return false;
-        if (BitConverter.ToUInt32(bytes, position + 4) != sequence || BitConverter.ToUInt32(bytes, position + 8) != salt) return false;
-        DocxPackageCrc32 crc = DocxPackageCrc32.Start();
-        crc.Append(bytes, position + 4, 8 + length);
-        if (crc.Value != BitConverter.ToUInt32(bytes, position + 12 + length)) return false;
-        try { record = Decode(bytes, position + 12, length); }
+        if (!TryReadRecordBytes(file, salt, sequence, out byte[]? bytes, out int length)) return false;
+        try { record = Decode(bytes!, 8, length); }
         catch (Exception e) when (e is EndOfStreamException or InvalidDataException or ArgumentException or FormatException or IOException) { return false; }   // a record this version cannot read ends the replay
-        next = position + 12 + length + 4;
         return true;
+    }
+
+    private static bool SkipRecord(Stream file, uint salt, uint sequence) => TryReadRecordBytes(file, salt, sequence, out _, out _);
+
+    // bytes = sequence, salt, payload, crc (the length read first); the payload starts at 8
+    private static bool TryReadRecordBytes(Stream file, uint salt, uint sequence, out byte[]? bytes, out int length)
+    {
+        bytes = null;
+        var lengthBytes = new byte[4];
+        length = 0;
+        if (!ReadExactly(file, lengthBytes, 4)) return false;
+        length = BitConverter.ToInt32(lengthBytes, 0);
+        if (length <= 0 || length > MaxRecordLength || file.Length - file.Position < 8L + length + 4) return false;
+        bytes = new byte[8 + length + 4];
+        if (!ReadExactly(file, bytes, bytes.Length)) return false;
+        if (BitConverter.ToUInt32(bytes, 0) != sequence || BitConverter.ToUInt32(bytes, 4) != salt) return false;
+        DocxPackageCrc32 crc = DocxPackageCrc32.Start();
+        crc.Append(bytes, 0, 8 + length);
+        return crc.Value == BitConverter.ToUInt32(bytes, 8 + length);
     }
 
     private static byte[] Encode(DocxEditJournalRecord record)
