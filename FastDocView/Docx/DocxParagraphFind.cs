@@ -156,7 +156,9 @@ public static class DocxParagraphFind
             string with = built.Build(match);
             if (with.IndexOfAny(['\r', '\n']) >= 0)
                 throw new DocxEditRefusedException("A replacement holding a line end is not made: find / replace keeps one paragraph one paragraph.");
-            xml = DocxParagraphEditor.ReplaceText(xml, match.Index, match.Length, with);
+            // as typing over the match (Word): a custom mark the match covers whole goes with its note reference - its
+            // text alone replaced would leave an empty mark. A numbered reference is never strictly inside a match (SpansMark).
+            xml = DocxParagraphEditor.ReplaceTextDeletingNotes(xml, match.Index, match.Length, with);
         }
         return (xml, matches.Count);
     }

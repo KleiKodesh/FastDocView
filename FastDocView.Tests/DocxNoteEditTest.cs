@@ -212,6 +212,15 @@ public static class DocxNoteEditTest
         (int before, int length) = FastDocView.DocxHtml.DocxBlockHtmlRenderer.CustomMarkSpan(run, run.Element(wordNs + "footnoteReference")!);
         TestReport.Check(before == 1 && length == 4, $"the renderer's custom-mark span is the run's text as the editor counts it (before {before}, length {length})");
 
+        // Replace over a whole custom mark takes its reference (as typing over it), never leaves an empty mark
+        string markParagraph = $"<w:p {W}><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>cd</w:t></w:r><w:r><w:t>ef</w:t></w:r></w:p>";
+        var cdOptions = new DocxFindOptions("cd");
+        (string replacedXml, int replacedCount) = DocxParagraphFind.Replace(markParagraph, DocxParagraphFind.Pattern(cdOptions), cdOptions, "x");
+        TestReport.Check(replacedCount == 1 && DocxParagraphEditor.Text(replacedXml) == "abxef" && !replacedXml.Contains("footnoteReference", StringComparison.Ordinal),
+                         "Replace over a whole custom mark: the text replaced and the note's reference gone: " + replacedXml);
+        var cOptions = new DocxFindOptions("c");
+        TestReport.Check(DocxParagraphFind.Replace(markParagraph, DocxParagraphFind.Pattern(cOptions), cOptions, "x").Replaced == 0, "Replace never takes part of a custom mark");
+
         // the whole render path: the drawn mark carries its length
         string rendered = Path.Combine(TestReport.OutputDirectory, "note-edit", "custom-mark-render.docx");
         Directory.CreateDirectory(Path.GetDirectoryName(rendered)!);

@@ -76,7 +76,7 @@ public static class DocxParagraphEditor
 
     /// <summary>
     /// <see cref="ReplaceText(string, int, int, string)"/> as the user deletes or types over a range: the note references
-    /// strictly inside it go too (find / replace never deletes a note: it uses the plain overload).
+    /// strictly inside it go too (find / replace as well: only a custom mark a match covers whole can go, see DocxParagraphFind.SpansMark).
     /// </summary>
     public static string ReplaceTextDeletingNotes(string paragraphXml, int offset, int length, string text) =>
         ReplaceText(paragraphXml, offset, length, text, length > 0 ? (from, to) => Inside(from, to, offset, offset + length) : null);
