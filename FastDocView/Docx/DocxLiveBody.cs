@@ -1,0 +1,439 @@
+using System.Text;
+
+namespace FastDocView.Docx;
+
+/// <summary>
+/// Editing a small document (in-memory mode, docs/EDITING-PLAN.md step 2b): its document.xml is already held whole
+/// (<see cref="WordIndexMode.InMemory"/>), so every edit is a splice of that body - a run edit, a paragraph split or
+/// join alike - and the index is scanned again from it, so headings, numbering, notes and search stay exact when
+/// paragraphs come and go. Undo and redo keep each splice (its place, the bytes it took out and put in): one edit
+/// is a few hundred bytes, never a copy of the body.
+/// The body is a <see cref="DocxPieceTree"/> (VS Code's PieceTreeTextBuffer: the original body read-only, edits in the
+/// change buffer): a splice is VS Code's <c>TextChange</c>, its removed bytes read from the tree before the edit
+/// (<c>_getInverseEditRanges</c>), and a snapshot is the piece list, not a copy of the body.
+/// </summary>
+internal sealed class DocxLiveBody
+{
+    private readonly DocxPieceTree _tree;
+    private readonly Func<byte[], int[]> _blockStartsOf;
+    /// <summary>The body flattened, for the readers not yet reading through the tree (piece tree step c); made on demand.</summary>
+    private byte[]? _flattened;
+
+    /// <summary>
+    /// A big document's body (sidecar mode): the original buffer reads the file's body through <paramref name="original"/>
+    /// (the checkpointed inflation view, windowed); nothing of it is held. <see cref="Body"/> is refused: the save streams
+    /// the pieces (<see cref="DocxPieceTreeStream"/>).
+    /// </summary>
+    public DocxLiveBody(DocxOriginalBodyBuffer original, Func<byte[], int[]> blockStartsOf)
+    {
+        _tree = new DocxPieceTree(original);
+        _blockStartsOf = blockStartsOf;
+        IsOverFile = true;
+    }
+
+    /// <summary>The original body is read from the file (sidecar mode), not held: the body is never flattened.</summary>
+    public bool IsOverFile { get; }
+
+    /// <param name="body">The file's body (in-memory mode), never copied: the original buffer reads it.</param>
+    /// <param name="table">The file's block table (the blocks of <paramref name="body"/>).</param>
+    /// <param name="blockStartsOf">The block starts in inserted whole-block XML (scanned as the index pass does); each
+    /// block ends where the next starts, the last at the end of the bytes (as the index's block ends).</param>
+    /// <param name="starts">The table's block starts as the open's pass kept them, if it did.</param>
+    public DocxLiveBody(byte[] body, IDocxBlockTable table, Func<byte[], int[]> blockStartsOf, DocxChunkedBlockStarts? starts = null)
+    {
+        _tree = new DocxPieceTree(DocxOriginalBodyBuffer.OverBytes(body, table, starts));
+        _blockStartsOf = blockStartsOf;
+        _flattened = body;
+    }
+    /// <param name="Id">Unique per change: the saved point is the id of the change on top of the undo stack when saved.</param>
+    /// <param name="RemovedBlocks">The blocks the change took out (from <paramref name="CaretBlock"/> on), and
+    /// <paramref name="InsertedBlocks"/> the blocks it put in, when the index was brought up to date locally: its undo and redo
+    /// do the same. 0: not known (the body is scanned again).</param>
+    /// <param name="Note">A note's content the change set too (a note made, its text edited): undone and redone with the body bytes.</param>
+    /// <param name="Removed">The bytes the change took out, and <paramref name="Inserted"/> the bytes it put in, as piece references
+    /// into the tree's append-only buffers (<see cref="DocxPieceRun"/>): an undo step never holds a copy of the bytes.</param>
+    internal readonly record struct Splice(long Start, DocxPieceRun Removed, DocxPieceRun Inserted, int CaretBlock, long Id, bool Joinable = true,
+                                           int RemovedBlocks = 0, int InsertedBlocks = 0, NoteChange? Note = null)
+    {
+        /// <summary>The change that takes this one back.</summary>
+        public Splice Inverted => this with { Removed = Inserted, Inserted = Removed, Note = Note?.Inverted };
+
+        /// <summary>A change of a note only: no body byte changes (the blocks and their index stay as they are).</summary>
+        public bool IsNoteOnly => Removed.Length == 0 && Inserted.Length == 0 && Note is not null;
+    }
+
+    /// <summary>
+    /// A note's content set by a change: <paramref name="Before"/> / <paramref name="After"/> are the note's whole XML
+    /// (a w:footnote / w:endnote element with its namespace declared on it) in <see cref="Notes"/>; null: not held there
+    /// (the note as the file's notes part has it, or none).
+    /// </summary>
+    internal readonly record struct NoteChange(WordDocumentNoteKind Kind, int Id, string? Before, string? After)
+    {
+        public NoteChange Inverted => this with { Before = After, After = Before };
+    }
+
+    /// <summary>A change as it was made to the body (an undo or redo applies one): for the journal, which replays it exactly.</summary>
+    internal readonly record struct AppliedChange(long Start, long RemovedLength, DocxPieceRun Inserted, int CaretBlock, long Id, NoteChange? Note = null);
+
+    private long _nextId = 1;
+    /// <summary>The id of the change on top of the undo stack when the file was last saved (0: the opened file, no change).</summary>
+    private long _savedId;
+
+    private readonly Stack<Splice> _undo = new();
+    private Stack<Splice> _redo = new();
+    /// <summary>The redo stack the last change cleared (put back when that change is taken back: <see cref="RestoreClearedRedo"/>).</summary>
+    private Stack<Splice>? _clearedRedo;
+    /// <summary>The undo step the last <see cref="Replace"/> joined into its own, so <see cref="TakeBackLast"/> can bring it back.</summary>
+    private Splice? _joinedStep;
+
+    /// <summary>
+    /// The body as it stands, flattened (a new array after each change: readers hold the one they were given). A whole-body
+    /// copy, made at the first ask after a change: only for the readers that do not read through the tree yet.
+    /// </summary>
+    public byte[] Body => _flattened ??= IsOverFile
+        ? throw new DocxEditRefusedException("A big document's edited body is not held whole: it is read and saved in pieces.")
+        : _tree.Read(0, _tree.Length);
+
+    /// <summary>The tree (tests compare its block metadata with the index).</summary>
+    internal DocxPieceTree Tree => _tree;
+
+    /// <summary>For tests: told every body change made (start, bytes removed, bytes put in), to keep a plain model of the body.</summary>
+    internal Action<long, int, byte[]>? SpliceObserver { get; set; }
+
+    /// <summary>For tests: the history as it stands (undo / redo ids, next id, saved id, held notes), to compare after a restore.</summary>
+    internal string HistoryFingerprint() =>
+        $"undo {string.Join(",", _undo.Select(x => x.Id))} redo {string.Join(",", _redo.Select(x => x.Id))} next {_nextId} saved {_savedId} notes "
+        + string.Join(";", _notes.OrderBy(n => n.Key.Kind).ThenBy(n => n.Key.Id).Select(n => $"{n.Key.Kind}{n.Key.Id}={n.Value}"));
+
+    /// <summary>The body's length in bytes.</summary>
+    public long Length => _tree.Length;
+
+    /// <summary>Bytes [<paramref name="start"/>, start + <paramref name="length"/>) of the body, read through the tree.</summary>
+    public byte[] Read(long start, long length) => _tree.Read(start, length);
+
+    /// <summary>The body's text [<paramref name="start"/>, start + <paramref name="length"/>) as UTF-8, read through the tree.</summary>
+    public string ReadString(long start, long length) => Encoding.UTF8.GetString(_tree.Read(start, length));
+
+    /// <summary>Bytes [<paramref name="start"/>, <paramref name="end"/>) as piece references (nothing copied).</summary>
+    public DocxPieceRun Slice(long start, long end) => _tree.Slice(start, end);
+
+    /// <summary>A builder for a range edit's new blocks, written into buffers a chunk at a time (<see cref="ReplaceRun"/>).</summary>
+    public DocxPieceRunBuilder NewRunBuilder() => new(_tree);
+
+    /// <summary>The largest body edited: offsets are kept as long, but the journal and the scanners' block offsets are 32-bit.</summary>
+    internal const long MaxBodyLength = int.MaxValue;
+
+    /// <summary>Takes the change on top of the redo stack off for good (a change refused after it was made, then undone).</summary>
+    public void DropRedoTop()
+    {
+        if (_redo.Count > 0) _redo.Pop();
+    }
+
+    internal void ThrowIfTooLong(long length)
+    {
+        if (length > MaxBodyLength) throw new DocxEditRefusedException("A body over 2 GiB is not edited.");
+    }
+
+    private Dictionary<(WordDocumentNoteKind Kind, int Id), string> _notes = new();
+
+    /// <summary>
+    /// The notes made or edited in this history, by kind and id: their XML as it stands now (a note not here is as the file's
+    /// notes part has it). Undo and redo set them back with the body bytes; only the notes a change touched are held.
+    /// </summary>
+    public IReadOnlyDictionary<(WordDocumentNoteKind Kind, int Id), string> Notes => _notes;
+
+    /// <summary>
+    /// The highest note id of <paramref name="kind"/> this history has seen: a running maximum, raised by every note change
+    /// pushed and by every index the document used over this body (<see cref="SeeNoteId"/>) - so an id a change took out of
+    /// the body, which undo or redo can bring back, is never given out again, even after the body was indexed anew. O(1).
+    /// </summary>
+    public int MaxNoteIdInHistory(WordDocumentNoteKind kind) => _maxNoteIdSeen[(int)kind];
+
+    /// <summary>Raises the running maximum of <paramref name="kind"/>'s note ids to <paramref name="id"/>.</summary>
+    public void SeeNoteId(WordDocumentNoteKind kind, int id) => _maxNoteIdSeen[(int)kind] = Math.Max(_maxNoteIdSeen[(int)kind], id);
+
+    private readonly int[] _maxNoteIdSeen = new int[2];
+
+    /// <summary>The change the next <see cref="Undo"/> takes back (null: none).</summary>
+    public Splice? NextUndo => _undo.Count > 0 ? _undo.Peek() : null;
+
+    /// <summary>The change the next <see cref="Redo"/> makes again (null: none).</summary>
+    public Splice? NextRedo => _redo.Count > 0 ? _redo.Peek() : null;
+
+    /// <summary>
+    /// Records on the change on top of the undo stack (the last <see cref="Replace"/>) how many blocks it took out and put in.
+    /// A step it joined (typing in one block) keeps the counts only when that step had them too.
+    /// </summary>
+    public void MarkLastBlocks(int removed, int inserted)
+    {
+        Splice top = _undo.Pop();
+        bool known = _joinedStep is not { } joined || joined.InsertedBlocks > 0;
+        _undo.Push(known ? top with { RemovedBlocks = _joinedStep?.RemovedBlocks ?? removed, InsertedBlocks = inserted }
+                         : top with { RemovedBlocks = 0, InsertedBlocks = 0 });
+    }
+
+    private long TopId => _undo.Count > 0 ? _undo.Peek().Id : 0;
+
+    /// <summary>
+    /// Whether the body differs from the file's: the undo stack is not where it was at the last save (VS Code's
+    /// alternative version id). Undo and redo go on across a save (<see cref="MarkSaved"/>).
+    /// </summary>
+    public bool HasEdits => TopId != _savedId;
+
+    /// <summary>The body was written to the file: the changes up to here are the file's; undo can still go back past them.</summary>
+    public void MarkSaved() => _savedId = TopId;
+
+    /// <summary>The change the last <see cref="Undo"/> or <see cref="Redo"/> made, as the journal records it.</summary>
+    public AppliedChange LastApplied { get; private set; }
+
+    /// <summary>
+    /// The first change id the attached journal knows (set when it is attached). An undo or redo of a change made
+    /// before - one of the history taken over across a save - cannot be replayed as "undo" from the journal: the
+    /// journal logs it as the body change it made.
+    /// </summary>
+    public long JournalFromId { get; private set; }
+    public void MarkJournalStart() => JournalFromId = _nextId;
+    public bool LastAppliedIsJournaled => LastApplied.Id >= JournalFromId;
+    public bool CanUndo => _undo.Count > 0;
+    public bool CanRedo => _redo.Count > 0;
+
+    /// <summary>
+    /// Replaces bytes [<paramref name="start"/>, <paramref name="end"/>) with <paramref name="xml"/>; <paramref name="caretBlock"/>
+    /// is the block an undo or redo of it returns (where the change is). <paramref name="continuesStep"/>: it joins the
+    /// last undo step when that step replaced exactly these bytes (the same block, nothing undone since), so one undo
+    /// takes both back: the step keeps the bytes first taken out and now puts in the newest. <paramref name="joinable"/> false:
+    /// no later change joins this step (a formatting command is an undo step of its own, typing after it never joins it).
+    /// </summary>
+    public void Replace(long start, long end, string xml, int caretBlock, bool continuesStep = false, bool joinable = true) =>
+        Replace(start, end, xml, caretBlock, continuesStep, keepRedo: false, joinable);
+
+    /// <summary>
+    /// <see cref="Replace(long, long, string, int, bool, bool)"/> that also sets a note's XML (<paramref name="noteXml"/>; null: the
+    /// note is no longer held, as the file has it): one undo step of its own. Bytes [start, start) with "" change only the note.
+    /// </summary>
+    /// <param name="noteBefore">The note's XML before the change when no edit holds it yet (read from its part): an undo puts
+    /// it back held, so it holds even after a save wrote the change into the part.</param>
+    public void Replace(long start, long end, string xml, int caretBlock, WordDocumentNoteKind noteKind, int noteId, string? noteXml, string? noteBefore = null)
+    {
+        if (!_notes.TryGetValue((noteKind, noteId), out string? before)) before = noteBefore;
+        Replace(start, end, xml, caretBlock, continuesStep: false, keepRedo: false, joinable: false, new NoteChange(noteKind, noteId, before, noteXml));
+    }
+
+    /// <summary>
+    /// Holds a note's XML as its part has it now, when no edit holds it (a save is about to drop it from the part: an undo
+    /// bringing its reference back finds it here). Not an undo step: the note's content does not change.
+    /// </summary>
+    public void Keep(WordDocumentNoteKind kind, int id, string xml)
+    {
+        if (!_notes.ContainsKey((kind, id))) _notes[(kind, id)] = xml;
+    }
+
+    private void Replace(long start, long end, string xml, int caretBlock, bool continuesStep, bool keepRedo, bool joinable = true, NoteChange? note = null)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(xml);
+        ThrowIfTooLong(_tree.Length - (end - start) + bytes.LongLength);
+        // the bytes taken out, as the pieces that held them, read before the edit (VS Code _getInverseEditRanges)
+        DocxPieceRun removed = _tree.Slice(start, end);
+        int[] starts = bytes.Length == 0 ? [] : _blockStartsOf(bytes);
+        // the bytes put in are whole blocks (callers replace from a block's start, leading whitespace trimmed): a block starts at
+        // their first byte, so the block before keeps its end where the bytes begin, as the index has it
+        if (bytes.Length > 0 && (starts.Length == 0 || starts[0] != 0))
+            throw new DocxEditRefusedException("The edit does not start at a block: it is not made.");
+        if (note is { } changed) SeeNoteId(changed.Kind, changed.Id);
+        DocxPieceRun inserted = DocxPieceRun.Empty;
+        if (bytes.Length > 0 || end > start)
+        {
+            // VS Code _doApplyEdits for one operation: delete, then insert (with the inserted blocks' starts and ends)
+            var ends = new int[starts.Length];
+            for (int i = 0; i < starts.Length; i++) ends[i] = i + 1 < starts.Length ? starts[i + 1] : bytes.Length;
+            _tree.Replace(start, end, bytes, starts, ends);
+            _flattened = null;
+            // the bytes put in, as the pieces now holding them (the change buffer only appends: they read the same for good)
+            inserted = _tree.Slice(start, start + bytes.Length);
+        }
+        // the note last: a failure in the tree leaves it as it was
+        if (note is { After: { } noteXml } set) _notes[(set.Kind, set.Id)] = noteXml;
+        else if (note is { } cleared) _notes.Remove((cleared.Kind, cleared.Id));
+        Pushed(new Splice(start, removed, inserted, caretBlock, _nextId, joinable, Note: note), continuesStep, keepRedo, applied: false);
+        if (bytes.Length > 0 || end > start) SpliceObserver?.Invoke(start, (int)(end - start), bytes);
+    }
+
+    /// <summary>
+    /// Replaces bytes [<paramref name="start"/>, <paramref name="end"/>) with a run a <see cref="NewRunBuilder"/> built (a range
+    /// edit: select-all formatting, a paste): one undo step of its own; neither side is copied.
+    /// </summary>
+    public void ReplaceRun(long start, long end, DocxPieceRun inserted, int caretBlock)
+    {
+        ThrowIfTooLong(_tree.Length - (end - start) + inserted.Length);
+        var splice = new Splice(start, _tree.Slice(start, end), inserted, caretBlock, _nextId, Joinable: false);
+        Do(splice);
+        Pushed(splice, continuesStep: false, keepRedo: false, applied: true);
+    }
+
+    /// <summary>A change made pushed on the undo stack (joined into the last step when it continues it).</summary>
+    private void Pushed(Splice splice, bool continuesStep, bool keepRedo, bool applied)
+    {
+        _nextId++;
+        _joinedStep = null;
+        if (continuesStep && _redo.Count == 0 && _undo.Count > 0 && _undo.Peek() is var last
+            && last.Joinable && splice.Joinable && last.CaretBlock == splice.CaretBlock && last.Start == splice.Start && last.Inserted.Length == splice.Removed.Length)
+        {
+            _joinedStep = _undo.Pop();
+            splice = splice with { Removed = last.Removed };
+        }
+        _undo.Push(splice);
+        if (!keepRedo)
+        {
+            _clearedRedo = _redo.Count > 0 ? _redo : null;
+            _redo = new Stack<Splice>();
+        }
+        else _clearedRedo = null;
+    }
+
+    /// <summary>The redo stack as it was before the last change, after that change was taken back (O(1)).</summary>
+    public void RestoreClearedRedo()
+    {
+        if (_clearedRedo is { } cleared && _redo.Count == 0) _redo = cleared;
+        _clearedRedo = null;
+    }
+
+    /// <summary>
+    /// A journal's body change replayed (an undo or redo into the history before the journal): made as a new change,
+    /// the redo stack kept - the changes the journal made are still on it, and its later "redo" records take them.
+    /// </summary>
+    /// <summary>
+    /// <see cref="ReplayChange(long, long, byte[], int, NoteChange?)"/> for a change read in parts: <paramref name="inserted"/> a
+    /// run its builder wrote, put in as pieces (one undo step, the redo stack kept).
+    /// </summary>
+    public void ReplayChangeRun(long start, long removedLength, DocxPieceRun inserted, int caretBlock, NoteChange? note = null)
+    {
+        if (start < 0 || removedLength < 0 || start + removedLength > _tree.Length)
+            throw new InvalidDataException("A journal body change lies outside the body.");
+        ThrowIfTooLong(_tree.Length - removedLength + inserted.Length);
+        NoteChange? held = note is { } given ? given with { Before = _notes.TryGetValue((given.Kind, given.Id), out string? now) ? now : null } : null;
+        if (held is { } seen) SeeNoteId(seen.Kind, seen.Id);
+        var splice = new Splice(start, _tree.Slice(start, start + removedLength), inserted, caretBlock, _nextId, Joinable: false, Note: held);
+        Do(splice);
+        Pushed(splice, continuesStep: false, keepRedo: true, applied: true);
+    }
+
+    public void ReplayChange(long start, long removedLength, byte[] inserted, int caretBlock, NoteChange? note = null)
+    {
+        if (start < 0 || removedLength < 0 || start + removedLength > _tree.Length)
+            throw new InvalidDataException("A journal body change lies outside the body.");
+        // the note as it stands here is what the change takes back (the journal records only what it set)
+        NoteChange? held = note is { } given ? given with { Before = _notes.TryGetValue((given.Kind, given.Id), out string? now) ? now : null } : null;
+        Replace(start, start + removedLength, Encoding.UTF8.GetString(inserted), caretBlock, continuesStep: false, keepRedo: true, joinable: false, held);
+    }
+
+    /// <summary>Takes back the last change; returns its block, or null when there is nothing to undo.</summary>
+    public int? Undo()
+    {
+        _joinedStep = null;
+        if (_undo.Count == 0) return null;      // _clearedRedo kept: a change refused after it was made is taken back as an undo
+        // VS Code (undoRedoService.ts _undo): the element moves to the future stack (moveBackward), then its undo runs; an error
+        // drops the resource's undo / redo stacks (_onError -> removeElements)
+        Splice splice = _undo.Pop();
+        _redo.Push(splice);
+        DoOrDropHistory(splice.Inverted);
+        LastApplied = new AppliedChange(splice.Start, splice.Inserted.Length, splice.Removed, splice.CaretBlock, splice.Id, splice.Note?.Inverted);
+        return splice.CaretBlock;
+    }
+
+    /// <summary>Takes back the last change for good (its journal record could not be written): it is not offered as a redo.</summary>
+    public void TakeBackLast()
+    {
+        Splice splice = _undo.Pop();
+        Do(splice.Inverted);
+        RestoreClearedRedo();
+        if (_joinedStep is { } joined)
+        {
+            // the step it joined stands again on its own (its edit is still logged)
+            Do(joined);
+            _undo.Push(joined);
+            _joinedStep = null;
+        }
+    }
+
+    /// <summary>Makes the last undone change again; returns its block, or null.</summary>
+    public int? Redo()
+    {
+        _joinedStep = null;
+        _clearedRedo = null;
+        if (_redo.Count == 0) return null;
+        // VS Code (undoRedoService.ts _redo): moveForward, then redo; an error drops the stacks
+        Splice splice = _redo.Pop();
+        _undo.Push(splice);
+        DoOrDropHistory(splice);
+        LastApplied = new AppliedChange(splice.Start, splice.Removed.Length, splice.Inserted, splice.CaretBlock, splice.Id, splice.Note);
+        return splice.CaretBlock;
+    }
+
+    /// <summary>The body and its history as they stand, to go back to when a journal record fails halfway (<see cref="Restore"/>).</summary>
+    internal readonly record struct State(DocxPieceTree.Piece[] Pieces, Splice[] Undo, Splice[] Redo, long NextId, long SavedId,
+                                          Dictionary<(WordDocumentNoteKind, int), string> Notes);
+
+    public State Snapshot() => new(_tree.Snapshot(), _undo.ToArray(), _redo.ToArray(), _nextId, _savedId, new(_notes));
+
+    public void Restore(State state)
+    {
+        _tree.Restore(state.Pieces);
+        _flattened = null;
+        _notes = new(state.Notes);
+        _undo.Clear();
+        for (int i = state.Undo.Length - 1; i >= 0; i--) _undo.Push(state.Undo[i]);     // ToArray lists the top first
+        _redo.Clear();
+        _clearedRedo = null;
+        for (int i = state.Redo.Length - 1; i >= 0; i--) _redo.Push(state.Redo[i]);
+        _nextId = state.NextId;
+        _savedId = state.SavedId;
+        _joinedStep = null;
+    }
+
+    /// <summary>
+    /// VS Code undoRedoService <c>_onError</c>: a failed undo or redo drops the undo and redo stacks, then the error goes on.
+    /// The body is as before the change (<see cref="DocxPieceTree.Replace"/> puts back the pieces it touched when it fails
+    /// halfway), so the index and the notes still describe it.
+    /// </summary>
+    private void DoOrDropHistory(Splice splice)
+    {
+        try { Do(splice); }
+        catch
+        {
+            _undo.Clear();
+            _redo.Clear();
+            throw;
+        }
+    }
+
+    private void Do(Splice splice)
+    {
+        // every check first: a refused change leaves the body, the notes and the stacks as they were
+        bool bodyChanges = splice.Removed.Length > 0 || splice.Inserted.Length > 0;
+        if (bodyChanges)
+        {
+            // VS Code _doApplyEdits for one operation: delete, then insert - here the pieces the step holds, not new text
+            _tree.ReplaceWithRun(splice.Start, splice.Start + splice.Removed.Length, splice.Inserted);
+            _flattened = null;
+        }
+        // the note last: a failure in the tree leaves it as it was
+        if (splice.Note is { } note)
+        {
+            if (note.After is { } xml) _notes[(note.Kind, note.Id)] = xml;
+            else _notes.Remove((note.Kind, note.Id));
+        }
+        if (bodyChanges && SpliceObserver is { } observer) observer(splice.Start, (int)splice.Removed.Length, splice.Inserted.ToArray());
+    }
+
+    /// <summary>
+    /// Body-level whitespace before the first block of inserted XML is not content (XML 1.0 2.10; Word drops it): it is left
+    /// out, so the inserted bytes start with their first block as the index counts blocks. Callers trim once, before the body
+    /// and the index see the bytes (both must count the same offsets).
+    /// </summary>
+    internal static string TrimLeadingBodyWhitespace(string xml)
+    {
+        int at = 0;
+        while (at < xml.Length && xml[at] is ' ' or '\t' or '\r' or '\n') at++;
+        return at == 0 ? xml : xml.Substring(at);
+    }
+}

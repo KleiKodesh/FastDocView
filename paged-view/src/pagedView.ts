@@ -1,5 +1,5 @@
 import type { PagedBorderSide, PagedDocumentSource, PagedSection } from './pagedDocumentSource'
-import { PagedBlockCache } from './pagedBlockCache'
+import { PagedBlockCache, isSupersededFetchError } from './pagedBlockCache'
 import { PagedMeasurer, textNodes } from './pagedMeasurer'
 import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type PagedChange, type PagedPageNote, type PagedRun } from './pagedLayout'
 import { sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
@@ -477,6 +477,152 @@ export class PagedView {
     return html && this.source.markForDisplay ? this.source.markForDisplay(block, html) : html
   }
 
+  /** Edits being applied (blocksChanged): the layout's own passes wait for them. */
+  private editsPending = 0
+  private editCount = 0
+  private edits: Promise<void> = Promise.resolve()
+
+  /**
+   * An edit replaced blocks [first, oldLast] by [first, newLast] (the source already gives the new blocks and count). Only
+   * the pages from the edited one on are measured again (PagedLayout.planBlocksChanged), and only the mounted pages that
+   * show an edited or renumbered block are drawn again - except `keep`, the page the reader typed into, while its start
+   * and size stay (the browser drew the typing there already; drawing it again would take the caret and the input method).
+   * Edits run one after another, in their order.
+   */
+  blocksChanged(first: number, oldLast: number, newLast: number, keep: HTMLElement | null = null, drawnHtml?: string): Promise<{ fromPage: number; toPage: number } | null> {
+    // the cache follows the source at once (it gives the new numbering from now on); the layout follows in order
+    if (this.isDisposed) return Promise.resolve(null)
+    const typed = drawnHtml !== undefined && first === oldLast && first === newLast ? this.cache.peek(first) : undefined
+    // dirty ranges follow the new numbering (the edited blocks themselves are measured by this edit)
+    if (newLast !== oldLast && this.dirty.length > 0) {
+      const delta = newLast - oldLast
+      this.dirty = this.dirty.flatMap(range => {
+        if (range.last < first) return [range]
+        if (range.first > oldLast) return [{ first: range.first + delta, last: range.last + delta }]
+        const out: { first: number; last: number }[] = []
+        if (range.first < first) out.push({ first: range.first, last: first - 1 })
+        if (range.last > oldLast) out.push({ first: newLast + 1, last: range.last + delta })
+        return out
+      })
+    }
+    this.cache.splice(first, oldLast, newLast)
+    // typing not sent yet: the block measured as the page shows it (its notes as they were)
+    if (drawnHtml !== undefined && first === oldLast && first === newLast) this.cache.store({ ...(typed ?? { index: first }), index: first, html: drawnHtml })
+    const order = ++this.editCount
+    const touches = (from: number, end: number, notes: number[]) => newLast !== oldLast
+      ? end > first || notes.some(block => block >= first)                      // renumbered from here on: every page after
+      : (from <= oldLast && end > first) || notes.some(block => block >= first && block <= oldLast)
+    // the layout's own passes wait from now on: they would measure the new blocks at the old page starts
+    this.editsPending++
+    this.layout.editStarted()
+    let changed: { fromPage: number; toPage: number } | null = null
+    const run = async () => {
+      try {
+        if (this.isDisposed) return
+        // the first page measured again (the page before the one where the block starts), numbered before the change
+        this.rebuildStrip()
+        const fromPage = this.strip.length > 0 ? Math.max(1, this.strip.ordinal[this.entryAt(this.anchorY({ block: first, offset: 0, delta: 0 }))]!) : 1
+        const change = await this.layout.planBlocksChanged(first, oldLast, newLast, () => this.editCount === order)
+        if (this.isDisposed) return
+        for (const [key, element] of [...this.mounted]) {
+          const blocks = this.pageBlocks.get(element)
+          if (element === keep || (blocks && !touches(blocks.from, blocks.end, blocks.notes))) continue
+          delete element.dataset.pageKey                       // taken out when its row is drawn again (attachRow)
+          this.mounted.delete(key)
+        }
+        this.apply(change)
+        const pages = this.layout.lastEditPages
+        changed = { fromPage, toPage: pages === null ? Number.MAX_SAFE_INTEGER : fromPage + pages }
+      } catch (error) {
+        this.lastError = error
+        console.error('PagedView: laying out an edit failed', { first, oldLast, newLast, error })
+      } finally {
+        this.editsPending--
+      }
+      if (this.isDisposed) return
+      for (const [container, row] of this.attached) this.attachRow(row, container)
+      this.isStalled = false
+      void this.pump()
+    }
+    this.edits = this.edits.then(run, run)
+    return this.edits.then(() => changed)
+  }
+
+  /**
+   * Blocks [first, last] are to be read again, their count unchanged (the host found its drawing differs from the file):
+   * nothing is measured now but the pages shown. The range is kept as dirty; a page is measured again (blocksChanged over
+   * its own blocks) when it is shown - so a refetch over the whole document costs the shown pages, not every page in it.
+   */
+  blocksRefetched(first: number, last: number): Promise<{ fromPage: number; toPage: number } | null> {
+    if (this.isDisposed || last < first) return Promise.resolve(null)
+    // the old HTML out of the cache (a thumbnail or a page drawn later reads the new), the pages over the range told
+    this.cache.dropRange(first, last)
+    this.addDirty(first, last)
+    this.rebuildStrip()
+    if (this.strip.length > 0) {
+      const fromPage = Math.max(1, this.strip.ordinal[this.entryAt(this.anchorY({ block: first, offset: 0, delta: 0 }))]!)
+      const toPage = Math.max(fromPage, this.strip.ordinal[this.entryAt(this.anchorY({ block: last, offset: 0, delta: 0 }))]!)
+      this.onDirtyMeasured?.(Promise.resolve({ fromPage, toPage }))
+    }
+    let from = Number.MAX_SAFE_INTEGER, end = -1
+    for (const element of this.mounted.values()) {
+      const blocks = this.pageBlocks.get(element)
+      if (blocks) { from = Math.min(from, blocks.from); end = Math.max(end, blocks.end) }
+    }
+    return end > from ? this.cleanDirty(from, end - 1) : Promise.resolve(null)
+  }
+
+  /** Dirty block ranges (blocksRefetched), sorted and disjoint: measured again when a page over them is shown. */
+  private dirty: { first: number; last: number }[] = []
+
+  private addDirty(first: number, last: number): void {
+    const kept: { first: number; last: number }[] = []
+    for (const range of this.dirty) {
+      if (range.last < first - 1 || range.first > last + 1) kept.push(range)
+      else { first = Math.min(first, range.first); last = Math.max(last, range.last) }
+    }
+    kept.push({ first, last })
+    kept.sort((a, b) => a.first - b.first)
+    this.dirty = kept
+  }
+
+  /** The dirty blocks inside [from, to] taken out and measured again (one blocksChanged over their span), or null. */
+  private cleanDirty(from: number, to: number): Promise<{ fromPage: number; toPage: number } | null> {
+    let first = Number.MAX_SAFE_INTEGER, last = -1
+    const kept: { first: number; last: number }[] = []
+    for (const range of this.dirty) {
+      if (range.last < from || range.first > to) { kept.push(range); continue }
+      const a = Math.max(range.first, from), b = Math.min(range.last, to)
+      first = Math.min(first, a); last = Math.max(last, b)
+      if (range.first < a) kept.push({ first: range.first, last: a - 1 })
+      if (range.last > b) kept.push({ first: b + 1, last: range.last })
+    }
+    if (last < first) return Promise.resolve(null)
+    kept.sort((x, y) => x.first - y.first)
+    this.dirty = kept
+    const changed = this.blocksChanged(first, last, last)
+    this.onDirtyMeasured?.(changed)
+    return changed
+  }
+
+  /** Told when pages over dirty blocks were measured again on being shown (the host drops their thumbnails). */
+  onDirtyMeasured: ((changed: Promise<{ fromPage: number; toPage: number } | null>) => void) | null = null
+
+  /** A page over blocks [from, end) was shown: its dirty blocks are measured again (after this drawing pass). */
+  private shownBlocks(from: number, end: number): void {
+    if (!this.dirty.some(range => range.last >= from && range.first < end)) return
+    // the pages drawn in one pass are laid out together: one blocksChanged over their span, not one per page
+    const span = this.shownDirtySpan
+    this.shownDirtySpan = span ? { from: Math.min(span.from, from), end: Math.max(span.end, end) } : { from, end }
+    if (span) return
+    queueMicrotask(() => {
+      const taken = this.shownDirtySpan
+      this.shownDirtySpan = null
+      if (taken && !this.isDisposed) void this.cleanDirty(taken.from, taken.end - 1)
+    })
+  }
+  private shownDirtySpan: { from: number; end: number } | null = null
+
   /** Draws the shown pages again (the host's marks changed: a new search). Nothing is measured again. */
   redraw(): void {
     for (const element of this.mounted.values()) element.remove()
@@ -529,6 +675,10 @@ export class PagedView {
       measurementsPerPage: (({ total, byKind, columns }) => ({ total: Math.round(total * 1000) / 1000, byKind: byKind.map(v => Math.round(v * 1000) / 1000),
         columns: Math.round(columns * 1000) / 1000 }))(this.layout.measurementsPerPage()),
       mountedPages: this.mounted.size,
+      /** Layout passes measured for edits and refetches (planBlocksChanged), not the background layout's own. */
+      editPasses: this.layout.editPasses,
+      /** Blocks read again and not yet laid out again (blocksRefetched): laid out when a page over them is shown. */
+      dirtyBlocks: this.dirty.reduce((sum, range) => sum + range.last - range.first + 1, 0),
       hasLayoutWork: !this.isStalled && this.nextTask() !== null,
       nextTask: this.nextTask()?.label ?? null,
       isStalled: this.isStalled,
@@ -633,7 +783,7 @@ export class PagedView {
   /** The next pass of the run that starts at block 0 (the canonical page cuts); null when the layout is done or waits for the index. */
   private nextTask(): ((() => Promise<PagedChange | null>) & { label?: string }) | null {
     const first = this.layout.regions[0]
-    if (!first) return null
+    if (!first || this.editsPending > 0) return null
     if (first.kind === 'gap') return first.gap.first === 0 ? Object.assign(() => this.layout.planIsland(0), { label: 'start' }) : null
     const run = first.run
     if (run.next === null) return null
@@ -1231,6 +1381,8 @@ export class PagedView {
     const first = rows.first[row]!, end = row + 1 < rows.count ? rows.first[row + 1]! : (strip.firstGap < 0 ? strip.length : strip.firstGap)
     const rowStart = rows.start[row]!, rowLength = rows.sizes[row]! / this.zoom
     const wanted = new Set<string>()
+    // pages mounted now whose blocks are still being read: the pages they replace stay drawn until they are filled
+    const loading: Promise<void>[] = [], loadingPages: HTMLElement[] = []
     // fields that read other pages (NUMPAGES, SECTIONPAGES, PAGEREF): filled again whenever the layout changed
     const fieldsVersion = `${this.layout.passes}:${this.totalPages()}:${this.layout.isComplete}`
     for (let i = first; i < end; i++) {
@@ -1242,6 +1394,11 @@ export class PagedView {
         element = isBlank ? this.mountBlank(i, layer) : this.mountPage(key, i, layer)
         element.dataset.pageKey = key
         this.mounted.set(key, element)
+        const filled = (element as HTMLElement & { filled?: Promise<void> }).filled
+        if (filled && element.classList.contains('paged-page-loading')) {
+          loadingPages.push(element)
+          loading.push(filled.catch(() => {}))
+        }
       } else if (element.parentElement !== layer) layer.appendChild(element)
       // in the row, at zoom 1: down the column, or along a sideways row from its start (the right, right to left)
       const distance = strip.y[i]! - rowStart
@@ -1262,11 +1419,30 @@ export class PagedView {
         this.fillFields(element, number, isExact, section)
       }
     }
+    // VS Code's view layer never takes a visible line out before its replacement is drawn: an invalid line's new DOM is
+    // built first and swapped in with replaceWith in the same step (viewLayer.ts ViewLayerRenderer._finishRenderingInvalidLines).
+    // Here a page a relayout replaced stays in the row (its text keeps the caret and the keys typed meanwhile) until the
+    // pages mounted for it are filled; then it goes in the same task as they are shown - no frame without the text.
+    const retiring: HTMLElement[] = []
     for (const element of [...layer.children] as HTMLElement[]) {
       const key = element.dataset.pageKey
-      if (key && wanted.has(key)) continue
-      element.remove()
+      if (element.dataset.retiring) continue
+      if (key && wanted.has(key) && this.mounted.get(key) === element) continue
       if (key && this.mounted.get(key) === element) this.mounted.delete(key)
+      if (loading.length > 0 && !element.classList.contains('paged-page-loading')) {
+        element.dataset.retiring = '1'
+        retiring.push(element)
+      } else element.remove()
+    }
+    if (retiring.length > 0) {
+      // the new pages are laid out (the host's decorate measures them) but not seen over the old ones until they are filled
+      for (const page of loadingPages) page.style.visibility = 'hidden'
+      void Promise.all(loading).then(() => {
+        for (const element of retiring) element.remove()
+        for (const page of loadingPages) page.style.visibility = ''
+        // told again now the pages they replaced are gone (a caret in a replaced page is put back in its replacement)
+        for (const page of loadingPages) if (page.isConnected && !page.classList.contains('paged-page-loading') && !this.isDisposed) this.onPageFilled(page)
+      })
     }
   }
 
@@ -1354,14 +1530,17 @@ export class PagedView {
     const noteBlocks = [...new Set(page.notes.map(note => note.block))]
     const from = Math.max(0, first - 1)                                    // with the block before: its space after spaces the first (buildFlow previousHtml)
     this.pageBlocks.set(element, { from, end, notes: noteBlocks })
+    if (!isThumbnail) this.shownBlocks(from, end)
     const ready = () => this.cache.has(from, end - from) && noteBlocks.every(block => this.cache.has(block, 1)) && (noteBlocks.length === 0 || this.layout.isSeparatorReady())
     const result = element as HTMLElement & { filled?: Promise<void> }
     if (ready()) { fill(); result.filled = Promise.resolve() }
     else {
       result.filled = Promise.all([this.cache.get(from, end - from), ...noteBlocks.map(block => this.cache.get(block, 1)), this.layout.headers.prepare(section), this.layout.prepareSeparator()]).then(fill, error => {
+        onFailed()
+        // a fetch the host superseded (its document replaced, a later edit's splice): tried again, not an error
+        if (isSupersededFetchError(error)) return
         this.lastError = error
         console.error('PagedView: a page\'s blocks could not be read', { page: page.start, error })
-        onFailed()
         throw error
       })
     }

@@ -1,0 +1,309 @@
+using System.IO.Compression;
+using System.Xml.Linq;
+using FastDocView.Docx;
+
+namespace FastDocView.Tests;
+
+/// <summary>
+/// Footnotes in an edited document (the notebook's Ctrl+Alt+F): insert, edit the note's text, delete the reference (the
+/// note goes with it), numbers counted again from the index after each (no scan of the body), undo / redo, a deletion over
+/// a reference, the journal replay, and the save: a real footnotes.xml (made with its relationship and content type when
+/// the document had none), reopened with the same notes.
+/// </summary>
+public static class DocxNoteEditTest
+{
+    private const string W = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+
+    /// <summary>
+    /// Text typed at a paragraph's start before a note's reference mark (an Enter just before the mark moved it there) is
+    /// ordinary text in its own run before the mark, as in Word: never typed into the mark's run (its reference style).
+    /// </summary>
+    private static void RunTypingBeforeReferenceCheck()
+    {
+        string paragraph = $"<w:p {W}><w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/><w:b/><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"2\"/></w:r></w:p>";
+        string typed = DocxParagraphEditor.ReplaceText(paragraph, 0, 0, "abc");
+        int text = typed.IndexOf("abc", StringComparison.Ordinal), reference = typed.IndexOf("footnoteReference", StringComparison.Ordinal);
+        string textRun = text < 0 ? "" : typed.Substring(typed.LastIndexOf("<w:r>", text, StringComparison.Ordinal), text - typed.LastIndexOf("<w:r>", text, StringComparison.Ordinal));
+        TestReport.Check(text >= 0 && reference > text && !textRun.Contains("rStyle") && !textRun.Contains("vertAlign") && textRun.Contains("<w:b/>")
+            && string.Concat(DocxRunEditor.RunTexts(typed)) == "abc",
+            "typing before a reference mark at a paragraph's start: its own run before the mark, without the reference style");
+        string after = DocxParagraphEditor.ReplaceText(typed, 3, 0, "d");
+        TestReport.Check(string.Concat(DocxRunEditor.RunTexts(after)) == "abcd" && after.IndexOf("abcd", StringComparison.Ordinal) >= 0,
+            "typing on after it joins that run");
+        // a place past the text (the page and the file disagree): refused with the typed code the page recovers by
+        string? code = null;
+        try { DocxParagraphEditor.ReplaceText(after, 5, 0, "x"); }
+        catch (DocxPlaceOutsideParagraphException exception) { code = exception.Message; }
+        TestReport.Check(code is not null && code.StartsWith(DocxPlaceOutsideParagraphException.Marker + ":", StringComparison.Ordinal),
+            "a place past the paragraph's text: DocxPlaceOutsideParagraphException with its code first");
+    }
+
+    public static void Run()
+    {
+        TestReport.Step("Docx footnote editing: insert, text, delete, numbering, undo, journal, save to footnotes.xml");
+        RunTypingBeforeReferenceCheck();
+        string folder = Path.Combine(TestReport.OutputDirectory, "note-edit");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "note-edit-v1.docx");
+        string journals = Path.Combine(folder, "journals");
+        if (Directory.Exists(journals)) Directory.Delete(journals, true);
+        var body = new System.Text.StringBuilder();
+        for (int i = 0; i < 40; i++) body.Append($"<w:p><w:r><w:t xml:space=\"preserve\">line {i} of the notebook</w:t></w:r></w:p>");
+        WritePackage(path, body.ToString());
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        string Numbers(DocxWindowedDocument document) => string.Join(",", document.CurrentIndex.NoteReferences.Select(r => $"{r.BlockIndex}:{r.Number}"));
+
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            document.ApplyParagraphEdit(20, new DocxParagraphInsertNote(4));
+            document.ApplyParagraphEdit(30, new DocxParagraphInsertNote(0));
+            TestReport.Check(Numbers(document) == "20:1,30:2" && document.ParagraphText(20) == "line 20 of the notebook", "two notes: numbered 1, 2; the text unchanged (the mark has no length)");
+            document.ApplyParagraphEdit(5, new DocxParagraphInsertNote(document.ParagraphText(5).Length));
+            TestReport.Check(Numbers(document) == "5:1,20:2,30:3", "a note before them: the later ones numbered again");
+            string html = document.RenderBlocks(20, 1)[0].Html;
+            TestReport.Check(html.Contains("note-reference") && html.Contains("data-note-number=\"2\""), "the reference is drawn with its new number");
+            document.ApplyParagraphEdit(20, new DocxParagraphSetNoteText(0, ["first line of the note", "second"]));
+            TestReport.Check(document.NoteText(20, 0).SequenceEqual(["first line of the note", "second"]), "the note's text edited (two paragraphs)");
+            IReadOnlyList<WordDocumentNoteHtml> notes = document.RenderBlocks(20, 1)[0].Notes;
+            TestReport.Check(notes.Count == 1 && notes[0].Html.Contains("first line of the note") && notes[0].Number == 2, "the note is drawn from the held edit");
+            document.Undo();
+            TestReport.Check(document.NoteText(20, 0).SequenceEqual([""]), "undo takes the note's text back");
+            document.Redo();
+            int version = document.NoteVersion;
+            document.ApplyParagraphEdit(5, new DocxParagraphDeleteNote(0));
+            TestReport.Check(Numbers(document) == "20:1,30:2" && document.NoteVersion > version, "deleting the reference: the note goes, the others numbered again");
+            document.Undo();
+            TestReport.Check(Numbers(document) == "5:1,20:2,30:3", "undo brings the reference back");
+            document.Redo();
+            // a selection typed over that holds a reference deletes it
+            document.ApplyParagraphEdit(30, new DocxParagraphReplaceText(0, 4, "LINE"));
+            TestReport.Check(Numbers(document) == "20:1,30:2", "a reference on the edge of a deletion stays");
+            document.ApplyParagraphEdit(30, new DocxParagraphInsertNote(2));
+            document.ApplyParagraphEdit(30, new DocxParagraphReplaceText(1, 3, ""));
+            TestReport.Check(Numbers(document) == "20:1,30:2" && document.ParagraphText(30) == "L 30 of the notebook", "a deletion over a reference deletes it");
+            // the index after local updates equals a fresh scan of the body
+            string local = Numbers(document);
+            TestReport.Check(local == string.Join(",", FreshNumbers(document)), "the numbers counted locally equal a fresh scan's");
+        }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable && Numbers(document) == "20:1,30:2"
+                             && document.NoteText(20, 0).SequenceEqual(["first line of the note", "second"]), "the journal replays the note edits");
+            document.SaveEdits();
+        }
+        using (ZipArchive zip = ZipFile.OpenRead(path))
+        {
+            XDocument footnotes = XDocument.Load(zip.GetEntry("word/footnotes.xml")!.Open());
+            XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+            List<XElement> real = footnotes.Root!.Elements(w + "footnote").Where(n => n.Attribute(w + "type") is null).ToList();
+            string types = new StreamReader(zip.GetEntry("[Content_Types].xml")!.Open()).ReadToEnd();
+            string relationships = new StreamReader(zip.GetEntry("word/_rels/document.xml.rels")!.Open()).ReadToEnd();
+            TestReport.Check(real.Count == 2 && footnotes.Root.Elements(w + "footnote").Count() == 4 && types.Contains("footnotes+xml") && relationships.Contains("/footnotes\""),
+                             "saved: footnotes.xml with the 2 notes left + 2 separators, its content type and relationship");
+            XElement settings = XDocument.Load(zip.GetEntry("word/settings.xml")!.Open()).Root!;
+            TestReport.Check(string.Join(",", settings.Elements().Select(e => e.Name.LocalName)) == "defaultTabStop,footnotePr,compat"
+                             && string.Join(",", settings.Element(w + "footnotePr")!.Elements(w + "footnote").Select(e => (string?)e.Attribute(w + "id"))) == "0,1",
+                             "settings.xml: w:footnotePr listing the separators 0 and 1, before w:compat (as LibreOffice writes it)");
+        }
+        // each saved state kept for the Word check (docx-package-save.yml): new notes, then one deleted and one edited, then undone
+        File.Copy(path, Path.Combine(folder, "note-new-v1.docx"), true);
+        DocxEditHistory? history;
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            TestReport.Check(Numbers(document) == "20:1,30:2" && document.NoteText(20, 0).SequenceEqual(["first line of the note", "second"])
+                             && document.RenderBlocks(20, 1)[0].Notes[0].Html.Contains("second"), "reopened: the notes read from the saved part");
+            document.ApplyParagraphEdit(20, new DocxParagraphDeleteNote(0));
+            document.ApplyParagraphEdit(30, new DocxParagraphSetNoteText(0, ["kept"]));
+            var find = new DocxFindOptions("of the");
+            document.ApplyParagraphEdit(30, new DocxParagraphReplaceMatches(30, find, "OF THE"));
+            TestReport.Check(Numbers(document) == "30:1", "find / replace never deletes a note (its match spans no mark here; the reference stays)");
+            document.Undo();
+            document.SaveEdits();
+            history = document.TakeEditHistory();
+        }
+        using (ZipArchive zip = ZipFile.OpenRead(path))
+        {
+            XDocument footnotes = XDocument.Load(zip.GetEntry("word/footnotes.xml")!.Open());
+            XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+            List<XElement> real = footnotes.Root!.Elements(w + "footnote").Where(n => n.Attribute(w + "type") is null).ToList();
+            TestReport.Check(real.Count == 1 && real[0].Value.Contains("kept"), "saved again into the existing part: the deleted note dropped, the edited one replaced");
+        }
+        File.Copy(path, Path.Combine(folder, "note-deleted-edited-v1.docx"), true);
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AdoptEditHistory(history!);
+            document.Undo();        // the note's text, across the save
+            document.Undo();        // the deleted reference, across the save
+            TestReport.Check(Numbers(document) == "20:1,30:2" && document.NoteText(30, 0)[0] != "kept"
+                             && document.NoteText(20, 0).SequenceEqual(["first line of the note", "second"]), "undo across the save: the deleted note and the old text come back");
+            document.SaveEdits();
+        }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            TestReport.Check(Numbers(document) == "20:1,30:2" && document.NoteText(20, 0)[0] == "first line of the note" && document.NoteText(30, 0)[0] != "kept",
+                             "saved after the undo: both notes in the part, the old text back");
+        }
+        File.Copy(path, Path.Combine(folder, "note-undone-v1.docx"), true);
+
+        // A custom mark (w:customMarkFollows, §17.11.13): the mark is the run's text; deleting the whole mark deletes the reference.
+        string custom = $"<w:p {W}><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>*</w:t></w:r><w:r><w:t>cd</w:t></w:r></w:p>";
+        string deleted = DocxParagraphEditor.ReplaceTextDeletingNotes(custom, 1, 3, "");
+        TestReport.Check(!deleted.Contains("footnoteReference") && DocxParagraphEditor.Text(deleted) == "ad", "a deletion over a custom mark deletes its reference with the mark");
+        string edge = DocxParagraphEditor.ReplaceTextDeletingNotes(custom, 0, 2, "");
+        TestReport.Check(edge.Contains("footnoteReference") && DocxParagraphEditor.Text(edge) == "*cd", "a deletion beside a custom mark keeps it");
+        string across = string.Concat(DocxParagraphEditor.ReplaceRange([custom, $"<w:p {W}><w:r><w:t>ef</w:t></w:r></w:p>"], 2, 1, [""]));
+        TestReport.Check(!across.Contains("footnoteReference") && DocxParagraphEditor.Text(across) == "abf", "a deletion across paragraphs over a custom mark deletes it");
+
+        // Find never runs across a numbered mark (Word: the mark is a character); one ending at it matches.
+        string marked = $"<w:p {W}><w:r><w:t>abc</w:t></w:r><w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"2\"/></w:r><w:r><w:t>def</w:t></w:r></w:p>";
+        int[] places = DocxParagraphFind.MarkPlaces(marked);
+        var acrossFind = DocxParagraphFind.Pattern(new DocxFindOptions("cd"));
+        var beforeFind = DocxParagraphFind.Pattern(new DocxFindOptions("bc"));
+        TestReport.Check(places.SequenceEqual([3, 3]) && DocxParagraphFind.Count(acrossFind, "abcdef", false, places) == 0
+                         && DocxParagraphFind.Count(beforeFind, "abcdef", false, places) == 1
+                         && DocxParagraphFind.Replace(marked, acrossFind, new DocxFindOptions("cd"), "X").Replaced == 0,
+                         "find / replace never match across a note mark; a match ending at it does");
+
+        // A custom mark ("xy", w:customMarkFollows) is one character to find, as in Word: a match taking part of it is passed
+        // over, one taking all of it is a match (its replace deletes the note with the mark).
+        string customTwo = $"<w:p {W}><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>xy</w:t></w:r><w:r><w:t>cd</w:t></w:r></w:p>";
+        int[] customPlaces = DocxParagraphFind.MarkPlaces(customTwo);
+        int Found(string query) => DocxParagraphFind.Count(DocxParagraphFind.Pattern(new DocxFindOptions(query)), "abxycd", false, customPlaces);
+        TestReport.Check(customPlaces.SequenceEqual([2, 4]) && Found("bx") == 0 && Found("x") == 0 && Found("yc") == 0
+                         && Found("xy") == 1 && Found("bxyc") == 1 && Found("ab") == 1,
+                         "find never takes part of a custom mark; the whole mark (alone or with text) is a match");
+        TestReport.Check(DocxParagraphFind.Replace(customTwo, DocxParagraphFind.Pattern(new DocxFindOptions("x")), new DocxFindOptions("x"), "Q").Replaced == 0,
+                         "replace never changes part of a custom mark");
+
+        // w:customMarkFollows read only as that attribute switched on: not a longer name ending in it, not off
+        string longer = $"<w:p {W}><w:r><w:footnoteReference w:xcustomMarkFollows=\"1\" w:id=\"5\"/><w:t>*</w:t></w:r></w:p>";
+        string off = $"<w:p {W}><w:r><w:footnoteReference w:customMarkFollows=\"0\" w:id=\"5\"/><w:t>*</w:t></w:r></w:p>";
+        string onTrue = $"<w:p {W}><w:r><w:footnoteReference w:id=\"5\" w:customMarkFollows='true'/><w:t>*</w:t></w:r></w:p>";
+        TestReport.Check(DocxParagraphFind.MarkPlaces(longer).Length == 0 && DocxParagraphFind.MarkPlaces(off).Length == 0
+                         && DocxParagraphFind.MarkPlaces(onTrue).SequenceEqual([0, 1]),
+                         "customMarkFollows: only the attribute itself, switched on");
+
+        // one ST_OnOff rule (DocxOnOff, as LibreOffice's GetBooleanValue): "True" / "On" on, "0" off
+        string Custom(string value) => $"<w:p {W}><w:r><w:footnoteReference w:customMarkFollows=\"{value}\" w:id=\"5\"/><w:t>*</w:t></w:r></w:p>";
+        TestReport.Check(DocxParagraphFind.MarkPlaces(Custom("True")).SequenceEqual([0, 1]) && DocxParagraphFind.MarkPlaces(Custom("On")).SequenceEqual([0, 1])
+                         && DocxParagraphFind.MarkPlaces(Custom("0")).Length == 0 && DocxParagraphFind.MarkPlaces(Custom("false")).Length == 0
+                         && FastDocView.Docx.DocxOnOff.IsOn("True") && !FastDocView.Docx.DocxOnOff.IsOn("TRUE") && !FastDocView.Docx.DocxOnOff.IsOn(null),
+                         "customMarkFollows: True / On on, 0 / false off (one rule, DocxOnOff)");
+
+        // a regex taking a whole mark, and whole word, over a custom mark
+        int FoundWith(DocxFindOptions options) => DocxParagraphFind.Count(DocxParagraphFind.Pattern(options), "abxycd", options.WholeWord, customPlaces);
+        TestReport.Check(FoundWith(new DocxFindOptions("b.+c", IsRegex: true)) == 1 && FoundWith(new DocxFindOptions("x.", IsRegex: true)) == 1
+                         && FoundWith(new DocxFindOptions("y.", IsRegex: true)) == 0 && FoundWith(new DocxFindOptions(".+", IsRegex: true)) == 1,
+                         "a regex match over a whole custom mark counts, over part of it not");
+        string spaced = $"<w:p {W}><w:r><w:t xml:space=\"preserve\">ab </w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>xy</w:t></w:r><w:r><w:t xml:space=\"preserve\"> cd</w:t></w:r></w:p>";
+        int[] spacedPlaces = DocxParagraphFind.MarkPlaces(spaced);
+        int Whole(string query) => DocxParagraphFind.Count(DocxParagraphFind.Pattern(new DocxFindOptions(query, WholeWord: true)), "ab xy cd", true, spacedPlaces);
+        TestReport.Check(Whole("xy") == 1 && Whole("x") == 0 && Whole("ab") == 1, "whole word: a custom mark that is a word is found whole, never in part");
+
+        // the renderer's custom-mark span counts the run as the editor does (a tab too, text before the reference)
+        var wordNs = System.Xml.Linq.XNamespace.Get("http://schemas.openxmlformats.org/wordprocessingml/2006/main");
+        var run = System.Xml.Linq.XElement.Parse($"<w:r {W}><w:t>q</w:t><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>x</w:t><w:tab/><w:t>y</w:t></w:r>");
+        (int before, int length) = FastDocView.DocxHtml.DocxBlockHtmlRenderer.CustomMarkSpan(run, run.Element(wordNs + "footnoteReference")!);
+        TestReport.Check(before == 1 && length == 4, $"the renderer's custom-mark span is the run's text as the editor counts it (before {before}, length {length})");
+
+        // Replace over a whole custom mark takes its reference (as typing over it), never leaves an empty mark
+        string markParagraph = $"<w:p {W}><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>cd</w:t></w:r><w:r><w:t>ef</w:t></w:r></w:p>";
+        var cdOptions = new DocxFindOptions("cd");
+        (string replacedXml, int replacedCount) = DocxParagraphFind.Replace(markParagraph, DocxParagraphFind.Pattern(cdOptions), cdOptions, "x");
+        TestReport.Check(replacedCount == 1 && DocxParagraphEditor.Text(replacedXml) == "abxef" && !replacedXml.Contains("footnoteReference", StringComparison.Ordinal)
+                         && !System.Text.RegularExpressions.Regex.IsMatch(replacedXml, @"<w:r>(<w:rPr>.*?</w:rPr>)?</w:r>|<w:r/>"),
+                         "Replace over a whole custom mark: the text replaced, the note's reference and its emptied run gone: " + replacedXml);
+        // a run emptied with its properties (a styled mark) goes too; an empty run that was there before is kept only when no reference went
+        string styled = $"<w:p {W}><w:r><w:t>ab</w:t></w:r><w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>cd</w:t></w:r></w:p>";
+        string styledOut = DocxParagraphFind.Replace(styled, DocxParagraphFind.Pattern(cdOptions), cdOptions, "").Xml;
+        TestReport.Check(DocxParagraphEditor.Text(styledOut) == "ab" && System.Text.RegularExpressions.Regex.Matches(styledOut, "<w:r>").Count == 1, "an emptied styled mark run goes: " + styledOut);
+        var cOptions = new DocxFindOptions("c");
+        TestReport.Check(DocxParagraphFind.Replace(markParagraph, DocxParagraphFind.Pattern(cOptions), cOptions, "x").Replaced == 0, "Replace never takes part of a custom mark");
+
+        // Replace over a whole custom mark, then save: the note's body goes from footnotes.xml (no orphan); undo brings it back
+        string markDoc = Path.Combine(TestReport.OutputDirectory, "note-edit", "custom-mark-replace-v1.docx");
+        string markJournals = Path.Combine(TestReport.OutputDirectory, "note-edit", "custom-mark-journals");
+        if (Directory.Exists(markJournals)) Directory.Delete(markJournals, true);
+        const string separators = "<w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>";
+        WritePackage(markDoc, "<w:p><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"1\"/><w:t>cd</w:t></w:r><w:r><w:t>ef</w:t></w:r></w:p>",
+                     separators + "<w:footnote w:id=\"1\"><w:p><w:r><w:t>the note</w:t></w:r></w:p></w:footnote>");
+        int NotesIn(string file)
+        {
+            using ZipArchive zip = ZipFile.OpenRead(file);
+            XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+            return XDocument.Load(zip.GetEntry("word/footnotes.xml")!.Open()).Root!.Elements(w + "footnote").Count(n => n.Attribute(w + "type") is null);
+        }
+        using (DocxWindowedDocument markedDoc = DocxWindowedDocument.Open(markDoc, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            markedDoc.ScanAhead(int.MaxValue);
+            markedDoc.AttachJournal(markJournals);
+            int versionBefore = markedDoc.NoteVersion;
+            markedDoc.ApplyParagraphEdit(0, new DocxParagraphReplaceMatches(0, new DocxFindOptions("cd"), "x"));
+            TestReport.Check(markedDoc.ParagraphText(0) == "abxef" && markedDoc.CurrentIndex.NoteReferences.Count() == 0, "Replace over a whole custom mark: the reference gone from the index");
+            TestReport.Check(markedDoc.NoteVersion != versionBefore, $"Replace over a whole custom mark: the note version counts up (the page lists the notes again): {versionBefore} -> {markedDoc.NoteVersion}");
+            markedDoc.SaveEdits();
+        }
+        TestReport.Check(NotesIn(markDoc) == 0, "saved after Replace over a whole custom mark: its note's body is gone from footnotes.xml (no orphan)");
+        File.Copy(markDoc, Path.Combine(TestReport.OutputDirectory, "note-edit", "note-custom-mark-replaced-v1.docx"), true);
+        // the same Replace undone, then saved: the mark and its note back (the note stays held until the save)
+        WritePackage(markDoc, "<w:p><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"1\"/><w:t>cd</w:t></w:r><w:r><w:t>ef</w:t></w:r></w:p>",
+                     separators + "<w:footnote w:id=\"1\"><w:p><w:r><w:t>the note</w:t></w:r></w:p></w:footnote>");
+        if (Directory.Exists(markJournals)) Directory.Delete(markJournals, true);
+        using (DocxWindowedDocument undone = DocxWindowedDocument.Open(markDoc, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            undone.ScanAhead(int.MaxValue);
+            undone.AttachJournal(markJournals);
+            undone.ApplyParagraphEdit(0, new DocxParagraphReplaceMatches(0, new DocxFindOptions("cd"), "x"));
+            undone.Undo();
+            TestReport.Check(undone.ParagraphText(0) == "abcdef" && undone.CurrentIndex.NoteReferences.Count() == 1, "Replace over a whole custom mark undone: the reference back");
+            undone.SaveEdits();
+        }
+        TestReport.Check(NotesIn(markDoc) == 1, "saved after the undo: the note's body still in footnotes.xml");
+
+        // the whole render path: the drawn mark carries its length
+        string rendered = Path.Combine(TestReport.OutputDirectory, "note-edit", "custom-mark-render.docx");
+        Directory.CreateDirectory(Path.GetDirectoryName(rendered)!);
+        WritePackage(rendered, "<w:p><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"1\"/><w:t>cd</w:t></w:r><w:r><w:t>ef</w:t></w:r></w:p>");
+        using (IWordWindowedDocument drawn = WordWindowedDocumentOpener.Open(rendered, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            string html = drawn.RenderBlocks(0, drawn.BlockCount).First().Html;
+            TestReport.Check(html.Contains("data-note-mark-length=\"2\"", StringComparison.Ordinal), "the drawn custom mark carries its length: " + html);
+        }
+    }
+
+    /// <summary>The note numbers of a fresh index of the document's current body (reference check for the local updates).</summary>
+    private static IEnumerable<string> FreshNumbers(DocxWindowedDocument document)
+    {
+        var body = new System.Text.StringBuilder();
+        for (int block = 0; block < document.BlockCount; block++) body.Append(document.BlockXml(block));
+        string path = Path.Combine(TestReport.OutputDirectory, "note-edit", "fresh-v1.docx");
+        string xml = body.ToString().Replace(" " + W, "");
+        WritePackage(path, xml.Replace("<w:sectPr/>", ""));
+        using DocxWindowedDocument fresh = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        fresh.ScanAhead(int.MaxValue);
+        return fresh.CurrentIndex.NoteReferences.Select(r => $"{r.BlockIndex}:{r.Number}");
+    }
+
+    private static void WritePackage(string path, string body, string? footnotes = null)
+    {
+        File.Delete(path);
+        using ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        void Entry(string entry, string text)
+        {
+            using var writer = new StreamWriter(zip.CreateEntry(entry).Open(), new System.Text.UTF8Encoding(false));
+            writer.Write(text);
+        }
+        Entry("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/>" + (footnotes is null ? "" : "<Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/>") + "</Types>");
+        Entry("_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
+        Entry("word/_rels/document.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings\" Target=\"settings.xml\"/>" + (footnotes is null ? "" : "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes\" Target=\"footnotes.xml\"/>") + "</Relationships>");
+        Entry("word/settings.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:settings {W}><w:defaultTabStop w:val=\"720\"/><w:compat/></w:settings>");
+        Entry("word/document.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document {W}><w:body>{body}<w:sectPr/></w:body></w:document>");
+        if (footnotes is not null) Entry("word/footnotes.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:footnotes {W}>{footnotes}</w:footnotes>");
+    }
+}

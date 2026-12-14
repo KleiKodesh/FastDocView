@@ -95,6 +95,12 @@ public sealed class WordWindowedDocumentSet : IDisposable
         {
             Interlocked.Exchange(ref open.LastUsedTicks, Stopwatch.GetTimestamp());
             try { return action(open.Document); }
+            catch (WordDocumentSourceChangedException exception) when (open.Document is Docx.DocxWindowedDocument { HasEdits: true })
+            {
+                // Unsaved edits are held: the copy stays open, so nothing is lost; the host asks the user to keep this
+                // version (save over the file) or take the file's.
+                throw new WordDocumentChangedOutsideException("the file changed on disk while it had unsaved edits", exception);
+            }
             catch (WordDocumentSourceChangedException exception)
             {
                 Close(documentId!);
@@ -118,6 +124,41 @@ public sealed class WordWindowedDocumentSet : IDisposable
         lock (open.Gate) open.Document.Dispose();
     }
 
+    /// <summary>
+    /// Closes every other open copy of the same file as <paramref name="documentId"/> that is being edited (journal
+    /// attached; a copy with edits but no journal is never closed, its edits are nowhere else): one a page that reloaded or went away left behind. Its journal stays on disk with what it
+    /// held unsaved (closing never deletes a non-empty journal), and the remaining copy then attaches and replays it.
+    /// Read-only copies of the file stay open - other views hold them; their holders close them, or idle close does.
+    /// <paramref name="documentId"/> itself is never closed. Returns how many were closed.
+    /// </summary>
+    public int CloseOtherEditingCopiesOf(string documentId)
+    {
+        var others = new List<string>();
+        lock (_documentsGate)
+        {
+            if (!_documents.TryGetValue(documentId ?? "", out OpenDocument? open)) return 0;
+            string path = Path.GetFullPath(open.Document.FilePath);
+            foreach (KeyValuePair<string, OpenDocument> entry in _documents)
+                if (entry.Key != documentId
+                    && entry.Value.Document is Docx.DocxWindowedDocument other
+                    && string.Equals(Path.GetFullPath(other.FilePath), path, StringComparison.OrdinalIgnoreCase))
+                    others.Add(entry.Key);
+        }
+        int closed = 0;
+        foreach (string id in others)
+        {
+            OpenDocument? other;
+            lock (_documentsGate) _documents.TryGetValue(id, out other);
+            if (other is null) continue;
+            bool editing;
+            lock (other.Gate) editing = other.Document is Docx.DocxWindowedDocument { IsEditing: true };
+            if (!editing) continue;
+            Close(id);
+            closed++;
+        }
+        return closed;
+    }
+
     private void CloseIdle()
     {
         long now = Stopwatch.GetTimestamp();
@@ -126,7 +167,9 @@ public sealed class WordWindowedDocumentSet : IDisposable
         lock (_documentsGate)
         {
             foreach (KeyValuePair<string, OpenDocument> entry in _documents)
-                if (now - Interlocked.Read(ref entry.Value.LastUsedTicks) > idleTicks) idle.Add(entry.Key);
+                // a document being edited stays: its undo history and unsaved edits live in it
+                if (now - Interlocked.Read(ref entry.Value.LastUsedTicks) > idleTicks && entry.Value.Document is not Docx.DocxWindowedDocument { IsEditing: true })
+                    idle.Add(entry.Key);
         }
         foreach (string id in idle) Close(id);
     }
@@ -145,7 +188,10 @@ public sealed class WordWindowedDocumentSet : IDisposable
     }
 }
 
+/// <summary>The file changed on disk while its open copy holds unsaved edits: the copy is kept open (see <see cref="WordWindowedDocumentSet.Use"/>).</summary>
+public sealed class WordDocumentChangedOutsideException(string message, Exception? inner = null) : IOException(message, inner);
 /// <summary>The host must reopen the document: its id is not open (closed or idle-closed) or the file changed on disk.</summary>
+
 public sealed class WordDocumentClosedException : IOException
 {
     public WordDocumentClosedException(string message, Exception? inner = null) : base(message, inner) { }

@@ -1,0 +1,699 @@
+using System.Security.Cryptography;
+using System.Text;
+
+namespace FastDocView.Docx;
+
+/// <summary>What <see cref="DocxEditJournal.Open"/> found for the document.</summary>
+public enum DocxEditJournalState : byte
+{
+    /// <summary>No journal, or an empty one: nothing to recover.</summary>
+    Empty,
+    /// <summary>Records of unsaved edits made on this very version of the document: they are replayed.</summary>
+    Recoverable,
+    /// <summary>
+    /// Records of unsaved edits made on another version of the document (it changed outside, or a save swapped
+    /// the file in just before a crash). They are not replayed: block positions may no longer match. The host
+    /// asks the user and calls <see cref="DocxEditJournal.Discard"/>, or leaves the journal for later.
+    /// </summary>
+    ChangedOutside,
+}
+
+/// <summary>One journal record: an edit, an undo or a redo, in the order they were made.</summary>
+public abstract record DocxEditJournalRecord;
+public sealed record DocxEditJournalEdit(int BlockIndex, DocxRunEdit Edit) : DocxEditJournalRecord;
+public sealed record DocxEditJournalParagraph(int BlockIndex, DocxParagraphEdit Edit) : DocxEditJournalRecord;
+public sealed record DocxEditJournalUndo : DocxEditJournalRecord;
+public sealed record DocxEditJournalRedo : DocxEditJournalRecord;
+/// <summary>
+/// A big document's run edits, held as block overlays, taken into its edited body (one undo step a block, in block order):
+/// logged where it happened, so a replay takes them over at the same point and builds the same undo history.
+/// </summary>
+public sealed record DocxEditJournalOverlaysTaken : DocxEditJournalRecord;
+/// <summary>
+/// An undo or redo of a small document's held body, as the change it made: bytes [<paramref name="Start"/>,
+/// <paramref name="Start"/> + <paramref name="RemovedLength"/>) became <paramref name="Inserted"/>. Replayed exactly,
+/// whatever undo history the replaying copy has (an undo may go back past a save, whose copy has no such history).
+/// </summary>
+/// <paramref name="Note"/>: the note content the change set with it (a note made or its text edited), else null.
+/// <paramref name="Parts"/>: how many <see cref="DocxEditJournalBodyChangePart"/> records follow with the rest of the inserted
+/// bytes (a change larger than one part is written a part at a time, never as one array or one record).
+public sealed record DocxEditJournalBodyChange(int Start, int RemovedLength, byte[] Inserted, int CaretBlock, DocxEditJournalNote? Note = null, int Parts = 0) : DocxEditJournalRecord;
+
+/// <summary>More of a <see cref="DocxEditJournalBodyChange"/>'s inserted bytes, in order.</summary>
+public sealed record DocxEditJournalBodyChangePart(byte[] Bytes) : DocxEditJournalRecord;
+
+/// <summary>A note's XML as a body change set it (<paramref name="Xml"/> null: no longer held, the note as its part has it).</summary>
+public sealed record DocxEditJournalNote(WordDocumentNoteKind Kind, int Id, string? Xml);
+
+/// <summary>
+/// Crash recovery for unsaved edits (docs/EDITING-PLAN.md, step 3): an append-only log of the edit actions, one
+/// file per document in a folder the host chooses (the app: beside itself), named by a SHA-256 of the document's
+/// full path. The design follows SQLite's write-ahead log (sqlite.org/walformat.html): a header with a random
+/// salt and the document's fingerprint (size, last-write time); each record carries its length, a sequence
+/// number, the salt and a CRC-32, and replay stops at the first record that does not check - a torn write at
+/// the end is cut off, and records left from before a reset (old salt) never validate.
+///
+/// Records go to the OS as they are appended (an app crash loses nothing); <see cref="FlushToDisk"/> also
+/// survives power loss and is meant for idle moments. After a save <see cref="Reset"/> starts a new journal for
+/// the saved file. Pure managed, stream based; no file is created until the first record.
+/// </summary>
+public sealed class DocxEditJournal : IDisposable
+{
+    private static readonly byte[] Magic = Encoding.ASCII.GetBytes("FDVJRNL1");
+    private const ushort FormatVersion = 1;
+    private const string FileExtension = ".journal";
+    private const int MaxRecordLength = 64 << 20;
+
+    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9;
+    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14;
+    /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
+    private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
+    {
+        byte mask = (byte)((format.Bold is null ? 0 : 1) | (format.Italic is null ? 0 : 2) | (format.Underline is null ? 0 : 4)
+                           | (format.Color is null ? 0 : 8) | (format.Highlight is null ? 0 : 16) | (format.FontSizeHalfPoints is null ? 0 : 32)
+                           | (format.Clear ? 64 : 0));
+        writer.Write(mask);
+        if (format.Bold is bool bold) writer.Write(bold);
+        if (format.Italic is bool italic) writer.Write(italic);
+        if (format.Underline is bool underline) writer.Write(underline);
+        if (format.Color is string color) writer.Write(color);
+        if (format.Highlight is string highlight) writer.Write(highlight);
+        if (format.FontSizeHalfPoints is int size) writer.Write(size);
+    }
+
+    private static DocxRunFormat ReadRunFormat(BinaryReader reader)
+    {
+        byte mask = reader.ReadByte();
+        return new DocxRunFormat(
+            (mask & 1) != 0 ? reader.ReadBoolean() : null,
+            (mask & 2) != 0 ? reader.ReadBoolean() : null,
+            (mask & 4) != 0 ? reader.ReadBoolean() : null,
+            (mask & 8) != 0 ? reader.ReadString() : null,
+            (mask & 16) != 0 ? reader.ReadString() : null,
+            (mask & 32) != 0 ? reader.ReadInt32() : null,
+            (mask & 64) != 0);
+    }
+
+    private static void WriteOptionalString(BinaryWriter writer, string? value)
+    {
+        writer.Write(value is not null);
+        if (value is not null) writer.Write(value);
+    }
+
+    private static DocxParagraphReplaceRangeFormatted ReadReplaceRangeFormatted(BinaryReader reader)
+    {
+        int offset = reader.ReadInt32(), endBlock = reader.ReadInt32(), endOffset = reader.ReadInt32(), count = reader.ReadInt32();
+        if (count < 1 || count > MaxRecordLength) throw new InvalidDataException($"Bad pasted paragraph count {count}.");
+        var paragraphs = new DocxPastedParagraph[count];
+        for (int i = 0; i < count; i++)
+        {
+            string? styleName = reader.ReadBoolean() ? reader.ReadString() : null;
+            string? styleDefinition = reader.ReadBoolean() ? reader.ReadString() : null;
+            int runCount = reader.ReadInt32();
+            if (runCount < 0 || runCount > MaxRecordLength) throw new InvalidDataException($"Bad pasted run count {runCount}.");
+            var runs = new DocxPastedRun[runCount];
+            for (int r = 0; r < runCount; r++)
+            {
+                string text = reader.ReadString();
+                runs[r] = new DocxPastedRun(text, reader.ReadBoolean() ? ReadRunFormat(reader) : null);
+            }
+            paragraphs[i] = new DocxPastedParagraph(runs, styleName, styleDefinition);
+        }
+        return new DocxParagraphReplaceRangeFormatted(offset, endBlock, endOffset, paragraphs);
+    }
+
+    private static DocxParagraphReplaceRange ReadReplaceRange(BinaryReader reader)
+    {
+        int offset = reader.ReadInt32(), endBlock = reader.ReadInt32(), endOffset = reader.ReadInt32(), count = reader.ReadInt32();
+        if (count < 1 || count > MaxRecordLength) throw new InvalidDataException($"Bad line count {count}.");
+        var lines = new string[count];
+        for (int i = 0; i < count; i++) lines[i] = reader.ReadString();
+        return new DocxParagraphReplaceRange(offset, endBlock, endOffset, lines);
+    }
+
+    private const byte EditInsert = 1, EditDelete = 2, EditSplit = 3, EditSetProperties = 4;
+
+    private readonly string _journalPath;
+    private readonly string _documentPath;
+    private long _documentLength;
+    private long _documentLastWriteTicksUtc;
+    private uint _salt;
+    private uint _nextSequence;
+    private FileStream? _file;          // opened on the first append (or on open, when a journal is there)
+
+    public DocxEditJournalState State { get; private set; }
+
+    /// <summary>
+    /// The records found on open (replayed when <see cref="State"/> is Recoverable), read from the file one record at a
+    /// time as they are enumerated: the journal is never read whole. Only whole changes are found: a change in parts
+    /// whose parts were not all written (a crash, a failed write) is a torn tail, cut off on open.
+    /// </summary>
+    public IEnumerable<DocxEditJournalRecord> FoundRecords
+    {
+        get
+        {
+            if (_foundCount == 0) yield break;
+            using var file = new FileStream(_journalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
+            file.Position = _foundStart;
+            for (int i = 0; i < _foundCount; i++)
+            {
+                if (!TryReadRecord(file, _foundSalt, (uint)i, out DocxEditJournalRecord? record)) yield break;
+                yield return record!;
+            }
+        }
+    }
+
+    /// <summary>How many records <see cref="FoundRecords"/> holds.</summary>
+    public int FoundRecordCount => _foundCount;
+
+    private int _foundCount;
+    private long _foundStart;
+    private uint _foundSalt;
+
+    /// <summary>Test hook: the largest single read the journal made from its file (records are read one at a time).</summary>
+    internal static long LargestReadForTest;
+
+    /// <summary>Test hook: the next write fails (an <see cref="IOException"/>) after this many more bytes; -1 = never.</summary>
+    internal static long FailWriteAfterBytesForTest = -1;
+
+    /// <summary>
+    /// After a write failed and the file could not be cut back to its last whole record: every later append is refused,
+    /// so no edit is held that the journal does not have.
+    /// </summary>
+    private bool _broken;
+
+    public string JournalPath => _journalPath;
+
+    // Journals attached in this process: a second document on the same file would write the same journal.
+    private static readonly HashSet<string> OpenJournals = new(StringComparer.OrdinalIgnoreCase);
+
+    private DocxEditJournal(string journalPath, string documentPath, long documentLength, long documentLastWriteTicksUtc)
+    {
+        _journalPath = journalPath;
+        _documentPath = documentPath;
+        _documentLength = documentLength;
+        _documentLastWriteTicksUtc = documentLastWriteTicksUtc;
+        _salt = NewSalt();
+    }
+
+    /// <summary>The journal file for <paramref name="documentPath"/> inside <paramref name="journalFolder"/>.</summary>
+    public static string PathFor(string journalFolder, string documentPath)
+    {
+        string key = Path.GetFullPath(documentPath).ToUpperInvariant();   // Windows paths compare case-insensitively
+        using var sha = SHA256.Create();
+        byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(key));
+        var name = new StringBuilder(hash.Length * 2);
+        foreach (byte b in hash) name.Append(b.ToString("x2"));
+        return Path.Combine(journalFolder, name + FileExtension);
+    }
+
+    /// <summary>
+    /// Opens the journal of the document whose current stamp is (<paramref name="documentLength"/>,
+    /// <paramref name="documentLastWriteTicksUtc"/>): reads what is there and sets <see cref="State"/>.
+    /// A Recoverable journal is cut after its last good record and appended to from there.
+    /// </summary>
+    public static DocxEditJournal Open(string journalFolder, string documentPath, long documentLength, long documentLastWriteTicksUtc)
+    {
+        string fullPath = Path.GetFullPath(documentPath);
+        var journal = new DocxEditJournal(PathFor(journalFolder, fullPath), fullPath, documentLength, documentLastWriteTicksUtc);
+        lock (OpenJournals)
+            if (!OpenJournals.Add(journal._journalPath))
+                throw new InvalidOperationException("This document's journal is already attached to another open copy of it.");
+        try { journal.ReadExisting(); }
+        catch { journal.Dispose(); throw; }
+        return journal;
+    }
+
+    public void Append(DocxEditJournalRecord record) => AppendChange([record]);
+
+    /// <summary>
+    /// Appends the records of one change, all or nothing: when a write fails, the file is cut back to where the change
+    /// began (and the error goes to the caller), so the journal never holds part of a change followed by later records.
+    /// Should the cut fail too, the journal refuses every later append; on open, a change in parts missing parts is cut
+    /// off as a torn tail (each record also carries its length and a CRC, so a torn record ends the replay).
+    /// </summary>
+    public void AppendChange(IEnumerable<DocxEditJournalRecord> records)
+    {
+        if (State == DocxEditJournalState.ChangedOutside)
+            throw new InvalidOperationException("The journal holds edits of another version of the document: discard it first.");
+        if (_broken)
+            throw new IOException("A journal write failed and the journal could not be cut back: edits are refused until the document is reopened.");
+        EnsureOpenForAppend();
+        long start = _file!.Position;
+        uint sequence = _nextSequence;
+        try
+        {
+            foreach (DocxEditJournalRecord record in records)
+            {
+                WriteRecord(_file, sequence, Encode(record));
+                sequence++;
+            }
+            _file.Flush(flushToDisk: false);
+            _nextSequence = sequence;
+        }
+        catch
+        {
+            try
+            {
+                _file.Flush(flushToDisk: false);
+                _file.SetLength(start);
+                _file.Position = start;
+            }
+            catch { _broken = true; }
+            throw;
+        }
+    }
+
+    /// <summary>Forces the appended records to the disk (power-loss safe). Costs a disk flush: call it on idle, not per keystroke.</summary>
+    public void FlushToDisk() => _file?.Flush(flushToDisk: true);
+
+    /// <summary>After a save: the saved file is the new base (its stamp), the records are gone; a new salt invalidates any left behind.</summary>
+    public void Reset(long documentLength, long documentLastWriteTicksUtc)
+    {
+        _documentLength = documentLength;
+        _documentLastWriteTicksUtc = documentLastWriteTicksUtc;
+        _salt = NewSalt();
+        _nextSequence = 0;
+        State = DocxEditJournalState.Empty;
+        _foundCount = 0;
+        _broken = false;
+        CloseFile();
+        if (File.Exists(_journalPath)) File.Delete(_journalPath);   // the next edit writes a new header
+    }
+
+    /// <summary>Drops the journal and its records (the user chose not to recover them).</summary>
+    public void Discard() => Reset(_documentLength, _documentLastWriteTicksUtc);
+
+    /// <summary>Closes the file; an empty journal (no edits since the last save) is deleted.</summary>
+    public void Dispose()
+    {
+        bool empty = _file is not null && _file.Length <= HeaderLength();
+        CloseFile();
+        lock (OpenJournals) OpenJournals.Remove(_journalPath);
+        if (empty && File.Exists(_journalPath)) File.Delete(_journalPath);
+    }
+
+    private void CloseFile()
+    {
+        _file?.Dispose();
+        _file = null;
+    }
+
+    private void EnsureOpenForAppend()
+    {
+        if (_file is not null) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(_journalPath)!);
+        _file = new FileStream(_journalPath, FileMode.Create, FileAccess.ReadWrite, FileShare.Read);
+        byte[] header = Header();
+        _file.Write(header, 0, header.Length);
+    }
+
+    // ── file format ─────────────────────────────────────────────────────────────
+    // header: magic[8] version:u16 salt:u32 length:i64 ticks:i64 pathLength:i32 path:utf8 crc:u32 (over all before it)
+    // record: length:i32 (payload) sequence:u32 salt:u32 payload crc:u32 (over sequence, salt, payload)
+
+    private byte[] Header()
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new BinaryWriter(buffer, Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write(Magic);
+            writer.Write(FormatVersion);
+            writer.Write(_salt);
+            writer.Write(_documentLength);
+            writer.Write(_documentLastWriteTicksUtc);
+            byte[] path = Encoding.UTF8.GetBytes(_documentPath);
+            writer.Write(path.Length);
+            writer.Write(path);
+        }
+        byte[] body = buffer.ToArray();
+        DocxPackageCrc32 crc = DocxPackageCrc32.Start();
+        crc.Append(body, 0, body.Length);
+        buffer.Write(BitConverter.GetBytes(crc.Value), 0, 4);
+        return buffer.ToArray();
+    }
+
+    private int HeaderLength() => Magic.Length + 2 + 4 + 8 + 8 + 4 + Encoding.UTF8.GetByteCount(_documentPath) + 4;
+
+    private void WriteRecord(Stream file, uint sequence, byte[] payload)
+    {
+        var record = new byte[4 + 4 + 4 + payload.Length + 4];
+        BitConverter.GetBytes(payload.Length).CopyTo(record, 0);
+        BitConverter.GetBytes(sequence).CopyTo(record, 4);
+        BitConverter.GetBytes(_salt).CopyTo(record, 8);
+        payload.CopyTo(record, 12);
+        DocxPackageCrc32 crc = DocxPackageCrc32.Start();
+        crc.Append(record, 4, 8 + payload.Length);
+        BitConverter.GetBytes(crc.Value).CopyTo(record, 12 + payload.Length);
+        if (FailWriteAfterBytesForTest >= 0)
+        {
+            long allowed = FailWriteAfterBytesForTest;
+            if (allowed < record.Length)
+            {
+                FailWriteAfterBytesForTest = -1;
+                file.Write(record, 0, (int)allowed);
+                throw new IOException("Test: the journal write failed halfway.");
+            }
+            FailWriteAfterBytesForTest -= record.Length;
+        }
+        file.Write(record, 0, record.Length);
+    }
+
+    /// <summary>Cuts the found records after the first <paramref name="count"/> (a replay that stopped there): read again one at a time.</summary>
+    public void KeepFound(int count)
+    {
+        if (count >= _foundCount || _file is null) return;
+        long end = _foundStart;
+        using (var file = new FileStream(_journalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16))
+        {
+            file.Position = _foundStart;
+            for (int i = 0; i < count; i++)
+                if (!SkipRecord(file, _foundSalt, (uint)i)) break;
+            end = file.Position;
+        }
+        if (count == 0) { Discard(); return; }
+        _file.SetLength(end);
+        _file.Position = end;
+        _nextSequence = (uint)count;
+        _foundCount = count;
+    }
+
+    private void ReadExisting()
+    {
+        if (!File.Exists(_journalPath)) return;
+        uint salt; long length, ticks; long end; int count = 0;
+        using (var file = new FileStream(_journalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16))
+        {
+            bool ours = TryReadHeader(file, out salt, out length, out ticks, out string path)
+                        && string.Equals(path, _documentPath, StringComparison.OrdinalIgnoreCase);
+            _foundStart = file.Position;
+            end = _foundStart;
+            if (ours)
+            {
+                // record by record; a change in parts counts only once its last part is read (all or nothing)
+                int partsDue = 0, read = 0;
+                while (TryReadRecord(file, salt, (uint)read, out DocxEditJournalRecord? record))
+                {
+                    read++;
+                    if (partsDue > 0)
+                    {
+                        if (record is not DocxEditJournalBodyChangePart) break;          // a part was due: the change is torn
+                        if (--partsDue > 0) continue;
+                    }
+                    else if (record is DocxEditJournalBodyChange { Parts: > 0 } head) { partsDue = head.Parts; continue; }
+                    else if (record is DocxEditJournalBodyChangePart) break;
+                    count = read;
+                    end = file.Position;
+                }
+            }
+            else { file.Dispose(); File.Delete(_journalPath); return; }   // not a journal of this document (or its header is torn)
+        }
+        _foundCount = count;
+        _foundSalt = salt;
+        if (count == 0) { File.Delete(_journalPath); return; }
+
+        if (length != _documentLength || ticks != _documentLastWriteTicksUtc)
+        {
+            State = DocxEditJournalState.ChangedOutside;
+            return;
+        }
+        State = DocxEditJournalState.Recoverable;
+        _salt = salt;
+        _nextSequence = (uint)count;
+        _file = new FileStream(_journalPath, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+        _file.SetLength(end);                    // a torn or stale tail (a record, or a change missing parts) is cut off
+        _file.Position = end;
+    }
+
+    private static bool ReadExactly(Stream file, byte[] buffer, int count)
+    {
+        if (count > LargestReadForTest) LargestReadForTest = count;
+        int filled = 0;
+        while (filled < count)
+        {
+            int n = file.Read(buffer, filled, count - filled);
+            if (n <= 0) return false;
+            filled += n;
+        }
+        return true;
+    }
+
+    private static bool TryReadHeader(Stream file, out uint salt, out long length, out long ticks, out string path)
+    {
+        salt = 0; length = 0; ticks = 0; path = "";
+        int fixedLength = Magic.Length + 2 + 4 + 8 + 8 + 4;
+        var head = new byte[fixedLength];
+        if (!ReadExactly(file, head, fixedLength)) return false;
+        for (int i = 0; i < Magic.Length; i++) if (head[i] != Magic[i]) return false;
+        if (BitConverter.ToUInt16(head, 8) != FormatVersion) return false;
+        int pathLength = BitConverter.ToInt32(head, 30);
+        if (pathLength < 0 || pathLength > 1 << 16) return false;
+        var rest = new byte[pathLength + 4];
+        if (!ReadExactly(file, rest, rest.Length)) return false;
+        DocxPackageCrc32 crc = DocxPackageCrc32.Start();
+        crc.Append(head, 0, fixedLength);
+        crc.Append(rest, 0, pathLength);
+        if (crc.Value != BitConverter.ToUInt32(rest, pathLength)) return false;
+        salt = BitConverter.ToUInt32(head, 10);
+        length = BitConverter.ToInt64(head, 14);
+        ticks = BitConverter.ToInt64(head, 22);
+        path = Encoding.UTF8.GetString(rest, 0, pathLength);
+        return true;
+    }
+
+    /// <summary>Reads the next record (length, sequence, salt, payload, CRC) and decodes it; false (position unknown) when it is torn or not this journal's.</summary>
+    private static bool TryReadRecord(Stream file, uint salt, uint sequence, out DocxEditJournalRecord? record)
+    {
+        record = null;
+        if (!TryReadRecordBytes(file, salt, sequence, out byte[]? bytes, out int length)) return false;
+        try { record = Decode(bytes!, 8, length); }
+        catch (Exception e) when (e is EndOfStreamException or InvalidDataException or ArgumentException or FormatException or IOException) { return false; }   // a record this version cannot read ends the replay
+        return true;
+    }
+
+    private static bool SkipRecord(Stream file, uint salt, uint sequence) => TryReadRecordBytes(file, salt, sequence, out _, out _);
+
+    // bytes = sequence, salt, payload, crc (the length read first); the payload starts at 8
+    private static bool TryReadRecordBytes(Stream file, uint salt, uint sequence, out byte[]? bytes, out int length)
+    {
+        bytes = null;
+        var lengthBytes = new byte[4];
+        length = 0;
+        if (!ReadExactly(file, lengthBytes, 4)) return false;
+        length = BitConverter.ToInt32(lengthBytes, 0);
+        if (length <= 0 || length > MaxRecordLength || file.Length - file.Position < 8L + length + 4) return false;
+        bytes = new byte[8 + length + 4];
+        if (!ReadExactly(file, bytes, bytes.Length)) return false;
+        if (BitConverter.ToUInt32(bytes, 0) != sequence || BitConverter.ToUInt32(bytes, 4) != salt) return false;
+        DocxPackageCrc32 crc = DocxPackageCrc32.Start();
+        crc.Append(bytes, 0, 8 + length);
+        return crc.Value == BitConverter.ToUInt32(bytes, 8 + length);
+    }
+
+    private static byte[] Encode(DocxEditJournalRecord record)
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new BinaryWriter(buffer, Encoding.UTF8, leaveOpen: true))
+        {
+            switch (record)
+            {
+                case DocxEditJournalUndo: writer.Write(KindUndo); break;
+                case DocxEditJournalRedo: writer.Write(KindRedo); break;
+                case DocxEditJournalOverlaysTaken: writer.Write(KindOverlaysTaken); break;
+                case DocxEditJournalBodyChangePart part:
+                    writer.Write(KindBodyChangePart);
+                    writer.Write(part.Bytes.Length); writer.Write(part.Bytes);
+                    break;
+                case DocxEditJournalBodyChange change:
+                    writer.Write(change.Parts > 0 ? KindBodyChangeInParts : change.Note is null ? KindBodyChange : KindBodyAndNoteChange);
+                    writer.Write(change.Start); writer.Write(change.RemovedLength); writer.Write(change.CaretBlock);
+                    if (change.Parts > 0) { writer.Write(change.Parts); writer.Write(change.Note is not null); }
+                    writer.Write(change.Inserted.Length); writer.Write(change.Inserted);
+                    if (change.Note is { } note)
+                    {
+                        writer.Write((byte)note.Kind); writer.Write(note.Id);
+                        writer.Write(note.Xml is not null);
+                        if (note.Xml is not null) writer.Write(note.Xml);
+                    }
+                    break;
+                case DocxEditJournalEdit { BlockIndex: int block, Edit: DocxRunEdit edit }:
+                    writer.Write(KindEdit);
+                    writer.Write(block);
+                    writer.Write(edit.RunIndex);
+                    switch (edit)
+                    {
+                        case DocxRunInsertText insert: writer.Write(EditInsert); writer.Write(insert.Offset); writer.Write(insert.Text); break;
+                        case DocxRunDeleteText delete: writer.Write(EditDelete); writer.Write(delete.Offset); writer.Write(delete.Length); break;
+                        case DocxRunSplit split: writer.Write(EditSplit); writer.Write(split.Offset); break;
+                        case DocxRunSetProperties properties:
+                            writer.Write(EditSetProperties);
+                            writer.Write(properties.PropertiesXml is not null);
+                            if (properties.PropertiesXml is not null) writer.Write(properties.PropertiesXml);
+                            break;
+                        default: throw new ArgumentException($"Unknown edit {edit.GetType().Name}.", nameof(record));
+                    }
+                    break;
+                case DocxEditJournalParagraph { BlockIndex: int paragraphBlock, Edit: DocxParagraphEdit paragraphEdit }:
+                    writer.Write(KindParagraph);
+                    writer.Write(paragraphBlock);
+                    switch (paragraphEdit)
+                    {
+                        case DocxParagraphSplit split: writer.Write(ParagraphSplit); writer.Write(split.RunIndex); writer.Write(split.Offset); break;
+                        case DocxParagraphJoinNext: writer.Write(ParagraphJoinNext); break;
+                        case DocxParagraphReplaceRangeFormatted formatted:
+                            writer.Write(ParagraphReplaceRangeFormatted); writer.Write(formatted.Offset); writer.Write(formatted.EndBlock); writer.Write(formatted.EndOffset);
+                            writer.Write(formatted.Paragraphs.Length);
+                            foreach (DocxPastedParagraph paragraph in formatted.Paragraphs)
+                            {
+                                WriteOptionalString(writer, paragraph.StyleName);
+                                WriteOptionalString(writer, paragraph.StyleDefinition);
+                                writer.Write(paragraph.Runs.Length);
+                                foreach (DocxPastedRun run in paragraph.Runs)
+                                {
+                                    writer.Write(run.Text);
+                                    writer.Write(run.Format is not null);
+                                    if (run.Format is not null) WriteRunFormat(writer, run.Format);
+                                }
+                            }
+                            break;
+                        case DocxParagraphReplaceRange range:
+                            writer.Write(ParagraphReplaceRange); writer.Write(range.Offset); writer.Write(range.EndBlock); writer.Write(range.EndOffset);
+                            writer.Write(range.Lines.Length);
+                            foreach (string line in range.Lines) writer.Write(line);
+                            break;
+                        case DocxParagraphFormatRange format:
+                            writer.Write(format.ResetParagraphs ? ParagraphFormatRangeResetting : ParagraphFormatRange); writer.Write(format.Offset); writer.Write(format.EndBlock); writer.Write(format.EndOffset);
+                            WriteRunFormat(writer, format.Format);
+                            break;
+                        case DocxParagraphSetStyle style:
+                            writer.Write(ParagraphSetStyle); writer.Write(style.EndBlock);
+                            writer.Write(style.StyleName is not null);
+                            if (style.StyleName is not null) writer.Write(style.StyleName);
+                            writer.Write(style.StyleDefinition is not null);
+                            if (style.StyleDefinition is not null) writer.Write(style.StyleDefinition);
+                            break;
+                        case DocxParagraphReplaceMatches matches:
+                            writer.Write(ParagraphReplaceMatches); writer.Write(matches.EndBlock); writer.Write(matches.Occurrence);
+                            writer.Write(matches.Find.Query); writer.Write(matches.Find.MatchCase); writer.Write(matches.Find.WholeWord); writer.Write(matches.Find.IsRegex);
+                            writer.Write(matches.Replacement);
+                            break;
+                        case DocxParagraphInsertNote insertNote: writer.Write(ParagraphInsertNote); writer.Write(insertNote.Offset); break;
+                        case DocxParagraphSetNoteText noteText:
+                            writer.Write(ParagraphSetNoteText); writer.Write(noteText.Ordinal);
+                            writer.Write(noteText.Lines.Length);
+                            foreach (string line in noteText.Lines) writer.Write(line);
+                            break;
+                        case DocxParagraphDeleteNote deleteNote: writer.Write(ParagraphDeleteNote); writer.Write(deleteNote.Ordinal); break;
+                        case DocxParagraphReplaceText replace: writer.Write(replace.ClearFormat ? ParagraphReplaceTextClearingFormat : replace.ContinuesUndoStep ? ParagraphReplaceTextContinuingStep : ParagraphReplaceText); writer.Write(replace.Offset); writer.Write(replace.Length); writer.Write(replace.Text); break;
+                        default: throw new ArgumentException($"Unknown paragraph edit {paragraphEdit.GetType().Name}.", nameof(record));
+                    }
+                    break;
+                default: throw new ArgumentException($"Unknown record {record.GetType().Name}.", nameof(record));
+            }
+        }
+        return buffer.ToArray();
+    }
+
+    private static DocxParagraphReplaceMatches ReadReplaceMatches(BinaryReader reader)
+    {
+        int endBlock = reader.ReadInt32(), occurrence = reader.ReadInt32();
+        var find = new DocxFindOptions(reader.ReadString(), reader.ReadBoolean(), reader.ReadBoolean(), reader.ReadBoolean());
+        return new DocxParagraphReplaceMatches(endBlock, find, reader.ReadString(), occurrence);
+    }
+
+    private static DocxEditJournalRecord Decode(byte[] bytes, int offset, int length)
+    {
+        using var reader = new BinaryReader(new MemoryStream(bytes, offset, length, writable: false), Encoding.UTF8);
+        byte kind = reader.ReadByte();
+        switch (kind)
+        {
+            case KindUndo: return new DocxEditJournalUndo();
+            case KindRedo: return new DocxEditJournalRedo();
+            case KindOverlaysTaken: return new DocxEditJournalOverlaysTaken();
+            case KindBodyChangePart:
+            {
+                int partLength = reader.ReadInt32();
+                if (partLength < 0 || partLength > MaxRecordLength) throw new InvalidDataException("Bad body change part.");
+                return new DocxEditJournalBodyChangePart(reader.ReadBytes(partLength));
+            }
+            case KindBodyChange:
+            case KindBodyAndNoteChange:
+            case KindBodyChangeInParts:
+            {
+                int start = reader.ReadInt32(), removed = reader.ReadInt32(), caret = reader.ReadInt32();
+                int parts = 0;
+                bool hasNote = kind == KindBodyAndNoteChange;
+                if (kind == KindBodyChangeInParts)
+                {
+                    parts = reader.ReadInt32();
+                    hasNote = reader.ReadBoolean();
+                    if (parts <= 0) throw new InvalidDataException("Bad body change part count.");
+                }
+                int insertedLength = reader.ReadInt32();
+                if (start < 0 || removed < 0 || insertedLength < 0 || insertedLength > MaxRecordLength) throw new InvalidDataException("Bad body change record.");
+                byte[] inserted = reader.ReadBytes(insertedLength);
+                DocxEditJournalNote? note = null;
+                if (hasNote)
+                {
+                    byte noteKind = reader.ReadByte();
+                    if (noteKind > 1) throw new InvalidDataException("Bad note kind in a body change record.");
+                    int id = reader.ReadInt32();
+                    note = new DocxEditJournalNote((WordDocumentNoteKind)noteKind, id, reader.ReadBoolean() ? reader.ReadString() : null);
+                }
+                return new DocxEditJournalBodyChange(start, removed, inserted, caret, note, parts);
+            }
+            case KindEdit:
+                int block = reader.ReadInt32();
+                int run = reader.ReadInt32();
+                byte type = reader.ReadByte();
+                DocxRunEdit edit = type switch
+                {
+                    EditInsert => new DocxRunInsertText(run, reader.ReadInt32(), reader.ReadString()),
+                    EditDelete => new DocxRunDeleteText(run, reader.ReadInt32(), reader.ReadInt32()),
+                    EditSplit => new DocxRunSplit(run, reader.ReadInt32()),
+                    EditSetProperties => new DocxRunSetProperties(run, reader.ReadBoolean() ? reader.ReadString() : null),
+                    _ => throw new InvalidDataException($"Unknown edit type {type}."),
+                };
+                return new DocxEditJournalEdit(block, edit);
+            case KindParagraph:
+                int paragraphBlock = reader.ReadInt32();
+                byte paragraphType = reader.ReadByte();
+                DocxParagraphEdit paragraphEdit = paragraphType switch
+                {
+                    ParagraphSplit => new DocxParagraphSplit(reader.ReadInt32(), reader.ReadInt32()),
+                    ParagraphJoinNext => new DocxParagraphJoinNext(),
+                    ParagraphReplaceText => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString()),
+                    ParagraphReplaceRange => ReadReplaceRange(reader),
+                    ParagraphFormatRange => new DocxParagraphFormatRange(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadRunFormat(reader)),
+                    ParagraphSetStyle => new DocxParagraphSetStyle(reader.ReadInt32(), reader.ReadBoolean() ? reader.ReadString() : null, reader.ReadBoolean() ? reader.ReadString() : null),
+                    ParagraphReplaceTextContinuingStep => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString(), ContinuesUndoStep: true),
+                    ParagraphReplaceMatches => ReadReplaceMatches(reader),
+                    ParagraphInsertNote => new DocxParagraphInsertNote(reader.ReadInt32()),
+                    ParagraphSetNoteText => ReadSetNoteText(reader),
+                    ParagraphDeleteNote => new DocxParagraphDeleteNote(reader.ReadInt32()),
+                    ParagraphFormatRangeResetting => new DocxParagraphFormatRange(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadRunFormat(reader), ResetParagraphs: true),
+                    ParagraphReplaceTextClearingFormat => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString(), ClearFormat: true),
+                    ParagraphReplaceRangeFormatted => ReadReplaceRangeFormatted(reader),
+                    _ => throw new InvalidDataException($"Unknown paragraph edit type {paragraphType}."),
+                };
+                return new DocxEditJournalParagraph(paragraphBlock, paragraphEdit);
+            default: throw new InvalidDataException($"Unknown record kind {kind}.");
+        }
+    }
+
+    private static DocxParagraphSetNoteText ReadSetNoteText(BinaryReader reader)
+    {
+        int ordinal = reader.ReadInt32(), count = reader.ReadInt32();
+        if (count < 0 || count > MaxRecordLength) throw new InvalidDataException("Bad note text record.");
+        var lines = new string[count];
+        for (int i = 0; i < count; i++) lines[i] = reader.ReadString();
+        return new DocxParagraphSetNoteText(ordinal, lines);
+    }
+
+    private static uint NewSalt()
+    {
+        var bytes = new byte[4];
+        using (var random = RandomNumberGenerator.Create()) random.GetBytes(bytes);
+        return BitConverter.ToUInt32(bytes, 0);
+    }
+}

@@ -2,7 +2,7 @@ import type { PagedDocumentSource } from './pagedDocumentSource'
 import { DEFAULT_SECTION, pageGeometry, sectionColumns, sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
 import { blockStart, compareStarts, sameStart, type NoteCarry, type PageStart } from './pagedFlow'
 import { PagedHeaderFooters } from './pagedHeaders'
-import type { PagedBlockCache } from './pagedBlockCache'
+import { isSupersededFetchError, type PagedBlockCache } from './pagedBlockCache'
 import { MeasuredKind, type MeasuredNoteReference, type MeasuredPass, type PagedMeasurer } from './pagedMeasurer'
 import { PagedPageList, type PagedPageNote } from './pagedPageList'
 
@@ -68,6 +68,13 @@ const MAX_FOOTNOTE_PASSES = 6
 export class PagedLayout {
   regions: PagedRegion[] = []
   version = 0
+  /**
+   * The last edit's changed pages from its cut on, when the new pages met the old ones again (one pass); null when they did
+   * not (every page after it may change as the layout goes on).
+   */
+  lastEditPages: number | null = null
+  /** Bumped by every edit: a pass measured before it (the old numbering) is not applied. */
+  private editEpoch = 0
   /** Calibrated from measured pages: estimated weight (text length + overhead) per page. */
   weightPerPage = 2400
   private measuredWeight = 0
@@ -218,15 +225,141 @@ export class PagedLayout {
   async planExtend(run: PagedRun): Promise<PagedChange | null> {
     if (run.next === null) return null
     const start = run.next
+    const epoch = this.editEpoch
     const pass = await this.measurePass(start)
     if (!pass) return null
     return () => {
+      if (epoch !== this.editEpoch) return true                                    // measured before an edit: measured again after it
       const index = this.regions.findIndex(region => region.kind === 'run' && region.run === run)
       if (index < 0 || run.next === null || !sameStart(run.next, start)) return false   // changed meanwhile: measure again
       this.appendPages(index, pass.pages, pass.next)
       this.calibrate(pass)
       return true
     }
+  }
+
+  /**
+   * An edit replaced blocks [first, oldLast] by [first, newLast] (the cache already holds the new numbering). Only what
+   * the edit can move is measured again, as an editor lays out again from the edited line on: the run holding the edit is
+   * cut one page before the page where block `first` starts, and one pass is measured from there now; the pages after the
+   * edited blocks stay, renumbered, and the new pages join them where a page start meets (appendPages). Where they do not
+   * meet (a line more moves every page break after it), the layout goes on from the new pages as it always does, a pass a
+   * frame, dropping the old pages it passes. The pass is measured before anything changes: the change (one synchronous
+   * step) never leaves the view without the edited page.
+   */
+  /** An edit was announced: a pass under way (measured on the numbering before it) is not applied. */
+  editStarted(): void { this.editEpoch++ }
+
+  /** Passes measured for edits (planBlocksChanged): the test of a windowed refetch counts them. */
+  editPasses = 0
+
+  async planBlocksChanged(first: number, oldLast: number, newLast: number, isLatest: () => boolean = () => true): Promise<PagedChange> {
+    this.editEpoch++
+    // the notes measured so far are named by block: renumbered or edited, measured again
+    this.noteHeights.clear()
+    this.noteFirstLines.clear()
+    const restart = this.editRestart(first)
+    let pass: Awaited<ReturnType<PagedLayout['measurePass']>> = null
+    // a failed pass still renumbers (the layout goes on from the cut); a later edit meanwhile: its numbering, not this one's.
+    // A later edit splices the block cache under the pass (its fetches by the old numbering are dropped, so a block can come
+    // back "not delivered"): that pass was superseded, not failed - the later edit measures again - and is not an error.
+    if (restart) this.editPasses++
+    try { if (restart) pass = await this.measurePass(restart.start) } catch (error) {
+      // only a fetch the later edit made pointless (a block its splice dropped, a document replaced) is the superseded pass's
+      // to keep quiet about; any other failure is logged
+      // a document replaced under the pass (staleFetch: its id is no longer shown) makes the pass pointless whichever edit is
+      // the latest - dropped quietly, as VS Code drops view work made stale by a model change; the host asks again
+      const replaced = typeof error === 'object' && error !== null && (error as { staleFetch?: unknown }).staleFetch === true
+      const superseded = replaced || (!isLatest() && isSupersededFetchError(error))
+      if (!superseded) console.error('PagedLayout: measuring an edit failed', error)
+    }
+    if (!isLatest()) pass = null
+    return () => {
+      this.version++
+      const delta = newLast - oldLast
+      const move = (block: number) => block > oldLast ? block + delta : block
+      const moveFirst = (block: number) => block < first ? block : block > oldLast ? block + delta : first
+      const moveEnd = (end: number) => end <= first ? end : end > oldLast + 1 ? end + delta : newLast + 1
+      const endOf = (next: PageStart) => next.block + (next.offset > 0 ? 1 : 0)
+      // the cut found again on the regions as they are now (the view measures nothing else meanwhile: the same one)
+      const cut = this.editRestart(first)
+      const regions: PagedRegion[] = []
+      let cutIndex = -1
+      for (const region of this.regions) {
+        if (region.kind === 'gap') {
+          const gap = { first: moveFirst(region.gap.first), end: moveEnd(region.gap.end) }
+          if (gap.first < gap.end) regions.push({ kind: 'gap', gap })
+          continue
+        }
+        const run = region.run
+        if (cut !== null && cut.run === run) {
+          const oldNext = run.next
+          const after = run.pages.pagesAfter(oldLast, move)
+          run.pages.truncate(cut.pageIndex)
+          run.next = cut.start
+          cutIndex = regions.length
+          regions.push(region)
+          if (after.length > 0) {
+            const hole = { first: cut.start.block, end: after.blockAt(0) }
+            if (hole.first < hole.end) regions.push({ kind: 'gap', gap: hole })
+            regions.push({ kind: 'run', run: { pages: after, next: oldNext && { ...oldNext, block: move(oldNext.block) } } })
+          } else if (oldNext !== null && cut.start.block < moveEnd(endOf(oldNext))) {
+            regions.push({ kind: 'gap', gap: { first: cut.start.block, end: moveEnd(endOf(oldNext)) } })
+          }
+          continue
+        }
+        const runEnd = run.next === null ? Number.MAX_SAFE_INTEGER : endOf(run.next)
+        if (runEnd <= first) { regions.push(region); continue }                        // wholly before the edit
+        if (run.pages.length === 0 || run.pages.blockAt(0) > oldLast) {               // wholly after it: renumbered
+          regions.push({ kind: 'run', run: { pages: run.pages.pagesAfter(-1, move), next: run.next && { ...run.next, block: move(run.next.block) } } })
+          continue
+        }
+        // a run starting inside the edited blocks: its pages after them stay, what it covered of them becomes a gap
+        const after = run.pages.pagesAfter(oldLast, move)
+        const gapFirst = moveFirst(run.pages.blockAt(0))
+        const gapEnd = after.length > 0 ? after.blockAt(0) : run.next === null ? this.blockCount : moveEnd(runEnd)
+        if (gapFirst < gapEnd) regions.push({ kind: 'gap', gap: { first: gapFirst, end: gapEnd } })
+        if (after.length > 0) regions.push({ kind: 'run', run: { pages: after, next: run.next && { ...run.next, block: move(run.next.block) } } })
+      }
+      this.regions = regions
+      this.prefixCount = -1
+      this.refreshBlockCount()
+      this.lastEditPages = null
+      if (cutIndex >= 0 && pass && restart && cut && sameStart(cut.start, restart.start)) {
+        const following = regions[cutIndex + 1]
+        this.appendPages(cutIndex, pass.pages, pass.next)
+        // joined to the pages after the edit (they were taken into the cut run): only the pass's pages changed
+        if (following && !this.regions.includes(following)) this.lastEditPages = pass.pages.length + 1
+      }
+      return true
+    }
+  }
+
+  /**
+   * Where an edit of block `first` is measured again from: the run covering the block, and the start of the page before the
+   * one where the block starts (keep-with-next and widows can pull its lines back). Null when no run covers it (a gap:
+   * nothing measured there to redo).
+   */
+  private editRestart(first: number): { run: PagedRun; pageIndex: number; start: PageStart } | null {
+    for (const region of this.regions) {
+      if (region.kind !== 'run' || region.run.pages.length === 0) continue
+      const run = region.run, pages = run.pages
+      if (pages.blockAt(0) > first) continue
+      const covers = run.next === null || run.next.block > first || (run.next.block === first && run.next.offset > 0)
+      if (!covers) continue
+      // the last page starting at or before the block's start (binary search: the starts are in order)
+      const probe = blockStart(first)
+      let low = 0, high = pages.length - 1, page = 0
+      while (low <= high) {
+        const middle = (low + high) >> 1
+        if (pages.compareStartAt(middle, probe) <= 0) { page = middle; low = middle + 1 } else high = middle - 1
+      }
+      const pageIndex = Math.max(0, page - 1)
+      // a run starting inside the edited block (an offset in its old text): not a start to measure from
+      if (pages.blockAt(pageIndex) === first && pages.offsetAt(pageIndex) > 0) return null
+      return { run, pageIndex, start: pages.startAt(pageIndex) }
+    }
+    return null
   }
 
   /** Starts a run at a restart point at or before block `target` inside a gap and measures its first pass. */
@@ -241,9 +374,11 @@ export class PagedLayout {
     let restart = this.restartPoint(gap, target)
     if (previous?.kind === 'run' && previous.run.next && previous.run.next.offset > 0 && restart === gap.first) restart = Math.min(gap.end - 1, gap.first + 1)
     if (restart < gap.first || restart >= gap.end) return null
+    const epoch = this.editEpoch
     const pass = await this.measurePass(blockStart(restart))
     if (!pass) return null
     return () => {
+      if (epoch !== this.editEpoch) return true                                    // measured before an edit: measured again after it
       const index = this.regions.findIndex(region => region.kind === 'gap' && region.gap === gap)
       if (index < 0 || restart < gap.first || restart >= gap.end) return false
       const before: PagedRegion[] = restart > gap.first ? [{ kind: 'gap', gap: { first: gap.first, end: restart } }] : []

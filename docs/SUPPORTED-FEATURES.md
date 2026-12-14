@@ -162,6 +162,7 @@ T4. ODT: style:writing-mode / loext:writing-mode on the cell (tb-rl, bt-lr, tb-r
 | Paged-view section data: page size, columns (count, spacing, line between), break type, direction, title page, header / footer distance, page-number restart | - | - | yes (P1) | - | n.a. | n.a. |
 | Paged-view headers / footers (17): story ids per section (default / first / even, linked to previous resolved), even-and-odd setting, page-number format; each story rendered on its own (`RenderHeaderFooter`) with page fields as placeholders and pictures through the story's own relationships | yes | - | - | - | n.a. | n.a. |
 | Pages view: a footnote that does not fit below its reference's line is cut (at least its first two lines on the page) or moved whole, the line staying, as in Word (NOTES.md 2026-12-03) | yes | yes | yes | yes | n.a. | n.a. |
+| Editing (small .docx): insert a footnote, edit its text (plain lines), delete it with its reference; numbers counted again locally; saved into footnotes.xml (NOTES.md "Editing footnotes") | yes | - | - | - | n.a. | n.a. |
 | Pages view footnotes area: every note's lines and space after, the last note's included, as in Word (NOTES.md 2026-12-03 correction) | yes | yes | yes | yes | n.a. | n.a. |
 | Auto (multiple) line heights written to 4 decimals of an em, so lines keep Word's pitch down a page (NOTES.md 2026-12-04) | yes | yes | yes | yes | n.a. | n.a. |
 | Pages view: a footnote page's last line needs only its text above the notes, its multiple-spacing gap below them, as in Word (NOTES.md 2026-12-04) | yes | yes | yes | yes | n.a. | n.a. |
@@ -446,3 +447,18 @@ Read only when asked, from the small property part (never the body). Absent = no
 | Lines, paragraphs | yes | yes | n.a. | yes (row-count, paragraph-count) | n.a. | no |
 | Total editing time, revision | yes | yes | yes | yes (editing-duration, editing-cycles) | n.a. | no |
 | Application, template | yes | yes | n.a. | yes (generator, meta:template) | n.a. | no |
+
+## Editing: formatting (.docx, small documents; docs/EDITING-PLAN.md step 7)
+
+| Edit | Written | Source |
+|---|---|---|
+| Bold / italic on a range (also across paragraphs) | `w:b` + `w:bCs` / `w:i` + `w:iCs`; off = `w:val="0"` | ECMA-376 Part 1 §17.3.2.1/.2/.16/.17, §17.7.3; LibreOffice DomainMapper.cxx:2268-2274, 2333-2340 |
+| Underline | `w:u w:val="single"` / `"none"` | §17.3.2.40 |
+| Text color | `w:color` RRGGBB or auto | §17.3.2.6 |
+| Highlight | `w:highlight`, Word's 16 named colors (none removes) | §17.3.2.15; LibreOffice model.xml:10978 ST_HighlightColor |
+| Font size | `w:sz` + `w:szCs`, half-points 2..3277 | [MS-OI29500] §17.3.2.38, §17.18.42 |
+| Paragraph style (Normal, headings) | `w:pStyle` first in `w:pPr`; a missing style that comes with a definition is added to styles.xml by the save | §17.3.1.27 |
+| Rich paste (Keep Source / Merge Formatting) | `DocxParagraphReplaceRangeFormatted`: the lines as a plain paste, then each run's format (as above) and each pasted paragraph mark's style, one change / one undo step / journal record 14 | Word's paste options (rule from memory: the last pasted paragraph keeps the destination's mark); VS Code postEditWidget.ts applyEditAndShowIfNeeded (an option switch = undo + the other edit) |
+
+Runs are split at the range's ends and never merged; `w:rPr` children go in EG_RPrBase order (LibreOffice model.xml:13784).
+Not yet: big (sidecar) documents; runs inside hyperlinks / fields / content controls. Harness `--editing` (DocxFormatEditTest).

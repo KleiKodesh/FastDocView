@@ -558,3 +558,9 @@ the hidden side reads: .odt computed fields parsed their block from the index (o
 6x content.xml with a kept index), .txt span rescans re-read the file under the builder, .doc re-made its partial index per
 batch (O(n^2) copies, the extra heap). Measure the live heap with forced collections (GetTotalMemory(true) sampled), not
 GetTotalMemory(false): the latter is mostly garbage timing and swung 35-70 MB between identical runs.
+
+- 2026-12-14, select-all bold (50k paragraphs): most of the time was the compact block table re-finding block starts by
+  rescanning spans (the edit loop, the original buffer's starts, and the post-splice tree/index check), each a hidden second
+  pass over the body. Block bounds now come from the piece tree's metadata; the original buffer and the check use the
+  block starts the in-memory pass already holds; the shape memo's text-element regex is a hand matcher (fuzz-checked
+  against the regex). Local median 95 -> 55 ms.

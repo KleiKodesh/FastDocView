@@ -116,7 +116,7 @@ internal sealed class DocxQuickNoteScan
     {
         if (!int.TryParse(AttributeValue(attributes, "w:id="), out int id)) return;
         string? customMark = AttributeValue(attributes, "w:customMarkFollows=");
-        bool isCustomMark = customMark is "1" or "true" or "on";
+        bool isCustomMark = DocxOnOff.IsOn(customMark);
         int number = isCustomMark ? 0 : ++_autoNumbers[(int)kind];
         References.Add(new DocxNoteReference(blockIndex, kind, id, number));
     }

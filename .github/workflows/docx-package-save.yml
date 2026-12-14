@@ -1,7 +1,12 @@
 # The save half of editing (docs/EDITING-PLAN.md): the harness writes a .docx with DocxPackageWriter
-# (--package-save), then real Word and LibreOffice must open it and show the added paragraph first.
+# (--editing), then real Word and LibreOffice must open it and show the added paragraph first; the same for the
+# file saved by the run-edit session (edit-v1.docx: its text must hold the edit marker) and by the paragraph-edit
+# session (paragraph-v1.docx: a paragraph split in two, each half holding its marker).
 # Word from the Office Deployment Tool, not activated (as word-pdf.yml); DisplayAlerts 0, so a package Word
 # finds damaged makes Open throw instead of showing a repair dialog.
+# "Keep my version" with real Word: the harness (--word-conflict) holds an edit while Word adds a paragraph and saves
+# the file; the plain save must be refused and the overwrite go through, and Word must open the result with the
+# harness's edit and without Word's paragraph.
 name: Docx package save opens in Word and LibreOffice
 
 on:
@@ -11,6 +16,20 @@ on:
     paths:
       - 'FastDocView/Docx/DocxPackage*.cs'
       - 'FastDocView.Tests/DocxPackageSaveTest.cs'
+      - 'FastDocView/Docx/DocxRunEdit*.cs'
+      - 'FastDocView/Docx/DocxBodyEdits.cs'
+      - 'FastDocView/Docx/DocxEditXml.cs'
+      - 'FastDocView/Docx/DocxWindowedDocument.Editing.cs'
+      - 'FastDocView/Docx/DocxLiveBody.cs'
+      - 'FastDocView/Docx/DocxRandomAccessIndex*.cs'
+      - 'FastDocView/Docx/DocxParagraph*.cs'
+      - 'FastDocView/Docx/DocxNoteEditor.cs'
+      - 'FastDocView/Docx/DocxWindowedDocument.NotesSave.cs'
+      - 'FastDocView.Tests/DocxNoteEditTest.cs'
+      - 'FastDocView.Tests/DocxEditStressTest.cs'
+      - 'FastDocView.Tests/DocxRunEditTest.cs'
+      - 'FastDocView/Docx/DocxOverwriteReferences.cs'
+      - 'FastDocView.Tests/DocxOverwriteTest.cs'
       - '.github/workflows/docx-package-save.yml'
 
 jobs:
@@ -29,10 +48,24 @@ jobs:
       - name: Harness - write the saved package
         shell: pwsh
         run: |
-          dotnet run -c Release --project FastDocView.Tests -- --package-save
+          dotnet run -c Release --project FastDocView.Tests -- --editing
           if ($LASTEXITCODE -ne 0) { throw "harness failed: $LASTEXITCODE" }
           $saved = Resolve-Path 'TestOutput\package-save\save-v1.docx'
           "saved: $saved ($((Get-Item $saved).Length) bytes)"
+
+      - name: Harness - footnotes made, deleted, edited and saved
+        shell: pwsh
+        run: |
+          dotnet run -c Release --no-build --project FastDocView.Tests -- --note-edit
+          if ($LASTEXITCODE -ne 0) { throw "note edit harness failed: $LASTEXITCODE" }
+
+      - name: Harness - editing stress on 50000 paragraphs (times in the log)
+        shell: pwsh
+        run: |
+          dotnet run -c Release --no-build --project FastDocView.Tests -- --edit-stress 50000
+          if ($LASTEXITCODE -ne 0) { throw "edit stress failed: $LASTEXITCODE" }
+          dotnet run -c Release --no-build --project FastDocView.Tests -- --edit-stress-file samples/dor-hamelaktim-shabbat.docx
+          if ($LASTEXITCODE -ne 0) { throw "edit stress on the 12 MB sample failed: $LASTEXITCODE" }
 
       - name: Install Word with the Office Deployment Tool (no activation)
         shell: pwsh
@@ -72,6 +105,90 @@ jobs:
               if ($first -notmatch 'FDV-SAVE-CHECK-v1') { throw "Word: first paragraph is not the added one" }
               'Word: PASS (opened, added paragraph first)'
             } finally { $doc.Close(0) }
+            $edited = $word.Documents.Open((Resolve-Path 'TestOutput\package-save\edit-v1.docx').Path, $false, $true, $false)
+            try {
+              if ($edited.Content.Text -notmatch 'FDV-EDIT-CHECK-v1') { throw "Word: the run edit is not in edit-v1.docx" }
+              'Word: PASS (edit-v1.docx opened, run edit present)'
+            } finally { $edited.Close(0) }
+            $split = $word.Documents.Open((Resolve-Path 'TestOutput\package-save\paragraph-v1.docx').Path, $false, $true, $false)
+            try {
+              $texts = @(); foreach ($p in $split.Paragraphs) { $texts += $p.Range.Text }
+              $a = @($texts | Where-Object { $_ -match 'FDV-SPLIT-A-v1' }); $b = @($texts | Where-Object { $_ -match 'FDV-SPLIT-B-v1' })
+              if ($a.Count -ne 1 -or $b.Count -ne 1 -or $a[0] -match 'FDV-SPLIT-B-v1') { throw 'Word: the split markers are not in two paragraphs of paragraph-v1.docx' }
+              'Word: PASS (paragraph-v1.docx opened, split paragraph is two)'
+            } finally { $split.Close(0) }
+            $minimal = $word.Documents.Open((Resolve-Path 'TestOutput\package-save\join-gap-v1.docx').Path, $false, $true, $false)
+            try {
+              if ($minimal.Content.Text -notmatch 'onetwo') { throw 'Word: the joined paragraph is not in join-gap-v1.docx' }
+              'Word: PASS (join-gap-v1.docx, a minimal hand-made package edited and saved, opened)'
+            } finally { $minimal.Close(0) }
+          } finally { $word.Quit(0) }
+
+      - name: Word opens the notebooks with new, deleted and edited footnotes
+        shell: pwsh
+        run: |
+          # Open throws for a package Word finds damaged (DisplayAlerts 0: no repair prompt is shown, Open fails instead)
+          $cases = @(
+            @{ File = 'note-new-v1.docx'; Count = 2; First = 'first line of the note' },
+            @{ File = 'note-deleted-edited-v1.docx'; Count = 1; First = 'kept' },
+            @{ File = 'note-undone-v1.docx'; Count = 2; First = 'first line of the note' },
+            @{ File = 'note-custom-mark-replaced-v1.docx'; Count = 0; First = '' }
+          )
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            foreach ($case in $cases) {
+              $doc = $word.Documents.Open((Resolve-Path "TestOutput\note-edit\$($case.File)").Path, $false, $true, $false)
+              try {
+                $count = $doc.Footnotes.Count
+                $texts = @(); foreach ($note in $doc.Footnotes) { $texts += ($note.Range.Text -replace "`r", ' | ') }
+                "Word: $($case.File): $count footnotes: $($texts -join ' || ')"
+                if ($count -ne $case.Count) { throw "Word: $($case.File) has $count footnotes, expected $($case.Count)" }
+                if ($case.Count -gt 0 -and $texts[0] -notmatch [regex]::Escape($case.First)) { throw "Word: $($case.File): the first footnote is not '$($case.First)'" }
+                "Word: PASS ($($case.File) opened without repair, footnotes as saved)"
+              } finally { $doc.Close(0) }
+            }
+          } finally { $word.Quit(0) }
+
+      - name: Keep this version over a file Word saved meanwhile
+        shell: pwsh
+        run: |
+          $folder = Join-Path $PWD 'TestOutput\word-conflict'
+          New-Item -ItemType Directory -Force $folder | Out-Null
+          $log = Join-Path $PWD 'word-conflict.log'
+          $harness = Start-Process dotnet -ArgumentList 'run', '-c', 'Release', '--no-build', '--project', 'FastDocView.Tests', '--', '--word-conflict', $folder `
+                       -PassThru -NoNewWindow -RedirectStandardOutput $log
+          $null = $harness.Handle      # kept, so ExitCode is known after the exit
+          $ready = Join-Path $folder 'ready'
+          $deadline = (Get-Date).AddMinutes(5)
+          while (-not (Test-Path $ready) -and (Get-Date) -lt $deadline -and -not $harness.HasExited) { Start-Sleep -Milliseconds 500 }
+          if (-not (Test-Path $ready)) { Get-Content $log; throw 'the harness never got ready' }
+          $file = (Get-Content $ready -Raw).Trim()
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            $doc = $word.Documents.Open($file, $false, $false, $false)
+            try {
+              $doc.Content.InsertParagraphAfter()
+              $doc.Content.InsertAfter('FDV-WORD-v1')
+              $doc.Save()
+              'Word: added a paragraph and saved'
+            } finally { $doc.Close(0) }
+          } finally { $word.Quit(0) }
+          Set-Content (Join-Path $folder 'word-saved') 'saved'
+          $harness.WaitForExit()
+          Get-Content $log
+          if ($harness.ExitCode -ne 0) { throw "harness --word-conflict failed: $($harness.ExitCode)" }
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            $doc = $word.Documents.Open($file, $false, $true, $false)
+            try {
+              $text = $doc.Content.Text
+              if ($text -notmatch 'FDV-MINE-v1') { throw 'Word: the kept version lacks its edit' }
+              if ($text -match 'FDV-WORD-v1') { throw "Word: Word's paragraph is still there" }
+              'Word: PASS (the kept version opened, its edit present, Word''s paragraph gone)'
+            } finally { $doc.Close(0) }
           } finally { $word.Quit(0) }
 
       - name: Install LibreOffice
@@ -96,3 +213,21 @@ jobs:
           $firstLine = (Get-Content $txt -Encoding UTF8 -TotalCount 1)
           if ($firstLine -notmatch 'FDV-SAVE-CHECK-v1') { throw "LibreOffice: first line is not the added paragraph" }
           'LibreOffice: PASS (opened, added paragraph first)'
+          $edited = (Resolve-Path 'TestOutput\package-save\edit-v1.docx').Path
+          & $exe "-env:UserInstallation=$loProfile" --headless --invisible --norestore --nologo --convert-to 'txt:Text (encoded):UTF8' --outdir $out $edited
+          $editedTxt = Join-Path $out 'edit-v1.txt'
+          if (-not (Test-Path $editedTxt) -or -not (Select-String -Path $editedTxt -Pattern 'FDV-EDIT-CHECK-v1' -Quiet)) { throw 'LibreOffice: the run edit is not in edit-v1.docx' }
+          'LibreOffice: PASS (edit-v1.docx opened, run edit present)'
+          $split = (Resolve-Path 'TestOutput\package-save\paragraph-v1.docx').Path
+          & $exe "-env:UserInstallation=$loProfile" --headless --invisible --norestore --nologo --convert-to 'txt:Text (encoded):UTF8' --outdir $out $split
+          $splitTxt = Join-Path $out 'paragraph-v1.txt'
+          if (-not (Test-Path $splitTxt)) { throw 'LibreOffice: could not open paragraph-v1.docx' }
+          $lines = Get-Content $splitTxt -Encoding UTF8
+          $a = @($lines | Where-Object { $_ -match 'FDV-SPLIT-A-v1' }); $b = @($lines | Where-Object { $_ -match 'FDV-SPLIT-B-v1' })
+          if ($a.Count -ne 1 -or $b.Count -ne 1 -or $a[0] -match 'FDV-SPLIT-B-v1') { throw 'LibreOffice: the split markers are not in two paragraphs of paragraph-v1.docx' }
+          'LibreOffice: PASS (paragraph-v1.docx opened, split paragraph is two)'
+          $minimal = (Resolve-Path 'TestOutput\package-save\join-gap-v1.docx').Path
+          & $exe "-env:UserInstallation=$loProfile" --headless --invisible --norestore --nologo --convert-to 'txt:Text (encoded):UTF8' --outdir $out $minimal
+          $minimalTxt = Join-Path $out 'join-gap-v1.txt'
+          if (-not (Test-Path $minimalTxt) -or -not (Select-String -Path $minimalTxt -Pattern 'onetwo' -Quiet)) { throw 'LibreOffice: could not read join-gap-v1.docx' }
+          'LibreOffice: PASS (join-gap-v1.docx opened)'

@@ -38,6 +38,25 @@ public static class DocxRandomAccessIndexBuilder
         return (index, new InMemoryParts(copies[0]!.ToArray(), copies[1]?.ToArray(), copies[2]?.ToArray()));
     }
 
+    /// <summary>
+    /// In-memory mode after an edit (docs/EDITING-PLAN.md, step 2b): the index of an edited body, scanned from the
+    /// bytes held. The notes parts, the document entry and the source stamp are the open's (<paramref name="opened"/>):
+    /// the edits are not in the file yet, and the notes parts are not edited.
+    /// </summary>
+    internal static DocxRandomAccessIndex ReindexBody(Stream body, DocxDocumentParts parts, DocxRandomAccessIndex opened)
+    {
+        DocxDocumentParts.DocxListLabeller labeller = parts.CreateListLabeller();
+        var scanner = new DocxBodyBlockScanner(labeller.Resolve, parts.Styles.HeadingLevelOf, parts.Compatibility, parts.HeaderFooterPartOf);
+        var anchors = new DocxIndexAnchorRecorder(scanner, labeller);
+        // read in chunks from the edited body's view (its piece tree): no flattened copy of the body
+        var chunk = new byte[1 << 16];
+        for (int read; (read = body.Read(chunk, 0, chunk.Length)) > 0;) scanner.Feed(chunk, read);
+        scanner.Finish();
+        if (scanner.BodyEndOffset < 0) throw new InvalidDataException($"{parts.PartNames.Document} has no closing <w:body>.");
+        return CreateIndex(opened.SourceFileLength, opened.SourceLastWriteTicksUtc, opened.DocumentEntry, scanner, [], anchors,
+                           opened.FootnotesPart, opened.EndnotesPart).WithBlockTextLengths(scanner.BlockTextLengths.ToArray(), scanner.BlockStartOffsets.ToArray());
+    }
+
     public static ZipEntryLocation LocateDocumentEntry(Stream package) => LocateDocumentEntry(package, DocxPackagePartNames.Resolve(package));
 
     public static ZipEntryLocation LocateDocumentEntry(Stream package, DocxPackagePartNames names)
@@ -112,7 +131,9 @@ public static class DocxRandomAccessIndexBuilder
         DocxNotesPartIndex? footnotesPart = ScanNotes(footnotes, 1);
         DocxNotesPartIndex? endnotesPart = ScanNotes(endnotes, 2);
 
-        return CreateIndex(sourceLength, sourceLastWriteTicksUtc, body, scanner, cursor.Checkpoints, anchors, footnotesPart, endnotesPart);
+        DocxRandomAccessIndex index = CreateIndex(sourceLength, sourceLastWriteTicksUtc, body, scanner, cursor.Checkpoints, anchors, footnotesPart, endnotesPart);
+        // in-memory mode: the block text lengths stay with the index (edits regroup the totals from them)
+        return copies is null ? index : index.WithBlockTextLengths(scanner.BlockTextLengths.ToArray(), scanner.BlockStartOffsets.ToArray());
     }
 
     /// <summary>The finished notes-part index from its scanner — shared with <see cref="DocxIncrementalIndexBuilder"/> so both passes save the same sidecar.</summary>

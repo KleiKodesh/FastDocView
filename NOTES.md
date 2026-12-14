@@ -297,6 +297,44 @@ so the host lists the notes of the visible blocks without a second round trip.
 - Demo: notes pane under the text (All footnotes / All endnotes), click highlights, hover tooltip.
   Verified live: 239 / 234 footnotes in the samples; synthetic file checks endnotes (i, ii, iii).
 
+### Editing footnotes (small documents, 2026-12-13)
+
+- `DocxParagraphInsertNote` / `DocxParagraphSetNoteText` / `DocxParagraphDeleteNote` (`DocxNoteEditor`): a reference run
+  `<w:r><w:rPr><w:vertAlign superscript/></w:rPr><w:footnoteReference w:id/></w:r>` and a note whose first paragraph starts
+  with its `w:footnoteRef` mark, as LibreOffice writes them (sw/source/filter/ww8/docxattributeoutput.cxx
+  FootnoteEndnoteReference, FootnotesEndnotes, FootnoteEndnoteRefTag). Direct superscript: a notebook has no reference
+  character style. Note text 10 pt (Word's "footnote text", from memory). Notes are edited as plain lines.
+- New and edited notes live in `DocxLiveBody.Notes` (only the notes an edit touched); a `Splice` carries the note change,
+  so the body bytes and the note undo / redo together (VS Code `pushEditOperations`: one batch, one undo step). A note's
+  text alone changes no body byte: no index update (VS Code textModel.ts `handleBeforeFireDecorationsChangedEvent`: an
+  injected text change redraws only its lines).
+- Numbers: a reference no longer forces a scan of the body. `DocxRandomAccessIndex.WithBlocksReplaced` splices the
+  sorted reference array: the replaced blocks' references out, the new ones numbered on from the last auto-numbered
+  reference of their kind before them, the later ones shifted by the change - LibreOffice's `SwFootnoteIdxs::UpdateFootnote`
+  (sw/source/core/doc/ftnidx.cxx) over its sorted footnote array, custom marks keep no number. Section restarts stay in
+  the label (`WordDocumentNoteNumbering`). `NoteVersion` tells the host to list the notes again.
+- Deleting text over a reference deletes it (inside one paragraph only references strictly inside the range: a mark on
+  the range's edge stays); the note is dropped from the part at save when the body no longer references it.
+- Save: footnotes.xml / endnotes.xml rewritten from the file's part (dropped notes out, edited replaced, new appended);
+  a document without one gets footnotes.xml with the two separators LibreOffice writes (ids 0 and 1), its relationship
+  and content type. Placement in the Pages view is the existing layout (the foot of the page holding the reference,
+  LibreOffice sw/source/core/layout/ftnfrm.cxx `SwFootnoteBossFrame::AppendFootnote`).
+- `--edit-stress` (50k paragraphs, 5000 notes, this PC, two runs): insert + undo 3.7-7.4 ms (start / middle / end),
+  insert at the start renumbering all 5000 1.8-3.4 ms, undo 1.6-2.9, redo 1.8-3.1, delete 1.8-3.0, a note's text
+  0.03 ms; open + whole index 46-107 ms; save rewriting footnotes.xml 72-160 ms. Typing in a paragraph with a
+  reference keeps the same reference array (no `NoteVersion` change, no note list reload).
+- A custom-mark reference (`w:customMarkFollows`: the mark is its run's text, ECMA-376 §17.11.13) goes with a deletion
+  that covers its whole mark text (the reference element removed, the mark deleted as text); a numbered one (no
+  length) goes when strictly inside the deletion.
+- Find / replace never matches across a numbered reference mark (`DocxParagraphFind.MarkPlaces`; the page's highlights
+  skip the same): Word counts the mark as a character (find codes ^2 / ^f). VS Code's injected text is searched through
+  (not content), but here a replace across the mark would have to move or drop the note.
+- A new footnotes part also writes settings.xml `w:footnotePr` with `w:footnote w:id="0"` and `"1"` (the separators), as
+  LibreOffice does (sw/source/filter/ww8/docxexport.cxx WriteSettings "Has Footnotes" ->
+  docxattributeoutput.cxx:9573 WriteFootnoteEndnotePr, listtag XML_footnote), before the CT_Settings elements that follow
+  it (order from memory); an existing footnotePr is kept. Word opening the saved files (new, deleted + edited, undone):
+  docx-package-save.yml.
+
 ## Formatting coverage — audited, not guessed
 
 `FastDocView.Tests -- --audit <files>` streams every text-bearing part (.docx) or
@@ -5759,3 +5797,31 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
 - Not caused here: `--incremental-open`'s "heap at 50 % bounded" fails before and after (57 MB vs a 43 MB limit).
 - Cost to know: the prescan runs under the document's read lock, so a very large one-section body holds other reads for
   its inflate once (341 MB XML: about 0.3 s). A damaged deflate stream gives no prediction (the old rule).
+
+## Editing: formatting (2026-12-11)
+
+- `DocxParagraphFormatter` (XML splicing): `FormatRange` splits runs at the range's ends (`DocxRunSplit`) and sets each covered
+  run's properties (`DocxRunSetProperties`); neighbours with equal formatting are not merged (a merge would change bytes the
+  edit does not own). `SetStyle` replaces / inserts `w:pStyle` as pPr's first child.
+- Sources: rPr child order = EG_RPrBase then rPrChange (LibreOffice sw/source/writerfilter/ooxml/model.xml:13784; w14:* come
+  after oMath, so new elements go before any extension element). Word sizes runs with `w:rtl` / `w:cs` by szCs, others by sz
+  ([MS-OI29500] §17.3.2.38): Hebrew needs the Cs twins, so b/bCs, i/iCs, sz/szCs are written together (LibreOffice maps
+  bCs / iCs / szCs to the complex font: DomainMapper.cxx:2268-2274, 2414-2430). Word's ST_HpsMeasure is 2..3277
+  ([MS-OI29500] §17.18.42; the standard says unsignedLong). Direct `w:val="0"` turns a style's bold off: LibreOffice sets the
+  normal weight for 0 (DomainMapper.cxx:2333-2340); [MS-OI29500] §17.7.3's even/odd rule covers style levels only, "not
+  explicitly set in direct formatting" (the ECMA-376 §17.7.3 text itself was not re-read: from memory). Highlight names: ST_HighlightColor (model.xml:10978; LibreOffice also
+  takes "auto", never written here).
+- `DocxWindowedDocument`: one splice over the edited blocks (one undo step), journal paragraph types 6 (format) and 7 (style,
+  with an optional definition).
+- Styles are found by w:name, never by id (`DocxStyleCascade.ParagraphStyleIdByName`): LibreOffice picks Word's built-in
+  styles by name (StyleSheetTable.cxx:1620-1650, ConvertStyleName); that a localized Word writes other ids (Hebrew "1" for
+  heading 1) is from memory, not found in a source. The default paragraph style (and "Normal" when no style has the name)
+  removes `w:pStyle`. A missing w:type counts as paragraph (ECMA-376 §17.7.4.17, from memory).
+- No-op edits make no undo step and no journal record; format / style splices never join typing (`DocxLiveBody` Joinable).
+  Runs inside hyperlinks / content controls are left and counted (`DocxEditOutcome.UnformattedRuns`); refusals carry
+  `DocxEditRefusal` (Field, TrackedChange, Style, Other). A range end inside a surrogate pair is refused.
+- Missing styles (a notebook made before its template had headings): `DocxParagraphSetStyle.StyleDefinition` carries a whole
+  `w:style`; `DocxStyleCascade.AddStyle` makes it known at once (resolved-style caches cleared); the save puts the styles the
+  file's styles part still lacks before its end tag (other bytes kept), read from the file at save time so an overwrite keeps
+  Word's newer styles; the overwrite reference check counts them as defined. An undone style edit leaves the added
+  definition (unused, prints nothing).

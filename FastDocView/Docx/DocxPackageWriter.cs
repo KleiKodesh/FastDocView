@@ -41,9 +41,10 @@ public static class DocxPackageWriter
     /// Writes <paramref name="source"/>'s package to <paramref name="target"/>, with each part named in
     /// <paramref name="replacedParts"/> (zip entry name, case-insensitive, e.g. "word/document.xml") taking
     /// its content from that stream. Every replaced part must already exist in the source; its stream must
-    /// know its length.
+    /// know its length. <paramref name="addedParts"/> are new parts (none of them may exist), written after the others.
     /// </summary>
-    public static void Write(Stream source, Stream target, IReadOnlyDictionary<string, Stream> replacedParts)
+    public static void Write(Stream source, Stream target, IReadOnlyDictionary<string, Stream> replacedParts,
+                             IReadOnlyDictionary<string, Stream>? addedParts = null)
     {
         if (!target.CanSeek) throw new ArgumentException("The target must be seekable.", nameof(target));
         var replacements = new Dictionary<string, Stream>(StringComparer.OrdinalIgnoreCase);
@@ -70,6 +71,12 @@ public static class DocxPackageWriter
             written.Add(replacements.TryGetValue(entry.Name, out Stream? content)
                 ? WriteReplacedEntry(writer, target, start, entry.Name, content, buffer)
                 : CopyEntry(writer, source, target, start, entry, buffer));
+        }
+        foreach (var added in addedParts ?? new Dictionary<string, Stream>())
+        {
+            if (entries.Any(e => string.Equals(e.Name, added.Key, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException($"The package has a part '{added.Key}' already.");
+            written.Add(WriteReplacedEntry(writer, target, start, added.Key, added.Value, buffer));
         }
         WriteCentralDirectory(writer, target, start, written);
         writer.Flush();

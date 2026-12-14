@@ -93,6 +93,36 @@ export class PagedPageList {
     this.ownBodyHeights.delete(physical)
   }
 
+  /** Keeps the first `length` pages only (an edit re-measures the rest). */
+  truncate(length: number): void {
+    if (length >= this.length) return
+    const end = this.first + Math.max(0, length)
+    for (let physical = end; physical < this.end; physical++) {
+      this.carries.delete(physical)
+      this.blanksBefore.delete(physical)
+      this.notes.delete(physical)
+      this.ownBodyHeights.delete(physical)
+    }
+    this.end = end
+  }
+
+  /**
+   * The pages starting after block `last` as a new list, every block number in them (starts, notes, carried notes) taken
+   * through `move` - an edit replaced blocks up to `last` and renumbered the blocks after them.
+   */
+  pagesAfter(last: number, move: (block: number) => number): PagedPageList {
+    const moved = new PagedPageList()
+    for (let i = 0; i < this.length; i++) {
+      if (this.blockAt(i) <= last) continue
+      const start = this.startAt(i)
+      start.block = move(start.block)
+      if (start.carry) start.carry = start.carry.map(carry => ({ ...carry, block: move(carry.block) }))
+      const notes = this.notesAt(i).map(note => ({ ...note, block: move(note.block) }))
+      moved.push(start, this.geometryAt(i), this.bodyHeightAt(i), notes)
+    }
+    return moved
+  }
+
   /** Gives page i another start (its geometry, text height and notes stay). */
   replaceStart(i: number, start: PageStart): void {
     const physical = this.first + i

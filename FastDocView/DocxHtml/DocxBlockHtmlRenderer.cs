@@ -1518,6 +1518,25 @@ public sealed class DocxBlockHtmlRenderer
         => RelatedPart is not null && DocxDrawingParts.Chart(id => RelatedPart(_currentPicturePart, id), (string?)chart.Attribute("id") ?? "", _styles.Theme) is { } model
            ? model.Svg(width, height) : "";
 
+    /// <summary>
+    /// A custom mark's run text as the editor counts it (DocxRunEditor.Segments: w:t its text, w:tab and w:br / w:cr one
+    /// character each, anything else nothing): before the reference, and all of it. Read from the run's elements (local names,
+    /// as Segments reads its tags), never by serializing the run.
+    /// </summary>
+    internal static (int before, int length) CustomMarkSpan(XElement run, XElement reference)
+    {
+        int before = 0, length = 0;
+        bool seen = false;
+        foreach (XElement child in run.Elements())
+        {
+            if (child == reference) seen = true;
+            int size = child.Name.LocalName switch { "t" => child.Value.Length, "tab" or "br" or "cr" => 1, _ => 0 };
+            length += size;
+            if (!seen) before += size;
+        }
+        return (before, length);
+    }
+
     private void AppendNoteReference(StringBuilder html, WordDocumentNoteKind kind, XElement reference)
     {
         int.TryParse((string?)reference.Attribute(W + "id"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int noteId);
@@ -1525,7 +1544,17 @@ public sealed class DocxBlockHtmlRenderer
         string kindName = kind == WordDocumentNoteKind.Footnote ? "footnote" : "endnote";
         bool isCustomMark = reference.Attribute(W + "customMarkFollows") is { } custom && DocxStyleCascade.IsOn(custom);
         html.Append("<sup class=\"note-reference\" data-note-kind=\"").Append(kindName)
-            .Append("\" data-note-number=\"").Append(resolved?.number ?? 0).Append("\" data-note-id=\"").Append(noteId).Append("\">");
+            .Append("\" data-note-number=\"").Append(resolved?.number ?? 0).Append("\" data-note-id=\"").Append(noteId).Append('"');
+        // a custom mark spans its run's text as the service counts it (DocxNoteEditor.ReferenceRuns: the whole run's text -
+        // w:t, w:tab, a break - from the run's start): its length, and how much of it comes before this reference, so find
+        // in the page passes over a match taking part of it, as the service's does (DocxParagraphFind.MarkPlaces)
+        if (isCustomMark && reference.Parent is { } run)
+        {
+            (int before, int length) = CustomMarkSpan(run, reference);
+            html.Append(" data-note-mark-length=\"").Append(length).Append('"');
+            if (before > 0) html.Append(" data-note-mark-before=\"").Append(before).Append('"');
+        }
+        html.Append('>');
         if (!isCustomMark) html.Append(WordHtmlText.Encode(resolved?.label ?? "*"));     // a custom mark is the run text that follows
         html.Append("</sup>");
     }

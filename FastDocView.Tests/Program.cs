@@ -57,6 +57,9 @@ var readCountPaths = new List<string>();
 var rtfSearchGoldenPaths = new List<string>();
 var docReadPaths = new List<string>();
 var docSearchGoldenPaths = new List<string>();
+// every splice and index swap checked against the piece tree's own block bounds (O(log n) each; a Debug build always checks)
+FastDocView.Docx.DocxWindowedDocument.VerifiesTreeBoundsForTest = true;
+
 for (int i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -73,7 +76,15 @@ for (int i = 0; i < args.Length; i++)
         case "--cold-warm": QuickSearchTest.ColdWarm(QuickSearchTest.FilesOf(args.Skip(i + 1).TakeWhile(a => !a.StartsWith("--")))); return TestReport.FailureCount == 0 ? 0 : 1;   // <lists|folders|files>: today's path cold (index built on demand) vs warm (sidecar) - identical
         case "--quick-search-time": QuickSearchTest.Time(QuickSearchTest.FilesOf(args.Skip(i + 1).TakeWhile(a => !a.StartsWith("--")))); return 0;   // <lists|folders|files>: quick vs today's path ms, sequential + parallel
         case "--search": searchOnly = true; while (i + 1 < args.Length && !args[i + 1].StartsWith("--")) searchPaths.Add(args[++i]); break;   // in-document search checks (+ timings on the given files)
-        case "--package-save": DocxPackageSaveTest.Run(); skipSynthetic = true; break;   // the save half of editing: replaced document.xml, raw copy of the rest, safe swap (seconds)
+        case "--note-edit": DocxNoteEditTest.Run(); skipSynthetic = true; break;   // footnote editing only (seconds)
+        case "--editing": DocxPackageSaveTest.Run(); DocxRunEditTest.Run(); DocxEditJournalTest.Run(); DocxParagraphEditTest.Run(); DocxFormatEditTest.Run(); DocxFindReplaceTest.Run(); DocxNoteEditTest.Run(); DocxIndexAfterSaveTest.Run(); DocxOverwriteTest.Run(); skipSynthetic = true; break;   // editing: package save (replaced document.xml, raw copy of the rest, safe swap) + run edits, undo / redo, save, reopen + edit journal (seconds)
+        case "--piece-tree": { var pieceTreeArgs = new List<int>(); while (i + 1 < args.Length && int.TryParse(args[i + 1], out int value)) { pieceTreeArgs.Add(value); i++; } DocxPieceTreeRandomEditTest.RunLiveBodyInserts(); DocxPieceTreeRandomEditTest.RunFailureThenAppend(); DocxPieceTreeRandomEditTest.RunRunBuilder(); DocxPieceTreeRandomEditTest.RunChunkedBlockStarts(); DocxBlockRecordTreeRandomEditTest.Run(pieceTreeArgs.Count > 0 ? pieceTreeArgs[0] : 5000, pieceTreeArgs.Count > 1 ? pieceTreeArgs[1] : 20261213); DocxPieceTreeRandomEditTest.Run(pieceTreeArgs.Count > 0 ? pieceTreeArgs[0] : 5000, pieceTreeArgs.Count > 1 ? pieceTreeArgs[1] : 20261213, pieceTreeArgs.Count > 2 ? pieceTreeArgs[2] : 400); } skipSynthetic = true; break;   // [edits] [seed] [large-insert-every]: piece tree vs a byte-array model: random inserts / deletes, metadata and invariants after each (seconds)
+        case "--list-edits": { var listArgs = new List<int>(); while (i + 1 < args.Length && int.TryParse(args[i + 1], out int value)) { listArgs.Add(value); i++; } DocxListEditStressTest.Run(listArgs.Count > 0 ? listArgs[0] : 8000, listArgs.Count > 1 ? listArgs[1] : 300, listArgs.Count > 2 ? listArgs[2] : 20261213); } skipSynthetic = true; break;   // [paragraphs] [edits] [seed]: list / note numbering through local edits, a fresh scan after each
+        case "--list-fold": DocxListEditStressTest.RunFold(i + 1 < args.Length && int.TryParse(args[i + 1], out int foldParagraphs) ? foldParagraphs : 50000); skipSynthetic = true; break;   // one list over the body, an item put in at the top: on-demand fold to the end vs bounded background steps
+        case "--sidecar-edits": DocxSidecarEditTest.Run(i + 1 < args.Length && int.TryParse(args[i + 1], out int sidecarParagraphs) ? sidecarParagraphs : 90000, i + 2 < args.Length && int.TryParse(args[i + 2], out int sidecarEdits) ? sidecarEdits : 400, i + 3 < args.Length && int.TryParse(args[i + 3], out int sidecarSeed) ? sidecarSeed : 5); skipSynthetic = true; break;   // a body over 8 MB (sidecar): random typing / Enter / join / undo / redo against a model, save, reopen
+        case "--edit-stress": DocxEditStressTest.Run(i + 1 < args.Length && int.TryParse(args[i + 1], out int stressParagraphs) ? stressParagraphs : 50000); skipSynthetic = true; break;   // editing cost on a big held body: typing, Enter, join, undo / redo, paste, select-all bold / delete, save, journal (seconds)
+        case "--edit-stress-file": DocxEditStressTest.RunFile(args[++i]); skipSynthetic = true; break;   // a real .docx as the app opens it: typing / undo / Enter / save times
+        case "--word-conflict": DocxOverwriteTest.RunWithWord(args[++i]); skipSynthetic = true; break;   // edit, wait while real Word saves the file (GitHub Actions), then keep this version
         case "--index-cache": WordDocumentIndexCacheTest.Run(); skipSynthetic = true; break;   // sidecar cache LRU: eviction, caps, stale / orphan cleanup, concurrency (seconds)
         case "--connector-route": OdtConnectorRouteTest.Run(); OdtConnectedShapesTest.Run(); skipSynthetic = true; break;   // only the connector routing checks (seconds)
         case "--mhtml-pictures": WebArchivePicturesTest.Run(); skipSynthetic = true; break;   // web archive pictures (seconds)
@@ -301,6 +312,9 @@ if (toratEmetFolder is not null) ToratEmetTest.RunReal(toratEmetFolder, toratEme
 if (textCorpus is not null) MarkupCorpusTest.RunText(textCorpus, textLargest, textRandom);
 if (mimeScan is not null) MarkupCorpusTest.RunMimeScan(mimeScan);
 
+// every journal replayed in these runs applied all its records (a record that did not apply drops the rest of the journal)
+TestReport.Check(FastDocView.Docx.DocxWindowedDocument.ReplayRecordsNotAppliedForTest == 0,
+                 $"every journal replay applied all its records ({FastDocView.Docx.DocxWindowedDocument.ReplayRecordsNotAppliedForTest} stopped at a record)");
 Console.WriteLine();
 Console.WriteLine(TestReport.FailureCount == 0 ? "ALL PASSED" : $"{TestReport.FailureCount} FAILURE(S)");
 return TestReport.FailureCount == 0 ? 0 : 1;
