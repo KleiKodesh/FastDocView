@@ -22,6 +22,33 @@ public static class DocxFormatEditTest
         RunUndoAndScopeChecks();
         RunTablesAndMissingStylesPartCheck();
         RunClearFormattingChecks();
+        RunShapeTextMatcherCheck();
+    }
+
+    /// <summary>The shape memo's hand matcher of text elements finds exactly the regex's matches (random markup, fixed seed).</summary>
+    private static void RunShapeTextMatcherCheck()
+    {
+        string[] pieces = ["<", ">", "/", "</", "t", "w:", "w:t", "<w:t>", "</w:t>", "<t>", "</t>", "<w:t xml:space=\"preserve\">", "<w:t/>",
+                           "<w:tab/>", "<a.b-c:t>", "</a.b-c:t>", "<_x:t >", "</_x:t>", "<\u05d0:t>", "</\u05d0:t>", "<x\u05d0:t>", "</x\u05d0:t>",
+                           " ", "\t", "\u00a0", "text", "\u05e9\u05dc\u05d5\u05dd", ":", "<t:t>", "</t:t>", "<w:tt>", "1", "<1:t>", "</1:t>", "\ud800"];
+        var random = new Random(20261214);
+        int cases = 0, wrong = 0;
+        string? first = null;
+        for (int i = 0; i < 40000; i++)
+        {
+            var builder = new System.Text.StringBuilder();
+            for (int n = random.Next(1, 14); n > 0; n--) builder.Append(pieces[random.Next(pieces.Length)]);
+            string xml = builder.ToString();
+            var expected = new List<(int, int)>();
+            for (var match = DocxParagraphShapeMemo.TextElement.Match(xml); match.Success; match = match.NextMatch())
+                expected.Add((match.Groups[2].Index, match.Groups[2].Length));
+            var found = new List<(int, int)>();
+            for (int from = 0; DocxParagraphShapeMemo.NextTextContent(xml, from, out int start, out int length, out int end); from = end)
+                found.Add((start, length));
+            cases++;
+            if (!expected.SequenceEqual(found)) { wrong++; first ??= xml; }
+        }
+        TestReport.Check(wrong == 0, $"the shape memo's text-element matcher finds the regex's matches ({cases} random cases, {wrong} differ{(first is null ? "" : ", first: " + first)})");
     }
 
     /// <summary>Word's Clear character formatting (Ctrl+Space), typing after it at a caret, and Clear All Formatting (the eraser).</summary>

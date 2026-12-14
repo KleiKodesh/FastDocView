@@ -227,6 +227,9 @@ public sealed class DocxRandomAccessIndex
     /// <summary>In-memory mode: every block's start offset (the records' byte lengths), with <see cref="BlockTextLengths"/>.</summary>
     private long[]? _blockStartOffsets;
 
+    /// <summary>Every block's start offset as the pass that made this index found them (in-memory mode); null when not held.</summary>
+    internal long[]? ScannedBlockStartOffsets => _blockStartOffsets;
+
     /// <summary>
     /// The held body's block records (text lengths, headings, page breaks) as a tree (<see cref="DocxBlockRecordTree"/>), made
     /// from <see cref="BlockTextLengths"/> at the first block-changing edit and from then on shared by the index of every

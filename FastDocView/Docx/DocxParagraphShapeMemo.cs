@@ -14,7 +14,7 @@ public sealed class DocxParagraphShapeMemo(Func<string, (string xml, int count)>
 {
     private const char Marker = '\uE000';
     private const int MaxShapes = 1024;
-    private static readonly Regex TextElement = new(@"<((?:[A-Za-z_][\w.-]*:)?)t(?:\s[^>]*)?>([^<]+)</\1t>", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    internal static readonly Regex TextElement = new(@"<((?:[A-Za-z_][\w.-]*:)?)t(?:\s[^>]*)?>([^<]+)</\1t>", RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private readonly Dictionary<string, (string xml, int count)> _byShape = new(StringComparer.Ordinal);
 
     /// <summary>A memo formatting whole paragraphs; the count is each paragraph's nested runs (not formatted).</summary>
@@ -30,6 +30,66 @@ public sealed class DocxParagraphShapeMemo(Func<string, (string xml, int count)>
     public static DocxParagraphShapeMemo DeletingText() =>
         new(xml => (DocxParagraphEditor.ReplaceText(xml, 0, DocxParagraphEditor.Text(xml).Length, ""), 0));
 
+    /// <summary>
+    /// The next match of <see cref="TextElement"/> at or after <paramref name="from"/>, found by hand (the regex was most of a
+    /// select-all format's time): the content group's start and length, and where the match ends. Same matches as the regex:
+    /// a '&lt;', an optional prefix ([A-Za-z_][\w.-]*:) tried first, 't', optionally whitespace and anything up to '&gt;', '&gt;',
+    /// one or more characters other than '&lt;', then "&lt;/" + the same prefix + "t&gt;".
+    /// </summary>
+    internal static bool NextTextContent(string xml, int from, out int contentStart, out int contentLength, out int matchEnd)
+    {
+        for (int open = xml.IndexOf('<', from); open >= 0; open = xml.IndexOf('<', open + 1))
+        {
+            int name = open + 1, prefixEnd = name;          // [name, prefixEnd): the prefix with its ':'
+            if (name < xml.Length && (IsAsciiLetter(xml[name]) || xml[name] == '_'))
+            {
+                int at = name + 1;
+                while (at < xml.Length && (IsWordCharacter(xml[at]) || xml[at] == '.' || xml[at] == '-')) at++;
+                if (at < xml.Length && xml[at] == ':' && TextElementAt(xml, open, at + 1, out contentStart, out contentLength, out matchEnd)) return true;
+            }
+            if (TextElementAt(xml, open, prefixEnd, out contentStart, out contentLength, out matchEnd)) return true;
+        }
+        contentStart = contentLength = matchEnd = 0;
+        return false;
+    }
+
+    /// <summary>The rest of a match with the prefix xml[open + 1, prefixEnd) (empty: no prefix).</summary>
+    private static bool TextElementAt(string xml, int open, int prefixEnd, out int contentStart, out int contentLength, out int matchEnd)
+    {
+        contentStart = contentLength = matchEnd = 0;
+        int at = prefixEnd;
+        if (at >= xml.Length || xml[at] != 't') return false;
+        at++;
+        if (at < xml.Length && char.IsWhiteSpace(xml[at]))
+        {
+            at = xml.IndexOf('>', at);
+            if (at < 0) return false;
+        }
+        if (at >= xml.Length || xml[at] != '>') return false;
+        int start = at + 1, end = xml.IndexOf('<', start);
+        if (end < 0 || end == start) return false;
+        int prefixLength = prefixEnd - open - 1;
+        // "</" + prefix + "t>"
+        if (end + 4 + prefixLength > xml.Length || xml[end + 1] != '/'
+            || string.CompareOrdinal(xml, end + 2, xml, open + 1, prefixLength) != 0
+            || xml[end + 2 + prefixLength] != 't' || xml[end + 3 + prefixLength] != '>') return false;
+        contentStart = start;
+        contentLength = end - start;
+        matchEnd = end + 4 + prefixLength;
+        return true;
+    }
+
+    private static bool IsAsciiLetter(char c) => c is >= 'A' and <= 'Z' or >= 'a' and <= 'z';
+
+    /// <summary>Regex \w: letters, nonspacing marks, decimal digits, connector punctuation (and a few joiners .NET adds).</summary>
+    private static bool IsWordCharacter(char c)
+    {
+        if (c < 128) return IsAsciiLetter(c) || c is >= '0' and <= '9' or '_';
+        return TextElementWord.IsMatch(c.ToString());
+    }
+
+    private static readonly Regex TextElementWord = new(@"^\w$", RegexOptions.CultureInvariant);
+
     /// <summary>The paragraph edited (as <c>edit</c> makes it) and the edit's count.</summary>
     public (string xml, int count) Apply(string paragraphXml)
     {
@@ -37,12 +97,11 @@ public sealed class DocxParagraphShapeMemo(Func<string, (string xml, int count)>
         var texts = new List<(int start, int length)>();
         var shape = new StringBuilder(paragraphXml.Length);
         int copied = 0;
-        for (Match match = TextElement.Match(paragraphXml); match.Success; match = match.NextMatch())
+        for (int from = 0; NextTextContent(paragraphXml, from, out int contentStart, out int contentLength, out int matchEnd); from = matchEnd)
         {
-            Group content = match.Groups[2];
-            shape.Append(paragraphXml, copied, content.Index - copied).Append(Marker);
-            texts.Add((content.Index, content.Length));
-            copied = content.Index + content.Length;
+            shape.Append(paragraphXml, copied, contentStart - copied).Append(Marker);
+            texts.Add((contentStart, contentLength));
+            copied = contentStart + contentLength;
         }
         if (texts.Count == 0) return edit(paragraphXml);
         string key = shape.Append(paragraphXml, copied, paragraphXml.Length - copied).ToString();

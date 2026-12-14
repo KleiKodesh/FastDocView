@@ -46,17 +46,23 @@ internal sealed class DocxOriginalBodyBuffer : DocxPieceBuffer
     private readonly byte[]? _body;
     private readonly Stream? _view;
     private readonly long _length;
+    /// <summary>Every block start, when the open's in-memory pass kept them (VS Code keeps each original chunk's lineStarts):
+    /// read from here, not found again by scanning the block table's spans.</summary>
+    private readonly long[]? _starts;
 
-    private DocxOriginalBodyBuffer(IDocxBlockTable table, byte[]? body, Stream? view, long length)
+    private DocxOriginalBodyBuffer(IDocxBlockTable table, byte[]? body, Stream? view, long length, long[]? starts = null)
     {
+        if (starts is not null && starts.Length != table.BlockCount) throw new ArgumentException("The block starts are not the table's blocks.", nameof(starts));
         _table = table;
+        _starts = starts;
         _body = body;
         _view = view;
         _length = length;
     }
 
     /// <summary>An in-memory body (small documents): the bytes the open already inflated.</summary>
-    public static DocxOriginalBodyBuffer OverBytes(byte[] body, IDocxBlockTable table) => new(table, body, null, body.Length);
+    /// <param name="starts">The table's block starts as the open's pass found them, when it kept them (in-memory mode).</param>
+    public static DocxOriginalBodyBuffer OverBytes(byte[] body, IDocxBlockTable table, long[]? starts = null) => new(table, body, null, body.Length, starts);
 
     /// <summary>A body read in windows through a seekable view (the checkpointed inflation of document.xml).</summary>
     public static DocxOriginalBodyBuffer OverView(Stream view, long length, IDocxBlockTable table) => new(table, null, view, length);
@@ -64,11 +70,12 @@ internal sealed class DocxOriginalBodyBuffer : DocxPieceBuffer
     public override long Length => _length;
     public override int BlockStartCount => _table.BlockCount;
     public override int BlockEndCount => _table.BlockCount;
-    public override long BlockStart(int ordinal) => _table.BlockStartOffset(ordinal);
+    public override long BlockStart(int ordinal) => _starts is { } starts ? starts[ordinal] : _table.BlockStartOffset(ordinal);
 
     /// <summary>A compact table answers through its anchors (one span scanned), not by a binary search over every block.</summary>
     public override int StartsBefore(long offset) =>
-        _table is DocxCompactBlockTable compact ? compact.BlocksStartingBefore(offset) : base.StartsBefore(offset);
+        _starts is not null ? base.StartsBefore(offset)
+        : _table is DocxCompactBlockTable compact ? compact.BlocksStartingBefore(offset) : base.StartsBefore(offset);
 
     /// <summary>
     /// The index's blocks touch: block i ends where block i + 1 starts, the last at the body's end. So the ends at or before
@@ -76,7 +83,7 @@ internal sealed class DocxOriginalBodyBuffer : DocxPieceBuffer
     /// </summary>
     public override int EndsAtOrBefore(long offset)
     {
-        if (_table is not DocxCompactBlockTable compact) return base.EndsAtOrBefore(offset);
+        if (_starts is not null || _table is not DocxCompactBlockTable compact) return base.EndsAtOrBefore(offset);
         int count = compact.BlockCount;
         if (count == 0) return 0;
         int startsAtOrBefore = compact.BlocksStartingBefore(offset + 1);
@@ -84,7 +91,8 @@ internal sealed class DocxOriginalBodyBuffer : DocxPieceBuffer
         if (compact.BlockEndOffset(count - 1) <= offset) ends++;
         return ends;
     }
-    public override long BlockEnd(int ordinal) => _table.BlockEndOffset(ordinal);
+    public override long BlockEnd(int ordinal) =>
+        _starts is { } starts && ordinal + 1 < starts.Length ? starts[ordinal + 1] : _table.BlockEndOffset(ordinal);
 
     public override void Read(long offset, Span<byte> destination)
     {

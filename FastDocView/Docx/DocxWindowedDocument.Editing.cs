@@ -507,10 +507,8 @@ public sealed partial class DocxWindowedDocument
                 format.Format.Validate();
                 int unformatted = 0;
                 var whole = DocxParagraphShapeMemo.Formatting(format.Format, format.ResetParagraphs);
-                // counted before the edit: the blocks as the index read them (after it, the new index would read them all again)
+                // tables counted from the blocks' bytes as the edit reads them (the index's kinds would scan the body again)
                 int tables = 0;
-                for (int block = blockIndex; block <= format.EndBlock && block < _blocks.BlockCount; block++)
-                    if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Table) tables++;
                 bool changed = ReplaceParagraphsLocked(live, blockIndex, format.EndBlock, (block, xml) =>
                 {
                     if (block != blockIndex && block != format.EndBlock)
@@ -526,7 +524,7 @@ public sealed partial class DocxWindowedDocument
                     unformatted += DocxParagraphFormatter.NestedRunCount(xml, from, block == format.EndBlock ? format.EndOffset : int.MaxValue);
                     string ranged = from == to ? xml : DocxParagraphFormatter.FormatRange(xml, from, to, format.Format);
                     return format.ResetParagraphs ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
-                });
+                }, countTable: () => tables++);
                 return new DocxEditOutcome(changed, unformatted, tables);
             }
             case DocxParagraphSetStyle style:
@@ -807,7 +805,7 @@ public sealed partial class DocxWindowedDocument
     /// <paramref name="edit"/>'s XML, every other byte (blocks that are not paragraphs, markup between blocks) kept. An undo
     /// step of its own (typing never joins it). False, and no splice, when no paragraph changed.
     /// </summary>
-    private bool ReplaceParagraphsLocked(DocxLiveBody live, int firstBlock, int lastBlock, Func<int, string, string> edit)
+    private bool ReplaceParagraphsLocked(DocxLiveBody live, int firstBlock, int lastBlock, Func<int, string, string> edit, Action? countTable = null)
     {
         if (lastBlock < firstBlock) throw new ArgumentException("The range ends before it starts.");
         ThrowUnlessParagraph(lastBlock);
@@ -815,12 +813,18 @@ public sealed partial class DocxWindowedDocument
         // one string; a block not changed is not copied twice (read, then appended)
         DocxPieceRunBuilder builder = live.NewRunBuilder();
         bool changed = false;
+        DocxPieceTree tree = live.Tree;
         for (int block = firstBlock; block <= lastBlock; block++)
         {
-            long blockStart = _blocks.BlockStartOffset(block), blockEnd = _blocks.BlockEndOffset(block);
+            // the block's bounds from the piece tree's own block metadata (O(log n), VS Code getLineContent through
+            // nodeAt2 by line), not the index's block table: after a whole rescan that table finds a block's start by
+            // scanning its span, a second pass over the body. The tree's blocks are the index's (TreeBlocksMatchIndexLocked).
+            long blockStart = tree.BlockStartOffset(block), blockEnd = tree.BlockEndOffset(block);
             // the live body holds every block as it stands: its bytes, not a read through the block reader
             byte[] bytes = live.Read(blockStart, blockEnd - blockStart);
-            if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph)
+            bool paragraph = IsParagraphBlock(bytes);
+            if (!paragraph && countTable is not null && IsTableBlock(bytes)) countTable();
+            if (paragraph)
             {
                 string current = Encoding.UTF8.GetString(bytes), edited;
                 try { edited = edit(block, current); }
@@ -837,6 +841,18 @@ public sealed partial class DocxWindowedDocument
         SpliceRunLocked(live, firstBlock, lastBlock, builder);
         return true;
     }
+
+    /// <summary>
+    /// Whether a block's bytes (from its start tag's '&lt;') are a <c>w:p</c>: the kind the index pass gives it
+    /// (<see cref="DocxBodyBlockScanner"/> classifies a body child by its tag name, "w:p" a paragraph).
+    /// </summary>
+    internal static bool IsParagraphBlock(ReadOnlySpan<byte> bytes) => IsBlockTag(bytes, "<w:p"u8);
+
+    /// <summary>Whether a block's bytes are a <c>w:tbl</c> (as <see cref="IsParagraphBlock"/>).</summary>
+    internal static bool IsTableBlock(ReadOnlySpan<byte> bytes) => IsBlockTag(bytes, "<w:tbl"u8);
+
+    private static bool IsBlockTag(ReadOnlySpan<byte> bytes, ReadOnlySpan<byte> open)
+        => bytes.Length > open.Length && bytes.StartsWith(open) && bytes[open.Length] is (byte)'>' or (byte)'/' or (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n';
 
     /// <summary>One block starting at the bytes' first byte (a paragraph edited stays one paragraph; a block read whole is one).</summary>
     private static readonly int[] OneBlock = [0];
@@ -1121,7 +1137,7 @@ public sealed partial class DocxWindowedDocument
     }
 
     private DocxLiveBody CreateLiveBody(byte[] body, DocxRandomAccessIndex opened) =>
-        new(body, new DocxCompactBlockTable(opened, new MemoryStream(body, writable: false), _parts.CreateListLabeller), inserted => (ScanBlocksAlone(inserted, 0, inserted.LongLength) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.")).BlockStartOffsets.Select(offset => (int)offset).ToArray());
+        new(body, new DocxCompactBlockTable(opened, new MemoryStream(body, writable: false), _parts.CreateListLabeller), inserted => (ScanBlocksAlone(inserted, 0, inserted.LongLength) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.")).BlockStartOffsets.Select(offset => (int)offset).ToArray(), opened.ScannedBlockStartOffsets);
 
     /// <summary>The live body of a small document, made at its first edit; null in sidecar mode.</summary>
     private DocxLiveBody? LiveLocked()
@@ -1449,10 +1465,14 @@ public sealed partial class DocxWindowedDocument
     {
         DocxPieceTree tree = live.Tree;
         if (tree.BlockCount != _blocks.BlockCount) return false;
+        // an index just made by a whole rescan holds every block start its pass found: compared from there (the block
+        // table would find each start by scanning its span again, a second pass over the body)
+        long[]? scanned = _index!.ScannedBlockStartOffsets is { } starts && starts.Length == tree.BlockCount ? starts : null;
         for (int block = first; block < tree.BlockCount; block++)
         {
-            long at = _blocks.BlockStartOffset(block);
-            if (tree.BlockStartOffset(block) != at || tree.BlockEndOffset(block) != _blocks.BlockEndOffset(block)) return false;
+            long at = scanned?[block] ?? _blocks.BlockStartOffset(block);
+            long end = scanned is not null && block + 1 < scanned.Length ? scanned[block + 1] : _blocks.BlockEndOffset(block);
+            if (tree.BlockStartOffset(block) != at || tree.BlockEndOffset(block) != end) return false;
             if (at >= newEnd) break;
         }
         return true;
