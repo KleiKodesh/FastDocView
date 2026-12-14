@@ -20,7 +20,10 @@ public static class DocxParagraphEditTest
         RunUnitChecks();
         RunDocumentChecks();
         RunJoinKeepsBodyMarkupCheck();
-        RunUndoAcrossSaveCheck();
+        RunUndoAcrossSaveCheck(journalPartBytes: null);
+        // the same with the undo past the save written in parts of 64 bytes (a change bigger than a part: never one array)
+        RunUndoAcrossSaveCheck(journalPartBytes: 64);
+        RunBigChangeInPartsReplay();
         RunShiftedIndexCheck("word-fields/fields-v1.docx");
         RunShiftedIndexCheck("apache-poi/saut_page.docx");
     }
@@ -285,16 +288,83 @@ TestReport.Check(document.BlockXml(block + 2) == after, "the next paragraph move
     /// save makes the document edited again, is journaled as the change it made (the journal cannot undo what it does
     /// not hold) and comes back after a crash; undoing back to the saved point leaves no edits.
     /// </summary>
-    private static void RunUndoAcrossSaveCheck()
+    private static void RunUndoAcrossSaveCheck(int? journalPartBytes)
+    {
+        int partBytesBefore = DocxWindowedDocument.JournalPartBytes;
+        if (journalPartBytes is { } part) DocxWindowedDocument.JournalPartBytes = part;
+        try { RunUndoAcrossSave(journalPartBytes is not null); }
+        finally { DocxWindowedDocument.JournalPartBytes = partBytesBefore; }
+    }
+
+    /// <summary>
+    /// A redo past a save of a paragraph of about 400 KB, journaled in 16 KB parts, replayed: each part goes into the tree's
+    /// buffers as it is read (no list of parts, no joined copy), the blocks found by scanning those buffers.
+    /// </summary>
+    private static void RunBigChangeInPartsReplay()
     {
         string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
         string source = Path.Combine(root, "test-data", "word-fields", "fields-v1.docx");
         if (!File.Exists(source)) { TestReport.Check(false, "fields-v1.docx present"); return; }
         string folder = Path.Combine(root, "TestOutput", "package-save");
         Directory.CreateDirectory(folder);
-        string path = Path.Combine(folder, "undo-across-save-v1.docx");
+        string path = Path.Combine(folder, "big-change-parts-v1.docx");
         File.Copy(source, path, overwrite: true);
-        string journals = Path.Combine(folder, "undo-across-save-journals");
+        string journals = Path.Combine(folder, "big-change-parts-journals");
+        if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        int partBytesBefore = DocxWindowedDocument.JournalPartBytes;
+        DocxWindowedDocument.JournalPartBytes = 16 << 10;
+        try
+        {
+            string big = string.Concat(Enumerable.Repeat("a line of plain test text, ", 15000));
+            int block;
+            string edited;
+            DocxEditHistory? history;
+            using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+            {
+                document.ScanAhead(int.MaxValue);
+                block = LongParagraph(document);
+                document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(0, 0, big));
+                edited = document.ParagraphText(block);
+                document.SaveEdits();
+                history = document.TakeEditHistory();
+            }
+            using (DocxWindowedDocument saved = DocxWindowedDocument.Open(path, policy))
+            {
+                saved.ScanAhead(int.MaxValue);
+                saved.AdoptEditHistory(history!);
+                saved.AttachJournal(journals);
+                saved.Undo();
+                saved.Redo();       // the big paragraph back: a body change of about 400 KB, in parts
+            }
+            using DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy);
+            recovered.ScanAhead(int.MaxValue);
+            int partsBefore = DocxWindowedDocument.ReplayedChangesInPartsForTest;
+            DocxEditJournal.LargestReadForTest = 0;
+            long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+            DocxEditJournalState state = recovered.AttachJournal(journals);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+            TestReport.Check(state == DocxEditJournalState.Recoverable && recovered.ParagraphText(block) == edited
+                             && DocxWindowedDocument.ReplayedChangesInPartsForTest >= partsBefore + 1,
+                             $"a change of about 400 KB journaled in 16 KB parts replays (undo, redo) ({state}, {recovered.ParagraphText(block).Length} chars, {edited.Length} expected, {DocxWindowedDocument.ReplayedChangesInPartsForTest - partsBefore} in parts)");
+            TestReport.Check(DocxEditJournal.LargestReadForTest < 20 << 10,
+                             $"its parts are read one at a time (largest read {DocxEditJournal.LargestReadForTest} bytes)");
+            Console.WriteLine($"   replay of the changes in parts: {allocated / 1024} KB allocated in all for {big.Length / 1024} KB in the big change");
+        }
+        finally { DocxWindowedDocument.JournalPartBytes = partBytesBefore; }
+    }
+
+    private static void RunUndoAcrossSave(bool inParts)
+    {
+        string label = inParts ? " (journal record in parts)" : "";
+        string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string source = Path.Combine(root, "test-data", "word-fields", "fields-v1.docx");
+        if (!File.Exists(source)) { TestReport.Check(false, "fields-v1.docx present"); return; }
+        string folder = Path.Combine(root, "TestOutput", "package-save");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, inParts ? "undo-across-save-parts-v1.docx" : "undo-across-save-v1.docx");
+        File.Copy(source, path, overwrite: true);
+        string journals = Path.Combine(folder, inParts ? "undo-across-save-parts-journals" : "undo-across-save-journals");
         if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
         var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
 
@@ -322,14 +392,67 @@ TestReport.Check(document.BlockXml(block + 2) == after, "the next paragraph move
             TestReport.Check(saved.HasEdits && saved.ParagraphText(block) == original, "undo past the save takes the edit back");
             saved.Redo();
             TestReport.Check(!saved.HasEdits && saved.ParagraphText(block) == "AB" + original, "redo back to the saved point: no edits");
+            if (inParts)
+            {
+                // a journal write that fails halfway through the change's parts: the change is taken back and the
+                // journal cut back to before it (all or nothing), so what is held matches what is logged
+                string journalFile = Directory.GetFiles(journals).Single();
+                long lengthBefore = new FileInfo(journalFile).Length;
+                DocxEditJournal.FailWriteAfterBytesForTest = 200;
+                bool failed = false;
+                try { saved.Undo(); }
+                catch (IOException) { failed = true; }
+                finally { DocxEditJournal.FailWriteAfterBytesForTest = -1; }
+                TestReport.Check(failed && !saved.HasEdits && saved.ParagraphText(block) == "AB" + original && saved.CanUndo,
+                                 "a journal write failing halfway through a change's parts takes the change back");
+                TestReport.Check(new FileInfo(journalFile).Length == lengthBefore,
+                                 $"the journal is cut back to before the failed change ({new FileInfo(journalFile).Length} bytes, was {lengthBefore})");
+            }
             saved.Undo();
+        }
+        if (inParts)
+        {
+            // a crash halfway through the last change's parts (the file torn inside them): on open the torn change is cut
+            // off whole, the changes before it replay
+            string journalFile = Directory.GetFiles(journals).Single();
+            string whole = journalFile + ".whole";
+            File.Copy(journalFile, whole, overwrite: true);
+            long fullLength = new FileInfo(journalFile).Length;
+            using (var torn = new FileStream(journalFile, FileMode.Open)) torn.SetLength(fullLength - 150);
+            using (DocxWindowedDocument tornOpen = DocxWindowedDocument.Open(path, policy))
+            {
+                tornOpen.ScanAhead(int.MaxValue);
+                DocxEditJournal.LargestReadForTest = 0;
+                DocxEditJournalState tornState = tornOpen.AttachJournal(journals);
+                TestReport.Check(tornState == DocxEditJournalState.Recoverable && tornOpen.ParagraphText(block) == "AB" + original,
+                                 $"a change torn inside its parts is not replayed; the changes before it are ({tornState}, edits {tornOpen.HasEdits}, starts '{tornOpen.ParagraphText(block).Substring(0, 2)}')");
+                TestReport.Check(DocxEditJournal.LargestReadForTest > 0 && DocxEditJournal.LargestReadForTest < fullLength / 2,
+                                 $"the journal is read one record at a time (largest read {DocxEditJournal.LargestReadForTest} bytes of {fullLength})");
+            }
+            long cutLength = new FileInfo(journalFile).Length;
+            TestReport.Check(cutLength < fullLength - 150, $"the torn change is cut off the journal on open ({cutLength} bytes of {fullLength - 150})");
+            File.Copy(whole, journalFile, overwrite: true);
+            File.Delete(whole);
         }
         using (DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy))
         {
             recovered.ScanAhead(int.MaxValue);
+            int rescansBeforeReplay = DocxWindowedDocument.WholeRescansForTest;
+            int partsBefore = DocxWindowedDocument.ReplayedChangesInPartsForTest;
             TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable
-                             && recovered.ParagraphText(block) == original, "the journal brings back an undo past the save");
+                             && recovered.ParagraphText(block) == original, "the journal brings back an undo past the save" + label);
+            TestReport.Check(DocxWindowedDocument.WholeRescansForTest == rescansBeforeReplay,
+                             $"the journal's body change is replayed through the tree, the index updated locally ({DocxWindowedDocument.WholeRescansForTest - rescansBeforeReplay} whole rescans)");
+            if (inParts) TestReport.Check(DocxWindowedDocument.ReplayedChangesInPartsForTest > partsBefore, "the undo past the save was journaled in parts and replayed from them");
             recovered.SaveEdits();
+        }
+        using (DocxWindowedDocument roundTrip = DocxWindowedDocument.Open(path, policy))
+        {
+            roundTrip.ScanAhead(int.MaxValue);
+            TestReport.Check(roundTrip.ParagraphText(block) == original, "the replayed change, saved and reopened, is in the file" + label);
+            TestReport.Check(typeof(DocxWindowedDocument).GetProperty(nameof(DocxWindowedDocument.Index)) is null
+                             && roundTrip.ReadIndex(index => index.BlockCount) == roundTrip.BlockCount,
+                             "the index is handed out only under the read lock (ReadIndex); the Index property is not public");
         }
         using (DocxWindowedDocument changed = DocxWindowedDocument.Open(path, policy))
         {

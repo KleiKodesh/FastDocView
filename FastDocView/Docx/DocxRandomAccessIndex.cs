@@ -32,33 +32,117 @@ public sealed class DocxRandomAccessIndex
     public long BodyEndOffset { get; }
     public IReadOnlyList<DeflateCheckpoint> Checkpoints { get; }
     public int BlockCount { get; }
-    public DocxIndexAnchor[] Anchors { get; }
-    /// <summary>Sum of the text lengths of blocks [64 i, 64 i + 64).</summary>
-    public int[] TextLengthGroupTotals { get; }
-    public WordDocumentHeading[] Headings { get; }
-    public DocxNoteReference[] NoteReferences { get; }      // in body order
+    /// <summary>The span anchors (from <see cref="Records"/> when the index has them, listed at the first ask: readers use
+    /// <see cref="AnchorCount"/> / <see cref="AnchorAt"/>, O(log n) each).</summary>
+    public DocxIndexAnchor[] Anchors => _anchors ??= Records!.Anchors();
+    private DocxIndexAnchor[]? _anchors;
+    /// <summary>Sum of the text lengths of blocks [64 i, 64 i + 64) (from <see cref="Records"/> when the index has them, made at the first ask).</summary>
+    public int[] TextLengthGroupTotals => _textLengthGroupTotals ??= Records!.GroupTotals(TextLengthGroupSize);
+    private int[]? _textLengthGroupTotals;
+    /// <summary>The headings in block order (from <see cref="Records"/> when the index has them, listed at the first ask).</summary>
+    public WordDocumentHeading[] Headings => _headings ??= Records!.Headings();
+    private WordDocumentHeading[]? _headings;
+    /// <summary>In body order (from <see cref="Records"/> when the index has them, listed at the first ask).</summary>
+    public DocxNoteReference[] NoteReferences => _noteReferences ??= Records!.NoteReferences();
+    private DocxNoteReference[]? _noteReferences;
+
+    /// <summary>
+    /// Changes whenever the note references as the host lists them may have changed (a reference came, went or moved to
+    /// another block): the opened index's own; an edit's index keeps its predecessor's when no reference moved.
+    /// </summary>
+    internal object NoteListToken { get; private set; } = new();
     public DocxNotesPartIndex? FootnotesPart { get; }
     public DocxNotesPartIndex? EndnotesPart { get; }
     /// <summary>Blocks (ascending) where a complex field is open at the start, and the index into <see cref="OpenFieldStacks"/> for each.</summary>
-    public int[] OpenFieldBlocks { get; private set; } = [];
-    public int[] OpenFieldIds { get; private set; } = [];
-    public string[] OpenFieldStacks { get; private set; } = [];
+    public int[] OpenFieldBlocks { get { ListRangeItems(RangeItems.OpenFields); return _openFieldBlocks; } private set => _openFieldBlocks = value; }
+    private int[] _openFieldBlocks = [];
+    public int[] OpenFieldIds { get { ListRangeItems(RangeItems.OpenFields); return _openFieldIds; } private set => _openFieldIds = value; }
+    private int[] _openFieldIds = [];
+    public string[] OpenFieldStacks { get { ListRangeItems(RangeItems.OpenFields); return _openFieldStacks; } private set => _openFieldStacks = value; }
+    private string[] _openFieldStacks = [];
     /// <summary>Per section: its last block (inclusive) and its page layout (see DocxBodyBlockScanner; FirstBlockIndex unused).</summary>
-    public int[] SectionLastBlocks { get; private set; } = [];
-    public WordDocumentSection[] SectionLayouts { get; private set; } = [];
+    public int[] SectionLastBlocks { get { ListRangeItems(RangeItems.Sections); return _sectionLastBlocks; } private set => _sectionLastBlocks = value; }
+    private int[] _sectionLastBlocks = [];
+    public WordDocumentSection[] SectionLayouts { get { ListRangeItems(RangeItems.Sections); return _sectionLayouts; } private set => _sectionLayouts = value; }
+    private WordDocumentSection[] _sectionLayouts = [];
     /// <summary>The header / footer stories (<see cref="WordDocumentSection.Headers"/>): story id i + 1 is the package part at i.</summary>
     public string[] HeaderFooterParts { get; private set; } = [];
     /// <summary>The saved page breaks (w:lastRenderedPageBreak) in body order; PageIndex is the anchor's position + 1.</summary>
-    public WordDocumentPageAnchor[] PageAnchors { get; private set; } = [];
+    public WordDocumentPageAnchor[] PageAnchors
+    {
+        get => _pageAnchors ??= FreshRecords?.PageAnchors() ?? [];
+        private set => _pageAnchors = value;
+    }
+    private WordDocumentPageAnchor[]? _pageAnchors;
     /// <summary>Per section: its footnote and endnote numbering rules (<see cref="WordDocumentNoteNumberRule.Serialize"/>).</summary>
-    public WordDocumentNoteNumberRule[] SectionFootnoteRules { get; private set; } = [];
-    public WordDocumentNoteNumberRule[] SectionEndnoteRules { get; private set; } = [];
+    public WordDocumentNoteNumberRule[] SectionFootnoteRules { get { ListRangeItems(RangeItems.Sections); return _sectionFootnoteRules; } private set => _sectionFootnoteRules = value; }
+    private WordDocumentNoteNumberRule[] _sectionFootnoteRules = [];
+    public WordDocumentNoteNumberRule[] SectionEndnoteRules { get { ListRangeItems(RangeItems.Sections); return _sectionEndnoteRules; } private set => _sectionEndnoteRules = value; }
+    private WordDocumentNoteNumberRule[] _sectionEndnoteRules = [];
     /// <summary>Bookmarks in body order: name and the block it marks (see DocxBodyBlockScanner.BookmarkNames).</summary>
-    public string[] BookmarkNames { get; private set; } = [];
-    public int[] BookmarkBlocks { get; private set; } = [];
+    public string[] BookmarkNames { get { ListRangeItems(RangeItems.Bookmarks); return _bookmarkNames; } private set => _bookmarkNames = value; }
+    private string[] _bookmarkNames = [];
+    public int[] BookmarkBlocks { get { ListRangeItems(RangeItems.Bookmarks); return _bookmarkBlocks; } private set => _bookmarkBlocks = value; }
+    private int[] _bookmarkBlocks = [];
+
+    // Over edited records the range items (open fields, sections, bookmarks, index entries) live in the records and move
+    // with their blocks (VS Code decorations in an IntervalTree; DocxBlockRecordTree keeps them per record, positions as
+    // block sums): the arrays are listed from them only when asked.
+    [Flags]
+    private enum RangeItems { None = 0, OpenFields = 1, Sections = 2, Bookmarks = 4, IndexEntries = 8, All = 15 }
+
+    // the kinds still only in the records (each listed at its own first ask, from the pieces holding any)
+    private RangeItems _rangeItemsInRecords;
+
+    private void ListRangeItems(RangeItems kind)
+    {
+        if ((_rangeItemsInRecords & kind) == 0) return;
+        DocxBlockRecordTree records = FreshRecords!;
+        _rangeItemsInRecords &= ~kind;
+        switch (kind)
+        {
+            case RangeItems.OpenFields:
+            {
+                var stacks = new List<string>();
+                var stackIds = new Dictionary<string, int>(StringComparer.Ordinal);
+                var blocks = new List<int>();
+                var ids = new List<int>();
+                foreach ((int block, string stack) in records.OpenFields())
+                {
+                    if (!stackIds.TryGetValue(stack, out int id)) { id = stacks.Count; stackIds[stack] = id; stacks.Add(stack); }
+                    blocks.Add(block);
+                    ids.Add(id);
+                }
+                _openFieldBlocks = blocks.ToArray();
+                _openFieldIds = ids.ToArray();
+                _openFieldStacks = stacks.ToArray();
+                break;
+            }
+            case RangeItems.Sections:
+            {
+                DocxBlockRecordTree.SectionRecord[] sections = records.Sections();
+                _sectionLastBlocks = sections.Select(x => x.Record).ToArray();
+                _sectionLayouts = sections.Select(x => x.Layout).ToArray();
+                _sectionFootnoteRules = sections.Select(x => x.FootnoteRule).ToArray();
+                _sectionEndnoteRules = sections.Select(x => x.EndnoteRule).ToArray();
+                break;
+            }
+            case RangeItems.Bookmarks:
+            {
+                (int Block, string Name)[] bookmarks = records.Bookmarks();
+                _bookmarkNames = bookmarks.Select(b => b.Name).ToArray();
+                _bookmarkBlocks = bookmarks.Select(b => b.Block).ToArray();
+                break;
+            }
+            case RangeItems.IndexEntries:
+                _indexEntries = records.IndexEntries().Select(e => e.Block.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\u0001" + e.Code).ToArray();
+                break;
+        }
+    }
 
     /// <summary>XE / TA field codes with their blocks ("block U+0001 code", DocxBodyBlockScanner.IndexEntries).</summary>
-    public string[] IndexEntries { get; private set; } = [];
+    public string[] IndexEntries { get { ListRangeItems(RangeItems.IndexEntries); return _indexEntries; } private set => _indexEntries = value; }
+    private string[] _indexEntries = [];
 
     /// <summary>
     /// This index for the same document after a save of run edits (docs/EDITING-PLAN.md, step 4): the new file's stamp and
@@ -67,20 +151,26 @@ public sealed class DocxRandomAccessIndex
     /// bookmarks, sections, pages) is carried over: run edits change none of them.
     /// </summary>
     internal DocxRandomAccessIndex Rebased(long sourceFileLength, long sourceLastWriteTicksUtc, ZipEntryLocation documentEntry,
-                                           IReadOnlyList<DeflateCheckpoint> checkpoints, Func<long, long> shift, int[] textLengthGroupTotals,
-                                           WordDocumentHeading[] headings, WordDocumentPageAnchor[] pageAnchors,
+                                           IReadOnlyList<DeflateCheckpoint> checkpoints, Func<long, long> shift, int[]? textLengthGroupTotals,
+                                           WordDocumentHeading[]? headings, WordDocumentPageAnchor[]? pageAnchors,
                                            DocxNotesPartIndex? footnotesPart, DocxNotesPartIndex? endnotesPart)
     {
-        DocxIndexAnchor[] anchors = Anchors
+        // over shared records (the held body): anchors and notes are positions the records give, nothing to copy or shift
+        DocxBlockRecordTree? records = _records is not null ? FreshRecords : null;
+        DocxIndexAnchor[]? anchors = records is not null ? null : Anchors
             .Select(a => a with { Offset = shift(a.Offset), PreviousBlockOffset = a.PreviousBlockOffset < 0 ? a.PreviousBlockOffset : shift(a.PreviousBlockOffset) })
             .ToArray();
         return new DocxRandomAccessIndex(sourceFileLength, sourceLastWriteTicksUtc, documentEntry, RootOpenTag, shift(BodyEndOffset), checkpoints,
-                                         BlockCount, anchors, textLengthGroupTotals, headings, NoteReferences, footnotesPart, endnotesPart)
+                                         BlockCount, anchors!, textLengthGroupTotals, headings, records is not null ? null! : NoteReferences, footnotesPart, endnotesPart)
         {
-            OpenFieldBlocks = OpenFieldBlocks, OpenFieldIds = OpenFieldIds, OpenFieldStacks = OpenFieldStacks,
-            SectionLastBlocks = SectionLastBlocks, SectionLayouts = SectionLayouts, HeaderFooterParts = HeaderFooterParts,
-            PageAnchors = pageAnchors, SectionFootnoteRules = SectionFootnoteRules, SectionEndnoteRules = SectionEndnoteRules,
-            BookmarkNames = BookmarkNames, BookmarkBlocks = BookmarkBlocks, IndexEntries = IndexEntries,
+            Records = records, NoteListToken = NoteListToken, HeaderFooterParts = HeaderFooterParts, _pageAnchors = pageAnchors,
+            // over records the range items stay in them (nothing copied per keystroke); otherwise the arrays are shared
+            _rangeItemsInRecords = records is not null ? RangeItems.All : RangeItems.None,
+            _openFieldBlocks = records is not null ? [] : OpenFieldBlocks, _openFieldIds = records is not null ? [] : OpenFieldIds,
+            _openFieldStacks = records is not null ? [] : OpenFieldStacks, _sectionLastBlocks = records is not null ? [] : SectionLastBlocks,
+            _sectionLayouts = records is not null ? [] : SectionLayouts, _sectionFootnoteRules = records is not null ? [] : SectionFootnoteRules,
+            _sectionEndnoteRules = records is not null ? [] : SectionEndnoteRules, _bookmarkNames = records is not null ? [] : BookmarkNames,
+            _bookmarkBlocks = records is not null ? [] : BookmarkBlocks, _indexEntries = records is not null ? [] : IndexEntries,
         };
     }
 
@@ -90,9 +180,109 @@ public sealed class DocxRandomAccessIndex
     /// </summary>
     internal int[]? BlockTextLengths { get; private set; }
 
-    internal DocxRandomAccessIndex WithBlockTextLengths(int[]? lengths)
+    internal DocxRandomAccessIndex WithBlockTextLengths(int[]? lengths, long[]? startOffsets)
     {
         BlockTextLengths = lengths;
+        _blockStartOffsets = startOffsets;
+        // the records' original buffer, made here while indexing (one pass over the lengths the scan just gave): every
+        // edit session starts from a one-piece tree over it, O(1) (VS Code PieceTreeBase.create keeps its original chunks)
+        _originalRecords = lengths is not null && startOffsets is not null
+            ? DocxBlockRecordTree.BuildOriginal(lengths, startOffsets, BodyEndOffset, Headings, PageAnchors, NoteReferences, Anchors,
+                  BookmarkNames.Select((name, i) => (BookmarkBlocks[i], name)),
+                  IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (e.block, e.code)),
+                  SectionLastBlocks.Select((last, i) => new DocxBlockRecordTree.SectionRecord(last, 0, i < SectionLayouts.Length ? SectionLayouts[i] : default,
+                      i < SectionFootnoteRules.Length ? SectionFootnoteRules[i] : default, i < SectionEndnoteRules.Length ? SectionEndnoteRules[i] : default)),
+                  OpenFieldBlocks.Select((block, i) => (block, OpenFieldStacks[OpenFieldIds[i]]))) : null;
+        return this;
+    }
+
+    private DocxBlockRecordTree.OriginalRecords? _originalRecords;
+
+    /// <summary>
+    /// A sidecar index (no per-block arrays) made editable: its records' original buffer reads the blocks' text lengths and
+    /// offsets per group from <paramref name="originalTable"/> (a block table over the file's body, which never changes while
+    /// the edits are held), O(groups) now and one span per group an edit reaches (<see cref="DocxBlockRecordTree.BuildOriginalOverSpans"/>).
+    /// </summary>
+    /// <returns>Whether the records were set here (false: the index had records already).</returns>
+    internal bool UseRecordsOverSpans(IDocxBlockTable originalTable)
+    {
+        if (_originalRecords is not null || _records is not null) return false;
+        _originalRecords = DocxBlockRecordTree.BuildOriginalOverSpans(originalTable, TextLengthGroupTotals, TextLengthGroupSize, BodyEndOffset,
+            Headings, PageAnchors, NoteReferences, Anchors,
+            BookmarkNames.Select((name, i) => (BookmarkBlocks[i], name)),
+            IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (e.block, e.code)),
+            SectionLastBlocks.Select((last, i) => new DocxBlockRecordTree.SectionRecord(last, 0, i < SectionLayouts.Length ? SectionLayouts[i] : default,
+                i < SectionFootnoteRules.Length ? SectionFootnoteRules[i] : default, i < SectionEndnoteRules.Length ? SectionEndnoteRules[i] : default)),
+            OpenFieldBlocks.Select((block, i) => (block, OpenFieldStacks[OpenFieldIds[i]])));
+        return true;
+    }
+
+    /// <summary>Takes back <see cref="UseRecordsOverSpans"/> (its table's view is closed): the index has no records again.</summary>
+    internal void DropRecordsOverSpans()
+    {
+        if (_records is not null) throw new InvalidOperationException("The records were already changed by an edit.");
+        _originalRecords = null;
+    }
+
+    /// <summary>In-memory mode: every block's start offset (the records' byte lengths), with <see cref="BlockTextLengths"/>.</summary>
+    private long[]? _blockStartOffsets;
+
+    /// <summary>
+    /// The held body's block records (text lengths, headings, page breaks) as a tree (<see cref="DocxBlockRecordTree"/>), made
+    /// from <see cref="BlockTextLengths"/> at the first block-changing edit and from then on shared by the index of every
+    /// edit (each edit changes it in place, O(changed blocks · log n)). Null when the index has no per-block lengths (sidecar).
+    /// </summary>
+    internal DocxBlockRecordTree? Records
+    {
+        get => FreshRecords;
+        private set
+        {
+            _records = value;
+            _recordsVersion = value?.Version ?? 0;
+        }
+    }
+    private DocxBlockRecordTree? _records;
+    /// <summary>The <see cref="DocxBlockRecordTree.Version"/> this index describes (as DocxPieceTreeStream holds its tree's).</summary>
+    private long _recordsVersion;
+
+    /// <summary>
+    /// The shared records, when they are still the ones this index describes; an older index (an edit changed the tree in
+    /// place since) refuses to answer from them instead of answering for a newer body.
+    /// </summary>
+    private DocxBlockRecordTree? FreshRecords =>
+        _records is { } records && records.Version != _recordsVersion
+            ? throw new InvalidOperationException("This index is older than the block records it shares: an edit changed them since it was made.")
+            : _records;
+
+    /// <summary>
+    /// The records an edit of this index changes: its own (shared, still current), or - for an index read whole from the
+    /// file (the opened one, which the piece tree's original buffer keeps reading) - new ones made from its per-block arrays,
+    /// not attached to it: it stays as it is.
+    /// </summary>
+    internal DocxBlockRecordTree? RecordsForEdit() =>
+        _records is not null ? FreshRecords
+        : _originalRecords is { } original ? new DocxBlockRecordTree(original) : null;
+
+    /// <summary>Whether a block-changing edit can update this index locally (it knows every block's text length).</summary>
+    internal bool HasBlockRecords => _records is not null || _originalRecords is not null;
+
+    /// <summary>
+    /// This index (a <see cref="Rebased"/> copy) over <paramref name="records"/>, changed in place after it was made (a
+    /// one-block edit): its lists are made from them at the next ask.
+    /// </summary>
+    internal DocxRandomAccessIndex WithRecords(DocxBlockRecordTree records)
+    {
+        Records = records;
+        BlockTextLengths = null;
+        _blockStartOffsets = null;
+        _textLengthGroupTotals = null;
+        _headings = null;
+        _pageAnchors = null;
+        _anchors = null;
+        _noteReferences = null;
+        _estimatedGroup = -1;
+        _rangeItemsInRecords = RangeItems.All;
+        _bookmarkLookup = null;
         return this;
     }
 
@@ -102,144 +292,117 @@ public sealed class DocxRandomAccessIndex
     /// bytes): VS Code's line index after an edit - the facts of the blocks before stay, those after shift by the block and
     /// byte deltas, the new blocks' own facts come from <paramref name="inserted"/>. No scan of the body. The caller has
     /// made sure the replaced and the new blocks hold nothing whose effect reaches other blocks (list items, fields, notes,
-    /// bookmarks, section breaks, index entries). Needs <see cref="BlockTextLengths"/>; null when it is missing.
+    /// bookmarks, section breaks, index entries). Needs <see cref="Records"/>; null when the index has none (sidecar).
     /// </summary>
-    internal DocxRandomAccessIndex? WithBlocksReplaced(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted)
+    /// <summary>For tests: Stopwatch ticks spent in <see cref="WithBlocksReplaced"/> (the index update of a block-changing edit).</summary>
+    internal static long WithBlocksReplacedTicks;
+
+    /// <summary>For tests: Stopwatch ticks spent in <see cref="RecordsForEdit"/> and in the records' Replace within it.</summary>
+    internal static long RecordsForEditTicks, RecordsReplaceTicks;
+
+    internal DocxRandomAccessIndex? WithBlocksReplaced(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted, bool listItems = false, string? openFieldsInside = null,
+                                                       DocxBlockRecordTree.SectionRecord? carriedSection = null)
     {
-        if (BlockTextLengths is not { } oldLengths) return null;
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { return WithBlocksReplacedTimed(first, removed, oldEnd, byteDelta, inserted, listItems, openFieldsInside, carriedSection); }
+        finally { WithBlocksReplacedTicks += System.Diagnostics.Stopwatch.GetTimestamp() - began; }
+    }
+
+    private DocxRandomAccessIndex? WithBlocksReplacedTimed(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted, bool listItems, string? openFieldsInside,
+                                                           DocxBlockRecordTree.SectionRecord? carriedSection)
+    {
+        long recordsBegan = System.Diagnostics.Stopwatch.GetTimestamp();
+        DocxBlockRecordTree? recordsOrNull = RecordsForEdit();
+        RecordsForEditTicks += System.Diagnostics.Stopwatch.GetTimestamp() - recordsBegan;
+        if (recordsOrNull is not { } records) return null;
         int added = inserted.BlockStartOffsets.Count;
         if (added == 0 || removed <= 0 || first + removed > BlockCount) return null;
+        // list items in the old or new blocks, or an anchor in the range whose state still waits to be folded (its delta is
+        // stale, so is the one it would hand on): the list states after the range are folded again lazily, from the anchor
+        // after it on, until one equals its old state (VS Code TrackingTokenizationStateStore acceptChange). Any other edit
+        // leaves the states (and the anchors still to fold elsewhere, which move with their records) as they are.
+        bool refold = listItems || records.InvalidListAnchorsIn(first + 1, first + removed) > 0;
         int lastOld = first + removed - 1, delta = added - removed;
         long Shift(long offset) => offset >= oldEnd ? offset + byteDelta : offset;
-        int Block(int block) => block > lastOld ? block + delta : block;
 
         string? StyleOfInserted(int block) => inserted.BlockStyleIds[block] is var style and >= 0 ? inserted.StyleIdTable[style] : null;
-        var anchors = new List<DocxIndexAnchor>(Anchors.Length + 4);
+        // Anchors through the records, O((anchors in the range) · log n): those up to the range's first block stay (the
+        // records keep the one at its start), those inside go - their list-state changes (made by blocks before the range)
+        // move on to the next anchor.
+        int kept = records.AnchorsBefore(first + 1), next = records.AnchorsBefore(lastOld + 1);
         byte[] pending = [];
-        int next = 0;
-        for (; next < Anchors.Length && Anchors[next].FirstBlock <= first; next++) anchors.Add(Anchors[next]);
-        // anchors inside the replaced blocks go; their list-state changes (made by blocks before the range) move on to the next anchor
-        for (; next < Anchors.Length && Anchors[next].FirstBlock <= lastOld; next++)
-            pending = DocxHtml.DocxListCounter.ApplyDelta(pending, Anchors[next].ListStateDelta);
+        for (int i = kept; i < next; i++) pending = DocxHtml.DocxListCounter.ApplyDelta(pending, records.AnchorAt(i).Facts.ListStateDelta);
+        (int Block, DocxBlockRecordTree.AnchorFacts Facts)? after = next < records.Total.Anchors ? records.AnchorAt(next) : null;
         // New anchors in the inserted blocks, a span apart, as the index pass places them. Their list state is the one at the
         // range's start: the changes since the last kept anchor are made by blocks before the range (it holds no list item),
         // and an anchor right after the range carries exactly those (its delta's values are absolute: applied twice, the same).
         // Otherwise (no anchor there, or blocks after the range before it) those changes are not known apart: no new anchor.
-        bool knowsStart = next < Anchors.Length && Anchors[next].FirstBlock == lastOld + 1 && anchors.Count > 0;
-        byte[] carried = knowsStart ? DocxHtml.DocxListCounter.ApplyDelta(pending, Anchors[next].ListStateDelta) : [];
-        long nextAnchorAt = knowsStart ? anchors[anchors.Count - 1].Offset + AnchorSpanBytes : long.MaxValue;
+        bool knowsStart = !refold && after is { } right && right.Block == lastOld + 1 && kept > 0 && !right.Facts.ListStateInvalid;
+        byte[] carried = knowsStart ? DocxHtml.DocxListCounter.ApplyDelta(pending, after!.Value.Facts.ListStateDelta) : [];
+        long nextAnchorAt = knowsStart || (refold && kept > 0) ? records.OffsetOf(records.AnchorAt(kept - 1).Block) + AnchorSpanBytes : long.MaxValue;
+        var newAnchors = new List<(int Block, DocxBlockRecordTree.AnchorFacts Facts)>();
         for (int block = 1; block < added; block++)
         {
             long offset = inserted.BlockStartOffsets[block];
             if (offset < nextAnchorAt) continue;
-            anchors.Add(new DocxIndexAnchor(first + block, offset, inserted.BlockStartOffsets[block - 1], inserted.BlockKinds[block - 1],
-                                            StyleOfInserted(block - 1), carried));
+            newAnchors.Add((block, new DocxBlockRecordTree.AnchorFacts(inserted.BlockKinds[block - 1], StyleOfInserted(block - 1), carried, -1)
+                               { ListStateInvalid = refold }));     // refold: no state before the edit (ListState null)
             carried = [];
             pending = [];
             nextAnchorAt = offset + AnchorSpanBytes;
         }
-        for (; next < Anchors.Length; next++)
+        // the anchor after the range: its predecessor is the last new block when it follows the range, and it takes the pending changes
+        DocxBlockRecordTree.AnchorFacts? afterFacts = null;
+        if (refold && after is { } invalidated)
         {
-            DocxIndexAnchor anchor = Anchors[next];
-            DocxIndexAnchor moved = anchor.FirstBlock == lastOld + 1
-                ? anchor with { PreviousBlockOffset = inserted.BlockStartOffsets[added - 1], PreviousBlockKind = inserted.BlockKinds[added - 1],
-                                PreviousStyleId = StyleOfInserted(added - 1) }
-                : anchor with { PreviousBlockOffset = anchor.PreviousBlockOffset < 0 ? anchor.PreviousBlockOffset : Shift(anchor.PreviousBlockOffset) };
-            moved = moved with { FirstBlock = anchor.FirstBlock + delta, Offset = Shift(anchor.Offset) };
-            if (pending.Length > 0) { moved = moved with { ListStateDelta = DocxHtml.DocxListCounter.ApplyDelta(pending, anchor.ListStateDelta) }; pending = []; }
-            anchors.Add(moved);
+            // its state before the edit kept as the old one (VS Code acceptChange keeps the last state to compare with)
+            DocxBlockRecordTree.AnchorFacts was = invalidated.Facts;
+            bool adjacent = invalidated.Block == lastOld + 1;
+            afterFacts = new DocxBlockRecordTree.AnchorFacts(adjacent ? inserted.BlockKinds[added - 1] : was.PreviousBlockKind,
+                                                             adjacent ? StyleOfInserted(added - 1) : was.PreviousStyleId, was.ListStateDelta, was.FirstPreviousOffset)
+            { ListState = records.ListStateBeforeEdit(next), ListStateInvalid = true };
         }
+        else if (after is { } following && (following.Block == lastOld + 1 || pending.Length > 0))
+        {
+            DocxBlockRecordTree.AnchorFacts was = following.Facts;
+            bool adjacent = following.Block == lastOld + 1;
+            afterFacts = new DocxBlockRecordTree.AnchorFacts(adjacent ? inserted.BlockKinds[added - 1] : was.PreviousBlockKind,
+                                                             adjacent ? StyleOfInserted(added - 1) : was.PreviousStyleId,
+                                                             pending.Length > 0 ? DocxHtml.DocxListCounter.ApplyDelta(pending, was.ListStateDelta) : was.ListStateDelta,
+                                                             was.FirstPreviousOffset)
+            { ListState = was.ListState, ListStateInvalid = was.ListStateInvalid };     // the state at it is the same (the range holds no list item); still to fold if it was
+        }
+
+        // notes: the list moved for the host when references came or went, or blocks after them moved
+        int notesBefore = records.NotesBefore(first), notesThrough = records.NotesBefore(lastOld + 1);
+        bool notesMoved = inserted.NoteReferences.Count > 0 || notesThrough > notesBefore || (delta != 0 && notesThrough < records.Total.Notes);
+        var byteLengths = new long[added];
+        for (int block = 0; block < added; block++)
+            byteLengths[block] = (block + 1 < added ? inserted.BlockStartOffsets[block + 1] : oldEnd + byteDelta) - inserted.BlockStartOffsets[block];
 
         int blockCount = BlockCount + delta;
-        var lengths = new int[blockCount];
-        Array.Copy(oldLengths, 0, lengths, 0, first);
-        for (int block = 0; block < added; block++) lengths[first + block] = inserted.BlockTextLengths[block];
-        Array.Copy(oldLengths, lastOld + 1, lengths, first + added, BlockCount - lastOld - 1);
-        var totals = new int[(blockCount + TextLengthGroupSize - 1) / TextLengthGroupSize];
-        for (int block = 0; block < blockCount; block++) totals[block / TextLengthGroupSize] += lengths[block];
-
-        bool Outside(int block) => block < first || block > lastOld;
-        WordDocumentHeading[] headings = Headings.Where(h => Outside(h.BlockIndex)).Select(h => h with { BlockIndex = Block(h.BlockIndex) })
-            .Concat(inserted.Headings.Select(h => h with { BlockIndex = h.BlockIndex + first }))
-            .OrderBy(h => h.BlockIndex).ToArray();
-        WordDocumentPageAnchor[] pageAnchors = PageAnchors.Where(p => Outside(p.BlockIndex)).Select(p => p with { BlockIndex = Block(p.BlockIndex) })
-            .Concat(inserted.PageAnchors.Select(p => p with { BlockIndex = p.BlockIndex + first }))
-            .OrderBy(p => p.BlockIndex).Select((p, i) => p with { PageIndex = i + 1 }).ToArray();
-        DocxNoteReference[] notes = NoteReferencesSpliced(first, lastOld, delta, inserted.NoteReferences);
-        string[] indexEntries = IndexEntries.Select(entry =>
+        // the block records last, every check done: blocks [first, lastOld] become the new ones (VS Code delete + insert)
+        long replaceBegan = System.Diagnostics.Stopwatch.GetTimestamp();
+        records.Replace(first, removed, new DocxBlockRecordTree.NewBlocks(inserted.BlockTextLengths, byteLengths, inserted.Headings, inserted.PageAnchors,
+            inserted.NoteReferences.Select(n => new DocxBlockRecordTree.NoteRecord(n.BlockIndex, n.Kind, n.NoteId, n.Number > 0)), newAnchors,
+            inserted.BookmarkNames.Select((name, i) => (Math.Min(inserted.BookmarkBlocks[i], added - 1), name)),
+            inserted.IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (Math.Min(e.block, added - 1), e.code)),
+            carriedSection is { } section ? [section] : null,
+            openFieldsInside is null ? null : Enumerable.Range(0, added).Select(block => (block, openFieldsInside))));
+        RecordsReplaceTicks += System.Diagnostics.Stopwatch.GetTimestamp() - replaceBegan;
+        if (afterFacts is not null) records.SetAnchorFacts(after!.Value.Block + delta, afterFacts);
+        if (refold)
         {
-            int split = entry.IndexOf('\u0001');
-            int block = int.Parse(entry.Substring(0, split), System.Globalization.CultureInfo.InvariantCulture);
-            return Block(block).ToString(System.Globalization.CultureInfo.InvariantCulture) + entry.Substring(split);
-        }).ToArray();
+            foreach ((int block, _) in newAnchors) records.InvalidateListState(first + block);
+            if (after is { } moved) records.InvalidateListState(moved.Block + delta);
+        }
         return new DocxRandomAccessIndex(SourceFileLength, SourceLastWriteTicksUtc, DocumentEntry, RootOpenTag, Shift(BodyEndOffset), Checkpoints,
-                                         blockCount, anchors.ToArray(), totals, headings, notes, FootnotesPart, EndnotesPart)
+                                         blockCount, null!, null, null, null!, FootnotesPart, EndnotesPart)
         {
-            OpenFieldBlocks = OpenFieldBlocks.Select(Block).ToArray(), OpenFieldIds = OpenFieldIds, OpenFieldStacks = OpenFieldStacks,
-            SectionLastBlocks = SectionLastBlocks.Select(Block).ToArray(), SectionLayouts = SectionLayouts, HeaderFooterParts = HeaderFooterParts,
-            PageAnchors = pageAnchors, SectionFootnoteRules = SectionFootnoteRules, SectionEndnoteRules = SectionEndnoteRules,
-            BookmarkNames = BookmarkNames, BookmarkBlocks = BookmarkBlocks.Select(Block).ToArray(), IndexEntries = indexEntries,
-            BlockTextLengths = lengths,
+            NoteListToken = notesMoved ? new object() : NoteListToken,
+            HeaderFooterParts = HeaderFooterParts, _rangeItemsInRecords = RangeItems.All,
+            Records = records,
         };
-    }
-
-    /// <summary>
-    /// The note references after blocks [<paramref name="first"/>, <paramref name="lastOld"/>] were replaced: those before
-    /// stay, the replaced blocks' go, the new blocks' (<paramref name="inserted"/>, numbered from 1 per kind by their own scan)
-    /// come in numbered on from the last auto-numbered reference of their kind before the range, and those after move by
-    /// <paramref name="blockDelta"/> blocks and by the change in auto-numbered references of their kind. LibreOffice does the
-    /// same over its sorted footnote array (sw/source/core/doc/ftnidx.cxx SwFootnoteIdxs::UpdateFootnote: numbers counted on
-    /// from the changed position; a custom mark, GetNumStr() not empty, keeps no number). The same array when nothing moved.
-    /// </summary>
-    private DocxNoteReference[] NoteReferencesSpliced(int first, int lastOld, int blockDelta, List<DocxNoteReference> inserted)
-    {
-        int start = LowerBound(first), end = LowerBound(lastOld + 1);
-        if (start == end && inserted.Count == 0 && (blockDelta == 0 || end == NoteReferences.Length)) return NoteReferences;
-        var numberBefore = new int[2];
-        var found = new bool[2];
-        for (int i = start - 1; i >= 0 && !(found[0] && found[1]); i--)
-        {
-            DocxNoteReference reference = NoteReferences[i];
-            int kind = (int)reference.Kind;
-            if (found[kind] || reference.Number == 0) continue;
-            numberBefore[kind] = reference.Number;
-            found[kind] = true;
-        }
-        var removedNumbered = new int[2];
-        for (int i = start; i < end; i++) if (NoteReferences[i].Number > 0) removedNumbered[(int)NoteReferences[i].Kind]++;
-        var addedNumbered = new int[2];
-        if (blockDelta == 0 && end - start == inserted.Count)
-        {
-            // the same references in the same blocks (typing in a paragraph that holds one): the same array, nothing moved
-            bool same = true;
-            for (int i = 0; i < inserted.Count && same; i++)
-            {
-                DocxNoteReference was = NoteReferences[start + i], now = inserted[i];
-                same = was.Kind == now.Kind && was.NoteId == now.NoteId && was.BlockIndex == now.BlockIndex + first
-                       && (was.Number == 0) == (now.Number == 0) && (now.Number == 0 || was.Number == numberBefore[(int)now.Kind] + now.Number);
-            }
-            if (same) return NoteReferences;
-        }
-        var result = new DocxNoteReference[NoteReferences.Length - (end - start) + inserted.Count];
-        Array.Copy(NoteReferences, 0, result, 0, start);
-        int at = start;
-        foreach (DocxNoteReference reference in inserted)
-        {
-            int kind = (int)reference.Kind;
-            if (reference.Number > 0) addedNumbered[kind]++;
-            result[at++] = reference with { BlockIndex = reference.BlockIndex + first, Number = reference.Number > 0 ? numberBefore[kind] + reference.Number : 0 };
-        }
-        for (int i = end; i < NoteReferences.Length; i++)
-        {
-            DocxNoteReference reference = NoteReferences[i];
-            int kind = (int)reference.Kind;
-            result[at++] = reference with
-            {
-                BlockIndex = reference.BlockIndex + blockDelta,
-                Number = reference.Number > 0 ? reference.Number + addedNumbered[kind] - removedNumbered[kind] : 0,
-            };
-        }
-        return result;
     }
 
     internal DocxRandomAccessIndex WithIndexEntries(string[] entries)
@@ -251,8 +414,8 @@ public sealed class DocxRandomAccessIndex
 
     public DocxRandomAccessIndex(long sourceFileLength, long sourceLastWriteTicksUtc, ZipEntryLocation documentEntry,
                                  string rootOpenTag, long bodyEndOffset, IReadOnlyList<DeflateCheckpoint> checkpoints,
-                                 int blockCount, DocxIndexAnchor[] anchors, int[] textLengthGroupTotals,
-                                 WordDocumentHeading[] headings, DocxNoteReference[] noteReferences,
+                                 int blockCount, DocxIndexAnchor[] anchors, int[]? textLengthGroupTotals,
+                                 WordDocumentHeading[]? headings, DocxNoteReference[] noteReferences,
                                  DocxNotesPartIndex? footnotesPart, DocxNotesPartIndex? endnotesPart)
     {
         SourceFileLength = sourceFileLength;
@@ -262,10 +425,10 @@ public sealed class DocxRandomAccessIndex
         BodyEndOffset = bodyEndOffset;
         Checkpoints = checkpoints;
         BlockCount = blockCount;
-        Anchors = anchors;
-        TextLengthGroupTotals = textLengthGroupTotals;
-        Headings = headings;
-        NoteReferences = noteReferences;
+        _anchors = anchors;
+        _textLengthGroupTotals = textLengthGroupTotals;
+        _headings = headings;
+        _noteReferences = noteReferences;
         FootnotesPart = footnotesPart;
         EndnotesPart = endnotesPart;
     }
@@ -324,6 +487,7 @@ public sealed class DocxRandomAccessIndex
     /// <summary>The fields open where a block starts (see DocxBodyBlockScanner.OpenFieldStacks), or null.</summary>
     public string? OpenFieldsAt(int blockIndex)
     {
+        if (_records is not null) return FreshRecords!.OpenFieldsAt(blockIndex);
         int position = Array.BinarySearch(OpenFieldBlocks, blockIndex);
         return position >= 0 ? OpenFieldStacks[OpenFieldIds[position]] : null;
     }
@@ -331,6 +495,8 @@ public sealed class DocxRandomAccessIndex
     /// <summary>The block a bookmark marks (the first one of that name, as Word resolves duplicates), or null.</summary>
     public int? BlockOfBookmark(string name)
     {
+        // over records: the bookmark pieces walked in body order, the first of the name (nothing listed or cached per edit)
+        if (_records is not null) return FreshRecords!.BlockOfBookmark(name);
         if (_bookmarkLookup is null)
         {
             var lookup = new Dictionary<string, int>(BookmarkNames.Length, StringComparer.Ordinal);
@@ -349,6 +515,7 @@ public sealed class DocxRandomAccessIndex
     /// </summary>
     public byte[] ListStateOf(int anchorIndex)
     {
+        if (_records is not null) return FreshRecords!.ListStateOf(anchorIndex);
         _anchorStates ??= new byte[]?[Anchors.Length];
         if (_anchorStates[anchorIndex] is { } known) return known;
         int from = anchorIndex;
@@ -361,6 +528,7 @@ public sealed class DocxRandomAccessIndex
     /// <summary>The anchor (span) a block belongs to: the last anchor whose first block is ≤ the block.</summary>
     public int AnchorIndexOf(int blockIndex)
     {
+        if (_records is not null) return Math.Max(0, FreshRecords!.AnchorsBefore(blockIndex + 1) - 1);
         int low = 0, high = Anchors.Length - 1;
         while (low < high)
         {
@@ -370,18 +538,73 @@ public sealed class DocxRandomAccessIndex
         return low;
     }
 
+    /// <summary>
+    /// Over an edited body's records: the auto-numbered references of <paramref name="kind"/> before <paramref name="blockIndex"/>
+    /// (the last one's running number), O(log n); null otherwise (the caller searches <see cref="NoteReferences"/>).
+    /// </summary>
+    internal int? NumberedNotesBefore(WordDocumentNoteKind kind, int blockIndex) =>
+        _records is not null ? FreshRecords!.SumsBefore(blockIndex).Numbered(kind) : null;
+
+    /// <summary>The first anchor at or before <paramref name="anchorIndex"/> whose list state must be folded again (edited records only).</summary>
+    internal int? FirstInvalidListAnchor(int anchorIndex) => _records is not null ? FreshRecords!.FirstInvalidListAnchor(anchorIndex) : null;
+
+    /// <summary>Stores the list state folded again at <paramref name="anchorIndex"/> (<see cref="DocxBlockRecordTree.SetRefoldedListState"/>).</summary>
+    internal bool SetRefoldedListState(int anchorIndex, byte[] state) => FreshRecords!.SetRefoldedListState(anchorIndex, state);
+
+    /// <summary>The list state anchor <paramref name="anchorIndex"/> had before the edits not yet folded (edited records only; null when unknown).</summary>
+    internal byte[]? ListStateBeforeEdit(int anchorIndex) => _records is not null ? FreshRecords!.ListStateBeforeEdit(anchorIndex) : null;
+
+    /// <summary>Over edited records: every footnote and endnote reference, from the totals (O(1)); null otherwise.</summary>
+    internal (int footnotes, int endnotes)? NoteReferenceCounts =>
+        _records is not null && FreshRecords!.Total is var total ? (total.FootnoteReferences, total.Notes - total.FootnoteReferences) : null;
+
+    /// <summary>The highest note id of <paramref name="kind"/> the body's references use (a bound over edited records, O(1)).</summary>
+    internal int MaxReferencedNoteId(WordDocumentNoteKind kind)
+    {
+        if (_records is not null) return FreshRecords!.MaxNoteId(kind);
+        if (_originalRecords is { } original) return kind == WordDocumentNoteKind.Footnote ? original.Buffer.MaxFootnoteId : original.Buffer.MaxEndnoteId;
+        int max = 0;
+        foreach (DocxNoteReference reference in NoteReferences) if (reference.Kind == kind) max = Math.Max(max, reference.NoteId);
+        return max;
+    }
+
+    /// <summary>The number of span anchors.</summary>
+    public int AnchorCount => _records is not null ? FreshRecords!.Total.Anchors : Anchors.Length;
+
+    /// <summary>Span anchor <paramref name="anchorIndex"/> (over records: its block, offsets from the bytes before it, O(log n)).</summary>
+    public DocxIndexAnchor AnchorAt(int anchorIndex)
+    {
+        if (_records is null) return Anchors[anchorIndex];
+        DocxBlockRecordTree records = FreshRecords!;
+        (int block, DocxBlockRecordTree.AnchorFacts facts) = records.AnchorAt(anchorIndex);
+        return records.ToAnchor(block, facts);
+    }
+
     /// <summary>The average text length of the block's 64-block group — the scroll weight before the span is scanned.</summary>
     public int EstimatedTextLength(int blockIndex)
     {
         if ((uint)blockIndex >= (uint)BlockCount) return 0;
         int group = blockIndex / TextLengthGroupSize;
         int members = Math.Min(TextLengthGroupSize, BlockCount - group * TextLengthGroupSize);
+        if (_textLengthGroupTotals is null && FreshRecords is { } records)
+        {
+            // two O(log n) sums per group, the last group kept (callers walk blocks in order)
+            if (_estimatedGroup != group)
+            {
+                _estimatedGroupTotal = (int)(records.TextBefore(group * TextLengthGroupSize + members) - records.TextBefore(group * TextLengthGroupSize));
+                _estimatedGroup = group;
+            }
+            return _estimatedGroupTotal / members;
+        }
         return TextLengthGroupTotals[group] / members;
     }
+
+    private int _estimatedGroup = -1, _estimatedGroupTotal;
 
     /// <summary>The note references inside blocks [first, last] — a slice of the body-ordered array.</summary>
     public ReadOnlySpan<DocxNoteReference> NoteReferencesInBlocks(int firstBlockIndex, int lastBlockIndex)
     {
+        if (_records is not null && _noteReferences is null) return FreshRecords!.NotesInBlocks(firstBlockIndex, lastBlockIndex);
         int start = LowerBound(firstBlockIndex), end = LowerBound(lastBlockIndex + 1);
         return NoteReferences.AsSpan(start, end - start);
     }

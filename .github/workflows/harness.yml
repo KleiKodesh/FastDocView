@@ -7,11 +7,15 @@ on:
       modes:
         description: 'Harness runs, each on its own. With ";" the runs are split there and each keeps all its words, flags included (e.g. "--odt 5000 --skip-synthetic; --rtf 5000 --skip-synthetic"); without it a word starting with -- begins a run (e.g. "--fields --fidelity", "--index-text-corpus ../test-data")'
         default: --fields --fidelity
+      fonts:
+        description: 'Install the Hebrew / Japanese / Mongolian Windows font features (only the font checks need them; the step can hang on the runner)'
+        type: boolean
+        default: true
 
 jobs:
   harness:
     runs-on: windows-latest
-    timeout-minutes: 180
+    timeout-minutes: 210        # the steps' own caps: 20 + 45 + 20 + 120 = 205, plus checkout and setup
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,9 +24,16 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Install LibreOffice
+        timeout-minutes: 20
         shell: pwsh
         run: choco install libreoffice-fresh -y --no-progress | Out-Null
       - name: Install Windows font features (Hebrew, Japanese, Mongolian - the font checks measure them)
+        if: ${{ inputs.fonts }}
+        # Add-WindowsCapability has hung on the runner for over an hour (run 49190979665): capped, and a timeout does not fail
+        # the run - the font checks that need the features then report them missing. 15 minutes cut a normal Japanese
+        # install short (run 49218059958); 45 leaves room for it
+        timeout-minutes: 45
+        continue-on-error: true
         shell: pwsh
         run: |
           foreach ($c in 'Language.Fonts.Hebr~~~und-HEBR~0.0.1.0','Language.Fonts.Jpan~~~und-JPAN~0.0.1.0','Language.Fonts.Mong~~~und-MONG~0.0.1.0') {
@@ -30,11 +41,13 @@ jobs:
           }
           Get-ChildItem C:\Windows\Fonts -Include *gothic*,*hadas*,*monbaiti*,*yugoth* -Recurse -Name
       - name: Build (net48 + net10 library, harness)
+        timeout-minutes: 20
         shell: bash
         run: |
           dotnet build FastDocView/FastDocView.csproj -c Release -nologo -v q
           dotnet build FastDocView.Tests -c Release -nologo -v q
       - name: Run modes
+        timeout-minutes: 120
         shell: bash
         env:
           SAL_DISABLE_PRINTERLIST: '1'
@@ -59,7 +72,7 @@ jobs:
           fi
           for mode in "${groups[@]}"; do
             echo "=== $mode"
-            dotnet run -c Release --no-build -- $mode 2>&1 | tee "$RUNNER_TEMP/out.txt" | grep -E "FAIL|SKIP|PASSED|FAILURE|^\[| ms, " || true
+            dotnet run -c Release --no-build -- $mode 2>&1 | tee "$RUNNER_TEMP/out.txt" | grep -E "FAIL|SKIP|PASSED|FAILURE|^\[| ms, |outside-change checks" || true
             grep -q "ALL PASSED" "$RUNNER_TEMP/out.txt" || { echo "::error::$mode did not pass"; grep -E "FAIL" "$RUNNER_TEMP/out.txt"; failed=1; }
           done
           exit $failed

@@ -67,6 +67,7 @@ internal sealed class DocxBodyBlockScanner
     // complex fields (w:fldChar begin / separate / end) open at the current position: instruction bytes + whether separated
     /// <summary>Open fields: code so far, separated, and the letter a separated one is stored with ('S', 'L' locked, 'D' dirty: WordFieldStack.Restore).</summary>
     private readonly List<(MemoryStream instruction, bool isSeparated, char state)> _openFields = new();
+    private readonly Stack<MemoryStream> _instructionPool = new();
     private readonly Dictionary<string, int> _openFieldStackLookup = new(StringComparer.Ordinal);
 
     /// <summary>Per block: index into <see cref="OpenFieldStacks"/> of the fields open where the block starts, -1 = none.</summary>
@@ -719,7 +720,9 @@ internal sealed class DocxBodyBlockScanner
             switch (AttributeValue(attributes, "w:fldCharType="))
             {
                 case "begin":
-                    _openFields.Add((new MemoryStream(), false, FieldStateLetter(AttributeValue(attributes, "w:fldLock="), AttributeValue(attributes, "w:dirty="))));
+                    MemoryStream instruction = _instructionPool.Count > 0 ? _instructionPool.Pop() : new MemoryStream();
+                    instruction.SetLength(0);
+                    _openFields.Add((instruction, false, FieldStateLetter(AttributeValue(attributes, "w:fldLock="), AttributeValue(attributes, "w:dirty="))));
                     if (_replacedResults.Count < _openFields.Count) _replacedResults.Add(false); else _replacedResults[_openFields.Count - 1] = false;
                     break;
                 case "separate" when _openFields.Count > 0:
@@ -729,6 +732,7 @@ internal sealed class DocxBodyBlockScanner
                     break;
                 case "end" when _openFields.Count > 0:
                     if (!_openFields[_openFields.Count - 1].isSeparated) CountField(_openFields[_openFields.Count - 1].instruction);
+                    _instructionPool.Push(_openFields[_openFields.Count - 1].instruction);    // its text was read by now: reused by the next field
                     _openFields.RemoveAt(_openFields.Count - 1);
                     break;
             }
@@ -932,6 +936,9 @@ internal sealed class DocxBodyBlockScanner
         if (parsed.Name is "XE" or "TA") IndexEntries.Add(Math.Max(0, BlockStartOffsets.Count - 1).ToString(System.Globalization.CultureInfo.InvariantCulture) + "\u0001" + code);
     }
 
+    /// <summary>Whether a field is still open where the scan ends, or a counted field (SEQ, AUTONUM, LISTNUM) advanced the counters: blocks after these see it.</summary>
+    public bool LeavesFieldState => _openFields.Count > 0 || !_fieldCounters.IsEmpty;
+
     /// <summary>XE / TA field codes and their blocks ("block U+0001 code"): an INDEX / TOA Word saved without a result is built from them.</summary>
     public List<string> IndexEntries { get; } = new();
 
@@ -977,7 +984,13 @@ internal sealed class DocxBodyBlockScanner
     private void OnParagraphPropertiesClosed()
     {
         if (_listLabelResolver is null || BlockListLabelIds.Count == 0) return;
+#if !NETFRAMEWORK
+        long allocatedBefore = MeasuresAllocationForTest ? GC.GetAllocatedBytesForCurrentThread() : 0;
+#endif
         DocxListLabel? label = _listLabelResolver(_currentStyleId, _currentNumId, _currentLevel);
+#if !NETFRAMEWORK
+        if (MeasuresAllocationForTest) ResolveAllocatedForTest += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+#endif
         if (label is not { } found) return;
         // Interned by the full tuple: a 100k-item document has ~3k distinct (text, suffix, css, pPr, alignment) labels.
         if (!_listLabelLookup.TryGetValue(found, out int labelId))
@@ -987,8 +1000,50 @@ internal sealed class DocxBodyBlockScanner
             _listLabelLookup[found] = labelId;
         }
         BlockListLabelIds[BlockListLabelIds.Count - 1] = labelId;
+#if !NETFRAMEWORK
+        if (MeasuresAllocationForTest) InternAllocatedForTest += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+#endif
     }
-    private readonly Dictionary<DocxListLabel, int> _listLabelLookup = new();
+    private Dictionary<DocxListLabel, int> _listLabelLookup = new();
+
+    /// <summary>
+    /// Hands the label lookup (only used while feeding) to the caller and leaves an empty one: a finished span's lookup is
+    /// reused for the next span (<see cref="UseListLabelLookup"/>) instead of growing a new one per span - in a numbered
+    /// list every label differs, so the lookup was rebuilt entry by entry for every span scanned.
+    /// </summary>
+    internal Dictionary<DocxListLabel, int> ReleaseListLabelLookup()
+    {
+        Dictionary<DocxListLabel, int> released = _listLabelLookup;
+        _listLabelLookup = new();
+        return released;
+    }
+
+    /// <summary>Starts with <paramref name="lookup"/> (emptied) as the label lookup; before the first Feed only.</summary>
+    internal void UseListLabelLookup(Dictionary<DocxListLabel, int> lookup)
+    {
+        if (BlockStartOffsets.Count > 0) throw new InvalidOperationException("Give the label lookup before feeding the scanner.");
+        lookup.Clear();
+        _listLabelLookup = lookup;
+    }
+
+    /// <summary>Sizes the per-block lists for <paramref name="blocks"/> blocks (a span's count is known): no growth copies.</summary>
+    internal void ReserveBlocks(int blocks)
+    {
+        // capped: a list of 16k longs is 128 KB, past it the arrays would land on the large-object heap (85 KB+ ones do
+        // anyway for the longs; the cap keeps a huge span from reserving megabytes it may never scan)
+        blocks = Math.Min(blocks, 16 * 1024);
+        if (blocks <= 0) return;
+        BlockStartOffsets.Capacity = Math.Max(BlockStartOffsets.Capacity, blocks);
+        BlockKinds.Capacity = Math.Max(BlockKinds.Capacity, blocks);
+        BlockTextLengths.Capacity = Math.Max(BlockTextLengths.Capacity, blocks);
+        BlockStyleIds.Capacity = Math.Max(BlockStyleIds.Capacity, blocks);
+        BlockListLabelIds.Capacity = Math.Max(BlockListLabelIds.Capacity, blocks);
+        BlockOpenFieldIds.Capacity = Math.Max(BlockOpenFieldIds.Capacity, blocks);
+    }
+
+    /// <summary>For tests: when set, bytes allocated by the list-label resolver (net only) are summed in <see cref="ResolveAllocatedForTest"/>.</summary>
+    internal static bool MeasuresAllocationForTest;
+    internal static long ResolveAllocatedForTest, InternAllocatedForTest;
 
     /// <summary>
     /// A section ends at the paragraph whose pPr holds the w:sectPr, or - for the body's own w:sectPr -
