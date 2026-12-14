@@ -162,6 +162,14 @@ public sealed partial class DocxWindowedDocument
         return _parts.HasPart(partName) ? ReadPackagePart(partName) : null;
     }
 
+    /// <summary>Whether the file as it is now holds the part.</summary>
+    private bool FileHasPart(string partName)
+    {
+        using FileStream source = WordDocumentFileStream.OpenShared(Path.GetFullPath(FilePath));
+        using var zip = new ZipArchive(source, ZipArchiveMode.Read);
+        return zip.Entries.Any(e => string.Equals(e.FullName, partName, StringComparison.OrdinalIgnoreCase));
+    }
+
     private const string NumberingRelationshipType = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering";
     private const string NumberingContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml";
 
@@ -176,7 +184,8 @@ public sealed partial class DocxWindowedDocument
         if (_addedLists.Count == 0) return;
         XNamespace w = DocxStyleCascade.W;
         string? partName = _parts.PartNames.Numbering;
-        bool exists = partName is not null && _parts.HasPart(partName);
+        // the file as it is now (an overwrite of a file changed outside reads its parts as they are now)
+        bool exists = partName is not null && FileHasPart(partName);
         XDocument document;
         Encoding encoding = new UTF8Encoding(false);
         bool preamble = false;
@@ -189,6 +198,12 @@ public sealed partial class DocxWindowedDocument
         var numIds = new HashSet<string>(root.Elements(w + "num").Select(e => (string?)e.Attribute(w + "numId") ?? ""), StringComparer.Ordinal);
         foreach ((XElement abstractNum, XElement num) in _addedLists)
         {
+            // an id the file holds that is not this paste's own list (another program added a list since): never reused
+            XElement? held = root.Elements(w + "num").FirstOrDefault(e => (string?)e.Attribute(w + "numId") == (string?)num.Attribute(w + "numId"));
+            if (held is not null && (string?)held.Element(w + "abstractNumId")?.Attribute(w + "val") != (string?)num.Element(w + "abstractNumId")?.Attribute(w + "val"))
+                throw new DocxEditRefusedException("The file's numbering changed outside: the pasted lists' ids are taken, this version is not saved over it.");
+            if (held is null && abstractIds.Contains((string?)abstractNum.Attribute(w + "abstractNumId") ?? ""))
+                throw new DocxEditRefusedException("The file's numbering changed outside: the pasted lists' ids are taken, this version is not saved over it.");
             if (abstractIds.Add((string?)abstractNum.Attribute(w + "abstractNumId") ?? ""))
             {
                 var copy = new XElement(abstractNum);
