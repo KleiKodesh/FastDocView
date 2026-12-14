@@ -1518,13 +1518,23 @@ public sealed class DocxBlockHtmlRenderer
         => RelatedPart is not null && DocxDrawingParts.Chart(id => RelatedPart(_currentPicturePart, id), (string?)chart.Attribute("id") ?? "", _styles.Theme) is { } model
            ? model.Svg(width, height) : "";
 
-    /// <summary>A custom mark's run text as the editor counts it (DocxRunEditor.RunText): before the reference, and all of it.</summary>
+    /// <summary>
+    /// A custom mark's run text as the editor counts it (DocxRunEditor.Segments: w:t its text, w:tab and w:br / w:cr one
+    /// character each, anything else nothing): before the reference, and all of it. Read from the run's elements (local names,
+    /// as Segments reads its tags), never by serializing the run.
+    /// </summary>
     internal static (int before, int length) CustomMarkSpan(XElement run, XElement reference)
     {
-        string whole = Docx.DocxRunEditor.RunText(run.ToString(SaveOptions.DisableFormatting));
-        var head = new XElement(run.Name, run.Attributes(), reference.NodesBeforeSelf());
-        string before = Docx.DocxRunEditor.RunText(head.ToString(SaveOptions.DisableFormatting));
-        return (before.Length, whole.Length);
+        int before = 0, length = 0;
+        bool seen = false;
+        foreach (XElement child in run.Elements())
+        {
+            if (child == reference) seen = true;
+            int size = child.Name.LocalName switch { "t" => child.Value.Length, "tab" or "br" or "cr" => 1, _ => 0 };
+            length += size;
+            if (!seen) before += size;
+        }
+        return (before, length);
     }
 
     private void AppendNoteReference(StringBuilder html, WordDocumentNoteKind kind, XElement reference)
