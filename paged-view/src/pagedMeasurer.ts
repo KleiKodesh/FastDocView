@@ -423,7 +423,22 @@ export class PagedMeasurer {
       const range = textRange(texts, repeatsHeader)
       if (range && best.offset === range[0]) return { block: index, offset: best.offset, y0: 0, repeatsHeader: true }
     }
-    if (best) return rows.length > 0 && best.y0 > 0 ? { ...best, cutsTable: true } : best
+    if (best) {
+      // a table cut by the page before and ending on this page: the page draws the block from y0 on (the part above
+      // clipped; its probe laid out whole). Where the flow's piece of it here is not as high as that (Chromium lays a
+      // fragmented table out taller, measured 26 px), the blocks after it would not be where the page draws them: the page
+      // gets a layout of its own (cutsTable, measurePass). A page the table runs on past is filled by it either way - a long
+      // table is not laid out again for every page
+      if (rows.length === 0 || best.y0 <= 0 || this.probed?.block !== block) return best
+      const isLast = (rect: DOMRect) => Math.floor((rect.left + Math.min(rect.width, pitch) / 2 - boxLeft) / pitch) > column
+      let flowed = 0
+      for (const rect of block.getClientRects()) {
+        if (rect.height > 0 && isLast(rect)) return best
+        if (inColumn(rect)) flowed += rect.height
+      }
+      const drawn = this.probed.clone.getBoundingClientRect().height - best.y0
+      return Math.abs(flowed - drawn) > 0.5 ? { ...best, cutsTable: true } : best
+    }
     // no text there (a picture, an empty cell): the first leaf element laid out in the column
     const leaves = [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header'))
     for (let leaf = 0; leaf < leaves.length; leaf++) {
@@ -433,7 +448,7 @@ export class PagedMeasurer {
         const probeLeaves = [...probe.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header'))
         return probeLeaves[leaf]?.getBoundingClientRect() ?? null
       }, rect.top - boxTop)
-      return { block: index, offset: LEAF_OFFSET_BASE + leaf, y0: y0 ?? 0, ...(rows.length > 0 && (y0 ?? 0) > 0 ? { cutsTable: true } : {}) }
+      return { block: index, offset: LEAF_OFFSET_BASE + leaf, y0: y0 ?? 0 }
     }
     // no text and no leaf there (an empty paragraph's height is its min-height, which Chromium splits anywhere): the heights
     // of the block's pieces in the columns before, each piece in its column by the same rule as the pass's columns (its
@@ -444,7 +459,7 @@ export class PagedMeasurer {
     // pages of the block get larger offsets (compareStarts orders them)
     let y0 = 0
     for (const rect of block.getClientRects()) if (!inColumn(rect)) y0 += rect.height
-    return { block: index, offset: SPLIT_OFFSET_BASE + Math.round(hiddenAbove + y0), y0, ...(rows.length > 0 && y0 > 0 ? { cutsTable: true } : {}) }
+    return { block: index, offset: SPLIT_OFFSET_BASE + Math.round(hiddenAbove + y0), y0 }
   }
 
   /**
