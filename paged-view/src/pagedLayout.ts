@@ -257,6 +257,8 @@ export class PagedLayout {
     this.editEpoch++
     // the notes measured so far are named by block: renumbered or edited, measured again
     this.noteHeights.clear()
+    // the next note page's start is named by block too
+    this.notePageAhead = null
     this.noteFirstLines.clear()
     const restart = this.editRestart(first)
     let pass: Awaited<ReturnType<PagedLayout['measurePass']>> = null
