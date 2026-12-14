@@ -45,8 +45,10 @@ public sealed record DocxPastedRun(string Text, DocxRunFormat? Format = null);
 /// <summary>
 /// A pasted paragraph: its runs, and the paragraph style its mark carries (by Word name, as <see cref="DocxParagraphSetStyle"/>;
 /// null: the paragraph keeps the destination's). <paramref name="StyleDefinition"/>: the style's w:style element when the document may lack it.
+/// <paramref name="ListKind"/>: a list item ("bullet" or "number", null: none) at <paramref name="ListLevel"/> (0-8): the paragraph gets a
+/// w:numPr of a list the paste adds to the document (<see cref="DocxParagraphFormatter.SetNumbering"/>).
 /// </summary>
-public sealed record DocxPastedParagraph(DocxPastedRun[] Runs, string? StyleName = null, string? StyleDefinition = null)
+public sealed record DocxPastedParagraph(DocxPastedRun[] Runs, string? StyleName = null, string? StyleDefinition = null, string? ListKind = null, int ListLevel = 0)
 {
     /// <summary>The paragraph's text: its runs' texts one after another.</summary>
     public string Text => string.Concat(Runs.Select(run => run.Text));

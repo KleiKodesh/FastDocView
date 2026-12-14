@@ -1,0 +1,239 @@
+using System.Globalization;
+using System.Net;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace FastDocView.Docx;
+
+/// <summary>
+/// A selection's paragraphs as the HTML a copy puts on the clipboard beside its plain text (VS Code's copy writes text/plain and
+/// text/html together: src/vs/editor/browser/controller/editContext/clipboardUtils.ts, ClipboardEventUtils.setTextData; the HTML
+/// there is the colourised lines, here Word-like paragraphs). Each paragraph is an <c>h1</c>-<c>h6</c> (its style's heading level)
+/// or a <c>p</c>, with its alignment and direction; list items are <c>li</c> in nested <c>ul</c> / <c>ol</c> (bullet or number,
+/// by the level's w:numFmt); each run a <c>span</c> with its direct formatting inline (bold, italic, underline, colour, highlight -
+/// also as Word's <c>mso-highlight</c> - size, font). Inline styles only: the HTML goes where the document's stylesheet is not.
+/// Built one paragraph at a time from its XML (no document read): the caller reads the blocks in windows.
+/// </summary>
+internal sealed class DocxClipboardHtml
+{
+    private readonly StringBuilder _html = new();
+    /// <summary>The open lists, outermost first: "ul" or "ol" per level.</summary>
+    private readonly List<string> _lists = [];
+
+    private readonly Func<string?, int> _headingLevelOf;
+    private readonly Func<string?, int, int, (bool IsList, bool IsBullet, int NumId, int Level)> _listOf;
+    private readonly Func<string?, bool> _styleIsRightToLeft;
+
+    /// <param name="headingLevelOf">A paragraph style's heading level (1-9; 0: not a heading).</param>
+    /// <param name="listOf">A paragraph's list from its style and direct w:numPr (numId / ilvl, -1 when not set): whether it is a list item, a bullet one, at which level.</param>
+    /// <param name="styleIsRightToLeft">Whether a paragraph of that style (null: the default) runs right to left without a direct w:bidi.</param>
+    public DocxClipboardHtml(Func<string?, int> headingLevelOf, Func<string?, int, int, (bool IsList, bool IsBullet, int NumId, int Level)> listOf, Func<string?, bool> styleIsRightToLeft)
+    {
+        _headingLevelOf = headingLevelOf;
+        _listOf = listOf;
+        _styleIsRightToLeft = styleIsRightToLeft;
+    }
+
+    /// <summary>Word's highlight names (ST_HighlightColor) as CSS colours.</summary>
+    private static readonly Dictionary<string, string> HighlightCss = new(StringComparer.Ordinal)
+    {
+        ["black"] = "#000000", ["blue"] = "#0000FF", ["cyan"] = "#00FFFF", ["green"] = "#00FF00", ["magenta"] = "#FF00FF", ["red"] = "#FF0000",
+        ["yellow"] = "#FFFF00", ["white"] = "#FFFFFF", ["darkBlue"] = "#000080", ["darkCyan"] = "#008080", ["darkGreen"] = "#008000",
+        ["darkMagenta"] = "#800080", ["darkRed"] = "#800000", ["darkYellow"] = "#808000", ["darkGray"] = "#808080", ["lightGray"] = "#C0C0C0",
+    };
+
+    /// <summary>
+    /// Paragraph <paramref name="paragraphXml"/>'s text from <paramref name="from"/> to <paramref name="to"/> (edit offsets, as
+    /// <see cref="DocxParagraphFormatter.RangeText"/>: nested runs - links, content controls - whole when they start in the range).
+    /// </summary>
+    public void AddParagraph(string paragraphXml, int from, int to)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
+        if (tags.Count == 0 || tags[0].LocalName != "p") throw new DocxEditRefusedException("Only paragraphs are edited.");
+        string prefix = tags[0].Prefix;
+        string properties = ParagraphProperties(paragraphXml, tags, prefix);
+        string? styleId = Value(properties, prefix, "pStyle");
+        int numId = Int(Value(properties, prefix, "numId")) ?? -1;
+        int level = Int(Value(properties, prefix, "ilvl")) ?? -1;
+        (bool isList, bool isBullet, _, int listLevel) = _listOf(styleId, numId, level);
+        int heading = isList ? 0 : _headingLevelOf(styleId);
+        string tag = heading is >= 1 and <= 6 ? "h" + heading.ToString(CultureInfo.InvariantCulture) : isList ? "li" : "p";
+
+        // the lists this paragraph sits in: closed down to its level, opened up to it (nested ul / ol)
+        int depth = isList ? Math.Min(Math.Max(listLevel, 0), 8) + 1 : 0;
+        string kind = isBullet ? "ul" : "ol";
+        while (_lists.Count > depth || (_lists.Count == depth && depth > 0 && _lists[depth - 1] != kind)) CloseList();
+        while (_lists.Count < depth) { _lists.Add(kind); _html.Append('<').Append(kind).Append('>'); }
+
+        var style = new StringBuilder();
+        bool rightToLeft = Value(properties, prefix, "bidi", allowEmpty: true) is { } bidi ? IsOn(bidi) : _styleIsRightToLeft(styleId);
+        string? align = Value(properties, prefix, "jc") switch
+        {
+            "center" => "center",
+            "both" or "distribute" or "thaiDistribute" or "lowKashida" or "mediumKashida" or "highKashida" => "justify",
+            "left" => rightToLeft ? "right" : "left",     // w:jc left / right are the start / end sides in a right-to-left paragraph (Word)
+            "right" => rightToLeft ? "left" : "right",
+            "start" => rightToLeft ? "right" : "left",
+            "end" => rightToLeft ? "left" : "right",
+            _ => null,
+        };
+        if (align is not null) style.Append("text-align:").Append(align).Append(';');
+        _html.Append('<').Append(tag).Append(" dir=\"").Append(rightToLeft ? "rtl" : "ltr").Append('"');
+        if (style.Length > 0) _html.Append(" style=\"").Append(style).Append('"');
+        _html.Append('>');
+        AppendRuns(paragraphXml, tags, prefix, from, to);
+        _html.Append("</").Append(tag).Append('>');
+    }
+
+    /// <summary>A block the editor does not model (a table, a field...): its paragraphs' plain text, one <c>p</c> each.</summary>
+    public void AddPlainParagraphs(IEnumerable<string> paragraphs)
+    {
+        while (_lists.Count > 0) CloseList();
+        foreach (string paragraph in paragraphs) _html.Append("<p>").Append(Encode(paragraph)).Append("</p>");
+    }
+
+    /// <summary>The HTML so far, the open lists closed, as a fragment (the page wraps it for the clipboard).</summary>
+    public override string ToString()
+    {
+        while (_lists.Count > 0) CloseList();
+        return _html.ToString();
+    }
+
+    private void CloseList()
+    {
+        _html.Append("</").Append(_lists[_lists.Count - 1]).Append('>');
+        _lists.RemoveAt(_lists.Count - 1);
+    }
+
+    private void AppendRuns(string paragraphXml, List<DocxEditXmlTag> tags, string prefix, int from, int to)
+    {
+        var direct = new HashSet<int>(DocxEditXmlTags.ChildrenOf(tags, 0));
+        List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
+        int run = 0, position = 0;
+        for (int i = 1; i < tags.Count; i++)
+        {
+            if (tags[i].LocalName != "r" || tags[i].Prefix != prefix || tags[i].Kind == DocxEditXmlTagKind.Close) continue;
+            if (tags[i].Kind == DocxEditXmlTagKind.Empty)
+            {
+                if (direct.Contains(i) && run < runs.Count && runs[run].start == tags[i].Start) run++;      // an empty run: no text
+                continue;
+            }
+            int close = DocxEditXmlTags.CloseOf(tags, i);
+            string runXml = paragraphXml.Substring(tags[i].Start, tags[close].End - tags[i].Start);
+            if (direct.Contains(i))
+            {
+                (_, _, string runText) = runs[run++];
+                int clipStart = Math.Min(Math.Max(from - position, 0), runText.Length);
+                int clipEnd = Math.Min(Math.Max(to - position, clipStart), runText.Length);
+                AppendRun(runXml, prefix, runText.Substring(clipStart, clipEnd - clipStart));
+                position += runText.Length;
+            }
+            else if (position >= from && position < to) AppendRun(runXml, prefix, DocxRunEditor.RunText(runXml));
+            i = close;
+        }
+    }
+
+    private void AppendRun(string runXml, string prefix, string text)
+    {
+        if (text.Length == 0) return;
+        string properties = RunProperties(runXml, prefix);
+        var style = new StringBuilder();
+        if (Value(properties, prefix, "b", allowEmpty: true) is { } bold && IsOn(bold)) style.Append("font-weight:bold;");
+        if (Value(properties, prefix, "i", allowEmpty: true) is { } italic && IsOn(italic)) style.Append("font-style:italic;");
+        if (Value(properties, prefix, "u") is { } underline && underline != "none") style.Append("text-decoration:underline;");
+        if (Value(properties, prefix, "color") is { } color && Regex.IsMatch(color, @"\A[0-9A-Fa-f]{6}\z")) style.Append("color:#").Append(color.ToUpperInvariant()).Append(';');
+        if (Value(properties, prefix, "highlight") is { } highlight && HighlightCss.TryGetValue(highlight, out string? css))
+            style.Append("background:").Append(css).Append(";mso-highlight:").Append(highlight).Append(';');
+        if (Int(Value(properties, prefix, "sz")) is int halfPoints and > 0)
+            style.Append("font-size:").Append((halfPoints / 2.0).ToString("0.#", CultureInfo.InvariantCulture)).Append("pt;");
+        if (FontOf(properties, prefix) is { } font) style.Append("font-family:'").Append(font.Replace("'", "")).Append("';");
+        if (style.Length > 0) _html.Append("<span style=\"").Append(WebUtility.HtmlEncode(style.ToString())).Append("\">");
+        // a tab stays a tab (white-space: pre keeps it in a paste); a break inside the run is a line break
+        string[] lines = text.Split('\n');
+        for (int line = 0; line < lines.Length; line++)
+        {
+            if (line > 0) _html.Append("<br>");
+            string[] tabbed = lines[line].Split('\t');
+            for (int part = 0; part < tabbed.Length; part++)
+            {
+                if (part > 0) _html.Append("<span style=\"white-space:pre\">\t</span>");
+                _html.Append(Encode(tabbed[part]));
+            }
+        }
+        if (style.Length > 0) _html.Append("</span>");
+    }
+
+    private static string Encode(string text) => WebUtility.HtmlEncode(text);
+
+    private static bool IsOn(string value) => value is "" or "1" or "true" or "on";
+
+    private static int? Int(string? value) => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number) ? number : null;
+
+    /// <summary>The font a run's w:rFonts names: the complex-script one for right-to-left text first, then ASCII / high ANSI (theme fonts not resolved).</summary>
+    private static string? FontOf(string properties, string prefix)
+    {
+        Match element = Regex.Match(properties, $@"<{Regex.Escape(prefix)}rFonts\b[^>]*>");
+        if (!element.Success) return null;
+        bool complex = Regex.IsMatch(properties, $@"<{Regex.Escape(prefix)}rtl\b(?![^>]*{Regex.Escape(prefix)}val=""(?:0|false|off)"")");
+        foreach (string attribute in complex ? new[] { "cs", "ascii", "hAnsi" } : new[] { "ascii", "hAnsi", "cs" })
+        {
+            Match value = Regex.Match(element.Value, $@"\b{Regex.Escape(prefix)}{attribute}=""([^""]+)""");
+            if (value.Success) return WebUtility.HtmlDecode(value.Groups[1].Value);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The w:val of the first <paramref name="name"/> element in <paramref name="properties"/>; with <paramref name="allowEmpty"/>
+    /// "" when the element has no w:val (a toggle on). Null when there is no such element.
+    /// </summary>
+    private static string? Value(string properties, string prefix, string name, bool allowEmpty = false)
+    {
+        Match element = Regex.Match(properties, $@"<{Regex.Escape(prefix)}{name}(?=[\s/>])[^>]*>");
+        if (!element.Success) return null;
+        Match value = Regex.Match(element.Value, $@"\b{Regex.Escape(prefix)}val=""([^""]*)""");
+        return value.Success ? WebUtility.HtmlDecode(value.Groups[1].Value) : allowEmpty ? "" : null;
+    }
+
+    /// <summary>The paragraph's own w:pPr inner XML (its w:rPr - the mark's run properties - left out), "" when it has none.</summary>
+    private static string ParagraphProperties(string xml, List<DocxEditXmlTag> tags, string prefix)
+    {
+        if (tags[0].Kind == DocxEditXmlTagKind.Empty) return "";
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
+        {
+            DocxEditXmlTag pPr = tags[child];
+            if (pPr.LocalName != "pPr" || pPr.Prefix != prefix) continue;
+            if (pPr.Kind == DocxEditXmlTagKind.Empty) return "";
+            var inner = new StringBuilder();
+            foreach (int property in DocxEditXmlTags.ChildrenOf(tags, child))
+            {
+                if (tags[property].LocalName is "rPr" or "sectPr" or "pPrChange") continue;
+                int end = tags[DocxEditXmlTags.CloseOf(tags, property)].End;
+                inner.Append(xml, tags[property].Start, end - tags[property].Start);
+            }
+            return inner.ToString();
+        }
+        return "";
+    }
+
+    /// <summary>The run's own w:rPr inner XML (its w:rPrChange left out), "" when it has none.</summary>
+    private static string RunProperties(string run, string prefix)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(run);
+        if (tags[0].Kind == DocxEditXmlTagKind.Empty) return "";
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
+        {
+            if (tags[child].LocalName != "rPr" || tags[child].Prefix != prefix) continue;
+            if (tags[child].Kind == DocxEditXmlTagKind.Empty) return "";
+            var inner = new StringBuilder();
+            foreach (int property in DocxEditXmlTags.ChildrenOf(tags, child))
+            {
+                if (tags[property].LocalName == "rPrChange") continue;
+                int end = tags[DocxEditXmlTags.CloseOf(tags, property)].End;
+                inner.Append(run, tags[property].Start, end - tags[property].Start);
+            }
+            return inner.ToString();
+        }
+        return "";
+    }
+}

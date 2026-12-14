@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text;
 using System.Xml.Linq;
+using FastDocView.DocxHtml;
 
 namespace FastDocView.Docx;
 
@@ -59,6 +60,7 @@ public sealed partial class DocxWindowedDocument
                     throw new DocxEditRefusedException("Endnotes were edited in a document without an endnotes part.");
                 AddFootnotesPart(result, written, partName);
             }
+            AddPastedListsLocked(result);
             return result;
         }
         catch
@@ -128,12 +130,19 @@ public sealed partial class DocxWindowedDocument
         parts.Added[partName] = new MemoryStream(new UTF8Encoding(false).GetBytes(xml.ToString()), writable: false);
 
         // its relationship from the main part (ECMA-376 Part 1 §11.3.7 footnotes part, from memory) and its content type
-        string relationshipsPart = DocxPackagePartNames.RelationshipsPartName(documentPart);
         AddFootnoteSettings(parts);
-        if (namedPart is not null) { AddContentType(parts, partName); return; }
+        if (namedPart is not null) { AddContentType(parts, partName, FootnotesContentType); return; }
+        AddMainRelationship(parts, FootnotesRelationshipType, "footnotes.xml");
+        AddContentType(parts, partName, FootnotesContentType);
+    }
+
+    /// <summary>A relationship from the main part to a new part beside it (its relationships part written, or made when it has none).</summary>
+    private void AddMainRelationship(NotesSaveParts parts, string type, string target)
+    {
+        string relationshipsPart = DocxPackagePartNames.RelationshipsPartName(_parts.PartNames.Document);
         bool hasRelationships = _parts.HasPart(relationshipsPart);
-        (XDocument relationships, Encoding relationshipsEncoding, bool relationshipsPreamble) = hasRelationships
-            ? ParsePart(ReadPackagePart(relationshipsPart))
+        (XDocument relationships, Encoding relationshipsEncoding, bool relationshipsPreamble) = PartForSave(parts, relationshipsPart) is { } current
+            ? ParsePart(current)
             : (new XDocument(new XElement(XNamespace.Get("http://schemas.openxmlformats.org/package/2006/relationships") + "Relationships")), new UTF8Encoding(false), false);
         XElement relationshipsRoot = relationships.Root!;
         XNamespace r = relationshipsRoot.Name.Namespace;
@@ -141,10 +150,71 @@ public sealed partial class DocxWindowedDocument
         int number = 1;
         while (ids.Contains("rId" + number)) number++;
         relationshipsRoot.Add(new XElement(r + "Relationship", new XAttribute("Id", "rId" + number),
-                                           new XAttribute("Type", FootnotesRelationshipType), new XAttribute("Target", "footnotes.xml")));
+                                           new XAttribute("Type", type), new XAttribute("Target", target)));
         (hasRelationships ? parts.Replaced : parts.Added)[relationshipsPart] = WritePart(relationships, relationshipsEncoding, relationshipsPreamble);
+    }
 
-        AddContentType(parts, partName);
+    /// <summary>A part as this save writes it so far (replaced or added by an earlier step), else as the file holds it; null when neither has it.</summary>
+    private byte[]? PartForSave(NotesSaveParts parts, string partName)
+    {
+        if ((parts.Replaced.TryGetValue(partName, out Stream? written) || parts.Added.TryGetValue(partName, out written)) && written is MemoryStream memory)
+            return memory.ToArray();
+        return _parts.HasPart(partName) ? ReadPackagePart(partName) : null;
+    }
+
+    private const string NumberingRelationshipType = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering";
+    private const string NumberingContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml";
+
+    /// <summary>
+    /// The lists pastes added (<see cref="_addedLists"/>) into numbering.xml as the file holds it now: each w:abstractNum after the
+    /// part's last one, each w:num after its last one (CT_Numbering: numPicBullet*, abstractNum*, num*, numIdMacAtCleanup?, ECMA-376
+    /// Part 1 §17.9.17, from memory); one already there (an earlier save of this version wrote it) is not added again. A document
+    /// without numbering gets a new numbering.xml beside document.xml, its relationship and content type.
+    /// </summary>
+    private void AddPastedListsLocked(NotesSaveParts parts)
+    {
+        if (_addedLists.Count == 0) return;
+        XNamespace w = DocxStyleCascade.W;
+        string? partName = _parts.PartNames.Numbering;
+        bool exists = partName is not null && _parts.HasPart(partName);
+        XDocument document;
+        Encoding encoding = new UTF8Encoding(false);
+        bool preamble = false;
+        if (exists) (document, encoding, preamble) = ParsePart(ReadPackagePart(partName!));
+        else document = new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), new XElement(w + "numbering", new XAttribute(XNamespace.Xmlns + "w", w.NamespaceName)));
+        XElement root = document.Root!;
+        if (root.Name.Namespace != w)
+            throw new DocxEditRefusedException("The numbering part is not in the transitional WordprocessingML namespace: pasted lists are not saved into it.");
+        var abstractIds = new HashSet<string>(root.Elements(w + "abstractNum").Select(e => (string?)e.Attribute(w + "abstractNumId") ?? ""), StringComparer.Ordinal);
+        var numIds = new HashSet<string>(root.Elements(w + "num").Select(e => (string?)e.Attribute(w + "numId") ?? ""), StringComparer.Ordinal);
+        foreach ((XElement abstractNum, XElement num) in _addedLists)
+        {
+            if (abstractIds.Add((string?)abstractNum.Attribute(w + "abstractNumId") ?? ""))
+            {
+                var copy = new XElement(abstractNum);
+                copy.Attribute(XNamespace.Xmlns + "w")?.Remove();
+                if (root.Elements(w + "abstractNum").LastOrDefault() is { } lastAbstract) lastAbstract.AddAfterSelf(copy);
+                else if (root.Elements(w + "num").FirstOrDefault() is { } firstNum) firstNum.AddBeforeSelf(copy);
+                else if (root.Element(w + "numIdMacAtCleanup") is { } cleanup) cleanup.AddBeforeSelf(copy);
+                else root.Add(copy);
+            }
+            if (numIds.Add((string?)num.Attribute(w + "numId") ?? ""))
+            {
+                var copy = new XElement(num);
+                copy.Attribute(XNamespace.Xmlns + "w")?.Remove();
+                if (root.Elements(w + "num").LastOrDefault() is { } lastNum) lastNum.AddAfterSelf(copy);
+                else if (root.Element(w + "numIdMacAtCleanup") is { } cleanup) cleanup.AddBeforeSelf(copy);
+                else root.Add(copy);
+            }
+        }
+        if (exists) { parts.Replaced[partName!] = WritePart(document, encoding, preamble); return; }
+        string documentPart = _parts.PartNames.Document;
+        int slash = documentPart.LastIndexOf('/');
+        // a relationship that names a part the package lacks keeps its name; else numbering.xml beside document.xml, related anew
+        string newPart = partName ?? (slash < 0 ? "" : documentPart.Substring(0, slash + 1)) + "numbering.xml";
+        parts.Added[newPart] = WritePart(document, encoding, preamble);
+        if (partName is null) AddMainRelationship(parts, NumberingRelationshipType, "numbering.xml");
+        AddContentType(parts, newPart, NumberingContentType);
     }
 
     /// <summary>
@@ -175,15 +245,15 @@ public sealed partial class DocxWindowedDocument
         parts.Replaced[settingsPart] = WritePart(settings, encoding, preamble);
     }
 
-    /// <summary>The content type override of a new footnotes part (none added when one names it already).</summary>
-    private void AddContentType(NotesSaveParts parts, string partName)
+    /// <summary>The content type override of a new part (none added when one names it already).</summary>
+    private void AddContentType(NotesSaveParts parts, string partName, string contentType)
     {
-        (XDocument types, Encoding typesEncoding, bool typesPreamble) = ParsePart(ReadPackagePart(ContentTypesPartName));
+        (XDocument types, Encoding typesEncoding, bool typesPreamble) = ParsePart(PartForSave(parts, ContentTypesPartName) ?? ReadPackagePart(ContentTypesPartName));
         XElement typesRoot = types.Root!;
         XNamespace t = typesRoot.Name.Namespace;
         string overridden = "/" + partName;
         if (!typesRoot.Elements(t + "Override").Any(e => string.Equals((string?)e.Attribute("PartName"), overridden, StringComparison.OrdinalIgnoreCase)))
-            typesRoot.Add(new XElement(t + "Override", new XAttribute("PartName", overridden), new XAttribute("ContentType", FootnotesContentType)));
+            typesRoot.Add(new XElement(t + "Override", new XAttribute("PartName", overridden), new XAttribute("ContentType", contentType)));
         parts.Replaced[ContentTypesPartName] = WritePart(types, typesEncoding, typesPreamble);
     }
 

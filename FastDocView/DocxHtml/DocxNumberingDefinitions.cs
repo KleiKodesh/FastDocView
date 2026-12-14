@@ -259,7 +259,38 @@ public sealed class DocxNumberingDefinitions
     }
 
     /// <summary>No list at all (with the lazy source: no w:num with an id — a num without an abstractNumId then resolves to no list, as before).</summary>
-    public bool IsEmpty => _slices is { } slices ? slices.NumsById.Count == 0 : _abstractIdByNumId.Count == 0;
+    public bool IsEmpty => _abstractIdByNumId.Count == 0 && (_slices is not { } slices || slices.NumsById.Count == 0);
+
+    /// <summary>The highest w:numId and w:abstractNumId the part and <see cref="Add"/> define (0 when none): new lists take ids above them.</summary>
+    public (int NumId, int AbstractNumId) MaxIds
+    {
+        get
+        {
+            int num = 0, abstractNum = 0;
+            foreach (int id in _abstractIdByNumId.Keys) num = Math.Max(num, id);
+            foreach ((int id, int _) in _levels.Keys) abstractNum = Math.Max(abstractNum, id);
+            foreach (int id in _numStyleLinkByAbstractId.Keys) abstractNum = Math.Max(abstractNum, id);
+            foreach (int id in _abstractIdByNumId.Values) abstractNum = Math.Max(abstractNum, id);
+            if (_slices is { } slices)
+            {
+                foreach (int id in slices.NumsById.Keys) num = Math.Max(num, id);
+                foreach (int id in slices.AbstractNumsById.Keys) abstractNum = Math.Max(abstractNum, id);
+            }
+            return (num, abstractNum);
+        }
+    }
+
+    /// <summary>
+    /// A list the document gets while it is edited (a pasted list): its w:abstractNum and w:num, known at once to every label
+    /// resolved after this (the save writes them into numbering.xml). Their ids must be free (<see cref="MaxIds"/>).
+    /// </summary>
+    public void Add(XElement abstractNum, XElement num)
+    {
+        if (DocxStyleCascade.TwipsAttribute(abstractNum, "abstractNumId") is { } abstractId) _loadedAbstractNums.Add(abstractId);
+        if (DocxStyleCascade.TwipsAttribute(num, "numId") is { } numId) _loadedNums.Add(numId);
+        ReadAbstractNum(abstractNum);
+        ReadNum(num);
+    }
 
     /// <summary>The abstractNum whose levels and counters a num uses — through w:numStyleLink when the abstractNum is only a link.</summary>
     public int? AbstractIdOf(int numId)

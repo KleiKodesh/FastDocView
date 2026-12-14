@@ -305,6 +305,59 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
+    /// The selection as clipboard HTML (<see cref="DocxClipboardHtml"/>): the same range and blocks as <see cref="SelectionText"/>,
+    /// read the same way (batches of blocks, one lock and one file read each), each paragraph's own runs clipped at the range's
+    /// ends; a block the editor does not model gives its paragraphs' plain text. Only the result is built.
+    /// </summary>
+    public string SelectionHtml(int block, int offset, int endBlock, int endOffset)
+    {
+        const int BlocksPerRead = 64;
+        if (block < 0) { block = 0; offset = 0; }
+        if (block == endBlock && offset >= endOffset) return "";
+        var html = new DocxClipboardHtml(_styles.HeadingLevelOf, ListOfLocked, styleId => _styles.ResolveParagraphStyle(styleId).IsRightToLeft);
+        for (int first = block; ; first += BlocksPerRead)
+        {
+            lock (_readLock)
+            {
+                ThrowIfSavedOver();
+                if (_releasableFile is not null && _isReadingFromFile && _releasableFile.HasSourceChanged)
+                    throw new WordDocumentSourceChangedException(FilePath);
+                try
+                {
+                    int last = Math.Min(endBlock, BlockCount - 1);
+                    if (first > last) break;
+                    int count = _live is not null ? last - first + 1 : Math.Min(BlocksPerRead, last - first + 1);
+                    (byte[] bytes, List<(int blockIndex, int start, int length)> blocks) = _blockReader.ReadBlockBytes(first, count);
+                    foreach ((int current, int start, int length) in blocks)
+                    {
+                        string xml = Encoding.UTF8.GetString(bytes, start, length);
+                        int from = current == block ? Math.Max(0, offset) : 0;
+                        int to = current == endBlock ? Math.Max(from, endOffset) : int.MaxValue;
+                        try { html.AddParagraph(xml, from, to); }
+                        catch (DocxEditRefusedException) { html.AddPlainParagraphs(DocxParagraphFormatter.PlainParagraphs(xml)); }
+                    }
+                    if (first + count > last) break;
+                }
+                finally { _releasableFile?.Release(); }
+            }
+        }
+        return html.ToString();
+    }
+
+    /// <summary>A paragraph's list from its direct w:numPr (numId / ilvl, -1 when not set) and its style's: whether a list item, a bullet one, at which level.</summary>
+    private (bool IsList, bool IsBullet, int NumId, int Level) ListOfLocked(string? styleId, int numId, int level)
+    {
+        (int styleNumId, int styleLevel) = styleId is null ? (-1, -1) : _styles.NumberingOf(styleId);
+        if (numId < 0) numId = styleNumId;
+        if (level < 0) level = styleLevel < 0 ? 0 : styleLevel;
+        if (numId <= 0) return (false, false, 0, 0);
+        DocxNumberingDefinitions numbering = _parts.Numbering;
+        if (numbering.AbstractIdOf(numId) is not { } abstractId) return (false, false, 0, 0);
+        bool bullet = numbering.LevelOf(numId, abstractId, Math.Min(Math.Max(level, 0), 8)) is { Format: "bullet" or "none" };
+        return (true, bullet, numId, level);
+    }
+
+    /// <summary>
     /// Find (find / replace): up to <paramref name="maxBlocks"/> blocks from <paramref name="fromBlock"/> searched for
     /// <paramref name="options"/> in each PARAGRAPH's text as the edit offsets count it (<see cref="ParagraphText"/>), so a
     /// match is exactly what a replace changes. Tables and blocks the editor does not model are not searched (they are not
@@ -460,7 +513,12 @@ public sealed partial class DocxWindowedDocument
     {
         // every format checked before anything changes (a bad one refuses the whole paste)
         foreach (DocxPastedParagraph paragraph in pasted)
+        {
             foreach (DocxPastedRun run in paragraph.Runs) run.Format?.Validate();
+            if (paragraph.ListKind is not (null or "bullet" or "number"))
+                throw new ArgumentException($"List kind \"{paragraph.ListKind}\" is not \"bullet\" or \"number\".");
+        }
+        var pasteLists = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int i = 0; i < pasted.Length && i < paragraphs.Count; i++)
         {
             string xml = paragraphs[i];
@@ -477,8 +535,64 @@ public sealed partial class DocxWindowedDocument
                 if (added is not null) { _styles.AddStyle(added); _addedStyles.Add(added); }
                 xml = DocxParagraphFormatter.SetStyle(xml, styleId);
             }
+            // a list item's numbering is the paragraph's, as its style: every pasted paragraph but the last, and the last too when
+            // its paragraph holds only pasted text (no destination text joins it)
+            if (pasted[i].ListKind is { } listKind
+                && (i < pasted.Length - 1 || (i > 0 && DocxParagraphEditor.Text(xml).Length == pasted[i].Text.Length)))
+                xml = DocxParagraphFormatter.SetNumbering(xml, PastedListNumIdLocked(listKind, pasteLists), pasted[i].ListLevel);
             paragraphs[i] = xml;
         }
+    }
+
+    /// <summary>Lists a paste added (<see cref="PastedListNumIdLocked"/>): the save writes them into numbering.xml.</summary>
+    private readonly List<(XElement AbstractNum, XElement Num)> _addedLists = [];
+    /// <summary>The bullet list pastes share (bullets have no count to restart); 0 before the first.</summary>
+    private int _pastedBulletNumId;
+
+    /// <summary>
+    /// The w:numId a pasted list item of <paramref name="kind"/> uses: one list per paste for numbers (each paste counts from 1,
+    /// as Word's pasted list starts its own numbering), one bullet list for every paste. A new list is a w:abstractNum with nine
+    /// levels and its w:num (ids above every one the document has), known to the labels at once and saved into numbering.xml.
+    /// Deterministic: a journal replay makes the same ids.
+    /// </summary>
+    private int PastedListNumIdLocked(string kind, Dictionary<string, int> thisPaste)
+    {
+        if (thisPaste.TryGetValue(kind, out int numId)) return numId;
+        if (kind == "bullet" && _pastedBulletNumId > 0) return thisPaste[kind] = _pastedBulletNumId;
+        DocxNumberingDefinitions numbering = _parts.Numbering;
+        (int maxNum, int maxAbstract) = numbering.MaxIds;
+        numId = maxNum + 1;
+        int abstractId = maxAbstract + 1;
+        (XElement abstractNum, XElement num) = PastedListDefinition(kind == "bullet", numId, abstractId);
+        numbering.Add(abstractNum, num);
+        _addedLists.Add((abstractNum, num));
+        if (kind == "bullet") _pastedBulletNumId = numId;
+        return thisPaste[kind] = numId;
+    }
+
+    /// <summary>
+    /// Word's default bulleted / numbered list (from memory, not checked in a source): levels 0-8 indented 720 twips each with a
+    /// 360 hanging indent; bullets "•", "o", "▪" in turn; numbers "1.", "a.", "i." in turn, each level restarting after the one above.
+    /// </summary>
+    internal static (XElement AbstractNum, XElement Num) PastedListDefinition(bool bullet, int numId, int abstractId)
+    {
+        XNamespace w = DocxStyleCascade.W;
+        var abstractNum = new XElement(w + "abstractNum", new XAttribute(XNamespace.Xmlns + "w", w.NamespaceName), new XAttribute(w + "abstractNumId", abstractId),
+            new XElement(w + "multiLevelType", new XAttribute(w + "val", "hybridMultilevel")));
+        string[] bullets = ["\u2022", "o", "\u25AA"];
+        string[] formats = ["decimal", "lowerLetter", "lowerRoman"];
+        for (int level = 0; level < 9; level++)
+        {
+            abstractNum.Add(new XElement(w + "lvl", new XAttribute(w + "ilvl", level),
+                new XElement(w + "start", new XAttribute(w + "val", 1)),
+                new XElement(w + "numFmt", new XAttribute(w + "val", bullet ? "bullet" : formats[level % 3])),
+                new XElement(w + "lvlText", new XAttribute(w + "val", bullet ? bullets[level % 3] : $"%{level + 1}.")),
+                new XElement(w + "lvlJc", new XAttribute(w + "val", "left")),
+                new XElement(w + "pPr", new XElement(w + "ind", new XAttribute(w + "left", 720 * (level + 1)), new XAttribute(w + "hanging", 360)))));
+        }
+        var num = new XElement(w + "num", new XAttribute(XNamespace.Xmlns + "w", w.NamespaceName), new XAttribute(w + "numId", numId),
+            new XElement(w + "abstractNumId", new XAttribute(w + "val", abstractId)));
+        return (abstractNum, num);
     }
 
     private void ThrowIfJournalWaiting()

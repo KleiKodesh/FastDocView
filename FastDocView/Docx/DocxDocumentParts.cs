@@ -381,7 +381,8 @@ public sealed class DocxDocumentParts
     {
         private readonly DocxNumberingDefinitions _numbering;
         private readonly DocxStyleCascade _styles;
-        private readonly DocxListCounter? _counter;
+        // made on the first list paragraph: a document without numbering may get a list while it is edited (a pasted list)
+        private DocxListCounter? _counter;
         // keyed by the definition object (one per level, never rebuilt): a record's value hash would hash its strings per paragraph
         private readonly Dictionary<DocxNumberingDefinitions.LevelDefinition, string> _levelCss = new(LevelDefinitionReference.Instance);
         private readonly Dictionary<DocxNumberingDefinitions.LevelDefinition, string> _levelParagraphXml = new(LevelDefinitionReference.Instance);   // serialising the level pPr per paragraph cost more than the scan
@@ -406,12 +407,14 @@ public sealed class DocxDocumentParts
             _counter = numbering.IsEmpty ? null : new DocxListCounter(numbering);
         }
 
+        private DocxListCounter? Counter => _counter ??= _numbering.IsEmpty ? null : new DocxListCounter(_numbering);
+
         public DocxListLabel? Resolve(string? styleId, int numId, int level)
         {
-            if (_counter is null) return null;
+            if (Counter is null) return null;
             if (numId < 0 && styleId is not null)
                 (numId, level) = _styles.NumberingOf(styleId);
-            if (numId <= 0 || _counter.NextWithDefinition(numId, level) is not { } next) return null;
+            if (numId <= 0 || _counter!.NextWithDefinition(numId, level) is not { } next) return null;
             DocxNumberingDefinitions.LevelDefinition? definition = next.definition;
             string label = next.label, counted = next.label;
             bool isBulletMapped = false;
@@ -441,7 +444,8 @@ public sealed class DocxDocumentParts
 
         public void ImportState(byte[] state)
         {
-            _counter?.ImportState(state);
+            if (state.Length > 0) Counter?.ImportState(state);
+            else _counter?.ImportState(state);
         }
     }
 

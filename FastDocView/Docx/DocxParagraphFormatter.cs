@@ -389,6 +389,47 @@ public static class DocxParagraphFormatter
         return xml.Substring(0, tags[0].End) + $"<{prefix}pPr>{element}</{prefix}pPr>" + xml.Substring(tags[0].End);
     }
 
+    /// <summary>The <c>w:pPr</c> children that come before <c>w:numPr</c> (ECMA-376 Part 1 §17.3.1.26, CT_PPrBase order).</summary>
+    private static readonly HashSet<string> BeforeNumbering = new(StringComparer.Ordinal) { "pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr", "widowControl" };
+
+    /// <summary>
+    /// The paragraph made an item of list <paramref name="numId"/> at level <paramref name="level"/> (0-8): its <c>w:numPr</c>
+    /// (§17.3.1.19: <c>w:ilvl</c>, <c>w:numId</c>) set in place of one it had, where CT_PPrBase's order puts it.
+    /// </summary>
+    public static string SetNumbering(string paragraphXml, int numId, int level)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
+        if (tags.Count == 0 || tags[0].LocalName != "p" || tags[0].Kind == DocxEditXmlTagKind.Close)
+            throw new DocxEditRefusedException("Only paragraphs are list items.");
+        string prefix = tags[0].Prefix;
+        string Number(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        string element = $"<{prefix}numPr><{prefix}ilvl {prefix}val=\"{Number(Math.Min(Math.Max(level, 0), 8))}\"/><{prefix}numId {prefix}val=\"{Number(numId)}\"/></{prefix}numPr>";
+        string xml = paragraphXml;
+        if (tags[0].Kind == DocxEditXmlTagKind.Empty)
+        {
+            int slash = xml.LastIndexOf('/', tags[0].End - 1);
+            return xml.Substring(0, slash) + $"><{prefix}pPr>{element}</{prefix}pPr></{tags[0].Name}>" + xml.Substring(tags[0].End);
+        }
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
+        {
+            DocxEditXmlTag pPr = tags[child];
+            if (pPr.LocalName != "pPr" || pPr.Prefix != prefix) continue;
+            if (pPr.Kind == DocxEditXmlTagKind.Empty)
+                return xml.Substring(0, pPr.Start) + $"<{prefix}pPr>{element}</{prefix}pPr>" + xml.Substring(pPr.End);
+            int insertAt = pPr.End;
+            foreach (int property in DocxEditXmlTags.ChildrenOf(tags, child))
+            {
+                DocxEditXmlTag tag = tags[property];
+                int end = tags[DocxEditXmlTags.CloseOf(tags, property)].End;
+                if (tag.LocalName == "numPr" && tag.Prefix == prefix)
+                    return xml.Substring(0, tag.Start) + element + xml.Substring(end);
+                if (tag.Prefix == prefix && BeforeNumbering.Contains(tag.LocalName)) insertAt = end;
+            }
+            return xml.Substring(0, insertAt) + element + xml.Substring(insertAt);
+        }
+        return xml.Substring(0, tags[0].End) + $"<{prefix}pPr>{element}</{prefix}pPr>" + xml.Substring(tags[0].End);
+    }
+
     /// <summary>The inner XML of the run's <c>w:rPr</c>, "" when it has none.</summary>
     private static string RunPropertiesOf(string run)
     {
