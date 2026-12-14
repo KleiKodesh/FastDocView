@@ -29,11 +29,11 @@ jobs:
         shell: bash
         run: |
           cd paged-view
-          for spec in "test-data/apache-poi/bug57031.docx 118 146" "test-data/libreoffice/sw/qa/extras/ooxmlexport/data/fdo78420.docx 188 214"; do
+          for spec in "test-data/apache-poi/bug57031.docx 124 124" "test-data/libreoffice/sw/qa/extras/ooxmlexport/data/fdo78420.docx 210 201"; do
             set -- $spec; echo "$1" > "$RUNNER_TEMP/one.txt"
             for p in 6 3; do
               echo "== file=$1 pagesPerPass=$p"
-              PAGED_GOLDEN_EVAL="(async()=>{const t=window.__pagedViewTest;const n=t.pageStarts().length;t.goToPage(n-1);await new Promise(r=>setTimeout(r,2000));const out=[];for(const el of document.querySelectorAll('[data-block]')){const b=+el.dataset.block;if(b>=$2&&b<=$3){out.push([b,[...el.getClientRects()].map(r=>Math.round(r.left)+'/'+Math.round(r.top*100)/100+':'+Math.round(r.height*100)/100).join('|'),(el.textContent||'').length])}}return {n,info:t.pageInfo(),out}})()" \
+              PAGED_GOLDEN_EVAL="(async()=>{const t=window.__pagedViewTest;const n=t.pageStarts().length;t.goToPage(n-2);await new Promise(r=>setTimeout(r,2000));const out=[];for(const el of document.querySelectorAll('[data-block]')){const b=+el.dataset.block;if(b===$2||b===$3){const cs=getComputedStyle(el);const inner=el.firstElementChild;const ci=inner?getComputedStyle(inner):null;const rg=document.createRange();rg.selectNodeContents(el);out.push({b,cls:el.className,innerTag:inner&&inner.tagName,innerCls:inner&&inner.className,html:el.innerHTML.replace(/>[^<]+</g,'>T<').slice(0,400),box:[...el.getClientRects()].map(r=>[Math.round(r.left),Math.round(r.top*100)/100,Math.round(r.height*100)/100]),lines:[...rg.getClientRects()].map(r=>[Math.round(r.left),Math.round(r.top*100)/100,Math.round(r.height*100)/100]).slice(0,40),st:ci&&[ci.paddingTop,ci.paddingBottom,ci.borderTopWidth,ci.boxDecorationBreak||ci.webkitBoxDecorationBreak,ci.widows,ci.orphans,ci.lineHeight,ci.minHeight,ci.height,ci.marginTop,ci.marginBottom,ci.breakInside]})}}return {n,starts:t.pageStarts().slice(-3),out}})()" \
                 node playwright/layoutGolden.mjs "$RUNNER_TEMP/one.txt" --pages-per-pass $p | grep -E "EVAL|STATS|GOLDEN" | cut -c1-6000
             done
           done
