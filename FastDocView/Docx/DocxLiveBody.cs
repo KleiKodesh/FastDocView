@@ -39,7 +39,7 @@ internal sealed class DocxLiveBody
     /// <param name="blockStartsOf">The block starts in inserted whole-block XML (scanned as the index pass does); each
     /// block ends where the next starts, the last at the end of the bytes (as the index's block ends).</param>
     /// <param name="starts">The table's block starts as the open's pass kept them, if it did.</param>
-    public DocxLiveBody(byte[] body, IDocxBlockTable table, Func<byte[], int[]> blockStartsOf, long[]? starts = null)
+    public DocxLiveBody(byte[] body, IDocxBlockTable table, Func<byte[], int[]> blockStartsOf, DocxChunkedBlockStarts? starts = null)
     {
         _tree = new DocxPieceTree(DocxOriginalBodyBuffer.OverBytes(body, table, starts));
         _blockStartsOf = blockStartsOf;

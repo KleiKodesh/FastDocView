@@ -253,6 +253,28 @@ public static class DocxPieceTreeRandomEditTest
     /// VS Code createNewPieces keeps a surrogate back). It finishes (no endless loop), reads back the same bytes with two
     /// blocks, and goes into a tree. A standalone run (OfBytes) is refused by a tree with a clear error.
     /// </summary>
+    /// <summary>The original buffer's chunked block starts (16-bit per 64 KB chunk) give back every start, gaps of empty chunks included.</summary>
+    public static void RunChunkedBlockStarts()
+    {
+        var random = new Random(20261214);
+        int wrong = 0, total = 0;
+        foreach (int count in new[] { 0, 1, 2, 1000, 50000 })
+        {
+            var starts = new long[count];
+            long at = random.Next(0, 300);
+            for (int i = 0; i < count; i++)
+            {
+                starts[i] = at;
+                // mostly small blocks, sometimes one bigger than a chunk (empty chunks between starts)
+                at += random.Next(10) == 0 ? random.Next(1, 400000) : random.Next(1, 300);
+            }
+            var chunked = new FastDocView.Docx.DocxChunkedBlockStarts(starts);
+            if (chunked.Count != count) wrong++;
+            for (int i = 0; i < count; i++, total++) if (chunked.Start(i) != starts[i]) wrong++;
+        }
+        TestReport.Check(wrong == 0, $"chunked block starts give back every start ({total} starts, {wrong} wrong)");
+    }
+
     public static void RunRunBuilder()
     {
         TestReport.Step("Docx piece run builder: a >128 KB Hebrew block after a buffer left with one byte of room");

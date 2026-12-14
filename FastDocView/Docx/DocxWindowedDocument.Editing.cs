@@ -1136,8 +1136,18 @@ public sealed partial class DocxWindowedDocument
         return live;
     }
 
-    private DocxLiveBody CreateLiveBody(byte[] body, DocxRandomAccessIndex opened) =>
-        new(body, new DocxCompactBlockTable(opened, new MemoryStream(body, writable: false), _parts.CreateListLabeller), inserted => (ScanBlocksAlone(inserted, 0, inserted.LongLength) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.")).BlockStartOffsets.Select(offset => (int)offset).ToArray(), opened.ScannedBlockStartOffsets);
+    /// <summary>The opened body's block starts, chunked (taken from the open's pass once; that pass's array then goes).</summary>
+    private (DocxRandomAccessIndex Index, DocxChunkedBlockStarts Starts)? _openedBlockStarts;
+
+    private DocxLiveBody CreateLiveBody(byte[] body, DocxRandomAccessIndex opened)
+    {
+        if (opened.ScannedBlockStartOffsets is { } starts)
+        {
+            _openedBlockStarts = (opened, new DocxChunkedBlockStarts(starts));
+            opened.DropScannedBlockStartOffsets();
+        }
+        return new(body, new DocxCompactBlockTable(opened, new MemoryStream(body, writable: false), _parts.CreateListLabeller), inserted => (ScanBlocksAlone(inserted, 0, inserted.LongLength) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.")).BlockStartOffsets.Select(offset => (int)offset).ToArray(), _openedBlockStarts is { } kept && ReferenceEquals(kept.Index, opened) ? kept.Starts : null);
+    }
 
     /// <summary>The live body of a small document, made at its first edit; null in sidecar mode.</summary>
     private DocxLiveBody? LiveLocked()
@@ -1327,6 +1337,7 @@ public sealed partial class DocxWindowedDocument
         edited = DocxLiveBody.TrimLeadingBodyWhitespace(edited);     // once, before the body and the index see the bytes
         DocxRandomAccessIndex old = _index!;
         long start = _blocks.BlockStartOffset(blockIndex), end = _blocks.BlockEndOffset(blockIndex);
+        CheckTreeBounds(live, blockIndex, blockIndex, start, end, "typing");
         int oldTextLength = _blocks.BlockTextLengthOf(blockIndex);
         // a field code's text or a section break: the splice path decides (counters, layouts); the fast path keeps the
         // block's bookmarks and index entries from its own scan
@@ -1381,6 +1392,29 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
+    /// For tests (and always in a Debug build): every splice's byte range, taken from the index's block table, is checked
+    /// against the piece tree's own block bounds before the body changes, and every index swapped in (an edit, undo / redo,
+    /// a journal replay, a whole rescan) against the tree at the blocks it changed. O(log n) each.
+    /// </summary>
+    internal static bool VerifiesTreeBoundsForTest;
+
+    private static bool VerifiesTreeBounds =>
+#if DEBUG
+        true;
+#else
+        VerifiesTreeBoundsForTest;
+#endif
+
+    /// <summary>Blocks first..last are bytes [start, end) in the tree as in the index (see <see cref="VerifiesTreeBoundsForTest"/>).</summary>
+    private static void CheckTreeBounds(DocxLiveBody live, int first, int last, long start, long end, string where)
+    {
+        if (!VerifiesTreeBounds) return;
+        DocxPieceTree tree = live.Tree;
+        if (tree.BlockStartOffset(first) != start || tree.BlockEndOffset(last) != end)
+            throw new InvalidOperationException($"{where}: blocks {first}..{last} are {start}..{end} in the index, {tree.BlockStartOffset(first)}..{tree.BlockEndOffset(last)} in the piece tree.");
+    }
+
+    /// <summary>
     /// Replaces blocks <paramref name="first"/>..<paramref name="last"/> of the live body with <paramref name="xml"/> (one undo
     /// step, <see cref="DocxLiveBody.Replace"/>) and brings the index up to date: locally (<see cref="TryIndexSpliceLocked"/>)
     /// when nothing in the old or new blocks reaches other blocks, else by scanning the body again.
@@ -1389,6 +1423,7 @@ public sealed partial class DocxWindowedDocument
                                     (WordDocumentNoteKind kind, int id, string xml)? note = null)
     {
         long start = _blocks.BlockStartOffset(first), end = _blocks.BlockEndOffset(last);
+        CheckTreeBounds(live, first, last, start, end, "splice");
         xml = DocxLiveBody.TrimLeadingBodyWhitespace(xml);     // once, before the body and the index see the bytes
         long insertedLength = Encoding.UTF8.GetByteCount(xml);
         bool oldLists = false;
@@ -1411,6 +1446,7 @@ public sealed partial class DocxWindowedDocument
     private void SpliceRunLocked(DocxLiveBody live, int first, int last, DocxPieceRunBuilder builder)
     {
         long start = _blocks.BlockStartOffset(first), end = _blocks.BlockEndOffset(last);
+        CheckTreeBounds(live, first, last, start, end, "range splice");
         // the size limit before Finish adds the builder's buffers to the tree
         live.ThrowIfTooLong(live.Length - (end - start) + builder.Length);
         DocxPieceRun inserted = builder.Finish();
@@ -1550,6 +1586,7 @@ public sealed partial class DocxWindowedDocument
         bool oldLists = false;
         string? openFields = null;
         (byte[] Bytes, DocxBlockRecordTree.SectionRecord Record, int Block)? oldSection = null;
+        if (first >= 0) CheckTreeBounds(live, first, last, blockStart, blockEnd, "journal replay");
         bool inside = first >= 0 && blockStart <= change.Start && change.Start + (long)change.RemovedLength <= blockEnd;
         long newLength = blockEnd - blockStart - change.RemovedLength + insertedLength;
         bool local = inside && IsWorthLocal(live.Length, blockEnd - blockStart, newLength)
@@ -1927,6 +1964,16 @@ public sealed partial class DocxWindowedDocument
         _blockReader = reader;
         _index = index;
         _blocks = reader.Table;
+        if (VerifiesTreeBounds && _live is { } checkedLive)
+        {
+            if (checkedLive.Tree.BlockCount != _blocks.BlockCount)
+                throw new InvalidOperationException($"index swap: {_blocks.BlockCount} blocks in the index, {checkedLive.Tree.BlockCount} in the piece tree.");
+            // the blocks the change made (a whole rescan: the first and the last), and the block after them
+            int from = edit is { } changed ? changed.First : 0, to = edit is { } made ? made.First + Math.Max(made.Added, 1) : _blocks.BlockCount - 1;
+            foreach (int block in new[] { from, to - 1, to })
+                if (block >= 0 && block < _blocks.BlockCount)
+                    CheckTreeBounds(checkedLive, block, block, _blocks.BlockStartOffset(block), _blocks.BlockEndOffset(block), "index swap");
+        }
         // the note numbers by id are made again only when a reference came, went or moved, and only when asked
         // (a block's own references are read from the index's records while it is drawn: ResolveNoteLabel)
         if (notesMoved) _noteNumbersStale = true;

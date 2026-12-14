@@ -46,13 +46,17 @@ internal sealed class DocxOriginalBodyBuffer : DocxPieceBuffer
     private readonly byte[]? _body;
     private readonly Stream? _view;
     private readonly long _length;
-    /// <summary>Every block start, when the open's in-memory pass kept them (VS Code keeps each original chunk's lineStarts):
-    /// read from here, not found again by scanning the block table's spans.</summary>
-    private readonly long[]? _starts;
+    /// <summary>
+    /// The block starts, when the open's in-memory pass found them: per 64 KB chunk of the body, each start relative to its
+    /// chunk as a ushort (VS Code pieceTreeBase.ts: the original text in chunks of AverageBufferSize = 65535, each a
+    /// StringBuffer with its own lineStarts, a Uint16Array when they fit - createUintArray). Read from here, not found again
+    /// by scanning the block table's spans; the pass's whole long[] is not kept.
+    /// </summary>
+    private readonly DocxChunkedBlockStarts? _starts;
 
-    private DocxOriginalBodyBuffer(IDocxBlockTable table, byte[]? body, Stream? view, long length, long[]? starts = null)
+    private DocxOriginalBodyBuffer(IDocxBlockTable table, byte[]? body, Stream? view, long length, DocxChunkedBlockStarts? starts = null)
     {
-        if (starts is not null && starts.Length != table.BlockCount) throw new ArgumentException("The block starts are not the table's blocks.", nameof(starts));
+        if (starts is not null && starts.Count != table.BlockCount) throw new ArgumentException("The block starts are not the table's blocks.", nameof(starts));
         _table = table;
         _starts = starts;
         _body = body;
@@ -62,7 +66,7 @@ internal sealed class DocxOriginalBodyBuffer : DocxPieceBuffer
 
     /// <summary>An in-memory body (small documents): the bytes the open already inflated.</summary>
     /// <param name="starts">The table's block starts as the open's pass found them, when it kept them (in-memory mode).</param>
-    public static DocxOriginalBodyBuffer OverBytes(byte[] body, IDocxBlockTable table, long[]? starts = null) => new(table, body, null, body.Length, starts);
+    public static DocxOriginalBodyBuffer OverBytes(byte[] body, IDocxBlockTable table, DocxChunkedBlockStarts? starts = null) => new(table, body, null, body.Length, starts);
 
     /// <summary>A body read in windows through a seekable view (the checkpointed inflation of document.xml).</summary>
     public static DocxOriginalBodyBuffer OverView(Stream view, long length, IDocxBlockTable table) => new(table, null, view, length);
@@ -70,7 +74,7 @@ internal sealed class DocxOriginalBodyBuffer : DocxPieceBuffer
     public override long Length => _length;
     public override int BlockStartCount => _table.BlockCount;
     public override int BlockEndCount => _table.BlockCount;
-    public override long BlockStart(int ordinal) => _starts is { } starts ? starts[ordinal] : _table.BlockStartOffset(ordinal);
+    public override long BlockStart(int ordinal) => _starts is { } starts ? starts.Start(ordinal) : _table.BlockStartOffset(ordinal);
 
     /// <summary>A compact table answers through its anchors (one span scanned), not by a binary search over every block.</summary>
     public override int StartsBefore(long offset) =>
@@ -92,7 +96,7 @@ internal sealed class DocxOriginalBodyBuffer : DocxPieceBuffer
         return ends;
     }
     public override long BlockEnd(int ordinal) =>
-        _starts is { } starts && ordinal + 1 < starts.Length ? starts[ordinal + 1] : _table.BlockEndOffset(ordinal);
+        _starts is { } starts && ordinal + 1 < starts.Count ? starts.Start(ordinal + 1) : _table.BlockEndOffset(ordinal);
 
     public override void Read(long offset, Span<byte> destination)
     {
@@ -184,5 +188,50 @@ internal sealed class DocxAddedBuffer : DocxPieceBuffer
     private static void Reserve(ref long[] offsets, int count, int added)
     {
         if (count + added > offsets.Length) Array.Resize(ref offsets, Math.Max(count + added, offsets.Length * 2));
+    }
+}
+
+/// <summary>
+/// Block starts of an original body kept as VS Code keeps a buffer's lineStarts (pieceTreeBase.ts createUintArray): the body
+/// cut in chunks of <see cref="ChunkBytes"/>, each start stored relative to its chunk in 16 bits, plus each chunk's first
+/// block. 2 bytes a block instead of 8; a start is found in O(log chunks).
+/// </summary>
+internal sealed class DocxChunkedBlockStarts
+{
+    public const int ChunkBytes = 1 << 16;
+    private readonly ushort[] _relative;
+    private readonly int[] _chunkFirstBlock;    // blocks starting before each chunk
+
+    public DocxChunkedBlockStarts(long[] starts)
+    {
+        _relative = new ushort[starts.Length];
+        int chunks = starts.Length == 0 ? 0 : (int)(starts[starts.Length - 1] / ChunkBytes) + 1;
+        _chunkFirstBlock = new int[chunks];
+        int block = 0;
+        for (int chunk = 0; chunk < chunks; chunk++)
+        {
+            _chunkFirstBlock[chunk] = block;
+            long chunkEnd = (long)(chunk + 1) * ChunkBytes;
+            for (; block < starts.Length && starts[block] < chunkEnd; block++)
+            {
+                if (block > 0 && starts[block] < starts[block - 1]) throw new ArgumentException("The block starts are not in order.", nameof(starts));
+                _relative[block] = (ushort)(starts[block] - (long)chunk * ChunkBytes);
+            }
+        }
+    }
+
+    public int Count => _relative.Length;
+
+    public long Start(int block)
+    {
+        if ((uint)block >= (uint)_relative.Length) throw new ArgumentOutOfRangeException(nameof(block));
+        // the last chunk whose first block is at or before this one
+        int low = 0, high = _chunkFirstBlock.Length - 1;
+        while (low < high)
+        {
+            int middle = (low + high + 1) >>> 1;
+            if (_chunkFirstBlock[middle] <= block) low = middle; else high = middle - 1;
+        }
+        return (long)low * ChunkBytes + _relative[block];
     }
 }
