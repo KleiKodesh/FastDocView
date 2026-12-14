@@ -34,19 +34,19 @@ public static class DocxEditJournalTest
         bool thrown = false;
         using (DocxWindowedDocument document = Open(path, policy))
         {
-            DocxWindowedDocument.FailNextReplayTreeBoundsForTest = true;
+            document.FailNextReplayTreeBoundsForTest = true;
             try { document.AttachJournal(journals); }
             catch (DocxTreeBoundsException) { thrown = true; }
-            finally { DocxWindowedDocument.FailNextReplayTreeBoundsForTest = false; }
+            finally { document.FailNextReplayTreeBoundsForTest = false; }
         }
         TestReport.Check(thrown && new FileInfo(journalPath).Length == journalLength,
                          "a replay whose tree-bounds check fails throws, and the journal is not cut");
         Interlocked.Exchange(ref DocxWindowedDocument.ReplayRecordsNotAppliedForTest, 0);
         using (DocxWindowedDocument document = Open(path, policy))
         {
-            DocxWindowedDocument.FailNextReplayRecordForTest = true;
+            document.FailNextReplayRecordForTest = true;
             try { document.AttachJournal(journals); }
-            finally { DocxWindowedDocument.FailNextReplayRecordForTest = false; }
+            finally { document.FailNextReplayRecordForTest = false; }
         }
         int stopped = Interlocked.Exchange(ref DocxWindowedDocument.ReplayRecordsNotAppliedForTest, 0);
         TestReport.Check(stopped == 1, $"a record that does not apply ends the replay and is counted ({stopped})");

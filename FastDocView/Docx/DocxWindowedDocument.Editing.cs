@@ -1140,17 +1140,16 @@ public sealed partial class DocxWindowedDocument
         return live;
     }
 
-    /// <summary>The opened body's block starts, chunked (taken from the open's pass once; that pass's array then goes).</summary>
-    private (object Index, DocxChunkedBlockStarts Starts)? _openedBlockStarts;
-
     private DocxLiveBody CreateLiveBody(byte[] body, DocxRandomAccessIndex opened)
     {
+        // The opened body's block starts, chunked (taken from the open's pass once; that pass's array then goes).
+        DocxChunkedBlockStarts? openedStarts = null;
         if (opened.ScannedBlockStartOffsets is { } starts)
         {
-            _openedBlockStarts = (opened.Identity, new DocxChunkedBlockStarts(starts));
+            openedStarts = new DocxChunkedBlockStarts(starts);
             opened.DropScannedBlockStartOffsets();
         }
-        return new(body, new DocxCompactBlockTable(opened, new MemoryStream(body, writable: false), _parts.CreateListLabeller), inserted => (ScanBlocksAlone(inserted, 0, inserted.LongLength) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.")).BlockStartOffsets.Select(offset => (int)offset).ToArray(), _openedBlockStarts is { } kept && ReferenceEquals(kept.Index, opened.Identity) ? kept.Starts : null);
+        return new(body, new DocxCompactBlockTable(opened, new MemoryStream(body, writable: false), _parts.CreateListLabeller), inserted => (ScanBlocksAlone(inserted, 0, inserted.LongLength) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.")).BlockStartOffsets.Select(offset => (int)offset).ToArray(), openedStarts);
     }
 
     /// <summary>The live body of a small document, made at its first edit; null in sidecar mode.</summary>
@@ -1405,8 +1404,8 @@ public sealed partial class DocxWindowedDocument
     /// <summary>For tests: how many journal replays stopped at a record that did not apply (the rest of the journal dropped).</summary>
     internal static int ReplayRecordsNotAppliedForTest;
 
-    /// <summary>For tests: the next replayed record fails as one that does not apply / as a failed tree-bounds check.</summary>
-    internal static bool FailNextReplayRecordForTest, FailNextReplayTreeBoundsForTest;
+    /// <summary>For tests: the next replayed record of this document fails as one that does not apply / as a failed tree-bounds check (per document, so parallel tests cannot cross-fire).</summary>
+    internal bool FailNextReplayRecordForTest, FailNextReplayTreeBoundsForTest;
 
     /// <summary>For tests: how many times TreeBlocksMatchIndexLocked compared against a rescan's own block starts (no span scan).</summary>
     internal static int TreeMatchFromScannedStartsForTest;
