@@ -131,7 +131,8 @@ jobs:
           $cases = @(
             @{ File = 'note-new-v1.docx'; Count = 2; First = 'first line of the note' },
             @{ File = 'note-deleted-edited-v1.docx'; Count = 1; First = 'kept' },
-            @{ File = 'note-undone-v1.docx'; Count = 2; First = 'first line of the note' }
+            @{ File = 'note-undone-v1.docx'; Count = 2; First = 'first line of the note' },
+            @{ File = 'note-custom-mark-replaced-v1.docx'; Count = 0; First = '' }
           )
           $word = New-Object -ComObject Word.Application
           try {
@@ -143,7 +144,7 @@ jobs:
                 $texts = @(); foreach ($note in $doc.Footnotes) { $texts += ($note.Range.Text -replace "`r", ' | ') }
                 "Word: $($case.File): $count footnotes: $($texts -join ' || ')"
                 if ($count -ne $case.Count) { throw "Word: $($case.File) has $count footnotes, expected $($case.Count)" }
-                if ($texts[0] -notmatch [regex]::Escape($case.First)) { throw "Word: $($case.File): the first footnote is not '$($case.First)'" }
+                if ($case.Count -gt 0 -and $texts[0] -notmatch [regex]::Escape($case.First)) { throw "Word: $($case.File): the first footnote is not '$($case.First)'" }
                 "Word: PASS ($($case.File) opened without repair, footnotes as saved)"
               } finally { $doc.Close(0) }
             }

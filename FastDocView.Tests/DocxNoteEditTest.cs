@@ -221,6 +221,44 @@ public static class DocxNoteEditTest
         var cOptions = new DocxFindOptions("c");
         TestReport.Check(DocxParagraphFind.Replace(markParagraph, DocxParagraphFind.Pattern(cOptions), cOptions, "x").Replaced == 0, "Replace never takes part of a custom mark");
 
+        // Replace over a whole custom mark, then save: the note's body goes from footnotes.xml (no orphan); undo brings it back
+        string markDoc = Path.Combine(TestReport.OutputDirectory, "note-edit", "custom-mark-replace-v1.docx");
+        string markJournals = Path.Combine(TestReport.OutputDirectory, "note-edit", "custom-mark-journals");
+        if (Directory.Exists(markJournals)) Directory.Delete(markJournals, true);
+        const string separators = "<w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>";
+        WritePackage(markDoc, "<w:p><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"1\"/><w:t>cd</w:t></w:r><w:r><w:t>ef</w:t></w:r></w:p>",
+                     separators + "<w:footnote w:id=\"1\"><w:p><w:r><w:t>the note</w:t></w:r></w:p></w:footnote>");
+        int NotesIn(string file)
+        {
+            using ZipArchive zip = ZipFile.OpenRead(file);
+            XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+            return XDocument.Load(zip.GetEntry("word/footnotes.xml")!.Open()).Root!.Elements(w + "footnote").Count(n => n.Attribute(w + "type") is null);
+        }
+        using (DocxWindowedDocument markedDoc = DocxWindowedDocument.Open(markDoc, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            markedDoc.ScanAhead(int.MaxValue);
+            markedDoc.AttachJournal(markJournals);
+            markedDoc.ApplyParagraphEdit(0, new DocxParagraphReplaceMatches(0, new DocxFindOptions("cd"), "x"));
+            TestReport.Check(markedDoc.ParagraphText(0) == "abxef" && markedDoc.CurrentIndex.NoteReferences.Count() == 0, "Replace over a whole custom mark: the reference gone from the index");
+            markedDoc.SaveEdits();
+        }
+        TestReport.Check(NotesIn(markDoc) == 0, "saved after Replace over a whole custom mark: its note's body is gone from footnotes.xml (no orphan)");
+        File.Copy(markDoc, Path.Combine(TestReport.OutputDirectory, "note-edit", "note-custom-mark-replaced-v1.docx"), true);
+        // the same Replace undone, then saved: the mark and its note back (the note stays held until the save)
+        WritePackage(markDoc, "<w:p><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"1\"/><w:t>cd</w:t></w:r><w:r><w:t>ef</w:t></w:r></w:p>",
+                     separators + "<w:footnote w:id=\"1\"><w:p><w:r><w:t>the note</w:t></w:r></w:p></w:footnote>");
+        if (Directory.Exists(markJournals)) Directory.Delete(markJournals, true);
+        using (DocxWindowedDocument undone = DocxWindowedDocument.Open(markDoc, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            undone.ScanAhead(int.MaxValue);
+            undone.AttachJournal(markJournals);
+            undone.ApplyParagraphEdit(0, new DocxParagraphReplaceMatches(0, new DocxFindOptions("cd"), "x"));
+            undone.Undo();
+            TestReport.Check(undone.ParagraphText(0) == "abcdef" && undone.CurrentIndex.NoteReferences.Count() == 1, "Replace over a whole custom mark undone: the reference back");
+            undone.SaveEdits();
+        }
+        TestReport.Check(NotesIn(markDoc) == 1, "saved after the undo: the note's body still in footnotes.xml");
+
         // the whole render path: the drawn mark carries its length
         string rendered = Path.Combine(TestReport.OutputDirectory, "note-edit", "custom-mark-render.docx");
         Directory.CreateDirectory(Path.GetDirectoryName(rendered)!);
@@ -245,7 +283,7 @@ public static class DocxNoteEditTest
         return fresh.CurrentIndex.NoteReferences.Select(r => $"{r.BlockIndex}:{r.Number}");
     }
 
-    private static void WritePackage(string path, string body)
+    private static void WritePackage(string path, string body, string? footnotes = null)
     {
         File.Delete(path);
         using ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Create);
@@ -254,10 +292,11 @@ public static class DocxNoteEditTest
             using var writer = new StreamWriter(zip.CreateEntry(entry).Open(), new System.Text.UTF8Encoding(false));
             writer.Write(text);
         }
-        Entry("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/></Types>");
+        Entry("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/>" + (footnotes is null ? "" : "<Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/>") + "</Types>");
         Entry("_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
-        Entry("word/_rels/document.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings\" Target=\"settings.xml\"/></Relationships>");
+        Entry("word/_rels/document.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings\" Target=\"settings.xml\"/>" + (footnotes is null ? "" : "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes\" Target=\"footnotes.xml\"/>") + "</Relationships>");
         Entry("word/settings.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:settings {W}><w:defaultTabStop w:val=\"720\"/><w:compat/></w:settings>");
         Entry("word/document.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document {W}><w:body>{body}<w:sectPr/></w:body></w:document>");
+        if (footnotes is not null) Entry("word/footnotes.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:footnotes {W}>{footnotes}</w:footnotes>");
     }
 }
