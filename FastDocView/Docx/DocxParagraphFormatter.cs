@@ -432,6 +432,23 @@ public static class DocxParagraphFormatter
         return xml.Substring(0, tags[0].End) + $"<{prefix}pPr>{element}</{prefix}pPr>" + xml.Substring(tags[0].End);
     }
 
+    /// <summary>The paragraph's own <c>w:numPr</c> (§17.3.1.19) taken away: it is no list item by direct formatting.</summary>
+    public static string RemoveNumbering(string paragraphXml)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
+        if (tags.Count == 0 || tags[0].LocalName != "p" || tags[0].Kind != DocxEditXmlTagKind.Open) return paragraphXml;
+        string prefix = tags[0].Prefix;
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
+        {
+            if (tags[child].LocalName != "pPr" || tags[child].Prefix != prefix || tags[child].Kind == DocxEditXmlTagKind.Empty) continue;
+            foreach (int property in DocxEditXmlTags.ChildrenOf(tags, child))
+                if (tags[property].LocalName == "numPr" && tags[property].Prefix == prefix)
+                    return paragraphXml.Substring(0, tags[property].Start) + paragraphXml.Substring(tags[DocxEditXmlTags.CloseOf(tags, property)].End);
+            return paragraphXml;
+        }
+        return paragraphXml;
+    }
+
     /// <summary>The inner XML of the run's <c>w:rPr</c>, "" when it has none.</summary>
     private static string RunPropertiesOf(string run)
     {

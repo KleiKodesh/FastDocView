@@ -540,6 +540,11 @@ public sealed partial class DocxWindowedDocument
             if (pasted[i].ListKind is { } listKind
                 && (i < pasted.Length - 1 || (i > 0 && DocxParagraphEditor.Text(xml).Length == pasted[i].Text.Length)))
                 xml = DocxParagraphFormatter.SetNumbering(xml, PastedListNumIdLocked(listKind, pasteLists), pasted[i].ListLevel);
+            // Keep Source Formatting: a pasted paragraph with its own mark (all but the last) takes the source paragraph's
+            // properties, so a destination list item's numbering (which the split copied to it) does not stay on a pasted non-list
+            // paragraph - Word: the paragraph mark holds the paragraph's formatting, and the pasted mark is the source's
+            else if (pasted[i].ListKind is null && pasted[i].StyleName is not null && i < pasted.Length - 1)
+                xml = DocxParagraphFormatter.RemoveNumbering(xml);
             paragraphs[i] = xml;
         }
     }
