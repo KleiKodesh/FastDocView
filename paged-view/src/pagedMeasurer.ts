@@ -77,6 +77,23 @@ export class PagedMeasurer {
 
   dispose(): void { this.box.remove(); this.probe.remove() }
 
+  /**
+   * The CSS zoom the measurer is drawn at (an ancestor's `zoom`, where a host sets one), read when a
+   * measurement begins. Client rectangles include it and the lengths a layout is made of (page sizes, y0) do not, so every
+   * rectangle is read through rectOf / rectsOf. A Chromium without currentCSSZoom gives rectangles without the zoom: 1.
+   */
+  private cssZoom = 1
+  private readZoom(element: Element): void { this.cssZoom = (element as Element & { currentCSSZoom?: number }).currentCSSZoom || 1 }
+  private unzoomed(rect: DOMRect): DOMRect {
+    const zoom = this.cssZoom
+    return zoom === 1 ? rect : new DOMRect(rect.left / zoom, rect.top / zoom, rect.width / zoom, rect.height / zoom)
+  }
+  private rectOf(target: Element | Range): DOMRect { return this.unzoomed(target.getBoundingClientRect()) }
+  private rectsOf(target: Element | Range): Iterable<DOMRect> & ArrayLike<DOMRect> {
+    const rects = target.getClientRects()
+    return this.cssZoom === 1 ? rects : Array.from(rects, rect => this.unzoomed(rect))
+  }
+
   /** The pass the measuring box holds now (its flow, as laid out): measuring the same again would lay out the same. */
   private shown: MeasuredPass | null = null
 
@@ -97,6 +114,7 @@ export class PagedMeasurer {
           bodyHeight = geometry.bodyHeight, previousHtml?: string): MeasuredPass {
     const began = performance.now()
     const box = this.box
+    this.readZoom(box)
     this.clearProbe()
     box.style.width = `${geometry.bodyWidth}px`
     box.style.height = `${bodyHeight}px`
@@ -104,8 +122,8 @@ export class PagedMeasurer {
     buildFlow(box, items, sections, start, previousHtml)
     this.decorate(box)
 
-    const boxLeft = box.getBoundingClientRect().left
-    const boxTop = box.getBoundingClientRect().top
+    const boxLeft = this.rectOf(box).left
+    const boxTop = this.rectOf(box).top
     const pitch = geometry.bodyWidth + COLUMN_GAP
     const columnOf = (rect: DOMRect) => Math.max(0, Math.floor((rect.left + Math.min(rect.width, pitch) / 2 - boxLeft) / pitch))
 
@@ -114,7 +132,7 @@ export class PagedMeasurer {
     const blocks = box.querySelectorAll<HTMLElement>('.paged-block')
     for (const block of blocks) {
       let first = Number.MAX_SAFE_INTEGER, last = -1
-      for (const rect of block.getClientRects()) {
+      for (const rect of this.rectsOf(block)) {
         if (rect.width === 0 && rect.height === 0) continue
         const c = columnOf(rect)
         if (c < first) first = c
@@ -144,7 +162,7 @@ export class PagedMeasurer {
     for (const block of blocks) {
       const references = block.querySelectorAll<HTMLElement>('.note-reference[data-note-kind="footnote"]:not(.paged-repeated-header *)')
       references.forEach((reference, ordinal) => {
-        const rect = reference.getBoundingClientRect()
+        const rect = this.rectOf(reference)
         if (rect.width === 0 && rect.height === 0) return
         const c = columnOf(rect)
         const list = footnotes.get(c) ?? []
@@ -161,13 +179,13 @@ export class PagedMeasurer {
     let lastBreakColumn = -1
     for (const mark of box.querySelectorAll<HTMLElement>('.page-break, .column-break')) {
       if (mark.closest('td, th')) continue
-      const rect = mark.getBoundingClientRect()
+      const rect = this.rectOf(mark)
       lastBreakColumn = Math.max(lastBreakColumn, columnOf(rect))
     }
     const trailingBlanks = isLastItemTheEnd ? Math.max(0, lastBreakColumn + 1 - column) : 0
     // the last column's content: down to the lowest bottom of a block's piece in it (a pass to the end keeps it: whole)
     let lastColumnUsed = isLastItemTheEnd ? bodyHeight : 0
-    if (!isLastItemTheEnd) for (const block of blocks) for (const rect of block.getClientRects())
+    if (!isLastItemTheEnd) for (const block of blocks) for (const rect of this.rectsOf(block))
       if ((rect.width > 0 || rect.height > 0) && columnOf(rect) === column - 1) lastColumnUsed = Math.max(lastColumnUsed, Math.min(bodyHeight, rect.bottom - boxTop))
     const pass = { starts, footnotes, isComplete: isLastItemTheEnd, trailingBlanks, milliseconds: performance.now() - began,
       laidOutHeight: Math.max(0, column - 1) * bodyHeight + lastColumnUsed + start.y0, laidOutColumnsHeight: column * bodyHeight + start.y0 }
@@ -185,7 +203,8 @@ export class PagedMeasurer {
     const box = this.box
     const block = box.querySelector<HTMLElement>(`.paged-block[data-block="${next.block}"]`)
     if (!block) return 0
-    const boxLeft = box.getBoundingClientRect().left
+    this.readZoom(box)
+    const boxLeft = this.rectOf(box).left
     const pitch = geometry.bodyWidth + COLUMN_GAP
     const inNext = (r: DOMRect) => Math.floor((r.left + Math.min(r.width, pitch) / 2 - boxLeft) / pitch) === 1
     const document = box.ownerDocument
@@ -197,7 +216,7 @@ export class PagedMeasurer {
       for (let i = 0; i < text.length; i++) {
         if (text[i] === ' ' || text[i] === '\u00a0') continue
         range.setStart(node, i); range.setEnd(node, i + 1)
-        const r = range.getBoundingClientRect()
+        const r = this.rectOf(range)
         if (r.height === 0 || !inNext(r)) { if (first) return 0; continue }
         if (!first) { first = r; continue }
         if (r.top < first.bottom - 1) continue                         // the first line still
@@ -214,7 +233,8 @@ export class PagedMeasurer {
    */
   firstColumnLastTextBottom(geometry: PageGeometry): number | null {
     const box = this.box
-    const boxRect = box.getBoundingClientRect()
+    this.readZoom(box)
+    const boxRect = this.rectOf(box)
     const pitch = geometry.bodyWidth + COLUMN_GAP
     const inFirst = (r: DOMRect) => r.left + Math.min(r.width, pitch) / 2 - boxRect.left < pitch
     const document = box.ownerDocument
@@ -222,7 +242,7 @@ export class PagedMeasurer {
     const blocks = [...box.querySelectorAll<HTMLElement>('.paged-block')]
     for (let b = blocks.length - 1; b >= 0; b--) {
       const block = blocks[b]!
-      if (![...block.getClientRects()].some(inFirst)) continue
+      if (![...this.rectsOf(block)].some(inFirst)) continue
       // the last block in the column: its characters there, the last line's (the lowest top's row) lowest box bottom
       const boxes: DOMRect[] = []
       const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
@@ -231,7 +251,7 @@ export class PagedMeasurer {
         for (let i = 0; i < text.length; i++) {
           if (/\s/.test(text[i]!)) continue
           range.setStart(node, i); range.setEnd(node, i + 1)
-          const r = range.getBoundingClientRect()
+          const r = this.rectOf(range)
           if (r.height > 0 && inFirst(r)) boxes.push(r)
         }
       }
@@ -249,7 +269,7 @@ export class PagedMeasurer {
     const parent = element.parentElement
     if (!parent) return rect.top
     // (a box of the run in the same column: a run cut by a page has a box in each column)
-    for (const parentRect of parent.getClientRects())
+    for (const parentRect of this.rectsOf(parent))
       if (parentRect.bottom >= rect.bottom - 1 && parentRect.top <= rect.bottom && parentRect.left <= rect.right && parentRect.right >= rect.left) return Math.min(rect.top, parentRect.top)
     return rect.top
   }
@@ -264,11 +284,11 @@ export class PagedMeasurer {
     if (!block) return rect.bottom
     // the reference's row: the run holding it (a superscript sits above the run's middle)
     let rowTop = rect.top, rowBottom = rect.bottom
-    for (const parentRect of element.parentElement?.getClientRects() ?? [])
+    for (const parentRect of element.parentElement ? this.rectsOf(element.parentElement) : [])
       if (parentRect.bottom >= rect.bottom - 1 && parentRect.top <= rect.bottom && parentRect.left <= rect.right && parentRect.right >= rect.left) { rowTop = Math.min(rowTop, parentRect.top); rowBottom = Math.max(rowBottom, parentRect.bottom) }
     const middle = (rowTop + rowBottom) / 2
     // the block's fragment in the reference's column: a character outside it is in the next column
-    const fragment = [...block.getClientRects()].find(f => f.left <= rect.right && f.right >= rect.left && f.top <= rect.top + 1 && f.bottom >= rect.bottom - 1)
+    const fragment = [...this.rectsOf(block)].find(f => f.left <= rect.right && f.right >= rect.left && f.top <= rect.top + 1 && f.bottom >= rect.bottom - 1)
     const document = element.ownerDocument
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
     walker.currentNode = element
@@ -277,7 +297,7 @@ export class PagedMeasurer {
       const text = node.textContent ?? ''
       for (let i = 0; i < text.length; i++) {
         range.setStart(node, i); range.setEnd(node, i + 1)
-        const r = range.getBoundingClientRect()
+        const r = this.rectOf(range)
         if (r.height === 0) continue
         if (r.top < rowTop - 1 || (fragment && (r.left > fragment.right || r.right < fragment.left))) return this.fragmentBottom(block, rect)
         if (r.top <= middle) continue                                   // the reference's own row
@@ -292,7 +312,7 @@ export class PagedMeasurer {
   /** The bottom of `block`'s fragment (column) holding `rect`, less its bottom padding and border. */
   private fragmentBottom(block: HTMLElement, rect: DOMRect): number {
     const style = getComputedStyle(block)
-    for (const fragment of block.getClientRects())
+    for (const fragment of this.rectsOf(block))
       if (fragment.top <= rect.top + 1 && fragment.bottom >= rect.bottom - 1 && fragment.left <= rect.right && fragment.right >= rect.left)
         return fragment.bottom - parseFloat(style.paddingBottom) - parseFloat(style.borderBottomWidth)
     return rect.bottom
@@ -305,21 +325,22 @@ export class PagedMeasurer {
    */
   noteFirstLinesHeight(html: string, width: number, lines: number): number {
     this.probed = null
+    this.readZoom(this.probe)
     this.probe.style.width = `${width}px`
     const note = this.probe.ownerDocument.createElement('div')
     note.className = 'paged-note word-document'
     note.innerHTML = html
     this.probe.replaceChildren(note)
     this.decorate(note)
-    const top = note.getBoundingClientRect().top
-    let height = note.getBoundingClientRect().height
+    const top = this.rectOf(note).top
+    let height = this.rectOf(note).height
     const rows: { top: number; bottom: number }[] = []
     const range = this.probe.ownerDocument.createRange()
     const walker = this.probe.ownerDocument.createTreeWalker(note, NodeFilter.SHOW_TEXT)
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (!node.textContent?.trim()) continue
       range.selectNodeContents(node)
-      for (const rect of range.getClientRects()) {
+      for (const rect of this.rectsOf(range)) {
         if (rect.height === 0) continue
         // one row: boxes overlapping by more than 2 px (a superscript note mark rides its line; lines' boxes barely touch)
         const row = rows.find(r => Math.min(r.bottom, rect.bottom) - Math.max(r.top, rect.top) > 2)
@@ -341,13 +362,14 @@ export class PagedMeasurer {
   /** The height of a note body laid out at `width` (margins included). */
   noteHeight(html: string, width: number, className = 'paged-note word-document'): number {
     this.probed = null
+    this.readZoom(this.probe)
     this.probe.style.width = `${width}px`
     const note = this.probe.ownerDocument.createElement('div')
     note.className = className
     note.innerHTML = html
     this.probe.replaceChildren(note)
     this.decorate(note)
-    const height = note.getBoundingClientRect().height
+    const height = this.rectOf(note).height
     this.measured[MeasuredKind.Note]! += height
     this.measuredColumns[MeasuredKind.Note]! += height
     this.probe.textContent = ''
@@ -380,12 +402,12 @@ export class PagedMeasurer {
       // a table: the first row with a piece in the column; a row cut by the page is searched cell by cell
       // the block's own table: rows of a table nested in a cell are searched as that cell's text
       const table = block.querySelector('table:not(.paged-repeated-header)')
-      const row = [...rows].find(r => r.closest('table') === table && [...r.getClientRects()].some(rect => rect.height > 0 && inColumn(rect)))
+      const row = [...rows].find(r => r.closest('table') === table && [...this.rectsOf(r)].some(rect => rect.height > 0 && inColumn(rect)))
       if (row) {
         // cells of earlier rows whose row span reaches this row and goes on in this column continue on this page too
         // (LibreOffice tabfrm.cxx:1517-1539, GetLayoutRowSpan 6669-6681): the page starts inside them as inside a cut row
-        const spanning = spanningCells(row).filter(cell => [...cell.getClientRects()].some(rect => rect.height > 0 && inColumn(rect)))
-        const isWhole = spanning.length === 0 && [...row.getClientRects()].every(rect => rect.height === 0 || inColumn(rect))
+        const spanning = spanningCells(row).filter(cell => [...this.rectsOf(cell)].some(rect => rect.height > 0 && inColumn(rect)))
+        const isWhole = spanning.length === 0 && [...this.rectsOf(row)].every(rect => rect.height === 0 || inColumn(rect))
         for (const part of isWhole ? [row] : [...row.cells, ...spanning]) { const range = textRange(texts, part); if (range) ranges.push(range) }
         // a whole row after the table's leading header rows: the page repeats them on top (buildFlow)
         if (isWhole && headerRowCount(row) > 0) repeatsHeader = row
@@ -435,21 +457,21 @@ export class PagedMeasurer {
       if (rows.length === 0 || best.y0 <= 0 || this.probed?.block !== block) return best
       const isLast = (rect: DOMRect) => Math.floor((rect.left + Math.min(rect.width, pitch) / 2 - boxLeft) / pitch) > column
       let flowed = 0
-      for (const rect of block.getClientRects()) {
+      for (const rect of this.rectsOf(block)) {
         if (rect.height > 0 && isLast(rect)) return best
         if (inColumn(rect)) flowed += rect.height
       }
-      const drawn = this.probed.clone.getBoundingClientRect().height - best.y0
+      const drawn = this.rectOf(this.probed.clone).height - best.y0
       return Math.abs(flowed - drawn) > 0.5 ? { ...best, cutsTable: true } : best
     }
     // no text there (a picture, an empty cell): the first leaf element laid out in the column
     const leaves = [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header'))
     for (let leaf = 0; leaf < leaves.length; leaf++) {
-      const rect = leaves[leaf]!.getBoundingClientRect()
+      const rect = this.rectOf(leaves[leaf]!)
       if (rect.height === 0 || !inColumn(rect)) continue
       const y0 = this.probeTop(block, index, sections, geometry, probe => {
         const probeLeaves = [...probe.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header'))
-        return probeLeaves[leaf]?.getBoundingClientRect() ?? null
+        return (probeLeaves[leaf] ? this.rectOf(probeLeaves[leaf]!) : null)
       }, rect.top - boxTop)
       return { block: index, offset: LEAF_OFFSET_BASE + leaf, y0: y0 ?? 0 }
     }
@@ -461,7 +483,7 @@ export class PagedMeasurer {
     // counted too) - never by the pass's columns, so the same page gets the same start whichever pass measures it, and later
     // pages of the block get larger offsets (compareStarts orders them)
     let y0 = 0
-    for (const rect of block.getClientRects()) if (!inColumn(rect)) y0 += rect.height
+    for (const rect of this.rectsOf(block)) if (!inColumn(rect)) y0 += rect.height
     return { block: index, offset: SPLIT_OFFSET_BASE + Math.round(hiddenAbove + y0), y0 }
   }
 
@@ -515,7 +537,7 @@ export class PagedMeasurer {
     const range = block.ownerDocument.createRange()
     range.selectNodeContents(paragraph)
     const boxes: { column: number; middle: number; top: number; height: number }[] = []
-    for (const rect of range.getClientRects()) {
+    for (const rect of this.rectsOf(range)) {
       if (rect.height === 0 || rect.width === 0) continue
       const x = rect.left + rect.width / 2 - boxLeft
       const c = Math.floor(x / pitch)
@@ -572,12 +594,12 @@ export class PagedMeasurer {
       if (block.parentElement?.classList.contains('paged-columns')) clone.dir = block.parentElement.dir
       this.probe.replaceChildren(clone)
       this.probed = { block, clone }
-      const height = clone.getBoundingClientRect().height
+      const height = this.rectOf(clone).height
       this.measured[MeasuredKind.SplitProbe]! += height
       this.measuredColumns[MeasuredKind.SplitProbe]! += height
     }
     const rect = find(clone)
-    const top = clone.getBoundingClientRect().top
+    const top = this.rectOf(clone).top
     return rect === null ? null : Math.max(0, rect.top - lineOffset - top)
   }
 
@@ -590,7 +612,7 @@ export class PagedMeasurer {
       if (/[\s\p{M}]/u.test(run.node.data[i]!)) continue
       this.range.setStart(run.node, i)
       this.range.setEnd(run.node, i + 1)
-      const rect = this.range.getBoundingClientRect()
+      const rect = this.rectOf(this.range)
       if (rect.width > 0 || rect.height > 0) return rect
     }
     return null
@@ -612,7 +634,7 @@ export class PagedMeasurer {
         if (/[\s\p{M}]/u.test(data[i]!)) continue                 // spaces and combining marks (nikud) have no box of their own
         this.range.setStart(run.node, i)
         this.range.setEnd(run.node, Math.min(data.length, i + (code >= 0xd800 && code <= 0xdbff ? 2 : 1)))
-        const rect = this.range.getBoundingClientRect()
+        const rect = this.rectOf(this.range)
         if (rect.width > 0 || rect.height > 0) return rect
       }
       if (runIndex > low + 2) break
