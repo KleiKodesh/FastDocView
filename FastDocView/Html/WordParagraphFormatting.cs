@@ -126,14 +126,15 @@ public sealed class WordParagraphFormatting
     public string? BorderBetweenCss;        // w:pBdr/w:between: drawn between paragraphs of one border group
     public bool IsBorderJoinedAbove;        // same border group as the paragraph before: no top border (the between one instead), its spacing inside the box
     public bool IsBorderJoinedBelow;        // same border group as the paragraph after: no bottom border, its spacing inside the box
-    public string? BorderStartCss;
-    public string? BorderEndCss;
+    // physical sides, a right-to-left paragraph too (Word 16.0.20625 measured on .docx / .doc / .rtf, NOTES "Home > Paragraph")
+    public string? BorderLeftCss;
+    public string? BorderRightCss;
     /// <summary>
     /// The distance between the text and each border, twips (.docx w:space, RTF \brsp); null = the default padding (1 pt above and
     /// below, 4 pt at the sides). Word measures it from the text to the line (ECMA-376 17.3.4 space: "the spacing offset ... between
     /// the text and this border").
     /// </summary>
-    public int? BorderTopSpaceTwips, BorderBottomSpaceTwips, BorderStartSpaceTwips, BorderEndSpaceTwips;
+    public int? BorderTopSpaceTwips, BorderBottomSpaceTwips, BorderLeftSpaceTwips, BorderRightSpaceTwips;
     /// <summary>The border box's shadow (.docx w:shadow, RTF \brdrsh): Word draws it right and below the box, as wide as the line; null = none.</summary>
     public string? BorderShadowColorCss;
     public double BorderShadowWidthPt;
@@ -202,7 +203,7 @@ public sealed class WordParagraphFormatting
         string? top = IsBorderJoinedAbove ? BorderBetweenCss : BorderTopCss;
         string? bottom = IsBorderJoinedBelow ? null : BorderBottomCss;
         foreach ((string property, string? value) in new[] { ("border-top", top), ("border-bottom", bottom),
-                                                              ("border-inline-start", BorderStartCss), ("border-inline-end", BorderEndCss) })
+                                                              ("border-left", BorderLeftCss), ("border-right", BorderRightCss) })
         {
             if (value is null or "none") continue;
             css.Append(property).Append(':').Append(value).Append(';');
@@ -215,10 +216,10 @@ public sealed class WordParagraphFormatting
             static bool Drawn(string? line) => line is not (null or "none");
             string paddingTop = IsBorderJoinedAbove ? TwipsToPt(SpaceBeforeTwips) + "pt" : Drawn(top) ? Space(BorderTopSpaceTwips, "1pt") : "0pt";
             string paddingBottom = IsBorderJoinedBelow ? TwipsToPt(SpaceAfterTwips) + "pt" : Drawn(bottom) ? Space(BorderBottomSpaceTwips, "1pt") : "0pt";
-            string paddingStart = Drawn(BorderStartCss) ? Space(BorderStartSpaceTwips, "4pt") : "0pt", paddingEnd = Drawn(BorderEndCss) ? Space(BorderEndSpaceTwips, "4pt") : "0pt";
-            if (paddingStart == paddingEnd) css.Append("padding:").Append(paddingTop).Append(' ').Append(paddingStart).Append(' ').Append(paddingBottom).Append(';');
+            string paddingLeft = Drawn(BorderLeftCss) ? Space(BorderLeftSpaceTwips, "4pt") : "0pt", paddingRight = Drawn(BorderRightCss) ? Space(BorderRightSpaceTwips, "4pt") : "0pt";
+            if (paddingLeft == paddingRight) css.Append("padding:").Append(paddingTop).Append(' ').Append(paddingLeft).Append(' ').Append(paddingBottom).Append(';');
             else css.Append("padding-top:").Append(paddingTop).Append(";padding-bottom:").Append(paddingBottom)
-                    .Append(";padding-inline-start:").Append(paddingStart).Append(";padding-inline-end:").Append(paddingEnd).Append(';');
+                    .Append(";padding-left:").Append(paddingLeft).Append(";padding-right:").Append(paddingRight).Append(';');
             // the shadow runs along the right and the bottom of the box; inside a border group only the group's last paragraph has the bottom one
             if (BorderShadowColorCss is { } shadow && BorderShadowWidthPt > 0)
             {
@@ -244,11 +245,11 @@ public sealed class WordParagraphFormatting
     /// Null when the paragraph has no border at all.
     /// </summary>
     public string? BorderGroupKey
-        => BorderTopCss is null or "none" && BorderBottomCss is null or "none" && BorderStartCss is null or "none" && BorderEndCss is null or "none"
+        => BorderTopCss is null or "none" && BorderBottomCss is null or "none" && BorderLeftCss is null or "none" && BorderRightCss is null or "none"
            && BorderBetweenCss is null or "none"
             ? null
-            : string.Join("|", BorderTopCss, BorderBottomCss, BorderStartCss, BorderEndCss, BorderBetweenCss, LeftIndentTwips, RightIndentTwips,
-                          BorderTopSpaceTwips, BorderBottomSpaceTwips, BorderStartSpaceTwips, BorderEndSpaceTwips, BorderShadowColorCss, BorderShadowWidthPt);
+            : string.Join("|", BorderTopCss, BorderBottomCss, BorderLeftCss, BorderRightCss, BorderBetweenCss, LeftIndentTwips, RightIndentTwips,
+                          BorderTopSpaceTwips, BorderBottomSpaceTwips, BorderLeftSpaceTwips, BorderRightSpaceTwips, BorderShadowColorCss, BorderShadowWidthPt);
 
     private static string Space(int? twips, string fallback) => twips is { } value ? TwipsToPt(value) + "pt" : fallback;
 

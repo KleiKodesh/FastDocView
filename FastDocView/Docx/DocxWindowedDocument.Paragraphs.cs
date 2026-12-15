@@ -57,29 +57,42 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
-    /// The w:numId a Bullets / Numbering / Multilevel press gives: a bullet spec's one list; a numbered spec continues the list of
-    /// the paragraph just above when it is this spec's last list (Word continues the list above), else a new list counting from 1.
-    /// Deterministic (a journal replay makes the same ids).
+    /// The w:numId a Bullets / Numbering / Multilevel press gives: a bullet spec's one list; a number spec joins the number list of the
+    /// paragraph just above (the file's own lists too) when its first level is this spec's, or any with
+    /// <see cref="DocxParagraphLists.ContinuePrefix"/>; a multilevel spec joins its own last list there; else a new list counting
+    /// from 1. Deterministic (a journal replay makes the same ids).
     /// </summary>
     private int FormatListNumIdLocked(string spec, int blockIndex)
     {
-        if (_formatListNumIds.TryGetValue(spec, out int known))
+        bool joinsAny = spec.StartsWith(DocxParagraphLists.ContinuePrefix, StringComparison.Ordinal);
+        if (joinsAny) spec = spec.Substring(DocxParagraphLists.ContinuePrefix.Length);
+        (string Format, string Text)[] levels = DocxParagraphLists.Levels(spec);
+        bool isKnown = _formatListNumIds.TryGetValue(spec, out int known);
+        if (spec.StartsWith("bullet:", StringComparison.Ordinal)) { if (isKnown) return known; }
+        else if (NumberListAboveLocked(blockIndex) is { } above)
         {
-            if (spec.StartsWith("bullet:", StringComparison.Ordinal)) return known;
-            int above = blockIndex - 1;
-            if (above >= 0 && _blocks.BlockKindOf(above) == WordDocumentBlockKind.Paragraph)
-            {
-                string xml = CurrentBlockXmlLocked(above).TrimStart();
-                if (DocxParagraphPropertyXml.DirectNumbering(xml, DocxParagraphPropertyXml.PrefixOf(xml)).NumId == known) return known;
-            }
+            if (joinsAny || (isKnown && above == known)) return above;
+            if (spec.StartsWith("number:", StringComparison.Ordinal) && _parts.Numbering.AbstractIdOf(above) is { } abstractId
+                && _parts.Numbering.LevelOf(above, abstractId, 0) is { } first && (first.Format, first.Text) == levels[0]) return above;
         }
-        DocxParagraphLists.Levels(spec);
         DocxNumberingDefinitions numbering = _parts.Numbering;
         (int maxNum, int maxAbstract) = numbering.MaxIds;
         (XElement abstractNum, XElement num) = DocxParagraphLists.Definition(spec, maxNum + 1, maxAbstract + 1);
         numbering.Add(abstractNum, num);
         _addedLists.Add((abstractNum, num));
         return _formatListNumIds[spec] = maxNum + 1;
+    }
+
+    /// <summary>The number (not bullet) list the paragraph above is an item of, by its own w:numPr or its style's; null for none.</summary>
+    private int? NumberListAboveLocked(int blockIndex)
+    {
+        int above = blockIndex - 1;
+        if (above < 0 || _blocks.BlockKindOf(above) != WordDocumentBlockKind.Paragraph) return null;
+        string xml = CurrentBlockXmlLocked(above).TrimStart();
+        string prefix = DocxParagraphPropertyXml.PrefixOf(xml);
+        (int numId, int level) = DocxParagraphPropertyXml.DirectNumbering(xml, prefix);
+        (bool isList, bool isBullet, int listNumId, _) = ListOfLocked(DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "pStyle"), prefix + "val"), numId, level);
+        return isList && !isBullet ? listNumId : null;
     }
 
     /// <summary>Word's Sort over paragraphs: see <see cref="DocxParagraphSort"/>. Reads the range's paragraphs (the selection) once.</summary>
@@ -175,8 +188,8 @@ public sealed partial class DocxWindowedDocument
                 var borders = new List<string>();
                 if (formatting.BorderTopCss is not (null or "none")) borders.Add("top");
                 if (formatting.BorderBottomCss is not (null or "none")) borders.Add("bottom");
-                if (formatting.BorderStartCss is not (null or "none")) borders.Add("left");
-                if (formatting.BorderEndCss is not (null or "none")) borders.Add("right");
+                if (formatting.BorderLeftCss is not (null or "none")) borders.Add("left");
+                if (formatting.BorderRightCss is not (null or "none")) borders.Add("right");
                 if (formatting.BorderBetweenCss is not (null or "none")) borders.Add("between");
                 string alignment = formatting.Alignment switch
                 {

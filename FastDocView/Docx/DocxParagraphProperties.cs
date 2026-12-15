@@ -21,7 +21,7 @@ namespace FastDocView.Docx;
 /// <item><see cref="Shading"/>: <c>w:shd</c> clear with fill RRGGBB (§17.3.1.31); "" removes it.</item>
 /// <item><see cref="Borders"/>: <c>w:pBdr</c> (§17.3.1.24): "none", or comma-separated sides each with "+" (single 1/2 pt line)
 /// or "-" (removed): top, bottom, left, right, between.</item>
-/// <item><see cref="List"/>: <c>w:numPr</c> (§17.3.1.19): "none", "bullet:&lt;char&gt;", "number:&lt;ST_NumberFormat&gt;:&lt;lvlText&gt;"
+/// <item><see cref="List"/>: <c>w:numPr</c> (§17.3.1.19): "none", "bullet:&lt;char&gt;", "number:&lt;ST_NumberFormat&gt;:&lt;lvlText&gt;" ("continue:" before it: joins the number list above)
 /// or "multilevel:&lt;scheme&gt;" (<see cref="DocxParagraphLists"/>).</item>
 /// </list>
 /// </summary>
@@ -122,13 +122,22 @@ public sealed record DocxQuickStyle(string Id, string Name, bool IsDefault, int 
 public static class DocxParagraphLists
 {
     /// <summary>
+    /// Before a number spec: the Numbering button, which joins the number list of the paragraph above whatever its format, else
+    /// starts a new list (Word's ApplyNumberDefault, measured: under "b)" it gives "c)", after a plain paragraph "1."). A library pick
+    /// has no prefix and joins only a list of its own format.
+    /// </summary>
+    internal const string ContinuePrefix = "continue:";
+
+    /// <summary>
     /// Each level's (numFmt, lvlText) for a list spec. Bullets: the chosen character on level 0, then Word's "o" and "▪" in turn;
-    /// numbers: the chosen format on level 0, then lowerLetter, lowerRoman in turn as Word's default numbered list (from memory,
-    /// not checked in a source). Multilevel schemes: "decimal" 1. 1.1. 1.1.1. (Word's "1. / 1.1. / 1.1.1."), "outline" 1) a) i),
-    /// "hebrew" א. ב. then 1. and i. (hebrew1 on level 0).
+    /// numbers: the chosen format on level 0, then lowerLetter, lowerRoman, decimal in turn (Word's saved numbering.xml).
+    /// Multilevel schemes are Word's List Library (measured in Word 16.0.20625): "decimal" 1. 1.1. 1.1.1., "outline" 1) a) i) (1) (a) (i)
+    /// 1. a. i., "hebrew" the Hebrew library's א. א.1. א.1.א. (hebrew1 and decimal in turn).
+    /// "continue:" before a number spec (the Numbering button): see <see cref="ContinuePrefix"/>.
     /// </summary>
     public static (string Format, string Text)[] Levels(string spec)
     {
+        if (spec.StartsWith(ContinuePrefix + "number:", StringComparison.Ordinal)) spec = spec.Substring(ContinuePrefix.Length);
         string[] parts = spec.Split([':'], 3);
         var levels = new (string, string)[9];
         string[] cycle = ["decimal", "lowerLetter", "lowerRoman"];
@@ -146,9 +155,13 @@ public static class DocxParagraphLists
                 for (int level = 0; level < 9; level++)
                 {
                     var text = new StringBuilder();
-                    if (parts[1] == "decimal") { for (int i = 0; i <= level; i++) text.Append('%').Append(i + 1).Append('.'); levels[level] = ("decimal", text.ToString()); }
-                    else if (parts[1] == "outline") levels[level] = (cycle[level % 3], $"%{level + 1})");
-                    else levels[level] = (level == 0 ? "hebrew1" : cycle[level % 3], $"%{level + 1}.");
+                    for (int i = 0; i <= level; i++) text.Append('%').Append(i + 1).Append('.');
+                    levels[level] = parts[1] switch
+                    {
+                        "decimal" => ("decimal", text.ToString()),
+                        "hebrew" => (level % 2 == 0 ? "hebrew1" : "decimal", text.ToString()),
+                        _ => (cycle[level % 3], level < 3 ? $"%{level + 1})" : level < 6 ? $"(%{level + 1})" : $"%{level + 1}."),
+                    };
                 }
                 return levels;
             default: throw new ArgumentException($"List \"{spec}\" is not a bullet, number or multilevel list.");
@@ -159,7 +172,23 @@ public static class DocxParagraphLists
     private static readonly HashSet<string> NumberFormats = new(StringComparer.Ordinal)
         { "decimal", "upperRoman", "lowerRoman", "upperLetter", "lowerLetter", "hebrew1", "hebrew2", "decimalZero" };
 
-    /// <summary>A w:abstractNum with nine levels for <paramref name="spec"/> and its w:num; levels indented 720 twips each, hanging 360.</summary>
+    /// <summary>
+    /// Where a level stands, as Word 16.0.20625 writes it (measured: ListGalleries and a saved numbering.xml). Bullets and numbers:
+    /// 720 twips a level, hanging 360, the roman levels below the first right-aligned and hanging 180; Hebrew letters centred on the
+    /// first level, lower roman right-aligned. Multilevel: 360 a level, hanging 360; "1.1.1." hangs wider each level.
+    /// </summary>
+    private static (int Left, int Hanging, string Justification) Placement(string spec, int level, string format)
+    {
+        if (spec == "multilevel:decimal") { (int left, int hanging) = DecimalOutline[level]; return (left, hanging, "left"); }
+        if (spec == "multilevel:hebrew") return (360 * (level + 1), 360, "center");
+        if (spec.StartsWith("multilevel", StringComparison.Ordinal)) return (360 * (level + 1), 360, "left");
+        if (format == "lowerRoman") return (720 * (level + 1), level == 0 ? 360 : 180, "right");
+        return (720 * (level + 1), 360, format == "hebrew1" ? "center" : "left");
+    }
+    private static readonly (int Left, int Hanging)[] DecimalOutline =
+        [(360, 360), (792, 432), (1224, 504), (1728, 648), (2232, 792), (2736, 936), (3240, 1080), (3744, 1224), (4320, 1440)];
+
+    /// <summary>A w:abstractNum with nine levels for <paramref name="spec"/> and its w:num; each level placed as Word places it (<see cref="Placement"/>).</summary>
     internal static (System.Xml.Linq.XElement AbstractNum, System.Xml.Linq.XElement Num) Definition(string spec, int numId, int abstractId)
     {
         System.Xml.Linq.XNamespace w = DocxHtml.DocxStyleCascade.W;
@@ -172,9 +201,9 @@ public static class DocxParagraphLists
                 new System.Xml.Linq.XElement(w + "start", new System.Xml.Linq.XAttribute(w + "val", 1)),
                 new System.Xml.Linq.XElement(w + "numFmt", new System.Xml.Linq.XAttribute(w + "val", levels[level].Format)),
                 new System.Xml.Linq.XElement(w + "lvlText", new System.Xml.Linq.XAttribute(w + "val", levels[level].Text)),
-                new System.Xml.Linq.XElement(w + "lvlJc", new System.Xml.Linq.XAttribute(w + "val", "left")),
+                new System.Xml.Linq.XElement(w + "lvlJc", new System.Xml.Linq.XAttribute(w + "val", Placement(spec, level, levels[level].Format).Justification)),
                 new System.Xml.Linq.XElement(w + "pPr", new System.Xml.Linq.XElement(w + "ind",
-                    new System.Xml.Linq.XAttribute(w + "left", 720 * (level + 1)), new System.Xml.Linq.XAttribute(w + "hanging", 360)))));
+                    new System.Xml.Linq.XAttribute(w + "left", Placement(spec, level, levels[level].Format).Left), new System.Xml.Linq.XAttribute(w + "hanging", Placement(spec, level, levels[level].Format).Hanging)))));
         var num = new System.Xml.Linq.XElement(w + "num", new System.Xml.Linq.XAttribute(System.Xml.Linq.XNamespace.Xmlns + "w", w.NamespaceName),
             new System.Xml.Linq.XAttribute(w + "numId", numId),
             new System.Xml.Linq.XElement(w + "abstractNumId", new System.Xml.Linq.XAttribute(w + "val", abstractId)));

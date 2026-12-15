@@ -653,8 +653,8 @@ public sealed class OdtStyleCascade
             formatting.ShadingHex = Background;
             formatting.BorderTopCss = BorderTop;
             formatting.BorderBottomCss = BorderBottom;
-            formatting.BorderStartCss = IsRightToLeft ? BorderRight : BorderLeft;
-            formatting.BorderEndCss = IsRightToLeft ? BorderLeft : BorderRight;
+            formatting.BorderLeftCss = BorderLeft;
+            formatting.BorderRightCss = BorderRight;
             formatting.TabStops = TabStops ?? [];
             formatting.DefaultTabStopTwips = TabStopDistance ?? 0;
             return formatting;

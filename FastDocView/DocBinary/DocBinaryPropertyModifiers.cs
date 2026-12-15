@@ -76,16 +76,16 @@ public static class DocBinaryPropertyModifiers
                     formatting.FirstTabStopTwips = FirstAddedTabStop(grpprl, operandAt, operandLength, formatting.LeftIndentTwips, opcode == 0xC615) ?? formatting.FirstTabStopTwips;
                     formatting.TabStops = ChangedTabStops(formatting.TabStops, grpprl, operandAt, operandAt + operandLength, opcode == 0xC615);
                     break;
-                // paragraph borders: Brc80 (Word 97, 4 bytes) and Brc (Word 2000+, 8 bytes); top, left (= start), bottom, right (= end)
+                // paragraph borders: Brc80 (Word 97, 4 bytes) and Brc (Word 2000+, 8 bytes); top, left, bottom, right (physical)
                 // with each border its dptSpace, the distance from the text in points (Brc80 byte 3, Brc byte 6, 5 bits; ww8struc.hxx:280, 327)
                 case 0x6424: formatting.BorderTopCss = Brc80Css(grpprl, operandAt); formatting.BorderTopSpaceTwips = Brc80Space(grpprl, operandAt); break;
-                case 0x6425: formatting.BorderStartCss = Brc80Css(grpprl, operandAt); formatting.BorderStartSpaceTwips = Brc80Space(grpprl, operandAt); break;
+                case 0x6425: formatting.BorderLeftCss = Brc80Css(grpprl, operandAt); formatting.BorderLeftSpaceTwips = Brc80Space(grpprl, operandAt); break;
                 case 0x6426: formatting.BorderBottomCss = Brc80Css(grpprl, operandAt); formatting.BorderBottomSpaceTwips = Brc80Space(grpprl, operandAt); break;
-                case 0x6427: formatting.BorderEndCss = Brc80Css(grpprl, operandAt); formatting.BorderEndSpaceTwips = Brc80Space(grpprl, operandAt); break;
+                case 0x6427: formatting.BorderRightCss = Brc80Css(grpprl, operandAt); formatting.BorderRightSpaceTwips = Brc80Space(grpprl, operandAt); break;
                 case 0xC64E: formatting.BorderTopCss = BrcCss(grpprl, operandAt, operandLength); formatting.BorderTopSpaceTwips = BrcSpace(grpprl, operandAt, operandLength); break;
-                case 0xC64F: formatting.BorderStartCss = BrcCss(grpprl, operandAt, operandLength); formatting.BorderStartSpaceTwips = BrcSpace(grpprl, operandAt, operandLength); break;
+                case 0xC64F: formatting.BorderLeftCss = BrcCss(grpprl, operandAt, operandLength); formatting.BorderLeftSpaceTwips = BrcSpace(grpprl, operandAt, operandLength); break;
                 case 0xC650: formatting.BorderBottomCss = BrcCss(grpprl, operandAt, operandLength); formatting.BorderBottomSpaceTwips = BrcSpace(grpprl, operandAt, operandLength); break;
-                case 0xC651: formatting.BorderEndCss = BrcCss(grpprl, operandAt, operandLength); formatting.BorderEndSpaceTwips = BrcSpace(grpprl, operandAt, operandLength); break;
+                case 0xC651: formatting.BorderRightCss = BrcCss(grpprl, operandAt, operandLength); formatting.BorderRightSpaceTwips = BrcSpace(grpprl, operandAt, operandLength); break;
             }
         }
     }

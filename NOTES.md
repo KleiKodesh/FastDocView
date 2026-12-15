@@ -308,9 +308,22 @@ so the host lists the notes of the visible blocks without a second round trip.
 - w:jc is logical as the renderer reads it (left = start, right = end; DocxStyleCascade.ApplyParagraphProperties): the page maps
   Word's visual Align Left / Right buttons from the paragraph's direction. Word's own writing of jc in bidi paragraphs: not checked.
 - Lists: Bullets / Numbering / Multilevel make a w:abstractNum + w:num (ids above the document's, saved into numbering.xml by the
-  paste lists' path, a numbering part made when missing). A bullet spec shares one list; a numbered spec continues the list of the
-  paragraph just above when it is that spec's last list (Word's continue - its exact rule not checked), else starts at 1. "none"
-  removes w:numPr (numId 0 when the style gives a list, §17.9.18). Level indents 720 per level, hanging 360 (from memory).
+  paste lists' path, a numbering part made when missing). A bullet spec shares one list. "none"
+  removes w:numPr (numId 0 when the style gives a list, §17.9.18).
+- Measured in Word 16.0.20625 (COM, 2026-12-15):
+  - ApplyNumberDefault (taken as the Numbering button) joins the number list of the paragraph just above whatever its format
+    (1. / 1) / a) lists -> 3. / 3) / c)), else a new list from 1. Our button sends "continue:number:...". A library pick joins only a
+    list of its own format: our choice (ApplyListTemplate with ContinuePreviousList false restarts; the gallery's own rule not checked).
+    Under a heading numbered by its style it joins the headings' list too (1. heading, 2. body, 3. next heading), as here. Under a
+    sub-level item: not measured (ours: the same list, level 0). With such a heading list in the document Word also joined it
+    from after a plain paragraph (4.); ours starts a new list there.
+  - Level places (ListGalleries + saved numbering.xml): bullets / numbers 720 a level hanging 360, lowerRoman levels right-aligned
+    hanging 180, hebrew1 centred; multilevel 360 a level hanging 360, "1.1.1." 360/360, 792/432, 1224/504, 1728/648 ... 4320/1440.
+    Word also gives list items the List Paragraph style (contextual spacing): we do not.
+  - Paragraph border sides are PHYSICAL: w:pBdr left in a w:bidi paragraph is drawn at the left margin (exported PDF), the same
+    from .doc (sprmPBrcLeft80 / sprmPBrcLeft) and .rtf (\brdrl) saved by Word. w:ind left in the same paragraph is the start side.
+    LibreOffice imports pBdr left as LEFT_BORDER too (writerfilter DomainMapper). Table cell borders: not measured.
+  - Open Up Paragraph (OpenOrCloseUp) adds 12 pt before, and takes it away. Add Space After's amount: not found in a source.
 - Increase / Decrease Indent: a list item moves a level; another paragraph's start indent moves to the next / previous multiple of
   720 twips (Word's default tab stop; Word's exact rule not checked).
 - Sort (`DocxParagraphSort`, type 20): paragraphs only (a table or section break refuses), stable, case ignored, empty first.
@@ -2647,7 +2660,7 @@ archives open on demand from 2 MB: the open returns in 5-7 ms, the first window 
 - Emphasis marks: .doc sprmCKcd 0x2A34 (kcd 1 dot, 2 comma, 3 circle, 4 under dot), RTF `\accdot` `\acccomma` `\acccircle` `\accunderdot` `\accnone`
   (LibreOffice rtfdocumentimpl.cxx:2174-2200), ODT `style:text-emphasize` (txtprhdl.cxx:907-950; dot / disc = filled dot, accent = sesame) all reuse the
   .docx `EmphasisMarkCss`. LibreOffice varies .doc kcd 1 / 2 by language (ww8par6.cxx:4942-4997); we draw them as Word and the .docx path do.
-- RTF `\ulc` -> `UnderlineColorHex`; `\chbrdr` + `\brdr*` -> the run border; `\brdrt/l/b/r` and `\box` -> paragraph borders (`\brdrl` / `\brdrr` = start / end, as .docx w:left
+- RTF `\ulc` -> `UnderlineColorHex`; `\chbrdr` + `\brdr*` -> the run border; `\brdrt/l/b/r` and `\box` -> paragraph borders (`\brdrl` / `\brdrr` = the physical left / right, as .docx w:left
   and .doc brcLeft); modifiers go to the last border named, as LibreOffice putBorderProperty does; cell / row / page / between / bar
   borders swallow their modifiers (not drawn). `\brdrw` twips, 0.5 pt when absent. Not drawn: `\brsp` spacing, shadow, border groups (each paragraph is boxed alone).
 - RTF shading is real shading now (was drawn as highlight): `\chcbpat`/`\chcfpat`/`\chshdng` and `\cbpat`/`\cfpat`/`\shading` mixed as w:shd

@@ -59,7 +59,7 @@ public static class FormattingMarksFidelityTest
         Expect(html, "bordered word", "border:1.5pt double #0000FF;", ".rtf \\chbrdr double 1.5 pt blue");
         string boxed = Block(html, "boxed paragraph");
         TestReport.Check(boxed.Contains("border-top:1pt solid #008000;") && boxed.Contains("border-bottom:1pt solid #008000;")
-                         && boxed.Contains("border-inline-start:1pt solid #008000;") && boxed.Contains("border-inline-end:1pt solid #008000;"),
+                         && boxed.Contains("border-left:1pt solid #008000;") && boxed.Contains("border-right:1pt solid #008000;"),
                          ".rtf paragraph box: four 1 pt green sides [" + boxed + "]");
         TestReport.Check(boxed.Contains("background-color:light-dark(#FFFF00"), ".rtf \\cbpat: the paragraph's yellow fill");
         string rule = Block(html, "bottom rule");
@@ -83,11 +83,11 @@ public static class FormattingMarksFidelityTest
         File.WriteAllText(path, rtf, Encoding.ASCII);
         List<string> html = Render(path, "marks-rtf-hand");
         string box = Block(html, "boxbox");
-        TestReport.Check(new[] { "border-top", "border-bottom", "border-inline-start", "border-inline-end" }.All(side => box.Contains(side + ":2pt double #0000FF;")),
+        TestReport.Check(new[] { "border-top", "border-bottom", "border-left", "border-right" }.All(side => box.Contains(side + ":2pt double #0000FF;")),
                          "\\box: the modifiers after it reach all four sides [" + box + "]");
         TestReport.Check(!Block(html, "plainpara").Contains("border"), "\\pard: the borders end");
         string rtl = Block(html, "rtlleft");
-        TestReport.Check(rtl.Contains("border-inline-start:1pt solid #FF0000;") && !rtl.Contains("border-inline-end"), "\\brdrl in a right-to-left paragraph: the start side, as .docx w:left and .doc brcLeft [" + rtl + "]");
+        TestReport.Check(rtl.Contains("border-left:1pt solid #FF0000;") && !rtl.Contains("border-right"), "\\brdrl in a right-to-left paragraph: the left side (Word draws it there), as .docx w:left and .doc brcLeft [" + rtl + "]");
         TestReport.Check(Block(html, "halfshade").Contains("background-color:light-dark(#7F7FFF"), "\\shading5000 \\cfpat blue over \\cbpat white: 7F7FFF");
         TestReport.Check(Regex.Match(Block(html, "cellpara"), "<p[^>]*>").Value is { Length: > 0 } cellParagraph && !cellParagraph.Contains("border"), "\\clbrdrt modifiers do not reach the paragraph");
         string runs = Block(html, "inborder");

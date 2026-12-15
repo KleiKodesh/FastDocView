@@ -66,8 +66,57 @@ public static class DocxParagraphFormatEditTest
     private static bool IsParagraph(DocxWindowedDocument document, int block) =>
         System.Text.RegularExpressions.Regex.IsMatch(document.BlockXml(block).TrimStart(), "^<w:p[ >/]");
 
+    /// <summary>What Word 16.0.20625 was measured doing (NOTES "Home > Paragraph"): lists joined to the one above, level places, physical border sides.</summary>
+    private static void RunWordRuleChecks()
+    {
+        string body = string.Concat(new[] { "one", "two", "plain", "three", "four", "five" }.Select(text => $"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"));
+        string path = DocxFormatEditTest.WritePackage("paragraph-word-rules-v1.docx", "", body);
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            void List(int block, string list) => document.ApplyParagraphEdit(block, new DocxParagraphSetFormat(block, new DocxParagraphFormat { List = list }));
+            List(0, "number:lowerLetter:%1)");
+            document.SaveEdits();
+        }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            void List(int block, string list) => document.ApplyParagraphEdit(block, new DocxParagraphSetFormat(block, new DocxParagraphFormat { List = list }));
+            string Html(int block) => document.RenderBlocks(block, 1)[0].Html;
+            List(1, "continue:number:hebrew1:%1.");
+            TestReport.Check(document.ParagraphLooks(1) is { ListFormat: "lowerLetter" } && Html(1).Contains("b)"), "the Numbering button under a list of the file joins it, whatever its format: " + Html(1));
+            List(3, "continue:number:decimal:%1.");
+            TestReport.Check(document.ParagraphLooks(3) is { ListFormat: "decimal", IndentStart: 0 } && Html(3).Contains("1."), "after a plain paragraph it starts a new list: " + Html(3));
+            List(4, "number:decimal:%1.");
+            TestReport.Check(Html(4).Contains("2."), "a library pick joins a list of its own format above: " + Html(4));
+            List(5, "number:hebrew1:%1.");
+            TestReport.Check(document.ParagraphLooks(5) is { ListFormat: "hebrew1" } && Html(5).Contains("א"), "a library pick of another format starts its own list: " + Html(5));
+            foreach (bool rtl in new[] { false, true })
+            {
+                document.ApplyParagraphEdit(2, new DocxParagraphSetFormat(2, new DocxParagraphFormat { RightToLeft = rtl, Borders = "left+" }));
+                TestReport.Check(Html(2).Contains("border-left:") && !Html(2).Contains("border-right:") && !Html(2).Contains("border-inline") && document.ParagraphLooks(2).Borders.SequenceEqual(["left"]),
+                                 $"w:left is the left side, right-to-left {rtl}: " + Html(2));
+            }
+        }
+        string Level(string spec, int level)
+        {
+            System.Xml.Linq.XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+            System.Xml.Linq.XElement lvl = DocxParagraphLists.Definition(spec, 1, 1).AbstractNum.Elements(w + "lvl").ElementAt(level);
+            System.Xml.Linq.XElement ind = lvl.Descendants(w + "ind").Single();
+            return $"{lvl.Element(w + "numFmt")!.Attribute(w + "val")!.Value} {lvl.Element(w + "lvlText")!.Attribute(w + "val")!.Value} {lvl.Element(w + "lvlJc")!.Attribute(w + "val")!.Value} {ind.Attribute(w + "left")!.Value}/{ind.Attribute(w + "hanging")!.Value}";
+        }
+        foreach ((string spec, int level, string expected) in new[]
+        {
+            ("number:decimal:%1.", 0, "decimal %1. left 720/360"), ("number:decimal:%1.", 2, "lowerRoman %3. right 2160/180"), ("number:hebrew1:%1.", 0, "hebrew1 %1. center 720/360"),
+            ("multilevel:decimal", 2, "decimal %1.%2.%3. left 1224/504"), ("multilevel:outline", 3, "decimal (%4) left 1440/360"), ("multilevel:hebrew", 1, "decimal %1.%2. center 720/360"),
+        })
+            TestReport.Check(Level(spec, level) == expected, $"{spec} level {level}: {Level(spec, level)} (Word: {expected})");
+    }
+
     private static void RunDocumentChecks()
     {
+        RunWordRuleChecks();
         string body = string.Join("\n  ", new[] { "pear", "apple", "", "fig" }.Select(text => $"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"));
         string path = DocxFormatEditTest.WritePackage("paragraph-format-v2.docx", "", body);
         string journals = path + "-journals";

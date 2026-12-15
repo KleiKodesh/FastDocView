@@ -648,16 +648,16 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             SpaceAfterTwips = state.SpaceAfter,
             // \cbpat fill + \cfpat pattern colour at \shading hundredths of a percent, mixed as the .docx pPr w:shd
             ShadingHex = WordShadingColor.Mix(_tables.ColorHex(state.ParagraphPatternColor), _tables.ColorHex(state.ParagraphBackgroundColor), state.ParagraphShading / 10),
-            // \brdrl / \brdrr -> w:pBdr left / right (LibreOffice rtfdispatchflag.cxx:762-795), which the .docx and .doc paths draw as start / end
+            // \brdrl / \brdrr -> w:pBdr left / right (LibreOffice rtfdispatchflag.cxx:762-795), the physical sides (Word), as .docx and .doc
             BorderTopCss = BorderCss(state.BorderTop),
             BorderBottomCss = BorderCss(state.BorderBottom),
-            BorderStartCss = BorderCss(state.BorderLeft),
-            BorderEndCss = BorderCss(state.BorderRight),
+            BorderLeftCss = BorderCss(state.BorderLeft),
+            BorderRightCss = BorderCss(state.BorderRight),
             BorderBetweenCss = BorderCss(state.BorderBetween),
             BorderTopSpaceTwips = BorderSpace(state.BorderTop),
             BorderBottomSpaceTwips = BorderSpace(state.BorderBottom),
-            BorderStartSpaceTwips = BorderSpace(state.BorderLeft),
-            BorderEndSpaceTwips = BorderSpace(state.BorderRight),
+            BorderLeftSpaceTwips = BorderSpace(state.BorderLeft),
+            BorderRightSpaceTwips = BorderSpace(state.BorderRight),
             DropCapLines = state.DropCapLines,
             IsDropCapInMargin = state.Has(RtfStateFlags.DropCapInMargin),
             DropCapDistanceTwips = state.FrameHorizontalDistance,

@@ -68,7 +68,7 @@ public static class BordersAndCellDirectionFidelityTest
         // Word's PDF: one box around both (top line above "Boxed one", bottom line + shadow below "Boxed two", no line between)
         TestReport.Check(one.Contains("border-top:") && !one.Contains("border-bottom:"), $".rtf: the first paragraph of the border group is open at the bottom (got [{one}])");
         TestReport.Check(!two.Contains("border-top:") && two.Contains("border-bottom:"), $".rtf: the second paragraph of the border group is open at the top (got [{two}])");
-        TestReport.Check(one.Contains("padding-top:4pt;") && one.Contains("padding-inline-start:10pt;") && one.Contains("padding-inline-end:10pt;") || one.Contains("padding:4pt 10pt "),
+        TestReport.Check(one.Contains("padding-top:4pt;") && one.Contains("padding-left:10pt;") && one.Contains("padding-right:10pt;") || one.Contains("padding:4pt 10pt "),
                          $".rtf: \\brsp keeps the text 4 pt below the top line and 10 pt from the sides (got [{one}])");
         TestReport.Check(two.Contains("padding:") && Regex.IsMatch(two, "padding:[^;]* 10pt 4pt;"), $".rtf: 4 pt between the last text and the bottom line (got [{two}])");
         TestReport.Check(one.Contains("box-shadow:0.5pt 0 0 0 #000;") && two.Contains("box-shadow:0.5pt 0.5pt 0 0 #000;"),

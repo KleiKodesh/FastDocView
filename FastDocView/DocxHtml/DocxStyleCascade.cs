@@ -523,16 +523,16 @@ public sealed class DocxStyleCascade
         {
             formatting.BorderTopCss = DocxTableFormatting.BorderCss(borders.Element(W + "top"), theme) ?? formatting.BorderTopCss;
             formatting.BorderBottomCss = DocxTableFormatting.BorderCss(borders.Element(W + "bottom"), theme) ?? formatting.BorderBottomCss;
-            formatting.BorderStartCss = DocxTableFormatting.BorderCss(borders.Element(W + "start") ?? borders.Element(W + "left"), theme) ?? formatting.BorderStartCss;
-            formatting.BorderEndCss = DocxTableFormatting.BorderCss(borders.Element(W + "end") ?? borders.Element(W + "right"), theme) ?? formatting.BorderEndCss;
+            formatting.BorderLeftCss = DocxTableFormatting.BorderCss(borders.Element(W + "start") ?? borders.Element(W + "left"), theme) ?? formatting.BorderLeftCss;
+            formatting.BorderRightCss = DocxTableFormatting.BorderCss(borders.Element(W + "end") ?? borders.Element(W + "right"), theme) ?? formatting.BorderRightCss;
             formatting.BorderBetweenCss = DocxTableFormatting.BorderCss(borders.Element(W + "between"), theme) ?? formatting.BorderBetweenCss;
             // w:space: the distance from the text in points (ECMA-376 17.3.4, ST_PointMeasure); Word's heading of hon-yosef.doc
             // (its .doc twin: dptSpace) has its bottom line 4 pt below the text (word-pdf.yml paragraphInfo DistanceFromBottom); a side
             // element replaces the whole side: one without w:space takes the default (null), not the style's
             if ((borders.Element(W + "top")) is { } topSide) formatting.BorderTopSpaceTwips = BorderSpaceTwips(topSide);
             if ((borders.Element(W + "bottom")) is { } bottomSide) formatting.BorderBottomSpaceTwips = BorderSpaceTwips(bottomSide);
-            if ((borders.Element(W + "start") ?? borders.Element(W + "left")) is { } startSide) formatting.BorderStartSpaceTwips = BorderSpaceTwips(startSide);
-            if ((borders.Element(W + "end") ?? borders.Element(W + "right")) is { } endSide) formatting.BorderEndSpaceTwips = BorderSpaceTwips(endSide);
+            if ((borders.Element(W + "start") ?? borders.Element(W + "left")) is { } startSide) formatting.BorderLeftSpaceTwips = BorderSpaceTwips(startSide);
+            if ((borders.Element(W + "end") ?? borders.Element(W + "right")) is { } endSide) formatting.BorderRightSpaceTwips = BorderSpaceTwips(endSide);
         }
         // w:framePr dropCap (ST_DropCap none / drop / margin, §17.3.1.11), lines, hSpace — read as LibreOffice's DomainMapper.cxx
         // LN_CT_FramePr_dropCap / _lines / _hSpace does; DomainMapper_Impl.cxx finishParagraph: lines outside 1..127 → 2.
