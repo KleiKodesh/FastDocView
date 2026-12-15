@@ -81,16 +81,16 @@ public sealed record DocxRunFormat(bool? Bold = null, bool? Italic = null, bool?
         for (; steps > 0; steps--)
         {
             if (points < SizeSteps[0]) points = Math.Floor(points) + 1;
-            else if (points >= SizeSteps[^1]) points = Math.Floor(points / 10) * 10 + 10;
+            else if (points >= SizeSteps[SizeSteps.Length - 1]) points = Math.Floor(points / 10) * 10 + 10;
             else points = SizeSteps.First(step => step > points);
         }
         for (; steps < 0; steps++)
         {
             if (points <= SizeSteps[0]) points = Math.Ceiling(points) - 1;
-            else if (points > SizeSteps[^1]) points = Math.Max(SizeSteps[^1], Math.Ceiling(points / 10) * 10 - 10);
+            else if (points > SizeSteps[SizeSteps.Length - 1]) points = Math.Max(SizeSteps[SizeSteps.Length - 1], Math.Ceiling(points / 10) * 10 - 10);
             else points = SizeSteps.Last(step => step < points);
         }
-        return (int)Math.Clamp(points * 2, 2, 3276);
+        return (int)Math.Min(Math.Max(points * 2, 2), 3276);
     }
 
     /// <summary>The direct run properties <see cref="Clear"/> keeps (see the type's summary).</summary>
