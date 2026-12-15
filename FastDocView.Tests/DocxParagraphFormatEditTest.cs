@@ -162,10 +162,93 @@ public static class DocxParagraphFormatEditTest
         }
     }
 
+    /// <summary>Tab / Shift+Tab over a selection: the range's list items alone move a level, one edit and one undo step, the labels after it right.</summary>
+    private static void RunListLevelRangeChecks()
+    {
+        string body = string.Concat(new[] { "a", "b", "c", "plain", "d", "e" }.Select(text => $"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"))
+            + "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"2000\"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>f</w:t></w:r></w:p>";
+        string path = DocxFormatEditTest.WritePackage("paragraph-list-levels-v1.docx", "", body);
+        string journals = path + "-journals";
+        if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        string Labels(DocxWindowedDocument document) => string.Join(" ", new[] { 0, 1, 2, 4, 5, 7 }.Select(block =>
+            System.Text.RegularExpressions.Regex.Match(document.RenderBlocks(block, 1)[0].Html, "class=\"list-marker[^>]*>(?:<[^>]*>)*([^<]*)").Groups[1].Value.Trim()));
+        DocxEditOutcome Levels(DocxWindowedDocument document, int first, int last, int steps)
+            => document.ApplyParagraphEdit(first, new DocxParagraphSetFormat(last, new DocxParagraphFormat { IndentSteps = steps, ListItemsOnly = true }));
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            void List(int first, int last) => document.ApplyParagraphEdit(first, new DocxParagraphSetFormat(last, new DocxParagraphFormat { List = "number:decimal:%1." }));
+            List(0, 2);
+            document.ApplyParagraphEdit(4, new DocxParagraphSetFormat(5, new DocxParagraphFormat { List = "continue:number:decimal:%1." }));
+            document.ApplyParagraphEdit(7, new DocxParagraphSetFormat(7, new DocxParagraphFormat { List = "number:decimal:%1." }));
+            string before = Labels(document), plain = document.BlockXml(3), table = document.BlockXml(6);
+            DocxEditOutcome down = Levels(document, 1, 7, 1);
+            string after = Labels(document);
+            TestReport.Check(down is { Changed: true, HasListItem: true } && after.StartsWith("1. a. b. ", StringComparison.Ordinal)
+                             && new[] { 1, 2, 4, 5, 7 }.All(block => document.ParagraphLooks(block).ListLevel == 1) && document.ParagraphLooks(0).ListLevel == 0,
+                             $"every list item of the range a level down, the labels right: {before} -> {after}");
+            TestReport.Check(document.BlockXml(3) == plain && document.BlockXml(6) == table, "the plain paragraph and the table between stay as they were");
+            document.Undo();
+            TestReport.Check(Labels(document) == before && document.ParagraphLooks(7).ListLevel == 0, "one undo takes all of it back: " + Labels(document));
+            document.Redo();
+            TestReport.Check(Labels(document) == after, "redo");
+            Levels(document, 0, 1, -1);
+            TestReport.Check(document.ParagraphLooks(0).ListLevel == 0 && document.ParagraphLooks(1).ListLevel == 0 && Labels(document).StartsWith("1. 2. a. ", StringComparison.Ordinal), "the first level is the last up, the others still move: " + Labels(document));
+            DocxEditOutcome stuck = Levels(document, 0, 1, -1), none = Levels(document, 3, 3, 1);
+            TestReport.Check(stuck is { Changed: false, HasListItem: true } && none is { Changed: false, HasListItem: false } && document.BlockXml(3) == plain, "items at the first level: nothing changed, told as list items; a plain paragraph: told as none");
+            Levels(document, 2, 2, 9);
+            TestReport.Check(document.ParagraphLooks(2).ListLevel == 8 && Levels(document, 2, 2, 1) is { Changed: false, HasListItem: true }, "the ninth level is the last down");
+            document.Undo();
+            document.FlushJournalToDisk();
+        }
+        using (DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy))
+        {
+            recovered.ScanAhead(int.MaxValue);
+            TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable && recovered.ParagraphLooks(7).ListLevel == 1 && recovered.ParagraphLooks(1).ListLevel == 0
+                             && recovered.ParagraphLooks(3) is { ListKind: null, IndentStart: 0 }, "the levels replay from the journal, the plain paragraph not indented: " + Labels(recovered));
+        }
+    }
+
+    /// <summary>Enter on an empty list item that ends a section (the page's "list none" edit): the item leaves the list, its w:sectPr stays in it byte for byte.</summary>
+    private static void RunSectionBreakItemChecks()
+    {
+        const string Section = "<w:sectPr><w:type w:val=\"nextPage\"/><w:pgSz w:w=\"8000\" w:h=\"9000\"/></w:sectPr>";
+        string path = DocxFormatEditTest.WritePackage("paragraph-section-item-v1.docx", "", $"<w:p><w:r><w:t>one</w:t></w:r></w:p><w:p><w:pPr>{Section}</w:pPr></w:p><w:p><w:r><w:t>two</w:t></w:r></w:p>");
+        string journals = path + "-journals";
+        if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        bool OnlyIn1(DocxWindowedDocument document) => Enumerable.Range(0, 3).All(block => document.BlockXml(block).Split([Section], StringSplitOptions.None).Length == (block == 1 ? 2 : 1));
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            int blocks = document.BlockCount;
+            document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(1, new DocxParagraphFormat { List = "number:decimal:%1." }));
+            string item = document.BlockXml(1), html = document.RenderBlocks(1, 1)[0].Html;
+            TestReport.Check(document.ParagraphLooks(1).ListKind == "number" && OnlyIn1(document) && html.Contains("section-break"), "an empty item ending a section: " + html);
+            document.ApplyParagraphEdit(1, new DocxParagraphSetFormat(1, new DocxParagraphFormat { List = "none" }));
+            TestReport.Check(document.ParagraphLooks(1).ListKind is null && OnlyIn1(document) && document.BlockCount == blocks, "the item leaves the list, its section break stays: " + document.BlockXml(1));
+            document.Undo();
+            TestReport.Check(document.BlockXml(1) == item && OnlyIn1(document), "undo: the item and its break as they were");
+            document.Redo();
+            TestReport.Check(document.ParagraphLooks(1).ListKind is null && OnlyIn1(document), "redo");
+            document.SaveEdits();
+        }
+        using (DocxWindowedDocument reopened = DocxWindowedDocument.Open(path, policy))
+        {
+            reopened.ScanAhead(int.MaxValue);
+            TestReport.Check(reopened.ParagraphLooks(1).ListKind is null && reopened.ParagraphLooks(0).ListKind == "number" && OnlyIn1(reopened) && reopened.ParagraphText(2) == "two", "saved and reopened: one section break, in the same paragraph");
+        }
+    }
+
     private static void RunDocumentChecks()
     {
         RunWordRuleChecks();
         RunTypedMarkerChecks();
+        RunListLevelRangeChecks();
+        RunSectionBreakItemChecks();
         string body = string.Join("\n  ", new[] { "pear", "apple", "", "fig" }.Select(text => $"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"));
         string path = DocxFormatEditTest.WritePackage("paragraph-format-v2.docx", "", body);
         string journals = path + "-journals";

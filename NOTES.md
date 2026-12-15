@@ -332,6 +332,12 @@ so the host lists the notes of the visible blocks without a second round trip.
   its start takes the marker. There LibreOffice keeps the item's indent when it has text; ours goes with the list. Word's own rules
   for these keys: not measured (COM TypeText / TypeBackspace / TypeParagraph in Word 16.0.20625 skip them); from memory Word makes
   "-" a hyphen bullet and keeps the indent on the first Backspace.
+- Tab / Shift+Tab over a selection (2026-12-15): `IndentSteps` with `ListItemsOnly` (journal key "items"): every list item of the range moves
+  a level, the rest stays. Microsoft's support page "Change the list level": select the items, then Tab / Shift+Tab. Plain paragraphs in
+  between: no Word source found; LibreOffice docnum.cxx SwDoc::NumUpDown changes the nodes with a list rule alone. At the first / last
+  level an item stays and the others move; LibreOffice then changes none of them (#i24560#).
+- Enter on an empty list item that ends a section (w:sectPr in its w:pPr): it leaves the list and keeps the break. LibreOffice's
+  KEY_RETURN rule has no exception for it; what Word does there: no source found.
 - Increase / Decrease Indent: a list item moves a level; another paragraph's start indent moves to the next / previous multiple of
   720 twips (Word's default tab stop; Word's exact rule not checked).
 - Sort (`DocxParagraphSort`, type 20): paragraphs only (a table or section break refuses), stable, case ignored, empty first.

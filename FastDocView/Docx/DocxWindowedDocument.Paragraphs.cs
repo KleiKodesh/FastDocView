@@ -14,6 +14,8 @@ public sealed partial class DocxWindowedDocument
     private sealed class ParagraphFormatContext(DocxWindowedDocument document, int listNumId) : IDocxParagraphFormatContext
     {
         public int ListNumId => listNumId;
+        /// <summary>A paragraph asked about was a list item.</summary>
+        public bool HasListItem { get; private set; }
         public (int IndentStart, bool RightToLeft) StyleLook(string? styleId)
         {
             WordParagraphFormatting style = document._styles.ResolveParagraphStyle(styleId);
@@ -22,6 +24,7 @@ public sealed partial class DocxWindowedDocument
         public (bool IsList, int NumId, int Level) ListOf(string? styleId, int numId, int level)
         {
             (bool isList, _, int resolvedNumId, int resolvedLevel) = document.ListOfLocked(styleId, numId, level);
+            HasListItem |= isList;
             return (isList, resolvedNumId, resolvedLevel);
         }
     }
@@ -60,9 +63,9 @@ public sealed partial class DocxWindowedDocument
         }
         // a list in a cell is not made: the page draws no number or bullet there (a list label is the block's, and a table is one block)
         bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, Formatted, countTable: () => tables++,
-            editTable: format.List is not null ? null : (block, xml) => DocxTableEditor.EditParagraphs(xml, block == blockIndex ? edit.Offset : 0,
+            editTable: format.List is not null || format.ListItemsOnly ? null : (block, xml) => DocxTableEditor.EditParagraphs(xml, block == blockIndex ? edit.Offset : 0,
                 block == edit.EndBlock ? edit.EndOffset : int.MaxValue, (paragraph, _, _, _) => Formatted(block, paragraph)));
-        return new DocxEditOutcome(changed, 0, tables);
+        return new DocxEditOutcome(changed, 0, tables) { HasListItem = context.HasListItem };
     }
 
     private bool HasParagraphLocked(int first, int last)

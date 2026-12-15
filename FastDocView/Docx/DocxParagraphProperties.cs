@@ -15,7 +15,8 @@ namespace FastDocView.Docx;
 /// <item><see cref="IndentStart"/>, <see cref="IndentEnd"/>, <see cref="FirstLine"/> (negative = hanging): <c>w:ind</c> (§17.3.1.12),
 /// written as w:left / w:right / w:firstLine / w:hanging (transitional names).</item>
 /// <item><see cref="IndentSteps"/>: Increase (+) / Decrease (-) Indent: a list item changes level, any other paragraph moves its
-/// start indent to the next / previous multiple of 720 twips (Word's default tab stop, 0.5").</item>
+/// start indent to the next / previous multiple of 720 twips (Word's default tab stop, 0.5"). With <see cref="ListItemsOnly"/>
+/// (Tab / Shift+Tab over a selection) only the list items change.</item>
 /// <item><see cref="SpaceBefore"/>, <see cref="SpaceAfter"/>, <see cref="Line"/> + <see cref="LineRule"/> ("auto" 240ths of a line,
 /// "exact", "atLeast"): <c>w:spacing</c> (§17.3.1.33).</item>
 /// <item><see cref="Shading"/>: <c>w:shd</c> clear with fill RRGGBB (§17.3.1.31); "" removes it.</item>
@@ -33,6 +34,8 @@ public sealed record DocxParagraphFormat
     public int? IndentEnd { get; init; }
     public int? FirstLine { get; init; }
     public int IndentSteps { get; init; }
+    /// <summary><see cref="IndentSteps"/> for the range's list items alone: plain paragraphs and tables stay as they are.</summary>
+    public bool ListItemsOnly { get; init; }
     public int? SpaceBefore { get; init; }
     public int? SpaceAfter { get; init; }
     public int? Line { get; init; }
@@ -71,6 +74,7 @@ public sealed record DocxParagraphFormat
         Add("jc", Alignment); Add("bidi", RightToLeft is { } rtl ? (rtl ? "1" : "0") : null);
         Add("start", Number(IndentStart)); Add("end", Number(IndentEnd)); Add("first", Number(FirstLine));
         Add("steps", IndentSteps == 0 ? null : Number(IndentSteps));
+        Add("items", ListItemsOnly ? "1" : null);
         Add("before", Number(SpaceBefore)); Add("after", Number(SpaceAfter)); Add("line", Number(Line)); Add("rule", LineRule);
         Add("shd", Shading); Add("bdr", Borders); Add("list", List);
         Add("cut", DeleteTextStart == 0 ? null : Number(DeleteTextStart));
@@ -91,7 +95,7 @@ public sealed record DocxParagraphFormat
         return new DocxParagraphFormat
         {
             Alignment = S("jc"), RightToLeft = S("bidi") is { } bidi ? bidi == "1" : null,
-            IndentStart = N("start"), IndentEnd = N("end"), FirstLine = N("first"), IndentSteps = N("steps") ?? 0,
+            IndentStart = N("start"), IndentEnd = N("end"), FirstLine = N("first"), IndentSteps = N("steps") ?? 0, ListItemsOnly = S("items") == "1",
             SpaceBefore = N("before"), SpaceAfter = N("after"), Line = N("line"), LineRule = S("rule"),
             Shading = S("shd"), Borders = S("bdr"), List = S("list"), DeleteTextStart = N("cut") ?? 0,
         };
@@ -302,8 +306,12 @@ internal static class DocxParagraphPropertyXml
             (int numId, int level) = DirectNumbering(xml, prefix);
             (bool isList, int listNumId, int current) = context.ListOf(styleId, numId, level);
             if (isList)
-                xml = SetChild(xml, "numPr", NumPr(prefix, listNumId, Math.Min(8, Math.Max(0, current + format.IndentSteps))));
-            else
+            {
+                int moved = Math.Min(8, Math.Max(0, current + format.IndentSteps));
+                // at the first / last level already: nothing to write (without ListItemsOnly written as ever: older journals replay the same)
+                if (moved != current || !format.ListItemsOnly) xml = SetChild(xml, "numPr", NumPr(prefix, listNumId, moved));
+            }
+            else if (!format.ListItemsOnly)
             {
                 string? ind = Child(xml, "ind");
                 int indent = (Attribute(ind, prefix + "start") ?? Attribute(ind, prefix + "left")) is { } held
