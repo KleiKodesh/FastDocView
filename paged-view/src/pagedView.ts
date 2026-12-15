@@ -562,7 +562,7 @@ export class PagedView {
         // the first page measured again (the page before the one where the block starts), numbered before the change
         this.rebuildStrip()
         const fromPage = this.strip.length > 0 ? Math.max(1, this.strip.ordinal[this.entryAt(this.anchorY({ block: first, offset: 0, delta: 0 }))]!) : 1
-        const change = await this.layout.planBlocksChanged(first, oldLast, newLast, shownEnd, () => this.renumberingCount === numbering)
+        const change = await this.layout.planBlocksChanged(first, oldLast, newLast, shownEnd, () => this.renumberingCount === numbering && !this.isDisposed)
         if (this.isDisposed) return
         if (change === null) {
           // overtaken by a later edit that changed the block count (it is next in line, or after edits that are overtaken
@@ -707,6 +707,21 @@ export class PagedView {
   /** The block at the top of the view (the host saves it as the reading position, and switches views there). */
   topBlock(): number {
     return this.captureAnchor()?.block ?? 0
+  }
+
+  /** The layout as it stands (the last pages' starts of each run, the gaps), read without building anything: for the host's log. */
+  regionsTrail() {
+    return {
+      arrangement: this.stripSignature,
+      blocks: this.layout.blockCount,
+      editRetries: this.layout.editRetries,
+      regions: this.layout.regions.map(region => {
+        if (region.kind === 'gap') return { gap: [region.gap.first, region.gap.end] }
+        const pages = region.run.pages, starts: string[] = []
+        for (let i = Math.max(0, pages.length - 4); i < pages.length; i++) starts.push(`${pages.blockAt(i)}:${pages.offsetAt(i)}`)
+        return { pages: pages.length, starts, next: region.run.next && `${region.run.next.block}:${region.run.next.offset}` }
+      }),
+    }
   }
 
   /** Test / host state: pages measured, regions, timings. */

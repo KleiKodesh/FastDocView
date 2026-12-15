@@ -55,8 +55,9 @@ export type PagedChange = () => boolean
 const MAX_MORE_EDIT_PASSES = 40
 /** Passes measured in a row before the page gets a turn (keys, a later edit). */
 const EDIT_PASSES_PER_TURN = 4
-/** Tries of an edit's pass whose fetch a later edit dropped. */
-const MAX_EDIT_TRIES = 4
+/** Tries of an edit's pass whose blocks an edit made stale while they were fetched, and the wait between them (ms) from the third on. */
+const MAX_EDIT_TRIES = 25
+const EDIT_RETRY_WAIT = 40
 /** Pages measured per pass: a pass is a few ms, so the view never waits long. */
 const PAGES_PER_PASS = 6
 const MAX_BLOCKS_PER_PASS = 400
@@ -252,6 +253,8 @@ export class PagedLayout {
 
   /** Edits measured (planBlocksChanged), however many passes each took: the test of a windowed refetch counts them. */
   editPasses = 0
+  /** Tries of an edit's pass made again because its blocks went stale while they were fetched (for the host's log). */
+  editRetries = 0
 
   /** The pages an edit's passes measured replace every page shown after the edit: they meet a page kept, or go past `shownEnd`. */
   private isEditReplaced(pages: readonly PagedMeasuredPage[], next: PageStart, first: number, oldLast: number, newLast: number, shownEnd: PageStart | null): boolean {
@@ -319,15 +322,18 @@ export class PagedLayout {
         pass = { ...following, pages: [...pass.pages, ...following.pages] }
       }
     } catch (error) {
-      // only a fetch a later edit made pointless (a block its splice dropped, a document replaced) is the overtaken pass's
-      // to keep quiet about; any other failure is logged
-      // a document replaced under the pass (staleFetch: its id is no longer shown) makes the pass pointless whichever edit is
-      // the latest - dropped quietly, as VS Code drops view work made stale by a model change; the host asks again
-      const replaced = typeof error === 'object' && error !== null && (error as { staleFetch?: unknown }).staleFetch === true
-      const overtaken = isSupersededFetchError(error) && epoch !== this.editEpoch
-      if (!replaced && overtaken && isNumbered() && tries < MAX_EDIT_TRIES) { pass = null; continue }
-      // told also when the tries ran out: pages are cut without their replacement
-      if (!replaced && (!overtaken || isNumbered())) console.error('PagedLayout: measuring an edit failed', { tries }, error)
+      // a fetch an edit made pointless says nothing about the pages: measured again while the numbering holds, never cut
+      // without a replacement. A block its splice dropped (BlockNotDeliveredError after a later edit), or the host's own word
+      // (staleFetch): the content changed under the fetch - the edit typed just before comes back from the file -, or the fetch
+      // began before the file had the edit (this try waits for that). Any other failure, or no end to these, is logged.
+      const isStale = typeof error === 'object' && error !== null && (error as { staleFetch?: unknown }).staleFetch === true
+      if ((isStale || (isSupersededFetchError(error) && epoch !== this.editEpoch)) && tries < MAX_EDIT_TRIES) {
+        pass = null
+        this.editRetries++
+        if (tries > 1) await new Promise(resolve => setTimeout(resolve, EDIT_RETRY_WAIT))
+        continue
+      }
+      if (isNumbered()) console.error('PagedLayout: measuring an edit failed', { tries }, error)
       break
     }
     if (!isNumbered()) return null
