@@ -328,6 +328,9 @@ public static class DocxEditStressTest
             Time("select-all clear all formatting", () => document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, document.BlockCount - 2, 1, new DocxRunFormat(Clear: true), ResetParagraphs: true)));
             Time("undo clear all formatting", () => document.Undo());
             Time("undo bold", () => document.Undo());
+            // Home > Font: Grow Font (Ctrl+Shift+>) over every paragraph, one edit, one undo step
+            Time("select-all grow font", () => document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, document.BlockCount - 2, 1, new DocxRunFormat { GrowSteps = 1 })));
+            Time("undo grow font", () => document.Undo());
             int last = document.BlockCount - 2;
             Time("select-all delete", () => document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, last, document.ParagraphText(last).Length, [""])));
             Time("undo select-all delete", () => document.Undo());
