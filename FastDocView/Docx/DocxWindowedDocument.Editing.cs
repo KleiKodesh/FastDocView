@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Text;
 using System.Xml.Linq;
 using FastDocView.DocxHtml;
+using FastDocView.Html;
 
 namespace FastDocView.Docx;
 
@@ -321,7 +323,9 @@ public sealed partial class DocxWindowedDocument
         const int BlocksPerRead = 64;
         if (block < 0) { block = 0; offset = 0; }
         if (block == endBlock && offset >= endOffset) return "";
-        var html = new DocxClipboardHtml(_styles.HeadingLevelOf, ListOfLocked, styleId => _styles.ResolveParagraphStyle(styleId).IsRightToLeft);
+        string? title, subtitle;
+        lock (_readLock) (title, subtitle) = (_styles.ParagraphStyleIdByName("Title"), _styles.ParagraphStyleIdByName("Subtitle"));
+        var html = new DocxClipboardHtml(_styles.HeadingLevelOf, ListOfLocked, styleId => _styles.ResolveParagraphStyle(styleId).IsRightToLeft, title, subtitle, StyleCssLocked);
         for (int first = block; ; first += BlocksPerRead)
         {
             lock (_readLock)
@@ -583,6 +587,22 @@ public sealed partial class DocxWindowedDocument
             if (paragraph.ListKind is not (null or "bullet" or "number"))
                 throw new ArgumentException($"List kind \"{paragraph.ListKind}\" is not \"bullet\" or \"number\".");
         }
+        int stylesBefore = _addedStyles.Count;
+        try { FormatPastedParagraphsLocked(paragraphs, offset, pasted); }
+        catch
+        {
+            // nothing was pasted: the styles it brought go too
+            for (int i = _addedStyles.Count - 1; i >= stylesBefore; i--)
+            {
+                _styles.RemoveStyle((string)_addedStyles[i].Attribute(DocxStyleCascade.W + "styleId")!);
+                _addedStyles.RemoveAt(i);
+            }
+            throw;
+        }
+    }
+
+    private void FormatPastedParagraphsLocked(List<string> paragraphs, int offset, DocxPastedParagraph[] pasted)
+    {
         var pasteLists = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int i = 0; i < pasted.Length && i < paragraphs.Count; i++)
         {
@@ -594,9 +614,16 @@ public sealed partial class DocxWindowedDocument
                     xml = DocxParagraphFormatter.FormatRange(xml, at, at + run.Text.Length, format);
                 at += run.Text.Length;
             }
-            if (i < pasted.Length - 1 && pasted[i].StyleName is { } styleName)
+            // the last paragraph's mark is the destination's, so its style too - unless it holds only pasted text: one title pasted
+            // into an empty paragraph is that title (plain text leaves the paragraph's style alone)
+            if (pasted[i].StyleName is { } styleName
+                && (i < pasted.Length - 1 || (pasted[i].Text.Length > 0 && !string.Equals(styleName, "Normal", StringComparison.OrdinalIgnoreCase)
+                                              && DocxParagraphEditor.Text(xml).Length == pasted[i].Text.Length)))
             {
-                (string? styleId, XElement? added) = ResolveParagraphStyleLocked(styleName, pasted[i].StyleDefinition);
+                string? styleId = null;
+                XElement? added = null;
+                try { (styleId, added) = ResolveParagraphStyleLocked(styleName, pasted[i].StyleDefinition); }
+                catch (DocxEditRefusedException exception) when (exception.Reason == DocxEditRefusal.Style) { }       // a style that cannot be added: the text comes in the default one
                 if (added is not null) { _styles.AddStyle(added); _addedStyles.Add(added); }
                 xml = DocxParagraphFormatter.SetStyle(xml, styleId);
             }
@@ -1016,6 +1043,48 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     public int NoteVersion { get { lock (_readLock) return _noteVersion; } }
     private int _noteVersion;
+
+    /// <summary>
+    /// A paragraph style as the CSS rule Word's clipboard HTML has for it (its name in mso-style-name), only what differs from
+    /// the document's default style; null for that one and for a style the document lacks.
+    /// </summary>
+    private string? StyleCssLocked(string styleId)
+    {
+        if (styleId == _styles.DefaultParagraphStyleId || _styles.NameOf(styleId) is not { Length: > 0 } name) return null;
+        WordParagraphFormatting style = _styles.ResolveParagraphStyle(styleId), normal = _styles.ResolveParagraphStyle(null);
+        WordRunFormatting run = style.RunFormatting, normalRun = normal.RunFormatting;
+        static string Quoted(string text) => "\"" + text.Replace("\"", "").Replace(";", " ") + "\"";
+        static string Points(int halfPoints) => (halfPoints / 2.0).ToString("0.#", CultureInfo.InvariantCulture) + "pt";
+        static string Twips(int twips) => (twips / 20.0).ToString("0.##", CultureInfo.InvariantCulture) + "pt";
+        var css = new StringBuilder("mso-style-name:").Append(Quoted(name.Replace("\\", "\\\\")));
+        void Add(bool differs, string declaration) { if (differs) css.Append(';').Append(declaration); }
+        Add(run.IsBold != normalRun.IsBold, "font-weight:" + (run.IsBold ? "bold" : "normal"));
+        Add(run.IsItalic != normalRun.IsItalic, "font-style:" + (run.IsItalic ? "italic" : "normal"));
+        Add(run.IsUnderlined != normalRun.IsUnderlined, "text-decoration:" + (run.IsUnderlined ? "underline" : "none"));
+        Add(run.ColorHex is not null && run.ColorHex != normalRun.ColorHex, "color:#" + run.ColorHex);
+        Add(run.FontName is not null && run.FontName != normalRun.FontName, "font-family:" + Quoted(run.FontName ?? ""));
+        Add(run.ComplexScriptFontName is not null && run.ComplexScriptFontName != normalRun.ComplexScriptFontName, "mso-bidi-font-family:" + Quoted(run.ComplexScriptFontName ?? ""));
+        Add(run.FontSizeHalfPoints > 0 && run.FontSizeHalfPoints != normalRun.FontSizeHalfPoints, "font-size:" + Points(run.FontSizeHalfPoints));
+        Add(run.ComplexScriptFontSizeHalfPoints > 0 && run.ComplexScriptFontSizeHalfPoints != normalRun.ComplexScriptFontSizeHalfPoints, "mso-bidi-font-size:" + Points(run.ComplexScriptFontSizeHalfPoints));
+        Add(style.ShadingHex is not null && style.ShadingHex != normal.ShadingHex, "background:#" + style.ShadingHex);
+        bool rightToLeft = style.IsRightToLeft;
+        Add(rightToLeft, "direction:rtl");
+        Add(style.Alignment is not null && style.Alignment != normal.Alignment, "text-align:" + style.Alignment switch
+        {
+            WordParagraphAlignment.Center => "center", WordParagraphAlignment.Justify => "justify",
+            WordParagraphAlignment.End => rightToLeft ? "left" : "right", _ => rightToLeft ? "right" : "left",
+        });
+        Add(style.SpaceBeforeTwips != normal.SpaceBeforeTwips, "margin-top:" + Twips(style.SpaceBeforeTwips));
+        Add(style.SpaceAfterTwips != normal.SpaceAfterTwips, "margin-bottom:" + Twips(style.SpaceAfterTwips));
+        Add(style.LeftIndentTwips != normal.LeftIndentTwips, (rightToLeft ? "margin-right:" : "margin-left:") + Twips(style.LeftIndentTwips));
+        Add(style.RightIndentTwips != normal.RightIndentTwips, (rightToLeft ? "margin-left:" : "margin-right:") + Twips(style.RightIndentTwips));
+        Add(style.FirstLineIndentTwips != normal.FirstLineIndentTwips, "text-indent:" + Twips(style.FirstLineIndentTwips));
+        if (style.LineSpacingTwipsOrAuto != normal.LineSpacingTwipsOrAuto || style.IsLineSpacingAuto != normal.IsLineSpacingAuto || style.IsLineSpacingExact != normal.IsLineSpacingExact)
+            css.Append(";line-height:").Append(style.HasAutoLineHeight ? (style.AutoLineMultiple * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%" : Twips(style.LineSpacingTwipsOrAuto))
+                .Append(style.IsLineSpacingExact ? ";mso-line-height-rule:exactly" : "");
+        Add(style.OutlineLevel >= 0, "mso-outline-level:" + (style.OutlineLevel + 1).ToString(CultureInfo.InvariantCulture));
+        return css.ToString();
+    }
 
     /// <summary>
     /// The id <see cref="DocxParagraphSetStyle"/> writes for <paramref name="name"/> (null: no w:pStyle, the default paragraph

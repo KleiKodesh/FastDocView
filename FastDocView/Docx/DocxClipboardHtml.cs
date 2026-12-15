@@ -23,15 +23,25 @@ internal sealed class DocxClipboardHtml
     private readonly Func<string?, int> _headingLevelOf;
     private readonly Func<string?, int, int, (bool IsList, bool IsBullet, int NumId, int Level)> _listOf;
     private readonly Func<string?, bool> _styleIsRightToLeft;
+    private readonly string? _titleStyleId, _subtitleStyleId;
+    private readonly Func<string, string?>? _styleCssOf;
+    /// <summary>The class each other style got, by style id ("": it needs none).</summary>
+    private readonly Dictionary<string, string> _styleClasses = new(StringComparer.Ordinal);
 
     /// <param name="headingLevelOf">A paragraph style's heading level (1-9; 0: not a heading).</param>
     /// <param name="listOf">A paragraph's list from its style and direct w:numPr (numId / ilvl, -1 when not set): whether it is a list item, a bullet one, at which level.</param>
     /// <param name="styleIsRightToLeft">Whether a paragraph of that style (null: the default) runs right to left without a direct w:bidi.</param>
-    public DocxClipboardHtml(Func<string?, int> headingLevelOf, Func<string?, int, int, (bool IsList, bool IsBullet, int NumId, int Level)> listOf, Func<string?, bool> styleIsRightToLeft)
+    /// <param name="titleStyleId">The document's "Title" style and (<paramref name="subtitleStyleId"/>) "Subtitle" (null: none): they have no HTML tag, so they carry Word's class for them.</param>
+    /// <param name="styleCssOf">Any other style's rule as Word's clipboard CSS has it (null: none): the style's first paragraph carries it in <c>data-word-style</c>, all of them its class.</param>
+    public DocxClipboardHtml(Func<string?, int> headingLevelOf, Func<string?, int, int, (bool IsList, bool IsBullet, int NumId, int Level)> listOf, Func<string?, bool> styleIsRightToLeft,
+        string? titleStyleId = null, string? subtitleStyleId = null, Func<string, string?>? styleCssOf = null)
     {
         _headingLevelOf = headingLevelOf;
         _listOf = listOf;
         _styleIsRightToLeft = styleIsRightToLeft;
+        _titleStyleId = titleStyleId;
+        _subtitleStyleId = subtitleStyleId;
+        _styleCssOf = styleCssOf;
     }
 
     /// <summary>Word's highlight names (ST_HighlightColor) as CSS colours.</summary>
@@ -78,11 +88,31 @@ internal sealed class DocxClipboardHtml
             _ => null,
         };
         if (align is not null) style.Append("text-align:").Append(align).Append(';');
-        _html.Append('<').Append(tag).Append(" dir=\"").Append(rightToLeft ? "rtl" : "ltr").Append('"');
+        _html.Append('<').Append(tag);
+        if (tag == "p" && styleId is not null)
+        {
+            if (styleId == _titleStyleId) _html.Append(" class=\"MsoTitle\"");
+            else if (styleId == _subtitleStyleId) _html.Append(" class=\"MsoSubtitle\"");
+            else AppendStyleClass(styleId);
+        }
+        _html.Append(" dir=\"").Append(rightToLeft ? "rtl" : "ltr").Append('"');
         if (style.Length > 0) _html.Append(" style=\"").Append(style).Append('"');
         _html.Append('>');
         AppendRuns(paragraphXml, tags, prefix, from, to);
         _html.Append("</").Append(tag).Append('>');
+    }
+
+    private void AppendStyleClass(string styleId)
+    {
+        string? css = null;
+        if (!_styleClasses.TryGetValue(styleId, out string? name))
+        {
+            css = _styleCssOf?.Invoke(styleId);
+            _styleClasses[styleId] = name = css is null ? "" : "fdv-style-" + (_styleClasses.Count + 1).ToString(CultureInfo.InvariantCulture);
+        }
+        if (name.Length == 0) return;
+        _html.Append(" class=\"").Append(name).Append('"');
+        if (css is not null) _html.Append(" data-word-style=\"").Append(Encode(css)).Append('"');
     }
 
     /// <summary>A block the editor does not model (a table, a field...): its paragraphs' plain text, one <c>p</c> each.</summary>

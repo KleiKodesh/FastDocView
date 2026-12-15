@@ -18,6 +18,7 @@ public static class DocxFormatEditTest
         RunDocumentChecks();
         RunAddedStyleCheck();
         RunLocalizedStyleIdsCheck();
+        RunPastedStylesCheck();
         RunStylesPartCheck();
         RunUndoAndScopeChecks();
         RunTablesAndMissingStylesPartCheck();
@@ -167,6 +168,31 @@ public static class DocxFormatEditTest
             document.ApplyParagraphEdit(0, new DocxParagraphSetStyle(0, "Normal"));
             TestReport.Check(!document.BlockXml(0).Contains("pStyle"), "Normal (the default style, id \"a\") removes w:pStyle");
         }
+    }
+
+    /// <summary>A rich paste brings styles: added when missing, one title into an empty paragraph too; the copy carries them by class and rule.</summary>
+    private static void RunPastedStylesCheck()
+    {
+        const string Mine = "<w:style xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" w:type=\"paragraph\" w:styleId=\"PastedX\"><w:name w:val=\"Mine\"/><w:basedOn w:val=\"a\"/><w:rPr><w:b/><w:color w:val=\"C00000\"/><w:sz w:val=\"40\"/></w:rPr></w:style>";
+        string path = WritePackage("format-pasted-styles-v1.docx",
+            "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"a\"><w:name w:val=\"Normal\"/></w:style>"
+            + "<w:style w:type=\"paragraph\" w:styleId=\"a3\"><w:name w:val=\"Title\"/><w:basedOn w:val=\"a\"/></w:style>",
+            "<w:p/><w:p><w:r><w:t>tail</w:t></w:r></w:p>");
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy);
+        document.ScanAhead(int.MaxValue);
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceRangeFormatted(0, 0, 0, [new DocxPastedParagraph([new DocxPastedRun("name")], "Title")]));
+        TestReport.Check(document.BlockXml(0).Contains("<w:pStyle w:val=\"a3\"/>"), "one title pasted into an empty paragraph is a title");
+        document.ApplyParagraphEdit(1, new DocxParagraphReplaceRangeFormatted(0, 1, 0,
+            [new DocxPastedParagraph([new DocxPastedRun("one")], "Mine", Mine), new DocxPastedParagraph([new DocxPastedRun("two")], "Mine", Mine), new DocxPastedParagraph([new DocxPastedRun("three ")], "Mine", Mine)]));
+        TestReport.Check(document.BlockXml(1).Contains("\"PastedX\"") && document.BlockXml(2).Contains("\"PastedX\"") && !document.BlockXml(3).Contains("pStyle"),
+                         "a pasted style the document lacks is added once; text joined to the destination's keeps the destination's style");
+        string html = document.SelectionHtml(0, 0, 3, 3);
+        TestReport.Check(html.Contains("class=\"MsoTitle\"") && html.Split("data-word-style=").Length == 2 && html.Split("class=\"fdv-style-1\"").Length == 3
+                         && html.Contains("mso-style-name:&quot;Mine&quot;") && html.Contains("font-size:20pt") && html.Contains("color:#C00000"),
+                         "the copy names its styles: Title by Word's class, another by its rule on its first paragraph");
+        document.SaveEdits();
+        TestReport.Check(StylesXml(path).Contains("w:styleId=\"PastedX\""), "the pasted style is saved");
     }
 
     /// <summary>The styles part: a self-closed root, UTF-16 kept; a file changed outside refused by the save's own check.</summary>
