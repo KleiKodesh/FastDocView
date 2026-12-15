@@ -38,9 +38,12 @@ public sealed partial class DocxWindowedDocument
         var context = new ParagraphFormatContext(this, listNumId);
         var heads = new Dictionary<string, string>(StringComparer.Ordinal);
         int tables = 0;
-        bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, (_, xml) =>
+        bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, (_, held) =>
         {
-            if (DocxParagraphPropertyXml.Head(xml) is not { } split) return DocxParagraphPropertyXml.Apply(xml, format, context);
+            // the body's whitespace before a block (the first of a range holds it) stays before it
+            int start = held.IndexOf('<');
+            string lead = start > 0 ? held.Substring(0, start) : "", xml = start > 0 ? held.Substring(start) : held;
+            if (DocxParagraphPropertyXml.Head(xml) is not { } split) return lead + DocxParagraphPropertyXml.Apply(xml, format, context);
             if (!heads.TryGetValue(split.Head, out string? head))
             {
                 string prefix = DocxParagraphPropertyXml.PrefixOf(xml);
@@ -48,7 +51,7 @@ public sealed partial class DocxWindowedDocument
                 string formatted = DocxParagraphPropertyXml.Apply(split.Head + closing, format, context);
                 head = heads[split.Head] = formatted.Substring(0, formatted.Length - closing.Length);
             }
-            return head + split.Tail;
+            return lead + head + split.Tail;
         }, countTable: () => tables++);
         return new DocxEditOutcome(changed, 0, tables);
     }
@@ -66,7 +69,7 @@ public sealed partial class DocxWindowedDocument
             int above = blockIndex - 1;
             if (above >= 0 && _blocks.BlockKindOf(above) == WordDocumentBlockKind.Paragraph)
             {
-                string xml = CurrentBlockXmlLocked(above);
+                string xml = CurrentBlockXmlLocked(above).TrimStart();
                 if (DocxParagraphPropertyXml.DirectNumbering(xml, DocxParagraphPropertyXml.PrefixOf(xml)).NumId == known) return known;
             }
         }
@@ -97,8 +100,8 @@ public sealed partial class DocxWindowedDocument
         List<(string Xml, string Text)> sorted = sort.Descending
             ? paragraphs.OrderByDescending(p => p, Comparer<(string Xml, string Text)>.Create(Compare)).ToList()
             : paragraphs.OrderBy(p => p, Comparer<(string Xml, string Text)>.Create(Compare)).ToList();
-        // the first block's whitespace before it (from the body) stays with the place, not with the paragraph
-        bool changed = ReplaceParagraphsLocked(live, blockIndex, sort.EndBlock, (block, _) => sorted[block - blockIndex].Xml.TrimStart());
+        // each paragraph moves with the body whitespace before it (the range's first block is trimmed by the splice)
+        bool changed = ReplaceParagraphsLocked(live, blockIndex, sort.EndBlock, (block, _) => sorted[block - blockIndex].Xml);
         return new DocxEditOutcome(changed);
     }
 

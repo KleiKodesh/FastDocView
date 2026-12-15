@@ -177,17 +177,17 @@ jobs:
           $word = New-Object -ComObject Word.Application
           try {
             $word.Visible = $false; $word.DisplayAlerts = 0
-            $doc = $word.Documents.Open((Resolve-Path 'TestOutput\package-save\paragraph-format-v1.docx').Path, $false, $true, $false)
+            $doc = $word.Documents.Open((Resolve-Path 'TestOutput\package-save\paragraph-format-v2.docx').Path, $false, $true, $false)
             try {
               $lists = $doc.ListParagraphs.Count
               $texts = @(); foreach ($p in $doc.Paragraphs) { $texts += "[$($p.Range.ListFormat.ListString)] $($p.Range.Text.Trim())" }
               $pear = $doc.Paragraphs($doc.Paragraphs.Count)
               "Word: $($doc.Paragraphs.Count) paragraphs ($($texts -join ' | ')), $lists list paragraphs; last: shading $($pear.Shading.BackgroundPatternColor), bottom border $($pear.Borders.Item(-3).LineStyle), space after $($pear.SpaceAfter) pt, first line $($pear.FirstLineIndent) pt"
-              if ($lists -ne 3) { throw "Word: paragraph-format-v1.docx has $lists list paragraphs, expected 3" }
+              if ($lists -ne 3) { throw "Word: paragraph-format-v2.docx has $lists list paragraphs, expected 3" }
               if ($pear.Range.Text.Trim() -ne 'pear') { throw 'Word: the sorted paragraphs are not in order (pear last)' }
               if ($pear.Borders.Item(-3).LineStyle -eq 0) { throw 'Word: the bottom border is missing' }
               if ([math]::Abs($pear.SpaceAfter - 12) -gt 0.1) { throw 'Word: the space after is not 12 pt' }
-              'Word: PASS (paragraph-format-v1.docx opened without repair, lists, sort, border and spacing as saved)'
+              'Word: PASS (paragraph-format-v2.docx opened without repair, lists, sort, border and spacing as saved)'
             } finally { $doc.Close(0) }
           } finally { $word.Quit(0) }
 

@@ -318,6 +318,7 @@ internal static class DocxParagraphPropertyXml
     /// <summary>The paragraph's prefix ("w:").</summary>
     internal static string PrefixOf(string paragraphXml)
     {
+        paragraphXml = paragraphXml.TrimStart();
         int end = 1;
         while (end < paragraphXml.Length && !char.IsWhiteSpace(paragraphXml[end]) && paragraphXml[end] is not ('/' or '>')) end++;
         string name = paragraphXml.Substring(1, end - 1);
@@ -435,6 +436,8 @@ internal static class DocxParagraphPropertyXml
         int split = tags[0].End;
         if (tags.Count > 1 && tags[1].LocalName == "pPr" && tags[1].Prefix == tags[0].Prefix && tags[1].Kind != DocxEditXmlTagKind.Close)
             split = tags[DocxEditXmlTags.CloseOf(tags, 1)].End;
+        // a w:pPr after another child (a writer's own order): no head; the whole paragraph is formatted
+        else if (DocxEditXmlTags.ChildrenOf(tags, 0).Any(child => tags[child].LocalName == "pPr" && tags[child].Prefix == tags[0].Prefix)) return null;
         return (paragraphXml.Substring(0, split), paragraphXml.Substring(split));
     }
 }

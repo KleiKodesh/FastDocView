@@ -45,6 +45,8 @@ public static class DocxParagraphFormatEditTest
                          "Increase Indent on a list item: one level down");
         TestReport.Check(DocxParagraphPropertyXml.Apply($"<w:p {W}/>", new DocxParagraphFormat { Alignment = "center" }, context) == $"<w:p {W}><w:pPr><w:jc w:val=\"center\"/></w:pPr></w:p>",
                          "a self-closed paragraph gets its pPr");
+        string late = $"<w:p {W}><w:bookmarkStart w:id=\"1\" w:name=\"b\"/><w:pPr><w:jc w:val=\"left\"/></w:pPr></w:p>";
+        TestReport.Check(DocxParagraphPropertyXml.Head(late) is null, "a w:pPr after another child: no head memo (the whole paragraph formatted, one pPr kept)");
         var format = new DocxParagraphFormat { Alignment = "right", Line = 276, LineRule = "auto", List = "number:hebrew1:%1.", Borders = "left+,between-" };
         TestReport.Check(DocxParagraphFormat.Decode(format.Encode()) == format, "the journal's encoding round-trips");
         TestReport.Check(DocxParagraphLists.Levels("number:hebrew2:%1.")[0] == ("hebrew2", "%1.") && DocxParagraphLists.Levels("multilevel:decimal")[2] == ("decimal", "%1.%2.%3."),
@@ -66,8 +68,8 @@ public static class DocxParagraphFormatEditTest
 
     private static void RunDocumentChecks()
     {
-        string body = string.Join("", new[] { "pear", "apple", "", "fig" }.Select(text => $"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"));
-        string path = DocxFormatEditTest.WritePackage("paragraph-format-v1.docx", "", body);
+        string body = string.Join("\n  ", new[] { "pear", "apple", "", "fig" }.Select(text => $"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"));
+        string path = DocxFormatEditTest.WritePackage("paragraph-format-v2.docx", "", body);
         string journals = path + "-journals";
         if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
         var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
