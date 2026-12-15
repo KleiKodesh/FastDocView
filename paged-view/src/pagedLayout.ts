@@ -48,8 +48,13 @@ export type PagedRegion = { kind: 'run'; run: PagedRun } | { kind: 'gap'; gap: P
 /** A measured change, applied later in one synchronous step (the viewer keeps the reading position around it). */
 export type PagedChange = () => boolean
 
-/** Passes an edit measures at most after its first one, to reach the page it must show (a pass ends early at a page with footnotes). */
-const MAX_MORE_EDIT_PASSES = 8
+/**
+ * Passes an edit measures at most after its first one, to reach the last page shown (a pass ends early at a page with
+ * footnotes). Past it (a paste over more pages than that) the rest is laid out as always, a pass a frame.
+ */
+const MAX_MORE_EDIT_PASSES = 40
+/** Passes measured in a row before the page gets a turn (keys, a later edit). */
+const EDIT_PASSES_PER_TURN = 4
 /** Tries of an edit's pass whose fetch a later edit dropped. */
 const MAX_EDIT_TRIES = 4
 /** Pages measured per pass: a pass is a few ms, so the view never waits long. */
@@ -242,6 +247,40 @@ export class PagedLayout {
     }
   }
 
+  /** An edit was announced: a pass of the layout's own under way is not applied (an edit's own pass: isNumbered). */
+  editStarted(): void { this.editEpoch++ }
+
+  /** Edits measured (planBlocksChanged), however many passes each took: the test of a windowed refetch counts them. */
+  editPasses = 0
+
+  /** The pages an edit's passes measured replace every page shown after the edit: they meet a page kept, or go past `shownEnd`. */
+  private isEditReplaced(pages: readonly PagedMeasuredPage[], next: PageStart, first: number, oldLast: number, newLast: number, shownEnd: PageStart | null): boolean {
+    // the edit's last block is on no page yet (the caret goes there after a paste); not waited for when the pages shown end
+    // inside the edited blocks (every block read again): only what is shown is measured then
+    const endsInside = shownEnd !== null && shownEnd.block >= first && shownEnd.block < newLast
+    if (!endsInside && compareStarts(next, blockStart(newLast)) <= 0) return false
+    if (pages.some(page => this.isKeptStart(page.start, oldLast, newLast)) || this.isKeptStart(next, oldLast, newLast)) return true
+    return shownEnd === null || (pages.length > 0 && compareStarts(pages[pages.length - 1]!.start, shownEnd) >= 0)
+  }
+
+  /** A page after the edited blocks starts at `start` (by the new numbering) already: the new pages join the old ones there. */
+  private isKeptStart(start: PageStart, oldLast: number, newLast: number): boolean {
+    if (start.block <= newLast) return false
+    const old = { ...start, block: start.block - (newLast - oldLast) }
+    for (const region of this.regions) {
+      if (region.kind !== 'run') continue
+      const pages = region.run.pages
+      let low = 0, high = pages.length - 1
+      while (low <= high) {
+        const middle = (low + high) >> 1, order = pages.compareStartAt(middle, old)
+        if (order === 0) return true
+        if (order < 0) low = middle + 1
+        else high = middle - 1
+      }
+    }
+    return false
+  }
+
   /**
    * An edit replaced blocks [first, oldLast] by [first, newLast] (the cache already holds the new numbering). Only what
    * the edit can move is measured again, as an editor lays out again from the edited line on: the run holding the edit is
@@ -249,18 +288,13 @@ export class PagedLayout {
    * edited blocks stay, renumbered, and the new pages join them where a page start meets (appendPages). Where they do not
    * meet (a line more moves every page break after it), the layout goes on from the new pages as it always does, a pass a
    * frame, dropping the old pages it passes. The pass is measured before anything changes: the change (one synchronous
-   * step) does not take the edited page, whose text holds the caret, from the view: a pass that ends before it (at a page
-   * with footnotes) goes on to it, MAX_MORE_EDIT_PASSES at most (a paste over more pages with footnotes than that is laid out a pass a frame). `isNumbered`: no later edit changed the block count. A pass such an
-   * edit overtook is measured by the wrong numbering and dropped (the later edit's pass brings the pages back); one
-   * overtaken by typing or a block read again holds, and the later edit measures its own block after it.
+   * step) does not take a shown page, whose text may hold the caret, from the view: passes go on (MAX_MORE_EDIT_PASSES at
+   * most) until the new pages meet the old ones, or pass `shownEnd` (where the last page shown ends, by the new numbering).
+   * `isNumbered`: no later edit changed the block count. Null when one did: the pass is numbered the old way, and nothing
+   * changes - the view measures this edit's blocks with the later edit. A pass overtaken by typing or a block read again
+   * holds, and the later edit measures its own block after it.
    */
-  /** An edit was announced: a pass of the layout's own under way is not applied (an edit's own pass: isNumbered). */
-  editStarted(): void { this.editEpoch++ }
-
-  /** Edits measured (planBlocksChanged), however many passes each took: the test of a windowed refetch counts them. */
-  editPasses = 0
-
-  async planBlocksChanged(first: number, oldLast: number, newLast: number, isNumbered: () => boolean = () => true): Promise<PagedChange> {
+  async planBlocksChanged(first: number, oldLast: number, newLast: number, shownEnd: PageStart | null, isNumbered: () => boolean): Promise<PagedChange | null> {
     let epoch = this.editEpoch + 1
     this.editEpoch = epoch
     // the notes measured so far are named by block: renumbered or edited, measured again
@@ -270,20 +304,18 @@ export class PagedLayout {
     this.noteFirstLines.clear()
     const restart = this.editRestart(first)
     let pass: Awaited<ReturnType<PagedLayout['measurePass']>> = null
-    // a failed pass still renumbers (the layout goes on from the cut); a later edit meanwhile: its numbering, not this one's.
+    // a failed pass still renumbers (the layout goes on from the cut).
     // A later edit splices the block cache under the pass (its fetches are dropped, so a block can come back "not
     // delivered"): that pass was overtaken, not failed, and is not an error - measured again while the numbering holds.
     if (restart) this.editPasses++
-    // the pages cut are those of every changed block: measured to the last one's (after an Enter or a paste the caret is
-    // there), or, with none left of them (a delete, a join), to the block now in their place
-    const reach = Math.max(first, newLast)
     for (let tries = 1; restart && pass === null && isNumbered(); tries++) try {
       epoch = this.editEpoch
       pass = await this.measurePass(restart.start)
       if (pass === null) break                                                     // the index has not reached further yet
-      for (let more = 0; pass.next && pass.next.block <= reach && more < MAX_MORE_EDIT_PASSES && isNumbered(); more++) {
+      for (let more = 0; pass.next && !this.isEditReplaced(pass.pages, pass.next, first, oldLast, newLast, shownEnd) && more < MAX_MORE_EDIT_PASSES && isNumbered(); more++) {
         const following: Awaited<ReturnType<PagedLayout['measurePass']>> = await this.measurePass(pass.next)
         if (!following) break
+        if ((more + 1) % EDIT_PASSES_PER_TURN === 0) await new Promise(resolve => setTimeout(resolve))
         pass = { ...following, pages: [...pass.pages, ...following.pages] }
       }
     } catch (error) {
@@ -298,7 +330,7 @@ export class PagedLayout {
       if (!replaced && (!overtaken || isNumbered())) console.error('PagedLayout: measuring an edit failed', { tries }, error)
       break
     }
-    if (!isNumbered()) pass = null
+    if (!isNumbered()) return null
     return () => {
       this.version++
       const delta = newLast - oldLast

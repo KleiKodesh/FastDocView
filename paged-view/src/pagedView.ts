@@ -5,7 +5,7 @@ import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type 
 import { sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import type { PageKind } from './pagedHeaders'
-import { blockStart, buildFlow, LEAF_OFFSET_BASE, PAGED_FLOW_CSS, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
+import { blockStart, buildFlow, compareStarts, LEAF_OFFSET_BASE, PAGED_FLOW_CSS, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, STRIP_BLANK, STRIP_GAP, STRIP_NONE, STRIP_PAGE } from './pagedStrip'
@@ -136,6 +136,32 @@ const VIEW_CSS = `
 .paged-notes-continued::after { width: 100%; }
 `
 
+/** Blocks [first, oldLast] became [first, newLast]. */
+interface BlocksEdit { first: number; oldLast: number; newLast: number }
+
+/** Two edits, `second` by the numbering `first` left, as one. */
+function composedEdit(first: BlocksEdit, second: BlocksEdit): BlocksEdit {
+  const last = Math.max(first.newLast, second.oldLast)                             // by the numbering between the two
+  return {
+    first: Math.min(first.first, second.first),
+    oldLast: last - (first.newLast - first.oldLast),
+    newLast: last + (second.newLast - second.oldLast),
+  }
+}
+
+/** Block ranges by the numbering after `edit`, without its own blocks (the edit measures them). */
+function renumberedRanges(ranges: { first: number; last: number }[], edit: BlocksEdit): { first: number; last: number }[] {
+  const { first, oldLast, newLast } = edit, delta = newLast - oldLast
+  return ranges.flatMap(range => {
+    if (range.last < first) return [range]
+    if (range.first > oldLast) return [{ first: range.first + delta, last: range.last + delta }]
+    const out: { first: number; last: number }[] = []
+    if (range.first < first) out.push({ first: range.first, last: first - 1 })
+    if (range.last > oldLast) out.push({ first: newLast + 1, last: range.last + delta })
+    return out
+  })
+}
+
 /**
  * A paged view of a windowed document. The document is laid out whole in the background (page starts only); only the
  * pages of the rows the host's scroller shows (PagedViewport) are in the DOM; blocks come through a bounded cache a window
@@ -171,7 +197,7 @@ export class PagedView {
   /** The pages drawn now, by page key: each in the row element of the row showing it. */
   private readonly mounted = new Map<string, HTMLElement>()
   /** Per built page: the blocks it draws [from, end) and the blocks of its footnotes - pinned in the cache while it is mounted. */
-  private readonly pageBlocks = new WeakMap<HTMLElement, { from: number; end: number; notes: number[] }>()
+  private readonly pageBlocks = new WeakMap<HTMLElement, { from: number; end: number; notes: number[]; next: PageStart }>()
 
   /** The pages in view first (their blocks are pinned before any other mounted page's, up to the cache's bound). */
   private *shownBlockRanges(): Iterable<readonly [number, number]> {
@@ -479,8 +505,11 @@ export class PagedView {
 
   /** Edits being applied (blocksChanged): the layout's own passes wait for them. */
   private editsPending = 0
-  /** Edits that changed the block count: a pass measured before one is numbered the old way. */
-  private renumberings = 0
+  /** How many edits changed the block count (a pass measured before one is numbered the old way), and those not laid out yet. */
+  private renumberingCount = 0
+  private renumberings: BlocksEdit[] = []
+  /** Edits a later one overtook before they were laid out, as one: that one lays them out with its own. */
+  private overtaken: BlocksEdit | null = null
   private edits: Promise<void> = Promise.resolve()
 
   /**
@@ -495,40 +524,62 @@ export class PagedView {
     if (this.isDisposed) return Promise.resolve(null)
     const typed = drawnHtml !== undefined && first === oldLast && first === newLast ? this.cache.peek(first) : undefined
     // dirty ranges follow the new numbering (the edited blocks themselves are measured by this edit)
-    if (newLast !== oldLast && this.dirty.length > 0) {
-      const delta = newLast - oldLast
-      this.dirty = this.dirty.flatMap(range => {
-        if (range.last < first) return [range]
-        if (range.first > oldLast) return [{ first: range.first + delta, last: range.last + delta }]
-        const out: { first: number; last: number }[] = []
-        if (range.first < first) out.push({ first: range.first, last: first - 1 })
-        if (range.last > oldLast) out.push({ first: newLast + 1, last: range.last + delta })
-        return out
-      })
+    if (newLast !== oldLast) {
+      this.dirty = renumberedRanges(this.dirty, { first, oldLast, newLast })
+      this.renumberings.push({ first, oldLast, newLast })
     }
     this.cache.splice(first, oldLast, newLast)
     // typing not sent yet: the block measured as the page shows it (its notes as they were)
     if (drawnHtml !== undefined && first === oldLast && first === newLast) this.cache.store({ ...(typed ?? { index: first }), index: first, html: drawnHtml })
-    if (newLast !== oldLast) this.renumberings++
-    const numbering = this.renumberings
-    const touches = (from: number, end: number, notes: number[]) => newLast !== oldLast
-      ? end > first || notes.some(block => block >= first)                      // renumbered from here on: every page after
-      : (from <= oldLast && end > first) || notes.some(block => block >= first && block <= oldLast)
+    const numbering = this.renumberingCount += newLast !== oldLast ? 1 : 0
+    const own = { first, oldLast, newLast }
     // the layout's own passes wait from now on: they would measure the new blocks at the old page starts
     this.editsPending++
     this.layout.editStarted()
     let changed: { fromPage: number; toPage: number } | null = null
+    let isOvertaken = false
     const run = async () => {
       try {
         if (this.isDisposed) return
+        this.renumberings = this.renumberings.slice(this.renumberings.length - (this.renumberingCount - numbering))
+        // the edits before this one that it overtook (they changed nothing in the layout): measured with it, as one
+        const overtaken = this.overtaken
+        this.overtaken = null
+        const { first, oldLast, newLast } = overtaken ? composedEdit(overtaken, own) : own
+        const delta = newLast - oldLast
+        const touches = (from: number, end: number, notes: number[]) => overtaken !== null || delta !== 0
+          ? end > first || notes.some(block => block >= first)                  // renumbered from here on: every page after
+          : (from <= oldLast && end > first) || notes.some(block => block >= first && block <= oldLast)
+        // where the last page shown ends, by the new numbering: every page shown has its replacement before it is cut
+        let shownEnd: PageStart | null = null
+        for (const element of this.mounted.values()) {
+          const next = this.pageBlocks.get(element)?.next
+          if (next && (!shownEnd || compareStarts(next, shownEnd) > 0)) shownEnd = next
+        }
+        if (shownEnd && shownEnd.block >= first) {
+          shownEnd = { ...shownEnd, block: shownEnd.block >= oldLast ? shownEnd.block + delta : Math.min(shownEnd.block, newLast) }
+        }
         // the first page measured again (the page before the one where the block starts), numbered before the change
         this.rebuildStrip()
         const fromPage = this.strip.length > 0 ? Math.max(1, this.strip.ordinal[this.entryAt(this.anchorY({ block: first, offset: 0, delta: 0 }))]!) : 1
-        const change = await this.layout.planBlocksChanged(first, oldLast, newLast, () => this.renumberings === numbering)
+        const change = await this.layout.planBlocksChanged(first, oldLast, newLast, shownEnd, () => this.renumberingCount === numbering)
         if (this.isDisposed) return
+        if (change === null) {
+          // overtaken by a later edit that changed the block count (it is next in line, or after edits that are overtaken
+          // too): the pages stay as they are until that one is laid out, with this one's blocks
+          // - but blocks no page shows, their count unchanged, are only measured again when shown (a far edit would widen it)
+          const isShown = () => [...this.mounted.values()].some(element => {
+            const blocks = this.pageBlocks.get(element)
+            return blocks !== undefined && touches(blocks.from, blocks.end, blocks.notes)
+          })
+          if (overtaken !== null || delta !== 0 || isShown()) this.overtaken = { first, oldLast, newLast }
+          else for (const range of this.renumberings.reduce(renumberedRanges, [{ first, last: oldLast }])) this.addDirty(range.first, range.last)
+          isOvertaken = true
+          return
+        }
         for (const [key, element] of [...this.mounted]) {
           const blocks = this.pageBlocks.get(element)
-          if (element === keep || (blocks && !touches(blocks.from, blocks.end, blocks.notes))) continue
+          if ((element === keep && overtaken === null) || (blocks && !touches(blocks.from, blocks.end, blocks.notes))) continue
           delete element.dataset.pageKey                       // taken out when its row is drawn again (attachRow)
           this.mounted.delete(key)
         }
@@ -543,7 +594,7 @@ export class PagedView {
       } finally {
         this.editsPending--
       }
-      if (this.isDisposed) return
+      if (this.isDisposed || this.overtaken !== null || this.renumberingCount !== numbering) return
       // a page drawn in one row may replace one of a row drawn after it (the rows got fewer): told again once all are drawn
       const drawn: HTMLElement[] = this.drawnByEdit = []
       try { for (const [container, row] of this.attached) this.attachRow(row, container) } finally { this.drawnByEdit = null }
@@ -553,7 +604,11 @@ export class PagedView {
       void this.pump()
     }
     this.edits = this.edits.then(run, run)
-    return this.edits.then(() => changed)
+    return this.edits.then(async () => {
+      // overtaken: told once the edit that lays it out is in (until then the pages carry the numbers from before it)
+      if (isOvertaken) do await this.edits; while (this.overtaken !== null && !this.isDisposed)
+      return changed
+    })
   }
 
   /**
@@ -1571,7 +1626,7 @@ export class PagedView {
     place?.(element)
     const noteBlocks = [...new Set(page.notes.map(note => note.block))]
     const from = Math.max(0, first - 1)                                    // with the block before: its space after spaces the first (buildFlow previousHtml)
-    this.pageBlocks.set(element, { from, end, notes: noteBlocks })
+    this.pageBlocks.set(element, { from, end, notes: noteBlocks, next: next ?? blockStart(count) })
     if (!isThumbnail) this.shownBlocks(from, end)
     const ready = () => this.cache.has(from, end - from) && noteBlocks.every(block => this.cache.has(block, 1)) && (noteBlocks.length === 0 || this.layout.isSeparatorReady())
     const result = element as HTMLElement & { filled?: Promise<void> }
