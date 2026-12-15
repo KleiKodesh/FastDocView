@@ -60,7 +60,7 @@ public sealed record DocxEditJournalNote(WordDocumentNoteKind Kind, int Id, stri
 /// survives power loss and is meant for idle moments. After a save <see cref="Reset"/> starts a new journal for
 /// the saved file. Pure managed, stream based; no file is created until the first record.
 /// </summary>
-public sealed class DocxEditJournal : IDisposable
+public sealed partial class DocxEditJournal : IDisposable
 {
     private static readonly byte[] Magic = Encoding.ASCII.GetBytes("FDVJRNL1");
     private const ushort FormatVersion = 1;
@@ -313,6 +313,7 @@ public sealed class DocxEditJournal : IDisposable
         _broken = false;
         CloseFile();
         if (File.Exists(_journalPath)) File.Delete(_journalPath);   // the next edit writes a new header
+        DeleteOriginals(_journalPath);
     }
 
     /// <summary>Drops the journal and its records (the user chose not to recover them).</summary>

@@ -141,6 +141,8 @@ public static class DocxEditJournalTest
             document.Undo();
         }
         CloseOtherEditingCopies(path, folder, journals, block);
+        RescueFromKeptOriginal(source, folder, policy, "small");
+        RescueFromKeptOriginal(source, folder, new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = Path.Combine(folder, "rescue-index") }, "big");
         TextOnlyCopy(folder, journals);
         NeverStartedCopyInGoneFolder(folder);
         SelectionText(folder);
@@ -148,6 +150,66 @@ public static class DocxEditJournalTest
         TestReport.Check(DocxEditJournal.PathFor(journals, path) != DocxEditJournal.PathFor(journals, path + "x")
                          && DocxEditJournal.PathFor(journals, path) == DocxEditJournal.PathFor(journals, path.ToUpperInvariant()),
                          "one journal per document path (case-insensitive)");
+    }
+
+    /// <summary>
+    /// Unsaved edits, then (after a crash) the file changed outside: the edited version comes back from the original kept
+    /// beside the journal, as a file of its own; a save or a discard deletes that original.
+    /// </summary>
+    private static void RescueFromKeptOriginal(string source, string folder, WordIndexPolicy policy, string kind)
+    {
+        string path = Path.Combine(folder, $"rescue-{kind}-v1.docx"), copy = Path.Combine(folder, $"rescue-{kind}-copy.docx");
+        string journals = Path.Combine(folder, "journals-rescue-" + kind);
+        string journalPath = DocxEditJournal.PathFor(journals, path);
+        int Kept() => Directory.Exists(journals) ? Directory.GetFiles(journals, "*.original.docx*").Length : 0;
+        bool Rescue(Action<DocxWindowedDocument> write) => DocxWindowedDocument.RescueEdits(journals, path, write, policy);
+        File.Copy(source, path);
+        int block;
+        string edited;
+        using (DocxWindowedDocument document = Open(path, policy))
+        {
+            block = FirstEditableParagraph(document);
+            document.AttachJournal(journals);
+            document.KeepOriginal();
+            TestReport.Check(Kept() == 0, $"{kind}: no original kept before the first edit");
+            document.ApplyEdit(block, new DocxRunInsertText(0, 0, Inserted));
+            document.KeepOriginal();
+            document.KeepOriginal();
+            TestReport.Check(Kept() == 1, $"{kind}: the original kept once there is an unsaved edit");
+            document.DiscardJournal();
+            TestReport.Check(Kept() == 0, $"{kind}: a discard deletes the original");
+        }
+        using (DocxWindowedDocument document = Open(path, policy))
+        {
+            document.AttachJournal(journals);
+            document.ApplyEdit(block, new DocxRunInsertText(0, 0, Inserted));
+            document.KeepOriginal();
+            using (new FileStream(Directory.GetFiles(journals, "*.original.docx")[0], FileMode.Open, FileAccess.Read, FileShare.Read))
+                document.SaveEdits();
+            TestReport.Check(Kept() == 1 && !File.Exists(journalPath), $"{kind}: a save succeeds while another program holds the original");
+        }
+        using (DocxWindowedDocument document = Open(path, policy))
+        {
+            document.AttachJournal(journals);
+            document.ApplyEdit(block, new DocxRunInsertText(0, 0, "r"));
+            document.KeepOriginal();
+            TestReport.Check(Kept() == 1, $"{kind}: the original left from before the save is gone, the new one kept");
+            edited = document.RunTexts(block)[0];
+        }                                                                      // a crash
+        TestReport.Check(!Rescue(_ => throw new InvalidOperationException("Not to be called.")) && Kept() == 1, $"{kind}: file unchanged: nothing to rescue, all kept");
+        File.Copy(source, path, overwrite: true);                              // another program saved another version
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(1));
+        byte[] outside = File.ReadAllBytes(path);
+        bool failed = false;
+        try { Rescue(_ => throw new IOException("Test: the copy cannot be written.")); } catch (IOException) { failed = true; }
+        TestReport.Check(failed && Kept() == 1 && File.Exists(journalPath), $"{kind}: a copy that cannot be written loses nothing");
+        TestReport.Check(Rescue(document => document.SaveEditsAsCopy(copy)), $"{kind}: the edits are rescued at the next try");
+        using (DocxWindowedDocument saved = Open(copy, policy))
+            TestReport.Check(saved.RunTexts(block)[0] == edited, $"{kind}: the copy holds the edited version");
+        TestReport.Check(File.ReadAllBytes(path).SequenceEqual(outside), $"{kind}: the changed file is untouched");
+        TestReport.Check(Kept() == 0 && !File.Exists(journalPath), $"{kind}: the journal and the original are gone");
+        using (DocxWindowedDocument document = Open(path, policy))
+            TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Empty, $"{kind}: the changed file is edited with nothing to recover");
     }
 
     /// <summary>

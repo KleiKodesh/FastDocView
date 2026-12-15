@@ -69,7 +69,7 @@ public sealed partial class DocxWindowedDocument
             {
                 DocxRandomAccessIndex index = _index ?? throw new DocxEditRefusedException("The document is still being indexed.");
                 if (_journal is not null) return DocxEditJournalState.Empty;
-                DocxEditJournal journal = DocxEditJournal.Open(journalFolder, FilePath, index.SourceFileLength, index.SourceLastWriteTicksUtc);
+                DocxEditJournal journal = DocxEditJournal.Open(journalFolder, _originalOf?.Path ?? FilePath, index.SourceFileLength, _originalOf?.LastWriteTicksUtc ?? index.SourceLastWriteTicksUtc);
                 _journal = journal;
                 if (IsZipPackage(FilePath))
                 {

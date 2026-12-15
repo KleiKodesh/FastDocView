@@ -111,7 +111,10 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
    file's ("revert"). Keeping it writes this document.xml into Word's new package when everything it refers to is
    still there and the same (`DocxOverwriteReferences`: relationship ids, styles, lists, notes, comments - Word
    rewrites styles and settings on every save, so byte-equal parts are never the test); else refused, and the page
-   puts the text on the clipboard. Real Word in CI: docx-package-save.yml, harness `--word-conflict`. A journal that cannot apply to a changed file is dropped and the user told. A save Word's lock
+   puts the text on the clipboard. Real Word in CI: docx-package-save.yml, harness `--word-conflict`. `KeepOriginal` (the host calls it with the flush) copies the file beside its
+   journal once there are unsaved edits; when the file was changed outside after a crash, `RescueEdits` makes the edits again on that
+   original and the host saves them as a separate file. Without a kept original the journal is dropped and the user told. A crash
+   between a save's swap and the journal reset gives a separate file that equals the saved one. A save Word's lock
    refuses is retried every 3 s. Undo goes on across a save (`TakeEditHistory` / `AdoptEditHistory`: the history moves
    to the saved file's copy when it holds the same body; journal record `DocxEditJournalBodyChange` for undo / redo
    after a save). Leftover `~fdv*.tmp` files are deleted on the next save; volumes without ReplaceFileW (FAT, exFAT)
