@@ -18,7 +18,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>The edits that take a place in a table as well as in a paragraph.</summary>
     private static bool TakesTables(DocxParagraphEdit edit) =>
         edit is DocxParagraphReplaceText or DocxParagraphReplaceRange or DocxParagraphReplaceRangeFormatted or DocxParagraphFormatRange
-            or DocxParagraphSetStyle or DocxParagraphCreateStyle or DocxParagraphSetFormat or DocxInsertTable or DocxTableEdit or DocxSplitCell;
+            or DocxParagraphSetStyle or DocxParagraphCreateStyle or DocxParagraphUpdateStyle or DocxParagraphSetFormat or DocxInsertTable or DocxTableEdit or DocxSplitCell;
 
     private void ThrowUnlessParagraphOrTable(int blockIndex)
     {

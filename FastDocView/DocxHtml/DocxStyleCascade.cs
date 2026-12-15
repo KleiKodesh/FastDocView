@@ -51,10 +51,14 @@ public sealed class DocxStyleCascade
         _defaultCharacterStyleId = slices.DefaultCharacterStyleId;
     }
 
+    /// <summary>Styles the part has that an edit deleted: not read from their slices again.</summary>
+    private readonly HashSet<string> _removedStyles = new(StringComparer.Ordinal);
+
     /// <summary>The w:style with that id: parsed now from its slice when the part was cut.</summary>
     private bool TryGetStyle(string styleId, out XElement style)
     {
         if (_stylesById.TryGetValue(styleId, out style!)) return true;
+        if (_removedStyles.Contains(styleId)) return false;
         if (_slices is null || !_slices.StylesById.TryGetValue(styleId, out DocxStylesPartSlices.Slice slice)) return false;
         XElement parsed = _slices.Parse(slice);
         if (parsed.Name != W + "style") return false;              // broken bytes: as if absent
@@ -114,28 +118,57 @@ public sealed class DocxStyleCascade
     }
 
     /// <summary>
-    /// A style the styles part lacks, added by an edit (the save writes it to the part): known from now on; the resolved
+    /// A style an edit added or changed (in place of the one with its id; the save writes it to the part): known from now on; the resolved
     /// styles are worked out again (a style chain may have looked for it).
     /// </summary>
     public void AddStyle(XElement style)
     {
         string id = (string?)style.Attribute(W + "styleId") ?? throw new ArgumentException("The style has no w:styleId.", nameof(style));
         _stylesById[id] = style;
+        _removedStyles.Remove(id);
         _resolvedParagraphStyles.Clear();
         _styleChains.Clear();
         _tableCellProperties.Clear();
         _resolvedPaginations.Clear();
     }
 
-    /// <summary>Takes back a style <see cref="AddStyle"/> added (the edit that brought it changed nothing or failed).</summary>
+    /// <summary>The style is gone: one <see cref="AddStyle"/> added taken back, or one of the part deleted by an edit.</summary>
     public void RemoveStyle(string styleId)
     {
         _stylesById.Remove(styleId);
+        _removedStyles.Add(styleId);
         _resolvedParagraphStyles.Clear();
         _styleChains.Clear();
         _tableCellProperties.Clear();
         _resolvedPaginations.Clear();
     }
+
+    /// <summary>Every style's id and w:style element, sliced ones parsed now (a style deleted: those that name it). Never the body.</summary>
+    public List<(string Id, XElement Style)> AllStyles()
+    {
+        if (_slices is not null)
+            foreach (string id in _slices.StylesById.Keys) TryGetStyle(id, out _);
+        return _stylesById.Select(pair => (pair.Key, pair.Value)).ToList();
+    }
+
+    /// <summary>The w:style's XML with its main namespace declared under the prefix w; null when no style has this id.</summary>
+    public string? DefinitionOf(string styleId)
+    {
+        if (!TryGetStyle(styleId, out XElement style)) return null;
+        return TextOf(style);
+    }
+
+    /// <summary>A w:style's XML, readable on its own: its main namespace declared under the prefix w.</summary>
+    public static string TextOf(XElement style)
+    {
+        var copy = new XElement(style);
+        copy.SetAttributeValue(XNamespace.Xmlns + "w", W.NamespaceName);
+        return copy.ToString(SaveOptions.DisableFormatting);
+    }
+
+    /// <summary>The ids of the style and the styles it is based on, the furthest first.</summary>
+    public List<(string Id, XElement Style)> ChainOf(string? styleId) =>
+        StyleChain(styleId).Select(style => ((string)style.Attribute(W + "styleId")!, style)).ToList();
 
     /// <summary>The style's w:type ("paragraph", "character", "table", "numbering"), or null when no style has this id.</summary>
     public string? StyleTypeOf(string styleId) => TryGetStyle(styleId, out XElement style) ? (string?)style.Attribute(W + "type") ?? "paragraph" : null;

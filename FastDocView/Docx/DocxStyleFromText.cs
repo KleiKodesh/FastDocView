@@ -10,7 +10,8 @@ namespace FastDocView.Docx;
 /// </summary>
 /// <param name="EndOffset">Where the range ends in its last block (a caret: the same as <paramref name="Offset"/>).</param>
 /// <param name="Format">A format pending at the caret (Bold pressed, nothing typed yet): part of the look.</param>
-public sealed record DocxParagraphCreateStyle(int EndBlock, string StyleName, int Offset, int EndOffset, DocxRunFormat? Format = null) : DocxParagraphEdit;
+/// <param name="StyleId">The new style's id (the journal's, so a replay gives the same); null or taken: one never given before.</param>
+public sealed record DocxParagraphCreateStyle(int EndBlock, string StyleName, int Offset, int EndOffset, DocxRunFormat? Format = null, string? StyleId = null) : DocxParagraphEdit;
 
 /// <summary>The w:style of a paragraph's look, and the direct formatting a style makes needless; splices of the XML text.</summary>
 internal static class DocxStyleFromText

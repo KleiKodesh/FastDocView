@@ -184,7 +184,7 @@ public static class DocxParagraphFormatter
     /// sw/source/writerfilter/ooxml/model.xml, define EG_RPrBase, line 13784). New elements go before the first later one
     /// present; elements of other namespaces (w14:*, which EG_RPrBase lists after oMath) count as just before rPrChange.
     /// </summary>
-    private static readonly string[] RunPropertyOrder =
+    internal static readonly string[] RunPropertyOrder =
     [
         "rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps", "strike", "dstrike", "outline", "shadow", "emboss",
         "imprint", "noProof", "snapToGrid", "vanish", "webHidden", "color", "spacing", "w", "kern", "position", "sz", "szCs",
