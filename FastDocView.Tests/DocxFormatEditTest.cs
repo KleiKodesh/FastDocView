@@ -40,6 +40,12 @@ public static class DocxFormatEditTest
         TestReport.Check(font.Contains("<w:rPr><w:rFonts w:ascii=\"David &amp; Co\" w:hAnsi=\"David &amp; Co\" w:eastAsia=\"David &amp; Co\" w:cs=\"David &amp; Co\"/><w:dstrike/>"), "the font name set on all four faces, first in rPr");
         string grown = DocxParagraphFormatter.FormatRange(p, 0, 3, new DocxRunFormat { GrowSteps = 1 });
         TestReport.Check(grown.Contains("<w:sz w:val=\"28\"/><w:szCs w:val=\"28\"/></w:rPr><w:t>the</w:t>"), "grow font: 12 pt to 14 pt");
+        string hebrew = $"<w:p {W}><w:r><w:rPr><w:szCs w:val=\"32\"/><w:rtl/></w:rPr><w:t>\u05e9\u05dc\u05d5\u05dd</w:t></w:r></w:p>";
+        TestReport.Check(DocxParagraphFormatter.FormatRange(hebrew, 0, 4, new DocxRunFormat { GrowSteps = 1, GrowBaseHalfPoints = 22 }).Contains("<w:sz w:val=\"36\"/><w:szCs w:val=\"36\"/>"),
+                         "grow font on a right-to-left run reads w:szCs: 16 pt to 18 pt");
+        string both = $"<w:p {W}><w:r><w:rPr><w:sz w:val=\"20\"/><w:szCs w:val=\"32\"/></w:rPr><w:t>ab</w:t></w:r></w:p>";
+        TestReport.Check(DocxParagraphFormatter.FormatRange(both, 0, 2, new DocxRunFormat { GrowSteps = -1 }).Contains("<w:sz w:val=\"18\"/><w:szCs w:val=\"28\"/>"),
+                         "shrink font moves w:sz and w:szCs each from its own size");
         TestReport.Check(DocxRunFormat.GrowHalfPoints(22, -1) == 20 && DocxRunFormat.GrowHalfPoints(144, 1) == 160 && DocxRunFormat.GrowHalfPoints(16, -1) == 14
                          && DocxRunFormat.GrowHalfPoints(25, 1) == 28 && DocxRunFormat.GrowHalfPoints(2, -1) == 2, "Word's grow / shrink steps");
         string plain = $"<w:p {W}><w:r><w:t>the cat. a dog</w:t></w:r></w:p>";

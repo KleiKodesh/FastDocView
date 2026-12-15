@@ -28,7 +28,9 @@ namespace FastDocView.Docx;
 /// <item><see cref="FontName"/>: <c>w:rFonts</c> with ascii, hAnsi, eastAsia and cs all that face (§17.3.2.26; the Cs face draws Hebrew,
 /// so all four are set, theme fonts dropped); "" removes it.</item>
 /// <item><see cref="GrowSteps"/>: Word's Grow / Shrink Font (Ctrl+Shift+&gt; / &lt;): each run's size moves that many steps on Word's
-/// size list (<see cref="GrowHalfPoints"/>); a run without its own <c>w:sz</c> grows from <see cref="GrowBaseHalfPoints"/>.</item>
+/// size list (<see cref="GrowHalfPoints"/>), <c>w:sz</c> and <c>w:szCs</c> each from its own value (one missing: from the other).
+/// Limit: a run with neither grows from <see cref="GrowBaseHalfPoints"/> (the caller sends the size shown at the selection's
+/// start), not from its own style's size as Word does - the formatter edits one paragraph's XML and does not resolve styles.</item>
 /// <item><see cref="ChangeCase"/>: Word's Change Case (Home > Font Aa): the range's characters themselves change ("lower", "upper",
 /// "sentence", "title" = Capitalize Each Word, "toggle"), one character for one (lengths and offsets kept); text without case
 /// (Hebrew) stays. It depends on the text, so whole paragraphs are not formatted by shape (<see cref="DependsOnText"/>).</item>
@@ -476,10 +478,17 @@ public static class DocxParagraphFormatter
         }
         if (format.GrowSteps is int steps && steps != 0)
         {
-            Match own = Regex.Match(properties, $@"<{Regex.Escape(prefix)}sz\s+{Regex.Escape(prefix)}val=""(\d+)""");
-            int from = own.Success && int.TryParse(own.Groups[1].Value, out int value) ? value : format.GrowBaseHalfPoints;
-            string grown = DocxRunFormat.GrowHalfPoints(from, steps).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            properties = Set(Set(properties, prefix, "sz", Element("sz", grown)), prefix, "szCs", Element("szCs", grown));
+            // each script's size grows from its own value: w:sz draws Latin text, w:szCs right-to-left / complex-script text
+            // (§17.3.2.38 / §17.3.2.39), so a Hebrew run with only w:szCs grows from w:szCs; one missing falls back to the other
+            int? OwnSize(string name)
+            {
+                Match own = Regex.Match(properties, $@"<{Regex.Escape(prefix)}{name}\s+{Regex.Escape(prefix)}val=""(\d+)""");
+                return own.Success && int.TryParse(own.Groups[1].Value, out int value) ? value : null;
+            }
+            int? latin = OwnSize("sz"), complex = OwnSize("szCs");
+            string Grown(int from) => DocxRunFormat.GrowHalfPoints(from, steps).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            properties = Set(Set(properties, prefix, "sz", Element("sz", Grown(latin ?? complex ?? format.GrowBaseHalfPoints))),
+                             prefix, "szCs", Element("szCs", Grown(complex ?? latin ?? format.GrowBaseHalfPoints)));
         }
         if (format.FontSizeHalfPoints is int size)
         {
