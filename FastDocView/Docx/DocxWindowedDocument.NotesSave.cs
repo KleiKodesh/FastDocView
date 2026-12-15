@@ -309,6 +309,12 @@ public sealed partial class DocxWindowedDocument
             made.Remove();
             foreach (XAttribute redundant in made.DescendantsAndSelf().Attributes().Where(a => a.IsNamespaceDeclaration).ToList()) redundant.Remove();
             if (existing is not null && XNode.DeepEquals(existing, made)) continue;
+            // the same values as settings.xml has (a missing one is the default): nothing written - a dialog change undone
+            // again leaves the file's settings as they were
+            DocxNoteProperties had = DocxNoteEditor.NotePropertiesOf($"<w:sectPr xmlns:w=\"{DocxNoteEditor.WordNamespace}\">"
+                + (existing is null ? "" : string.Concat(existing.Elements().Where(e => e.Name.LocalName != special).Select(e => e.ToString(SaveOptions.DisableFormatting))).Replace($" xmlns:w=\"{DocxNoteEditor.WordNamespace}\"", ""))
+                .Insert(0, $"<w:{name}>") + $"</w:{name}></w:sectPr>", kind)!;
+            if (had == now) continue;
             if (existing is not null) existing.ReplaceWith(made);
             else PlaceInSettings(root, made);
             changed = true;

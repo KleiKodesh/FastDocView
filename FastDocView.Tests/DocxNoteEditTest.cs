@@ -375,6 +375,24 @@ public static class DocxNoteEditTest
             TestReport.Check(Labels(document) == "5:fא,10:e5,20:e6" && document.NoteText(20, 0)[0] == "the endnote's text", "reopened: labels and notes from the saved parts");
         }
 
+        // two sections (a paragraph's w:sectPr with its own page size, then the body's): the dialog sets both, locally
+        string twoSections = Path.Combine(folder, "two-sections-v1.docx");
+        var two = new System.Text.StringBuilder();
+        for (int i = 0; i < 30; i++)
+            two.Append(i == 14 ? $"<w:p><w:pPr><w:sectPr><w:footnotePr><w:numFmt w:val=\"upperRoman\"/></w:footnotePr><w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr></w:pPr><w:r><w:t>end of one</w:t></w:r><w:r><w:footnoteReference w:id=\"2\"/></w:r></w:p>"
+                               : $"<w:p><w:r><w:t xml:space=\"preserve\">line {i}</w:t></w:r></w:p>");
+        WritePackage(twoSections, two.ToString(), null, "<w:pgSz w:w=\"11906\" w:h=\"16838\"/>");
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(twoSections, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            int before = DocxWindowedDocument.WholeRescansForTest;
+            document.ApplyParagraphEdit(0, new DocxSetNoteProperties(WordDocumentNoteKind.Footnote, "pageBottom", "hebrew1", 1, WordDocumentNoteRestart.Continuous));
+            string first = document.BlockXml(14), last = document.BlockXml(document.BlockCount - 1);
+            TestReport.Check(first.Contains("<w:footnotePr><w:numFmt w:val=\"hebrew1\"/></w:footnotePr><w:pgSz") && last.Contains("<w:sectPr><w:footnotePr><w:numFmt w:val=\"hebrew1\"/></w:footnotePr><w:pgSz")
+                             && Labels(document) == "14:fא" && DocxWindowedDocument.WholeRescansForTest == before && document.LiveIndexMatchesFreshScan(out string twoProblem),
+                             $"two sections: both w:sectPr set (the old upperRoman replaced in order), drawn in Hebrew, no whole rescan: {Labels(document)} {first}");
+        }
+
         // Hebrew note numbers as Word's list formats: hebrew1 gematria (15 = טו), hebrew2 letters
         string many = Path.Combine(folder, "hebrew-numbers-v1.docx");
         var refs = new System.Text.StringBuilder();

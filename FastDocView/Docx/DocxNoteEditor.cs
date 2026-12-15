@@ -243,8 +243,22 @@ public static class DocxNoteEditor
             if (tags[child].LocalName == own) old = (tags[child].Start, tags[close].End);
             else if (before.Contains(tags[child].LocalName)) insertAt = tags[close].End;
         }
-        if (old is { } found) return blockXml.Substring(0, found.start) + element + blockXml.Substring(found.end);
+        // the old one taken out first, the new one placed by the order (an old one out of order, from another writer, is not kept there)
+        if (old is { } found) return WithNoteProperties(blockXml.Substring(0, found.start) + blockXml.Substring(found.end), properties);
         return blockXml.Substring(0, insertAt) + element + blockXml.Substring(insertAt);
+    }
+
+    /// <summary>A w:sectPr's XML without its w:footnotePr / w:endnotePr children (any prefix): two sections that differ only there compare equal.</summary>
+    internal static string WithoutNoteProperties(string sectPrXml)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(sectPrXml);
+        int section = tags.FindIndex(t => t.LocalName == "sectPr" && t.Kind != DocxEditXmlTagKind.Close);
+        if (section < 0) return sectPrXml;
+        var result = new StringBuilder(sectPrXml);
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, section).AsEnumerable().Reverse())
+            if (tags[child].LocalName is "footnotePr" or "endnotePr")
+                result.Remove(tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End - tags[child].Start);
+        return result.ToString();
     }
 
     /// <summary>The w:footnotePr / w:endnotePr element of <paramref name="properties"/> (see <see cref="WithNoteProperties"/>).</summary>

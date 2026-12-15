@@ -2104,10 +2104,8 @@ public sealed partial class DocxWindowedDocument
     /// <summary>Two w:sectPr the same once their w:footnotePr and w:endnotePr are left out.</summary>
     private static bool SameExceptNoteProperties(byte[] before, byte[] after)
     {
-        static string WithoutNoteProperties(byte[] sectPr) =>
-            System.Text.RegularExpressions.Regex.Replace(Encoding.UTF8.GetString(sectPr),
-                @"<w:(footnotePr|endnotePr)\b[^>]*?/>|<w:(footnotePr|endnotePr)\b[^>]*>.*?</w:\2>", "", System.Text.RegularExpressions.RegexOptions.Singleline);
-        return WithoutNoteProperties(before) == WithoutNoteProperties(after);
+        // by the tag reader (any prefix; only the w:sectPr's own children, never ones nested in a w:sectPrChange)
+        return DocxNoteEditor.WithoutNoteProperties(Encoding.UTF8.GetString(before)) == DocxNoteEditor.WithoutNoteProperties(Encoding.UTF8.GetString(after));
     }
 
     private static bool SameSectionProperties(string before, string after) =>
