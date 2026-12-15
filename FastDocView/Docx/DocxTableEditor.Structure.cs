@@ -92,7 +92,7 @@ internal static partial class DocxTableEditor
         int at = before ? range.FirstColumn : range.EndColumn, beside = before ? range.FirstColumn : range.EndColumn - 1;
         int count = Math.Max(1, inner.Rows[range.FirstRow].Cells.Count(cell => cell.Column >= range.FirstColumn && cell.Column < range.EndColumn));
         List<int> grid = GridOf(inner);
-        if (grid.Count + count > DocxInsertTable.MaxColumns) throw new DocxEditRefusedException($"A table has at most {DocxInsertTable.MaxColumns} columns.");
+        if (grid.Count + count > DocxInsertTable.MaxColumns) throw new DocxEditRefusedException($"A table has at most {DocxInsertTable.MaxColumns} columns.", DocxEditRefusal.TooManyColumns);
         long total = grid.Sum(width => (long)width);
         long added = grid.Skip(range.FirstColumn).Take(range.EndColumn - range.FirstColumn).Sum(width => (long)width);
         var wide = grid.ConvertAll(width => (long)width);

@@ -41,6 +41,10 @@ public enum DocxEditRefusal
     /// replayed when the file is back as it was), and <see cref="DocxWindowedDocument.SaveEditedTextAsCopy"/> writes their text to a new file.
     /// </summary>
     ChangedOutside,
+    /// <summary>Table cells that do not make a rectangle (columns a row skips among them, a merged cell of uneven width): not merged or split.</summary>
+    NotRectangle,
+    /// <summary>More columns than the cell's width, or a table (63), takes.</summary>
+    TooManyColumns,
 }
 
 /// <summary>An edit the editor does not make, because the place holds structure it does not model yet (fields, tracked changes, ...).</summary>

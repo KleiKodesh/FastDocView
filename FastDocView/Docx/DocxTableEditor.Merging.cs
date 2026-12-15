@@ -32,7 +32,7 @@ internal static partial class DocxTableEditor
         for (int row = firstRow; row <= lastRow; row++)
         {
             ThrowIfTracked(inner.Rows[row]);
-            if (CellsIn(row).Sum(cell => cell.Span) != to - from) throw new DocxEditRefusedException("The selected cells do not make a rectangle.");
+            if (CellsIn(row).Sum(cell => cell.Span) != to - from) throw new DocxEditRefusedException("The selected cells do not make a rectangle.", DocxEditRefusal.NotRectangle);
         }
         DocxTableText.Cell master = CellsIn(firstRow)[0];
         DocxTableText.Cell last = Enumerable.Range(firstRow, lastRow - firstRow + 1).Select(row => CellsIn(row).Last()).LastOrDefault(cell => cell.IsDrawn) ?? master;
@@ -53,7 +53,8 @@ internal static partial class DocxTableEditor
         {
             List<DocxTableText.Cell> cells = CellsIn(row);
             bool goes = IsSuperfluous(row);
-            foreach (DocxTableText.Cell cell in cells) if (goes || cell.IsDrawn || !ReferenceEquals(cell, cells[0])) Take(cell);
+            // (a first cell continued from a row that is not there becomes the merged one: its marks are taken too)
+            foreach (DocxTableText.Cell cell in cells) if (goes || row == firstRow || cell.IsDrawn || !ReferenceEquals(cell, cells[0])) Take(cell);
             if (!goes) continue;
             int at = inner.Rows[row].OpenEnd;
             foreach (DocxTableText.Cell cell in inner.Rows[row].Cells)
@@ -74,6 +75,9 @@ internal static partial class DocxTableEditor
             if (IsSuperfluous(row)) { changes.Add((inner.Rows[row].Start, inner.Rows[row].End, "")); continue; }
             List<DocxTableText.Cell> cells = CellsIn(row);
             DocxTableText.Cell kept = cells[0];
+            List<DocxTableText.Row> gone = inner.Rows.Skip(row + 1).Take(lastRow - row).TakeWhile((_, below) => IsSuperfluous(row + 1 + below)).ToList();
+            if (gone.Count > 0 && inner.Rows[row].PropertiesStart >= 0)
+                changes.Add((inner.Rows[row].PropertiesStart, inner.Rows[row].PropertiesEnd, WithHeightsOf(table, inner.Rows[row], gone)));
             bool isMaster = ReferenceEquals(kept, master);
             string properties = isMaster ? look : WithoutChildrenOf(look, "cnfStyle", "cellIns", "cellMerge", "tcPrChange");
             properties = SetCellProperty(properties, p, "vMerge", rowsLeft == 1 ? null : isMaster ? $"<{p}vMerge {p}val=\"restart\"/>" : $"<{p}vMerge/>");
@@ -87,21 +91,36 @@ internal static partial class DocxTableEditor
     /// <summary>
     /// A bookmark's, comment's, permission's or move's end that the merge brought before its start (the start in a cell between, in an
     /// earlier row): the start goes right before it, so the range never runs backwards. Only from <paramref name="tableStart"/> on: the
-    /// merged table stays where it starts.
+    /// merged table stays where it starts. Ids may come again in a document: an end is its own start's (one open before it, or none
+    /// in this block), and a start with an end of its own after it stays.
     /// </summary>
     private static string WithRangesInOrder(string xml, int tableStart)
     {
-        var ends = new Dictionary<string, DocxEditXmlTag>();
-        var changes = new List<(int start, int end, string xml)>();
+        var open = new HashSet<string>();                           // ranges started and not ended
+        var ends = new Dictionary<string, DocxEditXmlTag>();        // ends without a start before them
+        var behind = new Dictionary<string, (DocxEditXmlTag End, DocxEditXmlTag Start)>();
         foreach (DocxEditXmlTag tag in DocxEditXmlTags.Read(xml))
         {
-            if (tag.Start < tableStart || !DocxTableText.IsEmptyMarkup(tag.LocalName) || DocxTableText.ValueOf(xml, tag, "id") is not { } id) continue;
-            if (tag.LocalName.EndsWith("End", StringComparison.Ordinal)) ends[tag.LocalName.Substring(0, tag.LocalName.Length - 3) + id] = tag;
-            else if (tag.Kind == DocxEditXmlTagKind.Empty && tag.LocalName.EndsWith("Start", StringComparison.Ordinal) && ends.TryGetValue(tag.LocalName.Substring(0, tag.LocalName.Length - 5) + id, out DocxEditXmlTag end))
+            if (!DocxTableText.IsEmptyMarkup(tag.LocalName) || DocxTableText.ValueOf(xml, tag, "id") is not { } id) continue;
+            if (tag.Kind == DocxEditXmlTagKind.Close) continue;
+            if (tag.LocalName.EndsWith("End", StringComparison.Ordinal))
             {
-                changes.Add((end.Start, end.Start, xml.Substring(tag.Start, tag.End - tag.Start)));
-                changes.Add((tag.Start, tag.End, ""));
+                string range = tag.LocalName.Substring(0, tag.LocalName.Length - 3) + id;
+                if (open.Remove(range)) behind.Remove(range);
+                else if (tag.Start >= tableStart) ends[range] = tag;
             }
+            else if (tag.LocalName.EndsWith("Start", StringComparison.Ordinal))
+            {
+                string range = tag.LocalName.Substring(0, tag.LocalName.Length - 5) + id;
+                open.Add(range);
+                if (tag.Kind == DocxEditXmlTagKind.Empty && !behind.ContainsKey(range) && ends.TryGetValue(range, out DocxEditXmlTag end)) behind[range] = (end, tag);
+            }
+        }
+        var changes = new List<(int start, int end, string xml)>();
+        foreach ((DocxEditXmlTag end, DocxEditXmlTag start) in behind.Values)
+        {
+            changes.Add((end.Start, end.Start, xml.Substring(start.Start, start.End - start.Start)));
+            changes.Add((start.Start, start.End, ""));
         }
         return Splice(xml, changes.OrderBy(change => change.start).ToList());
     }
@@ -185,13 +204,13 @@ internal static partial class DocxTableEditor
         for (int row = firstRow; row <= lastRow; row++)
         {
             ThrowIfTracked(inner.Rows[row]);
-            if (CellAt(inner, row, left)!.Span != span) throw new DocxEditRefusedException("The merged cell is not as wide in every row.");
+            if (CellAt(inner, row, left)!.Span != span) throw new DocxEditRefusedException("The merged cell is not as wide in every row.", DocxEditRefusal.NotRectangle);
         }
 
         // the edges inside the cell, from its start: the table's own, and the ones the split adds
         List<int> grid = GridOf(inner);
         int width = WidthOf(grid, left, span);
-        if (columns > 1 && width / columns < 2 * EdgeTolerance) throw new DocxEditRefusedException("The cell is too narrow for so many columns.");
+        if (columns > 1 && width / columns < 2 * EdgeTolerance) throw new DocxEditRefusedException("The cell is too narrow for so many columns.", DocxEditRefusal.TooManyColumns);
         var own = new List<int> { 0 };
         for (int column = left; column < left + span; column++) own.Add(own[own.Count - 1] + grid[column]);
         var edges = new List<int>(own);
@@ -206,7 +225,7 @@ internal static partial class DocxTableEditor
         cuts.Add(width);
         edges.Sort();
         int added = edges.Count - own.Count;
-        if (grid.Count + added > DocxInsertTable.MaxColumns) throw new DocxEditRefusedException($"A table has at most {DocxInsertTable.MaxColumns} columns.");
+        if (grid.Count + added > DocxInsertTable.MaxColumns) throw new DocxEditRefusedException($"A table has at most {DocxInsertTable.MaxColumns} columns.", DocxEditRefusal.TooManyColumns);
         // an old column's number in the new grid
         int NewColumn(int column) => column <= left ? column : column >= left + span ? column + added : left + edges.IndexOf(own[column - left]);
         var widths = new List<int>(grid.Take(left));
@@ -356,6 +375,37 @@ internal static partial class DocxTableEditor
         string lines = string.Concat(own.Where(line => !IsEdge(line.Name)).Concat(from.Where(line => IsEdge(line.Name))).OrderBy(line => Array.IndexOf(BorderOrder, line.Name)).Select(line => line.Xml));
         return SetCellProperty(properties, p, "tcBorders", lines.Length == 0 ? null : $"<{p}tcBorders>{lines}</{p}tcBorders>");
     }
+
+    /// <summary>
+    /// A row's properties with its exact height grown by those of the rows that go below it: the merged cell is as high as before, its
+    /// text not cut. At least that high when one of them is not exact (it may be higher than it says). Our choice: not checked in Word.
+    /// </summary>
+    private static string WithHeightsOf(DocxTableText table, DocxTableText.Row row, List<DocxTableText.Row> gone)
+    {
+        static (DocxEditXmlTag Tag, int Height, bool IsExact)? HeightOf(string properties)
+        {
+            if (properties.Length == 0) return null;
+            foreach (DocxEditXmlTag tag in DocxEditXmlTags.Read(properties))
+                if (tag.LocalName == "trHeight" && tag.Kind != DocxEditXmlTagKind.Close)
+                    return int.TryParse(DocxTableText.ValueOf(properties, tag, "val"), out int height) && height > 0 ? (tag, height, DocxTableText.ValueOf(properties, tag, "hRule") == "exact") : null;
+            return null;
+        }
+        static string PropertiesOfRow(DocxTableText table, DocxTableText.Row row) => row.PropertiesStart < 0 ? "" : table.Xml.Substring(row.PropertiesStart, row.PropertiesEnd - row.PropertiesStart);
+        string properties = PropertiesOfRow(table, row), p = table.Prefix;
+        if (HeightOf(properties) is not { IsExact: true } own) return properties;
+        long height = own.Height;
+        bool isExact = true;
+        foreach (DocxTableText.Row one in gone)
+        {
+            (DocxEditXmlTag Tag, int Height, bool IsExact)? its = HeightOf(PropertiesOfRow(table, one));
+            height += its?.Height ?? 0;
+            isExact &= its?.IsExact == true;
+        }
+        return properties.Substring(0, own.Tag.Start) + $"<{own.Tag.Name} {p}val=\"{Number((int)Math.Min(height, MaxRowHeight))}\" {p}hRule=\"{(isExact ? "exact" : "atLeast")}\"{(own.Tag.Kind == DocxEditXmlTagKind.Empty ? "/>" : ">")}" + properties.Substring(own.Tag.End);
+    }
+
+    /// <summary>22 inches in twips, the highest a row is set here (Word's limit of a measurement, from memory).</summary>
+    private const int MaxRowHeight = 31680;
 
     /// <summary>A row's set height (w:trHeight) shared by as many rows.</summary>
     private static string WithHeightDivided(string properties, string p, int rows)

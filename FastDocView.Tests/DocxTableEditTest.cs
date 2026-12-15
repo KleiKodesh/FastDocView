@@ -519,6 +519,31 @@ public static class DocxTableEditTest
         older.Undo();
         older.ApplyParagraphEdit(0, new DocxSplitCell(6, 6, 2, 1));
         TestReport.Check(Table(older, 0).Elements(W + "tr").Skip(1).All(row => (string?)row.Elements(W + "tc").First().Descendants(W + "tcW").Single().Attribute(W + "type") == "pct"), "a cell split into rows only keeps its width as it was written");
+        // rows merged away under a row of exact height: the height they had goes to it
+        static string Row(string height, params string[] cells) => $"<w:tr>{(height.Length > 0 ? $"<w:trPr><w:trHeight {height}/></w:trPr>" : "")}{string.Concat(cells)}</w:tr>";
+        static string TwoColumns(params string[] rows) => "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"1000\"/><w:gridCol w:w=\"1000\"/></w:tblGrid>" + string.Concat(rows) + "</w:tbl>";
+        DocxWindowedDocument MergedIn(string name, string table, int from, int to)
+        {
+            DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage(name, RtlDefaults, table + P("after")), InMemory);
+            document.ScanAhead(int.MaxValue);
+            document.ApplyParagraphEdit(0, new DocxTableEdit(from, to, DocxTableCommand.MergeCells));
+            return document;
+        }
+        foreach ((string below, string height, string rule) in new[] { ("w:val=\"300\" w:hRule=\"exact\"", "700", "exact"), ("w:val=\"300\"", "700", "atLeast"), ("", "400", "atLeast") })
+        {
+            using DocxWindowedDocument high = MergedIn("table-merge-height-v1.docx", TwoColumns(Row("w:val=\"400\" w:hRule=\"exact\"", Cell("", P("a")), Cell("", P("b"))), Row(below, Cell("", P("c")), Cell("", P("d")))), 0, 6);
+            XElement set = Table(high, 0).Elements(W + "tr").Single().Element(W + "trPr")!.Element(W + "trHeight")!;
+            TestReport.Check((string?)set.Attribute(W + "val") == height && (string?)set.Attribute(W + "hRule") == rule, $"a row of height '{below}' merged away under an exact one: {set}");
+        }
+        // two bookmarks of one id, each in order: neither is moved
+        static string Marked(string name, string text) => $"<w:p><w:bookmarkStart w:id=\"5\" w:name=\"{name}\"/><w:r><w:t>{text}</w:t></w:r><w:bookmarkEnd w:id=\"5\"/></w:p>";
+        using (DocxWindowedDocument twice = MergedIn("table-merge-ids-v1.docx", TwoColumns(Row("", Cell("", Marked("one", "a")), Cell("", Marked("two", "b")))), 0, 2))
+            TestReport.Check(string.Join(",", Table(twice, 0).Descendants().Where(e => e.Name.LocalName is "bookmarkStart" or "bookmarkEnd" or "t").Select(e => (string?)e.Attribute(W + "name") ?? (e.Name.LocalName == "t" ? e.Value : "end"))) == "one,a,end,two,b,end", "two bookmarks of one id stay where they were");
+        // a first row's cell continued from nothing becomes the merged cell: the bookmark's end in it stays
+        string orphan = TwoColumns(Row("", Cell("", P("a")), Cell("", P("b"))), Row("", Cell("", P("c")), Cell("", P("d")))).Replace("<w:tr><w:tc><w:tcPr><w:tcW w:w=\"1000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t>a</w:t></w:r></w:p>",
+            "<w:tr><w:tc><w:tcPr><w:tcW w:w=\"1000\" w:type=\"dxa\"/><w:vMerge/></w:tcPr><w:p><w:bookmarkStart w:id=\"8\" w:name=\"hidden\"/><w:bookmarkEnd w:id=\"8\"/></w:p>");
+        using (DocxWindowedDocument kept = MergedIn("table-merge-orphan-v1.docx", orphan, 0, 2))      // text: b, c, d
+            TestReport.Check(Table(kept, 0).Descendants(W + "bookmarkStart").Count() == 1 && Table(kept, 0).Descendants(W + "bookmarkEnd").Count() == 1 && kept.ParagraphText(0).Contains("b"), "the marks of a first cell continued from nothing stay: " + kept.BlockXml(0));
     }
 
     private static void RunEveryCommand(string name, string table, Action<DocxWindowedDocument>? then = null)

@@ -5935,7 +5935,8 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
   cell's `pct` width becomes twips.
 - Merge (`DocxTableEditor.Merging.cs`; same source file): the first cell keeps its properties with the right and bottom lines of the last,
   the texts follow in order, an empty cell gives nothing (PrepareMerge, 829-1003); a row left with only cells continued from above goes
-  (FindSuperfluousRows_, 1007). Bookmarks and comment ranges of emptied cells are kept; an end that comes before its start
+  (FindSuperfluousRows_, 1007); an exact height of the row above it grows by its height (at least that, when its own is not exact: our
+  choice, not checked in Word). Bookmarks and comment ranges of emptied cells are kept; an end that comes before its start
   takes the start with it. Text hidden in a cell continued from above (w:vMerge; never drawn) goes with its cell, and shows when a split
   frees the cell. The range grows to whole cells (our choice;
   LibreOffice's CollectBoxSelection, 330, rounds it or refuses), and over all cells of one `w:hMerge`, which become a `w:gridSpan`; skipped columns in it or tracked deleted rows / cells: refused.
