@@ -473,6 +473,8 @@ Tables (NOTES.md "Editing tables"; harness `--table-edit`, in `--editing`):
 | New row below (Tab in the last cell) | `DocxTableEdit` InsertRowBelow: an empty row with the row's cell widths, spans and properties | LibreOffice edtwin.cxx:2798-2806, trvltbl.cxx:39-98 |
 | Rows above / below, columns before / after (as many as are selected; merged cells and skipped columns kept) | `DocxTableEdit` InsertRowsAbove / Below, InsertColumnsBefore / After: cells like those beside them; new columns keep the table's width | LibreOffice swnewtable.cxx:655, 1391, 1708 |
 | Delete rows / columns (all of them: the table goes) | `DocxTableEdit` DeleteRows / DeleteColumns: a merge whose first row goes starts in the next | LibreOffice swnewtable.cxx:1588, 1708 |
+| Merge cells | `DocxTableEdit` MergeCells: `w:gridSpan` / `w:vMerge`, the texts in order in the first cell, rows left empty go | LibreOffice swnewtable.cxx:829-1060 |
+| Split a cell into rows x columns (several cells: merged first) | `DocxSplitCell`: covered rows and existing column edges used first, then new ones | LibreOffice swnewtable.cxx:1127, 1191, 1429 |
 | Delete the table | `DocxTableEdit` DeleteTable | - |
 
 Runs are split at the range's ends and never merged; `w:rPr` children go in EG_RPrBase order (LibreOffice model.xml:13784).

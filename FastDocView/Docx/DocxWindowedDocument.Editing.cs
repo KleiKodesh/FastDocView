@@ -704,6 +704,7 @@ public sealed partial class DocxWindowedDocument
         {
             case DocxInsertTable insertTable: return InsertTableLocked(live, blockIndex, insertTable);
             case DocxTableEdit tableEdit: return EditTableLocked(live, blockIndex, tableEdit);
+            case DocxSplitCell split: return SplitCellLocked(live, blockIndex, split);
             case DocxParagraphReplaceText inTable when IsTableLocked(blockIndex): return ReplaceTextInTableLocked(live, blockIndex, inTable);
             case DocxParagraphSplit split:
                 (string first, string second) = DocxParagraphEditor.Split(CurrentBlockXmlLocked(blockIndex), split.RunIndex, split.Offset);

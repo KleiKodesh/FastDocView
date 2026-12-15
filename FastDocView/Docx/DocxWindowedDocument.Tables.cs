@@ -18,7 +18,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>The edits that take a place in a table as well as in a paragraph.</summary>
     private static bool TakesTables(DocxParagraphEdit edit) =>
         edit is DocxParagraphReplaceText or DocxParagraphReplaceRange or DocxParagraphReplaceRangeFormatted or DocxParagraphFormatRange
-            or DocxParagraphSetStyle or DocxParagraphSetFormat or DocxInsertTable or DocxTableEdit;
+            or DocxParagraphSetStyle or DocxParagraphSetFormat or DocxInsertTable or DocxTableEdit or DocxSplitCell;
 
     private void ThrowUnlessParagraphOrTable(int blockIndex)
     {
@@ -208,9 +208,22 @@ public sealed partial class DocxWindowedDocument
             DocxTableCommand.InsertColumnsAfter => DocxTableEditor.InsertColumns(table, range, before: false),
             DocxTableCommand.DeleteRows => DocxTableEditor.DeleteRows(table, range),
             DocxTableCommand.DeleteColumns => DocxTableEditor.DeleteColumns(table, range),
+            DocxTableCommand.MergeCells => DocxTableEditor.MergeCells(table, range) ?? throw new DocxEditRefusedException("One cell alone is not merged."),
             _ => throw new ArgumentException($"Unknown table command {edit.Command}."),
         };
         if (made is null) return DeleteTableLocked(live, blockIndex, table, range.Table);
+        SpliceBlocksLocked(live, blockIndex, blockIndex, made.Value.Xml);
+        return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = made.Value.CaretOffset };
+    }
+
+    private DocxEditOutcome SplitCellLocked(DocxLiveBody live, int blockIndex, DocxSplitCell split)
+    {
+        if (!IsTableLocked(blockIndex)) throw new DocxEditRefusedException($"Block {blockIndex} is not a table.");
+        if (split.Rows < 1 || split.Rows > DocxInsertTable.MaxRows || split.Columns < 1 || split.Columns > DocxInsertTable.MaxColumns)
+            throw new ArgumentException($"A split into {split.Rows} x {split.Columns} cells is outside 1..{DocxInsertTable.MaxRows} rows, 1..{DocxInsertTable.MaxColumns} columns.");
+        DocxTableText table = DocxTableText.Read(CurrentBlockXmlLocked(blockIndex));
+        (string Xml, int CaretOffset)? made = DocxTableEditor.SplitCells(table, DocxTableEditor.RangeOf(table, split.Offset, split.EndOffset), split.Rows, split.Columns);
+        if (made is null) return new DocxEditOutcome(false);
         SpliceBlocksLocked(live, blockIndex, blockIndex, made.Value.Xml);
         return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = made.Value.CaretOffset };
     }

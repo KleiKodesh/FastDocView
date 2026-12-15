@@ -217,16 +217,24 @@ internal static partial class DocxTableEditor
             string changed = WithWidth(properties, p, "tblW", WidthOf(widths, 0, widths.Count));
             if (changed != properties) changes.Add((inner.PropertiesStart, inner.PropertiesEnd, changed));
         }
-        string grid = $"<{p}tblGrid>" + string.Concat(widths.Select(width => $"<{p}gridCol {p}w=\"{Number(width)}\"/>")) + $"</{p}tblGrid>";
+        string grid = GridXml(p, widths);
         int at = inner.PropertiesEnd >= 0 ? inner.PropertiesEnd : inner.Rows[0].Start;
         changes.Add(inner.GridStart >= 0 ? (inner.GridStart, inner.GridEnd, grid) : (at, at, grid));
     }
+
+    private static string GridXml(string p, List<int> widths) =>
+        $"<{p}tblGrid>" + string.Concat(widths.Select(width => $"<{p}gridCol {p}w=\"{Number(width)}\"/>")) + $"</{p}tblGrid>";
 
     /// <summary>A row's skipped columns before and after its cells (w:gridBefore / w:gridAfter and their widths), when they changed.</summary>
     private static void AddRowChanges(DocxTableText table, DocxTableText.Row row, int gridBefore, int gridAfter, List<int> widths, List<(int start, int end, string xml)> changes)
     {
         if (row.PropertiesStart < 0 || row.GridBefore == 0 && row.GridAfter == 0) return;
-        string p = table.Prefix, held = table.Xml.Substring(row.PropertiesStart, row.PropertiesEnd - row.PropertiesStart);
+        string held = table.Xml.Substring(row.PropertiesStart, row.PropertiesEnd - row.PropertiesStart);
+        changes.Add((row.PropertiesStart, row.PropertiesEnd, RowAtColumns(held, table.Prefix, gridBefore, gridAfter, widths)));
+    }
+
+    private static string RowAtColumns(string held, string p, int gridBefore, int gridAfter, List<int> widths)
+    {
         string kept = WithoutChildren(held, "gridBefore", "gridAfter", "wBefore", "wAfter");
         var skipped = new StringBuilder();
         if (gridBefore > 0) skipped.Append($"<{p}gridBefore {p}val=\"{Number(gridBefore)}\"/>");
@@ -234,7 +242,7 @@ internal static partial class DocxTableEditor
         if (gridBefore > 0) skipped.Append($"<{p}wBefore {p}w=\"{Number(WidthOf(widths, 0, gridBefore))}\" {p}type=\"dxa\"/>");
         if (gridAfter > 0) skipped.Append($"<{p}wAfter {p}w=\"{Number(WidthOf(widths, widths.Count - gridAfter, gridAfter))}\" {p}type=\"dxa\"/>");
         // right after the start tag: CT_TrPrBase's children stand in any order, before w:ins / w:del / w:trPrChange
-        changes.Add((row.PropertiesStart, row.PropertiesEnd, kept.Insert(kept.IndexOf('>') + 1, skipped.ToString())));
+        return kept.Insert(kept.IndexOf('>') + 1, skipped.ToString());
     }
 
     /// <summary>A cell's span and width at its new columns, when they changed (a width not in twips, or none, stays).</summary>

@@ -214,13 +214,13 @@ jobs:
             } finally { $doc.Close(0) }
           } finally { $word.Quit(0) }
 
-      - name: Word opens the tables with rows and columns put in and taken out (plain, and with merged cells)
+      - name: Word opens the tables with rows and columns put in and taken out (plain, with merged cells, and with cells merged and split)
         shell: pwsh
         run: |
           $word = New-Object -ComObject Word.Application
           try {
             $word.Visible = $false; $word.DisplayAlerts = 0
-            foreach ($case in @(@('table-structure-v1.docx', 4, 4, 16), @('table-merged-v1.docx', 4, 5, 0))) {
+            foreach ($case in @(@('table-structure-v1.docx', 4, 4, 16), @('table-merged-v1.docx', 4, 5, 0), @('table-merge-split-v1.docx', 4, 4, 9))) {
               $doc = $word.Documents.Open((Resolve-Path "TestOutput\package-save\$($case[0])").Path, $false, $true, $false)
               try {
                 if ($doc.Tables.Count -ne 1) { throw "Word: $($doc.Tables.Count) tables in $($case[0]), expected 1" }

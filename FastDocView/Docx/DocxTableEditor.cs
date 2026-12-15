@@ -29,7 +29,15 @@ public enum DocxTableCommand : byte
     InsertColumnsBefore = 5, InsertColumnsAfter = 6,
     /// <summary>The range's rows / columns deleted; the table, when none are left.</summary>
     DeleteRows = 7, DeleteColumns = 8,
+    /// <summary>The range's cells made one, grown to the whole cells it touches; their texts follow one another in it.</summary>
+    MergeCells = 9,
 }
+
+/// <summary>
+/// The cell the range lies in made <paramref name="Rows"/> x <paramref name="Columns"/> cells, its text in the first; a range over
+/// several cells is merged first, in the same edit.
+/// </summary>
+public sealed record DocxSplitCell(int Offset, int EndOffset, int Rows, int Columns) : DocxParagraphEdit;
 
 /// <summary>A table command over the text [<paramref name="Offset"/>, <paramref name="EndOffset"/>] of a table block (<see cref="DocxWindowedDocument.ParagraphText"/>).</summary>
 public sealed record DocxTableEdit(int Offset, int EndOffset, DocxTableCommand Command) : DocxParagraphEdit;
@@ -117,7 +125,7 @@ internal static partial class DocxTableEditor
 
     /// <summary>
     /// A new table's XML. Cells: <c>w:tcW</c> in twips (as LibreOffice writes every cell, docxattributeoutput.cxx:5188-5190), one paragraph
-    /// each with <paramref name="paragraphProperties"/>; w:tblW auto and w:tblLook 04A0 as Word's own new tables (from memory).
+    /// each with <paramref name="paragraphProperties"/>; w:tblW auto and w:tblLook 04A0 as Word 16 writes a new table (NOTES.md "Editing tables").
     /// </summary>
     /// <param name="styleId">The table style; null: the borders are written on the table itself.</param>
     public static string NewTable(string prefix, int rows, int columns, int widthTwips, string? styleId, bool isRightToLeft, string paragraphProperties)
@@ -154,14 +162,14 @@ internal static partial class DocxTableEditor
     private static string GridBorders(string p) => $"<{p}tblBorders>" + string.Concat(new[] { "top", "left", "bottom", "right", "insideH", "insideV" }
         .Select(side => $"<{p}{side} {p}val=\"single\" {p}sz=\"4\" {p}space=\"0\" {p}color=\"auto\"/>")) + $"</{p}tblBorders>";
 
-    /// <summary>Word's default cell margins, 0.08" (108 twips) left and right ("Normal Table"; from memory).</summary>
+    /// <summary>Word's default cell margins, 0.08" (108 twips) left and right ("Normal Table", as Word 16 writes it).</summary>
     private static string CellMargins(string p) => $"<{p}tblCellMar><{p}top {p}w=\"0\" {p}type=\"dxa\"/><{p}left {p}w=\"108\" {p}type=\"dxa\"/><{p}bottom {p}w=\"0\" {p}type=\"dxa\"/><{p}right {p}w=\"108\" {p}type=\"dxa\"/></{p}tblCellMar>";
     public const int CellMarginTwips = 108;
 
     public const string GridStyleName = "Table Grid";
 
     /// <summary>
-    /// Word's built-in "Table Grid" (definition from memory): single lines, no space after a paragraph, single line spacing. Based on the
+    /// Word's built-in "Table Grid" (as Word 16 writes it: NOTES.md "Editing tables"): single lines, no space after a paragraph, single line spacing. Based on the
     /// document's "Normal Table" when it has one; else it carries that style's cell margins itself.
     /// </summary>
     public static string GridStyle(string styleId, string? normalTableId)
@@ -275,12 +283,7 @@ internal static partial class DocxTableEditor
         DocxTableText.Row source = inTable.Rows[rowIndex];
         DocxTableText.Row? below = rowIndex + 1 < inTable.Rows.Count ? inTable.Rows[rowIndex + 1] : null;
         string p = table.Prefix, xml = table.Xml;
-        var row = new StringBuilder(DocxParagraphEditor.WithoutParagraphIds(xml.Substring(source.Start, source.OpenEnd - source.Start)));
-        // the row's own exceptions to the table's borders, margins and layout (w:tblPrEx, before w:trPr: CT_Row)
-        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml.Substring(source.Start, source.End - source.Start));
-        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
-            if (tags[child].LocalName == "tblPrEx")
-                row.Append(WithoutChildren(xml.Substring(source.Start + tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End - tags[child].Start), "tblPrExChange"));
+        var row = new StringBuilder(RowStart(table, source));
         if (source.PropertiesStart >= 0)
         {
             // a repeated header row stays one only among the header rows at the table's top: a row put over or between them is one too
@@ -305,6 +308,17 @@ internal static partial class DocxTableEditor
         DocxTableText.Paragraph? caret = made.Paragraphs.FirstOrDefault(paragraph => paragraph.Start >= at && paragraph.Cell.Row.Start == at)
                                          ?? made.Paragraphs.LastOrDefault(paragraph => paragraph.Start < at);
         return (edited, caret?.TextStart ?? 0);
+    }
+
+    /// <summary>A new row's start tag as another's, with that row's own exceptions to the table's borders, margins and layout (w:tblPrEx, before w:trPr: CT_Row).</summary>
+    private static string RowStart(DocxTableText table, DocxTableText.Row source)
+    {
+        var start = new StringBuilder(DocxParagraphEditor.WithoutParagraphIds(table.Xml.Substring(source.Start, source.OpenEnd - source.Start)));
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(table.Xml.Substring(source.Start, source.End - source.Start));
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
+            if (tags[child].LocalName == "tblPrEx")
+                start.Append(WithoutChildren(table.Xml.Substring(source.Start + tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End - tags[child].Start), "tblPrExChange"));
+        return start.ToString();
     }
 
     /// <summary>A new cell's one empty paragraph, formatted as the first of <paramref name="like"/> (of the cell it is merged into, when it draws none).</summary>

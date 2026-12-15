@@ -26,6 +26,7 @@ public static class DocxTableEditTest
         RunCellContents();
         RunRowsAndColumns();
         RunMergedRowsAndColumns();
+        RunMergeAndSplit();
         RunBigDocument();
     }
 
@@ -397,14 +398,124 @@ public static class DocxTableEditTest
         }
     }
 
+    /// <summary>Cells merged and split in a plain 3 x 3 table: the texts, the spans, the rows and columns made and gone, the journal, the file Word opens.</summary>
+    private static void RunMergeAndSplit()
+    {
+        string path = DocxFormatEditTest.WritePackage("table-merge-split-v1.docx", RtlDefaults, P("before") + P("after"));
+        string journals = Path.Combine(TestReport.OutputDirectory, "table-merge-split-journal");
+        if (Directory.Exists(journals)) Directory.Delete(journals, true);
+        string expected;
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            document.ApplyParagraphEdit(1, new DocxInsertTable(0, 3, 3));
+            for (int i = 8; i >= 0; i--) document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(i, 0, ((char)('a' + i)).ToString()));
+            string original = Body(document);
+            // a cell: its paragraphs' texts joined by '+', its columns when more than one, ^ the first and v the others merged down
+            static string Shape(DocxWindowedDocument document) => string.Join("/", Table(document, 1).Elements(W + "tr").Select(row => string.Join("|", row.Elements(W + "tc").Select(cell =>
+            {
+                XElement properties = cell.Element(W + "tcPr")!;
+                XElement? merge = properties.Element(W + "vMerge");
+                return string.Join("+", cell.Elements(W + "p").Select(p => p.Value)) + ((string?)properties.Element(W + "gridSpan")?.Attribute(W + "val") ?? "")
+                       + (merge is null ? "" : (string?)merge.Attribute(W + "val") == "restart" ? "^" : "v");
+            }))));
+            static int Columns(DocxWindowedDocument document) => Table(document, 1).Element(W + "tblGrid")!.Elements().Count();
+            void Check(DocxParagraphEdit edit, string shape, int columns, int caret, string what, bool undoes = true)
+            {
+                string before = Body(document);
+                DocxEditOutcome outcome = document.ApplyParagraphEdit(1, edit);
+                string found = Shape(document);
+                TestReport.Check(found == shape && Columns(document) == columns && outcome.CaretOffset == caret && DrawnText(document, 1) == document.ParagraphText(1),
+                    $"{what}: {found}, {Columns(document)} columns, caret {outcome.CaretOffset}");
+                CheckIndex(document, what);
+                if (!undoes) return;
+                document.Undo();
+                TestReport.Check(Body(document) == before, what + ": undone in one step");
+            }
+            static DocxTableEdit Merge(int from, int to) => new(from, to, DocxTableCommand.MergeCells);
+            // offsets: a 0, b 2, c 4, d 6, e 8, f 10, g 12, h 14, i 16
+            Check(Merge(8, 10), "a|b|c/d|e+f2/g|h|i", 3, 8, "two cells of a row merged");
+            Check(Merge(8, 14), "a|b|c/d|e+h^|f/g|v|i", 3, 8, "two cells of a column merged");
+            Check(Merge(0, 8), "a+b+d+e2^|c/2v|f/g|h|i", 3, 0, "two by two merged");
+            Check(Merge(6, 16), "a|b|c/d+e+f+g+h+i3", 3, 6, "two whole rows merged: the second goes");
+            Check(Merge(0, 16), "a+b+c+d+e+f+g+h+i3", 3, 0, "the whole table merged: one cell");
+            TestReport.Check(Refused(() => document.ApplyParagraphEdit(1, Merge(8, 9))), "one cell is not merged");
+            Check(new DocxSplitCell(8, 8, 1, 2), "a|b2|c/d|e||f/g|h2|i", 4, 8, "a cell split into two columns");
+            Check(new DocxSplitCell(8, 8, 2, 1), "a|b|c/d^|e|f^/v||v/g|h|i", 3, 8, "a cell split into two rows");
+            Check(new DocxSplitCell(8, 8, 3, 2), "a|b2|c/d^|e||f^/v|||v/v|||v/g|h2|i", 4, 8, "a cell split into three rows, two columns");
+            Check(new DocxSplitCell(0, 8, 1, 2), "a+b+d+e^|^|c/v|v|f/g|h|i", 3, 0, "several cells: merged, then split");
+            TestReport.Check(!document.ApplyParagraphEdit(1, new DocxSplitCell(8, 8, 1, 1)).Changed && Body(document) == original, "a cell split into one: nothing");
+            TestReport.Check(Refused(() => document.ApplyParagraphEdit(1, new DocxSplitCell(8, 8, 1, 62))), "a split past 63 columns is refused");
+            // a merged cell split to what it was made of: the same rows, columns and widths
+            document.ApplyParagraphEdit(1, Merge(0, 8));
+            Check(new DocxSplitCell(0, 0, 2, 2), "a+b+d+e||c/||f/g|h|i", 3, 0, "a merged cell split back: no new row or column");
+            document.Undo();
+            // empty cells give no paragraph; an empty first cell takes the next one's
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 1, ""));
+            Check(Merge(0, 3), "b+c3/d|e|f/g|h|i", 3, 0, "an empty first cell gives nothing");
+            document.Undo();
+            TestReport.Check(Body(document) == original, "undone");
+            // what is saved: a merged block in the middle, a cell split both ways
+            Check(Merge(8, 16), "a|b|c/d|e+f+h+i2^/g|2v", 3, 8, "the last four merged", undoes: false);
+            Check(new DocxSplitCell(0, 0, 2, 2), "a||b^|c^/||v|v/d2|e+f+h+i2^/g2|2v", 4, 0, "the first cell split two by two", undoes: false);
+            document.ApplyParagraphEdit(1, new DocxSplitCell(0, 0, 1, 3));
+            document.ApplyParagraphEdit(1, Merge(0, 4));
+            expected = Body(document);
+            document.FlushJournalToDisk();
+        }
+        using DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, InMemory);
+        recovered.ScanAhead(int.MaxValue);
+        TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable && Body(recovered) == expected, "merges and splits replay from the journal to the same body");
+        recovered.Undo();
+        recovered.Undo();
+        recovered.SaveEdits();      // (docx-package-save.yml: Word opens it)
+
+        // what stands around the texts: lines, a bookmark, a nested table, a repeated header, a set height
+        static string Cell(string properties, string content) => $"<w:tc><w:tcPr><w:tcW w:w=\"1000\" w:type=\"dxa\"/>{properties}</w:tcPr>{content}</w:tc>";
+        static string Lines(string color) => "<w:tcBorders>" + string.Concat(new[] { "top", "left", "bottom", "right" }.Select(side => $"<w:{side} w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"{color}\"/>")) + "</w:tcBorders>";
+        const string Nested = "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"500\"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>n</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>";
+        string odd = "<w:tbl><w:tblPr><w:tblW w:w=\"2000\" w:type=\"dxa\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"1000\"/><w:gridCol w:w=\"1000\"/></w:tblGrid><w:tr><w:trPr><w:trHeight w:val=\"900\" w:hRule=\"exact\"/><w:tblHeader/></w:trPr>"
+            + Cell(Lines("111111"), P("a")) + Cell("<w:vMerge/>" + Lines("222222"), "<w:p><w:bookmarkStart w:id=\"7\" w:name=\"here\"/><w:bookmarkEnd w:id=\"7\"/></w:p>") + "</w:tr><w:tr>"
+            + Cell("", P("b")) + Cell(Lines("333333"), Nested) + "</w:tr></w:tbl>";
+        string oddPath = DocxFormatEditTest.WritePackage("table-merge-odd-v1.docx", RtlDefaults, odd.Replace("<w:vMerge/>", "") + P("after"));
+        using DocxWindowedDocument held = DocxWindowedDocument.Open(oddPath, InMemory);
+        held.ScanAhead(int.MaxValue);
+        held.ApplyParagraphEdit(0, new DocxTableEdit(0, 5, DocxTableCommand.MergeCells));
+        XElement one = Table(held, 0).Elements(W + "tr").Single().Elements(W + "tc").Single();
+        string Line(string side) => (string)one.Element(W + "tcPr")!.Element(W + "tcBorders")!.Element(W + side)!.Attribute(W + "color")!;
+        TestReport.Check(Line("top") == "111111" && Line("left") == "111111" && Line("right") == "333333" && Line("bottom") == "333333", "the merged cell's lines: the first cell's top and start, the last one's end and bottom");
+        TestReport.Check(one.Descendants(W + "bookmarkStart").Count() == 1 && one.Descendants(W + "bookmarkEnd").Count() == 1 && one.Elements().Last().Name == W + "p" && one.Elements(W + "tbl").Count() == 1, "a bookmark of an empty cell and a nested table stay: " + one);
+        held.Undo();
+        // a merged cell that starts with a nested table: it is split, not the table in it
+        const string Comment = "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"1000\"/><w:gridCol w:w=\"1000\"/></w:tblGrid><w:tr><w:tc>{0}</w:tc><w:tc><w:p><w:bookmarkStart w:id=\"9\" w:name=\"over\"/><w:r><w:t>b</w:t></w:r></w:p></w:tc></w:tr>"
+            + "<w:tr><w:tc><w:p><w:r><w:t>c</w:t></w:r><w:bookmarkEnd w:id=\"9\"/></w:p></w:tc><w:tc><w:p><w:r><w:t>d</w:t></w:r></w:p></w:tc></w:tr></w:tbl>";
+        using DocxWindowedDocument around = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("table-merge-nested-v1.docx", RtlDefaults, Comment.Replace("{0}", Nested) + P("after")), InMemory);
+        around.ScanAhead(int.MaxValue);
+        TestReport.Check(around.ParagraphText(0) == "n\x07\x07" + "b\x07" + "c\x07" + "d", "the nested table's text first: " + around.ParagraphText(0).Replace('\x07', '|'));
+        around.ApplyParagraphEdit(0, new DocxSplitCell(0, 3, 1, 2));
+        XElement outer = Table(around, 0);
+        TestReport.Check(outer.Elements(W + "tr").First().Elements(W + "tc").Count() == 2 && outer.Descendants(W + "tbl").Single().Elements(W + "tr").Single().Elements(W + "tc").Count() == 1, "cells starting with a nested table merged and split: the outer cell is split: " + outer);
+        around.Undo();
+        // a range from a cell between into a merged one: never backwards
+        around.ApplyParagraphEdit(0, new DocxTableEdit(1, 6, DocxTableCommand.MergeCells));
+        string ranged = around.BlockXml(0);
+        TestReport.Check(ranged.Contains("bookmarkStart") && ranged.IndexOf("bookmarkStart", StringComparison.Ordinal) < ranged.IndexOf("bookmarkEnd", StringComparison.Ordinal), "a bookmark from the second cell into one merged into the first stays in order: " + ranged);
+        held.ApplyParagraphEdit(0, new DocxSplitCell(0, 0, 3, 1));
+        XElement[] headers = Table(held, 0).Elements(W + "tr").Take(3).ToArray();
+        TestReport.Check(headers.All(row => row.Element(W + "trPr")!.Element(W + "tblHeader") is not null && (string)row.Element(W + "trPr")!.Element(W + "trHeight")!.Attribute(W + "val")! == "300"
+            && (string)row.Element(W + "trPr")!.Element(W + "trHeight")!.Attribute(W + "hRule")! == "exact"), "a repeated header row of a set height split in three: three header rows, a third of the height each");
+    }
+
     private static void RunEveryCommand(string name, string table, Action<DocxWindowedDocument>? then = null)
     {
         string path = DocxFormatEditTest.WritePackage(name, RtlDefaults, table + P("after"));
         using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
         document.ScanAhead(int.MaxValue);
         string original = Body(document);
-        int length = document.ParagraphText(0).Length, done = 0;
-        string failure = "", lettersBefore = new(document.ParagraphText(0).Where(char.IsLetter).ToArray());
+        int length = document.ParagraphText(0).Length, done = 0, refused = 0;
+        static string LettersOf(string text) => new(text.Where(char.IsLetter).OrderBy(letter => letter).ToArray());      // (a merge puts a cell's text before another's)
+        string failure = "", lettersBefore = LettersOf(document.ParagraphText(0));
         int Val(XElement? parent, string name, int absent) => (int?)parent?.Element(W + name)?.Attribute(W + "val") ?? absent;
         string Wrong(XElement edited)
         {
@@ -436,24 +547,28 @@ public static class DocxTableEditTest
         }
         for (int from = 0; from <= length && failure.Length == 0; from++)
             for (int to = from; to <= length && failure.Length == 0; to++)
-                foreach (DocxTableCommand command in new[] { DocxTableCommand.InsertRowBelow, DocxTableCommand.InsertRowsAbove, DocxTableCommand.InsertRowsBelow, DocxTableCommand.InsertColumnsBefore, DocxTableCommand.InsertColumnsAfter, DocxTableCommand.DeleteRows, DocxTableCommand.DeleteColumns })
+                foreach (DocxParagraphEdit command in new[] { DocxTableCommand.InsertRowBelow, DocxTableCommand.InsertRowsAbove, DocxTableCommand.InsertRowsBelow, DocxTableCommand.InsertColumnsBefore, DocxTableCommand.InsertColumnsAfter, DocxTableCommand.DeleteRows, DocxTableCommand.DeleteColumns, DocxTableCommand.MergeCells }
+                    .Select(command => (DocxParagraphEdit)new DocxTableEdit(from, to, command))
+                    .Concat([new DocxSplitCell(from, to, 1, 2), new DocxSplitCell(from, to, 2, 1), new DocxSplitCell(from, to, 2, 2), new DocxSplitCell(from, to, 3, 3), new DocxSplitCell(from, to, 5, 1)]))
                 {
-                    DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxTableEdit(from, to, command));
+                    DocxEditOutcome outcome;
+                    // (a range that is no rectangle - skipped columns in it - or one cell: not merged)
+                    try { outcome = document.ApplyParagraphEdit(0, command); } catch (DocxEditRefusedException) when (command is DocxSplitCell or DocxTableEdit { Command: DocxTableCommand.MergeCells }) { refused++; continue; }
                     string wrong = "";
                     if (document.BlockXml(0).StartsWith("<w:tbl>", StringComparison.Ordinal))
                     {
                         wrong = Wrong(Table(document, 0));
                         if (wrong.Length == 0 && DrawnText(document, 0) != document.ParagraphText(0)) wrong = "the drawn text is not the table's text";
                         if (wrong.Length == 0 && outcome.CaretOffset > document.ParagraphText(0).Length) wrong = "the caret is past the text";
-                        string letters = new(document.ParagraphText(0).Where(char.IsLetter).ToArray());
-                        if (wrong.Length == 0 && command < DocxTableCommand.DeleteRows && letters != lettersBefore) wrong = "text was lost: " + letters;
+                        string letters = LettersOf(document.ParagraphText(0));
+                        if (wrong.Length == 0 && command is not DocxTableEdit { Command: DocxTableCommand.DeleteRows or DocxTableCommand.DeleteColumns } && letters != lettersBefore) wrong = "text was lost: " + letters;
                     }
                     if (wrong.Length > 0) { failure = $"{command} {from}..{to}: {wrong}: {document.BlockXml(0)}"; break; }
                     document.Undo();
                     if (Body(document) != original) { failure = $"{command} {from}..{to}: not undone"; break; }
                     done++;
                 }
-        TestReport.Check(failure.Length == 0, $"{name}: every command over every range ({done} edits){failure}");
+        TestReport.Check(failure.Length == 0, $"{name}: every command over every range ({done} edits, {refused} refused){failure}");
         then?.Invoke(document);
     }
 
@@ -484,6 +599,9 @@ public static class DocxTableEditTest
             Time("new row", () => document.ApplyParagraphEdit(at + 1, new DocxTableEdit(81, 81, DocxTableCommand.InsertRowBelow)));
             foreach (DocxTableCommand command in new[] { DocxTableCommand.InsertRowsAbove, DocxTableCommand.InsertColumnsAfter, DocxTableCommand.DeleteColumns, DocxTableCommand.DeleteRows })
                 Time(command.ToString(), () => document.ApplyParagraphEdit(at + 1, new DocxTableEdit(10, 10, command)));
+            Time("merge 3 cells", () => document.ApplyParagraphEdit(at + 1, new DocxTableEdit(10, 12, DocxTableCommand.MergeCells)));
+            Time("split 2x3", () => document.ApplyParagraphEdit(at + 1, new DocxSplitCell(10, 10, 2, 3)));
+            Time("undo merge and split", () => { document.Undo(); document.Undo(); });
             Time("bold in cells", () => document.ApplyParagraphEdit(at + 1, new DocxParagraphFormatRange(0, at + 1, 60, new DocxRunFormat(Bold: true))));
             Time("delete table", () => document.ApplyParagraphEdit(at + 1, new DocxTableEdit(0, 0, DocxTableCommand.DeleteTable)));
             Time("undo delete", () => document.Undo());

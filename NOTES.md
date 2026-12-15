@@ -5933,8 +5933,19 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
   as are selected are put in. Deleting columns leaves the others' widths (our choice, not checked in Word). Only the new or changed
   rows, cell properties, the grid and `w:tblW` are written. A width of `auto`, `nil`, or a table's share of the page (`pct`) stays; a
   cell's `pct` width becomes twips.
-- From memory, not checked in a source: the Table Grid style's definition, `w:tblLook` 04A0, `w:tblW` auto, the 108-twip cell margins
-  taken into the widths, the new cells taking the paragraph's formatting, 63 columns at most.
+- Merge (`DocxTableEditor.Merging.cs`; same source file): the first cell keeps its properties with the right and bottom lines of the last,
+  the texts follow in order, an empty cell gives nothing (PrepareMerge, 829-1003); a row left with only cells continued from above goes
+  (FindSuperfluousRows_, 1007). Bookmarks and comment ranges of emptied cells are kept; an end that comes before its start
+  takes the start with it. Text hidden in a cell continued from above (w:vMerge; never drawn) goes with its cell, and shows when a split
+  frees the cell. The range grows to whole cells (our choice;
+  LibreOffice's CollectBoxSelection, 330, rounds it or refuses); skipped columns in it or tracked deleted rows / cells: refused.
+- Split: rows a merged cell covers are used first (lcl_UnMerge, 1127), more go under its last row, whose other cells are merged down
+  over them and whose set height is divided (InsertSpannedRow, 1191); the text stays in the first cell. Columns are equal; a table edge
+  within 20 twips is used (so equal columns merged split back to themselves; unequal ones do not), others are added to the grid. Several selected cells are
+  merged first, in the same edit (our choice; what Word does with their texts then is not checked).
+- Checked against Word 16's own Insert > Table (docx-package-save.yml prints it; run 49533021863): the Table Grid style's definition,
+  `w:tblLook` 04A0, `w:tblW` 0 auto, 108-twip cell margins ("Normal Table"), `w:bidiVisual` and cells taking the direction of a
+  right-to-left paragraph; 63 columns made, 64 refused. From memory, not checked: cells taking the paragraph's style and alignment too.
 - Measured (`--table-edit`, 50,000 paragraphs, this PC, one run): in memory insert 8 x 10 9 ms, a key 14-30 ms, a new row 20 ms, delete
   13 ms, undo 14 ms; big (sidecar) document 21, 16-76, 85, 15, 8 ms. A later run with the row and column commands: a row above 6 ms, a
   column after 8 ms, columns deleted 6 ms, rows deleted 5 ms in memory; 12, 11, 10, 11 ms sidecar.
