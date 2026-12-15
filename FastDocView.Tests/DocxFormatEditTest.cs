@@ -253,7 +253,7 @@ public static class DocxFormatEditTest
         }
     }
 
-    private static string WritePackage(string name, string styles, string body)
+    internal static string WritePackage(string name, string styles, string body)
     {
         string folder = Path.Combine(TestReport.OutputDirectory, "package-save");
         Directory.CreateDirectory(folder);

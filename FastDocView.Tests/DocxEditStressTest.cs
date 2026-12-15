@@ -331,6 +331,11 @@ public static class DocxEditStressTest
             // Home > Font: Grow Font (Ctrl+Shift+>) over every paragraph, one edit, one undo step
             Time("select-all grow font", () => document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, document.BlockCount - 2, 1, new DocxRunFormat { GrowSteps = 1 })));
             Time("undo grow font", () => document.Undo());
+            // Home > Paragraph: select-all alignment and bullets (paragraph properties of every paragraph, one edit, one undo step)
+            Time("select-all align center", () => document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(document.BlockCount - 2, new DocxParagraphFormat { Alignment = "center" })));
+            Time("undo align center", () => document.Undo());
+            Time("select-all bullets", () => document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(document.BlockCount - 2, new DocxParagraphFormat { List = "bullet:\u2022" })));
+            Time("undo bullets", () => document.Undo());
             int last = document.BlockCount - 2;
             Time("select-all delete", () => document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, last, document.ParagraphText(last).Length, [""])));
             Time("undo select-all delete", () => document.Undo());

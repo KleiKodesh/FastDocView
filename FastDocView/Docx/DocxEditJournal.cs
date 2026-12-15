@@ -65,7 +65,7 @@ public sealed class DocxEditJournal : IDisposable
     private const int MaxRecordLength = 64 << 20;
 
     private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9;
-    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18;
+    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20;
     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
     private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
     {
@@ -609,6 +609,12 @@ public sealed class DocxEditJournal : IDisposable
                             writer.Write(style.StyleDefinition is not null);
                             if (style.StyleDefinition is not null) writer.Write(style.StyleDefinition);
                             break;
+                        case DocxParagraphSetFormat paragraphFormat:
+                            writer.Write(ParagraphSetFormat); writer.Write(paragraphFormat.EndBlock); writer.Write(paragraphFormat.Format.Encode());
+                            break;
+                        case DocxParagraphSort sortParagraphs:
+                            writer.Write(ParagraphSort); writer.Write(sortParagraphs.EndBlock); writer.Write(sortParagraphs.Descending);
+                            break;
                         case DocxParagraphReplaceMatches matches:
                             writer.Write(ParagraphReplaceMatches); writer.Write(matches.EndBlock); writer.Write(matches.Occurrence);
                             writer.Write(matches.Find.Query); writer.Write(matches.Find.MatchCase); writer.Write(matches.Find.WholeWord); writer.Write(matches.Find.IsRegex);
@@ -718,6 +724,8 @@ public sealed class DocxEditJournal : IDisposable
                     ParagraphInsertNote => new DocxParagraphInsertNote(reader.ReadInt32()),
                     ParagraphInsertEndnote => new DocxParagraphInsertNote(reader.ReadInt32(), WordDocumentNoteKind.Endnote),
                     ParagraphSetNoteProperties => ReadSetNoteProperties(reader),
+                    ParagraphSetFormat => new DocxParagraphSetFormat(reader.ReadInt32(), DocxParagraphFormat.Decode(reader.ReadString())),
+                    ParagraphSort => new DocxParagraphSort(reader.ReadInt32(), reader.ReadBoolean()),
                     ParagraphSetNoteText => ReadSetNoteText(reader),
                     ParagraphDeleteNote => new DocxParagraphDeleteNote(reader.ReadInt32()),
                     ParagraphFormatRangeResetting => new DocxParagraphFormatRange(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadRunFormat(reader), ResetParagraphs: true),

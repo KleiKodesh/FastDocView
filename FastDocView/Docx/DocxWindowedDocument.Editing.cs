@@ -720,6 +720,10 @@ public sealed partial class DocxWindowedDocument
                 }
                 return new DocxEditOutcome(changed);
             }
+            case DocxParagraphSetFormat paragraphFormat:
+                return SetParagraphFormatLocked(live, blockIndex, paragraphFormat);
+            case DocxParagraphSort sort:
+                return SortParagraphsLocked(live, blockIndex, sort);
             case DocxParagraphReplaceMatches replace:
             {
                 System.Text.RegularExpressions.Regex pattern = DocxParagraphFind.Pattern(replace.Find, timeLimited: false);

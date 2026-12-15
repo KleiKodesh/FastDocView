@@ -1,0 +1,159 @@
+using System.Globalization;
+using System.Xml.Linq;
+using FastDocView.DocxHtml;
+using FastDocView.Html;
+
+namespace FastDocView.Docx;
+
+/// <summary>Home > Paragraph: paragraph properties over a range (<see cref="DocxParagraphSetFormat"/>), Sort, and a paragraph's look.</summary>
+public sealed partial class DocxWindowedDocument
+{
+    /// <summary>The list each Bullets / Numbering / Multilevel spec made last (a bullet list is shared; a number list continues from the paragraph above).</summary>
+    private readonly Dictionary<string, int> _formatListNumIds = new(StringComparer.Ordinal);
+
+    private sealed class ParagraphFormatContext(DocxWindowedDocument document, int listNumId) : IDocxParagraphFormatContext
+    {
+        public int ListNumId => listNumId;
+        public (int IndentStart, bool RightToLeft) StyleLook(string? styleId)
+        {
+            WordParagraphFormatting style = document._styles.ResolveParagraphStyle(styleId);
+            return (style.LeftIndentTwips, style.IsRightToLeft);
+        }
+        public (bool IsList, int NumId, int Level) ListOf(string? styleId, int numId, int level)
+        {
+            (bool isList, _, int resolvedNumId, int resolvedLevel) = document.ListOfLocked(styleId, numId, level);
+            return (isList, resolvedNumId, resolvedLevel);
+        }
+    }
+
+    /// <summary>
+    /// The paragraphs blockIndex..EndBlock with the format's properties: one splice, one undo step. Paragraphs of one head (start tag +
+    /// w:pPr) are formatted once (VS Code-like: the cost is in the distinct shapes, not in the paragraph count).
+    /// </summary>
+    private DocxEditOutcome SetParagraphFormatLocked(DocxLiveBody live, int blockIndex, DocxParagraphSetFormat edit)
+    {
+        DocxParagraphFormat format = edit.Format;
+        format.Validate();
+        int listNumId = format.List is { } list && list != "none" ? FormatListNumIdLocked(list, blockIndex) : 0;
+        var context = new ParagraphFormatContext(this, listNumId);
+        var heads = new Dictionary<string, string>(StringComparer.Ordinal);
+        int tables = 0;
+        bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, (_, xml) =>
+        {
+            if (DocxParagraphPropertyXml.Head(xml) is not { } split) return DocxParagraphPropertyXml.Apply(xml, format, context);
+            if (!heads.TryGetValue(split.Head, out string? head))
+            {
+                string prefix = DocxParagraphPropertyXml.PrefixOf(xml);
+                string closing = $"</{prefix}p>";
+                string formatted = DocxParagraphPropertyXml.Apply(split.Head + closing, format, context);
+                head = heads[split.Head] = formatted.Substring(0, formatted.Length - closing.Length);
+            }
+            return head + split.Tail;
+        }, countTable: () => tables++);
+        return new DocxEditOutcome(changed, 0, tables);
+    }
+
+    /// <summary>
+    /// The w:numId a Bullets / Numbering / Multilevel press gives: a bullet spec's one list; a numbered spec continues the list of
+    /// the paragraph just above when it is this spec's last list (Word continues the list above), else a new list counting from 1.
+    /// Deterministic (a journal replay makes the same ids).
+    /// </summary>
+    private int FormatListNumIdLocked(string spec, int blockIndex)
+    {
+        if (_formatListNumIds.TryGetValue(spec, out int known))
+        {
+            if (spec.StartsWith("bullet:", StringComparison.Ordinal)) return known;
+            int above = blockIndex - 1;
+            if (above >= 0 && _blocks.BlockKindOf(above) == WordDocumentBlockKind.Paragraph)
+            {
+                string xml = CurrentBlockXmlLocked(above);
+                if (DocxParagraphPropertyXml.DirectNumbering(xml, DocxParagraphPropertyXml.PrefixOf(xml)).NumId == known) return known;
+            }
+        }
+        DocxParagraphLists.Levels(spec);
+        DocxNumberingDefinitions numbering = _parts.Numbering;
+        (int maxNum, int maxAbstract) = numbering.MaxIds;
+        (XElement abstractNum, XElement num) = DocxParagraphLists.Definition(spec, maxNum + 1, maxAbstract + 1);
+        numbering.Add(abstractNum, num);
+        _addedLists.Add((abstractNum, num));
+        return _formatListNumIds[spec] = maxNum + 1;
+    }
+
+    /// <summary>Word's Sort over paragraphs: see <see cref="DocxParagraphSort"/>. Reads the range's paragraphs (the selection) once.</summary>
+    private DocxEditOutcome SortParagraphsLocked(DocxLiveBody live, int blockIndex, DocxParagraphSort sort)
+    {
+        if (sort.EndBlock < blockIndex) throw new ArgumentException("The range ends before it starts.");
+        var paragraphs = new List<(string Xml, string Text)>();
+        for (int block = blockIndex; block <= sort.EndBlock; block++)
+        {
+            if (_blocks.BlockKindOf(block) != WordDocumentBlockKind.Paragraph) throw new DocxEditRefusedException("Only paragraphs are sorted: the selection holds a table or other content.");
+            string xml = CurrentBlockXmlLocked(block);
+            if (DocxParagraphPropertyXml.Child(xml, "sectPr") is not null) throw new DocxEditRefusedException("A section break lies in the selection: it is not sorted.");
+            paragraphs.Add((xml, DocxParagraphEditor.Text(xml)));
+        }
+        if (paragraphs.Count < 2) return new DocxEditOutcome(false);
+        CompareInfo compare = CultureInfo.InvariantCulture.CompareInfo;
+        int Compare((string Xml, string Text) a, (string Xml, string Text) b) => compare.Compare(a.Text.Trim(), b.Text.Trim(), CompareOptions.IgnoreCase);
+        List<(string Xml, string Text)> sorted = sort.Descending
+            ? paragraphs.OrderByDescending(p => p, Comparer<(string Xml, string Text)>.Create(Compare)).ToList()
+            : paragraphs.OrderBy(p => p, Comparer<(string Xml, string Text)>.Create(Compare)).ToList();
+        // the first block's whitespace before it (from the body) stays with the place, not with the paragraph
+        bool changed = ReplaceParagraphsLocked(live, blockIndex, sort.EndBlock, (block, _) => sorted[block - blockIndex].Xml.TrimStart());
+        return new DocxEditOutcome(changed);
+    }
+
+    /// <summary>The paragraph's resolved look: its style's paragraph properties with its own on top, its list and its level.</summary>
+    public DocxParagraphLooks ParagraphLooks(int blockIndex)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            try
+            {
+                ThrowUnlessParagraph(blockIndex);
+                string xml = CurrentBlockXmlLocked(blockIndex).TrimStart();
+                string prefix = DocxParagraphPropertyXml.PrefixOf(xml);
+                string? styleId = DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "pStyle"), prefix + "val");
+                WordParagraphFormatting formatting = _styles.ResolveParagraphStyle(styleId).Clone();
+                if (DocxParagraphPropertyXml.Head(xml) is { } split && split.Head.Length > 0)
+                {
+                    // the w:pPr alone, its prefix declared (a block's XML has no namespace declarations of its own)
+                    int start = split.Head.IndexOf('>') + 1;
+                    string pPr = split.Head.Substring(start).TrimStart();
+                    if (pPr.StartsWith("<w:pPr", StringComparison.Ordinal) && prefix == "w:")
+                    {
+                        try
+                        {
+                            string declared = pPr.Insert(6, $" xmlns:w=\"{DocxStyleCascade.W.NamespaceName}\"");
+                            DocxStyleCascade.ApplyParagraphProperties(formatting, XElement.Parse(declared));
+                        }
+                        catch (System.Xml.XmlException) { }        // another prefix inside: the style's look stands
+                    }
+                }
+                (int numId, int level) = DocxParagraphPropertyXml.DirectNumbering(xml, prefix);
+                (bool isList, bool isBullet, int listNumId, int listLevel) = ListOfLocked(styleId, numId, level);
+                string? listFormat = null, listText = null;
+                if (isList && _parts.Numbering.AbstractIdOf(listNumId) is { } abstractId
+                    && _parts.Numbering.LevelOf(listNumId, abstractId, Math.Min(Math.Max(listLevel, 0), 8)) is { } definition)
+                    (listFormat, listText) = (definition.Format, definition.Text);
+                var borders = new List<string>();
+                if (formatting.BorderTopCss is not (null or "none")) borders.Add("top");
+                if (formatting.BorderBottomCss is not (null or "none")) borders.Add("bottom");
+                if (formatting.BorderStartCss is not (null or "none")) borders.Add("left");
+                if (formatting.BorderEndCss is not (null or "none")) borders.Add("right");
+                if (formatting.BorderBetweenCss is not (null or "none")) borders.Add("between");
+                string alignment = formatting.Alignment switch
+                {
+                    WordParagraphAlignment.Center => "center", WordParagraphAlignment.End => "right",
+                    WordParagraphAlignment.Justify => "both", _ => "left",
+                };
+                string lineRule = formatting.IsLineSpacingAuto ? "auto" : formatting.IsLineSpacingExact ? "exact" : "atLeast";
+                int line = formatting.LineSpacingTwipsOrAuto > 0 ? formatting.LineSpacingTwipsOrAuto : 240;
+                return new DocxParagraphLooks(alignment, formatting.IsRightToLeft, formatting.LeftIndentTwips, formatting.RightIndentTwips,
+                    formatting.FirstLineIndentTwips, formatting.SpaceBeforeTwips, formatting.SpaceAfterTwips, line, lineRule, formatting.ShadingHex,
+                    borders.ToArray(), isList ? (isBullet ? "bullet" : "number") : null, listFormat, listText, isList ? listLevel : 0);
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+}

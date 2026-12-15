@@ -297,6 +297,26 @@ so the host lists the notes of the visible blocks without a second round trip.
 - Demo: notes pane under the text (All footnotes / All endnotes), click highlights, hover tooltip.
   Verified live: 239 / 234 footnotes in the samples; synthetic file checks endnotes (i, ii, iii).
 
+### Editing paragraph properties: Home > Paragraph (2026-12-15)
+
+- `DocxParagraphSetFormat(endBlock, DocxParagraphFormat)` (journal paragraph type 19): w:jc, w:bidi, w:ind, w:spacing, w:shd,
+  w:pBdr and w:numPr spliced into each paragraph's w:pPr, every other byte kept; new children placed by CT_PPrBase's sequence
+  (checked on datypic's CT_PPrBase schema page: pStyle ... numPr, suppressLineNumbers, pBdr, shd, tabs, ... bidi, adjustRightInd,
+  snapToGrid, spacing, ind, contextualSpacing, mirrorIndents, suppressOverlap, jc, textDirection, ...; then CT_PPr's rPr, sectPr,
+  pPrChange). pBdr children in CT_PBdr order top, left, bottom, right, between, bar (from memory). One splice, one undo step;
+  paragraphs with the same head (start tag + w:pPr) formatted once.
+- w:jc is logical as the renderer reads it (left = start, right = end; DocxStyleCascade.ApplyParagraphProperties): the page maps
+  Word's visual Align Left / Right buttons from the paragraph's direction. Word's own writing of jc in bidi paragraphs: not checked.
+- Lists: Bullets / Numbering / Multilevel make a w:abstractNum + w:num (ids above the document's, saved into numbering.xml by the
+  paste lists' path, a numbering part made when missing). A bullet spec shares one list; a numbered spec continues the list of the
+  paragraph just above when it is that spec's last list (Word's continue - its exact rule not checked), else starts at 1. "none"
+  removes w:numPr (numId 0 when the style gives a list, §17.9.18). Level indents 720 per level, hanging 360 (from memory).
+- Increase / Decrease Indent: a list item moves a level; another paragraph's start indent moves to the next / previous multiple of
+  720 twips (Word's default tab stop; Word's exact rule not checked).
+- Sort (`DocxParagraphSort`, type 20): paragraphs only (a table or section break refuses), stable, case ignored, empty first.
+  It reads the selected paragraphs whole (a sort needs every key).
+- `ParagraphLooks(block)`: style cascade + direct pPr resolved, list kind / format / level - for the ribbon and the dialog.
+
 ### Editing endnotes and note properties (2026-12-15)
 
 - Endnotes (Word's Ctrl+Alt+D): `DocxParagraphInsertNote(offset, Endnote)` - the same reference run and note shape as a
