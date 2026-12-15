@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Text;
 using System.Xml.Linq;
 using FastDocView.DocxHtml;
+using FastDocView.Html;
 
 namespace FastDocView.Docx;
 
@@ -321,7 +323,9 @@ public sealed partial class DocxWindowedDocument
         const int BlocksPerRead = 64;
         if (block < 0) { block = 0; offset = 0; }
         if (block == endBlock && offset >= endOffset) return "";
-        var html = new DocxClipboardHtml(_styles.HeadingLevelOf, ListOfLocked, styleId => _styles.ResolveParagraphStyle(styleId).IsRightToLeft);
+        string? title, subtitle;
+        lock (_readLock) (title, subtitle) = (_styles.ParagraphStyleIdByName("Title"), _styles.ParagraphStyleIdByName("Subtitle"));
+        var html = new DocxClipboardHtml(_styles.HeadingLevelOf, ListOfLocked, styleId => _styles.ResolveParagraphStyle(styleId).IsRightToLeft, title, subtitle, StyleCssLocked);
         for (int first = block; ; first += BlocksPerRead)
         {
             lock (_readLock)
@@ -583,6 +587,22 @@ public sealed partial class DocxWindowedDocument
             if (paragraph.ListKind is not (null or "bullet" or "number"))
                 throw new ArgumentException($"List kind \"{paragraph.ListKind}\" is not \"bullet\" or \"number\".");
         }
+        int stylesBefore = _addedStyles.Count;
+        try { FormatPastedParagraphsLocked(paragraphs, offset, pasted); }
+        catch
+        {
+            // nothing was pasted: the styles it brought go too
+            for (int i = _addedStyles.Count - 1; i >= stylesBefore; i--)
+            {
+                _styles.RemoveStyle((string)_addedStyles[i].Attribute(DocxStyleCascade.W + "styleId")!);
+                _addedStyles.RemoveAt(i);
+            }
+            throw;
+        }
+    }
+
+    private void FormatPastedParagraphsLocked(List<string> paragraphs, int offset, DocxPastedParagraph[] pasted)
+    {
         var pasteLists = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int i = 0; i < pasted.Length && i < paragraphs.Count; i++)
         {
@@ -594,9 +614,16 @@ public sealed partial class DocxWindowedDocument
                     xml = DocxParagraphFormatter.FormatRange(xml, at, at + run.Text.Length, format);
                 at += run.Text.Length;
             }
-            if (i < pasted.Length - 1 && pasted[i].StyleName is { } styleName)
+            // the last paragraph's mark is the destination's, so its style too - unless it holds only pasted text: one title pasted
+            // into an empty paragraph is that title (plain text leaves the paragraph's style alone)
+            if (pasted[i].StyleName is { } styleName
+                && (i < pasted.Length - 1 || (pasted[i].Text.Length > 0 && !string.Equals(styleName, "Normal", StringComparison.OrdinalIgnoreCase)
+                                              && DocxParagraphEditor.Text(xml).Length == pasted[i].Text.Length)))
             {
-                (string? styleId, XElement? added) = ResolveParagraphStyleLocked(styleName, pasted[i].StyleDefinition);
+                string? styleId = null;
+                XElement? added = null;
+                try { (styleId, added) = ResolveParagraphStyleLocked(styleName, pasted[i].StyleDefinition); }
+                catch (DocxEditRefusedException exception) when (exception.Reason == DocxEditRefusal.Style) { }       // a style that cannot be added: the text comes in the default one
                 if (added is not null) { _styles.AddStyle(added); _addedStyles.Add(added); }
                 xml = DocxParagraphFormatter.SetStyle(xml, styleId);
             }
@@ -773,26 +800,15 @@ public sealed partial class DocxWindowedDocument
             case DocxParagraphSetStyle style:
             {
                 (string? styleId, XElement? added) = ResolveParagraphStyleLocked(style.StyleName, style.StyleDefinition);
-                if (added is not null) _styles.AddStyle(added);        // known while the paragraphs are drawn and indexed
-                bool changed;
-                int tables = 0;
-                try
-                {
-                    changed = ReplaceParagraphsLocked(live, blockIndex, style.EndBlock, (_, xml) => DocxParagraphFormatter.SetStyle(xml, styleId), countTable: () => tables++,
-                        editTable: (block, xml) => DocxTableEditor.EditParagraphs(xml, block == blockIndex ? style.Offset : 0, block == style.EndBlock ? style.EndOffset : int.MaxValue,
-                            (paragraph, _, _, _) => DocxParagraphFormatter.SetStyle(paragraph, styleId)));
-                }
-                catch
-                {
-                    if (added is not null) _styles.RemoveStyle(styleId!);
-                    throw;
-                }
-                if (added is not null)
-                {
-                    if (changed) _addedStyles.Add(added);
-                    else _styles.RemoveStyle(styleId!);
-                }
-                return new DocxEditOutcome(changed, SkippedTables: tables);
+                return PutStyleLocked(live, blockIndex, style.EndBlock, style.Offset, style.EndOffset, styleId, added, (xml, _) => DocxParagraphFormatter.SetStyle(xml, styleId));
+            }
+            case DocxParagraphCreateStyle create:
+            {
+                create.Format?.Validate();
+                string definition = NewStyleLocked(blockIndex, create);
+                (string? newId, XElement? made) = ResolveParagraphStyleLocked(create.StyleName, definition);
+                return PutStyleLocked(live, blockIndex, create.EndBlock, create.Offset, create.EndOffset, newId, made,
+                    (xml, inTable) => DocxParagraphFormatter.SetStyle(DocxStyleFromText.WithoutWhatTheStyleGives(xml, definition, inTable), newId));
             }
             case DocxParagraphSetFormat paragraphFormat:
                 return SetParagraphFormatLocked(live, blockIndex, paragraphFormat);
@@ -1017,6 +1033,113 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     public int NoteVersion { get { lock (_readLock) return _noteVersion; } }
     private int _noteVersion;
+
+    /// <summary>
+    /// A paragraph style as the CSS rule Word's clipboard HTML has for it (its name in mso-style-name), only what differs from
+    /// the document's default style; null for that one and for a style the document lacks.
+    /// </summary>
+    private string? StyleCssLocked(string styleId)
+    {
+        if (styleId == _styles.DefaultParagraphStyleId || _styles.NameOf(styleId) is not { Length: > 0 } name) return null;
+        WordParagraphFormatting style = _styles.ResolveParagraphStyle(styleId), normal = _styles.ResolveParagraphStyle(null);
+        WordRunFormatting run = style.RunFormatting, normalRun = normal.RunFormatting;
+        static string Quoted(string text) => "\"" + text.Replace("\"", "").Replace(";", " ") + "\"";
+        static string Points(int halfPoints) => (halfPoints / 2.0).ToString("0.#", CultureInfo.InvariantCulture) + "pt";
+        static string Twips(int twips) => (twips / 20.0).ToString("0.##", CultureInfo.InvariantCulture) + "pt";
+        var css = new StringBuilder("mso-style-name:").Append(Quoted(name.Replace("\\", "\\\\")));
+        void Add(bool differs, string declaration) { if (differs) css.Append(';').Append(declaration); }
+        Add(run.IsBold != normalRun.IsBold, "font-weight:" + (run.IsBold ? "bold" : "normal"));
+        Add(run.IsItalic != normalRun.IsItalic, "font-style:" + (run.IsItalic ? "italic" : "normal"));
+        Add(run.IsUnderlined != normalRun.IsUnderlined, "text-decoration:" + (run.IsUnderlined ? "underline" : "none"));
+        Add(run.ColorHex is not null && run.ColorHex != normalRun.ColorHex, "color:#" + run.ColorHex);
+        Add(run.FontName is not null && run.FontName != normalRun.FontName, "font-family:" + Quoted(run.FontName ?? ""));
+        Add(run.ComplexScriptFontName is not null && run.ComplexScriptFontName != normalRun.ComplexScriptFontName, "mso-bidi-font-family:" + Quoted(run.ComplexScriptFontName ?? ""));
+        Add(run.FontSizeHalfPoints > 0 && run.FontSizeHalfPoints != normalRun.FontSizeHalfPoints, "font-size:" + Points(run.FontSizeHalfPoints));
+        Add(run.ComplexScriptFontSizeHalfPoints > 0 && run.ComplexScriptFontSizeHalfPoints != normalRun.ComplexScriptFontSizeHalfPoints, "mso-bidi-font-size:" + Points(run.ComplexScriptFontSizeHalfPoints));
+        Add(style.ShadingHex is not null && style.ShadingHex != normal.ShadingHex, "background:#" + style.ShadingHex);
+        bool rightToLeft = style.IsRightToLeft;
+        Add(rightToLeft, "direction:rtl");
+        Add(style.Alignment is not null && style.Alignment != normal.Alignment, "text-align:" + style.Alignment switch
+        {
+            WordParagraphAlignment.Center => "center", WordParagraphAlignment.Justify => "justify",
+            WordParagraphAlignment.End => rightToLeft ? "left" : "right", _ => rightToLeft ? "right" : "left",
+        });
+        Add(style.SpaceBeforeTwips != normal.SpaceBeforeTwips, "margin-top:" + Twips(style.SpaceBeforeTwips));
+        Add(style.SpaceAfterTwips != normal.SpaceAfterTwips, "margin-bottom:" + Twips(style.SpaceAfterTwips));
+        Add(style.LeftIndentTwips != normal.LeftIndentTwips, (rightToLeft ? "margin-right:" : "margin-left:") + Twips(style.LeftIndentTwips));
+        Add(style.RightIndentTwips != normal.RightIndentTwips, (rightToLeft ? "margin-left:" : "margin-right:") + Twips(style.RightIndentTwips));
+        Add(style.FirstLineIndentTwips != normal.FirstLineIndentTwips, "text-indent:" + Twips(style.FirstLineIndentTwips));
+        if (style.LineSpacingTwipsOrAuto != normal.LineSpacingTwipsOrAuto || style.IsLineSpacingAuto != normal.IsLineSpacingAuto || style.IsLineSpacingExact != normal.IsLineSpacingExact)
+            css.Append(";line-height:").Append(style.HasAutoLineHeight ? (style.AutoLineMultiple * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%" : Twips(style.LineSpacingTwipsOrAuto))
+                .Append(style.IsLineSpacingExact ? ";mso-line-height-rule:exactly" : "");
+        Add(style.OutlineLevel >= 0, "mso-outline-level:" + (style.OutlineLevel + 1).ToString(CultureInfo.InvariantCulture));
+        return css.ToString();
+    }
+
+    /// <summary>
+    /// <paramref name="edit"/> (a paragraph's XML, whether it is in a table) on the paragraphs of the range, with the style
+    /// <paramref name="added"/> (null: the document has it) known meanwhile and kept when anything changed.
+    /// </summary>
+    private DocxEditOutcome PutStyleLocked(DocxLiveBody live, int blockIndex, int lastBlock, int offset, int endOffset, string? styleId, XElement? added, Func<string, bool, string> edit)
+    {
+        if (added is not null) _styles.AddStyle(added);        // known while the paragraphs are drawn and indexed
+        bool changed;
+        int tables = 0;
+        try
+        {
+            changed = ReplaceParagraphsLocked(live, blockIndex, lastBlock, (_, xml) => edit(xml, false), countTable: () => tables++,
+                editTable: (block, xml) => DocxTableEditor.EditParagraphs(xml, block == blockIndex ? offset : 0, block == lastBlock ? endOffset : int.MaxValue,
+                    (paragraph, _, _, _) => edit(paragraph, true)));
+        }
+        catch
+        {
+            if (added is not null) _styles.RemoveStyle(styleId!);
+            throw;
+        }
+        if (added is not null)
+        {
+            if (changed) _addedStyles.Add(added);
+            else _styles.RemoveStyle(styleId!);
+        }
+        return new DocxEditOutcome(changed, SkippedTables: tables);
+    }
+
+    /// <summary>
+    /// The definition of the style <paramref name="create"/> makes, under a free id, from the first paragraph
+    /// with text in the range (none: its first); refused for a name that is taken or not Word's
+    /// (a style stays in the document when its making is undone, as any an edit adds).
+    /// </summary>
+    private string NewStyleLocked(int blockIndex, DocxParagraphCreateStyle create)
+    {
+        string name = create.StyleName;
+        bool isTaken = string.Equals(name, "Normal", StringComparison.OrdinalIgnoreCase)
+                       || (_styles.StyleIdByName(name) is { } holder && string.Equals(_styles.NameOf(holder), name, StringComparison.OrdinalIgnoreCase));
+        if (isTaken || !DocxStyleFromText.IsName(name))
+            throw new DocxEditRefusedException(isTaken ? $"A style is named \"{name}\" already." : $"\"{name}\" is not a style name.", DocxEditRefusal.StyleName);
+        bool atCaret = create.EndBlock == blockIndex && create.EndOffset == create.Offset;
+        (string xml, int offset) = ParagraphsFromLocked(blockIndex, create).First();
+        if (!atCaret)
+            foreach ((string Xml, int From) paragraph in ParagraphsFromLocked(blockIndex, create))
+                if (DocxParagraphEditor.Text(paragraph.Xml).Length > paragraph.From) { (xml, offset) = paragraph; break; }
+        int number = 1;
+        while (_styles.StyleTypeOf("UserStyle" + number) is not null) number++;
+        return DocxStyleFromText.Definition(xml, offset, atCaret, name, "UserStyle" + number, _styles.DefaultParagraphStyleId, held => _styles.StyleTypeOf(held) == "paragraph", create.Format);
+    }
+
+    /// <summary>The range's paragraphs, those in its tables too, each with where the range starts in it; read as they are asked for.</summary>
+    private IEnumerable<(string Xml, int From)> ParagraphsFromLocked(int blockIndex, DocxParagraphCreateStyle create)
+    {
+        for (int block = blockIndex; block <= Math.Min(create.EndBlock, _blocks.BlockCount - 1); block++)
+        {
+            int from = block == blockIndex ? create.Offset : 0;
+            if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph) yield return (CurrentBlockXmlLocked(block).TrimStart(), from);
+            if (!IsTableLocked(block)) continue;
+            DocxTableText table = DocxTableText.Read(CurrentBlockXmlLocked(block).TrimStart());
+            if (table.Paragraphs.Count == 0 && block != blockIndex) continue;
+            int first = table.ParagraphAt(from), last = block == create.EndBlock && create.EndOffset < table.Text.Length ? table.ParagraphAt(create.EndOffset) : table.Paragraphs.Count - 1;
+            for (int i = first; i <= last; i++) yield return (table.XmlOf(table.Paragraphs[i]), i == first ? from - table.Paragraphs[i].TextStart : 0);
+        }
+    }
 
     /// <summary>
     /// The id <see cref="DocxParagraphSetStyle"/> writes for <paramref name="name"/> (null: no w:pStyle, the default paragraph

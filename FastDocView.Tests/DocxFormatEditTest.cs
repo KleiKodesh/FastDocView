@@ -18,6 +18,8 @@ public static class DocxFormatEditTest
         RunDocumentChecks();
         RunAddedStyleCheck();
         RunLocalizedStyleIdsCheck();
+        RunPastedStylesCheck();
+        RunCreateStyleCheck();
         RunStylesPartCheck();
         RunUndoAndScopeChecks();
         RunTablesAndMissingStylesPartCheck();
@@ -166,6 +168,99 @@ public static class DocxFormatEditTest
             document.ScanAhead(int.MaxValue);
             document.ApplyParagraphEdit(0, new DocxParagraphSetStyle(0, "Normal"));
             TestReport.Check(!document.BlockXml(0).Contains("pStyle"), "Normal (the default style, id \"a\") removes w:pStyle");
+        }
+    }
+
+    /// <summary>A rich paste brings styles: added when missing, one title into an empty paragraph too; the copy carries them by class and rule.</summary>
+    private static void RunPastedStylesCheck()
+    {
+        const string Mine = "<w:style xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" w:type=\"paragraph\" w:styleId=\"PastedX\"><w:name w:val=\"Mine\"/><w:basedOn w:val=\"a\"/><w:rPr><w:b/><w:color w:val=\"C00000\"/><w:sz w:val=\"40\"/></w:rPr></w:style>";
+        string path = WritePackage("format-pasted-styles-v1.docx",
+            "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"a\"><w:name w:val=\"Normal\"/></w:style>"
+            + "<w:style w:type=\"paragraph\" w:styleId=\"a3\"><w:name w:val=\"Title\"/><w:basedOn w:val=\"a\"/></w:style>",
+            "<w:p/><w:p><w:r><w:t>tail</w:t></w:r></w:p>");
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy);
+        document.ScanAhead(int.MaxValue);
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceRangeFormatted(0, 0, 0, [new DocxPastedParagraph([new DocxPastedRun("name")], "Title")]));
+        TestReport.Check(document.BlockXml(0).Contains("<w:pStyle w:val=\"a3\"/>"), "one title pasted into an empty paragraph is a title");
+        document.ApplyParagraphEdit(1, new DocxParagraphReplaceRangeFormatted(0, 1, 0,
+            [new DocxPastedParagraph([new DocxPastedRun("one")], "Mine", Mine), new DocxPastedParagraph([new DocxPastedRun("two")], "Mine", Mine), new DocxPastedParagraph([new DocxPastedRun("three ")], "Mine", Mine)]));
+        TestReport.Check(document.BlockXml(1).Contains("\"PastedX\"") && document.BlockXml(2).Contains("\"PastedX\"") && !document.BlockXml(3).Contains("pStyle"),
+                         "a pasted style the document lacks is added once; text joined to the destination's keeps the destination's style");
+        string html = document.SelectionHtml(0, 0, 3, 3);
+        TestReport.Check(html.Contains("class=\"MsoTitle\"") && html.Split("data-word-style=").Length == 2 && html.Split("class=\"fdv-style-1\"").Length == 3
+                         && html.Contains("mso-style-name:&quot;Mine&quot;") && html.Contains("font-size:20pt") && html.Contains("color:#C00000"),
+                         "the copy names its styles: Title by Word's class, another by its rule on its first paragraph");
+        document.SaveEdits();
+        TestReport.Check(StylesXml(path).Contains("w:styleId=\"PastedX\""), "the pasted style is saved");
+    }
+
+    /// <summary>A style made from text: its look, put on the range, the direct formatting it gives taken off; names refused; saved, replayed, undone.</summary>
+    private static void RunCreateStyleCheck()
+    {
+        const string Look = "<w:rPr><w:b/><w:color w:val=\"C00000\"/><w:sz w:val=\"40\"/><w:rtl/></w:rPr>";
+        string path = WritePackage("format-create-style-v1.docx",
+            "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"a\"><w:name w:val=\"Normal\"/></w:style>"
+            + "<w:style w:type=\"paragraph\" w:styleId=\"a3\"><w:name w:val=\"Title\"/><w:basedOn w:val=\"a\"/></w:style>"
+            + "<w:style w:type=\"character\" w:styleId=\"c\"><w:name w:val=\"Strong\"/></w:style>",
+            $"<w:p><w:pPr><w:pStyle w:val=\"a3\"/><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr><w:spacing w:before=\"240\"/><w:ind w:left=\"300\"/><w:jc w:val=\"center\"/></w:pPr><w:r>{Look}<w:t>one</w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>two</w:t></w:r></w:p>"
+            + $"<w:p><w:r>{Look}<w:t>next</w:t></w:r></w:p>"
+            + $"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"100\"/></w:tblGrid><w:tr><w:tc><w:p><w:r>{Look}<w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>tail</w:t></w:r></w:p>");
+        string journals = path + "-journals";
+        if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        static bool Refused(DocxWindowedDocument document, string name)
+        {
+            try { document.ApplyParagraphEdit(0, new DocxParagraphCreateStyle(0, name, 0, 0)); return false; }
+            catch (DocxEditRefusedException exception) { return exception.Reason == DocxEditRefusal.StyleName; }
+        }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            TestReport.Check(Refused(document, "title") && Refused(document, "strong") && Refused(document, "Normal") && Refused(document, "") && Refused(document, "a,b") && !document.CanUndo,
+                             "a taken or bad style name is refused");
+            document.ApplyParagraphEdit(0, new DocxParagraphCreateStyle(2, "My & style", 1, 4));
+            string first = document.BlockXml(0), next = document.BlockXml(1), cell = document.BlockXml(2);
+            TestReport.Check(first.Contains("\"UserStyle1\"") && first.Contains("numPr") && first.Contains("w:ind ") && first.Contains("<w:i/>") && first.Contains("<w:rtl/>")
+                             && !first.Contains("w:spacing ") && !first.Contains("w:jc ") && !first.Contains("<w:b/>") && !first.Contains("C00000"),
+                             "the paragraph has the new style in place of the formatting it gives; its list and its indent stay");
+            TestReport.Check(next.Contains("\"UserStyle1\"") && !next.Contains("w:sz ") && cell.Contains("\"UserStyle1\"") && !cell.Contains("w:sz ") && cell.Contains("<w:b/>"),
+                             "the range's other paragraphs too; a cell keeps its direct bold");
+            DocxQuickStyle made = document.QuickStyles().Single(style => style.Name == "My & style");
+            TestReport.Check(made.Bold && made.SizeHalfPoints == 40 && made.Color == "C00000", "the gallery has the new style in its look");
+            TestReport.Check(Refused(document, "my & STYLE"), "its name is taken from now on");
+            document.FlushJournalToDisk();
+        }
+        const string Properties = "<w:p><w:pPr><w:rPr><w:b/></w:rPr></w:pPr></w:p>";
+        static bool Any(string id) => true;
+        string mark = DocxStyleFromText.Definition(Properties, 0, true, "n", "U", null, Any, new DocxRunFormat(Italic: true));
+        TestReport.Check(mark.Contains("<w:b/>") && mark.Contains("<w:i/>"), "an empty paragraph: its mark's look with the caret's pending format");
+        string styled = $"<w:p><w:r><w:rPr><w:rStyle w:val=\"c\"/><w:color w:val=\"C00000\"/><w:highlight w:val=\"yellow\"/></w:rPr><w:t>x</w:t></w:r></w:p>";
+        string made2 = DocxStyleFromText.Definition(styled, 0, true, "n", "U", null, Any);
+        TestReport.Check(made2.Contains("C00000") && !made2.Contains("highlight") && DocxStyleFromText.WithoutWhatTheStyleGives(styled, made2, false) == styled,
+                         "highlight stays on the text; a run under a character style keeps its own formatting");
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(WritePackage("format-create-style-again-v1.docx", "", "<w:p/><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r></w:p>"), policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.ApplyParagraphEdit(0, new DocxParagraphCreateStyle(1, "Again", 0, 3));
+            TestReport.Check(document.QuickStyles().Single(style => style.Name == "Again").Bold, "the look is the first text's, past an empty paragraph");
+            document.Undo();
+            TestReport.Check(Refused(document, "Again"), "undone, the style stays in the document and keeps its name");
+        }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            TestReport.Check(document.BlockXml(0).Contains("\"UserStyle1\"") && document.QuickStyles().Any(style => style.Name == "My & style"), "the edit journal makes the style again");
+            document.Undo();
+            TestReport.Check(document.BlockXml(0).Contains("\"a3\"") && document.BlockXml(1).Contains("C00000"), "one undo step takes the style off and brings the formatting back");
+            document.Redo();
+            document.SaveEdits();
+            string styles = StylesXml(path);
+            TestReport.Check(styles.Contains("w:styleId=\"UserStyle1\"") && styles.Contains("<w:basedOn w:val=\"a3\"") && styles.Contains("w:customStyle=\"1\"") && !styles.Contains("numPr"),
+                             "the new style is saved, based on the paragraph's own style");
         }
     }
 

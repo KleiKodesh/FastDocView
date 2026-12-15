@@ -140,6 +140,9 @@ public sealed class DocxStyleCascade
     /// <summary>The style's w:type ("paragraph", "character", "table", "numbering"), or null when no style has this id.</summary>
     public string? StyleTypeOf(string styleId) => TryGetStyle(styleId, out XElement style) ? (string?)style.Attribute(W + "type") ?? "paragraph" : null;
 
+    /// <summary>The style's w:name, or null when no style has this id.</summary>
+    public string? NameOf(string styleId) => TryGetStyle(styleId, out XElement style) ? (string?)style.Element(W + "name")?.Attribute(W + "val") : null;
+
     /// <summary>The default paragraph style's id (w:default="1"), or null.</summary>
     public string? DefaultParagraphStyleId => _defaultParagraphStyleId;
 
