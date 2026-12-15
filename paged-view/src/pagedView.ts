@@ -544,7 +544,11 @@ export class PagedView {
         this.editsPending--
       }
       if (this.isDisposed) return
-      for (const [container, row] of this.attached) this.attachRow(row, container)
+      // a page drawn in one row may replace one of a row drawn after it (the rows got fewer): told again once all are drawn
+      const drawn: HTMLElement[] = this.drawnByEdit = []
+      try { for (const [container, row] of this.attached) this.attachRow(row, container) } finally { this.drawnByEdit = null }
+      if (this.attached.size > 1 || this.rowsDetached) this.tellFilled(drawn)
+      this.rowsDetached = false
       this.isStalled = false
       void this.pump()
     }
@@ -1385,8 +1389,12 @@ export class PagedView {
     const first = rows.first[row]!, end = row + 1 < rows.count ? rows.first[row + 1]! : (strip.firstGap < 0 ? strip.length : strip.firstGap)
     const rowStart = rows.start[row]!, rowLength = rows.sizes[row]! / this.zoom
     const wanted = new Set<string>()
-    // pages mounted now whose blocks are still being read: the pages they replace stay drawn until they are filled
+    // pages of the row whose blocks are still being read (mounted now or by a call before): the pages they replace stay
+    // drawn until they are filled
     const loading: Promise<void>[] = [], loadingPages: HTMLElement[] = []
+    // pages filled at once from the cache, and pages moved here from another row: the host is told of them below
+    const placed: HTMLElement[] = []
+    let isMoved = false
     // fields that read other pages (NUMPAGES, SECTIONPAGES, PAGEREF): filled again whenever the layout changed
     const fieldsVersion = `${this.layout.passes}:${this.totalPages()}:${this.layout.isComplete}`
     for (let i = first; i < end; i++) {
@@ -1398,12 +1406,16 @@ export class PagedView {
         element = isBlank ? this.mountBlank(i, layer) : this.mountPage(key, i, layer)
         element.dataset.pageKey = key
         this.mounted.set(key, element)
-        const filled = (element as HTMLElement & { filled?: Promise<void> }).filled
-        if (filled && element.classList.contains('paged-page-loading')) {
-          loadingPages.push(element)
-          loading.push(filled.catch(() => {}))
-        }
-      } else if (element.parentElement !== layer) layer.appendChild(element)
+        if (!isBlank) placed.push(element)
+      } else if (element.parentElement !== layer) {
+        layer.appendChild(element)
+        if (!isBlank) { placed.push(element); isMoved = true }
+      }
+      const filled = (element as HTMLElement & { filled?: Promise<void> }).filled
+      if (filled && element.classList.contains('paged-page-loading')) {
+        loadingPages.push(element)
+        loading.push(filled.catch(() => {}))
+      } else element.style.visibility = ''                   // hidden by a call before until it was filled
       // in the row, at zoom 1: down the column, or along a sideways row from its start (the right, right to left)
       const distance = strip.y[i]! - rowStart
       if (!sideways) { element.style.left = `${this.entryX(i)}px`; element.style.top = `${distance}px` }
@@ -1428,24 +1440,37 @@ export class PagedView {
     // Here a page a relayout replaced stays in the row (its text keeps the caret and the keys typed meanwhile) until the
     // pages mounted for it are filled; then it goes in the same task as they are shown - no frame without the text.
     const retiring: HTMLElement[] = []
+    let isRemoved = false
     for (const element of [...layer.children] as HTMLElement[]) {
       const key = element.dataset.pageKey
-      if (element.dataset.retiring) continue
+      // kept by a call before for pages it waited for: those may be replaced themselves by now - it waits for this call's
+      if (element.dataset.retiring) {
+        if (loading.length > 0) retiring.push(element)
+        else { element.remove(); isRemoved = true }
+        continue
+      }
       if (key && wanted.has(key) && this.mounted.get(key) === element) continue
       if (key && this.mounted.get(key) === element) this.mounted.delete(key)
       if (loading.length > 0 && !element.classList.contains('paged-page-loading')) {
         element.dataset.retiring = '1'
         retiring.push(element)
-      } else element.remove()
+      } else { element.remove(); isRemoved = true }
     }
+    const batch = (this.retireBatches.get(layer) ?? 0) + 1
+    this.retireBatches.set(layer, batch)
+    this.drawnByEdit?.push(...placed)
+    // a page filled from the cache was told of while the page it replaces was still there, holding the caret and the keys
+    // typed into it: told again now that one is gone. A moved page: the DOM dropped the caret in it
+    if (isRemoved || isMoved) this.tellFilled(placed)
+    // the new pages are laid out (the host's decorate measures them) but not seen over the old ones until they are filled
+    for (const page of loadingPages) page.style.visibility = retiring.length > 0 ? 'hidden' : ''
     if (retiring.length > 0) {
-      // the new pages are laid out (the host's decorate measures them) but not seen over the old ones until they are filled
-      for (const page of loadingPages) page.style.visibility = 'hidden'
       void Promise.all(loading).then(() => {
+        if (this.retireBatches.get(layer) !== batch) return                        // a later call waits for them now
         for (const element of retiring) element.remove()
         for (const page of loadingPages) page.style.visibility = ''
         // told again now the pages they replaced are gone (a caret in a replaced page is put back in its replacement)
-        for (const page of loadingPages) if (page.isConnected && !page.classList.contains('paged-page-loading') && !this.isDisposed) this.onPageFilled(page)
+        this.tellFilled([...placed.filter(page => !loadingPages.includes(page)), ...loadingPages])
       })
     }
   }
@@ -1453,6 +1478,7 @@ export class PagedView {
   /** The host's scroller no longer shows `container`: its pages are taken out. */
   detachRow(container: HTMLElement): void {
     this.attached.delete(container)
+    if (this.drawnByEdit) this.rowsDetached = true
     const layer = container.firstElementChild as HTMLElement | null
     if (!layer?.classList.contains('paged-view-layer')) return
     for (const element of [...layer.children] as HTMLElement[]) {
@@ -1461,6 +1487,18 @@ export class PagedView {
     }
     layer.replaceChildren()
   }
+
+  /** The pages an edit's drawing put in the rows so far (null: no edit is drawing), and whether it emptied a row. */
+  private drawnByEdit: HTMLElement[] | null = null
+  private rowsDetached = false
+
+  /** Tells the host of pages whose text is in (again, where what they replace went after they were filled). */
+  private tellFilled(pages: HTMLElement[]): void {
+    for (const page of pages) if (page.isConnected && !page.classList.contains('paged-page-loading') && !this.isDisposed) this.onPageFilled(page)
+  }
+
+  /** The attachRow calls of each row's layer, by number: the last one takes the replaced pages out. */
+  private readonly retireBatches = new WeakMap<HTMLElement, number>()
 
   private mountPage(key: string, entry: number, layer: HTMLElement): HTMLElement {
     let element: (HTMLElement & { filled?: Promise<void> }) | null = null
