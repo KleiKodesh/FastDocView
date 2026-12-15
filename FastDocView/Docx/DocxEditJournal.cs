@@ -65,7 +65,7 @@ public sealed class DocxEditJournal : IDisposable
     private const int MaxRecordLength = 64 << 20;
 
     private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9;
-    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20;
+    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24;
     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
     private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
     {
@@ -602,15 +602,28 @@ public sealed class DocxEditJournal : IDisposable
                             writer.Write(format.ResetParagraphs ? ParagraphFormatRangeResetting : ParagraphFormatRange); writer.Write(format.Offset); writer.Write(format.EndBlock); writer.Write(format.EndOffset);
                             WriteRunFormat(writer, format.Format);
                             break;
+                        case DocxInsertTable insertTable:
+                            writer.Write(ParagraphInsertTable); writer.Write(insertTable.Offset); writer.Write(insertTable.Rows); writer.Write(insertTable.Columns);
+                            break;
+                        case DocxTableEdit tableEdit:
+                            writer.Write(ParagraphTableEdit); writer.Write(tableEdit.Offset); writer.Write(tableEdit.EndOffset); writer.Write((byte)tableEdit.Command);
+                            break;
                         case DocxParagraphSetStyle style:
-                            writer.Write(ParagraphSetStyle); writer.Write(style.EndBlock);
+                            // the places matter in a table only; a range without them (an API caller's) keeps the older record
+                            bool styleInRange = style.Offset != 0 || style.EndOffset != int.MaxValue;
+                            writer.Write(styleInRange ? ParagraphSetStyleInRange : ParagraphSetStyle);
+                            if (styleInRange) { writer.Write(style.Offset); writer.Write(style.EndOffset); }
+                            writer.Write(style.EndBlock);
                             writer.Write(style.StyleName is not null);
                             if (style.StyleName is not null) writer.Write(style.StyleName);
                             writer.Write(style.StyleDefinition is not null);
                             if (style.StyleDefinition is not null) writer.Write(style.StyleDefinition);
                             break;
                         case DocxParagraphSetFormat paragraphFormat:
-                            writer.Write(ParagraphSetFormat); writer.Write(paragraphFormat.EndBlock); writer.Write(paragraphFormat.Format.Encode());
+                            bool formatInRange = paragraphFormat.Offset != 0 || paragraphFormat.EndOffset != int.MaxValue;
+                            writer.Write(formatInRange ? ParagraphSetFormatInRange : ParagraphSetFormat);
+                            if (formatInRange) { writer.Write(paragraphFormat.Offset); writer.Write(paragraphFormat.EndOffset); }
+                            writer.Write(paragraphFormat.EndBlock); writer.Write(paragraphFormat.Format.Encode());
                             break;
                         case DocxParagraphSort sortParagraphs:
                             writer.Write(ParagraphSort); writer.Write(sortParagraphs.EndBlock); writer.Write(sortParagraphs.Descending);
@@ -725,6 +738,10 @@ public sealed class DocxEditJournal : IDisposable
                     ParagraphInsertEndnote => new DocxParagraphInsertNote(reader.ReadInt32(), WordDocumentNoteKind.Endnote),
                     ParagraphSetNoteProperties => ReadSetNoteProperties(reader),
                     ParagraphSetFormat => new DocxParagraphSetFormat(reader.ReadInt32(), DocxParagraphFormat.Decode(reader.ReadString())),
+                    ParagraphInsertTable => new DocxInsertTable(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32()),
+                    ParagraphTableEdit => new DocxTableEdit(reader.ReadInt32(), reader.ReadInt32(), (DocxTableCommand)reader.ReadByte()),
+                    ParagraphSetStyleInRange => ReadSetStyleInRange(reader),
+                    ParagraphSetFormatInRange => ReadSetFormatInRange(reader),
                     ParagraphSort => new DocxParagraphSort(reader.ReadInt32(), reader.ReadBoolean()),
                     ParagraphSetNoteText => ReadSetNoteText(reader),
                     ParagraphDeleteNote => new DocxParagraphDeleteNote(reader.ReadInt32()),
@@ -739,6 +756,18 @@ public sealed class DocxEditJournal : IDisposable
                 return new DocxEditJournalParagraph(paragraphBlock, paragraphEdit);
             default: throw new InvalidDataException($"Unknown record kind {kind}.");
         }
+    }
+
+    private static DocxParagraphSetStyle ReadSetStyleInRange(BinaryReader reader)
+    {
+        int offset = reader.ReadInt32(), endOffset = reader.ReadInt32(), endBlock = reader.ReadInt32();
+        return new DocxParagraphSetStyle(endBlock, reader.ReadBoolean() ? reader.ReadString() : null, reader.ReadBoolean() ? reader.ReadString() : null, offset, endOffset);
+    }
+
+    private static DocxParagraphSetFormat ReadSetFormatInRange(BinaryReader reader)
+    {
+        int offset = reader.ReadInt32(), endOffset = reader.ReadInt32(), endBlock = reader.ReadInt32();
+        return new DocxParagraphSetFormat(endBlock, DocxParagraphFormat.Decode(reader.ReadString()), offset, endOffset);
     }
 
     private static DocxSetNoteProperties ReadSetNoteProperties(BinaryReader reader)

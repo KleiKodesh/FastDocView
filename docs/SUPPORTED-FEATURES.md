@@ -463,5 +463,14 @@ Read only when asked, from the small property part (never the body). Absent = no
 | Paragraph style (Normal, headings) | `w:pStyle` first in `w:pPr`; a missing style that comes with a definition is added to styles.xml by the save | §17.3.1.27 |
 | Rich paste (Keep Source / Merge Formatting) | `DocxParagraphReplaceRangeFormatted`: the lines as a plain paste, then each run's format (as above) and each pasted paragraph mark's style, one change / one undo step / journal record 14 | Word's paste options (rule from memory: the last pasted paragraph keeps the destination's mark); VS Code postEditWidget.ts applyEditAndShowIfNeeded (an option switch = undo + the other edit) |
 
+Tables (NOTES.md "Editing tables"; harness `--table-edit`, in `--editing`):
+
+| Edit | Written | Source |
+|---|---|---|
+| Insert a table (rows x columns, 1..500 x 1..63) at a place in a paragraph, or in a cell (a table in it) | `DocxInsertTable`: `w:tbl` with the document's "Table Grid" style (added when missing), `w:bidiVisual` in a right-to-left paragraph, equal columns over the text width | element order: CT_TblPrBase / CT_Tbl (wml.xsd); bidiVisual = RL_TB: LibreOffice DomainMapperTableManager.cxx:418-423 |
+| Typing, Enter, Backspace, paste, run and paragraph formatting, styles in the cells | the cell's own paragraphs, as in the body | - |
+| New row below (Tab in the last cell) | `DocxTableEdit` InsertRowBelow: an empty row with the row's cell widths, spans and properties | LibreOffice edtwin.cxx:2798-2806, trvltbl.cxx:39-98 |
+| Delete the table | `DocxTableEdit` DeleteTable | - |
+
 Runs are split at the range's ends and never merged; `w:rPr` children go in EG_RPrBase order (LibreOffice model.xml:13784).
 Not yet: big (sidecar) documents; runs inside hyperlinks / fields / content controls. Harness `--editing` (DocxFormatEditTest).

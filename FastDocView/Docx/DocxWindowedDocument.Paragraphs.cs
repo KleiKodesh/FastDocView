@@ -36,11 +36,13 @@ public sealed partial class DocxWindowedDocument
         format.Validate();
         // a marker the paragraph does not hold is refused before a list is made for it
         if (format.DeleteTextStart > 0) DocxParagraphEditor.ReplaceText(CurrentBlockXmlLocked(blockIndex).TrimStart(), 0, format.DeleteTextStart, "");
+        // nothing in the range can hold a list: refused before one is made (a definition no journal record brings back)
+        if (format.List is not null && !HasParagraphLocked(blockIndex, edit.EndBlock)) throw new DocxEditRefusedException("A list is not made in table cells yet.");
         int listNumId = format.List is { } list && list != "none" ? FormatListNumIdLocked(list, blockIndex) : 0;
         var context = new ParagraphFormatContext(this, listNumId);
         var heads = new Dictionary<string, string>(StringComparer.Ordinal);
         int tables = 0;
-        bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, (block, held) =>
+        string Formatted(int block, string held)
         {
             // the body's whitespace before a block (the first of a range holds it) stays before it
             int start = held.IndexOf('<');
@@ -55,8 +57,19 @@ public sealed partial class DocxWindowedDocument
                 head = heads[split.Head] = formatted.Substring(0, formatted.Length - closing.Length);
             }
             return lead + head + split.Tail;
-        }, countTable: () => tables++);
+        }
+        // a list in a cell is not made: the page draws no number or bullet there (a list label is the block's, and a table is one block)
+        bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, Formatted, countTable: () => tables++,
+            editTable: format.List is not null ? null : (block, xml) => DocxTableEditor.EditParagraphs(xml, block == blockIndex ? edit.Offset : 0,
+                block == edit.EndBlock ? edit.EndOffset : int.MaxValue, (paragraph, _, _, _) => Formatted(block, paragraph)));
         return new DocxEditOutcome(changed, 0, tables);
+    }
+
+    private bool HasParagraphLocked(int first, int last)
+    {
+        for (int block = first; block <= last; block++)
+            if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph) return true;
+        return false;
     }
 
     /// <summary>
@@ -156,15 +169,21 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>The paragraph's resolved look: its style's paragraph properties with its own on top, its list and its level.</summary>
-    public DocxParagraphLooks ParagraphLooks(int blockIndex)
+    /// <param name="offset">In a table: the place whose paragraph is meant (past its text - typing not saved yet - the last one).</param>
+    public DocxParagraphLooks ParagraphLooks(int blockIndex, int offset = 0)
     {
         lock (_readLock)
         {
             ThrowIfSavedOver();
             try
             {
-                ThrowUnlessParagraph(blockIndex);
+                ThrowUnlessParagraphOrTable(blockIndex);
                 string xml = CurrentBlockXmlLocked(blockIndex).TrimStart();
+                if (IsTableLocked(blockIndex))
+                {
+                    DocxTableText table = DocxTableText.Read(xml);
+                    xml = table.XmlOf(table.Paragraphs[table.ParagraphAt(Math.Min(offset, table.Text.Length))]);
+                }
                 string prefix = DocxParagraphPropertyXml.PrefixOf(xml);
                 string? styleId = DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "pStyle"), prefix + "val");
                 WordParagraphFormatting formatting = _styles.ResolveParagraphStyle(styleId).Clone();

@@ -285,7 +285,9 @@ public static class DocxParagraphEditor
     /// the first to <paramref name="endOffset"/> of the last becomes <paramref name="lines"/>: joined, replaced, split
     /// again at each line, with the same rules as <see cref="Join"/>, <see cref="ReplaceText"/> and <see cref="Split"/>.
     /// </summary>
-    public static List<string> ReplaceRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines)
+    /// <param name="runsIn">The deletion comes in from before the first paragraph (a table's cell before): the note references at its edge go too.</param>
+    /// <param name="runsOut">The deletion goes on past the last paragraph (into the next cell): as <paramref name="runsIn"/> at the end.</param>
+    public static List<string> ReplaceRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, bool runsIn = false, bool runsOut = false)
     {
         if (paragraphs.Count == 0) throw new ArgumentException("No paragraphs to replace.", nameof(paragraphs));
         if (lines.Count == 0) throw new ArgumentException("No lines: an empty replacement is one empty line.", nameof(lines));
@@ -302,10 +304,9 @@ public static class DocxParagraphEditor
             int from = i == 0 ? offset : 0, to = i == last ? endOffset : length;
             if (from < 0 || to > length || to < from)
                 throw new DocxPlaceOutsideParagraphException(nameof(endOffset), $"Range {from}..{to} is outside paragraph {i}'s {length} characters.", paragraph: i);
-            Func<int, int, bool> inside = last == 0 ? (start, end) => Inside(start, end, from, to)
-                                   : i == 0 ? (start, end) => Inside(start, end, from, int.MaxValue)
-                                   : (start, end) => Inside(start, end, int.MinValue, to);
-            return from == to && last == 0 ? paragraphs[i] : ReplaceText(paragraphs[i], from, to - from, "", inside);
+            int edgeFrom = i == 0 && !runsIn ? from : int.MinValue, edgeTo = i == last && !runsOut ? to : int.MaxValue;
+            Func<int, int, bool> inside = (start, end) => Inside(start, end, edgeFrom, edgeTo);
+            return from == to && last == 0 && !runsIn && !runsOut ? paragraphs[i] : ReplaceText(paragraphs[i], from, to - from, "", inside);
         }
         string firstTrimmed = Trimmed(0);
         var contents = new List<string>(paragraphs.Count);
@@ -459,7 +460,7 @@ public static class DocxParagraphEditor
     /// The new paragraph's start tag without the ids Word gives each paragraph (<c>w14:paraId</c>, <c>w14:textId</c>, unique in
     /// the document per [MS-DOCX]; section not checked, from memory) - a copy would repeat them; they are optional.
     /// </summary>
-    private static string WithoutParagraphIds(string startTag)
+    internal static string WithoutParagraphIds(string startTag)
         => Regex.Replace(startTag, @"\s+[A-Za-z0-9_]+:(paraId|textId)\s*=\s*(""[^""]*""|'[^']*')", "");
 
     private static string? RunPropertiesOf(string run)

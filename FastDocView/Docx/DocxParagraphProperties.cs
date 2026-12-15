@@ -99,7 +99,9 @@ public sealed record DocxParagraphFormat
 }
 
 /// <summary>Paragraph properties (<see cref="DocxParagraphFormat"/>) on this paragraph through <paramref name="EndBlock"/>; one undo step.</summary>
-public sealed record DocxParagraphSetFormat(int EndBlock, DocxParagraphFormat Format) : DocxParagraphEdit;
+/// <param name="Offset">As <see cref="DocxParagraphSetStyle"/>: where the range starts in a first block that is a table.</param>
+/// <param name="EndOffset">Where it ends in a last block that is a table.</param>
+public sealed record DocxParagraphSetFormat(int EndBlock, DocxParagraphFormat Format, int Offset = 0, int EndOffset = int.MaxValue) : DocxParagraphEdit;
 
 /// <summary>
 /// Word's Home > Paragraph > Sort (Sort Text, paragraphs, type Text): the paragraphs of this one through <paramref name="EndBlock"/>

@@ -227,7 +227,7 @@ public static class DocxFormatEditTest
                          "a paragraph holding a field's code is refused with the reason Field");
     }
 
-    /// <summary>Tables in a format's range are reported; a styles part the relationships name but the package lacks refuses the style edit.</summary>
+    /// <summary>A table in a format's range is formatted, one holding a field's code left and reported; a styles part the relationships name but the package lacks refuses the style edit.</summary>
     private static void RunTablesAndMissingStylesPartCheck()
     {
         var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
@@ -239,8 +239,16 @@ public static class DocxFormatEditTest
             int last = document.BlockCount - 1;
             while (!document.BlockXml(last).Contains("after")) last--;
             DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, last, 5, new DocxRunFormat(Bold: true)));
-            TestReport.Check(outcome.Changed && outcome.SkippedTables == 1 && Enumerable.Range(0, last).Any(b => document.BlockXml(b).Contains("<w:t>cell</w:t>") && !document.BlockXml(b).Contains("<w:b/>")),
-                             "a table in the range is left and reported");
+            TestReport.Check(outcome.Changed && outcome.SkippedTables == 0 && Enumerable.Range(0, last).Any(b => document.BlockXml(b).Contains("<w:t>cell</w:t>") && document.BlockXml(b).Contains("<w:b/>")),
+                             "a table in the range is formatted");
+        }
+        string field = WritePackage("format-table-field-v1.docx", "",
+            "<w:p><w:r><w:t>before</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>after</w:t></w:r></w:p>");
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(field, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 2, 5, new DocxRunFormat(Bold: true)));
+            TestReport.Check(outcome.Changed && outcome.SkippedTables == 1 && !document.BlockXml(1).Contains("<w:b/>") && document.BlockXml(2).Contains("<w:b/>"), "a table holding a field's code is left and reported");
         }
         string missing = WritePackage("format-no-styles-part-v1.docx", "", "<w:p><w:r><w:t>one</w:t></w:r></w:p>");
         using (System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.Open(missing, System.IO.Compression.ZipArchiveMode.Update))

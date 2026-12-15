@@ -1,0 +1,328 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using FastDocView.Docx;
+
+namespace FastDocView.Tests;
+
+/// <summary>
+/// Editing tables (<see cref="DocxInsertTable"/>, <see cref="DocxTableEdit"/>, text and formatting in cells): the table's text as the
+/// page draws it, every edit one undo step that gives the bytes back, the index kept locally, journal replay, save + reopen.
+/// </summary>
+public static class DocxTableEditTest
+{
+    private static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    private const string RtlDefaults = "<w:docDefaults><w:pPrDefault><w:pPr><w:bidi/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"H1\"><w:name w:val=\"heading 1\"/><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr></w:style>";
+    private static readonly WordIndexPolicy InMemory = new() { ForcedMode = WordIndexMode.InMemory };
+
+    public static void Run()
+    {
+        TestReport.Step("Docx tables: insert, type and format in cells, rows, delete, undo, journal, save");
+        RunInsertAndType();
+        RunPlaces();
+        RunExistingTable();
+        RunRanges();
+        RunCellContents();
+        RunBigDocument();
+    }
+
+    private static string P(string text, string properties = "") => $"<w:p>{(properties.Length > 0 ? $"<w:pPr>{properties}</w:pPr>" : "")}<w:r><w:t>{text}</w:t></w:r></w:p>";
+
+    /// <summary>The block's text read from its HTML, marks put as the page puts them: what the page compares with <see cref="DocxWindowedDocument.ParagraphText"/>.</summary>
+    private static string DrawnText(DocxWindowedDocument document, int block)
+    {
+        string html = document.RenderBlocks(block, 1)[0].Html;
+        var text = new StringBuilder();
+        var cells = new Stack<int>();
+        int cell = 0, lastCell = -1;
+        foreach (Match tag in Regex.Matches(html, @"<(/?)(td|p|h[1-6])\b[^>]*>"))
+        {
+            bool isClose = tag.Groups[1].Length > 0;
+            if (tag.Groups[2].Value == "td") { if (isClose) cells.Pop(); else cells.Push(++cell); continue; }
+            if (isClose) continue;
+            if (lastCell >= 0) text.Append(lastCell == cells.Peek() ? '\r' : '\x07');
+            lastCell = cells.Peek();
+            int start = tag.Index + tag.Length, end = html.IndexOf("</" + tag.Groups[2].Value + ">", start, StringComparison.Ordinal);
+            text.Append(System.Net.WebUtility.HtmlDecode(Regex.Replace(html.Substring(start, end - start), "<[^>]*>", "")));
+        }
+        return text.ToString();
+    }
+
+    private static string Body(DocxWindowedDocument document) => string.Join("\n", Enumerable.Range(0, document.BlockCount).Select(document.BlockXml));
+
+    private static void CheckIndex(DocxWindowedDocument document, string what)
+    {
+        bool scan = document.LiveIndexMatchesFreshScan(out string problem);
+        bool tree = document.LiveTreeMatchesIndex(out string treeProblem);
+        TestReport.Check(scan && tree, $"{what}: the index is what a fresh scan gives. {problem}{treeProblem}");
+    }
+
+    private static XElement Table(DocxWindowedDocument document, int block) =>
+        XElement.Parse(new Regex("<w:tbl").Replace(document.BlockXml(block).Trim(), $"<w:tbl xmlns:w=\"{W.NamespaceName}\"", 1));
+
+    private static void RunInsertAndType()
+    {
+        string path = DocxFormatEditTest.WritePackage("table-insert-v1.docx", RtlDefaults, P("before after") + P("next") + P("Head", "<w:pStyle w:val=\"H1\"/>"));
+        string journals = path + "-journals";
+        if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+        string expected;
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            string original = Body(document);
+            DocxEditOutcome inserted = document.ApplyParagraphEdit(0, new DocxInsertTable(7, 2, 3));
+            TestReport.Check(inserted is { Changed: true, CaretBlock: 1, CaretOffset: 0 } && document.ParagraphText(0) == "before " && document.ParagraphText(2) == "after"
+                             && document.ParagraphText(1) == "\x07\x07\x07\x07\x07", "insert in a paragraph: split, the table between, the caret in its first cell");
+            XElement table = Table(document, 1);
+            int[] grid = table.Element(W + "tblGrid")!.Elements().Select(c => (int)c.Attribute(W + "w")!).ToArray();
+            TestReport.Check(table.Elements().Select(e => e.Name.LocalName).SequenceEqual(["tblPr", "tblGrid", "tr", "tr"])
+                             && table.Element(W + "tblPr")!.Elements().Select(e => e.Name.LocalName).SequenceEqual(["tblStyle", "bidiVisual", "tblW", "tblLook"])
+                             && grid.Length == 3 && grid.Sum() == 9360, "w:tblPr in CT_TblPrBase order, right-to-left as the paragraph, columns over the text width: " + string.Join("+", grid));
+            string html = document.RenderBlocks(1, 1)[0].Html;
+            TestReport.Check(html.Contains("dir=\"rtl\"") && Regex.Matches(html, "<td").Count == 6 && html.Contains("border"), "drawn at once: six cells with lines, right-to-left: " + html.Substring(0, Math.Min(300, html.Length)));
+            CheckIndex(document, "insert table");
+            document.Undo();
+            TestReport.Check(Body(document) == original && !document.CanUndo, "one undo step gives the body back");
+            CheckIndex(document, "undo insert table");
+            document.Redo();
+
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "א"));
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(1, 0, "ב", ContinuesUndoStep: true));
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(3, 0, "cell two"));
+            TestReport.Check(document.ParagraphText(1) == "אב\x07" + "cell two\x07\x07\x07\x07" && DrawnText(document, 1) == document.ParagraphText(1), "typing in two cells, the page's text the same: " + DrawnText(document, 1).Replace('\x07', '|'));
+            document.Undo();
+            document.Undo();
+            TestReport.Check(document.ParagraphText(1) == "\x07\x07\x07\x07\x07", "typing on in a cell is one undo step");
+            document.Redo();
+            document.Redo();
+
+            int end = document.ParagraphText(1).Length;
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(end, 0, "last"));
+            end += 4;
+            DocxEditOutcome row = document.ApplyParagraphEdit(1, new DocxTableEdit(end, end, DocxTableCommand.InsertRowBelow));
+            TestReport.Check(row.CaretOffset == end + 1 && document.ParagraphText(1).EndsWith("last\x07\x07\x07", StringComparison.Ordinal) && Table(document, 1).Elements(W + "tr").Count() == 3,
+                             "Tab in the last cell: a third row, the caret in its first cell");
+            CheckIndex(document, "row added");
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceRange(3, 1, 3, ["one", "two", ""]));
+            TestReport.Check(document.ParagraphText(1).StartsWith("אב\x07one\rtwo\rcell two\x07", StringComparison.Ordinal) && DrawnText(document, 1) == document.ParagraphText(1), "Enter / paste in a cell: paragraphs of the same cell: " + document.ParagraphText(1).Replace('\r', '/').Replace('\x07', '|'));
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceRange(6, 1, 7, [""]));
+            TestReport.Check(document.ParagraphText(1).StartsWith("אב\x07onetwo\rcell two\x07", StringComparison.Ordinal), "Backspace at a paragraph's start in a cell joins the two");
+            document.ApplyParagraphEdit(1, new DocxParagraphFormatRange(0, 1, 6, new DocxRunFormat(Bold: true)));
+            XElement[] cells = Table(document, 1).Descendants(W + "tc").ToArray();
+            string BoldOf(XElement cell) => string.Concat(cell.Descendants(W + "r").Where(r => r.Element(W + "rPr")?.Element(W + "b") is not null).Select(r => r.Value));
+            TestReport.Check(BoldOf(cells[0]) == "אב" && BoldOf(cells[1]) == "one", $"bold over two cells: \"{BoldOf(cells[0])}\", \"{BoldOf(cells[1])}\"");
+            document.ApplyParagraphEdit(1, new DocxParagraphSetFormat(1, new DocxParagraphFormat { Alignment = "center" }, Offset: 3, EndOffset: 3));
+            TestReport.Check(document.ParagraphLooks(1, 3).Alignment == "center" && document.ParagraphLooks(1, 0).Alignment != "center" && document.ParagraphLooks(1, 10).Alignment != "center", "centered: the caret's paragraph only");
+            document.ApplyParagraphEdit(1, new DocxParagraphSetStyle(1, "heading 1", null, Offset: 0, EndOffset: 1));
+            TestReport.Check(document.ParagraphLooks(1, 0).StyleId == "H1" && document.ParagraphLooks(1, 3).StyleId != "H1" && DrawnText(document, 1) == document.ParagraphText(1), "a style on a cell's paragraph");
+            CheckIndex(document, "a heading in a cell");
+            TestReport.Check(Refused(() => document.ApplyParagraphEdit(1, new DocxParagraphSetFormat(1, new DocxParagraphFormat { List = "number:decimal:%1." }, Offset: 3, EndOffset: 3))), "a list in a cell is refused, nothing changed");
+            // the refused list left no definition behind: the next one gets the same id here and in the journal's replay
+            document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, new DocxParagraphFormat { List = "number:decimal:%1)" }));
+            TestReport.Check(document.BlockXml(0).Contains("<w:numId w:val=\"1\"/>"), "the first list after a refused one is number 1: " + document.BlockXml(0));
+            TestReport.Check(document.SelectionText(1, 1, 1, 6) == "ב\none", "copy of a range in a table: its part only: " + document.SelectionText(1, 1, 1, 6).Replace('\n', '/'));
+            expected = Body(document);
+            document.FlushJournalToDisk();
+        }
+        using (DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, InMemory))
+        {
+            recovered.ScanAhead(int.MaxValue);
+            TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable && Body(recovered) == expected, "every table edit replays from the journal to the same body");
+            recovered.SaveEdits();
+        }
+        using (DocxWindowedDocument saved = DocxWindowedDocument.Open(path, InMemory))
+        {
+            saved.ScanAhead(int.MaxValue);
+            TestReport.Check(Body(saved) == expected && saved.RenderBlocks(1, 1)[0].Html.Contains("border"), "saved and opened again: the same body, the Table Grid style in styles.xml");
+            using (System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.OpenRead(path))
+            using (var reader = new StreamReader(zip.GetEntry("word/styles.xml")!.Open()))
+                TestReport.Check(Regex.Matches(reader.ReadToEnd(), "w:val=\"Table Grid\"").Count == 1, "one Table Grid style written");
+            saved.ApplyParagraphEdit(3, new DocxInsertTable(0, 1, 1));
+            TestReport.Check(!Body(saved).Contains("TableGrid1"), "a second table uses the style the file has");
+        }
+    }
+
+    private static bool Refused(Action action)
+    {
+        try { action(); return false; }
+        catch (DocxEditRefusedException) { return true; }
+    }
+
+    private static void RunPlaces()
+    {
+        string path = DocxFormatEditTest.WritePackage("table-places-v1.docx", RtlDefaults,
+            P("one") + P("") + P("ltr", "<w:bidi w:val=\"0\"/><w:jc w:val=\"center\"/>") + P("Head", "<w:pStyle w:val=\"H1\"/>") + P("end"));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+        document.ScanAhead(int.MaxValue);
+        string original = Body(document);
+        document.ApplyParagraphEdit(0, new DocxInsertTable(0, 1, 2));
+        TestReport.Check(document.BlockXml(0).StartsWith("<w:tbl>", StringComparison.Ordinal) && document.ParagraphText(1) == "one", "at a paragraph's start: the table before it, no empty paragraph");
+        DocxEditOutcome second = document.ApplyParagraphEdit(1, new DocxInsertTable(0, 1, 2));
+        TestReport.Check(second.CaretBlock == 2 && document.ParagraphText(1) == "" && document.BlockXml(2).StartsWith("<w:tbl>", StringComparison.Ordinal) && document.ParagraphText(3) == "one", "right after a table: an empty paragraph keeps the two apart");
+        CheckIndex(document, "two tables");
+        document.Undo();
+        document.Undo();
+        TestReport.Check(Body(document) == original, "undone");
+        document.ApplyParagraphEdit(2, new DocxInsertTable(3, 1, 1));
+        TestReport.Check(!document.BlockXml(3).Contains("bidiVisual") && document.BlockXml(3).Contains("<w:pPr><w:bidi w:val=\"0\"/><w:jc w:val=\"center\"/></w:pPr>") && document.ParagraphText(4) == "", "at a paragraph's end, left-to-right: the table so too, a paragraph after it");
+        document.Undo();
+        document.ApplyParagraphEdit(3, new DocxInsertTable(4, 1, 1));
+        TestReport.Check(!document.BlockXml(4).Contains("H1"), "in a heading: the cells are no headings");
+        // nested: a table in a cell
+        document.ApplyParagraphEdit(4, new DocxParagraphReplaceText(0, 0, "xy"));
+        DocxEditOutcome nested = document.ApplyParagraphEdit(4, new DocxInsertTable(1, 1, 2));
+        TestReport.Check(nested is { CaretBlock: 4, CaretOffset: 2 } && document.ParagraphText(4) == "x\x07\x07\x07y" && DrawnText(document, 4) == document.ParagraphText(4), "a table in a cell: " + document.ParagraphText(4).Replace('\x07', '|'));
+        document.ApplyParagraphEdit(4, new DocxParagraphReplaceText(3, 0, "in"));
+        DocxEditOutcome row = document.ApplyParagraphEdit(4, new DocxTableEdit(5, 5, DocxTableCommand.InsertRowBelow));
+        TestReport.Check(row.CaretOffset == 6 && document.ParagraphText(4) == "x\x07\x07in\x07\x07\x07y" && DrawnText(document, 4) == document.ParagraphText(4), "a row in the inner table");
+        DocxEditOutcome deleted = document.ApplyParagraphEdit(4, new DocxTableEdit(3, 3, DocxTableCommand.DeleteTable));
+        TestReport.Check(deleted.CaretOffset == 2 && document.ParagraphText(4) == "x\ry", "the inner table deleted, the cell's text stays");
+        DocxEditOutcome outer = document.ApplyParagraphEdit(4, new DocxTableEdit(0, 0, DocxTableCommand.DeleteTable));
+        TestReport.Check(outer is { CaretBlock: 4, CaretOffset: 0 } && document.ParagraphText(4) == "" && document.ParagraphText(5) == "end", "the table deleted: the paragraph after it in its place");
+        CheckIndex(document, "deleted tables");
+        while (document.CanUndo) document.Undo();
+        TestReport.Check(Body(document) == original, "all undone: the first body");
+        while (document.CanRedo) document.Redo();
+        CheckIndex(document, "all redone");
+        TestReport.Check(Throws(() => document.ApplyParagraphEdit(0, new DocxInsertTable(0, 0, 2))) && Throws(() => document.ApplyParagraphEdit(0, new DocxInsertTable(0, 2, 64))), "no rows, or more than 63 columns, are refused");
+    }
+
+    private static bool Throws(Action action)
+    {
+        try { action(); return false; }
+        catch (ArgumentException) { return true; }
+    }
+
+    private const string Existing =
+        "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid>"
+        + "<w:tr w14:paraId=\"1\" w14:textId=\"2\"><w:trPr><w:tblHeader/></w:trPr><w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/><w:vMerge w:val=\"restart\"/><w:vAlign w:val=\"center\"/></w:tcPr><w:p><w:bookmarkStart w:id=\"1\" w:name=\"b\"/><w:r><w:rPr><w:b/></w:rPr><w:t>merged</w:t></w:r></w:p><w:bookmarkEnd w:id=\"1\"/><w:p><w:r><w:t>more</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>b1</w:t></w:r></w:p></w:tc></w:tr>"
+        + "<w:tr><w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p><w:r><w:t>hidden</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>b2 &amp; &lt;</w:t></w:r></w:p></w:tc></w:tr>"
+        + "<w:tr><w:trPr><w:del w:id=\"9\" w:author=\"a\"/></w:trPr><w:tc><w:p><w:r><w:t>gone</w:t></w:r></w:p></w:tc></w:tr>"
+        + "<w:tr><w:tc><w:p><w:r><w:t>a3</w:t></w:r></w:p></w:tc><w:tc><w:sdt><w:sdtPr/><w:sdtContent><w:p><w:r><w:t>control</w:t></w:r></w:p></w:sdtContent></w:sdt><w:p/></w:tc></w:tr></w:tbl>";
+
+    private static void RunExistingTable()
+    {
+        string body = P("a") + Existing + P("item", "<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>") + P("Head", "<w:pStyle w:val=\"H1\"/>");
+        string path = DocxFormatEditTest.WritePackage("table-existing-v1.docx", RtlDefaults, body.Replace("w14:paraId=\"1\" w14:textId=\"2\"", "w:rsidR=\"00A\""));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+        document.ScanAhead(int.MaxValue);
+        string original = Body(document);
+        string text = document.ParagraphText(1);
+        TestReport.Check(text == "merged\rmore\x07" + "b1\x07" + "b2 & <\x07" + "a3\x07" + "control\r" && DrawnText(document, 1) == text, "merged, deleted and controlled content as the page draws it: " + DrawnText(document, 1).Replace('\r', '/').Replace('\x07', '|'));
+        document.ApplyParagraphEdit(1, new DocxParagraphReplaceRange(3, 1, 8, ["X"]));
+        TestReport.Check(document.ParagraphText(1).StartsWith("merXore\x07", StringComparison.Ordinal) && document.BlockXml(1).Contains("<w:bookmarkEnd w:id=\"1\"/>"), "two paragraphs of a cell joined over a bookmark's end, which stays");
+        document.Undo();
+        DocxEditOutcome row = document.ApplyParagraphEdit(1, new DocxTableEdit(0, 0, DocxTableCommand.InsertRowBelow));
+        XElement[] rows = Table(document, 1).Elements(W + "tr").ToArray();
+        TestReport.Check(rows.Length == 5 && rows[1].Element(W + "trPr") is null or { HasElements: false } && rows[1].Elements(W + "tc").First().Element(W + "tcPr")!.Elements().Select(e => e.Name.LocalName).SequenceEqual(["tcW", "vMerge", "vAlign"])
+                         && (string?)rows[1].Descendants(W + "vMerge").Single().Attribute(W + "val") is null && document.ParagraphText(1).StartsWith("merged\rmore\x07" + "b1\x07\x07" + "b2", StringComparison.Ordinal) && DrawnText(document, 1) == document.ParagraphText(1),
+                         "a row inside a merged cell: the merge runs on through it, the repeated header is not copied");
+        TestReport.Check(row.CaretOffset == 15, $"the caret in the new row's first drawn cell ({row.CaretOffset})");
+        CheckIndex(document, "row in an existing table");
+        document.Undo();
+        int end = text.Length;
+        document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(7, end - 7, "new"));
+        TestReport.Check(document.ParagraphText(1) == "merged\rnew\x07\x07\x07\x07\r" && DrawnText(document, 1) == document.ParagraphText(1), "typing over many cells: each emptied, the text in the first: " + document.ParagraphText(1).Replace('\r', '/').Replace('\x07', '|'));
+        document.Undo();
+        TestReport.Check(Body(document) == original, "undone to the same bytes");
+        document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 2, 4, new DocxRunFormat(Italic: true)));
+        TestReport.Check(Regex.Matches(document.BlockXml(1), "<w:i/>").Count == 6 && !Regex.IsMatch(document.BlockXml(1), "<w:i/>[^/]*/></w:rPr><w:t>(hidden|gone)"), "a format over text and table formats the drawn cells: " + Regex.Matches(document.BlockXml(1), "<w:i/>").Count);
+        document.Undo();
+        TestReport.Check(Body(document) == original, "undone");
+    }
+
+    private static void RunRanges()
+    {
+        string path = DocxFormatEditTest.WritePackage("table-ranges-v1.docx", RtlDefaults, P("start") + P("mid"));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+        document.ScanAhead(int.MaxValue);
+        document.ApplyParagraphEdit(1, new DocxInsertTable(0, 1, 2));
+        document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "aa"));
+        document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(3, 0, "bb"));
+        string original = Body(document);
+        void Check(int block, int offset, int endBlock, int endOffset, string[] lines, string[] expected, string what)
+        {
+            document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(offset, endBlock, endOffset, lines));
+            string[] found = Enumerable.Range(0, document.BlockCount).Where(b => document.BlockXml(b).TrimStart() is { } xml && (xml.StartsWith("<w:p>") || xml.StartsWith("<w:tbl>"))).Select(document.ParagraphText).ToArray();
+            TestReport.Check(found.SequenceEqual(expected), $"{what}: " + string.Join(" ¶ ", found).Replace('\x07', '|'));
+            CheckIndex(document, what);
+            document.Undo();
+            TestReport.Check(Body(document) == original, what + ": undone");
+        }
+        Check(0, 2, 2, 1, ["X"], ["stXid"], "from text over a whole table into text: the table goes");
+        Check(0, 2, 1, 1, ["X", "Y"], ["stX", "Y", "a\x07" + "bb", "mid"], "from text into a table: the covered cell text goes, the cells stay");
+        Check(1, 1, 2, 1, ["X"], ["start", "aX\x07", "id"], "from a table into text: the new text in the first cell");
+        Check(1, 0, 2, 1, [""], ["start", "id"], "from a table's start into text: the table goes");
+        Check(0, 0, 2, 3, [""], [""], "select all, delete: one empty paragraph");
+        Check(0, 5, 1, 5, [""], ["start", "mid"], "a whole table covered from the text before it");
+    }
+
+    /// <summary>What a cell may hold that its text does not count (a link, a note's reference), row exceptions, a list style.</summary>
+    private static void RunCellContents()
+    {
+        static string Cell(string content) => $"<w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/></w:tcPr>{content}</w:tc>";
+        static string Note(int id) => $"<w:r><w:footnoteReference w:id=\"{id}\"/></w:r>";
+        string table = "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid>"
+            + "<w:tr><w:tblPrEx><w:tblCellMar><w:left w:w=\"10\" w:type=\"dxa\"/></w:tblCellMar></w:tblPrEx><w:trPr><w:cantSplit/></w:trPr>"
+            + Cell("<w:p><w:r><w:t xml:space=\"preserve\">see </w:t></w:r><w:hyperlink w:anchor=\"x\"><w:r><w:t>link</w:t></w:r></w:hyperlink></w:p>")
+            + Cell($"<w:p>{Note(3)}</w:p>") + Cell($"<w:p><w:r><w:t>b</w:t></w:r>{Note(2)}</w:p>") + "</w:tr></w:tbl>";
+        string path = DocxFormatEditTest.WritePackage("table-contents-v1.docx", RtlDefaults + "<w:style w:type=\"paragraph\" w:styleId=\"Plain\"><w:name w:val=\"Plain\"/></w:style>", table + $"<w:p>{Note(4)}<w:r><w:t>after</w:t></w:r></w:p>");
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+        document.ScanAhead(int.MaxValue);
+        string original = Body(document);
+        TestReport.Check(document.ParagraphText(0) == "see \x07\x07" + "b", "a link's text is not in the cell's text");
+        TestReport.Check(document.SelectionText(0, 0, 0, 5) == "see link", "copy of a part of a table keeps the link's text: " + document.SelectionText(0, 0, 0, 5).Replace('\n', '/'));
+        TestReport.Check(document.SelectionText(0, 2, 0, 40).Contains('b') && document.SelectionText(0, 30, 0, 40) == "", "places past the table's text are its end");
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(4, 0, 7, [""]));
+        TestReport.Check(document.ParagraphText(0) == "see \x07\x07" && !document.BlockXml(0).Contains("w:id=\"3\"") && document.BlockXml(0).Contains("w:id=\"2\""), "deleting over cells takes the note of a cell it runs through, not the one at its very end (as in the body): " + document.BlockXml(0));
+        document.Undo();
+        TestReport.Check(Body(document) == original, "undone");
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, 0, 5, [""]));
+        TestReport.Check(document.BlockXml(0).Contains("w:id=\"2\"") && document.BlockXml(0).Contains("w:id=\"3\""), "a range that ends before a cell's text leaves its note");
+        document.Undo();
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(7, 1, 2, [""]));
+        TestReport.Check(!document.BlockXml(1).Contains("footnoteReference") && document.ParagraphText(1) == "ter", "from a table into the text after it: the reference at that text's start goes too: " + document.BlockXml(1));
+        document.Undo();
+        document.ApplyParagraphEdit(0, new DocxTableEdit(7, 7, DocxTableCommand.InsertRowBelow));
+        XElement[] rows = Table(document, 0).Elements(W + "tr").ToArray();
+        TestReport.Check(rows.Length == 2 && rows[1].Elements().Take(2).Select(e => e.Name.LocalName).SequenceEqual(["tblPrEx", "trPr"]), "a new row keeps the row's own table properties, before w:trPr");
+        document.Undo();
+        TestReport.Check(Body(document) == original, "undone");
+    }
+
+    /// <summary>50,000 paragraphs: every table edit stays local (no scan of the body) and its time is printed.</summary>
+    private static void RunBigDocument()
+    {
+        const int Paragraphs = 50000;
+        var body = new StringBuilder();
+        for (int i = 0; i < Paragraphs; i++) body.Append(i % 500 == 0 ? P("Head " + i, "<w:pStyle w:val=\"H1\"/>") : P($"paragraph {i} of the long document, with some words in it"));
+        string path = DocxFormatEditTest.WritePackage("table-big-v1.docx", RtlDefaults, body.ToString());
+        foreach (WordIndexMode mode in new[] { WordIndexMode.InMemory, WordIndexMode.Sidecar })
+        {
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = mode });
+            document.ScanAhead(int.MaxValue);
+            int at = Paragraphs / 2;
+            document.ApplyParagraphEdit(at, new DocxParagraphReplaceText(0, 0, "x"));       // the first edit makes the edited body
+            int rescans = DocxWindowedDocument.WholeRescansForTest;
+            var times = new List<string>();
+            void Time(string what, Action action)
+            {
+                var watch = Stopwatch.StartNew();
+                action();
+                times.Add($"{what} {watch.Elapsed.TotalMilliseconds:0.0} ms");
+            }
+            Time("insert 8x10", () => document.ApplyParagraphEdit(at, new DocxInsertTable(3, 8, 10)));
+            Time("type", () => document.ApplyParagraphEdit(at + 1, new DocxParagraphReplaceText(40, 0, "a")));
+            Time("type again", () => document.ApplyParagraphEdit(at + 1, new DocxParagraphReplaceText(41, 0, "b")));
+            Time("new row", () => document.ApplyParagraphEdit(at + 1, new DocxTableEdit(81, 81, DocxTableCommand.InsertRowBelow)));
+            Time("bold in cells", () => document.ApplyParagraphEdit(at + 1, new DocxParagraphFormatRange(0, at + 1, 60, new DocxRunFormat(Bold: true))));
+            Time("delete table", () => document.ApplyParagraphEdit(at + 1, new DocxTableEdit(0, 0, DocxTableCommand.DeleteTable)));
+            Time("undo delete", () => document.Undo());
+            Time("undo row + bold", () => { document.Undo(); document.Undo(); });
+            TestReport.Check(DocxWindowedDocument.WholeRescansForTest == rescans, $"{Paragraphs} paragraphs, {mode}: no table edit scans the body ({string.Join(", ", times)})");
+            CheckIndex(document, $"{mode}, after the edits");
+        }
+    }
+}

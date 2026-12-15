@@ -24,6 +24,9 @@ on:
       - 'FastDocView/Docx/DocxRandomAccessIndex*.cs'
       - 'FastDocView/Docx/DocxParagraph*.cs'
       - 'FastDocView/Docx/DocxNoteEditor.cs'
+      - 'FastDocView/Docx/DocxTable*.cs'
+      - 'FastDocView/Docx/DocxWindowedDocument.Tables.cs'
+      - 'FastDocView.Tests/DocxTableEditTest.cs'
       - 'FastDocView/Docx/DocxWindowedDocument.Paragraphs.cs'
       - 'FastDocView.Tests/DocxParagraphFormatEditTest.cs'
       - 'FastDocView/Docx/DocxWindowedDocument.NotesSave.cs'
@@ -188,6 +191,26 @@ jobs:
               if ($pear.Borders.Item(-3).LineStyle -eq 0) { throw 'Word: the bottom border is missing' }
               if ([math]::Abs($pear.SpaceAfter - 12) -gt 0.1) { throw 'Word: the space after is not 12 pt' }
               'Word: PASS (paragraph-format-v2.docx opened without repair, lists, sort, border and spacing as saved)'
+            } finally { $doc.Close(0) }
+          } finally { $word.Quit(0) }
+
+      - name: Word opens the notebook with an inserted table (right-to-left, a row added, text typed and formatted in its cells)
+        shell: pwsh
+        run: |
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            $doc = $word.Documents.Open((Resolve-Path 'TestOutput\package-save\table-insert-v1.docx').Path, $false, $true, $false)
+            try {
+              if ($doc.Tables.Count -ne 1) { throw "Word: $($doc.Tables.Count) tables, expected 1" }
+              $table = $doc.Tables.Item(1)
+              $cell = $table.Cell(1, 2).Range.Text
+              "Word: $($table.Rows.Count) x $($table.Columns.Count) cells, direction $($table.Rows.TableDirection) (0 = right to left), style $($table.Style.NameLocal), inside line $($table.Borders.Item(-5).LineStyle), cell (1,2): $($cell -replace "`r", ' / ')"
+              if ($table.Rows.Count -ne 3 -or $table.Columns.Count -ne 3) { throw 'Word: the table is not 3 x 3' }
+              if ($table.Rows.TableDirection -ne 0) { throw 'Word: the table is not right to left' }
+              if ($table.Style.NameLocal -ne 'Table Grid') { throw 'Word: the table has no Table Grid style' }
+              if ($cell -notmatch 'onetwo') { throw 'Word: the text typed in cell (1,2) is missing' }
+              'Word: PASS (table-insert-v1.docx opened without repair, the table as saved)'
             } finally { $doc.Close(0) }
           } finally { $word.Quit(0) }
 

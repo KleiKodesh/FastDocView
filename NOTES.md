@@ -5899,3 +5899,24 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
   file's styles part still lacks before its end tag (other bytes kept), read from the file at save time so an overwrite keeps
   Word's newer styles; the overwrite reference check counts them as defined. An undone style edit leaves the added
   definition (unused, prints nothing).
+
+## Editing tables (2026-12-15)
+
+- A table block's text (`DocxTableText`) = its drawn cell paragraphs in document order, '\r' between two paragraphs of one cell and
+  U+0007 between two cells (nested tables included), no mark at the end: places stay {block, offset}, as in a paragraph. The parser
+  walks the XML once with its own stack and skips what `DocxBlockHtmlRenderer.RenderTable` skips (deleted rows and cells, cells
+  merged into the one above), so the page reads the same text from its drawing (checked by the harness: `DrawnText`).
+- Edits splice only the paragraphs they change; the block index is updated at the block (no scan: `LiveIndexMatchesFreshScan`).
+  Over several cells the covered text is emptied, the cells stay, new text goes into the first. A range from the body covering a
+  table whole removes it; covering it partly empties its covered cells. Text and table are never joined.
+- A new table: `w:tblPr` (tblStyle, bidiVisual, tblW, tblLook), `w:tblGrid`, rows; child orders from wml.xsd (python-docx's copy of
+  the ECMA-376 schema): CT_TblPrBase, CT_TcPrBase, CT_Tbl, CT_Row, CT_TrPrBase. `w:bidiVisual` runs the columns from the right
+  (LibreOffice core f269e6c1, DomainMapperTableManager.cxx:418-423: WritingMode RL_TB); cell widths / spans / merges as LibreOffice
+  writes them (docxattributeoutput.cxx:5188-5220). Right after another table an empty paragraph is kept between (two `w:tbl` side by
+  side are one table to Word).
+- Tab: LibreOffice GoNextCell, a row appended from the last cell (edtwin.cxx:2798-2806, trvltbl.cxx:39-98), not over a selection of
+  several cells; Shift+Tab GoPrevCell (trvltbl.cxx:101).
+- From memory, not checked in a source: the Table Grid style's definition, `w:tblLook` 04A0, `w:tblW` auto, the 108-twip cell margins
+  taken into the widths, the new cells taking the paragraph's formatting, 63 columns at most.
+- Measured (`--table-edit`, 50,000 paragraphs, this PC, one run): in memory insert 8 x 10 9 ms, a key 14-30 ms, a new row 20 ms, delete
+  13 ms, undo 14 ms; big (sidecar) document 21, 16-76, 85, 15, 8 ms.

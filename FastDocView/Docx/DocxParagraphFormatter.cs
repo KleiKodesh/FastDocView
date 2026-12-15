@@ -134,8 +134,8 @@ public sealed record DocxRunFormat(bool? Bold = null, bool? Italic = null, bool?
 /// <summary>
 /// Bold, italic, ... over a range of text in one paragraph: <paramref name="Offset"/> of this paragraph to
 /// <paramref name="EndOffset"/> of paragraph <paramref name="EndBlock"/> (offsets in the paragraphs' text, as
-/// <see cref="DocxParagraphReplaceText"/>). Runs are split at the range's ends; blocks in between that are not paragraphs
-/// (tables, body-level markup) are kept as they are. One change of the body: one undo step, one journal record.
+/// <see cref="DocxParagraphReplaceText"/>). Runs are split at the range's ends; a table's cell paragraphs are formatted as the
+/// body's (an end in a table: an offset in its text); body-level markup between is kept as it is. One change of the body: one undo step, one journal record.
 /// </summary>
 /// <paramref name="ResetParagraphs"/>: Word's Home > Font "Clear All Formatting" (the eraser, Selection.ClearFormatting): every
 /// paragraph the range touches is reset as well (<see cref="DocxParagraphFormatter.ResetParagraph"/>: Normal style, no direct
@@ -153,13 +153,21 @@ public sealed record DocxParagraphFormatRange(int Offset, int EndBlock, int EndO
 /// that name, its namespace declared on it) that the document gets - the renderer knows it at once and the save adds it to
 /// the styles part (a notebook made before its template had headings). Its id must be free (refused when any style holds it).
 /// </summary>
-public sealed record DocxParagraphSetStyle(int EndBlock, string? StyleName, string? StyleDefinition = null) : DocxParagraphEdit;
+/// <param name="Offset">Where the range starts in a first block that is a table (its text, <see cref="DocxTableText"/>): the cells'
+/// paragraphs from there on; no meaning in a paragraph (a style is the whole paragraph's).</param>
+/// <param name="EndOffset">Where it ends in a last block that is a table.</param>
+public sealed record DocxParagraphSetStyle(int EndBlock, string? StyleName, string? StyleDefinition = null, int Offset = 0, int EndOffset = int.MaxValue) : DocxParagraphEdit;
 
 /// <summary>What an edit did: <see cref="Changed"/> false when it changed nothing (no undo step, no journal record);
 /// <see cref="UnformattedRuns"/>: runs in the range a format edit left as they were (inside hyperlinks, content controls, ...:
-/// v1 scope); <see cref="SkippedTables"/>: tables in the range, left as they were.</summary>
+/// v1 scope); <see cref="SkippedTables"/>: tables in the range left as they were (text the editor does not model; a list in cells).</summary>
 /// <param name="NoteOrdinal">An inserted note: its reference's place among the block's note references (body order), else -1.</param>
-public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns = 0, int SkippedTables = 0, int Replaced = 0, int NoteOrdinal = -1);
+public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns = 0, int SkippedTables = 0, int Replaced = 0, int NoteOrdinal = -1)
+{
+    /// <summary>A table edit: the block the caret goes to, and the offset in it (the new table's or row's first cell, the text after a deleted table).</summary>
+    public int CaretBlock { get; init; }
+    public int CaretOffset { get; init; }
+}
 
 /// <summary>
 /// Run formatting and paragraph styles by splicing a paragraph's XML (bytes the edit does not touch stay as they were).

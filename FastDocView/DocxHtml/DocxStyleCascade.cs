@@ -147,12 +147,15 @@ public sealed class DocxStyleCascade
     /// The id of the paragraph style named <paramref name="name"/> (w:name, case ignored, as Word matches built-in names); null when
     /// no paragraph style has it. Never matched by id: a localized Word writes other ids for its built-in styles.
     /// </summary>
-    public string? ParagraphStyleIdByName(string name)
+    public string? ParagraphStyleIdByName(string name) => StyleIdByName(name, "paragraph");
+
+    /// <summary>As <see cref="ParagraphStyleIdByName"/>, of a style of <paramref name="type"/> ("paragraph", "table", ...).</summary>
+    public string? StyleIdByName(string name, string type)
     {
         if (_slices is not null)
             foreach (string id in _slices.StylesById.Keys) TryGetStyle(id, out _);     // a name lookup reads every style (style edits only)
         foreach (KeyValuePair<string, XElement> pair in _stylesById)
-            if (((string?)pair.Value.Attribute(W + "type") ?? "paragraph") == "paragraph"
+            if (((string?)pair.Value.Attribute(W + "type") ?? "paragraph") == type
                 && string.Equals((string?)pair.Value.Element(W + "name")?.Attribute(W + "val"), name, StringComparison.OrdinalIgnoreCase))
                 return pair.Key;
         return null;
