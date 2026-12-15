@@ -65,7 +65,7 @@ public sealed class DocxEditJournal : IDisposable
     private const int MaxRecordLength = 64 << 20;
 
     private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9;
-    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15;
+    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16;
     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
     private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
     {
@@ -621,6 +621,10 @@ public sealed class DocxEditJournal : IDisposable
                             foreach (string line in noteText.Lines) writer.Write(line);
                             break;
                         case DocxParagraphDeleteNote deleteNote: writer.Write(ParagraphDeleteNote); writer.Write(deleteNote.Ordinal); break;
+                        case DocxParagraphReplaceText { Format: not null } formattedText:
+                            writer.Write(ParagraphReplaceTextFormatted); writer.Write(formattedText.Offset); writer.Write(formattedText.Length); writer.Write(formattedText.Text);
+                            writer.Write(formattedText.ContinuesUndoStep); writer.Write(formattedText.ClearFormat); WriteRunFormat(writer, formattedText.Format);
+                            break;
                         case DocxParagraphReplaceText replace: writer.Write(replace.ClearFormat ? ParagraphReplaceTextClearingFormat : replace.ContinuesUndoStep ? ParagraphReplaceTextContinuingStep : ParagraphReplaceText); writer.Write(replace.Offset); writer.Write(replace.Length); writer.Write(replace.Text); break;
                         default: throw new ArgumentException($"Unknown paragraph edit {paragraphEdit.GetType().Name}.", nameof(record));
                     }
@@ -712,6 +716,8 @@ public sealed class DocxEditJournal : IDisposable
                     ParagraphReplaceTextClearingFormat => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString(), ClearFormat: true),
                     ParagraphReplaceRangeFormatted => ReadReplaceRangeFormatted(reader, withLists: false),
                     ParagraphReplaceRangeFormattedWithLists => ReadReplaceRangeFormatted(reader, withLists: true),
+                    ParagraphReplaceTextFormatted => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString(),
+                        ContinuesUndoStep: reader.ReadBoolean(), ClearFormat: reader.ReadBoolean(), Format: ReadRunFormat(reader)),
                     _ => throw new InvalidDataException($"Unknown paragraph edit type {paragraphType}."),
                 };
                 return new DocxEditJournalParagraph(paragraphBlock, paragraphEdit);

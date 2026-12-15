@@ -22,8 +22,11 @@ public sealed record DocxParagraphSplit(int RunIndex, int Offset) : DocxParagrap
 /// paragraph, an edit in between, after an undo).
 /// </summary>
 /// <paramref name="ClearFormat"/>: the new text has no direct run formatting (typed after Word's "Clear character formatting"
-/// at a caret); never joins the step before.
-public sealed record DocxParagraphReplaceText(int Offset, int Length, string Text, bool ContinuesUndoStep = false, bool ClearFormat = false) : DocxParagraphEdit;
+/// at a caret).
+/// <paramref name="Format"/>: the new text's run formatting (Word's caret formatting: Bold pressed at a caret, the text typed
+/// next is bold), in the same edit; with <paramref name="ClearFormat"/> the direct formatting is removed first. Typing with
+/// a format joins the step before as plain typing does (<paramref name="ContinuesUndoStep"/>).
+public sealed record DocxParagraphReplaceText(int Offset, int Length, string Text, bool ContinuesUndoStep = false, bool ClearFormat = false, DocxRunFormat? Format = null) : DocxParagraphEdit;
 
 /// <summary>
 /// Backspace at the start of the next paragraph: the paragraph and the next one become one, with this paragraph's properties.

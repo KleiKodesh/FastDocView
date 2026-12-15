@@ -664,9 +664,16 @@ public sealed partial class DocxWindowedDocument
                 string current = CurrentBlockXmlLocked(blockIndex);
                 string typed = DocxParagraphEditor.ReplaceTextDeletingNotes(current, replace.Offset, replace.Length, replace.Text);
                 // typed after "Clear character formatting" at a caret (Word): the new text without direct run formatting
-                if (replace.ClearFormat && replace.Text.Length > 0)
-                    typed = DocxParagraphFormatter.FormatRange(typed, replace.Offset, replace.Offset + replace.Text.Length, new DocxRunFormat(Clear: true));
-                ReplaceLiveBlockLocked(live, blockIndex, current, typed, replace.ContinuesUndoStep && !replace.ClearFormat);
+                // typed with a caret format (Word: Bold pressed at the caret): the new text formatted in the same edit
+                DocxRunFormat? typedFormat = replace.Format is { } given ? given with { Clear = given.Clear || replace.ClearFormat }
+                    : replace.ClearFormat ? new DocxRunFormat(Clear: true) : null;
+                if (typedFormat is not null && replace.Text.Length > 0)
+                {
+                    typedFormat.Validate();
+                    typed = DocxParagraphFormatter.FormatRange(typed, replace.Offset, replace.Offset + replace.Text.Length, typedFormat);
+                }
+                // a plain-typing step without a format; formatted typing (VS Code's typing merge) joins too when told
+                ReplaceLiveBlockLocked(live, blockIndex, current, typed, replace.ContinuesUndoStep && (replace.Format is not null || !replace.ClearFormat));
                 return new DocxEditOutcome(true);
             case DocxParagraphFormatRange format:
             {
