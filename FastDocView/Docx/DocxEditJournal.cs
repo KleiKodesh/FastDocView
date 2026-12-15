@@ -65,7 +65,7 @@ public sealed class DocxEditJournal : IDisposable
     private const int MaxRecordLength = 64 << 20;
 
     private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9;
-    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16;
+    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18;
     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
     private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
     {
@@ -614,7 +614,13 @@ public sealed class DocxEditJournal : IDisposable
                             writer.Write(matches.Find.Query); writer.Write(matches.Find.MatchCase); writer.Write(matches.Find.WholeWord); writer.Write(matches.Find.IsRegex);
                             writer.Write(matches.Replacement);
                             break;
-                        case DocxParagraphInsertNote insertNote: writer.Write(ParagraphInsertNote); writer.Write(insertNote.Offset); break;
+                        case DocxParagraphInsertNote insertNote:
+                            writer.Write(insertNote.Kind == WordDocumentNoteKind.Endnote ? ParagraphInsertEndnote : ParagraphInsertNote); writer.Write(insertNote.Offset);
+                            break;
+                        case DocxSetNoteProperties noteProperties:
+                            writer.Write(ParagraphSetNoteProperties); writer.Write((byte)noteProperties.Kind); writer.Write(noteProperties.Position);
+                            writer.Write(noteProperties.Format); writer.Write(noteProperties.Start); writer.Write((byte)noteProperties.Restart);
+                            break;
                         case DocxParagraphSetNoteText noteText:
                             writer.Write(ParagraphSetNoteText); writer.Write(noteText.Ordinal);
                             writer.Write(noteText.Lines.Length);
@@ -710,6 +716,8 @@ public sealed class DocxEditJournal : IDisposable
                     ParagraphReplaceTextContinuingStep => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString(), ContinuesUndoStep: true),
                     ParagraphReplaceMatches => ReadReplaceMatches(reader),
                     ParagraphInsertNote => new DocxParagraphInsertNote(reader.ReadInt32()),
+                    ParagraphInsertEndnote => new DocxParagraphInsertNote(reader.ReadInt32(), WordDocumentNoteKind.Endnote),
+                    ParagraphSetNoteProperties => ReadSetNoteProperties(reader),
                     ParagraphSetNoteText => ReadSetNoteText(reader),
                     ParagraphDeleteNote => new DocxParagraphDeleteNote(reader.ReadInt32()),
                     ParagraphFormatRangeResetting => new DocxParagraphFormatRange(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadRunFormat(reader), ResetParagraphs: true),
@@ -723,6 +731,16 @@ public sealed class DocxEditJournal : IDisposable
                 return new DocxEditJournalParagraph(paragraphBlock, paragraphEdit);
             default: throw new InvalidDataException($"Unknown record kind {kind}.");
         }
+    }
+
+    private static DocxSetNoteProperties ReadSetNoteProperties(BinaryReader reader)
+    {
+        byte kind = reader.ReadByte();
+        string position = reader.ReadString(), format = reader.ReadString();
+        int start = reader.ReadInt32();
+        byte restart = reader.ReadByte();
+        if (kind > 1 || restart > 2) throw new InvalidDataException("Bad note properties record.");
+        return new DocxSetNoteProperties((WordDocumentNoteKind)kind, position, format, start, (WordDocumentNoteRestart)restart);
     }
 
     private static DocxParagraphSetNoteText ReadSetNoteText(BinaryReader reader)

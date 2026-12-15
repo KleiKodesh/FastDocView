@@ -150,6 +150,25 @@ jobs:
             }
           } finally { $word.Quit(0) }
 
+      - name: Word opens the notebook with new endnotes and Hebrew footnote numbering
+        shell: pwsh
+        run: |
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            $doc = $word.Documents.Open((Resolve-Path 'TestOutput\note-edit\note-endnotes-hebrew-v1.docx').Path, $false, $true, $false)
+            try {
+              $endnotes = $doc.Endnotes.Count; $footnotes = $doc.Footnotes.Count
+              $texts = @(); foreach ($note in $doc.Endnotes) { $texts += ($note.Range.Text -replace "`r", ' | ') }
+              "Word: $endnotes endnotes ($($texts -join ' || ')), $footnotes footnotes; footnote NumberStyle $($doc.Footnotes.NumberStyle), endnote NumberStyle $($doc.Endnotes.NumberStyle) StartingNumber $($doc.Endnotes.StartingNumber) Location $($doc.Endnotes.Location)"
+              if ($endnotes -ne 2 -or $footnotes -ne 1) { throw "Word: note-endnotes-hebrew-v1.docx has $endnotes endnotes / $footnotes footnotes, expected 2 / 1" }
+              if ($texts[1] -notmatch "the endnote's text") { throw 'Word: the second endnote lost its text' }
+              if ($doc.Endnotes.StartingNumber -ne 5) { throw 'Word: the endnotes do not start at 5' }
+              if ($doc.Footnotes.NumberStyle -eq 0) { throw 'Word: the footnotes are numbered 1, 2, 3 (decimal), not in the Hebrew format saved' }
+              'Word: PASS (note-endnotes-hebrew-v1.docx opened without repair, endnotes and note properties as saved)'
+            } finally { $doc.Close(0) }
+          } finally { $word.Quit(0) }
+
       - name: Keep this version over a file Word saved meanwhile
         shell: pwsh
         run: |

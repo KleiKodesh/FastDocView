@@ -5,10 +5,36 @@ using System.Xml.Linq;
 namespace FastDocView.Docx;
 
 /// <summary>
-/// Insert a footnote (Word's Ctrl+Alt+F): a reference at <paramref name="Offset"/> of the paragraph's text and a new note
-/// with one empty paragraph that starts with the note's own mark. One splice of the paragraph plus the new note: one undo step.
+/// Insert a footnote (Word's Ctrl+Alt+F) or an endnote (Ctrl+Alt+D): a reference at <paramref name="Offset"/> of the paragraph's
+/// text and a new note with one empty paragraph that starts with the note's own mark. One splice of the paragraph plus the new
+/// note: one undo step.
 /// </summary>
-public sealed record DocxParagraphInsertNote(int Offset) : DocxParagraphEdit;
+public sealed record DocxParagraphInsertNote(int Offset, WordDocumentNoteKind Kind = WordDocumentNoteKind.Footnote) : DocxParagraphEdit;
+
+/// <summary>
+/// Word's "Footnote and Endnote" dialog applied to the whole document: every section's w:footnotePr / w:endnotePr (CT_FtnProps /
+/// CT_EdnProps, ECMA-376 Part 1 §17.11.11 numFmt, §17.11.20 numStart, §17.11.19 numRestart, §17.11.21 pos) becomes these
+/// values, one undo step. The block given with it is not used (the edit is the document's). <paramref name="Position"/>: a
+/// footnote's pageBottom / beneathText, an endnote's sectEnd / docEnd; <paramref name="Format"/>: an ST_NumberFormat name.
+/// </summary>
+public sealed record DocxSetNoteProperties(WordDocumentNoteKind Kind, string Position, string Format, int Start, WordDocumentNoteRestart Restart) : DocxParagraphEdit
+{
+    /// <summary>The position Word uses when a section names none (footnotes at the page's bottom, endnotes at the document's end).</summary>
+    public static string DefaultPosition(WordDocumentNoteKind kind) => kind == WordDocumentNoteKind.Footnote ? "pageBottom" : "docEnd";
+
+    /// <summary>Values Word's dialog can set: the positions of the kind (ST_FtnPos / ST_EdnPos), a start from 1 (Word's dialog spin box starts at 1).</summary>
+    public void ThrowIfInvalid()
+    {
+        bool position = Kind == WordDocumentNoteKind.Footnote ? Position is "pageBottom" or "beneathText" : Position is "sectEnd" or "docEnd";
+        if (!position) throw new DocxEditRefusedException($"A {Kind} cannot be placed at '{Position}'.");
+        if (Start < 1 || Start > 16383) throw new DocxEditRefusedException("A note's start number is from 1 to 16383.");
+        if (Kind == WordDocumentNoteKind.Endnote && Restart == WordDocumentNoteRestart.EachPage) throw new DocxEditRefusedException("Endnotes do not restart on each page.");
+        if (string.IsNullOrEmpty(Format) || !Format.All(char.IsLetterOrDigit)) throw new DocxEditRefusedException("A note number format is an ST_NumberFormat name.");
+    }
+}
+
+/// <summary>A note kind's properties as the document's last section has them (what Word's dialog shows).</summary>
+public sealed record DocxNoteProperties(string Position, string Format, int Start, WordDocumentNoteRestart Restart);
 
 /// <summary>
 /// The text of the note referenced <paramref name="Ordinal"/>-th in the paragraph (counting footnote and endnote references
@@ -184,6 +210,93 @@ public static class DocxNoteEditor
             return (start + tag.Start, start + tags[DocxEditXmlTags.CloseOf(tags, i)].End);
         }
         return null;
+    }
+
+    /// <summary>
+    /// A block holding a w:sectPr (a paragraph ending a section, or the body's own w:sectPr) with that section's
+    /// w:footnotePr / w:endnotePr made <paramref name="properties"/>: the old element of the kind goes, the new one is put where
+    /// CT_SectPr's order puts it - after the header / footer references, w:footnotePr before w:endnotePr (ECMA-376 Part 1
+    /// §17.6.17; LibreOffice writes the same order, sw/source/filter/ww8/docxattributeoutput.cxx StartSection aOrder). Its
+    /// children as LibreOffice writes them (docxattributeoutput.cxx WriteFootnoteEndnotePr): w:pos only when not the default,
+    /// w:numFmt, w:numStart when not 1, w:numRestart when not continuous. Null when the block holds no w:sectPr.
+    /// </summary>
+    public static string? WithNoteProperties(string blockXml, DocxSetNoteProperties properties)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(blockXml);
+        int section = tags.FindIndex(t => t.LocalName == "sectPr" && t.Kind != DocxEditXmlTagKind.Close);
+        if (section < 0) return null;
+        DocxEditXmlTag sectPr = tags[section];
+        string prefix = sectPr.Prefix;
+        string element = NotePropertiesXml(prefix, properties);
+        if (sectPr.Kind == DocxEditXmlTagKind.Empty)
+        {
+            int slash = blockXml.LastIndexOf('/', sectPr.End - 1);
+            return blockXml.Substring(0, slash) + ">" + element + $"</{sectPr.Name}>" + blockXml.Substring(sectPr.End);
+        }
+        string own = properties.Kind == WordDocumentNoteKind.Footnote ? "footnotePr" : "endnotePr";
+        string[] before = properties.Kind == WordDocumentNoteKind.Footnote ? ["headerReference", "footerReference"] : ["headerReference", "footerReference", "footnotePr"];
+        int insertAt = sectPr.End;
+        (int start, int end)? old = null;
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, section))
+        {
+            int close = DocxEditXmlTags.CloseOf(tags, child);
+            if (tags[child].LocalName == own) old = (tags[child].Start, tags[close].End);
+            else if (before.Contains(tags[child].LocalName)) insertAt = tags[close].End;
+        }
+        if (old is { } found) return blockXml.Substring(0, found.start) + element + blockXml.Substring(found.end);
+        return blockXml.Substring(0, insertAt) + element + blockXml.Substring(insertAt);
+    }
+
+    /// <summary>The w:footnotePr / w:endnotePr element of <paramref name="properties"/> (see <see cref="WithNoteProperties"/>).</summary>
+    internal static string NotePropertiesXml(string prefix, DocxSetNoteProperties properties, string specialNotes = "")
+    {
+        string name = properties.Kind == WordDocumentNoteKind.Footnote ? "footnotePr" : "endnotePr";
+        var xml = new StringBuilder($"<{prefix}{name}>");
+        if (properties.Position != DocxSetNoteProperties.DefaultPosition(properties.Kind)) xml.Append($"<{prefix}pos {prefix}val=\"{properties.Position}\"/>");
+        xml.Append($"<{prefix}numFmt {prefix}val=\"{properties.Format}\"/>");
+        if (properties.Start != 1) xml.Append($"<{prefix}numStart {prefix}val=\"{properties.Start.ToString(System.Globalization.CultureInfo.InvariantCulture)}\"/>");
+        if (properties.Restart != WordDocumentNoteRestart.Continuous)
+            xml.Append($"<{prefix}numRestart {prefix}val=\"{(properties.Restart == WordDocumentNoteRestart.EachPage ? "eachPage" : "eachSect")}\"/>");
+        return xml.Append(specialNotes).Append($"</{prefix}{name}>").ToString();
+    }
+
+    /// <summary>
+    /// The note properties of a kind as a block's w:sectPr has them (defaults for what it leaves out: Word's position, decimal /
+    /// lower roman, 1, continuous - <see cref="WordDocumentNoteNumberRule.Default"/>); null when the block holds no w:sectPr.
+    /// </summary>
+    public static DocxNoteProperties? NotePropertiesOf(string blockXml, WordDocumentNoteKind kind)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(blockXml);
+        int section = tags.FindIndex(t => t.LocalName == "sectPr" && t.Kind != DocxEditXmlTagKind.Close);
+        if (section < 0) return null;
+        WordDocumentNoteNumberRule rule = WordDocumentNoteNumberRule.Default(kind);
+        string position = DocxSetNoteProperties.DefaultPosition(kind);
+        if (tags[section].Kind == DocxEditXmlTagKind.Empty) return new DocxNoteProperties(position, rule.Format, rule.Start, rule.Restart);
+        string own = kind == WordDocumentNoteKind.Footnote ? "footnotePr" : "endnotePr";
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, section))
+        {
+            if (tags[child].LocalName != own || tags[child].Kind == DocxEditXmlTagKind.Empty) continue;
+            foreach (int property in DocxEditXmlTags.ChildrenOf(tags, child))
+            {
+                string? value = ValueOf(blockXml.Substring(tags[property].Start, tags[property].End - tags[property].Start));
+                if (value is null) continue;
+                switch (tags[property].LocalName)
+                {
+                    case "pos": position = value; break;
+                    case "numFmt": rule = rule with { Format = value }; break;
+                    case "numStart" when int.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int start): rule = rule with { Start = start }; break;
+                    case "numRestart": rule = rule with { Restart = value switch { "eachSect" => WordDocumentNoteRestart.EachSection, "eachPage" => WordDocumentNoteRestart.EachPage, _ => WordDocumentNoteRestart.Continuous } }; break;
+                }
+            }
+        }
+        return new DocxNoteProperties(position, rule.Format, rule.Start, rule.Restart);
+    }
+
+    /// <summary>The w:val of a tag (any prefix), null when it has none.</summary>
+    private static string? ValueOf(string tag)
+    {
+        Match value = Regex.Match(tag, @"\s(?:[A-Za-z_][\w.-]*:)?val\s*=\s*(?:""(?<v>[^""]*)""|'(?<v>[^']*)')");
+        return value.Success ? value.Groups["v"].Value : null;
     }
 
     /// <summary>

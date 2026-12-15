@@ -15,6 +15,8 @@ public sealed partial class DocxWindowedDocument
 {
     private const string FootnotesRelationshipType = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes";
     private const string FootnotesContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml";
+    private const string EndnotesRelationshipType = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes";
+    private const string EndnotesContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml";
     private const string ContentTypesPartName = "[Content_Types].xml";
 
     /// <summary>The parts a save writes for the notes: replaced ones and added ones (empty when the notes did not change).</summary>
@@ -56,10 +58,9 @@ public sealed partial class DocxWindowedDocument
                     continue;
                 }
                 if (written.Count == 0) continue;       // only references to notes the file never had went: no part to write
-                if (kind == WordDocumentNoteKind.Endnote)
-                    throw new DocxEditRefusedException("Endnotes were edited in a document without an endnotes part.");
-                AddFootnotesPart(result, written, partName);
+                AddNotesPart(result, kind, written, partName);
             }
+            if (_notePropertiesEdited) MirrorNotePropertiesInSettingsLocked(result);
             AddPastedListsLocked(result);
             return result;
         }
@@ -111,29 +112,35 @@ public sealed partial class DocxWindowedDocument
         return WritePart(document, encoding, hasPreamble);
     }
 
-    /// <summary>A new footnotes.xml beside document.xml: the two separators LibreOffice writes (ids 0 and 1), then the notes.</summary>
-    /// <param name="namedPart">The footnotes part the document's relationships already name (missing from the package):
-    /// written there, the relationship kept; null: footnotes.xml beside document.xml with a new relationship.</param>
-    private void AddFootnotesPart(NotesSaveParts parts, IReadOnlyList<string> notes, string? namedPart)
+    /// <summary>
+    /// A new footnotes.xml / endnotes.xml beside document.xml: the two separators LibreOffice writes (ids 0 and 1), then the
+    /// notes (sw/source/filter/ww8/docxattributeoutput.cxx FootnotesEndnotes writes both parts the same way).
+    /// </summary>
+    /// <param name="namedPart">The notes part the document's relationships already name (missing from the package):
+    /// written there, the relationship kept; null: the part beside document.xml with a new relationship.</param>
+    private void AddNotesPart(NotesSaveParts parts, WordDocumentNoteKind kind, IReadOnlyList<string> notes, string? namedPart)
     {
+        bool footnotes = kind == WordDocumentNoteKind.Footnote;
+        string root = footnotes ? "footnotes" : "endnotes", element = footnotes ? "footnote" : "endnote";
         string documentPart = _parts.PartNames.Document;
         int slash = documentPart.LastIndexOf('/');
         string folder = slash < 0 ? "" : documentPart.Substring(0, slash + 1);
-        string partName = namedPart ?? folder + "footnotes.xml";
+        string partName = namedPart ?? folder + root + ".xml";
         var xml = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
-        xml.Append($"<w:footnotes xmlns:w=\"{DocxNoteEditor.WordNamespace}\">");
+        xml.Append($"<w:{root} xmlns:w=\"{DocxNoteEditor.WordNamespace}\">");
         // sw/source/filter/ww8/docxattributeoutput.cxx FootnotesEndnotes: separator id 0, continuationSeparator id 1
-        xml.Append("<w:footnote w:type=\"separator\" w:id=\"0\"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>");
-        xml.Append("<w:footnote w:type=\"continuationSeparator\" w:id=\"1\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>");
+        xml.Append($"<w:{element} w:type=\"separator\" w:id=\"0\"><w:p><w:r><w:separator/></w:r></w:p></w:{element}>");
+        xml.Append($"<w:{element} w:type=\"continuationSeparator\" w:id=\"1\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:{element}>");
         foreach (string note in notes) xml.Append(note.Replace($" xmlns:w=\"{DocxNoteEditor.WordNamespace}\"", ""));
-        xml.Append("</w:footnotes>");
+        xml.Append($"</w:{root}>");
         parts.Added[partName] = new MemoryStream(new UTF8Encoding(false).GetBytes(xml.ToString()), writable: false);
 
-        // its relationship from the main part (ECMA-376 Part 1 §11.3.7 footnotes part, from memory) and its content type
-        AddFootnoteSettings(parts);
-        if (namedPart is not null) { AddContentType(parts, partName, FootnotesContentType); return; }
-        AddMainRelationship(parts, FootnotesRelationshipType, "footnotes.xml");
-        AddContentType(parts, partName, FootnotesContentType);
+        // its relationship from the main part (ECMA-376 Part 1 §11.3.4 endnotes / §11.3.7 footnotes part, from memory) and its content type
+        AddNoteSettings(parts, kind);
+        string contentType = footnotes ? FootnotesContentType : EndnotesContentType;
+        if (namedPart is not null) { AddContentType(parts, partName, contentType); return; }
+        AddMainRelationship(parts, footnotes ? FootnotesRelationshipType : EndnotesRelationshipType, root + ".xml");
+        AddContentType(parts, partName, contentType);
     }
 
     /// <summary>A relationship from the main part to a new part beside it (its relationships part written, or made when it has none).</summary>
@@ -232,32 +239,81 @@ public sealed partial class DocxWindowedDocument
         AddContentType(parts, newPart, NumberingContentType);
     }
 
+    /// <summary>The CT_Settings elements after w:endnotePr (ECMA-376 Part 1 §17.15.1.78 settings order, from memory).</summary>
+    private static readonly string[] SettingsAfterEndnoteProperties =
+        ["compat", "docVars", "rsids", "mathPr", "attachedSchema", "themeFontLang", "clrSchemeMapping",
+         "doNotIncludeSubdocsInStats", "doNotAutoCompressPictures", "forceUpgrade", "captions", "readModeInkLockDown",
+         "smartTagType", "schemaLibrary", "shapeDefaults", "doNotEmbedSmartTags", "decimalSymbol", "listSeparator"];
+
     /// <summary>
-    /// settings.xml's w:footnotePr for a document that gets its first footnotes: the list of the special notes (the two
-    /// separators, ids 0 and 1), as LibreOffice writes it (sw/source/filter/ww8/docxexport.cxx WriteSettings, "Has Footnotes"
-    /// -> docxattributeoutput.cxx WriteFootnoteEndnotePr with listtag XML_footnote: w:footnote w:id="0" and "1"; numFmt /
-    /// numStart / numRestart only when not the defaults - none here). Placed where CT_Settings' order puts it: before the
-    /// first of the elements that follow it (ECMA-376 Part 1 §17.15.1.78 settings order, from memory); kept when there is one
+    /// settings.xml's w:footnotePr / w:endnotePr for a document that gets its first notes of a kind: the list of the special
+    /// notes (the two separators, ids 0 and 1), as LibreOffice writes it (sw/source/filter/ww8/docxexport.cxx WriteSettings,
+    /// "Has Footnotes" / "Has Endnotes" -> docxattributeoutput.cxx WriteFootnoteEndnotePr with listtag XML_footnote /
+    /// XML_endnote: w:footnote w:id="0" and "1"; numFmt / numStart / numRestart only when not the defaults - none here).
+    /// Placed where CT_Settings' order puts it: before the first of the elements that follow it; kept when there is one
     /// already, nothing written when the document has no settings part.
     /// </summary>
-    private void AddFootnoteSettings(NotesSaveParts parts)
+    private void AddNoteSettings(NotesSaveParts parts, WordDocumentNoteKind kind)
     {
         string? settingsPart = _parts.PartNames.Settings;
         if (settingsPart is null || !_parts.HasPart(settingsPart)) return;
-        (XDocument settings, Encoding encoding, bool preamble) = ParsePart(ReadPackagePart(settingsPart));
+        (XDocument settings, Encoding encoding, bool preamble) = ParsePart(PartForSave(parts, settingsPart)!);
         XElement root = settings.Root!;
         XNamespace w = root.Name.Namespace;
-        if (w != XNamespace.Get(DocxNoteEditor.WordNamespace) || root.Element(w + "footnotePr") is not null) return;
-        var footnotePr = new XElement(w + "footnotePr",
-            new XElement(w + "footnote", new XAttribute(w + "id", "0")),
-            new XElement(w + "footnote", new XAttribute(w + "id", "1")));
-        string[] after = ["endnotePr", "compat", "docVars", "rsids", "mathPr", "attachedSchema", "themeFontLang", "clrSchemeMapping",
-                          "doNotIncludeSubdocsInStats", "doNotAutoCompressPictures", "forceUpgrade", "captions", "readModeInkLockDown",
-                          "smartTagType", "schemaLibrary", "shapeDefaults", "doNotEmbedSmartTags", "decimalSymbol", "listSeparator"];
-        XElement? next = root.Elements().FirstOrDefault(e => after.Contains(e.Name.LocalName));
-        if (next is not null) next.AddBeforeSelf(footnotePr);
-        else root.Add(footnotePr);
+        string name = kind == WordDocumentNoteKind.Footnote ? "footnotePr" : "endnotePr", special = kind == WordDocumentNoteKind.Footnote ? "footnote" : "endnote";
+        if (w != XNamespace.Get(DocxNoteEditor.WordNamespace) || root.Element(w + name) is not null) return;
+        var properties = new XElement(w + name,
+            new XElement(w + special, new XAttribute(w + "id", "0")),
+            new XElement(w + special, new XAttribute(w + "id", "1")));
+        PlaceInSettings(root, properties);
         parts.Replaced[settingsPart] = WritePart(settings, encoding, preamble);
+    }
+
+    /// <summary>A w:footnotePr / w:endnotePr put where CT_Settings' order puts it (w:footnotePr before w:endnotePr).</summary>
+    private static void PlaceInSettings(XElement root, XElement properties)
+    {
+        IEnumerable<string> after = properties.Name.LocalName == "footnotePr" ? SettingsAfterEndnoteProperties.Prepend("endnotePr") : SettingsAfterEndnoteProperties;
+        XElement? next = root.Elements().FirstOrDefault(e => after.Contains(e.Name.LocalName));
+        if (next is not null) next.AddBeforeSelf(properties);
+        else root.Add(properties);
+    }
+
+    /// <summary>The "Footnote and Endnote" dialog changed the sections' note properties in this document's life (a save mirrors them into settings.xml).</summary>
+    private bool _notePropertiesEdited;
+
+    /// <summary>
+    /// The last section's w:footnotePr / w:endnotePr mirrored into settings.xml's (its w:pos, w:numFmt, w:numStart,
+    /// w:numRestart; the special-note list it holds kept after them, CT_FtnDocProps order), as LibreOffice writes both from one
+    /// setting (sw/source/filter/ww8/docxattributeoutput.cxx WriteFootnoteEndnotePr: settings.xml with the list, every
+    /// w:sectPr without it). Word numbers by the sections' own (<see cref="WordDocumentNoteNumberRule"/>); the settings copy
+    /// is what a reader without sections falls back to. Nothing written when the document has no settings part.
+    /// </summary>
+    private void MirrorNotePropertiesInSettingsLocked(NotesSaveParts parts)
+    {
+        string? settingsPart = _parts.PartNames.Settings;
+        if (settingsPart is null || !_parts.HasPart(settingsPart) || _index!.SectionLastBlocks is not { Length: > 0 } ends) return;
+        string lastSection = CurrentBlockXmlLocked(ends[ends.Length - 1]);
+        (XDocument settings, Encoding encoding, bool preamble) = ParsePart(PartForSave(parts, settingsPart)!);
+        XElement root = settings.Root!;
+        XNamespace w = root.Name.Namespace;
+        if (w != XNamespace.Get(DocxNoteEditor.WordNamespace)) return;
+        bool changed = false;
+        foreach (WordDocumentNoteKind kind in new[] { WordDocumentNoteKind.Footnote, WordDocumentNoteKind.Endnote })
+        {
+            if (DocxNoteEditor.NotePropertiesOf(lastSection, kind) is not { } now) continue;
+            string name = kind == WordDocumentNoteKind.Footnote ? "footnotePr" : "endnotePr", special = kind == WordDocumentNoteKind.Footnote ? "footnote" : "endnote";
+            XElement? existing = root.Element(w + name);
+            string specialNotes = existing is null ? "" : string.Concat(existing.Elements(w + special).Select(e => e.ToString(SaveOptions.DisableFormatting)));
+            var wanted = new DocxSetNoteProperties(kind, now.Position, now.Format, now.Start, now.Restart);
+            XElement made = XElement.Parse($"<w:wrap xmlns:w=\"{DocxNoteEditor.WordNamespace}\">" + DocxNoteEditor.NotePropertiesXml("w:", wanted, specialNotes) + "</w:wrap>").Elements().First();
+            made.Remove();
+            foreach (XAttribute redundant in made.DescendantsAndSelf().Attributes().Where(a => a.IsNamespaceDeclaration).ToList()) redundant.Remove();
+            if (existing is not null && XNode.DeepEquals(existing, made)) continue;
+            if (existing is not null) existing.ReplaceWith(made);
+            else PlaceInSettings(root, made);
+            changed = true;
+        }
+        if (changed) parts.Replaced[settingsPart] = WritePart(settings, encoding, preamble);
     }
 
     /// <summary>The content type override of a new part (none added when one names it already).</summary>

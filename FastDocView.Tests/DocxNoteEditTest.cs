@@ -42,6 +42,7 @@ public static class DocxNoteEditTest
     {
         TestReport.Step("Docx footnote editing: insert, text, delete, numbering, undo, journal, save to footnotes.xml");
         RunTypingBeforeReferenceCheck();
+        RunEndnotes();
         string folder = Path.Combine(TestReport.OutputDirectory, "note-edit");
         Directory.CreateDirectory(folder);
         string path = Path.Combine(folder, "note-edit-v1.docx");
@@ -277,6 +278,137 @@ public static class DocxNoteEditTest
         }
     }
 
+    /// <summary>
+    /// Endnotes (Word's Ctrl+Alt+D) and the "Footnote and Endnote" dialog: insert, text, delete, undo / redo, journal, a new
+    /// endnotes.xml with its relationship, content type and settings list; the sections' w:footnotePr / w:endnotePr set
+    /// (Hebrew numbering drawn as Word's hebrew1 / hebrew2), mirrored into settings.xml, read back after a reopen.
+    /// </summary>
+    public static void RunEndnotes()
+    {
+        TestReport.Step("Docx endnote editing and note properties (Footnote and Endnote dialog)");
+        string folder = Path.Combine(TestReport.OutputDirectory, "note-edit");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "endnote-edit-v1.docx");
+        string journals = Path.Combine(folder, "endnote-journals");
+        if (Directory.Exists(journals)) Directory.Delete(journals, true);
+        var body = new System.Text.StringBuilder();
+        for (int i = 0; i < 40; i++) body.Append($"<w:p><w:r><w:t xml:space=\"preserve\">line {i} of the notebook</w:t></w:r></w:p>");
+        WritePackage(path, body.ToString());
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        string Labels(DocxWindowedDocument document) => string.Join(",", Enumerable.Range(0, document.BlockCount)
+            .SelectMany(b => document.RenderBlocks(b, 1)[0].Notes.Select(n => $"{b}:{(n.Kind == WordDocumentNoteKind.Footnote ? "f" : "e")}{n.Label}")));
+        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            DocxEditOutcome first = document.ApplyParagraphEdit(10, new DocxParagraphInsertNote(4, WordDocumentNoteKind.Endnote));
+            document.ApplyParagraphEdit(5, new DocxParagraphInsertNote(0));
+            document.ApplyParagraphEdit(20, new DocxParagraphInsertNote(0, WordDocumentNoteKind.Endnote));
+            TestReport.Check(first.NoteOrdinal == 0 && Labels(document) == "5:f1,10:ei,20:eii", "endnotes numbered on their own, lower roman by default: " + Labels(document));
+            string html = document.RenderBlocks(10, 1)[0].Html;
+            TestReport.Check(html.Contains("data-note-kind=\"endnote\"") && html.Contains(">i</sup>"), "the endnote reference is drawn with its label");
+            document.ApplyParagraphEdit(20, new DocxParagraphSetNoteText(0, ["the endnote's text"]));
+            TestReport.Check(document.NoteText(20, 0).SequenceEqual(["the endnote's text"]), "the endnote's text edited");
+            document.ApplyParagraphEdit(10, new DocxParagraphDeleteNote(0));
+            TestReport.Check(Labels(document) == "5:f1,20:ei", "deleting the endnote's reference: the next one numbered again");
+            document.Undo();
+            TestReport.Check(Labels(document) == "5:f1,10:ei,20:eii", "undo brings the endnote back");
+            document.Redo();
+            document.Undo();
+
+            // the dialog: footnotes in hebrew1, endnotes decimal from 5 at the section's end
+            TestReport.Check(document.NoteProperties(WordDocumentNoteKind.Footnote) == new DocxNoteProperties("pageBottom", "decimal", 1, WordDocumentNoteRestart.Continuous)
+                             && document.NoteProperties(WordDocumentNoteKind.Endnote) == new DocxNoteProperties("docEnd", "lowerRoman", 1, WordDocumentNoteRestart.Continuous),
+                             "the dialog's values before: Word's defaults");
+            int rescans = DocxWindowedDocument.WholeRescansForTest;
+            document.ApplyParagraphEdit(0, new DocxSetNoteProperties(WordDocumentNoteKind.Footnote, "pageBottom", "hebrew1", 1, WordDocumentNoteRestart.Continuous));
+            document.ApplyParagraphEdit(0, new DocxSetNoteProperties(WordDocumentNoteKind.Endnote, "sectEnd", "decimal", 5, WordDocumentNoteRestart.Continuous));
+            TestReport.Check(Labels(document) == "5:fא,10:e5,20:e6", "footnotes in Hebrew letters, endnotes from 5: " + Labels(document));
+            TestReport.Check(document.RenderBlocks(5, 1)[0].Html.Contains(">א</sup>"), "the footnote reference is drawn in Hebrew");
+            TestReport.Check(document.NoteProperties(WordDocumentNoteKind.Endnote) == new DocxNoteProperties("sectEnd", "decimal", 5, WordDocumentNoteRestart.Continuous),
+                             "the dialog reads back what it set");
+            string sectPr = document.BlockXml(document.BlockCount - 1);
+            TestReport.Check(System.Text.RegularExpressions.Regex.IsMatch(sectPr, "<w:sectPr[^>]*><w:footnotePr><w:numFmt w:val=\"hebrew1\"/></w:footnotePr><w:endnotePr><w:pos w:val=\"sectEnd\"/><w:numFmt w:val=\"decimal\"/><w:numStart w:val=\"5\"/></w:endnotePr></w:sectPr>"),
+                             "w:sectPr: w:footnotePr before w:endnotePr, pos / numFmt / numStart as LibreOffice writes them: " + sectPr);
+            document.ApplyParagraphEdit(0, new DocxSetNoteProperties(WordDocumentNoteKind.Footnote, "pageBottom", "hebrew2", 1, WordDocumentNoteRestart.Continuous));
+            TestReport.Check(Labels(document) == "5:fא,10:e5,20:e6" && document.NoteVersion > 0, "hebrew2: א for 1");
+            document.Undo();
+            TestReport.Check(document.NoteProperties(WordDocumentNoteKind.Footnote).Format == "hebrew1", "undo takes the properties back");
+            TestReport.Check(Labels(document) == string.Join(",", FreshLabels(document)), "the labels after the local updates equal a fresh scan's");
+            TestReport.Check(document.LiveIndexMatchesFreshScan(out string problem), "the index after the dialog equals a fresh scan: " + problem);
+            TestReport.Check(DocxWindowedDocument.WholeRescansForTest == rescans, $"the dialog's edits, their undo and redo: no whole rescan ({DocxWindowedDocument.WholeRescansForTest - rescans})");
+            bool refused = false;
+            try { document.ApplyParagraphEdit(0, new DocxSetNoteProperties(WordDocumentNoteKind.Endnote, "pageBottom", "decimal", 1, WordDocumentNoteRestart.Continuous)); }
+            catch (DocxEditRefusedException) { refused = true; }
+            TestReport.Check(refused, "an endnote at the page's bottom is refused (ST_EdnPos has no pageBottom)");
+        }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable && Labels(document) == "5:fא,10:e5,20:e6"
+                             && document.NoteText(20, 0).SequenceEqual(["the endnote's text"]), "the journal replays endnotes and the note properties: " + Labels(document));
+            document.SaveEdits();
+        }
+        using (ZipArchive zip = ZipFile.OpenRead(path))
+        {
+            XDocument endnotes = XDocument.Load(zip.GetEntry("word/endnotes.xml")!.Open());
+            List<XElement> real = endnotes.Root!.Elements(w + "endnote").Where(n => n.Attribute(w + "type") is null).ToList();
+            string types = new StreamReader(zip.GetEntry("[Content_Types].xml")!.Open()).ReadToEnd();
+            string relationships = new StreamReader(zip.GetEntry("word/_rels/document.xml.rels")!.Open()).ReadToEnd();
+            TestReport.Check(real.Count == 2 && endnotes.Root.Elements(w + "endnote").Count() == 4 && real[1].Value.Contains("the endnote's text")
+                             && types.Contains("endnotes+xml") && relationships.Contains("/endnotes\"") && zip.GetEntry("word/footnotes.xml") is not null,
+                             "saved: endnotes.xml with 2 notes + 2 separators, its content type and relationship");
+            XElement settings = XDocument.Load(zip.GetEntry("word/settings.xml")!.Open()).Root!;
+            string order = string.Join(",", settings.Elements().Select(e => e.Name.LocalName));
+            XElement footnotePr = settings.Element(w + "footnotePr")!, endnotePr = settings.Element(w + "endnotePr")!;
+            TestReport.Check(order == "defaultTabStop,footnotePr,endnotePr,compat"
+                             && string.Join(",", footnotePr.Elements().Select(e => e.Name.LocalName + "=" + ((string?)e.Attribute(w + "val") ?? (string?)e.Attribute(w + "id")))) == "numFmt=hebrew1,footnote=0,footnote=1"
+                             && string.Join(",", endnotePr.Elements().Select(e => e.Name.LocalName + "=" + ((string?)e.Attribute(w + "val") ?? (string?)e.Attribute(w + "id")))) == "pos=sectEnd,numFmt=decimal,numStart=5,endnote=0,endnote=1",
+                             "settings.xml: footnotePr then endnotePr, the properties mirrored before the separators list: " + settings);
+        }
+        File.Copy(path, Path.Combine(folder, "note-endnotes-hebrew-v1.docx"), true);
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            TestReport.Check(Labels(document) == "5:fא,10:e5,20:e6" && document.NoteText(20, 0)[0] == "the endnote's text", "reopened: labels and notes from the saved parts");
+        }
+
+        // Hebrew note numbers as Word's list formats: hebrew1 gematria (15 = טו), hebrew2 letters
+        string many = Path.Combine(folder, "hebrew-numbers-v1.docx");
+        var refs = new System.Text.StringBuilder();
+        for (int i = 0; i < 16; i++) refs.Append($"<w:p><w:r><w:t>n</w:t></w:r><w:r><w:footnoteReference w:id=\"{i + 2}\"/></w:r></w:p>");
+        WritePackage(many, refs.ToString(), null, "<w:footnotePr><w:numFmt w:val=\"hebrew1\"/></w:footnotePr>");
+        using (IWordWindowedDocument drawn = WordWindowedDocumentOpener.Open(many, policy))
+        {
+            string fifteenth = drawn.RenderBlocks(14, 1).First().Html, sixteenth = drawn.RenderBlocks(15, 1).First().Html;
+            TestReport.Check(fifteenth.Contains(">טו</sup>") && sixteenth.Contains(">טז</sup>"), "hebrew1 note numbers: 15 = טו, 16 = טז: " + fifteenth);
+        }
+        WritePackage(many, refs.ToString(), null, "<w:footnotePr><w:numFmt w:val=\"hebrew2\"/></w:footnotePr>");
+        using (IWordWindowedDocument drawn = WordWindowedDocumentOpener.Open(many, policy))
+        {
+            string second = drawn.RenderBlocks(1, 1).First().Html;
+            TestReport.Check(second.Contains(">ב</sup>"), "hebrew2 note numbers: 2 = ב: " + second);
+        }
+    }
+
+    /// <summary>The note labels of a fresh index of the document's current body.</summary>
+    private static IEnumerable<string> FreshLabels(DocxWindowedDocument document)
+    {
+        var body = new System.Text.StringBuilder();
+        for (int block = 0; block < document.BlockCount; block++) body.Append(document.BlockXml(block));
+        string path = Path.Combine(TestReport.OutputDirectory, "note-edit", "fresh-labels-v1.docx");
+        string xml = body.ToString().Replace(" " + W, "");
+        WritePackage(path, xml, sectPr: null, bodySectPr: false);
+        using DocxWindowedDocument fresh = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        fresh.ScanAhead(int.MaxValue);
+        // the notes themselves are not in this copy: only their references' labels count
+        for (int block = 0; block < fresh.BlockCount; block++)
+            foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(fresh.RenderBlocks(block, 1)[0].Html, "data-note-kind=\"(\\w)\\w*\"[^>]*>([^<]*)</sup>"))
+                yield return $"{block}:{match.Groups[1].Value}{match.Groups[2].Value}";
+    }
+
     /// <summary>The note numbers of a fresh index of the document's current body (reference check for the local updates).</summary>
     private static IEnumerable<string> FreshNumbers(DocxWindowedDocument document)
     {
@@ -290,7 +422,7 @@ public static class DocxNoteEditTest
         return fresh.CurrentIndex.NoteReferences.Select(r => $"{r.BlockIndex}:{r.Number}");
     }
 
-    private static void WritePackage(string path, string body, string? footnotes = null)
+    private static void WritePackage(string path, string body, string? footnotes = null, string? sectPr = null, bool bodySectPr = true)
     {
         File.Delete(path);
         using ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Create);
@@ -303,7 +435,7 @@ public static class DocxNoteEditTest
         Entry("_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
         Entry("word/_rels/document.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings\" Target=\"settings.xml\"/>" + (footnotes is null ? "" : "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes\" Target=\"footnotes.xml\"/>") + "</Relationships>");
         Entry("word/settings.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:settings {W}><w:defaultTabStop w:val=\"720\"/><w:compat/></w:settings>");
-        Entry("word/document.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document {W}><w:body>{body}<w:sectPr/></w:body></w:document>");
+        Entry("word/document.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document {W}><w:body>{body}{(bodySectPr ? $"<w:sectPr>{sectPr}</w:sectPr>" : "")}</w:body></w:document>");
         if (footnotes is not null) Entry("word/footnotes.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:footnotes {W}>{footnotes}</w:footnotes>");
     }
 }

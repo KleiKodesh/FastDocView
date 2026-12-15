@@ -630,6 +630,7 @@ public sealed partial class DocxWindowedDocument
 
     private DocxEditOutcome ApplyParagraphEditLocked(int blockIndex, DocxParagraphEdit edit)
     {
+        if (edit is DocxSetNoteProperties noteProperties) return SetNotePropertiesLocked(noteProperties);
         ThrowUnlessParagraph(blockIndex);
         DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
             : "This document's body cannot be edited by paragraphs (it is not a .docx body read through an index).");
@@ -735,14 +736,15 @@ public sealed partial class DocxWindowedDocument
             }
             case DocxParagraphInsertNote insert:
             {
-                int noteId = NextNoteIdLocked(WordDocumentNoteKind.Footnote);
+                WordDocumentNoteKind kind = insert.Kind;
+                int noteId = NextNoteIdLocked(kind);
                 string paragraph = CurrentBlockXmlLocked(blockIndex);
-                string edited = DocxNoteEditor.InsertReference(paragraph, insert.Offset, WordDocumentNoteKind.Footnote, noteId);
-                string note = DocxNoteEditor.NoteXml(WordDocumentNoteKind.Footnote, noteId, [""]);
-                SpliceBlocksLocked(live, blockIndex, blockIndex, edited, joinable: false, note: (WordDocumentNoteKind.Footnote, noteId, note));
+                string edited = DocxNoteEditor.InsertReference(paragraph, insert.Offset, kind, noteId);
+                string note = DocxNoteEditor.NoteXml(kind, noteId, [""]);
+                SpliceBlocksLocked(live, blockIndex, blockIndex, edited, joinable: false, note: (kind, noteId, note));
                 ReadOnlySpan<DocxNoteReference> inBlock = _blocks.NoteReferencesInBlocks(blockIndex, blockIndex);
                 int ordinal = -1;
-                for (int i = 0; i < inBlock.Length; i++) if (inBlock[i].Kind == WordDocumentNoteKind.Footnote && inBlock[i].NoteId == noteId) ordinal = i;
+                for (int i = 0; i < inBlock.Length; i++) if (inBlock[i].Kind == kind && inBlock[i].NoteId == noteId) ordinal = i;
                 return new DocxEditOutcome(true, NoteOrdinal: ordinal);
             }
             case DocxParagraphSetNoteText text:
@@ -769,6 +771,52 @@ public sealed partial class DocxWindowedDocument
                 return new DocxEditOutcome(true);
             }
             default: throw new ArgumentException($"Unknown paragraph edit {edit.GetType().Name}.", nameof(edit));
+        }
+    }
+
+    /// <summary>
+    /// Word's "Footnote and Endnote" dialog, "Apply changes to: Whole document": every block ending a section (its w:sectPr)
+    /// spliced with the kind's new properties, the first splice one undo step and the others joining it. The index follows
+    /// locally: only the sections' note rules change (<see cref="TryIndexSpliceLocked"/> carries each section's record with its
+    /// new rules), the notes' numbers are counted from them when drawn.
+    /// </summary>
+    private DocxEditOutcome SetNotePropertiesLocked(DocxSetNoteProperties properties)
+    {
+        properties.ThrowIfInvalid();
+        DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
+            : "This document's body cannot be edited by paragraphs (it is not a .docx body read through an index).");
+        int[] sectionEnds = _index!.SectionLastBlocks.ToArray();
+        if (sectionEnds.Length == 0) throw new DocxEditRefusedException("The document has no section properties to hold its note settings.");
+        bool changed = false;
+        foreach (int block in sectionEnds)
+        {
+            string current = CurrentBlockXmlLocked(block);
+            string edited = DocxNoteEditor.WithNoteProperties(current, properties)
+                            ?? throw new DocxEditRefusedException($"Block {block} ends a section but holds no section properties.");
+            if (edited == current) continue;
+            SpliceBlocksLocked(live, block, block, edited, continuesStep: changed, joinable: false);
+            changed = true;
+        }
+        if (changed) { _notePropertiesEdited = true; NoteContentChangedLocked(); }
+        return new DocxEditOutcome(changed);
+    }
+
+    /// <summary>A note kind's properties as the document's last section has them (Word's "Footnote and Endnote" dialog shows them).</summary>
+    public DocxNoteProperties NoteProperties(WordDocumentNoteKind kind)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            try
+            {
+                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+                int[] sectionEnds = _index.SectionLastBlocks;
+                WordDocumentNoteNumberRule rule = WordDocumentNoteNumberRule.Default(kind);
+                if (sectionEnds.Length == 0) return new DocxNoteProperties(DocxSetNoteProperties.DefaultPosition(kind), rule.Format, rule.Start, rule.Restart);
+                return DocxNoteEditor.NotePropertiesOf(CurrentBlockXmlLocked(sectionEnds[sectionEnds.Length - 1]), kind)
+                       ?? new DocxNoteProperties(DocxSetNoteProperties.DefaultPosition(kind), rule.Format, rule.Start, rule.Restart);
+            }
+            finally { _releasableFile?.Release(); }
         }
     }
 
@@ -1993,12 +2041,17 @@ public sealed partial class DocxWindowedDocument
         bool sectionMoved = false;
         if (oldSection is { } old)
         {
-            if (newSections != 1 || newSectPr is null || !newSectPr.AsSpan().SequenceEqual(old.Bytes) || scanner.SectionLastBlocks.Count != 1) return null;
+            if (newSections != 1 || newSectPr is null || scanner.SectionLastBlocks.Count != 1) return null;
+            // the same w:sectPr, or one whose note properties alone changed (the "Footnote and Endnote" dialog): the record
+            // carried with the rules the scan of the new blocks read from it
+            bool same = newSectPr.AsSpan().SequenceEqual(old.Bytes);
+            if (!same && !SameExceptNoteProperties(old.Bytes, newSectPr)) return null;
             // the record clamped onto the new blocks as WithBlocksReplaced puts a fresh one (its Over kept: blocks it reaches past)
             int lastBlock = scanner.SectionLastBlocks[0];
             carried = old.Record with { Record = Math.Min(lastBlock, scanner.BlockStartOffsets.Count - 1) };
-            // the section now ends on another block (same block count): the sections' note numbering is made again
-            sectionMoved = first + lastBlock != old.Block;
+            if (!same) carried = carried.Value with { FootnoteRule = scanner.SectionFootnoteRules[0], EndnoteRule = scanner.SectionEndnoteRules[0] };
+            // the section now ends on another block (same block count), or its rules changed: the sections' note numbering is made again
+            sectionMoved = first + lastBlock != old.Block || !same;
         }
         else if (newSections > 0) return null;
         if (openFields is not null && (HoldsFieldMarkup(inserted) || scanner.Headings.Count > 0)) return null;
@@ -2046,6 +2099,15 @@ public sealed partial class DocxWindowedDocument
         // the bytes put back, read from the tree now holding them (piece references, read in chunks)
         if (!local || TryIndexSpliceLocked(live, first, blocks, known.Start, known.Start + now.Length, live.Slice(known.Start, known.Start + then.Length), oldLists, openFields, oldSection) is null) ReindexLiveLocked();
         return result;
+    }
+
+    /// <summary>Two w:sectPr the same once their w:footnotePr and w:endnotePr are left out.</summary>
+    private static bool SameExceptNoteProperties(byte[] before, byte[] after)
+    {
+        static string WithoutNoteProperties(byte[] sectPr) =>
+            System.Text.RegularExpressions.Regex.Replace(Encoding.UTF8.GetString(sectPr),
+                @"<w:(footnotePr|endnotePr)\b[^>]*?/>|<w:(footnotePr|endnotePr)\b[^>]*>.*?</w:\2>", "", System.Text.RegularExpressions.RegexOptions.Singleline);
+        return WithoutNoteProperties(before) == WithoutNoteProperties(after);
     }
 
     private static bool SameSectionProperties(string before, string after) =>

@@ -297,6 +297,24 @@ so the host lists the notes of the visible blocks without a second round trip.
 - Demo: notes pane under the text (All footnotes / All endnotes), click highlights, hover tooltip.
   Verified live: 239 / 234 footnotes in the samples; synthetic file checks endnotes (i, ii, iii).
 
+### Editing endnotes and note properties (2026-12-15)
+
+- Endnotes (Word's Ctrl+Alt+D): `DocxParagraphInsertNote(offset, Endnote)` - the same reference run and note shape as a
+  footnote (`w:endnoteReference`, `w:endnoteRef`), numbered on their own (lower roman by default). Text, delete, undo and
+  the journal go through the footnote paths (journal paragraph type 17). A document without endnotes.xml gets one at save
+  with the two separators (ids 0, 1), its relationship, content type and settings.xml `w:endnotePr` list, as LibreOffice
+  writes it (docxattributeoutput.cxx FootnotesEndnotes, WriteFootnoteEndnotePr).
+- "Footnote and Endnote" dialog, whole document: `DocxSetNoteProperties(kind, pos, numFmt, numStart, numRestart)` rewrites
+  every section's `w:footnotePr` / `w:endnotePr` (CT_SectPr order: after the header / footer references, footnotePr before
+  endnotePr - docxattributeoutput.cxx StartSection aOrder; children as WriteFootnoteEndnotePr writes them: pos when not the
+  default, numFmt, numStart when not 1, numRestart when not continuous); one undo step (journal type 18). The index stays
+  local: a sectPr that changed only in its note properties carries its section record with the new rules
+  (`TryIndexSpliceLocked`), numbers come from the rules when drawn - no whole rescan (harness check). A save mirrors the
+  last section's values into settings.xml's footnotePr / endnotePr (LibreOffice writes both from one setting); Word itself
+  numbers by the sections (see the numbering note above). `NoteProperties(kind)` reads the last section's values.
+- Hebrew note numbers: hebrew1 / hebrew2 are drawn by `DocxNumberingDefinitions.FormatNumber`, the list formats (harness:
+  15 = טו, 16 = טז, hebrew2 2 = ב). Not checked against Word's own note numbers past 22 (where list and field hebrew2 differ).
+
 ### Editing footnotes (small documents, 2026-12-13)
 
 - `DocxParagraphInsertNote` / `DocxParagraphSetNoteText` / `DocxParagraphDeleteNote` (`DocxNoteEditor`): a reference run
