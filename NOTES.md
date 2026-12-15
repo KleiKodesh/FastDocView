@@ -324,6 +324,14 @@ so the host lists the notes of the visible blocks without a second round trip.
     from .doc (sprmPBrcLeft80 / sprmPBrcLeft) and .rtf (\brdrl) saved by Word. w:ind left in the same paragraph is the start side.
     LibreOffice imports pBdr left as LEFT_BORDER too (writerfilter DomainMapper). Table cell borders: not measured.
   - Open Up Paragraph (OpenOrCloseUp) adds 12 pt before, and takes it away. Add Space After's amount: not found in a source.
+- List markers typed as text (the page's editor, 2026-12-15): `DocxParagraphFormat.DeleteTextStart` deletes the typed marker in the same
+  edit (journal key "cut"), so one undo gives the typed text back. List "new:" / "new=N:" before a number spec: a list of its own
+  counting from N, never joined to the one above. Both from LibreOffice (sw/source/core/edit/autofmt.cxx GetDigitLevel: at most two
+  digits; BuildEnum: "-" and "*" make the default bullet, SetStart from the typed number, SetNumRuleMode::CreateNewList). Keys on an
+  item: edtwin.cxx KEY_RETURN on an empty item ends the numbering, KEY_TAB / Shift+Tab at its start change the level, KEY_BACKSPACE at
+  its start takes the marker. There LibreOffice keeps the item's indent when it has text; ours goes with the list. Word's own rules
+  for these keys: not measured (COM TypeText / TypeBackspace / TypeParagraph in Word 16.0.20625 skip them); from memory Word makes
+  "-" a hyphen bullet and keeps the indent on the first Backspace.
 - Increase / Decrease Indent: a list item moves a level; another paragraph's start indent moves to the next / previous multiple of
   720 twips (Word's default tab stop; Word's exact rule not checked).
 - Sort (`DocxParagraphSort`, type 20): paragraphs only (a table or section break refuses), stable, case ignored, empty first.

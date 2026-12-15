@@ -34,15 +34,18 @@ public sealed partial class DocxWindowedDocument
     {
         DocxParagraphFormat format = edit.Format;
         format.Validate();
+        // a marker the paragraph does not hold is refused before a list is made for it
+        if (format.DeleteTextStart > 0) DocxParagraphEditor.ReplaceText(CurrentBlockXmlLocked(blockIndex).TrimStart(), 0, format.DeleteTextStart, "");
         int listNumId = format.List is { } list && list != "none" ? FormatListNumIdLocked(list, blockIndex) : 0;
         var context = new ParagraphFormatContext(this, listNumId);
         var heads = new Dictionary<string, string>(StringComparer.Ordinal);
         int tables = 0;
-        bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, (_, held) =>
+        bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, (block, held) =>
         {
             // the body's whitespace before a block (the first of a range holds it) stays before it
             int start = held.IndexOf('<');
             string lead = start > 0 ? held.Substring(0, start) : "", xml = start > 0 ? held.Substring(start) : held;
+            if (format.DeleteTextStart > 0 && block == blockIndex) xml = DocxParagraphEditor.ReplaceText(xml, 0, format.DeleteTextStart, "");
             if (DocxParagraphPropertyXml.Head(xml) is not { } split) return lead + DocxParagraphPropertyXml.Apply(xml, format, context);
             if (!heads.TryGetValue(split.Head, out string? head))
             {
@@ -59,17 +62,18 @@ public sealed partial class DocxWindowedDocument
     /// <summary>
     /// The w:numId a Bullets / Numbering / Multilevel press gives: a bullet spec's one list; a number spec joins the number list of the
     /// paragraph just above (the file's own lists too) when its first level is this spec's, or any with
-    /// <see cref="DocxParagraphLists.ContinuePrefix"/>; a multilevel spec joins its own last list there; else a new list counting
+    /// <see cref="DocxParagraphLists.ContinuePrefix"/>, none with "new:" (<see cref="DocxParagraphLists.WithoutNew"/>); a multilevel spec joins its own last list there; else a new list counting
     /// from 1. Deterministic (a journal replay makes the same ids).
     /// </summary>
     private int FormatListNumIdLocked(string spec, int blockIndex)
     {
         bool joinsAny = spec.StartsWith(DocxParagraphLists.ContinuePrefix, StringComparison.Ordinal);
         if (joinsAny) spec = spec.Substring(DocxParagraphLists.ContinuePrefix.Length);
+        (spec, int? newFrom) = DocxParagraphLists.WithoutNew(spec);
         (string Format, string Text)[] levels = DocxParagraphLists.Levels(spec);
         bool isKnown = _formatListNumIds.TryGetValue(spec, out int known);
         if (spec.StartsWith("bullet:", StringComparison.Ordinal)) { if (isKnown) return known; }
-        else if (NumberListAboveLocked(blockIndex) is { } above)
+        else if (newFrom is null && NumberListAboveLocked(blockIndex) is { } above)
         {
             if (joinsAny || (isKnown && above == known)) return above;
             if (spec.StartsWith("number:", StringComparison.Ordinal) && _parts.Numbering.AbstractIdOf(above) is { } abstractId
@@ -77,7 +81,7 @@ public sealed partial class DocxWindowedDocument
         }
         DocxNumberingDefinitions numbering = _parts.Numbering;
         (int maxNum, int maxAbstract) = numbering.MaxIds;
-        (XElement abstractNum, XElement num) = DocxParagraphLists.Definition(spec, maxNum + 1, maxAbstract + 1);
+        (XElement abstractNum, XElement num) = DocxParagraphLists.Definition(spec, maxNum + 1, maxAbstract + 1, newFrom ?? 1);
         numbering.Add(abstractNum, num);
         _addedLists.Add((abstractNum, num));
         return _formatListNumIds[spec] = maxNum + 1;

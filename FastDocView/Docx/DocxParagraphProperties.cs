@@ -40,6 +40,8 @@ public sealed record DocxParagraphFormat
     public string? Shading { get; init; }
     public string? Borders { get; init; }
     public string? List { get; init; }
+    /// <summary>This many characters at the start of the first paragraph's text deleted in the same edit (a list marker typed as text: "1. ").</summary>
+    public int DeleteTextStart { get; init; }
 
     private static readonly string[] Sides = ["top", "bottom", "left", "right", "between"];
 
@@ -51,6 +53,7 @@ public sealed record DocxParagraphFormat
         if (Line is <= 0) throw new ArgumentException("Line spacing must be positive.");
         if (SpaceBefore is < 0 || SpaceAfter is < 0) throw new ArgumentException("Paragraph spacing cannot be negative.");
         if (IndentSteps is < -9 or > 9) throw new ArgumentException("Indent steps out of range.");
+        if (DeleteTextStart is < 0 or > 16) throw new ArgumentException("A typed list marker is at most 16 characters.");
         if (Shading is { Length: > 0 } fill && !Regex.IsMatch(fill, "^[0-9A-Fa-f]{6}$")) throw new ArgumentException($"Shading \"{fill}\" is not RRGGBB.");
         if (Borders is { } borders && borders != "none")
             foreach (string side in borders.Split(','))
@@ -70,6 +73,7 @@ public sealed record DocxParagraphFormat
         Add("steps", IndentSteps == 0 ? null : Number(IndentSteps));
         Add("before", Number(SpaceBefore)); Add("after", Number(SpaceAfter)); Add("line", Number(Line)); Add("rule", LineRule);
         Add("shd", Shading); Add("bdr", Borders); Add("list", List);
+        Add("cut", DeleteTextStart == 0 ? null : Number(DeleteTextStart));
         return text.ToString();
     }
 
@@ -89,7 +93,7 @@ public sealed record DocxParagraphFormat
             Alignment = S("jc"), RightToLeft = S("bidi") is { } bidi ? bidi == "1" : null,
             IndentStart = N("start"), IndentEnd = N("end"), FirstLine = N("first"), IndentSteps = N("steps") ?? 0,
             SpaceBefore = N("before"), SpaceAfter = N("after"), Line = N("line"), LineRule = S("rule"),
-            Shading = S("shd"), Borders = S("bdr"), List = S("list"),
+            Shading = S("shd"), Borders = S("bdr"), List = S("list"), DeleteTextStart = N("cut") ?? 0,
         };
     }
 }
@@ -129,6 +133,17 @@ public static class DocxParagraphLists
     internal const string ContinuePrefix = "continue:";
 
     /// <summary>
+    /// "new:" or "new=N:" before a number spec: a list of its own counting from N (1), whatever is above - a marker typed as text
+    /// ("3. "): the list shows the number typed. LibreOffice does the same (sw/source/core/edit/autofmt.cxx SwAutoFormat::BuildEnum:
+    /// SetStart from the typed digits, SetNumRuleMode::CreateNewList). Returns the spec without it and the start, null when absent.
+    /// </summary>
+    internal static (string Spec, int? Start) WithoutNew(string spec)
+    {
+        Match match = Regex.Match(spec, "^new(?:=([0-9]{1,3}))?:(number:.*)$", RegexOptions.Singleline);
+        return match.Success ? (match.Groups[2].Value, match.Groups[1].Success ? int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : 1) : (spec, null);
+    }
+
+    /// <summary>
     /// Each level's (numFmt, lvlText) for a list spec. Bullets: the chosen character on level 0, then Word's "o" and "▪" in turn;
     /// numbers: the chosen format on level 0, then lowerLetter, lowerRoman, decimal in turn (Word's saved numbering.xml).
     /// Multilevel schemes are Word's List Library (measured in Word 16.0.20625): "decimal" 1. 1.1. 1.1.1., "outline" 1) a) i) (1) (a) (i)
@@ -138,6 +153,7 @@ public static class DocxParagraphLists
     public static (string Format, string Text)[] Levels(string spec)
     {
         if (spec.StartsWith(ContinuePrefix + "number:", StringComparison.Ordinal)) spec = spec.Substring(ContinuePrefix.Length);
+        spec = WithoutNew(spec).Spec;
         string[] parts = spec.Split([':'], 3);
         var levels = new (string, string)[9];
         string[] cycle = ["decimal", "lowerLetter", "lowerRoman"];
@@ -189,7 +205,7 @@ public static class DocxParagraphLists
         [(360, 360), (792, 432), (1224, 504), (1728, 648), (2232, 792), (2736, 936), (3240, 1080), (3744, 1224), (4320, 1440)];
 
     /// <summary>A w:abstractNum with nine levels for <paramref name="spec"/> and its w:num; each level placed as Word places it (<see cref="Placement"/>).</summary>
-    internal static (System.Xml.Linq.XElement AbstractNum, System.Xml.Linq.XElement Num) Definition(string spec, int numId, int abstractId)
+    internal static (System.Xml.Linq.XElement AbstractNum, System.Xml.Linq.XElement Num) Definition(string spec, int numId, int abstractId, int start = 1)
     {
         System.Xml.Linq.XNamespace w = DocxHtml.DocxStyleCascade.W;
         (string Format, string Text)[] levels = Levels(spec);
@@ -198,7 +214,7 @@ public static class DocxParagraphLists
             new System.Xml.Linq.XElement(w + "multiLevelType", new System.Xml.Linq.XAttribute(w + "val", spec.StartsWith("multilevel", StringComparison.Ordinal) ? "multilevel" : "hybridMultilevel")));
         for (int level = 0; level < 9; level++)
             abstractNum.Add(new System.Xml.Linq.XElement(w + "lvl", new System.Xml.Linq.XAttribute(w + "ilvl", level),
-                new System.Xml.Linq.XElement(w + "start", new System.Xml.Linq.XAttribute(w + "val", 1)),
+                new System.Xml.Linq.XElement(w + "start", new System.Xml.Linq.XAttribute(w + "val", level == 0 ? start : 1)),
                 new System.Xml.Linq.XElement(w + "numFmt", new System.Xml.Linq.XAttribute(w + "val", levels[level].Format)),
                 new System.Xml.Linq.XElement(w + "lvlText", new System.Xml.Linq.XAttribute(w + "val", levels[level].Text)),
                 new System.Xml.Linq.XElement(w + "lvlJc", new System.Xml.Linq.XAttribute(w + "val", Placement(spec, level, levels[level].Format).Justification)),

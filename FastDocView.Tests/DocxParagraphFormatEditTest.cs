@@ -114,9 +114,58 @@ public static class DocxParagraphFormatEditTest
             TestReport.Check(Level(spec, level) == expected, $"{spec} level {level}: {Level(spec, level)} (Word: {expected})");
     }
 
+    /// <summary>A list marker typed as text becomes a list in one edit, one undo step back to the typed text; journal, save and reopen keep it.</summary>
+    private static void RunTypedMarkerChecks()
+    {
+        string body = string.Concat(new[] { "1. one", "3) three", "\u05D1. bet", "* star", "" }.Select(text => $"<w:p><w:r><w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>"));
+        string path = DocxFormatEditTest.WritePackage("paragraph-typed-marker-v1.docx", "", body);
+        string journals = path + "-journals";
+        if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            string Html(int block) => document.RenderBlocks(block, 1)[0].Html;
+            void Mark(int block, string list, int typed) => document.ApplyParagraphEdit(block, new DocxParagraphSetFormat(block, new DocxParagraphFormat { List = list, DeleteTextStart = typed }));
+            string before = document.BlockXml(0);
+            Mark(0, "new:number:decimal:%1.", 3);
+            TestReport.Check(document.ParagraphText(0) == "one" && document.ParagraphLooks(0) is { ListKind: "number", ListFormat: "decimal", ListText: "%1." } && document.BlockXml(0).Contains("<w:b/>"),
+                             "\"1. \" typed becomes a numbered item, its text formatting kept: " + document.BlockXml(0));
+            document.Undo();
+            TestReport.Check(document.BlockXml(0) == before && !document.CanUndo, "one undo gives the typed text back byte for byte");
+            document.Redo();
+            Mark(1, "new=3:number:decimal:%1)", 3);
+            TestReport.Check(Html(1).Contains("3)") && document.ParagraphText(1) == "three", "\"3) \" counts from 3 under another list: " + Html(1));
+            Mark(2, "new=2:number:hebrew1:%1.", 3);
+            TestReport.Check(Html(2).Contains("\u05D1.") && document.ParagraphText(2) == "bet", "a typed bet counts from bet: " + Html(2));
+            Mark(3, "bullet:\u2022", 2);
+            TestReport.Check(document.ParagraphLooks(3).ListKind == "bullet" && document.ParagraphText(3) == "star", "\"* \" becomes a bullet: " + Html(3));
+            bool refused = false;
+            try { Mark(4, "new:number:lowerRoman:%1)", 3); } catch (Exception exception) when (exception is ArgumentException or DocxPlaceOutsideParagraphException) { refused = true; }
+            TestReport.Check(refused && document.ParagraphLooks(4).ListKind is null, "a marker longer than the paragraph's text is refused, nothing changed");
+            document.FlushJournalToDisk();
+        }
+        using (DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy))
+        {
+            recovered.ScanAhead(int.MaxValue);
+            TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable && recovered.ParagraphText(0) == "one" && recovered.RenderBlocks(1, 1)[0].Html.Contains("3)"), "the typed markers replay from the journal");
+            recovered.SaveEdits();
+        }
+        using (DocxWindowedDocument reopened = DocxWindowedDocument.Open(path, policy))
+        {
+            reopened.ScanAhead(int.MaxValue);
+            using (System.IO.Compression.ZipArchive package = System.IO.Compression.ZipFile.OpenRead(path))
+            using (var numbering = new StreamReader(package.GetEntry("word/numbering.xml")!.Open()))
+                TestReport.Check(!numbering.ReadToEnd().Contains("w:val=\"%1)\"/><w:lvlJc w:val=\"right\""), "the refused marker's list was not made");
+            TestReport.Check(reopened.ParagraphText(2) == "bet" && reopened.RenderBlocks(1, 1)[0].Html.Contains("3)") && reopened.RenderBlocks(2, 1)[0].Html.Contains("\u05D1."), "saved and reopened: the lists and their starts stay");
+        }
+    }
+
     private static void RunDocumentChecks()
     {
         RunWordRuleChecks();
+        RunTypedMarkerChecks();
         string body = string.Join("\n  ", new[] { "pear", "apple", "", "fig" }.Select(text => $"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"));
         string path = DocxFormatEditTest.WritePackage("paragraph-format-v2.docx", "", body);
         string journals = path + "-journals";
