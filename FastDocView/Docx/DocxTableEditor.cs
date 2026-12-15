@@ -23,6 +23,12 @@ public enum DocxTableCommand : byte
     DeleteTable = 1,
     /// <summary>A new empty row under the range's last row, its cells as that row's (Tab in the last cell).</summary>
     InsertRowBelow = 2,
+    /// <summary>As many new rows as the range has, above its first / below its last.</summary>
+    InsertRowsAbove = 3, InsertRowsBelow = 4,
+    /// <summary>As many new columns as the range has cells across, before its first / after its last in the table's own order (a right-to-left table's first column is the rightmost).</summary>
+    InsertColumnsBefore = 5, InsertColumnsAfter = 6,
+    /// <summary>The range's rows / columns deleted; the table, when none are left.</summary>
+    DeleteRows = 7, DeleteColumns = 8,
 }
 
 /// <summary>A table command over the text [<paramref name="Offset"/>, <paramref name="EndOffset"/>] of a table block (<see cref="DocxWindowedDocument.ParagraphText"/>).</summary>
@@ -33,7 +39,7 @@ public sealed record DocxTableEdit(int Offset, int EndOffset, DocxTableCommand C
 /// Places are offsets in the block's text (<see cref="DocxTableText"/>). Element order: CT_TblPrBase, CT_TcPrBase, CT_Tbl,
 /// CT_Row, CT_Style in ECMA-376's wml.xsd.
 /// </summary>
-internal static class DocxTableEditor
+internal static partial class DocxTableEditor
 {
     /// <summary>
     /// The text from <paramref name="offset"/> to <paramref name="endOffset"/> becomes <paramref name="lines"/>. Inside one cell as
@@ -257,9 +263,13 @@ internal static class DocxTableEditor
     /// A new row under row <paramref name="rowIndex"/> of <paramref name="inTable"/>, its cells those of that row: widths, spans, borders,
     /// each cell's paragraph and character formatting (LibreOffice Tab in the last cell: trvltbl.cxx:39-98 SwCursorShell::GoNextCell,
     /// bAppendLine -> SwDoc::InsertRow after the last line). A cell merged over the place stays merged (vMerge continues through the
-    /// new row); a repeated header row is not copied as one. The caret's place: the new row's first drawn cell.
+    /// new row); a repeated header row is copied as one only over or between header rows. The caret's place: the new row's first drawn cell.
     /// </summary>
-    public static (string Xml, int CaretOffset) InsertRowBelow(DocxTableText table, DocxTableText.Table inTable, int rowIndex)
+    public static (string Xml, int CaretOffset) InsertRowBelow(DocxTableText table, DocxTableText.Table inTable, int rowIndex) =>
+        InsertRows(table, inTable, rowIndex, above: false, 1);
+
+    /// <summary><paramref name="count"/> rows as <see cref="InsertRowBelow"/>'s, under the row or <paramref name="above"/> it; the caret's place in the first.</summary>
+    public static (string Xml, int CaretOffset) InsertRows(DocxTableText table, DocxTableText.Table inTable, int rowIndex, bool above, int count)
     {
         if (inTable.HasWrappedRows) throw new DocxEditRefusedException("Rows in a content control are not edited yet.");
         DocxTableText.Row source = inTable.Rows[rowIndex];
@@ -272,22 +282,28 @@ internal static class DocxTableEditor
             if (tags[child].LocalName == "tblPrEx")
                 row.Append(WithoutChildren(xml.Substring(source.Start + tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End - tags[child].Start), "tblPrExChange"));
         if (source.PropertiesStart >= 0)
-            row.Append(WithoutChildren(xml.Substring(source.PropertiesStart, source.PropertiesEnd - source.PropertiesStart), "cnfStyle", "ins", "del", "trPrChange", "tblHeader"));
+        {
+            // a repeated header row stays one only among the header rows at the table's top: a row put over or between them is one too
+            string properties = WithoutChildren(xml.Substring(source.PropertiesStart, source.PropertiesEnd - source.PropertiesStart), "cnfStyle", "ins", "del", "trPrChange");
+            bool isHeader = above || below is { PropertiesStart: >= 0 } && DocxEditXmlTags.Read(xml.Substring(below.PropertiesStart, below.PropertiesEnd - below.PropertiesStart)).Exists(tag => tag.LocalName == "tblHeader");
+            row.Append(isHeader ? properties : WithoutChildren(properties, "tblHeader"));
+        }
         foreach (DocxTableText.Cell cell in source.Cells)
         {
             if (cell.IsDeleted) continue;
-            bool isMerged = below?.Cells.Any(other => other.Column == cell.Column && other.VerticalMerge == "continue") == true;
+            bool isMerged = above ? cell.VerticalMerge == "continue" : below?.Cells.Any(other => other.Column == cell.Column && other.VerticalMerge == "continue") == true;
             row.Append(xml, cell.Start, cell.OpenEnd - cell.Start);
             string properties = cell.PropertiesStart < 0 ? "" : WithoutChildren(xml.Substring(cell.PropertiesStart, cell.PropertiesEnd - cell.PropertiesStart), "cnfStyle", "cellIns", "cellDel", "cellMerge", "tcPrChange");
             row.Append(SetCellProperty(properties, p, "vMerge", isMerged ? $"<{p}vMerge/>" : null));
             row.Append(EmptyCellContent(table, inTable, cell)).Append($"</{p}tc>");
         }
         row.Append($"</{p}tr>");
-        string edited = Splice(xml, [(source.End, source.End, row.ToString())]);
+        int at = above ? source.Start : source.End;
+        string edited = Splice(xml, [(at, at, string.Concat(Enumerable.Repeat(row.ToString(), count)))]);
         DocxTableText made = DocxTableText.Read(edited);
         _ = made.Text;
-        DocxTableText.Paragraph? caret = made.Paragraphs.FirstOrDefault(paragraph => paragraph.Start >= source.End && paragraph.Cell.Row.Start == source.End)
-                                         ?? made.Paragraphs.LastOrDefault(paragraph => paragraph.Start < source.End);
+        DocxTableText.Paragraph? caret = made.Paragraphs.FirstOrDefault(paragraph => paragraph.Start >= at && paragraph.Cell.Row.Start == at)
+                                         ?? made.Paragraphs.LastOrDefault(paragraph => paragraph.Start < at);
         return (edited, caret?.TextStart ?? 0);
     }
 

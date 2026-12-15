@@ -470,6 +470,8 @@ Tables (NOTES.md "Editing tables"; harness `--table-edit`, in `--editing`):
 | Insert a table (rows x columns, 1..500 x 1..63) at a place in a paragraph, or in a cell (a table in it) | `DocxInsertTable`: `w:tbl` with the document's "Table Grid" style (added when missing), `w:bidiVisual` in a right-to-left paragraph, equal columns over the text width | element order: CT_TblPrBase / CT_Tbl (wml.xsd); bidiVisual = RL_TB: LibreOffice DomainMapperTableManager.cxx:418-423 |
 | Typing, Enter, Backspace, paste, run and paragraph formatting, styles in the cells | the cell's own paragraphs, as in the body | - |
 | New row below (Tab in the last cell) | `DocxTableEdit` InsertRowBelow: an empty row with the row's cell widths, spans and properties | LibreOffice edtwin.cxx:2798-2806, trvltbl.cxx:39-98 |
+| Rows above / below, columns before / after (as many as are selected; merged cells and skipped columns kept) | `DocxTableEdit` InsertRowsAbove / Below, InsertColumnsBefore / After: cells like those beside them; new columns keep the table's width | LibreOffice swnewtable.cxx:655, 1391, 1708 |
+| Delete rows / columns (all of them: the table goes) | `DocxTableEdit` DeleteRows / DeleteColumns: a merge whose first row goes starts in the next | LibreOffice swnewtable.cxx:1588, 1708 |
 | Delete the table | `DocxTableEdit` DeleteTable | - |
 
 Runs are split at the range's ends and never merged; `w:rPr` children go in EG_RPrBase order (LibreOffice model.xml:13784).

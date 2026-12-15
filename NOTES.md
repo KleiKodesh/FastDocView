@@ -5925,7 +5925,16 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
   side are one table to Word).
 - Tab: LibreOffice GoNextCell, a row appended from the last cell (edtwin.cxx:2798-2806, trvltbl.cxx:39-98), not over a selection of
   several cells; Shift+Tab GoPrevCell (trvltbl.cxx:101).
+- Rows and columns (`DocxTableEditor.Structure.cs`; LibreOffice core f269e6c1, sw/source/core/table/swnewtable.cxx): new columns keep
+  the table's width, every column giving in proportion (NewInsertCol, 655); a cell over the place of a new column grows, a new cell is
+  like the one beside it, its merge down too; a new row under a merged cell goes under that cell's last row (lcl_LineIndex, 1391); a
+  selection of several cells reaches a merged end's last row, one merged cell alone is its first row (CreateSelection, 1708); when the
+  row a merge starts in is deleted, the next row's cell starts it, with its own content (PrepareDelBoxes, 1588). As many rows / columns
+  as are selected are put in. Deleting columns leaves the others' widths (our choice, not checked in Word). Only the new or changed
+  rows, cell properties, the grid and `w:tblW` are written. A width of `auto`, `nil`, or a table's share of the page (`pct`) stays; a
+  cell's `pct` width becomes twips.
 - From memory, not checked in a source: the Table Grid style's definition, `w:tblLook` 04A0, `w:tblW` auto, the 108-twip cell margins
   taken into the widths, the new cells taking the paragraph's formatting, 63 columns at most.
 - Measured (`--table-edit`, 50,000 paragraphs, this PC, one run): in memory insert 8 x 10 9 ms, a key 14-30 ms, a new row 20 ms, delete
-  13 ms, undo 14 ms; big (sidecar) document 21, 16-76, 85, 15, 8 ms.
+  13 ms, undo 14 ms; big (sidecar) document 21, 16-76, 85, 15, 8 ms. A later run with the row and column commands: a row above 6 ms, a
+  column after 8 ms, columns deleted 6 ms, rows deleted 5 ms in memory; 12, 11, 10, 11 ms sidecar.

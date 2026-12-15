@@ -214,6 +214,47 @@ jobs:
             } finally { $doc.Close(0) }
           } finally { $word.Quit(0) }
 
+      - name: Word opens the tables with rows and columns put in and taken out (plain, and with merged cells)
+        shell: pwsh
+        run: |
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            foreach ($case in @(@('table-structure-v1.docx', 4, 4, 16), @('table-merged-v1.docx', 4, 5, 0))) {
+              $doc = $word.Documents.Open((Resolve-Path "TestOutput\package-save\$($case[0])").Path, $false, $true, $false)
+              try {
+                if ($doc.Tables.Count -ne 1) { throw "Word: $($doc.Tables.Count) tables in $($case[0]), expected 1" }
+                $table = $doc.Tables.Item(1)
+                $cells = @($table.Range.Cells | ForEach-Object { "$($_.RowIndex),$($_.ColumnIndex)=$($_.Range.Text -replace '[\r\a]', '')" })
+                "Word: $($case[0]): $($table.Rows.Count) x $($table.Columns.Count), cells $($cells -join ' ')"
+                if ($table.Rows.Count -ne $case[1] -or $table.Columns.Count -ne $case[2]) { throw "Word: $($case[0]) is not $($case[1]) x $($case[2])" }
+                if ($case[3] -and $cells.Count -ne $case[3]) { throw "Word: $($cells.Count) cells, expected $($case[3])" }
+              } finally { $doc.Close(0) }
+            }
+            'Word: PASS (rows and columns put in and taken out, opened without repair)'
+          } finally { $word.Quit(0) }
+
+      - name: What Word's own Insert > Table writes (the source of DocxInsertTable's table properties, style and column limit)
+        shell: pwsh
+        run: |
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            $doc = $word.Documents.Add()
+            try {
+              $doc.Range(0, 0).ParagraphFormat.ReadingOrder = 0      # wdReadingOrderRtl
+              $table = $doc.Tables.Add($doc.Range(0, 0), 2, 3, 1, 0)   # wdWord9TableBehavior, wdAutoFitFixed: as the size grid
+              $xml = $doc.Range().WordOpenXML
+              'TABLE ' + [regex]::Match($xml, '<w:tbl>.*?</w:tr>', 'Singleline').Value
+              'STYLES ' + (([regex]::Matches($xml, '<w:style w:type="table".*?</w:style>', 'Singleline') | ForEach-Object Value) -join "`n")
+              'PAGE ' + [regex]::Match($xml, '<w:sectPr.*?</w:sectPr>', 'Singleline').Value
+              'COMPATIBILITY ' + $doc.CompatibilityMode
+              foreach ($columns in 63, 64) {
+                try { $null = $doc.Tables.Add($doc.Range($doc.Content.End - 1, $doc.Content.End - 1), 1, $columns); "COLUMNS ${columns}: made" } catch { "COLUMNS ${columns}: refused: $($_.Exception.Message)" }
+              }
+            } finally { $doc.Close(0) }
+          } finally { $word.Quit(0) }
+
       - name: Keep this version over a file Word saved meanwhile
         shell: pwsh
         run: |

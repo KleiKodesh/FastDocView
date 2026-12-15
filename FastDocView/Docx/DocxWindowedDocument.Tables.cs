@@ -193,16 +193,34 @@ public sealed partial class DocxWindowedDocument
         switch (edit.Command)
         {
             case DocxTableCommand.DeleteTable:
-                if (inner.Parent is null) return DeleteTableBlockLocked(live, blockIndex, table);
-                (string without, int after) = DocxTableEditor.DeleteNested(table, inner);
-                SpliceBlocksLocked(live, blockIndex, blockIndex, without);
-                return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = after };
+                return DeleteTableLocked(live, blockIndex, table, inner);
             case DocxTableCommand.InsertRowBelow:
                 (string edited, int caret) = DocxTableEditor.InsertRowBelow(table, inner, DocxTableEditor.RowOf(table, inner, edit.EndOffset));
                 SpliceBlocksLocked(live, blockIndex, blockIndex, edited);
                 return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = caret };
-            default: throw new ArgumentException($"Unknown table command {edit.Command}.");
         }
+        DocxTableEditor.CellRange range = DocxTableEditor.RangeOf(table, edit.Offset, edit.EndOffset);
+        (string Xml, int CaretOffset)? made = edit.Command switch
+        {
+            DocxTableCommand.InsertRowsAbove => DocxTableEditor.InsertRowsBeside(table, range, above: true),
+            DocxTableCommand.InsertRowsBelow => DocxTableEditor.InsertRowsBeside(table, range, above: false),
+            DocxTableCommand.InsertColumnsBefore => DocxTableEditor.InsertColumns(table, range, before: true),
+            DocxTableCommand.InsertColumnsAfter => DocxTableEditor.InsertColumns(table, range, before: false),
+            DocxTableCommand.DeleteRows => DocxTableEditor.DeleteRows(table, range),
+            DocxTableCommand.DeleteColumns => DocxTableEditor.DeleteColumns(table, range),
+            _ => throw new ArgumentException($"Unknown table command {edit.Command}."),
+        };
+        if (made is null) return DeleteTableLocked(live, blockIndex, table, range.Table);
+        SpliceBlocksLocked(live, blockIndex, blockIndex, made.Value.Xml);
+        return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = made.Value.CaretOffset };
+    }
+
+    private DocxEditOutcome DeleteTableLocked(DocxLiveBody live, int blockIndex, DocxTableText table, DocxTableText.Table inner)
+    {
+        if (inner.Parent is null) return DeleteTableBlockLocked(live, blockIndex, table);
+        (string without, int after) = DocxTableEditor.DeleteNested(table, inner);
+        SpliceBlocksLocked(live, blockIndex, blockIndex, without);
+        return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = after };
     }
 
     /// <summary>The table's block gone: the paragraph after it takes its place (a splice puts at least one block in), else an empty one.</summary>

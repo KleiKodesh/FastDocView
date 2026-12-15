@@ -24,6 +24,8 @@ public static class DocxTableEditTest
         RunExistingTable();
         RunRanges();
         RunCellContents();
+        RunRowsAndColumns();
+        RunMergedRowsAndColumns();
         RunBigDocument();
     }
 
@@ -292,6 +294,169 @@ public static class DocxTableEditTest
         TestReport.Check(Body(document) == original, "undone");
     }
 
+    /// <summary>Rows and columns put in and taken out of a plain 3 x 3 table: the texts, the widths, the caret, the journal.</summary>
+    private static void RunRowsAndColumns()
+    {
+        string path = DocxFormatEditTest.WritePackage("table-structure-v1.docx", RtlDefaults, P("before") + P("after"));
+        string journals = Path.Combine(TestReport.OutputDirectory, "table-structure-journal");
+        if (Directory.Exists(journals)) Directory.Delete(journals, true);
+        string expected;
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            document.ApplyParagraphEdit(1, new DocxInsertTable(0, 3, 3));
+            for (int i = 8; i >= 0; i--) document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(i, 0, ((char)('a' + i)).ToString()));
+            string original = Body(document);
+            static string Rows(DocxWindowedDocument document, int block) => string.Join("/", Table(document, block).Elements(W + "tr").Select(row => string.Join("|", row.Elements(W + "tc").Select(cell => cell.Value))));
+            static int Sum(DocxWindowedDocument document) => Table(document, 1).Element(W + "tblGrid")!.Elements(W + "gridCol").Sum(column => (int)column.Attribute(W + "w")!);
+            TestReport.Check(Rows(document, 1) == "a|b|c/d|e|f/g|h|i", "the table to start from: " + Rows(document, 1));
+            int width = Sum(document);
+            // offsets: a 0, b 2, c 4, d 6, e 8, f 10, g 12, h 14, i 16
+            void Check(DocxTableCommand command, int from, int to, string rows, int caret, bool keepsWidth, string what)
+            {
+                DocxEditOutcome outcome = document.ApplyParagraphEdit(1, new DocxTableEdit(from, to, command));
+                string found = Rows(document, 1);
+                XElement table = Table(document, 1);
+                int[] grid = table.Element(W + "tblGrid")!.Elements(W + "gridCol").Select(column => (int)column.Attribute(W + "w")!).ToArray();
+                bool widthsMatch = table.Elements(W + "tr").All(row => row.Elements(W + "tc").Select(cell => (int)cell.Element(W + "tcPr")!.Element(W + "tcW")!.Attribute(W + "w")!).SequenceEqual(grid));
+                TestReport.Check(found == rows && outcome.CaretOffset == caret && widthsMatch && Sum(document) == width == keepsWidth && DrawnText(document, 1) == document.ParagraphText(1),
+                    $"{what}: {found}, caret {outcome.CaretOffset}, width {Sum(document)} of {width}");
+                CheckIndex(document, what);
+                document.Undo();
+                TestReport.Check(Body(document) == original, what + ": undone");
+            }
+            Check(DocxTableCommand.InsertRowsAbove, 8, 8, "a|b|c/||/d|e|f/g|h|i", 6, true, "a row above the caret's");
+            Check(DocxTableCommand.InsertRowsBelow, 8, 8, "a|b|c/d|e|f/||/g|h|i", 12, true, "a row below");
+            Check(DocxTableCommand.InsertRowsBelow, 2, 8, "a|b|c/d|e|f/||/||/g|h|i", 12, true, "two rows selected: two rows below");
+            Check(DocxTableCommand.InsertColumnsBefore, 8, 8, "a||b|c/d||e|f/g||h|i", 9, true, "a column before the caret's");
+            Check(DocxTableCommand.InsertColumnsAfter, 10, 10, "a|b|c|/d|e|f|/g|h|i|", 13, true, "a column after the last");
+            Check(DocxTableCommand.InsertColumnsBefore, 0, 8, "||a|b|c/||d|e|f/||g|h|i", 0, true, "two columns selected: two before");
+            Check(DocxTableCommand.DeleteRows, 8, 8, "a|b|c/g|h|i", 8, true, "the caret's row deleted");
+            Check(DocxTableCommand.DeleteRows, 8, 12, "a|b|c", 0, true, "the last two rows deleted");
+            Check(DocxTableCommand.DeleteColumns, 8, 8, "a|c/d|f/g|i", 6, false, "the caret's column deleted");
+            Check(DocxTableCommand.DeleteColumns, 2, 10, "a/d/g", 0, false, "the last two columns deleted");
+            foreach (DocxTableCommand command in new[] { DocxTableCommand.DeleteRows, DocxTableCommand.DeleteColumns })
+            {
+                document.ApplyParagraphEdit(1, new DocxTableEdit(0, 16, command));
+                TestReport.Check(document.BlockCount == 3 && !Body(document).Contains("<w:tbl>"), $"{command} over the whole table: the table goes");
+                document.Undo();
+                TestReport.Check(Body(document) == original, "undone");
+            }
+            TestReport.Check(Refused(() => { for (int i = 0; i < 61; i++) document.ApplyParagraphEdit(1, new DocxTableEdit(0, 0, DocxTableCommand.InsertColumnsAfter)); }), "a 64th column is refused");
+            while (Body(document) != original) document.Undo();
+            foreach (DocxTableCommand command in new[] { DocxTableCommand.InsertRowsAbove, DocxTableCommand.InsertRowsBelow, DocxTableCommand.InsertColumnsBefore, DocxTableCommand.InsertColumnsAfter })
+                document.ApplyParagraphEdit(1, new DocxTableEdit(0, 0, command));
+            document.ApplyParagraphEdit(1, new DocxTableEdit(0, 0, DocxTableCommand.DeleteRows));
+            document.ApplyParagraphEdit(1, new DocxTableEdit(0, 0, DocxTableCommand.DeleteColumns));
+            expected = Body(document);
+            document.FlushJournalToDisk();
+        }
+        using DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, InMemory);
+        recovered.ScanAhead(int.MaxValue);
+        TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable && Body(recovered) == expected, "every row and column edit replays from the journal to the same body");
+        recovered.SaveEdits();
+    }
+
+    /// <summary>Every command from every cell to every later one of a table with spans, cells merged down and skipped columns: what holds for any table after it.</summary>
+    private static void RunMergedRowsAndColumns()
+    {
+        static string Cell(string text, int span = 1, string merge = "") => $"<w:tc><w:tcPr><w:tcW w:w=\"{1000 * span}\" w:type=\"dxa\"/>{(span > 1 ? $"<w:gridSpan w:val=\"{span}\"/>" : "")}{(merge.Length > 0 ? $"<w:vMerge w:val=\"{merge}\"/>" : "")}</w:tcPr><w:p>{(text.Length > 0 ? $"<w:r><w:t>{text}</w:t></w:r>" : "")}</w:p></w:tc>";
+        static string Grid(int columns, string rows) => $"<w:tbl><w:tblPr><w:tblW w:w=\"{1000 * columns}\" w:type=\"dxa\"/></w:tblPr><w:tblGrid>" + string.Concat(Enumerable.Repeat("<w:gridCol w:w=\"1000\"/>", columns)) + "</w:tblGrid>"
+            + rows + "</w:tbl>";
+        string main = "<w:tr>" + Cell("a", 2) + Cell("b", 1, "restart") + Cell("c") + "</w:tr>"
+            + "<w:tr>" + Cell("d") + Cell("e") + Cell("", 1, "continue") + Cell("f") + "</w:tr>"
+            + "<w:tr><w:trPr><w:gridBefore w:val=\"1\"/><w:wBefore w:w=\"1000\" w:type=\"dxa\"/></w:trPr>" + Cell("g") + Cell("", 1, "continue") + Cell("h") + "</w:tr>"
+            + "<w:tr><w:trPr><w:gridAfter w:val=\"1\"/><w:wAfter w:w=\"1000\" w:type=\"dxa\"/></w:trPr>" + Cell("i", 3) + "</w:tr>";
+        const string Before = "<w:trPr><w:gridBefore w:val=\"1\"/><w:wBefore w:w=\"1000\" w:type=\"dxa\"/></w:trPr>", After = "<w:trPr><w:gridAfter w:val=\"1\"/><w:wAfter w:w=\"1000\" w:type=\"dxa\"/></w:trPr>";
+        // a row that skips the column a new one goes beside, its cell there merged down
+        RunEveryCommand("table-skipped-after-v1.docx", Grid(3, "<w:tr>" + Cell("a", 1, "restart") + Cell("b") + Cell("c") + "</w:tr><w:tr>" + After + Cell("", 1, "continue") + Cell("d") + "</w:tr>"));
+        RunEveryCommand("table-skipped-before-v1.docx", Grid(2, "<w:tr>" + Cell("a") + Cell("b", 1, "restart") + "</w:tr><w:tr>" + Before + Cell("", 1, "continue") + "</w:tr>"));
+        RunEveryCommand("table-merged-v1.docx", Grid(4, main), document =>
+        {
+            document.ApplyParagraphEdit(0, new DocxTableEdit(2, 2, DocxTableCommand.DeleteRows));
+            XElement[] second = Table(document, 0).Elements(W + "tr").First().Elements(W + "tc").ToArray();
+            TestReport.Check((string?)second[2].Element(W + "tcPr")!.Element(W + "vMerge")!.Attribute(W + "val") == "restart", "the row a merge starts in deleted: it starts in the next row");
+            // the file Word opens (docx-package-save.yml): the merge kept through a new column and a new row
+            document.ApplyParagraphEdit(0, new DocxTableEdit(0, 0, DocxTableCommand.InsertColumnsAfter));
+            document.ApplyParagraphEdit(0, new DocxTableEdit(0, 0, DocxTableCommand.InsertRowsBelow));
+            TestReport.Check(Table(document, 0).Elements(W + "tr").Count() == 4 && Table(document, 0).Element(W + "tblGrid")!.Elements().Count() == 5, "4 rows, 5 columns to save");
+            document.SaveEdits();
+        });
+        // repeated header rows stay the table's first rows
+        const string Header = "<w:trPr><w:tblHeader/></w:trPr>";
+        string headers = DocxFormatEditTest.WritePackage("table-headers-v1.docx", RtlDefaults, Grid(1, "<w:tr>" + Header + Cell("a") + "</w:tr><w:tr>" + Header + Cell("b") + "</w:tr><w:tr>" + Cell("c") + "</w:tr>") + P("after"));
+        using DocxWindowedDocument headed = DocxWindowedDocument.Open(headers, InMemory);
+        headed.ScanAhead(int.MaxValue);
+        foreach ((int at, DocxTableCommand command, string rows) in new[] { (0, DocxTableCommand.InsertRowsAbove, "1110"), (0, DocxTableCommand.InsertRowsBelow, "1110"), (2, DocxTableCommand.InsertRowsBelow, "1100"), (4, DocxTableCommand.InsertRowsAbove, "1100") })
+        {
+            headed.ApplyParagraphEdit(0, new DocxTableEdit(at, at, command));
+            string found = string.Concat(Table(headed, 0).Elements(W + "tr").Select(row => row.Element(W + "trPr")?.Element(W + "tblHeader") is null ? "0" : "1"));
+            TestReport.Check(found == rows, $"{command} at {at} of a table with two header rows: {found}");
+            headed.Undo();
+        }
+    }
+
+    private static void RunEveryCommand(string name, string table, Action<DocxWindowedDocument>? then = null)
+    {
+        string path = DocxFormatEditTest.WritePackage(name, RtlDefaults, table + P("after"));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+        document.ScanAhead(int.MaxValue);
+        string original = Body(document);
+        int length = document.ParagraphText(0).Length, done = 0;
+        string failure = "", lettersBefore = new(document.ParagraphText(0).Where(char.IsLetter).ToArray());
+        int Val(XElement? parent, string name, int absent) => (int?)parent?.Element(W + name)?.Attribute(W + "val") ?? absent;
+        string Wrong(XElement edited)
+        {
+            int[] grid = edited.Element(W + "tblGrid")!.Elements(W + "gridCol").Select(column => (int)column.Attribute(W + "w")!).ToArray();
+            if ((int)edited.Element(W + "tblPr")!.Element(W + "tblW")!.Attribute(W + "w")! != grid.Sum()) return "the table's width is not its columns'";
+            var above = new Dictionary<int, (int Span, string Merge)>();
+            foreach (XElement row in edited.Elements(W + "tr"))
+            {
+                XElement[] cells = row.Elements(W + "tc").ToArray();
+                if (cells.Length == 0) return "a row without cells";
+                var here = new Dictionary<int, (int Span, string Merge)>();
+                int column = Val(row.Element(W + "trPr"), "gridBefore", 0);
+                foreach (XElement cell in cells)
+                {
+                    XElement properties = cell.Element(W + "tcPr")!;
+                    int span = Val(properties, "gridSpan", 1);
+                    string merge = (string?)properties.Element(W + "vMerge")?.Attribute(W + "val") ?? (properties.Element(W + "vMerge") is null ? "" : "continue");
+                    if (column + span > grid.Length) return "cells past the grid";
+                    if ((int)properties.Element(W + "tcW")!.Attribute(W + "w")! != grid.Skip(column).Take(span).Sum()) return "a cell's width is not its columns'";
+                    if (merge == "continue" && !(above.TryGetValue(column, out var up) && up.Span == span && up.Merge.Length > 0)) return "a merged cell without the one it continues";
+                    if (cell.Elements().Last().Name != W + "p") return "a cell that does not end with a paragraph";
+                    here[column] = (span, merge);
+                    column += span;
+                }
+                if (column + Val(row.Element(W + "trPr"), "gridAfter", 0) != grid.Length) return $"a row of {column} columns in a grid of {grid.Length}";
+                above = here;
+            }
+            return "";
+        }
+        for (int from = 0; from <= length && failure.Length == 0; from++)
+            for (int to = from; to <= length && failure.Length == 0; to++)
+                foreach (DocxTableCommand command in new[] { DocxTableCommand.InsertRowBelow, DocxTableCommand.InsertRowsAbove, DocxTableCommand.InsertRowsBelow, DocxTableCommand.InsertColumnsBefore, DocxTableCommand.InsertColumnsAfter, DocxTableCommand.DeleteRows, DocxTableCommand.DeleteColumns })
+                {
+                    DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxTableEdit(from, to, command));
+                    string wrong = "";
+                    if (document.BlockXml(0).StartsWith("<w:tbl>", StringComparison.Ordinal))
+                    {
+                        wrong = Wrong(Table(document, 0));
+                        if (wrong.Length == 0 && DrawnText(document, 0) != document.ParagraphText(0)) wrong = "the drawn text is not the table's text";
+                        if (wrong.Length == 0 && outcome.CaretOffset > document.ParagraphText(0).Length) wrong = "the caret is past the text";
+                        string letters = new(document.ParagraphText(0).Where(char.IsLetter).ToArray());
+                        if (wrong.Length == 0 && command < DocxTableCommand.DeleteRows && letters != lettersBefore) wrong = "text was lost: " + letters;
+                    }
+                    if (wrong.Length > 0) { failure = $"{command} {from}..{to}: {wrong}: {document.BlockXml(0)}"; break; }
+                    document.Undo();
+                    if (Body(document) != original) { failure = $"{command} {from}..{to}: not undone"; break; }
+                    done++;
+                }
+        TestReport.Check(failure.Length == 0, $"{name}: every command over every range ({done} edits){failure}");
+        then?.Invoke(document);
+    }
+
     /// <summary>50,000 paragraphs: every table edit stays local (no scan of the body) and its time is printed.</summary>
     private static void RunBigDocument()
     {
@@ -317,10 +482,13 @@ public static class DocxTableEditTest
             Time("type", () => document.ApplyParagraphEdit(at + 1, new DocxParagraphReplaceText(40, 0, "a")));
             Time("type again", () => document.ApplyParagraphEdit(at + 1, new DocxParagraphReplaceText(41, 0, "b")));
             Time("new row", () => document.ApplyParagraphEdit(at + 1, new DocxTableEdit(81, 81, DocxTableCommand.InsertRowBelow)));
+            foreach (DocxTableCommand command in new[] { DocxTableCommand.InsertRowsAbove, DocxTableCommand.InsertColumnsAfter, DocxTableCommand.DeleteColumns, DocxTableCommand.DeleteRows })
+                Time(command.ToString(), () => document.ApplyParagraphEdit(at + 1, new DocxTableEdit(10, 10, command)));
             Time("bold in cells", () => document.ApplyParagraphEdit(at + 1, new DocxParagraphFormatRange(0, at + 1, 60, new DocxRunFormat(Bold: true))));
             Time("delete table", () => document.ApplyParagraphEdit(at + 1, new DocxTableEdit(0, 0, DocxTableCommand.DeleteTable)));
             Time("undo delete", () => document.Undo());
             Time("undo row + bold", () => { document.Undo(); document.Undo(); });
+            Time("undo 4 row and column edits", () => { for (int i = 0; i < 4; i++) document.Undo(); });
             TestReport.Check(DocxWindowedDocument.WholeRescansForTest == rescans, $"{Paragraphs} paragraphs, {mode}: no table edit scans the body ({string.Join(", ", times)})");
             CheckIndex(document, $"{mode}, after the edits");
         }
