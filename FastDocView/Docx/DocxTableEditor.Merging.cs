@@ -67,7 +67,7 @@ internal static partial class DocxTableEditor
         string merged = WithMarksAtEnd(content.Length > 0 ? content.ToString() : WithoutMarks(ContentOf(table, master)), marks.ToString());
 
         string look = WithEdgesOf(WithoutChildrenOf(PropertiesXml(table, master), "hMerge"), p, PropertiesXml(table, last));
-        look = CellAtColumns(look, p, master.Span, to - from, WidthOf(GridOf(inner), from, to - from));
+        if (to - from != master.Span) look = CellAtColumns(look, p, master.Span, to - from, WidthOf(GridOf(inner), from, to - from));
         var changes = new List<(int start, int end, string xml)>();
         for (int row = firstRow; row <= lastRow; row++)
         {
@@ -81,20 +81,21 @@ internal static partial class DocxTableEditor
             changes.Add((kept.OpenEnd, ContentEndOf(table, kept.OpenEnd, kept.End), properties + body));
             foreach (DocxTableText.Cell cell in cells.Skip(1)) changes.Add((cell.Start, cell.End, ""));
         }
-        return (WithRangesInOrder(Splice(table.Xml, changes)), firstRow, from);
+        return (WithRangesInOrder(Splice(table.Xml, changes), inner.Start), firstRow, from);
     }
 
     /// <summary>
     /// A bookmark's, comment's, permission's or move's end that the merge brought before its start (the start in a cell between, in an
-    /// earlier row): the start goes right before it, so the range never runs backwards.
+    /// earlier row): the start goes right before it, so the range never runs backwards. Only from <paramref name="tableStart"/> on: the
+    /// merged table stays where it starts.
     /// </summary>
-    private static string WithRangesInOrder(string xml)
+    private static string WithRangesInOrder(string xml, int tableStart)
     {
         var ends = new Dictionary<string, DocxEditXmlTag>();
         var changes = new List<(int start, int end, string xml)>();
         foreach (DocxEditXmlTag tag in DocxEditXmlTags.Read(xml))
         {
-            if (!DocxTableText.IsEmptyMarkup(tag.LocalName) || DocxTableText.ValueOf(xml, tag, "id") is not { } id) continue;
+            if (tag.Start < tableStart || !DocxTableText.IsEmptyMarkup(tag.LocalName) || DocxTableText.ValueOf(xml, tag, "id") is not { } id) continue;
             if (tag.LocalName.EndsWith("End", StringComparison.Ordinal)) ends[tag.LocalName.Substring(0, tag.LocalName.Length - 3) + id] = tag;
             else if (tag.Kind == DocxEditXmlTagKind.Empty && tag.LocalName.EndsWith("Start", StringComparison.Ordinal) && ends.TryGetValue(tag.LocalName.Substring(0, tag.LocalName.Length - 5) + id, out DocxEditXmlTag end))
             {
@@ -123,6 +124,7 @@ internal static partial class DocxTableEditor
                 foreach (DocxTableText.Cell cell in table.Rows[row].Cells)
                 {
                     if (cell.Column >= to || cell.Column + cell.Span <= from) continue;
+                    (int left, int right) = AcrossOf(cell);
                     int start = row;
                     for (DocxTableText.Cell? at = cell; row == firstRow && at is { VerticalMerge: "continue" }; start--)
                     {
@@ -130,9 +132,9 @@ internal static partial class DocxTableEditor
                         if (at is null || at.VerticalMerge.Length == 0 || at.Column != cell.Column) break;
                     }
                     int end = row == lastRow ? MergeEnd(table, row, cell) : lastRow;
-                    if (cell.Column >= from && cell.Column + cell.Span <= to && start >= firstRow && end <= lastRow) continue;
-                    from = Math.Min(from, cell.Column);
-                    to = Math.Max(to, cell.Column + cell.Span);
+                    if (left >= from && right <= to && start >= firstRow && end <= lastRow) continue;
+                    from = Math.Min(from, left);
+                    to = Math.Max(to, right);
                     firstRow = Math.Min(firstRow, start);
                     lastRow = Math.Max(lastRow, end);
                     hasGrown = true;
@@ -142,9 +144,21 @@ internal static partial class DocxTableEditor
         return (firstRow, lastRow, from, to);
     }
 
-    /// <summary>The range's cell split; several cells are merged first (<see cref="Merged"/>), and that cell is split. Null when nothing changes.</summary>
+    /// <summary>The columns [Left, Right) of the cells merged across with this one by w:hMerge (one cell in LibreOffice: DomainMapperTableHandler.cxx:997-1013, 1655); its own without one.</summary>
+    private static (int Left, int Right) AcrossOf(DocxTableText.Cell cell)
+    {
+        List<DocxTableText.Cell> cells = cell.Row.Cells;
+        int first = cells.IndexOf(cell), last = first;
+        while (first > 0 && cells[first].HorizontalMerge == "continue" && cells[first - 1].HorizontalMerge.Length > 0) first--;
+        while (cells[last].HorizontalMerge.Length > 0 && last + 1 < cells.Count && cells[last + 1].HorizontalMerge == "continue") last++;
+        return (cells[first].Column, cells[last].Column + cells[last].Span);
+    }
+
+    /// <summary>The range's cell split; several cells, and one of w:hMerge with those it goes on over, are merged first (<see cref="Merged"/>), and that cell is split. Null when nothing changes.</summary>
     public static (string Xml, int CaretOffset)? SplitCells(DocxTableText table, CellRange range, int rows, int columns)
     {
+        if (range.IsOneCell && AcrossOf(CellAt(range.Table, range.FirstRow, range.FirstColumn)!) is var (left, right) && right - left > range.EndColumn - range.FirstColumn)
+            range = range with { FirstColumn = left, EndColumn = right, IsOneCell = false };
         if (Merged(table, range) is not { } made) return SplitCell(table, range, rows, columns);
         // found by its row and column: its text may start in a table nested in it
         DocxTableText edited = DocxTableText.Read(made.Xml);
@@ -212,7 +226,7 @@ internal static partial class DocxTableEditor
             {
                 bool isOwn = part == 0 && !isNew;
                 string properties = isOwn ? look : WithoutChildrenOf(look, "cnfStyle", "cellIns", "cellMerge", "tcPrChange");
-                properties = CellAtColumns(properties, p, span, edges.IndexOf(cuts[part + 1]) - edges.IndexOf(cuts[part]), cuts[part + 1] - cuts[part]);
+                if (columns > 1) properties = CellAtColumns(properties, p, span, edges.IndexOf(cuts[part + 1]) - edges.IndexOf(cuts[part]), cuts[part + 1] - cuts[part]);
                 made.Append(table.Xml, cell.Start, cell.OpenEnd - cell.Start).Append(SetCellProperty(properties, p, "vMerge", MergeOf(row)))
                     .Append(isOwn ? ContentOf(table, cell) : empty).Append($"</{p}tc>");
             }
@@ -251,7 +265,7 @@ internal static partial class DocxTableEditor
                 if (spanNow != cell.Span || startsMerge)
                     changes.Add(PropertiesOf(table, cell, own => startsMerge ? SetCellProperty(Widened(own), p, "vMerge", $"<{p}vMerge {p}val=\"restart\"/>") : Widened(own)));
                 if (!isLast) continue;
-                string below = SetCellProperty(Widened(WithoutChildrenOf(PropertiesXml(table, cell), "cnfStyle", "hMerge", "cellIns", "cellMerge", "tcPrChange")), p, "vMerge", $"<{p}vMerge/>");
+                string below = SetCellProperty(Widened(WithoutChildrenOf(PropertiesXml(table, cell), "cnfStyle", "cellIns", "cellMerge", "tcPrChange")), p, "vMerge", $"<{p}vMerge/>");
                 (isPast ? after : before).Append(table.Xml, cell.Start, cell.OpenEnd - cell.Start).Append(below).Append(EmptyCellContent(table, inner, cell)).Append($"</{p}tc>");
             }
             if (!isLast) continue;

@@ -505,6 +505,20 @@ public static class DocxTableEditTest
         XElement[] headers = Table(held, 0).Elements(W + "tr").Take(3).ToArray();
         TestReport.Check(headers.All(row => row.Element(W + "trPr")!.Element(W + "tblHeader") is not null && (string)row.Element(W + "trPr")!.Element(W + "trHeight")!.Attribute(W + "val")! == "300"
             && (string)row.Element(W + "trPr")!.Element(W + "trHeight")!.Attribute(W + "hRule")! == "exact"), "a repeated header row of a set height split in three: three header rows, a third of the height each");
+        // cells merged across the older way (w:hMerge): a merge that touches one takes them all, a split makes them one first, and widths in shares of the table stay when no column is added
+        string across = "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"1000\"/><w:gridCol w:w=\"1000\"/><w:gridCol w:w=\"1000\"/></w:tblGrid><w:tr>"
+            + Cell("", P("a")) + Cell("<w:hMerge w:val=\"restart\"/>", P("b")) + Cell("<w:hMerge/>", P("c")) + "</w:tr><w:tr>" + Cell("", P("d")).Replace("w:w=\"1000\" w:type=\"dxa\"", "w:w=\"1666\" w:type=\"pct\"") + Cell("", P("e")) + Cell("", P("f")) + "</w:tr></w:tbl>";
+        using DocxWindowedDocument older = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("table-merge-across-v1.docx", RtlDefaults, across + P("after")), InMemory);
+        older.ScanAhead(int.MaxValue);
+        older.ApplyParagraphEdit(0, new DocxTableEdit(0, 2, DocxTableCommand.MergeCells));
+        XElement[] whole = Table(older, 0).Elements(W + "tr").First().Elements(W + "tc").ToArray();
+        TestReport.Check(whole.Length == 1 && string.Join("+", whole[0].Elements(W + "p").Select(p => p.Value)) == "a+b+c" && !Table(older, 0).Descendants(W + "hMerge").Any(), "a merge into cells merged by w:hMerge takes them whole");
+        older.Undo();
+        older.ApplyParagraphEdit(0, new DocxSplitCell(2, 2, 2, 1));
+        TestReport.Check(Table(older, 0).Elements(W + "tr").Count() == 3 && Table(older, 0).Elements(W + "tr").First().Elements(W + "tc").Count() == 2 && !Table(older, 0).Descendants(W + "hMerge").Any(), "a cell of w:hMerge split: one cell first, then split");
+        older.Undo();
+        older.ApplyParagraphEdit(0, new DocxSplitCell(6, 6, 2, 1));
+        TestReport.Check(Table(older, 0).Elements(W + "tr").Skip(1).All(row => (string?)row.Elements(W + "tc").First().Descendants(W + "tcW").Single().Attribute(W + "type") == "pct"), "a cell split into rows only keeps its width as it was written");
     }
 
     private static void RunEveryCommand(string name, string table, Action<DocxWindowedDocument>? then = null)

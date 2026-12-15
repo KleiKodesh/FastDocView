@@ -46,6 +46,8 @@ internal sealed class DocxTableText
         public int PropertiesStart = -1, PropertiesEnd = -1;
         /// <summary>"" (not merged), "restart" or "continue" (w:vMerge; no value = continue).</summary>
         public string VerticalMerge = "";
+        /// <summary>w:hMerge (17.4.22), the older way to merge across, as <see cref="VerticalMerge"/>. Such cells are drawn, and taken as text, one by one.</summary>
+        public string HorizontalMerge = "";
         public bool IsDeleted;
         public bool IsDrawn => Row.Table.IsDrawn && !Row.IsDeleted && !IsDeleted && VerticalMerge != "continue";
     }
@@ -184,6 +186,7 @@ internal sealed class DocxTableText
                     Cell owner = top.Cell!;
                     if (name == "gridSpan") owner.Span = Math.Max(1, NumberOf(xml, tag, "val") ?? 1);
                     else if (name == "vMerge") owner.VerticalMerge = ValueOf(xml, tag, "val") ?? "continue";
+                    else if (name == "hMerge") owner.HorizontalMerge = ValueOf(xml, tag, "val") ?? "continue";
                     else if (name == "cellDel") owner.IsDeleted = true;
                     else if (name == "tcW" && ValueOf(xml, tag, "type") is null or "dxa") owner.WidthTwips = NumberOf(xml, tag, "w") ?? 0;
                     break;

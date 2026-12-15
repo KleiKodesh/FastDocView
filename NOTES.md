@@ -5938,7 +5938,7 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
   (FindSuperfluousRows_, 1007). Bookmarks and comment ranges of emptied cells are kept; an end that comes before its start
   takes the start with it. Text hidden in a cell continued from above (w:vMerge; never drawn) goes with its cell, and shows when a split
   frees the cell. The range grows to whole cells (our choice;
-  LibreOffice's CollectBoxSelection, 330, rounds it or refuses); skipped columns in it or tracked deleted rows / cells: refused.
+  LibreOffice's CollectBoxSelection, 330, rounds it or refuses), and over all cells of one `w:hMerge`, which become a `w:gridSpan`; skipped columns in it or tracked deleted rows / cells: refused.
 - Split: rows a merged cell covers are used first (lcl_UnMerge, 1127), more go under its last row, whose other cells are merged down
   over them and whose set height is divided (InsertSpannedRow, 1191); the text stays in the first cell. Columns are equal; a table edge
   within 20 twips is used (so equal columns merged split back to themselves; unequal ones do not), others are added to the grid. Several selected cells are
