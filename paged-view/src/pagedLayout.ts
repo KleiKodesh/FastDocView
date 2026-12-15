@@ -48,6 +48,10 @@ export type PagedRegion = { kind: 'run'; run: PagedRun } | { kind: 'gap'; gap: P
 /** A measured change, applied later in one synchronous step (the viewer keeps the reading position around it). */
 export type PagedChange = () => boolean
 
+/** Passes an edit measures at most after its first one, to reach the page it must show (a pass ends early at a page with footnotes). */
+const MAX_MORE_EDIT_PASSES = 8
+/** Tries of an edit's pass whose fetch a later edit dropped. */
+const MAX_EDIT_TRIES = 4
 /** Pages measured per pass: a pass is a few ms, so the view never waits long. */
 const PAGES_PER_PASS = 6
 const MAX_BLOCKS_PER_PASS = 400
@@ -69,7 +73,7 @@ export class PagedLayout {
   regions: PagedRegion[] = []
   version = 0
   /**
-   * The last edit's changed pages from its cut on, when the new pages met the old ones again (one pass); null when they did
+   * The last edit's changed pages from its cut on, when the new pages met the old ones again; null when they did
    * not (every page after it may change as the layout goes on).
    */
   lastEditPages: number | null = null
@@ -245,16 +249,20 @@ export class PagedLayout {
    * edited blocks stay, renumbered, and the new pages join them where a page start meets (appendPages). Where they do not
    * meet (a line more moves every page break after it), the layout goes on from the new pages as it always does, a pass a
    * frame, dropping the old pages it passes. The pass is measured before anything changes: the change (one synchronous
-   * step) never leaves the view without the edited page.
+   * step) does not take the edited page, whose text holds the caret, from the view: a pass that ends before it (at a page
+   * with footnotes) goes on to it, MAX_MORE_EDIT_PASSES at most (a paste over more pages with footnotes than that is laid out a pass a frame). `isNumbered`: no later edit changed the block count. A pass such an
+   * edit overtook is measured by the wrong numbering and dropped (the later edit's pass brings the pages back); one
+   * overtaken by typing or a block read again holds, and the later edit measures its own block after it.
    */
-  /** An edit was announced: a pass under way (measured on the numbering before it) is not applied. */
+  /** An edit was announced: a pass of the layout's own under way is not applied (an edit's own pass: isNumbered). */
   editStarted(): void { this.editEpoch++ }
 
-  /** Passes measured for edits (planBlocksChanged): the test of a windowed refetch counts them. */
+  /** Edits measured (planBlocksChanged), however many passes each took: the test of a windowed refetch counts them. */
   editPasses = 0
 
-  async planBlocksChanged(first: number, oldLast: number, newLast: number, isLatest: () => boolean = () => true): Promise<PagedChange> {
-    this.editEpoch++
+  async planBlocksChanged(first: number, oldLast: number, newLast: number, isNumbered: () => boolean = () => true): Promise<PagedChange> {
+    let epoch = this.editEpoch + 1
+    this.editEpoch = epoch
     // the notes measured so far are named by block: renumbered or edited, measured again
     this.noteHeights.clear()
     // the next note page's start is named by block too
@@ -263,19 +271,34 @@ export class PagedLayout {
     const restart = this.editRestart(first)
     let pass: Awaited<ReturnType<PagedLayout['measurePass']>> = null
     // a failed pass still renumbers (the layout goes on from the cut); a later edit meanwhile: its numbering, not this one's.
-    // A later edit splices the block cache under the pass (its fetches by the old numbering are dropped, so a block can come
-    // back "not delivered"): that pass was superseded, not failed - the later edit measures again - and is not an error.
+    // A later edit splices the block cache under the pass (its fetches are dropped, so a block can come back "not
+    // delivered"): that pass was overtaken, not failed, and is not an error - measured again while the numbering holds.
     if (restart) this.editPasses++
-    try { if (restart) pass = await this.measurePass(restart.start) } catch (error) {
-      // only a fetch the later edit made pointless (a block its splice dropped, a document replaced) is the superseded pass's
+    // the pages cut are those of every changed block: measured to the last one's (after an Enter or a paste the caret is
+    // there), or, with none left of them (a delete, a join), to the block now in their place
+    const reach = Math.max(first, newLast)
+    for (let tries = 1; restart && pass === null && isNumbered(); tries++) try {
+      epoch = this.editEpoch
+      pass = await this.measurePass(restart.start)
+      if (pass === null) break                                                     // the index has not reached further yet
+      for (let more = 0; pass.next && pass.next.block <= reach && more < MAX_MORE_EDIT_PASSES && isNumbered(); more++) {
+        const following: Awaited<ReturnType<PagedLayout['measurePass']>> = await this.measurePass(pass.next)
+        if (!following) break
+        pass = { ...following, pages: [...pass.pages, ...following.pages] }
+      }
+    } catch (error) {
+      // only a fetch a later edit made pointless (a block its splice dropped, a document replaced) is the overtaken pass's
       // to keep quiet about; any other failure is logged
       // a document replaced under the pass (staleFetch: its id is no longer shown) makes the pass pointless whichever edit is
       // the latest - dropped quietly, as VS Code drops view work made stale by a model change; the host asks again
       const replaced = typeof error === 'object' && error !== null && (error as { staleFetch?: unknown }).staleFetch === true
-      const superseded = replaced || (!isLatest() && isSupersededFetchError(error))
-      if (!superseded) console.error('PagedLayout: measuring an edit failed', error)
+      const overtaken = isSupersededFetchError(error) && epoch !== this.editEpoch
+      if (!replaced && overtaken && isNumbered() && tries < MAX_EDIT_TRIES) { pass = null; continue }
+      // told also when the tries ran out: pages are cut without their replacement
+      if (!replaced && (!overtaken || isNumbered())) console.error('PagedLayout: measuring an edit failed', { tries }, error)
+      break
     }
-    if (!isLatest()) pass = null
+    if (!isNumbered()) pass = null
     return () => {
       this.version++
       const delta = newLast - oldLast
@@ -328,10 +351,9 @@ export class PagedLayout {
       this.refreshBlockCount()
       this.lastEditPages = null
       if (cutIndex >= 0 && pass && restart && cut && sameStart(cut.start, restart.start)) {
-        const following = regions[cutIndex + 1]
-        this.appendPages(cutIndex, pass.pages, pass.next)
+        const isJoined = this.appendPages(cutIndex, pass.pages, pass.next)
         // joined to the pages after the edit (they were taken into the cut run): only the pass's pages changed
-        if (following && !this.regions.includes(following)) this.lastEditPages = pass.pages.length + 1
+        if (isJoined) this.lastEditPages = pass.pages.reduce((sum, page) => sum + 1 + (page.start.blanksBefore ?? 0), 1)
       }
       return true
     }
@@ -456,24 +478,25 @@ export class PagedLayout {
   /**
    * Adds measured pages (and the next start) to the run at `index`, eating the gap after it; when the pages reach the run
    * after that gap, its pages before the reached start are dropped (measured from a later restart point, they lose) and the
-   * two runs join where a page start is the same in both.
+   * two runs join where a page start is the same in both: true then (the pages from there on are the ones already there).
    */
-  private appendPages(index: number, pages: PagedMeasuredPage[], next: PageStart | null): void {
+  private appendPages(index: number, pages: PagedMeasuredPage[], next: PageStart | null): boolean {
     this.version++
     const run = (this.regions[index] as { kind: 'run'; run: PagedRun }).run
     for (const page of pages) {
       if (run.next && compareStarts(page.start, run.next) < 0) continue          // already measured (never: a pass starts at next)
-      if (this.joinFollowing(index, page.start)) return
+      if (this.joinFollowing(index, page.start)) return true
       run.pages.push(page.start, page.geometry, page.bodyHeight, page.notes)
     }
     run.next = next
-    if (next === null) { this.regions.splice(index + 1); return }               // the document's end: nothing follows
-    if (this.joinFollowing(index, next)) return
+    if (next === null) { this.regions.splice(index + 1); return false }               // the document's end: nothing follows
+    if (this.joinFollowing(index, next)) return true
     const following = this.regions[index + 1]
     if (following?.kind === 'gap') {
       following.gap.first = Math.max(following.gap.first, next.block)
       if (following.gap.first >= following.gap.end) this.regions.splice(index + 1, 1)
     }
+    return false
   }
 
   /** If `start` reaches the run after run `index` (past an emptied gap), drops its earlier pages; joins on an equal start. */

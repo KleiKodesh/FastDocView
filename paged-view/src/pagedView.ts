@@ -479,7 +479,8 @@ export class PagedView {
 
   /** Edits being applied (blocksChanged): the layout's own passes wait for them. */
   private editsPending = 0
-  private editCount = 0
+  /** Edits that changed the block count: a pass measured before one is numbered the old way. */
+  private renumberings = 0
   private edits: Promise<void> = Promise.resolve()
 
   /**
@@ -508,7 +509,8 @@ export class PagedView {
     this.cache.splice(first, oldLast, newLast)
     // typing not sent yet: the block measured as the page shows it (its notes as they were)
     if (drawnHtml !== undefined && first === oldLast && first === newLast) this.cache.store({ ...(typed ?? { index: first }), index: first, html: drawnHtml })
-    const order = ++this.editCount
+    if (newLast !== oldLast) this.renumberings++
+    const numbering = this.renumberings
     const touches = (from: number, end: number, notes: number[]) => newLast !== oldLast
       ? end > first || notes.some(block => block >= first)                      // renumbered from here on: every page after
       : (from <= oldLast && end > first) || notes.some(block => block >= first && block <= oldLast)
@@ -522,7 +524,7 @@ export class PagedView {
         // the first page measured again (the page before the one where the block starts), numbered before the change
         this.rebuildStrip()
         const fromPage = this.strip.length > 0 ? Math.max(1, this.strip.ordinal[this.entryAt(this.anchorY({ block: first, offset: 0, delta: 0 }))]!) : 1
-        const change = await this.layout.planBlocksChanged(first, oldLast, newLast, () => this.editCount === order)
+        const change = await this.layout.planBlocksChanged(first, oldLast, newLast, () => this.renumberings === numbering)
         if (this.isDisposed) return
         for (const [key, element] of [...this.mounted]) {
           const blocks = this.pageBlocks.get(element)
@@ -530,8 +532,10 @@ export class PagedView {
           delete element.dataset.pageKey                       // taken out when its row is drawn again (attachRow)
           this.mounted.delete(key)
         }
+        const pagesBefore = this.strip.length
         this.apply(change)
-        const pages = this.layout.lastEditPages
+        // a page more or less: every page after it has another number
+        const pages = this.strip.length === pagesBefore ? this.layout.lastEditPages : null
         changed = { fromPage, toPage: pages === null ? Number.MAX_SAFE_INTEGER : fromPage + pages }
       } catch (error) {
         this.lastError = error
