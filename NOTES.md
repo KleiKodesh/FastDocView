@@ -317,6 +317,21 @@ so the host lists the notes of the visible blocks without a second round trip.
   It reads the selected paragraphs whole (a sort needs every key).
 - `ParagraphLooks(block)`: style cascade + direct pPr resolved, list kind / format / level - for the ribbon and the dialog.
 
+### Home > Styles: the Quick Style gallery (2026-12-15)
+
+- `QuickStyles()`: the paragraph styles with w:qFormat on (Primary Style, ECMA-376 Part 1 17.7.4.14) that are not w:hidden
+  (17.7.4.4) or w:semiHidden (17.7.4.16), by w:uiPriority ascending, none = last (17.7.4.19), then name. Spec text checked on the
+  Open XML SDK pages that quote ISO/IEC 29500-1 (PrimaryStyle, SemiHidden, UIPriority). That Word's gallery is exactly this set:
+  from memory, not checked in [MS-OI29500]. Character / linked styles' gallery entries are not listed (paragraph styles only).
+  Latent styles (w:latentStyles) are not listed. Reads styles.xml only (DocxStyleCascade.ParagraphStyles), never the body.
+- LibreOffice keeps qFormat / semiHidden / unhideWhenUsed / uiPriority only in the style's grab bag to write them back
+  (sw/source/writerfilter/dmapper/StyleSheetTable.cxx:569-601); on export it guesses qFormat for its own styles
+  (sw/source/filter/ww8/docxattributeoutput.cxx:7329-7357 lcl_guessQFormat). So Word's meaning (the spec) stands.
+- Each entry carries its resolved run look (size, bold, italic, underline, caps, color, font) for the gallery's drawing.
+- `ParagraphLooks(block).StyleId`: the paragraph's w:pStyle, the default paragraph style when it has none (the lit gallery entry).
+- Applying is the existing `DocxParagraphSetStyle` (by Word name, one splice, one undo step). `--edit-stress` 50k paragraphs:
+  select-all heading 1 150 ms, its undo 16 ms (Release, this PC, 2026-12-15).
+
 ### Editing endnotes and note properties (2026-12-15)
 
 - Endnotes (Word's Ctrl+Alt+D): `DocxParagraphInsertNote(offset, Endnote)` - the same reference run and note shape as a

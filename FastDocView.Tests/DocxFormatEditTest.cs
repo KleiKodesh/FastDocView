@@ -24,6 +24,7 @@ public static class DocxFormatEditTest
         RunClearFormattingChecks();
         RunShapeTextMatcherCheck();
         RunFontGroupChecks();
+        RunQuickStylesCheck();
     }
 
     /// <summary>Home > Font's strike, sub / superscript, underline styles, font name, grow / shrink and change case.</summary>
@@ -448,5 +449,49 @@ public static class DocxFormatEditTest
     {
         try { action(); return false; }
         catch (T) { return true; }
+    }
+    /// <summary>
+    /// Home > Styles: the gallery lists the primary (w:qFormat) paragraph styles not hidden, by w:uiPriority then name, each in its
+    /// resolved look; a paragraph's look names its style (the default one when it has no w:pStyle), after a style edit too.
+    /// </summary>
+    private static void RunQuickStylesCheck()
+    {
+        string folder = Path.Combine(TestReport.OutputDirectory, "package-save");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "quick-styles-v1.docx");
+        File.Delete(path);
+        using (System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            void Entry(string name, string text)
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(name).Open(), new System.Text.UTF8Encoding(false));
+                writer.Write(text);
+            }
+            Entry("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/></Types>");
+            Entry("_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
+            Entry("word/_rels/document.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/></Relationships>");
+            Entry("word/styles.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:styles {W}>"
+                + "<w:style w:type=\"paragraph\" w:styleId=\"Title\"><w:name w:val=\"Title\"/><w:basedOn w:val=\"Normal\"/><w:uiPriority w:val=\"10\"/><w:qFormat/><w:rPr><w:i/><w:color w:val=\"1F3864\"/><w:sz w:val=\"56\"/></w:rPr></w:style>"
+                + "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:qFormat/></w:style>"
+                + "<w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:basedOn w:val=\"Normal\"/><w:uiPriority w:val=\"9\"/><w:qFormat/><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr><w:rPr><w:b/><w:sz w:val=\"36\"/></w:rPr></w:style>"
+                + "<w:style w:type=\"paragraph\" w:styleId=\"Quiet\"><w:name w:val=\"Quiet\"/><w:uiPriority w:val=\"1\"/><w:semiHidden/><w:qFormat/></w:style>"
+                + "<w:style w:type=\"paragraph\" w:styleId=\"NotPrimary\"><w:name w:val=\"Not Primary\"/><w:qFormat w:val=\"0\"/></w:style>"
+                + "<w:style w:type=\"paragraph\" w:styleId=\"Plain\"><w:name w:val=\"Plain\"/></w:style>"
+                + "<w:style w:type=\"character\" w:styleId=\"Strong\"><w:name w:val=\"Strong\"/><w:qFormat/></w:style></w:styles>");
+            Entry("word/document.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document {W}><w:body>"
+                + "<w:p><w:r><w:t>first</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Title\"/></w:pPr><w:r><w:t>second</w:t></w:r></w:p><w:sectPr/></w:body></w:document>");
+        }
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        document.ScanAhead(int.MaxValue);
+        IReadOnlyList<DocxQuickStyle> quick = document.QuickStyles();
+        TestReport.Check(quick.Select(s => s.Id).SequenceEqual(["Normal", "Heading1", "Title"]),
+                         "the gallery: the default first, then primary paragraph styles not hidden by uiPriority (none = last): " + string.Join(",", quick.Select(s => s.Id)));
+        TestReport.Check(quick[1] is { Name: "heading 1", Bold: true, SizeHalfPoints: 36, IsDefault: false } && quick[2] is { Italic: true, Color: "1F3864", SizeHalfPoints: 56 }
+                         && quick[0].IsDefault, "each gallery style carries its resolved look");
+        TestReport.Check(document.ParagraphLooks(0).StyleId == "Normal" && document.ParagraphLooks(1).StyleId == "Title", "a paragraph's look names its style (none = the default)");
+        document.ApplyParagraphEdit(0, new DocxParagraphSetStyle(1, "heading 1"));
+        TestReport.Check(document.ParagraphLooks(0).StyleId == "Heading1" && document.ParagraphLooks(1).StyleId == "Heading1", "both paragraphs take the style in one edit");
+        document.Undo();
+        TestReport.Check(document.ParagraphLooks(0).StyleId == "Normal" && document.ParagraphLooks(1).StyleId == "Title", "one undo gives both paragraphs their style back");
     }
 }

@@ -105,6 +105,39 @@ public sealed partial class DocxWindowedDocument
         return new DocxEditOutcome(changed);
     }
 
+    /// <summary>
+    /// Home > Styles' gallery: the document's Quick Styles (<see cref="DocxQuickStyle"/>), by w:uiPriority then name (ECMA-376 Part 1
+    /// 17.7.4.19: ascending priority, styles without one last), the default paragraph style first (Word's gallery opens with Normal; from
+    /// memory, not checked). Reads styles.xml only (never the body). LibreOffice keeps w:qFormat /
+    /// w:uiPriority / w:semiHidden only to write them back (sw/source/writerfilter/dmapper/StyleSheetTable.cxx:569-601), so Word's
+    /// meaning stands.
+    /// </summary>
+    public IReadOnlyList<DocxQuickStyle> QuickStyles()
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            try
+            {
+                XNamespace w = DocxStyleCascade.W;
+                var styles = new List<DocxQuickStyle>();
+                foreach ((string id, XElement style) in _styles.ParagraphStyles())
+                {
+                    if (style.Element(w + "qFormat") is not { } primary || !DocxStyleCascade.IsOn(primary.Attribute(w + "val"))) continue;
+                    if (style.Element(w + "hidden") is { } hidden && DocxStyleCascade.IsOn(hidden.Attribute(w + "val"))) continue;
+                    if (style.Element(w + "semiHidden") is { } semiHidden && DocxStyleCascade.IsOn(semiHidden.Attribute(w + "val"))) continue;
+                    int priority = int.TryParse((string?)style.Element(w + "uiPriority")?.Attribute(w + "val"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int p) ? p : int.MaxValue;
+                    WordRunFormatting run = _styles.ResolveParagraphStyle(id).RunFormatting;
+                    styles.Add(new DocxQuickStyle(id, (string?)style.Element(w + "name")?.Attribute(w + "val") ?? id, id == _styles.DefaultParagraphStyleId,
+                        priority, run.FontSizeHalfPoints, run.IsBold, run.IsItalic, run.IsUnderlined, run.IsAllCaps, run.ColorHex, run.FontName));
+                }
+                styles.Sort((a, b) => a.IsDefault != b.IsDefault ? (a.IsDefault ? -1 : 1) : a.UiPriority != b.UiPriority ? a.UiPriority.CompareTo(b.UiPriority) : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+                return styles;
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
     /// <summary>The paragraph's resolved look: its style's paragraph properties with its own on top, its list and its level.</summary>
     public DocxParagraphLooks ParagraphLooks(int blockIndex)
     {
@@ -154,7 +187,7 @@ public sealed partial class DocxWindowedDocument
                 int line = formatting.LineSpacingTwipsOrAuto > 0 ? formatting.LineSpacingTwipsOrAuto : 240;
                 return new DocxParagraphLooks(alignment, formatting.IsRightToLeft, formatting.LeftIndentTwips, formatting.RightIndentTwips,
                     formatting.FirstLineIndentTwips, formatting.SpaceBeforeTwips, formatting.SpaceAfterTwips, line, lineRule, formatting.ShadingHex,
-                    borders.ToArray(), isList ? (isBullet ? "bullet" : "number") : null, listFormat, listText, isList ? listLevel : 0);
+                    borders.ToArray(), isList ? (isBullet ? "bullet" : "number") : null, listFormat, listText, isList ? listLevel : 0, styleId ?? _styles.DefaultParagraphStyleId);
             }
             finally { _releasableFile?.Release(); }
         }

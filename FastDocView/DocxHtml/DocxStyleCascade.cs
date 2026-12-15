@@ -102,6 +102,18 @@ public sealed class DocxStyleCascade
     }
 
     /// <summary>
+    /// Every paragraph style (w:type paragraph or none) with its w:style element: the part's, sliced ones parsed now, and those
+    /// edits added. styles.xml only (the Styles gallery), never the body.
+    /// </summary>
+    public IEnumerable<(string Id, XElement Style)> ParagraphStyles()
+    {
+        if (_slices is not null)
+            foreach (string id in _slices.StylesById.Keys) TryGetStyle(id, out _);
+        foreach (KeyValuePair<string, XElement> pair in _stylesById)
+            if (((string?)pair.Value.Attribute(W + "type") ?? "paragraph") == "paragraph") yield return (pair.Key, pair.Value);
+    }
+
+    /// <summary>
     /// A style the styles part lacks, added by an edit (the save writes it to the part): known from now on; the resolved
     /// styles are worked out again (a style chain may have looked for it).
     /// </summary>

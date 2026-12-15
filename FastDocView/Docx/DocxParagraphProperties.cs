@@ -107,7 +107,16 @@ public sealed record DocxParagraphSort(int EndBlock, bool Descending = false) : 
 /// <summary>A paragraph's resolved look (style + direct properties) for the ribbon's state and the Paragraph dialog.</summary>
 public sealed record DocxParagraphLooks(
     string Alignment, bool RightToLeft, int IndentStart, int IndentEnd, int FirstLine, int SpaceBefore, int SpaceAfter,
-    int Line, string LineRule, string? Shading, string[] Borders, string? ListKind, string? ListFormat, string? ListText, int ListLevel);
+    int Line, string LineRule, string? Shading, string[] Borders, string? ListKind, string? ListFormat, string? ListText, int ListLevel,
+    string? StyleId = null);
+
+/// <summary>
+/// A Quick Style of Home > Styles' gallery: a paragraph style marked primary (w:qFormat, ECMA-376 Part 1 17.7.4.14) and not hidden
+/// (w:hidden 17.7.4.4, w:semiHidden 17.7.4.16), with its look resolved through its chain (size in half-points, 0 = default; color
+/// RRGGBB or null; font or null). UiPriority: w:uiPriority (17.7.4.19), int.MaxValue when absent (sorted last).
+/// </summary>
+public sealed record DocxQuickStyle(string Id, string Name, bool IsDefault, int UiPriority, int SizeHalfPoints, bool Bold, bool Italic,
+    bool Underline, bool AllCaps, string? Color, string? FontName);
 
 /// <summary>The list definitions the Bullets / Numbering / Multilevel List libraries make (nine levels each).</summary>
 public static class DocxParagraphLists
