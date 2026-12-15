@@ -5938,3 +5938,17 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
 - Measured (`--table-edit`, 50,000 paragraphs, this PC, one run): in memory insert 8 x 10 9 ms, a key 14-30 ms, a new row 20 ms, delete
   13 ms, undo 14 ms; big (sidecar) document 21, 16-76, 85, 15, 8 ms. A later run with the row and column commands: a row above 6 ms, a
   column after 8 ms, columns deleted 6 ms, rows deleted 5 ms in memory; 12, 11, 10, 11 ms sidecar.
+
+## Paged view: page backgrounds and watermarks in headers / footers (2026-12-15; PAGED_LAYOUT_VERSION 27)
+
+- KleiKodeshProject#428: a full-page picture in the header, "behind text" (wp:anchor behindDoc, wrapNone), is a common way to
+  give every page a background. The story measured it in the flow, so the header was a page tall, the body got its 48 px
+  minimum, and Word's 4 pages became 66.
+- WordPictureHtml.AppendStoryPlace writes --text-through (behind / front) on every wrap-none object, and --story-left /
+  --story-top (area, then alignment or points) where the place is known: .docx DrawingML and VML, .doc FSPA / posh / posv
+  (behind = fBelowText). .rtf / .odt do not read behind / front yet: taken as behind, so the story's text is never hidden. In a story (.paged-story) such an object is out of the flow; pagedHeaders placeStoryObjects puts it on the page.
+- The story is drawn before the page body in the DOM, so under its text. "margin" is the body as a tall header moved it.
+- --page-left / --page-top keep negative offsets now (they were clamped to 0).
+- The file of #428: 4 pages, the picture 821 x 1052 px under the text on each page checked (1-3).
+- Not yet: pctPosHOffset / pctPosVOffset, layoutInCell, exact places in .rtf / .odt stories (out of the flow, at their
+  anchor). No .doc / .rtf / .odt file with a header background was viewed; .docx only.

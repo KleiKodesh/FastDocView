@@ -116,7 +116,8 @@ internal sealed class DocBinaryFloatingPictures
         WordPictureTextSides sides = wr is 2 or 4 ? wrk switch { 1 => WordPictureTextSides.LeftOnly, 2 => WordPictureTextSides.RightOnly, _ => WordPictureTextSides.Both }
                                                   : WordPictureTextSides.Both;
         return new WordPictureLayout(widthPt, heightPt, wrap, side, 0, 0, 0, 0, offsetPt, sides,
-                                     OffsetOrigin: pageRelative ? WordPictureOffsetOrigin.Page : WordPictureOffsetOrigin.Column);
+                                     OffsetOrigin: pageRelative ? WordPictureOffsetOrigin.Page : WordPictureOffsetOrigin.Column,
+                                     IsBehindText: (fspa.flags & 0x4000) != 0);   // fBelowText
     }
 
     /// <summary>
@@ -153,6 +154,16 @@ internal sealed class DocBinaryFloatingPictures
             && (placement.HorizontalRelation ?? fspaHorizontal) is int horizontalRelation and (0 or 1) && horizontalRelation == fspaHorizontal
             && placement.HorizontalAlignment == 0)
             layout = layout with { PageLeftPt = xaLeft / 20.0, PageLeftFromMargin = horizontalRelation == 0, PageTopPt = yaTop / 20.0, PageTopFromMargin = verticalRelation == 0 };
+        // a header's / footer's object on the paged view's page, each axis on its own: aligned in its area, or at its offset when
+        // that counts from the same origin
+        string? acrossArea = (placement.HorizontalRelation ?? fspaHorizontal) switch { 0 => "margin", 1 => "page", 2 => "column", _ => null };
+        string? downArea = verticalRelation switch { 0 => "margin", 1 => "page", _ => null };
+        string? acrossAlign = placement.HorizontalAlignment switch { 1 => "left", 2 => "center", 3 => "right", 4 => "inside", 5 => "outside", _ => null };
+        string? downAlign = placement.VerticalAlignment switch { 1 => "top", 2 => "center", 3 => "bottom", 4 => "inside", 5 => "outside", _ => null };
+        if (acrossArea is not null && (acrossAlign is not null || (placement.HorizontalRelation ?? fspaHorizontal) == fspaHorizontal))
+            layout = layout with { StoryLeft = new WordStoryPlace(acrossArea, acrossAlign, xaLeft / 20.0) };
+        if (downArea is not null && (downAlign is not null || verticalRelation == fspaVertical))
+            layout = layout with { StoryTop = new WordStoryPlace(downArea, downAlign, yaTop / 20.0) };
         if (verticalRelation == 3 && placement.VerticalAlignment is 1 or 2 or 3)
             layout = layout with { AlignsToLineTop = true, LineAlignment = placement.VerticalAlignment switch { 2 => WordPictureLineAlignment.Center, 3 => WordPictureLineAlignment.Bottom, _ => WordPictureLineAlignment.Top } };
         else if (verticalRelation is 2 or 3 && placement.VerticalAlignment == 0)

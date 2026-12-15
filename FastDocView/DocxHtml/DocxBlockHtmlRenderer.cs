@@ -1280,8 +1280,32 @@ public sealed class DocxBlockHtmlRenderer
                with { PageLeftPt = PagePlace(wrap, align, (string?)picture.Attribute("relativeFrom"), picture.Attribute("posOffset") is null ? null : Emu("posOffset")),
                       PageLeftFromMargin = (string?)picture.Attribute("relativeFrom") == "margin",
                       PageTopPt = PagePlace(wrap, (string?)picture.Attribute("alignV"), (string?)picture.Attribute("relativeFromV"), picture.Attribute("posOffsetV") is null ? null : Emu("posOffsetV")),
-                      PageTopFromMargin = (string?)picture.Attribute("relativeFromV") == "margin" };
+                      PageTopFromMargin = (string?)picture.Attribute("relativeFromV") == "margin" }
+               with { StoryLeft = StoryPlace((string?)picture.Attribute("relativeFrom"), "column", align, Emu("posOffset")),
+                      StoryTop = StoryPlace((string?)picture.Attribute("relativeFromV"), "paragraph", (string?)picture.Attribute("alignV"), Emu("posOffsetV")),
+                      IsBehindText = (string?)picture.Attribute("behindDoc") is "1" or "true" or "on" };
     }
+
+    /// <summary>One axis of a header / footer object's place; names outside the schema's letters never reach the CSS.</summary>
+    private static WordStoryPlace StoryPlace(string? relativeFrom, string defaultOrigin, string? align, double offsetPt)
+    {
+        static bool IsName(string? value) => value is { Length: > 0 } && value.All(c => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z');
+        return new WordStoryPlace(IsName(relativeFrom) ? relativeFrom! : defaultOrigin, IsName(align) ? align : null, offsetPt);
+    }
+
+    /// <summary>VML's mso-position-*-relative as DrawingML's area name (text = the column / paragraph, *-margin-area = *Margin).</summary>
+    private static string? VmlStoryOrigin(string? relative, string textOrigin) => relative switch
+    {
+        null or "text" => textOrigin,
+        "char" => "character",
+        "left-margin-area" => "leftMargin",
+        "right-margin-area" => "rightMargin",
+        "top-margin-area" => "topMargin",
+        "bottom-margin-area" => "bottomMargin",
+        "inner-margin-area" => "insideMargin",
+        "outer-margin-area" => "outsideMargin",
+        _ => relative,
+    };
 
     /// <summary>
     /// A wrapNone anchor (the text runs through it: LibreOffice WrapTextMode_THROUGH, GraphicImport.cxx:1689-1691) placed by a
@@ -1407,6 +1431,10 @@ public sealed class DocxBlockHtmlRenderer
                    VerticalOffsetPt = isAnchored && (style.TryGetValue("mso-position-vertical-relative", out string? vertical) ? vertical : "text") is "text" or "line"
                                       && !style.ContainsKey("mso-position-vertical") ? Length("margin-top") : 0,
                    FromParagraphTop = isAnchored && (style.TryGetValue("mso-position-vertical-relative", out string? relativeTo) ? relativeTo : "text") == "text",
+                   StoryLeft = StoryPlace(VmlStoryOrigin(relative, "column"), "column", horizontal is "absolute" ? null : horizontal, Length("margin-left")),
+                   StoryTop = StoryPlace(VmlStoryOrigin(style.TryGetValue("mso-position-vertical-relative", out string? relativeDown) ? relativeDown : null, "paragraph"), "paragraph",
+                                         style.TryGetValue("mso-position-vertical", out string? verticalAlign) && verticalAlign != "absolute" ? verticalAlign : null, Length("margin-top")),
+                   IsBehindText = style.TryGetValue("z-index", out string? order) && order.StartsWith("-", StringComparison.Ordinal),
                };
     }
 

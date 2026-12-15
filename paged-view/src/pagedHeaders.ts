@@ -9,6 +9,52 @@ export type PageKind = 'first' | 'even' | 'default'
 const DEFAULT_HEADER_DISTANCE_TWIPS = 720
 
 /**
+ * Puts the objects a header's / footer's text runs through (--text-through: a page background, a watermark) at their place on
+ * the page, inside the story box, whose top is `storyTop` and whose sides are the body's. The areas are DrawingML's
+ * (ECMA-376 20.4.3.4 ST_RelFromH, 20.4.3.5 ST_RelFromV); "margin" is the page's body, as a tall header moved it. An object
+ * placed from its paragraph, line or character (and from the column, inside a table cell) stays at its anchor.
+ */
+export function placeStoryObjects(story: HTMLElement, geometry: PageGeometry, storyTop: number, isEvenPage: boolean): void {
+  const selector = '[style*="--text-through:"]'
+  const right = geometry.bodyLeft + geometry.bodyWidth, bottom = geometry.bodyTop + geometry.bodyHeight
+  const across: Record<string, [number, number]> = {
+    page: [0, geometry.pageWidth], margin: [geometry.bodyLeft, right], column: [geometry.bodyLeft, right],
+    leftMargin: [0, geometry.bodyLeft], rightMargin: [right, geometry.pageWidth],
+  }
+  across.insideMargin = isEvenPage ? across.rightMargin! : across.leftMargin!
+  across.outsideMargin = isEvenPage ? across.leftMargin! : across.rightMargin!
+  const down: Record<string, [number, number]> = {
+    page: [0, geometry.pageHeight], margin: [geometry.bodyTop, bottom],
+    topMargin: [0, geometry.bodyTop], bottomMargin: [bottom, geometry.pageHeight],
+  }
+  const read = (object: HTMLElement, property: string) => object.style.getPropertyValue(property).trim().split(' ')
+  for (const object of story.querySelectorAll<HTMLElement>(selector)) {
+    if (object.parentElement!.closest(selector)) continue                            // inside another object: placed with it
+    const style = object.style
+    let shiftX = '0', shiftY = '0'
+    const [originX = '', valueX = ''] = read(object, '--story-left')
+    const areaX = originX === 'column' && object.closest('td, th') ? undefined : across[originX]
+    if (areaX) {
+      const isEnd = valueX === 'right' || valueX === (isEvenPage ? 'inside' : 'outside')
+      style.marginLeft = style.marginRight = '0'
+      style.right = isEnd ? `${right - areaX[1]}px` : 'auto'
+      style.left = isEnd ? 'auto' : `${(valueX === 'center' ? (areaX[0] + areaX[1]) / 2 : areaX[0] + (parseFloat(valueX) || 0) * 4 / 3) - geometry.bodyLeft}px`
+      if (valueX === 'center') shiftX = '-50%'
+    }
+    const [originY = '', valueY = ''] = read(object, '--story-top')
+    const areaY = down[originY]
+    if (areaY) {
+      const isCenter = valueY === 'center', isEnd = valueY === 'bottom' || valueY === 'outside'
+      style.marginTop = style.marginBottom = '0'
+      style.top = `${(isCenter ? (areaY[0] + areaY[1]) / 2 : isEnd ? areaY[1] : areaY[0] + (parseFloat(valueY) || 0) * 4 / 3) - storyTop}px`
+      if (isCenter) shiftY = '-50%'
+      else if (isEnd) shiftY = '-100%'
+    }
+    if (shiftX !== '0' || shiftY !== '0') style.translate = `${shiftX} ${shiftY}`
+  }
+}
+
+/**
  * Header and footer stories: their HTML (fetched once per story, a story is small), their height at the page's text width,
  * and what they do to the page body. A header taller than the space above the body pushes the body down: body top =
  * max(top margin, header distance + header height), and the same at the foot (Word; LibreOffice grows the header into the
@@ -61,7 +107,7 @@ export class PagedHeaderFooters {
     let height = this.heights.get(key)
     if (height === undefined) {
       const html = this.storyHtml(id)
-      height = html ? this.measurer.noteHeight(html, width) : 0
+      height = html ? this.measurer.storyHeight(html, width) : 0
       this.heights.set(key, height)
     }
     return height

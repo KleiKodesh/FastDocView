@@ -44,7 +44,15 @@ public readonly record struct WordPictureLayout(double WidthPt, double HeightPt,
                                                 WordPictureLineAlignment LineAlignment = WordPictureLineAlignment.None, bool AlignsToLineTop = false,
                                                 bool FromParagraphTop = false, WordPictureEffects? Effects = null,
                                                 double PageLeftPt = double.NaN, bool PageLeftFromMargin = false,
-                                                double PageTopPt = double.NaN, bool PageTopFromMargin = false);
+                                                double PageTopPt = double.NaN, bool PageTopFromMargin = false,
+                                                WordStoryPlace? StoryLeft = null, WordStoryPlace? StoryTop = null, bool? IsBehindText = null);
+
+/// <summary>
+/// Where an object of a header / footer stands on one axis of the page, for the paged view: the area it is placed against
+/// (DrawingML's ST_RelFromH / ST_RelFromV names: page, margin, column, leftMargin, paragraph ...) and its alignment in that
+/// area, or (null) its offset from the area's start.
+/// </summary>
+public readonly record struct WordStoryPlace(string Origin, string? Align, double OffsetPt);
 
 /// <summary>
 /// A floating object aligned to its anchor's line (DrawingML positionV relativeFrom="line" with align, OfficeArt / RTF posv with
@@ -190,9 +198,28 @@ public static class WordPictureHtml
         // an object placed on the page (from its edge or margin) that leaves the text alone: the paged view takes it out of the
         // flow and draws it there (--page-left / --page-top, points; the origins page or margin); the flow view ignores them
         if (layout.Wrap == WordPictureWrap.None && !double.IsNaN(layout.PageLeftPt) && !double.IsNaN(layout.PageTopPt))
-            css.Append("--page-left:").Append(Points(layout.PageLeftPt)).Append(";--page-left-origin:").Append(layout.PageLeftFromMargin ? "margin" : "page")
-               .Append(";--page-top:").Append(Points(layout.PageTopPt)).Append(";--page-top-origin:").Append(layout.PageTopFromMargin ? "margin" : "page").Append(';');
+            css.Append("--page-left:").Append(Signed(layout.PageLeftPt)).Append(";--page-left-origin:").Append(layout.PageLeftFromMargin ? "margin" : "page")
+               .Append(";--page-top:").Append(Signed(layout.PageTopPt)).Append(";--page-top-origin:").Append(layout.PageTopFromMargin ? "margin" : "page").Append(';');
+        if (layout.Wrap == WordPictureWrap.None) AppendStoryPlace(css, layout);
         if (layout.Wrap != WordPictureWrap.Inline && layout.FromParagraphTop) css.Append(WordParagraphFloats.Marker);   // lifted to its paragraph's start
+    }
+
+    /// <summary>
+    /// What the paged view needs to draw a header's / footer's object that the text runs through (a page background, a
+    /// watermark) on the page instead of in the story's flow: --text-through (behind / front of the story's text), --story-left
+    /// and --story-top (area, then alignment or points). The body and the flow view ignore them. Where a format's reader does
+    /// not say which (null: RTF, ODF), behind - the story's text is never hidden.
+    /// </summary>
+    private static void AppendStoryPlace(StringBuilder css, WordPictureLayout layout)
+    {
+        void Place(string property, WordStoryPlace? place, double pagePt, bool isFromMargin)
+        {
+            if ((place ?? (double.IsNaN(pagePt) ? null : new WordStoryPlace(isFromMargin ? "margin" : "page", null, pagePt))) is not { } known) return;
+            css.Append(property).Append(known.Origin).Append(' ').Append(known.Align ?? Signed(known.OffsetPt)).Append(';');
+        }
+        css.Append("--text-through:").Append(layout.IsBehindText == false ? "front;" : "behind;");
+        Place("--story-left:", layout.StoryLeft, layout.PageLeftPt, layout.PageLeftFromMargin);
+        Place("--story-top:", layout.StoryTop, layout.PageTopPt, layout.PageTopFromMargin);
     }
 
     /// <summary>

@@ -207,6 +207,7 @@ The flow view does not use it, except that a page break draws its dashed rule:
 | Row data-cant-split / data-header-row | - | yes (P2) | - | - |
 | Page break marker (span.page-break), column break marker (span.column-break) | - | yes (P3) | - | - |
 | Header / footer stories per section (first / even / default, linked-to-previous resolved, kept in the index), even-and-odd setting, each story rendered on its own (`IWordDocumentWithHeadersFooters`); page number format per section | - | yes (P4) | - | - |
+| Page background / watermark in a header or footer (an object its text runs through): drawn on the page under the text, takes no room in the story (.rtf / .odt: at its anchor, not its exact place) | yes | yes | partial | partial |
 
 P1. .doc Sepx: sprmSYaPage, sprmSCcolumns, sprmSDxaColumns, sprmSLBetween, sprmSBkc, sprmSFBiDi, sprmSFTitlePage, sprmSDyaHdrTop /
     Bottom, sprmSFPgnRestart + sprmSPgnStart97 / sprmSPgnStart. Columns of their own widths are laid out evenly (UNSUPPORTED-FEATURES.md).

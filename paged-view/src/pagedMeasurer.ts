@@ -335,12 +335,15 @@ export class PagedMeasurer {
     return height
   }
 
+  /** The height of a header / footer story laid out at `width`: objects its text runs through take no room (.paged-story). */
+  storyHeight(html: string, width: number): number { return this.noteHeight(html, width, 'paged-note paged-story word-document') }
+
   /** The height of a note body laid out at `width` (margins included). */
-  noteHeight(html: string, width: number): number {
+  noteHeight(html: string, width: number, className = 'paged-note word-document'): number {
     this.probed = null
     this.probe.style.width = `${width}px`
     const note = this.probe.ownerDocument.createElement('div')
-    note.className = 'paged-note word-document'
+    note.className = className
     note.innerHTML = html
     this.probe.replaceChildren(note)
     this.decorate(note)

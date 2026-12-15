@@ -31,6 +31,7 @@ public static class DocxHeadersFootersTest
         TestReport.Step("Headers and footers (.docx): story ids per section, linked to previous, page fields, pictures");
         OneSection();
         LinkedSections();
+        TextThroughObjects();
         foreach (string path in realPaths.Where(path => File.Exists(path) && path.EndsWith(".docx", StringComparison.OrdinalIgnoreCase))) RealDocument(path);
     }
 
@@ -59,6 +60,33 @@ public static class DocxHeadersFootersTest
         + "<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>7</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r><w:r><w:t xml:space=\"preserve\"> of </w:t></w:r>"
         + "<w:fldSimple w:instr=\" NUMPAGES \\* roman \"><w:r><w:t>9</w:t></w:r></w:fldSimple>"
         + "<w:r><w:t xml:space=\"preserve\"> section </w:t></w:r><w:fldSimple w:instr=\" SECTIONPAGES \"><w:r><w:t>3</w:t></w:r></w:fldSimple></w:p>";
+
+    /// <summary>
+    /// Objects a header's text runs through (a page background set "behind text", a centred watermark): their place on the page,
+    /// negative offsets kept, for the paged view to draw them there instead of in the header's flow (issue KleiKodeshProject#428).
+    /// </summary>
+    private static void TextThroughObjects()
+    {
+        string Anchor(string horizontal, string vertical, string isBehind) => InlinePicture
+            .Replace("<wp:inline ", $"<wp:anchor behindDoc=\"{isBehind}\" ").Replace("</wp:inline>", "</wp:anchor>")
+            .Replace("<wp:extent", $"<wp:positionH {horizontal}</wp:positionH><wp:positionV {vertical}</wp:positionV><wp:extent")
+            .Replace("<wp:docPr", "<wp:wrapNone/><wp:docPr");
+        const string Watermark = "<w:r><w:pict><v:shape xmlns:v=\"urn:schemas-microsoft-com:vml\" style=\"position:absolute;margin-left:0;margin-top:0;width:100pt;height:30pt;z-index:-251657216;"
+            + "mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin\">"
+            + "<v:textbox><w:txbxContent><w:p><w:r><w:t>Draft</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r>";
+        string content = "<w:p>" + Anchor("relativeFrom=\"margin\"><wp:posOffset>-804333</wp:posOffset>", "relativeFrom=\"margin\"><wp:posOffset>-1054735</wp:posOffset>", "1") + "</w:p>"
+            + "<w:p>" + Anchor("relativeFrom=\"page\"><wp:align>center</wp:align>", "relativeFrom=\"paragraph\"><wp:posOffset>-127000</wp:posOffset>", "0") + "</w:p>"
+            + "<w:p>" + Watermark + "</w:p>";
+        string path = WritePackage("text-through", P("body text") + "<w:sectPr>" + Reference("header", "default", "rIdH1") + PageSetup + "</w:sectPr>",
+            [("rIdH1", "word/header1.xml", Story("header", content), [("rIdLogo", "image", "media/logo.png")])], settings: "");
+        OpenAllWays("text-through", path, document =>
+        {
+            string html = ((IWordDocumentWithHeadersFooters)document).RenderHeaderFooter(1)!.Html;
+            TestReport.Check(html.Contains("--text-through:behind;--story-left:margin -63.333;--story-top:margin -83.05;"), "docx header picture behind the text: its place from the margins, negative offsets kept");
+            TestReport.Check(html.Contains("--text-through:front;--story-left:page center;--story-top:paragraph -10;"), "docx header picture in front: centred on the page, offset from its paragraph");
+            TestReport.Check(html.Contains("--text-through:behind;--story-left:margin center;--story-top:margin center;"), "docx header VML watermark: behind the text, centred in the margins");
+        });
+    }
 
     /// <summary>One section: default / first / even headers, a default footer with page fields, w:titlePg, even-and-odd headers, a roman page number format.</summary>
     private static void OneSection()

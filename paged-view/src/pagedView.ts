@@ -4,7 +4,7 @@ import { PagedMeasurer, textNodes } from './pagedMeasurer'
 import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type PagedChange, type PagedPageNote, type PagedRun } from './pagedLayout'
 import { sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
-import type { PageKind } from './pagedHeaders'
+import { placeStoryObjects, type PageKind } from './pagedHeaders'
 import { blockStart, buildFlow, compareStarts, LEAF_OFFSET_BASE, PAGED_FLOW_CSS, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
@@ -99,7 +99,7 @@ export interface PagedViewOptions {
 }
 
 /** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
-export const PAGED_LAYOUT_VERSION = 26   // 26: a page starting inside a table cut by the page before is laid out on its own, as it is drawn; 25: an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break; 24: a page starting inside its block after a break of that block is not broken again by it; 23: a page start inside a block without text counts the block's pieces before it by the columns' own rule (their middle); 22: no block is laid out before its section is final (.docx while the index builds); 21: a page start inside a block without text where the page begins is named by its distance below the block top (the same whichever pass measures it); 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
+export const PAGED_LAYOUT_VERSION = 27   // 27: an object a header's / footer's text runs through (a page background) takes no room in it; 26: a page starting inside a table cut by the page before is laid out on its own, as it is drawn; 25: an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break; 24: a page starting inside its block after a break of that block is not broken again by it; 23: a page start inside a block without text counts the block's pieces before it by the columns' own rule (their middle); 22: no block is laid out before its section is final (.docx while the index builds); 21: a page start inside a block without text where the page begins is named by its distance below the block top (the same whichever pass measures it); 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
 
 /** A view's pages and its reading position, to open the same document again exactly where the reader was. */
 export interface PagedViewSnapshot {
@@ -131,7 +131,8 @@ const VIEW_CSS = `
 .paged-page-number { position: absolute; left: 0; right: 0; text-align: center; unicode-bidi: isolate; font-size: .85em; line-height: 1; transform: translateY(-50%); opacity: .6; }
 .paged-page-loading .paged-page-body { animation: paged-pending 1.4s ease-in-out infinite; }
 @keyframes paged-pending { 0%, 100% { opacity: .35; } 50% { opacity: .7; } }
-.paged-page-header, .paged-page-footer { position: absolute; display: flow-root; }
+/* under the page's text, as Word draws them; a stacking context of its own, so an object behind the story's text stays on the paper */
+.paged-page-header, .paged-page-footer { position: absolute; display: flow-root; isolation: isolate; }
 .paged-page .field-page-placeholder.paged-field { border: 0; padding: 0; color: inherit; font-size: inherit; }
 .paged-notes-continued::after { width: 100%; }
 `
@@ -2144,17 +2145,20 @@ export class PagedView {
     const placement = this.layout.headers.placement(section)
     const geometry = this.sideGeometry(paper, sectionIndex, number)
     this.addPageBorder(element, section, geometry, isFirst)
-    const make = (id: number, className: string, style: Partial<CSSStyleDeclaration>) => {
+    const body = element.querySelector<HTMLElement>(':scope > .paged-page-body')
+    const make = (id: number, className: string, style: Partial<CSSStyleDeclaration>, top: () => number) => {
       const html = this.layout.headers.storyHtml(id)
       if (!html) return
       const story = this.document.createElement('div')
-      story.className = `${className} word-document`
+      story.className = `${className} paged-story word-document`
       Object.assign(story.style, { left: `${geometry.bodyLeft}px`, width: `${geometry.bodyWidth}px`, ...style })
       story.innerHTML = html
-      element.appendChild(story)
+      placeStoryObjects(story, geometry, top(), number % 2 === 0)
+      element.insertBefore(story, body)
     }
-    make(stories.header, 'paged-page-header', { top: `${placement.headerTop}px` })
-    make(stories.footer, 'paged-page-footer', { bottom: `${placement.footerBottom}px` })
+    make(stories.header, 'paged-page-header', { top: `${placement.headerTop}px` }, () => placement.headerTop)
+    make(stories.footer, 'paged-page-footer', { bottom: `${placement.footerBottom}px` },
+      () => geometry.pageHeight - placement.footerBottom - this.layout.headers.height(stories.footer, geometry.bodyWidth))
     if (!stories.header && !stories.footer) {
       // a page without a header or footer: the page number under the body, as the view's own marker
       const marker = this.document.createElement('div')

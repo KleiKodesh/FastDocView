@@ -84,6 +84,10 @@ export const PAGED_FLOW_CSS = `
 /* an object placed on the page that the text runs through (--page-top, WordPictureHtml.AppendPlacement): out of the flow; the
    page view moves it onto the page where its anchor is (pagedView placeOnPage) */
 .paged-block [style*="--page-top:"] { position: absolute !important; margin: 0 !important; }
+/* the same in a header / footer (--text-through, AppendStoryPlace): a page background or watermark takes no room in the story,
+   so it never pushes the body down; pagedHeaders placeStoryObjects puts it on the page, at its full size */
+.paged-story [style*="--text-through:"] { position: absolute !important; max-width: none !important; }
+.paged-story [style*="--text-through:behind"] { z-index: -1; }
 .paged-cut-rest { display: flow-root; overflow-y: clip; overflow-x: visible; }
 .paged-repeated-header { margin-bottom: 0 !important; }
 .paged-columns { column-fill: balance; }
