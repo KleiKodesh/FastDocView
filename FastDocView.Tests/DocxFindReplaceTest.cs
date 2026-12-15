@@ -3,9 +3,9 @@ using FastDocView.Docx;
 namespace FastDocView.Tests;
 
 /// <summary>
-/// Find / replace in an edited document (the notebook's find widget): match case, whole word, regex; find steps over
-/// paragraphs only; Replace one and Replace All as one undo step each; a line end refused; the journal replays a
-/// Replace All; the saved file holds it.
+/// Find / replace in an edited document (the notebook's find widget): the in-document search's matching with real edit places,
+/// find steps over paragraphs only; Replace one and Replace All as one undo step each; a line end refused; the journal replays a
+/// Replace All without its query; the saved file holds it. The older find options (match case, whole word, regex): only their journal replay.
 /// </summary>
 public static class DocxFindReplaceTest
 {
@@ -13,14 +13,64 @@ public static class DocxFindReplaceTest
 
     public static void Run()
     {
-        TestReport.Step("Docx find / replace: options, find steps, Replace one / All, undo, journal, save");
-        RunPatternChecks();
+        TestReport.Step("Docx find / replace: matching, find steps, Replace one / All, undo, journal, save");
+        RunSearchChecks();
+        RunOlderJournalPatternChecks();
         RunDocumentChecks();
     }
 
-    private static void RunPatternChecks()
+    /// <summary>A query language for the checks: words parted by spaces, standing together in order = one match, else each word on its own.</summary>
+    private sealed class TestWords(params string[] words) : IWordSearchSpanQuery
     {
-        int Count(DocxFindOptions options, string text) => DocxParagraphFind.Count(DocxParagraphFind.Pattern(options), text, options.WholeWord);
+        public int CountMatches(string paragraph) => MatchSpans(paragraph).Count > 0 ? 1 : 0;
+        public IReadOnlyList<WordSearchSpan> MatchSpans(string paragraph)
+        {
+            if (!words.All(word => paragraph.Split(' ').Contains(word))) return [];
+            var found = new List<WordSearchSpan>();
+            for (int at = 0; at < paragraph.Length;)
+            {
+                string together = string.Join(" ", words);
+                if (string.CompareOrdinal(paragraph, at, together, 0, together.Length) == 0) { found.Add(new(at, together.Length)); at += together.Length; continue; }
+                int end = paragraph.IndexOf(' ', at) is var space && space < 0 ? paragraph.Length : space;
+                if (words.Contains(paragraph.Substring(at, end - at))) found.Add(new(at, end - at, IsReplaceable: false));
+                at = end + 1;
+            }
+            return found;
+        }
+    }
+
+    private static void RunSearchChecks()
+    {
+        static string Spans(string query, string text, IWordSearchSpanQuery? language = null)
+            => string.Join(" ", new DocxParagraphSearch(query, language).SpansInText(text).Select(s => $"{s.Start},{s.Length}{(s.IsReplaceable ? "" : "-")}"));
+        static void Same(string got, string want, string what) => TestReport.Check(got == want, $"{what}: {got}");
+        Same(Spans("cat", "Cat concat CAT"), "0,3 7,3 11,3", "a word is a substring, letter case folded");
+        Same(Spans("a.c", "abc a.c"), "4,3", "signs are text");
+        Same(Spans("aa", "aaaa a"), "0,2 2,2", "matches never overlap");
+        Same(Spans("ספר", "סֵפֶר הסֵּפֶרֹ"), "0,5 7,7", "niqqud ignored, and part of the match it stands in (its last letter's too)");
+        Same(Spans("סֵפֶר", "ספר"), "0,3", "niqqud typed in the query is ignored");
+        Same(Spans("בית־ספר", "בית ספר בית־ספר"), "0,7 8,7", "a maqaf is a space");
+        Same(Spans("רש\"י", "רש״י רש”י"), "0,4 5,4", "quote glyphs folded");
+        Same(Spans("ab", "a\nb ab"), "4,2", "never across a line break");
+        Same(Spans(" ", "a b"), "", "an empty query finds nothing");
+        Same(Spans("a b", "a\tb"), "0,3", "a tab is a space");
+        var words = new TestWords("אב", "גד");
+        Same(Spans("אב גד", "אָב־גָּד הו אב", words), "0,8 12,2-", "a language's places map back over marks and maqaf; a word apart is found, not replaceable");
+        Same(Spans("הארץ", "הארץ׃ הארץ׀"), "0,4 6,4", "a sof pasuq or paseq after the match is not part of it");
+        Same(Spans("אב גד", "אב<גד> אב&גד", words), "0,5 7,5", "angle brackets and & are text for the language, offsets kept");
+        Same(Spans("אב גד", "הו\nאב גד", words), "3,5", "a language reads each line of the paragraph on its own");
+
+        string p = $"<w:p {W}><w:r><w:t>one </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>two one</w:t></w:r></w:p>";
+        string all = DocxParagraphSearch.ReplacePlaces(p, [0, 3, 8, 3], "$1");
+        TestReport.Check(DocxParagraphEditor.Text(all) == "$1 two $1" && all.Contains("<w:b/>"), "replace in one paragraph, across runs, the replacement literal");
+        bool refused = false;
+        try { DocxParagraphSearch.ReplacePlaces(p, [0, 3], "a\nb"); } catch (DocxEditRefusedException) { refused = true; }
+        TestReport.Check(refused, "a replacement with a line end is refused");
+    }
+
+    private static void RunOlderJournalPatternChecks()
+    {
+        int Count(DocxFindOptions options, string text) => DocxParagraphFind.Matches(DocxParagraphFind.Pattern(options), text, options.WholeWord).Count;
         TestReport.Check(Count(new("cat"), "Cat cat CAT") == 3 && Count(new("cat", MatchCase: true), "Cat cat CAT") == 1, "match case");
         TestReport.Check(Count(new("cat", WholeWord: true), "cat cats concat cat. (cat)") == 3, "whole word (VS Code's separators)");
         TestReport.Check(Count(new("ספר", WholeWord: true), "ספר ספרים הספר ספר.") == 2, "whole word in Hebrew");
@@ -61,36 +111,44 @@ public static class DocxFindReplaceTest
                                  : $"<w:p><w:r><w:t xml:space=\"preserve\">line {i} apple pie, apple</w:t></w:r></w:p>");
         WritePackage(path, body.ToString());
         var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
-        var find = new DocxFindOptions("apple", WholeWord: true);
+        var find = new DocxParagraphSearch("apple");
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
         {
             document.ScanAhead(int.MaxValue);
             document.AttachJournal(journals);
+            DocxFoundPlaces[] places = document.FindPlacesInParagraphs([7, 150, 9999], find);
+            TestReport.Check(places[0].Text == "line 7 apple pie, apple" && places[0].Spans.SequenceEqual([new(7, 5), new(18, 5)]) && places[1].Spans.Count == 0 && places[2].Spans.Count == 0,
+                             "the places in shown paragraphs, with their text; none in a table or past the end");
             DocxFindStep first = document.FindInParagraphs(0, 100, find);
             TestReport.Check(first.HitBlocks.Length == 100 && first.HitCounts.All(c => c == 2) && first.NextBlock == 100 && !first.ReachedEnd, "a find step: 100 blocks, 2 matches each");
             DocxFindStep rest = document.FindInParagraphs(100, 10000, find);
             TestReport.Check(rest.ReachedEnd && rest.NextBlock == -1 && !rest.HitBlocks.Contains(150) && rest.HitBlocks.Length == 199, "to the end; the table is not searched");
-            DocxEditOutcome one = document.ApplyParagraphEdit(7, new DocxParagraphReplaceMatches(7, find, "pear", Occurrence: 1));
+            DocxEditOutcome one = document.ApplyParagraphEdit(7, new DocxParagraphReplaceFound(7, find, "pear", Occurrence: 1));
             TestReport.Check(one.Replaced == 1 && document.ParagraphText(7) == "line 7 apple pie, pear", "Replace one: the second match only");
             int count = document.BlockCount;
-            DocxEditOutcome all = document.ApplyParagraphEdit(0, new DocxParagraphReplaceMatches(count - 2, find, "pear"));
+            DocxEditOutcome all = document.ApplyParagraphEdit(0, new DocxParagraphReplaceFound(count - 2, find, "pear"));
             TestReport.Check(all.Replaced == 597 && document.ParagraphText(299) == "line 299 pear pie, pear" && document.BlockCount == count, "Replace All: every match, no block added");
+            DocxEditOutcome apart = document.ApplyParagraphEdit(3, new DocxParagraphReplaceFound(3, new DocxParagraphSearch("pie, line", new TestWords("pie,", "line")), "x"));
+            TestReport.Check(!apart.Changed && apart.Replaced == 0 && document.ParagraphText(3) == "line 3 pear pie, pear", "words apart are not replaced: no change, no undo step");
             document.Undo();
             TestReport.Check(document.ParagraphText(299) == "line 299 apple pie, apple" && document.ParagraphText(7) == "line 7 apple pie, pear", "one undo takes all of Replace All back");
             document.Redo();
             TestReport.Check(document.FindInParagraphs(0, 10000, find).HitBlocks.Length == 0, "redo: nothing left to find");
+            // an older journal's record (its find options): written and replayed as it was made
+            document.ApplyParagraphEdit(5, new DocxParagraphReplaceMatches(5, new DocxFindOptions(@"LINE (\d+)", IsRegex: true), "row $1"));
         }
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
         {
             document.ScanAhead(int.MaxValue);
             TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable && document.ParagraphText(42) == "line 42 pear pie, pear",
                              "the journal replays Replace All");
+            TestReport.Check(document.ParagraphText(7) == "line 7 pear pie, pear" && document.ParagraphText(5) == "row 5 pear pie, pear", "and Replace one, and an older journal's regex replace");
             document.SaveEdits();
         }
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
         {
             document.ScanAhead(int.MaxValue);
-            TestReport.Check(document.ParagraphText(42) == "line 42 pear pie, pear" && document.FindInParagraphs(0, 10000, new DocxFindOptions("apple")).HitBlocks.Length == 0 && document.BlockXml(150).Contains("apple in a table"),
+            TestReport.Check(document.ParagraphText(42) == "line 42 pear pie, pear" && document.FindInParagraphs(0, 10000, find).HitBlocks.Length == 0 && document.BlockXml(150).Contains("apple in a table"),
                              "saved: the file holds the replacements (the table's text untouched)");
         }
     }

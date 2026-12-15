@@ -119,8 +119,7 @@ public static class DocxNoteEditTest
                              && document.RenderBlocks(20, 1)[0].Notes[0].Html.Contains("second"), "reopened: the notes read from the saved part");
             document.ApplyParagraphEdit(20, new DocxParagraphDeleteNote(0));
             document.ApplyParagraphEdit(30, new DocxParagraphSetNoteText(0, ["kept"]));
-            var find = new DocxFindOptions("of the");
-            document.ApplyParagraphEdit(30, new DocxParagraphReplaceMatches(30, find, "OF THE"));
+            document.ApplyParagraphEdit(30, new DocxParagraphReplaceFound(30, new DocxParagraphSearch("of the"), "OF THE"));
             TestReport.Check(Numbers(document) == "30:1", "find / replace never deletes a note (its match spans no mark here; the reference stays)");
             document.Undo();
             document.SaveEdits();
@@ -164,23 +163,18 @@ public static class DocxNoteEditTest
         // Find never runs across a numbered mark (Word: the mark is a character); one ending at it matches.
         string marked = $"<w:p {W}><w:r><w:t>abc</w:t></w:r><w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"2\"/></w:r><w:r><w:t>def</w:t></w:r></w:p>";
         int[] places = DocxParagraphFind.MarkPlaces(marked);
-        var acrossFind = DocxParagraphFind.Pattern(new DocxFindOptions("cd"));
-        var beforeFind = DocxParagraphFind.Pattern(new DocxFindOptions("bc"));
-        TestReport.Check(places.SequenceEqual([3, 3]) && DocxParagraphFind.Count(acrossFind, "abcdef", false, places) == 0
-                         && DocxParagraphFind.Count(beforeFind, "abcdef", false, places) == 1
-                         && DocxParagraphFind.Replace(marked, acrossFind, new DocxFindOptions("cd"), "X").Replaced == 0,
+        TestReport.Check(places.SequenceEqual([3, 3]) && new DocxParagraphSearch("cd").SpansIn(marked).Count == 0
+                         && new DocxParagraphSearch("bc").SpansIn(marked).Count == 1,
                          "find / replace never match across a note mark; a match ending at it does");
 
         // A custom mark ("xy", w:customMarkFollows) is one character to find, as in Word: a match taking part of it is passed
         // over, one taking all of it is a match (its replace deletes the note with the mark).
         string customTwo = $"<w:p {W}><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>xy</w:t></w:r><w:r><w:t>cd</w:t></w:r></w:p>";
         int[] customPlaces = DocxParagraphFind.MarkPlaces(customTwo);
-        int Found(string query) => DocxParagraphFind.Count(DocxParagraphFind.Pattern(new DocxFindOptions(query)), "abxycd", false, customPlaces);
+        int Found(string query) => new DocxParagraphSearch(query).SpansIn(customTwo).Count;
         TestReport.Check(customPlaces.SequenceEqual([2, 4]) && Found("bx") == 0 && Found("x") == 0 && Found("yc") == 0
                          && Found("xy") == 1 && Found("bxyc") == 1 && Found("ab") == 1,
                          "find never takes part of a custom mark; the whole mark (alone or with text) is a match");
-        TestReport.Check(DocxParagraphFind.Replace(customTwo, DocxParagraphFind.Pattern(new DocxFindOptions("x")), new DocxFindOptions("x"), "Q").Replaced == 0,
-                         "replace never changes part of a custom mark");
 
         // w:customMarkFollows read only as that attribute switched on: not a longer name ending in it, not off
         string longer = $"<w:p {W}><w:r><w:footnoteReference w:xcustomMarkFollows=\"1\" w:id=\"5\"/><w:t>*</w:t></w:r></w:p>";
@@ -197,14 +191,14 @@ public static class DocxNoteEditTest
                          && FastDocView.Docx.DocxOnOff.IsOn("True") && !FastDocView.Docx.DocxOnOff.IsOn("TRUE") && !FastDocView.Docx.DocxOnOff.IsOn(null),
                          "customMarkFollows: True / On on, 0 / false off (one rule, DocxOnOff)");
 
-        // a regex taking a whole mark, and whole word, over a custom mark
-        int FoundWith(DocxFindOptions options) => DocxParagraphFind.Count(DocxParagraphFind.Pattern(options), "abxycd", options.WholeWord, customPlaces);
+        // (an older journal's replace) a regex taking a whole mark, and whole word, over a custom mark
+        int FoundWith(DocxFindOptions options) => DocxParagraphFind.Matches(DocxParagraphFind.Pattern(options), "abxycd", options.WholeWord, customPlaces).Count;
         TestReport.Check(FoundWith(new DocxFindOptions("b.+c", IsRegex: true)) == 1 && FoundWith(new DocxFindOptions("x.", IsRegex: true)) == 1
                          && FoundWith(new DocxFindOptions("y.", IsRegex: true)) == 0 && FoundWith(new DocxFindOptions(".+", IsRegex: true)) == 1,
                          "a regex match over a whole custom mark counts, over part of it not");
         string spaced = $"<w:p {W}><w:r><w:t xml:space=\"preserve\">ab </w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>xy</w:t></w:r><w:r><w:t xml:space=\"preserve\"> cd</w:t></w:r></w:p>";
         int[] spacedPlaces = DocxParagraphFind.MarkPlaces(spaced);
-        int Whole(string query) => DocxParagraphFind.Count(DocxParagraphFind.Pattern(new DocxFindOptions(query, WholeWord: true)), "ab xy cd", true, spacedPlaces);
+        int Whole(string query) => DocxParagraphFind.Matches(DocxParagraphFind.Pattern(new DocxFindOptions(query, WholeWord: true)), "ab xy cd", true, spacedPlaces).Count;
         TestReport.Check(Whole("xy") == 1 && Whole("x") == 0 && Whole("ab") == 1, "whole word: a custom mark that is a word is found whole, never in part");
 
         // the renderer's custom-mark span counts the run as the editor does (a tab too, text before the reference)
@@ -215,17 +209,20 @@ public static class DocxNoteEditTest
 
         // Replace over a whole custom mark takes its reference (as typing over it), never leaves an empty mark
         string markParagraph = $"<w:p {W}><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>cd</w:t></w:r><w:r><w:t>ef</w:t></w:r></w:p>";
-        var cdOptions = new DocxFindOptions("cd");
-        (string replacedXml, int replacedCount) = DocxParagraphFind.Replace(markParagraph, DocxParagraphFind.Pattern(cdOptions), cdOptions, "x");
+        static (string Xml, int Replaced) Replace(string xml, string query, string with)
+        {
+            int[] found = new DocxParagraphSearch(query).SpansIn(xml).SelectMany(span => new[] { span.Start, span.Length }).ToArray();
+            return (DocxParagraphSearch.ReplacePlaces(xml, found, with), found.Length / 2);
+        }
+        (string replacedXml, int replacedCount) = Replace(markParagraph, "cd", "x");
         TestReport.Check(replacedCount == 1 && DocxParagraphEditor.Text(replacedXml) == "abxef" && !replacedXml.Contains("footnoteReference", StringComparison.Ordinal)
                          && !System.Text.RegularExpressions.Regex.IsMatch(replacedXml, @"<w:r>(<w:rPr>.*?</w:rPr>)?</w:r>|<w:r/>"),
                          "Replace over a whole custom mark: the text replaced, the note's reference and its emptied run gone: " + replacedXml);
         // a run emptied with its properties (a styled mark) goes too; an empty run that was there before is kept only when no reference went
         string styled = $"<w:p {W}><w:r><w:t>ab</w:t></w:r><w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>cd</w:t></w:r></w:p>";
-        string styledOut = DocxParagraphFind.Replace(styled, DocxParagraphFind.Pattern(cdOptions), cdOptions, "").Xml;
+        string styledOut = Replace(styled, "cd", "").Xml;
         TestReport.Check(DocxParagraphEditor.Text(styledOut) == "ab" && System.Text.RegularExpressions.Regex.Matches(styledOut, "<w:r>").Count == 1, "an emptied styled mark run goes: " + styledOut);
-        var cOptions = new DocxFindOptions("c");
-        TestReport.Check(DocxParagraphFind.Replace(markParagraph, DocxParagraphFind.Pattern(cOptions), cOptions, "x").Replaced == 0, "Replace never takes part of a custom mark");
+        TestReport.Check(Replace(markParagraph, "c", "x").Replaced == 0, "Replace never takes part of a custom mark");
 
         // Replace over a whole custom mark, then save: the note's body goes from footnotes.xml (no orphan); undo brings it back
         string markDoc = Path.Combine(TestReport.OutputDirectory, "note-edit", "custom-mark-replace-v1.docx");
@@ -245,7 +242,7 @@ public static class DocxNoteEditTest
             markedDoc.ScanAhead(int.MaxValue);
             markedDoc.AttachJournal(markJournals);
             int versionBefore = markedDoc.NoteVersion;
-            markedDoc.ApplyParagraphEdit(0, new DocxParagraphReplaceMatches(0, new DocxFindOptions("cd"), "x"));
+            markedDoc.ApplyParagraphEdit(0, new DocxParagraphReplaceFound(0, new DocxParagraphSearch("cd"), "x"));
             TestReport.Check(markedDoc.ParagraphText(0) == "abxef" && markedDoc.CurrentIndex.NoteReferences.Count() == 0, "Replace over a whole custom mark: the reference gone from the index");
             TestReport.Check(markedDoc.NoteVersion != versionBefore, $"Replace over a whole custom mark: the note version counts up (the page lists the notes again): {versionBefore} -> {markedDoc.NoteVersion}");
             markedDoc.SaveEdits();
@@ -260,7 +257,7 @@ public static class DocxNoteEditTest
         {
             undone.ScanAhead(int.MaxValue);
             undone.AttachJournal(markJournals);
-            undone.ApplyParagraphEdit(0, new DocxParagraphReplaceMatches(0, new DocxFindOptions("cd"), "x"));
+            undone.ApplyParagraphEdit(0, new DocxParagraphReplaceFound(0, new DocxParagraphSearch("cd"), "x"));
             undone.Undo();
             TestReport.Check(undone.ParagraphText(0) == "abcdef" && undone.CurrentIndex.NoteReferences.Count() == 1, "Replace over a whole custom mark undone: the reference back");
             undone.SaveEdits();

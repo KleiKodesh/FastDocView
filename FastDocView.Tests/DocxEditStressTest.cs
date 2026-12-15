@@ -345,8 +345,8 @@ public static class DocxEditStressTest
             Time("select-all delete", () => document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, last, document.ParagraphText(last).Length, [""])));
             Time("undo select-all delete", () => document.Undo());
             // find / replace (the page's find widget): a whole-document find in the page's steps, Replace All of every
-            // "ordinary" (one per plain paragraph) as one edit, its undo, and a regex Replace All
-            var find = new DocxFindOptions("ordinary", WholeWord: true);
+            // "ordinary" (one per plain paragraph) as one edit, and its undo
+            var find = new DocxParagraphSearch("ordinary");
             int hitBlocks = 0, matchesFound = 0;
             Time("find whole doc (2000-block steps)", () =>
             {
@@ -361,17 +361,13 @@ public static class DocxEditStressTest
             Console.WriteLine($"   ({hitBlocks} hit paragraphs, {matchesFound} matches)");
             int lastBlock = document.BlockCount - 2;
             DocxEditOutcome replacedAll = default;
-            Time("Replace All (one edit)", () => replacedAll = document.ApplyParagraphEdit(0, new DocxParagraphReplaceMatches(lastBlock, find, "plain")));
+            Time("Replace All (one edit)", () => replacedAll = document.ApplyParagraphEdit(0, new DocxParagraphReplaceFound(lastBlock, find, "plain")));
             Time("undo Replace All", () => document.Undo());
             Time("redo Replace All", () => document.Redo());
             Time("undo Replace All again", () => document.Undo());
-            DocxEditOutcome regexAll = default;
-            Time("regex Replace All (Paragraph (\\d+))", () => regexAll = document.ApplyParagraphEdit(0,
-                new DocxParagraphReplaceMatches(lastBlock, new DocxFindOptions(@"Paragraph (\d+)", MatchCase: true, IsRegex: true), "P$1")));
-            Time("undo regex Replace All", () => document.Undo());
             DocxEditOutcome replacedOne = default;
             int oneAt = document.FindInParagraphs(n / 2, 2000, find).HitBlocks[0];
-            Time("Replace one (middle)", () => replacedOne = document.ApplyParagraphEdit(oneAt, new DocxParagraphReplaceMatches(oneAt, find, "plain", Occurrence: 0)));
+            Time("Replace one (middle)", () => replacedOne = document.ApplyParagraphEdit(oneAt, new DocxParagraphReplaceFound(oneAt, find, "plain", Occurrence: 0)));
             {
                 // a paragraph holding a bookmark, a PAGE field and an XE entry put in (range items carried by the block records)
                 int at = document.BlockCount / 2;
@@ -389,8 +385,8 @@ public static class DocxEditStressTest
                 Time("undo it", () => document.Undo());
             }
             document.Undo();
-            TestReport.Check(replacedAll.Replaced == matchesFound && replacedAll.Replaced > 0 && regexAll.Replaced > 0 && replacedOne.Replaced == 1,
-                             $"Replace All replaced every match the find counted ({replacedAll.Replaced} of {matchesFound}); regex {regexAll.Replaced}; one {replacedOne.Replaced}");
+            TestReport.Check(replacedAll.Replaced == matchesFound && replacedAll.Replaced > 0 && replacedOne.Replaced == 1,
+                             $"Replace All replaced every match the find counted ({replacedAll.Replaced} of {matchesFound}); one {replacedOne.Replaced}");
             long JournalBytes() => Directory.GetFiles(journals, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
             long before = JournalBytes();
             var tenThousand = Stopwatch.StartNew();

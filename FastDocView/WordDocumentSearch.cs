@@ -27,6 +27,17 @@ public interface IWordSearchQuery
     int CountMatches(string paragraph);
 }
 
+/// <summary>One match's place in the text it was found in. <see cref="IsReplaceable"/> false: a word found on its own, of a
+/// query of several words that do not stand together there - shown as found, never replaced.</summary>
+public readonly record struct WordSearchSpan(int Start, int Length, bool IsReplaceable = true);
+
+/// <summary>A query language that also tells where its matches are (find / replace in an edited document, <see cref="Docx.DocxParagraphSearch"/>).</summary>
+public interface IWordSearchSpanQuery : IWordSearchQuery
+{
+    /// <summary>The matches of the paragraph, ascending and never overlapping; empty when it does not match. The text as <see cref="IWordSearchQuery.CountMatches"/> gets it.</summary>
+    IReadOnlyList<WordSearchSpan> MatchSpans(string paragraph);
+}
+
 /// <summary>
 /// One bounded step of an in-document search. <see cref="HitBlocks"/>: the blocks of the scanned range whose text holds
 /// the query, ascending; <see cref="HitCounts"/>, parallel to it: how many times the query occurs in each (the block's own
@@ -139,6 +150,9 @@ public sealed class WordDocumentSearchMatcher
             _fail[i] = k;
         }
     }
+
+    /// <summary>The characters a match has after the normalisation (a plain search; 0 with a query language).</summary>
+    internal int NeedleLength => _needle.Length;
 
     public bool IsEmpty => _needle.Length == 0 && _captured is null && _query is null;
 

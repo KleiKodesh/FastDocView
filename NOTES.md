@@ -400,8 +400,11 @@ so the host lists the notes of the visible blocks without a second round trip.
 - A custom-mark reference (`w:customMarkFollows`: the mark is its run's text, ECMA-376 §17.11.13) goes with a deletion
   that covers its whole mark text (the reference element removed, the mark deleted as text); a numbered one (no
   length) goes when strictly inside the deletion.
-- Find / replace never matches across a numbered reference mark (`DocxParagraphFind.MarkPlaces`; the page's highlights
-  skip the same): Word counts the mark as a character (find codes ^2 / ^f). VS Code's injected text is searched through
+- Find / replace (`DocxParagraphSearch`) matches as the in-document search does (`WordDocumentSearchMatcher`, or the host's query
+  language through `IWordSearchSpanQuery`), each match a place in the paragraph's edit offsets. The page draws the places
+  the library gives (`FindPlacesInParagraphs`, the blocks it shows only). The journal keeps a replace as its places (type 25), so a
+  replay never depends on a query language; type 8 (match case / whole word / regex, before 2026-12-15) is only replayed (`DocxParagraphFind`).
+- Find / replace never matches across a numbered reference mark (`DocxParagraphFind.MarkPlaces`): Word counts the mark as a character (find codes ^2 / ^f). VS Code's injected text is searched through
   (not content), but here a replace across the mark would have to move or drop the note.
 - A new footnotes part also writes settings.xml `w:footnotePr` with `w:footnote w:id="0"` and `"1"` (the separators), as
   LibreOffice does (sw/source/filter/ww8/docxexport.cxx WriteSettings "Has Footnotes" ->

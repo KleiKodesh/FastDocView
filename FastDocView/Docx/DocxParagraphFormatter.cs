@@ -164,6 +164,8 @@ public sealed record DocxParagraphSetStyle(int EndBlock, string? StyleName, stri
 /// <param name="NoteOrdinal">An inserted note: its reference's place among the block's note references (body order), else -1.</param>
 public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns = 0, int SkippedTables = 0, int Replaced = 0, int NoteOrdinal = -1)
 {
+    /// <summary>The edit the journal keeps instead of the one applied (a replace: the places it changed, not the search), null: the same.</summary>
+    internal DocxParagraphEdit? JournalAs { get; init; }
     /// <summary>A table edit: the block the caret goes to, and the offset in it (the new table's or row's first cell, the text after a deleted table).</summary>
     public int CaretBlock { get; init; }
     public int CaretOffset { get; init; }

@@ -3,6 +3,9 @@ using System.Text.RegularExpressions;
 
 namespace FastDocView.Docx;
 
+// Find / replace as it was before 2026-12-15 (match case, whole word, regular expressions): kept ONLY so an edit journal
+// written then replays exactly as its replaces were made. A new find / replace is DocxParagraphSearch.
+
 /// <summary>
 /// What find / replace looks for: <paramref name="Query"/> as typed (or a .NET regular expression when
 /// <paramref name="IsRegex"/>), case-sensitive when <paramref name="MatchCase"/>, and with <paramref name="WholeWord"/> only
@@ -19,9 +22,6 @@ public sealed record DocxFindOptions(string Query, bool MatchCase = false, bool 
 /// </summary>
 public sealed record DocxParagraphReplaceMatches(int EndBlock, DocxFindOptions Find, string Replacement, int Occurrence = -1) : DocxParagraphEdit;
 
-/// <summary>One bounded find step over paragraphs: hit blocks (ascending) and their match counts; where to go on.</summary>
-public sealed record DocxFindStep(int[] HitBlocks, int[] HitCounts, int NextBlock, bool ReachedEnd);
-
 /// <summary>
 /// Finds and replaces matches in one paragraph's text or XML, as VS Code's editor does in one line
 /// (src/vs/editor/common/model/textModelSearch.ts: <c>Searcher.next</c>, <c>isValidMatch</c>; replace strings:
@@ -30,24 +30,20 @@ public sealed record DocxFindStep(int[] HitBlocks, int[] HitCounts, int NextBloc
 /// </summary>
 public static class DocxParagraphFind
 {
-    /// <summary>A pathological regular expression stops a FIND here (per paragraph) instead of hanging the service (the page
-    /// says "invalid or too slow"); a replace runs without a limit, so the journal's replay of one that was made never fails on time.</summary>
-    private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(2);
-
     /// <summary>VS Code's default <c>editor.wordSeparators</c> (src/vs/editor/common/core/wordHelper.ts USUAL_WORD_SEPARATORS);
     /// space and tab are whitespace (wordCharacterClassifier.ts) - both end a word.</summary>
     private const string WordSeparators = "`~!@#$%^&*()-=+[{]}\\|;:'\",.<>/? \t";
 
     /// <summary>
     /// The pattern for <paramref name="options"/> (whole word is a filter on the matches, as VS Code's, not part of the
-    /// pattern). Throws <see cref="ArgumentException"/> for a regular expression .NET does not parse (the page shows it as invalid).
+    /// pattern).
     /// </summary>
-    public static Regex Pattern(DocxFindOptions options, bool timeLimited = true)
+    public static Regex Pattern(DocxFindOptions options)
     {
         if (string.IsNullOrEmpty(options.Query)) throw new ArgumentException("The find text is empty.", nameof(options));
         string pattern = options.IsRegex ? options.Query : Regex.Escape(options.Query);
         RegexOptions flags = RegexOptions.CultureInvariant | (options.MatchCase ? RegexOptions.None : RegexOptions.IgnoreCase);
-        return new Regex(pattern, flags, timeLimited ? MatchTimeout : Regex.InfiniteMatchTimeout);
+        return new Regex(pattern, flags);      // no time limit: a replay of one that was made never fails on time
     }
 
     private static bool IsSeparator(char c) => WordSeparators.IndexOf(c) >= 0 || c is '\r' or '\n';
@@ -92,7 +88,7 @@ public static class DocxParagraphFind
     /// A match [start, start + length) runs across a note mark of <paramref name="marks"/> (<see cref="MarkPlaces"/>): a
     /// numbered mark strictly inside it, or part of a custom mark's text (overlapping it without taking all of it).
     /// </summary>
-    private static bool SpansMark(int[]? marks, int start, int length)
+    internal static bool SpansMark(int[]? marks, int start, int length)
     {
         if (marks is null) return false;
         int end = start + length;
@@ -115,18 +111,6 @@ public static class DocxParagraphFind
             if (match.Index + match.Length == text.Length) break;       // Searcher.next: the end of the line reached
         }
         return found;
-    }
-
-    /// <summary>How many matches <paramref name="text"/> holds (as <see cref="Matches"/> counts them).</summary>
-    public static int Count(Regex pattern, string text, bool wholeWord, int[]? marks = null)
-    {
-        int count = 0;
-        for (Match match = pattern.Match(text); match.Success; match = match.NextMatch())
-        {
-            if ((!wholeWord || IsWholeWord(text, match.Index, match.Length)) && !SpansMark(marks, match.Index, match.Length)) count++;
-            if (match.Index + match.Length == text.Length) break;
-        }
-        return count;
     }
 
     /// <summary>

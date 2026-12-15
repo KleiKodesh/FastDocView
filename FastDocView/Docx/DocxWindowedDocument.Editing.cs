@@ -370,14 +370,13 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// Find (find / replace): up to <paramref name="maxBlocks"/> blocks from <paramref name="fromBlock"/> searched for
-    /// <paramref name="options"/> in each PARAGRAPH's text as the edit offsets count it (<see cref="ParagraphText"/>), so a
+    /// <paramref name="search"/> in each PARAGRAPH's text as the edit offsets count it (<see cref="ParagraphText"/>), so a
     /// match is exactly what a replace changes. Tables and blocks the editor does not model are not searched (they are not
     /// replaced either). Read in batches, one lock and one read each: only hit block numbers and counts come back.
     /// </summary>
-    public DocxFindStep FindInParagraphs(int fromBlock, int maxBlocks, DocxFindOptions options)
+    public DocxFindStep FindInParagraphs(int fromBlock, int maxBlocks, DocxParagraphSearch search)
     {
         const int BlocksPerRead = 64;
-        System.Text.RegularExpressions.Regex pattern = DocxParagraphFind.Pattern(options);
         var hits = new List<int>();
         var counts = new List<int>();
         int from = Math.Max(0, fromBlock), end;
@@ -397,10 +396,7 @@ public sealed partial class DocxWindowedDocument
                     foreach ((int block, int start, int length) in blocks)
                     {
                         if (_blocks.BlockKindOf(block) != WordDocumentBlockKind.Paragraph) continue;
-                        string text, xml = Encoding.UTF8.GetString(bytes, start, length);
-                        try { text = DocxParagraphEditor.Text(xml); }
-                        catch (DocxEditRefusedException) { continue; }
-                        int found = DocxParagraphFind.Count(pattern, text, options.WholeWord, DocxParagraphFind.MarkPlaces(xml));
+                        int found = search.SpansIn(Encoding.UTF8.GetString(bytes, start, length)).Count;
                         if (found == 0) continue;
                         hits.Add(block);
                         counts.Add(found);
@@ -412,6 +408,34 @@ public sealed partial class DocxWindowedDocument
         bool reachedEnd;
         lock (_readLock) reachedEnd = end >= BlockCount;
         return new DocxFindStep(hits.ToArray(), counts.ToArray(), reachedEnd ? -1 : end, reachedEnd);
+    }
+
+    /// <summary>
+    /// The matches of <paramref name="search"/> in each of <paramref name="blocks"/> (the blocks a page shows: the caller keeps
+    /// the list short), each with the paragraph's text they are places in; a block that is no paragraph, or is past the end, has none.
+    /// </summary>
+    public DocxFoundPlaces[] FindPlacesInParagraphs(IReadOnlyList<int> blocks, DocxParagraphSearch search)
+    {
+        var found = new DocxFoundPlaces[blocks.Count];
+        for (int i = 0; i < found.Length; i++)
+        {
+            lock (_readLock)
+            {
+                ThrowIfSavedOver();
+                if (_releasableFile is not null && _isReadingFromFile && _releasableFile.HasSourceChanged)
+                    throw new WordDocumentSourceChangedException(FilePath);
+                try
+                {
+                    int block = blocks[i];
+                    found[i] = new DocxFoundPlaces("", []);
+                    if (block < 0 || block >= BlockCount || _blocks.BlockKindOf(block) != WordDocumentBlockKind.Paragraph) continue;
+                    List<WordSearchSpan> spans = search.SpansIn(CurrentBlockXmlLocked(block), out string text);
+                    found[i] = new DocxFoundPlaces(text, spans);
+                }
+                finally { _releasableFile?.Release(); }
+            }
+        }
+        return found;
     }
 
     /// <summary>The text of each addressable run of paragraph <paramref name="blockIndex"/> (see <see cref="DocxRunEditor"/>).</summary>
@@ -460,7 +484,7 @@ public sealed partial class DocxWindowedDocument
                 // a place past a paragraph: told with its block (a range's paragraphs and ReplaceParagraphsLocked tell their own)
                 try { outcome = ApplyParagraphEditLocked(blockIndex, edit); }
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(blockIndex + exception.Paragraph); }
-                if (outcome.Changed) JournalOrTakeBack(new DocxEditJournalParagraph(blockIndex, edit), TakeBackLastLocked);
+                if (outcome.Changed) JournalOrTakeBack(new DocxEditJournalParagraph(blockIndex, outcome.JournalAs ?? edit), TakeBackLastLocked);
                 return outcome;
             }
             finally { _releasableFile?.Release(); }
@@ -773,9 +797,40 @@ public sealed partial class DocxWindowedDocument
                 return SetParagraphFormatLocked(live, blockIndex, paragraphFormat);
             case DocxParagraphSort sort:
                 return SortParagraphsLocked(live, blockIndex, sort);
-            case DocxParagraphReplaceMatches replace:
+            case DocxParagraphReplaceFound found:
             {
-                System.Text.RegularExpressions.Regex pattern = DocxParagraphFind.Pattern(replace.Find, timeLimited: false);
+                int endBlock = found.Occurrence >= 0 ? blockIndex : found.EndBlock;
+                var places = new List<DocxReplacedPlaces>();
+                int replaced = 0;
+                // one splice of the range, paragraphs without a match kept byte for byte: one undo step, one index update
+                bool changed = ReplaceParagraphsLocked(live, blockIndex, endBlock, (block, xml) =>
+                {
+                    List<WordSearchSpan> spans = found.Search.SpansIn(xml);
+                    if (found.Occurrence >= 0) spans = found.Occurrence < spans.Count ? [spans[found.Occurrence]] : [];
+                    int[] startsAndLengths = spans.Where(span => span.IsReplaceable).SelectMany(span => new[] { span.Start, span.Length }).ToArray();
+                    if (startsAndLengths.Length == 0) return xml;
+                    places.Add(new DocxReplacedPlaces(block, startsAndLengths));
+                    replaced += startsAndLengths.Length / 2;
+                    return DocxParagraphSearch.ReplacePlaces(xml, startsAndLengths, found.Replacement);
+                });
+                // the journal keeps the places: its replay never asks the query language (its word lists may be others by then)
+                return new DocxEditOutcome(changed, Replaced: replaced) { JournalAs = new DocxParagraphReplaceSpans(endBlock, places.ToArray(), found.Replacement) };
+            }
+            case DocxParagraphReplaceSpans spansEdit:
+            {
+                int at = 0, replaced = 0;      // the places ascend by block, as the blocks come
+                bool changed = ReplaceParagraphsLocked(live, blockIndex, spansEdit.EndBlock, (block, xml) =>
+                {
+                    if (at >= spansEdit.Places.Length || spansEdit.Places[at].Block != block) return xml;
+                    int[] startsAndLengths = spansEdit.Places[at++].StartsAndLengths;
+                    replaced += startsAndLengths.Length / 2;
+                    return DocxParagraphSearch.ReplacePlaces(xml, startsAndLengths, spansEdit.Replacement);
+                });
+                return new DocxEditOutcome(changed, Replaced: replaced);
+            }
+            case DocxParagraphReplaceMatches replace:      // an older journal's record only
+            {
+                System.Text.RegularExpressions.Regex pattern = DocxParagraphFind.Pattern(replace.Find);
                 int endBlock = replace.Occurrence >= 0 ? blockIndex : replace.EndBlock;
                 int replaced = 0;
                 // one splice of the range, paragraphs without a match kept byte for byte: one undo step, one index update

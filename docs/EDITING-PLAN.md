@@ -128,11 +128,11 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
    (sw/source/uibase/shells/textsh1.cxx, aResetableSetRange: languages and writing direction kept). Text typed after a
    clear at a caret: `DocxParagraphReplaceText.ClearFormat`. Journal types 12 / 13, run-format mask bit 64.
 8. DONE (backend, small documents) - Find / replace (the notebook's find widget, VS Code's model): `FindInParagraphs`
-   (bounded steps of hit blocks + counts over each paragraph's text as the edit offsets count it; match case, whole word
-   = no letter / mark / digit / connector at either end, .NET regex; tables and unmodelled blocks not searched) and
-   `DocxParagraphReplaceMatches` (Replace one = one match of one paragraph; Replace All = one splice of the hit range, paragraphs
-   without a match kept byte for byte: one undo step, one index update, journal paragraph type 8; a replacement with a
-   line end refused). `DocxParagraphFind`. Harness `--editing` (`DocxFindReplaceTest`), `--edit-stress` times it.
+   (bounded steps of hit blocks + counts over each paragraph's text as the edit offsets count it, matched as the in-document search:
+   `DocxParagraphSearch`; tables and unmodelled blocks not searched) and
+   `DocxParagraphReplaceFound` (Replace one = one match of one paragraph; Replace All = one splice of the hit range, paragraphs
+   without a match kept byte for byte: one undo step, one index update, journal paragraph type 25, the places replaced; a replacement with a
+   line end refused). `DocxParagraphFind`: only the replay of older journals (type 8). Harness `--editing` (`DocxFindReplaceTest`), `--edit-stress` times it.
 9. DONE (backend, small documents) - Footnotes: insert (`DocxParagraphInsertNote`), a note's text as plain lines
    (`DocxParagraphSetNoteText`), delete with its reference (`DocxParagraphDeleteNote`; a deletion over a reference too);
    numbers counted again locally (index splice, no scan); journal paragraph types 9-11, body change kind 6 (with its note);

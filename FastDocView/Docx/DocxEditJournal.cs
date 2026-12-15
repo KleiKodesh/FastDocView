@@ -65,7 +65,7 @@ public sealed class DocxEditJournal : IDisposable
     private const int MaxRecordLength = 64 << 20;
 
     private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9;
-    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24;
+    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25;
     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
     private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
     {
@@ -628,6 +628,15 @@ public sealed class DocxEditJournal : IDisposable
                         case DocxParagraphSort sortParagraphs:
                             writer.Write(ParagraphSort); writer.Write(sortParagraphs.EndBlock); writer.Write(sortParagraphs.Descending);
                             break;
+                        case DocxParagraphReplaceSpans spans:
+                            writer.Write(ParagraphReplaceSpans); writer.Write(spans.EndBlock); writer.Write(spans.Replacement);
+                            writer.Write(spans.Places.Length);
+                            foreach (DocxReplacedPlaces places in spans.Places)
+                            {
+                                writer.Write(places.Block); writer.Write(places.StartsAndLengths.Length);
+                                foreach (int place in places.StartsAndLengths) writer.Write(place);
+                            }
+                            break;
                         case DocxParagraphReplaceMatches matches:
                             writer.Write(ParagraphReplaceMatches); writer.Write(matches.EndBlock); writer.Write(matches.Occurrence);
                             writer.Write(matches.Find.Query); writer.Write(matches.Find.MatchCase); writer.Write(matches.Find.WholeWord); writer.Write(matches.Find.IsRegex);
@@ -658,6 +667,21 @@ public sealed class DocxEditJournal : IDisposable
             }
         }
         return buffer.ToArray();
+    }
+
+    private static DocxParagraphReplaceSpans ReadReplaceSpans(BinaryReader reader)
+    {
+        int endBlock = reader.ReadInt32();
+        string replacement = reader.ReadString();
+        var places = new DocxReplacedPlaces[reader.ReadInt32()];
+        for (int i = 0; i < places.Length; i++)
+        {
+            int block = reader.ReadInt32();
+            var startsAndLengths = new int[reader.ReadInt32()];
+            for (int j = 0; j < startsAndLengths.Length; j++) startsAndLengths[j] = reader.ReadInt32();
+            places[i] = new DocxReplacedPlaces(block, startsAndLengths);
+        }
+        return new DocxParagraphReplaceSpans(endBlock, places, replacement);
     }
 
     private static DocxParagraphReplaceMatches ReadReplaceMatches(BinaryReader reader)
@@ -734,6 +758,7 @@ public sealed class DocxEditJournal : IDisposable
                     ParagraphSetStyle => new DocxParagraphSetStyle(reader.ReadInt32(), reader.ReadBoolean() ? reader.ReadString() : null, reader.ReadBoolean() ? reader.ReadString() : null),
                     ParagraphReplaceTextContinuingStep => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString(), ContinuesUndoStep: true),
                     ParagraphReplaceMatches => ReadReplaceMatches(reader),
+                    ParagraphReplaceSpans => ReadReplaceSpans(reader),
                     ParagraphInsertNote => new DocxParagraphInsertNote(reader.ReadInt32()),
                     ParagraphInsertEndnote => new DocxParagraphInsertNote(reader.ReadInt32(), WordDocumentNoteKind.Endnote),
                     ParagraphSetNoteProperties => ReadSetNoteProperties(reader),
