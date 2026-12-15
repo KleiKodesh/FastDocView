@@ -5903,11 +5903,18 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
 - No-op edits make no undo step and no journal record; format / style splices never join typing (`DocxLiveBody` Joinable).
   Runs inside hyperlinks / content controls are left and counted (`DocxEditOutcome.UnformattedRuns`); refusals carry
   `DocxEditRefusal` (Field, TrackedChange, Style, Other). A range end inside a surrogate pair is refused.
+- Styles changed (`DocxWindowedDocument.Styles.cs`): each undo step holds the changed styles' whole XML before and after
+  (`DocxLiveBody.StyleChange`); the cascade always has them as they stand (`StyleSetter`), the save writes the ones the history
+  changed and the file does not have so yet over the part's, by id, every other byte kept. The index is built again (a heading's level, a list, may come from
+  a style), not for a name alone. An undo past a save is journalled as a body change with its styles (record kind 10).
+- Update to match: the paragraph's style chain above what the updated style is based on, then the direct formatting, make its
+  properties; a base the paragraph's chain lacks is replaced by the default style (its properties would show through). The
+  style keeps its own list and outline level; a linked character style gets the same run properties. A deleted style's
+  paragraphs lose `w:pStyle`; note text and tables the editor does not model keep the name (drawn as the default style's).
 - Missing styles (a notebook made before its template had headings): `DocxParagraphSetStyle.StyleDefinition` carries a whole
   `w:style`; `DocxStyleCascade.AddStyle` makes it known at once (resolved-style caches cleared); the save puts the styles the
   file's styles part still lacks before its end tag (other bytes kept), read from the file at save time so an overwrite keeps
-  Word's newer styles; the overwrite reference check counts them as defined. An undone style edit leaves the added
-  definition (unused, prints nothing).
+  Word's newer styles; the overwrite reference check counts them as defined. The added style is on the edit's undo step and goes with it.
 
 ## Editing tables (2026-12-15)
 

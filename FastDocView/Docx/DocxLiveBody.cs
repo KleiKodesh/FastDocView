@@ -53,13 +53,15 @@ internal sealed class DocxLiveBody
     /// <param name="Removed">The bytes the change took out, and <paramref name="Inserted"/> the bytes it put in, as piece references
     /// into the tree's append-only buffers (<see cref="DocxPieceRun"/>): an undo step never holds a copy of the bytes.</param>
     internal readonly record struct Splice(long Start, DocxPieceRun Removed, DocxPieceRun Inserted, int CaretBlock, long Id, bool Joinable = true,
-                                           int RemovedBlocks = 0, int InsertedBlocks = 0, NoteChange? Note = null)
+                                           int RemovedBlocks = 0, int InsertedBlocks = 0, NoteChange? Note = null, StyleChange[]? Styles = null)
     {
         /// <summary>The change that takes this one back.</summary>
-        public Splice Inverted => this with { Removed = Inserted, Inserted = Removed, Note = Note?.Inverted };
+        public Splice Inverted => this with { Removed = Inserted, Inserted = Removed, Note = Note?.Inverted, Styles = InvertedStyles };
+
+        public StyleChange[]? InvertedStyles => Styles?.Select(style => style.Inverted).ToArray();
 
         /// <summary>A change of a note only: no body byte changes (the blocks and their index stay as they are).</summary>
-        public bool IsNoteOnly => Removed.Length == 0 && Inserted.Length == 0 && Note is not null;
+        public bool IsNoteOnly => Removed.Length == 0 && Inserted.Length == 0 && Note is not null && Styles is null;
     }
 
     /// <summary>
@@ -72,8 +74,69 @@ internal sealed class DocxLiveBody
         public NoteChange Inverted => this with { Before = After, After = Before };
     }
 
+    /// <summary>A style set by a change: its whole w:style XML before and after (null: no such style).</summary>
+    internal readonly record struct StyleChange(string Id, string? Before, string? After)
+    {
+        public StyleChange Inverted => this with { Before = After, After = Before };
+    }
+
+    /// <summary>
+    /// The styles this history changed, by id, as they stand now (null: deleted, or its making undone). They outlive a save, as the
+    /// undo steps that set them do.
+    /// </summary>
+    public IReadOnlyDictionary<string, string?> Styles => _styles;
+    private Dictionary<string, string?> _styles = new(StringComparer.Ordinal);
+    /// <summary>Each changed style as it was before its first change here.</summary>
+    private readonly Dictionary<string, string?> _stylesAtStart = new(StringComparer.Ordinal);
+    /// <summary>Each changed style as the file has it: before its first change, or as last saved.</summary>
+    private readonly Dictionary<string, string?> _stylesInFile = new(StringComparer.Ordinal);
+
+    /// <summary>The styles that are not as the file had them, for the save (null Xml: to be taken out; IsNew: the file had none of the id).</summary>
+    public IEnumerable<(string Id, string? Xml, bool IsNew)> StylesToSave() =>
+        _styles.Where(style => style.Value != _stylesInFile[style.Key]).Select(style => (style.Key, style.Value, _stylesInFile[style.Key] is null));
+
+    /// <summary>Told each style this history sets (null: deleted): the document's cascade follows.</summary>
+    public Action<string, string?>? StyleSetter { get; set; }
+
+    /// <summary>The styles <paramref name="changes"/> set (already set in the cascade), recorded on the change on top of the undo stack.</summary>
+    public void AddStylesToLast(StyleChange[] changes)
+    {
+        _undo.Push(_undo.Pop() with { Styles = changes });
+        NoteStyles(changes);
+    }
+
+    /// <summary>A change of styles alone (no body byte): an undo step of its own.</summary>
+    public void PushStyles(StyleChange[] changes, int caretBlock)
+    {
+        Pushed(new Splice(0, DocxPieceRun.Empty, DocxPieceRun.Empty, caretBlock, _nextId, Joinable: false, Styles: changes), continuesStep: false, keepRedo: false, applied: true);
+        NoteStyles(changes);
+    }
+
+    private void NoteStyles(StyleChange[] changes)
+    {
+        foreach (StyleChange change in changes)
+        {
+            if (!_stylesAtStart.ContainsKey(change.Id)) _stylesAtStart[change.Id] = _stylesInFile[change.Id] = change.Before;
+            _styles[change.Id] = change.After;
+        }
+    }
+
+    private void SetStyles(StyleChange[]? changes)
+    {
+        if (changes is null) return;
+        NoteStyles(changes);
+        foreach (StyleChange change in changes) StyleSetter?.Invoke(change.Id, change.After);
+    }
+
+    /// <summary>Every style back as <paramref name="styles"/> has it, one not in it as it was before this history.</summary>
+    internal void RestoreStyles(Dictionary<string, string?> styles)
+    {
+        foreach (string id in _styles.Keys) StyleSetter?.Invoke(id, styles.TryGetValue(id, out string? held) ? held : _stylesAtStart[id]);
+        _styles = new(styles, StringComparer.Ordinal);
+    }
+
     /// <summary>A change as it was made to the body (an undo or redo applies one): for the journal, which replays it exactly.</summary>
-    internal readonly record struct AppliedChange(long Start, long RemovedLength, DocxPieceRun Inserted, int CaretBlock, long Id, NoteChange? Note = null);
+    internal readonly record struct AppliedChange(long Start, long RemovedLength, DocxPieceRun Inserted, int CaretBlock, long Id, NoteChange? Note = null, StyleChange[]? Styles = null);
 
     private long _nextId = 1;
     /// <summary>The id of the change on top of the undo stack when the file was last saved (0: the opened file, no change).</summary>
@@ -181,7 +244,11 @@ internal sealed class DocxLiveBody
     public bool HasEdits => TopId != _savedId;
 
     /// <summary>The body was written to the file: the changes up to here are the file's; undo can still go back past them.</summary>
-    public void MarkSaved() => _savedId = TopId;
+    public void MarkSaved()
+    {
+        _savedId = TopId;
+        foreach (KeyValuePair<string, string?> style in _styles) _stylesInFile[style.Key] = style.Value;
+    }
 
     /// <summary>The change the last <see cref="Undo"/> or <see cref="Redo"/> made, as the journal records it.</summary>
     public AppliedChange LastApplied { get; private set; }
@@ -279,7 +346,7 @@ internal sealed class DocxLiveBody
             && last.Joinable && splice.Joinable && last.CaretBlock == splice.CaretBlock && last.Start == splice.Start && last.Inserted.Length == splice.Removed.Length)
         {
             _joinedStep = _undo.Pop();
-            splice = splice with { Removed = last.Removed };
+            splice = splice with { Removed = last.Removed, Styles = last.Styles };
         }
         _undo.Push(splice);
         if (!keepRedo)
@@ -336,7 +403,7 @@ internal sealed class DocxLiveBody
         Splice splice = _undo.Pop();
         _redo.Push(splice);
         DoOrDropHistory(splice.Inverted);
-        LastApplied = new AppliedChange(splice.Start, splice.Inserted.Length, splice.Removed, splice.CaretBlock, splice.Id, splice.Note?.Inverted);
+        LastApplied = new AppliedChange(splice.Start, splice.Inserted.Length, splice.Removed, splice.CaretBlock, splice.Id, splice.Note?.Inverted, splice.InvertedStyles);
         return splice.CaretBlock;
     }
 
@@ -365,21 +432,22 @@ internal sealed class DocxLiveBody
         Splice splice = _redo.Pop();
         _undo.Push(splice);
         DoOrDropHistory(splice);
-        LastApplied = new AppliedChange(splice.Start, splice.Removed.Length, splice.Inserted, splice.CaretBlock, splice.Id, splice.Note);
+        LastApplied = new AppliedChange(splice.Start, splice.Removed.Length, splice.Inserted, splice.CaretBlock, splice.Id, splice.Note, splice.Styles);
         return splice.CaretBlock;
     }
 
     /// <summary>The body and its history as they stand, to go back to when a journal record fails halfway (<see cref="Restore"/>).</summary>
     internal readonly record struct State(DocxPieceTree.Piece[] Pieces, Splice[] Undo, Splice[] Redo, long NextId, long SavedId,
-                                          Dictionary<(WordDocumentNoteKind, int), string> Notes);
+                                          Dictionary<(WordDocumentNoteKind, int), string> Notes, Dictionary<string, string?> Styles);
 
-    public State Snapshot() => new(_tree.Snapshot(), _undo.ToArray(), _redo.ToArray(), _nextId, _savedId, new(_notes));
+    public State Snapshot() => new(_tree.Snapshot(), _undo.ToArray(), _redo.ToArray(), _nextId, _savedId, new(_notes), new(_styles, StringComparer.Ordinal));
 
     public void Restore(State state)
     {
         _tree.Restore(state.Pieces);
         _flattened = null;
         _notes = new(state.Notes);
+        RestoreStyles(state.Styles);
         _undo.Clear();
         for (int i = state.Undo.Length - 1; i >= 0; i--) _undo.Push(state.Undo[i]);     // ToArray lists the top first
         _redo.Clear();
@@ -422,6 +490,7 @@ internal sealed class DocxLiveBody
             if (note.After is { } xml) _notes[(note.Kind, note.Id)] = xml;
             else _notes.Remove((note.Kind, note.Id));
         }
+        SetStyles(splice.Styles);
         if (bodyChanges && SpliceObserver is { } observer) observer(splice.Start, (int)splice.Removed.Length, splice.Inserted.ToArray());
     }
 

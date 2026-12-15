@@ -37,10 +37,13 @@ public sealed record DocxEditJournalOverlaysTaken : DocxEditJournalRecord;
 /// <paramref name="Note"/>: the note content the change set with it (a note made or its text edited), else null.
 /// <paramref name="Parts"/>: how many <see cref="DocxEditJournalBodyChangePart"/> records follow with the rest of the inserted
 /// bytes (a change larger than one part is written a part at a time, never as one array or one record).
-public sealed record DocxEditJournalBodyChange(int Start, int RemovedLength, byte[] Inserted, int CaretBlock, DocxEditJournalNote? Note = null, int Parts = 0) : DocxEditJournalRecord;
+public sealed record DocxEditJournalBodyChange(int Start, int RemovedLength, byte[] Inserted, int CaretBlock, DocxEditJournalNote? Note = null, int Parts = 0, DocxEditJournalStyle[]? Styles = null) : DocxEditJournalRecord;
 
 /// <summary>More of a <see cref="DocxEditJournalBodyChange"/>'s inserted bytes, in order.</summary>
 public sealed record DocxEditJournalBodyChangePart(byte[] Bytes) : DocxEditJournalRecord;
+
+/// <summary>A style as a change set it: its w:style XML (null: deleted).</summary>
+public sealed record DocxEditJournalStyle(string Id, string? Xml);
 
 /// <summary>A note's XML as a body change set it (<paramref name="Xml"/> null: no longer held, the note as its part has it).</summary>
 public sealed record DocxEditJournalNote(WordDocumentNoteKind Kind, int Id, string? Xml);
@@ -64,8 +67,8 @@ public sealed class DocxEditJournal : IDisposable
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 
-    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9;
-    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphCreateStyle = 40;
+    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9, KindBodyChangeWithStyles = 10;
+    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44;
     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
     private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
     {
@@ -536,6 +539,15 @@ public sealed class DocxEditJournal : IDisposable
                     writer.Write(part.Bytes.Length); writer.Write(part.Bytes);
                     break;
                 case DocxEditJournalBodyChange change:
+                    if (change.Styles is { } styles)       // before the change itself, written as without them
+                    {
+                        writer.Write(KindBodyChangeWithStyles); writer.Write(styles.Length);
+                        foreach (DocxEditJournalStyle style in styles)
+                        {
+                            writer.Write(style.Id); writer.Write(style.Xml is not null);
+                            if (style.Xml is not null) writer.Write(style.Xml);
+                        }
+                    }
                     writer.Write(change.Parts > 0 ? KindBodyChangeInParts : change.Note is null ? KindBodyChange : KindBodyAndNoteChange);
                     writer.Write(change.Start); writer.Write(change.RemovedLength); writer.Write(change.CaretBlock);
                     if (change.Parts > 0) { writer.Write(change.Parts); writer.Write(change.Note is not null); }
@@ -620,10 +632,20 @@ public sealed class DocxEditJournal : IDisposable
                             if (style.StyleDefinition is not null) writer.Write(style.StyleDefinition);
                             break;
                         case DocxParagraphCreateStyle create:
-                            writer.Write(ParagraphCreateStyle); writer.Write(create.EndBlock); writer.Write(create.StyleName); writer.Write(create.Offset); writer.Write(create.EndOffset);
+                            writer.Write(create.StyleId is null ? ParagraphCreateStyle : ParagraphCreateStyleWithId);
+                            if (create.StyleId is not null) writer.Write(create.StyleId);
+                            writer.Write(create.EndBlock); writer.Write(create.StyleName); writer.Write(create.Offset); writer.Write(create.EndOffset);
                             writer.Write(create.Format is not null);
                             if (create.Format is not null) WriteRunFormat(writer, create.Format);
                             break;
+                        case DocxParagraphUpdateStyle update:
+                            writer.Write(ParagraphUpdateStyle); writer.Write(update.EndBlock); writer.Write(update.StyleName); writer.Write(update.Offset); writer.Write(update.EndOffset);
+                            writer.Write(update.StyleDefinition ?? "");
+                            writer.Write(update.Format is not null);
+                            if (update.Format is not null) WriteRunFormat(writer, update.Format);
+                            break;
+                        case DocxRenameStyle rename: writer.Write(RenameStyle); writer.Write(rename.StyleId); writer.Write(rename.NewName); break;
+                        case DocxDeleteStyle deleted: writer.Write(DeleteStyle); writer.Write(deleted.StyleId); break;
                         case DocxParagraphSetFormat paragraphFormat:
                             bool formatInRange = paragraphFormat.Offset != 0 || paragraphFormat.EndOffset != int.MaxValue;
                             writer.Write(formatInRange ? ParagraphSetFormatInRange : ParagraphSetFormat);
@@ -696,6 +718,9 @@ public sealed class DocxEditJournal : IDisposable
         return new DocxParagraphReplaceMatches(endBlock, find, reader.ReadString(), occurrence);
     }
 
+    private static DocxParagraphCreateStyle ReadCreateStyle(BinaryReader reader, string? styleId) =>
+        new(reader.ReadInt32(), reader.ReadString(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadBoolean() ? ReadRunFormat(reader) : null, styleId);
+
     private static DocxEditJournalRecord Decode(byte[] bytes, int offset, int length)
     {
         using var reader = new BinaryReader(new MemoryStream(bytes, offset, length, writable: false), Encoding.UTF8);
@@ -710,6 +735,16 @@ public sealed class DocxEditJournal : IDisposable
                 int partLength = reader.ReadInt32();
                 if (partLength < 0 || partLength > MaxRecordLength) throw new InvalidDataException("Bad body change part.");
                 return new DocxEditJournalBodyChangePart(reader.ReadBytes(partLength));
+            }
+            case KindBodyChangeWithStyles:
+            {
+                int count = reader.ReadInt32();
+                if (count < 0 || count > length) throw new InvalidDataException("Bad style count.");
+                var styles = new DocxEditJournalStyle[count];
+                for (int i = 0; i < count; i++) styles[i] = new DocxEditJournalStyle(reader.ReadString(), reader.ReadBoolean() ? reader.ReadString() : null);
+                int at = (int)reader.BaseStream.Position;
+                return Decode(bytes, offset + at, length - at) is DocxEditJournalBodyChange change ? change with { Styles = styles }
+                    : throw new InvalidDataException("A style change without its body change.");
             }
             case KindBodyChange:
             case KindBodyAndNoteChange:
@@ -771,7 +806,12 @@ public sealed class DocxEditJournal : IDisposable
                     ParagraphInsertTable => new DocxInsertTable(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32()),
                     ParagraphTableEdit => new DocxTableEdit(reader.ReadInt32(), reader.ReadInt32(), (DocxTableCommand)reader.ReadByte()),
                     ParagraphSetStyleInRange => ReadSetStyleInRange(reader),
-                    ParagraphCreateStyle => new DocxParagraphCreateStyle(reader.ReadInt32(), reader.ReadString(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadBoolean() ? ReadRunFormat(reader) : null),
+                    ParagraphCreateStyle => ReadCreateStyle(reader, null),
+                    ParagraphCreateStyleWithId => ReadCreateStyle(reader, reader.ReadString()),
+                    ParagraphUpdateStyle => new DocxParagraphUpdateStyle(reader.ReadInt32(), reader.ReadString(), reader.ReadInt32(), reader.ReadInt32(),
+                        reader.ReadString() is { Length: > 0 } definition ? definition : null, reader.ReadBoolean() ? ReadRunFormat(reader) : null),
+                    RenameStyle => new DocxRenameStyle(reader.ReadString(), reader.ReadString()),
+                    DeleteStyle => new DocxDeleteStyle(reader.ReadString()),
                     ParagraphSetFormatInRange => ReadSetFormatInRange(reader),
                     ParagraphSort => new DocxParagraphSort(reader.ReadInt32(), reader.ReadBoolean()),
                     ParagraphSetNoteText => ReadSetNoteText(reader),

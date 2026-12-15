@@ -20,6 +20,7 @@ public static class DocxFormatEditTest
         RunLocalizedStyleIdsCheck();
         RunPastedStylesCheck();
         RunCreateStyleCheck();
+        RunChangeStyleCheck();
         RunStylesPartCheck();
         RunUndoAndScopeChecks();
         RunTablesAndMissingStylesPartCheck();
@@ -221,7 +222,7 @@ public static class DocxFormatEditTest
             document.AttachJournal(journals);
             TestReport.Check(Refused(document, "title") && Refused(document, "strong") && Refused(document, "Normal") && Refused(document, "") && Refused(document, "a,b") && !document.CanUndo,
                              "a taken or bad style name is refused");
-            document.ApplyParagraphEdit(0, new DocxParagraphCreateStyle(2, "My & style", 1, 4));
+            document.ApplyParagraphEdit(0, new DocxParagraphCreateStyle(2, "My & style", 1, 4, StyleId: "UserStyle1"));
             string first = document.BlockXml(0), next = document.BlockXml(1), cell = document.BlockXml(2);
             TestReport.Check(first.Contains("\"UserStyle1\"") && first.Contains("numPr") && first.Contains("w:ind ") && first.Contains("<w:i/>") && first.Contains("<w:rtl/>")
                              && !first.Contains("w:spacing ") && !first.Contains("w:jc ") && !first.Contains("<w:b/>") && !first.Contains("C00000"),
@@ -247,7 +248,9 @@ public static class DocxFormatEditTest
             document.ApplyParagraphEdit(0, new DocxParagraphCreateStyle(1, "Again", 0, 3));
             TestReport.Check(document.QuickStyles().Single(style => style.Name == "Again").Bold, "the look is the first text's, past an empty paragraph");
             document.Undo();
-            TestReport.Check(Refused(document, "Again"), "undone, the style stays in the document and keeps its name");
+            TestReport.Check(document.QuickStyles().All(style => style.Name != "Again"), "undone, the style is gone");
+            document.Redo();
+            TestReport.Check(document.QuickStyles().Any(style => style.Name == "Again") && Refused(document, "Again"), "redone, it is back");
         }
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
         {
@@ -261,6 +264,77 @@ public static class DocxFormatEditTest
             string styles = StylesXml(path);
             TestReport.Check(styles.Contains("w:styleId=\"UserStyle1\"") && styles.Contains("<w:basedOn w:val=\"a3\"") && styles.Contains("w:customStyle=\"1\"") && !styles.Contains("numPr"),
                              "the new style is saved, based on the paragraph's own style");
+        }
+    }
+
+    /// <summary>A style updated to match the selection, renamed, deleted: the look, one undo step each, the journal, the saved styles part, undo past the save.</summary>
+    private static void RunChangeStyleCheck()
+    {
+        const string Mine = "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"m\"><w:name w:val=\"Mine\"/><w:basedOn w:val=\"a\"/><w:qFormat/><w:pPr><w:keepNext/><w:ind w:left=\"200\"/></w:pPr><w:rPr><w:b/></w:rPr></w:style>";
+        string path = WritePackage("format-change-style-v1.docx",
+            "<!-- <w:style> --><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"a\"><w:name w:val=\"Normal\"/></w:style>" + Mine
+            + "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"k\"><w:name w:val=\"Child\"/><w:basedOn w:val=\"m\"/><w:next w:val=\"m\"/><w:qFormat/></w:style>",
+            "<w:p><w:pPr><w:pStyle w:val=\"m\"/></w:pPr><w:r><w:t>one</w:t></w:r></w:p>"
+            + "<w:p><w:pPr><w:pStyle w:val=\"m\"/><w:ind w:right=\"300\"/><w:jc w:val=\"center\"/></w:pPr><w:r><w:rPr><w:color w:val=\"C00000\"/></w:rPr><w:t>two</w:t></w:r></w:p>"
+            + "<w:p><w:r><w:rPr><w:i/></w:rPr><w:t>plain</w:t></w:r></w:p>"
+            + "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"100\"/></w:tblGrid><w:tr><w:tc><w:p><w:pPr><w:pStyle w:val=\"m\"/></w:pPr><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>tail</w:t></w:r></w:p>");
+        string journals = path + "-journals";
+        if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        static DocxQuickStyle? Named(DocxWindowedDocument document, string name) => document.QuickStyles().SingleOrDefault(style => style.Name == name);
+        DocxEditHistory? history;
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            document.ApplyParagraphEdit(1, new DocxParagraphUpdateStyle(1, "Mine", 0, 3));
+            DocxParagraphLooks far = document.ParagraphLooks(0);
+            TestReport.Check(Named(document, "Mine") is { Bold: true, Color: "C00000", IsCustom: true } && far.Alignment == "center" && far.IndentStart == 200 && far.IndentEnd == 300,
+                             "the style has the paragraph's look over its own; another paragraph of it follows");
+            TestReport.Check(!document.BlockXml(1).Contains("w:jc") && !document.BlockXml(1).Contains("C00000"), "what the style gives is taken off the paragraph");
+            document.Undo();
+            TestReport.Check(Named(document, "Mine") is { Color: null } && document.ParagraphLooks(0).Alignment != "center" && document.BlockXml(1).Contains("C00000"), "one undo: the style and the paragraph as before");
+            document.Redo();
+            document.ApplyParagraphEdit(2, new DocxParagraphUpdateStyle(2, "Mine", 0, 5));
+            TestReport.Check(Named(document, "Mine") is { Bold: false, Italic: true, Color: null } && document.BlockXml(2).Contains("\"m\"") && document.ParagraphLooks(0).IndentStart == 0,
+                             "updated from a paragraph of another style: that one's look alone");
+            document.Undo();
+            document.ApplyParagraphEdit(0, new DocxRenameStyle("m", "Yours & mine"));
+            TestReport.Check(Named(document, "Mine") is null && Named(document, "Yours & mine")?.Id == "m" && document.ParagraphLooks(0).StyleId == "m", "renamed, its id kept");
+            bool refused = false;
+            try { document.ApplyParagraphEdit(0, new DocxRenameStyle("a", "Other")); } catch (DocxEditRefusedException) { refused = true; }
+            TestReport.Check(refused, "one of Word's own styles is not renamed");
+            document.ApplyParagraphEdit(0, new DocxDeleteStyle("m"));
+            TestReport.Check(Named(document, "Yours & mine") is null && !document.BlockXml(0).Contains("pStyle") && !document.BlockXml(3).Contains("pStyle"), "deleted: its paragraphs, a cell's too, have no style");
+            document.FlushJournalToDisk();
+        }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            TestReport.Check(Named(document, "Yours & mine") is null && Named(document, "Child") is not null, "the journal replays the changes");
+            document.SaveEdits();
+            history = document.TakeEditHistory();
+            string styles = StylesXml(path);
+            TestReport.Check(!styles.Contains("w:styleId=\"m\"") && styles.Contains("<!-- <w:style> -->") && styles.Contains("w:styleId=\"k\"") && !styles.Contains("w:val=\"m\""),
+                             "saved: the style is gone from the part, the one based on it is based on Normal");
+        }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AdoptEditHistory(history!);
+            document.AttachJournal(journals);
+            document.Undo();
+            TestReport.Check(Named(document, "Yours & mine")?.Id == "m" && document.BlockXml(0).Contains("\"m\""), "undone past the save: the style and its paragraphs are back");
+            document.FlushJournalToDisk();
+        }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            TestReport.Check(Named(document, "Yours & mine") is { Color: "C00000" } && document.BlockXml(3).Contains("\"m\""), "the journal replays that undo, its styles too");
+            document.SaveEdits();
+            TestReport.Check(StylesXml(path).Contains("w:styleId=\"m\""), "saved, the part has the style again");
         }
     }
 

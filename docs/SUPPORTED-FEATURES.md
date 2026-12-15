@@ -462,6 +462,7 @@ Read only when asked, from the small property part (never the body). Absent = no
 | Highlight | `w:highlight`, Word's 16 named colors (none removes) | §17.3.2.15; LibreOffice model.xml:10978 ST_HighlightColor |
 | Font size | `w:sz` + `w:szCs`, half-points 2..3277 | [MS-OI29500] §17.3.2.38, §17.18.42 |
 | Paragraph style (Normal, headings) | `w:pStyle` first in `w:pPr`; a missing style that comes with a definition is added to styles.xml by the save | §17.3.1.27 |
+| A style updated to match the selection, renamed, deleted (the last two: the user's own, w:customStyle) | `DocxParagraphUpdateStyle` / `DocxRenameStyle` / `DocxDeleteStyle`: the definition on its undo step with the body change, journal records 41-43; the save writes it over the styles part's | Word's style menu (rules from memory) |
 | Rich paste (Keep Source / Merge Formatting) | `DocxParagraphReplaceRangeFormatted`: the lines as a plain paste, then each run's format (as above) and each pasted paragraph mark's style, one change / one undo step / journal record 14 | Word's paste options (rule from memory: the last pasted paragraph keeps the destination's mark); VS Code postEditWidget.ts applyEditAndShowIfNeeded (an option switch = undo + the other edit) |
 
 Tables (NOTES.md "Editing tables"; harness `--table-edit`, in `--editing`):

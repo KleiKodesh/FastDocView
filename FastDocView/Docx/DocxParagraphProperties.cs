@@ -123,10 +123,10 @@ public sealed record DocxParagraphLooks(
 /// <summary>
 /// A Quick Style of Home > Styles' gallery: a paragraph style marked primary (w:qFormat, ECMA-376 Part 1 17.7.4.14) and not hidden
 /// (w:hidden 17.7.4.4, w:semiHidden 17.7.4.16), with its look resolved through its chain (size in half-points, 0 = default; color
-/// RRGGBB or null; font or null). UiPriority: w:uiPriority (17.7.4.19), int.MaxValue when absent (sorted last).
+/// RRGGBB or null; font or null). IsCustom: the user's own (w:customStyle), renamed and deleted freely. UiPriority: w:uiPriority (17.7.4.19), int.MaxValue when absent (sorted last).
 /// </summary>
 public sealed record DocxQuickStyle(string Id, string Name, bool IsDefault, int UiPriority, int SizeHalfPoints, bool Bold, bool Italic,
-    bool Underline, bool AllCaps, string? Color, string? FontName);
+    bool Underline, bool AllCaps, string? Color, string? FontName, bool IsCustom = false);
 
 /// <summary>The list definitions the Bullets / Numbering / Multilevel List libraries make (nine levels each).</summary>
 public static class DocxParagraphLists
@@ -250,7 +250,7 @@ internal interface IDocxParagraphFormatContext
 /// </summary>
 internal static class DocxParagraphPropertyXml
 {
-    private static readonly string[] Order =
+    internal static readonly string[] Order =
     [
         "pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr", "widowControl", "numPr", "suppressLineNumbers", "pBdr", "shd",
         "tabs", "suppressAutoHyphens", "kinsoku", "wordWrap", "overflowPunct", "topLinePunct", "autoSpaceDE", "autoSpaceDN", "bidi",
@@ -259,7 +259,7 @@ internal static class DocxParagraphPropertyXml
     ];
 
     /// <summary>CT_PBdr's sequence: top, left, bottom, right, between, bar (§17.3.1.24).</summary>
-    private static readonly string[] BorderOrder = ["top", "left", "bottom", "right", "between", "bar"];
+    internal static readonly string[] BorderOrder = ["top", "left", "bottom", "right", "between", "bar"];
 
     /// <summary>The paragraph with <paramref name="format"/> applied.</summary>
     public static string Apply(string paragraphXml, DocxParagraphFormat format, IDocxParagraphFormatContext context)
