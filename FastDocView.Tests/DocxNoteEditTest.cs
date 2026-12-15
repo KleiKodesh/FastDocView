@@ -391,6 +391,8 @@ public static class DocxNoteEditTest
             string second = drawn.RenderBlocks(1, 1).First().Html;
             TestReport.Check(second.Contains(">ב</sup>"), "hebrew2 note numbers: 2 = ב: " + second);
         }
+        TestReport.Check(FastDocView.DocxHtml.DocxNumberingDefinitions.FormatNumber(1, "chicago") == "*" && FastDocView.DocxHtml.DocxNumberingDefinitions.FormatNumber(4, "chicago") == "§"
+                         && FastDocView.DocxHtml.DocxNumberingDefinitions.FormatNumber(6, "chicago") == "††", "chicago note symbols: *, †, ‡, §, then doubled (LibreOffice SYMBOL_CHICAGO)");
     }
 
     /// <summary>The note labels of a fresh index of the document's current body.</summary>

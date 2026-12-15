@@ -406,6 +406,9 @@ public sealed class DocxNumberingDefinitions
         "upperLetter" => Html.ListNumberingTypes.Format(value, Html.ListNumberingType.CharsUpperLetterN),
         "lowerRoman" => Roman(value).ToLowerInvariant(),
         "upperRoman" => Roman(value),
+        // Word's footnote symbols (the Footnote and Endnote dialog's "*, †, ‡, §"): LibreOffice SYMBOL_CHICAGO, the four repeated
+        // (i18npool defaultnumberingprovider.cxx table_Chicago, lcl_formatChars1: **, †† after §); not compared with Word's own
+        "chicago" => Html.ListNumberingTypes.Format(value, Html.ListNumberingType.SymbolChicago),
         "hebrew1" => HebrewNumeral(value),
         "hebrew2" => HebrewLetters(value),
         "decimalZero" => value <= 0 ? value.ToString("00") : Html.ListNumberingTypes.Format(value, Html.ListNumberingType.ArabicZero),
