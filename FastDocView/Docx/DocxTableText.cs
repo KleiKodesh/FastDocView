@@ -69,7 +69,9 @@ internal sealed class DocxTableText
     public readonly List<Paragraph> Paragraphs = [];
     private string? _text;
 
-    private DocxTableText(string xml, string prefix, Table root) { Xml = xml; Prefix = prefix; Root = root; }
+    private readonly bool _keepsCodes;
+
+    private DocxTableText(string xml, string prefix, Table root, bool keepsCodes) { Xml = xml; Prefix = prefix; Root = root; _keepsCodes = keepsCodes; }
 
     /// <summary>The block's text (see the class); each paragraph's as <see cref="DocxParagraphEditor.Text"/>.</summary>
     public string Text => _text ??= MakeText();
@@ -83,7 +85,7 @@ internal sealed class DocxTableText
             Paragraph paragraph = Paragraphs[i];
             if (i > 0) text.Append(ReferenceEquals(paragraph.Cell, Paragraphs[i - 1].Cell) ? ParagraphMark : CellMark);
             paragraph.TextStart = text.Length;
-            paragraph.Text = DocxParagraphEditor.Text(XmlOf(paragraph));
+            paragraph.Text = DocxParagraphEditor.Text(XmlOf(paragraph), _keepsCodes);
             paragraph.TextLength = paragraph.Text.Length;
             text.Append(paragraph.Text);
         }
@@ -125,14 +127,14 @@ internal sealed class DocxTableText
             or "customXmlDelRangeStart" or "customXmlDelRangeEnd" or "customXmlMoveFromRangeStart" or "customXmlMoveFromRangeEnd"
             or "customXmlMoveToRangeStart" or "customXmlMoveToRangeEnd";
 
-    /// <summary>The table block read. <see cref="DocxEditRefusedException"/>: not a w:tbl, or text the editor does not model as the page draws it (a drop cap, a tracked paragraph mark).</summary>
-    public static DocxTableText Read(string xml)
+    /// <summary>The table block read. <see cref="DocxEditRefusedException"/>: not a w:tbl, or text the editor does not model as the page draws it (a drop cap, a tracked paragraph mark). <paramref name="keepsCodes"/>: as <see cref="DocxParagraphEditor.Text"/>'s.</summary>
+    public static DocxTableText Read(string xml, bool keepsCodes = false)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
         if (tags.Count == 0 || tags[0].LocalName != "tbl" || tags[0].Kind == DocxEditXmlTagKind.Close) throw new DocxEditRefusedException("The block is not a table.");
         string prefix = tags[0].Prefix;
         var root = new Table { Start = tags[0].Start };
-        var model = new DocxTableText(xml, prefix, root);
+        var model = new DocxTableText(xml, prefix, root, keepsCodes);
         var stack = new Stack<Frame>();
         stack.Push(new Frame(Element.Table, tags[0].Name) { Table = root });
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) { root.End = tags[0].End; return model; }

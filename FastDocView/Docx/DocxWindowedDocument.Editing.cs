@@ -249,6 +249,9 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     public string ParagraphText(int blockIndex) => TextOfBlock(BlockXml(blockIndex));
 
+    /// <summary>The same; <paramref name="keepsCodes"/> (for an edit of the look): a field's code and a tracked deletion count no text, instead of a refusal.</summary>
+    public string ParagraphText(int blockIndex, bool keepsCodes) => TextOfBlock(BlockXml(blockIndex), keepsCodes);
+
     /// <summary>
     /// The plain text from <paramref name="offset"/> of block <paramref name="block"/> to <paramref name="endOffset"/> of
     /// <paramref name="endBlock"/> (copy / cut of a selection, select-all included), shaped as the page's copy shapes the
@@ -785,7 +788,8 @@ public sealed partial class DocxWindowedDocument
             {
                 format.Format.Validate();
                 int unformatted = 0;
-                var whole = DocxParagraphShapeMemo.Formatting(format.Format, format.ResetParagraphs);
+                var looks = new DocxParagraphFormatter.RunLooks(format.Format);
+                var whole = DocxParagraphShapeMemo.Formatting(looks, format.ResetParagraphs);
                 // tables left as they are, counted from the blocks' bytes as the edit reads them (the index's kinds would scan the body again)
                 int tables = 0;
                 string FormatWhole(string xml)
@@ -796,8 +800,9 @@ public sealed partial class DocxWindowedDocument
                 }
                 string FormatPart(string xml, int from, int to, int nestedTo)
                 {
-                    unformatted += DocxParagraphFormatter.NestedRunCount(xml, from, nestedTo);
-                    string ranged = from == to ? xml : DocxParagraphFormatter.FormatRange(xml, from, to, format.Format);
+                    int nested = 0;
+                    string ranged = from == to ? xml : DocxParagraphFormatter.FormatRange(xml, from, to, looks, out nested);
+                    unformatted += from == to || nestedTo != to ? DocxParagraphFormatter.NestedRunCount(xml, from, nestedTo) : nested;
                     return format.ResetParagraphs ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
                 }
                 bool changed = ReplaceParagraphsLocked(live, blockIndex, format.EndBlock, (block, xml) =>
@@ -806,7 +811,7 @@ public sealed partial class DocxWindowedDocument
                     // a paragraph the range runs through: formatted whole (paragraphs of one shape formatted once)
                     if (block != blockIndex && block != format.EndBlock && !format.Format.DependsOnText) return FormatWhole(xml);
                     int from = block == blockIndex ? format.Offset : 0;
-                    int to = block == format.EndBlock ? format.EndOffset : DocxParagraphEditor.Text(xml).Length;
+                    int to = block == format.EndBlock ? format.EndOffset : int.MaxValue;
                     // nested runs (links, content controls) count up to the range's end; in a paragraph the range runs past, to its end
                     return FormatPart(xml, from, to, block == format.EndBlock ? format.EndOffset : int.MaxValue);
                 }, countTable: () => tables++, editTable: (block, xml) => DocxTableEditor.EditParagraphs(xml, block == blockIndex ? format.Offset : 0,

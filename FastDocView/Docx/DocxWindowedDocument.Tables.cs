@@ -26,7 +26,8 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>A block's text as the edit offsets count it: a paragraph's, or a table's (<see cref="DocxTableText"/>).</summary>
-    private static string TextOfBlock(string xml) => IsTableXml(xml) ? DocxTableText.Read(xml).Text : DocxParagraphEditor.Text(xml);
+    private static string TextOfBlock(string xml, bool keepsCodes = false) =>
+        IsTableXml(xml) ? DocxTableText.Read(xml, keepsCodes).Text : DocxParagraphEditor.Text(xml, keepsCodes);
 
     private static bool IsTableXml(string xml)
     {

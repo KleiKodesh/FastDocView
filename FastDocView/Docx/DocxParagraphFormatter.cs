@@ -195,34 +195,92 @@ public static class DocxParagraphFormatter
     /// <summary>
     /// The paragraph with <paramref name="format"/> set on its text from <paramref name="from"/> to <paramref name="to"/>: one
     /// read of the paragraph, each run spliced once (split at the range's ends, its properties set). A range end inside a
-    /// surrogate pair is refused (a pair is never split).
+    /// surrogate pair is refused (a pair is never split). A field's code and a tracked deletion in the range get the look too, their
+    /// content kept (Word formats a selected field whole: its result made anew has the look of its code).
     /// </summary>
-    public static string FormatRange(string paragraphXml, int from, int to, DocxRunFormat format)
+    public static string FormatRange(string paragraphXml, int from, int to, DocxRunFormat format) => FormatRange(paragraphXml, from, to, new RunLooks(format), out _);
+
+    /// <summary>One format's edits: each run look (w:rPr's inner XML) set once - a document has many runs, few looks.</summary>
+    internal sealed class RunLooks(DocxRunFormat format)
     {
+        private const int MaxLooks = 4096;
+        public readonly DocxRunFormat Format = format;
+        private readonly Dictionary<(string prefix, string look), string> _made = [];
+
+        /// <summary>The whole w:rPr for a run whose own is <paramref name="look"/> inside; "" for none.</summary>
+        public string Formatted(string prefix, string look)
+        {
+            if (_made.TryGetValue((prefix, look), out string? made)) return made;
+            made = WithFormat(look, prefix, Format) is { } properties ? $"<{prefix}rPr>{properties}</{prefix}rPr>" : "";
+            if (_made.Count >= MaxLooks) _made.Clear();
+            return _made[(prefix, look)] = made;
+        }
+    }
+
+    /// <summary>The same with a format's <paramref name="looks"/> kept over many paragraphs; <paramref name="nestedRuns"/>: <see cref="NestedRunCount"/> of the range.</summary>
+    internal static string FormatRange(string paragraphXml, int from, int to, RunLooks looks, out int nestedRuns)
+    {
+        DocxRunFormat format = looks.Format;
         format.Validate();
-        List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
-        int total = runs.Sum(r => r.text.Length);
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
+        List<DocxRunEditor.RunRead> runs = DocxRunEditor.ReadRuns(paragraphXml, tags, keepsCodes: true);
+        nestedRuns = NestedRunCount(tags, runs, from, to);
+        int total = 0;
+        foreach (DocxRunEditor.RunRead read in runs) total += read.Text.Length;
+        bool isWhole = from == 0 && to == int.MaxValue;
         if (to == int.MaxValue) to = total;      // to the paragraph's end
         if (from < 0 || to < from || to > total)
             throw new DocxPlaceOutsideParagraphException(nameof(to), $"Range {from}..{to} is outside the paragraph's {total} characters.");
-        if (from == to) return paragraphXml;
-        string prefix = DocxEditXmlTags.Read(paragraphXml)[0].Prefix;
+        if (from == to && !isWhole) return paragraphXml;
+        string prefix = tags[0].Prefix;
         // a change of case: the paragraph's text with the range changed (the text before it says where sentences and words start)
-        string? cased = format.ChangeCase is null ? null : DocxCaseChange.Apply(string.Concat(runs.Select(r => r.text)), from, to, format.ChangeCase);
+        string? cased = format.ChangeCase is null ? null : DocxCaseChange.Apply(string.Concat(runs.Select(r => r.Text)), from, to, format.ChangeCase);
         var result = new System.Text.StringBuilder(paragraphXml.Length + 64);
         int copied = 0, position = 0;
-        foreach ((int start, int end, string text) in runs)
+        var fields = new Stack<bool>();      // the fields open here: whether their begin is in the range
+        // the run's look alone changes: its w:rPr is put in, the rest copied as it is
+        void PutLook(DocxRunEditor.RunRead run)
         {
+            if (run.PropertiesStart < 0)
+            {
+                string held = paragraphXml.Substring(run.Start, run.End - run.Start);
+                result.Append(paragraphXml, copied, run.Start - copied).Append(DocxRunEditor.SetRunProperties(held, WithFormat(RunPropertiesOf(held), prefix, format)));
+                copied = run.End;
+                return;
+            }
+            result.Append(paragraphXml, copied, run.PropertiesStart - copied)
+                  .Append(looks.Formatted(prefix, paragraphXml.Substring(run.InnerStart, run.InnerEnd - run.InnerStart)));
+            copied = run.PropertiesEnd;
+        }
+        foreach (DocxRunEditor.RunRead read in runs)
+        {
+            (int start, int end, string text) = (read.Start, read.End, read.Text);
             int runFrom = Math.Max(from, position) - position, runTo = Math.Min(to, position + text.Length) - position;
+            if (read.Code != DocxRunEditor.RunCode.None)
+            {
+                bool isInRange = position >= from && (position < to || (to == total && position == to));
+                if (read.Code == DocxRunEditor.RunCode.FieldBegin) fields.Push(isInRange);
+                // a field's end mark goes with its begin (one begun in a paragraph before: by its own place)
+                else if (read.Code == DocxRunEditor.RunCode.FieldEnd && fields.Count > 0) isInRange = fields.Pop() && position <= to;
+                if (!isInRange) continue;
+                PutLook(read);
+                continue;
+            }
             position += text.Length;
             if (runFrom >= runTo) continue;                     // outside the range (or no text)
             ThrowIfInsidePair(text, runFrom);
             ThrowIfInsidePair(text, runTo);
+            bool isRecased = cased is not null && string.CompareOrdinal(cased, position - text.Length, text, 0, text.Length) != 0;
+            if (runFrom == 0 && runTo == text.Length && !isRecased)
+            {
+                PutLook(read);
+                continue;
+            }
             string run = paragraphXml.Substring(start, end - start);
-            if (cased is not null) run = DocxRunEditor.WithText(run, cased.Substring(position - text.Length, text.Length));
+            if (isRecased) run = DocxRunEditor.WithText(run, cased!.Substring(position - text.Length, text.Length));
             string before = "", after = "";
-            if (runTo < text.Length) (run, after) = DocxRunEditor.SplitRun(run, runTo);
-            if (runFrom > 0) (before, run) = DocxRunEditor.SplitRun(run, runFrom);
+            if (runTo < text.Length) (run, after) = DocxRunEditor.SplitRun(run, runTo, keepsCodes: true);
+            if (runFrom > 0) (before, run) = DocxRunEditor.SplitRun(run, runFrom, keepsCodes: true);
             string formatted = DocxRunEditor.SetRunProperties(run, WithFormat(RunPropertiesOf(run), prefix, format));
             result.Append(paragraphXml, copied, start - copied).Append(before).Append(formatted).Append(after);
             copied = end;
@@ -245,15 +303,18 @@ public static class DocxParagraphFormatter
     public static int NestedRunCount(string paragraphXml, int from, int to)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
-        if (tags.Count == 0 || tags[0].Kind == DocxEditXmlTagKind.Empty) return 0;
+        return tags.Count == 0 || tags[0].Kind == DocxEditXmlTagKind.Empty ? 0 : NestedRunCount(tags, DocxRunEditor.ReadRuns(paragraphXml, tags, keepsCodes: true), from, to);
+    }
+
+    private static int NestedRunCount(List<DocxEditXmlTag> tags, List<DocxRunEditor.RunRead> runs, int from, int to)
+    {
         string prefix = tags[0].Prefix;
-        var direct = new HashSet<int>(DocxEditXmlTags.ChildrenOf(tags, 0));
-        List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
-        int count = 0, run = 0, position = 0;
+        int count = 0, run = 0, position = 0, direct = 0;
         for (int i = 1; i < tags.Count; i++)
         {
-            if (tags[i].LocalName != "r" || tags[i].Prefix != prefix || tags[i].Kind == DocxEditXmlTagKind.Close || direct.Contains(i)) continue;
-            while (run < runs.Count && runs[run].end <= tags[i].Start) position += runs[run++].text.Length;
+            if (tags[i].LocalName != "r" || tags[i].Prefix != prefix || tags[i].Kind == DocxEditXmlTagKind.Close) continue;
+            if (direct < runs.Count && runs[direct].Start == tags[i].Start) { direct++; continue; }      // the paragraph's own run
+            while (run < runs.Count && runs[run].End <= tags[i].Start) position += runs[run++].Text.Length;
             if (position >= from && position < to) count++;
         }
         return count;

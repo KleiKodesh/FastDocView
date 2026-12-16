@@ -23,6 +23,7 @@ public static class DocxFormatEditTest
         RunChangeStyleCheck();
         RunStylesPartCheck();
         RunUndoAndScopeChecks();
+        RunFieldFormatChecks();
         RunTablesAndMissingStylesPartCheck();
         RunClearFormattingChecks();
         RunShapeTextMatcherCheck();
@@ -392,11 +393,69 @@ public static class DocxFormatEditTest
         TestReport.Check(link.Changed && link.UnformattedRuns == 1, "runs inside a link are reported as left unformatted");
         DocxEditOutcome afterLink = document.ApplyParagraphEdit(1, new DocxParagraphFormatRange(2, 1, 6, new DocxRunFormat(Underline: true)));
         TestReport.Check(afterLink.Changed && afterLink.UnformattedRuns == 0, "a link outside the range is not reported");
-        TestReport.Check(RefusedFor(() => document.ApplyParagraphEdit(2, new DocxParagraphFormatRange(0, 2, 1, new DocxRunFormat(Bold: true))), DocxEditRefusal.Field),
-                         "a paragraph holding a field's code is refused with the reason Field");
+        TestReport.Check(document.ApplyParagraphEdit(2, new DocxParagraphFormatRange(0, 2, 1, new DocxRunFormat(Bold: true))).Changed && Count(document.BlockXml(2), "<w:b/>") == 4
+                         && document.BlockXml(2).Contains("<w:instrText>PAGE</w:instrText>"), "a field in the range gets the format, its code kept");
+        TestReport.Check(RefusedFor(() => document.ApplyParagraphEdit(2, new DocxParagraphReplaceText(0, 0, "y")), DocxEditRefusal.Field)
+                         && RefusedFor(() => document.ParagraphText(2), DocxEditRefusal.Field) && document.ParagraphText(2, keepsCodes: true) == "x",
+                         "typing in a paragraph holding a field is still refused with the reason Field");
     }
 
-    /// <summary>A table in a format's range is formatted, one holding a field's code left and reported; a styles part the relationships name but the package lacks refuses the style edit.</summary>
+    private static int Count(string text, string part) => (text.Length - text.Replace(part, "").Length) / part.Length;
+
+    /// <summary>Formats over fields and tracked deletions: whole, partly, over several paragraphs, a change of case, undone, saved.</summary>
+    private static void RunFieldFormatChecks()
+    {
+        const string Begin = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>", Separate = "<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>", End = "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
+        string Code(string code) => $"<w:r><w:instrText xml:space=\"preserve\">{code}</w:instrText></w:r>";
+        string Text(string text) => $"<w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r>";
+        var bold = new DocxRunFormat(Bold: true);
+        string field = $"<w:p {W}>{Text("see ")}{Begin}{Code(" ref abc ")}{Separate}{Text("cd")}{End}{Text(" end")}</w:p>";      // "see cd end"
+        string before = DocxParagraphFormatter.FormatRange(field, 0, 4, bold), result = DocxParagraphFormatter.FormatRange(field, 4, 6, bold),
+            after = DocxParagraphFormatter.FormatRange(field, 6, 10, bold), part = DocxParagraphFormatter.FormatRange(field, 5, 6, bold);
+        TestReport.Check(Count(before, "<w:b/>") == 1 && before.Contains(Begin), "text before a field alone: the field is untouched");
+        TestReport.Check(Count(result, "<w:b/>") == 5 && result.Contains(Text("see ")) && result.Contains(Text(" end")), "a field's whole result: its code gets the format too");
+        TestReport.Check(Count(after, "<w:b/>") == 1 && after.Contains(Text("cd")) && after.Contains(Begin) && after.Contains(End) && after.Contains(Code(" ref abc ")), "text after a field: its code and result are untouched");
+        TestReport.Check(DocxParagraphEditor.Text(part, keepsCodes: true) == "see cd end" && part.Contains(Code(" ref abc ")) && part.Contains(Begin), "part of a result: split there, the code is untouched");
+        string cased = DocxParagraphFormatter.FormatRange(field, 0, int.MaxValue, new DocxRunFormat { ChangeCase = "upper" });
+        TestReport.Check(DocxParagraphEditor.Text(cased, keepsCodes: true) == "SEE CD END" && cased.Contains("> ref abc <"), "a change of case leaves the field's code");
+        string deleted = $"<w:p {W}>{Text("a")}<w:r><w:delText>gone</w:delText></w:r>{Text("b")}</w:p>";
+        TestReport.Check(Count(DocxParagraphFormatter.FormatRange(deleted, 0, 2, bold), "<w:b/>") == 3 && DocxParagraphFormatter.FormatRange(deleted, 0, 2, bold).Contains("<w:delText>gone</w:delText>"), "a tracked deletion is kept, with the format");
+        string plainEnd = $"<w:p {W}>{Text("x")}{Begin}{Code(" PAGE ")}{End}{Text("y")}</w:p>";
+        TestReport.Check(Count(DocxParagraphFormatter.FormatRange(plainEnd, 0, 1, bold), "<w:b/>") == 1, "text before a field with no result: no part of the field is formatted");
+        string box = $"<w:p {W}>{Text("a")}<w:r><w:pict><w:txbxContent><w:p>{Begin}{Code(" PAGE ")}{End}</w:p></w:txbxContent></w:pict></w:r></w:p>";
+        TestReport.Check(Count(DocxParagraphFormatter.FormatRange(box, 0, int.MaxValue, bold), "<w:b/>") == 1, "a run holding a text box with a field in it is left as it was");
+        string codes = $"<w:p {W}>{End}</w:p>";
+        TestReport.Check(Count(DocxParagraphFormatter.FormatRange(codes, 0, int.MaxValue, bold), "<w:b/>") == 1, "a paragraph of a field's end alone gets the format");
+
+        string body = $"<w:p>{Text("top")}</w:p><w:p>{Begin}{Code(" TOC ")}{Separate}{Text("one")}</w:p><w:p>{Text("two")}</w:p><w:p>{End}</w:p>"
+            + $"<w:tbl><w:tr><w:tc><w:p>{Text("ab")}{Begin}{Code(" PAGE ")}{Separate}{Text("1")}{End}</w:p></w:tc><w:tc><w:p>{Text("cd")}</w:p></w:tc></w:tr></w:tbl><w:p>{Text("last ")}{Begin}{Code(" PAGE ")}{Separate}{Text("7")}{End}</w:p>";
+        string path = WritePackage("format-fields-v1.docx", "", body);
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy);
+        document.ScanAhead(int.MaxValue);
+        string[] All() => Enumerable.Range(0, 6).Select(document.BlockXml).ToArray();
+        string[] original = All();
+        DocxEditOutcome all = document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 5, document.ParagraphText(5, keepsCodes: true).Length, bold));
+        string[] formatted = All();
+        TestReport.Check(all.Changed && all.SkippedTables == 0 && all.UnformattedRuns == 0
+                         && Enumerable.Range(0, 6).All(b => Count(formatted[b], "<w:b/>") == Count(original[b], "<w:r>")), "select all over fields, a table of contents and a table: every run gets the format");
+        document.Undo();
+        TestReport.Check(All().SequenceEqual(original), "one undo takes it back");
+        document.ApplyParagraphEdit(4, new DocxParagraphFormatRange(0, 4, 2, bold));
+        TestReport.Check(Count(document.BlockXml(4), "<w:b/>") == 1, "part of a cell holding a field is formatted");
+        document.Undo();
+        document.Redo();
+        document.Undo();
+        document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 5, 6, bold));
+        string saved = Path.Combine(Path.GetDirectoryName(path)!, "format-fields-saved-v1.docx");
+        File.Delete(saved);
+        document.SaveEditsAsCopy(saved);
+        using DocxWindowedDocument reopened = DocxWindowedDocument.Open(saved, policy);
+        reopened.ScanAhead(int.MaxValue);
+        TestReport.Check(Enumerable.Range(0, 6).All(b => reopened.BlockXml(b) == formatted[b]), "saved and opened again: the same");
+    }
+
+    /// <summary>A table in a format's range is formatted, one holding a field's code too; a styles part the relationships name but the package lacks refuses the style edit.</summary>
     private static void RunTablesAndMissingStylesPartCheck()
     {
         var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
@@ -417,7 +476,7 @@ public static class DocxFormatEditTest
         {
             document.ScanAhead(int.MaxValue);
             DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 2, 5, new DocxRunFormat(Bold: true)));
-            TestReport.Check(outcome.Changed && outcome.SkippedTables == 1 && !document.BlockXml(1).Contains("<w:b/>") && document.BlockXml(2).Contains("<w:b/>"), "a table holding a field's code is left and reported");
+            TestReport.Check(outcome.Changed && outcome.SkippedTables == 0 && document.BlockXml(1).Contains("<w:b/>") && document.BlockXml(2).Contains("<w:b/>"), "a table holding a field's code is formatted");
         }
         string missing = WritePackage("format-no-styles-part-v1.docx", "", "<w:p><w:r><w:t>one</w:t></w:r></w:p>");
         using (System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.Open(missing, System.IO.Compression.ZipArchiveMode.Update))

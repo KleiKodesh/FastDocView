@@ -20,10 +20,13 @@ public sealed class DocxParagraphShapeMemo(Func<string, (string xml, int count)>
     /// <summary>A memo formatting whole paragraphs; the count is each paragraph's nested runs (not formatted).</summary>
     /// <paramref name="resetParagraphs"/>: each paragraph reset too (<see cref="DocxParagraphFormatter.ResetParagraph"/>).
     public static DocxParagraphShapeMemo Formatting(DocxRunFormat format, bool resetParagraphs = false) =>
+        Formatting(new DocxParagraphFormatter.RunLooks(format), resetParagraphs);
+
+    internal static DocxParagraphShapeMemo Formatting(DocxParagraphFormatter.RunLooks looks, bool resetParagraphs) =>
         new(xml =>
         {
-            string formatted = DocxParagraphFormatter.FormatRange(xml, 0, int.MaxValue, format);
-            return (resetParagraphs ? DocxParagraphFormatter.ResetParagraph(formatted) : formatted, DocxParagraphFormatter.NestedRunCount(xml, 0, int.MaxValue));
+            string formatted = DocxParagraphFormatter.FormatRange(xml, 0, int.MaxValue, looks, out int nested);
+            return (resetParagraphs ? DocxParagraphFormatter.ResetParagraph(formatted) : formatted, nested);
         });
 
     /// <summary>A memo deleting whole paragraphs' text (their markup kept).</summary>

@@ -10,7 +10,8 @@ namespace FastDocView.Docx;
 /// A run's text is its <c>w:t</c> characters, a <c>w:tab</c> as '\t' and a <c>w:br</c> / <c>w:cr</c> as '\n'
 /// (ECMA-376 Part 1 §17.3.3); other run content (pictures, symbols, ...) has no length and is kept. Refused
 /// (<see cref="DocxEditRefusedException"/>): a block that is not a paragraph, and runs holding field codes or
-/// tracked deletions (<c>w:fldChar</c>, <c>w:instrText</c>, <c>w:delText</c>, <c>w:delInstrText</c>). Runs
+/// tracked deletions (<c>w:fldChar</c>, <c>w:instrText</c>, <c>w:delText</c>, <c>w:delInstrText</c>) - but not by an
+/// edit of the runs' look alone (<c>keepsCodes</c>): there they are content without length, kept as it is. Runs
 /// nested in hyperlinks, fields, content controls or revisions are not direct children, so they are not
 /// addressable yet.
 /// </summary>
@@ -39,17 +40,81 @@ public static class DocxRunEditor
     }
 
     /// <summary>The paragraph's direct runs (start, end in <paramref name="paragraphXml"/>) and their texts: one read of the paragraph.</summary>
-    internal static List<(int start, int end, string text)> Runs(string paragraphXml)
+    internal static List<(int start, int end, string text)> Runs(string paragraphXml, bool keepsCodes = false)
     {
         var runs = new List<(int, int, string)>();
-        foreach ((int start, int end) in RunRanges(paragraphXml))
+        foreach (RunRead run in ReadRuns(paragraphXml, DocxEditXmlTags.Read(paragraphXml), keepsCodes)) runs.Add((run.Start, run.End, run.Text));
+        return runs;
+    }
+
+    /// <summary>
+    /// A direct run as read from its paragraph: its range, its text, and where its properties are - [PropertiesStart, PropertiesEnd)
+    /// the whole w:rPr (empty, at the run's content, when it has none), their inner XML [InnerStart, InnerEnd). PropertiesStart -1:
+    /// not first in the run, or an empty run tag (edited on its own, <see cref="SetRunProperties"/>).
+    /// </summary>
+    internal readonly record struct RunRead(int Start, int End, string Text, int PropertiesStart, int PropertiesEnd, int InnerStart, int InnerEnd)
+    {
+        /// <summary>What a run without text holds of a field or a tracked deletion.</summary>
+        public RunCode Code { get; init; }
+    }
+
+    internal enum RunCode : byte { None, Other, FieldBegin, FieldEnd }
+
+    /// <summary>The paragraph's direct runs from its <paramref name="tags"/>, read once.</summary>
+    internal static List<RunRead> ReadRuns(string paragraphXml, List<DocxEditXmlTag> tags, bool keepsCodes)
+    {
+        var runs = new List<RunRead>();
+        foreach (int index in RunIndexes(tags))
         {
-            var builder = new StringBuilder();
-            foreach (Segment segment in Segments(paragraphXml.Substring(start, end - start), out _, out _))
-                builder.Append(segment.Kind switch { SegmentKind.Text => segment.Text, SegmentKind.Tab => "\t", SegmentKind.Break => "\n", _ => "" });
-            runs.Add((start, end, builder.ToString()));
+            DocxEditXmlTag open = tags[index];
+            int close = DocxEditXmlTags.CloseOf(tags, index);
+            string text = TextOf(Segments(paragraphXml, tags, index, out _, keepsCodes));
+            int start = -1, end = -1, innerStart = -1, innerEnd = -1;
+            if (open.Kind == DocxEditXmlTagKind.Open)
+            {
+                int first = index + 1;
+                if (first < close && tags[first].LocalName == "rPr")
+                {
+                    int last = DocxEditXmlTags.CloseOf(tags, first);
+                    (start, end) = (tags[first].Start, tags[last].End);
+                    (innerStart, innerEnd) = last == first ? (end, end) : (tags[first].End, tags[last].Start);
+                }
+                else
+                {
+                    bool isLater = false;
+                    for (int i = first; i < close && !isLater; i = DocxEditXmlTags.CloseOf(tags, i) + 1) isLater = tags[i].LocalName == "rPr";
+                    if (!isLater) start = end = innerStart = innerEnd = open.End;
+                }
+            }
+            RunCode code = RunCode.None;
+            if (text.Length == 0 && open.Kind == DocxEditXmlTagKind.Open)
+                for (int i = index + 1; i < close; i = DocxEditXmlTags.CloseOf(tags, i) + 1)
+                    code = tags[i].LocalName switch
+                    {
+                        "fldChar" => FieldCharOf(paragraphXml, tags[i]),
+                        "instrText" or "delText" or "delInstrText" when code == RunCode.None => RunCode.Other,
+                        _ => code,
+                    };
+            runs.Add(new RunRead(open.Start, tags[close].End, text, start, end, innerStart, innerEnd) { Code = code });
         }
         return runs;
+    }
+
+    private static RunCode FieldCharOf(string xml, DocxEditXmlTag tag)
+    {
+        bool Has(string type) => xml.IndexOf("fldCharType=\"" + type + "\"", tag.Start, tag.End - tag.Start, StringComparison.Ordinal) >= 0
+                                 || xml.IndexOf("fldCharType='" + type + "'", tag.Start, tag.End - tag.Start, StringComparison.Ordinal) >= 0;
+        return Has("begin") ? RunCode.FieldBegin : Has("end") ? RunCode.FieldEnd : RunCode.Other;
+    }
+
+    private static string TextOf(List<Segment> segments)
+    {
+        if (segments.Count == 0) return "";
+        if (segments.Count == 1 && segments[0].Kind == SegmentKind.Text) return segments[0].Text;
+        var builder = new StringBuilder();
+        foreach (Segment segment in segments)
+            builder.Append(segment.Kind switch { SegmentKind.Text => segment.Text, SegmentKind.Tab => "\t", SegmentKind.Break => "\n", _ => "" });
+        return builder.ToString();
     }
 
     /// <summary>One run's text (<paramref name="runXml"/> is a whole w:r element): text, a tab as '\t', a break as '\n'.</summary>
@@ -62,9 +127,9 @@ public static class DocxRunEditor
     }
 
     /// <summary>One run's XML split at <paramref name="offset"/> of its text: the two runs (see <see cref="DocxRunSplit"/>).</summary>
-    internal static (string first, string second) SplitRun(string run, int offset)
+    internal static (string first, string second) SplitRun(string run, int offset, bool keepsCodes = false)
     {
-        string both = Split(run, offset);
+        string both = Split(run, offset, keepsCodes);
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(both);
         int firstEnd = tags[DocxEditXmlTags.CloseOf(tags, 0)].End;
         return (both.Substring(0, firstEnd), both.Substring(firstEnd));
@@ -76,7 +141,7 @@ public static class DocxRunEditor
     /// </summary>
     internal static string WithText(string run, string text)
     {
-        List<Segment> segments = Segments(run, out _, out _);
+        List<Segment> segments = Segments(run, out _, out _, keepsCodes: true);
         if (TextLength(segments) != text.Length)
             throw new ArgumentException($"The run's new text has {text.Length} characters, not its {TextLength(segments)}.", nameof(text));
         int position = 0;
@@ -144,25 +209,36 @@ public static class DocxRunEditor
     private static List<(int start, int end)> RunRanges(string paragraphXml)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
+        return RunIndexes(tags).Select(index => (tags[index].Start, tags[DocxEditXmlTags.CloseOf(tags, index)].End)).ToList();
+    }
+
+    /// <summary>The paragraph's direct runs as indexes of their tags.</summary>
+    internal static List<int> RunIndexes(List<DocxEditXmlTag> tags)
+    {
         if (tags.Count == 0 || tags[0].LocalName != "p" || tags[0].Kind == DocxEditXmlTagKind.Close)
             throw new DocxEditRefusedException("Only paragraphs are edited.");
-        var runs = new List<(int, int)>();
+        var runs = new List<int>();
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) return runs;
         foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
-            if (tags[child].LocalName == "r" && tags[child].Prefix == tags[0].Prefix)
-                runs.Add((tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End));
+            if (tags[child].LocalName == "r" && tags[child].Prefix == tags[0].Prefix) runs.Add(child);
         return runs;
     }
 
     /// <summary>The run's children as segments; <paramref name="prefix"/> is its namespace prefix ("w:"), <paramref name="contentStart"/> where new content goes at offset 0 (after w:rPr).</summary>
-    private static List<Segment> Segments(string run, out string prefix, out int contentStart)
+    private static List<Segment> Segments(string run, out string prefix, out int contentStart, bool keepsCodes = false)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(run);
         prefix = tags[0].Prefix;
-        contentStart = tags[0].End;
+        return Segments(run, tags, 0, out contentStart, keepsCodes);
+    }
+
+    /// <summary>The same of the run whose tag is tags[<paramref name="index"/>], the positions in <paramref name="run"/> (the text the tags are of).</summary>
+    private static List<Segment> Segments(string run, List<DocxEditXmlTag> tags, int index, out int contentStart, bool keepsCodes)
+    {
+        contentStart = tags[index].End;
         var segments = new List<Segment>();
-        if (tags[0].Kind == DocxEditXmlTagKind.Empty) return segments;
-        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
+        if (tags[index].Kind == DocxEditXmlTagKind.Empty) return segments;
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, index))
         {
             DocxEditXmlTag open = tags[child];
             DocxEditXmlTag close = tags[DocxEditXmlTags.CloseOf(tags, child)];
@@ -171,9 +247,9 @@ public static class DocxRunEditor
                 case "rPr":
                     contentStart = close.End;
                     break;
-                case "fldChar": case "instrText":
+                case "fldChar" or "instrText" when !keepsCodes:
                     throw new DocxEditRefusedException($"Runs holding a field's code (<{open.Name}>) are not edited yet.", DocxEditRefusal.Field);
-                case "delText": case "delInstrText":
+                case "delText" or "delInstrText" when !keepsCodes:
                     throw new DocxEditRefusedException($"Runs holding a tracked deletion (<{open.Name}>) are not edited yet.", DocxEditRefusal.TrackedChange);
                 case "t" when open.Kind == DocxEditXmlTagKind.Open:
                     segments.Add(new Segment(SegmentKind.Text, open.Start, close.End, open.End, close.Start, open.End,
@@ -280,9 +356,9 @@ public static class DocxRunEditor
         return made.Append(run, copied, run.Length - copied).ToString();
     }
 
-    private static string Delete(string run, int offset, int count)
+    private static string Delete(string run, int offset, int count, bool keepsCodes = false)
     {
-        List<Segment> segments = Segments(run, out _, out _);
+        List<Segment> segments = Segments(run, out _, out _, keepsCodes);
         int length = TextLength(segments);
         if (offset < 0 || count < 0 || offset + count > length)
             throw new DocxPlaceOutsideParagraphException(nameof(count), $"Range {offset}+{count} is outside the run's {length} characters.");
@@ -312,21 +388,21 @@ public static class DocxRunEditor
     /// Content without length (a picture, a symbol, ...) goes to one side only, by its position: before the offset
     /// to the first run, at or after it to the second - a picture copied into both would repeat its drawing id.
     /// </summary>
-    private static string Split(string run, int offset)
+    private static string Split(string run, int offset, bool keepsCodes = false)
     {
-        int length = TextLength(Segments(run, out _, out _));
+        int length = TextLength(Segments(run, out _, out _, keepsCodes));
         if (offset <= 0 || offset >= length) throw new ArgumentOutOfRangeException(nameof(offset), $"A split needs text on both sides: offset {offset} of {length}.");
-        string first = Delete(WithoutLengthlessContent(run, position => position >= offset), offset, length - offset);
-        string second = Delete(WithoutLengthlessContent(run, position => position < offset), 0, offset);
+        string first = Delete(WithoutLengthlessContent(run, position => position >= offset, keepsCodes), offset, length - offset, keepsCodes);
+        string second = Delete(WithoutLengthlessContent(run, position => position < offset, keepsCodes), 0, offset, keepsCodes);
         return first + second;
     }
 
     /// <summary>The run without its content of no length whose text position matches <paramref name="remove"/>.</summary>
-    private static string WithoutLengthlessContent(string run, Func<int, bool> remove)
+    private static string WithoutLengthlessContent(string run, Func<int, bool> remove, bool keepsCodes)
     {
         var removals = new List<Segment>();
         int position = 0;
-        foreach (Segment segment in Segments(run, out _, out _))
+        foreach (Segment segment in Segments(run, out _, out _, keepsCodes))
         {
             if (segment.Kind == SegmentKind.Other && remove(position)) removals.Add(segment);
             position += segment.Length;

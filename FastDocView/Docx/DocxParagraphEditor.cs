@@ -80,7 +80,10 @@ public sealed record DocxParagraphReplaceRangeFormatted(int Offset, int EndBlock
 public static class DocxParagraphEditor
 {
     /// <summary>The paragraph's text: its runs' texts one after another (the offsets <see cref="DocxParagraphReplaceText"/> counts).</summary>
-    public static string Text(string paragraphXml) => string.Concat(DocxRunEditor.RunTexts(paragraphXml));
+    public static string Text(string paragraphXml) => Text(paragraphXml, keepsCodes: false);
+
+    /// <summary>The same. <paramref name="keepsCodes"/>: a field's code and a tracked deletion have no text (for an edit of the look), else refused.</summary>
+    public static string Text(string paragraphXml, bool keepsCodes) => string.Concat(DocxRunEditor.Runs(paragraphXml, keepsCodes).Select(run => run.text));
 
     /// <summary>
     /// The run and offset in it for <paramref name="textOffset"/> of the paragraph's text: the run the place ends (the one

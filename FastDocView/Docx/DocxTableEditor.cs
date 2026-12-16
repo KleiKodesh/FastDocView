@@ -89,16 +89,26 @@ internal static partial class DocxTableEditor
 
     /// <summary>
     /// Every paragraph the range touches through <paramref name="edit"/> (its XML, the covered part of its text, whether all of it);
-    /// the same string when nothing changed.
+    /// the same string when nothing changed. A field's code and a tracked deletion count no text and stop nothing here (it is
+    /// <paramref name="edit"/> that refuses them); over the whole table each paragraph is edited from 0 to int.MaxValue.
     /// </summary>
     public static string EditParagraphs(string tableXml, int offset, int endOffset, Func<string, int, int, bool, string> edit)
     {
-        DocxTableText table = DocxTableText.Read(tableXml);
+        DocxTableText table = DocxTableText.Read(tableXml, keepsCodes: true);
         if (table.Paragraphs.Count == 0) return tableXml;
+        var replacements = new List<(int start, int end, string xml)>();
+        if (offset == 0 && endOffset == int.MaxValue)
+        {
+            foreach (DocxTableText.Paragraph paragraph in table.Paragraphs)
+            {
+                string held = table.XmlOf(paragraph), edited = edit(held, 0, int.MaxValue, true);
+                if (!string.Equals(held, edited, StringComparison.Ordinal)) replacements.Add((paragraph.Start, paragraph.End, edited));
+            }
+            return Splice(tableXml, replacements);
+        }
         int length = table.Text.Length;
         if (endOffset == int.MaxValue) endOffset = length;
         int first = table.ParagraphAt(offset), last = table.ParagraphAt(endOffset);
-        var replacements = new List<(int start, int end, string xml)>();
         for (int i = first; i <= last; i++)
         {
             DocxTableText.Paragraph paragraph = table.Paragraphs[i];

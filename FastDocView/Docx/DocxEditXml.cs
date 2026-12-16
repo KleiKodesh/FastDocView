@@ -1,10 +1,35 @@
 namespace FastDocView.Docx;
 
 /// <summary>One tag of an XML fragment: its range [Start, End) in the text (End is just past '>'), qualified name and kind.</summary>
-internal readonly record struct DocxEditXmlTag(int Start, int End, string Name, DocxEditXmlTagKind Kind)
+internal readonly record struct DocxEditXmlTag(int Start, int End, DocxEditXmlName QualifiedName, DocxEditXmlTagKind Kind)
 {
-    public string LocalName => Name.IndexOf(':') is int colon and >= 0 ? Name.Substring(colon + 1) : Name;
-    public string Prefix => Name.IndexOf(':') is int colon and >= 0 ? Name.Substring(0, colon + 1) : "";
+    public string Name => QualifiedName.Name;
+    public string LocalName => QualifiedName.LocalName;
+    public string Prefix => QualifiedName.Prefix;
+}
+
+/// <summary>A tag's name and its parts ("w:r": "r", "w:"), made once per name: a document's millions of tags have some tens of names.</summary>
+internal sealed class DocxEditXmlName
+{
+    public readonly string Name, LocalName, Prefix;
+    [ThreadStatic] private static DocxEditXmlName?[]? _recent;
+
+    private DocxEditXmlName(string name)
+    {
+        int colon = name.IndexOf(':');
+        (Name, LocalName, Prefix) = (name, colon < 0 ? name : name.Substring(colon + 1), colon < 0 ? "" : name.Substring(0, colon + 1));
+    }
+
+    /// <summary>The name at xml[start, start + length): the last one made with its hash when it is the same, else a new one.</summary>
+    public static DocxEditXmlName At(string xml, int start, int length)
+    {
+        DocxEditXmlName?[] recent = _recent ??= new DocxEditXmlName?[512];
+        int hash = length;
+        for (int i = start; i < start + length; i++) hash = hash * 31 + xml[i];
+        ref DocxEditXmlName? slot = ref recent[hash & 511];
+        if (slot is null || slot.Name.Length != length || string.CompareOrdinal(slot.Name, 0, xml, start, length) != 0) slot = new DocxEditXmlName(xml.Substring(start, length));
+        return slot;
+    }
 }
 
 internal enum DocxEditXmlTagKind : byte { Open, Close, Empty }
@@ -34,7 +59,7 @@ internal static class DocxEditXmlTags
             int end = TagEnd(xml, nameEnd);
             DocxEditXmlTagKind kind = closing ? DocxEditXmlTagKind.Close
                                      : xml[end - 2] == '/' ? DocxEditXmlTagKind.Empty : DocxEditXmlTagKind.Open;
-            tags.Add(new DocxEditXmlTag(i, end, xml.Substring(nameStart, nameEnd - nameStart), kind));
+            tags.Add(new DocxEditXmlTag(i, end, DocxEditXmlName.At(xml, nameStart, nameEnd - nameStart), kind));
             i = end;
         }
         return tags;
