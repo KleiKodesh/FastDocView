@@ -17,6 +17,213 @@ public static class DocxFindReplaceTest
         RunSearchChecks();
         RunOlderJournalPatternChecks();
         RunDocumentChecks();
+        RunReplaceEachChecks();
+        RunReplaceEachInParagraphChecks();
+        RunTextReaderChecks();
+        RunBlockSpansChecks();
+    }
+
+    /// <summary>The blocks a find takes from the raw bytes are the index's, before an edit and after it, whatever is in the body.</summary>
+    private static void RunBlockSpansChecks()
+    {
+        string data = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data");
+        if (!Directory.Exists(data)) { Console.WriteLine("   the find's blocks: no test-data folder, not compared"); return; }
+        static string Texts(DocxWindowedDocument document, int step, bool fromIndex)
+        {
+            var all = new System.Text.StringBuilder();
+            for (int from = 0; ;)
+            {
+                DocxFindTexts found = document.FindTexts(from, step, null, fromIndex);
+                for (int i = 0; i < found.Texts.Length; i++) all.Append(found.Texts[i] ?? "-").Append('|').Append(found.Marks[i] is { } marks ? string.Join(",", marks) : "-").Append('\n');
+                if (found.ReachedEnd) return all.ToString();
+                from = found.NextBlock;
+            }
+        }
+        TestReport.Check(DocxBlockSpans.Find("<w:p><w:pPr/></w:p ><w:p></w:p><w:p></w:p>"u8, 0, 2, false, out _) is null, "an end tag with a space in it is left to the index");
+        TestReport.Check(DocxBlockSpans.Find("<w:p><w:pPr></w:pPr></w:p><w:p/><w:p></w:p>"u8, 0, 2, false, out _) is [(0, 0, 26), (1, 26, 6)], "paragraph properties do not end a paragraph");
+        int files = 0, edited = 0, different = 0;
+        string first = "";
+        foreach (string file in Directory.EnumerateFiles(data, "*.docx", SearchOption.AllDirectories))
+        {
+            if (new FileInfo(file).Length > 2_000_000) continue;
+            try
+            {
+                using DocxWindowedDocument document = DocxWindowedDocument.Open(file, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+                document.ScanAhead(int.MaxValue);
+                string expected = Texts(document, 1000, fromIndex: true);
+                bool same = Texts(document, 1000, fromIndex: false) == expected && Texts(document, 7, fromIndex: false) == expected;
+                files++;
+                try
+                {
+                    document.ApplyParagraphEdit(0, new DocxParagraphSplit(0, 0));
+                    edited++;
+                    same &= Texts(document, 1000, fromIndex: false) == Texts(document, 1000, fromIndex: true);
+                }
+                catch (Exception e) when (e is DocxEditRefusedException or NotSupportedException) { }
+                if (!same && different++ == 0) first = Path.GetFileName(file);
+            }
+            catch (Exception e) when (e is InvalidDataException or IOException or NotSupportedException or System.Xml.XmlException) { }
+        }
+        TestReport.Check(files > 0 && different == 0, $"the find's blocks are the index's: {files} files ({edited} after an edit too), {different} different {first}");
+    }
+
+    /// <summary>Where the new text goes among runs, note marks and breaks; many matches in one long paragraph; characters of two units.</summary>
+    private static void RunReplaceEachInParagraphChecks()
+    {
+        static string R(string text, string properties = "") => $"<w:r>{properties}<w:t xml:space=\"preserve\">{text}</w:t></w:r>";
+        const string Bold = "<w:rPr><w:b/></w:rPr>", Mark = "<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"2\"/></w:r>";
+        static string P(string content) => $"<w:p>{content}</w:p>";
+        void Same(string xml, (int, int, string)[] changes, string expected, string what)
+        {
+            string made = DocxParagraphEditor.ReplaceEach(xml, changes);
+            TestReport.Check(made == expected, $"{what}{(made == expected ? "" : $": {made}")}");
+        }
+        Same(P(R("word") + Mark + R(", next")), [(4, 5, ";")], P(R("word") + Mark + R("; next")), "the text after a note mark stays after it");
+        Same(P(R("word") + Mark + R(", next")), [(0, 4, "term")], P(R("term") + Mark + R(", next")), "the text before a note mark stays before it");
+        Same(P(R("foo ") + R("bar", Bold)), [(4, 7, "baz")], P(R("foo ") + R("baz", Bold)), "a match from a run's start takes that run's formatting");
+        Same(P(R("foo ") + R("bar", Bold)), [(2, 6, "X")], P(R("foX") + R("r", Bold)), "a match over two runs takes the first one's");
+        Same(P(R("ab") + R("cd", Bold)), [(0, 1, "1"), (1, 3, "2"), (3, 4, "3")], P(R("12") + R("3", Bold)), "changes one after another");
+        Same(P("<w:r><w:t>a</w:t><w:br/><w:t>b</w:t></w:r>"), [(0, 3, "a\nb!")], P("<w:r><w:t>a</w:t><w:br/><w:t>b!</w:t></w:r>"), "a line break put back as one");
+        Same(P(R("ab")), [(0, 0, "-"), (1, 1, "-"), (2, 2, "-")], P(R("-a-b-")), "empty places");
+        bool refused = false;
+        try { DocxParagraphEditor.ReplaceEach(P(R("a\U0001F600b")), [(2, 3, "x")]); } catch (DocxPlaceOutsideParagraphException) { refused = true; }
+        TestReport.Check(refused, "half a character of two units is refused");
+        string longParagraph = P(R(string.Concat(Enumerable.Repeat("ab ", 20000))));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        string many = DocxParagraphEditor.ReplaceEach(longParagraph, Enumerable.Range(0, 20000).Select(i => (3 * i, 3 * i + 2, "xyz")).ToArray());
+        TestReport.Check(many == P(R(string.Concat(Enumerable.Repeat("xyz ", 20000)))) && watch.ElapsedMilliseconds < 1000, $"20,000 matches in one paragraph: {watch.ElapsedMilliseconds} ms");
+
+        string folder = Path.Combine(TestReport.OutputDirectory, "replace-each");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "replace-each-table.docx");
+        WritePackage(path, P(R("before")) + $"<w:tbl><w:tr><w:tc>{P(R("one a"))}</w:tc><w:tc>{P(R("one"))}</w:tc></w:tr></w:tbl>" + P(R("one, two")));
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            document.ScanAhead(int.MaxValue);
+            static string Texts(DocxWindowedDocument of) => string.Join("|", of.FindTexts(0, 1000).Texts.Where(text => text is not null)).Replace('\x07', '#').Replace('\r', '/').Replace('\n', '~');
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceEach(1, [new(1, 0, 1, 3, "1")]));
+            TestReport.Check(Texts(document) == "before|1 a#one|one, two", $"a replace that starts in a table: {Texts(document)}");
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceEach(2, [new(1, 4, 1, 7, "x\ny"), new(2, 0, 2, 3, "1\u20282\n3"), new(2, 3, 2, 5, "\n")]));
+            TestReport.Check(Texts(document) == "before|1 a#x/y|1~2|3|two", $"line ends and breaks put in, cells too: {Texts(document)}");
+            int block = -1;
+            try { document.ApplyParagraphEdit(1, new DocxParagraphReplaceEach(1, [new(1, 90, 1, 95, "x")])); } catch (DocxPlaceOutsideParagraphException exception) { block = exception.Block; }
+            TestReport.Check(block == 1, $"a place past a table's text names the table ({block})");
+            TestReport.Check(document.FindTexts(0, 1000, "TWO").Texts.Count(text => text is not null) == 1, "only the blocks holding the text are handed over");
+            document.SaveEdits();
+        }
+        using (DocxWindowedDocument saved = DocxWindowedDocument.Open(path))
+        {
+            saved.ScanAhead(int.MaxValue);
+            string text = string.Join("|", saved.FindTexts(0, 1000).Texts.Where(t => t is not null)).Replace('\x07', '#').Replace('\r', '/').Replace('\n', '~');
+            TestReport.Check(text == "before|1 a#x/y|1~2|3|two", $"saved and read again: {text}");
+        }
+
+        // far apart: what lies between is taken over, not copied; undo and redo give the same bytes
+        string far = Path.Combine(folder, "replace-each-far.docx");
+        WritePackage(far, P(R("one first")) + string.Concat(Enumerable.Range(0, 20000).Select(i => P(R($"paragraph {i} of ordinary text between the two matches")))) + P(R("one last")));
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(far, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            document.ScanAhead(int.MaxValue);
+            string before = string.Join("|", document.FindTexts(0, 30000).Texts);
+            int last = document.BlockCount - 1;
+            while (document.FindTexts(last, 1).Texts[0] is null) last--;
+            string middle = document.ParagraphText(10000);
+            GC.Collect();
+            long held = GC.GetTotalMemory(true);
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceEach(last, [new(0, 0, 0, 3, "1"), new(last, 0, last, 3, "1")]));
+            long kept = GC.GetTotalMemory(true) - held;
+            TestReport.Check(document.ParagraphText(0) == "1 first" && document.ParagraphText(last) == "1 last" && document.ParagraphText(10000) == middle, "two matches at the document's ends");
+            TestReport.Check(kept < 1_500_000, $"what lies between them is not copied: {kept / 1024} KB kept");
+            TestReport.Check(document.LiveTreeMatchesIndex(out string tree) && document.LiveIndexMatchesFreshScan(out tree), $"the index follows {tree}");
+            document.Undo();
+            TestReport.Check(before == string.Join("|", document.FindTexts(0, 30000).Texts), "undone");
+            document.Redo();
+            TestReport.Check(document.ParagraphText(last) == "1 last", "redone");
+        }
+    }
+
+    /// <summary>The find's own reader of a paragraph's bytes gives the editor's text, in every .docx of the test data.</summary>
+    private static void RunTextReaderChecks()
+    {
+        string data = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data");
+        if (!Directory.Exists(data)) { Console.WriteLine("   the text reader: no test-data folder, not compared"); return; }
+        int files = 0, read = 0, left = 0, different = 0;
+        string firstDifference = "";
+        foreach (string file in Directory.EnumerateFiles(data, "*.docx", SearchOption.AllDirectories))
+        {
+            byte[] bytes;
+            try
+            {
+                using var zip = System.IO.Compression.ZipFile.OpenRead(file);
+                if (zip.GetEntry("word/document.xml") is not { } entry || entry.Length > 5_000_000) continue;
+                using Stream stream = entry.Open();
+                using var memory = new MemoryStream();
+                stream.CopyTo(memory);
+                bytes = memory.ToArray();
+            }
+            catch (Exception e) when (e is InvalidDataException or IOException or NotSupportedException) { continue; }
+            files++;
+            string xml = System.Text.Encoding.UTF8.GetString(bytes);
+            if (xml.Contains("<!DOCTYPE")) continue;      // entities of its own: refused by both
+            foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(xml, @"<w:p(?: [^<>]*)?(?:/>|>(?:(?!<w:p[ >/]).)*?</w:p>)", System.Text.RegularExpressions.RegexOptions.Singleline))
+            {
+                if (!DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(match.Value), out string? text)) { left++; continue; }
+                string? expected;
+                try { expected = DocxParagraphEditor.Text(match.Value); } catch (DocxEditRefusedException) { expected = null; }
+                read++;
+                if (text == expected) continue;
+                if (different++ == 0) firstDifference = $"{Path.GetFileName(file)}: '{text}' for '{expected}' in {match.Value.Substring(0, Math.Min(400, match.Value.Length))}";
+            }
+        }
+        TestReport.Check(read > 0 && different == 0, $"the find's reader gives the editor's text: {files} files, {read} paragraphs, {left} left to the editor's, {different} different {firstDifference}");
+    }
+
+    /// <summary>The page's find: texts in steps, tables too; changes inside, across and splitting paragraphs as one undo step, replayed by the journal.</summary>
+    private static void RunReplaceEachChecks()
+    {
+        string folder = Path.Combine(TestReport.OutputDirectory, "replace-each");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "replace-each-v1.docx");
+        string journals = Path.Combine(folder, "journals");
+        if (Directory.Exists(journals)) Directory.Delete(journals, true);
+        static string P(string text) => $"<w:p><w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>";
+        WritePackage(path, P("one two one") + P("three") + P("four one") + $"<w:tbl><w:tr><w:tc>{P("one a")}{P("b one")}</w:tc><w:tc>{P("one")}</w:tc></w:tr></w:tbl>" + P("last one"));
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        static string Texts(DocxWindowedDocument document) => string.Join("|", document.FindTexts(0, 1000).Texts.Where(text => text is not null)).Replace('\r', '/').Replace('\x07', '#');
+        const string Before = "one two one|three|four one|one a/b one#one|last one";
+        const string After = "1 two X|Yree|four 1|1 a/b 1#1|last |1";
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            TestReport.Check(Texts(document) == Before, $"the texts, a table's cells too: {Texts(document)}");
+            DocxFindTexts step = document.FindTexts(1, 2);
+            TestReport.Check(step.Texts.SequenceEqual(["three", "four one"]) && step.NextBlock == 3 && !step.ReachedEnd, "a bounded step");
+            DocxTextChange[] changes =
+            [
+                new(0, 0, 0, 3, "1"), new(0, 8, 1, 2, "X\nY"), new(2, 5, 2, 8, "1"),
+                new(3, 0, 3, 3, "1"), new(3, 8, 3, 11, "1"), new(3, 12, 3, 15, "1"), new(4, 5, 4, 8, "\n1"),
+            ];
+            DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphReplaceEach(4, changes));
+            TestReport.Check(outcome.Changed && outcome.Replaced == 7 && Texts(document) == After, $"changes inside, across and splitting paragraphs: {Texts(document)}");
+            document.Undo();
+            TestReport.Check(Texts(document) == Before, "one undo takes all back");
+            document.Redo();
+            TestReport.Check(Texts(document) == After, "redo");
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceEach(2, [new(1, 4, 2, 0, "-")]));
+            TestReport.Check(Texts(document).StartsWith("1 two X|Yree-four 1|1 a/", StringComparison.Ordinal), $"a line end replaced joins the paragraphs: {Texts(document)}");
+            bool refused = false;
+            try { document.ApplyParagraphEdit(1, new DocxParagraphReplaceEach(2, [new(1, 4, 2, 1, "-")])); } catch (DocxEditRefusedException) { refused = true; }
+            TestReport.Check(refused, "a match from the text into a table is refused, nothing changed");
+            refused = false;
+            try { document.ApplyParagraphEdit(0, new DocxParagraphReplaceEach(0, [new(0, 2, 0, 4, "a"), new(0, 3, 0, 5, "b")])); } catch (ArgumentException) { refused = true; }
+            TestReport.Check(refused, "overlapping changes are refused");
+        }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable && Texts(document).StartsWith("1 two X|Yree-four 1|1 a/b 1#1|last |1", StringComparison.Ordinal), $"the journal replays the replaces: {Texts(document)}");
+        }
     }
 
     /// <summary>A query language for the checks: words parted by spaces, standing together in order = one match, else each word on its own.</summary>

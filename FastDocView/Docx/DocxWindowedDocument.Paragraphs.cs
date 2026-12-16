@@ -187,48 +187,54 @@ public sealed partial class DocxWindowedDocument
                     DocxTableText table = DocxTableText.Read(xml);
                     xml = table.XmlOf(table.Paragraphs[table.ParagraphAt(Math.Min(offset, table.Text.Length))]);
                 }
-                string prefix = DocxParagraphPropertyXml.PrefixOf(xml);
-                string? styleId = DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "pStyle"), prefix + "val");
-                WordParagraphFormatting formatting = _styles.ResolveParagraphStyle(styleId).Clone();
-                if (DocxParagraphPropertyXml.Head(xml) is { } split && split.Head.Length > 0)
-                {
-                    // the w:pPr alone, its prefix declared (a block's XML has no namespace declarations of its own)
-                    int start = split.Head.IndexOf('>') + 1;
-                    string pPr = split.Head.Substring(start).TrimStart();
-                    if (pPr.StartsWith("<w:pPr", StringComparison.Ordinal) && prefix == "w:")
-                    {
-                        try
-                        {
-                            string declared = pPr.Insert(6, $" xmlns:w=\"{DocxStyleCascade.W.NamespaceName}\"");
-                            DocxStyleCascade.ApplyParagraphProperties(formatting, XElement.Parse(declared));
-                        }
-                        catch (System.Xml.XmlException) { }        // another prefix inside: the style's look stands
-                    }
-                }
-                (int numId, int level) = DocxParagraphPropertyXml.DirectNumbering(xml, prefix);
-                (bool isList, bool isBullet, int listNumId, int listLevel) = ListOfLocked(styleId, numId, level);
-                string? listFormat = null, listText = null;
-                if (isList && _parts.Numbering.AbstractIdOf(listNumId) is { } abstractId
-                    && _parts.Numbering.LevelOf(listNumId, abstractId, Math.Min(Math.Max(listLevel, 0), 8)) is { } definition)
-                    (listFormat, listText) = (definition.Format, definition.Text);
-                var borders = new List<string>();
-                if (formatting.BorderTopCss is not (null or "none")) borders.Add("top");
-                if (formatting.BorderBottomCss is not (null or "none")) borders.Add("bottom");
-                if (formatting.BorderLeftCss is not (null or "none")) borders.Add("left");
-                if (formatting.BorderRightCss is not (null or "none")) borders.Add("right");
-                if (formatting.BorderBetweenCss is not (null or "none")) borders.Add("between");
-                string alignment = formatting.Alignment switch
-                {
-                    WordParagraphAlignment.Center => "center", WordParagraphAlignment.End => "right",
-                    WordParagraphAlignment.Justify => "both", _ => "left",
-                };
-                string lineRule = formatting.IsLineSpacingAuto ? "auto" : formatting.IsLineSpacingExact ? "exact" : "atLeast";
-                int line = formatting.LineSpacingTwipsOrAuto > 0 ? formatting.LineSpacingTwipsOrAuto : 240;
-                return new DocxParagraphLooks(alignment, formatting.IsRightToLeft, formatting.LeftIndentTwips, formatting.RightIndentTwips,
-                    formatting.FirstLineIndentTwips, formatting.SpaceBeforeTwips, formatting.SpaceAfterTwips, line, lineRule, formatting.ShadingHex,
-                    borders.ToArray(), isList ? (isBullet ? "bullet" : "number") : null, listFormat, listText, isList ? listLevel : 0, styleId ?? _styles.DefaultParagraphStyleId);
+                return ParagraphLooksLocked(xml);
             }
             finally { _releasableFile?.Release(); }
         }
+    }
+
+    /// <summary>The resolved look of one paragraph's XML (a body, cell or note paragraph).</summary>
+    private DocxParagraphLooks ParagraphLooksLocked(string xml)
+    {
+        string prefix = DocxParagraphPropertyXml.PrefixOf(xml);
+        string? styleId = DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "pStyle"), prefix + "val");
+        WordParagraphFormatting formatting = _styles.ResolveParagraphStyle(styleId).Clone();
+        if (DocxParagraphPropertyXml.Head(xml) is { } split && split.Head.Length > 0)
+        {
+            // the w:pPr alone, its prefix declared (a block's XML has no namespace declarations of its own)
+            int start = split.Head.IndexOf('>') + 1;
+            string pPr = split.Head.Substring(start).TrimStart();
+            if (pPr.StartsWith("<w:pPr", StringComparison.Ordinal) && prefix == "w:")
+            {
+                try
+                {
+                    string declared = pPr.Insert(6, $" xmlns:w=\"{DocxStyleCascade.W.NamespaceName}\"");
+                    DocxStyleCascade.ApplyParagraphProperties(formatting, XElement.Parse(declared));
+                }
+                catch (System.Xml.XmlException) { }        // another prefix inside: the style's look stands
+            }
+        }
+        (int numId, int level) = DocxParagraphPropertyXml.DirectNumbering(xml, prefix);
+        (bool isList, bool isBullet, int listNumId, int listLevel) = ListOfLocked(styleId, numId, level);
+        string? listFormat = null, listText = null;
+        if (isList && _parts.Numbering.AbstractIdOf(listNumId) is { } abstractId
+            && _parts.Numbering.LevelOf(listNumId, abstractId, Math.Min(Math.Max(listLevel, 0), 8)) is { } definition)
+            (listFormat, listText) = (definition.Format, definition.Text);
+        var borders = new List<string>();
+        if (formatting.BorderTopCss is not (null or "none")) borders.Add("top");
+        if (formatting.BorderBottomCss is not (null or "none")) borders.Add("bottom");
+        if (formatting.BorderLeftCss is not (null or "none")) borders.Add("left");
+        if (formatting.BorderRightCss is not (null or "none")) borders.Add("right");
+        if (formatting.BorderBetweenCss is not (null or "none")) borders.Add("between");
+        string alignment = formatting.Alignment switch
+        {
+            WordParagraphAlignment.Center => "center", WordParagraphAlignment.End => "right",
+            WordParagraphAlignment.Justify => "both", _ => "left",
+        };
+        string lineRule = formatting.IsLineSpacingAuto ? "auto" : formatting.IsLineSpacingExact ? "exact" : "atLeast";
+        int line = formatting.LineSpacingTwipsOrAuto > 0 ? formatting.LineSpacingTwipsOrAuto : 240;
+        return new DocxParagraphLooks(alignment, formatting.IsRightToLeft, formatting.LeftIndentTwips, formatting.RightIndentTwips,
+            formatting.FirstLineIndentTwips, formatting.SpaceBeforeTwips, formatting.SpaceAfterTwips, line, lineRule, formatting.ShadingHex,
+            borders.ToArray(), isList ? (isBullet ? "bullet" : "number") : null, listFormat, listText, isList ? listLevel : 0, styleId ?? _styles.DefaultParagraphStyleId);
     }
 }

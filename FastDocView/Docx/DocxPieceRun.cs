@@ -137,6 +137,8 @@ internal sealed class DocxPieceRunBuilder
     private readonly List<DocxAddedBuffer> _full = [];
     private DocxAddedBuffer? _current;
     private readonly List<int> _starts = [], _ends = [];
+    /// <summary>Stretches of the tree taken over as they are, each with the buffers written before it.</summary>
+    private readonly List<(List<DocxAddedBuffer> Before, DocxPieceRun Existing)> _existing = [];
     private long _length;
     private bool _finished;
 
@@ -204,6 +206,19 @@ internal sealed class DocxPieceRunBuilder
         }
     }
 
+    /// <summary>Appends whole blocks the tree holds now, [<paramref name="start"/>, <paramref name="end"/>), by reference: nothing is copied.</summary>
+    public void AddExisting(long start, long end)
+    {
+        if (_finished) throw new InvalidOperationException("The run is already finished.");
+        if (end <= start) return;
+        var before = new List<DocxAddedBuffer>(_full);
+        if (_current is { Length: > 0 }) before.Add(_current);
+        _full.Clear();
+        _current = null;
+        _existing.Add((before, _tree.Slice(start, end)));
+        _length += end - start;
+    }
+
     private static int Utf8CharBoundaryBefore(ReadOnlySpan<byte> text, int index)
     {
         int at = index;
@@ -265,6 +280,14 @@ internal sealed class DocxPieceRunBuilder
         _finished = true;
         if (_current is { Length: > 0 }) _full.Add(_current);
         _current = null;
-        return _tree.RegisterRun(_full);
+        if (_existing.Count == 0) return _tree.RegisterRun(_full);
+        var pieces = new List<DocxPieceTree.Piece>();
+        foreach ((List<DocxAddedBuffer> before, DocxPieceRun existing) in _existing)
+        {
+            if (before.Count > 0) pieces.AddRange(_tree.RegisterRun(before).Pieces);
+            pieces.AddRange(existing.Pieces);
+        }
+        if (_full.Count > 0) pieces.AddRange(_tree.RegisterRun(_full).Pieces);
+        return _tree.RunOf(pieces.ToArray());
     }
 }

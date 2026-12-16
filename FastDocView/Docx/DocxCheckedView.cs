@@ -41,12 +41,48 @@ internal sealed class DocxCheckedView(Stream inner, Action throwIfSourceChanged)
         }
     }
 
-    /// <summary>Reads exactly <paramref name="destination"/>.Length bytes at <paramref name="offset"/>, as one operation (one check).</summary>
+    /// <summary>What a read that goes on from the one before it takes in at once: a range edit reads the body block by block, and each read costs a check of the file.</summary>
+    private const int ReadAheadBytes = 1 << 18;
+    private byte[] _ahead = [];
+    private long _aheadStart;
+    private int _aheadLength;
+    private long _lastEnd = -1;
+
+    /// <summary>
+    /// Reads exactly <paramref name="destination"/>.Length bytes at <paramref name="offset"/>, as one operation (one check). Short reads
+    /// one after another are answered from one longer read (checked as any other; the file's body never changes while it is the file edited).
+    /// </summary>
     public void ReadAt(long offset, Span<byte> destination)
     {
         lock (this)
         {
+            int length = destination.Length;
+            bool goesOn = offset == _lastEnd;
+            _lastEnd = offset + length;
+            if (offset >= _aheadStart && offset + length <= _aheadStart + _aheadLength)
+            {
+                _ahead.AsSpan((int)(offset - _aheadStart), length).CopyTo(destination);
+                return;
+            }
             Check();
+            if (goesOn && length < ReadAheadBytes / 4 && offset + length <= inner.Length)
+            {
+                if (_ahead.Length == 0) _ahead = new byte[ReadAheadBytes];
+                _aheadLength = 0;
+                _aheadStart = offset;
+                int wanted = (int)Math.Min(ReadAheadBytes, inner.Length - offset), filled = 0;
+                inner.Position = offset;
+                while (filled < wanted)
+                {
+                    int read = inner.Read(_ahead, filled, wanted - filled);
+                    if (read <= 0) break;
+                    filled += read;
+                }
+                if (filled < length) throw new EndOfStreamException("The document body ended before the range read.");
+                _aheadLength = filled;
+                _ahead.AsSpan(0, length).CopyTo(destination);
+                return;
+            }
             inner.Position = offset;
             byte[] chunk = System.Buffers.ArrayPool<byte>.Shared.Rent(Math.Min(Math.Max(destination.Length, 1), 1 << 16));
             try

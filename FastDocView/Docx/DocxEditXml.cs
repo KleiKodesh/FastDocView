@@ -19,7 +19,7 @@ internal static class DocxEditXmlTags
 {
     public static List<DocxEditXmlTag> Read(string xml)
     {
-        var tags = new List<DocxEditXmlTag>();
+        var tags = new List<DocxEditXmlTag>(Math.Min(16 + xml.Length / 24, 4096));
         int i = 0;
         while ((i = xml.IndexOf('<', i)) >= 0)
         {

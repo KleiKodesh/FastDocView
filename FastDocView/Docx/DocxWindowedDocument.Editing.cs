@@ -835,6 +835,7 @@ public sealed partial class DocxWindowedDocument
                 return SetParagraphFormatLocked(live, blockIndex, paragraphFormat);
             case DocxParagraphSort sort:
                 return SortParagraphsLocked(live, blockIndex, sort);
+            case DocxParagraphReplaceEach each: return ReplaceEachLocked(live, blockIndex, each);
             case DocxParagraphReplaceFound found:
             {
                 int endBlock = found.Occurrence >= 0 ? blockIndex : found.EndBlock;
@@ -908,6 +909,7 @@ public sealed partial class DocxWindowedDocument
                 NoteContentChangedLocked();
                 return new DocxEditOutcome(true);
             }
+            case DocxParagraphEditNote editNote: return EditNoteLocked(live, blockIndex, editNote);
             case DocxParagraphDeleteNote delete:
             {
                 DocxNoteReference removed = NoteReferenceLocked(blockIndex, delete.Ordinal);     // the index's count, as the page's

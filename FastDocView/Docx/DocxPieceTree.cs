@@ -242,6 +242,9 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
 
     private DocxPieceRun NewRun(Piece[] pieces) => new(this, pieces, BufferOf);
 
+    /// <summary>A run of pieces of this tree's own buffers, one after another.</summary>
+    internal DocxPieceRun RunOf(Piece[] pieces) => NewRun(pieces);
+
     /// <summary>
     /// Buffers a <see cref="DocxPieceRunBuilder"/> filled, made part of this tree (VS Code <c>createNewPieces</c> pushes its
     /// own buffers; ours are filled first, then pushed): one piece each. A run of one small buffer goes into the change

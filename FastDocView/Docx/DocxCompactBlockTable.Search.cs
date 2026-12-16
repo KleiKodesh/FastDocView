@@ -63,6 +63,14 @@ internal sealed partial class DocxCompactBlockTable
         return (_searchBuffer, 0, length);
     }
 
+    /// <summary>The last block in (<paramref name="after"/>, <paramref name="upTo"/>] whose start the index knows without a scan; <paramref name="upTo"/> when there is none.</summary>
+    internal int LastKnownStart(int after, int upTo)
+    {
+        if (upTo >= BlockCount) return upTo;
+        int first = AnchorAt(_index.AnchorIndexOf(upTo)).FirstBlock;
+        return first > after ? first : upTo;
+    }
+
     /// <summary>After a batch: a buffer that grew past the normal cap for an oversize piece drops back (the kept tail too when it does not fit).</summary>
     internal void ShrinkSearchBuffer()
     {

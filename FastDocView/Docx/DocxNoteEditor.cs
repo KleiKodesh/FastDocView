@@ -46,6 +46,18 @@ public sealed record DocxNoteProperties(string Position, string Format, int Star
 public sealed record DocxParagraphSetNoteText(int Ordinal, string[] Lines, int ExpectedNoteId = -1) : DocxParagraphEdit;
 
 /// <summary>
+/// Edits inside the note referenced <paramref name="Ordinal"/>-th in the paragraph, made in order, one undo step: each is a
+/// body edit (<see cref="DocxParagraphReplaceRange"/>, <see cref="DocxParagraphFormatRange"/>, <see cref="DocxParagraphSetFormat"/>)
+/// whose blocks are the note's own paragraphs, from 0. Everything they do not touch keeps its formatting; the note's own mark
+/// stays first whatever is deleted or typed at its start (Word does not let it be typed into). The body is not touched.
+/// </summary>
+/// <paramref name="ExpectedNoteId"/>: as in <see cref="DocxParagraphSetNoteText"/> (not journaled).
+public sealed record DocxParagraphEditNote(int Ordinal, DocxNoteStep[] Steps, int ExpectedNoteId = -1) : DocxParagraphEdit;
+
+/// <summary>One edit of <see cref="DocxParagraphEditNote"/>, from the note's paragraph <paramref name="Paragraph"/> on.</summary>
+public sealed record DocxNoteStep(int Paragraph, DocxParagraphEdit Edit);
+
+/// <summary>
 /// The <paramref name="Ordinal"/>-th note reference of the paragraph is deleted, and with it the note (Word: deleting the
 /// reference mark deletes the note). The notes after it are numbered again from the index.
 /// </summary>
@@ -335,6 +347,96 @@ public static class DocxNoteEditor
             xml.Append("</w:p>");
         }
         return xml.Append($"</w:{element}>").ToString();
+    }
+
+    /// <summary>The note's own paragraphs (its direct children: a table's are not among them), each one's place in the note's XML.</summary>
+    internal static List<(int start, int end)> ParagraphSpans(string noteXml)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(noteXml);
+        int root = tags.FindIndex(tag => tag.LocalName is "footnote" or "endnote" && tag.Kind == DocxEditXmlTagKind.Open);
+        if (root < 0) return [];
+        return DocxEditXmlTags.ChildrenOf(tags, root).Where(child => tags[child].LocalName == "p")
+            .Select(child => (tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End)).ToList();
+    }
+
+    /// <summary>
+    /// The texts of the note's own paragraphs, as the offsets of <see cref="DocxParagraphEditNote"/> count them (the space after the mark too);
+    /// null for one the editor does not model (a field's code, a tracked deletion): only that paragraph is not edited.
+    /// </summary>
+    public static string?[] ParagraphTexts(string noteXml) =>
+        ParagraphSpans(noteXml).Select(span =>
+        {
+            try { return DocxParagraphEditor.Text(noteXml.Substring(span.start, span.end - span.start)); }
+            catch (DocxEditRefusedException) { return null; }
+        }).ToArray();
+
+    /// <summary>
+    /// The note with the paragraphs <paramref name="first"/>..<paramref name="last"/> changed by <paramref name="edit"/>; refused when
+    /// the note has no such paragraphs, or anything but paragraphs lies between them.
+    /// </summary>
+    internal static string EditParagraphs(string noteXml, int first, int last, Func<IReadOnlyList<string>, IReadOnlyList<string>> edit)
+    {
+        List<(int start, int end)> spans = ParagraphSpans(noteXml);
+        if (first < 0 || last < first || last >= spans.Count) throw new DocxEditRefusedException($"The note has no paragraphs {first} to {last}.");
+        var paragraphs = new List<string>(last - first + 1);
+        for (int i = first; i <= last; i++)
+        {
+            if (i > first && !string.IsNullOrWhiteSpace(noteXml.Substring(spans[i - 1].end, spans[i].start - spans[i - 1].end)))
+                throw new DocxEditRefusedException("Something that is not text lies between the note's paragraphs.");
+            paragraphs.Add(noteXml.Substring(spans[i].start, spans[i].end - spans[i].start));
+        }
+        return noteXml.Substring(0, spans[first].start) + string.Concat(edit(paragraphs)) + noteXml.Substring(spans[last].end);
+    }
+
+    /// <summary>
+    /// The text range of the note's paragraphs replaced (<see cref="DocxParagraphEditor.ReplaceRange"/>), the note's own mark kept out
+    /// of it: the mark has no length, so text typed or a paragraph split at the note's start would go into its superscript run or before it.
+    /// </summary>
+    internal static IReadOnlyList<string> ReplaceRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines)
+    {
+        (string first, string mark) = WithoutOwnMark(paragraphs[0]);
+        if (mark.Length == 0) return DocxParagraphEditor.ReplaceRange(paragraphs, offset, endOffset, lines);
+        List<string> edited = DocxParagraphEditor.ReplaceRange([first, .. paragraphs.Skip(1)], offset, endOffset, lines);
+        edited[0] = WithOwnMark(edited[0], mark);
+        return edited;
+    }
+
+    /// <summary>The paragraph without the note's own mark, and a run holding the mark ("": none). A mark sharing its run with text is taken out of it, with the run's properties.</summary>
+    private static (string paragraph, string mark) WithoutOwnMark(string paragraphXml)
+    {
+        int at = DocxEditXmlTags.Read(paragraphXml).Where(tag => tag.LocalName is "footnoteRef" or "endnoteRef").Select(tag => tag.Start).DefaultIfEmpty(-1).First();
+        if (at < 0) return (paragraphXml, "");
+        foreach ((int start, int end, string text) in DocxRunEditor.Runs(paragraphXml))
+        {
+            if (start > at || at >= end) continue;
+            string run = paragraphXml.Substring(start, end - start);
+            if (text.Length == 0) return (paragraphXml.Substring(0, start) + paragraphXml.Substring(end), run);
+            List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(run);
+            string mark = run.Substring(0, tags[0].End), rest = run;
+            foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
+            {
+                (int from, int to) = (tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End);
+                if (tags[child].LocalName is "rPr") mark += run.Substring(from, to - from);
+                else if (from == at - start) { mark += run.Substring(from, to - from); rest = run.Substring(0, from) + run.Substring(to); }
+            }
+            return (paragraphXml.Substring(0, start) + rest + paragraphXml.Substring(end), mark + $"</{tags[0].Name}>");
+        }
+        return (paragraphXml, "");
+    }
+
+    /// <summary>The paragraph with the note's own mark as its first content, after its properties.</summary>
+    private static string WithOwnMark(string paragraphXml, string mark)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
+        if (tags[0].Kind == DocxEditXmlTagKind.Empty)
+        {
+            int slash = paragraphXml.LastIndexOf('/', tags[0].End - 1);
+            return paragraphXml.Substring(0, slash) + ">" + mark + $"</{tags[0].Name}>";
+        }
+        int insertAt = tags[0].End;
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
+            if (tags[child].LocalName == "pPr") insertAt = tags[DocxEditXmlTags.CloseOf(tags, child)].End;
+        return paragraphXml.Insert(insertAt, mark);
     }
 
     /// <summary>Characters XML 1.0 cannot hold (§2.2) dropped; a tab or line break inside a line becomes a space.</summary>

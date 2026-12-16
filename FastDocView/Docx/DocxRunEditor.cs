@@ -227,6 +227,59 @@ public static class DocxRunEditor
         return run.Substring(0, insertAt) + Pieces(prefix, text) + run.Substring(insertAt);
     }
 
+    /// <summary>
+    /// The run after all of <paramref name="edits"/> (places in its text, ascending, not overlapping) in one pass: [From, To) taken out
+    /// and Text put there; an empty place puts it after the character before. A '\n' in Text is a line break (w:br).
+    /// </summary>
+    internal static string ReplaceEach(string run, List<(int From, int To, string Text)> edits)
+    {
+        List<Segment> segments = Segments(run, out string prefix, out _);
+        var made = new StringBuilder(run.Length + 64);
+        var parts = new List<(string Text, bool IsNew)>();
+        int copied = 0, position = 0, next = 0;
+        foreach (Segment segment in segments)
+        {
+            if (segment.Length == 0) continue;
+            int end = position + segment.Length, at = position;
+            bool isText = segment.Kind == SegmentKind.Text, isTouched = false, hasBreaks = false;
+            parts.Clear();
+            void Keep(int to)
+            {
+                if (to > at) parts.Add((isText ? segment.Text.Substring(at - position, to - at) : run.Substring(segment.ElementStart, segment.ElementEnd - segment.ElementStart), false));
+            }
+            for (int i = next; i < edits.Count; i++)
+            {
+                (int from, int to, string text) = edits[i];
+                if (from == to ? from > end : from >= end) break;
+                isTouched = true;
+                Keep(from);
+                if (from >= position && text.Length > 0)
+                {
+                    text = ValidText(text);
+                    hasBreaks |= text.IndexOf('\t') >= 0 || text.IndexOf('\n') >= 0;
+                    parts.Add((text, true));
+                }
+                at = Math.Max(at, Math.Min(to, end));
+            }
+            while (next < edits.Count && edits[next].To <= end) next++;
+            if (isTouched)
+            {
+                Keep(end);
+                made.Append(run, copied, segment.ElementStart - copied);
+                if (isText && !hasBreaks)
+                {
+                    string text = string.Concat(parts.Select(part => part.Text));
+                    if (text.Length > 0) made.Append(TextElementFrom(run, segment, text));
+                }
+                else
+                    foreach ((string text, bool isNew) in parts) made.Append(isNew ? Pieces(prefix, text) : isText ? TextElement(prefix, text) : text);
+                copied = segment.ElementEnd;
+            }
+            position = end;
+        }
+        return made.Append(run, copied, run.Length - copied).ToString();
+    }
+
     private static string Delete(string run, int offset, int count)
     {
         List<Segment> segments = Segments(run, out _, out _);

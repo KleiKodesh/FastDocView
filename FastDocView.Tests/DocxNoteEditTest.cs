@@ -38,11 +38,70 @@ public static class DocxNoteEditTest
             "a place past the paragraph's text: DocxPlaceOutsideParagraphException with its code first");
     }
 
+    /// <summary>
+    /// A note edited in place (<see cref="DocxParagraphEditNote"/>): typing, Enter and a format keep the rest's formatting, the mark
+    /// stays first and is never typed into, each edit is one undo step, and the journal replays to the same note.
+    /// </summary>
+    private static void RunEditInPlace()
+    {
+        string folder = Path.Combine(TestReport.OutputDirectory, "note-edit");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "note-in-place-v1.docx"), journals = Path.Combine(folder, "journals-in-place");
+        if (Directory.Exists(journals)) Directory.Delete(journals, true);
+        WritePackage(path, "<w:p><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r></w:p>");
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        static DocxNoteStep Replace(int from, int offset, int to, int endOffset, params string[] lines) => new(from, new DocxParagraphReplaceRange(offset, to, endOffset, lines));
+        string html;
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            document.ApplyParagraphEdit(1, new DocxParagraphInsertNote(3));
+            string Texts() => string.Join("|", document.NoteForEditing(1, 0).Paragraphs);
+            TestReport.Check(Texts() == " ", "a new note's text: the space after its mark");
+            document.ApplyParagraphEdit(1, new DocxParagraphEditNote(0, [Replace(0, 1, 0, 1, "alpha beta")]));
+            document.ApplyParagraphEdit(1, new DocxParagraphEditNote(0, [new DocxNoteStep(0, new DocxParagraphFormatRange(7, 0, 11, new DocxRunFormat(Bold: true)))]));
+            TestReport.Check(Texts() == " alpha beta" && System.Text.RegularExpressions.Regex.IsMatch(document.NoteForEditing(1, 0).Html, "bold[^<]*>beta"), "a word of the note made bold");
+            document.ApplyParagraphEdit(1, new DocxParagraphEditNote(0, [Replace(0, 3, 0, 4, "LL")]));
+            TestReport.Check(Texts() == " aLLpha beta".Replace("aLLpha", "alLLha") && System.Text.RegularExpressions.Regex.IsMatch(document.NoteForEditing(1, 0).Html, "bold[^<]*>beta"), "typing elsewhere keeps the bold");
+            document.ApplyParagraphEdit(1, new DocxParagraphEditNote(0, [Replace(0, 0, 0, 0, "X", "Y")]));
+            html = document.NoteForEditing(1, 0).Html;
+            int mark = html.IndexOf("note-mark", StringComparison.Ordinal), x = html.IndexOf(">X", StringComparison.Ordinal);
+            TestReport.Check(Texts() == "X|Y alLLha beta" && mark >= 0 && mark < x && html.IndexOf("note-mark", mark + 1, StringComparison.Ordinal) < 0,
+                "typing and Enter at the note's start: after the mark, which stays in the first paragraph: " + html);
+            document.Undo();
+            TestReport.Check(Texts() == " alLLha beta", "one undo step");
+            document.Redo();
+            document.ApplyParagraphEdit(1, new DocxParagraphEditNote(0, [new DocxNoteStep(1, new DocxParagraphSetFormat(1, new DocxParagraphFormat { Alignment = "center" }))]));
+            TestReport.Check(document.NoteParagraphLooks(1, 0, 1).Alignment == "center" && document.NoteParagraphLooks(1, 0, 0).Alignment != "center", "a note paragraph centred");
+            // typed text with its format, one step (Bold pressed at the caret)
+            document.ApplyParagraphEdit(1, new DocxParagraphEditNote(0, [Replace(0, 1, 0, 1, "Z"), new DocxNoteStep(0, new DocxParagraphFormatRange(1, 0, 2, new DocxRunFormat(Italic: true)))]));
+            html = document.NoteForEditing(1, 0).Html;
+            TestReport.Check(Texts() == "XZ|Y alLLha beta" && html.Contains("italic"), "typed text with a format");
+            document.ApplyParagraphEdit(1, new DocxParagraphEditNote(0, [Replace(0, 0, 1, 13, "")]));
+            TestReport.Check(Texts() == "" && document.NoteForEditing(1, 0).Html.Contains("note-mark"), "everything deleted: the mark stays");
+            document.Undo();
+            html = document.NoteForEditing(1, 0).Html;
+        }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable && document.NoteForEditing(1, 0).Html == html, "the journal replays the note's edits");
+            document.SaveEdits();
+        }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            TestReport.Check(document.NoteForEditing(1, 0).Html == html, "saved and reopened: the same note");
+        }
+    }
+
     public static void Run()
     {
         TestReport.Step("Docx footnote editing: insert, text, delete, numbering, undo, journal, save to footnotes.xml");
         RunTypingBeforeReferenceCheck();
         RunEndnotes();
+        RunEditInPlace();
         string folder = Path.Combine(TestReport.OutputDirectory, "note-edit");
         Directory.CreateDirectory(folder);
         string path = Path.Combine(folder, "note-edit-v1.docx");

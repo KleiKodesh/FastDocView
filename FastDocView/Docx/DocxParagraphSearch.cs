@@ -109,16 +109,15 @@ public sealed class DocxParagraphSearch
     }
 
     /// <summary>
-    /// The paragraph with each place replaced, from the last to the first so the earlier offsets hold; the new text joins the
-    /// run its match started in, and a custom note mark a match covers whole goes with its note, as typing over it does
-    /// (<see cref="DocxParagraphEditor.ReplaceTextDeletingNotes"/>). Refused: a replacement holding a line end (one paragraph stays one).
+    /// The paragraph with each place replaced: the new text joins the run its match started in, and a custom note mark a match
+    /// covers whole goes with its note, as typing over it does (<see cref="DocxParagraphEditor.ReplaceEach"/>). Refused: a replacement holding a line end (one paragraph stays one).
     /// </summary>
     internal static string ReplacePlaces(string paragraphXml, int[] startsAndLengths, string replacement)
     {
         if (replacement.IndexOfAny(['\r', '\n']) >= 0)
             throw new DocxEditRefusedException("A replacement holding a line end is not made: find / replace keeps one paragraph one paragraph.");
-        for (int i = startsAndLengths.Length - 2; i >= 0; i -= 2)
-            paragraphXml = DocxParagraphEditor.ReplaceTextDeletingNotes(paragraphXml, startsAndLengths[i], startsAndLengths[i + 1], replacement);
-        return paragraphXml;
+        var changes = new (int, int, string)[startsAndLengths.Length / 2];
+        for (int i = 0; i < changes.Length; i++) changes[i] = (startsAndLengths[2 * i], startsAndLengths[2 * i] + startsAndLengths[2 * i + 1], replacement);
+        return DocxParagraphEditor.ReplaceEach(paragraphXml, changes);
     }
 }

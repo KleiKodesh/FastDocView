@@ -141,6 +141,87 @@ public static class DocxParagraphEditor
     }
 
     /// <summary>
+    /// Find / replace: every change (places in the paragraph's text, ascending, not overlapping) made in one pass over the runs. The new text
+    /// takes the formatting of the first character it replaces (Word), so it stays on its side of a note mark; an empty place, of
+    /// the character before it. Note references inside a change go with it (<see cref="ReplaceTextDeletingNotes"/>). '\n' is a line break.
+    /// </summary>
+    internal static string ReplaceEach(string paragraphXml, IReadOnlyList<(int From, int To, string Text)> changes)
+    {
+        if (changes.Count == 0) return paragraphXml;
+        bool removedReference = false;
+        if (paragraphXml.IndexOf("noteReference", StringComparison.Ordinal) >= 0)
+        {
+            List<(int start, int end, int position, int length)> references = DocxNoteEditor.ReferenceRuns(paragraphXml, DocxRunEditor.Runs(paragraphXml));
+            int change = changes.Count - 1;
+            for (int i = references.Count - 1; i >= 0; i--)
+            {
+                (int start, int end, int position, int length) = references[i];
+                while (change >= 0 && changes[change].From > position) change--;
+                if (change < 0) break;
+                (int from, int to, _) = changes[change];
+                if (from == to || !Inside(position, position + length, from, to)) continue;
+                paragraphXml = paragraphXml.Substring(0, start) + paragraphXml.Substring(end);
+                removedReference = true;
+            }
+        }
+        List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
+        int total = runs.Sum(run => run.text.Length), before = 0;
+        foreach ((int from, int to, _) in changes)
+        {
+            if (from < before || to < from || to > total)
+                throw new DocxPlaceOutsideParagraphException(nameof(changes), $"Range {from}..{to} is outside the paragraph's {total} characters, or out of order.");
+            before = to;
+        }
+        var made = new System.Text.StringBuilder(paragraphXml.Length + 64);
+        var inRun = new List<(int, int, string)>();
+        int copied = 0, runStart = 0, next = 0;
+        string atStart = "";
+        for (; next < changes.Count && changes[next].To == 0; next++) atStart += changes[next].Text;      // no character before: as typed there
+        foreach ((int start, int end, string text) in runs)
+        {
+            int runEnd = runStart + text.Length;
+            inRun.Clear();
+            for (int i = next; i < changes.Count; i++)
+            {
+                (int from, int to, string with) = changes[i];
+                if (from == to ? from > runEnd : from >= runEnd) break;
+                if (SplitsPair(text, from - runStart) || SplitsPair(text, to - runStart))
+                    throw new DocxPlaceOutsideParagraphException(nameof(changes), $"Range {from}..{to} splits a character of two units.");
+                // the text goes to the run of the first character; a run the change goes on into only loses its part
+                inRun.Add((Math.Max(from, runStart) - runStart, Math.Min(to, runEnd) - runStart, from >= runStart ? with : ""));
+            }
+            while (next < changes.Count && changes[next].To <= runEnd) next++;
+            if (inRun.Count > 0 && text.Length > 0)
+            {
+                made.Append(paragraphXml, copied, start - copied).Append(DocxRunEditor.ReplaceEach(paragraphXml.Substring(start, end - start), inRun));
+                copied = end;
+            }
+            runStart = runEnd;
+        }
+        paragraphXml = made.Append(paragraphXml, copied, paragraphXml.Length - copied).ToString();
+        if (atStart.Length > 0) paragraphXml = ReplaceTextKeepingRuns(paragraphXml, 0, 0, atStart);
+        return removedReference ? WithoutEmptyRuns(paragraphXml) : paragraphXml;
+    }
+
+    private static bool SplitsPair(string text, int at) => at > 0 && at < text.Length && char.IsLowSurrogate(text[at]) && char.IsHighSurrogate(text[at - 1]);
+
+    /// <summary>The paragraph split at each of <paramref name="places"/> of its text (ascending): halved each time, so many places in one long paragraph do not each read all of it.</summary>
+    internal static List<string> SplitAtEach(string paragraphXml, IReadOnlyList<int> places)
+    {
+        var made = new List<string>(places.Count + 1);
+        void Part(string xml, int first, int last, int start)
+        {
+            if (first >= last) { made.Add(xml); return; }
+            int middle = (first + last) / 2, at = places[middle] - start;
+            List<string> two = ReplaceRange([xml], at, at, ["", ""]);
+            Part(two[0], first, middle, start);
+            Part(two[1], middle + 1, last, places[middle]);
+        }
+        Part(paragraphXml, 0, places.Count, 0);
+        return made;
+    }
+
+    /// <summary>
     /// The paragraph without its runs that hold nothing (no content, at most their properties): a custom mark's run once
     /// its reference and its text went (Word keeps no empty run). Only after a reference was taken out.
     /// </summary>

@@ -68,7 +68,7 @@ public sealed partial class DocxEditJournal : IDisposable
     private const int MaxRecordLength = 64 << 20;
 
     private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9, KindBodyChangeWithStyles = 10;
-    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44;
+    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46;
     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
     private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
     {
@@ -668,6 +668,7 @@ public sealed partial class DocxEditJournal : IDisposable
                                 foreach (int place in places.StartsAndLengths) writer.Write(place);
                             }
                             break;
+                        case DocxParagraphReplaceEach each: writer.Write(ParagraphReplaceEach); WriteReplaceEach(writer, each); break;
                         case DocxParagraphReplaceMatches matches:
                             writer.Write(ParagraphReplaceMatches); writer.Write(matches.EndBlock); writer.Write(matches.Occurrence);
                             writer.Write(matches.Find.Query); writer.Write(matches.Find.MatchCase); writer.Write(matches.Find.WholeWord); writer.Write(matches.Find.IsRegex);
@@ -684,6 +685,14 @@ public sealed partial class DocxEditJournal : IDisposable
                             writer.Write(ParagraphSetNoteText); writer.Write(noteText.Ordinal);
                             writer.Write(noteText.Lines.Length);
                             foreach (string line in noteText.Lines) writer.Write(line);
+                            break;
+                        case DocxParagraphEditNote editNote:
+                            writer.Write(ParagraphEditNote); writer.Write(editNote.Ordinal); writer.Write(editNote.Steps.Length);
+                            foreach (DocxNoteStep step in editNote.Steps)
+                            {
+                                byte[] inner = Encode(new DocxEditJournalParagraph(step.Paragraph, step.Edit));
+                                writer.Write(inner.Length); writer.Write(inner);
+                            }
                             break;
                         case DocxParagraphDeleteNote deleteNote: writer.Write(ParagraphDeleteNote); writer.Write(deleteNote.Ordinal); break;
                         case DocxParagraphReplaceText { Format: not null } formattedText:
@@ -803,6 +812,7 @@ public sealed partial class DocxEditJournal : IDisposable
                     ParagraphReplaceTextContinuingStep => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString(), ContinuesUndoStep: true),
                     ParagraphReplaceMatches => ReadReplaceMatches(reader),
                     ParagraphReplaceSpans => ReadReplaceSpans(reader),
+                    ParagraphReplaceEach => ReadReplaceEach(reader),
                     ParagraphInsertNote => new DocxParagraphInsertNote(reader.ReadInt32()),
                     ParagraphInsertEndnote => new DocxParagraphInsertNote(reader.ReadInt32(), WordDocumentNoteKind.Endnote),
                     ParagraphSetNoteProperties => ReadSetNoteProperties(reader),
@@ -820,6 +830,7 @@ public sealed partial class DocxEditJournal : IDisposable
                     ParagraphSetFormatInRange => ReadSetFormatInRange(reader),
                     ParagraphSort => new DocxParagraphSort(reader.ReadInt32(), reader.ReadBoolean()),
                     ParagraphSetNoteText => ReadSetNoteText(reader),
+                    ParagraphEditNote => ReadEditNote(reader),
                     ParagraphDeleteNote => new DocxParagraphDeleteNote(reader.ReadInt32()),
                     ParagraphFormatRangeResetting => new DocxParagraphFormatRange(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadRunFormat(reader), ResetParagraphs: true),
                     ParagraphReplaceTextClearingFormat => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString(), ClearFormat: true),
@@ -854,6 +865,23 @@ public sealed partial class DocxEditJournal : IDisposable
         byte restart = reader.ReadByte();
         if (kind > 1 || restart > 2) throw new InvalidDataException("Bad note properties record.");
         return new DocxSetNoteProperties((WordDocumentNoteKind)kind, position, format, start, (WordDocumentNoteRestart)restart);
+    }
+
+    private static DocxParagraphEditNote ReadEditNote(BinaryReader reader)
+    {
+        int ordinal = reader.ReadInt32(), count = reader.ReadInt32();
+        if (count < 0 || count > MaxRecordLength) throw new InvalidDataException("Bad note edit record.");
+        var steps = new List<DocxNoteStep>();
+        for (int i = 0; i < count; i++)
+        {
+            int length = reader.ReadInt32();
+            if (length < 0 || length > MaxRecordLength) throw new InvalidDataException("Bad note edit record.");
+            byte[] inner = reader.ReadBytes(length);
+            if (inner.Length != length || Decode(inner, 0, length) is not DocxEditJournalParagraph { Edit: DocxParagraphEdit edit, BlockIndex: int paragraph } || edit is DocxParagraphEditNote)
+                throw new InvalidDataException("Bad note edit record.");
+            steps.Add(new DocxNoteStep(paragraph, edit));
+        }
+        return new DocxParagraphEditNote(ordinal, steps.ToArray());
     }
 
     private static DocxParagraphSetNoteText ReadSetNoteText(BinaryReader reader)
