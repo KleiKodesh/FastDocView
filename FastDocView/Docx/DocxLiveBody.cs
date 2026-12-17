@@ -55,7 +55,7 @@ internal sealed class DocxLiveBody
     /// into the tree's append-only buffers (<see cref="DocxPieceRun"/>): an undo step never holds a copy of the bytes.</param>
     internal readonly record struct Splice(long Start, DocxPieceRun Removed, DocxPieceRun Inserted, int CaretBlock, long Id, bool Joinable = true,
                                            int RemovedBlocks = 0, int InsertedBlocks = 0, NoteChange? Note = null, StyleChange[]? Styles = null,
-                                           DocxTextOnlyChanges? Texts = null)
+                                           DocxTextOnlyChanges? Texts = null, DocxEditStep Step = default)
     {
         /// <summary>The change that takes this one back.</summary>
         public Splice Inverted => this with { Removed = Inserted, Inserted = Removed, Note = Note?.Inverted, Styles = InvertedStyles };
@@ -239,6 +239,16 @@ internal sealed class DocxLiveBody
 
     /// <summary>Records on the change on top of the undo stack that it changed texts only: its undo and redo bring the index along by the same numbers.</summary>
     public void MarkLastTexts(DocxTextOnlyChanges texts) => _undo.Push(_undo.Pop() with { Texts = texts });
+
+    /// <summary>Names the change on top of the undo stack for the host's undo list; typing that joined the step before goes on in its text.</summary>
+    public void MarkLastStep(DocxEditStep step)
+    {
+        if (_undo.Count > 0) _undo.Push(_undo.Pop() with { Step = _joinedStep is { } joined ? joined.Step.Continued(step) : step });
+    }
+
+    /// <summary>What the next undos take back and the next redos make again, the next one first, at most <paramref name="max"/> each.</summary>
+    public (DocxEditStep[] Undo, DocxEditStep[] Redo) Steps(int max) =>
+        (_undo.Take(max).Select(splice => splice.Step).ToArray(), _redo.Take(max).Select(splice => splice.Step).ToArray());
 
     private long TopId => _undo.Count > 0 ? _undo.Peek().Id : 0;
 

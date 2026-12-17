@@ -45,6 +45,12 @@ public sealed partial class DocxWindowedDocument
     public bool CanUndo => _live?.CanUndo ?? _edits.CanUndo;
     public bool CanRedo => _live?.CanRedo ?? _edits.CanRedo;
 
+    /// <summary>The undo and redo steps for a list to go back to one of them (Word's Undo drop-down): the next one first, at most <paramref name="max"/> each.</summary>
+    public (DocxEditStep[] Undo, DocxEditStep[] Redo) EditSteps(int max)
+    {
+        lock (_readLock) return _live?.Steps(max) ?? ([], []);
+    }
+
     /// <summary>
     /// Whether paragraphs can be split and joined (<see cref="ApplyParagraphEdit"/>): a small document whose body is held
     /// (in-memory mode). A big one takes run edits only for now: its index would need the block count changed in place.
@@ -172,7 +178,7 @@ public sealed partial class DocxWindowedDocument
                 switch (record)
                 {
                     case DocxEditJournalEdit edit: ApplyEditLocked(edit.BlockIndex, edit.Edit); break;
-                    case DocxEditJournalParagraph paragraph: ApplyParagraphEditLocked(paragraph.BlockIndex, paragraph.Edit); break;
+                    case DocxEditJournalParagraph paragraph: ApplyNamedEditLocked(paragraph.BlockIndex, paragraph.Edit); break;
                     case DocxEditJournalUndo: UndoLocked(); break;
                     case DocxEditJournalRedo: RedoLocked(); break;
                     case DocxEditJournalOverlaysTaken:
@@ -486,7 +492,7 @@ public sealed partial class DocxWindowedDocument
                 ThrowIfJournalWaiting();
                 DocxEditOutcome outcome;
                 // a place past a paragraph: told with its block (a range's paragraphs and ReplaceParagraphsLocked tell their own)
-                try { outcome = ApplyParagraphEditLocked(blockIndex, edit); }
+                try { outcome = ApplyNamedEditLocked(blockIndex, edit); }
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(blockIndex + exception.Paragraph); }
                 if (outcome.Changed) JournalOrTakeBack(new DocxEditJournalParagraph(blockIndex, outcome.JournalAs ?? edit), TakeBackLastLocked);
                 return outcome;
@@ -2608,6 +2614,20 @@ public sealed partial class DocxWindowedDocument
         _headerFooterHtmlCache.Clear();
         _headerFooterHtmlCacheCharacters = 0;
         _searchFields = null;
+    }
+
+    /// <summary>An edit made (or replayed from the journal), its undo step named by what it did.</summary>
+    private DocxEditOutcome ApplyNamedEditLocked(int blockIndex, DocxParagraphEdit edit)
+    {
+        long? last = _live?.NextUndo?.Id;
+        DocxEditOutcome outcome = ApplyParagraphEditLocked(blockIndex, edit);
+        if (_live is { } live && live.NextUndo is { } made && made.Id != last)
+        {
+            DocxEditStep step = DocxEditStep.Of(edit);
+            if (step.Kind == DocxEditStepKind.Other && outcome.JournalAs is { } journaled) step = DocxEditStep.Of(journaled);
+            live.MarkLastStep(step);
+        }
+        return outcome;
     }
 
     private void TakeBackLastLocked()

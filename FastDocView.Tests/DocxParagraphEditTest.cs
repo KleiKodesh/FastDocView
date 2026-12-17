@@ -59,6 +59,13 @@ public static class DocxParagraphEditTest
                 times.Add(watch.Elapsed.TotalMilliseconds);
             }
             document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(3, 5, ""));
+            // the host's undo list: the delete, then the typing as one step with its whole text; undone steps move to the redo list
+            TestReport.Check(document.EditSteps(100) is { Undo: [{ Kind: DocxEditStepKind.Delete }, { Kind: DocxEditStepKind.Typing } typedStep], Redo: [] }
+                && typedStep.Text == new string('q', 20), relative + ": the undo list names its steps");
+            document.Undo();
+            TestReport.Check(document.EditSteps(100) is { Undo: [{ Kind: DocxEditStepKind.Typing }], Redo: [{ Kind: DocxEditStepKind.Delete }] },
+                relative + ": an undone step is in the redo list");
+            document.Redo();
             // a place past the paragraph's text: refused with its code and the block it was in, nothing changed
             DocxPlaceOutsideParagraphException? past = null;
             try { document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(document.ParagraphText(block).Length + 1, 0, "x")); }
