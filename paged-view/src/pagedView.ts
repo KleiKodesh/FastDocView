@@ -530,16 +530,36 @@ export class PagedView {
    * and size stay (the browser drew the typing there already; drawing it again would take the caret and the input method).
    * Edits run one after another, in their order.
    */
-  blocksChanged(first: number, oldLast: number, newLast: number, keep: HTMLElement | null = null, drawnHtml?: string, untilJoined = false): Promise<{ fromPage: number; toPage: number } | null> {
+  blocksChanged(first: number, oldLast: number, newLast: number, keep: HTMLElement | null = null, drawnHtml?: string): Promise<{ fromPage: number; toPage: number } | null> {
+    return this.layOutBlocks(first, oldLast, newLast, keep, drawnHtml, 'edit')
+  }
+
+  /**
+   * Real edits announced (blocksChanged): an idle step running when one comes gives way to it - LibreOffice's SwLayIdle stops
+   * at input and every real action comes first (layact.cxx SwLayAction::IsInterrupt, SwLayIdle's SetInputType).
+   */
+  private realEdits = 0
+
+  /**
+   * blocksChanged's work. `kind`: 'edit' - a real edit; 'dirty' - dirty blocks of the shown pages (their cache entries went when
+   * they were marked: the cache is not touched, so a real edit's fetches are never dropped under it); 'idle' - an idle step:
+   * as 'dirty', measured until its pages meet the kept ones (PagedLayout untilJoined), and given up for a real edit announced
+   * after it (its blocks marked dirty again, an idle step later takes them).
+   */
+  private layOutBlocks(first: number, oldLast: number, newLast: number, keep: HTMLElement | null, drawnHtml: string | undefined,
+                       kind: 'edit' | 'dirty' | 'idle'): Promise<{ fromPage: number; toPage: number } | null> {
     // the cache follows the source at once (it gives the new numbering from now on); the layout follows in order
     if (this.isDisposed) return Promise.resolve(null)
+    if (kind === 'edit') this.realEdits++
+    const realEditsAtStart = this.realEdits
+    const isGivenUp = () => kind === 'idle' && this.realEdits !== realEditsAtStart
     const typed = drawnHtml !== undefined && first === oldLast && first === newLast ? this.cache.peek(first) : undefined
     // dirty ranges follow the new numbering (the edited blocks themselves are measured by this edit)
     if (newLast !== oldLast) {
       this.dirty = renumberedRanges(this.dirty, { first, oldLast, newLast })
       this.renumberings.push({ first, oldLast, newLast })
     }
-    this.cache.splice(first, oldLast, newLast)
+    if (kind === 'edit') this.cache.splice(first, oldLast, newLast)
     // typing not sent yet: the block measured as the page shows it (its notes as they were)
     if (drawnHtml !== undefined && first === oldLast && first === newLast) this.cache.store({ ...(typed ?? { index: first }), index: first, html: drawnHtml })
     const numbering = this.renumberingCount += newLast !== oldLast ? 1 : 0
@@ -554,6 +574,8 @@ export class PagedView {
         if (this.isDisposed) return
         this.renumberings = this.renumberings.slice(this.renumberings.length - (this.renumberingCount - numbering))
         // the edits before this one that it overtook (they changed nothing in the layout): measured with it, as one
+        // an idle step a real edit came after: given up before measuring anything (its blocks dirty again)
+        if (isGivenUp()) { this.addDirty(own.first, own.oldLast); return }
         const overtaken = this.overtaken
         this.overtaken = null
         const { first, oldLast, newLast } = overtaken ? composedEdit(overtaken, own) : own
@@ -573,10 +595,17 @@ export class PagedView {
         // the first page measured again (the page before the one where the block starts), numbered before the change
         this.rebuildStrip()
         const fromPage = this.strip.length > 0 ? Math.max(1, this.strip.ordinal[this.entryAt(this.anchorY({ block: first, offset: 0, delta: 0 }))]!) : 1
-        // a dirty range (untilJoined): measured until its pages meet the kept ones, shown or not (PagedLayout.isEditReplaced)
-        const change = await this.layout.planBlocksChanged(first, oldLast, newLast, shownEnd, () => this.renumberingCount === numbering && !this.isDisposed,
-                                                           untilJoined && overtaken === null)
+        // an idle step: measured until its pages meet the kept ones (PagedLayout.isEditReplaced), stopped when a real edit comes
+        const change = await this.layout.planBlocksChanged(first, oldLast, newLast, shownEnd,
+                                                           () => this.renumberingCount === numbering && !this.isDisposed && !isGivenUp(),
+                                                           kind === 'idle' && overtaken === null)
         if (this.isDisposed) return
+        if (change === null && isGivenUp() && this.renumberingCount === numbering) {
+          // given up for a real edit (no count change meanwhile, else the branch below lays it out with that edit): dirty again
+          if (overtaken !== null) this.overtaken = overtaken
+          this.addDirty(own.first, own.oldLast)
+          return
+        }
         if (change === null) {
           // overtaken by a later edit that changed the block count (it is next in line, or after edits that are overtaken
           // too): the pages stay as they are until that one is laid out, with this one's blocks
@@ -740,7 +769,7 @@ export class PagedView {
       if (range) {
         this.idleSteps++
         // a bounded step: a long dirty range (a refetch to the document's end) is laid out a part at a time, the rest left dirty
-        await this.cleanDirty(range.first, Math.min(range.last, range.first + IDLE_STEP_MAX_BLOCKS - 1))
+        await this.cleanDirty(range.first, Math.min(range.last, range.first + IDLE_STEP_MAX_BLOCKS - 1), 'idle')
       }
     } catch (error) {
       this.lastError = error
@@ -753,11 +782,11 @@ export class PagedView {
   }
 
   /** The dirty blocks inside [from, to] taken out and measured again (one blocksChanged over their span), or null. */
-  private cleanDirty(from: number, to: number): Promise<{ fromPage: number; toPage: number } | null> {
+  private cleanDirty(from: number, to: number, kind: 'dirty' | 'idle' = 'dirty'): Promise<{ fromPage: number; toPage: number } | null> {
     const { span, kept } = takeDirty(this.dirty, from, to)
     if (!span) return Promise.resolve(null)
     this.dirty = kept
-    const changed = this.blocksChanged(span.first, span.last, span.last, null, undefined, true)
+    const changed = this.layOutBlocks(span.first, span.last, span.last, null, undefined, kind)
     this.onDirtyMeasured?.(changed)
     return changed
   }
