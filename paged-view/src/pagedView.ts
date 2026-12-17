@@ -634,6 +634,8 @@ export class PagedView {
     // the old HTML out of the cache (a thumbnail or a page drawn later reads the new), the pages over the range told
     this.cache.dropRange(first, last)
     this.addDirty(first, last)
+    // the pages not shown are laid out when idle too (SwLayIdle): the page count is exact again once none is dirty
+    this.scheduleIdleLayout()
     this.rebuildStrip()
     if (this.strip.length > 0) {
       const fromPage = Math.max(1, this.strip.ordinal[this.entryAt(this.anchorY({ block: first, offset: 0, delta: 0 }))]!)
@@ -648,7 +650,7 @@ export class PagedView {
     return end > from ? this.cleanDirty(from, end - 1) : Promise.resolve(null)
   }
 
-  /** Dirty block ranges (blocksRefetched), sorted and disjoint: measured again when a page over them is shown. */
+  /** Dirty block ranges (blocksRefetched, blocksChangedInPlace), sorted and disjoint: measured again when a page over them is shown, or when idle. */
   private dirty: DirtyRange[] = []
 
   private addDirty(first: number, last: number): void {
