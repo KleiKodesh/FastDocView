@@ -20,10 +20,8 @@ public readonly record struct DocxEditStep(DocxEditStepKind Kind, string Text = 
         DocxParagraphReplaceText typed => new(DocxEditStepKind.Typing, Short(typed.Text)),
         DocxParagraphSplit => new(DocxEditStepKind.NewParagraph),
         DocxParagraphJoinNext => new(DocxEditStepKind.Delete),
-        DocxParagraphReplaceRange { Lines: [] or [""] } => new(DocxEditStepKind.Delete),
-        DocxParagraphReplaceRange { Lines: ["", ""] } => new(DocxEditStepKind.NewParagraph),      // Enter over a selection, or in a cell
-        DocxParagraphReplaceRange { Lines: [var line] } => new(DocxEditStepKind.Typing, Short(line)),
-        DocxParagraphReplaceRange or DocxParagraphReplaceRangeFormatted => new(DocxEditStepKind.Paste),
+        DocxParagraphReplaceRange range => OfLines(range.Lines),
+        DocxParagraphReplaceRangeFormatted => new(DocxEditStepKind.Paste),
         DocxParagraphReplaceMatches or DocxParagraphReplaceFound or DocxParagraphReplaceSpans or DocxParagraphReplaceEach => new(DocxEditStepKind.Replace),
         DocxParagraphFormatRange => new(DocxEditStepKind.Format),
         DocxParagraphSetStyle or DocxParagraphCreateStyle or DocxParagraphUpdateStyle or DocxRenameStyle or DocxDeleteStyle => new(DocxEditStepKind.Style),
@@ -38,6 +36,15 @@ public readonly record struct DocxEditStep(DocxEditStepKind Kind, string Text = 
         _ => default,
     };
 
+    /// <summary>A range that became <paramref name="lines"/> (no list patterns: net48 has no System.Index).</summary>
+    private static DocxEditStep OfLines(string[] lines)
+    {
+        if (lines.Length == 0 || (lines.Length == 1 && lines[0].Length == 0)) return new(DocxEditStepKind.Delete);
+        if (lines.Length == 1) return new(DocxEditStepKind.Typing, Short(lines[0]));
+        if (lines.Length == 2 && lines[0].Length == 0 && lines[1].Length == 0) return new(DocxEditStepKind.NewParagraph);      // Enter over a selection, or in a cell
+        return new(DocxEditStepKind.Paste);
+    }
+
     /// <summary>This step with the typing that went on in it: one step, its text typed on.</summary>
     internal DocxEditStep Continued(DocxEditStep next) =>
         Kind == DocxEditStepKind.Typing && next.Kind == DocxEditStepKind.Typing ? this with { Text = Short(Text + next.Text) } : next;
@@ -45,6 +52,6 @@ public readonly record struct DocxEditStep(DocxEditStepKind Kind, string Text = 
     private static string Short(string text)
     {
         if (text.Length <= MaxText) return text;
-        return text[..(char.IsHighSurrogate(text[MaxText - 1]) ? MaxText - 1 : MaxText)];
+        return text.Substring(0, char.IsHighSurrogate(text[MaxText - 1]) ? MaxText - 1 : MaxText);
     }
 }
