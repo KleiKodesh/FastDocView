@@ -494,7 +494,7 @@ public sealed partial class DocxWindowedDocument
                 // a place past a paragraph: told with its block (a range's paragraphs and ReplaceParagraphsLocked tell their own)
                 try { outcome = ApplyNamedEditLocked(blockIndex, edit); }
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(blockIndex + exception.Paragraph); }
-                if (outcome.Changed) JournalOrTakeBack(new DocxEditJournalParagraph(blockIndex, outcome.JournalAs ?? edit), TakeBackLastLocked);
+                if (outcome.Changed) JournalOrTakeBack(new DocxEditJournalParagraph(outcome.JournalBlock ?? blockIndex, outcome.JournalAs ?? edit), TakeBackLastLocked);
                 return outcome;
             }
             finally { _releasableFile?.Release(); }
@@ -783,6 +783,10 @@ public sealed partial class DocxWindowedDocument
     {
         if (edit is DocxSetNoteProperties noteProperties) return SetNotePropertiesLocked(noteProperties);
         if (edit is DocxRenameStyle or DocxDeleteStyle) { }       // the document's styles: no block is meant
+        else if (edit is DocxParagraphReplacePlain)      // the range searched may begin at any block: only those with a match are edited
+        {
+            if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+        }
         else if (TakesTables(edit)) ThrowUnlessParagraphOrTable(blockIndex);
         else ThrowUnlessParagraph(blockIndex);
         DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
@@ -885,6 +889,7 @@ public sealed partial class DocxWindowedDocument
                 return SetParagraphFormatLocked(live, blockIndex, paragraphFormat);
             case DocxParagraphSort sort:
                 return SortParagraphsLocked(live, blockIndex, sort);
+            case DocxParagraphReplacePlain plain: return ReplacePlainLocked(live, blockIndex, plain);
             case DocxParagraphReplaceEach each: return ReplaceEachLocked(live, blockIndex, each);
             case DocxParagraphReplaceFound found:
             {

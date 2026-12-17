@@ -24,6 +24,7 @@ public static class DocxFindReplaceTest
         RunTextsOnlyIndexChecks();
         RunReplaceOverListsChecks();
         RunLineBreakInTextChecks();
+        RunPlainFindChecks();
         RunReplaceInBytesChecks();
     }
 
@@ -513,6 +514,95 @@ public static class DocxFindReplaceTest
             if (isSame) { document.Redo(); isSame = document.LiveIndexMatchesFreshScan(out problem); }
             TestReport.Check(isSame, $"a replace that moves an item to another list ({mode}): the later numbers are a fresh scan's {problem}");
         }
+    }
+
+    /// <summary>
+    /// The search made where the text is finds what a search over the texts handed over does, in whatever steps it goes; and Replace All in
+    /// one step gives the bytes the same changes give when they are listed first, its undo and the journal's replay too.
+    /// </summary>
+    private static void RunPlainFindChecks()
+    {
+        static int[] Starts(string text, string query, bool matchCase, bool wholeWord) => new DocxPlainFind(query, matchCase, wholeWord).StartsIn(text, null, 0, int.MaxValue)?.ToArray() ?? [];
+        TestReport.Check(Starts("Kk\u212Aks", "k", false, false).SequenceEqual([0, 1, 2, 3]) && Starts("sS\u017F", "S", false, false).Length == 3 && Starts("Kk", "k", true, false).SequenceEqual([1]), "the letter case aside as a JavaScript expression reads it");
+        TestReport.Check(Starts("aaaa", "aa", true, false).SequenceEqual([0, 2]) && Starts("ab cab ab", "ab", true, true).SequenceEqual([0, 7]) && Starts("ab\u0007ab", "ab", true, true).Length == 2, "none overlapping; whole words, a cell's end parts them");
+        TestReport.Check(!DocxPlainFind.Reads("\u00E9", false) && DocxPlainFind.Reads("\u00E9", true) && !DocxPlainFind.Reads("\U0001F600", true) && !DocxPlainFind.Reads("a\nb", true) && DocxPlainFind.Reads("\u05D0 b", false), "what is left to the page");
+
+        Directory.CreateDirectory(Path.Combine(TestReport.OutputDirectory, "replace-each"));
+        string tableFirst = Path.Combine(TestReport.OutputDirectory, "replace-each", "replace-plain-table.docx");
+        static string P(string text) => $"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>";
+        WritePackage(tableFirst, P("none") + $"<w:tbl><w:tr><w:tc>{P("ab ab")}</w:tc></w:tr></w:tbl>" + P("x ab"));
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(tableFirst, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            document.ScanAhead(int.MaxValue);
+            int replaced = document.ApplyParagraphEdit(1, new DocxParagraphReplacePlain(0, 2, int.MaxValue, new DocxPlainFind("ab", true, false), 2, "X")).Replaced;
+            TestReport.Check(replaced == 3 && document.FindTexts(1, 1).Texts[0] == "X X", $"the first match in a table's cell ({replaced} replaced)");
+        }
+
+        string data = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data");
+        if (!Directory.Exists(data)) { Console.WriteLine("   Plain find: no test-data folder, not compared"); return; }
+        string folder = Path.Combine(TestReport.OutputDirectory, "replace-each");
+        Directory.CreateDirectory(folder);
+        string copy = Path.Combine(folder, "replace-plain-corpus.docx"), journals = Path.Combine(folder, "plain-journals");
+        int files = 0, matches = 0, different = 0, refused = 0;
+        string firstDifference = "";
+        foreach (string file in Directory.EnumerateFiles(data, "*.docx", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal).ToList())
+        {
+            if (new FileInfo(file).Length > 300_000) continue;
+            bool isListedDone = false;
+            var policy = new WordIndexPolicy { ForcedMode = files % 3 == 0 ? WordIndexMode.Sidecar : WordIndexMode.InMemory };
+            try
+            {
+                File.Copy(file, copy, true);
+                if (Directory.Exists(journals)) Directory.Delete(journals, true);
+                string expected, query;
+                string[] before;
+                int[] places;
+                static string[] Blocks(DocxWindowedDocument of) => Enumerable.Range(0, of.BlockCount).Select(of.BlockXml).ToArray();
+                using (DocxWindowedDocument listed = DocxWindowedDocument.Open(copy, policy))
+                {
+                    listed.ScanAhead(int.MaxValue);
+                    if (listed.BlockCount is < 3 or > 3000) continue;
+                    DocxFindTexts texts = listed.FindTexts(0, int.MaxValue);
+                    if (texts.Texts.FirstOrDefault(text => text is { Length: > 4 } && DocxPlainFind.Reads(text.Substring(1, 2), false)) is not { } sample) continue;
+                    query = sample.Substring(1, 2);
+                    var find = new DocxPlainFind(query, files % 2 == 0, files % 4 == 1);
+                    places = texts.Texts.SelectMany((text, block) => (text is null ? null : find.StartsIn(text, texts.Marks[block], 0, int.MaxValue))?.SelectMany(start => new[] { block, start }) ?? []).ToArray();
+                    if (places.Length == 0) continue;
+                    var stepped = new List<int>();
+                    for (int from = 0; from >= 0;)
+                    {
+                        DocxPlainMatches step = listed.FindPlain(find, from, 0, int.MaxValue, int.MaxValue, 3, 0);
+                        stepped.AddRange(step.Places);
+                        from = step.NextBlock;
+                    }
+                    if (!stepped.SequenceEqual(places) && different++ == 0) firstDifference = $"{Path.GetFileName(file)}: found {stepped.Count / 2} for {places.Length / 2}";
+                    before = Blocks(listed);
+                    listed.ApplyParagraphEdit(places[0], new DocxParagraphReplaceEach(places[places.Length - 2], Enumerable.Range(0, places.Length / 2)
+                        .Select(i => new DocxTextChange(places[2 * i], places[2 * i + 1], places[2 * i], places[2 * i + 1] + query.Length, "xyz")).ToArray()));
+                    expected = string.Join("|", Blocks(listed));
+                    isListedDone = true;
+                }
+                using (DocxWindowedDocument plain = DocxWindowedDocument.Open(copy, policy))
+                {
+                    plain.ScanAhead(int.MaxValue);
+                    plain.AttachJournal(journals);
+                    // the range from the document's start: the blocks before the first match are no part of the edit
+                    DocxEditOutcome outcome = plain.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, plain.BlockCount - 1, int.MaxValue, new DocxPlainFind(query, files % 2 == 0, files % 4 == 1), query.Length, "xyz"));
+                    bool isSame = outcome.Replaced == places.Length / 2 && string.Join("|", Blocks(plain)) == expected;
+                    if (outcome.Changed) { plain.Undo(); isSame &= Blocks(plain).SequenceEqual(before); plain.Redo(); isSame &= string.Join("|", Blocks(plain)) == expected; }
+                    if (!isSame && different++ == 0) firstDifference = $"{Path.GetFileName(file)}: '{query}' replaced otherwise ({outcome.Replaced})";
+                }
+                using (DocxWindowedDocument replayed = DocxWindowedDocument.Open(copy, policy))
+                {
+                    replayed.ScanAhead(int.MaxValue);
+                    if (replayed.AttachJournal(journals) == DocxEditJournalState.Recoverable && string.Join("|", Blocks(replayed)) != expected && different++ == 0) firstDifference = $"{Path.GetFileName(file)}: the journal replays otherwise";
+                }
+                files++;
+                matches += places.Length / 2;
+            }
+            catch (Exception e) when (e is DocxEditRefusedException or InvalidDataException or NotSupportedException or System.Xml.XmlException) { if (isListedDone && refused++ == 0) firstDifference += $" {Path.GetFileName(file)}: {e.Message}"; }
+        }
+        TestReport.Check(files > 100 && different == 0 && refused == 0, $"found and replaced in one step as when listed first: {files} documents, {matches} matches, {refused} refused only in one step, {different} different {firstDifference}");
     }
 
     /// <summary>A U+2028 in the replace text is a line break in every paragraph, whichever way it is edited.</summary>

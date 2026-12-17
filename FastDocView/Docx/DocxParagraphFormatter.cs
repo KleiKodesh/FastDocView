@@ -166,6 +166,8 @@ public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns 
 {
     /// <summary>The edit the journal keeps instead of the one applied (a replace: the places it changed, not the search), null: the same.</summary>
     internal DocxParagraphEdit? JournalAs { get; init; }
+    /// <summary>The block <see cref="JournalAs"/> starts at, when it is another than the applied edit's.</summary>
+    internal int? JournalBlock { get; init; }
     /// <summary>A table edit: the block the caret goes to, and the offset in it (the new table's or row's first cell, the text after a deleted table).</summary>
     public int CaretBlock { get; init; }
     public int CaretOffset { get; init; }

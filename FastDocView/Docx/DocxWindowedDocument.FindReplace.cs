@@ -44,40 +44,7 @@ public sealed partial class DocxWindowedDocument
         lock (_readLock) end = Math.Min(BlockCount, from + Math.Max(0, maxBlocks));
         while (next < end && characters < FindTextsCharacters)
         {
-            byte[] bytes = [];
-            List<(int blockIndex, int start, int length)>? blocks = null;
-            WordDocumentBlockKind[] kinds = [];
-            int count = 0;
-            for (bool isRaw = !fromIndex; blocks is null; isRaw = false) lock (_readLock)
-            {
-                ThrowIfSavedOver();
-                if (_releasableFile is not null && _isReadingFromFile && _releasableFile.HasSourceChanged)
-                    throw new WordDocumentSourceChangedException(FilePath);
-                try
-                {
-                    int stop = Math.Min(Math.Min(end, BlockCount), next + SearchPieceBlocks);
-                    if (stop <= next) { blocks = []; break; }
-                    if (isRaw)
-                    {
-                        if (_blocks is not DocxCompactBlockTable compact || _blockReader.Edits is { HasEdits: true }) continue;
-                        stop = compact.LastKnownStart(next, stop);
-                        (byte[] buffer, int start, int length) = compact.ReadSearchBytes(next, stop, out _, out bool isEndExact);
-                        count = stop - next;
-                        blocks = DocxBlockSpans.Find(buffer.AsSpan(start, length), next, count, isEndExact, out kinds);
-                        if (blocks is not null) bytes = buffer.AsSpan(start, length).ToArray();      // the buffer is the next read's
-                        continue;
-                    }
-                    count = stop - next;
-                    (bytes, blocks) = _blockReader.ReadBlockBytes(next, count);
-                    kinds = new WordDocumentBlockKind[blocks.Count];
-                    for (int i = 0; i < kinds.Length; i++) kinds[i] = _blocks.BlockKindOf(blocks[i].blockIndex);
-                }
-                finally
-                {
-                    (_blocks as DocxCompactBlockTable)?.ShrinkSearchBuffer();
-                    _releasableFile?.Release();
-                }
-            }
+            int count = ReadFindBatch(next, end, fromIndex, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds);
             if (count == 0) break;
             var read = new (string? Text, int[]? Marks)[count];      // a block the reader passed over stays null
             int first = next;
@@ -96,6 +63,93 @@ public sealed partial class DocxWindowedDocument
         }
         lock (_readLock) reachedEnd = next >= BlockCount;
         return new DocxFindTexts(texts.ToArray(), marks.ToArray(), reachedEnd ? -1 : next, reachedEnd);
+    }
+
+    /// <summary>The raw bytes of the next blocks up to <paramref name="end"/> (one lock, one read), where each block is in them, and their kinds; 0: none left.</summary>
+    private int ReadFindBatch(int next, int end, bool fromIndex, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds)
+    {
+        bytes = [];
+        blocks = null!;
+        kinds = [];
+        int count = 0;
+        for (bool isRaw = !fromIndex; blocks is null; isRaw = false) lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            if (_releasableFile is not null && _isReadingFromFile && _releasableFile.HasSourceChanged)
+                throw new WordDocumentSourceChangedException(FilePath);
+            try
+            {
+                int stop = Math.Min(Math.Min(end, BlockCount), next + SearchPieceBlocks);
+                if (stop <= next) { blocks = []; break; }
+                if (isRaw)
+                {
+                    if (_blocks is not DocxCompactBlockTable compact || _blockReader.Edits is { HasEdits: true }) continue;
+                    stop = compact.LastKnownStart(next, stop);
+                    (byte[] buffer, int start, int length) = compact.ReadSearchBytes(next, stop, out _, out bool isEndExact);
+                    count = stop - next;
+                    blocks = DocxBlockSpans.Find(buffer.AsSpan(start, length), next, count, isEndExact, out kinds)!;      // null: what the bytes do not tell, the loop asks the index
+                    if (blocks is not null) bytes = buffer.AsSpan(start, length).ToArray();      // the buffer is the next read's
+                    continue;
+                }
+                count = stop - next;
+                (bytes, blocks) = _blockReader.ReadBlockBytes(next, count);
+                kinds = new WordDocumentBlockKind[blocks.Count];
+                for (int i = 0; i < kinds.Length; i++) kinds[i] = _blocks.BlockKindOf(blocks[i].blockIndex);
+            }
+            finally
+            {
+                (_blocks as DocxCompactBlockTable)?.ShrinkSearchBuffer();
+                _releasableFile?.Release();
+            }
+        }
+        return count;
+    }
+
+    /// <summary>
+    /// The matches of <paramref name="find"/> from <paramref name="fromBlock"/> (its <paramref name="fromOffset"/>) to
+    /// <paramref name="endOffset"/> of <paramref name="endBlock"/>: searched where the text is, only the places handed over. A step ends
+    /// at <paramref name="limit"/> matches (at the end of the block that reached it) or after <paramref name="milliseconds"/>, so
+    /// what the user does next never waits for a search of the whole document.
+    /// </summary>
+    public DocxPlainMatches FindPlain(DocxPlainFind find, int fromBlock, int fromOffset, int endBlock, int endOffset, int limit, int milliseconds)
+    {
+        var places = new List<int>();
+        int next = Math.Max(0, fromBlock), end;
+        lock (_readLock) end = Math.Min(BlockCount, endBlock == int.MaxValue ? int.MaxValue : endBlock + 1);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (next < end)
+        {
+            int count = ReadFindBatch(next, end, fromIndex: false, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds);
+            if (count == 0) break;
+            var found = new List<int>?[kinds.Length];
+            Parallel.For(0, kinds.Length, i =>
+            {
+                int block = blocks[i].blockIndex;
+                (string? text, int[]? marks) = FindTextOf(kinds[i], bytes, blocks[i].start, blocks[i].length);
+                if (text is not null) found[i] = find.StartsIn(text, marks, block == fromBlock ? fromOffset : 0, block == endBlock ? endOffset : int.MaxValue);
+            });
+            next += count;
+            for (int i = 0; i < found.Length; i++)
+            {
+                if (found[i] is not { } starts) continue;
+                foreach (int start in starts) { places.Add(blocks[i].blockIndex); places.Add(start); }
+                if (places.Count / 2 >= limit) return new DocxPlainMatches(places.ToArray(), blocks[i].blockIndex + 1 < end ? blocks[i].blockIndex + 1 : -1);
+            }
+            if (watch.ElapsedMilliseconds >= milliseconds) break;
+        }
+        return new DocxPlainMatches(places.ToArray(), next < end ? next : -1);
+    }
+
+    private DocxEditOutcome ReplacePlainLocked(DocxLiveBody live, int firstBlock, DocxParagraphReplacePlain edit)
+    {
+        if (firstBlock < 0 || edit.EndBlock >= BlockCount || edit.EndBlock < firstBlock) throw new ArgumentOutOfRangeException(nameof(edit), "The range is outside the document.");
+        int[] places = FindPlain(edit.Find, firstBlock, edit.Offset, edit.EndBlock, edit.EndOffset, int.MaxValue, int.MaxValue).Places;
+        if (places.Length == 0) return new DocxEditOutcome(false);
+        var changes = new DocxTextChange[places.Length / 2];
+        for (int i = 0; i < changes.Length; i++) changes[i] = new DocxTextChange(places[2 * i], places[2 * i + 1], places[2 * i], places[2 * i + 1] + edit.Length, edit.Text);
+        // the blocks before the first match are not in the edit: made and journaled from the first one to the last
+        var each = new DocxParagraphReplaceEach(changes[changes.Length - 1].EndBlock, changes);
+        return ReplaceEachLocked(live, changes[0].Block, each) with { JournalAs = each, JournalBlock = changes[0].Block };
     }
 
     private static (string? Text, int[]? Marks) FindTextOf(WordDocumentBlockKind kind, byte[] bytes, int start, int length)
