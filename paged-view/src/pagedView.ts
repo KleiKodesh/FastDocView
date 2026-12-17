@@ -117,6 +117,8 @@ export type { PagedRowsChange } from './pagedRows'
 const TEXT_FIT_PADDING = 12
 /** An idle layout step is tried at the latest this long after it was asked (ms), idle or not; input since then still puts it off. */
 const IDLE_STEP_TIMEOUT = 2000
+/** Idle steps start only once no real edit was announced for this long (ms): a burst of edits is laid out first. */
+const IDLE_QUIET_MS = 1500
 /** The most blocks one idle step lays out again: a longer dirty range takes several steps. */
 const IDLE_STEP_MAX_BLOCKS = 200
 /** Without requestIdleCallback: the delay before an idle step (ms). */
@@ -539,6 +541,8 @@ export class PagedView {
    * at input and every real action comes first (layact.cxx SwLayAction::IsInterrupt, SwLayIdle's SetInputType).
    */
   private realEdits = 0
+  /** When the last real edit was announced (performance.now()): idle steps wait IDLE_QUIET_MS after it. */
+  private lastRealEditAt = -Infinity
 
   /**
    * blocksChanged's work. `kind`: 'edit' - a real edit; 'dirty' - dirty blocks of the shown pages (their cache entries went when
@@ -550,7 +554,7 @@ export class PagedView {
                        kind: 'edit' | 'dirty' | 'idle'): Promise<{ fromPage: number; toPage: number } | null> {
     // the cache follows the source at once (it gives the new numbering from now on); the layout follows in order
     if (this.isDisposed) return Promise.resolve(null)
-    if (kind === 'edit') this.realEdits++
+    if (kind === 'edit') { this.realEdits++; this.lastRealEditAt = performance.now() }
     const realEditsAtStart = this.realEdits
     const isGivenUp = () => kind === 'idle' && this.realEdits !== realEditsAtStart
     const typed = drawnHtml !== undefined && first === oldLast && first === newLast ? this.cache.peek(first) : undefined
@@ -758,6 +762,14 @@ export class PagedView {
   /** One idle step: the next dirty range (from the shown pages on, then before them) laid out, then the next step asked. */
   private async idleLayoutStep(): Promise<void> {
     if (this.isDisposed) return
+    const quietFor = performance.now() - this.lastRealEditAt
+    if (quietFor < IDLE_QUIET_MS) {
+      // a real edit just now: the next one (an undo, a redo, the next key) is likely soon and its own layout comes first -
+      // the step waits until edits have been quiet that long (measured on GitHub: an idle pass started between Replace All
+      // and undo / redo cost them 100+ ms)
+      const view = this.document.defaultView
+      if (view) { view.setTimeout(() => { this.idleAsked = false; this.scheduleIdleLayout() }, IDLE_QUIET_MS - quietFor); return }
+    }
     if (this.inputSince || this.editsPending > 0) {
       // interrupted: asked again (input or an edit in line first; the step waits for the next idle time)
       this.idleAsked = false
