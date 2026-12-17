@@ -257,12 +257,16 @@ export class PagedLayout {
   editRetries = 0
 
   /** The pages an edit's passes measured replace every page shown after the edit: they meet a page kept, or go past `shownEnd`. */
-  private isEditReplaced(pages: readonly PagedMeasuredPage[], next: PageStart, first: number, oldLast: number, newLast: number, shownEnd: PageStart | null): boolean {
+  private isEditReplaced(pages: readonly PagedMeasuredPage[], next: PageStart, first: number, oldLast: number, newLast: number, shownEnd: PageStart | null, untilJoined: boolean): boolean {
     // the edit's last block is on no page yet (the caret goes there after a paste); not waited for when the pages shown end
     // inside the edited blocks (every block read again): only what is shown is measured then
     const endsInside = shownEnd !== null && shownEnd.block >= first && shownEnd.block < newLast
     if (!endsInside && compareStarts(next, blockStart(newLast)) <= 0) return false
     if (pages.some(page => this.isKeptStart(page.start, oldLast, newLast)) || this.isKeptStart(next, oldLast, newLast)) return true
+    // a changed range laid out on its own (dirty, often off screen): only the joint ends it, as LibreOffice formats the changed
+    // frame and the frames it pushes until one lands where it was (layact.cxx SwLayAction::FormatContent: a valid frame is
+    // not formatted again, only moved) - never a pass past the shown pages that leaves every page after it to the pump
+    if (untilJoined) return false
     return shownEnd === null || (pages.length > 0 && compareStarts(pages[pages.length - 1]!.start, shownEnd) >= 0)
   }
 
@@ -297,7 +301,7 @@ export class PagedLayout {
    * changes - the view measures this edit's blocks with the later edit. A pass overtaken by typing or a block read again
    * holds, and the later edit measures its own block after it.
    */
-  async planBlocksChanged(first: number, oldLast: number, newLast: number, shownEnd: PageStart | null, isNumbered: () => boolean): Promise<PagedChange | null> {
+  async planBlocksChanged(first: number, oldLast: number, newLast: number, shownEnd: PageStart | null, isNumbered: () => boolean, untilJoined = false): Promise<PagedChange | null> {
     let epoch = this.editEpoch + 1
     this.editEpoch = epoch
     // the notes measured so far are named by block: renumbered or edited, measured again
@@ -315,7 +319,7 @@ export class PagedLayout {
       epoch = this.editEpoch
       pass = await this.measurePass(restart.start)
       if (pass === null) break                                                     // the index has not reached further yet
-      for (let more = 0; pass.next && !this.isEditReplaced(pass.pages, pass.next, first, oldLast, newLast, shownEnd) && more < MAX_MORE_EDIT_PASSES && isNumbered(); more++) {
+      for (let more = 0; pass.next && !this.isEditReplaced(pass.pages, pass.next, first, oldLast, newLast, shownEnd, untilJoined) && more < MAX_MORE_EDIT_PASSES && isNumbered(); more++) {
         const following: Awaited<ReturnType<PagedLayout['measurePass']>> = await this.measurePass(pass.next)
         if (!following) break
         if ((more + 1) % EDIT_PASSES_PER_TURN === 0) await new Promise(resolve => setTimeout(resolve))
