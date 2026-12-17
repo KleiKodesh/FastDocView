@@ -1,3 +1,4 @@
+import { mergeDirtyRanges, nextIdleRange, isOrderedPairs, takeDirty, type DirtyRange } from './pagedDirtyRanges'
 import type { PagedBorderSide, PagedDocumentSource, PagedSection } from './pagedDocumentSource'
 import { PagedBlockCache, isSupersededFetchError } from './pagedBlockCache'
 import { PagedMeasurer, textNodes } from './pagedMeasurer'
@@ -114,6 +115,10 @@ export type { PagedRowsChange } from './pagedRows'
 
 /** Space kept at each side of the text column when the zoom fits the text (CSS px at zoom 1). */
 const TEXT_FIT_PADDING = 12
+/** An idle layout step is tried at the latest this long after it was asked (ms), idle or not; input since then still puts it off. */
+const IDLE_STEP_TIMEOUT = 2000
+/** Without requestIdleCallback: the delay before an idle step (ms). */
+const IDLE_STEP_FALLBACK_DELAY = 50
 
 const VIEW_CSS = `
 .paged-view { position: relative; direction: ltr; }
@@ -273,6 +278,8 @@ export class PagedView {
 
   dispose(): void {
     this.isDisposed = true
+    this.stopInputWatch?.()
+    this.stopInputWatch = null
     this.releaseWaiters()
     for (const element of this.mounted.values()) element.remove()
     this.mounted.clear()
@@ -637,34 +644,107 @@ export class PagedView {
   }
 
   /** Dirty block ranges (blocksRefetched), sorted and disjoint: measured again when a page over them is shown. */
-  private dirty: { first: number; last: number }[] = []
+  private dirty: DirtyRange[] = []
 
   private addDirty(first: number, last: number): void {
-    const kept: { first: number; last: number }[] = []
-    for (const range of this.dirty) {
-      if (range.last < first - 1 || range.first > last + 1) kept.push(range)
-      else { first = Math.min(first, range.first); last = Math.max(last, range.last) }
+    this.dirty = mergeDirtyRanges(this.dirty, [first, last])
+  }
+
+  /**
+   * An edit changed blocks in place, their count kept (a Replace All): `pairs` = [first, last, ...] ascending, the blocks
+   * really changed. As LibreOffice invalidates only the frames of the changed nodes (SwTextFrame::InvalidateRange_) and lays
+   * out the visible area first (SwLayAction::InternalAction / IsShortCut), then the rest when idle (SwLayIdle): the changed
+   * blocks are marked dirty - every other block keeps its pages -, the pages shown are laid out again now, the others in
+   * idle steps a key press interrupts (idleLayoutStep), and a page shown before its turn is laid out when shown (shownBlocks).
+   * The page count is right once no block is dirty.
+   */
+  blocksChangedInPlace(pairs: readonly number[]): Promise<{ fromPage: number; toPage: number } | null> {
+    if (this.isDisposed || pairs.length === 0) return Promise.resolve(null)
+    if (!isOrderedPairs(pairs)) throw new Error('PagedView.blocksChangedInPlace: the ranges are not ascending [first, last] pairs.')
+    for (let k = 0; k < pairs.length; k += 2) this.cache.dropRange(pairs[k]!, pairs[k + 1]!)
+    this.dirty = mergeDirtyRanges(this.dirty, pairs)
+    this.rebuildStrip()
+    if (this.strip.length > 0) {
+      const at = (block: number) => this.strip.ordinal[this.entryAt(this.anchorY({ block, offset: 0, delta: 0 }))]!
+      const fromPage = Math.max(1, at(pairs[0]!))
+      this.onDirtyMeasured?.(Promise.resolve({ fromPage, toPage: Math.max(fromPage, at(pairs[pairs.length - 1]!)) }))
     }
-    kept.push({ first, last })
-    kept.sort((a, b) => a.first - b.first)
-    this.dirty = kept
+    this.scheduleIdleLayout()
+    const shown = this.shownSpan()
+    return shown ? this.cleanDirty(shown.from, shown.end - 1) : Promise.resolve(null)
+  }
+
+  /** The blocks of the pages in the DOM: [from, end), or null when none is. */
+  private shownSpan(): { from: number; end: number } | null {
+    let from = Number.MAX_SAFE_INTEGER, end = -1
+    for (const element of this.mounted.values()) {
+      const blocks = this.pageBlocks.get(element)
+      if (blocks) { from = Math.min(from, blocks.from); end = Math.max(end, blocks.end) }
+    }
+    return end > from ? { from, end } : null
+  }
+
+  /** An idle step is asked for (requestIdleCallback of the view's own window), or running. */
+  private idleAsked = false
+  /** Input came since the idle step was asked: the step waits for the next idle time (SwLayAction::IsInterrupt). */
+  private inputSince = false
+  private stopInputWatch: (() => void) | null = null
+  /** Idle steps run (each lays out one dirty range): for the host's log and the tests. */
+  idleSteps = 0
+
+  /**
+   * Asks for an idle step while blocks are dirty (SwLayIdle: the layout finished when the application is idle). Input in the
+   * view's window stops a step from starting (SwLayAction::IsInterrupt via SetInputType(VCL_INPUT_ANY)): it waits for the
+   * next idle time, so a key press is never queued behind the layout of pages nobody sees.
+   */
+  private scheduleIdleLayout(): void {
+    if (this.idleAsked || this.isDisposed || this.dirty.length === 0) return
+    const view = this.document.defaultView
+    if (!view) return
+    this.idleAsked = true
+    if (!this.stopInputWatch) {
+      const onInput = () => { this.inputSince = true }
+      const options = { capture: true, passive: true } as const
+      for (const type of ['keydown', 'pointerdown', 'wheel'] as const) view.addEventListener(type, onInput, options)
+      this.stopInputWatch = () => { for (const type of ['keydown', 'pointerdown', 'wheel'] as const) view.removeEventListener(type, onInput, options) }
+    }
+    this.inputSince = false
+    const step = () => { void this.idleLayoutStep() }
+    if (typeof view.requestIdleCallback === 'function') view.requestIdleCallback(step, { timeout: IDLE_STEP_TIMEOUT })
+    else view.setTimeout(step, IDLE_STEP_FALLBACK_DELAY)
+  }
+
+  /** One idle step: the next dirty range (from the shown pages on, then before them) laid out, then the next step asked. */
+  private async idleLayoutStep(): Promise<void> {
+    if (this.isDisposed) return
+    if (this.inputSince || this.editsPending > 0) {
+      // interrupted: asked again (input or an edit in line first; the step waits for the next idle time)
+      this.idleAsked = false
+      this.scheduleIdleLayout()
+      return
+    }
+    const range = nextIdleRange(this.dirty, this.shownSpan()?.from ?? 0)
+    try {
+      if (range) {
+        this.idleSteps++
+        await this.cleanDirty(range.first, range.last)
+      }
+    } catch (error) {
+      this.lastError = error
+      console.error('PagedView: an idle layout step failed', { range, error })
+    } finally {
+      this.idleAsked = false
+    }
+    if (this.dirty.length > 0) this.scheduleIdleLayout()
+    else { this.stopInputWatch?.(); this.stopInputWatch = null }
   }
 
   /** The dirty blocks inside [from, to] taken out and measured again (one blocksChanged over their span), or null. */
   private cleanDirty(from: number, to: number): Promise<{ fromPage: number; toPage: number } | null> {
-    let first = Number.MAX_SAFE_INTEGER, last = -1
-    const kept: { first: number; last: number }[] = []
-    for (const range of this.dirty) {
-      if (range.last < from || range.first > to) { kept.push(range); continue }
-      const a = Math.max(range.first, from), b = Math.min(range.last, to)
-      first = Math.min(first, a); last = Math.max(last, b)
-      if (range.first < a) kept.push({ first: range.first, last: a - 1 })
-      if (range.last > b) kept.push({ first: b + 1, last: range.last })
-    }
-    if (last < first) return Promise.resolve(null)
-    kept.sort((x, y) => x.first - y.first)
+    const { span, kept } = takeDirty(this.dirty, from, to)
+    if (!span) return Promise.resolve(null)
     this.dirty = kept
-    const changed = this.blocksChanged(first, last, last)
+    const changed = this.blocksChanged(span.first, span.last, span.last)
     this.onDirtyMeasured?.(changed)
     return changed
   }

@@ -173,6 +173,15 @@ public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns 
     public int CaretOffset { get; init; }
     /// <summary>Paragraph properties over a range: it holds a list item (one already at its last level too).</summary>
     public bool HasListItem { get; init; }
+    /// <summary>
+    /// A replace that kept the block count: the blocks it really changed, as [first, last] pairs in order (adjacent blocks
+    /// joined), so a view lays out only those again (LibreOffice: SwTextFrame::InvalidateRange_ marks only the frames of the
+    /// changed nodes). Null when unknown, when the count changed, or past <see cref="MaxChangedBlockRanges"/> pairs: the
+    /// edit's whole range then. Bounded, never the whole document's data.
+    /// </summary>
+    public int[]? ChangedBlocks { get; init; }
+    /// <summary>The most [first, last] pairs <see cref="ChangedBlocks"/> carries.</summary>
+    public const int MaxChangedBlockRanges = 4096;
 }
 
 /// <summary>

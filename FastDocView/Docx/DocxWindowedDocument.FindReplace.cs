@@ -199,6 +199,16 @@ public sealed partial class DocxWindowedDocument
         int at = 0;
         var written = new DocxByteWriter();
         var texts = new TextOnlyChangesFound(this);
+        // the blocks really changed, [first, last] pairs (the count kept: old and new numbers are the same); null once past the bound
+        List<int>? changedRanges = [];
+        void Touched(int block)
+        {
+            if (changedRanges is null) return;
+            if (changedRanges.Count > 0 && changedRanges[changedRanges.Count - 1] >= block - 1) { changedRanges[changedRanges.Count - 1] = Math.Max(changedRanges[changedRanges.Count - 1], block); return; }
+            if (changedRanges.Count >= 2 * DocxEditOutcome.MaxChangedBlockRanges) { changedRanges = null; return; }
+            changedRanges.Add(block);
+            changedRanges.Add(block);
+        }
         for (int block = firstBlock; block <= edit.EndBlock; block++)
         {
             if (at == changes.Length || changes[at].Block != block)
@@ -218,7 +228,9 @@ public sealed partial class DocxWindowedDocument
             ReadOnlySpan<DocxTextChange> here = changes.AsSpan(first, at - first);
             if (lastBlock == block && block > firstBlock && DocxParagraphText.TryReplaceEach(bytes, here, written, out int textDelta))
             {
-                changed |= !written.Written().SequenceEqual(bytes);
+                bool differs = !written.Written().SequenceEqual(bytes);
+                changed |= differs;
+                if (differs) Touched(block);
                 if (texts.IsTextsOnly) texts.AddTextOnly(block, bytes, written.Written(), textDelta);
                 builder.Add(written.Written(), OneBlock);
                 continue;
@@ -246,7 +258,8 @@ public sealed partial class DocxWindowedDocument
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(block + Math.Max(0, exception.Paragraph)); }
             }
             changed |= !made.SequenceEqual(held, StringComparer.Ordinal);
-            if (made.Count != held.Count) texts.IsTextsOnly = false;
+            if (made.Count != held.Count) { texts.IsTextsOnly = false; changedRanges = null; }
+            else for (int i = 0; i < made.Count; i++) if (!string.Equals(made[i], held[i], StringComparison.Ordinal)) Touched(block + i);
             for (int i = 0; i < made.Count; i++)
             {
                 byte[] now = Encoding.UTF8.GetBytes(block == firstBlock && i == 0 ? DocxLiveBody.TrimLeadingBodyWhitespace(made[i]) : made[i]);
@@ -256,7 +269,7 @@ public sealed partial class DocxWindowedDocument
             block = lastBlock;
         }
         if (changed) SpliceRunLocked(live, firstBlock, edit.EndBlock, builder, texts.Found());
-        return new DocxEditOutcome(changed, Replaced: changes.Length);
+        return new DocxEditOutcome(changed, Replaced: changes.Length) { ChangedBlocks = changed ? changedRanges?.ToArray() : null };
     }
 
     /// <summary>Gathers <see cref="DocxTextOnlyChanges"/> block by block, while every changed block keeps all its facts but its text.</summary>

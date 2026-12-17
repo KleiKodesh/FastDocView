@@ -534,8 +534,22 @@ public static class DocxFindReplaceTest
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(tableFirst, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
         {
             document.ScanAhead(int.MaxValue);
-            int replaced = document.ApplyParagraphEdit(1, new DocxParagraphReplacePlain(0, 2, int.MaxValue, new DocxPlainFind("ab", true, false), 2, "X")).Replaced;
+            DocxEditOutcome plainOutcome = document.ApplyParagraphEdit(1, new DocxParagraphReplacePlain(0, 2, int.MaxValue, new DocxPlainFind("ab", true, false), 2, "X"));
+            int replaced = plainOutcome.Replaced;
             TestReport.Check(replaced == 3 && document.FindTexts(1, 1).Texts[0] == "X X", $"the first match in a table's cell ({replaced} replaced)");
+            TestReport.Check(plainOutcome.ChangedBlocks is [1, 2], $"the blocks changed in place, joined: [{string.Join(",", plainOutcome.ChangedBlocks ?? [])}]");
+        }
+        string spread = Path.Combine(TestReport.OutputDirectory, "replace-each", "replace-plain-spread.docx");
+        WritePackage(spread, string.Concat(Enumerable.Range(0, 2000).Select(i => P(i % 100 == 7 ? $"line {i} ab" : $"line {i}"))));
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(spread, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            document.ScanAhead(int.MaxValue);
+            DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 1999, int.MaxValue, new DocxPlainFind("ab", true, false), 2, "X"));
+            int[] expected = Enumerable.Range(0, 20).SelectMany(k => new[] { 100 * k + 7, 100 * k + 7 }).ToArray();
+            TestReport.Check(outcome.Replaced == 20 && outcome.ChangedBlocks is { } blocks && blocks.SequenceEqual(expected),
+                             $"Replace All over spread matches: only the 20 changed blocks listed ({outcome.ChangedBlocks?.Length ?? -1} numbers)");
+            DocxEditOutcome split = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 1999, int.MaxValue, new DocxPlainFind("X", true, false), 1, "a\nb"));
+            TestReport.Check(split.Changed && split.ChangedBlocks is null, "a replace that adds paragraphs lists no blocks (the whole range is laid out)");
         }
 
         string data = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data");
