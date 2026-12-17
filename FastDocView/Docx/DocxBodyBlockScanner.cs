@@ -981,6 +981,12 @@ internal sealed class DocxBodyBlockScanner
         _headingText.SetLength(0);
     }
 
+    /// <summary>
+    /// The list and level the last paragraph itself names (-1: no list of its own): two lists over one definition number alike
+    /// when each is scanned alone, so their labels do not tell them apart.
+    /// </summary>
+    internal (int NumId, int Level) LastListPlace => (_currentNumId, _currentLevel);
+
     private void OnParagraphPropertiesClosed()
     {
         if (_listLabelResolver is null || BlockListLabelIds.Count == 0) return;

@@ -69,6 +69,8 @@ public static class DocxIndexAfterSaveTest
 
         DocxRandomAccessIndex a = reopened.Index, b = fresh.Index;
         TestReport.Check(a.BlockCount == b.BlockCount && a.BodyEndOffset == b.BodyEndOffset, "block count and body end = full rebuild");
+        TestReport.Check(a.BlockStarts is { } ownStarts && b.BlockStarts is { } freshStarts && ownStarts.Count == freshStarts.Count
+                         && Enumerable.Range(0, ownStarts.Count).All(block => ownStarts.Start(block) == freshStarts.Start(block)), "every block's start = full rebuild");
         TestReport.Check(a.TextLengthGroupTotals.SequenceEqual(b.TextLengthGroupTotals), "text-length totals = full rebuild");
         TestReport.Check(a.Headings.Select(h => (h.BlockIndex, h.Level, h.Text)).SequenceEqual(b.Headings.Select(h => (h.BlockIndex, h.Level, h.Text))), "headings = full rebuild");
         TestReport.Check(a.PageAnchors.SequenceEqual(b.PageAnchors) && a.PageAnchors.Any(p => p.IsAtBlockStart), "saved page breaks = full rebuild (the edited one now at its block's start)");

@@ -120,6 +120,12 @@ public sealed partial class DocxWindowedDocument
         catch (Exception exception) when (exception is DocxEditRefusedException or InvalidDataException) { return (null, null); }
     }
 
+    /// <summary>
+    /// A stretch of unchanged blocks this long is taken over by reference, a shorter one copied with the changed blocks around it: a
+    /// reference costs two pieces in the tree and in the undo step (some hundred bytes), a copy its bytes.
+    /// </summary>
+    private const int KeptByReferenceBytes = 1024;
+
     private DocxEditOutcome ReplaceEachLocked(DocxLiveBody live, int firstBlock, DocxParagraphReplaceEach edit)
     {
         DocxTextChange[] changes = edit.Changes;
@@ -137,6 +143,8 @@ public sealed partial class DocxWindowedDocument
         byte[] BytesOf(int block) { long start = tree.BlockStartOffset(block); return live.Read(start, tree.BlockEndOffset(block) - start); }
         bool changed = false;
         int at = 0;
+        var written = new DocxByteWriter();
+        var texts = new TextOnlyChangesFound(this);
         for (int block = firstBlock; block <= edit.EndBlock; block++)
         {
             if (at == changes.Length || changes[at].Block != block)
@@ -144,7 +152,7 @@ public sealed partial class DocxWindowedDocument
                 // blocks without a change, up to the next one: taken over by reference when they are worth a piece of their own
                 int lastKept = at == changes.Length ? edit.EndBlock : changes[at].Block - 1;
                 long start = tree.BlockStartOffset(block), end = tree.BlockEndOffset(lastKept);
-                if (block > firstBlock && end - start >= DocxPieceTree.AverageBufferSize) builder.AddExisting(start, end);
+                if (block > firstBlock && end - start >= KeptByReferenceBytes) builder.AddExisting(start, end);
                 else for (int kept = block; kept <= lastKept; kept++) builder.Add(BytesOf(kept), OneBlock);
                 block = lastKept;
                 continue;
@@ -154,7 +162,15 @@ public sealed partial class DocxWindowedDocument
             int first = at, lastBlock = block;
             for (; at < changes.Length && changes[at].Block <= lastBlock; at++) lastBlock = Math.Max(lastBlock, changes[at].EndBlock);
             ReadOnlySpan<DocxTextChange> here = changes.AsSpan(first, at - first);
+            if (lastBlock == block && block > firstBlock && DocxParagraphText.TryReplaceEach(bytes, here, written, out int textDelta))
+            {
+                changed |= !written.Written().SequenceEqual(bytes);
+                if (texts.IsTextsOnly) texts.AddTextOnly(block, bytes, written.Written(), textDelta);
+                builder.Add(written.Written(), OneBlock);
+                continue;
+            }
             var held = new List<string> { Encoding.UTF8.GetString(bytes) };
+            var heldBytes = new List<byte[]> { bytes };
             List<string> made;
             if (IsTableBlock(bytes))
             {
@@ -170,17 +186,91 @@ public sealed partial class DocxWindowedDocument
                     byte[] more = BytesOf(next);
                     if (!IsParagraphBlock(more)) throw new DocxEditRefusedException("Content that is not a paragraph lies in the range: it is not replaced.");
                     held.Add(Encoding.UTF8.GetString(more));
+                    heldBytes.Add(more);
                 }
                 try { made = ReplaceInParagraphs(held, here, block); }
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(block + Math.Max(0, exception.Paragraph)); }
             }
             changed |= !made.SequenceEqual(held, StringComparer.Ordinal);
+            if (made.Count != held.Count) texts.IsTextsOnly = false;
             for (int i = 0; i < made.Count; i++)
-                builder.Add(Encoding.UTF8.GetBytes(block == firstBlock && i == 0 ? DocxLiveBody.TrimLeadingBodyWhitespace(made[i]) : made[i]), OneBlock);
+            {
+                byte[] now = Encoding.UTF8.GetBytes(block == firstBlock && i == 0 ? DocxLiveBody.TrimLeadingBodyWhitespace(made[i]) : made[i]);
+                if (texts.IsTextsOnly) texts.Add(block + i, heldBytes[i], now);
+                builder.Add(now, OneBlock);
+            }
             block = lastBlock;
         }
-        if (changed) SpliceRunLocked(live, firstBlock, edit.EndBlock, builder);
+        if (changed) SpliceRunLocked(live, firstBlock, edit.EndBlock, builder, texts.Found());
         return new DocxEditOutcome(changed, Replaced: changes.Length);
+    }
+
+    /// <summary>Gathers <see cref="DocxTextOnlyChanges"/> block by block, while every changed block keeps all its facts but its text.</summary>
+    private sealed class TextOnlyChangesFound(DocxWindowedDocument document)
+    {
+        private readonly List<int> _blocks = [], _bytes = [], _texts = [];
+        private readonly List<DocxTextOnlyChanges.HeadingChange> _headings = [];
+        private readonly List<DocxTextOnlyChanges.PageChange> _pages = [];
+        private readonly DocxBlockRecordTree? _records = document._index!.RecordsForEdit();
+        private bool _isTextsOnly = true;
+
+        /// <summary>False: a block came, went or changed in more than its text; the index is brought up to date as after any other edit.</summary>
+        public bool IsTextsOnly { get => _isTextsOnly && _records is not null; set => _isTextsOnly = value; }
+
+        private DocxBodyBlockScanner Scanned(byte[] bytes) => document.ScanBlocksAlone(bytes, 0, bytes.Length)!;
+
+        public void Add(int block, byte[] before, byte[] after)
+        {
+            if (before.AsSpan().SequenceEqual(after)) return;
+            DocxBodyBlockScanner? scanned = null;
+            if (!DocxTextOnlyChanges.OnlyTextsDiffer(before, after, out int textDelta))
+            {
+                // runs came or went (a match over several runs): the same facts all the same, when both scan alike
+                DocxBodyBlockScanner was = Scanned(before);
+                scanned = Scanned(after);
+                if (!HaveSameFacts(was, scanned)) { IsTextsOnly = false; return; }
+                textDelta = scanned.BlockTextLengths[0] - was.BlockTextLengths[0];
+            }
+            AddTextOnly(block, before, after, textDelta, scanned);
+        }
+
+        /// <summary>A block known to have changed in its text only (<paramref name="scanned"/>: its new bytes' scan, when one was made).</summary>
+        public void AddTextOnly(int block, ReadOnlySpan<byte> before, ReadOnlySpan<byte> after, int textDelta, DocxBodyBlockScanner? scanned = null)
+        {
+            (string? heading, bool[] pages) = _records!.HeadingAndPagesAt(block);
+            bool isHeading = heading is not null;
+            if (isHeading || DocxTextOnlyChanges.MayBeBlank(before))
+            {
+                scanned ??= Scanned(after.ToArray());
+                // a heading that lost all its text is not listed, one that got its first is: the list itself changes
+                if (scanned.Headings.Count != (isHeading ? 1 : 0)) { IsTextsOnly = false; return; }
+                if (isHeading && scanned.Headings[0].Text != heading) _headings.Add(new(block, heading!, scanned.Headings[0].Text));
+            }
+            if (pages.Length > 0)
+            {
+                scanned ??= Scanned(after.ToArray());
+                if (scanned.PageAnchors.Count != pages.Length) { IsTextsOnly = false; return; }
+                for (int i = 0; i < pages.Length; i++)
+                    if (scanned.PageAnchors[i].IsAtBlockStart != pages[i]) _pages.Add(new(block, i, !pages[i]));
+            }
+            _blocks.Add(block);
+            _bytes.Add(after.Length - before.Length);
+            _texts.Add(textDelta);
+        }
+
+        private static bool HaveSameFacts(DocxBodyBlockScanner a, DocxBodyBlockScanner b)
+        {
+            static string? StyleOf(DocxBodyBlockScanner scanner) => scanner.BlockStyleIds[0] is var style and >= 0 ? scanner.StyleIdTable[style] : null;
+            static DocxListLabel? LabelOf(DocxBodyBlockScanner scanner) => scanner.BlockListLabelIds[0] is var label and >= 0 ? scanner.ListLabels[label] : null;
+            return a.BlockStartOffsets.Count == 1 && b.BlockStartOffsets.Count == 1 && a.BlockStartOffsets[0] == b.BlockStartOffsets[0] && a.BlockKinds[0] == b.BlockKinds[0]
+                   && !ReachesOtherBlocks(a) && !ReachesOtherBlocks(b) && StyleOf(a) == StyleOf(b) && Equals(LabelOf(a), LabelOf(b)) && a.LastListPlace == b.LastListPlace
+                   && a.SectionLastBlocks.Count == 0 && b.SectionLastBlocks.Count == 0
+                   && a.NoteReferences.SequenceEqual(b.NoteReferences) && a.BookmarkNames.SequenceEqual(b.BookmarkNames) && a.IndexEntries.SequenceEqual(b.IndexEntries)
+                   && a.PageAnchors.Count == b.PageAnchors.Count;
+        }
+
+        public DocxTextOnlyChanges? Found() => IsTextsOnly
+            ? new DocxTextOnlyChanges(_blocks.ToArray(), _bytes.ToArray(), _texts.ToArray(), _headings.ToArray(), _pages.ToArray()) : null;
     }
 
     /// <summary>A line end starts a new paragraph; U+2028 (a line break a match took with it, put back) stays a break inside one.</summary>

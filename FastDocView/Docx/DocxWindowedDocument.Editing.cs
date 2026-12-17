@@ -74,7 +74,7 @@ public sealed partial class DocxWindowedDocument
                 if (IsZipPackage(FilePath))
                 {
                     _editedOverRelationships = DocxOverwriteReferences.Relationships(FilePath, index.DocumentEntry.Name);
-                    CaptureDefaultDirectionLocked();
+                    if (_live is null) CaptureDefaultDirectionLocked();      // else taken when the editing began
                 }
                 _live?.MarkJournalStart();      // a history taken over across a save: its changes are not the journal's
                 if (journal.State == DocxEditJournalState.Recoverable) ReplayLocked(journal);
@@ -581,9 +581,11 @@ public sealed partial class DocxWindowedDocument
     private void FormatPastedLocked(List<string> paragraphs, int offset, DocxPastedParagraph[] pasted)
     {
         // every format checked before anything changes (a bad one refuses the whole paste)
+        var checkedFormats = new HashSet<DocxRunFormat>();
         foreach (DocxPastedParagraph paragraph in pasted)
         {
-            foreach (DocxPastedRun run in paragraph.Runs) run.Format?.Validate();
+            foreach (DocxPastedRun run in paragraph.Runs)
+                if (run.Format is { } format && checkedFormats.Add(format)) format.Validate();
             if (paragraph.ListKind is not (null or "bullet" or "number"))
                 throw new ArgumentException($"List kind \"{paragraph.ListKind}\" is not \"bullet\" or \"number\".");
         }
@@ -593,46 +595,83 @@ public sealed partial class DocxWindowedDocument
     private void FormatPastedParagraphsLocked(List<string> paragraphs, int offset, DocxPastedParagraph[] pasted)
     {
         var pasteLists = new Dictionary<string, int>(StringComparer.Ordinal);
+        var shapes = new DocxPastedParagraphShapes();
+        var styleIds = new Dictionary<string, string?>(StringComparer.Ordinal);
         for (int i = 0; i < pasted.Length && i < paragraphs.Count; i++)
         {
+            DocxPastedParagraph paragraph = pasted[i];
             string xml = paragraphs[i];
-            int at = i == 0 ? offset : 0;
-            foreach (DocxPastedRun run in pasted[i].Runs)
+            // a paragraph of its own between the first and the last holds only pasted text: formatted once per shape
+            if (i > 0 && i < pasted.Length - 1 && i < paragraphs.Count - 1 && !FormatsPastedParagraphsAloneForTest)
             {
-                if (run.Format is { } format && run.Text.Length > 0)
-                    xml = DocxParagraphFormatter.FormatRange(xml, at, at + run.Text.Length, format);
-                at += run.Text.Length;
+                string? middleStyle = paragraph.StyleName is { } name ? PastedStyleIdLocked(name, pasted, i, styleIds) : null;
+                int? numId = paragraph.ListKind is { } kind ? PastedListNumIdLocked(kind, pasteLists) : null;
+                string extra = $"{(paragraph.StyleName is null ? "" : "s" + middleStyle)}\0{numId}\0{paragraph.ListLevel}";
+                paragraphs[i] = shapes.Apply(xml, paragraph.Runs, extra, (held, runs) =>
+                {
+                    held = WithPastedRuns(held, 0, runs);
+                    if (paragraph.StyleName is not null) held = DocxParagraphFormatter.SetStyle(held, middleStyle);
+                    if (numId is { } list) held = DocxParagraphFormatter.SetNumbering(held, list, paragraph.ListLevel);
+                    else if (paragraph.StyleName is not null) held = DocxParagraphFormatter.RemoveNumbering(held);
+                    return held;
+                });
+                continue;
             }
+            xml = WithPastedRuns(xml, i == 0 ? offset : 0, paragraph.Runs);
             // the last paragraph's mark is the destination's, so its style too - unless it holds only pasted text: one title pasted
             // into an empty paragraph is that title (plain text leaves the paragraph's style alone)
-            if (pasted[i].StyleName is { } styleName
-                && (i < pasted.Length - 1 || (pasted[i].Text.Length > 0 && !string.Equals(styleName, "Normal", StringComparison.OrdinalIgnoreCase)
-                                              && DocxParagraphEditor.Text(xml).Length == pasted[i].Text.Length)))
-            {
-                string? styleId = null;
-                XElement? added = null;
-                try { (styleId, added) = ResolveParagraphStyleLocked(styleName, pasted[i].StyleDefinition, freeId: true); }
-                catch (DocxEditRefusedException exception) when (exception.Reason == DocxEditRefusal.Style) { }       // a style that cannot be added: the text comes in the default one
-                if (added is not null)
-                {
-                    _styles.AddStyle(added);
-                    _addedStyles.Add(added);
-                    pasted[i] = pasted[i] with { StyleDefinition = DocxStyleCascade.TextOf(added) };
-                }
-                xml = DocxParagraphFormatter.SetStyle(xml, styleId);
-            }
+            if (paragraph.StyleName is { } styleName
+                && (i < pasted.Length - 1 || (paragraph.Text.Length > 0 && !string.Equals(styleName, "Normal", StringComparison.OrdinalIgnoreCase)
+                                              && DocxParagraphEditor.Text(xml).Length == paragraph.Text.Length)))
+                xml = DocxParagraphFormatter.SetStyle(xml, PastedStyleIdLocked(styleName, pasted, i, styleIds));
             // a list item's numbering is the paragraph's, as its style: every pasted paragraph but the last, and the last too when
             // its paragraph holds only pasted text (no destination text joins it)
-            if (pasted[i].ListKind is { } listKind
-                && (i < pasted.Length - 1 || (i > 0 && DocxParagraphEditor.Text(xml).Length == pasted[i].Text.Length)))
-                xml = DocxParagraphFormatter.SetNumbering(xml, PastedListNumIdLocked(listKind, pasteLists), pasted[i].ListLevel);
+            if (paragraph.ListKind is { } listKind
+                && (i < pasted.Length - 1 || (i > 0 && DocxParagraphEditor.Text(xml).Length == paragraph.Text.Length)))
+                xml = DocxParagraphFormatter.SetNumbering(xml, PastedListNumIdLocked(listKind, pasteLists), paragraph.ListLevel);
             // Keep Source Formatting: a pasted paragraph with its own mark (all but the last) takes the source paragraph's
             // properties, so a destination list item's numbering (which the split copied to it) does not stay on a pasted non-list
             // paragraph - Word: the paragraph mark holds the paragraph's formatting, and the pasted mark is the source's
-            else if (pasted[i].ListKind is null && pasted[i].StyleName is not null && i < pasted.Length - 1)
+            else if (paragraph.ListKind is null && paragraph.StyleName is not null && i < pasted.Length - 1)
                 xml = DocxParagraphFormatter.RemoveNumbering(xml);
             paragraphs[i] = xml;
         }
+    }
+
+    /// <summary>For tests: every pasted paragraph formatted on its own (no shapes), to compare the two.</summary>
+    internal static bool FormatsPastedParagraphsAloneForTest { get; set; }
+
+    /// <summary>The paragraph with each run's format over its text, the first run's text starting at <paramref name="at"/>.</summary>
+    private static string WithPastedRuns(string xml, int at, DocxPastedRun[] runs)
+    {
+        foreach (DocxPastedRun run in runs)
+        {
+            if (run.Format is { } format && run.Text.Length > 0)
+                xml = DocxParagraphFormatter.FormatRange(xml, at, at + run.Text.Length, format);
+            at += run.Text.Length;
+        }
+        return xml;
+    }
+
+    /// <summary>
+    /// The id of the style pasted paragraph <paramref name="i"/> names; one the document lacks is added (its definition kept on the
+    /// paragraph with the id it got, for the journal). Null: the default style, or one that cannot be added.
+    /// </summary>
+    private string? PastedStyleIdLocked(string styleName, DocxPastedParagraph[] pasted, int i, Dictionary<string, string?> styleIds)
+    {
+        // a document has many styles, a paste few: each name looked up once (one that could not be added: again when a definition comes)
+        if (styleIds.TryGetValue(styleName, out string? known) && (known is not null || pasted[i].StyleDefinition is null)) return known;
+        string? styleId = null;
+        XElement? added = null;
+        try { (styleId, added) = ResolveParagraphStyleLocked(styleName, pasted[i].StyleDefinition, freeId: true); }
+        catch (DocxEditRefusedException exception) when (exception.Reason == DocxEditRefusal.Style) { }       // a style that cannot be added: the text comes in the default one
+        if (added is not null)
+        {
+            _styles.AddStyle(added);
+            _addedStyles.Add(added);
+            pasted[i] = pasted[i] with { StyleDefinition = DocxStyleCascade.TextOf(added) };
+        }
+        return styleIds[styleName] = styleId;
     }
 
     /// <summary>Lists a paste added (<see cref="PastedListNumIdLocked"/>): the save writes them into numbering.xml.</summary>
@@ -1649,13 +1688,9 @@ public sealed partial class DocxWindowedDocument
 
     private DocxLiveBody CreateLiveBody(byte[] body, DocxRandomAccessIndex opened)
     {
-        // The opened body's block starts, chunked (taken from the open's pass once; that pass's array then goes).
-        DocxChunkedBlockStarts? openedStarts = null;
-        if (opened.ScannedBlockStartOffsets is { } starts)
-        {
-            openedStarts = new DocxChunkedBlockStarts(starts);
-            opened.DropScannedBlockStartOffsets();
-        }
+        // The opened body's block starts, chunked, from its index; the open's pass's own array goes.
+        DocxChunkedBlockStarts? openedStarts = opened.BlockStarts;
+        if (opened.ScannedBlockStartOffsets is not null) opened.DropScannedBlockStartOffsets();
         return new(body, new DocxCompactBlockTable(opened, new MemoryStream(body, writable: false), _parts.CreateListLabeller), inserted => (ScanBlocksAlone(inserted, 0, inserted.LongLength) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.")).BlockStartOffsets.Select(offset => (int)offset).ToArray(), openedStarts);
     }
 
@@ -1692,7 +1727,7 @@ public sealed partial class DocxWindowedDocument
                     if ((got = view.Read(head, read, head.Length - read)) <= 0) throw new EndOfStreamException("The document ended before its body.");
                 _documentHead = head;
             }
-            _live = new DocxLiveBody(DocxOriginalBodyBuffer.OverView(view, view.Length, table), BlockStartsOfInserted);
+            _live = new DocxLiveBody(DocxOriginalBodyBuffer.OverView(view, view.Length, table, index.BlockStarts), BlockStartsOfInserted);
             _live.Tree.ChangeLock = _readLock;
             _live.StyleSetter = SetCascadeStyle;
             CaptureDefaultDirectionLocked();
@@ -1963,7 +1998,8 @@ public sealed partial class DocxWindowedDocument
     /// in as pieces, and the index is brought up to date reading it in chunks. The tree's block count must then be the index's
     /// (the builder was told where blocks start): else the change is taken back and refused.
     /// </summary>
-    private void SpliceRunLocked(DocxLiveBody live, int first, int last, DocxPieceRunBuilder builder)
+    /// <param name="texts">Given when the new blocks differ from the old ones in their texts only: the index follows from it.</param>
+    private void SpliceRunLocked(DocxLiveBody live, int first, int last, DocxPieceRunBuilder builder, DocxTextOnlyChanges? texts = null)
     {
         long start = _blocks.BlockStartOffset(first), end = _blocks.BlockEndOffset(last);
         CheckTreeBounds(live, first, last, start, end, "range splice");
@@ -1973,12 +2009,12 @@ public sealed partial class DocxWindowedDocument
         bool oldLists = false;
         string? openFields = null;
         (byte[] Bytes, DocxBlockRecordTree.SectionRecord Record, int Block)? oldSection = null;
-        bool local = IsWorthLocal(live.Length, end - start, inserted.Length)
+        bool local = texts is null && IsWorthLocal(live.Length, end - start, inserted.Length)
                      && BlocksStayLocalLocked(live, first, last, out oldLists, out openFields, out oldSection);
         long versionBefore = live.Tree.Version;
         live.ReplaceRun(start, end, inserted, first);
         IndexAfterSpliceOrTakeBackLocked(live, first, last, start, end, inserted.Length, local, oldLists, openFields, oldSection,
-                                         failForTest: FailNextRunIndexUpdateForTest, versionBefore: versionBefore);
+                                         failForTest: FailNextRunIndexUpdateForTest, versionBefore: versionBefore, texts: texts);
         FailNextRunIndexUpdateForTest = false;
         // the builder was told where blocks start: the tree's blocks in the new range must be where the index found them
         bool mismatch = MismatchNextRunBlocksForTest;
@@ -2021,6 +2057,15 @@ public sealed partial class DocxWindowedDocument
     {
         DocxPieceTree tree = live.Tree;
         if (tree.BlockCount != _blocks.BlockCount) return false;
+        // after a change of texts only over much of the body: both lists walked once, side by side. A block alone is found in
+        // O(log n), four descents a block here, so past an eighth of the blocks the walk is the shorter way
+        if (live.NextUndo is { Texts: not null } changed && changed.InsertedBlocks > tree.BlockCount / 8 && _index!.Records is { } records)
+        {
+            using IEnumerator<long> known = records.BlockStarts().GetEnumerator();
+            foreach (long start in tree.BlockStarts())
+                if (!known.MoveNext() || known.Current != start) return false;
+            return !known.MoveNext() && _index.BodyEndOffset == records.OffsetOf(records.BlockCount) && tree.BlockEndOffset(tree.BlockCount - 1) == _index.BodyEndOffset;
+        }
         // an index just made by a whole rescan holds every block start its pass found: compared from there (the block
         // table would find each start by scanning its span again, a second pass over the body)
         // (after a local splice the index is a new one without them: the table, over the few new blocks)
@@ -2043,7 +2088,7 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private void IndexAfterSpliceOrTakeBackLocked(DocxLiveBody live, int first, int last, long start, long end, long insertedLength, bool local, bool oldLists,
                                                   string? openFields, (byte[] Bytes, DocxBlockRecordTree.SectionRecord Record, int Block)? oldSection,
-                                                  bool failForTest = false, long? versionBefore = null)
+                                                  bool failForTest = false, long? versionBefore = null, DocxTextOnlyChanges? texts = null)
     {
         long versionAfter = live.Tree.Version;
         // the index before: a local update builds a new index (WithBlocksReplaced) but changes the block records it shares in
@@ -2054,7 +2099,12 @@ public sealed partial class DocxWindowedDocument
         try
         {
             if (failForTest) throw new DocxEditRefusedException("Test: the index update fails.", DocxEditRefusal.ChangedOutside);
-            IndexAfterSpliceLocked(live, first, last, start, end, insertedLength, local, oldLists, openFields, oldSection);
+            if (texts is not null && IndexAfterTextsLocked(live, texts, isUndone: false, first, last))
+            {
+                live.MarkLastBlocks(last - first + 1, last - first + 1);
+                live.MarkLastTexts(texts);
+            }
+            else IndexAfterSpliceLocked(live, first, last, start, end, insertedLength, local, oldLists, openFields, oldSection);
         }
         catch
         {
@@ -2072,6 +2122,14 @@ public sealed partial class DocxWindowedDocument
             }
             throw;
         }
+    }
+
+    /// <summary>The index after blocks <paramref name="first"/>..<paramref name="last"/> changed in their texts only; false (nothing changed) when it has no records.</summary>
+    private bool IndexAfterTextsLocked(DocxLiveBody live, DocxTextOnlyChanges texts, bool isUndone, int first, int last)
+    {
+        if (_index!.WithTextsChanged(texts, isUndone) is not { } index) return false;
+        UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts), (first, last - first + 1, last - first + 1));
+        return true;
     }
 
     /// <summary>The index after blocks first..last (bytes [start, end)) became the live body's bytes [start, start + insertedLength).</summary>
@@ -2396,6 +2454,12 @@ public sealed partial class DocxWindowedDocument
         int first = known.CaretBlock, blocks = undo ? known.InsertedBlocks : known.RemovedBlocks;
         DocxPieceRun now = undo ? known.Inserted : known.Removed, then = undo ? known.Removed : known.Inserted;
         int last = first + blocks - 1;
+        if (known.Texts is { } texts && _index!.HasBlockRecords && last < _blocks.BlockCount && _blocks.BlockStartOffset(first) == known.Start && _blocks.BlockEndOffset(last) - known.Start == now.Length)
+        {
+            int? textBlock = apply();
+            if (!IndexAfterTextsLocked(live, texts, undo, first, last)) ReindexLiveLocked();
+            return textBlock;
+        }
         bool oldLists = false;
         string? openFields = null;
         (byte[] Bytes, DocxBlockRecordTree.SectionRecord Record, int Block)? oldSection = null;
@@ -2797,8 +2861,8 @@ public sealed partial class DocxWindowedDocument
                 DocxRandomAccessIndex opened = _live is null ? index : _openedIndex!;
                 (long Length, long Ticks) now = CurrentStamp();
                 bool changed = now != (opened.SourceFileLength, opened.SourceLastWriteTicksUtc);
-                // the held body keeps the direction of the file it was edited from; a changed file's styles are not its own
-                if (_live is null || !changed) CaptureDefaultDirectionLocked();
+                // a held body keeps the direction taken when its editing began: the styles may hold edits since, taken back later
+                if (_live is null) CaptureDefaultDirectionLocked();
                 if (_live is { IsOverFile: true } overFile)
                 {
                     if (changed) ThrowIfBigBodyChangedOutside();       // typed: ChangedOutside, naming the journal and the text rescue
@@ -2856,13 +2920,12 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
-    /// Reads the paragraphs' default direction from the styles part while the file is there (editing begins, a history is
-    /// taken over, a copy is made): a text-only rescue copy of a file gone since then still gets the right direction.
+    /// Keeps the paragraphs' default direction as the file's styles have it (editing begins, a history is taken over, a copy is
+    /// made of a document not edited), before any style edit: a text-only rescue copy of a file gone since then gets it right too.
     /// </summary>
     private void CaptureDefaultDirectionLocked()
     {
-        try { _defaultRightToLeft = DocxPlainTextPackage.DefaultRightToLeft(FilePath, _parts.PartNames.Styles); }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException) { }    // kept as it was
+        _defaultRightToLeft = _styles.ResolveParagraphStyle(null).IsRightToLeft;
     }
 
     private (long Length, long Ticks) CurrentStamp()

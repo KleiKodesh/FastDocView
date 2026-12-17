@@ -61,10 +61,20 @@ public sealed class DocxListCounter
     /// <summary>The full state <paramref name="delta"/> (from <see cref="DeltaState"/>) makes out of <paramref name="previous"/>.</summary>
     public static byte[] ApplyDelta(byte[] previous, byte[] delta)
     {
+        return ApplyDeltas(previous, [delta]);
+    }
+
+    /// <summary><see cref="ApplyDelta"/> of one delta after another: the state is read once and written once, however many there are.</summary>
+    public static byte[] ApplyDeltas(byte[] previous, IEnumerable<byte[]> deltas)
+    {
         (Dictionary<int, int[]> lists, HashSet<(int, int)> overrides) = Parse(previous);
-        (Dictionary<int, int[]> changed, HashSet<(int, int)> added) = Parse(delta);
-        foreach (KeyValuePair<int, int[]> list in changed) lists[list.Key] = list.Value;
-        overrides.UnionWith(added);
+        foreach (byte[] delta in deltas)
+        {
+            if (delta.Length == 0) continue;
+            (Dictionary<int, int[]> changed, HashSet<(int, int)> added) = Parse(delta);
+            foreach (KeyValuePair<int, int[]> list in changed) lists[list.Key] = list.Value;
+            overrides.UnionWith(added);
+        }
         return Serialize(lists, overrides);
     }
 

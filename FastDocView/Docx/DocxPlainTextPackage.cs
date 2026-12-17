@@ -117,46 +117,7 @@ public static class DocxPlainTextPackage
 
     private static bool IsOn(string? value) => value is null or "1" or "true" or "on";
 
-    /// <summary>
-    /// Whether the package's paragraphs are right-to-left unless they say otherwise: w:bidi of the default paragraph
-    /// style, else of the document defaults (ECMA-376 Part 1, 17.7.2 style hierarchy). False when the part is missing.
-    /// </summary>
-    public static bool DefaultRightToLeft(string packagePath, string? stylesPartName)
-    {
-        if (stylesPartName is null) return false;
-        using FileStream file = WordDocumentFileStream.OpenShared(packagePath);
-        using var zip = new ZipArchive(file, ZipArchiveMode.Read);
-        ZipArchiveEntry? entry = zip.Entries.FirstOrDefault(e => string.Equals(e.FullName, stylesPartName, StringComparison.OrdinalIgnoreCase));
-        if (entry is null) return false;
-        using Stream data = entry.Open();
-        DirectionDefaults styles = DirectionDefaults.Load(data);
-        return styles.DefaultStyleBidi ?? styles.DocDefaultsBidi ?? false;
-    }
-
-    /// <summary>The two w:bidi values that decide a paragraph's default direction.</summary>
-    private sealed class DirectionDefaults
-    {
-        public bool? DefaultStyleBidi;
-        public bool? DocDefaultsBidi;
-
-        public static DirectionDefaults Load(Stream data)
-        {
-            var w = System.Xml.Linq.XNamespace.Get(W);
-            var document = System.Xml.Linq.XDocument.Load(data);
-            bool? Bidi(System.Xml.Linq.XElement? pPr) =>
-                pPr?.Element(w + "bidi") is { } bidi ? IsOn((string?)bidi.Attribute(w + "val")) : null;
-            System.Xml.Linq.XElement? root = document.Root;
-            return new DirectionDefaults
-            {
-                DocDefaultsBidi = Bidi(root?.Element(w + "docDefaults")?.Element(w + "pPrDefault")?.Element(w + "pPr")),
-                DefaultStyleBidi = Bidi(root?.Elements(w + "style")
-                    .FirstOrDefault(s => (string?)s.Attribute(w + "type") == "paragraph" && s.Attribute(w + "default") is { } isDefault && IsOn((string)isDefault))
-                    ?.Element(w + "pPr")),
-            };
-        }
-    }
-
-    /// <param name="defaultRightToLeft">The direction of paragraphs that do not set one (<see cref="DefaultRightToLeft"/>).</param>
+    /// <param name="defaultRightToLeft">The direction of paragraphs that do not set one (the default paragraph style's, else the document defaults').</param>
     public static void Write(string copyPath, byte[] documentXml, bool defaultRightToLeft) =>
         Write(copyPath, new MemoryStream(documentXml, writable: false), defaultRightToLeft);
 

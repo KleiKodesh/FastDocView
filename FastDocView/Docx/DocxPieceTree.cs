@@ -242,6 +242,22 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
 
     private DocxPieceRun NewRun(Piece[] pieces) => new(this, pieces, BufferOf);
 
+    /// <summary>A piece over [<paramref name="start"/>, start + <paramref name="length"/>) of buffer <paramref name="bufferIndex"/>.</summary>
+    internal Piece PieceOf(int bufferIndex, long start, long length) => CreatePiece(bufferIndex, start, length);
+
+    /// <summary>Where every block starts, in order (one walk over the pieces).</summary>
+    internal IEnumerable<long> BlockStarts()
+    {
+        long before = 0;
+        for (Node x = _root == _sentinel ? _sentinel : Leftest(_root); x != _sentinel; x = x.Next(_sentinel))
+        {
+            Piece piece = x.Piece;
+            DocxPieceBuffer buffer = _buffers[piece.BufferIndex];
+            for (int i = 0; i < piece.StartCount; i++) yield return before + buffer.BlockStart(piece.FirstStart + i) - piece.Start;
+            before += piece.Length;
+        }
+    }
+
     /// <summary>A run of pieces of this tree's own buffers, one after another.</summary>
     internal DocxPieceRun RunOf(Piece[] pieces) => NewRun(pieces);
 

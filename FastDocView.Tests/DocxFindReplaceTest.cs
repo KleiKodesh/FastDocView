@@ -21,6 +21,132 @@ public static class DocxFindReplaceTest
         RunReplaceEachInParagraphChecks();
         RunTextReaderChecks();
         RunBlockSpansChecks();
+        RunTextsOnlyIndexChecks();
+        RunReplaceOverListsChecks();
+        RunLineBreakInTextChecks();
+        RunReplaceInBytesChecks();
+    }
+
+    /// <summary>
+    /// A Replace All brings the index along without reading the body: after it, its undo and redo, with small edits before and between,
+    /// the index is the one a fresh scan makes. Over the test data's documents, held whole and read from the file.
+    /// </summary>
+    private static void RunTextsOnlyIndexChecks()
+    {
+        string data = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data");
+        if (!Directory.Exists(data)) { Console.WriteLine("   Replace All's index: no test-data folder, not compared"); return; }
+        string folder = Path.Combine(TestReport.OutputDirectory, "replace-each");
+        Directory.CreateDirectory(folder);
+        string copy = Path.Combine(folder, "replace-each-corpus.docx");
+        int files = 0, replaced = 0, refused = 0, scans = 0, different = 0;
+        string firstDifference = "";
+        foreach (string file in Directory.EnumerateFiles(data, "*.docx", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal))
+        {
+            if (new FileInfo(file).Length > 300_000) continue;
+            WordIndexMode mode = files % 3 == 0 ? WordIndexMode.Sidecar : WordIndexMode.InMemory;
+            try
+            {
+                File.Copy(file, copy, true);
+                using DocxWindowedDocument document = DocxWindowedDocument.Open(copy, new WordIndexPolicy { ForcedMode = mode });
+                document.ScanAhead(int.MaxValue);
+                if (document.BlockCount is < 3 or > 3000) continue;
+                files++;
+                var random = new Random(files);
+                bool held = false;
+                void Compare(string step)
+                {
+                    if (!held || document.LiveIndexMatchesFreshScan(out string problem)) return;
+                    if (different++ == 0) firstDifference = $"{Path.GetFileName(file)} ({mode}), {step}: {problem}";
+                }
+                void ReplaceAll(string with)
+                {
+                    string?[] texts = document.FindTexts(0, int.MaxValue).Texts;
+                    var letters = texts.Where(text => text is { Length: > 0 }).SelectMany(text => text!.Where(char.IsLetter)).Distinct().ToArray();
+                    if (letters.Length == 0) return;
+                    char letter = letters[random.Next(letters.Length)];
+                    var changes = new List<DocxTextChange>();
+                    for (int block = 0; block < texts.Length; block++)
+                        for (int at = 0; texts[block] is { } text && at + 2 <= text.Length; at++)
+                            // two characters: often a match over two runs
+                            if (text[at] == letter && text[at + 1] is not ('\n' or '\r' or '\x07' or '\uFFFC') && !char.IsSurrogate(text[at + 1])) { changes.Add(new(block, at, block, at + 2, with)); at++; }
+                    if (changes.Count == 0) return;
+                    int scansBefore = DocxWindowedDocument.WholeRescansForTest;
+                    try { document.ApplyParagraphEdit(changes[0].Block, new DocxParagraphReplaceEach(changes[^1].EndBlock, changes.ToArray())); }
+                    catch (DocxEditRefusedException) { refused++; return; }
+                    held = true;
+                    replaced++;
+                    if (DocxWindowedDocument.WholeRescansForTest > scansBefore) scans++;
+                    Compare($"Replace All '{letter}?' by '{with}'");
+                }
+                void SmallEdit()
+                {
+                    string?[] texts = document.FindTexts(0, int.MaxValue).Texts;
+                    int block = random.Next(texts.Length);
+                    if (texts[block] is not { Length: > 1 } text || text.Contains('\x07')) return;
+                    try { document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(0, block, 0, random.Next(2) == 0 ? ["typed"] : ["typed", "and split"])); held = true; }
+                    catch (DocxEditRefusedException) { return; }
+                    Compare("a small edit");
+                }
+                if (files % 2 == 0) SmallEdit();
+                ReplaceAll("REPLACED");
+                SmallEdit();
+                ReplaceAll("");
+                ReplaceAll("x &amp; y");
+                for (int undo = 0; undo < 5 && document.Undo() is not null; undo++) Compare($"undo {undo + 1}");
+                for (int redo = 0; redo < 5 && document.Redo() is not null; redo++) Compare($"redo {redo + 1}");
+            }
+            catch (Exception e) when (e is InvalidDataException or NotSupportedException or EndOfStreamException || e is IOException) { }
+        }
+        TestReport.Check(files > 0 && replaced > 0 && different == 0,
+            $"Replace All's index is a fresh scan's: {files} documents, {replaced} replaces ({refused} refused), {scans} by a whole scan, {different} different {firstDifference}");
+    }
+
+    /// <summary>Changes made in a paragraph's bytes are, byte for byte, what the full editor makes of the same changes, in every paragraph of the test data.</summary>
+    private static void RunReplaceInBytesChecks()
+    {
+        string data = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data");
+        if (!Directory.Exists(data)) { Console.WriteLine("   Replace in the bytes: no test-data folder, not compared"); return; }
+        int compared = 0, left = 0, different = 0;
+        string firstDifference = "";
+        var random = new Random(7);
+        string[] put = ["", "x", "\u05D0\u05D1", " ", "a & <b>", "\u00A0z", "two words ", "a\tb", "\U0001F600"];
+        var made = new DocxByteWriter();
+        foreach (string file in Directory.EnumerateFiles(data, "*.docx", SearchOption.AllDirectories))
+        {
+            string xml;
+            try
+            {
+                using var zip = System.IO.Compression.ZipFile.OpenRead(file);
+                if (zip.GetEntry("word/document.xml") is not { } entry || entry.Length > 2_000_000) continue;
+                using var text = new StreamReader(entry.Open());
+                xml = text.ReadToEnd();
+            }
+            catch (Exception e) when (e is InvalidDataException or IOException or NotSupportedException) { continue; }
+            if (xml.Contains("<!DOCTYPE")) continue;
+            foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(xml, @"<w:p(?: [^<>]*)?(?:/>|>(?:(?!<w:p[ >/]).)*?</w:p>)", System.Text.RegularExpressions.RegexOptions.Singleline))
+            {
+                byte[] bytes = System.Text.Encoding.UTF8.GetBytes(match.Value);
+                if (!DocxParagraphText.TryRead(bytes, out string? whole) || whole is not { Length: > 0 }) continue;
+                var changes = new List<DocxTextChange>();
+                for (int at = random.Next(4); at < whole.Length && changes.Count < 4; at += random.Next(1, 12))
+                {
+                    int to = Math.Min(whole.Length, at + random.Next(0, 4));
+                    changes.Add(new(0, at, 0, to, put[random.Next(put.Length)]));
+                    at = to;
+                }
+                if (changes.Count == 0) continue;
+                if (!DocxParagraphText.TryReplaceEach(bytes, changes.ToArray(), made, out int textDelta)) { left++; continue; }
+                string expected;
+                try { expected = DocxParagraphEditor.ReplaceEach(match.Value, changes.Select(c => (c.Offset, c.EndOffset, c.Text)).ToArray()); }
+                catch (Exception e) when (e is DocxEditRefusedException or DocxPlaceOutsideParagraphException) { expected = "refused: " + e.Message; }
+                compared++;
+                string found = System.Text.Encoding.UTF8.GetString(made.Written().ToArray());
+                bool isDeltaRight = DocxTextOnlyChanges.OnlyTextsDiffer(bytes, made.Written(), out int delta) && delta == textDelta;
+                if (found == expected && isDeltaRight) continue;
+                if (different++ == 0) firstDifference = $"{Path.GetFileName(file)}: '{found}' for '{expected}' ({textDelta}, {delta})";
+            }
+        }
+        TestReport.Check(compared > 1000 && different == 0, $"changes in the bytes are the full editor's: {compared} paragraphs, {left} left to the full editor, {different} different {firstDifference}");
     }
 
     /// <summary>The blocks a find takes from the raw bytes are the index's, before an edit and after it, whatever is in the body.</summary>
@@ -360,7 +486,50 @@ public static class DocxFindReplaceTest
         }
     }
 
-    private static void WritePackage(string path, string body)
+    /// <summary>
+    /// A replace over a line end can take an item into the list of the one before it. The second list restarts the same definition, so
+    /// both items are "1." when scanned alone: the numbers after them must still be a fresh scan's, and after undo and redo too.
+    /// </summary>
+    private static void RunReplaceOverListsChecks()
+    {
+        string folder = Path.Combine(TestReport.OutputDirectory, "replace-each");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "replace-each-lists.docx");
+        string numbering = $"<w:numbering {W}><w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1.\"/></w:lvl></w:abstractNum>"
+            + "<w:num w:numId=\"5\"><w:abstractNumId w:val=\"0\"/></w:num>"
+            + "<w:num w:numId=\"6\"><w:abstractNumId w:val=\"0\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/></w:lvlOverride></w:num></w:numbering>";
+        static string Item(int list, string text) => $"<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"{list}\"/></w:numPr></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>";
+        string plain = $"<w:p><w:r><w:t>{new string('z', 1000)}</w:t></w:r></w:p>";
+        string body = plain + string.Concat(Enumerable.Repeat(Item(5, "item"), 5)) + Item(5, "foo") + Item(6, "bar") + string.Concat(Enumerable.Repeat(plain, 900)) + Item(6, "later");
+        foreach (WordIndexMode mode in new[] { WordIndexMode.InMemory, WordIndexMode.Sidecar })
+        {
+            WritePackage(path, body, numbering);
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = mode });
+            document.ScanAhead(int.MaxValue);
+            string problem = "";
+            document.ApplyParagraphEdit(6, new DocxParagraphReplaceEach(7, [new(6, 0, 7, 3, "x\ny")]));
+            bool isSame = document.LiveIndexMatchesFreshScan(out problem);
+            if (isSame) { document.Undo(); isSame = document.LiveIndexMatchesFreshScan(out problem); }
+            if (isSame) { document.Redo(); isSame = document.LiveIndexMatchesFreshScan(out problem); }
+            TestReport.Check(isSame, $"a replace that moves an item to another list ({mode}): the later numbers are a fresh scan's {problem}");
+        }
+    }
+
+    /// <summary>A U+2028 in the replace text is a line break in every paragraph, whichever way it is edited.</summary>
+    private static void RunLineBreakInTextChecks()
+    {
+        string folder = Path.Combine(TestReport.OutputDirectory, "replace-each");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "replace-each-breaks.docx");
+        WritePackage(path, string.Concat(Enumerable.Repeat("<w:p><w:r><w:t>abc</w:t></w:r></w:p>", 5)));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        document.ScanAhead(int.MaxValue);
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceEach(4, Enumerable.Range(0, 5).Select(i => new DocxTextChange(i, 1, i, 2, "1\u20282")).ToArray()));
+        string[] blocks = Enumerable.Range(0, 5).Select(document.BlockXml).ToArray();
+        TestReport.Check(blocks.All(xml => xml.Contains("<w:br/>") && !xml.Contains('\u2028')), $"a line break put in five paragraphs is a w:br in each: {blocks.FirstOrDefault(xml => !xml.Contains("<w:br/>"))}");
+    }
+
+    private static void WritePackage(string path, string body, string? numbering = null)
     {
         File.Delete(path);
         using System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create);
@@ -372,5 +541,8 @@ public static class DocxFindReplaceTest
         Entry("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>");
         Entry("_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
         Entry("word/document.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document {W}><w:body>{body}<w:sectPr/></w:body></w:document>");
+        if (numbering is null) return;
+        Entry("word/_rels/document.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/></Relationships>");
+        Entry("word/numbering.xml", numbering);
     }
 }

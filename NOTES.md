@@ -50,9 +50,13 @@ references, sections, bookmarks and the fields open at each block. The root elem
 tag (its namespace declarations wrap each block so it can be parsed in isolation,
 `DocxBlockXmlReader`) is kept too.
 
-### Compact sidecar (format v13, 2026-11-02)
+### Compact sidecar (format v13, 2026-11-02; block starts since v33)
 
-The sidecar holds **no per-block table**. What it stores:
+The sidecar holds no per-block table **but the block starts** (v33, `DocxChunkedBlockStarts`: in memory 2 bytes
+a block relative to its 64 KB chunk, as VS Code's `StringBuffer.lineStarts`; in the file delta varints), so an
+edit finds a block without scanning its span. A change of texts only (Replace All) is laid over the records as
+length deltas (`DocxTextOnlyChanges`, `DocxRecordPrefix.Changed`); undo and redo apply the same numbers. The sizes
+in the table below are from before v33. What else it stores:
 
 - **Checkpoints** (`DeflateCheckpointTable`, SeekableDeflate): one per ~2 MB of inflated XML,
   snapped by `DeflateCheckpointSelector` to the deflate block boundary of the region's first half

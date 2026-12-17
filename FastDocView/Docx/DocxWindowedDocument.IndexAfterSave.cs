@@ -62,6 +62,8 @@ public sealed partial class DocxWindowedDocument
         var table = new DocxCompactBlockTable(rebased, view, _parts.CreateListLabeller);
         foreach (EditedBlockShape block in edited)
             totals[block.BlockIndex / DocxRandomAccessIndex.TextLengthGroupSize] += table.BlockTextLengthOf(block.BlockIndex) - block.OldTextLength;
+        rebased.WithBlockStarts(old.BlockStarts?.WithLengthsChanged(edited.OrderBy(block => block.BlockIndex)
+            .Select(block => (block.BlockIndex, block.NewBytes.LongLength - (block.OldEnd - block.OldStart))).ToList()));
         rebased.Save(_sidecarIndexPath);
     }
 

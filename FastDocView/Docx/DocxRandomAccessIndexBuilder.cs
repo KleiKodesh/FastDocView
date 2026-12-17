@@ -11,7 +11,7 @@ namespace FastDocView.Docx;
 /// whatever the size); in in-memory mode — small documents, where checkpoints would cost more
 /// than they save (<see cref="WordIndexPolicy"/>) — the inflated parts are returned instead.
 /// The body's per-block findings are folded into span anchors (<see cref="DocxIndexAnchorRecorder"/>);
-/// the finished index holds no per-block table.
+/// the finished index holds no per-block table but the block starts.
 /// </summary>
 public static class DocxRandomAccessIndexBuilder
 {
@@ -159,6 +159,7 @@ public static class DocxRandomAccessIndexBuilder
                                         .WithHeaderFooterParts(scanner.HeaderFooterParts.ToArray())
                                         .WithPageAnchors(scanner.PageAnchors.ToArray())
                                         .WithBookmarks(scanner.BookmarkNames.ToArray(), scanner.BookmarkBlocks.ToArray())
-                                        .WithIndexEntries(scanner.IndexEntries.ToArray());
+                                        .WithIndexEntries(scanner.IndexEntries.ToArray())
+                                        .WithBlockStarts(new DocxChunkedBlockStarts(scanner.BlockStartOffsets.ToArray()));
     }
 }

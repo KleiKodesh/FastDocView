@@ -395,6 +395,7 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
 
     public long BlockStartOffset(int blockIndex)
     {
+        if ((uint)blockIndex < (uint)BlockCount && _index.HeldBlockStart(blockIndex) is { } held) return held;
         if (IsAnchorPredecessor(blockIndex, out DocxIndexAnchor anchor)) return anchor.PreviousBlockOffset;
         Span span = EnsureStarted(blockIndex, out int local);
         return span.Scanner.BlockStartOffsets[local];

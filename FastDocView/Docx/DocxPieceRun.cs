@@ -136,9 +136,11 @@ internal sealed class DocxPieceRunBuilder
     private readonly DocxPieceTree _tree;
     private readonly List<DocxAddedBuffer> _full = [];
     private DocxAddedBuffer? _current;
-    private readonly List<int> _starts = [], _ends = [];
-    /// <summary>Stretches of the tree taken over as they are, each with the buffers written before it.</summary>
-    private readonly List<(List<DocxAddedBuffer> Before, DocxPieceRun Existing)> _existing = [];
+    /// <summary>
+    /// Stretches of the tree taken over as they are, each with the place in the written buffers where it stands. The buffer being
+    /// written goes on after it: many short stretches (a Replace All) cost a piece each, not a buffer.
+    /// </summary>
+    private readonly List<(int Buffer, long At, DocxPieceRun Existing)> _existing = [];
     private long _length;
     private bool _finished;
 
@@ -196,11 +198,12 @@ internal sealed class DocxPieceRunBuilder
                 continue;
             }
             int end = at + length;
-            _starts.Clear();
-            _ends.Clear();
-            while (startAt < blockStarts.Length && blockStarts[startAt] < end) { _starts.Add(blockStarts[startAt] - at); startAt++; }
-            while (endAt < blockEnds.Length && blockEnds[endAt] <= end) { _ends.Add(blockEnds[endAt] - at); endAt++; }
-            _current.Append(bytes.Slice(at, length), _starts.ToArray(), _ends.ToArray());
+            int startTo = startAt, endTo = endAt;
+            while (startTo < blockStarts.Length && blockStarts[startTo] < end) startTo++;
+            while (endTo < blockEnds.Length && blockEnds[endTo] <= end) endTo++;
+            _current.Append(bytes.Slice(at, length), blockStarts.Slice(startAt, startTo - startAt), blockEnds.Slice(endAt, endTo - endAt), from: at);
+            startAt = startTo;
+            endAt = endTo;
             _length += length;
             at = end;
         }
@@ -211,11 +214,7 @@ internal sealed class DocxPieceRunBuilder
     {
         if (_finished) throw new InvalidOperationException("The run is already finished.");
         if (end <= start) return;
-        var before = new List<DocxAddedBuffer>(_full);
-        if (_current is { Length: > 0 }) before.Add(_current);
-        _full.Clear();
-        _current = null;
-        _existing.Add((before, _tree.Slice(start, end)));
+        _existing.Add((_full.Count, _current?.Length ?? 0, _tree.Slice(start, end)));
         _length += end - start;
     }
 
@@ -280,14 +279,30 @@ internal sealed class DocxPieceRunBuilder
         _finished = true;
         if (_current is { Length: > 0 }) _full.Add(_current);
         _current = null;
-        if (_existing.Count == 0) return _tree.RegisterRun(_full);
-        var pieces = new List<DocxPieceTree.Piece>();
-        foreach ((List<DocxAddedBuffer> before, DocxPieceRun existing) in _existing)
+        DocxPieceRun written = _tree.RegisterRun(_full);
+        if (_existing.Count == 0) return written;
+        // the buffers' pieces, cut where a taken over stretch stands
+        var pieces = new List<DocxPieceTree.Piece>(_existing.Count * 2 + written.Pieces.Length);
+        int buffer = 0;
+        long at = 0;
+        void AddWritten(long to)
         {
-            if (before.Count > 0) pieces.AddRange(_tree.RegisterRun(before).Pieces);
+            if (to <= at) return;
+            DocxPieceTree.Piece whole = written.Pieces[buffer];
+            pieces.Add(at == 0 && to == whole.Length ? whole : _tree.PieceOf(whole.BufferIndex, whole.Start + at, to - at));
+            at = to;
+        }
+        void AddWrittenUpTo(int toBuffer, long to)
+        {
+            for (; buffer < toBuffer; buffer++, at = 0) AddWritten(written.Pieces[buffer].Length);
+            AddWritten(to);
+        }
+        foreach ((int toBuffer, long to, DocxPieceRun existing) in _existing)
+        {
+            AddWrittenUpTo(toBuffer, to);
             pieces.AddRange(existing.Pieces);
         }
-        if (_full.Count > 0) pieces.AddRange(_tree.RegisterRun(_full).Pieces);
+        AddWrittenUpTo(written.Pieces.Length, 0);
         return _tree.RunOf(pieces.ToArray());
     }
 }

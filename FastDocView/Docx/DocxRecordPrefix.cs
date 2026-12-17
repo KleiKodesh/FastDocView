@@ -3,7 +3,8 @@ namespace FastDocView.Docx;
 /// <summary>
 /// A record buffer's prefix sums (VS Code <c>StringBuffer.lineStarts</c>): the text or bytes before each record, Count =
 /// records + 1. <see cref="Listed"/> holds them (the change buffer, appended to; an in-memory original, one pass at open);
-/// <see cref="OverSpans"/> reads a sidecar original's from the index per group of blocks, never the whole list.
+/// <see cref="OverSpans"/> reads a sidecar original's from the index per group of blocks, never the whole list;
+/// <see cref="Changed"/> lays the changed lengths of some records over another prefix.
 /// </summary>
 internal abstract class DocxRecordPrefix
 {
@@ -20,6 +21,52 @@ internal abstract class DocxRecordPrefix
         public override int Count => _values.Count;
         public override int Capacity { set => _values.Capacity = value; }
         public override void Add(long value) => _values.Add(value);
+    }
+
+    /// <summary>
+    /// Another prefix with the lengths of some records changed (a Replace All's blocks): the records, and how much they grew up to
+    /// each. The prefix under it is not copied, and stands again when the changes are taken back.
+    /// </summary>
+    internal sealed class Changed : DocxRecordPrefix
+    {
+        private readonly DocxRecordPrefix _under;
+        private readonly int[] _records;      // ascending
+        private readonly long[] _grown;       // by how much the records up to and with this one grew
+
+        private Changed(DocxRecordPrefix under, int[] records, long[] grown) { _under = under; _records = records; _grown = grown; }
+
+        /// <param name="deltas">Per record (ascending, each once) by how much it grew.</param>
+        public static DocxRecordPrefix Of(DocxRecordPrefix prefix, List<(int Record, int Delta)> deltas)
+        {
+            var under = prefix as Changed;
+            var records = new List<int>(deltas.Count);
+            var grown = new List<long>(deltas.Count);
+            long sum = 0;
+            for (int old = 0, at = 0, olds = under?._records.Length ?? 0; old < olds || at < deltas.Count;)
+            {
+                int record = Math.Min(old < olds ? under!._records[old] : int.MaxValue, at < deltas.Count ? deltas[at].Record : int.MaxValue);
+                long delta = 0;
+                if (old < olds && under!._records[old] == record) { delta += under._grown[old] - (old > 0 ? under._grown[old - 1] : 0); old++; }
+                if (at < deltas.Count && deltas[at].Record == record) delta += deltas[at++].Delta;
+                if (delta == 0) continue;
+                records.Add(record);
+                grown.Add(sum += delta);
+            }
+            DocxRecordPrefix below = under?._under ?? prefix;
+            return records.Count == 0 ? below : new Changed(below, records.ToArray(), grown.ToArray());
+        }
+
+        private long GrownBefore(int record)
+        {
+            int at = Array.BinarySearch(_records, record);
+            if (at < 0) at = ~at;
+            return at == 0 ? 0 : _grown[at - 1];
+        }
+
+        public override long this[int record] => _under[record] + GrownBefore(record);
+        public override int Count => _under.Count;
+        public override int Capacity { set => _under.Capacity = value; }
+        public override void Add(long value) => _under.Add(value - _grown[_grown.Length - 1]);
     }
 
     /// <summary>

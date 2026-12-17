@@ -18,6 +18,7 @@ public static class DocxFormatEditTest
         RunDocumentChecks();
         RunAddedStyleCheck();
         RunLocalizedStyleIdsCheck();
+        RunPastedShapesCheck();
         RunPastedStylesCheck();
         RunCreateStyleCheck();
         RunChangeStyleCheck();
@@ -196,6 +197,49 @@ public static class DocxFormatEditTest
                          "the copy names its styles: Title by Word's class, another by its rule on its first paragraph");
         document.SaveEdits();
         TestReport.Check(StylesXml(path).Contains("w:styleId=\"PastedX\""), "the pasted style is saved");
+    }
+
+    /// <summary>A rich paste formatted once per shape writes byte for byte what formatting each paragraph on its own does.</summary>
+    private static void RunPastedShapesCheck()
+    {
+        const string Mine = "<w:style xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" w:type=\"paragraph\" w:styleId=\"PastedX\"><w:name w:val=\"Mine\"/></w:style>";
+        string[] texts = ["word", " lead", "trail ", " both ", " ", "  ", "   ", "", "a", "x & y < z", "\"q\" 'r'", "tab\tin", "line\nin", "\U0001F600", "a\U0001F600b", "\u00A0nb\u00A0", "\u05D0\u05B8\u05D1", "two  in"];
+        DocxRunFormat?[] formats = [null, new DocxRunFormat(Bold: true), new DocxRunFormat(Clear: true), new DocxRunFormat(Italic: true, Color: "C00000", Clear: true),
+                                    new DocxRunFormat { FontName = "David" }, new DocxRunFormat { ChangeCase = "upper" }];
+        string?[] styles = [null, null, "Normal", "Title", "Mine"];
+        string[] targets =
+        [
+            "<w:p/>",
+            "<w:p><w:r><w:t>tail text</w:t></w:r></w:p>",
+            "<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr><w:r><w:rPr><w:b/><w:sz w:val=\"40\"/></w:rPr><w:t xml:space=\"preserve\">bold tail </w:t></w:r></w:p>",
+        ];
+        var random = new Random(7);
+        int different = 0, compared = 0;
+        for (int round = 0; round < 60; round++)
+        {
+            string target = targets[round % targets.Length];
+            DocxPastedParagraph[] pasted = Enumerable.Range(0, 40).Select(_ => new DocxPastedParagraph(
+                Enumerable.Range(0, random.Next(0, 5)).Select(_ => new DocxPastedRun(texts[random.Next(texts.Length)], formats[random.Next(formats.Length)])).ToArray(),
+                styles[random.Next(styles.Length)], Mine, random.Next(4) switch { 0 => "bullet", 1 => "number", _ => null }, random.Next(3))).ToArray();
+            List<string> Pasted(bool alone)
+            {
+                string path = WritePackage($"format-pasted-shapes-{(alone ? "alone" : "shapes")}-v1.docx",
+                    "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"a\"><w:name w:val=\"Normal\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"a3\"><w:name w:val=\"Title\"/></w:style>", target);
+                DocxWindowedDocument.FormatsPastedParagraphsAloneForTest = alone;
+                try
+                {
+                    using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+                    document.ScanAhead(int.MaxValue);
+                    document.ApplyParagraphEdit(0, new DocxParagraphReplaceRangeFormatted(0, 0, 0, pasted.ToArray()));
+                    return Enumerable.Range(0, 40).Select(document.BlockXml).ToList();
+                }
+                finally { DocxWindowedDocument.FormatsPastedParagraphsAloneForTest = false; }
+            }
+            List<string> alone = Pasted(true), shaped = Pasted(false);
+            for (int i = 0; i < alone.Count; i++, compared++)
+                if (alone[i] != shaped[i] && different++ == 0) Console.WriteLine($"   paragraph {i}: alone {alone[i]}\n   by shape {shaped[i]}");
+        }
+        TestReport.Check(different == 0 && compared == 2400, $"a rich paste by shape is byte for byte the paste formatted paragraph by paragraph ({compared} compared, {different} differ)");
     }
 
     /// <summary>A style made from text: its look, put on the range, the direct formatting it gives taken off; names refused; saved, replayed, undone.</summary>

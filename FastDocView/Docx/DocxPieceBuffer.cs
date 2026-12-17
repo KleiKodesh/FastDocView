@@ -47,7 +47,7 @@ internal sealed class DocxOriginalBodyBuffer : DocxPieceBuffer
     private readonly Stream? _view;
     private readonly long _length;
     /// <summary>
-    /// The block starts, when the open's in-memory pass found them: per 64 KB chunk of the body, each start relative to its
+    /// The block starts, as the pass over the file found them (or the index file kept them): per 64 KB chunk of the body, each start relative to its
     /// chunk as a ushort (VS Code pieceTreeBase.ts: the original text in chunks of AverageBufferSize = 65535, each a
     /// StringBuffer with its own lineStarts, a Uint16Array when they fit - createUintArray). Read from here, not found again
     /// by scanning the block table's spans; the pass's whole long[] is not kept.
@@ -69,7 +69,7 @@ internal sealed class DocxOriginalBodyBuffer : DocxPieceBuffer
     public static DocxOriginalBodyBuffer OverBytes(byte[] body, IDocxBlockTable table, DocxChunkedBlockStarts? starts = null) => new(table, body, null, body.Length, starts);
 
     /// <summary>A body read in windows through a seekable view (the checkpointed inflation of document.xml).</summary>
-    public static DocxOriginalBodyBuffer OverView(Stream view, long length, IDocxBlockTable table) => new(table, null, view, length);
+    public static DocxOriginalBodyBuffer OverView(Stream view, long length, IDocxBlockTable table, DocxChunkedBlockStarts? starts = null) => new(table, null, view, length, starts);
 
     public override long Length => _length;
     public override int BlockStartCount => _table.BlockCount;
@@ -78,7 +78,7 @@ internal sealed class DocxOriginalBodyBuffer : DocxPieceBuffer
 
     /// <summary>A compact table answers through its anchors (one span scanned), not by a binary search over every block.</summary>
     public override int StartsBefore(long offset) =>
-        _starts is not null ? base.StartsBefore(offset)
+        _starts is { } starts ? starts.StartingBefore(offset)
         : _table is DocxCompactBlockTable compact ? compact.BlocksStartingBefore(offset) : base.StartsBefore(offset);
 
     /// <summary>
@@ -87,12 +87,12 @@ internal sealed class DocxOriginalBodyBuffer : DocxPieceBuffer
     /// </summary>
     public override int EndsAtOrBefore(long offset)
     {
-        if (_starts is not null || _table is not DocxCompactBlockTable compact) return base.EndsAtOrBefore(offset);
-        int count = compact.BlockCount;
+        if (_starts is null && _table is not DocxCompactBlockTable) return base.EndsAtOrBefore(offset);
+        int count = _table.BlockCount;
         if (count == 0) return 0;
-        int startsAtOrBefore = compact.BlocksStartingBefore(offset + 1);
+        int startsAtOrBefore = StartsBefore(offset + 1);
         int ends = Math.Max(0, startsAtOrBefore - 1);
-        if (compact.BlockEndOffset(count - 1) <= offset) ends++;
+        if (_table.BlockEndOffset(count - 1) <= offset) ends++;
         return ends;
     }
     public override long BlockEnd(int ordinal) =>
@@ -162,7 +162,8 @@ internal sealed class DocxAddedBuffer : DocxPieceBuffer
     /// Appends bytes and their blocks (offsets relative to <paramref name="bytes"/>); returns where they start. All or nothing:
     /// every array is grown first, so nothing that can throw runs after the first write.
     /// </summary>
-    public long Append(ReadOnlySpan<byte> bytes, ReadOnlySpan<int> blockStarts, ReadOnlySpan<int> blockEnds)
+    /// <param name="from">What the block offsets count <paramref name="bytes"/>' first byte as (a part of something longer).</param>
+    public long Append(ReadOnlySpan<byte> bytes, ReadOnlySpan<int> blockStarts, ReadOnlySpan<int> blockEnds, int from = 0)
     {
         long at = _length;
         if (_length + bytes.Length > _bytes.Length)
@@ -171,8 +172,8 @@ internal sealed class DocxAddedBuffer : DocxPieceBuffer
         Reserve(ref _ends, _endCount, blockEnds.Length);
         bytes.CopyTo(_bytes.AsSpan((int)_length));
         _length += bytes.Length;
-        foreach (int offset in blockStarts) _starts[_startCount++] = at + offset;
-        foreach (int offset in blockEnds) _ends[_endCount++] = at + offset;
+        foreach (int offset in blockStarts) _starts[_startCount++] = at + offset - from;
+        foreach (int offset in blockEnds) _ends[_endCount++] = at + offset - from;
         return at;
     }
 
@@ -221,6 +222,40 @@ internal sealed class DocxChunkedBlockStarts
     }
 
     public int Count => _relative.Length;
+
+    /// <summary>The starts after some blocks' lengths changed (<paramref name="changes"/>: block and byte delta, in block order): one pass.</summary>
+    public DocxChunkedBlockStarts WithLengthsChanged(IReadOnlyList<(int Block, long Delta)> changes)
+    {
+        var starts = new long[Count];
+        long delta = 0;
+        int next = 0;
+        for (int chunk = 0; chunk < _chunkFirstBlock.Length; chunk++)
+        {
+            int end = chunk + 1 < _chunkFirstBlock.Length ? _chunkFirstBlock[chunk + 1] : Count;
+            for (int block = _chunkFirstBlock[chunk]; block < end; block++)
+            {
+                for (; next < changes.Count && changes[next].Block < block; next++) delta += changes[next].Delta;
+                starts[block] = (long)chunk * ChunkBytes + _relative[block] + delta;
+            }
+        }
+        return new DocxChunkedBlockStarts(starts);
+    }
+
+    /// <summary>How many blocks start before <paramref name="offset"/>: its chunk is known from it, so only that chunk's blocks are searched.</summary>
+    public int StartingBefore(long offset)
+    {
+        if (offset <= 0) return 0;
+        long chunk = offset / ChunkBytes;
+        if (chunk >= _chunkFirstBlock.Length) return _relative.Length;
+        int low = _chunkFirstBlock[chunk], high = chunk + 1 < _chunkFirstBlock.Length ? _chunkFirstBlock[chunk + 1] : _relative.Length;
+        int within = (int)(offset - chunk * ChunkBytes);
+        while (low < high)
+        {
+            int middle = (low + high) >>> 1;
+            if (_relative[middle] < within) low = middle + 1; else high = middle;
+        }
+        return low;
+    }
 
     public long Start(int block)
     {

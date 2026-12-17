@@ -21,6 +21,9 @@ public readonly record struct DocxListLabel(string Text, DocxListLabelSuffix Suf
                                             Html.WordListLabelAlignment Alignment = Html.WordListLabelAlignment.Start, string? Context = null,
                                             Html.WordListLabelLegacy? Legacy = null)
 {
+    /// <summary>By the text and its list alone: the level's CSS and w:pPr are long and the same for a level (hashing them for every list item was most of a scan); equality compares everything.</summary>
+    public override int GetHashCode() => unchecked((Text?.GetHashCode() ?? 0) * 397 ^ (Context?.GetHashCode() ?? 0));
+
     public static Html.WordListLabelAlignment AlignmentOf(string? value) => value switch
     {
         "center" => Html.WordListLabelAlignment.Center,

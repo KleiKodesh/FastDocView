@@ -43,6 +43,8 @@ internal sealed class DocxCheckedView(Stream inner, Action throwIfSourceChanged)
 
     /// <summary>What a read that goes on from the one before it takes in at once: a range edit reads the body block by block, and each read costs a check of the file.</summary>
     private const int ReadAheadBytes = 1 << 18;
+    /// <summary>What still goes on from the read before: a gap is read too and thrown away, so it stays a small part of what is read ahead.</summary>
+    private const int NearBytes = ReadAheadBytes / 4;
     private byte[] _ahead = [];
     private long _aheadStart;
     private int _aheadLength;
@@ -57,7 +59,7 @@ internal sealed class DocxCheckedView(Stream inner, Action throwIfSourceChanged)
         lock (this)
         {
             int length = destination.Length;
-            bool goesOn = offset == _lastEnd;
+            bool goesOn = _lastEnd >= 0 && offset >= _lastEnd && offset - _lastEnd < NearBytes;      // past a changed block too: its old bytes are skipped
             _lastEnd = offset + length;
             if (offset >= _aheadStart && offset + length <= _aheadStart + _aheadLength)
             {
@@ -65,7 +67,7 @@ internal sealed class DocxCheckedView(Stream inner, Action throwIfSourceChanged)
                 return;
             }
             Check();
-            if (goesOn && length < ReadAheadBytes / 4 && offset + length <= inner.Length)
+            if (goesOn && length < NearBytes && offset + length <= inner.Length)
             {
                 if (_ahead.Length == 0) _ahead = new byte[ReadAheadBytes];
                 _aheadLength = 0;
