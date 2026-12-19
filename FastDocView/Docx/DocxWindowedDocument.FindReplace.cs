@@ -119,7 +119,9 @@ public sealed partial class DocxWindowedDocument
         var watch = System.Diagnostics.Stopwatch.StartNew();
         while (next < end)
         {
+            long readStart = System.Diagnostics.Stopwatch.GetTimestamp();
             int count = ReadFindBatch(next, end, fromIndex: false, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds);
+            LastFindReadTicks += System.Diagnostics.Stopwatch.GetTimestamp() - readStart;
             if (count == 0) break;
             var found = new List<int>?[kinds.Length];
             Parallel.For(0, kinds.Length, i =>
@@ -140,10 +142,15 @@ public sealed partial class DocxWindowedDocument
         return new DocxPlainMatches(places.ToArray(), next < end ? next : -1);
     }
 
+    /// <summary>The time <see cref="FindPlain"/> spent reading (Stopwatch ticks), for the edit's timing stages.</summary>
+    private long LastFindReadTicks;
+
     private DocxEditOutcome ReplacePlainLocked(DocxLiveBody live, int firstBlock, DocxParagraphReplacePlain edit)
     {
         if (firstBlock < 0 || edit.EndBlock >= BlockCount || edit.EndBlock < firstBlock) throw new ArgumentOutOfRangeException(nameof(edit), "The range is outside the document.");
+        LastFindReadTicks = 0;
         int[] places = FindPlain(edit.Find, firstBlock, edit.Offset, edit.EndBlock, edit.EndOffset, int.MaxValue, int.MaxValue).Places;
+        _stages.Append(FormattableString.Invariant($"(read={LastFindReadTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0.0} raw={_blockReader.Edits is not { HasEdits: true }}) "));
         Stage("find");
         if (places.Length == 0) return new DocxEditOutcome(false);
         var changes = new DocxTextChange[places.Length / 2];
@@ -195,7 +202,8 @@ public sealed partial class DocxWindowedDocument
         }
         DocxPieceRunBuilder builder = live.NewRunBuilder();
         DocxPieceTree tree = live.Tree;
-        byte[] BytesOf(int block) { long start = tree.BlockStartOffset(block); return live.Read(start, tree.BlockEndOffset(block) - start); }
+        long readTicks = 0, replaceTicks = 0, textsTicks = 0, keptTicks = 0, mark;
+        byte[] BytesOf(int block) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); long start = tree.BlockStartOffset(block); byte[] read = live.Read(start, tree.BlockEndOffset(block) - start); readTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t; return read; }
         bool changed = false;
         int at = 0;
         var written = new DocxByteWriter();
@@ -216,9 +224,11 @@ public sealed partial class DocxWindowedDocument
             {
                 // blocks without a change, up to the next one: taken over by reference when they are worth a piece of their own
                 int lastKept = at == changes.Length ? edit.EndBlock : changes[at].Block - 1;
+                mark = System.Diagnostics.Stopwatch.GetTimestamp();
                 long start = tree.BlockStartOffset(block), end = tree.BlockEndOffset(lastKept);
                 if (block > firstBlock && end - start >= KeptByReferenceBytes) builder.AddExisting(start, end);
                 else for (int kept = block; kept <= lastKept; kept++) builder.Add(BytesOf(kept), OneBlock);
+                keptTicks += System.Diagnostics.Stopwatch.GetTimestamp() - mark;
                 block = lastKept;
                 continue;
             }
@@ -227,13 +237,17 @@ public sealed partial class DocxWindowedDocument
             int first = at, lastBlock = block;
             for (; at < changes.Length && changes[at].Block <= lastBlock; at++) lastBlock = Math.Max(lastBlock, changes[at].EndBlock);
             ReadOnlySpan<DocxTextChange> here = changes.AsSpan(first, at - first);
+            mark = System.Diagnostics.Stopwatch.GetTimestamp();
             if (lastBlock == block && block > firstBlock && DocxParagraphText.TryReplaceEach(bytes, here, written, out int textDelta))
             {
                 bool differs = !written.Written().SequenceEqual(bytes);
                 changed |= differs;
                 if (differs) Touched(block);
+                long replaced = System.Diagnostics.Stopwatch.GetTimestamp();
+                replaceTicks += replaced - mark;
                 if (texts.IsTextsOnly) texts.AddTextOnly(block, bytes, written.Written(), textDelta);
                 builder.Add(written.Written(), OneBlock);
+                textsTicks += System.Diagnostics.Stopwatch.GetTimestamp() - replaced;
                 continue;
             }
             var held = new List<string> { Encoding.UTF8.GetString(bytes) };
@@ -269,6 +283,8 @@ public sealed partial class DocxWindowedDocument
             }
             block = lastBlock;
         }
+        double Ms(long ticks) => ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        _stages.Append(FormattableString.Invariant($"(read={Ms(readTicks):0.0} replace={Ms(replaceTicks):0.0} textsAndAdd={Ms(textsTicks):0.0} kept={Ms(keptTicks):0.0} changes={changes.Length}) "));
         Stage("build");
         if (changed) SpliceRunLocked(live, firstBlock, edit.EndBlock, builder, texts.Found());
         return new DocxEditOutcome(changed, Replaced: changes.Length) { ChangedBlocks = changed ? changedRanges?.ToArray() : null };
