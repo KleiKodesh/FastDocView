@@ -144,6 +144,7 @@ public sealed partial class DocxWindowedDocument
     {
         if (firstBlock < 0 || edit.EndBlock >= BlockCount || edit.EndBlock < firstBlock) throw new ArgumentOutOfRangeException(nameof(edit), "The range is outside the document.");
         int[] places = FindPlain(edit.Find, firstBlock, edit.Offset, edit.EndBlock, edit.EndOffset, int.MaxValue, int.MaxValue).Places;
+        Stage("find");
         if (places.Length == 0) return new DocxEditOutcome(false);
         var changes = new DocxTextChange[places.Length / 2];
         for (int i = 0; i < changes.Length; i++) changes[i] = new DocxTextChange(places[2 * i], places[2 * i + 1], places[2 * i], places[2 * i + 1] + edit.Length, edit.Text);
@@ -268,6 +269,7 @@ public sealed partial class DocxWindowedDocument
             }
             block = lastBlock;
         }
+        Stage("build");
         if (changed) SpliceRunLocked(live, firstBlock, edit.EndBlock, builder, texts.Found());
         return new DocxEditOutcome(changed, Replaced: changes.Length) { ChangedBlocks = changed ? changedRanges?.ToArray() : null };
     }

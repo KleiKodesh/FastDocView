@@ -777,6 +777,7 @@ export class PagedView {
       return
     }
     const range = nextIdleRange(this.dirty, this.shownSpan()?.from ?? 0)
+    const began = performance.now()
     try {
       if (range) {
         this.idleSteps++
@@ -788,6 +789,9 @@ export class PagedView {
       console.error('PagedView: an idle layout step failed', { range, error })
     } finally {
       this.idleAsked = false
+      // the live test's frame log: what ran in a long frame (set by the test rig only)
+      if (range && (globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
+        performance.measure(`paged idle step ${range.first}-${Math.min(range.last, range.first + IDLE_STEP_MAX_BLOCKS - 1)}`, { start: began, end: performance.now() })
     }
     if (this.dirty.length > 0) this.scheduleIdleLayout()
     else { this.stopInputWatch?.(); this.stopInputWatch = null }

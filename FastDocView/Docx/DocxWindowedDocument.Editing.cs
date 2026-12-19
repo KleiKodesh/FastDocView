@@ -490,11 +490,15 @@ public sealed partial class DocxWindowedDocument
             try
             {
                 ThrowIfJournalWaiting();
+                StartStages();
                 DocxEditOutcome outcome;
                 // a place past a paragraph: told with its block (a range's paragraphs and ReplaceParagraphsLocked tell their own)
                 try { outcome = ApplyNamedEditLocked(blockIndex, edit); }
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(blockIndex + exception.Paragraph); }
+                Stage("edit");
                 if (outcome.Changed) JournalOrTakeBack(new DocxEditJournalParagraph(outcome.JournalBlock ?? blockIndex, outcome.JournalAs ?? edit), TakeBackLastLocked);
+                Stage("journal");
+                LastEditStages = _stages.ToString();
                 return outcome;
             }
             finally { _releasableFile?.Release(); }
@@ -2010,6 +2014,28 @@ public sealed partial class DocxWindowedDocument
     /// (the builder was told where blocks start): else the change is taken back and refused.
     /// </summary>
     /// <param name="texts">Given when the new blocks differ from the old ones in their texts only: the index follows from it.</param>
+    /// <summary>
+    /// The last edit's, undo's or redo's stages and their milliseconds ("find=12.3ms edit=40.1ms journal=3.0ms"), measured under the
+    /// document's lock: for the host's timing log (the live test's Replace All speed), nothing else.
+    /// </summary>
+    public string LastEditStages { get; private set; } = "";
+
+    private readonly System.Text.StringBuilder _stages = new();
+    private readonly System.Diagnostics.Stopwatch _stageWatch = new();
+
+    private void StartStages()
+    {
+        _stages.Clear();
+        _stageWatch.Restart();
+    }
+
+    /// <summary>The time since the last stage, logged as <paramref name="name"/>'s.</summary>
+    private void Stage(string name)
+    {
+        _stages.Append(name).Append('=').Append(_stageWatch.Elapsed.TotalMilliseconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)).Append("ms ");
+        _stageWatch.Restart();
+    }
+
     private void SpliceRunLocked(DocxLiveBody live, int first, int last, DocxPieceRunBuilder builder, DocxTextOnlyChanges? texts = null)
     {
         long start = _blocks.BlockStartOffset(first), end = _blocks.BlockEndOffset(last);
@@ -2023,9 +2049,12 @@ public sealed partial class DocxWindowedDocument
         bool local = texts is null && IsWorthLocal(live.Length, end - start, inserted.Length)
                      && BlocksStayLocalLocked(live, first, last, out oldLists, out openFields, out oldSection);
         long versionBefore = live.Tree.Version;
+        Stage("spliceStart");
         live.ReplaceRun(start, end, inserted, first);
+        Stage("tree");
         IndexAfterSpliceOrTakeBackLocked(live, first, last, start, end, inserted.Length, local, oldLists, openFields, oldSection,
                                          failForTest: FailNextRunIndexUpdateForTest, versionBefore: versionBefore, texts: texts);
+        Stage("index");
         FailNextRunIndexUpdateForTest = false;
         // the builder was told where blocks start: the tree's blocks in the new range must be where the index found them
         bool mismatch = MismatchNextRunBlocksForTest;
@@ -2666,8 +2695,12 @@ public sealed partial class DocxWindowedDocument
         {
             ThrowIfSavedOver();
             ThrowIfBigBodyChangedOutside();
+            StartStages();
             int? block = UndoLocked();
+            Stage("undo");
             if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalUndo()), () => RedoLocked());
+            Stage("journal");
+            LastEditStages = _stages.ToString();
             return block;
         }
     }
@@ -2679,8 +2712,12 @@ public sealed partial class DocxWindowedDocument
         {
             ThrowIfSavedOver();
             ThrowIfBigBodyChangedOutside();
+            StartStages();
             int? block = RedoLocked();
+            Stage("redo");
             if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalRedo()), () => UndoLocked());
+            Stage("journal");
+            LastEditStages = _stages.ToString();
             return block;
         }
     }
