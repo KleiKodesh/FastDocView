@@ -684,6 +684,9 @@ export class PagedLayout {
       const bounded = isFirstTry ? this.noteBoundedPass(geometry, start, blocks.filter(block => block.index >= start.block), end, previousHtml) : null
       const pass = bounded?.pass ?? this.measurer.measure(geometry, sections, start, items, isEnd, undefined, previousHtml)
       this.passTook(performance.now() - laying, pass.starts.length)
+      // the live test's frame log: each pass's pages and cost (set by the test rig only)
+      if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
+        performance.measure(`paged pass ${start.block}-${end} ${pass.starts.length} pages (aim ${this.pagesPerPass})`, { start: laying, end: performance.now() })
       if (!bounded) this.counted(pass, MeasuredKind.Pass)
       isFirstTry = false
       if (!pass.isComplete && pass.starts.length < 2) {
