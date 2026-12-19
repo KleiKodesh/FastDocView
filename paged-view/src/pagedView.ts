@@ -121,6 +121,15 @@ const IDLE_STEP_TIMEOUT = 2000
 const IDLE_QUIET_MS = 1500
 /** The most blocks one idle step lays out again: a longer dirty range takes several steps. */
 const IDLE_STEP_MAX_BLOCKS = 200
+/** The fewest blocks an idle step lays out (it always gets on). */
+const IDLE_STEP_MIN_BLOCKS = 8
+/** The first idle step's blocks (about the budget at the cost measured on GitHub: 80-116 ms for 200 blocks). */
+const IDLE_STEP_FIRST_BLOCKS = 40
+/**
+ * What one idle step may cost (ms): the next step's block count is fitted to it from the last step's time, so no idle step makes a
+ * long frame (LibreOffice's SwLayIdle stops between frames when input waits; a step here cannot stop inside, so it is kept short).
+ */
+const IDLE_STEP_BUDGET_MS = 25
 /** Without requestIdleCallback: the delay before an idle step (ms). */
 const IDLE_STEP_FALLBACK_DELAY = 50
 
@@ -736,6 +745,8 @@ export class PagedView {
   private stopInputWatch: (() => void) | null = null
   /** Idle steps run (each lays out one dirty range): for the host's log and the tests. */
   idleSteps = 0
+  /** The blocks the next idle step lays out: fitted to IDLE_STEP_BUDGET_MS by the steps before. */
+  private idleStepBlocks = IDLE_STEP_FIRST_BLOCKS
 
   /**
    * Asks for an idle step while blocks are dirty (SwLayIdle: the layout finished when the application is idle). Input in the
@@ -777,21 +788,30 @@ export class PagedView {
       return
     }
     const range = nextIdleRange(this.dirty, this.shownSpan()?.from ?? 0)
+    const last = range ? Math.min(range.last, range.first + this.idleStepBlocks - 1) : -1
     const began = performance.now()
     try {
       if (range) {
         this.idleSteps++
         // a bounded step: a long dirty range (a refetch to the document's end) is laid out a part at a time, the rest left dirty
-        await this.cleanDirty(range.first, Math.min(range.last, range.first + IDLE_STEP_MAX_BLOCKS - 1), 'idle')
+        await this.cleanDirty(range.first, last, 'idle')
       }
     } catch (error) {
       this.lastError = error
       console.error('PagedView: an idle layout step failed', { range, error })
     } finally {
       this.idleAsked = false
-      // the live test's frame log: what ran in a long frame (set by the test rig only)
-      if (range && (globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
-        performance.measure(`paged idle step ${range.first}-${Math.min(range.last, range.first + IDLE_STEP_MAX_BLOCKS - 1)}`, { start: began, end: performance.now() })
+      if (range) {
+        const took = performance.now() - began
+        // the next step sized to the budget by this one's cost per block (a step over few blocks tells little: it only grows)
+        const blocks = last - range.first + 1
+        const fitted = Math.floor(blocks * IDLE_STEP_BUDGET_MS / Math.max(took, 1))
+        if (blocks >= this.idleStepBlocks || fitted < this.idleStepBlocks)
+          this.idleStepBlocks = Math.max(IDLE_STEP_MIN_BLOCKS, Math.min(IDLE_STEP_MAX_BLOCKS, fitted))
+        // the live test's frame log: what ran in a long frame (set by the test rig only)
+        if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
+          performance.measure(`paged idle step ${range.first}-${last}`, { start: began, end: began + took })
+      }
     }
     if (this.dirty.length > 0) this.scheduleIdleLayout()
     else { this.stopInputWatch?.(); this.stopInputWatch = null }

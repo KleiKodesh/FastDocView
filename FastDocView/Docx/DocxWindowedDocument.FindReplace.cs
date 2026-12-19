@@ -112,6 +112,17 @@ public sealed partial class DocxWindowedDocument
     /// what the user does next never waits for a search of the whole document.
     /// </summary>
     public DocxPlainMatches FindPlain(DocxPlainFind find, int fromBlock, int fromOffset, int endBlock, int endOffset, int limit, int milliseconds)
+        => FindPlain(find, fromBlock, fromOffset, endBlock, endOffset, limit, milliseconds, null, null);
+
+    /// <summary>A paragraph's bytes before and after its matches were replaced, made while it was searched (<see cref="ReplacePlainLocked"/>).</summary>
+    private readonly record struct ReplacedBlock(byte[] Before, byte[] After, int TextDelta);
+
+    /// <param name="replace">Replace All's replacement (<see cref="ReplacePlainLocked"/>): each paragraph with matches is also replaced
+    /// in the same parallel pass, from the bytes just read, into <paramref name="replaced"/> - VS Code's _largeReplaceAll makes the new
+    /// text in the same pass over the text that finds the matches (one String.replace over the model's value); the bytes are not read
+    /// a second time for the edit. A paragraph the fast path does not take (a note mark, a table) is left to the edit.</param>
+    private DocxPlainMatches FindPlain(DocxPlainFind find, int fromBlock, int fromOffset, int endBlock, int endOffset, int limit, int milliseconds,
+                                       DocxParagraphReplacePlain? replace, Dictionary<int, ReplacedBlock>? replaced)
     {
         var places = new List<int>();
         int next = Math.Max(0, fromBlock), end;
@@ -124,15 +135,25 @@ public sealed partial class DocxWindowedDocument
             LastFindReadTicks += System.Diagnostics.Stopwatch.GetTimestamp() - readStart;
             if (count == 0) break;
             var found = new List<int>?[kinds.Length];
-            Parallel.For(0, kinds.Length, i =>
+            var made = replace is null ? null : new ReplacedBlock?[kinds.Length];
+            Parallel.For(0, kinds.Length, () => replace is null ? null : new DocxByteWriter(), (i, _, writer) =>
             {
                 int block = blocks[i].blockIndex;
                 (string? text, int[]? marks) = FindTextOf(kinds[i], bytes, blocks[i].start, blocks[i].length);
                 if (text is not null) found[i] = find.StartsIn(text, marks, block == fromBlock ? fromOffset : 0, block == endBlock ? endOffset : int.MaxValue);
-            });
+                if (writer is not null && found[i] is { Count: > 0 } starts && kinds[i] == WordDocumentBlockKind.Paragraph)
+                {
+                    var here = new DocxTextChange[starts.Count];
+                    for (int k = 0; k < here.Length; k++) here[k] = new DocxTextChange(block, starts[k], block, starts[k] + replace!.Length, replace.Text);
+                    ReadOnlySpan<byte> before = bytes.AsSpan(blocks[i].start, blocks[i].length);
+                    if (DocxParagraphText.TryReplaceEach(before, here, writer, out int textDelta)) made![i] = new ReplacedBlock(before.ToArray(), writer.Written().ToArray(), textDelta);
+                }
+                return writer;
+            }, _ => { });
             next += count;
             for (int i = 0; i < found.Length; i++)
             {
+                if (made?[i] is { } one) replaced![blocks[i].blockIndex] = one;
                 if (found[i] is not { } starts) continue;
                 foreach (int start in starts) { places.Add(blocks[i].blockIndex); places.Add(start); }
                 if (places.Count / 2 >= limit) return new DocxPlainMatches(places.ToArray(), blocks[i].blockIndex + 1 < end ? blocks[i].blockIndex + 1 : -1);
@@ -149,7 +170,8 @@ public sealed partial class DocxWindowedDocument
     {
         if (firstBlock < 0 || edit.EndBlock >= BlockCount || edit.EndBlock < firstBlock) throw new ArgumentOutOfRangeException(nameof(edit), "The range is outside the document.");
         LastFindReadTicks = 0;
-        int[] places = FindPlain(edit.Find, firstBlock, edit.Offset, edit.EndBlock, edit.EndOffset, int.MaxValue, int.MaxValue).Places;
+        var replaced = new Dictionary<int, ReplacedBlock>();
+        int[] places = FindPlain(edit.Find, firstBlock, edit.Offset, edit.EndBlock, edit.EndOffset, int.MaxValue, int.MaxValue, edit, replaced).Places;
         _stages.Append(FormattableString.Invariant($"(read={LastFindReadTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0.0} raw={_blockReader.Edits is not { HasEdits: true }}) "));
         Stage("find");
         if (places.Length == 0) return new DocxEditOutcome(false);
@@ -157,7 +179,7 @@ public sealed partial class DocxWindowedDocument
         for (int i = 0; i < changes.Length; i++) changes[i] = new DocxTextChange(places[2 * i], places[2 * i + 1], places[2 * i], places[2 * i + 1] + edit.Length, edit.Text);
         // the blocks before the first match are not in the edit: made and journaled from the first one to the last
         var each = new DocxParagraphReplaceEach(changes[changes.Length - 1].EndBlock, changes);
-        return ReplaceEachLocked(live, changes[0].Block, each) with { JournalAs = each, JournalBlock = changes[0].Block };
+        return ReplaceEachLocked(live, changes[0].Block, each, replaced) with { JournalAs = each, JournalBlock = changes[0].Block };
     }
 
     private static (string? Text, int[]? Marks) FindTextOf(WordDocumentBlockKind kind, byte[] bytes, int start, int length)
@@ -188,7 +210,9 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private const int KeptByReferenceBytes = 1024;
 
-    private DocxEditOutcome ReplaceEachLocked(DocxLiveBody live, int firstBlock, DocxParagraphReplaceEach edit)
+    /// <param name="premadeBlocks">Paragraphs already replaced while their matches were found (<see cref="FindPlain(DocxPlainFind, int, int, int, int, int, int, DocxParagraphReplacePlain?, Dictionary{int, ReplacedBlock}?)"/>):
+    /// taken as made when the block's bytes are the ones they were made from (same length where the tree has them).</param>
+    private DocxEditOutcome ReplaceEachLocked(DocxLiveBody live, int firstBlock, DocxParagraphReplaceEach edit, Dictionary<int, ReplacedBlock>? premadeBlocks = null)
     {
         DocxTextChange[] changes = edit.Changes;
         if (changes.Length == 0) return new DocxEditOutcome(false);
@@ -232,12 +256,23 @@ public sealed partial class DocxWindowedDocument
                 block = lastKept;
                 continue;
             }
-            byte[] bytes = BytesOf(block);
             // the changes of this block, and of every block they run on into
             int first = at, lastBlock = block;
             for (; at < changes.Length && changes[at].Block <= lastBlock; at++) lastBlock = Math.Max(lastBlock, changes[at].EndBlock);
             ReadOnlySpan<DocxTextChange> here = changes.AsSpan(first, at - first);
             mark = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (lastBlock == block && block > firstBlock && premadeBlocks is not null && premadeBlocks.TryGetValue(block, out ReplacedBlock premade)
+                && tree.BlockEndOffset(block) - tree.BlockStartOffset(block) == premade.Before.Length)
+            {
+                bool differs = !premade.After.AsSpan().SequenceEqual(premade.Before);
+                changed |= differs;
+                if (differs) Touched(block);
+                if (texts.IsTextsOnly) texts.AddTextOnly(block, premade.Before, premade.After, premade.TextDelta);
+                builder.Add(premade.After, OneBlock);
+                textsTicks += System.Diagnostics.Stopwatch.GetTimestamp() - mark;
+                continue;
+            }
+            byte[] bytes = BytesOf(block);
             if (lastBlock == block && block > firstBlock && DocxParagraphText.TryReplaceEach(bytes, here, written, out int textDelta))
             {
                 bool differs = !written.Written().SequenceEqual(bytes);

@@ -58,8 +58,14 @@ const EDIT_PASSES_PER_TURN = 4
 /** Tries of an edit's pass whose blocks an edit made stale while they were fetched, and the wait between them (ms) from the third on. */
 const MAX_EDIT_TRIES = 25
 const EDIT_RETRY_WAIT = 40
-/** Pages measured per pass: a pass is a few ms, so the view never waits long. */
+/** Pages measured per pass at most: a pass is a few ms, so the view never waits long. */
 const PAGES_PER_PASS = 6
+/**
+ * What one pass's layout may cost (ms): the pages a pass aims at are fitted to it from the passes before (their ms per page), so a
+ * pass never makes a long frame on a slower machine or denser text (LibreOffice's SwLayAction lays out a page at a time and stops
+ * when input waits, IsInterrupt; a pass here cannot stop inside its one layout, so it is sized to stay short).
+ */
+const PASS_BUDGET_MS = 30
 const MAX_BLOCKS_PER_PASS = 400
 /** A restart point further than this (estimated pages) before the target is not used: the target block is. */
 const MAX_RESTART_DISTANCE_PAGES = 6
@@ -108,11 +114,25 @@ export class PagedLayout {
     private readonly source: PagedDocumentSource,
     private readonly cache: PagedBlockCache,
     private readonly measurer: PagedMeasurer,
-    /** Pages a pass aims at (checks lay the same document out with another value: the pages must not depend on it). */
-    private readonly pagesPerPass = PAGES_PER_PASS,
+    /** Pages a pass aims at, fixed (checks lay the same document out with another value: the pages must not depend on it); none: fitted to PASS_BUDGET_MS. */
+    fixedPagesPerPass?: number,
   ) {
+    this.pagesPerPass = fixedPagesPerPass ?? PAGES_PER_PASS
+    this.fitsPassToBudget = fixedPagesPerPass === undefined
     this.headers = new PagedHeaderFooters(source, measurer)
     this.refreshBlockCount()
+  }
+
+  /** Pages a pass aims at now. */
+  private pagesPerPass: number
+  private readonly fitsPassToBudget: boolean
+
+  /** A pass's layout took `ms` for `pages` pages: the next passes aim at the pages that fit PASS_BUDGET_MS at that cost. */
+  private passTook(ms: number, pages: number): void {
+    if (!this.fitsPassToBudget || pages <= 0) return
+    const fitted = Math.floor(PASS_BUDGET_MS / (ms / pages))
+    // a pass over fewer pages than aimed at (a note page, a section's end) tells less: it only lowers the aim
+    if (pages >= this.pagesPerPass || fitted < this.pagesPerPass) this.pagesPerPass = Math.max(1, Math.min(PAGES_PER_PASS, fitted))
   }
 
   private separatorHtml: string | null | undefined
@@ -660,8 +680,10 @@ export class PagedLayout {
       const previousHtml = blocks.find(block => block.index === start.block - 1)?.html
       // a pass that meets a footnote reference is cut at the first page holding one: laid out first only to a page past the
       // first block with a footnote (noteBoundedPass); the whole pass when that layout does not decide the same pages
+      const laying = performance.now()
       const bounded = isFirstTry ? this.noteBoundedPass(geometry, start, blocks.filter(block => block.index >= start.block), end, previousHtml) : null
       const pass = bounded?.pass ?? this.measurer.measure(geometry, sections, start, items, isEnd, undefined, previousHtml)
+      this.passTook(performance.now() - laying, pass.starts.length)
       if (!bounded) this.counted(pass, MeasuredKind.Pass)
       isFirstTry = false
       if (!pass.isComplete && pass.starts.length < 2) {
