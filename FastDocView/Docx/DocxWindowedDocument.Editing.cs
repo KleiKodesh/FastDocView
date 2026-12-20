@@ -1017,6 +1017,7 @@ public sealed partial class DocxWindowedDocument
     private DocxEditOutcome SetPageSetupLocked(DocxSetPageSetup setup)
     {
         setup.ThrowIfInvalid();
+        setup = setup.Fitted();
         DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
             : "This document's body cannot be edited by paragraphs (it is not a .docx body read through an index).");
         int[] sectionEnds = _index!.SectionLastBlocks;

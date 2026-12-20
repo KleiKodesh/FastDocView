@@ -721,7 +721,11 @@ export class PagedView {
    * an edit in place (blocksChangedInPlace).
    */
   sectionsChanged(pairs: readonly number[]): Promise<{ fromPage: number; toPage: number } | null> {
-    if (!this.isDisposed && pairs.length > 0 && isOrderedPairs(pairs)) this.reflowing = mergeDirtyRanges(this.reflowing, pairs)
+    if (!this.isDisposed && pairs.length > 0 && isOrderedPairs(pairs)) {
+      this.reflowing = mergeDirtyRanges(this.reflowing, pairs)
+      // every page over them on the new paper now (SwPageFrame::UpdateAttr_), their starts laid out again below and when idle
+      for (let k = 0; k < pairs.length; k += 2) this.layout.repaper(pairs[k]!, pairs[k + 1]!)
+    }
     return this.layOutInPlace(pairs, false)
   }
 
@@ -813,7 +817,9 @@ export class PagedView {
       this.scheduleIdleLayout()
       return
     }
-    const range = nextIdleRange(this.dirty, this.shownSpan()?.from ?? 0)
+    // after a paper change from the first page on, as SwLayIdle's SwLayAction (SetIdle: no shortcut) starts at the first page;
+    // otherwise from the shown pages on
+    const range = nextIdleRange(this.dirty, this.reflowing.length > 0 ? 0 : this.shownSpan()?.from ?? 0)
     const last = range ? Math.min(range.last, range.first + this.idleStepBlocks - 1) : -1
     const began = performance.now()
     try {

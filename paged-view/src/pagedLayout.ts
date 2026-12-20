@@ -271,6 +271,25 @@ export class PagedLayout {
   /** An edit was announced: a pass of the layout's own under way is not applied (an edit's own pass: isNumbered). */
   editStarted(): void { this.editEpoch++ }
 
+  /**
+   * Sections' paper changed (blocks [first, last]): every page laid out over them takes its section's new paper at once, as
+   * LibreOffice's SwPageFrame::UpdateAttr_ (RES_FRM_SIZE) sets each page frame of the changed page style to the new size before
+   * any content is formatted again. The page starts stay until the view lays the blocks out again (they are dirty).
+   */
+  repaper(first: number, last: number): void {
+    this.version++
+    for (const region of this.regions) {
+      if (region.kind !== 'run') continue
+      const pages = region.run.pages
+      for (let i = 0; i < pages.length; i++) {
+        const block = pages.blockAt(i)
+        if (block < first) continue
+        if (block > last) break
+        pages.replaceGeometry(i, this.measuringGeometry(pages.startAt(i)))
+      }
+    }
+  }
+
   /** Edits measured (planBlocksChanged), however many passes each took: the test of a windowed refetch counts them. */
   editPasses = 0
   /** Tries of an edit's pass made again because its blocks went stale while they were fetched (for the host's log). */
@@ -348,7 +367,7 @@ export class PagedLayout {
       epoch = this.editEpoch
       pass = await this.measurePass(restart.start)
       if (pass === null) break                                                     // the index has not reached further yet
-      for (let more = 0; pass.next && !this.isEditReplaced(pass.pages, pass.next, first, oldLast, newLast, shownEnd, untilJoined, reflows) && more < MAX_MORE_EDIT_PASSES && isNumbered(); more++) {
+      for (let more = 0; pass.next && !this.isEditReplaced(pass.pages, pass.next, first, oldLast, newLast, shownEnd, untilJoined, reflows) && (reflows || more < MAX_MORE_EDIT_PASSES) && isNumbered(); more++) {
         const following: Awaited<ReturnType<PagedLayout['measurePass']>> = await this.measurePass(pass.next)
         if (!following) break
         if ((more + 1) % EDIT_PASSES_PER_TURN === 0) await new Promise(resolve => setTimeout(resolve))
