@@ -795,7 +795,7 @@ export class PagedView {
     // each run of pages in the DOM on its own, never their union: a page kept mounted far away (the scroller's anchor) made the
     // union span 20,000 blocks, all laid out at once (run 50657067206: Columns redo shown after 2686 ms, one 2532 ms run)
     const ranges = this.shownRanges().filter(range => this.dirty.some(one => one.last >= range.from && one.first < range.end))
-    trace('shown round', { round, ranges: ranges.slice(0, 4), dirty: this.dirty.slice(0, 4), reflowing: this.reflowing.slice(0, 4) })
+    trace('shown round', { round, mounted: [...this.mounted].map(([key, element]) => ({ key: key.slice(0, 24), blocks: this.pageBlocks.get(element) ? [this.pageBlocks.get(element)!.from, this.pageBlocks.get(element)!.end] : null, connected: element.isConnected, row: element.parentElement?.parentElement ? this.attached.has(element.parentElement.parentElement) : null, loading: element.classList.contains('paged-page-loading') })), ranges: ranges.slice(0, 4), dirty: this.dirty.slice(0, 4), reflowing: this.reflowing.slice(0, 4) })
     if (ranges.length === 0) return acc
     let merged = acc
     const view = this.document.defaultView!
@@ -1373,6 +1373,14 @@ export class PagedView {
 
   /** Builds the strip again when the layout or the arrangement changed, and publishes the rows (publishRows). */
   private rebuildStrip(): void {
+    const began = performance.now()
+    try { this.rebuildStripNow() } finally {
+      if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings && performance.now() - began > 2)
+        performance.measure('paged rebuildStrip', { start: began, end: performance.now() })
+    }
+  }
+
+  private rebuildStripNow(): void {
     this.layout.refreshBlockCount()
     const signature = this.arrangementSignature()
     const isNewArrangement = this.stripSignature !== signature
