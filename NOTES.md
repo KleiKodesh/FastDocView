@@ -6153,3 +6153,12 @@ allowed): its notes on §17.6.3 / §17.6.4 are NOT read; Word's behaviour is che
 | Layout after the change | pagechg.cxx UpdateAttr_ RES_COL -> ChgColumns on that page body only, SetCompletePaint; content saved and restored | the service flags PageSetupChanged; FastDocViewPagedView re-reads the sections and lays out only the section whose key (columnCount, spacing, separator in pageSetupKey) changed - shown pages now, the rest idle | Same scope (that section's pages) |
 | Uneven widths drawn | SwColumnFrame per column with its own width | the Pages view draws CSS multicol: equal columns only (spacing averaged by the scanner) | CSS multicol cannot give columns their own widths; the file keeps the widths exactly (Left / Right look like Two in the view) |
 | Fidelity (canon 10) | - | docx-package-save.yml step "Columns both ways with Word": Word opens our columns-v1.docx and reports count / spacing / line / evenness / widths as we wrote them; a file Word saved (3 with a line, 2 uneven, 1) read by us as Word reports it | Results in the CI run log |
+
+### Shown pages after an in-place relayout (Columns redo, smaller margins): source read
+
+| LibreOffice (sw/source/core/layout/layact.cxx) | Ours (paged-view/src/pagedView.ts) | Difference and reason |
+|---|---|---|
+| `SwLayAction::InternalAction` formats page after page from the first invalid one | `layOutInPlace` -> `cleanShown`: lays out the dirty blocks of the pages in the DOM | we lay out by block span, not page by page: blocks are our unit (windowed) |
+| `SwLayAction::IsShortCut` stops only at a page whose top is at or below the visible area's bottom | `cleanShown` reads `shownSpan()` again after each round and goes on while it still covers dirty blocks | before: one round over the old span only, so a step that makes pages hold more showed the rest only when idle (Columns redo 1592 ms, run 50649713292) |
+| no round limit (the visible area is finite) | at most `MAX_SHOWN_ROUNDS` (6), the rest to the idle steps (`SwLayIdle`) | guards against a walk up the document (run 50604075338) |
+| DomainMapper.cxx LN_EG_SectPrContents_cols: not equal + w:col given -> `SetColumnCount(size == 1 ? 0 : size)` | `ColumnsOf`: one w:col with equalWidth off = one column | same (the QA note asked for a w:num fallback; LibreOffice's source does not do that) |
