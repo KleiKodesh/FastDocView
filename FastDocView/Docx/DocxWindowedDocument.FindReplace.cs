@@ -159,15 +159,10 @@ public sealed partial class DocxWindowedDocument
         int next = Math.Max(0, fromBlock), end;
         lock (_readLock) end = Math.Min(BlockCount, endBlock == int.MaxValue ? int.MaxValue : endBlock + 1);
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (next < end)
+        int stoppedAt = 0;
+        // one batch searched (and, for Replace All, replaced) over the workers
+        void Search(byte[] bytes, List<(int blockIndex, int start, int length)> blocks, WordDocumentBlockKind[] kinds, List<int>?[] found, ReplacedBlock?[]? made)
         {
-            long readStart = System.Diagnostics.Stopwatch.GetTimestamp();
-            int count = ReadFindBatch(next, end, fromIndex: false, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds, borrow: replace is not null);
-            readTicks += System.Diagnostics.Stopwatch.GetTimestamp() - readStart;
-            if (count == 0) break;
-            var found = new List<int>?[kinds.Length];
-            var made = replace is null ? null : new ReplacedBlock?[kinds.Length];
-            long parallelStart = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             Parallel.For(0, kinds.Length, () => (Writer: replace is null ? null : new DocxByteWriter(), Chars: System.Buffers.ArrayPool<char>.Shared.Rent(4096), Chunk: arena?.TakeChunk() ?? default), (i, _, local) =>
             {
                 int block = blocks[i].blockIndex, from = block == fromBlock ? fromOffset : 0, to = block == endBlock ? endOffset : int.MaxValue;
@@ -202,9 +197,11 @@ public sealed partial class DocxWindowedDocument
                 System.Buffers.ArrayPool<char>.Shared.Return(local.Chars);
                 arena?.GiveBack(local.Chunk);
             });
+        }
+        // a searched batch's matches gathered in block order (on this thread); false: the limit is reached at stoppedAt
+        bool Collect(byte[] bytes, List<(int blockIndex, int start, int length)> blocks, List<int>?[] found, ReplacedBlock?[]? made)
+        {
             long collectStart = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-            if (FineTimings) _findParallelTicks += collectStart - parallelStart;
-            next += count;
             for (int i = 0; i < found.Length; i++)
             {
                 if (made?[i] is { } one) replaced![blocks[i].blockIndex] = one;
@@ -215,9 +212,77 @@ public sealed partial class DocxWindowedDocument
                 }
                 kept?.Matched();
                 foreach (int start in starts) { places.Add(blocks[i].blockIndex); places.Add(start); }
-                if (places.Count / 2 >= limit) return new DocxPlainMatches(places.ToArray(), blocks[i].blockIndex + 1 < end ? blocks[i].blockIndex + 1 : -1);
+                if (places.Count / 2 >= limit) { stoppedAt = blocks[i].blockIndex + 1 < end ? blocks[i].blockIndex + 1 : -1; return false; }
             }
             if (FineTimings) _findCollectTicks += System.Diagnostics.Stopwatch.GetTimestamp() - collectStart;
+            return true;
+        }
+        if (replace is not null)
+        {
+            // Replace All (under the edit lock, no limit): the next batch is read - inflated, its blocks found - on this thread while the
+            // workers search the one before, as a pipeline; each batch is copied out of the search buffer into one of two buffers kept
+            // for the whole find, so the read never overwrites what is being searched
+            byte[][] owned = [[], []];
+            int turn = 0;
+            (Task Task, byte[] Bytes, List<(int blockIndex, int start, int length)> Blocks, List<int>?[] Found, ReplacedBlock?[] Made)? searching = null;
+            try
+            {
+                while (next < end)
+                {
+                    long readStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                    int count = ReadFindBatch(next, end, fromIndex: false, out byte[] read, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds, borrow: true);
+                    if (count > 0 && blocks.Count > 0)
+                    {
+                        long t = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                        int from = blocks[0].start, to = blocks[blocks.Count - 1].start + blocks[blocks.Count - 1].length;
+                        ref byte[] mine = ref owned[turn];
+                        if (mine.Length < to - from) mine = new byte[Math.Max(to - from, mine.Length * 2)];
+                        read.AsSpan(from, to - from).CopyTo(mine);
+                        if (from != 0) for (int k = 0; k < blocks.Count; k++) blocks[k] = (blocks[k].blockIndex, blocks[k].start - from, blocks[k].length);
+                        read = mine;
+                        turn ^= 1;
+                        if (FineTimings) _findCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t;
+                    }
+                    readTicks += System.Diagnostics.Stopwatch.GetTimestamp() - readStart;
+                    if (searching is { } before)
+                    {
+                        long w = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                        searching = null;
+                        before.Task.GetAwaiter().GetResult();
+                        if (FineTimings) _findWaitTicks += System.Diagnostics.Stopwatch.GetTimestamp() - w;
+                        Collect(before.Bytes, before.Blocks, before.Found, before.Made);
+                    }
+                    if (count == 0) break;
+                    next += count;
+                    var found = new List<int>?[kinds.Length];
+                    var made = new ReplacedBlock?[kinds.Length];
+                    byte[] bytes = read;
+                    searching = (Task.Run(() => Search(bytes, blocks, kinds, found, made)), bytes, blocks, found, made);
+                }
+                if (searching is { } last)
+                {
+                    searching = null;
+                    last.Task.GetAwaiter().GetResult();
+                    Collect(last.Bytes, last.Blocks, last.Found, last.Made);
+                }
+            }
+            finally
+            {
+                // a read that failed: the workers finish before the find's chunks and buffers are given back
+                if (searching is { } running) try { running.Task.Wait(); } catch (AggregateException) { }
+            }
+            return new DocxPlainMatches(places.ToArray(), -1);
+        }
+        while (next < end)
+        {
+            long readStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            int count = ReadFindBatch(next, end, fromIndex: false, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds);
+            readTicks += System.Diagnostics.Stopwatch.GetTimestamp() - readStart;
+            if (count == 0) break;
+            var found = new List<int>?[kinds.Length];
+            Search(bytes, blocks, kinds, found, null);
+            next += count;
+            if (!Collect(bytes, blocks, found, null)) return new DocxPlainMatches(places.ToArray(), stoppedAt);
             if (watch.ElapsedMilliseconds >= milliseconds) break;
         }
         return new DocxPlainMatches(places.ToArray(), next < end ? next : -1);
@@ -229,7 +294,7 @@ public sealed partial class DocxWindowedDocument
         var replaced = new Dictionary<int, ReplacedBlock>();
         var kept = new KeptStretches();
         using var arena = new PremadeArena();
-        _findInflateTicks = _findSpansTicks = _findCopyTicks = _findParallelTicks = _findCollectTicks = 0;
+        _findInflateTicks = _findSpansTicks = _findCopyTicks = _findCollectTicks = _findWaitTicks = 0;
         GcMark gcBefore = FineTimings ? GcMark.Now() : default;
         // the find and the build below run under this one edit lock: no change comes between them, and the build checks the version it read
         long foundAt = live.Tree.Version;
@@ -238,7 +303,7 @@ public sealed partial class DocxWindowedDocument
         if (FineTimings)
         {
             static double Ms(long ticks) => ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-            _stages.Append(FormattableString.Invariant($"[find: inflate={Ms(_findInflateTicks):0.0} spans={Ms(_findSpansTicks):0.0} copy={Ms(_findCopyTicks):0.0} parallel={Ms(_findParallelTicks):0.0} collect={Ms(_findCollectTicks):0.0} {gcBefore.Since()}] "));
+            _stages.Append(FormattableString.Invariant($"[find: inflate={Ms(_findInflateTicks):0.0} spans={Ms(_findSpansTicks):0.0} copy={Ms(_findCopyTicks):0.0} waitForWorkers={Ms(_findWaitTicks):0.0} collect={Ms(_findCollectTicks):0.0} {gcBefore.Since()}] "));
         }
         Stage("find");
         if (places.Length == 0) return new DocxEditOutcome(false);
@@ -278,7 +343,7 @@ public sealed partial class DocxWindowedDocument
     private const int KeptByReferenceBytes = 1024;
 
     /// <summary>The find's stages for the timing log (<see cref="FineTimings"/>; under the edit lock, one Replace All at a time).</summary>
-    private long _findInflateTicks, _findSpansTicks, _findCopyTicks, _findParallelTicks, _findCollectTicks;
+    private long _findInflateTicks, _findSpansTicks, _findCopyTicks, _findCollectTicks, _findWaitTicks;
 
     /// <summary>Garbage collections and their pause so far, for the timing log: a stage's time may be a collection's.</summary>
     private readonly record struct GcMark(int Gen0, int Gen1, int Gen2, double PauseMs)
