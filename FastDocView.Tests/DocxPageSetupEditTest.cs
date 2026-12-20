@@ -109,6 +109,45 @@ public static class DocxPageSetupEditTest
             document.ScanAhead(int.MaxValue);
             TestReport.Check(document.Sections.All(s => s.PageWidthTwips == 12240 && s.TopMarginTwips == 720), "reopened: Letter with narrow margins");
         }
+        // QA: w:orient is not what makes a page landscape (Word lays out by w:w / w:h); single-quoted attributes read
+        string oddPath = Path.Combine(folder, "page-setup-orient-v1.docx");
+        DocxNoteEditTest.WritePackage(oddPath, "<w:p><w:r><w:t>one</w:t></w:r></w:p>", null, "<w:pgSz w:w='12240' w:h = '15840' w:orient='landscape'/><w:pgMar w:top='1000' w:right='1440' w:bottom='1440' w:left='1440' w:header='720' w:footer='720' w:gutter='0'/>");
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(oddPath, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            DocxPageSetup odd = document.PageSetup(0);
+            TestReport.Check(odd.PageWidth == 12240 && odd.PageHeight == 15840 && !odd.IsLandscape && odd.Top == 1000,
+                             "w:orient=\"landscape\" on a taller page reads as portrait; single quotes and spaces around '=' read: " + odd);
+            document.ApplyParagraphEdit(0, new DocxSetPageSetup(0, 12240, 15840, false, 720, 720, 720, 720, 720, 720, 0));
+            TestReport.Check(document.PageSetup(0).Top == 720, "that section stays editable");
+        }
+        // QA: a body without any w:sectPr gets one in the same splice - one undo step, taken back whole
+        string barePath = Path.Combine(folder, "page-setup-bare-v1.docx");
+        string bareJournals = Path.Combine(folder, "journals-bare");
+        if (Directory.Exists(bareJournals)) Directory.Delete(bareJournals, true);
+        DocxNoteEditTest.WritePackage(barePath, "<w:p><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r></w:p>", bodySectPr: false);
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(barePath, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(bareJournals);
+            TestReport.Check(document.PageSetup(0) == DocxPageSetup.Default && document.SectionOfBlock(1) == 0, "no w:sectPr: Word's defaults, section 0");
+            int steps = document.EditSteps(100).Undo.Length;
+            document.ApplyParagraphEdit(0, new DocxSetPageSetup(0, 11907, 16839, false, 720, 720, 720, 720, 720, 720, 0));
+            TestReport.Check(document.EditSteps(100).Undo.Length == steps + 1 && document.PageSetup(0).PageWidth == 11907 && document.Sections[0].PageWidthTwips == 11907,
+                             "no w:sectPr: the body's w:sectPr written, one undo step, the layout follows");
+            document.Undo();
+            TestReport.Check(document.PageSetup(0) == DocxPageSetup.Default && document.LastUndoRedoKind == DocxEditStepKind.PageSetup, "its undo takes the w:sectPr back whole");
+            document.Undo();
+            TestReport.Check(document.LastUndoRedoKind == DocxEditStepKind.Other, "an undo with nothing to undo: LastUndoRedoKind Other");
+            document.Redo();
+            document.SaveEdits();
+        }
+        using (ZipArchive zip = ZipFile.OpenRead(barePath))
+        {
+            XElement body = XDocument.Load(zip.GetEntry("word/document.xml")!.Open()).Root!.Element(w + "body")!;
+            TestReport.Check(body.Elements().Last().Name == w + "sectPr" && (string?)body.Element(w + "sectPr")?.Element(w + "pgSz")?.Attribute(w + "w") == "11907",
+                             "saved: the new w:sectPr is the body's last child");
+        }
         // for Word and LibreOffice to read back (docx-package-save.yml): section 2 turned landscape with a margin of its own on each side
         string forWord = Path.Combine(TestReport.OutputDirectory, "package-save", "page-setup-v1.docx");
         Directory.CreateDirectory(Path.GetDirectoryName(forWord)!);
