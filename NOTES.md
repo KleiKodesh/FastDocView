@@ -6037,3 +6037,24 @@ hyphenation; page break, blank page, headers and footers on the page (first page
   dropping their HTML; the shown pages are laid out now, the rest in idle steps (as blocksChangedInPlace). The page view reads the
   sections again only when an edit's blocks hold a section's end (`FastDocViewPagedView.vue followSections`).
 - Mirrored margins (Word's "Mirrored" preset sets settings w:mirrorMargins, a document setting) are not in the gallery yet.
+
+#### Page setup: source read side by side (brief dogma 9, 2026-12-20)
+
+Read in full on LibreOffice master: sw/source/uibase/sidebar/PageOrientationControl.cxx, PageMarginControl.cxx,
+PageMarginUtils.hxx; sw/source/core/doc/docdesc.cxx SwDoc::ChgPageDesc (undo part); sw/source/core/layout/pagechg.cxx
+SwPageFrame::UpdateAttr_ (RES_FRM_SIZE, RES_COL); sw/source/core/layout/layact.cxx SwLayAction::Action, InternalAction,
+IsShortCut, the SwLayIdle constructor. VS Code main: src/vs/editor/browser/config/elementSizeObserver.ts.
+Grepped only (not read in full): DomainMapper.cxx pgSz/pgMar import, docxattributeoutput.cxx FormatFrameSize, FormatLRSpace,
+layact.cxx FormatContent (first 60 lines). Not checked: MINBODY's value 284 in sw/inc/swtypes.hxx; Word's own margin
+handling on an orientation change.
+
+| Step | LibreOffice / VS Code | Ours | Difference and why |
+|---|---|---|---|
+| Orientation | PageOrientationControl::ExecuteOrientationChange: swaps width/height, keeps margins, shrinks them if the body < MINBODY, one undo context | PageSetupGroup.vue apply -> DocxSetPageSetup (swap, margins kept, refused under MinBody) | We refuse instead of shrinking margins: the menus only offer presets that fit (`fitted()`) |
+| Margin presets | PageMarginUtils.hxx: 720/1080/1136/1440/2880 twips presets, mirrored | Normal/Narrow/Moderate/Wide (Word's names) | No mirrored preset yet |
+| Undo | SwDoc::ChgPageDesc appends one SwUndoPageDesc | one DocxLiveBody splice of the w:sectPr block, kind PageSetup | Same: one step. Word applies to "this section"; LO to the page style (all pages using it) |
+| Frames told | UpdateAttr_ RES_FRM_SIZE: every page frame of the style takes the new size at once, InvalidatePrt + InvalidateNextPos | sectionsChanged marks the section's blocks dirty + `reflowing` | Pages not reached yet keep the OLD paper until laid out: our page carries its measured geometry; giving it new paper without measuring would show overflowing text |
+| Visible first | InternalAction (not complete): starts at GetFirstVisPage, formats invalid pages, IsShortCut stops below the visible area | layOutInPlace: cleanDirty over the shown pages' blocks now | Same order |
+| Rest | SwLayIdle: SwLayAction with SetIdle (no shortcut, from page 1), interrupted by any input (SetInputType) | idleLayoutStep from the shown pages on, then before; stops on keydown/pointer/wheel | We go on after the shown pages first, LO from page 1; both reach every page |
+| Joining stale pages | Frames move page to page (MoveFwd/MoveBwd); no "join" concept | a step over `reflowing` blocks stops once laid out and gives the next old page its start (joinFollowing reflows) | Our layout is page starts, not frames: without the join the rows ended at a gap (run 50560991361) |
+| Viewport size | ElementSizeObserver: width/height kept, read from the ResizeObserver entry (contentRect), once a frame | PagedViewHost size(): kept, forgotten by the resize observer, read from clientWidth on the next ask | We read clientWidth once after a resize (scrollbar excluded, which contentRect of the scroller also excludes); 4.9 s of forced layout before (run 50563169684) |
