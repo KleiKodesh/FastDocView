@@ -65,7 +65,7 @@ const PAGES_PER_PASS = 6
  * pass never makes a long frame on a slower machine or denser text (LibreOffice's SwLayAction lays out a page at a time and stops
  * when input waits, IsInterrupt; a pass here cannot stop inside its one layout, so it is sized to stay short).
  */
-const PASS_BUDGET_MS = 30
+const PASS_BUDGET_MS = 25
 const MAX_BLOCKS_PER_PASS = 400
 /** A restart point further than this (estimated pages) before the target is not used: the target block is. */
 const MAX_RESTART_DISTANCE_PAGES = 6
@@ -130,7 +130,8 @@ export class PagedLayout {
   /** A pass's layout took `ms` for `pages` pages: the next passes aim at the pages that fit PASS_BUDGET_MS at that cost. */
   private passTook(ms: number, pages: number): void {
     if (!this.fitsPassToBudget || pages <= 0) return
-    const fitted = Math.floor(PASS_BUDGET_MS / (ms / pages))
+    // a pass lays out about one page past its aim (measurePass: (aim + 1) pages of weight), and often more
+    const fitted = Math.floor(PASS_BUDGET_MS / (ms / pages)) - 1
     // a pass over fewer pages than aimed at (a note page, a section's end) tells less: it only lowers the aim
     if (pages >= this.pagesPerPass || fitted < this.pagesPerPass) this.pagesPerPass = Math.max(1, Math.min(PAGES_PER_PASS, fitted))
   }

@@ -136,11 +136,20 @@ public sealed partial class DocxWindowedDocument
             if (count == 0) break;
             var found = new List<int>?[kinds.Length];
             var made = replace is null ? null : new ReplacedBlock?[kinds.Length];
-            Parallel.For(0, kinds.Length, () => replace is null ? null : new DocxByteWriter(), (i, _, writer) =>
+            Parallel.For(0, kinds.Length, () => (Writer: replace is null ? null : new DocxByteWriter(), Chars: new char[4096]), (i, _, local) =>
             {
-                int block = blocks[i].blockIndex;
-                (string? text, int[]? marks) = FindTextOf(kinds[i], bytes, blocks[i].start, blocks[i].length);
-                if (text is not null) found[i] = find.StartsIn(text, marks, block == fromBlock ? fromOffset : 0, block == endBlock ? endOffset : int.MaxValue);
+                int block = blocks[i].blockIndex, from = block == fromBlock ? fromOffset : 0, to = block == endBlock ? endOffset : int.MaxValue;
+                // a plain paragraph read into the thread's own characters, no string made (VS Code searches its buffer in place)
+                if (kinds[i] == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryReadChars(bytes, blocks[i].start, blocks[i].length, ref local.Chars, out int length))
+                {
+                    if (length >= 0) found[i] = find.StartsIn(local.Chars.AsSpan(0, length), null, from, to);
+                }
+                else
+                {
+                    (string? text, int[]? marks) = FindTextOf(kinds[i], bytes, blocks[i].start, blocks[i].length);
+                    if (text is not null) found[i] = find.StartsIn(text, marks, from, to);
+                }
+                DocxByteWriter? writer = local.Writer;
                 if (writer is not null && found[i] is { Count: > 0 } starts && kinds[i] == WordDocumentBlockKind.Paragraph)
                 {
                     var here = new DocxTextChange[starts.Count];
@@ -148,7 +157,7 @@ public sealed partial class DocxWindowedDocument
                     ReadOnlySpan<byte> before = bytes.AsSpan(blocks[i].start, blocks[i].length);
                     if (DocxParagraphText.TryReplaceEach(before, here, writer, out int textDelta)) made![i] = new ReplacedBlock(before.ToArray(), writer.Written().ToArray(), textDelta);
                 }
-                return writer;
+                return local;
             }, _ => { });
             next += count;
             for (int i = 0; i < found.Length; i++)
@@ -251,7 +260,13 @@ public sealed partial class DocxWindowedDocument
                 mark = System.Diagnostics.Stopwatch.GetTimestamp();
                 long start = tree.BlockStartOffset(block), end = tree.BlockEndOffset(lastKept);
                 if (block > firstBlock && end - start >= KeptByReferenceBytes) builder.AddExisting(start, end);
-                else for (int kept = block; kept <= lastKept; kept++) builder.Add(BytesOf(kept), OneBlock);
+                else
+                {
+                    // the short stretch read once, its blocks' starts told (not a read and a piece per block)
+                    var starts = new int[lastKept - block + 1];
+                    for (int kept = block + 1; kept <= lastKept; kept++) starts[kept - block] = checked((int)(tree.BlockStartOffset(kept) - start));
+                    builder.Add(live.Read(start, end - start), starts);
+                }
                 keptTicks += System.Diagnostics.Stopwatch.GetTimestamp() - mark;
                 block = lastKept;
                 continue;

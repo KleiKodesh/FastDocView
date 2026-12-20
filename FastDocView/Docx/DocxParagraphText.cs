@@ -41,6 +41,57 @@ internal static class DocxParagraphText
     }
 
     /// <summary>
+    /// <see cref="TryRead"/> into <paramref name="chars"/> (grown as needed, used again for the next paragraph) instead of a new string:
+    /// for a find over the whole document, which needs only where the matches start. <paramref name="length"/> -1: a paragraph the
+    /// editor does not model. The paragraph is <paramref name="count"/> bytes of <paramref name="bytes"/> from <paramref name="start"/>.
+    /// </summary>
+    public static bool TryReadChars(byte[] bytes, int start, int count, ref char[] chars, out int length)
+    {
+        length = -1;
+        ReadOnlySpan<byte> xml = bytes.AsSpan(start, count);
+        if (xml.IndexOf("noteReference"u8) >= 0) return false;
+        int written = 0;
+        for (var reader = new Reader(xml); ;)
+        {
+            switch (reader.Next())
+            {
+                case Part.Unknown: return false;
+                case Part.NotModelled: return true;
+                case Part.End:
+                    length = written;
+                    return true;
+                case Part.Tab: Put(ref chars, ref written, '\t'); break;
+                case Part.Break: Put(ref chars, ref written, '\n'); break;
+                default:
+                    if (reader.TextLength == 0) continue;
+                    ReadOnlySpan<byte> raw = xml.Slice(reader.TextStart, reader.TextLength);
+                    if (raw.IndexOf((byte)'&') >= 0)
+                    {
+                        string piece = DocxEditXmlText.Unescape(TextOf(raw));
+                        Reserve(ref chars, written + piece.Length);
+                        piece.CopyTo(0, chars, written, piece.Length);
+                        written += piece.Length;
+                        break;
+                    }
+                    Reserve(ref chars, written + reader.TextLength);      // UTF-8 never makes more UTF-16 units than bytes
+                    written += Encoding.UTF8.GetChars(bytes, start + reader.TextStart, reader.TextLength, chars, written);
+                    break;
+            }
+        }
+    }
+
+    private static void Put(ref char[] chars, ref int written, char c)
+    {
+        Reserve(ref chars, written + 1);
+        chars[written++] = c;
+    }
+
+    private static void Reserve(ref char[] chars, int size)
+    {
+        if (size > chars.Length) Array.Resize(ref chars, Math.Max(size, chars.Length * 2));
+    }
+
+    /// <summary>
     /// Replaces places of the paragraph's text in its bytes: what <see cref="DocxParagraphEditor.ReplaceEach"/> makes, without the
     /// paragraph read into runs and written again. As VS Code's edits (pieceTreeTextBuffer.ts <c>_toOffset</c>: a place in the text is an
     /// offset, only the text at it changes), so all the other bytes stay. Only for changes each inside one w:t that keeps some text, with
