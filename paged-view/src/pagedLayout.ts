@@ -587,10 +587,34 @@ export class PagedLayout {
     // pages inside one block (a long table) measure no block's weight: counting them would drive the estimate to 0, and a
     // pass's block range (wanted = pages x weight per page) could then never grow
     if (measuredEnd <= first) return
-    this.measuredWeight += this.weight(first, measuredEnd)
+    const weight = this.weight(first, measuredEnd)
+    this.measuredWeight += weight
     this.measuredPages += pass.pages.length
     if (this.measuredPages >= 3) this.weightPerPage = this.measuredWeight / this.measuredPages
+    // per paper too: a landscape or narrow-margin section holds another weight a page, and a pass aimed at its pages by the
+    // document's average laid out twice the aim (live run 50629982010: 10 pages a pass aimed at 5, a 118 ms frame)
+    const key = pass.pages[0]!.geometry.key
+    if (!this.paperGeometry.has(key)) this.paperGeometry.set(key, { bodyWidth: pass.pages[0]!.geometry.bodyWidth, bodyHeight: pass.pages[0]!.geometry.bodyHeight })
+    const own = this.weightByPaper.get(key) ?? { weight: 0, pages: 0 }
+    this.weightByPaper.set(key, { weight: own.weight + weight, pages: own.pages + pass.pages.length })
   }
+
+  /** Measured block weight and pages per paper (geometry key): small, one entry per page setup in the document. */
+  private readonly weightByPaper = new Map<string, { weight: number; pages: number }>()
+
+  /** The weight a page of this paper holds: measured on it once 3 pages were, else the document's average scaled by text area. */
+  private weightPerPageOf(key: string, geometry: { bodyWidth: number; bodyHeight: number }): number {
+    const own = this.weightByPaper.get(key)
+    if (own && own.pages >= 3) return own.weight / own.pages
+    if (this.measuredPages < 3) return this.weightPerPage
+    // scaled by text area against the first paper measured
+    const first = this.weightByPaper.entries().next().value as [string, { weight: number; pages: number }] | undefined
+    const firstGeometry = first ? this.paperGeometry.get(first[0]) : undefined
+    if (!firstGeometry) return this.weightPerPage
+    const ratio = (geometry.bodyWidth * geometry.bodyHeight) / Math.max(1, firstGeometry.bodyWidth * firstGeometry.bodyHeight)
+    return Math.max(1, this.weightPerPage * ratio)
+  }
+  private readonly paperGeometry = new Map<string, { bodyWidth: number; bodyHeight: number }>()
 
   /**
    * Adds measured pages (and the next start) to the run at `index`, eating the gap after it; when the pages reach the run
@@ -691,7 +715,8 @@ export class PagedLayout {
       this.refreshBlockCount()
     }
     const baseKey = this.geometryAt(start.block).key
-    let wanted = (this.pagesPerPass + 1) * this.weightPerPage
+    const paper = this.geometryAt(start.block)
+    let wanted = (this.pagesPerPass + 1) * this.weightPerPageOf(baseKey, paper)
     let isFirstTry = true
     // the block count is unchanged: the pages laid out before the edit still say where the aimed-at pages end (as LibreOffice's
     // frames keep their place until formatted again, SwLayAction::FormatContent). The weight estimate alone can miss a stretch
