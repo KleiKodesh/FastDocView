@@ -121,6 +121,8 @@ const IDLE_STEP_TIMEOUT = 2000
 const IDLE_QUIET_MS = 1500
 /** The most blocks one idle step lays out again: a longer dirty range takes several steps. */
 const IDLE_STEP_MAX_BLOCKS = 200
+/** The blocks of an idle step over a paper change (it yields between its passes, so its size does not make a long frame). */
+const IDLE_REFLOW_STEP_BLOCKS = 5000
 /** The fewest blocks an idle step lays out (it always gets on). */
 const IDLE_STEP_MIN_BLOCKS = 8
 /** The first idle step's blocks (about the budget at the cost measured on GitHub: 80-116 ms for 200 blocks). */
@@ -820,7 +822,10 @@ export class PagedView {
     // after a paper change from the first page on, as SwLayIdle's SwLayAction (SetIdle: no shortcut) starts at the first page;
     // otherwise from the shown pages on
     const range = nextIdleRange(this.dirty, this.reflowing.length > 0 ? 0 : this.shownSpan()?.from ?? 0)
-    const last = range ? Math.min(range.last, range.first + this.idleStepBlocks - 1) : -1
+    // a paper change: its step yields after every pass (PagedLayout.planBlocksChanged reflows), so it is bounded in blocks, not
+    // fitted to one frame's budget - as SwLayIdle formats page after page until input comes (SwLayAction::IsInterrupt)
+    const reflows = range !== null && this.reflowing.some(one => one.last >= range.first && one.first <= range.last)
+    const last = range ? Math.min(range.last, range.first + (reflows ? IDLE_REFLOW_STEP_BLOCKS : this.idleStepBlocks) - 1) : -1
     const began = performance.now()
     try {
       if (range) {
@@ -837,9 +842,11 @@ export class PagedView {
         const took = performance.now() - began
         // the next step sized to the budget by this one's cost per block (a step over few blocks tells little: it only grows)
         const blocks = last - range.first + 1
+        if (!reflows) {
         const fitted = Math.floor(blocks * IDLE_STEP_BUDGET_MS / Math.max(took, 1))
         if (blocks >= this.idleStepBlocks || fitted < this.idleStepBlocks)
           this.idleStepBlocks = Math.max(IDLE_STEP_MIN_BLOCKS, Math.min(IDLE_STEP_MAX_BLOCKS, fitted))
+        }
         // the live test's frame log: what ran in a long frame (set by the test rig only)
         if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
           performance.measure(`paged idle step ${range.first}-${last}`, { start: began, end: began + took })
