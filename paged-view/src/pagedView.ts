@@ -663,6 +663,12 @@ export class PagedView {
         this.editsPending--
       }
       if (this.isDisposed || this.overtaken !== null || this.renumberingCount !== numbering) return
+      // an idle step draws its pages in a task of its own, after the one that laid them out: each stays short (the step's last
+      // pass + apply, then the redraw), as SwLayIdle formats and paints in separate turns of the event loop
+      if (kind === 'idle') {
+        await new Promise(resolve => (this.document.defaultView ?? globalThis).setTimeout(resolve))
+        if (this.isDisposed || this.overtaken !== null || this.renumberingCount !== numbering) return
+      }
       // a page drawn in one row may replace one of a row drawn after it (the rows got fewer): told again once all are drawn
       const drawn: HTMLElement[] = this.drawnByEdit = []
       const drawing = performance.now()
