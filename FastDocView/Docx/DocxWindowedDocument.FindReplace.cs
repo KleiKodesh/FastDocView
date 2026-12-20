@@ -66,7 +66,10 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>The raw bytes of the next blocks up to <paramref name="end"/> (one lock, one read), where each block is in them, and their kinds; 0: none left.</summary>
-    private int ReadFindBatch(int next, int end, bool fromIndex, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds)
+    /// <param name="borrow">The caller holds the read lock until it is done with the bytes (Replace All under the edit lock): the raw read
+    /// hands over the table's own search buffer instead of a copy - it is the next batch's, read only after this one is done, and no
+    /// other reader can take it meanwhile. A copy a batch was a large-object array each time (about 0.75 MB): full collections in the find.</param>
+    private int ReadFindBatch(int next, int end, bool fromIndex, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds, bool borrow = false)
     {
         bytes = [];
         blocks = null!;
@@ -91,7 +94,12 @@ public sealed partial class DocxWindowedDocument
                     count = stop - next;
                     blocks = DocxBlockSpans.Find(buffer.AsSpan(start, length), next, count, isEndExact, out kinds)!;      // null: what the bytes do not tell, the loop asks the index
                     long t2 = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                    if (blocks is not null) bytes = buffer.AsSpan(start, length).ToArray();      // the buffer is the next read's
+                    if (blocks is not null && borrow && System.Threading.Monitor.IsEntered(_readLock))
+                    {
+                        bytes = buffer;
+                        if (start != 0) for (int k = 0; k < blocks.Count; k++) blocks[k] = (blocks[k].blockIndex, blocks[k].start + start, blocks[k].length);
+                    }
+                    else if (blocks is not null) bytes = buffer.AsSpan(start, length).ToArray();      // the buffer is the next read's
                     if (FineTimings) { _findInflateTicks += t1 - t0; Interlocked.Add(ref _findSpansTicks, t2 - t1); _findCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t2; }
                     continue;
                 }
@@ -107,44 +115,6 @@ public sealed partial class DocxWindowedDocument
             }
         }
         return count;
-    }
-
-    /// <summary>
-    /// Replace All's read of the next blocks up to <paramref name="end"/> as raw body bytes only, copied into <paramref name="into"/>
-    /// (grown when short): where each block is in them is left to the workers (<see cref="DocxBlockSpans.Find"/>), so this thread only
-    /// inflates. False: no raw read here (not a compact table, or block overlays) - the caller reads through <see cref="ReadFindBatch"/>.
-    /// </summary>
-    private bool ReadRawFindBytes(int next, int end, ref byte[] into, out int length, out int count, out bool isEndExact)
-    {
-        length = count = 0;
-        isEndExact = true;
-        lock (_readLock)
-        {
-            ThrowIfSavedOver();
-            if (_releasableFile is not null && _isReadingFromFile && _releasableFile.HasSourceChanged)
-                throw new WordDocumentSourceChangedException(FilePath);
-            try
-            {
-                if (_blocks is not DocxCompactBlockTable compact || _blockReader.Edits is { HasEdits: true }) return false;
-                int stop = Math.Min(Math.Min(end, BlockCount), next + SearchPieceBlocks);
-                if (stop <= next) return true;
-                stop = compact.LastKnownStart(next, stop);
-                long t0 = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                (byte[] buffer, int start, int read) = compact.ReadSearchBytes(next, stop, out _, out isEndExact);
-                long t1 = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                if (into.Length < read) into = new byte[Math.Max(read, into.Length * 2)];
-                buffer.AsSpan(start, read).CopyTo(into);
-                length = read;
-                count = stop - next;
-                if (FineTimings) { _findInflateTicks += t1 - t0; _findCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t1; }
-                return true;
-            }
-            finally
-            {
-                (_blocks as DocxCompactBlockTable)?.ShrinkSearchBuffer();
-                _releasableFile?.Release();
-            }
-        }
     }
 
     /// <summary>
@@ -254,72 +224,46 @@ public sealed partial class DocxWindowedDocument
             // for the whole find, so the read never overwrites what is being searched
             byte[][] owned = [[], []];
             int turn = 0;
-            // a batch being searched: its bytes and blocks; its worker finds where the blocks are (none told: read again through the index)
-            (Task Task, byte[] Bytes, int First, int Count)? searching = null;
-            // the batch read through the index on this thread when its raw bytes did not tell its blocks, searched here
-            void SearchHere(int first, int count)
-            {
-                for (int at = first, stop = first + count; at < stop;)
-                {
-                    int read = ReadFindBatch(at, stop, fromIndex: true, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds);
-                    if (read == 0) break;
-                    at += read;
-                    var found = new List<int>?[kinds.Length];
-                    var made = new ReplacedBlock?[kinds.Length];
-                    Search(bytes, blocks, kinds, found, made);
-                    Collect(bytes, blocks, found, made);
-                }
-            }
-            void Finish((Task Task, byte[] Bytes, int First, int Count) batch)
-            {
-                long w = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                var (blocks, found, made) = ((Task<(List<(int blockIndex, int start, int length)>?, List<int>?[]?, ReplacedBlock?[]?)>)batch.Task).GetAwaiter().GetResult();
-                if (FineTimings) _findWaitTicks += System.Diagnostics.Stopwatch.GetTimestamp() - w;
-                if (blocks is null) SearchHere(batch.First, batch.Count);
-                else Collect(batch.Bytes, blocks, found!, made);
-            }
+            (Task Task, byte[] Bytes, List<(int blockIndex, int start, int length)> Blocks, List<int>?[] Found, ReplacedBlock?[] Made)? searching = null;
             try
             {
                 while (next < end)
                 {
                     long readStart = System.Diagnostics.Stopwatch.GetTimestamp();
-                    ref byte[] mine = ref owned[turn];
-                    bool raw = ReadRawFindBytes(next, end, ref mine, out int length, out int count, out bool isEndExact);
+                    int count = ReadFindBatch(next, end, fromIndex: false, out byte[] read, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds, borrow: true);
+                    if (count > 0 && blocks.Count > 0)
+                    {
+                        long t = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                        int from = blocks[0].start, to = blocks[blocks.Count - 1].start + blocks[blocks.Count - 1].length;
+                        ref byte[] mine = ref owned[turn];
+                        if (mine.Length < to - from) mine = new byte[Math.Max(to - from, mine.Length * 2)];
+                        read.AsSpan(from, to - from).CopyTo(mine);
+                        if (from != 0) for (int k = 0; k < blocks.Count; k++) blocks[k] = (blocks[k].blockIndex, blocks[k].start - from, blocks[k].length);
+                        read = mine;
+                        turn ^= 1;
+                        if (FineTimings) _findCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t;
+                    }
                     readTicks += System.Diagnostics.Stopwatch.GetTimestamp() - readStart;
                     if (searching is { } before)
                     {
+                        long w = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                         searching = null;
-                        Finish(before);
-                    }
-                    if (!raw)
-                    {
-                        // no raw read: the rest through the index, batch by batch on this thread
-                        SearchHere(next, end - next);
-                        next = end;
-                        break;
+                        before.Task.GetAwaiter().GetResult();
+                        if (FineTimings) _findWaitTicks += System.Diagnostics.Stopwatch.GetTimestamp() - w;
+                        Collect(before.Bytes, before.Blocks, before.Found, before.Made);
                     }
                     if (count == 0) break;
-                    byte[] bytes = mine;
-                    turn ^= 1;
-                    int first = next;
                     next += count;
-                    Task<(List<(int blockIndex, int start, int length)>?, List<int>?[]?, ReplacedBlock?[]?)> task = Task.Run(() =>
-                    {
-                        long t = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                        List<(int blockIndex, int start, int length)>? blocks = DocxBlockSpans.Find(bytes.AsSpan(0, length), first, count, isEndExact, out WordDocumentBlockKind[] kinds);
-                        if (FineTimings) Interlocked.Add(ref _findSpansTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t);
-                        if (blocks is null) return ((List<(int blockIndex, int start, int length)>?)null, (List<int>?[]?)null, (ReplacedBlock?[]?)null);
-                        var found = new List<int>?[kinds.Length];
-                        var made = new ReplacedBlock?[kinds.Length];
-                        Search(bytes, blocks, kinds, found, made);
-                        return (blocks, found, made);
-                    });
-                    searching = (task, bytes, first, count);
+                    var found = new List<int>?[kinds.Length];
+                    var made = new ReplacedBlock?[kinds.Length];
+                    byte[] bytes = read;
+                    searching = (Task.Run(() => Search(bytes, blocks, kinds, found, made)), bytes, blocks, found, made);
                 }
                 if (searching is { } last)
                 {
                     searching = null;
-                    Finish(last);
+                    last.Task.GetAwaiter().GetResult();
+                    Collect(last.Bytes, last.Blocks, last.Found, last.Made);
                 }
             }
             finally
