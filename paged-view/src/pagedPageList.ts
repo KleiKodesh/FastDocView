@@ -78,6 +78,13 @@ export class PagedPageList {
     if (notes.length > 0) this.notes.set(physical, notes as PagedPageNote[])
   }
 
+  /** Gives page i another paper (its start and notes stay; its text height becomes the new body's). */
+  replaceGeometry(i: number, geometry: PageGeometry): void {
+    const physical = this.first + i
+    this.geometryIndexes[physical] = this.geometryIndex(geometry)
+    this.ownBodyHeights.delete(physical)
+  }
+
   /** Adds every page of `other` after the last one. */
   pushAll(other: PagedPageList): void {
     for (let i = 0; i < other.length; i++) other.copyPageTo(i, this)

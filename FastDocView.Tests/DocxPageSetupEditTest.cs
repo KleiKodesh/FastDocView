@@ -72,9 +72,15 @@ public static class DocxPageSetupEditTest
             int stepsNow = document.EditSteps(100).Undo.Length;
             document.ApplyParagraphEdit(0, letterNarrow);
             TestReport.Check(document.EditSteps(100).Undo.Length == stepsNow, "the same setup again changes nothing: no undo step");
+            // margins wider than the paper allows: the larger one shrinks (PageOrientationControl::ExecuteOrientationChange)
+            document.ApplyParagraphEdit(0, letterNarrow with { Left = 6000, Right = 7000 });
+            TestReport.Check(document.PageSetup(0).Left == 6000 && document.PageSetup(0).Right == 12240 - 6000 - DocxSetPageSetup.MinBody,
+                             $"too wide margins: the larger shrinks to leave MINBODY ({document.PageSetup(0).Right})");
+            document.Undo();
+            changedBefore = document.BlockCount;
             foreach (DocxSetPageSetup bad in new[]
                      {
-                         letterNarrow with { Section = 2 }, letterNarrow with { PageWidth = 40000 }, letterNarrow with { Left = 6000, Right = 6000 },
+                         letterNarrow with { Section = 2 }, letterNarrow with { PageWidth = 40000 }, letterNarrow with { Left = 6000, Right = 6000, Gutter = 7000 },
                          letterNarrow with { IsLandscape = true }, letterNarrow with { Left = -1 },
                      })
             {
