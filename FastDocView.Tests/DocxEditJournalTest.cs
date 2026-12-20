@@ -181,6 +181,22 @@ public static class DocxEditJournalTest
         }
         using (DocxWindowedDocument document = Open(path, policy))
         {
+            // the copy made outside the document's calls (a host copies while edits go on): planned, an edit meanwhile, then kept
+            document.AttachJournal(journals);
+            document.ApplyEdit(block, new DocxRunInsertText(0, 0, Inserted));
+            DocxWindowedDocument.OriginalCopyPlan? plan = document.PlanOriginalCopy();
+            TestReport.Check(plan is not null && document.PlanOriginalCopy() is null, $"{kind}: one original's copy planned at a time");
+            document.ApplyEdit(block, new DocxRunInsertText(0, 0, "q"));
+            DocxWindowedDocument.CopyOriginal(plan!);
+            document.CompleteOriginalCopy(plan!);
+            document.DropOriginalCopy(plan!);
+            TestReport.Check(Kept() == 1 && File.ReadAllBytes(Directory.GetFiles(journals, "*.original.docx")[0]).AsSpan().SequenceEqual(File.ReadAllBytes(source)),
+                             $"{kind}: the original copied outside the document's calls is kept, as the file was");
+            TestReport.Check(document.PlanOriginalCopy() is null, $"{kind}: nothing more to copy once it is kept");
+            document.DiscardJournal();
+        }
+        using (DocxWindowedDocument document = Open(path, policy))
+        {
             document.AttachJournal(journals);
             document.ApplyEdit(block, new DocxRunInsertText(0, 0, Inserted));
             document.KeepOriginal();
