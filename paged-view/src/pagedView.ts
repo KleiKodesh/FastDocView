@@ -552,6 +552,8 @@ export class PagedView {
   private realEdits = 0
   /** When the last real edit was announced (performance.now()): idle steps wait IDLE_QUIET_MS after it. */
   private lastRealEditAt = -Infinity
+  /** When input last came in the view's window while idle steps were wanted: they wait IDLE_QUIET_MS after it too. */
+  private lastInputAt = -Infinity
 
   /**
    * blocksChanged's work. `kind`: 'edit' - a real edit; 'dirty' - dirty blocks of the shown pages (their cache entries went when
@@ -759,7 +761,10 @@ export class PagedView {
     if (!view) return
     this.idleAsked = true
     if (!this.stopInputWatch) {
-      const onInput = () => { this.inputSince = true }
+      // input starts the quiet time as a real edit does: a key that sends an edit to the service (Replace All, undo) is answered
+      // while the page is idle, and no idle step is running when the answer comes (run 50644762009: idle steps of 50-60 ms ran in
+      // the service's wait and delayed the answer 65-92 ms in Replace All rounds 2-3). SwLayIdle stops at input the same way.
+      const onInput = () => { this.inputSince = true; this.lastInputAt = performance.now() }
       const options = { capture: true, passive: true } as const
       for (const type of ['keydown', 'pointerdown', 'wheel'] as const) view.addEventListener(type, onInput, options)
       this.stopInputWatch = () => { for (const type of ['keydown', 'pointerdown', 'wheel'] as const) view.removeEventListener(type, onInput, options) }
@@ -773,7 +778,7 @@ export class PagedView {
   /** One idle step: the next dirty range (from the shown pages on, then before them) laid out, then the next step asked. */
   private async idleLayoutStep(): Promise<void> {
     if (this.isDisposed) return
-    const quietFor = performance.now() - this.lastRealEditAt
+    const quietFor = performance.now() - Math.max(this.lastRealEditAt, this.lastInputAt)
     if (quietFor < IDLE_QUIET_MS) {
       // a real edit just now: the next one (an undo, a redo, the next key) is likely soon and its own layout comes first -
       // the step waits until edits have been quiet that long (measured on GitHub: an idle pass started between Replace All
