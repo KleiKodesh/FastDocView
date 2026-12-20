@@ -323,6 +323,36 @@ jobs:
               }
               'Word: PASS (page-setup-v1.docx opened without repair, both sections as we wrote them)'
             } finally { $doc.Close(0) }
+            # a body that had no w:sectPr (one added before a body-level w:bookmarkEnd): Word opens it and reads A4 portrait
+            $bare = (Resolve-Path 'TestOutput\package-save\page-setup-bare-v1.docx').Path
+            $doc = $word.Documents.Open($bare, $false, $true, $false)
+            try {
+              $p = $doc.Sections.Item(1).PageSetup
+              $got = "$((& $tw $p.PageWidth)) $((& $tw $p.PageHeight)) $($p.Orientation) $((& $tw $p.TopMargin))"
+              "Word reads our bare body: $got"
+              if ($got -ne '11907 16839 0 720') { throw "Word: page-setup-bare-v1.docx is $got, we wrote 11907 16839 0 720" }
+              if ($doc.Bookmarks.Count -ne 1) { throw "Word: page-setup-bare-v1.docx lost its bookmark ($($doc.Bookmarks.Count))" }
+              'Word: PASS (page-setup-bare-v1.docx: the added w:sectPr read, the body-level bookmark kept)'
+            } finally { $doc.Close(0) }
+            # the Size gallery's papers as Word writes them (the app's PageSetupGroup SIZES): WdPaperSize Letter 2, Legal 4,
+            # Executive 5, A3 6, A4 7, A5 9, B5 11 -> saved, w:pgSz read back
+            $sizes = [ordered]@{ 2 = '12240 15840'; 4 = '12240 20160'; 5 = '10440 15120'; 6 = '16839 23814'; 7 = '11907 16839'; 9 = '8391 11907'; 11 = '10319 14571' }
+            foreach ($paper in $sizes.Keys) {
+              $doc = $word.Documents.Add()
+              try {
+                $doc.PageSetup.PaperSize = $paper
+                $saved = Join-Path $PWD "TestOutput\package-save\word-paper-$paper.docx"
+                $doc.SaveAs2($saved, 16); $doc.Close(0); $doc = $null
+                Add-Type -AssemblyName System.IO.Compression.FileSystem
+                $zip = [IO.Compression.ZipFile]::OpenRead($saved)
+                try { $xml = [IO.StreamReader]::new($zip.GetEntry('word/document.xml').Open()).ReadToEnd() } finally { $zip.Dispose() }
+                $m = [regex]::Match($xml, '<w:pgSz w:w="(\d+)" w:h="(\d+)"')
+                $got = "$($m.Groups[1].Value) $($m.Groups[2].Value)"
+                "Word paper ${paper}: $got"
+                if ($got -ne $sizes[$paper]) { throw "Word writes paper $paper as $got, the gallery has $($sizes[$paper])" }
+              } finally { if ($doc) { $doc.Close(0) } }
+            }
+            'Word: PASS (every Size gallery paper as Word writes it)'
             # Word writes: three sections - mirrored margins with a gutter and a different first page, then landscape, then odd / even
             $doc = $word.Documents.Add()
             try {

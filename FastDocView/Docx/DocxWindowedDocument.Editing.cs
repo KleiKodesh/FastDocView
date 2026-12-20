@@ -1050,8 +1050,8 @@ public sealed partial class DocxWindowedDocument
         if (setup.Section >= sectionEnds.Length && !addsBodySection) throw new DocxEditRefusedException("The document has no such section.");
         int block = addsBodySection ? BlockCount - 1 : sectionEnds[setup.Section];
         string current = CurrentBlockXmlLocked(block);
-        // the new element takes the prefix the block's own element has (the main namespace's prefix in this part)
-        string prefix = current.Length > 0 && current[0] == '<' && current.IndexOf(':') is int colon and > 1 && colon < current.IndexOfAny([' ', '>', '/']) ? current.Substring(1, colon) : "";
+        // the new element takes the prefix of the block's own element - a body child, so in the main namespace (its first tag)
+        string prefix = BodyChildPrefix(current);
         string edited = DocxSectionEditor.WithPageSetup(addsBodySection ? current + $"<{prefix}sectPr/>" : current, setup)
                         ?? throw new DocxEditRefusedException($"Block {block} ends a section but holds no section properties.");
         if (edited == current) return new DocxEditOutcome(false);
@@ -1078,6 +1078,18 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>The section (index order, unmerged) holding block <paramref name="blockIndex"/>: the first whose last block is at or after it.</summary>
+    /// <summary>The namespace prefix (with its ':') of the first element tag in a body child's XML; "" when it has none.</summary>
+    internal static string BodyChildPrefix(string blockXml)
+    {
+        int open = blockXml.IndexOf('<');
+        while (open >= 0 && open + 1 < blockXml.Length && blockXml[open + 1] is '?' or '!') open = blockXml.IndexOf('<', open + 1);
+        if (open < 0) return "";
+        int end = open + 1;
+        while (end < blockXml.Length && blockXml[end] is not (' ' or '\t' or '\n' or '\r' or '>' or '/')) end++;
+        int colon = blockXml.IndexOf(':', open + 1, end - open - 1);
+        return colon < 0 ? "" : blockXml.Substring(open + 1, colon - open);
+    }
+
     public int SectionOfBlock(int blockIndex)
     {
         lock (_readLock)
