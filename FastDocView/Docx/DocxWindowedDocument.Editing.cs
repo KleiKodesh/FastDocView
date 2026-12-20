@@ -1021,10 +1021,15 @@ public sealed partial class DocxWindowedDocument
         DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
             : "This document's body cannot be edited by paragraphs (it is not a .docx body read through an index).");
         int[] sectionEnds = _index!.SectionLastBlocks;
-        if (setup.Section >= sectionEnds.Length) throw new DocxEditRefusedException("The document has no such section.");
-        int block = sectionEnds[setup.Section];
+        // a body without any w:sectPr (one section, every property its default): Word writes the body's w:sectPr when the page
+        // setup changes; here it goes after the last block in the same splice, so the change is one undo step
+        bool addsBodySection = sectionEnds.Length == 0 && setup.Section == 0 && BlockCount > 0;
+        if (setup.Section >= sectionEnds.Length && !addsBodySection) throw new DocxEditRefusedException("The document has no such section.");
+        int block = addsBodySection ? BlockCount - 1 : sectionEnds[setup.Section];
         string current = CurrentBlockXmlLocked(block);
-        string edited = DocxSectionEditor.WithPageSetup(current, setup)
+        // the new element takes the prefix the block's own element has (the main namespace's prefix in this part)
+        string prefix = current.StartsWith('<') && current.IndexOf(':') is int colon and > 1 && colon < current.IndexOfAny([' ', '>', '/']) ? current.Substring(1, colon) : "";
+        string edited = DocxSectionEditor.WithPageSetup(addsBodySection ? current + $"<{prefix}sectPr/>" : current, setup)
                         ?? throw new DocxEditRefusedException($"Block {block} ends a section but holds no section properties.");
         if (edited == current) return new DocxEditOutcome(false);
         SpliceBlocksLocked(live, block, block, edited, joinable: false);
@@ -1054,11 +1059,16 @@ public sealed partial class DocxWindowedDocument
     {
         lock (_readLock)
         {
-            if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
-            int[] ends = _index.SectionLastBlocks;
-            int at = Array.BinarySearch(ends, blockIndex);
-            if (at < 0) at = ~at;
-            return Math.Max(0, Math.Min(at, ends.Length - 1));
+            ThrowIfSavedOver();
+            try
+            {
+                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+                int[] ends = _index.SectionLastBlocks;
+                int at = Array.BinarySearch(ends, blockIndex);
+                if (at < 0) at = ~at;
+                return Math.Max(0, Math.Min(at, ends.Length - 1));
+            }
+            finally { _releasableFile?.Release(); }
         }
     }
 
@@ -2784,8 +2794,10 @@ public sealed partial class DocxWindowedDocument
             ThrowIfBigBodyChangedOutside();
             _undoRedoChangedBlocks = null;
             StartStages();
-            LastUndoRedoKind = _live?.NextUndo?.Step.Kind ?? DocxEditStepKind.Other;
+            DocxEditStepKind kind = _live?.NextUndo?.Step.Kind ?? DocxEditStepKind.Other;
             int? block = UndoLocked();
+            // the kind of the step really taken (none taken: Other)
+            LastUndoRedoKind = block is null ? DocxEditStepKind.Other : kind;
             changedBlocks = _undoRedoChangedBlocks;
             Stage("undo");
             if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalUndo()), () => RedoLocked());
@@ -2813,8 +2825,10 @@ public sealed partial class DocxWindowedDocument
             ThrowIfBigBodyChangedOutside();
             _undoRedoChangedBlocks = null;
             StartStages();
-            LastUndoRedoKind = _live?.NextRedo?.Step.Kind ?? DocxEditStepKind.Other;
+            DocxEditStepKind kind = _live?.NextRedo?.Step.Kind ?? DocxEditStepKind.Other;
             int? block = RedoLocked();
+            // the kind of the step really taken (none taken: Other)
+            LastUndoRedoKind = block is null ? DocxEditStepKind.Other : kind;
             changedBlocks = _undoRedoChangedBlocks;
             Stage("redo");
             if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalRedo()), () => UndoLocked());

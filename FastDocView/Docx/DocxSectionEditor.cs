@@ -142,7 +142,9 @@ internal static class DocxSectionEditor
             if (tags[child].LocalName == "pgSz")
             {
                 int width = AttributeOf(element, "w") ?? setup.PageWidth, height = AttributeOf(element, "h") ?? setup.PageHeight;
-                setup = setup with { PageWidth = width, PageHeight = height, IsLandscape = AttributeTextOf(element, "orient") == "landscape" };
+                // landscape = wider than high: Word lays the page out by w:w / w:h and ignores w:orient for that (ECMA-376 §17.6.13: orient
+                // only says how to feed the paper); a w:orient="landscape" on a taller page reads as portrait, so it stays editable
+                setup = setup with { PageWidth = width, PageHeight = height, IsLandscape = width > height };
             }
             else if (tags[child].LocalName == "pgMar")
                 setup = setup with
@@ -182,14 +184,22 @@ internal static class DocxSectionEditor
     /// <summary>An attribute's text by local name (any prefix) in one start tag; null when absent.</summary>
     private static string? AttributeTextOf(string startTag, string localName)
     {
+        // XML allows either quote (XML 1.0 §3.1 AttValue) and spaces around '='
         int at = 0;
-        while ((at = startTag.IndexOf(localName + "=\"", at, StringComparison.Ordinal)) > 0)
+        while ((at = startTag.IndexOf(localName, at, StringComparison.Ordinal)) > 0)
         {
             char before = startTag[at - 1];
-            if (before is ':' or ' ' or '\t' or '\n' or '\r')
+            int after = at + localName.Length;
+            while (after < startTag.Length && startTag[after] is ' ' or '\t' or '\n' or '\r') after++;
+            if (before is ':' or ' ' or '\t' or '\n' or '\r' && after < startTag.Length && startTag[after] == '=')
             {
-                int from = at + localName.Length + 2, to = startTag.IndexOf('"', from);
-                return to < 0 ? null : startTag.Substring(from, to - from);
+                int quoteAt = after + 1;
+                while (quoteAt < startTag.Length && startTag[quoteAt] is ' ' or '\t' or '\n' or '\r') quoteAt++;
+                if (quoteAt < startTag.Length && startTag[quoteAt] is '"' or '\'')
+                {
+                    int from = quoteAt + 1, to = startTag.IndexOf(startTag[quoteAt], from);
+                    return to < 0 ? null : startTag.Substring(from, to - from);
+                }
             }
             at += localName.Length;
         }
