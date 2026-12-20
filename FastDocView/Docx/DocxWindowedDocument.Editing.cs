@@ -2498,6 +2498,9 @@ public sealed partial class DocxWindowedDocument
         {
             int? textBlock = apply();
             if (!IndexAfterTextsLocked(live, texts, undo, first, last)) ReindexLiveLocked();
+            // the blocks the step changes back are the ones the edit changed (the count kept), told as the edit told them (VS Code
+            // textModel._applyUndo / _applyRedo -> _doApplyEdits: an undo sends the same content-change events an edit does)
+            LastUndoRedoChangedBlocks = ChangedRangesOf(texts.Blocks);
             return textBlock;
         }
         bool oldLists = false;
@@ -2688,6 +2691,27 @@ public sealed partial class DocxWindowedDocument
         return UndoOrRedoLocked(live, live.NextRedo, undo: false, live.Redo);
     }
 
+    /// <summary>
+    /// The last <see cref="Undo"/> / <see cref="Redo"/> kept the block count and changed only these blocks: [first, last] pairs
+    /// ascending, bounded as <see cref="DocxEditOutcome.ChangedBlocks"/>. Null: not known (the step's whole range, or a count change).
+    /// </summary>
+    public int[]? LastUndoRedoChangedBlocks { get; private set; }
+
+    /// <summary>Ascending block numbers as [first, last] pairs; null past <see cref="DocxEditOutcome.MaxChangedBlockRanges"/> pairs.</summary>
+    private static int[]? ChangedRangesOf(int[] blocks)
+    {
+        var pairs = new List<int>();
+        foreach (int block in blocks)
+        {
+            if (pairs.Count > 0 && block < pairs[pairs.Count - 2]) return null;          // not ascending: not told
+            if (pairs.Count > 0 && block <= pairs[pairs.Count - 1] + 1) { pairs[pairs.Count - 1] = Math.Max(pairs[pairs.Count - 1], block); continue; }
+            if (pairs.Count >= 2 * DocxEditOutcome.MaxChangedBlockRanges) return null;
+            pairs.Add(block);
+            pairs.Add(block);
+        }
+        return pairs.Count > 0 ? pairs.ToArray() : null;
+    }
+
     /// <summary>Takes back the last edit; returns the block to draw again, or null.</summary>
     public int? Undo()
     {
@@ -2695,6 +2719,7 @@ public sealed partial class DocxWindowedDocument
         {
             ThrowIfSavedOver();
             ThrowIfBigBodyChangedOutside();
+            LastUndoRedoChangedBlocks = null;
             StartStages();
             int? block = UndoLocked();
             Stage("undo");
@@ -2712,6 +2737,7 @@ public sealed partial class DocxWindowedDocument
         {
             ThrowIfSavedOver();
             ThrowIfBigBodyChangedOutside();
+            LastUndoRedoChangedBlocks = null;
             StartStages();
             int? block = RedoLocked();
             Stage("redo");

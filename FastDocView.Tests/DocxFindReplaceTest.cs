@@ -548,6 +548,12 @@ public static class DocxFindReplaceTest
             int[] expected = Enumerable.Range(0, 20).SelectMany(k => new[] { 100 * k + 7, 100 * k + 7 }).ToArray();
             TestReport.Check(outcome.Replaced == 20 && outcome.ChangedBlocks is { } blocks && blocks.SequenceEqual(expected),
                              $"Replace All over spread matches: only the 20 changed blocks listed ({outcome.ChangedBlocks?.Length ?? -1} numbers)");
+            document.Undo();
+            TestReport.Check(document.LastUndoRedoChangedBlocks is { } undone && undone.SequenceEqual(expected),
+                             $"its undo lists the same 20 blocks ({document.LastUndoRedoChangedBlocks?.Length ?? -1} numbers)");
+            document.Redo();
+            TestReport.Check(document.LastUndoRedoChangedBlocks is { } redone && redone.SequenceEqual(expected),
+                             $"its redo lists the same 20 blocks ({document.LastUndoRedoChangedBlocks?.Length ?? -1} numbers)");
             DocxEditOutcome split = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 1999, int.MaxValue, new DocxPlainFind("X", true, false), 1, "a\nb"));
             TestReport.Check(split.Changed && split.ChangedBlocks is null, "a replace that adds paragraphs lists no blocks (the whole range is laid out)");
         }
