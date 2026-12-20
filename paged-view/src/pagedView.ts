@@ -848,8 +848,12 @@ export class PagedView {
           this.idleStepBlocks = Math.max(IDLE_STEP_MIN_BLOCKS, Math.min(IDLE_STEP_MAX_BLOCKS, fitted))
         }
         // the live test's frame log: what ran in a long frame (set by the test rig only)
-        if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
+        if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings) {
           performance.measure(`paged idle step ${range.first}-${last}`, { start: began, end: began + took })
+          // the live test's log: each step, whether it reflowed, what is left dirty and the layout's regions after it
+          console.info('[paged idle]', JSON.stringify({ first: range.first, last, reflows, ms: Math.round(took), dirty: this.dirty.slice(0, 4),
+            reflowing: this.reflowing.slice(0, 4), regions: this.regionsTrail().regions.slice(0, 4) }))
+        }
       }
     }
     if (this.dirty.length > 0) this.scheduleIdleLayout()
