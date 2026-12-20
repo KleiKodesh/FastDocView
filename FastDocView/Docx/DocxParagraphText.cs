@@ -41,7 +41,7 @@ internal static class DocxParagraphText
     }
 
     /// <summary>
-    /// <see cref="TryRead"/> into <paramref name="chars"/> (grown as needed, used again for the next paragraph) instead of a new string:
+    /// <see cref="TryRead"/> into <paramref name="chars"/> (rented from <see cref="System.Buffers.ArrayPool{T}.Shared"/>; grown there as needed, used again for the next paragraph) instead of a new string:
     /// for a find over the whole document, which needs only where the matches start. <paramref name="length"/> -1: a paragraph the
     /// editor does not model. The paragraph is <paramref name="count"/> bytes of <paramref name="bytes"/> from <paramref name="start"/>.
     /// </summary>
@@ -88,7 +88,12 @@ internal static class DocxParagraphText
 
     private static void Reserve(ref char[] chars, int size)
     {
-        if (size > chars.Length) Array.Resize(ref chars, Math.Max(size, chars.Length * 2));
+        if (size <= chars.Length) return;
+        // from the shared pool, the old one returned to it: callers rent the first buffer there and return the last one
+        char[] grown = System.Buffers.ArrayPool<char>.Shared.Rent(Math.Max(size, chars.Length * 2));
+        chars.AsSpan().CopyTo(grown);
+        System.Buffers.ArrayPool<char>.Shared.Return(chars);
+        chars = grown;
     }
 
     /// <summary>
