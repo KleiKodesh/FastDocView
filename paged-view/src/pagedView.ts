@@ -815,7 +815,10 @@ export class PagedView {
     for (const range of ranges) {
       // each run in a task of its own: two runs (or the edit's own block and then its section) in one task made a 109-161 ms
       // frame (run 50658773035), as SwLayAction checks for input between pages
-      await new Promise<void>(resolve => view.setTimeout(resolve))
+      // after the frame's own rendering: the redraw before wrote the DOM, and the pass's first read paid its layout inside the
+      // task (69-76 ms forced layout, run 50686141042); after a frame the layout is clean and the pass reads only (read/write split,
+      // VS Code dom.ts scheduleAtNextAnimationFrame: measure runners before render runners, each in its frame)
+      await new Promise<void>(resolve => view.requestAnimationFrame(() => view.setTimeout(resolve)))
       if (this.isDisposed) return merged
       const changed = await this.cleanDirty(range.from, range.end - 1)
       if (changed) merged = merged ? { fromPage: Math.min(merged.fromPage, changed.fromPage), toPage: Math.max(merged.toPage, changed.toPage) } : changed
