@@ -109,5 +109,47 @@ public static class DocxPageSetupEditTest
             document.ScanAhead(int.MaxValue);
             TestReport.Check(document.Sections.All(s => s.PageWidthTwips == 12240 && s.TopMarginTwips == 720), "reopened: Letter with narrow margins");
         }
+        // for Word and LibreOffice to read back (docx-package-save.yml): section 2 turned landscape with a margin of its own on each side
+        string forWord = Path.Combine(TestReport.OutputDirectory, "package-save", "page-setup-v1.docx");
+        Directory.CreateDirectory(Path.GetDirectoryName(forWord)!);
+        File.Copy(path, forWord, true);
+        if (Directory.Exists(journals)) Directory.Delete(journals, true);
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(forWord, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            document.ApplyParagraphEdit(0, new DocxSetPageSetup(1, 15840, 12240, true, 1000, 1100, 1200, 1300, 500, 600, 200));
+            document.SaveEdits();
+        }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(forWord, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            DocxPageSetup second = document.PageSetup(1);
+            TestReport.Check(second == new DocxPageSetup(15840, 12240, true, 1000, 1100, 1200, 1300, 500, 600, 200) && document.PageSetup(0).Left == 720,
+                             "package-save/page-setup-v1.docx: section 1 Letter narrow, section 2 landscape with its own margins: " + second);
+        }
+        // the schema check (ECMA-376 / Office 2019 schemas, Open XML SDK validator): the saved main document part has no error
+        using (var package = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(forWord, false))
+        {
+            var errors = new DocumentFormat.OpenXml.Validation.OpenXmlValidator(DocumentFormat.OpenXml.FileFormatVersions.Office2019)
+                .Validate(package).Where(error => error.Part?.Uri.ToString() == "/word/document.xml").ToList();
+            TestReport.Check(errors.Count == 0, "page-setup-v1.docx: word/document.xml valid against the schemas"
+                + string.Concat(errors.Take(5).Select(error => $" | {error.Path?.XPath}: {error.Description}")));
+        }
+    }
+
+    /// <summary>
+    /// `--page-setup-read file`: each section's page setup as this reader has it, one PAGESETUP line each (twips), for the CI to
+    /// compare with what Word reports for the same file (docx-package-save.yml: a file Word itself saved, and one we saved).
+    /// </summary>
+    public static void Read(string path)
+    {
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        document.ScanAhead(int.MaxValue);
+        for (int section = 0; section < document.Sections.Count; section++)
+        {
+            DocxPageSetup p = document.PageSetup(section);
+            Console.WriteLine($"PAGESETUP {section + 1} {p.PageWidth} {p.PageHeight} {(p.IsLandscape ? 1 : 0)} {p.Top} {p.Right} {p.Bottom} {p.Left} {p.Header} {p.Footer} {p.Gutter} titlePg={(document.Sections[section].HasTitlePage ? 1 : 0)}");
+        }
     }
 }
