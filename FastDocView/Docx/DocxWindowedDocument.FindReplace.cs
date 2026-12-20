@@ -66,7 +66,10 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>The raw bytes of the next blocks up to <paramref name="end"/> (one lock, one read), where each block is in them, and their kinds; 0: none left.</summary>
-    private int ReadFindBatch(int next, int end, bool fromIndex, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds)
+    /// <param name="borrow">The caller holds the read lock until it is done with the bytes (Replace All under the edit lock): the raw read
+    /// hands over the table's own search buffer instead of a copy - it is the next batch's, read only after this one is done, and no
+    /// other reader can take it meanwhile. A copy a batch was a large-object array each time (about 0.75 MB): full collections in the find.</param>
+    private int ReadFindBatch(int next, int end, bool fromIndex, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds, bool borrow = false)
     {
         bytes = [];
         blocks = null!;
@@ -91,7 +94,12 @@ public sealed partial class DocxWindowedDocument
                     count = stop - next;
                     blocks = DocxBlockSpans.Find(buffer.AsSpan(start, length), next, count, isEndExact, out kinds)!;      // null: what the bytes do not tell, the loop asks the index
                     long t2 = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                    if (blocks is not null) bytes = buffer.AsSpan(start, length).ToArray();      // the buffer is the next read's
+                    if (blocks is not null && borrow && System.Threading.Monitor.IsEntered(_readLock))
+                    {
+                        bytes = buffer;
+                        if (start != 0) for (int k = 0; k < blocks.Count; k++) blocks[k] = (blocks[k].blockIndex, blocks[k].start + start, blocks[k].length);
+                    }
+                    else if (blocks is not null) bytes = buffer.AsSpan(start, length).ToArray();      // the buffer is the next read's
                     if (FineTimings) { _findInflateTicks += t1 - t0; _findSpansTicks += t2 - t1; _findCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t2; }
                     continue;
                 }
@@ -153,7 +161,7 @@ public sealed partial class DocxWindowedDocument
         while (next < end)
         {
             long readStart = System.Diagnostics.Stopwatch.GetTimestamp();
-            int count = ReadFindBatch(next, end, fromIndex: false, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds);
+            int count = ReadFindBatch(next, end, fromIndex: false, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds, borrow: replace is not null);
             readTicks += System.Diagnostics.Stopwatch.GetTimestamp() - readStart;
             if (count == 0) break;
             var found = new List<int>?[kinds.Length];
