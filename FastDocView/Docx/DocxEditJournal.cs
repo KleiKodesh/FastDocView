@@ -683,7 +683,7 @@ public sealed partial class DocxEditJournal : IDisposable
                             break;
                         case DocxSetPageSetup page:
                             writer.Write(SetPageSetup);
-                            foreach (int value in new[] { page.FirstSection, page.LastSection, page.PageWidth, page.PageHeight, page.IsLandscape ? 1 : 0,
+                            foreach (int value in new[] { page.Section, page.PageWidth, page.PageHeight, page.IsLandscape ? 1 : 0,
                                                           page.Top, page.Right, page.Bottom, page.Left, page.Header, page.Footer, page.Gutter }) writer.Write(value);
                             break;
                         case DocxParagraphSetNoteText noteText:
@@ -821,7 +821,7 @@ public sealed partial class DocxEditJournal : IDisposable
                     ParagraphInsertNote => new DocxParagraphInsertNote(reader.ReadInt32()),
                     ParagraphInsertEndnote => new DocxParagraphInsertNote(reader.ReadInt32(), WordDocumentNoteKind.Endnote),
                     ParagraphSetNoteProperties => ReadSetNoteProperties(reader),
-                    SetPageSetup => new DocxSetPageSetup(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32() != 0,
+                    SetPageSetup => new DocxSetPageSetup(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32() != 0,
                                                          reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32()),
                     ParagraphSetFormat => new DocxParagraphSetFormat(reader.ReadInt32(), DocxParagraphFormat.Decode(reader.ReadString())),
                     ParagraphInsertTable => new DocxInsertTable(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32()),

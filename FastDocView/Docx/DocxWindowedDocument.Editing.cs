@@ -1010,10 +1010,9 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
-    /// Word's Margins / Orientation / Size (Layout tab): the w:sectPr of each section in the range spliced with the new w:pgSz and
-    /// w:pgMar, the first splice one undo step and the others joining it (as LibreOffice's PageOrientationControl::ExecuteOrientationChange
-    /// makes its size and margin changes one undo context). The index follows locally: the section's record is carried with the layout
-    /// the scan of its new block reads (<see cref="TryIndexSpliceLocked"/>); no block's text changes.
+    /// Word's Margins / Orientation / Size (Layout tab): the section's w:sectPr spliced with the new w:pgSz and w:pgMar, one undo step.
+    /// The index follows locally: the section's record is carried with the layout the scan of its new block reads
+    /// (<see cref="TryIndexSpliceLocked"/>); no block's text changes.
     /// </summary>
     private DocxEditOutcome SetPageSetupLocked(DocxSetPageSetup setup)
     {
@@ -1021,19 +1020,14 @@ public sealed partial class DocxWindowedDocument
         DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
             : "This document's body cannot be edited by paragraphs (it is not a .docx body read through an index).");
         int[] sectionEnds = _index!.SectionLastBlocks;
-        if (setup.LastSection >= sectionEnds.Length) throw new DocxEditRefusedException("The document has no such section.");
-        bool changed = false;
-        for (int section = setup.FirstSection; section <= setup.LastSection; section++)
-        {
-            int block = _index.SectionLastBlocks[section];
-            string current = CurrentBlockXmlLocked(block);
-            string edited = DocxSectionEditor.WithPageSetup(current, setup)
-                            ?? throw new DocxEditRefusedException($"Block {block} ends a section but holds no section properties.");
-            if (edited == current) continue;
-            SpliceBlocksLocked(live, block, block, edited, continuesStep: changed, joinable: false);
-            changed = true;
-        }
-        return new DocxEditOutcome(changed);
+        if (setup.Section >= sectionEnds.Length) throw new DocxEditRefusedException("The document has no such section.");
+        int block = sectionEnds[setup.Section];
+        string current = CurrentBlockXmlLocked(block);
+        string edited = DocxSectionEditor.WithPageSetup(current, setup)
+                        ?? throw new DocxEditRefusedException($"Block {block} ends a section but holds no section properties.");
+        if (edited == current) return new DocxEditOutcome(false);
+        SpliceBlocksLocked(live, block, block, edited, joinable: false);
+        return new DocxEditOutcome(true);
     }
 
     /// <summary>The page setup of section <paramref name="section"/> (index order) as its w:sectPr has it (Word's Page Setup dialog).</summary>

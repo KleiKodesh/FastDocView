@@ -4,10 +4,15 @@ using System.Text;
 namespace FastDocView.Docx;
 
 /// <summary>
-/// Word's Layout tab, Page Setup group - Margins, Orientation, Size (and the Page Setup dialog's Margins and Paper pages): sections
-/// <paramref name="FirstSection"/>..<paramref name="LastSection"/> (index order, as <see cref="DocxWindowedDocument.Sections"/> before
-/// merging - <see cref="DocxWindowedDocument.SectionOfBlock"/>) get this paper and these margins, one undo step. The block given
-/// with it is not used. All values in twips (1/1440 inch).
+/// Word's Layout tab, Page Setup group - Margins, Orientation, Size (and the Page Setup dialog's Margins and Paper pages, "Apply to:
+/// This section"): section <paramref name="Section"/> (index order, before <see cref="DocxWindowedDocument.Sections"/> merges equal
+/// neighbours - <see cref="DocxWindowedDocument.SectionOfBlock"/>) gets this paper and these margins, one undo step (one splice of the
+/// block holding its w:sectPr). The block given with it is not used. All values in twips (1/1440 inch).
+/// <para>
+/// Several sections at once (Word's "Selected sections" / "Whole document") need one undo step over several splices - VS Code's
+/// SingleModelEditStackElement holding several TextChanges (editStack.ts); the live body's undo stack holds one splice per step
+/// today, so that is not offered yet.
+/// </para>
 /// <para>
 /// Written as Word and LibreOffice write them (ECMA-376 Part 1 §17.6.13 pgSz, §17.6.11 pgMar; LibreOffice
 /// sw/source/filter/ww8/docxattributeoutput.cxx DocxAttributeOutput::FormatFrameSize writes w:orient="landscape" only for a landscape
@@ -15,7 +20,7 @@ namespace FastDocView.Docx;
 /// w:code (the printer's paper code, §17.6.13) stays only while the paper keeps its size.
 /// </para>
 /// </summary>
-public sealed record DocxSetPageSetup(int FirstSection, int LastSection, int PageWidth, int PageHeight, bool IsLandscape,
+public sealed record DocxSetPageSetup(int Section, int PageWidth, int PageHeight, bool IsLandscape,
                                       int Top, int Right, int Bottom, int Left, int Header, int Footer, int Gutter) : DocxParagraphEdit
 {
     /// <summary>
@@ -33,7 +38,7 @@ public sealed record DocxSetPageSetup(int FirstSection, int LastSection, int Pag
 
     public void ThrowIfInvalid()
     {
-        if (FirstSection < 0 || LastSection < FirstSection) throw new DocxEditRefusedException("The sections to set up are not a range.");
+        if (Section < 0) throw new DocxEditRefusedException("The document has no such section.");
         if (PageWidth < 1 || PageHeight < 1 || PageWidth > MaxPageSide || PageHeight > MaxPageSide)
             throw new DocxEditRefusedException($"A paper side is from 1 to {MaxPageSide} twips.");
         if (Right < 0 || Left < 0 || Header < 0 || Footer < 0 || Gutter < 0)
