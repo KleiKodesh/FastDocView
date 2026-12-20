@@ -297,17 +297,22 @@ export class PagedLayout {
   private isEditReplaced(pages: readonly PagedMeasuredPage[], next: PageStart, first: number, oldLast: number, newLast: number, shownEnd: PageStart | null, untilJoined: boolean, reflows: boolean): boolean {
     // the edit's last block is on no page yet (the caret goes there after a paste); not waited for when the pages shown end
     // inside the edited blocks (every block read again): only what is shown is measured then
+    // a page setup change: the pages after the range were cut for the old paper, so no page start of theirs comes again - the
+    // whole range laid out is enough, and the next old page is joined where the pass ends (appendPages `reflows`; dirty still)
+    if (reflows && this.coversRange(next, newLast)) return true
     const endsInside = shownEnd !== null && shownEnd.block >= first && shownEnd.block < newLast
     if (!endsInside && compareStarts(next, blockStart(newLast)) <= 0) return false
     if (pages.some(page => this.isKeptStart(page.start, oldLast, newLast)) || this.isKeptStart(next, oldLast, newLast)) return true
-    // a page setup change: the pages after the range were cut for the old paper, so no page start of theirs comes again - the
-    // range laid out is enough, and the next pages are joined where the pass ends (appendPages `reflows`; they stay dirty)
-    if (reflows) return true
     // a changed range laid out on its own (dirty, often off screen): only the joint ends it, as LibreOffice formats the changed
     // frame and the frames it pushes until one lands where it was (layact.cxx SwLayAction::FormatContent: a valid frame is
     // not formatted again, only moved) - never a pass past the shown pages that leaves every page after it to the pump
     if (untilJoined) return false
     return shownEnd === null || (pages.length > 0 && compareStarts(pages[pages.length - 1]!.start, shownEnd) >= 0)
+  }
+
+  /** `next` lies past block `last` (its start inside it counts only past its first line): every block up to `last` is on a page. */
+  private coversRange(next: PageStart, last: number): boolean {
+    return compareStarts(next, blockStart(last)) > 0
   }
 
   /** A page after the edited blocks starts at `start` (by the new numbering) already: the new pages join the old ones there. */
@@ -436,7 +441,8 @@ export class PagedLayout {
       this.refreshBlockCount()
       this.lastEditPages = null
       if (cutIndex >= 0 && pass && restart && cut && sameStart(cut.start, restart.start)) {
-        const isJoined = this.appendPages(cutIndex, pass.pages, pass.next, reflows)
+        // joined past a gap only when the pass laid out the whole range (else that old page would hold every block left out)
+        const isJoined = this.appendPages(cutIndex, pass.pages, pass.next, reflows && (pass.next === null || this.coversRange(pass.next, newLast)))
         // joined to the pages after the edit (they were taken into the cut run): only the pass's pages changed
         if (isJoined) this.lastEditPages = pass.pages.reduce((sum, page) => sum + 1 + (page.start.blanksBefore ?? 0), 1)
       }
