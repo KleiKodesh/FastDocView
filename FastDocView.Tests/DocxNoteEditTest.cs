@@ -498,7 +498,7 @@ public static class DocxNoteEditTest
         return fresh.CurrentIndex.NoteReferences.Select(r => $"{r.BlockIndex}:{r.Number}");
     }
 
-    private static void WritePackage(string path, string body, string? footnotes = null, string? sectPr = null, bool bodySectPr = true)
+    internal static void WritePackage(string path, string body, string? footnotes = null, string? sectPr = null, bool bodySectPr = true)
     {
         File.Delete(path);
         using ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Create);

@@ -786,6 +786,7 @@ public sealed partial class DocxWindowedDocument
     private DocxEditOutcome MakeParagraphEditLocked(int blockIndex, DocxParagraphEdit edit)
     {
         if (edit is DocxSetNoteProperties noteProperties) return SetNotePropertiesLocked(noteProperties);
+        if (edit is DocxSetPageSetup pageSetup) return SetPageSetupLocked(pageSetup);
         if (edit is DocxRenameStyle or DocxDeleteStyle) { }       // the document's styles: no block is meant
         else if (edit is DocxParagraphReplacePlain)      // the range searched may begin at any block: only those with a match are edited
         {
@@ -1006,6 +1007,64 @@ public sealed partial class DocxWindowedDocument
         }
         if (changed) { _notePropertiesEdited = true; NoteContentChangedLocked(); }
         return new DocxEditOutcome(changed);
+    }
+
+    /// <summary>
+    /// Word's Margins / Orientation / Size (Layout tab): the w:sectPr of each section in the range spliced with the new w:pgSz and
+    /// w:pgMar, the first splice one undo step and the others joining it (as LibreOffice's PageOrientationControl::ExecuteOrientationChange
+    /// makes its size and margin changes one undo context). The index follows locally: the section's record is carried with the layout
+    /// the scan of its new block reads (<see cref="TryIndexSpliceLocked"/>); no block's text changes.
+    /// </summary>
+    private DocxEditOutcome SetPageSetupLocked(DocxSetPageSetup setup)
+    {
+        setup.ThrowIfInvalid();
+        DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
+            : "This document's body cannot be edited by paragraphs (it is not a .docx body read through an index).");
+        int[] sectionEnds = _index!.SectionLastBlocks;
+        if (setup.LastSection >= sectionEnds.Length) throw new DocxEditRefusedException("The document has no such section.");
+        bool changed = false;
+        for (int section = setup.FirstSection; section <= setup.LastSection; section++)
+        {
+            int block = _index.SectionLastBlocks[section];
+            string current = CurrentBlockXmlLocked(block);
+            string edited = DocxSectionEditor.WithPageSetup(current, setup)
+                            ?? throw new DocxEditRefusedException($"Block {block} ends a section but holds no section properties.");
+            if (edited == current) continue;
+            SpliceBlocksLocked(live, block, block, edited, continuesStep: changed, joinable: false);
+            changed = true;
+        }
+        return new DocxEditOutcome(changed);
+    }
+
+    /// <summary>The page setup of section <paramref name="section"/> (index order) as its w:sectPr has it (Word's Page Setup dialog).</summary>
+    public DocxPageSetup PageSetup(int section)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            try
+            {
+                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+                int[] sectionEnds = _index.SectionLastBlocks;
+                if (sectionEnds.Length == 0) return DocxPageSetup.Default;
+                if (section < 0 || section >= sectionEnds.Length) throw new DocxEditRefusedException("The document has no such section.");
+                return DocxSectionEditor.PageSetupOf(CurrentBlockXmlLocked(sectionEnds[section])) ?? DocxPageSetup.Default;
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
+    /// <summary>The section (index order, unmerged) holding block <paramref name="blockIndex"/>: the first whose last block is at or after it.</summary>
+    public int SectionOfBlock(int blockIndex)
+    {
+        lock (_readLock)
+        {
+            if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+            int[] ends = _index.SectionLastBlocks;
+            int at = Array.BinarySearch(ends, blockIndex);
+            if (at < 0) at = ~at;
+            return Math.Max(0, Math.Min(at, ends.Length - 1));
+        }
     }
 
     /// <summary>A note kind's properties as the document's last section has them (Word's "Footnote and Endnote" dialog shows them).</summary>
@@ -2425,11 +2484,14 @@ public sealed partial class DocxWindowedDocument
             // the same w:sectPr, or one whose note properties alone changed (the "Footnote and Endnote" dialog): the record
             // carried with the rules the scan of the new blocks read from it
             bool same = newSectPr.AsSpan().SequenceEqual(old.Bytes);
-            if (!same && !SameExceptNoteProperties(old.Bytes, newSectPr)) return null;
+            if (!same && !SameExceptCarriedProperties(old.Bytes, newSectPr)) return null;
             // the record clamped onto the new blocks as WithBlocksReplaced puts a fresh one (its Over kept: blocks it reaches past)
             int lastBlock = scanner.SectionLastBlocks[0];
             carried = old.Record with { Record = Math.Min(lastBlock, scanner.BlockStartOffsets.Count - 1) };
-            if (!same) carried = carried.Value with { FootnoteRule = scanner.SectionFootnoteRules[0], EndnoteRule = scanner.SectionEndnoteRules[0] };
+            // the page setup (w:pgSz / w:pgMar) as the new block's scan reads it; its header / footer stories (linked to the previous
+            // section's, resolved by the whole scan) and its first block stay the record's
+            if (!same) carried = carried.Value with { FootnoteRule = scanner.SectionFootnoteRules[0], EndnoteRule = scanner.SectionEndnoteRules[0],
+                                                      Layout = scanner.SectionLayouts[0] with { FirstBlockIndex = old.Record.Layout.FirstBlockIndex, Headers = old.Record.Layout.Headers } };
             // the section now ends on another block (same block count), or its rules changed: the sections' note numbering is made again
             sectionMoved = first + lastBlock != old.Block || !same;
         }
@@ -2513,10 +2575,12 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>Two w:sectPr the same once their w:footnotePr and w:endnotePr are left out.</summary>
-    private static bool SameExceptNoteProperties(byte[] before, byte[] after)
+    /// <summary>Two w:sectPr that differ only in what a section's record carries from a new scan: note properties, page size and margins.</summary>
+    private static bool SameExceptCarriedProperties(byte[] before, byte[] after)
     {
         // by the tag reader (any prefix; only the w:sectPr's own children, never ones nested in a w:sectPrChange)
-        return DocxNoteEditor.WithoutNoteProperties(Encoding.UTF8.GetString(before)) == DocxNoteEditor.WithoutNoteProperties(Encoding.UTF8.GetString(after));
+        static string Kept(byte[] sectPr) => DocxSectionEditor.WithoutPageSetup(DocxNoteEditor.WithoutNoteProperties(Encoding.UTF8.GetString(sectPr)));
+        return Kept(before) == Kept(after);
     }
 
     private static bool SameSectionProperties(string before, string after) =>
