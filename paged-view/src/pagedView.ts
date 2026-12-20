@@ -675,7 +675,10 @@ export class PagedView {
       if (this.isDisposed || this.overtaken !== null || this.renumberingCount !== numbering) return
       // an idle step draws its pages in a task of its own, after the one that laid them out: each stays short (the step's last
       // pass + apply, then the redraw), as SwLayIdle formats and paints in separate turns of the event loop
-      if (kind === 'idle') {
+      // a shown-page relayout too (kind 'dirty'): pass + apply + redraw + the host's page hooks in one task made 126-136 ms
+      // frames with 75-89 ms forced layout (run 50671836613) - the pass reads layout, the redraw writes it; in separate tasks
+      // each stays short, as VS Code splits reads and writes (dom.ts scheduleAtNextAnimationFrame, measure before render)
+      if (kind === 'idle' || kind === 'dirty') {
         await new Promise(resolve => (this.document.defaultView ?? globalThis).setTimeout(resolve))
         if (this.isDisposed || this.overtaken !== null || this.renumberingCount !== numbering) return
       }
@@ -1934,7 +1937,10 @@ export class PagedView {
 
   /** Tells the host of pages whose text is in (again, where what they replace went after they were filled). */
   private tellFilled(pages: HTMLElement[]): void {
+    const began = performance.now()
     for (const page of pages) if (page.isConnected && !page.classList.contains('paged-page-loading') && !this.isDisposed) this.onPageFilled(page)
+    if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings && performance.now() - began > 2)
+      performance.measure(`paged host page hooks ${pages.length} pages`, { start: began, end: performance.now() })
   }
 
   /** The attachRow calls of each row's layer, by number: the last one takes the replaced pages out. */
