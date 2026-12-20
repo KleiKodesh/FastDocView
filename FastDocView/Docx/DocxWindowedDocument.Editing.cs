@@ -1028,7 +1028,7 @@ public sealed partial class DocxWindowedDocument
         int block = addsBodySection ? BlockCount - 1 : sectionEnds[setup.Section];
         string current = CurrentBlockXmlLocked(block);
         // the new element takes the prefix the block's own element has (the main namespace's prefix in this part)
-        string prefix = current.StartsWith('<') && current.IndexOf(':') is int colon and > 1 && colon < current.IndexOfAny([' ', '>', '/']) ? current.Substring(1, colon) : "";
+        string prefix = current.Length > 0 && current[0] == '<' && current.IndexOf(':') is int colon and > 1 && colon < current.IndexOfAny([' ', '>', '/']) ? current.Substring(1, colon) : "";
         string edited = DocxSectionEditor.WithPageSetup(addsBodySection ? current + $"<{prefix}sectPr/>" : current, setup)
                         ?? throw new DocxEditRefusedException($"Block {block} ends a section but holds no section properties.");
         if (edited == current) return new DocxEditOutcome(false);
