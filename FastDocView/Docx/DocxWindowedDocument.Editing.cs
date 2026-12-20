@@ -2484,6 +2484,8 @@ public sealed partial class DocxWindowedDocument
             NoteContentChangedLocked();
             return noteBlock;
         }
+        // a step that kept the block count tells the blocks it changed, whatever way the index follows below
+        _undoRedoChangedBlocks = splice?.ChangedBlocks;
         if (splice is not { InsertedBlocks: > 0 } known)
         {
             int? changed = apply();
@@ -2500,7 +2502,7 @@ public sealed partial class DocxWindowedDocument
             if (!IndexAfterTextsLocked(live, texts, undo, first, last)) ReindexLiveLocked();
             // the blocks the step changes back are the ones the edit changed (the count kept), told as the edit told them (VS Code
             // textModel._applyUndo / _applyRedo -> _doApplyEdits: an undo sends the same content-change events an edit does)
-            _undoRedoChangedBlocks = ChangedRangesOf(texts.Blocks);
+            _undoRedoChangedBlocks ??= ChangedRangesOf(texts.Blocks);
             return textBlock;
         }
         bool oldLists = false;

@@ -562,6 +562,23 @@ public static class DocxFindReplaceTest
             TestReport.Check(DocxWindowedDocument.ChangedRangesOf([5, 2]) is null, "changed blocks out of order: none listed");
         }
 
+        // headings renamed: not a texts-only step (the outline changes), the block count kept - its undo and redo still list the blocks
+        string headings = Path.Combine(TestReport.OutputDirectory, "replace-each", "replace-plain-headings.docx");
+        WritePackage(headings, string.Concat(Enumerable.Range(0, 300).Select(i => i % 50 == 3
+            ? $"<w:p><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr><w:r><w:t>part {i} ab</w:t></w:r></w:p>" : P($"line {i}"))));
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(headings, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            document.ScanAhead(int.MaxValue);
+            DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 299, int.MaxValue, new DocxPlainFind("ab", true, false), 2, "X"));
+            int[] expected = Enumerable.Range(0, 6).SelectMany(k => new[] { 50 * k + 3, 50 * k + 3 }).ToArray();
+            TestReport.Check(outcome.ChangedBlocks is { } blocks && blocks.SequenceEqual(expected), $"Replace All over headings lists the 6 blocks ({outcome.ChangedBlocks?.Length ?? -1} numbers)");
+            document.Undo(out int[]? undone);
+            TestReport.Check(undone is not null && undone.SequenceEqual(expected), $"its undo lists the same 6 blocks ({undone?.Length ?? -1} numbers)");
+            document.Redo(out int[]? redone);
+            TestReport.Check(redone is not null && redone.SequenceEqual(expected), $"its redo lists the same 6 blocks ({redone?.Length ?? -1} numbers)");
+            TestReport.Check(document.FindTexts(3, 3).Texts[0] == "part 3 X", "the redo put the replacement back");
+        }
+
         string data = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data");
         if (!Directory.Exists(data)) { Console.WriteLine("   Plain find: no test-data folder, not compared"); return; }
         string folder = Path.Combine(TestReport.OutputDirectory, "replace-each");

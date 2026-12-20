@@ -302,7 +302,7 @@ public sealed partial class DocxWindowedDocument
             if (lastBlock == block && block > firstBlock && premadeBlocks is not null && premadeBlocks.TryGetValue(block, out ReplacedBlock premade)
                 && tree.BlockEndOffset(block) - tree.BlockStartOffset(block) == premade.BeforeLength
                 && (!VerifiesTreeBounds || HashOf(BytesOf(block)) == premade.BeforeHash
-                    || throw new InvalidOperationException($"Replace All: block {block}'s live bytes are not the ones the find replaced.")))
+                    || PremadeNotLive(block)))
             {
                 changed |= premade.Differs;
                 if (premade.Differs)
@@ -368,11 +368,17 @@ public sealed partial class DocxWindowedDocument
         double Ms(long ticks) => ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         _stages.Append(FormattableString.Invariant($"(read={Ms(readTicks):0.0} replace={Ms(replaceTicks):0.0} textsAndAdd={Ms(textsTicks):0.0} [premade: addTextOnly={Ms(addTextTicks):0.0} pieceAdd={Ms(pieceAddTicks):0.0}] kept={Ms(keptTicks):0.0} changes={changes.Length}) "));
         Stage("build");
+        int[]? changedBlocks = changed ? changedRanges?.ToArray() : null;
         if (changed) SpliceRunLocked(live, firstBlock, edit.EndBlock, builder, texts.Found());
-        return new DocxEditOutcome(changed, Replaced: changes.Length) { ChangedBlocks = changed ? changedRanges?.ToArray() : null };
+        if (changedBlocks is not null && live.CanUndo) live.MarkLastChangedBlocks(changedBlocks);
+        return new DocxEditOutcome(changed, Replaced: changes.Length) { ChangedBlocks = changedBlocks };
     }
 
     /// <summary>Gathers <see cref="DocxTextOnlyChanges"/> block by block, while every changed block keeps all its facts but its text.</summary>
+    /// <summary>Under <see cref="VerifiesTreeBounds"/>: a premade block whose live bytes differ from the ones the find replaced is a bug.</summary>
+    private static bool PremadeNotLive(int block) =>
+        throw new InvalidOperationException($"Replace All: block {block}'s live bytes are not the ones the find replaced.");
+
     private sealed class TextOnlyChangesFound(DocxWindowedDocument document)
     {
         private readonly List<int> _blocks = [], _bytes = [], _texts = [];

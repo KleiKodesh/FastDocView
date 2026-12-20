@@ -50,12 +50,15 @@ internal sealed class DocxLiveBody
     /// <paramref name="InsertedBlocks"/> the blocks it put in, when the index was brought up to date locally: its undo and redo
     /// do the same. 0: not known (the body is scanned again).</param>
     /// <param name="Texts">The change touched the texts of blocks only (Replace All), as it was made.</param>
+    /// <param name="ChangedBlocks">The change kept the block count and changed only these blocks ([first, last] pairs, as
+    /// <see cref="DocxEditOutcome.ChangedBlocks"/>): its undo and redo change the same blocks and tell them (VS Code
+    /// textModel._applyUndo / _applyRedo -> _doApplyEdits send the edit's own content changes).</param>
     /// <param name="Note">A note's content the change set too (a note made, its text edited): undone and redone with the body bytes.</param>
     /// <param name="Removed">The bytes the change took out, and <paramref name="Inserted"/> the bytes it put in, as piece references
     /// into the tree's append-only buffers (<see cref="DocxPieceRun"/>): an undo step never holds a copy of the bytes.</param>
     internal readonly record struct Splice(long Start, DocxPieceRun Removed, DocxPieceRun Inserted, int CaretBlock, long Id, bool Joinable = true,
                                            int RemovedBlocks = 0, int InsertedBlocks = 0, NoteChange? Note = null, StyleChange[]? Styles = null,
-                                           DocxTextOnlyChanges? Texts = null, DocxEditStep Step = default)
+                                           DocxTextOnlyChanges? Texts = null, DocxEditStep Step = default, int[]? ChangedBlocks = null)
     {
         /// <summary>The change that takes this one back.</summary>
         public Splice Inverted => this with { Removed = Inserted, Inserted = Removed, Note = Note?.Inverted, Styles = InvertedStyles };
@@ -239,6 +242,9 @@ internal sealed class DocxLiveBody
 
     /// <summary>Records on the change on top of the undo stack that it changed texts only: its undo and redo bring the index along by the same numbers.</summary>
     public void MarkLastTexts(DocxTextOnlyChanges texts) => _undo.Push(_undo.Pop() with { Texts = texts });
+
+    /// <summary>Records on the change on top of the undo stack the blocks it changed, the block count kept (<see cref="Splice.ChangedBlocks"/>).</summary>
+    public void MarkLastChangedBlocks(int[] blocks) => _undo.Push(_undo.Pop() with { ChangedBlocks = blocks });
 
     /// <summary>Names the change on top of the undo stack for the host's undo list; typing that joined the step before goes on in its text.</summary>
     public void MarkLastStep(DocxEditStep step)
