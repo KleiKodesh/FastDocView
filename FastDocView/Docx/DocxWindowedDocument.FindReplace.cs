@@ -328,9 +328,11 @@ public sealed partial class DocxWindowedDocument
         bool changed = false;
         int at = 0;
         var written = new DocxByteWriter();
-        var texts = new TextOnlyChangesFound(this);
+        int blocksWithChanges = 0;
+        for (int i = 0; i < changes.Length; i++) if (i == 0 || changes[i].Block != changes[i - 1].Block) blocksWithChanges++;
+        var texts = new TextOnlyChangesFound(this, blocksWithChanges);
         // the blocks really changed, [first, last] pairs (the count kept: old and new numbers are the same); null once past the bound
-        List<int>? changedRanges = [];
+        List<int>? changedRanges = new(Math.Min(2 * DocxEditOutcome.MaxChangedBlockRanges, 2 * blocksWithChanges));
         void Touched(int block)
         {
             if (changedRanges is null) return;
@@ -549,9 +551,12 @@ public sealed partial class DocxWindowedDocument
         throw new InvalidOperationException($"Replace All: block {block}'s live bytes are not the ones the find replaced.");
 
     /// <summary>Gathers <see cref="DocxTextOnlyChanges"/> block by block, while every changed block keeps all its facts but its text.</summary>
-    private sealed class TextOnlyChangesFound(DocxWindowedDocument document)
+    /// <param name="capacity">How many blocks the edit changes at most (its distinct change blocks): the lists are made that size once,
+    /// not grown by doubling (Replace All over 52,879 places: each doubling a large array, collected in full).</param>
+    private sealed class TextOnlyChangesFound(DocxWindowedDocument document, int capacity = 0)
     {
-        private readonly List<int> _blocks = [], _bytes = [], _texts = [];
+        private int[] _blocks = new int[capacity], _bytes = new int[capacity], _texts = new int[capacity];
+        private int _count;
         private readonly List<DocxTextOnlyChanges.HeadingChange> _headings = [];
         private readonly List<DocxTextOnlyChanges.PageChange> _pages = [];
         private readonly DocxBlockRecordTree? _records = document._index!.RecordsForEdit();
@@ -600,9 +605,17 @@ public sealed partial class DocxWindowedDocument
                 for (int i = 0; i < pages.Length; i++)
                     if (scanned.PageAnchors[i].IsAtBlockStart != pages[i]) _pages.Add(new(block, i, !pages[i]));
             }
-            _blocks.Add(block);
-            _bytes.Add(after.Length - beforeLength);
-            _texts.Add(textDelta);
+            if (_count == _blocks.Length)
+            {
+                int size = Math.Max(16, 2 * _count);      // only past the capacity told (an edit whose blocks were not counted)
+                Array.Resize(ref _blocks, size);
+                Array.Resize(ref _bytes, size);
+                Array.Resize(ref _texts, size);
+            }
+            _blocks[_count] = block;
+            _bytes[_count] = after.Length - beforeLength;
+            _texts[_count] = textDelta;
+            _count++;
         }
 
         private static bool HaveSameFacts(DocxBodyBlockScanner a, DocxBodyBlockScanner b)
@@ -617,7 +630,10 @@ public sealed partial class DocxWindowedDocument
         }
 
         public DocxTextOnlyChanges? Found() => IsTextsOnly
-            ? new DocxTextOnlyChanges(_blocks.ToArray(), _bytes.ToArray(), _texts.ToArray(), _headings.ToArray(), _pages.ToArray()) : null;
+            ? new DocxTextOnlyChanges(Exact(_blocks), Exact(_bytes), Exact(_texts), _headings.ToArray(), _pages.ToArray()) : null;
+
+        /// <summary>The array itself when it is exactly full (the usual case: every counted block changed), else its used part.</summary>
+        private int[] Exact(int[] values) => values.Length == _count ? values : values.AsSpan(0, _count).ToArray();
     }
 
     /// <summary>A line end starts a new paragraph; U+2028 (a line break a match took with it, put back) stays a break inside one.</summary>
