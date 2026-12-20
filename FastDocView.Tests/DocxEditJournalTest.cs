@@ -205,7 +205,7 @@ public static class DocxEditJournalTest
             DocxWindowedDocument.OriginalCopyPlan other = plan with { JournalPath = Path.Combine(journals, "another.journal") };
             DocxWindowedDocument.CopyOriginal(other);
             document.CompleteOriginalCopy(other);
-            TestReport.Check(Kept() == 0 && File.Exists(plan.Partial), $"{kind}: a plan of another journal is not kept");
+            TestReport.Check(!File.Exists(plan.Kept) && File.Exists(plan.Partial), $"{kind}: a plan of another journal is not kept");
             document.DropOriginalCopy(other);
             File.WriteAllBytes(plan.Partial, [1, 2, 3]);                       // as a crash during the copy leaves it
             document.DiscardJournal();
