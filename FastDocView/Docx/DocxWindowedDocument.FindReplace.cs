@@ -85,10 +85,14 @@ public sealed partial class DocxWindowedDocument
                 {
                     if (_blocks is not DocxCompactBlockTable compact || _blockReader.Edits is { HasEdits: true }) continue;
                     stop = compact.LastKnownStart(next, stop);
+                    long t0 = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                     (byte[] buffer, int start, int length) = compact.ReadSearchBytes(next, stop, out _, out bool isEndExact);
+                    long t1 = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                     count = stop - next;
                     blocks = DocxBlockSpans.Find(buffer.AsSpan(start, length), next, count, isEndExact, out kinds)!;      // null: what the bytes do not tell, the loop asks the index
+                    long t2 = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                     if (blocks is not null) bytes = buffer.AsSpan(start, length).ToArray();      // the buffer is the next read's
+                    if (FineTimings) { _findInflateTicks += t1 - t0; _findSpansTicks += t2 - t1; _findCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t2; }
                     continue;
                 }
                 count = stop - next;
@@ -154,6 +158,7 @@ public sealed partial class DocxWindowedDocument
             if (count == 0) break;
             var found = new List<int>?[kinds.Length];
             var made = replace is null ? null : new ReplacedBlock?[kinds.Length];
+            long parallelStart = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             Parallel.For(0, kinds.Length, () => (Writer: replace is null ? null : new DocxByteWriter(), Chars: System.Buffers.ArrayPool<char>.Shared.Rent(4096)), (i, _, local) =>
             {
                 int block = blocks[i].blockIndex, from = block == fromBlock ? fromOffset : 0, to = block == endBlock ? endOffset : int.MaxValue;
@@ -184,6 +189,8 @@ public sealed partial class DocxWindowedDocument
                 }
                 return local;
             }, local => System.Buffers.ArrayPool<char>.Shared.Return(local.Chars));
+            long collectStart = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+            if (FineTimings) _findParallelTicks += collectStart - parallelStart;
             next += count;
             for (int i = 0; i < found.Length; i++)
             {
@@ -197,6 +204,7 @@ public sealed partial class DocxWindowedDocument
                 foreach (int start in starts) { places.Add(blocks[i].blockIndex); places.Add(start); }
                 if (places.Count / 2 >= limit) return new DocxPlainMatches(places.ToArray(), blocks[i].blockIndex + 1 < end ? blocks[i].blockIndex + 1 : -1);
             }
+            if (FineTimings) _findCollectTicks += System.Diagnostics.Stopwatch.GetTimestamp() - collectStart;
             if (watch.ElapsedMilliseconds >= milliseconds) break;
         }
         return new DocxPlainMatches(places.ToArray(), next < end ? next : -1);
@@ -207,10 +215,17 @@ public sealed partial class DocxWindowedDocument
         if (firstBlock < 0 || edit.EndBlock >= BlockCount || edit.EndBlock < firstBlock) throw new ArgumentOutOfRangeException(nameof(edit), "The range is outside the document.");
         var replaced = new Dictionary<int, ReplacedBlock>();
         var kept = new KeptStretches();
+        _findInflateTicks = _findSpansTicks = _findCopyTicks = _findParallelTicks = _findCollectTicks = 0;
+        GcMark gcBefore = FineTimings ? GcMark.Now() : default;
         // the find and the build below run under this one edit lock: no change comes between them, and the build checks the version it read
         long foundAt = live.Tree.Version;
         int[] places = FindPlain(edit.Find, firstBlock, edit.Offset, edit.EndBlock, edit.EndOffset, int.MaxValue, int.MaxValue, edit, replaced, out long readTicks, kept).Places;
         _stages.Append(FormattableString.Invariant($"(read={readTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0.0} raw={_blockReader.Edits is not { HasEdits: true }}) "));
+        if (FineTimings)
+        {
+            static double Ms(long ticks) => ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            _stages.Append(FormattableString.Invariant($"[find: inflate={Ms(_findInflateTicks):0.0} spans={Ms(_findSpansTicks):0.0} copy={Ms(_findCopyTicks):0.0} parallel={Ms(_findParallelTicks):0.0} collect={Ms(_findCollectTicks):0.0} {gcBefore.Since()}] "));
+        }
         Stage("find");
         if (places.Length == 0) return new DocxEditOutcome(false);
         var changes = new DocxTextChange[places.Length / 2];
@@ -248,6 +263,26 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private const int KeptByReferenceBytes = 1024;
 
+    /// <summary>The find's stages for the timing log (<see cref="FineTimings"/>; under the edit lock, one Replace All at a time).</summary>
+    private long _findInflateTicks, _findSpansTicks, _findCopyTicks, _findParallelTicks, _findCollectTicks;
+
+    /// <summary>Garbage collections and their pause so far, for the timing log: a stage's time may be a collection's.</summary>
+    private readonly record struct GcMark(int Gen0, int Gen1, int Gen2, double PauseMs)
+    {
+        public static GcMark Now() => new(GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2),
+#if NETFRAMEWORK
+                                          0);
+#else
+                                          GC.GetTotalPauseDuration().TotalMilliseconds);
+#endif
+
+        public string Since()
+        {
+            GcMark now = Now();
+            return FormattableString.Invariant($"gc={now.Gen0 - Gen0}/{now.Gen1 - Gen1}/{now.Gen2 - Gen2} pause={now.PauseMs - PauseMs:0.0}");
+        }
+    }
+
     /// <summary>The edit-timing log is on (KH_EDIT_TIMINGS=1, as the host's): the build times each premade block's steps.</summary>
     private static readonly bool FineTimings = Environment.GetEnvironmentVariable("KH_EDIT_TIMINGS") == "1";
 
@@ -271,6 +306,7 @@ public sealed partial class DocxWindowedDocument
                 || (change.EndBlock, change.EndOffset).CompareTo((change.Block, change.Offset)) < 0 || change.EndBlock > edit.EndBlock)
                 throw new ArgumentException("The changes are not in order, or overlap.", nameof(edit));
         }
+        GcMark buildGc = FineTimings ? GcMark.Now() : default;
         DocxPieceRunBuilder builder = live.NewRunBuilder();
         DocxPieceTree tree = live.Tree;
         long readTicks = 0, replaceTicks = 0, textsTicks = 0, keptTicks = 0, addTextTicks = 0, pieceAddTicks = 0, mark;
@@ -396,7 +432,7 @@ public sealed partial class DocxWindowedDocument
             block = lastBlock;
         }
         double Ms(long ticks) => ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-        _stages.Append(FormattableString.Invariant($"(read={Ms(readTicks):0.0} replace={Ms(replaceTicks):0.0} textsAndAdd={Ms(textsTicks):0.0} [premade: addTextOnly={Ms(addTextTicks):0.0} pieceAdd={Ms(pieceAddTicks):0.0}] kept={Ms(keptTicks):0.0} changes={changes.Length}) "));
+        _stages.Append(FormattableString.Invariant($"(read={Ms(readTicks):0.0} replace={Ms(replaceTicks):0.0} textsAndAdd={Ms(textsTicks):0.0} [premade: addTextOnly={Ms(addTextTicks):0.0} pieceAdd={Ms(pieceAddTicks):0.0}] kept={Ms(keptTicks):0.0} changes={changes.Length}{(FineTimings ? " " + buildGc.Since() : "")}) "));
         Stage("build");
         int[]? changedBlocks = changed ? changedRanges?.ToArray() : null;
         if (changed) SpliceRunLocked(live, firstBlock, edit.EndBlock, builder, texts.Found());
