@@ -642,7 +642,10 @@ export class PagedView {
           this.mounted.delete(key)
         }
         const pagesBefore = this.strip.length
+        const applying = performance.now()
         this.apply(change)
+        if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
+          performance.measure(`paged apply ${first}-${newLast} ${kind}`, { start: applying, end: performance.now() })
         // a page more or less: every page after it has another number
         const pages = this.strip.length === pagesBefore ? this.layout.lastEditPages : null
         changed = { fromPage, toPage: pages === null ? Number.MAX_SAFE_INTEGER : fromPage + pages }
@@ -655,8 +658,11 @@ export class PagedView {
       if (this.isDisposed || this.overtaken !== null || this.renumberingCount !== numbering) return
       // a page drawn in one row may replace one of a row drawn after it (the rows got fewer): told again once all are drawn
       const drawn: HTMLElement[] = this.drawnByEdit = []
+      const drawing = performance.now()
       try { for (const [container, row] of this.attached) this.attachRow(row, container) } finally { this.drawnByEdit = null }
       if (this.attached.size > 1 || this.rowsDetached) this.tellFilled(drawn)
+      if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
+        performance.measure(`paged redraw ${first}-${newLast} ${kind} ${drawn.length} pages`, { start: drawing, end: performance.now() })
       this.rowsDetached = false
       this.isStalled = false
       void this.pump()
