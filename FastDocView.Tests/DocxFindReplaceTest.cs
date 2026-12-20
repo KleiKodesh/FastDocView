@@ -548,14 +548,18 @@ public static class DocxFindReplaceTest
             int[] expected = Enumerable.Range(0, 20).SelectMany(k => new[] { 100 * k + 7, 100 * k + 7 }).ToArray();
             TestReport.Check(outcome.Replaced == 20 && outcome.ChangedBlocks is { } blocks && blocks.SequenceEqual(expected),
                              $"Replace All over spread matches: only the 20 changed blocks listed ({outcome.ChangedBlocks?.Length ?? -1} numbers)");
-            document.Undo();
-            TestReport.Check(document.LastUndoRedoChangedBlocks is { } undone && undone.SequenceEqual(expected),
-                             $"its undo lists the same 20 blocks ({document.LastUndoRedoChangedBlocks?.Length ?? -1} numbers)");
-            document.Redo();
-            TestReport.Check(document.LastUndoRedoChangedBlocks is { } redone && redone.SequenceEqual(expected),
-                             $"its redo lists the same 20 blocks ({document.LastUndoRedoChangedBlocks?.Length ?? -1} numbers)");
+            document.Undo(out int[]? undone);
+            TestReport.Check(undone is not null && undone.SequenceEqual(expected), $"its undo lists the same 20 blocks ({undone?.Length ?? -1} numbers)");
+            document.Redo(out int[]? redone);
+            TestReport.Check(redone is not null && redone.SequenceEqual(expected), $"its redo lists the same 20 blocks ({redone?.Length ?? -1} numbers)");
             DocxEditOutcome split = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 1999, int.MaxValue, new DocxPlainFind("X", true, false), 1, "a\nb"));
             TestReport.Check(split.Changed && split.ChangedBlocks is null, "a replace that adds paragraphs lists no blocks (the whole range is laid out)");
+            document.Undo(out int[]? splitUndone);
+            TestReport.Check(splitUndone is null, "the undo of a replace that added paragraphs lists no blocks");
+            int[] spreadOut = Enumerable.Range(0, DocxEditOutcome.MaxChangedBlockRanges + 1).Select(k => 2 * k).ToArray();
+            TestReport.Check(DocxWindowedDocument.ChangedRangesOf(spreadOut) is null, "more changed ranges than the bound: none listed");
+            TestReport.Check(DocxWindowedDocument.ChangedRangesOf([1, 2, 3, 7]) is [1, 3, 7, 7], "changed blocks joined into ranges");
+            TestReport.Check(DocxWindowedDocument.ChangedRangesOf([5, 2]) is null, "changed blocks out of order: none listed");
         }
 
         string data = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data");

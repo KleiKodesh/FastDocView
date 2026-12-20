@@ -230,6 +230,9 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private const int KeptByReferenceBytes = 1024;
 
+    /// <summary>The edit-timing log is on (KH_EDIT_TIMINGS=1, as the host's): the build times each premade block's steps.</summary>
+    private static readonly bool FineTimings = Environment.GetEnvironmentVariable("KH_EDIT_TIMINGS") == "1";
+
     /// <param name="premadeBlocks">Paragraphs already replaced while their matches were found (<see cref="FindPlain(DocxPlainFind, int, int, int, int, int, int, DocxParagraphReplacePlain?, Dictionary{int, ReplacedBlock}?, out long)"/>):
     /// taken as made only when the block's live bytes are the ones they were made from (same length and 64-bit hash; find and build run under the one edit lock).</param>
     private DocxEditOutcome ReplaceEachLocked(DocxLiveBody live, int firstBlock, DocxParagraphReplaceEach edit, Dictionary<int, ReplacedBlock>? premadeBlocks = null)
@@ -288,22 +291,23 @@ public sealed partial class DocxWindowedDocument
             ReadOnlySpan<DocxTextChange> here = changes.AsSpan(first, at - first);
             mark = System.Diagnostics.Stopwatch.GetTimestamp();
             byte[] bytes = BytesOf(block);
-            long hashed = System.Diagnostics.Stopwatch.GetTimestamp();
+            long hashed = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             if (lastBlock == block && block > firstBlock && premadeBlocks is not null && premadeBlocks.TryGetValue(block, out ReplacedBlock premade)
                 && bytes.Length == premade.BeforeLength && HashOf(bytes) == premade.BeforeHash)
             {
-                long t = System.Diagnostics.Stopwatch.GetTimestamp();
+                long t = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 hashTicks += t - hashed;
                 bool differs = !premade.After.AsSpan().SequenceEqual(bytes);
                 changed |= differs;
                 if (differs) Touched(block);
-                long u = System.Diagnostics.Stopwatch.GetTimestamp();
+                long u = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 equalTicks += u - t;
-                if (texts.IsTextsOnly) texts.AddTextOnly(block, bytes, premade.After, premade.TextDelta);
-                long v = System.Diagnostics.Stopwatch.GetTimestamp();
+                // a block the replacement left as it was is not listed (its undo would tell it as changed)
+                if (differs && texts.IsTextsOnly) texts.AddTextOnly(block, bytes, premade.After, premade.TextDelta);
+                long v = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 addTextTicks += v - u;
                 builder.Add(premade.After, OneBlock);
-                pieceAddTicks += System.Diagnostics.Stopwatch.GetTimestamp() - v;
+                if (FineTimings) pieceAddTicks += System.Diagnostics.Stopwatch.GetTimestamp() - v;
                 textsTicks += System.Diagnostics.Stopwatch.GetTimestamp() - mark;
                 continue;
             }
@@ -314,7 +318,7 @@ public sealed partial class DocxWindowedDocument
                 if (differs) Touched(block);
                 long replaced = System.Diagnostics.Stopwatch.GetTimestamp();
                 replaceTicks += replaced - mark;
-                if (texts.IsTextsOnly) texts.AddTextOnly(block, bytes, written.Written(), textDelta);
+                if (differs && texts.IsTextsOnly) texts.AddTextOnly(block, bytes, written.Written(), textDelta);
                 builder.Add(written.Written(), OneBlock);
                 textsTicks += System.Diagnostics.Stopwatch.GetTimestamp() - replaced;
                 continue;
