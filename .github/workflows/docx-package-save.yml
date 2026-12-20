@@ -380,6 +380,52 @@ jobs:
           'Word -> us: PASS (three sections: mirrored + gutter + first page, landscape, A4 with odd / even, as Word reports them)'
           # what we do not read yet (said plainly, not checked): w:mirrorMargins and w:evenAndOddHeaders (settings.xml)
 
+      - name: Columns both ways with Word (our save read by Word; Word's save read by us)
+        shell: pwsh
+        run: |
+          # Word reports points (twips / 20). One COLUMNS line per section: count, spacing (Word's TextColumns.Spacing: the first
+          # column's space after it for columns of their own widths; 0 for one column), line between, evenly spaced, the widths.
+          $tw = { param($points) [int][math]::Round($points * 20) }
+          $line = {
+            param($i, $c)
+            $even = [int]($c.EvenlySpaced -ne 0)
+            $widths = if ($even -eq 1) { '' } else { ' ' + ((1..$c.Count | ForEach-Object { & $tw $c.Item($_).Width }) -join ' ') }
+            "COLUMNS $i $($c.Count) $(if ($c.Count -gt 1) { & $tw $c.Spacing } else { 0 }) $([int]($c.LineBetween -ne 0)) $even$widths"
+          }
+          $ours = (Resolve-Path 'TestOutput\package-save\columns-v1.docx').Path
+          $made = Join-Path $PWD 'TestOutput\package-save\columns-word-v1.docx'
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            # Open throws for a package Word finds damaged (DisplayAlerts 0: no repair prompt)
+            $doc = $word.Documents.Open($ours, $false, $true, $false)
+            try {
+              $wordReads = @(); for ($i = 1; $i -le $doc.Sections.Count; $i++) { $wordReads += & $line $i $doc.Sections.Item($i).PageSetup.TextColumns }
+            } finally { $doc.Close(0) }
+            $doc = $word.Documents.Add()
+            try {
+              $doc.Content.Text = "one`rtwo`rthree"
+              $doc.Range($doc.Paragraphs.Item(2).Range.Start, $doc.Paragraphs.Item(2).Range.Start).InsertBreak(2)
+              $doc.Range($doc.Paragraphs.Item(3).Range.Start, $doc.Paragraphs.Item(3).Range.Start).InsertBreak(2)
+              $c = $doc.Sections.Item(1).PageSetup.TextColumns; [void]$c.SetCount(3); $c.LineBetween = -1; $c.Spacing = 18
+              $c = $doc.Sections.Item(2).PageSetup.TextColumns; [void]$c.SetCount(2); $c.EvenlySpaced = 0; $c.Item(1).Width = 144
+              $wordSays = @(); for ($i = 1; $i -le $doc.Sections.Count; $i++) { $wordSays += & $line $i $doc.Sections.Item($i).PageSetup.TextColumns }
+              $doc.SaveAs2($made, 16)
+            } finally { $doc.Close(0) }
+          } finally { $word.Quit(0) }
+          $weRead = dotnet run -c Release --no-build --project FastDocView.Tests -- --columns-read $ours | Where-Object { $_ -like 'COLUMNS *' }
+          "We wrote:"; $weRead; "Word reads:"; $wordReads
+          if (($weRead -join "`n") -ne ($wordReads -join "`n")) { throw 'columns-v1.docx: Word reads other columns than we wrote' }
+          'Word: PASS (columns-v1.docx opened without repair, both sections'' columns as we wrote them)'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead($made)
+          try { $xml = [IO.StreamReader]::new($zip.GetEntry('word/document.xml').Open()).ReadToEnd() } finally { $zip.Dispose() }
+          [regex]::Matches($xml, '<w:cols.*?(/>|</w:cols>)') | ForEach-Object { "Word writes: $($_.Value)" }
+          $ourRead = dotnet run -c Release --no-build --project FastDocView.Tests -- --columns-read $made | Where-Object { $_ -like 'COLUMNS *' }
+          "Word says:"; $wordSays; "We read:"; $ourRead
+          if (($ourRead -join "`n") -ne ($wordSays -join "`n")) { throw 'columns of the file Word saved: our reading differs from Word' }
+          'Word -> us: PASS (three columns with a line, two of their own widths, one, as Word reports them)'
+
       - name: Install LibreOffice
         shell: pwsh
         run: |

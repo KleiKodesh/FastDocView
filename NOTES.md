@@ -6299,3 +6299,32 @@ layact.cxx FormatContent beyond its first 60 lines. Not checked: Word's own marg
 | Idle step size | SwLayIdle runs SwLayAction until input (IsInterrupt), no per-step budget | a paper-change step takes 5000 blocks and yields to the event loop after every pass | Steps fitted to 25 ms took 200 blocks: hundreds of steps for 910 pages |
 | Fidelity (canon 10) | - | docx-package-save.yml (run 50609292676): Word opens our page-setup-v1.docx and reports both sections exactly as written; a file Word saved (mirrored + gutter + first page, landscape, A4 + odd/even) is read by us exactly as Word reports it; Open XML SDK schema check of word/document.xml; LibreOffice round trip keeps paper, orientation, margins, gutter (its export drops header/footer distance and w:titlePg on header-less sections) | Not read yet: w:mirrorMargins, w:evenAndOddHeaders (settings.xml) - kept on save untouched (copied), not shown |
 | Viewport size | ElementSizeObserver: width/height kept, read from the ResizeObserver entry (contentRect), once a frame | PagedViewHost size(): kept, forgotten by the resize observer, read from clientWidth on the next ask | We read clientWidth once after a resize (scrollbar excluded, which contentRect of the scroller also excludes); 4.9 s of forced layout before (run 50563169684) |
+
+#### Columns (Layout > Columns): source read side by side (brief dogma 9, 2026-12-20)
+
+`DocxSetColumns(Section, Count, Space, HasSeparator, Widths?)` (Docx/DocxSectionEditor.cs) - Word's One / Two / Three / Left / Right
+and the Columns dialog, "Apply to: This section". Copies the page setup pattern: `SetColumnsLocked` splices the w:sectPr block once
+(one undo step, kind `Columns`; a body without a w:sectPr gets one in the same splice), journal code 48, `Columns(section)` read for the
+dialog. `WithoutPageSetup` also leaves out w:cols, so the section's record is carried locally (no whole rescan; harness `--columns-edit`:
+`WholeRescansForTest` unchanged, `LiveIndexMatchesFreshScan`).
+
+Read on LibreOffice master (in full on the path): sw/source/filter/ww8/docxattributeoutput.cxx `DocxAttributeOutput::FormatColumns_Impl`;
+sw/source/writerfilter/dmapper/SectionColumnHandler.cxx (all), DomainMapper.cxx `LN_EG_SectPrContents_cols` (around line 2918),
+PropertyMap.cxx `SectionPropertyMap::ApplyColumnProperties`; sw/source/uibase/uiview/viewtab.cxx `SwView::ExecTabWin` case
+SID_ATTR_PAGE_COLUMN (the sidebar presets), sw/source/uibase/sidebar/PageColumnControl.cxx; sw/source/ui/frmdlg/column.cxx
+`SwColumnPage` (limits: MINLAY, nMaxCols in sw/source/uibase/inc/column.hxx); sw/source/core/layout/colfrm.cxx
+`SwLayoutFrame::ChgColumns` / `AdjustColumns`; pagechg.cxx `SwPageFrame::UpdateAttr_` RES_COL; sectfrm.cxx `SwSectionFrame::UpdateAttr_`
+RES_COL (grepped). layact.cxx has no column-specific code (grep for "column" finds none): columns are laid out by the same
+InternalAction / IsShortCut / SwLayIdle path as any invalidated page. [MS-OI29500] could not be fetched in this session (host not
+allowed): its notes on §17.6.3 / §17.6.4 are NOT read; Word's behaviour is checked with real Word in docx-package-save.yml instead.
+
+| Step | LibreOffice | Ours | Difference and why |
+|---|---|---|---|
+| Write w:cols | FormatColumns_Impl: w:num, w:space only for even columns, w:equalWidth true/false, w:sep, a w:col w:w (+ w:space but on the last) per uneven column | the same attributes; w:equalWidth left out for even columns (absent = even when no w:col, as every reader here and LO's handler treat it); w:sep only when on; one column: `<w:cols w:space=".."/>` | Word's new document writes `<w:cols w:space="720"/>`; the w:cols Word writes is logged in CI ("Word writes:") |
+| Place in w:sectPr | StartSection aOrder | after headerReference..pgNumType, before formProt..docGrid (ECMA-376 §17.6.17) | Same; schema check (Open XML SDK) in the harness |
+| Read | SectionColumnHandler: space default 720, equalWidth default false; DomainMapper: even when equalWidth, uneven when w:col given, num 1 = none | `ColumnsOf`: the same rules (and as DocxBodyBlockScanner reads them for the layout) | Same |
+| Presets | viewtab.cxx SID_ATTR_PAGE_COLUMN: 1, 2, 3 even with gutter 0; 4 / 5 two columns, one W/3 wide | One / Two / Three even 720 apart (Word's 0.5 in); Left / Right: the narrow column (W-720)/3 on that side, 720 apart | Word keeps a 0.5 in space; LO's sidebar none. Word's exact Left / Right widths are not checked (Word's ribbon presets are not reachable by COM) |
+| Limits | column.cxx: at most nMaxCols 99 and GetActualSize / (gutter + MINLAY); a column >= MINLAY (23 twips) | 1..45 columns (Word's Columns dialog limit - from memory, not checked), each column >= 23 twips | Word writes no more than its dialog allows |
+| Layout after the change | pagechg.cxx UpdateAttr_ RES_COL -> ChgColumns on that page body only, SetCompletePaint; content saved and restored | the service flags PageSetupChanged; FastDocViewPagedView re-reads the sections and lays out only the section whose key (columnCount, spacing, separator in pageSetupKey) changed - shown pages now, the rest idle | Same scope (that section's pages) |
+| Uneven widths drawn | SwColumnFrame per column with its own width | the Pages view draws CSS multicol: equal columns only (spacing averaged by the scanner) | CSS multicol cannot give columns their own widths; the file keeps the widths exactly (Left / Right look like Two in the view) |
+| Fidelity (canon 10) | - | docx-package-save.yml step "Columns both ways with Word": Word opens our columns-v1.docx and reports count / spacing / line / evenness / widths as we wrote them; a file Word saved (3 with a line, 2 uneven, 1) read by us as Word reports it | Results in the CI run log |
