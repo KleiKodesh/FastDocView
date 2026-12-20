@@ -877,7 +877,12 @@ export class PagedView {
 
   /** A page over blocks [from, end) was shown: its dirty blocks are measured again (after this drawing pass). */
   private shownBlocks(from: number, end: number): void {
-    if (!this.dirty.some(range => range.last >= from && range.first < end)) return
+    // blocks under a paper change are left to the idle steps (they are on the new paper already, PagedLayout.repaper): laying a
+    // mounted page out again moved the rows, the scroller mounted the page above, and that one was laid out in turn - a walk up
+    // the document a page at a time (run 50604075338: 177 s after Margins). LibreOffice formats only the visible area at once
+    // (SwLayAction::IsShortCut); the shown pages were laid out when the change came (layOutInPlace)
+    if (!this.dirty.some(range => range.last >= from && range.first < end
+      && !this.reflowing.some(one => one.first <= range.first && one.last >= Math.min(range.last, end - 1)))) return
     // the pages drawn in one pass are laid out together: one blocksChanged over their span, not one per page
     const span = this.shownDirtySpan
     this.shownDirtySpan = span ? { from: Math.min(span.from, from), end: Math.max(span.end, end) } : { from, end }
