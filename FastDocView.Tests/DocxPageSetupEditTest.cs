@@ -125,7 +125,8 @@ public static class DocxPageSetupEditTest
         string barePath = Path.Combine(folder, "page-setup-bare-v1.docx");
         string bareJournals = Path.Combine(folder, "journals-bare");
         if (Directory.Exists(bareJournals)) Directory.Delete(bareJournals, true);
-        DocxNoteEditTest.WritePackage(barePath, "<w:p><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r></w:p>", bodySectPr: false);
+        // a body-level w:bookmarkEnd after the last paragraph (Word writes these): the w:sectPr still goes last, before </w:body>
+        DocxNoteEditTest.WritePackage(barePath, "<w:p><w:bookmarkStart w:id=\"0\" w:name=\"tail\"/><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r></w:p><w:bookmarkEnd w:id=\"0\"/>", bodySectPr: false);
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(barePath, policy))
         {
             document.ScanAhead(int.MaxValue);
@@ -145,8 +146,12 @@ public static class DocxPageSetupEditTest
         using (ZipArchive zip = ZipFile.OpenRead(barePath))
         {
             XElement savedBody = XDocument.Load(zip.GetEntry("word/document.xml")!.Open()).Root!.Element(w + "body")!;
+            XElement[] children = savedBody.Elements().ToArray();
+            TestReport.Check(children.Length >= 2 && children[^2].Name == w + "bookmarkEnd", "saved: the body-level w:bookmarkEnd kept, before the w:sectPr");
             TestReport.Check(savedBody.Elements().Last().Name == w + "sectPr" && (string?)savedBody.Element(w + "sectPr")?.Element(w + "pgSz")?.Attribute(w + "w") == "11907",
                              "saved: the new w:sectPr is the body's last child");
+        TestReport.Check(DocxWindowedDocument.BodyChildPrefix("<w:p>") == "w:" && DocxWindowedDocument.BodyChildPrefix("\n<x:tbl a='1'>") == "x:"
+                         && DocxWindowedDocument.BodyChildPrefix("<p xmlns='urn'>") == "", "the prefix comes from the block's first element tag");
         }
         // for Word and LibreOffice to read back (docx-package-save.yml): section 2 turned landscape with a margin of its own on each side
         string forWord = Path.Combine(TestReport.OutputDirectory, "package-save", "page-setup-v1.docx");
