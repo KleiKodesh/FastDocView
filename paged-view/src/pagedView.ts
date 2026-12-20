@@ -144,11 +144,13 @@ const IDLE_STEP_FALLBACK_DELAY = 50
 
 const VIEW_CSS = `
 .paged-view { position: relative; direction: ltr; }
+/* a page is sized by its paper (style width / height) and clips its content: contain strict keeps a row change (the scroller
+   moving or resizing rows after a relayout) from laying out the pages' text again - 83 ms forced layout in one task, run 50688437678 */
 /* a row narrower than the window stands in its middle */
 .paged-row { position: relative; overflow: clip; margin-inline: auto; flex: none; }
 .paged-view-layer { position: absolute; top: 0; left: 0; transform-origin: 0 0; direction: ltr; }
 .paged-page { position: absolute; background: var(--paged-page-background, #fff); color: var(--paged-page-color, #000);
-  box-shadow: 0 1px 3px rgba(0,0,0,.25); overflow: clip; }
+  box-shadow: 0 1px 3px rgba(0,0,0,.25); overflow: clip; contain: strict; }
 .paged-page-body { position: absolute; overflow-x: visible; overflow-y: clip; column-fill: auto; direction: ltr; }
 .paged-page-notes { position: absolute; overflow: clip; }
 .paged-notes-separator { height: ${FOOTNOTE_SEPARATOR_HEIGHT}px; position: relative; }
