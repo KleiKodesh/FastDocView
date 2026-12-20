@@ -409,7 +409,8 @@ public sealed partial class DocxWindowedDocument
     {
         bool same = live.Read(start, read.Bytes.Length).AsSpan().SequenceEqual(read.Bytes);
         for (int k = 1; same && k < read.Starts.Length; k++) same = tree.BlockStartOffset(block + k) - start == read.Starts[k];
-        return same || throw new InvalidOperationException($"Replace All: the stretch from block {block} the find kept is not the live body's.");
+        if (!same) throw new InvalidOperationException($"Replace All: the stretch from block {block} the find kept is not the live body's.");
+        return true;
     }
 
     /// <summary>
