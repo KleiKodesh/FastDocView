@@ -79,6 +79,7 @@ for (int i = 0; i < args.Length; i++)
         case "--table-edit": DocxTableEditTest.Run(); skipSynthetic = true; break;   // tables only (seconds)
         case "--find-replace": DocxFindReplaceTest.Run(); skipSynthetic = true; break;   // find and replace only (seconds)
         case "--note-edit": DocxNoteEditTest.Run(); skipSynthetic = true; break;   // footnote editing only (seconds)
+        case "--page-setup-read": DocxPageSetupEditTest.Read(args[++i]); return 0;   // <file>: PAGESETUP line per section (twips), compared with Word in docx-package-save.yml
         case "--page-setup-edit": DocxPageSetupEditTest.Run(); skipSynthetic = true; break;   // Layout tab margins / orientation / size (seconds)
         case "--editing": DocxPackageSaveTest.Run(); DocxRunEditTest.Run(); DocxEditJournalTest.Run(); DocxParagraphEditTest.Run(); DocxFormatEditTest.Run(); DocxParagraphFormatEditTest.Run(); DocxTableEditTest.Run(); DocxFindReplaceTest.Run(); DocxNoteEditTest.Run(); DocxPageSetupEditTest.Run(); DocxIndexAfterSaveTest.Run(); DocxOverwriteTest.Run(); DocxUndoAcrossSaveTest.Run(); skipSynthetic = true; break;   // editing: package save (replaced document.xml, raw copy of the rest, safe swap) + run edits, undo / redo, save, reopen + edit journal (seconds)
         case "--undo-across-save": DocxUndoAcrossSaveTest.Run(); skipSynthetic = true; break;   // undo / redo past saves of a big document (seconds)
