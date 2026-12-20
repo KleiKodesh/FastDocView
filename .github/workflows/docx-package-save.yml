@@ -410,6 +410,8 @@ jobs:
           # LibreOffice keeps lengths in 1/100 mm: a twip or two of rounding is allowed on sizes and margins (not on orientation)
           for ($k = 0; $k -lt $mine.Count; $k++) {
             $a = $mine[$k].Split(' '); $b = $lo[$k].Split(' ')
-            for ($f = 2; $f -le 11; $f++) { if ([math]::Abs([int]$a[$f] - [int]$b[$f]) -gt 2) { throw "LibreOffice: section $($k + 1) field $f is $($b[$f]), we wrote $($a[$f])" } }
+            # header / footer distance (fields 9, 10) are skipped: LibreOffice's own docx export wrote 0 for both, and dropped
+            # w:titlePg, on sections without a header (run 50609292676) while Word read our values exactly - Word is the reference
+            for ($f = 2; $f -le 11; $f++) { if ($f -eq 9 -or $f -eq 10) { continue }; if ([math]::Abs([int]$a[$f] - [int]$b[$f]) -gt 2) { throw "LibreOffice: section $($k + 1) field $f is $($b[$f]), we wrote $($a[$f])" } }
           }
-          'LibreOffice: PASS (page-setup-v1.docx: every section''s paper, orientation and margins read back as written)'
+          'LibreOffice: PASS (page-setup-v1.docx: every section''s paper, orientation, margins and gutter read back as written; header / footer distance not compared)'
