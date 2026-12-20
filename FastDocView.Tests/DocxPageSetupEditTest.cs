@@ -152,6 +152,9 @@ public static class DocxPageSetupEditTest
                              "saved: the new w:sectPr is the body's last child");
         TestReport.Check(DocxWindowedDocument.BodyChildPrefix("<w:p>") == "w:" && DocxWindowedDocument.BodyChildPrefix("\n<x:tbl a='1'>") == "x:"
                          && DocxWindowedDocument.BodyChildPrefix("<p xmlns='urn'>") == "", "the prefix comes from the block's first element tag");
+        // for Word's own open check (docx-package-save.yml)
+        Directory.CreateDirectory(Path.Combine(TestReport.OutputDirectory, "package-save"));
+        File.Copy(barePath, Path.Combine(TestReport.OutputDirectory, "package-save", "page-setup-bare-v1.docx"), true);
         }
         // for Word and LibreOffice to read back (docx-package-save.yml): section 2 turned landscape with a margin of its own on each side
         string forWord = Path.Combine(TestReport.OutputDirectory, "package-save", "page-setup-v1.docx");
