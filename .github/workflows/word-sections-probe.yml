@@ -5,6 +5,8 @@ name: Word sections probe
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ci/sections-probe]  # push to this branch to run (a dispatch needs the file on master)
 
 jobs:
   probe:
