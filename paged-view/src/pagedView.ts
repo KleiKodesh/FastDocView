@@ -792,15 +792,39 @@ export class PagedView {
    */
   private async cleanShown(acc: { fromPage: number; toPage: number } | null, round: number): Promise<{ fromPage: number; toPage: number } | null> {
     if (this.isDisposed || round >= MAX_SHOWN_ROUNDS) return acc
-    const shown = this.shownSpan()
-    trace('shown round', { round, shown, dirty: this.dirty.slice(0, 4), reflowing: this.reflowing.slice(0, 4) })
-    if (!shown || !this.dirty.some(range => range.last >= shown.from && range.first < shown.end)) return acc
-    const changed = await this.cleanDirty(shown.from, shown.end - 1)
-    if (!changed) return acc
-    const merged = acc ? { fromPage: Math.min(acc.fromPage, changed.fromPage), toPage: Math.max(acc.toPage, changed.toPage) } : changed
-    // the scroller mounts the pages of the new layout on its next frame: read the DOM after it
-    await new Promise<void>(resolve => this.document.defaultView!.requestAnimationFrame(() => resolve()))
+    // each run of pages in the DOM on its own, never their union: a page kept mounted far away (the scroller's anchor) made the
+    // union span 20,000 blocks, all laid out at once (run 50657067206: Columns redo shown after 2686 ms, one 2532 ms run)
+    const ranges = this.shownRanges().filter(range => this.dirty.some(one => one.last >= range.from && one.first < range.end))
+    trace('shown round', { round, ranges: ranges.slice(0, 4), dirty: this.dirty.slice(0, 4), reflowing: this.reflowing.slice(0, 4) })
+    if (ranges.length === 0) return acc
+    let merged = acc
+    for (const range of ranges) {
+      const changed = await this.cleanDirty(range.from, range.end - 1)
+      if (changed) merged = merged ? { fromPage: Math.min(merged.fromPage, changed.fromPage), toPage: Math.max(merged.toPage, changed.toPage) } : changed
+    }
+    if (merged === acc) return acc
+    // the scroller mounts the pages of the new layout on its next frame: read the DOM after it, in a task of its own - the next
+    // round's passes inside the frame callback made that frame long (run 50657067206: 100-170 ms frames, FrameRequestCallback)
+    const view = this.document.defaultView!
+    await new Promise<void>(resolve => view.requestAnimationFrame(() => view.setTimeout(resolve)))
     return this.cleanShown(merged, round + 1)
+  }
+
+  /** The blocks of the pages in the DOM as runs of adjoining pages: [from, end) each, ascending. */
+  private shownRanges(): { from: number; end: number }[] {
+    const spans: { from: number; end: number }[] = []
+    for (const element of this.mounted.values()) {
+      const blocks = this.pageBlocks.get(element)
+      if (blocks && blocks.end > blocks.from) spans.push({ from: blocks.from, end: blocks.end })
+    }
+    spans.sort((a, b) => a.from - b.from)
+    const runs: { from: number; end: number }[] = []
+    for (const span of spans) {
+      const last = runs[runs.length - 1]
+      if (last && span.from <= last.end) last.end = Math.max(last.end, span.end)
+      else runs.push({ ...span })
+    }
+    return runs
   }
 
   /** The blocks of the pages in the DOM: [from, end), or null when none is. */
