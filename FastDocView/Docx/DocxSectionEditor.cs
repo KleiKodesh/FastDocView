@@ -30,11 +30,29 @@ public sealed record DocxSetPageSetup(int Section, int PageWidth, int PageHeight
     public const int MaxPageSide = 31680;
 
     /// <summary>
-    /// The least text area left between the margins: LibreOffice's MINBODY (sw/source/uibase/sidebar/PageMarginControl.cxx
-    /// PageMarginControl::SetMetricFieldMaxValues: a margin's maximum = paper - other margin - MINBODY), 284 twips (0.5 cm, sw/inc/swtypes.hxx
-    /// MINBODY = o3tl::toTwips(1, o3tl::Length::mm) * 5 - not checked here, the sidebar's use is).
+    /// The least text area left between the margins: LibreOffice's MINBODY, sw/source/uibase/sidebar/PageMarginControl.hxx
+    /// <c>constexpr tools::Long MINBODY = o3tl::toTwips(1, o3tl::Length::mm); // 1mm in twips rounded</c> = 57 twips, used by
+    /// PageMarginControl::SetMetricFieldMaxValues and PageOrientationControl::ExecuteOrientationChange.
     /// </summary>
-    public const int MinBody = 284;
+    public const int MinBody = 57;
+
+    /// <summary>
+    /// The setup with margins that leave at least <see cref="MinBody"/>: as PageOrientationControl::ExecuteOrientationChange, the
+    /// larger margin of a pair (right when equal) shrinks by what is missing; the other one stays.
+    /// </summary>
+    public DocxSetPageSetup Fitted()
+    {
+        DocxSetPageSetup fitted = this;
+        int overWidth = Left + Right + Gutter + MinBody - PageWidth;
+        if (overWidth > 0)
+            fitted = Left <= Right ? fitted with { Right = Right - overWidth } : fitted with { Left = Left - overWidth };
+        int overHeight = Math.Abs(Top) + Math.Abs(Bottom) + MinBody - PageHeight;
+        if (overHeight > 0)
+            fitted = Math.Abs(Top) <= Math.Abs(Bottom)
+                ? fitted with { Bottom = Math.Sign(Bottom == 0 ? 1 : Bottom) * (Math.Abs(Bottom) - overHeight) }
+                : fitted with { Top = Math.Sign(Top == 0 ? 1 : Top) * (Math.Abs(Top) - overHeight) };
+        return fitted;
+    }
 
     public void ThrowIfInvalid()
     {
@@ -45,7 +63,10 @@ public sealed record DocxSetPageSetup(int Section, int PageWidth, int PageHeight
             throw new DocxEditRefusedException("The left, right, header, footer and gutter margins are not negative (ECMA-376 ST_TwipsMeasure).");
         // w:top / w:bottom are signed (ST_SignedTwipsMeasure: a negative one keeps the text from moving for a header); the text
         // area counts their size
-        if (PageWidth - Left - Right - Gutter < MinBody || PageHeight - Math.Abs(Top) - Math.Abs(Bottom) < MinBody)
+        // too little room is fitted (Fitted, as LibreOffice shrinks a margin); refused only when shrinking cannot make it
+        DocxSetPageSetup fitted = Fitted();
+        if (fitted.Left < 0 || fitted.Right < 0 || fitted.PageWidth - fitted.Left - fitted.Right - fitted.Gutter < MinBody
+            || (Math.Abs(Top) + Math.Abs(Bottom) + MinBody - PageHeight > Math.Max(Math.Abs(Top), Math.Abs(Bottom))))
             throw new DocxEditRefusedException("The margins leave no room for the text.");
         if (IsLandscape != PageWidth > PageHeight && PageWidth != PageHeight)
             throw new DocxEditRefusedException("A landscape page is wider than it is high (Word writes the turned size).");
