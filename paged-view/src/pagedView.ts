@@ -654,6 +654,10 @@ export class PagedView {
           this.mounted.delete(key)
         }
         const pagesBefore = this.strip.length
+        // the rows the scroller draws again on this change (PagedViewRow onUpdated -> attachRow) are only sized now; their pages are
+        // drawn in the redraw task below - drawn in the scroller's update, in the same task as the pass and apply, they made a
+        // 145 ms task with 100 ms forced layout (run 50689982517)
+        if (kind === 'idle' || kind === 'dirty') this.deferRowDrawing = true
         const applying = performance.now()
         if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings) performance.measure(`paged before apply ${first}-${newLast} ${kind}`, { start: startedAt, end: applying })
         this.apply(change)
@@ -668,7 +672,10 @@ export class PagedView {
       } finally {
         this.editsPending--
       }
-      if (this.isDisposed || this.overtaken !== null || this.renumberingCount !== numbering) return
+      if (this.isDisposed || this.overtaken !== null || this.renumberingCount !== numbering) {
+        if (this.deferRowDrawing) { this.deferRowDrawing = false; if (!this.isDisposed) for (const [container, row] of this.attached) this.attachRow(row, container) }
+        return
+      }
       // an idle step draws its pages in a task of its own, after the one that laid them out: each stays short (the step's last
       // pass + apply, then the redraw), as SwLayIdle formats and paints in separate turns of the event loop
       // a shown-page relayout too (kind 'dirty'): pass + apply + redraw + the host's page hooks in one task made 126-136 ms
@@ -676,6 +683,14 @@ export class PagedView {
       // each stays short, as VS Code splits reads and writes (dom.ts scheduleAtNextAnimationFrame, measure before render)
       if (kind === 'idle' || kind === 'dirty') {
         await new Promise(resolve => (this.document.defaultView ?? globalThis).setTimeout(resolve))
+        if (this.deferRowDrawing) {
+          this.deferRowDrawing = false
+          // given up below: the rows sized meanwhile are drawn now all the same (another edit lays out over them next)
+          if (this.isDisposed || this.overtaken !== null || this.renumberingCount !== numbering) {
+            if (!this.isDisposed) for (const [container, row] of this.attached) this.attachRow(row, container)
+            return
+          }
+        }
         if (this.isDisposed || this.overtaken !== null || this.renumberingCount !== numbering) return
       }
       // a page drawn in one row may replace one of a row drawn after it (the rows got fewer): told again once all are drawn
@@ -767,6 +782,9 @@ export class PagedView {
    * (SwLayAction / SwLayIdle) while the pages not reached yet stay as they were.
    */
   private reflowing: DirtyRange[] = []
+
+  /** A background relayout applied its pages and draws them in a task of its own: attachRow meanwhile only sizes rows. */
+  private deferRowDrawing = false
 
   private layOutInPlace(pairs: readonly number[], dropsHtml: boolean): Promise<{ fromPage: number; toPage: number } | null> {
     if (this.isDisposed || pairs.length === 0) return Promise.resolve(null)
@@ -1772,6 +1790,7 @@ export class PagedView {
       container.replaceChildren(layer)
     }
     layer.style.transform = `scale(${this.zoom})`
+    if (this.deferRowDrawing) return                          // sized; its pages are drawn by the relayout's redraw task (layOutBlocks)
     const first = rows.first[row]!, end = row + 1 < rows.count ? rows.first[row + 1]! : (strip.firstGap < 0 ? strip.length : strip.firstGap)
     const rowStart = rows.start[row]!, rowLength = rows.sizes[row]! / this.zoom
     const wanted = new Set<string>()
