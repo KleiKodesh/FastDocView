@@ -27,7 +27,7 @@ public static class DocxPageSetupEditTest
             body.Append(i == 19 ? "<w:p><w:pPr><w:sectPr><w:type w:val=\"nextPage\"/><w:pgSz w:w=\"11906\" w:h=\"16838\" w:code=\"9\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/><w:cols w:space=\"708\"/></w:sectPr></w:pPr><w:r><w:t>end of one</w:t></w:r></w:p>"
                                 : $"<w:p><w:r><w:t xml:space=\"preserve\">line {i}</w:t></w:r></w:p>");
         DocxNoteEditTest.WritePackage(path, body.ToString(), null, "<w:footnotePr><w:numFmt w:val=\"decimal\"/></w:footnotePr><w:titlePg/>");
-        var letterNarrow = new DocxSetPageSetup(0, 1, 12240, 15840, false, 720, 720, 720, 720, 708, 708, 0);
+        var letterNarrow = new DocxSetPageSetup(0, 12240, 15840, false, 720, 720, 720, 720, 708, 708, 0);
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
         {
             document.ScanAhead(int.MaxValue);
@@ -39,7 +39,9 @@ public static class DocxPageSetupEditTest
             var (undoBefore, _) = document.EditSteps(100);
             document.ApplyParagraphEdit(0, letterNarrow);
             var (undoAfter, _) = document.EditSteps(100);
-            TestReport.Check(undoAfter.Length == undoBefore.Length + 1 && undoAfter.Count(step => step.Kind == DocxEditStepKind.PageSetup) == 1, "two sections set in one undo step named Page Setup");
+            TestReport.Check(undoAfter.Length == undoBefore.Length + 1 && undoAfter.Count(step => step.Kind == DocxEditStepKind.PageSetup) == 1, "one undo step named Page Setup");
+            TestReport.Check(document.PageSetup(1) == DocxPageSetup.Default, "the other section is not touched");
+            document.ApplyParagraphEdit(0, letterNarrow with { Section = 1 });
             string first = document.BlockXml(19), last = document.BlockXml(document.BlockCount - 1);
             TestReport.Check(first.Contains("<w:type w:val=\"nextPage\"/><w:pgSz w:w=\"12240\" w:h=\"15840\"/><w:pgMar w:top=\"720\" w:right=\"720\" w:bottom=\"720\" w:left=\"720\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/><w:cols"),
                              "section 1: pgSz / pgMar replaced in place, after w:type and before w:cols, the A4 paper code dropped with the size: " + first);
@@ -48,7 +50,7 @@ public static class DocxPageSetupEditTest
             IReadOnlyList<WordDocumentSection> sections = document.Sections;
             TestReport.Check(sections.Count >= 1 && sections.All(s => s.PageWidthTwips == 12240 && s.PageHeightTwips == 15840 && s.TopMarginTwips == 720 && s.TextWidthTwips == 12240 - 1440),
                              "the sections' layout follows: Letter, text width 10800: " + string.Join(";", sections.Select(s => $"{s.FirstBlockIndex}:{s.PageWidthTwips}x{s.PageHeightTwips} w{s.TextWidthTwips} t{s.TopMarginTwips}")));
-            document.ApplyParagraphEdit(0, new DocxSetPageSetup(1, 1, 15840, 12240, true, 720, 720, 720, 720, 708, 708, 0));
+            document.ApplyParagraphEdit(0, new DocxSetPageSetup(1, 15840, 12240, true, 720, 720, 720, 720, 708, 708, 0));
             TestReport.Check(document.BlockXml(document.BlockCount - 1).Contains("<w:pgSz w:w=\"15840\" w:h=\"12240\" w:orient=\"landscape\"/>")
                              && document.Sections[document.Sections.Count - 1].PageWidthTwips == 15840 && document.Sections[0].PageWidthTwips == 12240,
                              "landscape: the turned size and w:orient written for the last section only, as LibreOffice's FormatFrameSize writes it");
@@ -57,17 +59,20 @@ public static class DocxPageSetupEditTest
             document.Redo();
             document.Undo();
             document.Undo();
+            document.Undo();
             TestReport.Check(document.PageSetup(0).PageWidth == 11906 && document.BlockXml(19).Contains("w:code=\"9\"") && document.Sections[0].PageWidthTwips == 11906,
                              "undo the first: A4 back, its paper code too");
+            document.Redo();
             document.Redo();
             TestReport.Check(document.LiveIndexMatchesFreshScan(out string problem), "the index after the edits equals a fresh scan: " + problem);
             TestReport.Check(DocxWindowedDocument.WholeRescansForTest == rescans, $"page setup edits, undo and redo: no whole rescan ({DocxWindowedDocument.WholeRescansForTest - rescans})");
             int changedBefore = document.BlockCount;
+            int stepsNow = document.EditSteps(100).Undo.Length;
             document.ApplyParagraphEdit(0, letterNarrow);
-            TestReport.Check(document.EditSteps(100).Undo.Length == undoAfter.Length, "the same setup again changes nothing: no undo step");
+            TestReport.Check(document.EditSteps(100).Undo.Length == stepsNow, "the same setup again changes nothing: no undo step");
             foreach (DocxSetPageSetup bad in new[]
                      {
-                         letterNarrow with { LastSection = 2 }, letterNarrow with { PageWidth = 40000 }, letterNarrow with { Left = 6000, Right = 6000 },
+                         letterNarrow with { Section = 2 }, letterNarrow with { PageWidth = 40000 }, letterNarrow with { Left = 6000, Right = 6000 },
                          letterNarrow with { IsLandscape = true }, letterNarrow with { Left = -1 },
                      })
             {

@@ -5975,3 +5975,65 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
 - The file of #428: 4 pages, the picture 821 x 1052 px under the text on each page checked (1-3).
 - Not yet: pctPosHOffset / pctPosVOffset, layoutInCell, exact places in .rtf / .odt stories (out of the flow, at their
   anchor). No .doc / .rtf / .odt file with a header background was viewed; .docx only.
+
+## Layout and Insert tabs in the Pages view: inventory (branch pages-layout, 2026-12-20)
+
+What existed before this branch, checked in the code on 2026-12-20 (file names; nothing here is from older notes):
+
+- **Reading - sections** (`Docx/DocxBodyBlockScanner.cs`, `WordDocumentSection.cs`): every w:sectPr (a body paragraph's pPr, or
+  the body's own) is read at index time into a `WordDocumentSection`: w:pgSz (w, h, orientation applied: the stored turned size),
+  w:pgMar (top, bottom, left / start, right / end, header, footer, gutter, w:rtlGutter / w:gutterAtTop placement), w:cols (count,
+  space, separator, equal width only), w:type (section start), w:bidi, w:titlePg, w:noColumnBalance, w:vAlign, w:pgBorders,
+  w:pgNumType (start, fmt), w:footnotePr / w:endnotePr, w:headerReference / w:footerReference (linked-to-previous resolved).
+  Kept per section in the index records (`DocxBlockRecordTree.SectionRecord`). Not read: w:lnNumType (line numbers), w:docGrid,
+  w:paperSrc, w:textDirection, w:formProt, unequal columns (w:col children).
+- **Reading - document settings** (`DocxHtml/DocxCompatibilitySettings.cs`): w:evenAndOddHeaders, w:mirrorMargins,
+  w:autoHyphenation (drawn as CSS `hyphens: auto`, `DocxBlockHtmlRenderer` IsHyphenated; w:suppressAutoHyphens per paragraph).
+  Not read: w:doNotHyphenateCaps, w:hyphenationZone, w:consecutiveHyphenLimit.
+- **Reading - breaks**: w:br w:type="page" / "column" drawn as `.page-break` / `.column-break` spans (`DocxBlockHtmlRenderer.cs`),
+  laid out by the Pages view as column breaks (`paged-view/src/pagedFlow.ts`); w:lastRenderedPageBreak kept as hints
+  (`DocxRandomAccessIndex.PageAnchors`). w:pageBreakBefore is a paragraph property read by the cascade.
+- **Reading - headers / footers and fields**: header / footer stories rendered on their own (`IWordDocumentWithHeadersFooters`,
+  `paged-view/src/pagedHeaders.ts`), first / even pages chosen per ECMA-376 17.10.5; PAGE / NUMPAGES / SECTIONPAGES are placeholders
+  the Pages view fills per page (`Fields/WordFieldEvaluator.cs`, `pagedView.ts` formatPageNumber); DATE / TIME evaluated at draw time.
+- **Editing - before this branch**: only w:footnotePr / w:endnotePr of every w:sectPr (`DocxSetNoteProperties`, Footnote and Endnote
+  dialog). Nothing edited w:pgSz, w:pgMar, w:cols, w:type, line numbers, hyphenation, breaks as a command, headers / footers, or
+  inserted fields. The Pages view draws headers / footers locked (`useFastDocViewPagedEditing.ts`: only body blocks take the caret).
+  The ribbon had no Layout group (`vue-frontend/src/features/fast-doc-view/ribbon/groups`: Text, Table only).
+- **Pages view relayout**: `PagedView.blocksChanged` (an edit), `blocksChangedInPlace` (dirty ranges, shown pages now, the rest in
+  idle steps `idleLayoutStep` - modelled on LibreOffice's SwLayAction::InternalAction / IsShortCut and SwLayIdle), `blocksRefetched`.
+  No call for "a section's page setup changed".
+
+Order of work on the branch: margins, orientation, paper size, columns, breaks (page, column, section), line numbers,
+hyphenation; page break, blank page, headers and footers on the page (first page / odd-even), page numbers, date and time.
+
+### Margins, orientation, paper size (DocxSetPageSetup)
+
+- Edit: `Docx/DocxSectionEditor.cs` `DocxSetPageSetup(FirstSection, LastSection, PageWidth, PageHeight, IsLandscape, Top, Right,
+  Bottom, Left, Header, Footer, Gutter)`; the w:sectPr of each section in the range gets a new w:pgSz and w:pgMar, the old ones taken
+  out and the new placed by CT_SectPr's order (after headerReference / footerReference / footnotePr / endnotePr / type, as LibreOffice's
+  sw/source/filter/ww8/docxattributeoutput.cxx DocxAttributeOutput::StartSection aOrder). w:pgSz as LibreOffice's FormatFrameSize writes
+  it: w:orient="landscape" only for a landscape page, w:w / w:h the turned size. An old w:code (printer paper code, §17.6.13) is kept only
+  when the size is unchanged. w:pgMar with all seven attributes (§17.6.11 makes them required). One section a step (Word's "Apply
+  to: This section"; the app sends the section of the selection's first block): one splice, one undo step. Several sections in one
+  step (Word's "Selected sections" / "Whole document") need an undo step of several splices - VS Code's SingleModelEditStackElement
+  with several TextChanges (src/vs/editor/common/model/editStack.ts) - which the live body's stack (one splice a step,
+  `DocxLiveBody.Pushed`; `continuesStep` joins only a splice at the same place) does not hold yet. Measured on the first CI run
+  (harness 50558631337): two splices with continuesStep were two undo steps - the same holds for `DocxSetNoteProperties` over several
+  sections (not changed here).
+- Limits: a paper side 1..31680 twips ([MS-OI29500] 2.1.220 note on §17.6.13, which LibreOffice's FormatFrameSize cites); the text
+  area at least 284 twips (LibreOffice's MINBODY as PageMarginControl::SetMetricFieldMaxValues uses it - its value 284 twips is from
+  sw/inc/swtypes.hxx, not checked in this session); a landscape page is wider than high.
+- Local: the section's record is carried with the layout the new block's own scan reads (`TryIndexSpliceLocked`,
+  `SameExceptCarriedProperties`: w:sectPr equal but for note properties / w:pgSz / w:pgMar), its header / footer story ids and first
+  block kept; no whole rescan (harness: `WholeRescansForTest` unchanged over edits, undo, redo; `LiveIndexMatchesFreshScan`).
+- The ribbon (app, `ribbon/groups/PageSetupGroup.vue`): Word's margin presets (the same values as LibreOffice's sidebar,
+  sw/source/uibase/sidebar/PageMarginUtils.hxx: Narrow 720, Moderate 1080 left / right, Normal 1440, Wide 2880 left / right),
+  Portrait / Landscape, Letter / Legal / Executive / A3 / A4 / A5 / B5 (JIS). Applied to the section of the selection's first block.
+- Orientation differs from Word? Word's own behaviour when turning (whether it rotates the margins) is not checked; ours follows
+  LibreOffice's PageOrientationControl::ExecuteOrientationChange: the size is swapped, the margins kept and only shrunk (the larger of a
+  pair) when they would leave less than MINBODY.
+- Pages view: `PagedView.sectionsChanged(pairs)` - the blocks of each section whose page setup changed are marked dirty without
+  dropping their HTML; the shown pages are laid out now, the rest in idle steps (as blocksChangedInPlace). The page view reads the
+  sections again only when an edit's blocks hold a section's end (`FastDocViewPagedView.vue followSections`).
+- Mirrored margins (Word's "Mirrored" preset sets settings w:mirrorMargins, a document setting) are not in the gallery yet.
