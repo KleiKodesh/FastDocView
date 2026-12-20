@@ -140,20 +140,6 @@ function trace(what: string, detail: Record<string, unknown> | (() => Record<str
 const FRAME_WAIT_MAX_MS = 100
 
 /**
- * The next task after the window's next rendered frame (the layout is clean then); a hidden window renders no frames, so then - or
- * when no frame came within FRAME_WAIT_MAX_MS - the next task. VS Code's scheduleAtNextAnimationFrame (dom.ts) has no such
- * fallback: its view only renders when shown; here the relayout's promise (the edit's caller) must settle in a hidden window too.
- */
-function afterNextFrame(view: Window): Promise<void> {
-  return new Promise<void>(resolve => {
-    let done = false
-    const go = () => { if (!done) { done = true; view.setTimeout(resolve) } }
-    if (view.document.visibilityState === 'hidden') { go(); return }
-    view.requestAnimationFrame(go)
-    view.setTimeout(go, FRAME_WAIT_MAX_MS)
-  })
-}
-/**
  * What one idle step may cost (ms): the next step's block count is fitted to it from the last step's time, so no idle step makes a
  * long frame (LibreOffice's SwLayIdle stops between frames when input waits; a step here cannot stop inside, so it is kept short).
  */
@@ -319,7 +305,39 @@ export class PagedView {
     void this.document.fonts.ready.then(() => this.pump())
   }
 
+  /** Waits of afterNextFrame not over yet: each ends (resolves, its frame / timer / listener cancelled) on dispose. */
+  private readonly frameWaits = new Set<() => void>()
+
+  /**
+   * The next task after the window's next rendered frame (the layout is clean then). A hidden window renders no frames: when it is
+   * hidden, or turns hidden while waiting (visibilitychange on the view's own document), or no frame came in FRAME_WAIT_MAX_MS, the
+   * next task. The losing frame / timer / listener is cancelled. VS Code's scheduleAtNextAnimationFrame (dom.ts) has no such fallback:
+   * its view only renders when shown; here the relayout's promise (the edit's caller) must settle in a hidden window too.
+   */
+  private afterNextFrame(): Promise<void> {
+    const view = this.document.defaultView
+    if (!view || this.isDisposed) return Promise.resolve()
+    return new Promise<void>(resolve => {
+      let frame = 0, timer = 0, next = 0
+      const cleanUp = () => {
+        if (frame) view.cancelAnimationFrame(frame)
+        if (timer) view.clearTimeout(timer)
+        this.document.removeEventListener('visibilitychange', onVisibility)
+        this.frameWaits.delete(end)
+      }
+      const end = () => { cleanUp(); if (next) view.clearTimeout(next); resolve() }
+      const go = () => { cleanUp(); next = view.setTimeout(() => { next = 0; this.frameWaits.delete(end); resolve() }); this.frameWaits.add(end) }
+      const onVisibility = () => { if (this.document.visibilityState === 'hidden') go() }
+      this.frameWaits.add(end)
+      if (this.document.visibilityState === 'hidden') { go(); return }
+      frame = view.requestAnimationFrame(() => { frame = 0; go() })
+      timer = view.setTimeout(() => { timer = 0; go() }, FRAME_WAIT_MAX_MS)
+      this.document.addEventListener('visibilitychange', onVisibility)
+    })
+  }
+
   dispose(): void {
+    for (const end of [...this.frameWaits]) end()
     this.isDisposed = true
     this.stopInputWatch?.()
     this.stopInputWatch = null
@@ -715,7 +733,14 @@ export class PagedView {
       // a page drawn in one row may replace one of a row drawn after it (the rows got fewer): told again once all are drawn
       const drawn: HTMLElement[] = this.drawnByEdit = []
       const drawing = performance.now()
-      try { for (const [container, row] of this.attached) this.attachRow(row, container) } finally { this.drawnByEdit = null }
+      try { for (const [container, row] of this.attached) this.attachRow(row, container) } finally {
+        this.drawnByEdit = null
+        // a throw part way: no row stays hidden by the deferral (their pages as they are, drawn again by the next layout)
+        for (const container of this.attached.keys()) {
+          const layer = container.firstElementChild as HTMLElement | null
+          if (layer?.style.visibility === 'hidden') layer.style.visibility = ''
+        }
+      }
       if (this.attached.size > 1 || this.rowsDetached) this.tellFilled(drawn)
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
         performance.measure(`paged redraw ${first}-${newLast} ${kind} ${drawn.length} pages`, { start: drawing, end: performance.now() })
@@ -844,14 +869,13 @@ export class PagedView {
     trace('shown round', () => ({ round, mounted: [...this.mounted].map(([key, element]) => ({ key: key.slice(0, 24), blocks: this.pageBlocks.get(element) ? [this.pageBlocks.get(element)!.from, this.pageBlocks.get(element)!.end] : null, connected: element.isConnected, row: element.parentElement?.parentElement ? this.attached.has(element.parentElement.parentElement) : null, loading: element.classList.contains('paged-page-loading') })), ranges: ranges.slice(0, 4), dirty: this.dirty.slice(0, 4), reflowing: this.reflowing.slice(0, 4) }))
     if (ranges.length === 0) return acc
     let merged = acc
-    const view = this.document.defaultView!
     for (const range of ranges) {
       // each run in a task of its own: two runs (or the edit's own block and then its section) in one task made a 109-161 ms
       // frame (run 50658773035), as SwLayAction checks for input between pages
       // after the frame's own rendering: the redraw before wrote the DOM, and the pass's first read paid its layout inside the
       // task (69-76 ms forced layout, run 50686141042); after a frame the layout is clean and the pass reads only (read/write split,
       // VS Code dom.ts scheduleAtNextAnimationFrame: measure runners before render runners, each in its frame)
-      await afterNextFrame(view)
+      await this.afterNextFrame()
       if (this.isDisposed) return merged
       const changed = await this.cleanDirty(range.from, range.end - 1)
       if (changed) merged = merged ? { fromPage: Math.min(merged.fromPage, changed.fromPage), toPage: Math.max(merged.toPage, changed.toPage) } : changed
@@ -859,7 +883,7 @@ export class PagedView {
     if (merged === acc) return acc
     // the scroller mounts the pages of the new layout on its next frame: read the DOM after it, in a task of its own - the next
     // round's passes inside the frame callback made that frame long (run 50657067206: 100-170 ms frames, FrameRequestCallback)
-    await afterNextFrame(view)
+    await this.afterNextFrame()
     return this.cleanShown(merged, round + 1)
   }
 
@@ -1813,7 +1837,10 @@ export class PagedView {
     // now shows a row starting elsewhere or of another size: those pages would be painted moved or clipped, so the layer is hidden until
     // the redraw (VS Code's view layer never paints a line at another line's place: viewLayer.ts _finishRenderingInvalidLines)
     // by what the row starts with, not its number: rows renumbered by a change above it still hold the same pages
-    const drawnAs = `${this.entryBlock(rows.first[row]!)}:${this.entryOffset(rows.first[row]!)}:${along}`
+    // and by its last page and page count too: a row of several pages (a spread, wrapped pages) can keep its first page and change the rest
+    const rowFirst = rows.first[row]!, rowEnd = row + 1 < rows.count ? rows.first[row + 1]! : (strip.firstGap < 0 ? strip.length : strip.firstGap)
+    const rowLast = Math.max(rowFirst, rowEnd - 1)
+    const drawnAs = `${this.entryBlock(rowFirst)}:${this.entryOffset(rowFirst)}:${this.entryBlock(rowLast)}:${this.entryOffset(rowLast)}:${rowEnd - rowFirst}:${along}`
     if (this.deferRowDrawing) {
       if (layer.dataset.drawnAs !== drawnAs) layer.style.visibility = 'hidden'
       return
@@ -1920,6 +1947,9 @@ export class PagedView {
       if (key && this.mounted.get(key) === element) this.mounted.delete(key)
     }
     layer.replaceChildren()
+    // the next row drawn into this element is drawn whole, never taken for the one it held
+    delete layer.dataset.drawnAs
+    layer.style.visibility = ''
   }
 
   /** The pages an edit's drawing put in the rows so far (null: no edit is drawing), and whether it emptied a row. */
