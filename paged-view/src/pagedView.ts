@@ -133,8 +133,27 @@ const IDLE_STEP_FIRST_BLOCKS = 40
 const MAX_SHOWN_ROUNDS = 6
 
 /** The live test's trace of the layout steps (set by the test rig only, as __pagedViewTimings). */
-function trace(what: string, detail: Record<string, unknown>): void {
-  if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings) console.info('[paged trace]', what, JSON.stringify({ t: Math.round(performance.now()), ...detail }))
+function trace(what: string, detail: Record<string, unknown> | (() => Record<string, unknown>)): void {
+  if (!(globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings) return
+  console.info('[paged trace]', what, JSON.stringify({ t: Math.round(performance.now()), ...(typeof detail === 'function' ? detail() : detail) }))
+}
+
+/** Frames a page waits for at most before it goes on without one (a hidden window gets none). */
+const FRAME_WAIT_MAX_MS = 100
+
+/**
+ * The next task after the window's next rendered frame (the layout is clean then); a hidden window renders no frames, so then - or
+ * when no frame came within FRAME_WAIT_MAX_MS - the next task. VS Code's scheduleAtNextAnimationFrame (dom.ts) has no such
+ * fallback: its view only renders when shown; here the relayout's promise (the edit's caller) must settle in a hidden window too.
+ */
+function afterNextFrame(view: Window): Promise<void> {
+  return new Promise<void>(resolve => {
+    let done = false
+    const go = () => { if (!done) { done = true; view.setTimeout(resolve) } }
+    if (view.document.visibilityState === 'hidden') { go(); return }
+    view.requestAnimationFrame(go)
+    view.setTimeout(go, FRAME_WAIT_MAX_MS)
+  })
 }
 /**
  * What one idle step may cost (ms): the next step's block count is fitted to it from the last step's time, so no idle step makes a
@@ -604,7 +623,7 @@ export class PagedView {
     const queuedAt = performance.now()
     const run = async () => {
       const startedAt = performance.now()
-      trace('run start', { kind, first, oldLast, newLast, reflows, waitedMs: Math.round(startedAt - queuedAt) })
+      trace('run start', () => ({ kind, first, oldLast, newLast, reflows, waitedMs: Math.round(startedAt - queuedAt) }))
       try {
         if (this.isDisposed) return
         this.renumberings = this.renumberings.slice(this.renumberings.length - (this.renumberingCount - numbering))
@@ -709,7 +728,7 @@ export class PagedView {
         performance.measure(`paged redraw ${first}-${newLast} ${kind} ${drawn.length} pages`, { start: drawing, end: performance.now() })
       this.rowsDetached = false
       this.isStalled = false
-      trace('run end', { kind, first, oldLast, newLast, reflows, ms: Math.round(performance.now() - startedAt), pages: drawn.length })
+      trace('run end', () => ({ kind, first, oldLast, newLast, reflows, ms: Math.round(performance.now() - startedAt), pages: drawn.length }))
       void this.pump()
     }
     this.edits = this.edits.then(run, run)
@@ -795,7 +814,7 @@ export class PagedView {
 
   private layOutInPlace(pairs: readonly number[], dropsHtml: boolean): Promise<{ fromPage: number; toPage: number } | null> {
     if (this.isDisposed || pairs.length === 0) return Promise.resolve(null)
-    trace('in place', { pairs: pairs.slice(0, 6), dropsHtml, editsPending: this.editsPending })
+    trace('in place', () => ({ pairs: pairs.slice(0, 6), dropsHtml, editsPending: this.editsPending }))
     if (!isOrderedPairs(pairs)) throw new Error('PagedView: the ranges laid out in place are not ascending [first, last] pairs.')
     if (dropsHtml) for (let k = 0; k < pairs.length; k += 2) this.cache.dropRange(pairs[k]!, pairs[k + 1]!)
     this.dirty = mergeDirtyRanges(this.dirty, pairs)
@@ -829,7 +848,7 @@ export class PagedView {
     // area): the scroller's overscan pages above mounted the page above them in turn, a walk up the document a page a round
     // (run 50662314269: six rounds each step, each one page higher)
     const ranges = this.shownRanges(round > 0).filter(range => this.dirty.some(one => one.last >= range.from && one.first < range.end))
-    trace('shown round', { round, mounted: [...this.mounted].map(([key, element]) => ({ key: key.slice(0, 24), blocks: this.pageBlocks.get(element) ? [this.pageBlocks.get(element)!.from, this.pageBlocks.get(element)!.end] : null, connected: element.isConnected, row: element.parentElement?.parentElement ? this.attached.has(element.parentElement.parentElement) : null, loading: element.classList.contains('paged-page-loading') })), ranges: ranges.slice(0, 4), dirty: this.dirty.slice(0, 4), reflowing: this.reflowing.slice(0, 4) })
+    trace('shown round', () => ({ round, mounted: [...this.mounted].map(([key, element]) => ({ key: key.slice(0, 24), blocks: this.pageBlocks.get(element) ? [this.pageBlocks.get(element)!.from, this.pageBlocks.get(element)!.end] : null, connected: element.isConnected, row: element.parentElement?.parentElement ? this.attached.has(element.parentElement.parentElement) : null, loading: element.classList.contains('paged-page-loading') })), ranges: ranges.slice(0, 4), dirty: this.dirty.slice(0, 4), reflowing: this.reflowing.slice(0, 4) }))
     if (ranges.length === 0) return acc
     let merged = acc
     const view = this.document.defaultView!
@@ -839,7 +858,7 @@ export class PagedView {
       // after the frame's own rendering: the redraw before wrote the DOM, and the pass's first read paid its layout inside the
       // task (69-76 ms forced layout, run 50686141042); after a frame the layout is clean and the pass reads only (read/write split,
       // VS Code dom.ts scheduleAtNextAnimationFrame: measure runners before render runners, each in its frame)
-      await new Promise<void>(resolve => view.requestAnimationFrame(() => view.setTimeout(resolve)))
+      await afterNextFrame(view)
       if (this.isDisposed) return merged
       const changed = await this.cleanDirty(range.from, range.end - 1)
       if (changed) merged = merged ? { fromPage: Math.min(merged.fromPage, changed.fromPage), toPage: Math.max(merged.toPage, changed.toPage) } : changed
@@ -847,7 +866,7 @@ export class PagedView {
     if (merged === acc) return acc
     // the scroller mounts the pages of the new layout on its next frame: read the DOM after it, in a task of its own - the next
     // round's passes inside the frame callback made that frame long (run 50657067206: 100-170 ms frames, FrameRequestCallback)
-    await new Promise<void>(resolve => view.requestAnimationFrame(() => view.setTimeout(resolve)))
+    await afterNextFrame(view)
     return this.cleanShown(merged, round + 1)
   }
 
@@ -978,7 +997,7 @@ export class PagedView {
     const reflows = range !== null && this.reflowing.some(one => one.last >= range.first && one.first <= range.last)
     const last = range ? Math.min(range.last, range.first + (reflows ? IDLE_REFLOW_STEP_BLOCKS : this.idleStepBlocks) - 1) : -1
     const began = performance.now()
-    trace('idle step', { range, last, reflows, quietFor: Math.round(quietFor) })
+    trace('idle step', () => ({ range, last, reflows, quietFor: Math.round(quietFor) }))
     try {
       if (range) {
         this.idleSteps++
@@ -1853,7 +1872,17 @@ export class PagedView {
       container.replaceChildren(layer)
     }
     layer.style.transform = `scale(${this.zoom})`
-    if (this.deferRowDrawing) return                          // sized; its pages are drawn by the relayout's redraw task (layOutBlocks)
+    // sized; its pages are drawn by the relayout's redraw task (layOutBlocks). Until then the pages it held stay - unless the element
+    // now shows a row starting elsewhere or of another size: those pages would be painted moved or clipped, so the layer is hidden until
+    // the redraw (VS Code's view layer never paints a line at another line's place: viewLayer.ts _finishRenderingInvalidLines)
+    // by what the row starts with, not its number: rows renumbered by a change above it still hold the same pages
+    const drawnAs = `${this.entryBlock(rows.first[row]!)}:${this.entryOffset(rows.first[row]!)}:${along}`
+    if (this.deferRowDrawing) {
+      if (layer.dataset.drawnAs !== drawnAs) layer.style.visibility = 'hidden'
+      return
+    }
+    layer.dataset.drawnAs = drawnAs
+    layer.style.visibility = ''
     const first = rows.first[row]!, end = row + 1 < rows.count ? rows.first[row + 1]! : (strip.firstGap < 0 ? strip.length : strip.firstGap)
     const rowStart = rows.start[row]!, rowLength = rows.sizes[row]! / this.zoom
     const wanted = new Set<string>()
