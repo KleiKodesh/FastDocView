@@ -246,7 +246,7 @@ public sealed partial class DocxWindowedDocument
         }
         DocxPieceRunBuilder builder = live.NewRunBuilder();
         DocxPieceTree tree = live.Tree;
-        long readTicks = 0, replaceTicks = 0, textsTicks = 0, keptTicks = 0, mark;
+        long readTicks = 0, replaceTicks = 0, textsTicks = 0, keptTicks = 0, hashTicks = 0, equalTicks = 0, addTextTicks = 0, pieceAddTicks = 0, mark;
         byte[] BytesOf(int block) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); long start = tree.BlockStartOffset(block); byte[] read = live.Read(start, tree.BlockEndOffset(block) - start); readTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t; return read; }
         bool changed = false;
         int at = 0;
@@ -288,14 +288,22 @@ public sealed partial class DocxWindowedDocument
             ReadOnlySpan<DocxTextChange> here = changes.AsSpan(first, at - first);
             mark = System.Diagnostics.Stopwatch.GetTimestamp();
             byte[] bytes = BytesOf(block);
+            long hashed = System.Diagnostics.Stopwatch.GetTimestamp();
             if (lastBlock == block && block > firstBlock && premadeBlocks is not null && premadeBlocks.TryGetValue(block, out ReplacedBlock premade)
                 && bytes.Length == premade.BeforeLength && HashOf(bytes) == premade.BeforeHash)
             {
+                long t = System.Diagnostics.Stopwatch.GetTimestamp();
+                hashTicks += t - hashed;
                 bool differs = !premade.After.AsSpan().SequenceEqual(bytes);
                 changed |= differs;
                 if (differs) Touched(block);
+                long u = System.Diagnostics.Stopwatch.GetTimestamp();
+                equalTicks += u - t;
                 if (texts.IsTextsOnly) texts.AddTextOnly(block, bytes, premade.After, premade.TextDelta);
+                long v = System.Diagnostics.Stopwatch.GetTimestamp();
+                addTextTicks += v - u;
                 builder.Add(premade.After, OneBlock);
+                pieceAddTicks += System.Diagnostics.Stopwatch.GetTimestamp() - v;
                 textsTicks += System.Diagnostics.Stopwatch.GetTimestamp() - mark;
                 continue;
             }
@@ -345,7 +353,7 @@ public sealed partial class DocxWindowedDocument
             block = lastBlock;
         }
         double Ms(long ticks) => ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-        _stages.Append(FormattableString.Invariant($"(read={Ms(readTicks):0.0} replace={Ms(replaceTicks):0.0} textsAndAdd={Ms(textsTicks):0.0} kept={Ms(keptTicks):0.0} changes={changes.Length}) "));
+        _stages.Append(FormattableString.Invariant($"(read={Ms(readTicks):0.0} replace={Ms(replaceTicks):0.0} textsAndAdd={Ms(textsTicks):0.0} [premade: hash={Ms(hashTicks):0.0} equal={Ms(equalTicks):0.0} addTextOnly={Ms(addTextTicks):0.0} pieceAdd={Ms(pieceAddTicks):0.0}] kept={Ms(keptTicks):0.0} changes={changes.Length}) "));
         Stage("build");
         if (changed) SpliceRunLocked(live, firstBlock, edit.EndBlock, builder, texts.Found());
         return new DocxEditOutcome(changed, Replaced: changes.Length) { ChangedBlocks = changed ? changedRanges?.ToArray() : null };
