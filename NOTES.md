@@ -6003,3 +6003,12 @@ about 50 ms). This is safe because the find and the build run under one edit loc
 block table. The build checks only that the block's length in the tree is the length the find read. The find records two
 things the build would otherwise re-read for: whether the paragraph changed, and whether it may be blank (`MayBeBlank`, for the heading check). In test builds
 (`VerifiesTreeBounds`) the old hash check still runs and throws on a mismatch.
+
+Replace All, the unchanged stretches (2026-12-21), next to VS Code (findModel.ts `_largeReplaceAll`, read on main):
+
+| Step | VS Code | Ours before | Ours now | Why it differs |
+|---|---|---|---|---|
+| Read the text | `model.getValue()` once: the whole text from the piece tree | find reads the body in batches (inflated, 235-279 ms on 123k paragraphs) | same | no whole document in memory (dogma); the find is the one read |
+| Matches and new text | one `String.replace` over that value | the find replaces each matched paragraph in the same pass | same | per paragraph, the edit stays local |
+| Unchanged text between matches | part of the same new string (copied once, from the value already read) | short stretches (< 1024 bytes) read again from the tree and copied: `kept` 146-221 ms (in a big document each read inflates again) | short stretches kept from the find's batch and copied once into the edit's buffer; longer ones by reference as before | as VS Code: built from the bytes searched, not read a second time; the long stretches stay pieces (no whole copy) |
+| Check | none | - | tree version from find to build (throws if other) and each stretch's length; under `VerifiesTreeBounds` bytes and block starts compared | one edit lock; checked, never assumed |

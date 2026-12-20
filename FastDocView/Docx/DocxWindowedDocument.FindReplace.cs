@@ -139,7 +139,7 @@ public sealed partial class DocxWindowedDocument
     /// a second time to make the new text. A paragraph the fast path does not take (a note mark, a table) is left to the edit.</param>
     /// <param name="readTicks">The time spent reading (Stopwatch ticks), counted by this call alone.</param>
     private DocxPlainMatches FindPlain(DocxPlainFind find, int fromBlock, int fromOffset, int endBlock, int endOffset, int limit, int milliseconds,
-                                       DocxParagraphReplacePlain? replace, Dictionary<int, ReplacedBlock>? replaced, out long readTicks)
+                                       DocxParagraphReplacePlain? replace, Dictionary<int, ReplacedBlock>? replaced, out long readTicks, KeptStretches? kept = null)
     {
         readTicks = 0;
         var places = new List<int>();
@@ -188,7 +188,12 @@ public sealed partial class DocxWindowedDocument
             for (int i = 0; i < found.Length; i++)
             {
                 if (made?[i] is { } one) replaced![blocks[i].blockIndex] = one;
-                if (found[i] is not { } starts) continue;
+                if (found[i] is not { Count: > 0 } starts)
+                {
+                    kept?.Unmatched(blocks[i].blockIndex, bytes.AsSpan(blocks[i].start, blocks[i].length));
+                    continue;
+                }
+                kept?.Matched();
                 foreach (int start in starts) { places.Add(blocks[i].blockIndex); places.Add(start); }
                 if (places.Count / 2 >= limit) return new DocxPlainMatches(places.ToArray(), blocks[i].blockIndex + 1 < end ? blocks[i].blockIndex + 1 : -1);
             }
@@ -201,9 +206,10 @@ public sealed partial class DocxWindowedDocument
     {
         if (firstBlock < 0 || edit.EndBlock >= BlockCount || edit.EndBlock < firstBlock) throw new ArgumentOutOfRangeException(nameof(edit), "The range is outside the document.");
         var replaced = new Dictionary<int, ReplacedBlock>();
+        var kept = new KeptStretches();
         // the find and the build below run under this one edit lock: no change comes between them, and the build checks the version it read
         long foundAt = live.Tree.Version;
-        int[] places = FindPlain(edit.Find, firstBlock, edit.Offset, edit.EndBlock, edit.EndOffset, int.MaxValue, int.MaxValue, edit, replaced, out long readTicks).Places;
+        int[] places = FindPlain(edit.Find, firstBlock, edit.Offset, edit.EndBlock, edit.EndOffset, int.MaxValue, int.MaxValue, edit, replaced, out long readTicks, kept).Places;
         _stages.Append(FormattableString.Invariant($"(read={readTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0.0} raw={_blockReader.Edits is not { HasEdits: true }}) "));
         Stage("find");
         if (places.Length == 0) return new DocxEditOutcome(false);
@@ -211,7 +217,7 @@ public sealed partial class DocxWindowedDocument
         for (int i = 0; i < changes.Length; i++) changes[i] = new DocxTextChange(places[2 * i], places[2 * i + 1], places[2 * i], places[2 * i + 1] + edit.Length, edit.Text);
         // the blocks before the first match are not in the edit: made and journaled from the first one to the last
         var each = new DocxParagraphReplaceEach(changes[changes.Length - 1].EndBlock, changes);
-        return ReplaceEachLocked(live, changes[0].Block, each, replaced, foundAt) with { JournalAs = each, JournalBlock = changes[0].Block };
+        return ReplaceEachLocked(live, changes[0].Block, each, replaced, foundAt, kept) with { JournalAs = each, JournalBlock = changes[0].Block };
     }
 
     private static (string? Text, int[]? Marks) FindTextOf(WordDocumentBlockKind kind, byte[] bytes, int start, int length)
@@ -249,7 +255,7 @@ public sealed partial class DocxWindowedDocument
     /// taken as made only while the tree is at <paramref name="premadeVersion"/> (the version the find read) and the block's tree length is
     /// the one the find read; under <see cref="VerifiesTreeBounds"/> the live bytes are read again and their hash compared too.</param>
     /// <param name="premadeVersion">The live tree's <see cref="DocxPieceTree.Version"/> when the find read the premade blocks.</param>
-    private DocxEditOutcome ReplaceEachLocked(DocxLiveBody live, int firstBlock, DocxParagraphReplaceEach edit, Dictionary<int, ReplacedBlock>? premadeBlocks = null, long premadeVersion = -1)
+    private DocxEditOutcome ReplaceEachLocked(DocxLiveBody live, int firstBlock, DocxParagraphReplaceEach edit, Dictionary<int, ReplacedBlock>? premadeBlocks = null, long premadeVersion = -1, KeptStretches? keptStretches = null)
     {
         // nothing changes the tree between the find and here (both under the one edit lock): another version means the find's match
         // offsets name other bytes - a bug, never quietly built from fresh reads that would look right
@@ -294,10 +300,18 @@ public sealed partial class DocxWindowedDocument
                 if (block > firstBlock && end - start >= KeptByReferenceBytes) builder.AddExisting(start, end);
                 else
                 {
-                    // the short stretch read once, its blocks' starts told (not a read and a piece per block)
-                    var starts = new int[lastKept - block + 1];
-                    for (int kept = block + 1; kept <= lastKept; kept++) starts[kept - block] = checked((int)(tree.BlockStartOffset(kept) - start));
-                    builder.Add(live.Read(start, end - start), starts);
+                    // the short stretch as the find read it, under this lock at this tree version (not read and inflated a second
+                    // time; VS Code's _largeReplaceAll builds the new text from the one value it searched); else read once here,
+                    // its blocks' starts told (not a read and a piece per block)
+                    if (block > firstBlock && keptStretches?.Take(block) is { } read && read.Bytes.Length == end - start && read.Starts.Length == lastKept - block + 1
+                        && (!VerifiesTreeBounds || KeptStretchIsLive(live, tree, block, start, read)))
+                        builder.Add(read.Bytes, read.Starts);
+                    else
+                    {
+                        var starts = new int[lastKept - block + 1];
+                        for (int kept = block + 1; kept <= lastKept; kept++) starts[kept - block] = checked((int)(tree.BlockStartOffset(kept) - start));
+                        builder.Add(live.Read(start, end - start), starts);
+                    }
                 }
                 keptTicks += System.Diagnostics.Stopwatch.GetTimestamp() - mark;
                 block = lastKept;
@@ -388,6 +402,48 @@ public sealed partial class DocxWindowedDocument
         if (changed) SpliceRunLocked(live, firstBlock, edit.EndBlock, builder, texts.Found());
         if (changedBlocks is not null && live.CanUndo) live.MarkLastChangedBlocks(changedBlocks);
         return new DocxEditOutcome(changed, Replaced: changes.Length) { ChangedBlocks = changedBlocks };
+    }
+
+    /// <summary>Under <see cref="VerifiesTreeBounds"/>: a short stretch the find kept is the live bytes, its starts the tree's; else a bug.</summary>
+    private static bool KeptStretchIsLive(DocxLiveBody live, DocxPieceTree tree, int block, long start, (byte[] Bytes, int[] Starts) read)
+    {
+        bool same = live.Read(start, read.Bytes.Length).AsSpan().SequenceEqual(read.Bytes);
+        for (int k = 1; same && k < read.Starts.Length; k++) same = tree.BlockStartOffset(block + k) - start == read.Starts[k];
+        return same || throw new InvalidOperationException($"Replace All: the stretch from block {block} the find kept is not the live body's.");
+    }
+
+    /// <summary>
+    /// The short stretches of blocks without a match between matched ones, as the find read them (Replace All): the build copies
+    /// stretches under <see cref="KeptByReferenceBytes"/> into the edit's own buffer anyway, so keeping them from the find holds no
+    /// more than the edit will, and spares reading (and, in a big document, inflating) them again. Longer stretches are not kept:
+    /// the build takes those by reference.
+    /// </summary>
+    private sealed class KeptStretches
+    {
+        private readonly Dictionary<int, (byte[] Bytes, int[] Starts)> _short = [];
+        private readonly DocxByteWriter _bytes = new();
+        private readonly List<int> _starts = [];
+        private int _first = -1;
+        private bool _tooLong;
+
+        /// <summary>A block without a match, its bytes as read, in block order.</summary>
+        public void Unmatched(int block, ReadOnlySpan<byte> bytes)
+        {
+            if (_first < 0) { _first = block; _tooLong = false; _bytes.Clear(); _starts.Clear(); }
+            if (_tooLong) return;
+            if (_bytes.Length + bytes.Length >= KeptByReferenceBytes) { _tooLong = true; return; }
+            _starts.Add(_bytes.Length);
+            _bytes.Write(bytes);
+        }
+
+        /// <summary>A block with a match: the stretch before it ends.</summary>
+        public void Matched()
+        {
+            if (_first >= 0 && !_tooLong) _short[_first] = (_bytes.Written().ToArray(), _starts.ToArray());
+            _first = -1;
+        }
+
+        public (byte[] Bytes, int[] Starts)? Take(int block) => _short.TryGetValue(block, out var stretch) ? stretch : null;
     }
 
     /// <summary>Under <see cref="VerifiesTreeBounds"/>: a premade block whose live bytes differ from the ones the find replaced is a bug.</summary>
