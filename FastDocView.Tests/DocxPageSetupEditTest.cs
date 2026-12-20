@@ -144,8 +144,8 @@ public static class DocxPageSetupEditTest
         }
         using (ZipArchive zip = ZipFile.OpenRead(barePath))
         {
-            XElement body = XDocument.Load(zip.GetEntry("word/document.xml")!.Open()).Root!.Element(w + "body")!;
-            TestReport.Check(body.Elements().Last().Name == w + "sectPr" && (string?)body.Element(w + "sectPr")?.Element(w + "pgSz")?.Attribute(w + "w") == "11907",
+            XElement savedBody = XDocument.Load(zip.GetEntry("word/document.xml")!.Open()).Root!.Element(w + "body")!;
+            TestReport.Check(savedBody.Elements().Last().Name == w + "sectPr" && (string?)savedBody.Element(w + "sectPr")?.Element(w + "pgSz")?.Attribute(w + "w") == "11907",
                              "saved: the new w:sectPr is the body's last child");
         }
         // for Word and LibreOffice to read back (docx-package-save.yml): section 2 turned landscape with a margin of its own on each side
