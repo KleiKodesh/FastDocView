@@ -5995,3 +5995,11 @@ difference and its reason. "Not read" means the file was not read this time.
 | Render | browser/view/viewLayer.ts `RenderedLinesCollection.onLinesChanged`: only changed lines inside the rendered range get `onContentChanged`; browser/viewParts/viewLines/viewLines.ts `renderText` -> `_visibleLines.renderLines(viewportData)` | Rows of the shown window only (windowed rows / mounted pages) | Same: only the visible range is drawn again. |
 | Counting the matches again | findModel.ts `replaceAll` -> `research(false)`: a synchronous `findMatches` capped at `MATCHES_LIMIT` | "count again": async `fastDocViewFindPlain` batches (about 1 s after Replace All) | Ours is not capped and is not synchronous (a document-sized search). It does not hold up the shown text, only the count. |
 | Writing to disk | Not read (VS Code backs up dirty models through the workbench's working-copy backup, outside the text model) | The page queues `flush` (journal fsync and the first `KeepOriginal` copy) in the same edit queue as edits (`useNotebookDocument.ts` `scheduleJournalToDisk` -> `enqueue`), and the service runs it under `_readLock` | Run 50563962838: the first flush after Replace All took 5518 ms. The undo pressed meanwhile waited behind it in the queue (undo round 1 shown after 4236 ms; the service's own undo took 18 ms). Its two parts are being timed. |
+
+Replace All build, 2026-12-21: VS Code's `_regularReplaceAll` finds the matches and applies the edit in one synchronous call on
+the same buffer, and never reads the matched text again to check it. Our build now does the same for paragraphs replaced during
+the find. It no longer reads their bytes back from the tree, hashes them or compares them (runs 50602118885 and earlier: re-read 136-229 ms, hash
+about 50 ms). This is safe because the find and the build run under one edit lock, and the find reads the live body through the
+block table. The build checks only that the block's length in the tree is the length the find read. The find records two
+things the build would otherwise re-read for: whether the paragraph changed, and whether it may be blank (`MayBeBlank`, for the heading check). In test builds
+(`VerifiesTreeBounds`) the old hash check still runs and throws on a mismatch.

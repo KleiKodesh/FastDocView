@@ -119,7 +119,7 @@ public sealed partial class DocxWindowedDocument
     /// edit's own text, which the piece run takes over by reference - never the old ones: the build reads those from the live body anyway
     /// and takes the premade bytes only where its length and 64-bit hash match <paramref name="BeforeLength"/> and <paramref name="BeforeHash"/>.
     /// </summary>
-    private readonly record struct ReplacedBlock(byte[] After, int TextDelta, int BeforeLength, ulong BeforeHash);
+    private readonly record struct ReplacedBlock(byte[] After, int TextDelta, int BeforeLength, ulong BeforeHash, bool Differs, bool BeforeMayBeBlank);
 
     /// <summary>FNV-1a over the bytes: a cheap first check that a premade block was made from the bytes the build reads.</summary>
     private static ulong HashOf(ReadOnlySpan<byte> bytes)
@@ -170,7 +170,13 @@ public sealed partial class DocxWindowedDocument
                     for (int k = 0; k < here.Length; k++) here[k] = new DocxTextChange(block, starts[k], block, starts[k] + replace!.Length, replace.Text);
                     ReadOnlySpan<byte> before = bytes.AsSpan(blocks[i].start, blocks[i].length);
                     if (DocxParagraphText.TryReplaceEach(before, here, writer, out int textDelta))
-                        made![i] = new ReplacedBlock(writer.Written().ToArray(), textDelta, before.Length, HashOf(before));
+                    {
+                        ReadOnlySpan<byte> after = writer.Written();
+                        // what the build needs of the old bytes, found here: it does not read them again (VS Code findModel._regularReplaceAll
+                        // finds and replaces in one synchronous call on the one buffer); the hash only for the checks that verify it
+                        made![i] = new ReplacedBlock(after.ToArray(), textDelta, before.Length, VerifiesTreeBounds ? HashOf(before) : 0,
+                                                     !after.SequenceEqual(before), DocxTextOnlyChanges.MayBeBlank(before));
+                    }
                 }
                 return local;
             }, local => System.Buffers.ArrayPool<char>.Shared.Return(local.Chars));
@@ -249,7 +255,7 @@ public sealed partial class DocxWindowedDocument
         }
         DocxPieceRunBuilder builder = live.NewRunBuilder();
         DocxPieceTree tree = live.Tree;
-        long readTicks = 0, replaceTicks = 0, textsTicks = 0, keptTicks = 0, hashTicks = 0, equalTicks = 0, addTextTicks = 0, pieceAddTicks = 0, mark;
+        long readTicks = 0, replaceTicks = 0, textsTicks = 0, keptTicks = 0, addTextTicks = 0, pieceAddTicks = 0, mark;
         byte[] BytesOf(int block) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); long start = tree.BlockStartOffset(block); byte[] read = live.Read(start, tree.BlockEndOffset(block) - start); readTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t; return read; }
         bool changed = false;
         int at = 0;
@@ -290,27 +296,30 @@ public sealed partial class DocxWindowedDocument
             for (; at < changes.Length && changes[at].Block <= lastBlock; at++) lastBlock = Math.Max(lastBlock, changes[at].EndBlock);
             ReadOnlySpan<DocxTextChange> here = changes.AsSpan(first, at - first);
             mark = System.Diagnostics.Stopwatch.GetTimestamp();
-            byte[] bytes = BytesOf(block);
-            long hashed = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+            // a paragraph replaced while it was searched: find and build run under this one edit lock, on the live body the find read
+            // (its block table reads the live body), so the bytes are the ones it was made from - taken without reading them again;
+            // the block's length in the tree must be the length the find read (the block spans the find parsed are the tree's)
             if (lastBlock == block && block > firstBlock && premadeBlocks is not null && premadeBlocks.TryGetValue(block, out ReplacedBlock premade)
-                && bytes.Length == premade.BeforeLength && HashOf(bytes) == premade.BeforeHash)
+                && tree.BlockEndOffset(block) - tree.BlockStartOffset(block) == premade.BeforeLength
+                && (!VerifiesTreeBounds || HashOf(BytesOf(block)) == premade.BeforeHash
+                    || throw new InvalidOperationException($"Replace All: block {block}'s live bytes are not the ones the find replaced.")))
             {
-                long t = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                hashTicks += t - hashed;
-                bool differs = !premade.After.AsSpan().SequenceEqual(bytes);
-                changed |= differs;
-                if (differs) Touched(block);
-                long u = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                equalTicks += u - t;
-                // a block the replacement left as it was is not listed (its undo would tell it as changed)
-                if (differs && texts.IsTextsOnly) texts.AddTextOnly(block, bytes, premade.After, premade.TextDelta);
+                changed |= premade.Differs;
+                if (premade.Differs)
+                {
+                    Touched(block);
+                    long u = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                    // a block the replacement left as it was is not listed (its undo would tell it as changed)
+                    if (texts.IsTextsOnly) texts.AddTextOnly(block, premade.BeforeLength, premade.BeforeMayBeBlank, premade.After, premade.TextDelta);
+                    if (FineTimings) addTextTicks += System.Diagnostics.Stopwatch.GetTimestamp() - u;
+                }
                 long v = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                addTextTicks += v - u;
                 builder.Add(premade.After, OneBlock);
                 if (FineTimings) pieceAddTicks += System.Diagnostics.Stopwatch.GetTimestamp() - v;
                 textsTicks += System.Diagnostics.Stopwatch.GetTimestamp() - mark;
                 continue;
             }
+            byte[] bytes = BytesOf(block);
             if (lastBlock == block && block > firstBlock && DocxParagraphText.TryReplaceEach(bytes, here, written, out int textDelta))
             {
                 bool differs = !written.Written().SequenceEqual(bytes);
@@ -357,7 +366,7 @@ public sealed partial class DocxWindowedDocument
             block = lastBlock;
         }
         double Ms(long ticks) => ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-        _stages.Append(FormattableString.Invariant($"(read={Ms(readTicks):0.0} replace={Ms(replaceTicks):0.0} textsAndAdd={Ms(textsTicks):0.0} [premade: hash={Ms(hashTicks):0.0} equal={Ms(equalTicks):0.0} addTextOnly={Ms(addTextTicks):0.0} pieceAdd={Ms(pieceAddTicks):0.0}] kept={Ms(keptTicks):0.0} changes={changes.Length}) "));
+        _stages.Append(FormattableString.Invariant($"(read={Ms(readTicks):0.0} replace={Ms(replaceTicks):0.0} textsAndAdd={Ms(textsTicks):0.0} [premade: addTextOnly={Ms(addTextTicks):0.0} pieceAdd={Ms(pieceAddTicks):0.0}] kept={Ms(keptTicks):0.0} changes={changes.Length}) "));
         Stage("build");
         if (changed) SpliceRunLocked(live, firstBlock, edit.EndBlock, builder, texts.Found());
         return new DocxEditOutcome(changed, Replaced: changes.Length) { ChangedBlocks = changed ? changedRanges?.ToArray() : null };
@@ -393,11 +402,15 @@ public sealed partial class DocxWindowedDocument
         }
 
         /// <summary>A block known to have changed in its text only (<paramref name="scanned"/>: its new bytes' scan, when one was made).</summary>
-        public void AddTextOnly(int block, ReadOnlySpan<byte> before, ReadOnlySpan<byte> after, int textDelta, DocxBodyBlockScanner? scanned = null)
+        public void AddTextOnly(int block, ReadOnlySpan<byte> before, ReadOnlySpan<byte> after, int textDelta, DocxBodyBlockScanner? scanned = null) =>
+            AddTextOnly(block, before.Length, DocxTextOnlyChanges.MayBeBlank(before), after, textDelta, scanned);
+
+        /// <summary><see cref="AddTextOnly(int, ReadOnlySpan{byte}, ReadOnlySpan{byte}, int, DocxBodyBlockScanner?)"/> with what it needs of the old bytes, found before.</summary>
+        public void AddTextOnly(int block, int beforeLength, bool beforeMayBeBlank, ReadOnlySpan<byte> after, int textDelta, DocxBodyBlockScanner? scanned = null)
         {
             (string? heading, bool[] pages) = _records!.HeadingAndPagesAt(block);
             bool isHeading = heading is not null;
-            if (isHeading || DocxTextOnlyChanges.MayBeBlank(before))
+            if (isHeading || beforeMayBeBlank)
             {
                 scanned ??= Scanned(after.ToArray());
                 // a heading that lost all its text is not listed, one that got its first is: the list itself changes
@@ -412,7 +425,7 @@ public sealed partial class DocxWindowedDocument
                     if (scanned.PageAnchors[i].IsAtBlockStart != pages[i]) _pages.Add(new(block, i, !pages[i]));
             }
             _blocks.Add(block);
-            _bytes.Add(after.Length - before.Length);
+            _bytes.Add(after.Length - beforeLength);
             _texts.Add(textDelta);
         }
 
