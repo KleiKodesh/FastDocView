@@ -1027,7 +1027,7 @@ public sealed partial class DocxWindowedDocument
                         ?? throw new DocxEditRefusedException($"Block {block} ends a section but holds no section properties.");
         if (edited == current) return new DocxEditOutcome(false);
         SpliceBlocksLocked(live, block, block, edited, joinable: false);
-        return new DocxEditOutcome(true);
+        return new DocxEditOutcome(true) { ChangedBlocks = [block, block] };
     }
 
     /// <summary>The page setup of section <paramref name="section"/> (index order) as its w:sectPr has it (Word's Page Setup dialog).</summary>
@@ -2754,6 +2754,7 @@ public sealed partial class DocxWindowedDocument
             ThrowIfSavedOver();
             ThrowIfBigBodyChangedOutside();
             StartStages();
+            LastUndoRedoKind = _live?.NextUndo?.Step.Kind ?? DocxEditStepKind.Other;
             int? block = UndoLocked();
             Stage("undo");
             if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalUndo()), () => RedoLocked());
@@ -2763,6 +2764,12 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
+    /// <summary>
+    /// What the last <see cref="Undo"/> / <see cref="Redo"/> took back or made again (its step's kind). A <see cref="DocxEditStepKind.PageSetup"/>
+    /// step changed only the block it returns (its section's w:sectPr): the host lays out only that section's pages again.
+    /// </summary>
+    public DocxEditStepKind LastUndoRedoKind { get; private set; }
+
     /// <summary>Makes the last undone edit again; returns the block to draw again, or null.</summary>
     public int? Redo()
     {
@@ -2771,6 +2778,7 @@ public sealed partial class DocxWindowedDocument
             ThrowIfSavedOver();
             ThrowIfBigBodyChangedOutside();
             StartStages();
+            LastUndoRedoKind = _live?.NextRedo?.Step.Kind ?? DocxEditStepKind.Other;
             int? block = RedoLocked();
             Stage("redo");
             if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalRedo()), () => UndoLocked());
