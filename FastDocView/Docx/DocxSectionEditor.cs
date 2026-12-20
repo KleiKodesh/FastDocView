@@ -176,6 +176,14 @@ internal static class DocxSectionEditor
                 // only what is modelled is rewritten (dogma 10: what Word wrote is kept): w:num / w:space / w:sep / w:equalWidth and the
                 // w:col children; any other attribute or child of the old w:cols (another namespace's, a later schema's) stays as it was
                 string start = blockXml.Substring(tags[child].Start, tags[child].End - tags[child].Start);
+                // w:col by namespace, not by spelling: the prefixes bound to WordprocessingML in this block, besides the w:sectPr's own
+                // (the document root declares it for blocks that carry no declaration); a prefix bound to another namespace is not
+                var wordPrefixes = new HashSet<string> { p };
+                foreach (System.Text.RegularExpressions.Match declared in System.Text.RegularExpressions.Regex.Matches(blockXml, "xmlns:([^\\s=]+)\\s*=\\s*(\"[^\"]*\"|'[^']*')"))
+                {
+                    string prefix = declared.Groups[1].Value + ":", uri = declared.Groups[2].Value.Trim('"', '\'');
+                    if (uri == WordNamespace) wordPrefixes.Add(prefix); else if (prefix != p) wordPrefixes.Remove(prefix);
+                }
                 var kept = new StringBuilder();
                 if (tags[child].Kind == DocxEditXmlTagKind.Open)
                     foreach (int inner in DocxEditXmlTags.ChildrenOf(tags, child))
@@ -184,7 +192,7 @@ internal static class DocxSectionEditor
                         // a w:col anywhere inside (an mc:AlternateContent choice holding the columns) is replaced by the new
                         // w:col list: kept, it would give Word a second set of widths that does not match w:num
                         bool holdsColumns = false;
-                        for (int k = inner; k <= innerClose && !holdsColumns; k++) holdsColumns = tags[k].LocalName == "col" && tags[k].Prefix == p;
+                        for (int k = inner; k <= innerClose && !holdsColumns; k++) holdsColumns = tags[k].LocalName == "col" && wordPrefixes.Contains(tags[k].Prefix);
                         if (!holdsColumns) kept.Append(blockXml, tags[inner].Start, tags[innerClose].End - tags[inner].Start);
                     }
                 int end = tags[DocxEditXmlTags.CloseOf(tags, child)].End;
@@ -253,6 +261,8 @@ internal static class DocxSectionEditor
     }
 
     private static readonly string[] ColumnsAttributes = ["num", "space", "sep", "equalWidth"];
+
+    private const string WordNamespace = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
     /// <summary>A start tag's attributes (each with its leading space) other than the w:cols attributes this editor writes (prefix <paramref name="p"/>).</summary>
     private static string OtherAttributes(string startTag, string p)

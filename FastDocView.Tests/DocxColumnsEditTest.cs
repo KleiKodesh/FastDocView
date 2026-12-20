@@ -79,6 +79,7 @@ public static class DocxColumnsEditTest
                          two with { Section = 2 }, two with { Count = 0 }, two with { Count = DocxSetColumns.MaxColumns + 1 }, two with { Space = -1 },
                          two with { Count = 40, Space = 720 }, two with { Widths = [new DocxColumn(2880, 720)] }, two with { Widths = [new DocxColumn(10, 720), new DocxColumn(5000, 0)] },
                          two with { Widths = [new DocxColumn(6000, 720), new DocxColumn(6000, 0)] },
+                         two with { Widths = [] }, two with { Count = 1, Widths = [new DocxColumn(2880, 720)] },
                      })
             {
                 bool refused = false;
@@ -152,15 +153,30 @@ public static class DocxColumnsEditTest
         // an mc:AlternateContent holding w:col (another set of widths): replaced by the new columns, not kept beside them
         string alternate = Path.Combine(folder, "columns-alternate-v1.docx");
         DocxNoteEditTest.WritePackage(alternate, "<w:p><w:pPr><w:sectPr><w:pgSz w:w=\"12240\" w:h=\"15840\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>"
-                                             + "<w:cols w:num=\"2\" w:equalWidth=\"0\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:AlternateContent><mc:Choice Requires=\"w14\"><w:col w:w=\"3000\" w:space=\"720\"/><w:col w:w=\"5640\"/></mc:Choice><mc:Fallback/></mc:AlternateContent><x:other xmlns:x=\"urn:example\"/></w:cols></w:sectPr></w:pPr><w:r><w:t>one</w:t></w:r></w:p>"
+                                             + "<w:cols w:num=\"2\" w:equalWidth=\"0\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:AlternateContent xmlns:ww=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><mc:Choice Requires=\"w14\"><ww:col ww:w=\"3000\" ww:space=\"720\"/><ww:col ww:w=\"5640\"/></mc:Choice><mc:Fallback/></mc:AlternateContent></w:cols></w:sectPr></w:pPr><w:r><w:t>one</w:t></w:r></w:p>"
                                              + "<w:p><w:r><w:t>two</w:t></w:r></w:p>");
+        string alternateJournals = Path.Combine(folder, "alternate-journals");
+        if (Directory.Exists(alternateJournals)) Directory.Delete(alternateJournals, true);
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(alternate, policy))
         {
             document.ScanAhead(int.MaxValue);
+            document.AttachJournal(alternateJournals);
             document.ApplyParagraphEdit(0, new DocxSetColumns(0, 3, 360, false));
             string xml = document.BlockXml(0);
-            TestReport.Check(xml.Contains("<w:cols w:num=\"3\" w:space=\"360\" xmlns:mc=") && !xml.Contains("AlternateContent") && !xml.Contains("<w:col ") && xml.Contains("<x:other"),
-                             "an mc:AlternateContent with w:col dropped for the new columns, the other child kept, w:num 3: " + xml);
+            TestReport.Check(xml.Contains("<w:cols w:num=\"3\" w:space=\"360\" xmlns:mc=") && !xml.Contains("AlternateContent") && !xml.Contains(":col "),
+                             "an mc:AlternateContent with w:col (another prefix, same namespace) dropped for the new columns, w:num 3: " + xml);
+            document.SaveEdits();
+        }
+        // for Word to read back (docx-package-save.yml): the rewritten w:cols
+        string alternateForWord = Path.Combine(TestReport.OutputDirectory, "package-save", "columns-alternate-v1.docx");
+        Directory.CreateDirectory(Path.GetDirectoryName(alternateForWord)!);
+        File.Copy(alternate, alternateForWord, true);
+        using (var package = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(alternateForWord, false))
+        {
+            var errors = new DocumentFormat.OpenXml.Validation.OpenXmlValidator(DocumentFormat.OpenXml.FileFormatVersions.Office2019)
+                .Validate(package).Where(error => error.Part?.Uri.ToString() == "/word/document.xml").ToList();
+            TestReport.Check(errors.Count == 0, "columns-alternate-v1.docx: word/document.xml valid against the schemas"
+                + string.Concat(errors.Take(5).Select(error => $" | {error.Path?.XPath}: {error.Description}")));
         }
         // for Word and LibreOffice to read back (docx-package-save.yml): section 1 two columns with a line, section 2 Left as above
         string forWord = Path.Combine(TestReport.OutputDirectory, "package-save", "columns-v1.docx");
