@@ -331,11 +331,12 @@ jobs:
             } finally { $doc.Close(0) }
             # the Size gallery's papers as Word writes them (the app's PageSetupGroup SIZES): WdPaperSize Letter 2, Legal 4,
             # Executive 5, A3 6, A4 7, A5 9, B5 11 -> saved, w:pgSz read back
-            $sizes = [ordered]@{ 2 = '12240 15840'; 4 = '12240 20160'; 5 = '10440 15120'; 6 = '16839 23814'; 7 = '11907 16839'; 9 = '8391 11907'; 11 = '10319 14571' }
-            foreach ($paper in $sizes.Keys) {
+            $sizes = @(@(2, '12240 15840'), @(4, '12240 20160'), @(5, '10440 15120'), @(6, '16839 23814'), @(7, '11907 16839'), @(9, '8391 11907'), @(11, '10319 14571'))
+            foreach ($pair in $sizes) {
+              $paper = $pair[0]; $want = $pair[1]
               $doc = $word.Documents.Add()
               try {
-                $doc.PageSetup.PaperSize = $paper
+                try { $doc.PageSetup.PaperSize = $paper } catch { throw "Word: PaperSize $paper refused: $($_.Exception.Message)" }
                 $saved = Join-Path $PWD "TestOutput\package-save\word-paper-$paper.docx"
                 $doc.SaveAs2($saved, 16); $doc.Close(0); $doc = $null
                 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -344,7 +345,7 @@ jobs:
                 $m = [regex]::Match($xml, '<w:pgSz w:w="(\d+)" w:h="(\d+)"')
                 $got = "$($m.Groups[1].Value) $($m.Groups[2].Value)"
                 "Word paper ${paper}: $got"
-                if ($got -ne $sizes[$paper]) { throw "Word writes paper $paper as $got, the gallery has $($sizes[$paper])" }
+                if ($got -ne $want) { throw "Word writes paper $paper as $got, the gallery has $want" }
               } finally { if ($doc) { $doc.Close(0) } }
             }
             'Word: PASS (every Size gallery paper as Word writes it)'
