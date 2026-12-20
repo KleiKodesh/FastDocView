@@ -194,6 +194,22 @@ public static class DocxEditJournalTest
                              $"{kind}: the original copied outside the document's calls is kept, as the file was");
             TestReport.Check(document.PlanOriginalCopy() is null, $"{kind}: nothing more to copy once it is kept");
             document.DiscardJournal();
+            TestReport.Check(Kept() == 0, $"{kind}: a discard deletes the original kept that way");
+        }
+        using (DocxWindowedDocument document = Open(path, policy))
+        {
+            // a plan made for another journal is not taken; a partial copy a crash left is deleted with the originals
+            document.AttachJournal(journals);
+            document.ApplyEdit(block, new DocxRunInsertText(0, 0, Inserted));
+            DocxWindowedDocument.OriginalCopyPlan plan = document.PlanOriginalCopy()!;
+            DocxWindowedDocument.OriginalCopyPlan other = plan with { JournalPath = Path.Combine(journals, "another.journal") };
+            DocxWindowedDocument.CopyOriginal(other);
+            document.CompleteOriginalCopy(other);
+            TestReport.Check(Kept() == 0 && File.Exists(plan.Partial), $"{kind}: a plan of another journal is not kept");
+            document.DropOriginalCopy(other);
+            File.WriteAllBytes(plan.Partial, [1, 2, 3]);                       // as a crash during the copy leaves it
+            document.DiscardJournal();
+            TestReport.Check(!File.Exists(plan.Partial), $"{kind}: a discard deletes a partial copy a crash left");
         }
         using (DocxWindowedDocument document = Open(path, policy))
         {

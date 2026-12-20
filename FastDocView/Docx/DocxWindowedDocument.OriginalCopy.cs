@@ -31,7 +31,13 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>An original's copy to make: from <see cref="Source"/> into <see cref="Partial"/>, then moved to <see cref="Kept"/>.</summary>
-    public sealed record OriginalCopyPlan(string Source, string Partial, string Kept, long Length, long LastWriteTicksUtc);
+    /// <remarks>
+    /// The file is taken as unchanged while its length and last-write time are (<see cref="CompleteOriginalCopy"/>), with no content
+    /// check: it is the same test the open document makes on every read (<c>CurrentStamp</c>, the file "changed outside"), so a
+    /// change it missed would already break the reads. Saving programs (Word, ours) write a new file and set the time; NTFS keeps
+    /// it to 100 ns. A content check would read the file twice more for a case the document's own reads do not guard either.
+    /// </remarks>
+    public sealed record OriginalCopyPlan(string Source, string Partial, string Kept, long Length, long LastWriteTicksUtc, string JournalPath);
 
     /// <summary>The copy <see cref="KeepOriginal"/> would make now, or null when none is needed (or the file changed since it was opened).</summary>
     public OriginalCopyPlan? PlanOriginalCopy()
@@ -47,7 +53,7 @@ public sealed partial class DocxWindowedDocument
             if (CurrentStamp() != stamp) return null;
             // one copy at a time (the plans of two flushes would write the same partial file)
             if (Interlocked.CompareExchange(ref _copyingOriginal, 1, 0) != 0) return null;
-            return new OriginalCopyPlan(FilePath, kept + ".part", kept, stamp.Length, stamp.Ticks);
+            return new OriginalCopyPlan(FilePath, kept + ".part", kept, stamp.Length, stamp.Ticks, _journal.JournalPath);
         }
     }
 
@@ -65,7 +71,8 @@ public sealed partial class DocxWindowedDocument
     {
         lock (_readLock)
         {
-            if (_journal is null || _savedOver || !HasEdits || CurrentStamp() != (plan.Length, plan.LastWriteTicksUtc)) return;
+            // the same journal (not one attached since, whose originals have their own names) and the file as planned
+            if (_journal is null || _journal.JournalPath != plan.JournalPath || _savedOver || !HasEdits || CurrentStamp() != (plan.Length, plan.LastWriteTicksUtc)) return;
             if (!File.Exists(plan.Partial) || new FileInfo(plan.Partial).Length != plan.Length) return;
             if (File.Exists(plan.Kept)) File.Delete(plan.Kept);
             File.Move(plan.Partial, plan.Kept);
