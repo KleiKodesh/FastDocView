@@ -404,6 +404,12 @@ jobs:
             try {
               $wordReads = @(); for ($i = 1; $i -le $doc.Sections.Count; $i++) { $wordReads += & $line $i $doc.Sections.Item($i).PageSetup.TextColumns }
             } finally { $doc.Close(0) }
+            # our rewrite of a w:cols that held mc:AlternateContent with w:col (another prefix for WordprocessingML)
+            $alternate = (Resolve-Path 'TestOutput\package-save\columns-alternate-v1.docx').Path
+            $doc = $word.Documents.Open($alternate, $false, $true, $false)
+            try {
+              $wordReadsAlternate = @(); for ($i = 1; $i -le $doc.Sections.Count; $i++) { $wordReadsAlternate += & $line $i $doc.Sections.Item($i).PageSetup.TextColumns }
+            } finally { $doc.Close(0) }
             $doc = $word.Documents.Add()
             try {
               $doc.Content.Text = "one`rtwo`rthree"
@@ -419,6 +425,10 @@ jobs:
           "We wrote:"; $weRead; "Word reads:"; $wordReads
           if (($weRead -join "`n") -ne ($wordReads -join "`n")) { throw 'columns-v1.docx: Word reads other columns than we wrote' }
           'Word: PASS (columns-v1.docx opened without repair, both sections'' columns as we wrote them)'
+          $weReadAlternate = dotnet run -c Release --no-build --project FastDocView.Tests -- --columns-read $alternate | Where-Object { $_ -like 'COLUMNS *' }
+          "We wrote (alternate content rewritten):"; $weReadAlternate; "Word reads:"; $wordReadsAlternate
+          if (($weReadAlternate -join "`n") -ne ($wordReadsAlternate -join "`n")) { throw 'columns-alternate-v1.docx: Word reads other columns than we wrote' }
+          'Word: PASS (columns-alternate-v1.docx opened without repair, three columns as we wrote them)'
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $zip = [IO.Compression.ZipFile]::OpenRead($made)
           try { $xml = [IO.StreamReader]::new($zip.GetEntry('word/document.xml').Open()).ReadToEnd() } finally { $zip.Dispose() }
