@@ -653,6 +653,7 @@ export class PagedView {
         }
         const pagesBefore = this.strip.length
         const applying = performance.now()
+        if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings) performance.measure(`paged before apply ${first}-${newLast} ${kind}`, { start: startedAt, end: applying })
         this.apply(change)
         if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
           performance.measure(`paged apply ${first}-${newLast} ${kind}`, { start: applying, end: performance.now() })
