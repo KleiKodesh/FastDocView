@@ -124,13 +124,13 @@ public sealed record DocxSetColumns(int Section, int Count, int Space, bool HasS
                 throw new DocxEditRefusedException("The columns do not fit in the text area.");
             return;
         }
+        if (Count < 2 || Widths.Length != Count) throw new DocxEditRefusedException("Columns of their own widths: one width for each of at least two columns.");
+        if (Widths.Any(column => column.Width < MinColumnWidth || column.Width > DocxSetPageSetup.MaxPageSide || column.Space < 0 || column.Space > DocxSetPageSetup.MaxPageSide))
+            throw new DocxEditRefusedException($"A column is at least {MinColumnWidth} twips wide, and the space after it is not negative.");
         // the widths and the spaces between them fill the text area (Word's Columns dialog keeps their sum at the text width); a few twips
         // over are rounding from cm / in in the dialog
         if (Widths.Sum(column => (long)column.Width) + Widths.Take(Widths.Length - 1).Sum(column => (long)column.Space) > textWidth + WidthTolerance)
             throw new DocxEditRefusedException("The columns and the spaces between them are wider than the text area.");
-        if (Count < 2 || Widths.Length != Count) throw new DocxEditRefusedException("Columns of their own widths: one width for each of at least two columns.");
-        if (Widths.Any(column => column.Width < MinColumnWidth || column.Width > DocxSetPageSetup.MaxPageSide || column.Space < 0 || column.Space > DocxSetPageSetup.MaxPageSide))
-            throw new DocxEditRefusedException($"A column is at least {MinColumnWidth} twips wide, and the space after it is not negative.");
     }
 }
 
@@ -179,8 +179,14 @@ internal static class DocxSectionEditor
                 var kept = new StringBuilder();
                 if (tags[child].Kind == DocxEditXmlTagKind.Open)
                     foreach (int inner in DocxEditXmlTags.ChildrenOf(tags, child))
-                        if (!(tags[inner].LocalName == "col" && tags[inner].Prefix == p))
-                            kept.Append(blockXml, tags[inner].Start, tags[DocxEditXmlTags.CloseOf(tags, inner)].End - tags[inner].Start);
+                    {
+                        int innerClose = DocxEditXmlTags.CloseOf(tags, inner);
+                        // a w:col anywhere inside (an mc:AlternateContent choice holding the columns) is replaced by the new
+                        // w:col list: kept, it would give Word a second set of widths that does not match w:num
+                        bool holdsColumns = false;
+                        for (int k = inner; k <= innerClose && !holdsColumns; k++) holdsColumns = tags[k].LocalName == "col" && tags[k].Prefix == p;
+                        if (!holdsColumns) kept.Append(blockXml, tags[inner].Start, tags[innerClose].End - tags[inner].Start);
+                    }
                 int end = tags[DocxEditXmlTags.CloseOf(tags, child)].End;
                 return blockXml.Substring(0, tags[child].Start) + ColumnsXml(p, columns, OtherAttributes(start, p), kept.ToString()) + blockXml.Substring(end);
             }
