@@ -21,7 +21,7 @@ plainly "not checked" and how it could be checked. Never pass on a claim from a 
 Every FastDocView / notebook (booknotes) editing feature: what we write shows the same in MS Word (standard OOXML per ECMA-376 and
 [MS-OI29500], schema order kept, every part / attribute / child not edited copied unchanged (inside an edited part, elements we did not edit kept as written), Word opens it without
 repair), and what Word writes we read, show and keep on save everything Word wrote, including the parts we do not show or support. Per feature in CI: schema check, read-back of the saved
-values, tests on Word-saved samples, and Word's own open check where a Word runner exists; otherwise "not checked in Word". LibreOffice read-back is not proof of Word fidelity: where they differ, Word wins.
+values, tests on Word-saved samples, and Word's own check in real MS Word (it runs in GitHub Actions without a license, driven by COM: docx-package-save.yml). LibreOffice read-back is not proof of Word fidelity: where they differ, Word wins.
 Full rule: the app's KitveiHakodesh/docs/NOTEBOOK-EDITOR-BRIEF.md, dogma 10.
 
 ## The paradigm - never break it (VITAL)
