@@ -129,6 +129,8 @@ const IDLE_REFLOW_STEP_BLOCKS = 5000
 const IDLE_STEP_MIN_BLOCKS = 8
 /** The first idle step's blocks (about the budget at the cost measured on GitHub: 80-116 ms for 200 blocks). */
 const IDLE_STEP_FIRST_BLOCKS = 40
+/** Rounds of layOutInPlace over the pages in the DOM before the rest is left to the idle steps (SwLayAction::IsShortCut). */
+const MAX_SHOWN_ROUNDS = 6
 /**
  * What one idle step may cost (ms): the next step's block count is fitted to it from the last step's time, so no idle step makes a
  * long frame (LibreOffice's SwLayIdle stops between frames when input waits; a step here cannot stop inside, so it is kept short).
@@ -774,9 +776,27 @@ export class PagedView {
     // applied, so the shown span is read after the edits in line (the pairs and the dirty ranges follow the new numbering already)
     return this.edits.then(() => {
       if (this.isDisposed) return null
-      const shown = this.shownSpan()
-      return shown ? this.cleanDirty(shown.from, shown.end - 1) : null
+      return this.cleanShown(null, 0)
     })
+  }
+
+  /**
+   * Lays out the dirty blocks of the pages in the DOM, then reads the pages in the DOM again and goes on while they still cover
+   * dirty blocks: a step can make pages hold more (wider text, smaller margins), so the pages shown after it reach blocks the
+   * first span did not. LibreOffice formats synchronously until the visible area is complete: SwLayAction::InternalAction walks
+   * the pages and stops through SwLayAction::IsShortCut only at a page whose top is at or below the visible area's bottom
+   * (sw/source/core/layout/layact.cxx). Bounded by MAX_SHOWN_ROUNDS; what is left goes to the idle steps (SwLayIdle).
+   */
+  private async cleanShown(acc: { fromPage: number; toPage: number } | null, round: number): Promise<{ fromPage: number; toPage: number } | null> {
+    if (this.isDisposed || round >= MAX_SHOWN_ROUNDS) return acc
+    const shown = this.shownSpan()
+    if (!shown || !this.dirty.some(range => range.last >= shown.from && range.first < shown.end)) return acc
+    const changed = await this.cleanDirty(shown.from, shown.end - 1)
+    if (!changed) return acc
+    const merged = acc ? { fromPage: Math.min(acc.fromPage, changed.fromPage), toPage: Math.max(acc.toPage, changed.toPage) } : changed
+    // the scroller mounts the pages of the new layout on its next frame: read the DOM after it
+    await new Promise<void>(resolve => this.document.defaultView!.requestAnimationFrame(() => resolve()))
+    return this.cleanShown(merged, round + 1)
   }
 
   /** The blocks of the pages in the DOM: [from, end), or null when none is. */
