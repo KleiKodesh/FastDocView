@@ -331,7 +331,7 @@ export class PagedLayout {
     this.notePageAhead = null
     this.noteFirstLines.clear()
     const restart = this.editRestart(first)
-    // blocks changed in place (a Replace All, its undo / redo): the pages as they were bound each pass's blocks (measurePass)
+    // blocks changed in place (any edit that keeps the block count: typing in one paragraph, a Replace All, its undo / redo): the pages as they were bound each pass's blocks (measurePass)
     const inPlace = newLast === oldLast
     let pass: Awaited<ReturnType<PagedLayout['measurePass']>> = null
     // a failed pass still renumbers (the layout goes on from the cut).
