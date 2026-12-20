@@ -535,6 +535,46 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         return (heading < buffer.Headings.Count && buffer.Headings[heading].BlockIndex == record ? buffer.Headings[heading].Text : null, pages);
     }
 
+    /// <summary>
+    /// <see cref="HeadingAndPagesAt"/> for blocks asked in ascending order (Replace All's build, one call a changed block): the
+    /// piece and its heading and page positions are kept between calls and moved forward, not found again from the root with two
+    /// binary searches each time. A block out of order or in another piece is found from the root. The tree must not change
+    /// while the cursor is used.
+    /// </summary>
+    public sealed class HeadingsAndPagesCursor(DocxBlockRecordTree tree)
+    {
+        private Node? _node;
+        private RecordBuffer? _buffer;
+        private int _pieceFirst, _pieceEnd, _record = -1, _heading, _page;
+
+        public (string? Heading, bool[] Pages) At(int block)
+        {
+            if (_node is null || block < _pieceFirst || block >= _pieceEnd || _node.Piece.Start + block - _pieceFirst < _record)
+            {
+                var (node, remainder, _) = tree.NodeAtBlock(block);
+                _node = node;
+                _pieceFirst = block - remainder;
+                _pieceEnd = _pieceFirst + node.Piece.Count;
+                _buffer = tree._buffers[node.Piece.Buffer];
+                _record = node.Piece.Start + remainder;
+                _heading = _buffer.HeadingsBefore(_record);
+                _page = _buffer.PagesBefore(_record);
+            }
+            else
+            {
+                _record = _node.Piece.Start + block - _pieceFirst;
+                while (_heading < _buffer!.Headings.Count && _buffer.Headings[_heading].BlockIndex < _record) _heading++;
+                while (_page < _buffer.Pages.Count && _buffer.Pages[_page].BlockIndex < _record) _page++;
+            }
+            RecordBuffer buffer = _buffer!;
+            int end = _page;
+            while (end < buffer.Pages.Count && buffer.Pages[end].BlockIndex == _record) end++;
+            var pages = end == _page ? [] : new bool[end - _page];
+            for (int i = 0; i < pages.Length; i++) pages[i] = buffer.Pages[_page + i].IsAtBlockStart;
+            return (_heading < buffer.Headings.Count && buffer.Headings[_heading].BlockIndex == _record ? buffer.Headings[_heading].Text : null, pages);
+        }
+    }
+
     /// <summary>The headings in block order, with their block indexes: only subtrees holding any are walked.</summary>
     public WordDocumentHeading[] Headings()
     {

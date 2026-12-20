@@ -681,6 +681,8 @@ public sealed partial class DocxWindowedDocument
         private readonly List<DocxTextOnlyChanges.HeadingChange> _headings = [];
         private readonly List<DocxTextOnlyChanges.PageChange> _pages = [];
         private readonly DocxBlockRecordTree? _records = document._index!.RecordsForEdit();
+        /// <summary>The changed blocks come in ascending order: their headings and page breaks read by a cursor that moves forward.</summary>
+        private DocxBlockRecordTree.HeadingsAndPagesCursor? _recordsAt;
         private bool _isTextsOnly = true;
 
         /// <summary>False: a block came, went or changed in more than its text; the index is brought up to date as after any other edit.</summary>
@@ -710,7 +712,7 @@ public sealed partial class DocxWindowedDocument
         /// <summary><see cref="AddTextOnly(int, ReadOnlySpan{byte}, ReadOnlySpan{byte}, int, DocxBodyBlockScanner?)"/> with what it needs of the old bytes, found before.</summary>
         public void AddTextOnly(int block, int beforeLength, bool beforeMayBeBlank, ReadOnlySpan<byte> after, int textDelta, DocxBodyBlockScanner? scanned = null)
         {
-            (string? heading, bool[] pages) = _records!.HeadingAndPagesAt(block);
+            (string? heading, bool[] pages) = (_recordsAt ??= new DocxBlockRecordTree.HeadingsAndPagesCursor(_records!)).At(block);
             bool isHeading = heading is not null;
             if (isHeading || beforeMayBeBlank)
             {
