@@ -135,7 +135,7 @@ public sealed partial class DocxWindowedDocument
     /// the old ones (a block left as it was is neither touched nor listed). <paramref name="BeforeMayBeBlank"/>: what
     /// <see cref="DocxTextOnlyChanges.MayBeBlank"/> said of the old bytes, for the texts-only index update without them.
     /// </summary>
-    private readonly record struct ReplacedBlock(byte[] After, int TextDelta, int BeforeLength, ulong BeforeHash, bool Differs, bool BeforeMayBeBlank);
+    private readonly record struct ReplacedBlock(ReadOnlyMemory<byte> After, int TextDelta, int BeforeLength, ulong BeforeHash, bool Differs, bool BeforeMayBeBlank);
 
     /// <summary>FNV-1a over the bytes: under <see cref="VerifiesTreeBounds"/>, the check that a premade block was made from the live bytes.</summary>
     private static ulong HashOf(ReadOnlySpan<byte> bytes)
@@ -151,7 +151,8 @@ public sealed partial class DocxWindowedDocument
     /// a second time to make the new text. A paragraph the fast path does not take (a note mark, a table) is left to the edit.</param>
     /// <param name="readTicks">The time spent reading (Stopwatch ticks), counted by this call alone.</param>
     private DocxPlainMatches FindPlain(DocxPlainFind find, int fromBlock, int fromOffset, int endBlock, int endOffset, int limit, int milliseconds,
-                                       DocxParagraphReplacePlain? replace, Dictionary<int, ReplacedBlock>? replaced, out long readTicks, KeptStretches? kept = null)
+                                       DocxParagraphReplacePlain? replace, Dictionary<int, ReplacedBlock>? replaced, out long readTicks, KeptStretches? kept = null,
+                                       PremadeArena? arena = null)
     {
         readTicks = 0;
         var places = new List<int>();
@@ -167,7 +168,7 @@ public sealed partial class DocxWindowedDocument
             var found = new List<int>?[kinds.Length];
             var made = replace is null ? null : new ReplacedBlock?[kinds.Length];
             long parallelStart = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-            Parallel.For(0, kinds.Length, () => (Writer: replace is null ? null : new DocxByteWriter(), Chars: System.Buffers.ArrayPool<char>.Shared.Rent(4096)), (i, _, local) =>
+            Parallel.For(0, kinds.Length, () => (Writer: replace is null ? null : new DocxByteWriter(), Chars: System.Buffers.ArrayPool<char>.Shared.Rent(4096), Chunk: arena?.TakeChunk() ?? default), (i, _, local) =>
             {
                 int block = blocks[i].blockIndex, from = block == fromBlock ? fromOffset : 0, to = block == endBlock ? endOffset : int.MaxValue;
                 // a plain paragraph read into the thread's own characters, no string made (VS Code searches its buffer in place)
@@ -191,12 +192,16 @@ public sealed partial class DocxWindowedDocument
                         ReadOnlySpan<byte> after = writer.Written();
                         // what the build needs of the old bytes, found here: it does not read them again (VS Code findModel._regularReplaceAll
                         // finds and replaces in one synchronous call on the one buffer); the hash only for the checks that verify it
-                        made![i] = new ReplacedBlock(after.ToArray(), textDelta, before.Length, VerifiesTreeBounds ? HashOf(before) : 0,
+                        made![i] = new ReplacedBlock(arena is not null ? arena.Keep(ref local.Chunk, after) : after.ToArray(), textDelta, before.Length, VerifiesTreeBounds ? HashOf(before) : 0,
                                                      !after.SequenceEqual(before), DocxTextOnlyChanges.MayBeBlank(before));
                     }
                 }
                 return local;
-            }, local => System.Buffers.ArrayPool<char>.Shared.Return(local.Chars));
+            }, local =>
+            {
+                System.Buffers.ArrayPool<char>.Shared.Return(local.Chars);
+                arena?.GiveBack(local.Chunk);
+            });
             long collectStart = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             if (FineTimings) _findParallelTicks += collectStart - parallelStart;
             next += count;
@@ -223,11 +228,12 @@ public sealed partial class DocxWindowedDocument
         if (firstBlock < 0 || edit.EndBlock >= BlockCount || edit.EndBlock < firstBlock) throw new ArgumentOutOfRangeException(nameof(edit), "The range is outside the document.");
         var replaced = new Dictionary<int, ReplacedBlock>();
         var kept = new KeptStretches();
+        using var arena = new PremadeArena();
         _findInflateTicks = _findSpansTicks = _findCopyTicks = _findParallelTicks = _findCollectTicks = 0;
         GcMark gcBefore = FineTimings ? GcMark.Now() : default;
         // the find and the build below run under this one edit lock: no change comes between them, and the build checks the version it read
         long foundAt = live.Tree.Version;
-        int[] places = FindPlain(edit.Find, firstBlock, edit.Offset, edit.EndBlock, edit.EndOffset, int.MaxValue, int.MaxValue, edit, replaced, out long readTicks, kept).Places;
+        int[] places = FindPlain(edit.Find, firstBlock, edit.Offset, edit.EndBlock, edit.EndOffset, int.MaxValue, int.MaxValue, edit, replaced, out long readTicks, kept, arena).Places;
         _stages.Append(FormattableString.Invariant($"(read={readTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0.0} raw={_blockReader.Edits is not { HasEdits: true }}) "));
         if (FineTimings)
         {
@@ -384,11 +390,11 @@ public sealed partial class DocxWindowedDocument
                     Touched(block);
                     long u = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                     // a block the replacement left as it was is not listed (its undo would tell it as changed)
-                    if (texts.IsTextsOnly) texts.AddTextOnly(block, premade.BeforeLength, premade.BeforeMayBeBlank, premade.After, premade.TextDelta);
+                    if (texts.IsTextsOnly) texts.AddTextOnly(block, premade.BeforeLength, premade.BeforeMayBeBlank, premade.After.Span, premade.TextDelta);
                     if (FineTimings) addTextTicks += System.Diagnostics.Stopwatch.GetTimestamp() - u;
                 }
                 long v = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                builder.Add(premade.After, OneBlock);
+                builder.Add(premade.After.Span, OneBlock);
                 if (FineTimings) pieceAddTicks += System.Diagnostics.Stopwatch.GetTimestamp() - v;
                 textsTicks += System.Diagnostics.Stopwatch.GetTimestamp() - mark;
                 continue;
@@ -446,6 +452,43 @@ public sealed partial class DocxWindowedDocument
         if (changed) SpliceRunLocked(live, firstBlock, edit.EndBlock, builder, texts.Found());
         if (changedBlocks is not null && live.CanUndo) live.MarkLastChangedBlocks(changedBlocks);
         return new DocxEditOutcome(changed, Replaced: changes.Length) { ChangedBlocks = changedBlocks };
+    }
+
+    /// <summary>
+    /// The new bytes of the paragraphs Replace All makes while it searches, in pooled chunks (one being filled per worker, handed on
+    /// between batches) instead of an array each: 52,879 small arrays that lived until the build were promoted and collected in full
+    /// (run 50631850056: 2-3 full collections in the find). The build copies each into the edit's buffer; the chunks go back to the
+    /// pool when the edit is made (<see cref="Dispose"/>), so nothing points into them after.
+    /// </summary>
+    private sealed class PremadeArena : IDisposable
+    {
+        private const int ChunkBytes = 1 << 20;
+        private readonly System.Collections.Concurrent.ConcurrentBag<byte[]> _rented = [];
+        private readonly System.Collections.Concurrent.ConcurrentStack<(byte[]? Bytes, int Used)> _partial = new();
+
+        public (byte[]? Bytes, int Used) TakeChunk() => _partial.TryPop(out var chunk) ? chunk : default;
+
+        public void GiveBack((byte[]? Bytes, int Used) chunk) { if (chunk.Bytes is not null) _partial.Push(chunk); }
+
+        public ReadOnlyMemory<byte> Keep(ref (byte[]? Bytes, int Used) chunk, ReadOnlySpan<byte> bytes)
+        {
+            if (bytes.Length > ChunkBytes / 4) return bytes.ToArray();      // a very long paragraph: its own array
+            if (chunk.Bytes is null || chunk.Used + bytes.Length > chunk.Bytes.Length)
+            {
+                chunk = (System.Buffers.ArrayPool<byte>.Shared.Rent(ChunkBytes), 0);
+                _rented.Add(chunk.Bytes);
+            }
+            bytes.CopyTo(chunk.Bytes.AsSpan(chunk.Used));
+            var kept = new ReadOnlyMemory<byte>(chunk.Bytes, chunk.Used, bytes.Length);
+            chunk.Used += bytes.Length;
+            return kept;
+        }
+
+        public void Dispose()
+        {
+            while (_rented.TryTake(out byte[]? bytes)) System.Buffers.ArrayPool<byte>.Shared.Return(bytes);
+            _partial.Clear();
+        }
     }
 
     /// <summary>Under <see cref="VerifiesTreeBounds"/>: a short stretch the find kept is the live bytes, its starts the tree's; else a bug.</summary>
