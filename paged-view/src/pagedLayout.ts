@@ -775,7 +775,11 @@ export class PagedLayout {
       // the headers and footers of every section the pass touches, before any body height is known
       const touched = new Set<number>()
       for (let i = sectionIndexAt(sections, start.block); i < sections.length && sections[i]!.firstBlockIndex < end; i++) touched.add(i)
+      const preparing = performance.now()
       await Promise.all([...[...touched].map(i => this.headers.prepare(sections[i]!)), this.prepareSeparator()])
+      if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings && performance.now() - preparing > 2)
+        performance.measure(`paged headers prepare ${touched.size} sections`, { start: preparing, end: performance.now() })
+      const reading = performance.now()
       // from the block before the start: its space after spaces the first block (buildFlow previousHtml)
       const blocks = await this.cache.get(Math.max(0, start.block - 1), end - Math.max(0, start.block - 1))
       if (isInterrupted?.()) {
@@ -790,6 +794,8 @@ export class PagedLayout {
       // the next pass's blocks are asked for now, while this one measures (one request, nothing waits on it)
       if (end < this.blockCount) void this.cache.get(end, Math.max(1, end - start.block)).catch(() => {})   // a failure shows when the next pass asks for them itself
       for (const carried of start.carry ?? []) if (!blocks.some(block => block.index === carried.block)) blocks.push(...await this.cache.get(carried.block, 1))
+      if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings && performance.now() - reading > 2)
+        performance.measure(`paged pass blocks read ${start.block}-${end}`, { start: reading, end: performance.now() })
       const items = blocks.filter(block => block.index >= start.block).map(block => ({ index: block.index, html: block.html }))
       const isEnd = endsAtBoundary || (reachesEnd && this.source.isIndexComplete())
       const geometry = this.measuringGeometry(start)
