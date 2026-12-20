@@ -78,6 +78,7 @@ public static class DocxColumnsEditTest
                      {
                          two with { Section = 2 }, two with { Count = 0 }, two with { Count = DocxSetColumns.MaxColumns + 1 }, two with { Space = -1 },
                          two with { Count = 40, Space = 720 }, two with { Widths = [new DocxColumn(2880, 720)] }, two with { Widths = [new DocxColumn(10, 720), new DocxColumn(5000, 0)] },
+                         two with { Widths = [new DocxColumn(6000, 720), new DocxColumn(6000, 0)] },
                      })
             {
                 bool refused = false;
@@ -132,6 +133,21 @@ public static class DocxColumnsEditTest
                              && document.Sections[0].ColumnCount == 3 && document.Sections[0].HasColumnSeparator, "Word's columns of their own widths read: " + document.Columns(0));
             document.ApplyParagraphEdit(0, two with { Section = 1 });
             TestReport.Check(document.BlockXml(0).Contains(wordCols), "the other section's w:cols kept as Word wrote it");
+        }
+        // what is not modelled in w:cols is kept when the columns change (dogma 10): another namespace's attribute and child
+        string extra = Path.Combine(folder, "columns-extra-v1.docx");
+        DocxNoteEditTest.WritePackage(extra, "<w:p><w:pPr><w:sectPr><w:pgSz w:w=\"12240\" w:h=\"15840\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>"
+                                         + "<w:cols w:num=\"2\" w:space=\"500\" xmlns:x=\"urn:example\" x:keep=\"1\"><x:other/><w:col w:w=\"4000\"/></w:cols></w:sectPr></w:pPr><w:r><w:t>one</w:t></w:r></w:p>"
+                                         + "<w:p><w:r><w:t>two</w:t></w:r></w:p>");
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(extra, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            // one w:col, w:equalWidth off: one column, as LibreOffice's DomainMapper reads it (w:num ignored)
+            TestReport.Check(document.Columns(0) == new DocxColumns(1, 500, false, null), "one w:col read as one column: " + document.Columns(0));
+            document.ApplyParagraphEdit(0, new DocxSetColumns(0, 3, 360, true));
+            string xml = document.BlockXml(0);
+            TestReport.Check(xml.Contains("<w:cols w:num=\"3\" w:space=\"360\" w:sep=\"1\" xmlns:x=\"urn:example\" x:keep=\"1\"><x:other/></w:cols>"),
+                             "the unknown attribute and child kept, the old w:col dropped: " + xml);
         }
         // for Word and LibreOffice to read back (docx-package-save.yml): section 1 two columns with a line, section 2 Left as above
         string forWord = Path.Combine(TestReport.OutputDirectory, "package-save", "columns-v1.docx");
