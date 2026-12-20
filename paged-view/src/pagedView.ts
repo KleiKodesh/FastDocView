@@ -801,7 +801,10 @@ export class PagedView {
     if (this.isDisposed || round >= MAX_SHOWN_ROUNDS) return acc
     // each run of pages in the DOM on its own, never their union: a page kept mounted far away (the scroller's anchor) made the
     // union span 20,000 blocks, all laid out at once (run 50657067206: Columns redo shown after 2686 ms, one 2532 ms run)
-    const ranges = this.shownRanges().filter(range => this.dirty.some(one => one.last >= range.from && one.first < range.end))
+    // after the first round only the pages in view (SwLayAction::IsShortCut: formatting stops at the first page below the visible
+    // area): the scroller's overscan pages above mounted the page above them in turn, a walk up the document a page a round
+    // (run 50662314269: six rounds each step, each one page higher)
+    const ranges = this.shownRanges(round > 0).filter(range => this.dirty.some(one => one.last >= range.from && one.first < range.end))
     trace('shown round', { round, mounted: [...this.mounted].map(([key, element]) => ({ key: key.slice(0, 24), blocks: this.pageBlocks.get(element) ? [this.pageBlocks.get(element)!.from, this.pageBlocks.get(element)!.end] : null, connected: element.isConnected, row: element.parentElement?.parentElement ? this.attached.has(element.parentElement.parentElement) : null, loading: element.classList.contains('paged-page-loading') })), ranges: ranges.slice(0, 4), dirty: this.dirty.slice(0, 4), reflowing: this.reflowing.slice(0, 4) })
     if (ranges.length === 0) return acc
     let merged = acc
@@ -821,10 +824,12 @@ export class PagedView {
     return this.cleanShown(merged, round + 1)
   }
 
-  /** The blocks of the pages in the DOM as runs of adjoining pages: [from, end) each, ascending. */
-  private shownRanges(): { from: number; end: number }[] {
+  /** The blocks of the pages in the DOM (`inViewOnly`: of those in view) as runs of adjoining pages: [from, end) each, ascending. */
+  private shownRanges(inViewOnly = false): { from: number; end: number }[] {
     const spans: { from: number; end: number }[] = []
-    for (const element of this.mounted.values()) {
+    const inView = inViewOnly ? new Set(this.visibleEntries().map(entry => this.pageKey(entry))) : null
+    for (const [key, element] of this.mounted) {
+      if (inView && !inView.has(key)) continue
       const blocks = this.pageBlocks.get(element)
       if (blocks && blocks.end > blocks.from) spans.push({ from: blocks.from, end: blocks.end })
     }
@@ -1725,7 +1730,20 @@ export class PagedView {
     this.rowsZoom = zoom
     if (!this.viewport) return
     if (isNewArrangement) this.viewport.rowsReplaced(anchor ? this.rowPositionOf(anchor) : { row: 0, offset: 0 })
-    else this.viewport.rowsChanged(change)
+    else {
+      // the rows each shown element holds follow the change before anything draws them again: kept by their old numbers, a
+      // redraw after an edit (layOutBlocks: attachRow for every attached row) drew in them the row now at that number - pages
+      // thousands of blocks away stayed mounted beside the shown ones (live trace, run 50662314269: page 27060 among 20160-20340),
+      // as VS Code's view layer renumbers its lines on onLinesDeleted / onLinesInserted (viewLayer.ts RenderedLinesCollection)
+      if (change && (change.removed > 0 || change.inserted > 0)) {
+        const delta = change.inserted - change.removed
+        for (const [container, row] of this.attached) {
+          if (row >= change.at + change.removed) this.attached.set(container, row + delta)
+          else if (row >= change.at) this.attached.set(container, change.at + Math.min(row - change.at, Math.max(0, change.inserted - 1)))
+        }
+      }
+      this.viewport.rowsChanged(change)
+    }
   }
 
   /** Where strip y `y` (zoom 1) is in the rows: the row holding it and the CSS px into it (the strip's top: row 0, 0). */
