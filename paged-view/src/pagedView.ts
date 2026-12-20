@@ -281,6 +281,7 @@ export class PagedView {
     this.measurer.verifyY0 = options.verifyY0 ?? false
     this.layout = new PagedLayout(source, this.cache, this.measurer, options.pagesPerPass)
     this.layout.inputCount = () => this.inputs
+    this.layout.isBackground = () => this.isBackgroundLayout()
     this.onLayoutProgress = options.onLayoutProgress ?? (() => {})
     this.onPageFilled = options.onPageFilled ?? (() => {})
     this.fit = options.fit ?? null
@@ -296,6 +297,7 @@ export class PagedView {
     this.isDisposed = true
     this.stopInputWatch?.()
     this.stopInputWatch = null
+    this.endPumpWait?.()
     this.releaseWaiters()
     for (const element of this.mounted.values()) element.remove()
     this.mounted.clear()
@@ -789,6 +791,26 @@ export class PagedView {
     this.stopInputWatch = () => { for (const type of ['keydown', 'pointerdown', 'wheel'] as const) view.removeEventListener(type, onInput, options) }
   }
 
+  /** Ends the background layout's wait for quiet input at once (the view is disposed). */
+  private endPumpWait: (() => void) | null = null
+
+  /**
+   * The layout is nobody's wait: no jump waits for pages and every page in view is laid out. Only then does it give way to
+   * input - scrolling past the laid-out end (a gap in view) or a jump keeps it going, so the pages scrolled to lay out at once.
+   */
+  private isBackgroundLayout(): boolean {
+    return this.waiters.length === 0 && !this.isGapShown()
+  }
+
+  /** A gap (pages not laid out yet) is in view, or nothing is laid out. */
+  private isGapShown(): boolean {
+    this.rebuildStrip()
+    if (this.strip.length === 0) return true
+    const [top, bottom] = this.viewRange()
+    for (let entry = this.entryAt(top), last = this.entryAt(bottom); entry <= last; entry++) if (this.strip.isGap(entry)) return true
+    return false
+  }
+
   /** The watch ends once no idle step is wanted and the background layout is done. */
   private unwatchInputWhenDone(): void {
     if (this.dirty.length > 0 || this.isPumping) return
@@ -1010,8 +1032,12 @@ export class PagedView {
         // input; a pass under way when it comes is given up once its blocks are read, PagedLayout.measurePass isInterrupted)
         // (a jump waiting for the layout is never held back: it asked for these pages)
         const quietFor = performance.now() - this.lastInputAt
-        if (quietFor < IDLE_QUIET_MS && this.waiters.length === 0) {
-          await new Promise(resolve => this.document.defaultView!.setTimeout(resolve, Math.min(IDLE_QUIET_MS - quietFor, PUMP_INPUT_CHECK_MS)))
+        const view = this.document.defaultView
+        if (quietFor < IDLE_QUIET_MS && view && this.isBackgroundLayout()) {
+          await new Promise<void>(resolve => {
+            const timer = view.setTimeout(() => { this.endPumpWait = null; resolve() }, Math.min(IDLE_QUIET_MS - quietFor, PUMP_INPUT_CHECK_MS))
+            this.endPumpWait = () => { view.clearTimeout(timer); this.endPumpWait = null; resolve() }
+          })
           if (this.isDisposed) return
           continue
         }

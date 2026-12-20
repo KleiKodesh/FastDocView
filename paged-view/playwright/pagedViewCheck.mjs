@@ -20,7 +20,7 @@ const isUp = () => new Promise(resolve => {
 })
 let devServer = null
 if (!(await isUp())) {
-  const binary = path.join(repository, 'FastDocView.DevServer/bin/Release/net10.0/FastDocView.DevServer')
+  const binary = path.join(repository, 'FastDocView.DevServer/bin/Release/net10.0/FastDocView.DevServer' + (process.platform === 'win32' ? '.exe' : ''))
   devServer = spawn(binary, [], { cwd: path.join(repository, 'FastDocView.DevServer'), stdio: 'ignore', env: { ...process.env, FASTDOCVIEW_DEV_URL: devUrl } })
   for (let i = 0; i < 100 && !(await isUp()); i++) await new Promise(r => setTimeout(r, 200))
 }
@@ -59,6 +59,17 @@ try {
     if (state.mountedPages > 12) problems.push(`${file}: ${state.mountedPages} pages in the DOM after scrolling`)
     if (state.regions.length !== 2 && state.regions.length !== 1) problems.push(`${file}: after scrolling from the start expected one run (+ gap), got ${JSON.stringify(state.regions.map(r => r.kind))}`)
     await check('scrolled')
+
+    // real wheel input past the laid-out end: wheel input holds back only the background layout, never the pages scrolled to
+    // (PagedView.isBackgroundLayout: a gap in view keeps the layout going) - they must show well inside the 1.5 s quiet time
+    await page.mouse.move(600, 450)
+    for (let i = 0; i < 20; i++) { await page.mouse.wheel(0, 850); await page.waitForTimeout(30) }
+    const wheeled = Date.now()
+    state = await settle()
+    const wheelMs = Date.now() - wheeled
+    console.log(`  wheel 20 screens: pages shown ${wheelMs} ms after the last wheel; visible ${JSON.stringify(state.visiblePages.map(p => (p.isExact ? '' : '≈') + p.ordinal))}`)
+    if (wheelMs > 1000) problems.push(`${file}: pages scrolled to by the wheel showed ${wheelMs} ms after the last wheel (the background layout waited for quiet input)`)
+    await check('wheel')
 
     // a far jump: the middle of the document, measured from a restart point
     const jumpStart = Date.now()

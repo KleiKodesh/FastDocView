@@ -6025,3 +6025,13 @@ Read: sw/source/core/layout/layact.cxx on master (SwLayIdle::SwLayIdle, SwLayAct
 | When it resumes | `SwLayIdle` is started again by the idle timer; the action resumes from the invalid pages | - | The pump waits until input has been quiet `IDLE_QUIET_MS` (as the idle steps do), looking again every `PUMP_INPUT_CHECK_MS`; a jump waiting for pages is never held back | A burst of keys (Replace All, then undo, redo) gets the page each time; a jump asked for pages it needs. |
 
 The live test logs each pass given up (`[paged] background pass ... given up for input`, rig flag `__pagedViewTimings`).
+
+Differences from LibreOffice, by choice:
+- LibreOffice's `Application::AnyInput` asks about input queued right now. Ours asks whether input came since the pass began (a
+  counter): our pass can wait behind an edit in the service for its whole length, and input during that wait is what matters.
+- The 1.5 s quiet time before the background layout goes on is our own (the idle steps' `IDLE_QUIET_MS`); SwLayIdle simply
+  resumes at the next idle timer. A burst of keys (Replace All, undo, redo) is answered with no background pass between them.
+- Only background work gives way (`PagedView.isBackgroundLayout`): while a jump waits for pages, or a gap (pages not laid out yet)
+  is in view - the wheel scrolled past the laid-out end - the layout goes on and does not drop its pass. LibreOffice formats the
+  visible area in the non-idle action (`SwLayAction::InternalAction` / `IsShortCut`), which input does not interrupt.
+  `playwright/pagedViewCheck.mjs` (run by paged-layout-golden.yml) checks that pages wheeled to show within 1 s.

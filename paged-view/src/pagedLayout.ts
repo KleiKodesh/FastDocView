@@ -260,7 +260,8 @@ export class PagedLayout {
     const start = run.next
     const epoch = this.editEpoch
     const inputs = this.inputCount()
-    const pass = await this.measurePass(start, false, () => this.inputCount() !== inputs)
+    // decided when the blocks come: a jump asked meanwhile, or a gap scrolled into view, keeps the pass
+    const pass = await this.measurePass(start, false, () => this.isBackground() && this.inputCount() !== inputs)
     // input came while its blocks were read (SwLayAction::CheckIdleEnd -> IsInterrupt): nothing measured; the loop asks again
     if (pass === INTERRUPTED) return () => true
     if (!pass) return null
@@ -279,6 +280,8 @@ export class PagedLayout {
    * as SwLayIdle's SwLayAction does (layact.cxx SetInputType(VCL_INPUT_ANY & ~TIMER), CheckIdleEnd -> Application::AnyInput).
    */
   inputCount: () => number = () => 0
+  /** The pass is the layout's own background work (no jump waits for it, no gap in view): only such a pass gives way to input. */
+  isBackground: () => boolean = () => true
   /** Background passes given up because input came while their blocks were read (for the host's log and the tests). */
   interruptedPasses = 0
 
