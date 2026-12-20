@@ -277,12 +277,15 @@ export class PagedLayout {
   editRetries = 0
 
   /** The pages an edit's passes measured replace every page shown after the edit: they meet a page kept, or go past `shownEnd`. */
-  private isEditReplaced(pages: readonly PagedMeasuredPage[], next: PageStart, first: number, oldLast: number, newLast: number, shownEnd: PageStart | null, untilJoined: boolean): boolean {
+  private isEditReplaced(pages: readonly PagedMeasuredPage[], next: PageStart, first: number, oldLast: number, newLast: number, shownEnd: PageStart | null, untilJoined: boolean, reflows: boolean): boolean {
     // the edit's last block is on no page yet (the caret goes there after a paste); not waited for when the pages shown end
     // inside the edited blocks (every block read again): only what is shown is measured then
     const endsInside = shownEnd !== null && shownEnd.block >= first && shownEnd.block < newLast
     if (!endsInside && compareStarts(next, blockStart(newLast)) <= 0) return false
     if (pages.some(page => this.isKeptStart(page.start, oldLast, newLast)) || this.isKeptStart(next, oldLast, newLast)) return true
+    // a page setup change: the pages after the range were cut for the old paper, so no page start of theirs comes again - the
+    // range laid out is enough, and the next pages are joined where the pass ends (appendPages `reflows`; they stay dirty)
+    if (reflows) return true
     // a changed range laid out on its own (dirty, often off screen): only the joint ends it, as LibreOffice formats the changed
     // frame and the frames it pushes until one lands where it was (layact.cxx SwLayAction::FormatContent: a valid frame is
     // not formatted again, only moved) - never a pass past the shown pages that leaves every page after it to the pump
@@ -321,7 +324,8 @@ export class PagedLayout {
    * changes - the view measures this edit's blocks with the later edit. A pass overtaken by typing or a block read again
    * holds, and the later edit measures its own block after it.
    */
-  async planBlocksChanged(first: number, oldLast: number, newLast: number, shownEnd: PageStart | null, isNumbered: () => boolean, untilJoined = false): Promise<PagedChange | null> {
+  async planBlocksChanged(first: number, oldLast: number, newLast: number, shownEnd: PageStart | null, isNumbered: () => boolean, untilJoined = false,
+                          reflows = false): Promise<PagedChange | null> {
     let epoch = this.editEpoch + 1
     this.editEpoch = epoch
     // the notes measured so far are named by block: renumbered or edited, measured again
@@ -339,7 +343,7 @@ export class PagedLayout {
       epoch = this.editEpoch
       pass = await this.measurePass(restart.start)
       if (pass === null) break                                                     // the index has not reached further yet
-      for (let more = 0; pass.next && !this.isEditReplaced(pass.pages, pass.next, first, oldLast, newLast, shownEnd, untilJoined) && more < MAX_MORE_EDIT_PASSES && isNumbered(); more++) {
+      for (let more = 0; pass.next && !this.isEditReplaced(pass.pages, pass.next, first, oldLast, newLast, shownEnd, untilJoined, reflows) && more < MAX_MORE_EDIT_PASSES && isNumbered(); more++) {
         const following: Awaited<ReturnType<PagedLayout['measurePass']>> = await this.measurePass(pass.next)
         if (!following) break
         if ((more + 1) % EDIT_PASSES_PER_TURN === 0) await new Promise(resolve => setTimeout(resolve))
@@ -413,7 +417,7 @@ export class PagedLayout {
       this.refreshBlockCount()
       this.lastEditPages = null
       if (cutIndex >= 0 && pass && restart && cut && sameStart(cut.start, restart.start)) {
-        const isJoined = this.appendPages(cutIndex, pass.pages, pass.next)
+        const isJoined = this.appendPages(cutIndex, pass.pages, pass.next, reflows)
         // joined to the pages after the edit (they were taken into the cut run): only the pass's pages changed
         if (isJoined) this.lastEditPages = pass.pages.reduce((sum, page) => sum + 1 + (page.start.blanksBefore ?? 0), 1)
       }
@@ -542,7 +546,7 @@ export class PagedLayout {
    * after that gap, its pages before the reached start are dropped (measured from a later restart point, they lose) and the
    * two runs join where a page start is the same in both: true then (the pages from there on are the ones already there).
    */
-  private appendPages(index: number, pages: PagedMeasuredPage[], next: PageStart | null): boolean {
+  private appendPages(index: number, pages: PagedMeasuredPage[], next: PageStart | null, reflows = false): boolean {
     this.version++
     const run = (this.regions[index] as { kind: 'run'; run: PagedRun }).run
     for (const page of pages) {
@@ -552,7 +556,7 @@ export class PagedLayout {
     }
     run.next = next
     if (next === null) { this.regions.splice(index + 1); return false }               // the document's end: nothing follows
-    if (this.joinFollowing(index, next)) return true
+    if (this.joinFollowing(index, next, reflows)) return true
     const following = this.regions[index + 1]
     if (following?.kind === 'gap') {
       following.gap.first = Math.max(following.gap.first, next.block)
@@ -562,12 +566,12 @@ export class PagedLayout {
   }
 
   /** If `start` reaches the run after run `index` (past an emptied gap), drops its earlier pages; joins on an equal start. */
-  private joinFollowing(index: number, start: PageStart): boolean {
+  private joinFollowing(index: number, start: PageStart, reflows = false): boolean {
     const run = (this.regions[index] as { kind: 'run'; run: PagedRun }).run
     let followingIndex = index + 1
     if (this.regions[followingIndex]?.kind === 'gap') {
       const gap = (this.regions[followingIndex] as { kind: 'gap'; gap: PagedGap }).gap
-      if (start.block < gap.end) return false
+      if (start.block < gap.end && !reflows) return false                     // a page setup change: joined across it (below)
       followingIndex++
     }
     const following = this.regions[followingIndex]
@@ -578,6 +582,16 @@ export class PagedLayout {
       // the empty pages before the joint were counted by the run that reached it (an island starting there cannot see them)
       const { blanksBefore: _, ...joined } = pages.startAt(0)
       pages.replaceStart(0, start.blanksBefore ? { ...joined, blanksBefore: start.blanksBefore } : joined)
+      run.pages.pushAll(pages)
+      run.next = following.run.next
+      this.regions.splice(index + 1, followingIndex - index)
+      return true
+    }
+    if (reflows && pages.length > 0) {
+      // a page setup change (planBlocksChanged `reflows`): the next old page, cut for the old paper, starts at `start` from now
+      // on - it holds the blocks up to its old end, its blocks dirty still (the view lays them out again), so the pages after
+      // it stay in the rows rather than behind a gap until the idle steps reach them
+      pages.replaceStart(0, start)
       run.pages.pushAll(pages)
       run.next = following.run.next
       this.regions.splice(index + 1, followingIndex - index)

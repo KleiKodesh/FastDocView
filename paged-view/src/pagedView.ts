@@ -560,7 +560,7 @@ export class PagedView {
    * after it (its blocks marked dirty again, an idle step later takes them).
    */
   private layOutBlocks(first: number, oldLast: number, newLast: number, keep: HTMLElement | null, drawnHtml: string | undefined,
-                       kind: 'edit' | 'dirty' | 'idle'): Promise<{ fromPage: number; toPage: number } | null> {
+                       kind: 'edit' | 'dirty' | 'idle', reflows = false): Promise<{ fromPage: number; toPage: number } | null> {
     // the cache follows the source at once (it gives the new numbering from now on); the layout follows in order
     if (this.isDisposed) return Promise.resolve(null)
     if (kind === 'edit') { this.realEdits++; this.lastRealEditAt = performance.now() }
@@ -570,6 +570,7 @@ export class PagedView {
     // dirty ranges follow the new numbering (the edited blocks themselves are measured by this edit)
     if (newLast !== oldLast) {
       this.dirty = renumberedRanges(this.dirty, { first, oldLast, newLast })
+      this.reflowing = renumberedRanges(this.reflowing, { first, oldLast, newLast })
       this.renumberings.push({ first, oldLast, newLast })
     }
     if (kind === 'edit') this.cache.splice(first, oldLast, newLast)
@@ -588,7 +589,7 @@ export class PagedView {
         this.renumberings = this.renumberings.slice(this.renumberings.length - (this.renumberingCount - numbering))
         // the edits before this one that it overtook (they changed nothing in the layout): measured with it, as one
         // an idle step a real edit came after: given up before measuring anything (its blocks dirty again)
-        if (isGivenUp()) { this.addDirty(own.first, own.oldLast); return }
+        if (isGivenUp()) { this.addDirty(own.first, own.oldLast, reflows); return }
         const overtaken = this.overtaken
         this.overtaken = null
         const { first, oldLast, newLast } = overtaken ? composedEdit(overtaken, own) : own
@@ -611,12 +612,12 @@ export class PagedView {
         // an idle step: measured until its pages meet the kept ones (PagedLayout.isEditReplaced), stopped when a real edit comes
         const change = await this.layout.planBlocksChanged(first, oldLast, newLast, shownEnd,
                                                            () => this.renumberingCount === numbering && !this.isDisposed && !isGivenUp(),
-                                                           kind === 'idle' && overtaken === null)
+                                                           kind === 'idle' && overtaken === null && !reflows, reflows && overtaken === null)
         if (this.isDisposed) return
         if (change === null && isGivenUp() && this.renumberingCount === numbering) {
           // given up for a real edit (no count change meanwhile, else the branch below lays it out with that edit): dirty again
           if (overtaken !== null) this.overtaken = overtaken
-          this.addDirty(own.first, own.oldLast)
+          this.addDirty(own.first, own.oldLast, reflows)
           return
         }
         if (change === null) {
@@ -628,7 +629,7 @@ export class PagedView {
             return blocks !== undefined && touches(blocks.from, blocks.end, blocks.notes)
           })
           if (overtaken !== null || delta !== 0 || isShown()) this.overtaken = { first, oldLast, newLast }
-          else for (const range of this.renumberings.reduce(renumberedRanges, [{ first, last: oldLast }])) this.addDirty(range.first, range.last)
+          else for (const range of this.renumberings.reduce(renumberedRanges, [{ first, last: oldLast }])) this.addDirty(range.first, range.last, reflows)
           isOvertaken = true
           return
         }
@@ -695,8 +696,9 @@ export class PagedView {
   /** Dirty block ranges (blocksRefetched, blocksChangedInPlace), sorted and disjoint: measured again when a page over them is shown, or when idle. */
   private dirty: DirtyRange[] = []
 
-  private addDirty(first: number, last: number): void {
+  private addDirty(first: number, last: number, reflows = false): void {
     this.dirty = mergeDirtyRanges(this.dirty, [first, last])
+    if (reflows) this.reflowing = mergeDirtyRanges(this.reflowing, [first, last])
   }
 
   /**
@@ -719,8 +721,17 @@ export class PagedView {
    * an edit in place (blocksChangedInPlace).
    */
   sectionsChanged(pairs: readonly number[]): Promise<{ fromPage: number; toPage: number } | null> {
+    if (!this.isDisposed && pairs.length > 0 && isOrderedPairs(pairs)) this.reflowing = mergeDirtyRanges(this.reflowing, pairs)
     return this.layOutInPlace(pairs, false)
   }
+
+  /**
+   * Blocks whose sections' paper changed and are not laid out again yet (a subset of `dirty`): their old pages were cut for the
+   * old paper, so a step over them never meets an old page start again - it lays out its blocks and joins the next old page where
+   * it ends (PagedLayout.planBlocksChanged `reflows`), as LibreOffice formats the pages of a changed page style one after the other
+   * (SwLayAction / SwLayIdle) while the pages not reached yet stay as they were.
+   */
+  private reflowing: DirtyRange[] = []
 
   private layOutInPlace(pairs: readonly number[], dropsHtml: boolean): Promise<{ fromPage: number; toPage: number } | null> {
     if (this.isDisposed || pairs.length === 0) return Promise.resolve(null)
@@ -837,7 +848,9 @@ export class PagedView {
     const { span, kept } = takeDirty(this.dirty, from, to)
     if (!span) return Promise.resolve(null)
     this.dirty = kept
-    const changed = this.layOutBlocks(span.first, span.last, span.last, null, undefined, kind)
+    const reflows = this.reflowing.some(range => range.last >= span.first && range.first <= span.last)
+    this.reflowing = this.dirty.length === 0 ? [] : takeDirty(this.reflowing, span.first, span.last).kept
+    const changed = this.layOutBlocks(span.first, span.last, span.last, null, undefined, kind, reflows)
     this.onDirtyMeasured?.(changed)
     return changed
   }
