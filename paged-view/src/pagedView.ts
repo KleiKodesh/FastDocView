@@ -131,6 +131,11 @@ const IDLE_STEP_MIN_BLOCKS = 8
 const IDLE_STEP_FIRST_BLOCKS = 40
 /** Rounds of layOutInPlace over the pages in the DOM before the rest is left to the idle steps (SwLayAction::IsShortCut). */
 const MAX_SHOWN_ROUNDS = 6
+
+/** The live test's trace of the layout steps (set by the test rig only, as __pagedViewTimings). */
+function trace(what: string, detail: Record<string, unknown>): void {
+  if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings) console.info('[paged trace]', what, JSON.stringify({ t: Math.round(performance.now()), ...detail }))
+}
 /**
  * What one idle step may cost (ms): the next step's block count is fitted to it from the last step's time, so no idle step makes a
  * long frame (LibreOffice's SwLayIdle stops between frames when input waits; a step here cannot stop inside, so it is kept short).
@@ -594,7 +599,10 @@ export class PagedView {
     this.layout.editStarted()
     let changed: { fromPage: number; toPage: number } | null = null
     let isOvertaken = false
+    const queuedAt = performance.now()
     const run = async () => {
+      const startedAt = performance.now()
+      trace('run start', { kind, first, oldLast, newLast, reflows, waitedMs: Math.round(startedAt - queuedAt) })
       try {
         if (this.isDisposed) return
         this.renumberings = this.renumberings.slice(this.renumberings.length - (this.renumberingCount - numbering))
@@ -680,6 +688,7 @@ export class PagedView {
         performance.measure(`paged redraw ${first}-${newLast} ${kind} ${drawn.length} pages`, { start: drawing, end: performance.now() })
       this.rowsDetached = false
       this.isStalled = false
+      trace('run end', { kind, first, oldLast, newLast, reflows, ms: Math.round(performance.now() - startedAt), pages: drawn.length })
       void this.pump()
     }
     this.edits = this.edits.then(run, run)
@@ -762,6 +771,7 @@ export class PagedView {
 
   private layOutInPlace(pairs: readonly number[], dropsHtml: boolean): Promise<{ fromPage: number; toPage: number } | null> {
     if (this.isDisposed || pairs.length === 0) return Promise.resolve(null)
+    trace('in place', { pairs: pairs.slice(0, 6), dropsHtml, editsPending: this.editsPending })
     if (!isOrderedPairs(pairs)) throw new Error('PagedView: the ranges laid out in place are not ascending [first, last] pairs.')
     if (dropsHtml) for (let k = 0; k < pairs.length; k += 2) this.cache.dropRange(pairs[k]!, pairs[k + 1]!)
     this.dirty = mergeDirtyRanges(this.dirty, pairs)
@@ -790,6 +800,7 @@ export class PagedView {
   private async cleanShown(acc: { fromPage: number; toPage: number } | null, round: number): Promise<{ fromPage: number; toPage: number } | null> {
     if (this.isDisposed || round >= MAX_SHOWN_ROUNDS) return acc
     const shown = this.shownSpan()
+    trace('shown round', { round, shown, dirty: this.dirty.slice(0, 4), reflowing: this.reflowing.slice(0, 4) })
     if (!shown || !this.dirty.some(range => range.last >= shown.from && range.first < shown.end)) return acc
     const changed = await this.cleanDirty(shown.from, shown.end - 1)
     if (!changed) return acc
@@ -907,6 +918,7 @@ export class PagedView {
     const reflows = range !== null && this.reflowing.some(one => one.last >= range.first && one.first <= range.last)
     const last = range ? Math.min(range.last, range.first + (reflows ? IDLE_REFLOW_STEP_BLOCKS : this.idleStepBlocks) - 1) : -1
     const began = performance.now()
+    trace('idle step', { range, last, reflows, quietFor: Math.round(quietFor) })
     try {
       if (range) {
         this.idleSteps++
