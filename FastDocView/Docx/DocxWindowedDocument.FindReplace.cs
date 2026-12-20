@@ -291,7 +291,6 @@ public sealed partial class DocxWindowedDocument
             if (lastBlock == block && block > firstBlock && premadeBlocks is not null && premadeBlocks.TryGetValue(block, out ReplacedBlock premade)
                 && bytes.Length == premade.BeforeLength && HashOf(bytes) == premade.BeforeHash)
             {
-                premadeBlocks.Remove(block);      // each premade block dropped once taken: the piece run holds its bytes from here
                 bool differs = !premade.After.AsSpan().SequenceEqual(bytes);
                 changed |= differs;
                 if (differs) Touched(block);

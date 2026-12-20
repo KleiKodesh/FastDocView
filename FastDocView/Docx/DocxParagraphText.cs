@@ -89,8 +89,10 @@ internal static class DocxParagraphText
     private static void Reserve(ref char[] chars, int size)
     {
         if (size <= chars.Length) return;
-        // from the shared pool, the old one returned to it: callers rent the first buffer there and return the last one
-        char[] grown = System.Buffers.ArrayPool<char>.Shared.Rent(Math.Max(size, chars.Length * 2));
+        // from the shared pool, the old one returned to it: callers MUST rent the first buffer from ArrayPool<char>.Shared
+        // (never pass a new char[]) and return the last one
+        int doubled = chars.Length > 0x3FFFFFE3 ? 0x7FFFFFC7 : chars.Length * 2;      // capped at the largest char[] .NET allows
+        char[] grown = System.Buffers.ArrayPool<char>.Shared.Rent(Math.Max(size, doubled));
         chars.AsSpan().CopyTo(grown);
         System.Buffers.ArrayPool<char>.Shared.Return(chars);
         chars = grown;
