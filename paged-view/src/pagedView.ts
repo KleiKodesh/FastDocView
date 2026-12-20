@@ -715,9 +715,24 @@ export class PagedView {
    * The page count is right once no block is dirty.
    */
   blocksChangedInPlace(pairs: readonly number[]): Promise<{ fromPage: number; toPage: number } | null> {
+    return this.layOutInPlace(pairs, true)
+  }
+
+  /**
+   * Sections' page setup changed (Layout > Margins / Orientation / Size, or its undo): the source's sections are the new ones, and
+   * `pairs` ([first, last] ascending) are the blocks of the sections whose pages changed. Their HTML is the same (the cache keeps
+   * it); as LibreOffice invalidates the pages of a changed page style and lays them out again - the visible ones first
+   * (SwLayAction::InternalAction / IsShortCut), the rest when idle (SwLayIdle) - they are marked dirty and laid out the same way as
+   * an edit in place (blocksChangedInPlace).
+   */
+  sectionsChanged(pairs: readonly number[]): Promise<{ fromPage: number; toPage: number } | null> {
+    return this.layOutInPlace(pairs, false)
+  }
+
+  private layOutInPlace(pairs: readonly number[], dropsHtml: boolean): Promise<{ fromPage: number; toPage: number } | null> {
     if (this.isDisposed || pairs.length === 0) return Promise.resolve(null)
-    if (!isOrderedPairs(pairs)) throw new Error('PagedView.blocksChangedInPlace: the ranges are not ascending [first, last] pairs.')
-    for (let k = 0; k < pairs.length; k += 2) this.cache.dropRange(pairs[k]!, pairs[k + 1]!)
+    if (!isOrderedPairs(pairs)) throw new Error('PagedView: the ranges laid out in place are not ascending [first, last] pairs.')
+    if (dropsHtml) for (let k = 0; k < pairs.length; k += 2) this.cache.dropRange(pairs[k]!, pairs[k + 1]!)
     this.dirty = mergeDirtyRanges(this.dirty, pairs)
     this.rebuildStrip()
     if (this.strip.length > 0) {
