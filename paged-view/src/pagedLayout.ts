@@ -388,10 +388,15 @@ export class PagedLayout {
       pass = await this.measurePass(restart.start, inPlace)
       if (pass === null) break                                                     // the index has not reached further yet
       for (let more = 0; pass.next && !this.isEditReplaced(pass.pages, pass.next, first, oldLast, newLast, shownEnd, untilJoined, reflows) && (reflows || more < MAX_MORE_EDIT_PASSES) && isNumbered(); more++) {
+        // a reflowing step (a paper change, many passes) gives the event loop a turn before every further pass: one pass a task at
+        // most - after the pass, as before, the first further pass ran in the same task as the first (run 50657067206: two passes
+        // in one Response.arrayBuffer.then task, 100-190 ms frames)
+        if (reflows || (more > 0 && more % EDIT_PASSES_PER_TURN === 0)) {
+          await new Promise(resolve => setTimeout(resolve))
+          if (!isNumbered()) break                                                 // an edit came meanwhile: the loop's own check
+        }
         const following: Awaited<ReturnType<PagedLayout['measurePass']>> = await this.measurePass(pass.next, inPlace)
         if (!following) break
-        // a reflowing step (a paper change, many passes) gives the event loop a turn after every pass: one pass a frame at most
-        if (reflows || (more + 1) % EDIT_PASSES_PER_TURN === 0) await new Promise(resolve => setTimeout(resolve))
         pass = { ...following, pages: [...pass.pages, ...following.pages] }
       }
     } catch (error) {
