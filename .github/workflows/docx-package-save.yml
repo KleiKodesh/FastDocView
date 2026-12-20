@@ -384,13 +384,15 @@ jobs:
         shell: pwsh
         run: |
           # Word reports points (twips / 20). One COLUMNS line per section: count, spacing (Word's TextColumns.Spacing: the first
-          # column's space after it for columns of their own widths; 0 for one column), line between, evenly spaced, the widths.
+          # column's SpaceAfter for columns of their own widths; 0 for one column), line between, evenly spaced, the widths.
           $tw = { param($points) [int][math]::Round($points * 20) }
           $line = {
             param($i, $c)
             $even = [int]($c.EvenlySpaced -ne 0)
             $widths = if ($even -eq 1) { '' } else { ' ' + ((1..$c.Count | ForEach-Object { & $tw $c.Item($_).Width }) -join ' ') }
-            "COLUMNS $i $($c.Count) $(if ($c.Count -gt 1) { & $tw $c.Spacing } else { 0 }) $([int]($c.LineBetween -ne 0)) $even$widths"
+            # uneven columns: TextColumns.Spacing is wdUndefined (9999999), so the first column's SpaceAfter
+            $spacing = if ($c.Count -le 1) { 0 } elseif ($even -eq 1) { & $tw $c.Spacing } else { & $tw $c.Item(1).SpaceAfter }
+            "COLUMNS $i $($c.Count) $spacing $([int]($c.LineBetween -ne 0)) $even$widths"
           }
           $ours = (Resolve-Path 'TestOutput\package-save\columns-v1.docx').Path
           $made = Join-Path $PWD 'TestOutput\package-save\columns-word-v1.docx'
