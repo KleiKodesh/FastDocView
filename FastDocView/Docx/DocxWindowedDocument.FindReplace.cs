@@ -92,7 +92,7 @@ public sealed partial class DocxWindowedDocument
                     blocks = DocxBlockSpans.Find(buffer.AsSpan(start, length), next, count, isEndExact, out kinds)!;      // null: what the bytes do not tell, the loop asks the index
                     long t2 = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                     if (blocks is not null) bytes = buffer.AsSpan(start, length).ToArray();      // the buffer is the next read's
-                    if (FineTimings) { _findInflateTicks += t1 - t0; _findSpansTicks += t2 - t1; _findCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t2; }
+                    if (FineTimings) { _findInflateTicks += t1 - t0; Interlocked.Add(ref _findSpansTicks, t2 - t1); _findCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t2; }
                     continue;
                 }
                 count = stop - next;
