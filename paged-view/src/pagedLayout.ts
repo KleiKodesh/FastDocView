@@ -331,6 +331,8 @@ export class PagedLayout {
     this.notePageAhead = null
     this.noteFirstLines.clear()
     const restart = this.editRestart(first)
+    // blocks changed in place (a Replace All, its undo / redo): the pages as they were bound each pass's blocks (measurePass)
+    const inPlace = newLast === oldLast
     let pass: Awaited<ReturnType<PagedLayout['measurePass']>> = null
     // a failed pass still renumbers (the layout goes on from the cut).
     // A later edit splices the block cache under the pass (its fetches are dropped, so a block can come back "not
@@ -338,10 +340,10 @@ export class PagedLayout {
     if (restart) this.editPasses++
     for (let tries = 1; restart && pass === null && isNumbered(); tries++) try {
       epoch = this.editEpoch
-      pass = await this.measurePass(restart.start)
+      pass = await this.measurePass(restart.start, inPlace)
       if (pass === null) break                                                     // the index has not reached further yet
       for (let more = 0; pass.next && !this.isEditReplaced(pass.pages, pass.next, first, oldLast, newLast, shownEnd, untilJoined) && more < MAX_MORE_EDIT_PASSES && isNumbered(); more++) {
-        const following: Awaited<ReturnType<PagedLayout['measurePass']>> = await this.measurePass(pass.next)
+        const following: Awaited<ReturnType<PagedLayout['measurePass']>> = await this.measurePass(pass.next, inPlace)
         if (!following) break
         if ((more + 1) % EDIT_PASSES_PER_TURN === 0) await new Promise(resolve => setTimeout(resolve))
         pass = { ...following, pages: [...pass.pages, ...following.pages] }
@@ -506,6 +508,27 @@ export class PagedLayout {
     return target
   }
 
+  /**
+   * The end (exclusive) of the blocks the measured pages from `start` over `pages` pages held: one past the block where the
+   * page after them starts (it holds that page's first lines too). Null when no run holds `start` or the run ends sooner.
+   */
+  private oldPagesEnd(start: PageStart, pages: number): number | null {
+    for (const region of this.regions) {
+      if (region.kind !== 'run' || region.run.pages.length === 0) continue
+      const list = region.run.pages
+      if (list.compareStartAt(0, start) > 0 || (region.run.next !== null && compareStarts(region.run.next, start) <= 0)) continue
+      let low = 0, high = list.length - 1, at = -1
+      while (low <= high) {
+        const middle = (low + high) >> 1
+        if (list.compareStartAt(middle, start) <= 0) { at = middle; low = middle + 1 } else high = middle - 1
+      }
+      const target = at + pages
+      if (target < list.length) return list.blockAt(target) + 1
+      return null
+    }
+    return null
+  }
+
   /** Set while cutAtSection lays its page out again (its passes are counted apart). */
   private measuringSectionCut = false
 
@@ -618,7 +641,7 @@ export class PagedLayout {
    * footnoteFixpoint), a page whose body differs (a section's first page with its own header), a page that starts inside a
    * table and repeats its header rows.
    */
-  private async measurePass(start: PageStart): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null> {
+  private async measurePass(start: PageStart, boundByOldPages = false): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null> {
     // the start's own section must be final before its paper is read
     while (!this.source.isIndexComplete() && this.settledBlockCount <= start.block) {
       const known = this.blockCount
@@ -629,6 +652,11 @@ export class PagedLayout {
     const baseKey = this.geometryAt(start.block).key
     let wanted = (this.pagesPerPass + 1) * this.weightPerPage
     let isFirstTry = true
+    // the block count is unchanged: the pages laid out before the edit still say where the aimed-at pages end (as LibreOffice's
+    // frames keep their place until formatted again, SwLayAction::FormatContent). The weight estimate alone can miss a stretch
+    // of light blocks by several times (measured: a pass aimed at 3 pages laid out 12, 70-90 ms in one frame). A first try
+    // that comes out short grows past this bound as without it.
+    const oldEnd = boundByOldPages ? this.oldPagesEnd(start, this.pagesPerPass + 1) : null
     for (;;) {
       const sections = this.sections
       const reach = this.settledBlockCount
@@ -639,7 +667,7 @@ export class PagedLayout {
         const section = sections[sectionIndexAt(sections, block)]!
         return section.firstBlockIndex === block && startsNewPage(section) && pageGeometry(section).key !== baseKey
       }
-      while (end < reach && end - start.block < MAX_BLOCKS_PER_PASS && this.weight(start.block, end) < wanted) {
+      while (end < reach && end - start.block < MAX_BLOCKS_PER_PASS && this.weight(start.block, end) < wanted && (oldEnd === null || !isFirstTry || end < oldEnd)) {
         if (isGeometryBoundary(end)) { endsAtBoundary = true; break }
         end++
       }
