@@ -805,14 +805,18 @@ export class PagedView {
     trace('shown round', { round, ranges: ranges.slice(0, 4), dirty: this.dirty.slice(0, 4), reflowing: this.reflowing.slice(0, 4) })
     if (ranges.length === 0) return acc
     let merged = acc
+    const view = this.document.defaultView!
     for (const range of ranges) {
+      // each run in a task of its own: two runs (or the edit's own block and then its section) in one task made a 109-161 ms
+      // frame (run 50658773035), as SwLayAction checks for input between pages
+      await new Promise<void>(resolve => view.setTimeout(resolve))
+      if (this.isDisposed) return merged
       const changed = await this.cleanDirty(range.from, range.end - 1)
       if (changed) merged = merged ? { fromPage: Math.min(merged.fromPage, changed.fromPage), toPage: Math.max(merged.toPage, changed.toPage) } : changed
     }
     if (merged === acc) return acc
     // the scroller mounts the pages of the new layout on its next frame: read the DOM after it, in a task of its own - the next
     // round's passes inside the frame callback made that frame long (run 50657067206: 100-170 ms frames, FrameRequestCallback)
-    const view = this.document.defaultView!
     await new Promise<void>(resolve => view.requestAnimationFrame(() => view.setTimeout(resolve)))
     return this.cleanShown(merged, round + 1)
   }
