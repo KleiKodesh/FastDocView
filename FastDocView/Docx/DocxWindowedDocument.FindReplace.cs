@@ -414,10 +414,12 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
-    /// The short stretches of blocks without a match between matched ones, as the find read them (Replace All): the build copies
-    /// stretches under <see cref="KeptByReferenceBytes"/> into the edit's own buffer anyway, so keeping them from the find holds no
-    /// more than the edit will, and spares reading (and, in a big document, inflating) them again. Longer stretches are not kept:
-    /// the build takes those by reference.
+    /// The short stretches of blocks without a match between matched ones, as the find read them (Replace All), and spares the
+    /// build reading (in a big document, inflating) them again. Each is one right-sized array (gathered in one reused scratch
+    /// writer, at most <see cref="KeptByReferenceBytes"/>); the build copies it into the edit's buffer and drops it from here
+    /// (<see cref="Take"/>), so this list shrinks as the edit's buffer grows: the peak is about one copy of the short stretches
+    /// (the bytes the edit itself holds), plus the one stretch being copied. Longer stretches
+    /// are not kept (the build takes those by reference), nor the stretch before the first match (not in the edit).
     /// </summary>
     private sealed class KeptStretches
     {
@@ -425,11 +427,12 @@ public sealed partial class DocxWindowedDocument
         private readonly DocxByteWriter _bytes = new();
         private readonly List<int> _starts = [];
         private int _first = -1;
-        private bool _tooLong;
+        private bool _tooLong, _matched;
 
         /// <summary>A block without a match, its bytes as read, in block order.</summary>
         public void Unmatched(int block, ReadOnlySpan<byte> bytes)
         {
+            if (!_matched) return;      // before the first match: not in the edit
             if (_first < 0) { _first = block; _tooLong = false; _bytes.Clear(); _starts.Clear(); }
             if (_tooLong) return;
             if (_bytes.Length + bytes.Length >= KeptByReferenceBytes) { _tooLong = true; return; }
@@ -442,9 +445,16 @@ public sealed partial class DocxWindowedDocument
         {
             if (_first >= 0 && !_tooLong) _short[_first] = (_bytes.Written().ToArray(), _starts.ToArray());
             _first = -1;
+            _matched = true;
         }
 
-        public (byte[] Bytes, int[] Starts)? Take(int block) => _short.TryGetValue(block, out var stretch) ? stretch : null;
+        /// <summary>The stretch starting at <paramref name="block"/>, handed over and dropped from here.</summary>
+        public (byte[] Bytes, int[] Starts)? Take(int block)
+        {
+            if (!_short.TryGetValue(block, out var stretch)) return null;
+            _short.Remove(block);
+            return stretch;
+        }
     }
 
     /// <summary>Under <see cref="VerifiesTreeBounds"/>: a premade block whose live bytes differ from the ones the find replaced is a bug.</summary>
