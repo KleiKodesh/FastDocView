@@ -1,0 +1,123 @@
+# Probe for docs/SECTIONS-MILESTONE.md (app repo): what real Word writes for section breaks. Each case is made by Word COM, saved
+# as .docx, and its word/document.xml body (rsids removed), settings.xml flags, header / footer parts and their relationships are
+# printed. Prints only; asserts nothing. No Divine Name in any text.
+name: Word sections probe
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Word with the Office Deployment Tool (no activation)
+        shell: pwsh
+        run: |
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          New-Item -ItemType Directory -Force odt | Out-Null
+          Invoke-WebRequest https://officecdn.microsoft.com/pr/wsus/setup.exe -OutFile odt\setup.exe
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="PerpetualVL2024">
+              <Product ID="ProPlus2024Volume">
+                <Language ID="en-us" />
+                <ExcludeApp ID="Access" /><ExcludeApp ID="Excel" /><ExcludeApp ID="Lync" />
+                <ExcludeApp ID="OneDrive" /><ExcludeApp ID="OneNote" /><ExcludeApp ID="Outlook" />
+                <ExcludeApp ID="PowerPoint" /><ExcludeApp ID="Publisher" />
+              </Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Property Name="AUTOACTIVATE" Value="0" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content odt\config.xml
+          $p = Start-Process odt\setup.exe -ArgumentList '/configure', 'odt\config.xml' -Wait -PassThru
+          "ODT exit code: $($p.ExitCode)"
+          "Install took: $([int]$sw.Elapsed.TotalSeconds) s"
+          Get-ChildItem 'C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE' -ErrorAction SilentlyContinue | ForEach-Object { "WINWORD: $($_.VersionInfo.FileVersion)" }
+
+      - name: Word writes section breaks (dump)
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD 'sections-probe'; New-Item -ItemType Directory -Force $out | Out-Null
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          function Dump($file) {
+            $zip = [IO.Compression.ZipFile]::OpenRead($file)
+            try {
+              foreach ($e in $zip.Entries) {
+                if ($e.FullName -notmatch '^word/(document|settings|header\d*|footer\d*)\.xml$|_rels/document\.xml\.rels|Content_Types') { continue }
+                $xml = [IO.StreamReader]::new($e.Open()).ReadToEnd()
+                if ($e.FullName -eq 'word/document.xml') {
+                  $xml = [regex]::Replace($xml.Substring($xml.IndexOf('<w:body>')), ' w:rsid\w*="[0-9A-F]+"', '')
+                } elseif ($e.FullName -eq 'word/settings.xml') {
+                  $xml = (([regex]::Matches($xml, '<w:(evenAndOddHeaders|mirrorMargins|gutterAtTop|compatSetting w:name="compatibilityMode")\b[^>]*?/>')) | ForEach-Object { $_.Value }) -join ' '
+                } elseif ($e.FullName -match 'rels|Content_Types') {
+                  $xml = (([regex]::Matches($xml, '<(Relationship|Override)[^>]*(header|footer)[^>]*/>')) | ForEach-Object { $_.Value }) -join "`n"
+                } else { $xml = [regex]::Replace($xml.Substring([Math]::Max(0, $xml.IndexOf('<w:p'))), ' w:rsid\w*="[0-9A-F]+"', '') }
+                "---- $($e.FullName)"; $xml
+              }
+            } finally { $zip.Dispose() }
+          }
+          $word = New-Object -ComObject Word.Application
+          $word.Visible = $false; $word.DisplayAlerts = 0
+          function Case($name, [scriptblock]$make) {
+            "================ CASE $name"
+            $doc = $word.Documents.Add()
+            try {
+              $doc.Content.Text = "one`rtwo`rthree`rfour"
+              & $make $doc
+              $doc.SaveAs2((Join-Path $out "$name.docx"), 16)
+            } catch { "CASE $name FAILED: $($_.Exception.Message)" } finally { $doc.Close(0) }
+            if (Test-Path (Join-Path $out "$name.docx")) { Dump (Join-Path $out "$name.docx") }
+          }
+          function At($doc, $i) { $doc.Range($doc.Paragraphs.Item($i).Range.Start, $doc.Paragraphs.Item($i).Range.Start) }
+          try {
+            Case 'plain' { param($d) }
+            # WdBreakType: 2 next page, 3 continuous, 4 even page, 5 odd page, 7 page break, 8 column break
+            Case 'break-next-page' { param($d) (At $d 3).InsertBreak(2) }
+            Case 'break-continuous' { param($d) (At $d 3).InsertBreak(3) }
+            Case 'break-even-page' { param($d) (At $d 3).InsertBreak(4) }
+            Case 'break-odd-page' { param($d) (At $d 3).InsertBreak(5) }
+            Case 'column-and-page-break' { param($d) (At $d 2).InsertBreak(8); (At $d 4).InsertBreak(7) }
+            Case 'break-second-landscape' { param($d) (At $d 3).InsertBreak(2); $d.Sections.Item(2).PageSetup.Orientation = 1 }
+            Case 'break-deleted' { param($d)
+              (At $d 3).InsertBreak(2)
+              $d.Sections.Item(1).PageSetup.LeftMargin = 36; $d.Sections.Item(2).PageSetup.Orientation = 1
+              "before delete: sections $($d.Sections.Count), s1 left $($d.Sections.Item(1).PageSetup.LeftMargin) orient $($d.Sections.Item(1).PageSetup.Orientation); s2 left $($d.Sections.Item(2).PageSetup.LeftMargin) orient $($d.Sections.Item(2).PageSetup.Orientation)"
+              $end = $d.Sections.Item(1).Range.End; $d.Range($end - 1, $end).Delete() | Out-Null
+              "after delete: sections $($d.Sections.Count), s1 left $($d.Sections.Item(1).PageSetup.LeftMargin) orient $($d.Sections.Item(1).PageSetup.Orientation)" }
+            Case 'columns-selection' { param($d)
+              $d.Range($d.Paragraphs.Item(2).Range.Start, $d.Paragraphs.Item(3).Range.End).PageSetup.TextColumns.SetCount(2) | Out-Null
+              "sections after: $($d.Sections.Count)" }
+            Case 'headers' { param($d)
+              (At $d 3).InsertBreak(2)
+              $d.PageSetup.OddAndEvenPagesHeaderFooter = -1
+              $s1 = $d.Sections.Item(1); $s1.PageSetup.DifferentFirstPageHeaderFooter = -1
+              $s1.Headers.Item(1).Range.Text = 'header one primary'; $s1.Headers.Item(2).Range.Text = 'header one first'; $s1.Headers.Item(3).Range.Text = 'header one even'
+              $s1.Footers.Item(1).Range.Fields.Add($s1.Footers.Item(1).Range, 33) | Out-Null
+              $s2 = $d.Sections.Item(2); $s2.Headers.Item(1).LinkToPrevious = $false; $s2.Headers.Item(1).Range.Text = 'header two primary'
+              $s2.Footers.Item(1).PageNumbers.RestartNumberingAtSection = $true; $s2.Footers.Item(1).PageNumbers.StartingNumber = 5; $s2.Footers.Item(1).PageNumbers.NumberStyle = 1 }
+            Case 'other-section-props' { param($d)
+              (At $d 3).InsertBreak(2)
+              $p = $d.Sections.Item(2).PageSetup; $p.LineNumbering.Active = -1; $p.LineNumbering.RestartMode = 1; $p.VerticalAlignment = 1
+              $d.Sections.Item(2).Borders.Enable = -1
+              $p.SectionDirection = 0 }
+            Case 'notes-per-section' { param($d)
+              (At $d 3).InsertBreak(2)
+              $d.Footnotes.Add($d.Paragraphs.Item(1).Range) | Out-Null; $d.Footnotes.Add($d.Paragraphs.Item(4).Range) | Out-Null
+              $d.Sections.Item(2).Range.FootnoteOptions.NumberingRule = 1 }
+            Case 'break-pasted' { param($d)
+              (At $d 3).InsertBreak(3); $d.Sections.Item(2).PageSetup.TextColumns.SetCount(2) | Out-Null
+              $d.Range($d.Paragraphs.Item(2).Range.Start, $d.Paragraphs.Item(4).Range.End).Copy()
+              $d.Range($d.Content.End - 1, $d.Content.End - 1).Paste()
+              "sections after paste: $($d.Sections.Count)" }
+          } finally { $word.Quit(0) }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sections-probe
+          path: sections-probe
