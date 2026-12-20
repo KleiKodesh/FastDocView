@@ -243,7 +243,10 @@ internal sealed class DocxLiveBody
     /// <summary>Records on the change on top of the undo stack that it changed texts only: its undo and redo bring the index along by the same numbers.</summary>
     public void MarkLastTexts(DocxTextOnlyChanges texts) => _undo.Push(_undo.Pop() with { Texts = texts });
 
-    /// <summary>Records on the change on top of the undo stack the blocks it changed, the block count kept (<see cref="Splice.ChangedBlocks"/>).</summary>
+    /// <summary>
+    /// Records on the change on top of the undo stack the blocks it changed (<see cref="Splice.ChangedBlocks"/>). Only for an edit that
+    /// kept the block count: its undo and redo tell these numbers as they are, so a step that adds or removes blocks never calls this.
+    /// </summary>
     public void MarkLastChangedBlocks(int[] blocks) => _undo.Push(_undo.Pop() with { ChangedBlocks = blocks });
 
     /// <summary>Names the change on top of the undo stack for the host's undo list; typing that joined the step before goes on in its text.</summary>

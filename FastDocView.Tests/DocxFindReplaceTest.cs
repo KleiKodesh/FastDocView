@@ -566,9 +566,12 @@ public static class DocxFindReplaceTest
         string headings = Path.Combine(TestReport.OutputDirectory, "replace-each", "replace-plain-headings.docx");
         WritePackage(headings, string.Concat(Enumerable.Range(0, 300).Select(i => i % 50 == 3
             ? $"<w:p><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr><w:r><w:t>part {i} ab</w:t></w:r></w:p>" : P($"line {i}"))));
+        string headingJournals = Path.Combine(TestReport.OutputDirectory, "replace-each", "headings-journals");
+        if (Directory.Exists(headingJournals)) Directory.Delete(headingJournals, true);
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(headings, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
         {
             document.ScanAhead(int.MaxValue);
+            document.AttachJournal(headingJournals);
             DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 299, int.MaxValue, new DocxPlainFind("ab", true, false), 2, "X"));
             int[] expected = Enumerable.Range(0, 6).SelectMany(k => new[] { 50 * k + 3, 50 * k + 3 }).ToArray();
             TestReport.Check(outcome.ChangedBlocks is { } blocks && blocks.SequenceEqual(expected), $"Replace All over headings lists the 6 blocks ({outcome.ChangedBlocks?.Length ?? -1} numbers)");
@@ -577,6 +580,17 @@ public static class DocxFindReplaceTest
             document.Redo(out int[]? redone);
             TestReport.Check(redone is not null && redone.SequenceEqual(expected), $"its redo lists the same 6 blocks ({redone?.Length ?? -1} numbers)");
             TestReport.Check(document.FindTexts(3, 3).Texts[0] == "part 3 X", "the redo put the replacement back");
+        }
+        // reopened: the journal replays the Replace All as an edit (ReplaceEachLocked again), so its undo tells the blocks too;
+        // null would be allowed (the page then lays out the whole range), a wrong list never
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(headings, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            document.ScanAhead(int.MaxValue);
+            int[] expected = Enumerable.Range(0, 6).SelectMany(k => new[] { 50 * k + 3, 50 * k + 3 }).ToArray();
+            TestReport.Check(document.AttachJournal(headingJournals) == DocxEditJournalState.Recoverable && document.FindTexts(3, 3).Texts[0] == "part 3 X", "the journal replays the Replace All over headings");
+            document.Undo(out int[]? undone);
+            TestReport.Check(document.FindTexts(3, 3).Texts[0] == "part 3 ab" && (undone is null || undone.SequenceEqual(expected)),
+                             $"the undo after the replay takes it back and tells {(undone is null ? "no blocks (the whole range)" : $"the same {undone.Length / 2} blocks")}");
         }
 
         string data = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data");

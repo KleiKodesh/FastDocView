@@ -116,12 +116,16 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// A paragraph's new bytes, made while it was searched (<see cref="ReplacePlainLocked"/>). Only the new bytes are kept - they are the
-    /// edit's own text, which the piece run takes over by reference - never the old ones: the build reads those from the live body anyway
-    /// and takes the premade bytes only where its length and 64-bit hash match <paramref name="BeforeLength"/> and <paramref name="BeforeHash"/>.
+    /// edit's own text, which the piece run takes over by reference - never the old ones, and the build does not read those again: it
+    /// takes the premade bytes when the live body's tree is still at the version the find read (find and build run under the one edit
+    /// lock) and the block's length in the tree is <paramref name="BeforeLength"/>. <paramref name="BeforeHash"/>: the old bytes' 64-bit
+    /// hash, made and compared only under <see cref="VerifiesTreeBounds"/> (0 otherwise). <paramref name="Differs"/>: the new bytes are not
+    /// the old ones (a block left as it was is neither touched nor listed). <paramref name="BeforeMayBeBlank"/>: what
+    /// <see cref="DocxTextOnlyChanges.MayBeBlank"/> said of the old bytes, for the texts-only index update without them.
     /// </summary>
     private readonly record struct ReplacedBlock(byte[] After, int TextDelta, int BeforeLength, ulong BeforeHash, bool Differs, bool BeforeMayBeBlank);
 
-    /// <summary>FNV-1a over the bytes: a cheap first check that a premade block was made from the bytes the build reads.</summary>
+    /// <summary>FNV-1a over the bytes: under <see cref="VerifiesTreeBounds"/>, the check that a premade block was made from the live bytes.</summary>
     private static ulong HashOf(ReadOnlySpan<byte> bytes)
     {
         ulong hash = 14695981039346656037UL;
@@ -197,6 +201,8 @@ public sealed partial class DocxWindowedDocument
     {
         if (firstBlock < 0 || edit.EndBlock >= BlockCount || edit.EndBlock < firstBlock) throw new ArgumentOutOfRangeException(nameof(edit), "The range is outside the document.");
         var replaced = new Dictionary<int, ReplacedBlock>();
+        // the find and the build below run under this one edit lock: no change comes between them, and the build checks the version it read
+        long foundAt = live.Tree.Version;
         int[] places = FindPlain(edit.Find, firstBlock, edit.Offset, edit.EndBlock, edit.EndOffset, int.MaxValue, int.MaxValue, edit, replaced, out long readTicks).Places;
         _stages.Append(FormattableString.Invariant($"(read={readTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0.0} raw={_blockReader.Edits is not { HasEdits: true }}) "));
         Stage("find");
@@ -205,7 +211,7 @@ public sealed partial class DocxWindowedDocument
         for (int i = 0; i < changes.Length; i++) changes[i] = new DocxTextChange(places[2 * i], places[2 * i + 1], places[2 * i], places[2 * i + 1] + edit.Length, edit.Text);
         // the blocks before the first match are not in the edit: made and journaled from the first one to the last
         var each = new DocxParagraphReplaceEach(changes[changes.Length - 1].EndBlock, changes);
-        return ReplaceEachLocked(live, changes[0].Block, each, replaced) with { JournalAs = each, JournalBlock = changes[0].Block };
+        return ReplaceEachLocked(live, changes[0].Block, each, replaced, foundAt) with { JournalAs = each, JournalBlock = changes[0].Block };
     }
 
     private static (string? Text, int[]? Marks) FindTextOf(WordDocumentBlockKind kind, byte[] bytes, int start, int length)
@@ -240,9 +246,13 @@ public sealed partial class DocxWindowedDocument
     private static readonly bool FineTimings = Environment.GetEnvironmentVariable("KH_EDIT_TIMINGS") == "1";
 
     /// <param name="premadeBlocks">Paragraphs already replaced while their matches were found (<see cref="FindPlain(DocxPlainFind, int, int, int, int, int, int, DocxParagraphReplacePlain?, Dictionary{int, ReplacedBlock}?, out long)"/>):
-    /// taken as made only when the block's live bytes are the ones they were made from (same length and 64-bit hash; find and build run under the one edit lock).</param>
-    private DocxEditOutcome ReplaceEachLocked(DocxLiveBody live, int firstBlock, DocxParagraphReplaceEach edit, Dictionary<int, ReplacedBlock>? premadeBlocks = null)
+    /// taken as made only while the tree is at <paramref name="premadeVersion"/> (the version the find read) and the block's tree length is
+    /// the one the find read; under <see cref="VerifiesTreeBounds"/> the live bytes are read again and their hash compared too.</param>
+    /// <param name="premadeVersion">The live tree's <see cref="DocxPieceTree.Version"/> when the find read the premade blocks.</param>
+    private DocxEditOutcome ReplaceEachLocked(DocxLiveBody live, int firstBlock, DocxParagraphReplaceEach edit, Dictionary<int, ReplacedBlock>? premadeBlocks = null, long premadeVersion = -1)
     {
+        // nothing changes the tree between the find and here (both under the one edit lock), so this holds; checked, never assumed
+        if (premadeBlocks is not null && live.Tree.Version != premadeVersion) premadeBlocks = null;
         DocxTextChange[] changes = edit.Changes;
         if (changes.Length == 0) return new DocxEditOutcome(false);
         if (firstBlock < 0 || edit.EndBlock >= BlockCount) throw new ArgumentOutOfRangeException(nameof(edit), "The changes are outside the document.");
@@ -374,11 +384,11 @@ public sealed partial class DocxWindowedDocument
         return new DocxEditOutcome(changed, Replaced: changes.Length) { ChangedBlocks = changedBlocks };
     }
 
-    /// <summary>Gathers <see cref="DocxTextOnlyChanges"/> block by block, while every changed block keeps all its facts but its text.</summary>
     /// <summary>Under <see cref="VerifiesTreeBounds"/>: a premade block whose live bytes differ from the ones the find replaced is a bug.</summary>
     private static bool PremadeNotLive(int block) =>
         throw new InvalidOperationException($"Replace All: block {block}'s live bytes are not the ones the find replaced.");
 
+    /// <summary>Gathers <see cref="DocxTextOnlyChanges"/> block by block, while every changed block keeps all its facts but its text.</summary>
     private sealed class TextOnlyChangesFound(DocxWindowedDocument document)
     {
         private readonly List<int> _blocks = [], _bytes = [], _texts = [];
