@@ -787,6 +787,7 @@ public sealed partial class DocxWindowedDocument
     {
         if (edit is DocxSetNoteProperties noteProperties) return SetNotePropertiesLocked(noteProperties);
         if (edit is DocxSetPageSetup pageSetup) return SetPageSetupLocked(pageSetup);
+        if (edit is DocxSetColumns columns) return SetColumnsLocked(columns);
         if (edit is DocxRenameStyle or DocxDeleteStyle) { }       // the document's styles: no block is meant
         else if (edit is DocxParagraphReplacePlain)      // the range searched may begin at any block: only those with a match are edited
         {
@@ -1034,6 +1035,50 @@ public sealed partial class DocxWindowedDocument
         if (edited == current) return new DocxEditOutcome(false);
         SpliceBlocksLocked(live, block, block, edited, joinable: false);
         return new DocxEditOutcome(true) { ChangedBlocks = [block, block] };
+    }
+
+    /// <summary>
+    /// Word's Columns (Layout tab): the section's w:sectPr spliced with the new w:cols, one undo step - as <see cref="SetPageSetupLocked"/>
+    /// (a body without a w:sectPr gets one in the same splice; the index follows locally, the section's record carried with the layout
+    /// the scan of its new block reads). LibreOffice does the same for a page style's columns: SwPageFrame::UpdateAttr_ RES_COL
+    /// (sw/source/core/layout/pagechg.cxx) calls SwLayoutFrame::ChgColumns (colfrm.cxx) on that page's body only.
+    /// </summary>
+    private DocxEditOutcome SetColumnsLocked(DocxSetColumns columns)
+    {
+        DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
+            : "This document's body cannot be edited by paragraphs (it is not a .docx body read through an index).");
+        int[] sectionEnds = _index!.SectionLastBlocks;
+        bool addsBodySection = sectionEnds.Length == 0 && columns.Section == 0 && BlockCount > 0;
+        if (columns.Section < 0 || (columns.Section >= sectionEnds.Length && !addsBodySection)) throw new DocxEditRefusedException("The document has no such section.");
+        int block = addsBodySection ? BlockCount - 1 : sectionEnds[columns.Section];
+        string current = CurrentBlockXmlLocked(block);
+        DocxPageSetup page = (addsBodySection ? null : DocxSectionEditor.PageSetupOf(current)) ?? DocxPageSetup.Default;
+        columns.ThrowIfInvalid(page.PageWidth - page.Left - page.Right - page.Gutter);
+        string prefix = BodyChildPrefix(current);
+        string edited = DocxSectionEditor.WithColumns(addsBodySection ? current + $"<{prefix}sectPr/>" : current, columns)
+                        ?? throw new DocxEditRefusedException($"Block {block} ends a section but holds no section properties.");
+        if (edited == current) return new DocxEditOutcome(false);
+        if (!addsBodySection && DocxSectionEditor.ColumnsOf(edited) == DocxSectionEditor.ColumnsOf(current)) return new DocxEditOutcome(false);
+        SpliceBlocksLocked(live, block, block, edited, joinable: false);
+        return new DocxEditOutcome(true) { ChangedBlocks = [block, block] };
+    }
+
+    /// <summary>The columns of section <paramref name="section"/> (index order) as its w:sectPr has them (Word's Columns dialog).</summary>
+    public DocxColumns Columns(int section)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            try
+            {
+                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+                int[] sectionEnds = _index.SectionLastBlocks;
+                if (sectionEnds.Length == 0) return DocxColumns.Default;
+                if (section < 0 || section >= sectionEnds.Length) throw new DocxEditRefusedException("The document has no such section.");
+                return DocxSectionEditor.ColumnsOf(CurrentBlockXmlLocked(sectionEnds[section])) ?? DocxColumns.Default;
+            }
+            finally { _releasableFile?.Release(); }
+        }
     }
 
     /// <summary>The page setup of section <paramref name="section"/> (index order) as its w:sectPr has it (Word's Page Setup dialog).</summary>
@@ -2595,7 +2640,7 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>Two w:sectPr the same once their w:footnotePr and w:endnotePr are left out.</summary>
-    /// <summary>Two w:sectPr that differ only in what a section's record carries from a new scan: note properties, page size and margins.</summary>
+    /// <summary>Two w:sectPr that differ only in what a section's record carries from a new scan: note properties, page size, margins and columns.</summary>
     private static bool SameExceptCarriedProperties(byte[] before, byte[] after)
     {
         // by the tag reader (any prefix; only the w:sectPr's own children, never ones nested in a w:sectPrChange)
@@ -2821,7 +2866,7 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// What the last <see cref="Undo"/> / <see cref="Redo"/> took back or made again (its step's kind). A <see cref="DocxEditStepKind.PageSetup"/>
-    /// step changed only the block it returns (its section's w:sectPr): the host lays out only that section's pages again.
+    /// or <see cref="DocxEditStepKind.Columns"/> step changed only the block it returns (its section's w:sectPr): the host lays out only that section's pages again.
     /// </summary>
     public DocxEditStepKind LastUndoRedoKind { get; private set; }
 
