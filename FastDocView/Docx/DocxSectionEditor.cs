@@ -83,11 +83,148 @@ public sealed record DocxPageSetup(int PageWidth, int PageHeight, bool IsLandsca
     public static readonly DocxPageSetup Default = new(12240, 15840, false, 1440, 1440, 1440, 1440, 720, 720, 0);
 }
 
+/// <summary>One column of a section with columns of their own widths (ECMA-376 Part 1 §17.6.3 col): its width and the space after it; twips.</summary>
+public readonly record struct DocxColumn(int Width, int Space);
+
+/// <summary>
+/// Word's Layout tab, Columns (One, Two, Three, Left, Right and the Columns dialog, "Apply to: This section"): section
+/// <paramref name="Section"/> (index order, as <see cref="DocxSetPageSetup"/>) gets <paramref name="Count"/> text columns, one undo step (one
+/// splice of the block holding its w:sectPr). <paramref name="Widths"/> null: equal columns <paramref name="Space"/> apart (w:equalWidth
+/// left out, Word's default); otherwise one entry per column, each with its own width and the space after it (w:equalWidth="0"). Twips.
+/// <para>
+/// Written as Word and LibreOffice write w:cols (ECMA-376 Part 1 §17.6.4 cols; LibreOffice sw/source/filter/ww8/docxattributeoutput.cxx
+/// DocxAttributeOutput::FormatColumns_Impl: w:num, w:space for equal columns, w:equalWidth, w:sep, then a w:col w:w / w:space per column
+/// when they are not equal, no w:space on the last one), in CT_SectPr's place (§17.6.17: after w:pgNumType, before w:formProt).
+/// </para>
+/// </summary>
+public sealed record DocxSetColumns(int Section, int Count, int Space, bool HasSeparator, DocxColumn[]? Widths = null) : DocxParagraphEdit
+{
+    /// <summary>
+    /// The most columns: LibreOffice's Columns dialog allows 99 (sw/source/uibase/inc/column.hxx nMaxCols) and fewer when the text area
+    /// is too narrow (column.cxx SwColumnPage::Init: GetActualSize() / (gutter + MINLAY)); Word's own limit (45 in its Columns dialog) is
+    /// what Word writes, so no more is written here.
+    /// </summary>
+    public const int MaxColumns = 45;
+
+    /// <summary>The least column width: LibreOffice's MINLAY (sw/inc/swtypes.hxx, 23 twips), column.cxx g_nMinWidth.</summary>
+    public const int MinColumnWidth = 23;
+
+    /// <summary>Refuses what Word would not write; <paramref name="textWidth"/> is the section's text area (page width less margins and gutter).</summary>
+    public void ThrowIfInvalid(int textWidth)
+    {
+        if (Section < 0) throw new DocxEditRefusedException("The document has no such section.");
+        if (Count < 1 || Count > MaxColumns) throw new DocxEditRefusedException($"A section has from 1 to {MaxColumns} columns.");
+        if (Space < 0 || Space > DocxSetPageSetup.MaxPageSide) throw new DocxEditRefusedException("The space between columns is from 0 to the paper's width.");
+        if (Widths is null)
+        {
+            if (Count > 1 && (textWidth - (long)Space * (Count - 1)) / Count < MinColumnWidth)
+                throw new DocxEditRefusedException("The columns do not fit in the text area.");
+            return;
+        }
+        if (Count < 2 || Widths.Length != Count) throw new DocxEditRefusedException("Columns of their own widths: one width for each of at least two columns.");
+        if (Widths.Any(column => column.Width < MinColumnWidth || column.Width > DocxSetPageSetup.MaxPageSide || column.Space < 0 || column.Space > DocxSetPageSetup.MaxPageSide))
+            throw new DocxEditRefusedException($"A column is at least {MinColumnWidth} twips wide, and the space after it is not negative.");
+    }
+}
+
+/// <summary>A section's text columns as its w:cols has it (Word's Columns dialog opens on it); twips. <see cref="Widths"/> null: equal columns.</summary>
+public sealed record DocxColumns(int Count, int Space, bool HasSeparator, DocxColumn[]? Widths)
+{
+    /// <summary>A w:sectPr without w:cols: one column, Word's 0.5 in spacing (LibreOffice SectionColumnHandler's m_nSpace default, 720 twips).</summary>
+    public static readonly DocxColumns Default = new(1, 720, false, null);
+
+    public bool Equals(DocxColumns? other) => other is not null && Count == other.Count && Space == other.Space && HasSeparator == other.HasSeparator
+        && (Widths is null ? other.Widths is null : other.Widths is not null && Widths.SequenceEqual(other.Widths));
+
+    public override int GetHashCode() => (Count, Space, HasSeparator, Widths?.Length ?? -1).GetHashCode();
+
+    public override string ToString() => $"{Count} columns, space {Space}, separator {HasSeparator}" + (Widths is null ? "" : ", widths " + string.Join(" ", Widths.Select(column => $"{column.Width}+{column.Space}")));
+}
+
 /// <summary>Reads and writes a section's w:pgSz / w:pgMar inside the block holding its w:sectPr (text edits, any prefix).</summary>
 internal static class DocxSectionEditor
 {
     /// <summary>The children of CT_SectPr that come before w:pgSz (ECMA-376 §17.6.17 order; docxattributeoutput.cxx StartSection aOrder).</summary>
     private static readonly string[] BeforePageSize = ["headerReference", "footerReference", "footnotePr", "endnotePr", "type"];
+
+    /// <summary>The children of CT_SectPr that come before w:cols (ECMA-376 §17.6.17 order; docxattributeoutput.cxx StartSection aOrder).</summary>
+    private static readonly string[] BeforeColumns = ["headerReference", "footerReference", "footnotePr", "endnotePr", "type", "pgSz", "pgMar", "paperSrc", "pgBorders", "lnNumType", "pgNumType"];
+
+    /// <summary>The block's w:sectPr with <paramref name="columns"/>'s w:cols in place of its own; null when the block holds no w:sectPr.</summary>
+    public static string? WithColumns(string blockXml, DocxSetColumns columns)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(blockXml);
+        int section = tags.FindIndex(t => t.LocalName == "sectPr" && t.Kind != DocxEditXmlTagKind.Close);
+        if (section < 0) return null;
+        DocxEditXmlTag sectPr = tags[section];
+        string p = sectPr.Prefix;
+        if (sectPr.Kind == DocxEditXmlTagKind.Empty)
+        {
+            int slash = blockXml.LastIndexOf('/', sectPr.End - 1);
+            return blockXml.Substring(0, slash) + ">" + ColumnsXml(p, columns) + $"</{sectPr.Name}>" + blockXml.Substring(sectPr.End);
+        }
+        string without = blockXml;
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, section))
+            if (tags[child].LocalName == "cols")
+            {
+                without = blockXml.Remove(tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End - tags[child].Start);
+                break;
+            }
+        tags = DocxEditXmlTags.Read(without);
+        section = tags.FindIndex(t => t.LocalName == "sectPr" && t.Kind != DocxEditXmlTagKind.Close);
+        int insertAt = tags[section].End;
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, section))
+            if (BeforeColumns.Contains(tags[child].LocalName)) insertAt = tags[DocxEditXmlTags.CloseOf(tags, child)].End;
+        return without.Substring(0, insertAt) + ColumnsXml(p, columns) + without.Substring(insertAt);
+    }
+
+    /// <summary>The columns a block's w:sectPr holds (<see cref="DocxColumns.Default"/> without w:cols); null without a w:sectPr.</summary>
+    public static DocxColumns? ColumnsOf(string blockXml)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(blockXml);
+        int section = tags.FindIndex(t => t.LocalName == "sectPr" && t.Kind != DocxEditXmlTagKind.Close);
+        if (section < 0) return null;
+        if (tags[section].Kind == DocxEditXmlTagKind.Empty) return DocxColumns.Default;
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, section))
+        {
+            if (tags[child].LocalName != "cols") continue;
+            string element = blockXml.Substring(tags[child].Start, tags[child].End - tags[child].Start);
+            // as LibreOffice's DomainMapper (LN_EG_SectPrContents_cols with SectionColumnHandler: m_bEqualWidth false when absent) and this
+            // library's scanner read it: w:num (1 when absent), w:space (720 when absent); columns of their own widths when w:equalWidth is
+            // not on and w:col are given (one w:col: one column)
+            int count = AttributeTextOf(element, "num") is { } num && int.TryParse(num, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) && n > 0 ? n : 1;
+            int space = AttributeOf(element, "space") is >= 0 and int s ? s : DocxColumns.Default.Space;
+            bool separator = IsOn(AttributeTextOf(element, "sep")), equal = IsOn(AttributeTextOf(element, "equalWidth"));
+            var widths = new List<DocxColumn>();
+            if (tags[child].Kind == DocxEditXmlTagKind.Open)
+                foreach (int column in DocxEditXmlTags.ChildrenOf(tags, child))
+                    if (tags[column].LocalName == "col")
+                    {
+                        string col = blockXml.Substring(tags[column].Start, tags[column].End - tags[column].Start);
+                        widths.Add(new DocxColumn(AttributeOf(col, "w") ?? 0, AttributeOf(col, "space") ?? 0));
+                    }
+            if (!equal && widths.Count > 1) return new DocxColumns(widths.Count, space, separator, widths.ToArray());
+            if (!equal && widths.Count == 1) return new DocxColumns(1, space, false, null);
+            return new DocxColumns(count, space, count > 1 && separator, null);
+        }
+        return DocxColumns.Default;
+    }
+
+    /// <summary>ST_OnOff (§22.9.2.7) given and not 0 / false / off, as the scanner reads it (DocxBodyBlockScanner.IsOnAttribute); absent: off.</summary>
+    private static bool IsOn(string? value) => value is not null and not ("0" or "false" or "off");
+
+    private static string ColumnsXml(string p, DocxSetColumns columns)
+    {
+        // one column: Word keeps the spacing (its new document writes <w:cols w:space="720"/>); no separator without a second column
+        if (columns.Count <= 1) return $"<{p}cols {p}space=\"{Twips(columns.Space)}\"/>";
+        string separator = columns.HasSeparator ? $" {p}sep=\"1\"" : "";
+        if (columns.Widths is null) return $"<{p}cols {p}num=\"{Twips(columns.Count)}\" {p}space=\"{Twips(columns.Space)}\"{separator}/>";
+        // no w:space on w:cols for columns of their own widths: each w:col carries its own (FormatColumns_Impl writes w:space only when even)
+        var xml = new StringBuilder($"<{p}cols {p}num=\"{Twips(columns.Count)}\" {p}equalWidth=\"0\"{separator}>");
+        for (int i = 0; i < columns.Widths.Length; i++)
+            xml.Append($"<{p}col {p}w=\"{Twips(columns.Widths[i].Width)}\"" + (i + 1 < columns.Widths.Length ? $" {p}space=\"{Twips(columns.Widths[i].Space)}\"" : "") + "/>");
+        return xml.Append($"</{p}cols>").ToString();
+    }
 
     /// <summary>The block's w:sectPr with <paramref name="setup"/>'s w:pgSz and w:pgMar; null when the block holds no w:sectPr.</summary>
     public static string? WithPageSetup(string blockXml, DocxSetPageSetup setup)
@@ -158,7 +295,7 @@ internal static class DocxSectionEditor
         return setup;
     }
 
-    /// <summary>A w:sectPr's XML without the children a page setup edit writes (w:pgSz, w:pgMar): two sections that differ only there compare equal.</summary>
+    /// <summary>A w:sectPr's XML without the children a page setup or columns edit writes (w:pgSz, w:pgMar, w:cols): two sections that differ only there compare equal.</summary>
     internal static string WithoutPageSetup(string sectPrXml)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(sectPrXml);
@@ -166,7 +303,7 @@ internal static class DocxSectionEditor
         if (section < 0) return sectPrXml;
         var result = new StringBuilder(sectPrXml);
         foreach (int child in DocxEditXmlTags.ChildrenOf(tags, section).AsEnumerable().Reverse())
-            if (tags[child].LocalName is "pgSz" or "pgMar")
+            if (tags[child].LocalName is "pgSz" or "pgMar" or "cols")
                 result.Remove(tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End - tags[child].Start);
         return result.ToString();
     }

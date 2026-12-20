@@ -5,7 +5,7 @@ public enum DocxEditStepKind
 {
     /// <summary>Not known (a change replayed from the journal as bytes).</summary>
     Other,
-    Typing, Delete, NewParagraph, Paste, Replace, Format, Style, Paragraph, List, Sort, InsertNote, Note, DeleteNote, InsertTable, Table, PageSetup,
+    Typing, Delete, NewParagraph, Paste, Replace, Format, Style, Paragraph, List, Sort, InsertNote, Note, DeleteNote, InsertTable, Table, PageSetup, Columns,
 }
 
 /// <summary>One step of the undo or redo stack: its kind, and for typing the text typed (its first <see cref="MaxText"/> characters).</summary>
@@ -34,6 +34,7 @@ public readonly record struct DocxEditStep(DocxEditStepKind Kind, string Text = 
         DocxInsertTable => new(DocxEditStepKind.InsertTable),
         DocxSplitCell or DocxTableEdit => new(DocxEditStepKind.Table),
         DocxSetPageSetup => new(DocxEditStepKind.PageSetup),
+        DocxSetColumns => new(DocxEditStepKind.Columns),
         _ => default,
     };
 
