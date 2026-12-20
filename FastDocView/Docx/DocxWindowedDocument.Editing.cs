@@ -2555,6 +2555,9 @@ public sealed partial class DocxWindowedDocument
         {
             int? textBlock = apply();
             if (!IndexAfterTextsLocked(live, texts, undo, first, last)) ReindexLiveLocked();
+            // the blocks the step changes back are the ones the edit changed (the count kept), told as the edit told them (VS Code
+            // textModel._applyUndo / _applyRedo -> _doApplyEdits: an undo sends the same content-change events an edit does)
+            _undoRedoChangedBlocks = ChangedRangesOf(texts.Blocks);
             return textBlock;
         }
         bool oldLists = false;
@@ -2747,16 +2750,43 @@ public sealed partial class DocxWindowedDocument
         return UndoOrRedoLocked(live, live.NextRedo, undo: false, live.Redo);
     }
 
+    /// <summary>The step being undone / redone kept the block count and changed only these blocks (set under the lock, read by its caller there).</summary>
+    private int[]? _undoRedoChangedBlocks;
+
+    /// <summary>Ascending block numbers as [first, last] pairs; null past <see cref="DocxEditOutcome.MaxChangedBlockRanges"/> pairs.</summary>
+    internal static int[]? ChangedRangesOf(int[] blocks)
+    {
+        var pairs = new List<int>();
+        foreach (int block in blocks)
+        {
+            if (pairs.Count > 0 && block < pairs[pairs.Count - 2]) return null;          // not ascending: not told
+            if (pairs.Count > 0 && block <= pairs[pairs.Count - 1] + 1) { pairs[pairs.Count - 1] = Math.Max(pairs[pairs.Count - 1], block); continue; }
+            if (pairs.Count >= 2 * DocxEditOutcome.MaxChangedBlockRanges) return null;
+            pairs.Add(block);
+            pairs.Add(block);
+        }
+        return pairs.Count > 0 ? pairs.ToArray() : null;
+    }
+
     /// <summary>Takes back the last edit; returns the block to draw again, or null.</summary>
-    public int? Undo()
+    public int? Undo() => Undo(out _);
+
+    /// <summary>
+    /// <see cref="Undo()"/>, and <paramref name="changedBlocks"/>: when the step kept the block count and changed only some blocks
+    /// (a Replace All), those blocks as [first, last] pairs ascending, bounded as <see cref="DocxEditOutcome.ChangedBlocks"/>; else
+    /// null (the step's whole range). VS Code textModel._applyUndo -> _doApplyEdits: an undo tells the same changes as the edit.
+    /// </summary>
+    public int? Undo(out int[]? changedBlocks)
     {
         lock (_readLock)
         {
             ThrowIfSavedOver();
             ThrowIfBigBodyChangedOutside();
+            _undoRedoChangedBlocks = null;
             StartStages();
             LastUndoRedoKind = _live?.NextUndo?.Step.Kind ?? DocxEditStepKind.Other;
             int? block = UndoLocked();
+            changedBlocks = _undoRedoChangedBlocks;
             Stage("undo");
             if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalUndo()), () => RedoLocked());
             Stage("journal");
@@ -2772,15 +2802,20 @@ public sealed partial class DocxWindowedDocument
     public DocxEditStepKind LastUndoRedoKind { get; private set; }
 
     /// <summary>Makes the last undone edit again; returns the block to draw again, or null.</summary>
-    public int? Redo()
+    public int? Redo() => Redo(out _);
+
+    /// <summary><see cref="Redo()"/>, and the blocks it changed as <see cref="Undo(out int[])"/> tells them.</summary>
+    public int? Redo(out int[]? changedBlocks)
     {
         lock (_readLock)
         {
             ThrowIfSavedOver();
             ThrowIfBigBodyChangedOutside();
+            _undoRedoChangedBlocks = null;
             StartStages();
             LastUndoRedoKind = _live?.NextRedo?.Step.Kind ?? DocxEditStepKind.Other;
             int? block = RedoLocked();
+            changedBlocks = _undoRedoChangedBlocks;
             Stage("redo");
             if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalRedo()), () => UndoLocked());
             Stage("journal");

@@ -46,7 +46,10 @@ public sealed class DocxPlainFind
         asked == found || (IsAsciiLetter(asked) && ((asked ^ found) == 0x20 || (found == 'K' && (asked | 0x20) == 'k') || (found == 'ſ' && (asked | 0x20) == 's')));
 
     /// <summary>The starts of the matches inside [<paramref name="from"/>, <paramref name="to"/>) of a block's text, none overlapping; a match across a note's mark is passed over (<see cref="DocxParagraphFind.SpansMark"/>). Null: none.</summary>
-    public List<int>? StartsIn(string text, int[]? marks, int from, int to)
+    public List<int>? StartsIn(string text, int[]? marks, int from, int to) => StartsIn(text.AsSpan(), marks, from, to);
+
+    /// <inheritdoc cref="StartsIn(string, int[], int, int)"/>
+    internal List<int>? StartsIn(ReadOnlySpan<char> text, int[]? marks, int from, int to)
     {
         List<int>? starts = null;
         to = Math.Min(to, text.Length);
@@ -55,14 +58,19 @@ public sealed class DocxPlainFind
         return starts;
     }
 
-    private int Next(string text, int from, int to)
+    private int Next(ReadOnlySpan<char> text, int from, int to)
     {
         if (to - from < _query.Length) return -1;
-        if (!_foldsCase) return text.IndexOf(_query, from, to - from, StringComparison.Ordinal);
+        if (!_foldsCase)
+        {
+            int found = text.Slice(from, to - from).IndexOf(_query.AsSpan(), StringComparison.Ordinal);
+            return found < 0 ? -1 : from + found;
+        }
         for (int last = to - _query.Length; from <= last; from++)
         {
-            from = text.IndexOfAny(_firstForms, from, last - from + 1);
-            if (from < 0) return -1;
+            int found = text.Slice(from, last - from + 1).IndexOfAny(_firstForms);
+            if (found < 0) return -1;
+            from += found;
             int same = 1;
             while (same < _query.Length && Same(_query[same], text[from + same])) same++;
             if (same == _query.Length) return from;
@@ -71,7 +79,7 @@ public sealed class DocxPlainFind
     }
 
     /// <summary>textModelSearch.ts isValidMatch, with the default word separators; the ends of the line and of the part searched part words too.</summary>
-    private bool IsWholeWord(string text, int start, int from, int to)
+    private bool IsWholeWord(ReadOnlySpan<char> text, int start, int from, int to)
     {
         int end = start + _query.Length;
         return (start == from || IsSeparator(text[start - 1]) || IsSeparator(text[start])) && (end == to || IsSeparator(text[end]) || IsSeparator(text[end - 1]));

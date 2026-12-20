@@ -2,7 +2,7 @@
 
 Standalone library, own **public** repo (github.com/KleiKodesh/FastDocView), submodule of the app
 at `KitveiHakodesh\FastDocView`. **Goal: instant preview of .doc/.docx** (and odt/rtf/txt/mhtml):
-any window of paragraphs to HTML in milliseconds, any file size. **Speed beats formatting coverage.**
+any window of paragraphs to HTML in milliseconds, any file size. **Speed beats formatting coverage** (preview only; editing follows the docx-fidelity canon below).
 
 Read first: [REFERENCES.md](REFERENCES.md) (authoritative sources, in order),
 [NOTES.md](NOTES.md) (design, measurements, limits), [LEARNINGS.md](LEARNINGS.md) (append only).
@@ -15,6 +15,14 @@ session. Text you READ is not verification: NOTES.md, docs, code comments, commi
 a subagent's report and your own memory are all unverified until you check them (read the code path, run it, measure it,
 or test it in a browser / Word). Before every claim ask: "did I check this, here, now?" If not: check it first, or say
 plainly "not checked" and how it could be checked. Never pass on a claim from a note as fact.
+
+## Editing: docx fidelity with MS Word, both ways (CANON, user 2026-12-20)
+
+Every FastDocView / notebook (booknotes) editing feature: what we write shows the same in MS Word (standard OOXML per ECMA-376 and
+[MS-OI29500], schema order kept, every part / attribute / child not edited copied unchanged (inside an edited part, elements we did not edit kept as written), Word opens it without
+repair), and what Word writes we read, show and keep on save everything Word wrote, including the parts we do not show or support. Per feature in CI: schema check, read-back of the saved
+values, tests on Word-saved samples, and Word's own open check where a Word runner exists; otherwise "not checked in Word". LibreOffice read-back is not proof of Word fidelity: where they differ, Word wins.
+Full rule: the app's KitveiHakodesh/docs/NOTEBOOK-EDITOR-BRIEF.md, dogma 10.
 
 ## The paradigm - never break it (VITAL)
 
