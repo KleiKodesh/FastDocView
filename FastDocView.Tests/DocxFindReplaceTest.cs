@@ -577,9 +577,12 @@ public static class DocxFindReplaceTest
             TestReport.Check(outcome.ChangedBlocks is { } blocks && blocks.SequenceEqual(expected), $"Replace All over headings lists the 6 blocks ({outcome.ChangedBlocks?.Length ?? -1} numbers)");
             document.Undo(out int[]? undone);
             TestReport.Check(undone is not null && undone.SequenceEqual(expected), $"its undo lists the same 6 blocks ({undone?.Length ?? -1} numbers)");
+            TestReport.Check(document.FindTexts(3, 3).Texts[0] == "part 3 ab" && document.FindTexts(253, 253).Texts[0] == "part 253 ab" && document.FindTexts(4, 4).Texts[0] == "line 4",
+                             "the undo put the headings' texts back; a block not matched is as it was");
             document.Redo(out int[]? redone);
             TestReport.Check(redone is not null && redone.SequenceEqual(expected), $"its redo lists the same 6 blocks ({redone?.Length ?? -1} numbers)");
-            TestReport.Check(document.FindTexts(3, 3).Texts[0] == "part 3 X", "the redo put the replacement back");
+            TestReport.Check(document.FindTexts(3, 3).Texts[0] == "part 3 X" && document.FindTexts(253, 253).Texts[0] == "part 253 X" && document.FindTexts(4, 4).Texts[0] == "line 4",
+                             "the redo put the replacement back; a block not matched is as it was");
         }
         // reopened: the journal replays the Replace All as an edit (ReplaceEachLocked again), so its undo tells the blocks too;
         // null would be allowed (the page then lays out the whole range), a wrong list never
@@ -589,7 +592,7 @@ public static class DocxFindReplaceTest
             int[] expected = Enumerable.Range(0, 6).SelectMany(k => new[] { 50 * k + 3, 50 * k + 3 }).ToArray();
             TestReport.Check(document.AttachJournal(headingJournals) == DocxEditJournalState.Recoverable && document.FindTexts(3, 3).Texts[0] == "part 3 X", "the journal replays the Replace All over headings");
             document.Undo(out int[]? undone);
-            TestReport.Check(document.FindTexts(3, 3).Texts[0] == "part 3 ab" && (undone is null || undone.SequenceEqual(expected)),
+            TestReport.Check(document.FindTexts(3, 3).Texts[0] == "part 3 ab" && document.FindTexts(153, 153).Texts[0] == "part 153 ab" && document.FindTexts(4, 4).Texts[0] == "line 4" && (undone is null || undone.SequenceEqual(expected)),
                              $"the undo after the replay takes it back and tells {(undone is null ? "no blocks (the whole range)" : $"the same {undone.Length / 2} blocks")}");
         }
 

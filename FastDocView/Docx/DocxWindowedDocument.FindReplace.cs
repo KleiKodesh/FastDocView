@@ -251,8 +251,10 @@ public sealed partial class DocxWindowedDocument
     /// <param name="premadeVersion">The live tree's <see cref="DocxPieceTree.Version"/> when the find read the premade blocks.</param>
     private DocxEditOutcome ReplaceEachLocked(DocxLiveBody live, int firstBlock, DocxParagraphReplaceEach edit, Dictionary<int, ReplacedBlock>? premadeBlocks = null, long premadeVersion = -1)
     {
-        // nothing changes the tree between the find and here (both under the one edit lock), so this holds; checked, never assumed
-        if (premadeBlocks is not null && live.Tree.Version != premadeVersion) premadeBlocks = null;
+        // nothing changes the tree between the find and here (both under the one edit lock): another version means the find's match
+        // offsets name other bytes - a bug, never quietly built from fresh reads that would look right
+        if (premadeBlocks is not null && live.Tree.Version != premadeVersion)
+            throw new InvalidOperationException($"Replace All: the body changed between the find (version {premadeVersion}) and the build (version {live.Tree.Version}).");
         DocxTextChange[] changes = edit.Changes;
         if (changes.Length == 0) return new DocxEditOutcome(false);
         if (firstBlock < 0 || edit.EndBlock >= BlockCount) throw new ArgumentOutOfRangeException(nameof(edit), "The changes are outside the document.");
@@ -308,7 +310,11 @@ public sealed partial class DocxWindowedDocument
             mark = System.Diagnostics.Stopwatch.GetTimestamp();
             // a paragraph replaced while it was searched: find and build run under this one edit lock, on the live body the find read
             // (its block table reads the live body), so the bytes are the ones it was made from - taken without reading them again;
-            // the block's length in the tree must be the length the find read (the block spans the find parsed are the tree's)
+            // the block's length in the tree must be the length the find read (the block spans the find parsed are the tree's).
+            // The find's raw read (ReadFindBatch, isRaw) reads the same bytes: it runs only without block overlays, and its table is the
+            // live body's own - DocxBlockXmlReader.OverLiveBody (a DocxPieceTreeStream over live.Tree) after any edit, since every index
+            // update swaps in a new reader (UseLiveIndexLocked); before the first edit the tree's one piece is the file view the table
+            // reads (DocxOriginalBodyBuffer.OverView). A journal replay goes through the same edits. Under VerifiesTreeBounds the hash checks it.
             if (lastBlock == block && block > firstBlock && premadeBlocks is not null && premadeBlocks.TryGetValue(block, out ReplacedBlock premade)
                 && tree.BlockEndOffset(block) - tree.BlockStartOffset(block) == premade.BeforeLength
                 && (!VerifiesTreeBounds || HashOf(BytesOf(block)) == premade.BeforeHash
