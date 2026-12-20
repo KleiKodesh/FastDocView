@@ -6123,3 +6123,18 @@ allowed): its notes on §17.6.3 / §17.6.4 are NOT read; Word's behaviour is che
 | `SwLayAction::IsShortCut` stops only at a page whose top is at or below the visible area's bottom | `cleanShown` reads `shownSpan()` again after each round and goes on while it still covers dirty blocks | before: one round over the old span only, so a step that makes pages hold more showed the rest only when idle (Columns redo 1592 ms, run 50649713292) |
 | no round limit (the visible area is finite) | at most `MAX_SHOWN_ROUNDS` (6), the rest to the idle steps (`SwLayIdle`) | guards against a walk up the document (run 50604075338) |
 | DomainMapper.cxx LN_EG_SectPrContents_cols: not equal + w:col given -> `SetColumnCount(size == 1 ? 0 : size)` | `ColumnsOf`: one w:col with equalWidth off = one column | same (the QA note asked for a w:num fallback; LibreOffice's source does not do that) |
+
+### Pages `contain: strict` and the background relayout's tasks (2026-12-20)
+
+- `.paged-page` is `contain: strict`: each page has its paper's width and height in its style and clips its content, so size
+  containment changes nothing it shows. Checked (grep over paged-view/src, vue-frontend/src/components/pagedView and
+  features/fast-doc-view): nothing drawn inside a page uses `position: fixed` (the three fixed elements - the paste options, the
+  inline note editor, the color input - are teleported to the window's body) and no CSS counters are used (list numbers are text).
+- A background relayout (kinds `dirty` / `idle`) runs in three tasks: the pass (reads), apply (the scroller's rows only sized:
+  `deferRowDrawing`), then the redraw (writes). A row that now starts elsewhere or has another size is hidden until the redraw,
+  so moved or clipped old pages are never painted (VS Code viewLayer.ts `_finishRenderingInvalidLines` never shows a line at
+  another's place). In the gap, `shownPages()` leaves out the pages being replaced (their keys left `mounted` before apply, as
+  before this change); their replacements tell the host through `onPageFilled` (find marks), and the caller's caret step runs
+  after the redraw (the relayout's promise settles after it).
+- Shown rounds wait for a rendered frame (`afterNextFrame`), or 100 ms / none in a hidden window: VS Code's
+  `scheduleAtNextAnimationFrame` (dom.ts) has no such fallback, but here the edit's promise must settle in a hidden window too.

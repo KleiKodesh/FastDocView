@@ -149,6 +149,19 @@ public static class DocxColumnsEditTest
             TestReport.Check(xml.Contains("<w:cols w:num=\"3\" w:space=\"360\" w:sep=\"1\" xmlns:x=\"urn:example\" x:keep=\"1\"><x:other/></w:cols>"),
                              "the unknown attribute and child kept, the old w:col dropped: " + xml);
         }
+        // an mc:AlternateContent holding w:col (another set of widths): replaced by the new columns, not kept beside them
+        string alternate = Path.Combine(folder, "columns-alternate-v1.docx");
+        DocxNoteEditTest.WritePackage(alternate, "<w:p><w:pPr><w:sectPr><w:pgSz w:w=\"12240\" w:h=\"15840\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>"
+                                             + "<w:cols w:num=\"2\" w:equalWidth=\"0\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:AlternateContent><mc:Choice Requires=\"w14\"><w:col w:w=\"3000\" w:space=\"720\"/><w:col w:w=\"5640\"/></mc:Choice><mc:Fallback/></mc:AlternateContent><x:other xmlns:x=\"urn:example\"/></w:cols></w:sectPr></w:pPr><w:r><w:t>one</w:t></w:r></w:p>"
+                                             + "<w:p><w:r><w:t>two</w:t></w:r></w:p>");
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(alternate, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.ApplyParagraphEdit(0, new DocxSetColumns(0, 3, 360, false));
+            string xml = document.BlockXml(0);
+            TestReport.Check(xml.Contains("<w:cols w:num=\"3\" w:space=\"360\" xmlns:mc=") && !xml.Contains("AlternateContent") && !xml.Contains("<w:col ") && xml.Contains("<x:other"),
+                             "an mc:AlternateContent with w:col dropped for the new columns, the other child kept, w:num 3: " + xml);
+        }
         // for Word and LibreOffice to read back (docx-package-save.yml): section 1 two columns with a line, section 2 Left as above
         string forWord = Path.Combine(TestReport.OutputDirectory, "package-save", "columns-v1.docx");
         Directory.CreateDirectory(Path.GetDirectoryName(forWord)!);
