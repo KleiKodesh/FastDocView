@@ -301,7 +301,8 @@ export class PagedLayout {
     // inside the edited blocks (every block read again): only what is shown is measured then
     // a page setup change: the pages after the range were cut for the old paper, so no page start of theirs comes again - the
     // whole range laid out is enough, and the next old page is joined where the pass ends (appendPages `reflows`; dirty still)
-    if (reflows && this.coversRange(next, newLast)) return true
+    // (and only that: a page kept or the shown end never ends it early - the old page joined would hold the blocks left out)
+    if (reflows) return this.coversRange(next, newLast)
     const endsInside = shownEnd !== null && shownEnd.block >= first && shownEnd.block < newLast
     if (!endsInside && compareStarts(next, blockStart(newLast)) <= 0) return false
     if (pages.some(page => this.isKeptStart(page.start, oldLast, newLast)) || this.isKeptStart(next, oldLast, newLast)) return true
