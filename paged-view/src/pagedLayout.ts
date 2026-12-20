@@ -66,6 +66,8 @@ const PAGES_PER_PASS = 6
  * when input waits, IsInterrupt; a pass here cannot stop inside its one layout, so it is sized to stay short).
  */
 const PASS_BUDGET_MS = 25
+/** A background pass given up for input (PagedLayout.measurePass isInterrupted). */
+const INTERRUPTED = Symbol('interrupted')
 const MAX_BLOCKS_PER_PASS = 400
 /** A restart point further than this (estimated pages) before the target is not used: the target block is. */
 const MAX_RESTART_DISTANCE_PAGES = 6
@@ -257,7 +259,10 @@ export class PagedLayout {
     if (run.next === null) return null
     const start = run.next
     const epoch = this.editEpoch
-    const pass = await this.measurePass(start)
+    const inputs = this.inputCount()
+    const pass = await this.measurePass(start, false, () => this.inputCount() !== inputs)
+    // input came while its blocks were read (SwLayAction::CheckIdleEnd -> IsInterrupt): nothing measured; the loop asks again
+    if (pass === INTERRUPTED) return () => true
     if (!pass) return null
     return () => {
       if (epoch !== this.editEpoch) return true                                    // measured before an edit: measured again after it
@@ -268,6 +273,14 @@ export class PagedLayout {
       return true
     }
   }
+
+  /**
+   * Input events seen in the view's window so far (the view counts them): the background layout's own pass gives way to input
+   * as SwLayIdle's SwLayAction does (layact.cxx SetInputType(VCL_INPUT_ANY & ~TIMER), CheckIdleEnd -> Application::AnyInput).
+   */
+  inputCount: () => number = () => 0
+  /** Background passes given up because input came while their blocks were read (for the host's log and the tests). */
+  interruptedPasses = 0
 
   /** An edit was announced: a pass of the layout's own under way is not applied (an edit's own pass: isNumbered). */
   editStarted(): void { this.editEpoch++ }
@@ -343,7 +356,7 @@ export class PagedLayout {
       pass = await this.measurePass(restart.start, inPlace)
       if (pass === null) break                                                     // the index has not reached further yet
       for (let more = 0; pass.next && !this.isEditReplaced(pass.pages, pass.next, first, oldLast, newLast, shownEnd, untilJoined) && more < MAX_MORE_EDIT_PASSES && isNumbered(); more++) {
-        const following: Awaited<ReturnType<PagedLayout['measurePass']>> = await this.measurePass(pass.next, inPlace)
+        const following: { pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null = await this.measurePass(pass.next, inPlace)
         if (!following) break
         if ((more + 1) % EDIT_PASSES_PER_TURN === 0) await new Promise(resolve => setTimeout(resolve))
         pass = { ...following, pages: [...pass.pages, ...following.pages] }
@@ -641,7 +654,14 @@ export class PagedLayout {
    * footnoteFixpoint), a page whose body differs (a section's first page with its own header), a page that starts inside a
    * table and repeats its header rows.
    */
-  private async measurePass(start: PageStart, boundByOldPages = false): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null> {
+  /**
+   * `isInterrupted`: the background layout's own pass only - checked once its blocks have come (a read can wait behind an edit
+   * in the service): when true nothing is measured and INTERRUPTED comes back, as SwLayAction stops at IsInterrupt between
+   * frames. An edit's passes never give way.
+   */
+  private async measurePass(start: PageStart, boundByOldPages?: boolean): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null>
+  private async measurePass(start: PageStart, boundByOldPages: boolean, isInterrupted: () => boolean): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null | typeof INTERRUPTED>
+  private async measurePass(start: PageStart, boundByOldPages = false, isInterrupted?: () => boolean): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null | typeof INTERRUPTED> {
     // the start's own section must be final before its paper is read
     while (!this.source.isIndexComplete() && this.settledBlockCount <= start.block) {
       const known = this.blockCount
@@ -684,6 +704,15 @@ export class PagedLayout {
       await Promise.all([...[...touched].map(i => this.headers.prepare(sections[i]!)), this.prepareSeparator()])
       // from the block before the start: its space after spaces the first block (buildFlow previousHtml)
       const blocks = await this.cache.get(Math.max(0, start.block - 1), end - Math.max(0, start.block - 1))
+      if (isInterrupted?.()) {
+        this.interruptedPasses++
+        // the live test's log (set by the test rig only): whether a background pass's blocks came back after a key and were dropped
+        if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings) {
+          performance.measure(`paged pass ${start.block}-${end} given up for input`, { start: performance.now(), end: performance.now() })
+          console.debug(`[paged] background pass ${start.block}-${end} given up for input (${this.interruptedPasses} so far)`)
+        }
+        return INTERRUPTED
+      }
       // the next pass's blocks are asked for now, while this one measures (one request, nothing waits on it)
       if (end < this.blockCount) void this.cache.get(end, Math.max(1, end - start.block)).catch(() => {})   // a failure shows when the next pass asks for them itself
       for (const carried of start.carry ?? []) if (!blocks.some(block => block.index === carried.block)) blocks.push(...await this.cache.get(carried.block, 1))

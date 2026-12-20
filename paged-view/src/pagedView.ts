@@ -119,6 +119,8 @@ const TEXT_FIT_PADDING = 12
 const IDLE_STEP_TIMEOUT = 2000
 /** Idle steps start only once no real edit was announced for this long (ms): a burst of edits is laid out first. */
 const IDLE_QUIET_MS = 1500
+/** The background layout, waiting for input to be quiet, looks again this often (ms): a jump asked meanwhile is not held back. */
+const PUMP_INPUT_CHECK_MS = 100
 /** The most blocks one idle step lays out again: a longer dirty range takes several steps. */
 const IDLE_STEP_MAX_BLOCKS = 200
 /** The fewest blocks an idle step lays out (it always gets on). */
@@ -278,6 +280,7 @@ export class PagedView {
     this.measurer = new PagedMeasurer(this.root, this.decorate)
     this.measurer.verifyY0 = options.verifyY0 ?? false
     this.layout = new PagedLayout(source, this.cache, this.measurer, options.pagesPerPass)
+    this.layout.inputCount = () => this.inputs
     this.onLayoutProgress = options.onLayoutProgress ?? (() => {})
     this.onPageFilled = options.onPageFilled ?? (() => {})
     this.fit = options.fit ?? null
@@ -760,19 +763,37 @@ export class PagedView {
     const view = this.document.defaultView
     if (!view) return
     this.idleAsked = true
-    if (!this.stopInputWatch) {
-      // input starts the quiet time as a real edit does: a key that sends an edit to the service (Replace All, undo) is answered
-      // while the page is idle, and no idle step is running when the answer comes (run 50644762009: idle steps of 50-60 ms ran in
-      // the service's wait and delayed the answer 65-92 ms in Replace All rounds 2-3). SwLayIdle stops at input the same way.
-      const onInput = () => { this.inputSince = true; this.lastInputAt = performance.now() }
-      const options = { capture: true, passive: true } as const
-      for (const type of ['keydown', 'pointerdown', 'wheel'] as const) view.addEventListener(type, onInput, options)
-      this.stopInputWatch = () => { for (const type of ['keydown', 'pointerdown', 'wheel'] as const) view.removeEventListener(type, onInput, options) }
-    }
+    this.watchInput()
     this.inputSince = false
     const step = () => { void this.idleLayoutStep() }
     if (typeof view.requestIdleCallback === 'function') view.requestIdleCallback(step, { timeout: IDLE_STEP_TIMEOUT })
     else view.setTimeout(step, IDLE_STEP_FALLBACK_DELAY)
+  }
+
+  /** Input events seen while the watch was on: the background layout's pass under way gives way to them (PagedLayout.inputCount). */
+  private inputs = 0
+
+  /**
+   * Watches input in the view's window while idle steps are wanted or the background layout runs. Input starts the quiet time
+   * as a real edit does: a key that sends an edit to the service (Replace All, undo) is answered while the page is idle, and no
+   * idle step or background pass is running when the answer comes (run 50644762009: idle steps of 50-60 ms ran in the service's
+   * wait and delayed the answer 65-92 ms in Replace All rounds 2-3). SwLayIdle stops at input the same way (layact.cxx
+   * SwLayIdle::SwLayIdle: SetInputType(VCL_INPUT_ANY & ~TIMER); SwLayAction::CheckIdleEnd: Application::AnyInput).
+   */
+  private watchInput(): void {
+    const view = this.document.defaultView
+    if (this.stopInputWatch || !view) return
+    const onInput = () => { this.inputSince = true; this.inputs++; this.lastInputAt = performance.now() }
+    const options = { capture: true, passive: true } as const
+    for (const type of ['keydown', 'pointerdown', 'wheel'] as const) view.addEventListener(type, onInput, options)
+    this.stopInputWatch = () => { for (const type of ['keydown', 'pointerdown', 'wheel'] as const) view.removeEventListener(type, onInput, options) }
+  }
+
+  /** The watch ends once no idle step is wanted and the background layout is done. */
+  private unwatchInputWhenDone(): void {
+    if (this.dirty.length > 0 || this.isPumping) return
+    this.stopInputWatch?.()
+    this.stopInputWatch = null
   }
 
   /** One idle step: the next dirty range (from the shown pages on, then before them) laid out, then the next step asked. */
@@ -819,7 +840,7 @@ export class PagedView {
       }
     }
     if (this.dirty.length > 0) this.scheduleIdleLayout()
-    else { this.stopInputWatch?.(); this.stopInputWatch = null }
+    else this.unwatchInputWhenDone()
   }
 
   /** The dirty blocks inside [from, to] taken out and measured again (one blocksChanged over their span), or null. */
@@ -982,8 +1003,18 @@ export class PagedView {
   private async pump(): Promise<void> {
     if (this.isPumping || this.isDisposed) return
     this.isPumping = true
+    this.watchInput()
     try {
       for (;;) {
+        // input just now: the next pass waits until input has been quiet IDLE_QUIET_MS, as the idle steps do (SwLayIdle stops at
+        // input; a pass under way when it comes is given up once its blocks are read, PagedLayout.measurePass isInterrupted)
+        // (a jump waiting for the layout is never held back: it asked for these pages)
+        const quietFor = performance.now() - this.lastInputAt
+        if (quietFor < IDLE_QUIET_MS && this.waiters.length === 0) {
+          await new Promise(resolve => this.document.defaultView!.setTimeout(resolve, Math.min(IDLE_QUIET_MS - quietFor, PUMP_INPUT_CHECK_MS)))
+          if (this.isDisposed) return
+          continue
+        }
         this.rebuildStrip()
         const task = this.isStalled ? null : this.nextTask()
         this.reportLayout()
@@ -1009,6 +1040,7 @@ export class PagedView {
       }
     } finally {
       this.isPumping = false
+      this.unwatchInputWhenDone()
     }
   }
 
