@@ -6181,3 +6181,14 @@ allowed): its notes on §17.6.3 / §17.6.4 are NOT read; Word's behaviour is che
   equals what was told.
 - Shown rounds wait for a rendered frame (`afterNextFrame`), or 100 ms / none in a hidden window: VS Code's
   `scheduleAtNextAnimationFrame` (dom.ts) has no such fallback, but here the edit's promise must settle in a hidden window too.
+- The redraw task's read phase: the scroller is told the rows, then the view awaits `PagedViewport.rowsSettled()` (the host:
+  `WindowedScrollerApi.whenUpdated()` = Vue's nextTick, which resolves after the scroller's patch and its onUpdated anchor hold) before
+  it writes a page; the live test counts pages drawn in that phase (`__pagedReadPhaseDraws`, must stay 0). Then the rows in view are
+  drawn; overscan rows wait in one set (`overscanToDraw`, merged across relayouts, one task drains it) and a reader scroll draws any
+  that came into view at once (`viewportScrolled`, from the host's move event).
+- The scroller's own-hold mark is one-shot (`ownScrollTop`): set only when a hold actually wrote scrollTop, cleared by the next
+  scroll event, so a reader returning to the same pixel is a reader's scroll (fill and move). Told sizes the observer never sees are
+  forgotten after two frames.
+- `WithColumns` finds w:col by namespace with each tag's prefix (or default namespace) resolved in its own scope - the block's
+  declarations from the tag outward, then the root's w:sectPr prefix (`WordNamespaces`); not XmlReader, which refuses the root's
+  undeclared prefixes in a block fragment.

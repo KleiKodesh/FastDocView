@@ -48,6 +48,12 @@ export interface PagedViewport {
    * rows it shows again (attachRow): a row's pages may have changed with its identity kept (a wrapped row gaining a page).
    */
   rowsChanged(change: PagedRowsChange): void
+  /**
+   * Resolves once the scroller has rendered the rows told so far (rowsChanged) and held its anchor after them - its own reads and
+   * writes for the change are over. A background relayout writes its pages only then, so the scroller's reads lay out none of
+   * them. None: a view without a scroller that updates on its own; resolved at once.
+   */
+  rowsSettled?(): Promise<void>
   /** The rows are a new list (the arrangement changed: see arrangement()): the host shows them from `start`. */
   rowsReplaced(start: { row: number; offset: number }): void
 }
@@ -739,7 +745,10 @@ export class PagedView {
           // before any page is written (onBeforeUpdate / onUpdated), so those reads lay out nothing of ours; the rows it updates
           // meanwhile only record their row (deferRowDrawing). Its flush is a microtask queued by the host's reactive rows.
           this.tellRowChanges()
-          await Promise.resolve(); await Promise.resolve()
+          const rig = globalThis as { __pagedViewTimings?: boolean; __pagedReadPhases?: number }
+          if (rig.__pagedViewTimings) rig.__pagedReadPhases = (rig.__pagedReadPhases ?? 0) + 1
+          this.isReadPhase = true
+          try { await this.viewport?.rowsSettled?.() } finally { this.isReadPhase = false }
           this.deferRowDrawing = false
           if (this.isDisposed) return
         }
@@ -758,20 +767,18 @@ export class PagedView {
       try {
         for (const [container, row] of this.attached) {
           if (inView && !inView.has(row)) later.push([container, row])
-          else this.attachRow(row, container)
+          else { this.overscanToDraw?.delete(container); this.attachRow(row, container) }
         }
       } finally {
         this.drawnByEdit = null
       }
       if (later.length > 0) {
-        this.overscanToDraw = new Set(later.map(([container]) => container))
-        const view = this.document.defaultView ?? globalThis
-        view.setTimeout(() => {
-          const waiting = this.overscanToDraw
-          this.overscanToDraw = null
-          if (this.isDisposed || !waiting) return
-          for (const [container, row] of this.attached) if (waiting.has(container)) this.attachRow(row, container)
-        })
+        // merged into the rows already waiting (one set, one task draws them all): a second relayout before that task must not
+        // drop the first one's rows, which would then keep their old drawing
+        const isScheduled = this.overscanToDraw !== null
+        const waiting = this.overscanToDraw ??= new Set()
+        for (const [container] of later) waiting.add(container)
+        if (!isScheduled) (this.document.defaultView ?? globalThis).setTimeout(() => this.drawOverscan())
       }
       if (this.attached.size > 1 || this.rowsDetached) this.tellFilled(drawn)
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
@@ -1831,8 +1838,34 @@ export class PagedView {
     else this.tellRowChange(change)
   }
 
-  /** Overscan rows a background relayout draws in the task after the rows in view (null: none waiting). */
+  /** Overscan rows a background relayout draws in the task after the rows in view (null: none waiting, no task scheduled). */
   private overscanToDraw: Set<HTMLElement> | null = null
+
+  /** A background relayout's read phase (the scroller updating for the told rows): no page may be drawn now. */
+  private isReadPhase = false
+
+  /** The overscan rows' own task: draws every row still waiting. */
+  private drawOverscan(): void {
+    const waiting = this.overscanToDraw
+    this.overscanToDraw = null
+    if (this.isDisposed || !waiting) return
+    for (const [container, row] of this.attached) if (waiting.has(container)) this.attachRow(row, container)
+  }
+
+  /**
+   * The reader scrolled: an overscan row still waiting for its task that came into view is drawn now (it would show its old pages
+   * until that task otherwise).
+   */
+  viewportScrolled(): void {
+    const waiting = this.overscanToDraw
+    if (this.isDisposed || !waiting || waiting.size === 0) return
+    const inView = this.rowsInView()
+    for (const [container, row] of this.attached) {
+      if (!waiting.has(container) || !inView.has(row)) continue
+      waiting.delete(container)
+      this.attachRow(row, container)
+    }
+  }
 
   /** The rows in view (by the rows as published), read before the redraw writes anything. */
   private rowsInView(): Set<number> {
@@ -1940,6 +1973,11 @@ export class PagedView {
     if (this.deferRowDrawing) { this.attached.set(container, row); return }
     // an overscan row waiting for its own task (a background relayout drew the rows in view first): drawn then
     if (this.overscanToDraw?.has(container)) { this.attached.set(container, row); return }
+    if (this.isReadPhase) {
+      // never reached while the read phase defers drawing (above); counted for the live test, which checks it stays 0
+      const rig = globalThis as { __pagedViewTimings?: boolean; __pagedReadPhaseDraws?: number }
+      if (rig.__pagedViewTimings) rig.__pagedReadPhaseDraws = (rig.__pagedReadPhaseDraws ?? 0) + 1
+    }
     this.rebuildStrip()
     const rows = this.rowList, strip = this.strip
     if (row < 0 || row >= rows.count) { this.detachRow(container); return }
