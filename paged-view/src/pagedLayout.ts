@@ -71,6 +71,35 @@ const INTERRUPTED = Symbol('interrupted')
 const MAX_BLOCKS_PER_PASS = 400
 /** A block whose root element keeps with the next one (w:keepNext: DocxStyleCascade writes data-keep-next). */
 const KEEP_NEXT = /^\s*<[^>]*\sdata-keep-next(?=[\s>=/])/
+
+/**
+ * A block keeps with the next one: a paragraph with w:keepNext (its root element carries data-keep-next), or a table every row of
+ * which keeps with the next - Word's behaviour as LibreOffice emulates it (DocumentSettingId::TABLE_ROW_KEEP, set for .docx):
+ * SwTabFrame::MakeAll's bEmulateTableKeep = !bLargeTable && AreAllRowsKeepWithNext(first non-headline row), where a row keeps when
+ * the first paragraph of its first cell has the keep attribute (SwRowFrame::ShouldRowKeepWithNext; never a row of a nested table)
+ * and a table of more than 64 rows never does (sw/source/core/layout/tabfrm.cxx).
+ */
+function keepsWithNext(html: string): boolean {
+  if (KEEP_NEXT.test(html)) return true
+  if (!/^\s*<table[\s>]/.test(html)) return false
+  const tag = /<(\/?)(table|tr|td|th|[a-z][a-z0-9]*)\b([^>]*)>/gi
+  let depth = 0, rows = 0, wantFirst: 'cell' | 'paragraph' | null = null
+  for (let match = tag.exec(html); match; match = tag.exec(html)) {
+    const closing = match[1] === '/', name = match[2]!.toLowerCase()
+    if (name === 'table') { depth += closing ? -1 : 1; continue }
+    if (depth !== 1 || closing) continue                                  // a nested table's rows never count
+    if (name === 'tr') {
+      if (wantFirst !== null) return false                                // the row before had no first paragraph
+      if (++rows > 64) return false
+      wantFirst = 'cell'
+    } else if (wantFirst === 'cell' && (name === 'td' || name === 'th')) wantFirst = 'paragraph'
+    else if (wantFirst === 'paragraph' && name !== 'td' && name !== 'th') {
+      if (!/\sdata-keep-next(?=[\s>=/]|$)/.test(match[3]!)) return false
+      wantFirst = null
+    }
+  }
+  return rows > 0 && wantFirst === null
+}
 /** A restart point further than this (estimated pages) before the target is not used: the target block is. */
 const MAX_RESTART_DISTANCE_PAGES = 6
 /** A block's weight on top of its text length: an empty paragraph still takes a line. */
@@ -131,18 +160,32 @@ export class PagedLayout {
   private hostWindow(): Window & typeof globalThis { return (this.measurer as { view?: Window & typeof globalThis }).view ?? globalThis as Window & typeof globalThis }
 
   /**
-   * The page starting at `next` (the first page a pass drops) follows a keep-with-next chain that runs from before it on past
-   * the pass's last block (`end`): the block before `next` and every block from `next` up to `end` keep with the next one.
+   * Where a pass must end because of a keep-with-next chain that crosses the last kept page's end (the start of page `pageCount`,
+   * the first page the pass drops) and runs on past the pass's last block (`end`): the pages kept are those before the page that
+   * holds the chain's first block, so the whole chain is laid out again with the next pass, which has its end - as LibreOffice
+   * moves a keep chain as one troop: SwFlowFrame::CheckKeep (sw/source/core/layout/flowfrm.cxx) invalidates the FIRST frame of the
+   * chain of predecessors with the keep attribute when a follower moves, and SwFlowFrame::IsKeepFwdMoveAllowed walks back to that
+   * first frame. Null: the pages stay as measured - no such chain; or the chain starts on the pass's first page, or before the
+   * pass (a pass that starts inside a chain: giving up pages would only start the next pass inside it again, a page less each
+   * time); or the chain is longer than one page (its pages cannot all move to one page: LibreOffice then lets it break,
+   * IsKeepFwdMoveAllowed is false once the chain's first frame cannot move on).
    */
-  private isKeepChainPastEnd(items: readonly { index: number; html: string }[], next: PageStart, end: number): boolean {
-    const keeps = (index: number) => {
-      const item = items.find(one => one.index === index)
-      return item !== undefined && KEEP_NEXT.test(item.html)
-    }
+  private keepChainCut(items: readonly { index: number; html: string }[], starts: readonly PageStart[], pageCount: number, from: number, end: number): number | null {
+    const next = starts[pageCount]
+    if (!next) return null
+    const offset = items.length > 0 ? items[0]!.index : from
+    const keeps = (index: number) => { const item = items[index - offset]; return item !== undefined && item.index === index && keepsWithNext(item.html) }
     const before = next.offset > 0 ? next.block : next.block - 1
-    if (!keeps(before)) return false
-    for (let index = before + 1; index < end; index++) if (!keeps(index)) return false
-    return true
+    if (before < from || !keeps(before)) return null
+    for (let index = before + 1; index < end; index++) if (!keeps(index)) return null
+    let first = before
+    while (first - 1 >= from && keeps(first - 1)) first--
+    if (first === from) return null                                         // starts the pass (or before it): kept as measured
+    let page = 0
+    while (page + 1 < pageCount && starts[page + 1]!.block <= first) page++
+    if (page === 0) return null                                             // on the pass's first page: nothing earlier to cut at
+    if (page < pageCount - 1) return null                                   // longer than one page: it breaks, as measured
+    return page
   }
 
   /** Pages a pass aims at now. */
@@ -868,13 +911,14 @@ export class PagedLayout {
       }
       let pageCount = pass.isComplete ? pass.starts.length : pass.starts.length - 1
       // a keep-with-next chain that crosses the last kept page's end and runs on past the pass's last block: where that page
-      // ends is not decided yet - the blocks after the pass may be kept with the chain and pull it whole onto the next page.
-      // LibreOffice moves a keep chain as one troop: SwFlowFrame::CheckKeep (flowfrm.cxx) invalidates the first frame of the chain
-      // of predecessors with the keep attribute when a follower moves, and IsKeepFwdMoveAllowed walks the chain back to its first
-      // frame. Here the page is dropped and laid out again with the next pass, which has the chain's end (or a longer pass).
-      if (!pass.isComplete && pageCount > 0 && this.isKeepChainPastEnd(items, pass.starts[pageCount]!, end)) {
-        if (pageCount > 1) pageCount--
-        else if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) { wanted *= 2; continue }
+      // ends is not decided yet - the blocks after the pass may be kept with the chain and pull it whole onto the next page
+      // (keepChainCut: the pass ends before the page holding the chain's first block).
+      // Never a reason to grow the pass: at MAX_BLOCKS_PER_PASS, or at the index's end while it is still being built, a chain that
+      // starts on the first page keeps the pages as measured (keepChainCut: null) - the next pass starts inside the chain and keeps
+      // its pages too, so the chain breaks where it must, as a chain longer than a page does in LibreOffice.
+      if (!pass.isComplete && pageCount > 0) {
+        const cut = this.keepChainCut(items, pass.starts, pageCount, start.block, end)
+        if (cut !== null) pageCount = cut
       }
       // the first later page that needs a layout of its own
       let cut = pageCount
