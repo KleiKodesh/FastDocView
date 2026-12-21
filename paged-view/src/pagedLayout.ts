@@ -362,7 +362,8 @@ export class PagedLayout {
         // past the pages shown, a pass only has to reach a page kept or the end of the shown ones: aimed at one page, so the frame
         // that applies the shown pages is not held by pages nobody sees (run 50697812445: 8 pages, 47 ms, in the Replace All's
         // frame); LibreOffice formats the visible area first and leaves the rest to later actions (SwLayAction::IsShortCut)
-        const aim: number | undefined = !untilJoined && shownEnd !== null && compareStarts(pass.next, shownEnd) >= 0 ? 1 : undefined
+        const aim: number | undefined = !untilJoined && shownEnd !== null && compareStarts(pass.next, shownEnd) >= 0
+          && compareStarts(pass.next, blockStart(newLast)) > 0 ? 1 : undefined      // past the edited blocks too: it can meet a kept page
         const following: { pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null = await this.measurePass(pass.next, inPlace, undefined, aim)
         if (!following) break
         if ((more + 1) % EDIT_PASSES_PER_TURN === 0) await new Promise(resolve => setTimeout(resolve))
@@ -750,7 +751,8 @@ export class PagedLayout {
       const laying = performance.now()
       const bounded = isFirstTry ? this.noteBoundedPass(geometry, start, blocks.filter(block => block.index >= start.block), end, previousHtml) : null
       const pass = bounded?.pass ?? this.measurer.measure(geometry, sections, start, items, isEnd, undefined, previousHtml)
-      this.passTook(performance.now() - laying, pass.starts.length)
+      // a pass with its own aim (one page) says little of the cost per page (its fixed cost weighs more): it does not fit the aim
+      if (aimPages === undefined) this.passTook(performance.now() - laying, pass.starts.length)
       // the live test's frame log: each pass's pages and cost (set by the test rig only)
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
         performance.measure(`paged pass ${start.block}-${end} ${pass.starts.length} pages (aim ${aim})`, { start: laying, end: performance.now() })

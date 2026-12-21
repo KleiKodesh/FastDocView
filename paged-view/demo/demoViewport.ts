@@ -17,6 +17,8 @@ export function createDemoViewport(scrollBox: HTMLElement, view: () => PagedView
     const pages = view()
     for (const entry of entries) {
       const element = entry.target as HTMLElement
+      // a row taken out since the entry was queued (rowsReplaced, fewer rows): not a row of this view any more
+      if (!rows.includes(element)) { near.delete(element); continue }
       if (entry.isIntersecting) { near.add(element); pages?.attachRow(rows.indexOf(element), element) }
       else { near.delete(element); pages?.detachRow(element) }
     }
