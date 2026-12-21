@@ -75,6 +75,12 @@ export const PAGED_FLOW_CSS = `
 .paged-break-only > p, .paged-break-only > h1, .paged-break-only > h2, .paged-break-only > h3, .paged-break-only > h4,
 .paged-break-only > h5, .paged-break-only > h6, .paged-break-only > .word-paragraph-block { min-height: 0; }
 .paged-block [data-keep-next], .paged-keep-next { break-after: avoid; break-inside: avoid; }
+/* keep-with-next is ignored for a paragraph in a table cell (LibreOffice flowfrm.cxx SwFlowFrame::IsKeep: "For compatibility reasons,
+   the keep attribute is ignored for frames inside table cells"); it keeps the ROW with the next one instead (buildFlow: paged-row-keep,
+   tabfrm.cxx SwRowFrame::ShouldRowKeepWithNext; SwTabFrame::Split moves the cut back over rows that keep, :1361-1395) */
+.paged-block td [data-keep-next], .paged-block th [data-keep-next] { break-after: auto; }
+.paged-block td [data-keep-next]:not([data-keep-lines]), .paged-block th [data-keep-next]:not([data-keep-lines]) { break-inside: auto; }
+.paged-block tr.paged-row-keep { break-after: avoid; }
 .paged-block [data-keep-lines], .paged-keep-lines { break-inside: avoid; }
 /* an empty paragraph: one line, never split (buildFlow) */
 .paged-block .paged-empty-line { break-inside: avoid; }
@@ -155,6 +161,21 @@ export function keepsWithNext(html: string): boolean {
   return bodyRows > 0 && state === null
 }
 /**
+ * Marks the rows of a table (not of tables nested in it) that keep with the next row: the first paragraph of the row's first cell has
+ * keep-with-next (LibreOffice tabfrm.cxx SwRowFrame::ShouldRowKeepWithNext, :5951-5962: the cell's first lower must be a text frame).
+ * Their break-after: avoid makes the layout cut the table before them where it can, as SwTabFrame::Split moves the cut back over rows
+ * that keep (tabfrm.cxx:1361-1395, down to the repeated rows) - Chromium's avoid is soft, so a run of keeping rows taller than the page
+ * still splits, as LibreOffice's second try does (bEffectiveTableRowKeep, :3236-3246).
+ */
+function markRowKeeps(table: HTMLTableElement): void {
+  for (const row of table.rows) {
+    let first = row.cells[0]?.firstElementChild ?? null
+    while (first && first.tagName === 'DIV' && !first.hasAttribute('data-keep-next')) first = first.firstElementChild   // the exact-height row's clipping div
+    if (first && /^(P|H[1-6])$/.test(first.tagName) && first.hasAttribute('data-keep-next')) row.classList.add('paged-row-keep')
+  }
+}
+
+/**
  * Builds the flow of blocks [items] into `container`: one `.paged-block.word-document` per block, a section that starts a
  * new page breaks before its first block, consecutive blocks of a section with columns go into one nested multicol wrapper
  * (Word's continuous section: balanced at its end - research-chromium-multicol.md §4). The first block is pulled up by
@@ -199,6 +220,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     if (root) {
       if (root.hasAttribute('data-keep-next') || (root.tagName === 'TABLE' && keepsWithNext(item.html))) block.classList.add('paged-keep-next')
       if (root.hasAttribute('data-keep-lines')) block.classList.add('paged-keep-lines')
+      if (root instanceof (document.defaultView ?? globalThis).HTMLTableElement) markRowKeeps(root)
       if (root.hasAttribute('data-page-break-before') && item.index !== start.block) block.classList.add('paged-break-before')
     }
     // a paragraph holding only a break: Word keeps its line before the break on the page (a page break right at a page's top
