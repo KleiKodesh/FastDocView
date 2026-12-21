@@ -1319,6 +1319,7 @@ export class PagedView {
         // layout of what apply wrote made one frame (46 ms pass in a FrameRequestCallback beside a 45 ms task, 96 ms frame, run
         // 50722509684); a hidden window, which runs no animation callbacks, goes on too (afterNextFrame's fallback)
         await this.afterNextFrame()
+        if (this.isDisposed) return
       }
     } finally {
       this.isPumping = false
@@ -2134,6 +2135,7 @@ export class PagedView {
   /** The host's scroller no longer shows `container`: its pages are taken out. */
   detachRow(container: HTMLElement): void {
     this.attached.delete(container)
+    this.overscanToDraw?.delete(container)                     // a row no longer shown is not drawn by the overscan task
     if (this.drawnByEdit) this.rowsDetached = true
     const layer = container.firstElementChild as HTMLElement | null
     if (!layer?.classList.contains('paged-view-layer')) return
