@@ -178,6 +178,7 @@ public static class DocxColumnsEditTest
                                           + $"<x:b xmlns:ww=\"{wordUri}\"><ww:col ww:w=\"3000\"/></x:b>"
                                           + "<x:c><other xmlns=\"urn:example\"><col w=\"2\"/></other></x:c>"
                                           + $"<x:d><col xmlns=\"{wordUri}\" w=\"5640\"/></x:d>"
+                                          + $"<x:e xmlns:ww=\"urn:other\" x:note=\" xmlns:ww='{wordUri}'\"><ww:col ww:w=\"3\"/></x:e>"
                                           + "</w:cols></w:sectPr></w:pPr><w:r><w:t>one</w:t></w:r></w:p>"
                                           + "<w:p><w:r><w:t>two</w:t></w:r></w:p>");
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(scoped, policy))
@@ -189,6 +190,7 @@ public static class DocxColumnsEditTest
                              "a prefix bound per sibling: the other namespace's col kept, the WordprocessingML one replaced: " + xml);
             TestReport.Check(xml.Contains("<x:c><other xmlns=\"urn:example\"><col w=\"2\"/></other></x:c>") && !xml.Contains("<x:d"),
                              "unprefixed col: in another default namespace kept, in WordprocessingML's default namespace replaced: " + xml);
+            TestReport.Check(xml.Contains("<ww:col ww:w=\"3\"/></x:e>"), "a declaration's text inside an attribute value is not a declaration: the col kept: " + xml);
         }
         // for Word to read back (docx-package-save.yml): the rewritten w:cols
         string alternateForWord = Path.Combine(TestReport.OutputDirectory, "package-save", "columns-alternate-v1.docx");

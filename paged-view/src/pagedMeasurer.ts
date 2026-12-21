@@ -48,6 +48,8 @@ export type MeasuredKind = typeof MeasuredKind[keyof typeof MeasuredKind]
 export class PagedMeasurer {
   private readonly box: HTMLElement
   private readonly probe: HTMLElement
+  /** The window the measurer is drawn in (its timers): never the global one. */
+  get view(): Window & typeof globalThis { return (this.probe.ownerDocument.defaultView ?? globalThis) as Window & typeof globalThis }
   private readonly range: Range
   /**
    * Content height laid out so far (px), by MeasuredKind: the measuring passes (added by the layout, which knows why it measured)
