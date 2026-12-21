@@ -394,7 +394,7 @@ export class PagedLayout {
         // most - after the pass, as before, the first further pass ran in the same task as the first (run 50657067206: two passes
         // in one Response.arrayBuffer.then task, 100-190 ms frames)
         if (reflows || untilJoined || (more > 0 && more % EDIT_PASSES_PER_TURN === 0)) {
-          await new Promise(resolve => setTimeout(resolve))
+          await new Promise(resolve => this.measurer.view.setTimeout(resolve))
           if (!isNumbered()) break                                                 // an edit came meanwhile: the loop's own check
         }
         const following: Awaited<ReturnType<PagedLayout['measurePass']>> = await this.measurePass(pass.next, inPlace)
@@ -410,7 +410,7 @@ export class PagedLayout {
       if ((isStale || (isSupersededFetchError(error) && epoch !== this.editEpoch)) && tries < MAX_EDIT_TRIES) {
         pass = null
         this.editRetries++
-        if (tries > 1) await new Promise(resolve => setTimeout(resolve, EDIT_RETRY_WAIT))
+        if (tries > 1) await new Promise(resolve => this.measurer.view.setTimeout(resolve, EDIT_RETRY_WAIT))
         continue
       }
       if (isNumbered()) console.error('PagedLayout: measuring an edit failed', { tries }, error)

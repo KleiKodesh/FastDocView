@@ -258,9 +258,12 @@ internal static class DocxSectionEditor
 
     private const string WordNamespace = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
-    /// <summary>A namespace declaration inside one start tag: xmlns="..." (the default namespace) or xmlns:prefix="...".</summary>
-    private static readonly System.Text.RegularExpressions.Regex NamespaceDeclaration =
-        new("\\sxmlns(?::([^\\s=/>]+))?\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    /// <summary>
+    /// One attribute of a start tag, matched from the tag's name on, one after another: a value is consumed whole, so text that looks
+    /// like a declaration inside a value (a="x xmlns:y='z'") is never taken for one.
+    /// </summary>
+    private static readonly System.Text.RegularExpressions.Regex Attribute =
+        new("\\G\\s+([^\\s=/>]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>
     /// For each tag of the block: whether its element is in WordprocessingML's namespace, its prefix (or the default namespace, when
@@ -268,10 +271,11 @@ internal static class DocxSectionEditor
     /// first (Namespaces in XML 1.0 §6.1-6.2), then the document root's, which the block does not carry: only the w:sectPr's own prefix
     /// is known there to be WordprocessingML's (and the default namespace when the w:sectPr is unprefixed). Not XmlReader: a block is a
     /// fragment whose other prefixes (mc:, w14:) are declared on the document root, outside it, and a reader refuses an undeclared prefix.
+    /// Tags that do not nest (a close tag that is not the open element's) leave scopes unknown: then by prefix only, the w:sectPr's.
     /// </summary>
     private static bool[] WordNamespaces(List<DocxEditXmlTag> tags, string blockXml, string sectPrPrefix)
     {
-        var scopes = new List<Dictionary<string, string>>();
+        var scopes = new List<(string Name, Dictionary<string, string> Declared)>();
         var root = new Dictionary<string, string> { [sectPrPrefix.TrimEnd(':')] = WordNamespace };
         var result = new bool[tags.Count];
         for (int i = 0; i < tags.Count; i++)
@@ -279,23 +283,32 @@ internal static class DocxSectionEditor
             DocxEditXmlTag tag = tags[i];
             if (tag.Kind == DocxEditXmlTagKind.Close)
             {
+                if (scopes.Count == 0 || scopes[scopes.Count - 1].Name != tag.Name) return ByPrefix();
                 result[i] = Resolve(tag.Prefix.TrimEnd(':')) == WordNamespace;   // in the scope of the element it closes
-                if (scopes.Count > 0) scopes.RemoveAt(scopes.Count - 1);
+                scopes.RemoveAt(scopes.Count - 1);
                 continue;
             }
-            Dictionary<string, string>? own = null;
-            foreach (System.Text.RegularExpressions.Match declared in NamespaceDeclaration.Matches(blockXml.Substring(tag.Start, tag.End - tag.Start)))
-                (own ??= new Dictionary<string, string>())[declared.Groups[1].Value] = declared.Groups[2].Success ? declared.Groups[2].Value : declared.Groups[3].Value;
-            scopes.Add(own ?? new Dictionary<string, string>());
+            var own = new Dictionary<string, string>();
+            int at = tag.Start + 1 + tag.Name.Length;
+            for (System.Text.RegularExpressions.Match attribute = Attribute.Match(blockXml, at, tag.End - at); attribute.Success;
+                 attribute = Attribute.Match(blockXml, attribute.Index + attribute.Length, tag.End - attribute.Index - attribute.Length))
+            {
+                string name = attribute.Groups[1].Value, value = attribute.Groups[2].Success ? attribute.Groups[2].Value : attribute.Groups[3].Value;
+                if (name == "xmlns") own[""] = value;
+                else if (name.StartsWith("xmlns:", StringComparison.Ordinal)) own[name.Substring(6)] = value;
+            }
+            scopes.Add((tag.Name, own));
             result[i] = Resolve(tag.Prefix.TrimEnd(':')) == WordNamespace;
             if (tag.Kind == DocxEditXmlTagKind.Empty) scopes.RemoveAt(scopes.Count - 1);
         }
         return result;
 
+        bool[] ByPrefix() => tags.Select(t => t.Prefix == sectPrPrefix).ToArray();
+
         string? Resolve(string prefix)
         {
             for (int s = scopes.Count - 1; s >= 0; s--)
-                if (scopes[s].TryGetValue(prefix, out string? uri)) return uri;
+                if (scopes[s].Declared.TryGetValue(prefix, out string? uri)) return uri;
             return root.TryGetValue(prefix, out string? rooted) ? rooted : null;
         }
     }

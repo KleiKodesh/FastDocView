@@ -323,8 +323,10 @@ export class PagedView {
    * hidden, or turns hidden while waiting (visibilitychange on the view's own document), or no frame came in FRAME_WAIT_MAX_MS, the
    * next task. The losing frame / timer / listener is cancelled. VS Code's scheduleAtNextAnimationFrame (dom.ts) has no such fallback:
    * its view only renders when shown; here the relayout's promise (the edit's caller) must settle in a hidden window too.
+   * `inFrame`: resolved inside the frame's animation callback instead (the write phase: what the caller writes is laid out and
+   * painted in that very frame); the fallbacks are the same.
    */
-  private afterNextFrame(): Promise<void> {
+  private afterNextFrame(inFrame = false): Promise<void> {
     const view = this.document.defaultView
     if (!view || this.isDisposed) return Promise.resolve()
     return new Promise<void>(resolve => {
@@ -340,7 +342,7 @@ export class PagedView {
       const onVisibility = () => { if (this.document.visibilityState === 'hidden') go() }
       this.frameWaits.add(end)
       if (this.document.visibilityState === 'hidden') { go(); return }
-      frame = view.requestAnimationFrame(() => { frame = 0; go() })
+      frame = view.requestAnimationFrame(() => { frame = 0; if (inFrame) end(); else go() })
       timer = view.setTimeout(() => { timer = 0; go() }, FRAME_WAIT_MAX_MS)
       this.document.addEventListener('visibilitychange', onVisibility)
     })
@@ -753,11 +755,12 @@ export class PagedView {
           const reading = performance.now()
           try { await this.viewport?.rowsSettled?.() } finally { this.isReadPhase = false }
           if (rig.__pagedViewTimings) performance.measure(`paged read phase ${first}-${newLast} ${kind}`, { start: reading, end: performance.now() })
-          // the writes in the next frame's animation callbacks (VS Code's render phase, dom.ts scheduleAtNextAnimationFrame): whatever
-          // the scroller still does for the told rows in this task's later microtasks (a window extension once the rows it asked for
-          // exist: start / top changed) runs before them, on the old pages - in the same task after the writes, its anchor hold laid
-          // out the new pages (167 ms update, run 50710714346). Rows it updates meanwhile still only record their row.
-          await this.afterNextFrame()
+          // the writes inside the next frame's animation callback (the write phase of VS Code's dom.ts scheduleAtNextAnimationFrame;
+          // resolved there, so they are laid out and painted in that frame, never a frame later): whatever the scroller still does
+          // for the told rows in this task's later microtasks (a window extension once the rows it asked for exist) runs before them,
+          // on the old pages - in the same task after the writes, its anchor hold laid out the new pages (167 ms update, run
+          // 50710714346). Rows it updates meanwhile still only record their row. A hidden window: the next task (afterNextFrame).
+          await this.afterNextFrame(true)
           this.deferRowDrawing = false
           if (this.isDisposed) return
           if (this.overtaken !== null || this.renumberingCount !== numbering) {
@@ -1881,6 +1884,15 @@ export class PagedView {
    * until that task otherwise).
    */
   viewportScrolled(): void {
+    if (this.isDisposed || !this.overscanToDraw || this.overscanToDraw.size === 0 || this.isScrollCheckAsked) return
+    // read in the task after the next frame (layout clean): in the scroll event the scroller's fill has just written the window
+    this.isScrollCheckAsked = true
+    void this.afterNextFrame().then(() => { this.isScrollCheckAsked = false; this.drawOverscanInView() })
+  }
+
+  private isScrollCheckAsked = false
+
+  private drawOverscanInView(): void {
     const waiting = this.overscanToDraw
     if (this.isDisposed || !waiting || waiting.size === 0) return
     const inView = this.rowsInView()
