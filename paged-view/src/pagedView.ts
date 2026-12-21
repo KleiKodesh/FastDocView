@@ -626,7 +626,9 @@ export class PagedView {
     if (this.isDisposed) return Promise.resolve(null)
     if (kind === 'edit') { this.realEdits++; this.lastRealEditAt = performance.now() }
     const realEditsAtStart = this.realEdits
-    const isGivenUp = () => kind === 'idle' && this.realEdits !== realEditsAtStart
+    // an idle step gives way to a real edit, and to the shown pages' relayout (SwLayAction::InternalAction runs before SwLayIdle:
+    // an idle step from the first page ran 418 ms ahead of a Columns undo's shown pages, shown after 615 ms, run 50717592511)
+    const isGivenUp = () => kind === 'idle' && (this.realEdits !== realEditsAtStart || this.shownRuns > 0)
     const typed = drawnHtml !== undefined && first === oldLast && first === newLast ? this.cache.peek(first) : undefined
     // dirty ranges follow the new numbering (the edited blocks themselves are measured by this edit)
     if (newLast !== oldLast) {
@@ -899,11 +901,15 @@ export class PagedView {
     this.scheduleIdleLayout()
     // the shown pages' blocks are numbered as laid out: an edit still being laid out (a count change) renumbers them when it is
     // applied, so the shown span is read after the edits in line (the pairs and the dirty ranges follow the new numbering already)
+    this.shownRuns++
     return this.edits.then(() => {
       if (this.isDisposed) return null
       return this.cleanShown(null, 0)
-    })
+    }).finally(() => { this.shownRuns-- })
   }
+
+  /** Shown-page relayouts asked for and not finished (layOutInPlace -> cleanShown): idle steps wait for them and give way to them. */
+  private shownRuns = 0
 
   /**
    * Lays out the dirty blocks of the pages in the DOM, then reads the pages in the DOM again and goes on while they still cover
@@ -1054,7 +1060,7 @@ export class PagedView {
       const view = this.document.defaultView
       if (view) { view.setTimeout(() => { this.idleAsked = false; this.scheduleIdleLayout() }, IDLE_QUIET_MS - quietFor); return }
     }
-    if (this.inputSince || this.editsPending > 0) {
+    if (this.inputSince || this.editsPending > 0 || this.shownRuns > 0) {
       // interrupted: asked again (input or an edit in line first; the step waits for the next idle time)
       this.idleAsked = false
       this.scheduleIdleLayout()

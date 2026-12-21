@@ -127,6 +127,8 @@ export class PagedLayout {
 
   /** Pages a pass aims at now. */
   private pagesPerPass: number
+  /** Blocks a page held in the last pass that laid out more than one page, by paper (geometry key). */
+  private readonly blocksPerPage = new Map<string, number>()
   private readonly fitsPassToBudget: boolean
 
   /** A pass's layout took `ms` for `pages` pages: the next passes aim at the pages that fit PASS_BUDGET_MS at that cost. */
@@ -751,6 +753,12 @@ export class PagedLayout {
     // of light blocks by several times (measured: a pass aimed at 3 pages laid out 12, 70-90 ms in one frame). A first try
     // that comes out short grows past this bound as without it.
     const oldEnd = boundByOldPages ? this.oldPagesEnd(start, this.pagesPerPass + 1) : null
+    // the blocks the last passes held a page, for this paper: the first try takes about the aimed pages' worth, so a weight
+    // estimate gone stale (a paper change: the new paper has no measured weight per page yet) cannot make a pass lay out several
+    // times its aim in one task (a pass aimed at 2 pages laid out 7, 44 ms, KleiKodeshProject run 50716057983) - as SwLayAction
+    // formats page by page and checks CheckIdleEnd between pages
+    const learned = this.blocksPerPage.get(baseKey)
+    const blockCap = this.fitsPassToBudget && learned !== undefined ? Math.max(4, Math.ceil((this.pagesPerPass + 1) * learned * 1.25)) : null
     for (;;) {
       const sections = this.sections
       const reach = this.settledBlockCount
@@ -761,7 +769,8 @@ export class PagedLayout {
         const section = sections[sectionIndexAt(sections, block)]!
         return section.firstBlockIndex === block && startsNewPage(section) && pageGeometry(section).key !== baseKey
       }
-      while (end < reach && end - start.block < MAX_BLOCKS_PER_PASS && this.weight(start.block, end) < wanted && (oldEnd === null || !isFirstTry || end < oldEnd)) {
+      while (end < reach && end - start.block < MAX_BLOCKS_PER_PASS && this.weight(start.block, end) < wanted && (oldEnd === null || !isFirstTry || end < oldEnd)
+             && (blockCap === null || !isFirstTry || end - start.block < blockCap)) {
         if (isGeometryBoundary(end)) { endsAtBoundary = true; break }
         end++
       }
@@ -824,6 +833,10 @@ export class PagedLayout {
       const bounded = isFirstTry ? this.noteBoundedPass(geometry, start, blocks.filter(block => block.index >= start.block), end, previousHtml) : null
       const pass = bounded?.pass ?? this.measurer.measure(geometry, sections, start, items, isEnd, undefined, previousHtml)
       this.passTook(performance.now() - laying, pass.starts.length)
+      if (pass.starts.length >= 2) {
+        const held = pass.starts[pass.starts.length - 1]!.block - start.block
+        if (held > 0) this.blocksPerPage.set(baseKey, held / (pass.starts.length - 1))
+      }
       // the live test's frame log: each pass's pages and cost (set by the test rig only)
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
         performance.measure(`paged pass ${start.block}-${end} ${pass.starts.length} pages (aim ${this.pagesPerPass})`, { start: laying, end: performance.now() })
