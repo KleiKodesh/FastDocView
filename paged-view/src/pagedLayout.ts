@@ -69,53 +69,6 @@ const PASS_BUDGET_MS = 25
 /** A background pass given up for input (PagedLayout.measurePass isInterrupted). */
 const INTERRUPTED = Symbol('interrupted')
 const MAX_BLOCKS_PER_PASS = 400
-/** A block whose root element keeps with the next one (w:keepNext: DocxStyleCascade writes data-keep-next). */
-const KEEP_NEXT = /^\s*<[^>]*\sdata-keep-next(?=[\s>=/])/
-
-/**
- * A block keeps with the next one: a paragraph with w:keepNext (its root element carries data-keep-next), or a table every row of
- * which keeps with the next - Word's behaviour as LibreOffice emulates it (DocumentSettingId::TABLE_ROW_KEEP, set for .docx):
- * SwTabFrame::MakeAll's bEmulateTableKeep = !bLargeTable && AreAllRowsKeepWithNext(GetFirstNonHeadlineRow()) - the repeated
- * header rows (w:tblHeader: data-header-row) are not asked -, where a row keeps when the first paragraph of its FIRST cell has
- * the keep attribute (SwRowFrame::ShouldRowKeepWithNext: the first cell's first content frame must be a text frame - a cell
- * starting with a nested table, or with no paragraph, does not keep), and a table of more than 64 rows never does
- * (sw/source/core/layout/tabfrm.cxx). The HTML is DocxBlockHtmlRenderer's (RenderTable): <tr [data-header-row]> <td ...> then,
- * for an exact-height row, a clipping <div>, then the cell's blocks - its first paragraph a <p> or <h1>-<h6> with the pagination
- * attributes (DocxStyleCascade.PaginationAttributes); a w:gridBefore gap is a <td class="grid-gap"> of its own, an empty cell
- * first (LibreOffice counts the gap as a cell too).
- */
-function keepsWithNext(html: string): boolean {
-  if (KEEP_NEXT.test(html)) return true
-  if (!/^\s*<table[\s>]/.test(html)) return false
-  const tag = /<(\/?)([a-z][a-z0-9]*)\b([^>]*)>/gi
-  let depth = 0, rows = 0, bodyRows = 0
-  // per row: 'cell' - waiting for its first cell; 'content' - inside the first cell, waiting for its first block; null - decided
-  let state: 'cell' | 'content' | null = null
-  for (let match = tag.exec(html); match; match = tag.exec(html)) {
-    const closing = match[1] === '/', name = match[2]!.toLowerCase()
-    if (name === 'table') {
-      if (!closing && depth === 1 && state === 'content') return false     // the first cell starts with a nested table
-      depth += closing ? -1 : 1
-      continue
-    }
-    if (depth !== 1) continue                                             // a nested table's rows never count
-    if (name === 'tr' && !closing) {
-      if (state !== null) return false                                    // the row before decided nothing: no first paragraph
-      if (++rows > 64) return false
-      if (/\sdata-header-row(?=[\s>=/]|$)/.test(match[3]!)) continue      // a repeated header row: not asked
-      bodyRows++
-      state = 'cell'
-    } else if (state === 'cell' && !closing && (name === 'td' || name === 'th')) state = 'content'
-    else if (state === 'content') {
-      if (closing && (name === 'td' || name === 'th')) return false       // the first cell ended without a paragraph
-      if (closing || name === 'div') continue                             // the exact-height row's clipping wrapper
-      if (name !== 'p' && !/^h[1-6]$/.test(name)) return false            // the first content is no paragraph
-      if (!/\sdata-keep-next(?=[\s>=/]|$)/.test(match[3]!)) return false
-      state = null
-    }
-  }
-  return bodyRows > 0 && state === null
-}
 /** A restart point further than this (estimated pages) before the target is not used: the target block is. */
 const MAX_RESTART_DISTANCE_PAGES = 6
 /** A block's weight on top of its text length: an empty paragraph still takes a line. */
@@ -174,47 +127,6 @@ export class PagedLayout {
 
   /** The window the pages are measured in, for its timers (a measurer without one - a test's stand-in - : the global). */
   private hostWindow(): Window & typeof globalThis { return (this.measurer as { view?: Window & typeof globalThis }).view ?? globalThis as Window & typeof globalThis }
-
-  /**
-   * What a keep-with-next chain that crosses the last kept page's end (the start of page `pageCount`, the first page the pass
-   * drops) and runs on past the pass's last block (`end`) asks of the pass - LibreOffice moves a keep chain as one troop:
-   * SwFlowFrame::CheckKeep (sw/source/core/layout/flowfrm.cxx) invalidates the FIRST frame of the chain of predecessors with the
-   * keep attribute when a follower moves, and SwFlowFrame::IsKeepFwdMoveAllowed walks back to that first frame.
-   * - a page number: the pass keeps the pages before the page that holds the chain's first block, so the whole chain is laid
-   *   out again with the next pass, which has its end;
-   * - 'grow': the chain starts after the pass's first block on the pass's first page (there is no earlier page to cut at), or
-   *   the pass kept one page only: the pass is laid out again over more blocks, so the chain ends inside it and the layout
-   *   breaks it as a whole (the caller bounds the growth: MAX_BLOCKS_PER_PASS, the index's end);
-   * - null: the pages stay as measured - no such chain; or the chain starts at the pass's first block or before it (a pass
-   *   that starts inside a chain: giving up pages would only start the next pass inside it again, a page less each time); or
-   *   the chain is longer than one page (its pages cannot all move to one page: LibreOffice then lets it break,
-   *   IsKeepFwdMoveAllowed is false once the chain's first frame cannot move on); or a table of the chain is split across
-   *   pages (LibreOffice lets a split table break: SwTabFrame::MakeAll's table keep applies to a table that is not split -
-   *   bEmulateTableKeep is only tried while the table has no follow).
-   */
-  private keepChainCut(items: readonly { index: number; html: string }[], starts: readonly PageStart[], pageCount: number, from: number, end: number): number | 'grow' | null {
-    const next = starts[pageCount]
-    if (!next) return null
-    const offset = items.length > 0 ? items[0]!.index : from
-    const itemAt = (index: number) => { const item = items[index - offset]; return item !== undefined && item.index === index ? item : undefined }
-    const keeps = (index: number) => { const item = itemAt(index); return item !== undefined && keepsWithNext(item.html) }
-    const before = next.offset > 0 ? next.block : next.block - 1
-    if (before < from || !keeps(before)) return null
-    for (let index = before + 1; index < end; index++) if (!keeps(index)) return null
-    let first = before
-    while (first - 1 >= from && keeps(first - 1)) first--
-    if (first === from) return null                                         // starts the pass (or before it): kept as measured
-    for (let k = 1; k <= pageCount; k++) {
-      const at = starts[k]
-      if (at && at.offset > 0 && at.block >= first && /^\s*<table[\s>]/.test(itemAt(at.block)?.html ?? '')) return null   // a split table breaks
-    }
-    if (pageCount === 1) return 'grow'
-    let page = 0
-    while (page + 1 < pageCount && starts[page + 1]!.block <= first) page++
-    if (page === 0) return 'grow'                                           // on the pass's first page: nothing earlier to cut at
-    if (page < pageCount - 1) return null                                   // longer than one page: it breaks, as measured
-    return page
-  }
 
   /** Pages a pass aims at now. */
   private pagesPerPass: number
@@ -923,8 +835,6 @@ export class PagedLayout {
       const laying = performance.now()
       const bounded = isFirstTry ? this.noteBoundedPass(geometry, start, blocks.filter(block => block.index >= start.block), end, previousHtml) : null
       const pass = bounded?.pass ?? this.measurer.measure(geometry, sections, start, items, isEnd, undefined, previousHtml)
-      // every page measured, also those a keep chain gives back below: the layout's cost per page is what fits the next pass
-      // to the budget (a page given back is measured again by the next pass at the same cost)
       this.passTook(performance.now() - laying, pass.starts.length)
       if (pass.starts.length >= 2) {
         const held = pass.starts[pass.starts.length - 1]!.block - start.block
@@ -940,18 +850,12 @@ export class PagedLayout {
         if (!isEnd) return null                                                  // the index has not reached further yet: try later
       }
       let pageCount = pass.isComplete ? pass.starts.length : pass.starts.length - 1
-      // a keep-with-next chain that crosses the last kept page's end and runs on past the pass's last block: where that page
-      // ends is not decided yet - the blocks after the pass may be kept with the chain and pull it whole onto the next page
-      // (keepChainCut: the pass ends before the page holding the chain's first block, or is laid out over more blocks).
-      // Where the pass cannot grow - MAX_BLOCKS_PER_PASS reached, or the index's end while it is still being built - the pages
-      // stay as measured: the next pass starts inside the chain and keeps its pages too, so the chain breaks where it must, as
-      // a chain longer than a page does in LibreOffice.
-      if (!pass.isComplete && pageCount > 0) {
-        const cut = this.keepChainCut(items, pass.starts, pageCount, start.block, end)
-        if (cut === 'grow') {
-          if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) { wanted *= 2; continue }
-        } else if (cut !== null) pageCount = cut
-      }
+      // no keep-with-next check here: an incomplete pass drops its last page, and the layout never breaks a keep chain that fits on
+      // a page (buildFlow gives a keeping paragraph, and a table that keeps as Word's, break-after / break-inside: avoid), so a chain
+      // that runs on past the pass's last block lies whole on that dropped page and is laid out again, with its end, by the next
+      // pass; a chain the layout breaks (longer than a page) breaks with its end too, as in LibreOffice (SwFlowFrame::
+      // IsKeepFwdMoveAllowed is false once the chain's first frame cannot move on). A page cut here (keepChainCut, removed) never
+      // changed a page in the checks and only measured pages again.
       // the first later page that needs a layout of its own
       let cut = pageCount
       for (let k = 1; k < pageCount; k++) {

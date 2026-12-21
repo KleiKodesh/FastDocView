@@ -102,6 +102,55 @@ export function innerWidth(section: PagedSection, bodyWidth: number, isLastSecti
   return columns.count <= 1 ? bodyWidth : (bodyWidth - columns.gap * (columns.count - 1)) / columns.count
 }
 
+/** A block whose root element keeps with the next one (w:keepNext: DocxStyleCascade writes data-keep-next). */
+const KEEP_NEXT = /^\s*<[^>]*\sdata-keep-next(?=[\s>=/])/
+
+/**
+ * A block keeps with the next one: a paragraph with w:keepNext (its root element carries data-keep-next), or a table every row of
+ * which keeps with the next - Word's behaviour as LibreOffice emulates it (DocumentSettingId::TABLE_ROW_KEEP, set for .docx):
+ * SwTabFrame::MakeAll's bEmulateTableKeep = !bLargeTable && AreAllRowsKeepWithNext(GetFirstNonHeadlineRow()) - the repeated
+ * header rows (w:tblHeader: data-header-row) are not asked -, where a row keeps when the first paragraph of its FIRST cell has
+ * the keep attribute (SwRowFrame::ShouldRowKeepWithNext: the first cell's first content frame must be a text frame - a cell
+ * starting with a nested table, or with no paragraph, does not keep), and a table of more than 64 rows never does
+ * (sw/source/core/layout/tabfrm.cxx). buildFlow gives such a table the keep class: break-after: avoid keeps it with the next block,
+ * and break-inside: avoid keeps a table that fits on a page whole (LibreOffice moves the kept table to the next page with its
+ * follower; one taller than a page still splits, as a split table's keep no longer holds there). The HTML is DocxBlockHtmlRenderer's (RenderTable): <tr [data-header-row]> <td ...> then,
+ * for an exact-height row, a clipping <div>, then the cell's blocks - its first paragraph a <p> or <h1>-<h6> with the pagination
+ * attributes (DocxStyleCascade.PaginationAttributes); a w:gridBefore gap is a <td class="grid-gap"> of its own, an empty cell
+ * first (LibreOffice counts the gap as a cell too).
+ */
+export function keepsWithNext(html: string): boolean {
+  if (KEEP_NEXT.test(html)) return true
+  if (!/^\s*<table[\s>]/.test(html)) return false
+  const tag = /<(\/?)([a-z][a-z0-9]*)\b([^>]*)>/gi
+  let depth = 0, rows = 0, bodyRows = 0
+  // per row: 'cell' - waiting for its first cell; 'content' - inside the first cell, waiting for its first block; null - decided
+  let state: 'cell' | 'content' | null = null
+  for (let match = tag.exec(html); match; match = tag.exec(html)) {
+    const closing = match[1] === '/', name = match[2]!.toLowerCase()
+    if (name === 'table') {
+      if (!closing && depth === 1 && state === 'content') return false     // the first cell starts with a nested table
+      depth += closing ? -1 : 1
+      continue
+    }
+    if (depth !== 1) continue                                             // a nested table's rows never count
+    if (name === 'tr' && !closing) {
+      if (state !== null) return false                                    // the row before decided nothing: no first paragraph
+      if (++rows > 64) return false
+      if (/\sdata-header-row(?=[\s>=/]|$)/.test(match[3]!)) continue      // a repeated header row: not asked
+      bodyRows++
+      state = 'cell'
+    } else if (state === 'cell' && !closing && (name === 'td' || name === 'th')) state = 'content'
+    else if (state === 'content') {
+      if (closing && (name === 'td' || name === 'th')) return false       // the first cell ended without a paragraph
+      if (closing || name === 'div') continue                             // the exact-height row's clipping wrapper
+      if (name !== 'p' && !/^h[1-6]$/.test(name)) return false            // the first content is no paragraph
+      if (!/\sdata-keep-next(?=[\s>=/]|$)/.test(match[3]!)) return false
+      state = null
+    }
+  }
+  return bodyRows > 0 && state === null
+}
 /**
  * Builds the flow of blocks [items] into `container`: one `.paged-block.word-document` per block, a section that starts a
  * new page breaks before its first block, consecutive blocks of a section with columns go into one nested multicol wrapper
@@ -145,7 +194,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     block.innerHTML = item.html
     const root = block.firstElementChild
     if (root) {
-      if (root.hasAttribute('data-keep-next')) block.classList.add('paged-keep-next')
+      if (root.hasAttribute('data-keep-next') || (root.tagName === 'TABLE' && keepsWithNext(item.html))) block.classList.add('paged-keep-next')
       if (root.hasAttribute('data-keep-lines')) block.classList.add('paged-keep-lines')
       if (root.hasAttribute('data-page-break-before') && item.index !== start.block) block.classList.add('paged-break-before')
     }
