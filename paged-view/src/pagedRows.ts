@@ -62,9 +62,7 @@ export class PagedRows {
    * but changed size or content (a row of wrapped pages gaining one) are not in the run: they are the same rows, drawn again.
    */
   publish(sizes: Float64Array): PagedRowsChange {
-    const sizesChanged = sizes.length !== this.sizes.length || sizes.some((size, row) => size !== this.sizes[row])
     const oldSizes = this.sizes
-    if (sizesChanged) this.sizes = sizes
     const before = this.publishedCount, after = this.count
     let prefix = 0
     while (prefix < before && prefix < after && this.isPublished(prefix, prefix)) prefix++
@@ -80,15 +78,18 @@ export class PagedRows {
     this.publishedOffset.set(this.offset.subarray(0, after))
     this.publishedCount = after
     const removed = before - prefix - suffix, inserted = after - prefix - suffix
-    // the kept rows' size changes (the scroller is told them: rowsResized), by the new numbering
+    // the kept rows' size changes (the scroller is told them: rowsResized), by the new numbering - found in the one pass that also
+    // tells whether any size changed (the sizes are given whole, so that pass is needed anyway): no second loop, and only the rows
+    // whose size differs are listed
     const resized: [number, number][] = []
-    if (sizesChanged) {
-      for (let row = 0; row < after; row++) {
-        if (row >= prefix && row < prefix + inserted) continue
-        const old = row < prefix ? oldSizes[row] : oldSizes[row - inserted + removed]
-        if (old !== undefined && old !== sizes[row]) resized.push([row, sizes[row]! - old])
-      }
+    let sizesChanged = sizes.length !== oldSizes.length
+    for (let row = 0; row < after; row++) {
+      if (sizes[row] !== oldSizes[row]) sizesChanged = true
+      if (row >= prefix && row < prefix + inserted) continue       // a new row: no size of its own before
+      const old = row < prefix ? oldSizes[row] : oldSizes[row - inserted + removed]
+      if (old !== undefined && old !== sizes[row]) resized.push([row, sizes[row]! - old])
     }
+    if (sizesChanged) this.sizes = sizes
     return { at: prefix, removed, inserted, ...(resized.length > 0 ? { resized } : {}) }
   }
 

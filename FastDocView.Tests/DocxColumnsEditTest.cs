@@ -167,6 +167,29 @@ public static class DocxColumnsEditTest
                              "an mc:AlternateContent with w:col (another prefix, same namespace) dropped for the new columns, w:num 3: " + xml);
             document.SaveEdits();
         }
+        // w:col by namespace in each element's own scope: an unprefixed col in WordprocessingML's default namespace is a w:col (replaced);
+        // one in another default namespace is not (kept); the same prefix bound to another namespace in one sibling and to
+        // WordprocessingML in the next is resolved per sibling (a regex over the whole block took the last binding for both)
+        const string wordUri = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        string scoped = Path.Combine(folder, "columns-scoped-v1.docx");
+        DocxNoteEditTest.WritePackage(scoped, "<w:p><w:pPr><w:sectPr><w:pgSz w:w=\"12240\" w:h=\"15840\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>"
+                                          + "<w:cols w:num=\"2\" w:equalWidth=\"0\" xmlns:x=\"urn:example\">"
+                                          + "<x:a xmlns:ww=\"urn:other\"><ww:col ww:w=\"1\"/></x:a>"
+                                          + $"<x:b xmlns:ww=\"{wordUri}\"><ww:col ww:w=\"3000\"/></x:b>"
+                                          + "<x:c><other xmlns=\"urn:example\"><col w=\"2\"/></other></x:c>"
+                                          + $"<x:d><col xmlns=\"{wordUri}\" w=\"5640\"/></x:d>"
+                                          + "</w:cols></w:sectPr></w:pPr><w:r><w:t>one</w:t></w:r></w:p>"
+                                          + "<w:p><w:r><w:t>two</w:t></w:r></w:p>");
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(scoped, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.ApplyParagraphEdit(0, new DocxSetColumns(0, 3, 720, false));
+            string xml = document.BlockXml(0);
+            TestReport.Check(xml.Contains("<x:a xmlns:ww=\"urn:other\"><ww:col ww:w=\"1\"/></x:a>") && !xml.Contains("<x:b"),
+                             "a prefix bound per sibling: the other namespace's col kept, the WordprocessingML one replaced: " + xml);
+            TestReport.Check(xml.Contains("<x:c><other xmlns=\"urn:example\"><col w=\"2\"/></other></x:c>") && !xml.Contains("<x:d"),
+                             "unprefixed col: in another default namespace kept, in WordprocessingML's default namespace replaced: " + xml);
+        }
         // for Word to read back (docx-package-save.yml): the rewritten w:cols
         string alternateForWord = Path.Combine(TestReport.OutputDirectory, "package-save", "columns-alternate-v1.docx");
         Directory.CreateDirectory(Path.GetDirectoryName(alternateForWord)!);
