@@ -16,6 +16,9 @@ on:
       corpus:
         description: Corpus list under paged-view/ (default playwright/layout-corpus.txt)
         default: ''
+      trace:
+        description: Print each pass's start, end and cut (TRACE lines; for a short corpus)
+        default: 'false'
   push:
     branches: ['claude/**']
     paths: ['paged-view/**', '.github/workflows/paged-layout-golden.yml', 'test-data/paged-golden/**']
@@ -94,6 +97,7 @@ jobs:
           if [ "${{ matrix.side }}" = head ] || [ "${{ matrix.side }}" = verify ]; then args+=(--edit-check); fi
           warmup="${{ inputs.warmup }}"; [ -z "$warmup" ] || [ "$warmup" = true ] && warmup=each
           if [ "$warmup" != false ]; then args+=(--warmup "$warmup"); fi
+          if [ "${{ inputs.trace }}" = true ]; then args+=(--trace); fi
           node playwright/layoutGolden.mjs "${args[@]}"
       # the live view on one sample: scrolling, jumps, zoom, and real wheel input past the laid-out end (the background layout's
       # quiet time after input never holds back the pages scrolled to)

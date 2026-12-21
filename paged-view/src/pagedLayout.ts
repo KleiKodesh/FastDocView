@@ -809,6 +809,11 @@ export class PagedLayout {
       // a forced break right before a new-page section leaves empty pages: the section's first page counts them
       const nextAtBoundary = nextAfterAll && pass.trailingBlanks > 0 ? { ...nextAfterAll, blanksBefore: pass.trailingBlanks } : nextAfterAll
       const next = cut < pageCount ? pass.starts[cut]! : pass.isComplete ? nextAtBoundary : pass.starts[pageCount]!
+      // the golden check's trace (layoutGolden.mjs --trace; set by the test rig only): where each pass began, ended and why
+      if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings) {
+        const at = (s: PageStart | null) => s ? `${s.block},${s.offset},${Math.round(s.y0 * 100) / 100}` : '-'
+        console.debug(`[paged] pass ${at(start)} blocks<${end} pages=${pass.starts.length} kept=${cut} next=${at(next)}${isBeforeTable ? ' before-table' : ''}${own.atTable && cut === own.cut ? ' at-table' : ''}${aimPages !== undefined ? ` aim=${aimPages}` : ''}`)
+      }
       return { pages, next, end, tableAligned: isBeforeTable || (own.atTable && cut === own.cut) }
     }
   }
