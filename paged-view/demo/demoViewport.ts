@@ -10,13 +10,15 @@ export function createDemoViewport(scrollBox: HTMLElement, view: () => PagedView
   const content = document.createElement('div')
   scrollBox.replaceChildren(content)
   const rows: HTMLElement[] = []
+  // the rows near the window now: only these hold pages (a detached row keeps its empty layer element, so having a child does
+  // not tell it is shown) - as VS Code's view layer draws only the lines of the viewport (viewLayer.ts RenderedLinesCollection)
+  const near = new Set<HTMLElement>()
   const observer = new IntersectionObserver(entries => {
     const pages = view()
-    if (!pages) return
     for (const entry of entries) {
       const element = entry.target as HTMLElement
-      if (entry.isIntersecting) pages.attachRow(rows.indexOf(element), element)
-      else pages.detachRow(element)
+      if (entry.isIntersecting) { near.add(element); pages?.attachRow(rows.indexOf(element), element) }
+      else { near.delete(element); pages?.detachRow(element) }
     }
   }, { root: scrollBox, rootMargin: '100%' })
   let isHorizontal = false, isRightToLeft = false
@@ -33,7 +35,7 @@ export function createDemoViewport(scrollBox: HTMLElement, view: () => PagedView
     content.style.width = isHorizontal ? 'max-content' : ''
     content.style.alignItems = 'flex-start'
     const sizes = pages.rowSizes
-    while (rows.length > sizes.length) { const row = rows.pop()!; observer.unobserve(row); pages.detachRow(row); row.remove() }
+    while (rows.length > sizes.length) { const row = rows.pop()!; observer.unobserve(row); near.delete(row); pages.detachRow(row); row.remove() }
     while (rows.length < sizes.length) {
       const row = document.createElement('div')
       if (arrangement.snap) row.style.scrollSnapAlign = 'start'
@@ -73,15 +75,16 @@ export function createDemoViewport(scrollBox: HTMLElement, view: () => PagedView
     rowsChanged() {
       sync()
       const pages = view()
-      rows.forEach((row, index) => { if (row.firstElementChild) pages?.attachRow(index, row) })
+      rows.forEach((row, index) => { if (near.has(row)) pages?.attachRow(index, row) })
     },
     rowsReplaced(start) {
       const pages = view()
       for (const row of rows.splice(0)) { observer.unobserve(row); pages?.detachRow(row) }
+      near.clear()
       content.replaceChildren()
       sync()
       void this.showRow(start.row, start.offset)
     },
-    dispose() { observer.disconnect(); content.remove() },
+    dispose() { observer.disconnect(); near.clear(); content.remove() },
   }
 }
