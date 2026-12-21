@@ -23,6 +23,7 @@ public static class DocxPagedViewDataTest
         CompatibilitySections();
         PageAnchors();
         Attributes();
+        DirectKeeps();
         MirrorMargins();
         ParagraphSpacing();
         VerticalAlignment();
@@ -266,6 +267,33 @@ public static class DocxPagedViewDataTest
                          $"docx w:br column → span.column-break, page → span.page-break, plain → <br> ({breaks})");
         TestReport.Check(Html.WordDocumentHtmlStylesheet.Build(new Html.WordRunFormatting(), false).Contains(".column-break { display: block; }"),
                          "flow view stylesheet: .column-break ends the line and draws nothing");
+    }
+
+    // data-keep-next-direct on a cell paragraph: the keep Word's table keep asks of a row's first paragraph (LibreOffice tabfrm.cxx
+    // AreAllRowsKeepWithNext bCheckParents=false), a table style's keepNext included (DomainMapperTableHandler.cxx
+    // ApplyParagraphPropertiesFromTableStyle copies it as direct formatting); never outside a table
+    private static void DirectKeeps()
+    {
+        const string styles =
+            "<w:style w:type=\"paragraph\" w:styleId=\"Kept\"><w:name w:val=\"Kept\"/><w:pPr><w:keepNext/></w:pPr></w:style>"
+          + "<w:style w:type=\"table\" w:styleId=\"KeepTable\"><w:name w:val=\"KeepTable\"/><w:pPr><w:keepNext/></w:pPr></w:style>";
+        string Cell(string text, string pPr) => "<w:tc>" + P(text, pPr) + "</w:tc>";
+        string Table(string cells, string tblPr = "") => "<w:tbl>" + (tblPr.Length > 0 ? "<w:tblPr>" + tblPr + "</w:tblPr>" : "") + "<w:tr>" + cells + "</w:tr></w:tbl>";
+        string body =
+            Table(Cell("direct", "<w:keepNext/>"))                                                               // 0
+          + Table(Cell("off", "<w:keepNext w:val=\"0\"/>"))                                                      // 1
+          + Table(Cell("style", "<w:pStyle w:val=\"Kept\"/>"))                                                    // 2
+          + P("outside", "<w:keepNext/>")                                                                          // 3
+          + Table(Cell("from table style", ""), "<w:tblStyle w:val=\"KeepTable\"/>")                              // 4
+          + Table(Cell("style over table style", "<w:pStyle w:val=\"Kept\"/>"), "<w:tblStyle w:val=\"KeepTable\"/>");   // 5
+        List<string> html = Render("direct-keeps", body, styles, "");
+        string At(int block) => html.Count > block ? html[block] : "";
+        TestReport.Check(At(0).Contains("data-direct-keeps") && At(0).Contains("data-keep-next-direct"), $"docx cell paragraph direct w:keepNext → data-keep-next-direct ({At(0)})");
+        TestReport.Check(!At(1).Contains("data-keep-next-direct"), $"docx cell paragraph w:keepNext w:val=0 → no data-keep-next-direct ({At(1)})");
+        TestReport.Check(At(2).Contains("data-keep-next") && !At(2).Contains("data-keep-next-direct"), $"docx cell paragraph keepNext from its style only → data-keep-next, not -direct ({At(2)})");
+        TestReport.Check(At(3).Contains("data-keep-next") && !At(3).Contains("data-keep-next-direct"), $"docx paragraph outside a table → no data-keep-next-direct ({At(3)})");
+        TestReport.Check(At(4).Contains("data-keep-next-direct"), $"docx table style w:keepNext, no paragraph style setting → direct, as LibreOffice copies it ({At(4)})");
+        TestReport.Check(!At(5).Contains("data-keep-next-direct"), $"docx paragraph style naming keepNext → the table style's is not copied ({At(5)})");
     }
 
     private static void RealDocument(string path)

@@ -330,10 +330,10 @@ public sealed class DocxBlockHtmlRenderer
         string? attributes = formatting.ParagraphAttributes;
         if (_textBoxDepth == 0 && DocxStyleCascade.PaginationAttributes(_styles.ResolvePagination(styleId, pPr, _tableStyleId, _tableConditions, levelProperties)) is { } pagination)
             attributes = attributes is null ? pagination : attributes + " " + pagination;
-        // keep-with-next set on the paragraph itself (not by its style, the defaults or its numbering): what Word's table keep asks of a
+        // keep-with-next set on the paragraph itself, or copied from the table style as LibreOffice's import does (IsKeepNextDirectInCell): what Word's table keep asks of a
         // row's first paragraph (LibreOffice tabfrm.cxx SwTabFrame::MakeAll: AreAllRowsKeepWithNext(..., bCheckParents=false) ->
         // SwRowFrame::ShouldRowKeepWithNext GetKeep(bCheckParents)); the paged view's keepsWithNext reads it
-        if (_textBoxDepth == 0 && _cellDepth > 0 && pPr?.Element(W + "keepNext") is { } directKeep && DocxStyleCascade.IsOn(directKeep.Attribute(W + "val")))
+        if (_textBoxDepth == 0 && _cellDepth > 0 && _styles.IsKeepNextDirectInCell(styleId, pPr, _tableStyleId, _tableConditions))
             attributes = attributes is null ? "data-keep-next-direct" : attributes + " data-keep-next-direct";
         int tagStart = html.Length;
         double outerLineEm = _paragraphLineEm;                     // a paragraph inside this one (a text box) keeps its own
@@ -1647,7 +1647,8 @@ public sealed class DocxBlockHtmlRenderer
         int rowBandSize = Math.Max(1, DocxStyleCascade.TwipsAttribute(Last("tblStyleRowBandSize"), "val") ?? 1);
         int columnBandSize = Math.Max(1, DocxStyleCascade.TwipsAttribute(Last("tblStyleColBandSize"), "val") ?? 1);
 
-        WordHtmlText.AppendOpenTag(html, "table", tableCss.ToString(), null, isRightToLeft);
+        // data-direct-keeps: the cell paragraphs say which keep-with-next is direct (data-keep-next-direct), for the paged view's table keep
+        WordHtmlText.AppendOpenTag(html, "table", tableCss.ToString(), null, isRightToLeft, "data-direct-keeps");
         List<XElement> rows = table.Elements(W + "tr").ToList();
         int headerRowEnd = _textBoxDepth == 0 ? HeaderRowEnd(rows, tableStyleId, look) : 0;   // rows before it repeat on each page
         for (int rowIndex = 0; rowIndex < rows.Count; rowIndex++)
