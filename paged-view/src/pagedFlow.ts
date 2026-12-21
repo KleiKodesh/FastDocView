@@ -108,13 +108,16 @@ const KEEP_NEXT = /^\s*<[^>]*\sdata-keep-next(?=[\s>=/])/
 /**
  * A block keeps with the next one: a paragraph with w:keepNext (its root element carries data-keep-next), or a table every row of
  * which keeps with the next - Word's behaviour as LibreOffice emulates it (DocumentSettingId::TABLE_ROW_KEEP, set for .docx):
- * SwTabFrame::MakeAll's bEmulateTableKeep = !bLargeTable && AreAllRowsKeepWithNext(GetFirstNonHeadlineRow()) - the repeated
+ * SwTabFrame::MakeAll's bEmulateTableKeep = !bLargeTable && AreAllRowsKeepWithNext(GetFirstNonHeadlineRow()) (tabfrm.cxx:2462-2465;
+ * bLargeTable counts GetTabLines(), the top-level rows with the header rows, not boxes) - the repeated
  * header rows (w:tblHeader: data-header-row) are not asked -, where a row keeps when the first paragraph of its FIRST cell has
  * the keep attribute (SwRowFrame::ShouldRowKeepWithNext: the first cell's first content frame must be a text frame - a cell
  * starting with a nested table, or with no paragraph, does not keep), and a table of more than 64 rows never does
  * (sw/source/core/layout/tabfrm.cxx). buildFlow gives such a table the keep class: break-after: avoid keeps it with the next block,
  * and break-inside: avoid keeps a table that fits on a page whole (LibreOffice moves the kept table to the next page with its
- * follower; one taller than a page still splits, as a split table's keep no longer holds there). The HTML is DocxBlockHtmlRenderer's (RenderTable): <tr [data-header-row]> <td ...> then,
+ * follower, SwTabFrame::MakeAll's CheckMoveFwd with bEmulateTableKeep, tabfrm.cxx:2554-2557, once; one taller than the page then
+ * splits there, bEmulateTableKeepSplitAllowed, tabfrm.cxx:3063-3066 - LibreOffice's ww8export tesTdf91083_tableKeep2: such a table
+ * "doesn't split, so it starts on page 2"). Side by side with LibreOffice: FastDocView/NOTES.md, keep-with-next chains and tables. The HTML is DocxBlockHtmlRenderer's (RenderTable): <tr [data-header-row]> <td ...> then,
  * for an exact-height row, a clipping <div>, then the cell's blocks - its first paragraph a <p> or <h1>-<h6> with the pagination
  * attributes (DocxStyleCascade.PaginationAttributes); a w:gridBefore gap is a <td class="grid-gap"> of its own, an empty cell
  * first (LibreOffice counts the gap as a cell too).
