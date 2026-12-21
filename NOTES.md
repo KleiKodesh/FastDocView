@@ -6344,11 +6344,15 @@ allowed): its notes on §17.6.3 / §17.6.4 are NOT read; Word's behaviour is che
   containment changes nothing it shows. Checked (grep over paged-view/src, vue-frontend/src/components/pagedView and
   features/fast-doc-view): nothing drawn inside a page uses `position: fixed` (the three fixed elements - the paste options, the
   inline note editor, the color input - are teleported to the window's body) and no CSS counters are used (list numbers are text).
-- A background relayout (kinds `dirty` / `idle`) runs in three tasks: the pass (reads), apply (the scroller's rows only sized:
-  `deferRowDrawing`), then the redraw (writes). A row that now starts elsewhere or has another size is hidden until the redraw,
-  so moved or clipped old pages are never painted (VS Code viewLayer.ts `_finishRenderingInvalidLines` never shows a line at
-  another's place). In the gap, `shownPages()` leaves out the pages being replaced (their keys left `mounted` before apply, as
-  before this change); their replacements tell the host through `onPageFilled` (find marks), and the caller's caret step runs
-  after the redraw (the relayout's promise settles after it).
+- A background relayout (kinds `dirty` / `idle`) runs in three tasks: the pass (reads), apply (`deferRowDrawing`: the row changes
+  it publishes are held in `pendingRowChanges`, the scroller is not told and every row element keeps its old size, transform and
+  pages), then the redraw: the scroller is told (`tellRowChanges`), and the new size, place and pages are written together. No row
+  is ever hidden or blank (VS Code viewLayer.ts keeps a line's old DOM until it renders it again). In the gap, `shownPages()` leaves
+  out the pages being replaced (their keys left `mounted` before apply); their replacements tell the host through `onPageFilled`
+  (find marks), and the caller's caret step runs after the redraw (the relayout's promise settles after it).
+- Rows that only change size are told to the scroller with their indexes and px change (`PagedRowsChange.resized` ->
+  `WindowedScrollerApi.rowsResized`, as VS Code's onLinesChanged / ViewLayout.onHeightMaybeChanged): rows wholly below the window
+  change only the scrollbar; rows above are held by the anchor; the scroller's ResizeObserver skips a content-size change that
+  equals what was told.
 - Shown rounds wait for a rendered frame (`afterNextFrame`), or 100 ms / none in a hidden window: VS Code's
   `scheduleAtNextAnimationFrame` (dom.ts) has no such fallback, but here the edit's promise must settle in a hidden window too.

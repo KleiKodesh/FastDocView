@@ -717,7 +717,7 @@ export class PagedView {
         this.editsPending--
       }
       if (this.isDisposed || this.overtaken !== null || this.renumberingCount !== numbering) {
-        if (this.deferRowDrawing) { this.deferRowDrawing = false; if (!this.isDisposed) for (const [container, row] of this.attached) this.attachRow(row, container) }
+        if (this.deferRowDrawing) { this.deferRowDrawing = false; if (!this.isDisposed) { this.tellRowChanges(); for (const [container, row] of this.attached) this.attachRow(row, container) } }
         return
       }
       // an idle step draws its pages in a task of its own, after the one that laid them out: each stays short (the step's last
@@ -729,24 +729,21 @@ export class PagedView {
         await new Promise(resolve => (this.document.defaultView ?? globalThis).setTimeout(resolve))
         if (this.deferRowDrawing) {
           this.deferRowDrawing = false
-          // given up below: the rows sized meanwhile are drawn now all the same (another edit lays out over them next)
+          // given up below: the rows are told and drawn now all the same (another edit lays out over them next)
           if (this.isDisposed || this.overtaken !== null || this.renumberingCount !== numbering) {
-            if (!this.isDisposed) for (const [container, row] of this.attached) this.attachRow(row, container)
+            if (!this.isDisposed) { this.tellRowChanges(); for (const [container, row] of this.attached) this.attachRow(row, container) }
             return
           }
         }
         if (this.isDisposed || this.overtaken !== null || this.renumberingCount !== numbering) return
       }
       // a page drawn in one row may replace one of a row drawn after it (the rows got fewer): told again once all are drawn
+      // the scroller learns the new rows now, in the same task as they are drawn: size, place and pages in one write
+      this.tellRowChanges()
       const drawn: HTMLElement[] = this.drawnByEdit = []
       const drawing = performance.now()
       try { for (const [container, row] of this.attached) this.attachRow(row, container) } finally {
         this.drawnByEdit = null
-        // a throw part way: no row stays hidden by the deferral (their pages as they are, drawn again by the next layout)
-        for (const container of this.attached.keys()) {
-          const layer = container.firstElementChild as HTMLElement | null
-          if (layer?.style.visibility === 'hidden') layer.style.visibility = ''
-        }
       }
       if (this.attached.size > 1 || this.rowsDetached) this.tellFilled(drawn)
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
@@ -1799,8 +1796,26 @@ export class PagedView {
     const change = rows.publish(sizes)
     this.rowsZoom = zoom
     if (!this.viewport) return
-    if (isNewArrangement) this.viewport.rowsReplaced(anchor ? this.rowPositionOf(anchor) : { row: 0, offset: 0 })
-    else {
+    if (isNewArrangement) {
+      this.pendingRowChanges = []                              // a new list: the changes before it mean nothing to the new scroller
+      this.viewport.rowsReplaced(anchor ? this.rowPositionOf(anchor) : { row: 0, offset: 0 })
+    } else if (this.deferRowDrawing) this.pendingRowChanges.push(change)   // told with the redraw (tellRowChanges)
+    else this.tellRowChange(change)
+  }
+
+  /** Row changes published while a background relayout defers its drawing: told to the scroller, in order, by its redraw task. */
+  private pendingRowChanges: PagedRowsChange[] = []
+
+  /** Tells the scroller of the row changes held back while drawing was deferred (in order, as published). */
+  private tellRowChanges(): void {
+    const changes = this.pendingRowChanges
+    this.pendingRowChanges = []
+    for (const change of changes) this.tellRowChange(change)
+  }
+
+  private tellRowChange(change: PagedRowsChange): void {
+    if (!this.viewport) return
+    {
       // the rows each shown element holds follow the change before anything draws them again: kept by their old numbers, a
       // redraw after an edit (layOutBlocks: attachRow for every attached row) drew in them the row now at that number - pages
       // thousands of blocks away stayed mounted beside the shown ones (live trace, run 50662314269: page 27060 among 20160-20340),
@@ -1880,6 +1895,10 @@ export class PagedView {
    */
   attachRow(row: number, container: HTMLElement): void {
     if (this.isDisposed) return
+    // a background relayout is between its apply and its redraw: the element keeps its old size, transform and pages untouched - the
+    // scroller was not told of the new rows yet (pendingRowChanges), so `row` is by the old numbering - and the redraw task writes the
+    // new size, place and pages together (VS Code's view layer keeps a line's old DOM until it renders it again, never a blank one)
+    if (this.deferRowDrawing) { this.attached.set(container, row); return }
     this.rebuildStrip()
     const rows = this.rowList, strip = this.strip
     if (row < 0 || row >= rows.count) { this.detachRow(container); return }
@@ -1896,20 +1915,6 @@ export class PagedView {
       container.replaceChildren(layer)
     }
     layer.style.transform = `scale(${this.zoom})`
-    // sized; its pages are drawn by the relayout's redraw task (layOutBlocks). Until then the pages it held stay - unless the element
-    // now shows a row starting elsewhere or of another size: those pages would be painted moved or clipped, so the layer is hidden until
-    // the redraw (VS Code's view layer never paints a line at another line's place: viewLayer.ts _finishRenderingInvalidLines)
-    // by what the row starts with, not its number: rows renumbered by a change above it still hold the same pages
-    // and by its last page and page count too: a row of several pages (a spread, wrapped pages) can keep its first page and change the rest
-    const rowFirst = rows.first[row]!, rowEnd = row + 1 < rows.count ? rows.first[row + 1]! : (strip.firstGap < 0 ? strip.length : strip.firstGap)
-    const rowLast = Math.max(rowFirst, rowEnd - 1)
-    const drawnAs = `${this.entryBlock(rowFirst)}:${this.entryOffset(rowFirst)}:${this.entryBlock(rowLast)}:${this.entryOffset(rowLast)}:${rowEnd - rowFirst}:${along}`
-    if (this.deferRowDrawing) {
-      if (layer.dataset.drawnAs !== drawnAs) layer.style.visibility = 'hidden'
-      return
-    }
-    layer.dataset.drawnAs = drawnAs
-    layer.style.visibility = ''
     const first = rows.first[row]!, end = row + 1 < rows.count ? rows.first[row + 1]! : (strip.firstGap < 0 ? strip.length : strip.firstGap)
     const rowStart = rows.start[row]!, rowLength = rows.sizes[row]! / this.zoom
     const wanted = new Set<string>()
@@ -2010,9 +2015,6 @@ export class PagedView {
       if (key && this.mounted.get(key) === element) this.mounted.delete(key)
     }
     layer.replaceChildren()
-    // the next row drawn into this element is drawn whole, never taken for the one it held
-    delete layer.dataset.drawnAs
-    layer.style.visibility = ''
   }
 
   /** The pages an edit's drawing put in the rows so far (null: no edit is drawing), and whether it emptied a row. */
