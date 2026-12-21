@@ -1,5 +1,9 @@
 /** The one contiguous run of rows that became others: `removed` rows from `at` replaced by `inserted` new ones. */
-export interface PagedRowsChange { at: number; removed: number; inserted: number }
+export interface PagedRowsChange {
+  at: number; removed: number; inserted: number
+  /** Rows kept (outside [at, at + inserted)) whose size changed: [row by the new numbering, change in px], ascending. */
+  resized?: [number, number][]
+}
 
 const INITIAL_CAPACITY = 64
 
@@ -59,6 +63,7 @@ export class PagedRows {
    */
   publish(sizes: Float64Array): PagedRowsChange {
     const sizesChanged = sizes.length !== this.sizes.length || sizes.some((size, row) => size !== this.sizes[row])
+    const oldSizes = this.sizes
     if (sizesChanged) this.sizes = sizes
     const before = this.publishedCount, after = this.count
     let prefix = 0
@@ -74,7 +79,17 @@ export class PagedRows {
     this.publishedBlock.set(this.block.subarray(0, after))
     this.publishedOffset.set(this.offset.subarray(0, after))
     this.publishedCount = after
-    return { at: prefix, removed: before - prefix - suffix, inserted: after - prefix - suffix }
+    const removed = before - prefix - suffix, inserted = after - prefix - suffix
+    // the kept rows' size changes (the scroller is told them: rowsResized), by the new numbering
+    const resized: [number, number][] = []
+    if (sizesChanged) {
+      for (let row = 0; row < after; row++) {
+        if (row >= prefix && row < prefix + inserted) continue
+        const old = row < prefix ? oldSizes[row] : oldSizes[row - inserted + removed]
+        if (old !== undefined && old !== sizes[row]) resized.push([row, sizes[row]! - old])
+      }
+    }
+    return { at: prefix, removed, inserted, ...(resized.length > 0 ? { resized } : {}) }
   }
 
   /** Row `row` now is the row published at `published`. */
