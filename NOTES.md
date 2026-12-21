@@ -6035,3 +6035,24 @@ Differences from LibreOffice, by choice:
   is in view - the wheel scrolled past the laid-out end - the layout goes on and does not drop its pass. LibreOffice formats the
   visible area in the non-idle action (`SwLayAction::InternalAction` / `IsShortCut`), which input does not interrupt.
   `playwright/pagedViewCheck.mjs` (run by paged-layout-golden.yml) checks that pages wheeled to show within 1 s.
+
+## Paged view: a table's page cuts come from one layout started at its first page (2026-12-21; PAGED_LAYOUT_VERSION 29)
+
+bug59058.docx (corpus 176) had different page starts with different pass sizes: its table (block 19, 46k characters) was
+first cut at character 160 with the fitted pass size and at character 12 with three pages a pass, and every later cut
+moved with it. Chromium fragments a table by where the flow holding it begins, so a pass that began pages before the
+table cut it differently from a pass that began at the table's page. Now a pass that meets a table cut by pages, having
+begun before the page the table starts on, ends at that page (`PagedLayout.ownLayoutCut`); the next pass starts there
+and its layout of the whole table gives the cuts. Passes after it start at a cut found before and go on from it.
+
+| | LibreOffice (sw/source/core/layout/tabfrm.cxx) | Ours (paged-view/src) | Why different |
+|---|---|---|---|
+| Where a table is split | `SwTabFrame::MakeAll` calls `Split(nDeadLine, ...)` (3249) at the frame's own page bottom | the measurer's CSS columns: Chromium breaks the table in one flow | Chromium does the row layout |
+| From where | rows' places "calculated consecutively starting from the table" (`Split`, 1186-1188) | the pass holding the table begins at the table's first page (`ownLayoutCut`) | a pass may begin pages earlier; it ends at the table's page instead |
+| The rest of the table | moved into the follow (`GetFollow()` or `new SwTabFrame( *this )`, 1437-1458), split again only from its own first row | each later pass begins at a cut found before and lays out from it | same chain: a cut never re-derived from another start |
+| One long layout | a frame per page, formatted when the layout action reaches it | the table's pass lays the table out whole once (as before), its starts kept up to the first page needing a layout of its own | the cost was already there; no extra layout |
+
+Also fixed: a page start inside a cut row took the least y0 of the row's cells, and a cell whose text all lies past this
+column (pushed on whole) gave its row's top - the y0 of the page before (two pages of bug59058 had the same y0). A cell
+with a character in this very column now wins; the pushed-on cell only when no cell has one (`splitStart`). Whether this
+was the cause of the repeated y0 is checked by the golden run below, not otherwise.

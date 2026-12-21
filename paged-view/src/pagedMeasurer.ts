@@ -33,6 +33,8 @@ export interface MeasuredPass {
   laidOutHeight: number
   /** The same with the last column counted whole: every column holding content, and y0. */
   laidOutColumnsHeight: number
+  /** Table blocks that a page of this pass starts inside (cut by a page). */
+  cutTables: Set<number>
 }
 
 /** What PagedMeasurer.measured counts, by cause (indexes into it). */
@@ -128,6 +130,7 @@ export class PagedMeasurer {
     const columnOf = (rect: DOMRect) => Math.max(0, Math.floor((rect.left + Math.min(rect.width, pitch) / 2 - boxLeft) / pitch))
 
     const starts: PageStart[] = [start]
+    const cutTables = new Set<number>()
     let column = 1
     const blocks = box.querySelectorAll<HTMLElement>('.paged-block')
     for (const block of blocks) {
@@ -155,6 +158,7 @@ export class PagedMeasurer {
       }
       // a kept break-only block starts its first page only; the pages after its break start at the next block with content
       if (breakOnly) { column = Math.max(column, first + 1); continue }
+      if (column <= last && block.querySelector('tr')) cutTables.add(index)
       while (column <= last) { starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, index === start.block ? start.y0 : 0)); column++ }
     }
     // footnote references, per page, with their line
@@ -188,7 +192,7 @@ export class PagedMeasurer {
     if (!isLastItemTheEnd) for (const block of blocks) for (const rect of this.rectsOf(block))
       if ((rect.width > 0 || rect.height > 0) && columnOf(rect) === column - 1) lastColumnUsed = Math.max(lastColumnUsed, Math.min(bodyHeight, rect.bottom - boxTop))
     const pass = { starts, footnotes, isComplete: isLastItemTheEnd, trailingBlanks, milliseconds: performance.now() - began,
-      laidOutHeight: Math.max(0, column - 1) * bodyHeight + lastColumnUsed + start.y0, laidOutColumnsHeight: column * bodyHeight + start.y0 }
+      laidOutHeight: Math.max(0, column - 1) * bodyHeight + lastColumnUsed + start.y0, laidOutColumnsHeight: column * bodyHeight + start.y0, cutTables }
     this.shown = pass
     return pass
   }
@@ -427,11 +431,16 @@ export class PagedMeasurer {
         if (offset < to) return { block: index, offset, y0: 0 }
       }
     }
+    // a cell whose text all lies past this column (pushed on whole) begins nothing on this page: its first character's y0
+    // is its row's top, above this page's real start (it gave a page the y0 of the page before it, bug59058). Taken only
+    // when no cell has a character in this very column
+    let bestPast: PageStart | null = null
     for (const [from, to] of ranges) {
       const offset = search(from, to)
       if (offset >= to) continue
       const fragmentRect = this.characterRect(texts, offset)
       if (!fragmentRect) continue
+      const isPast = Math.floor((fragmentRect.left + Math.min(fragmentRect.width, pitch) / 2 - boxLeft) / pitch) > column
       const lineOffset = fragmentRect.top - boxTop                 // the line's place below the column top
       // a page starting at a whole row after the table's header rows starts at the row: y0 is 0 whatever the probe says
       const rowStart = repeatsHeader ? textRange(texts, repeatsHeader)?.[0] : undefined
@@ -439,8 +448,11 @@ export class PagedMeasurer {
       const y0 = known !== null && !this.verifyY0 ? known
         : this.probeTop(block, index, sections, geometry, probe => this.characterRect(textNodes(probe), offset), lineOffset)
       if (known !== null && this.verifyY0) { this.y0Checks[0]!++; if (y0 === null || (rowStart !== offset && Math.abs(y0 - known) > 1e-6)) this.y0Checks[1]!++ }
-      if (y0 !== null && (best === null || y0 < best.y0)) best = { block: index, offset, y0 }
+      if (y0 === null) continue
+      if (isPast) { if (bestPast === null || y0 < bestPast.y0) bestPast = { block: index, offset, y0 } }
+      else if (best === null || y0 < best.y0) best = { block: index, offset, y0 }
     }
+    best ??= bestPast
     // a page starting inside a cut row (or a merged cell running on) after the table's header rows: they are repeated on top
     // of it too (LibreOffice tabfrm.cxx:1470); buildFlow clips the block's part above y0 under them
     if (best && !repeatsHeader && cutRow && headerRowCount(cutRow) > 0 && best.y0 > 0) return { ...best, repeatsHeader: true }

@@ -764,10 +764,7 @@ export class PagedLayout {
       }
       const pageCount = pass.isComplete ? pass.starts.length : pass.starts.length - 1
       // the first later page that needs a layout of its own
-      let cut = pageCount
-      for (let k = 1; k < pageCount; k++) {
-        if (pass.starts[k]!.repeatsHeader || pass.starts[k]!.cutsTable || this.measuringGeometry(pass.starts[k]!).key !== geometry.key) { cut = k; break }
-      }
+      let cut = this.ownLayoutCut(pass, pageCount, start, geometry)
       const firstNotePage = [...pass.footnotes.keys()].filter(column => column < cut).sort((a, b) => a - b)[0]
       if (firstNotePage === 0) {
         // the note page alone: its text only shrinks below what the full-height layout put on it, so the blocks up to the
@@ -790,6 +787,29 @@ export class PagedLayout {
       const next = cut < pageCount ? pass.starts[cut]! : pass.isComplete ? nextAtBoundary : pass.starts[pageCount]!
       return { pages, next, end }
     }
+  }
+
+  /**
+   * The first page after a pass's start (of its first `pageCount`) that needs a layout of its own: a page repeating a
+   * table's header rows or one whose table piece the flow lays out taller (cutsTable), a page of another geometry - and
+   * the page a table cut by pages begins on, when the pass began before that page. A table's page cuts come from one
+   * layout of the table started at its first page, whatever page the pass began at: Chromium fragments a table by where
+   * the flow holding it begins (bug59058 in the golden runs: its table's first cut came at character 160 with the fitted
+   * pass size and at character 12 with three pages a pass, every later cut moving with it). Later passes keep those
+   * cuts: each starts at a cut the layout before it found and goes on from there, as LibreOffice's follow frames do - SwTabFrame::Split (tabfrm.cxx:1171)
+   * moves the rows past the cut into the follow (GetFollow, or a new SwTabFrame( *this ), tabfrm.cxx:1437-1458), and the
+   * follow is split again only from its own first row, never from the master's: SwTabFrame::MakeAll splits each frame at
+   * its own page's deadline (Split(nDeadLine, ...), tabfrm.cxx:3249), its rows' places "calculated consecutively starting
+   * from the table" (tabfrm.cxx:1186-1188).
+   */
+  private ownLayoutCut(pass: MeasuredPass, pageCount: number, start: PageStart, geometry: PageGeometry): number {
+    for (let k = 1; k < pageCount; k++) {
+      const page = pass.starts[k]!
+      if (page.repeatsHeader || page.cutsTable || this.measuringGeometry(page).key !== geometry.key) return k
+      // the first page starting inside a table the pass did not begin in: the page before it holds the table's start
+      if (k > 1 && page.block !== start.block && pass.cutTables.has(page.block) && !isInside(pass.starts[k - 1]!, page.block)) return k - 1
+    }
+    return pageCount
   }
 
   /** A note page found by a pass (laid out there at full height in the pass's flow) and the start of the page after it. */
@@ -822,10 +842,7 @@ export class PagedLayout {
     const pass = this.measurer.measure(geometry, this.sections, start, items.filter(item => item.index < bound), false, undefined, previousHtml)
     this.counted(pass, MeasuredKind.Pass)
     const pageCount = pass.starts.length - 1
-    let cut = pageCount
-    for (let k = 1; k < pageCount; k++) {
-      if (pass.starts[k]!.repeatsHeader || pass.starts[k]!.cutsTable || this.measuringGeometry(pass.starts[k]!).key !== geometry.key) { cut = k; break }
-    }
+    const cut = this.ownLayoutCut(pass, pageCount, start, geometry)
     const firstNotePage = [...pass.footnotes.keys()].filter(column => column < cut).sort((a, b) => a - b)[0]
     // decided: the note page and every column before it laid out as in the whole pass (its next page's start, 3 blocks
     // inside the flow's end)
@@ -1060,3 +1077,6 @@ export class PagedLayout {
     return { page: { start, geometry, bodyHeight: chosen.height, notes }, next, carry }
   }
 }
+
+/** True when `start` is a page start inside block `block` (past its beginning). */
+function isInside(start: PageStart, block: number): boolean { return start.block === block && !sameStart(start, blockStart(block)) }
