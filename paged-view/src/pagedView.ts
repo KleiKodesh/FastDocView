@@ -751,8 +751,18 @@ export class PagedView {
           const reading = performance.now()
           try { await this.viewport?.rowsSettled?.() } finally { this.isReadPhase = false }
           if (rig.__pagedViewTimings) performance.measure(`paged read phase ${first}-${newLast} ${kind}`, { start: reading, end: performance.now() })
+          // the writes in the next frame's animation callbacks (VS Code's render phase, dom.ts scheduleAtNextAnimationFrame): whatever
+          // the scroller still does for the told rows in this task's later microtasks (a window extension once the rows it asked for
+          // exist: start / top changed) runs before them, on the old pages - in the same task after the writes, its anchor hold laid
+          // out the new pages (167 ms update, run 50710714346). Rows it updates meanwhile still only record their row.
+          await this.afterNextFrame()
           this.deferRowDrawing = false
           if (this.isDisposed) return
+          if (this.overtaken !== null || this.renumberingCount !== numbering) {
+            this.tellRowChanges()
+            for (const [container, row] of this.attached) this.attachRow(row, container)
+            return
+          }
         }
         if (this.isDisposed || this.overtaken !== null || this.renumberingCount !== numbering) return
       }
