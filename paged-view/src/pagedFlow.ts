@@ -117,7 +117,9 @@ const KEEP_NEXT = /^\s*<[^>]*\sdata-keep-next(?=[\s>=/])/
  * SwTabFrame::MakeAll's bEmulateTableKeep = !bLargeTable && AreAllRowsKeepWithNext(GetFirstNonHeadlineRow()) (tabfrm.cxx:2462-2465;
  * bLargeTable counts GetTabLines(), the top-level rows with the header rows, not boxes) - the repeated
  * header rows (w:tblHeader: data-header-row) are not asked -, where a row keeps when the first paragraph of its FIRST cell has
- * the keep attribute (SwRowFrame::ShouldRowKeepWithNext: the first cell's first content frame must be a text frame - a cell
+ * the keep attribute SET ON THE PARAGRAPH ITSELF (bCheckParents=false, tabfrm.cxx:2465, GetKeep(bCheckParents) :5961: not from its
+ * style, the defaults or numbering - DocxBlockHtmlRenderer writes data-keep-next-direct; the other formats write none, so their
+ * tables never keep this way) (SwRowFrame::ShouldRowKeepWithNext: the first cell's first content frame must be a text frame - a cell
  * starting with a nested table, or with no paragraph, does not keep), and a table of more than 64 rows never does
  * (sw/source/core/layout/tabfrm.cxx). buildFlow gives such a table the keep class: break-after: avoid keeps it with the next block,
  * and break-inside: avoid keeps a table that fits on a page whole (LibreOffice moves the kept table to the next page with its
@@ -154,7 +156,7 @@ export function keepsWithNext(html: string): boolean {
       if (closing && (name === 'td' || name === 'th')) return false       // the first cell ended without a paragraph
       if (closing || name === 'div') continue                             // the exact-height row's clipping wrapper
       if (name !== 'p' && !/^h[1-6]$/.test(name)) return false            // the first content is no paragraph
-      if (!/\sdata-keep-next(?=[\s>=/]|$)/.test(match[3]!)) return false
+      if (!/\sdata-keep-next-direct(?=[\s>=/]|$)/.test(match[3]!)) return false   // set on the paragraph itself (bCheckParents=false)
       state = null
     }
   }
@@ -168,7 +170,10 @@ export function keepsWithNext(html: string): boolean {
  * still splits, as LibreOffice's second try does (bEffectiveTableRowKeep, :3236-3246).
  */
 function markRowKeeps(table: HTMLTableElement): void {
-  for (const row of table.rows) {
+  // not the last row: its break-after would pass up to the table and keep the whole table with the next block, which only the
+  // table keep (every row keeps, keepsWithNext) does - SwTabFrame::Split's row keep acts between rows of the table
+  const rows = [...table.rows]
+  for (const row of rows.slice(0, -1)) {
     let first = row.cells[0]?.firstElementChild ?? null
     while (first && first.tagName === 'DIV' && !first.hasAttribute('data-keep-next')) first = first.firstElementChild   // the exact-height row's clipping div
     if (first && /^(P|H[1-6])$/.test(first.tagName) && first.hasAttribute('data-keep-next')) row.classList.add('paged-row-keep')
