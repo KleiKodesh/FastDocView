@@ -847,13 +847,12 @@ export class PagedLayout {
         if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) { wanted *= 2; continue }
         if (!isEnd) return null                                                  // the index has not reached further yet: try later
       }
-      let pageCount = pass.isComplete ? pass.starts.length : pass.starts.length - 1
       // no keep-with-next check here: an incomplete pass drops its last page, and the layout never breaks a keep chain that fits on
       // a page (buildFlow gives a keeping paragraph, and a table that keeps as Word's, break-after / break-inside: avoid), so a chain
       // that runs on past the pass's last block lies whole on that dropped page and is laid out again, with its end, by the next
       // pass; a chain the layout breaks (longer than a page) breaks with its end too, as in LibreOffice (SwFlowFrame::
-      // IsKeepFwdMoveAllowed is false once the chain's first frame cannot move on). A page cut here (keepChainCut, removed) never
-      // changed a page in the checks and only measured pages again.
+      // IsKeepFwdMoveAllowed, flowfrm.cxx:124-147, is false once the chain's first frame cannot move on).
+      const pageCount = pass.isComplete ? pass.starts.length : pass.starts.length - 1
       // the first later page that needs a layout of its own
       let cut = pageCount
       for (let k = 1; k < pageCount; k++) {
