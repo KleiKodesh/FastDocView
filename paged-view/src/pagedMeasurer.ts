@@ -158,7 +158,7 @@ export class PagedMeasurer {
       }
       // a kept break-only block starts its first page only; the pages after its break start at the next block with content
       if (breakOnly) { column = Math.max(column, first + 1); continue }
-      if (column <= last && block.querySelector('tr')) cutTables.add(index)
+      if (column <= last && block.firstElementChild?.tagName === 'TABLE') cutTables.add(index)
       while (column <= last) { starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, index === start.block ? start.y0 : 0)); column++ }
     }
     // footnote references, per page, with their line
@@ -401,6 +401,7 @@ export class PagedMeasurer {
     const ranges: [number, number][] = []
     let repeatsHeader: HTMLTableRowElement | null = null
     let cutRow: HTMLTableRowElement | null = null
+    let pageRow: HTMLTableRowElement | null = null
     const rows = [...block.querySelectorAll<HTMLTableRowElement>('tr')].filter(row => !row.closest('.paged-repeated-header'))
     if (rows.length > 0) {
       // a table: the first row with a piece in the column; a row cut by the page is searched cell by cell
@@ -408,6 +409,7 @@ export class PagedMeasurer {
       const table = block.querySelector('table:not(.paged-repeated-header)')
       const row = [...rows].find(r => r.closest('table') === table && [...this.rectsOf(r)].some(rect => rect.height > 0 && inColumn(rect)))
       if (row) {
+        pageRow = row
         // cells of earlier rows whose row span reaches this row and goes on in this column continue on this page too
         // (LibreOffice tabfrm.cxx:1517-1539, GetLayoutRowSpan 6669-6681): the page starts inside them as inside a cut row
         const spanning = spanningCells(row).filter(cell => [...this.rectsOf(cell)].some(rect => rect.height > 0 && inColumn(rect)))
@@ -451,6 +453,24 @@ export class PagedMeasurer {
       if (y0 === null) continue
       if (isPast) { if (bestPast === null || y0 < bestPast.y0) bestPast = { block: index, offset, y0 } }
       else if (best === null || y0 < best.y0) best = { block: index, offset, y0 }
+    }
+    // no cell has a character here, but the row goes on here (its cells' text all on later pages, or empty here): the page
+    // starts at the row's piece in this column - its top in the probe plus what its pieces in the columns before showed
+    if (best === null && bestPast !== null && pageRow) {
+      const column0 = (rect: DOMRect) => Math.floor((rect.left + Math.min(rect.width, pitch) / 2 - boxLeft) / pitch)
+      const pieces = [...this.rectsOf(pageRow)].filter(rect => rect.height > 0)
+      const here = pieces.find(rect => column0(rect) === column)
+      if (here) {
+        const shownBefore = pieces.filter(rect => column0(rect) < column).reduce((sum, rect) => sum + rect.height, 0)
+        const rowIndex = rows.indexOf(pageRow)                         // (repeated header rows left out on both sides)
+        const y0 = this.probeTop(block, index, sections, geometry, probe => {
+          const twin = [...probe.querySelectorAll<HTMLTableRowElement>('tr')].filter(r => !r.closest('.paged-repeated-header'))[rowIndex]
+          if (!twin) return null
+          const r = this.rectOf(twin)
+          return new DOMRect(r.left, r.top + shownBefore, r.width, r.height)
+        }, here.top - boxTop)
+        if (y0 !== null) best = { ...bestPast, y0 }
+      }
     }
     best ??= bestPast
     // a page starting inside a cut row (or a merged cell running on) after the table's header rows: they are repeated on top

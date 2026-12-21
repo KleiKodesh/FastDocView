@@ -72,7 +72,7 @@ const formatStart = s => [s.block, s.offset, s.blanksBefore ?? 0, s.repeatsHeade
 const breakOf = start => start.split('|')[0].split(',').slice(0, 4).join(',')
 
 const out = recordFile ? fs.createWriteStream(recordFile) : null
-const totals = { y0Checked: 0, y0Different: 0, documents: 0, matched: 0, breaksMatched: 0, diffs: 0, measured: 0, measuredColumns: 0, kept: 0 }
+const totals = { editDiffs: 0, y0Checked: 0, y0Different: 0, documents: 0, matched: 0, breaksMatched: 0, diffs: 0, measured: 0, measuredColumns: 0, kept: 0 }
 try {
   // --warmup <file>: laid out first in this same browser and not counted (the first document a fresh browser lays out on a
   // Windows runner measures differently; a later one in the same browser does not)
@@ -110,6 +110,26 @@ try {
       const layoutMs = Date.now() - began
       // a busy page is given a minute more for its pages so far (a timed-out layout is compared on those)
       starts = (await within(page.evaluate(() => window.__pagedViewTest.pageStarts()), Math.max(remaining(), 60_000)))?.value ?? []
+      // --edit-check: the block cut by the most pages that has a table (a big table), and the block after it, each measured
+      // again as after an edit that changes nothing: an edit's passes must find the same page starts as the whole layout
+      if (argv.includes('--edit-check') && status === 'complete') {
+        const cuts = new Map()
+        for (const s of starts) if (s.offset > 0) cuts.set(s.block, (cuts.get(s.block) ?? 0) + 1)
+        const tables = new Set(await page.evaluate(async blocks => { const is = await Promise.all(blocks.map(b => window.__pagedViewTest.isTableBlock(b))); return blocks.filter((_, k) => is[k]) }, [...cuts.keys()]))
+        const table = [...cuts].filter(([block, n]) => n >= 2 && tables.has(block)).sort((a, b) => b[1] - a[1])[0]?.[0]
+        if (table !== undefined) for (const block of [table, table + 1]) {
+          const done = await within(page.evaluate(async b => {
+            await window.__pagedViewTest.remeasureBlock(b)
+            for (let k = 0; k < 6000 && !window.__pagedViewTest.state()?.isComplete; k++) await new Promise(r => setTimeout(r, 50))
+            return window.__pagedViewTest.pageStarts()
+          }, block), Math.max(remaining(), 60_000))
+          const before = starts.map(formatStart), after = (done?.value ?? []).map(formatStart)
+          const k = after.length === before.length ? before.findIndex((s, n) => breakOf(s) !== breakOf(after[n])) : Math.min(before.length, after.length)
+          if (!done) { console.log(`EDITCHECK ${i} block=${block} timeout`); totals.editDiffs++ }
+          else if (k < 0) console.log(`EDITCHECK ${i} block=${block} same pages=${after.length}`)
+          else { console.log(`EDITCHECK ${i} block=${block} DIFF pages=${before.length}->${after.length} page=${k + 1} was=${before[k] ?? '-'} now=${after[k] ?? '-'}`); totals.editDiffs++ }
+        }
+      }
       if (process.env.PAGED_GOLDEN_EVAL) console.log('EVAL', i, JSON.stringify(await page.evaluate(process.env.PAGED_GOLDEN_EVAL)))
       const perPage = state?.measurementsPerPage
       stats = { pages: starts.length, firstPageMs: Math.round(firstPageMilliseconds), layoutMs, measureMs: state?.measureMilliseconds, passes: state?.passes,
@@ -157,5 +177,6 @@ const perPage = totals.kept > 0 ? (totals.measured / totals.kept).toFixed(3) : '
 const perPageColumns = totals.kept > 0 ? (totals.measuredColumns / totals.kept).toFixed(3) : 'n/a'
 console.log(`SUMMARY shard=${shard}/${shards} documents=${totals.documents} perPage=${perPage} perPageColumns=${perPageColumns} measured=${Math.round(totals.measured)} kept=${Math.round(totals.kept)}`
   + (argv.includes('--verify-y0') ? ` y0Checked=${totals.y0Checked} y0Different=${totals.y0Different}` : '')
-  + (checkFile ? ` matched=${totals.matched} breaksMatched=${totals.breaksMatched} breakDiffs=${totals.diffs}` : ''))
-process.exit(failOnDiff && totals.diffs > 0 ? 1 : 0)
+  + (checkFile ? ` matched=${totals.matched} breaksMatched=${totals.breaksMatched} breakDiffs=${totals.diffs}` : '')
+  + (argv.includes('--edit-check') ? ` editDiffs=${totals.editDiffs}` : ''))
+process.exit((failOnDiff && totals.diffs > 0) || totals.editDiffs > 0 ? 1 : 0)

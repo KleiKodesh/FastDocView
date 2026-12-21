@@ -6052,7 +6052,23 @@ and its layout of the whole table gives the cuts. Passes after it start at a cut
 | The rest of the table | moved into the follow (`GetFollow()` or `new SwTabFrame( *this )`, 1437-1458), split again only from its own first row | each later pass begins at a cut found before and lays out from it | same chain: a cut never re-derived from another start |
 | One long layout | a frame per page, formatted when the layout action reaches it | the table's pass lays the table out whole once (as before), its starts kept up to the first page needing a layout of its own | the cost was already there; no extra layout |
 
+QA of the first version (e02a2432), done the same day:
+- The flow ends before a table heavier than a page (by the index's weight; a top-level table element), so the pass before it
+  measures up to it and the table's pages are not measured and thrown away; the next pass starts at the page the flow
+  before it ended on and lays the table out whole, keeping every page of it (past its aim: the flow holds the whole table
+  anyway). A lighter table cut by pages still ends the pass at its page after the layout (`ownLayoutCut`); one starting at a
+  page top is the next pass's start itself. If the blocks before the table fill no page, the table is laid out with them.
+- `passTook` counts the kept pages only.
+- An edit never restarts inside a block cut by pages (`editRestart`): back to the page its start is on, so an edit's passes
+  find the cuts the whole layout found. Passes ended early at a table do not count against MAX_MORE_EDIT_PASSES (a limit of
+  their own).
+- `cutTables` marks blocks whose own element is a table only (not a text box holding rows).
+- The harness: head and verify run `layoutGolden.mjs --edit-check` (the biggest cut table and the block after it measured
+  again as after an edit: the same page starts), and verify fails on a break difference as head and tiny do.
+
 Also fixed: a page start inside a cut row took the least y0 of the row's cells, and a cell whose text all lies past this
 column (pushed on whole) gave its row's top - the y0 of the page before (two pages of bug59058 had the same y0). A cell
-with a character in this very column now wins; the pushed-on cell only when no cell has one (`splitStart`). Whether this
+with a character in this very column now wins; the pushed-on cell only when no cell has one (`splitStart`). When the row goes
+on in this column with no character here, the page starts at the row's piece here: its top in the probe plus its pieces
+shown in the columns before. Whether this
 was the cause of the repeated y0 is checked by the golden run below, not otherwise.

@@ -56,6 +56,13 @@ setInterval(() => {
   verify: () => view?.verifyMountedPages(),
   goToPage: (page: number) => view?.goToPage(page),
   pageInfo: () => view?.pageInfo(),
+  // block `block` measured again as after an edit that leaves its text as it was (layoutGolden.mjs --edit-check)
+  remeasureBlock: async (block: number) => { await view?.blocksChanged(block, block, block) },
+  // whether block `block`'s own element is a table (read through the layout's block cache)
+  isTableBlock: async (block: number) => {
+    const cache = (view as unknown as { layout: { cache: { get(first: number, count: number): Promise<{ html: string }[]> } } } | null)?.layout.cache
+    return /^\s*<table[\s>]/i.test((await cache?.get(block, 1))?.[0]?.html ?? '')
+  },
   // every measured page's start (with its body height and notes when they differ from a plain page), for checks
   pageStarts: () => (view as unknown as { layout: { regions: { kind: string; run?: { pages: PagedPageList } }[] } } | null)?.layout.regions
     .flatMap(region => {
