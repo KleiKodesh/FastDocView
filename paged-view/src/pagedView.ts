@@ -741,7 +741,9 @@ export class PagedView {
           const rig = globalThis as { __pagedViewTimings?: boolean; __pagedReadPhases?: number }
           if (rig.__pagedViewTimings) rig.__pagedReadPhases = (rig.__pagedReadPhases ?? 0) + 1
           this.isReadPhase = true
+          const reading = performance.now()
           try { await this.viewport?.rowsSettled?.() } finally { this.isReadPhase = false }
+          if (rig.__pagedViewTimings) performance.measure(`paged read phase ${first}-${newLast} ${kind}`, { start: reading, end: performance.now() })
           this.deferRowDrawing = false
           if (this.isDisposed) return
         }
@@ -778,8 +780,11 @@ export class PagedView {
         performance.measure(`paged redraw ${first}-${newLast} ${kind} ${drawn.length} pages`, { start: drawing, end: performance.now() })
       this.rowsDetached = false
       this.isStalled = false
+      const pumping = performance.now()
       trace('run end', () => ({ kind, first, oldLast, newLast, reflows, ms: Math.round(performance.now() - startedAt), pages: drawn.length }))
       void this.pump()
+      if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings && performance.now() - pumping > 2)
+        performance.measure(`paged after redraw ${first}-${newLast} ${kind}`, { start: pumping, end: performance.now() })
     }
     this.edits = this.edits.then(run, run)
     return this.edits.then(async () => {
@@ -1786,7 +1791,10 @@ export class PagedView {
     const waiting = this.overscanToDraw
     this.overscanToDraw = null
     if (this.isDisposed || !waiting) return
+    const began = performance.now()
     for (const [container, row] of this.attached) if (waiting.has(container)) this.attachRow(row, container)
+    if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
+      performance.measure(`paged overscan drawn ${waiting.size}`, { start: began, end: performance.now() })
   }
 
   /**
