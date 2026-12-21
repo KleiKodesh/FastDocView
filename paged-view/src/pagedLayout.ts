@@ -69,6 +69,8 @@ const PASS_BUDGET_MS = 25
 /** A background pass given up for input (PagedLayout.measurePass isInterrupted). */
 const INTERRUPTED = Symbol('interrupted')
 const MAX_BLOCKS_PER_PASS = 400
+/** A block whose root element keeps with the next one (w:keepNext: DocxStyleCascade writes data-keep-next). */
+const KEEP_NEXT = /^\s*<[^>]*\sdata-keep-next(?=[\s>=/])/
 /** A restart point further than this (estimated pages) before the target is not used: the target block is. */
 const MAX_RESTART_DISTANCE_PAGES = 6
 /** A block's weight on top of its text length: an empty paragraph still takes a line. */
@@ -123,6 +125,24 @@ export class PagedLayout {
     this.fitsPassToBudget = fixedPagesPerPass === undefined
     this.headers = new PagedHeaderFooters(source, measurer)
     this.refreshBlockCount()
+  }
+
+  /** The window the pages are measured in, for its timers (a measurer without one - a test's stand-in - : the global). */
+  private hostWindow(): Window & typeof globalThis { return (this.measurer as { view?: Window & typeof globalThis }).view ?? globalThis as Window & typeof globalThis }
+
+  /**
+   * The page starting at `next` (the first page a pass drops) follows a keep-with-next chain that runs from before it on past
+   * the pass's last block (`end`): the block before `next` and every block from `next` up to `end` keep with the next one.
+   */
+  private isKeepChainPastEnd(items: readonly { index: number; html: string }[], next: PageStart, end: number): boolean {
+    const keeps = (index: number) => {
+      const item = items.find(one => one.index === index)
+      return item !== undefined && KEEP_NEXT.test(item.html)
+    }
+    const before = next.offset > 0 ? next.block : next.block - 1
+    if (!keeps(before)) return false
+    for (let index = before + 1; index < end; index++) if (!keeps(index)) return false
+    return true
   }
 
   /** Pages a pass aims at now. */
@@ -394,7 +414,7 @@ export class PagedLayout {
         // most - after the pass, as before, the first further pass ran in the same task as the first (run 50657067206: two passes
         // in one Response.arrayBuffer.then task, 100-190 ms frames)
         if (reflows || untilJoined || (more > 0 && more % EDIT_PASSES_PER_TURN === 0)) {
-          await new Promise(resolve => this.measurer.view.setTimeout(resolve))
+          await new Promise(resolve => this.hostWindow().setTimeout(resolve))
           if (!isNumbered()) break                                                 // an edit came meanwhile: the loop's own check
         }
         const following: Awaited<ReturnType<PagedLayout['measurePass']>> = await this.measurePass(pass.next, inPlace)
@@ -410,7 +430,7 @@ export class PagedLayout {
       if ((isStale || (isSupersededFetchError(error) && epoch !== this.editEpoch)) && tries < MAX_EDIT_TRIES) {
         pass = null
         this.editRetries++
-        if (tries > 1) await new Promise(resolve => this.measurer.view.setTimeout(resolve, EDIT_RETRY_WAIT))
+        if (tries > 1) await new Promise(resolve => this.hostWindow().setTimeout(resolve, EDIT_RETRY_WAIT))
         continue
       }
       if (isNumbered()) console.error('PagedLayout: measuring an edit failed', { tries }, error)
@@ -846,7 +866,16 @@ export class PagedLayout {
         if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) { wanted *= 2; continue }
         if (!isEnd) return null                                                  // the index has not reached further yet: try later
       }
-      const pageCount = pass.isComplete ? pass.starts.length : pass.starts.length - 1
+      let pageCount = pass.isComplete ? pass.starts.length : pass.starts.length - 1
+      // a keep-with-next chain that crosses the last kept page's end and runs on past the pass's last block: where that page
+      // ends is not decided yet - the blocks after the pass may be kept with the chain and pull it whole onto the next page.
+      // LibreOffice moves a keep chain as one troop: SwFlowFrame::CheckKeep (flowfrm.cxx) invalidates the first frame of the chain
+      // of predecessors with the keep attribute when a follower moves, and IsKeepFwdMoveAllowed walks the chain back to its first
+      // frame. Here the page is dropped and laid out again with the next pass, which has the chain's end (or a longer pass).
+      if (!pass.isComplete && pageCount > 0 && this.isKeepChainPastEnd(items, pass.starts[pageCount]!, end)) {
+        if (pageCount > 1) pageCount--
+        else if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) { wanted *= 2; continue }
+      }
       // the first later page that needs a layout of its own
       let cut = pageCount
       for (let k = 1; k < pageCount; k++) {
