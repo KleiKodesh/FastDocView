@@ -118,8 +118,9 @@ const KEEP_NEXT = /^\s*<[^>]*\sdata-keep-next(?=[\s>=/])/
  * bLargeTable counts GetTabLines(), the top-level rows with the header rows, not boxes) - the repeated
  * header rows (w:tblHeader: data-header-row) are not asked -, where a row keeps when the first paragraph of its FIRST cell has
  * the keep attribute SET ON THE PARAGRAPH ITSELF (bCheckParents=false, tabfrm.cxx:2465, GetKeep(bCheckParents) :5961: not from its
- * style, the defaults or numbering - DocxBlockHtmlRenderer writes data-keep-next-direct; the other formats write none, so their
- * tables never keep this way) (SwRowFrame::ShouldRowKeepWithNext: the first cell's first content frame must be a text frame - a cell
+ * style, the defaults or numbering - DocxBlockHtmlRenderer writes data-keep-next-direct, a table style's keepNext included as
+ * LibreOffice's import copies it, DomainMapperTableHandler.cxx ApplyParagraphPropertiesFromTableStyle; the other readers do not tell
+ * them apart yet, so their tables take any keep) (SwRowFrame::ShouldRowKeepWithNext: the first cell's first content frame must be a text frame - a cell
  * starting with a nested table, or with no paragraph, does not keep), and a table of more than 64 rows never does
  * (sw/source/core/layout/tabfrm.cxx). buildFlow gives such a table the keep class: break-after: avoid keeps it with the next block,
  * and break-inside: avoid keeps a table that fits on a page whole (LibreOffice moves the kept table to the next page with its
@@ -132,7 +133,11 @@ const KEEP_NEXT = /^\s*<[^>]*\sdata-keep-next(?=[\s>=/])/
  */
 export function keepsWithNext(html: string): boolean {
   if (KEEP_NEXT.test(html)) return true
-  if (!/^\s*<table[\s>]/.test(html)) return false
+  const opening = /^\s*<table(?=[\s>])[^>]*>/.exec(html)
+  if (!opening) return false
+  // a .docx table (data-direct-keeps) tells a direct keep from an inherited one (data-keep-next-direct); the other readers do not
+  // yet, so their tables take any keep-with-next of the row's first paragraph, as before (not yet matched: bCheckParents=false)
+  const keepAttribute = /\sdata-direct-keeps(?=[\s>=/])/.test(opening[0]) ? /\sdata-keep-next-direct(?=[\s>=/]|$)/ : /\sdata-keep-next(?=[\s>=/]|$)/
   const tag = /<(\/?)([a-z][a-z0-9]*)\b([^>]*)>/gi
   let depth = 0, rows = 0, bodyRows = 0
   // per row: 'cell' - waiting for its first cell; 'content' - inside the first cell, waiting for its first block; null - decided
@@ -156,7 +161,7 @@ export function keepsWithNext(html: string): boolean {
       if (closing && (name === 'td' || name === 'th')) return false       // the first cell ended without a paragraph
       if (closing || name === 'div') continue                             // the exact-height row's clipping wrapper
       if (name !== 'p' && !/^h[1-6]$/.test(name)) return false            // the first content is no paragraph
-      if (!/\sdata-keep-next-direct(?=[\s>=/]|$)/.test(match[3]!)) return false   // set on the paragraph itself (bCheckParents=false)
+      if (!keepAttribute.test(match[3]!)) return false                     // .docx: set on the paragraph itself (bCheckParents=false)
       state = null
     }
   }
