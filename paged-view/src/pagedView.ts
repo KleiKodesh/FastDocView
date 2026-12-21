@@ -1315,7 +1315,10 @@ export class PagedView {
         if (this.isDisposed) return
         // a task that changes nothing stalls the loop until a jump asks again (never spin on the same task)
         if (!change || !this.apply(change)) this.isStalled = true
-        await new Promise(resolve => this.document.defaultView!.requestAnimationFrame(resolve))
+        // the next pass in a task after the frame, never inside its animation callback: there the pass's reads and the frame's own
+        // layout of what apply wrote made one frame (46 ms pass in a FrameRequestCallback beside a 45 ms task, 96 ms frame, run
+        // 50722509684); a hidden window, which runs no animation callbacks, goes on too (afterNextFrame's fallback)
+        await this.afterNextFrame()
       }
     } finally {
       this.isPumping = false
@@ -1868,15 +1871,24 @@ export class PagedView {
   /** A background relayout's read phase (the scroller updating for the told rows): no page may be drawn now. */
   private isReadPhase = false
 
-  /** The overscan rows' own task: draws every row still waiting. */
+  /**
+   * The overscan rows' own tasks: one row a task (each drawn row's pages are laid out in the frame after it; four in one task made
+   * a 45 ms task with 30 ms of forced layout in a 96 ms frame, run 50722509684). The rows left wait in the set, held back from
+   * attachRow, for the next task.
+   */
   private drawOverscan(): void {
     const waiting = this.overscanToDraw
-    this.overscanToDraw = null
-    if (this.isDisposed || !waiting) return
+    if (this.isDisposed || !waiting) { this.overscanToDraw = null; return }
+    let next: [HTMLElement, number] | null = null
+    for (const entry of this.attached) if (waiting.has(entry[0])) { next = entry; break }
+    if (!next) { this.overscanToDraw = null; return }
+    waiting.delete(next[0])
+    if (waiting.size > 0) (this.document.defaultView ?? globalThis).setTimeout(() => this.drawOverscan())
+    else this.overscanToDraw = null
     const began = performance.now()
-    for (const [container, row] of this.attached) if (waiting.has(container)) this.attachRow(row, container)
+    this.attachRow(next[1], next[0])
     if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
-      performance.measure(`paged overscan drawn ${waiting.size}`, { start: began, end: performance.now() })
+      performance.measure('paged overscan row drawn', { start: began, end: performance.now() })
   }
 
   /**
