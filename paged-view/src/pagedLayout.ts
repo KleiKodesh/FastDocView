@@ -835,6 +835,11 @@ export class PagedLayout {
     for (let k = 1; k < pageCount; k++) {
       const page = pass.starts[k]!
       if (page.repeatsHeader || page.cutsTable || this.measuringGeometry(page).key !== geometry.key) return { cut: k, atTable: false }
+      // the page a cut table ends on: laid out from its start, as the page draws it (the table's rest from y0, clipped above),
+      // not as the flow fragmented the whole table - cutsTable for every such page, whatever the start (a picture's leaf
+      // offset too: wDateValueFormat.docx, its blocks after the table moved with the pass size)
+      if (isInside(page, page.block) && pass.cutTables.has(page.block) && (k + 1 >= pass.starts.length || pass.starts[k + 1]!.block !== page.block))
+        return { cut: k, atTable: true }
       // the first page starting inside a table the pass did not begin in: the page before it holds the table's start (the
       // table itself when it starts at that page's top: the next pass starts at the table)
       if (k > 1 && page.block !== start.block && pass.cutTables.has(page.block) && !isInside(pass.starts[k - 1]!, page.block)) return { cut: k - 1, atTable: true }

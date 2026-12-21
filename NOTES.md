@@ -6058,6 +6058,11 @@ QA of the first version (e02a2432), done the same day:
   before it ended on and lays the table out whole, keeping every page of it (past its aim: the flow holds the whole table
   anyway). A lighter table cut by pages still ends the pass at its page after the layout (`ownLayoutCut`); one starting at a
   page top is the next pass's start itself. If the blocks before the table fill no page, the table is laid out with them.
+- The page a cut table ends on is laid out on its own, from its start, whatever the start (a picture's leaf offset too): the
+  blocks after the table are placed as the page draws the table's rest (from y0, clipped above), never as a flow that
+  fragmented the whole table placed them. cutsTable did this only where a text start's two heights differed by 0.5 px; in
+  wDateValueFormat.docx a leaf start inside a table moved the blocks after the table with the pass size (trace run
+  50728141317).
 - `passTook` counts the kept pages only.
 - An edit never restarts inside a block cut by pages (`editRestart`): back to the page its start is on, so an edit's passes
   find the cuts the whole layout found. Passes ended early at a table do not count against MAX_MORE_EDIT_PASSES (a limit of
