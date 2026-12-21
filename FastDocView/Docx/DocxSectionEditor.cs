@@ -289,16 +289,20 @@ internal static class DocxSectionEditor
                 continue;
             }
             var own = new Dictionary<string, string>();
-            int at = tag.Start + 1 + tag.Name.Length;
+            int at = tag.Start + 1 + tag.Name.Length, scanned = at;
             for (System.Text.RegularExpressions.Match attribute = Attribute.Match(blockXml, at, tag.End - at); attribute.Success;
                  attribute = Attribute.Match(blockXml, attribute.Index + attribute.Length, tag.End - attribute.Index - attribute.Length))
             {
+                scanned = attribute.Index + attribute.Length;
                 string name = attribute.Groups[1].Value, value = attribute.Groups[2].Success ? attribute.Groups[2].Value : attribute.Groups[3].Value;
                 if (name == "xmlns") own[""] = value;
                 else if (name.StartsWith("xmlns:", StringComparison.Ordinal)) own[name.Substring(6)] = value;
             }
             scopes.Add((tag.Name, own));
-            result[i] = Resolve(tag.Prefix.TrimEnd(':')) == WordNamespace;
+            // the scan stopped before the tag's end (an attribute it cannot read): this tag's own declarations are not known - by
+            // prefix only, the w:sectPr's
+            bool isWhole = blockXml.Substring(scanned, tag.End - scanned).Trim().TrimEnd('>').TrimEnd('/').Trim().Length == 0;
+            result[i] = isWhole ? Resolve(tag.Prefix.TrimEnd(':')) == WordNamespace : tag.Prefix == sectPrPrefix;
             if (tag.Kind == DocxEditXmlTagKind.Empty) scopes.RemoveAt(scopes.Count - 1);
         }
         return result;
