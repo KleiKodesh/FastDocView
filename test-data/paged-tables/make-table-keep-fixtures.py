@@ -96,12 +96,12 @@ write('table-keep-defaults-no-mode-v1.docx', defaults_body(), styles=free_style,
 # A page holds 60 lines, so a table of 60 rows fits alone and not below a title. In compatibility modes 11, 12, 14, 15 and none.
 K, P = [KEEP], ['']
 HEADER = '<w:trPr><w:tblHeader/></w:trPr>'
-NESTED, EMPTY = 'nested', '<!--empty-->'       # a table of one keeping row in place of a paragraph; a paragraph without text
+NESTED, NESTED_FREE, EMPTY = 'nested', 'nested free', '<!--empty-->'       # a table of one keeping (not keeping) row in place of a paragraph; a paragraph without text
 def rows_table(name, rows):
     def item(i, side, properties):
-        if properties == NESTED:
+        if properties in (NESTED, NESTED_FREE):
             return (f'<w:tbl><w:tblPr>{PLAIN_CELLS}</w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>'
-                    + paragraph(f'{name} inner {i}', KEEP) + '</w:tc></w:tr></w:tbl>')
+                    + paragraph(f'{name} inner {i}', KEEP if properties == NESTED else '') + '</w:tc></w:tr></w:tbl>')
         if EMPTY in properties: return f'<w:p><w:pPr>{properties.replace(EMPTY, "")}</w:pPr></w:p>'
         return paragraph(f'{name} row {i}{side}', properties)
     def cell(i, side, items):
@@ -153,6 +153,8 @@ more = [('NestedLong', 22, 0, [([NESTED, KEEP], ['', ''], '')] * 24), ('NestedAl
         ('RowFree', 59, 0, [plain] * 11), ('TitleHeaderFree', 58, 1, [HEAD_ROW] + [plain] * 10), ('HeaderFirstRows', 45, 0, [HEAD_ROW] + [keeping] * 20 + [plain] * 28),
         ('TitleHeaderFirstRows', 45, 1, [HEAD_ROW] + [keeping] * 20 + [plain] * 28), ('TitleHeaderTallFirst', 22, 1, [HEAD_ROW] + [keeping] * 70 + [plain] * 20),
         ('TitleHeaderFull', 22, 1, [HEAD_ROW] + [keeping] * 59), ('TitleHeaderExact', 22, 1, [HEAD_ROW] + [keeping] * 58)]
+# the nested table first in the cell does not keep, the paragraph after it does
+write('table-keep-nested-v1.docx', rules_body([('NestedFree', 22, 0, [([NESTED_FREE, KEEP], ['', ''], '')] * 24)]))
 two_columns = SECTION.replace('</w:sectPr>', '<w:cols w:num="2" w:space="720"/></w:sectPr>')
 in_columns = [one for one in rules if one[0] in ('AllButLast', 'TitleShort', 'TitleFull', 'TitleTall', 'TwoTitlesTall', 'TopTitleTall')]
 for mode, label in ((15, 'v1'), (None, 'no-mode-v1')):
