@@ -28,9 +28,8 @@ export interface PageStart {
    */
   blanksBefore?: number
   /**
-   * The page before ends right before this block, though it would hold the block when drawn with only the blocks a shown page looks
-   * ahead: a table that does not fit on a page with the paragraphs keeping with it (Word 2013 and later, tablesApartFromTitles), or
-   * the first of several paragraphs keeping with each other. Stored with the page start, so a shown page ends where the measured
+   * The page before ends right before this block, though it has room for it: a table that does not fit on a page with the paragraphs
+   * keeping with it (Word 2013 and later, tablesApartFromTitles). Stored with the page start, so a shown page ends where the measured
    * one did (pagedView buildPage), as VS Code's view draws the line breaks its model stored and wraps nothing again
    * (viewModelLines.ts ViewModelLinesFromProjectedModel.getViewLinesData).
    */
