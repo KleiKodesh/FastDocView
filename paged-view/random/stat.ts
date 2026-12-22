@@ -18,7 +18,7 @@ export async function lay(blocks: string[], section: any, ppp: number | undefine
     const seen = new Map<string, number[]>()
     for (let i = 0; i < st.length; i++) {
       // find the strip's page by jumping to its place
-      await view.showAnchor({ block: st[i].block, offset: st[i].offset, delta: 0 })
+      view.goToPage(i + 1)
       const find = () => host.querySelector(`.paged-page[data-block="${st[i].block}"][data-offset="${st[i].offset}"]:not(.paged-page-loading)`)
       for (let q = 0; q < 100 && !find(); q++) await tick(5)
       const pg = find(); if (!pg) { out.ver.push(`page ${i + 1} not drawn`); continue }
