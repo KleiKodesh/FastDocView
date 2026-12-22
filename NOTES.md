@@ -6088,3 +6088,7 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
 - A host must call `FlushJournalToDisk` outside `WordWindowedDocumentSet.Use`, whose lock it would hold otherwise.
 - Checks (`--editing`, `DocxEditJournalTest.RunHeldFlushChecks`): a flush held open against edits, undo, close and reopen, save, discard, a cut-back
   append, a second flush; a flush that fails; the journal's bytes read record by record.
+
+- Page starts no longer depend on how far the index was: withEndnotes (pagedEndnotes.ts) did not pass on `settledBlockCount`, so a block
+  whose section's end was not read yet took the columns of the section before it (dor-hamelaktim-shabbat.docx: 7 different layouts in
+  12 openings, on 558ef091 too; one in 14 after). pagedViewCheck.mjs caught it as a page showing the next one's first line (50972118697).
