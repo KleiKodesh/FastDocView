@@ -6,7 +6,8 @@
 #   lists : a bullet / number put on a paragraph with an indent, by COM and by the ribbon's own commands
 #   more  : several paragraphs selected, the paragraphs around, lists put on and taken off again, Enter and Backspace in an item, List Paragraph
 #   parts : a table style's part for the first row, over which a paragraph's own w:leftChars="0" does not win
-param([ValidateSet('all', 'more', 'parts')][string]$Part = 'all')
+#   numbers: Restart / Continue Numbering over gaps, sub-levels and other lists; a range that starts with a list item; List Paragraph held by the file
+param([ValidateSet('all', 'more', 'parts', 'numbers')][string]$Part = 'all')
 $ErrorActionPreference = 'Stop'
 $ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 $folder = Join-Path $PWD 'probe-out'; New-Item -ItemType Directory -Force $folder | Out-Null
@@ -62,7 +63,13 @@ $numbering = ''
 foreach ($a in @(@(1, 'left=720 hanging=360'), @(2, 'leftChars=300 left=1080 hanging=360'), @(3, 'left=1000 hanging=500'))) {
   $numbering += "<w:abstractNum w:abstractNumId=`"$($a[0])`"><w:multiLevelType w:val=`"singleLevel`"/><w:lvl w:ilvl=`"0`"><w:start w:val=`"1`"/><w:numFmt w:val=`"decimal`"/><w:lvlText w:val=`"%1.`"/><w:lvlJc w:val=`"left`"/><w:pPr><w:ind $(Attributes $a[1])/></w:pPr></w:lvl></w:abstractNum>"
 }
-foreach ($n in 1..3) { $numbering += "<w:num w:numId=`"$n`"><w:abstractNumId w:val=`"$n`"/></w:num>" }
+# 4 and 5: nine levels each; num 41 restarts 4
+foreach ($a in 4, 5) {
+  $levels = foreach ($l in 0..8) { "<w:lvl w:ilvl=`"$l`"><w:start w:val=`"1`"/><w:numFmt w:val=`"$(@('decimal', 'lowerLetter', 'lowerRoman')[$l % 3])`"/><w:lvlText w:val=`"%$($l + 1).`"/><w:lvlJc w:val=`"left`"/><w:pPr><w:ind w:left=`"$(720 * ($l + 1))`" w:hanging=`"360`"/></w:pPr></w:lvl>" }
+  $numbering += "<w:abstractNum w:abstractNumId=`"$a`"><w:nsid w:val=`"1A2B3C0$a`"/><w:multiLevelType w:val=`"hybridMultilevel`"/><w:tmpl w:val=`"5D6E7F0$a`"/>$levels</w:abstractNum>"
+}
+foreach ($n in 1..5) { $numbering += "<w:num w:numId=`"$n`"><w:abstractNumId w:val=`"$n`"/></w:num>" }
+$numbering += '<w:num w:numId="41"><w:abstractNumId w:val="4"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>'
 
 # style|own w:ind|options: num=N, rtl, table=style, size=run half-points
 # "[", "][", "]": a table opened, its next cell, closed (a cell holds the paragraphs between)
@@ -77,7 +84,7 @@ function Paragraph([string]$case) {
   $o = @{}; foreach ($x in "$options" -split ' ' | Where-Object { $_ }) { $k, $v = $x -split '='; $o[$k] = "$v" }
   $p = ''
   if ($style) { $p += "<w:pStyle w:val=`"$style`"/>" }
-  if ($o.num) { $p += "<w:numPr><w:ilvl w:val=`"0`"/><w:numId w:val=`"$($o.num)`"/></w:numPr>" }
+  if ($o.num) { $p += "<w:numPr><w:ilvl w:val=`"$(if ($o.level) { $o.level } else { 0 })`"/><w:numId w:val=`"$($o.num)`"/></w:numPr>" }
   if ($o.ContainsKey('rtl')) { $p += '<w:bidi/>' }
   if ($ind) { $p += "<w:ind $(Attributes $ind)/>" }
   $run = Size $o.size
@@ -123,7 +130,7 @@ try {
     }
     return
   }
-  if ($Part -eq 'more') {
+  if ($Part -in 'more', 'numbers') {
     # each press on the paragraphs from-to (of all in the document, 1 = the first): + - increase / decrease, N B the ribbon's buttons, K Backspace, E Enter
     function Press([string]$acts, [string[]]$cases, [int]$from, [int]$to, [string]$settings = '', [string]$styles = '') {
       $doc = Open $(if ($styles) { $styles } else { (Defaults 24 '') + $named }) $settings (($cases | ForEach-Object { Paragraph $_ }) -join '')
@@ -134,6 +141,7 @@ try {
           switch -CaseSensitive ("$act") {
             '+' { $word.Run('IncreaseIndent') } '-' { $word.Run('DecreaseIndent') } 'N' { $word.Run('FormatNumberDefault') } 'B' { $word.Run('FormatBulletDefault') }
             'K' { $word.Selection.TypeBackspace() } 'E' { $word.Selection.EndKey(5) | Out-Null; $word.Selection.TypeParagraph() }
+            'R' { $word.Run('RestartNumbering') } 'C' { $word.Run('ContinueNumbering') }
             '1' { $doc.Paragraphs.Item(1).Range.Select(); $word.Selection.Collapse(1) } '3' { $doc.Paragraphs.Item(3).Range.Select(); $word.Selection.Collapse(1) }
           }
         }
@@ -141,6 +149,28 @@ try {
       } catch { "      refused: $($_.Exception.Message)" }
       if ($styles) { return $doc }
       $doc.Close(0)
+    }
+    if ($Part -eq 'numbers') {
+      "`n=== restart and continue"
+      $i = '||num=4'; $sub = '||num=4 level=1'; $r = '||num=41'
+      foreach ($act in 'R', 'C', 'RC', 'RR') {
+        Press $act @($i, $i, '|', $i, $i, '|', '|', $i) 2 2; Press $act @($i, $i, '||num=5', $i, $i) 2 2; Press $act @($i, $i, $r, $i, $i) 2 2
+        Press $act @($i, $i, $sub, $sub, $i, $sub) 2 2; Press $act @($i, $sub, '|', $sub, $i, $sub) 2 2; Press $act @($i, '[', $i, '][', $i, ']', $i) 1 1
+      }
+      Press 'C' @($i, '|', '|', $r, '|', $r, $i) 4 4; Press 'C' @($i, '||num=5', $r, $r) 3 3; Press 'C' @($i, $i, '|', '||num=5', '|', '||num=5') 4 4
+      Press 'C' @($i, $sub, '|', '||num=5') 4 4; Press 'C' @($sub, '|', '||num=5 level=1') 3 3; Press 'C' @('||num=4 level=2', '||num=5 level=1') 2 2; Press 'C' @('||num=1', '||num=5') 2 2
+      Press 'R' @($i, $i, $i, $i) 2 3; Press 'C' @($i, $r, $r, $r) 2 3
+      "`n=== a range that starts with a list item"
+      foreach ($act in '+', '-') {
+        Press $act @($i, '|left=1000') 1 2; Press $act @($i, '|') 1 2; Press $act @('|left=1000', $i) 1 2; Press $act @($sub, '|left=1000', '|left=300') 1 3; Press $act @($i, $i) 1 2; Press $act @('|', $sub, '|left=1000') 1 3
+        Press $act @('||num=1', '|left=1000') 1 2; Press $act @('|left=1000|num=4', '|left=1000') 1 2; Press $act @($i) 1 1; Press $act @($i, $i) 2 2; Press $act @('|left=2000|num=4 level=1', '|') 1 1
+      }
+      "`n=== List Paragraph in the file"
+      $held = (Defaults 24 '') + $named + '<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:uiPriority w:val="34"/><w:qFormat/><w:pPr><w:ind w:left="720"/><w:contextualSpacing/></w:pPr></w:style>'
+      foreach ($act in 'N', 'B', 'NN') {
+        foreach ($c in 'ListParagraph|', 'ListParagraph||num=4', 'ListParagraph|left=1440|num=4', 'ListParagraph|left=1000 hanging=300|num=4', 'ListParagraph|left=1000', 'ListParagraph||num=4 level=1', 'Normal|', 'Normal||num=4') { $doc = @(Press $act @($c, '|') 1 1 '' $held); $doc[0..($doc.Count - 2)]; $doc[-1].Close(0) }
+      }
+      return
     }
     "`n=== several paragraphs"
     foreach ($act in '+', '-') {
