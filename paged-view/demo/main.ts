@@ -10,6 +10,7 @@ const status = document.getElementById('status') as HTMLElement
 let view: PagedView | null = null
 let close: (() => Promise<void>) | null = null
 let documentId = ''
+let takeProvisional: (() => number[]) | null = null
 let viewport: ReturnType<typeof createDemoViewport> | null = null
 
 async function open(path: string) {
@@ -20,6 +21,7 @@ async function open(path: string) {
   const source = await openDevServerSource(path)
   close = () => source.close()
   documentId = source.id
+  takeProvisional = source.takeProvisional
   host.scrollTop = 0
   viewport = createDemoViewport(host, () => view)
   // ?verifyY0: every y0 found without the probe is checked against it (playwright/layoutGolden.mjs --verify-y0)
@@ -49,7 +51,13 @@ setInterval(() => {
 
 ;(window as unknown as { __pagedViewTest: unknown }).__pagedViewTest = {
   open,
-  state: () => view?.state(),
+  // complete: every page laid out, the blocks drawn provisionally while the index grew read again too, as the app does
+  state: () => {
+    const state = view?.state()
+    if (!view || !state?.isComplete) return state
+    for (const block of takeProvisional?.() ?? []) void view.blocksRefetched(block, block)
+    return { ...state, isComplete: view.pageInfo().isExact && (view as unknown as { editsPending: number }).editsPending === 0 }
+  },
   jumpToBlock: (block: number) => view?.jumpToBlock(block),
   setZoom: (zoom: number) => view?.setZoom(zoom),
   setArrangement: (scrollMode: PagedScrollMode, spread: PagedSpreadMode) => view?.setArrangement(scrollMode, spread),
