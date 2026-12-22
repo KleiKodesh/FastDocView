@@ -280,13 +280,16 @@ public static class DocxParagraphEditor
         if (!DocxNoteEditor.ReferenceRuns(xml, runs).Any(r => r.length == 0 && r.start == start)) return xml;
         string prefix = ParagraphTags(xml)[0].Prefix;
         string? properties = RunPropertiesOf(xml.Substring(start, end - start));
-        if (properties is not null)
-        {
-            string p = Regex.Escape(prefix);
-            properties = Regex.Replace(properties, $@"<{p}(rStyle|vertAlign)\b[^>]*?(/>|>.*?</{p}\1>)", "", RegexOptions.Singleline);
-            if (Regex.IsMatch(properties, $@"^<{p}rPr\b[^>]*>\s*</{p}rPr>$")) properties = null;
-        }
-        return xml.Insert(start, RunWithProperties(prefix, properties));
+        return xml.Insert(start, RunWithProperties(prefix, WithoutReferenceLook(properties, prefix)));
+    }
+
+    /// <summary>A note mark's run properties without what makes it a mark (its character style, its vertical alignment); null when nothing is left.</summary>
+    private static string? WithoutReferenceLook(string? properties, string prefix)
+    {
+        if (properties is null) return null;
+        string p = Regex.Escape(prefix);
+        properties = Regex.Replace(properties, $@"<{p}(rStyle|vertAlign)\b[^>]*?(/>|>.*?</{p}\1>)", "", RegexOptions.Singleline);
+        return Regex.IsMatch(properties, $@"^<{p}rPr\b[^>]*>\s*</{p}rPr>$") ? null : properties;
     }
 
     /// <summary>The paragraph's two halves: the text before the place, and the text from it on.</summary>
@@ -334,7 +337,11 @@ public static class DocxParagraphEditor
             int end = tags[DocxEditXmlTags.CloseOf(tags, child)].End;
             if (tag.LocalName == "pPr" && tag.Prefix == prefix) { properties = xml.Substring(tag.Start, end - tag.Start); continue; }
             bool isRun = tag.LocalName == "r" && tag.Prefix == prefix;
-            children.Add((tag.Start, end, isRun, isRun ? RunPropertiesOf(xml.Substring(tag.Start, end - tag.Start)) : null));
+            string? look = isRun ? RunPropertiesOf(xml.Substring(tag.Start, end - tag.Start)) : null;
+            // a note's mark is no text: the line begun beside it is not one either
+            if (look is not null && Enumerable.Range(child, DocxEditXmlTags.CloseOf(tags, child) - child).Any(i => tags[i].LocalName is "footnoteReference" or "endnoteReference"))
+                look = WithoutReferenceLook(look, prefix);
+            children.Add((tag.Start, end, isRun, look));
         }
 
         // The boundary in the children: before the boundary run, or (past the last run) after the last child.
@@ -354,13 +361,22 @@ public static class DocxParagraphEditor
             => string.Concat(side.Select(c => xml.Substring(c.start, c.end - c.start)));
         string? lastRunPropertiesBefore = before.LastOrDefault(c => c.isRun).runProperties;
         string? firstRunPropertiesAfter = after.FirstOrDefault(c => c.isRun).runProperties;
+        // An empty line's look is its mark's when no run says another.
+        if (runTexts.All(text => text.Length == 0) && lastRunPropertiesBefore is null && firstRunPropertiesAfter is null)
+            lastRunPropertiesBefore = firstRunPropertiesAfter = DocxParagraphMark.LookOf(properties);
         string firstContent = Content(before);
         string secondContent = Content(after);
         if (!before.Any(c => c.isRun)) firstContent += RunWithProperties(prefix, firstRunPropertiesAfter);
         if (!after.Any(c => c.isRun)) secondContent = RunWithProperties(prefix, lastRunPropertiesBefore) + secondContent;
 
-        string first = startTag + WithoutSectionBreak(properties) + firstContent + closeTag;
-        string second = WithoutParagraphIds(startTag) + properties + secondContent + closeTag;
+        // The marks, as Word leaves them: the new one (the first half's) has the look of the place, the look the runs above took; the
+        // paragraph's own goes on with the second half, but at the paragraph's end it takes the place's look too (typing goes on in it).
+        string? placeLook = before.Any(c => c.isRun) ? lastRunPropertiesBefore : firstRunPropertiesAfter;
+        string firstMark = DocxParagraphMark.SetLook(properties, prefix, placeLook, keepsRevision: false);
+        string secondMark = after.Any(c => c.isRun) ? properties : DocxParagraphMark.SetLook(properties, prefix, placeLook, keepsRevision: true);
+
+        string first = startTag + WithoutSectionBreak(firstMark) + firstContent + closeTag;
+        string second = WithoutParagraphIds(startTag) + secondMark + secondContent + closeTag;
         return (first, second);
     }
 

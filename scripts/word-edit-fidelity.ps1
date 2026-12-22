@@ -48,7 +48,7 @@ function Invoke-Op($word, $doc, $op) {
   }
   switch ($op.op) {
     'type'   { $s.TypeText($op.text) }
-    'delete' { $null = $s.Delete() }
+    'delete' { $s.TypeBackspace() }                    # the key: Selection.Delete keeps the paragraphs apart, which the key does not
     'enter'  { $s.TypeParagraph() }
     'join'   { $p = $s.Paragraphs.Item(1).Range; $doc.Range($p.End - 1, $p.End - 1).Select(); $null = $word.Selection.Delete(1, 1) }
     'paste'  { Set-Clipboard -Value ($op.lines -join "`r`n"); $s.PasteSpecial($false, $false, 0, $false, 2) }      # wdPasteText
@@ -62,7 +62,8 @@ function Invoke-Op($word, $doc, $op) {
       if ($f.color) { $font.Color = Color $f.color }
       if ($f.highlight) { $s.Range.HighlightColorIndex = $highlights[$f.highlight] }
       if ($f.size) { $font.Size = $f.size / 2; $font.SizeBi = $f.size / 2 }
-      if ($f.font) { $font.Name = $f.font; $font.NameAscii = $f.font; $font.NameOther = $f.font; $font.NameFarEast = $f.font; $font.NameBi = $f.font }
+      if ($f.font) { $font.Name = $f.font; $font.NameAscii = $f.font; $font.NameOther = $f.font; $font.NameBi = $f.font
+        try { $font.NameFarEast = $f.font } catch { } }        # refused where Word has no East Asian support
       if ($f.vert -eq 'superscript') { $font.Superscript = 1 }
       if ($f.case -eq 'upper') { $s.Range.Case = 1 }
       if ($f.grow -gt 0) { for ($i = 0; $i -lt $f.grow; $i++) { $font.Grow() } }
@@ -82,7 +83,7 @@ function Invoke-Op($word, $doc, $op) {
         else { $format.LineSpacingRule = 5; $format.LineSpacing = $f.line / 20 }      # wdLineSpaceMultiple: points of 12 to a line
       }
       if ($f.shading) { $format.Shading.BackgroundPatternColor = Color $f.shading }
-      if ($f.borders) { foreach ($side in -1, -3, -2, -4) { $b = $format.Borders.Item($side); $b.LineStyle = 1; $b.LineWidth = 4; $b.Color = -16777216 } }
+      if ($f.borders) { foreach ($side in -1, -3, -2, -4) { $b = $format.Borders.Item($side); $b.LineStyle = 1; $b.LineWidth = 4; $b.Color = -16777216 }; $all = $format.Borders; $all.DistanceFromTop = 1; $all.DistanceFromLeft = 1; $all.DistanceFromBottom = 1; $all.DistanceFromRight = 1 }
       if ($f.steps) { for ($i = 0; $i -lt $f.steps; $i++) { $s.Range.ListFormat.ListIndent() } }
       if ($f.list -eq 'none') { $s.Range.ListFormat.RemoveNumbers() }
       elseif ($f.list -like 'number*') { $s.Range.ListFormat.ApplyNumberDefault() }

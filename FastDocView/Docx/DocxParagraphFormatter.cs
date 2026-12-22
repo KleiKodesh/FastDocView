@@ -239,10 +239,11 @@ public static class DocxParagraphFormatter
         int total = 0;
         foreach (DocxRunEditor.RunRead read in runs) total += read.Text.Length;
         bool isWhole = from == 0 && to == int.MaxValue;
-        if (to == int.MaxValue) to = total;      // to the paragraph's end
+        bool withMark = to == int.MaxValue;      // the range goes on past the paragraph: its mark is in it
+        if (withMark) to = total;                // to the paragraph's end
         if (from < 0 || to < from || to > total)
             throw new DocxPlaceOutsideParagraphException(nameof(to), $"Range {from}..{to} is outside the paragraph's {total} characters.");
-        if (from == to && !isWhole) return paragraphXml;
+        if (from == to && !isWhole) return withMark ? DocxParagraphMark.WithFormat(paragraphXml, tags, looks) : paragraphXml;
         string prefix = tags[0].Prefix;
         // a change of case: the paragraph's text with the range changed (the text before it says where sentences and words start)
         string? cased = format.ChangeCase is null ? null : DocxCaseChange.Apply(string.Concat(runs.Select(r => r.Text)), from, to, format.ChangeCase);
@@ -278,7 +279,8 @@ public static class DocxParagraphFormatter
                 continue;
             }
             position += text.Length;
-            if (runFrom >= runTo) continue;                     // outside the range (or no text)
+            // outside the range, or no text; an empty line's run holds the look the text typed there gets
+            if (runFrom >= runTo) { if (withMark && total == 0) PutLook(read); continue; }
             ThrowIfInsidePair(text, runFrom);
             ThrowIfInsidePair(text, runTo);
             bool isRecased = cased is not null && string.CompareOrdinal(cased, position - text.Length, text, 0, text.Length) != 0;
@@ -296,7 +298,9 @@ public static class DocxParagraphFormatter
             result.Append(paragraphXml, copied, start - copied).Append(before).Append(formatted).Append(after);
             copied = end;
         }
-        return result.Append(paragraphXml, copied, paragraphXml.Length - copied).ToString();
+        string made = result.Append(paragraphXml, copied, paragraphXml.Length - copied).ToString();
+        // the paragraph's properties come before its runs: where they were in the tags read
+        return withMark ? DocxParagraphMark.WithFormat(made, tags, looks) : made;
     }
 
     private static void ThrowIfInsidePair(string text, int offset)

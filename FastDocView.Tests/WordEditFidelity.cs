@@ -256,7 +256,7 @@ public static class WordEditFidelity
             if (SessionElements.Contains(element.Name.LocalName) || (element.Name.LocalName == "bookmarkStart" && (string?)element.Attribute(W + "name") == "_GoBack")) { element.Remove(); continue; }
             // the editing session's ids; an id that only ties a drawing's copies together
             foreach (XAttribute attribute in element.Attributes().ToList())
-                if (attribute.Name.LocalName.StartsWith("rsid", StringComparison.Ordinal) || attribute.Name.LocalName is "paraId" or "textId" or "anchorId" or "editId" or "durableId" or "restartNumberingAfterBreak" or "relativeHeight") attribute.Remove();
+                if (attribute.Name.LocalName.StartsWith("rsid", StringComparison.Ordinal) || attribute.Name.LocalName is "paraId" or "textId" or "anchorId" or "editId" or "durableId" or "restartNumberingAfterBreak" or "relativeHeight" or "tplc") attribute.Remove();
         }
         foreach (XElement bookmark in root.Descendants().Where(e => e.Name.LocalName is "bookmarkStart" or "bookmarkEnd").ToList()) bookmark.Attribute(W + "id")?.Remove();
         foreach (XElement run in root.Descendants(W + "rPr").Where(e => !e.HasElements).ToList()) run.Remove();

@@ -886,7 +886,7 @@ public sealed partial class DocxWindowedDocument
                     return FormatPart(xml, from, to, block == format.EndBlock ? format.EndOffset : int.MaxValue);
                 }, countTable: () => tables++, editTable: (block, xml) => DocxTableEditor.EditParagraphs(xml, block == blockIndex ? format.Offset : 0,
                     block == format.EndBlock ? format.EndOffset : int.MaxValue,
-                    (paragraph, from, to, isWhole) => isWhole && from < to && !format.Format.DependsOnText ? FormatWhole(paragraph) : FormatPart(paragraph, from, to, to)));
+                    (paragraph, from, to, _) => from == 0 && to == int.MaxValue && !format.Format.DependsOnText ? FormatWhole(paragraph) : FormatPart(paragraph, from, to, to)));
                 return new DocxEditOutcome(changed, unformatted, tables);
             }
             case DocxParagraphSetStyle style:

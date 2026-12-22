@@ -1,94 +1,1745 @@
 [
-  { "name": "none", "source": "mixed", "ops": [] },
-  { "name": "none-minimal", "source": "minimal", "ops": [] },
-  { "name": "type-middle", "source": "mixed", "ops": [{ "op": "type", "at": "plain al|pha", "text": "XY z" }] },
-  { "name": "type-after-bold", "source": "mixed", "ops": [{ "op": "type", "at": "bravo| charlie", "text": "NEW" }] },
-  { "name": "type-paragraph-end", "source": "mixed", "ops": [{ "op": "type", "at": "charlie delta|", "text": " more" }] },
-  { "name": "type-paragraph-start", "source": "mixed", "ops": [{ "op": "type", "at": "|plain alpha", "text": "start " }] },
-  { "name": "type-tab-and-space", "source": "mixed", "ops": [{ "op": "type", "at": "plain |alpha", "text": "a\tb  " }] },
-  { "name": "type-hebrew", "source": "mixed", "ops": [{ "op": "type", "at": "שלום |לכל", "text": "רב " }] },
-  { "name": "type-in-empty-with-mark-look", "source": "mixed", "ops": [{ "op": "type", "at": "big mark words|", "down": 1, "text": "typed in the empty one" }] },
-  { "name": "type-in-empty-plain", "source": "mixed", "ops": [{ "op": "type", "at": "after the empty one|", "down": 1, "text": "typed plain" }] },
-  { "name": "type-in-empty-minimal", "source": "minimal", "ops": [{ "op": "type", "at": "middle words here|", "down": 1, "text": "typed plain" }] },
-  { "name": "type-after-note", "source": "mixed", "ops": [{ "op": "type", "at": "| after note", "text": "NEXT" }] },
-  { "name": "type-in-comment", "source": "mixed", "ops": [{ "op": "type", "at": "commented |words", "text": "more " }] },
-  { "name": "type-beside-control", "source": "mixed", "ops": [{ "op": "type", "at": " control |after", "text": "right " }] },
-  { "name": "type-in-cell", "source": "mixed", "ops": [{ "op": "type", "at": "cell |six", "text": "number " }] },
-  { "name": "type-over-range", "source": "mixed", "ops": [{ "op": "type", "at": "alp|ha bravo", "to": "alpha bra|vo", "text": "NEW" }] },
-  { "name": "delete-in-paragraph", "source": "mixed", "ops": [{ "op": "delete", "at": "alp|ha bravo", "to": "alpha bra|vo" }] },
-  { "name": "delete-over-paragraphs", "source": "mixed", "ops": [{ "op": "delete", "at": "bravo |charlie", "to": "keeps |look" }] },
-  { "name": "delete-over-bookmark", "source": "mixed", "ops": [{ "op": "delete", "at": "bookmark opens| here", "to": "bookmark| closes" }] },
-  { "name": "delete-whole-paragraph-text", "source": "mixed", "ops": [{ "op": "delete", "at": "|big mark words", "to": "big mark words|" }] },
-  { "name": "delete-over-note", "source": "mixed", "ops": [{ "op": "delete", "at": "noted |words", "to": "after| note" }] },
-  { "name": "enter-middle", "source": "mixed", "ops": [{ "op": "enter", "at": "keeps lo|ok" }] },
-  { "name": "enter-middle-heading", "source": "mixed", "ops": [{ "op": "enter", "at": "First heading| words" }] },
-  { "name": "enter-end-heading", "source": "mixed", "ops": [{ "op": "enter", "at": "First heading words|" }, { "op": "type", "at": "First heading words|", "down": 1, "text": "below the heading" }] },
-  { "name": "enter-start", "source": "mixed", "ops": [{ "op": "enter", "at": "|plain alpha" }] },
-  { "name": "enter-end-look", "source": "mixed", "ops": [{ "op": "enter", "at": " glow| tail" }] },
-  { "name": "enter-end-bold", "source": "minimal", "ops": [{ "op": "format", "at": "|closing words here", "to": "closing words here|", "format": { "bold": true, "size": 36 } }, { "op": "enter", "at": "closing words here|" }, { "op": "enter", "at": "closing words here|", "down": 1 }] },
-  { "name": "enter-list", "source": "mixed", "ops": [{ "op": "enter", "at": "list first|" }, { "op": "type", "at": "list first|", "down": 1, "text": "list between" }] },
-  { "name": "enter-hebrew", "source": "mixed", "ops": [{ "op": "enter", "at": "שלום לכל |תלמיד" }] },
-  { "name": "enter-section-end", "source": "mixed", "ops": [{ "op": "enter", "at": "section ends| here" }] },
-  { "name": "enter-in-cell", "source": "mixed", "ops": [{ "op": "enter", "at": "cell| six" }] },
-  { "name": "join-plain", "source": "mixed", "ops": [{ "op": "join", "at": "zulu line|" }] },
-  { "name": "join-heading-with-text", "source": "mixed", "ops": [{ "op": "join", "at": "First heading words|" }] },
-  { "name": "join-look", "source": "mixed", "ops": [{ "op": "join", "at": "charlie delta|" }] },
-  { "name": "join-empty-with-next", "source": "mixed", "ops": [{ "op": "join", "at": "big mark words|", "down": 1 }] },
-  { "name": "join-with-empty", "source": "mixed", "ops": [{ "op": "join", "at": "after the empty one|" }] },
-  { "name": "join-bookmark", "source": "mixed", "ops": [{ "op": "join", "at": "bookmark opens here|" }] },
-  { "name": "bold", "source": "mixed", "ops": [{ "op": "format", "at": "plain |alpha", "to": "bravo cha|rlie", "format": { "bold": true } }] },
-  { "name": "bold-off", "source": "mixed", "ops": [{ "op": "format", "at": "plain |alpha", "to": "bravo cha|rlie", "format": { "bold": false } }] },
-  { "name": "bold-off-strong", "source": "mixed", "ops": [{ "op": "format", "at": "look |styled", "to": "styled| strong", "format": { "bold": false } }] },
-  { "name": "italic-hebrew", "source": "mixed", "ops": [{ "op": "format", "at": "שלום |לכל", "to": "תלמיד חדש| היום", "format": { "italic": true } }] },
-  { "name": "underline-strike", "source": "mixed", "ops": [{ "op": "format", "at": "plain |alpha", "to": "alpha| bravo", "format": { "underline": true, "strike": true } }] },
-  { "name": "color-highlight", "source": "mixed", "ops": [{ "op": "format", "at": "plain |alpha", "to": "alpha| bravo", "format": { "color": "C00000", "highlight": "yellow" } }] },
-  { "name": "size-font", "source": "mixed", "ops": [{ "op": "format", "at": "keeps |look", "to": "strong glow| tail", "format": { "size": 36, "font": "Times New Roman" } }] },
-  { "name": "superscript", "source": "mixed", "ops": [{ "op": "format", "at": "plain |alpha", "to": "alpha| bravo", "format": { "vert": "superscript" } }] },
-  { "name": "size-over-paragraphs", "source": "mixed", "ops": [{ "op": "format", "at": "|big mark words", "to": "after the empty one|", "format": { "size": 60 } }] },
-  { "name": "bold-over-list", "source": "mixed", "ops": [{ "op": "format", "at": "|list first", "to": "list second|", "format": { "bold": true } }] },
-  { "name": "bold-over-tracked", "source": "mixed", "ops": [{ "op": "format", "at": "|tracked before", "to": " tracked after|", "format": { "bold": true } }] },
-  { "name": "color-over-field", "source": "mixed", "ops": [{ "op": "format", "at": "|page field", "to": " field after|", "format": { "color": "C00000" } }] },
-  { "name": "bold-table", "source": "mixed", "ops": [{ "op": "format", "at": "|grid one", "to": "grid four|", "format": { "bold": true } }] },
-  { "name": "clear-look", "source": "mixed", "ops": [{ "op": "format", "at": "|keeps look", "to": " tail|", "format": { "clear": true } }] },
-  { "name": "clear-all", "source": "mixed", "ops": [{ "op": "clearAll", "at": "|keeps look", "to": " tail|" }] },
-  { "name": "case-upper", "source": "mixed", "ops": [{ "op": "format", "at": "plain |alpha", "to": "bravo cha|rlie", "format": { "case": "upper" } }] },
-  { "name": "grow", "source": "mixed", "ops": [{ "op": "format", "at": "|keeps look", "to": " tail|", "format": { "grow": 1 } }] },
-  { "name": "align-center", "source": "mixed", "ops": [{ "op": "paragraph", "at": "plain |alpha", "to": "keeps| look", "paragraph": { "align": "center" } }] },
-  { "name": "indents-spacing", "source": "mixed", "ops": [{ "op": "paragraph", "at": "keeps| look", "paragraph": { "start": 720, "end": 360, "first": 240, "before": 200, "after": 100, "line": 360 } }] },
-  { "name": "hanging-exact", "source": "mixed", "ops": [{ "op": "paragraph", "at": "plain| alpha", "paragraph": { "start": 720, "first": -360, "line": 300, "rule": "exact" } }] },
-  { "name": "direction-rtl", "source": "mixed", "ops": [{ "op": "paragraph", "at": "plain| alpha", "paragraph": { "rtl": true } }] },
-  { "name": "shading-border", "source": "mixed", "ops": [{ "op": "paragraph", "at": "plain| alpha", "paragraph": { "shading": "FFFF00", "borders": "top+,bottom+,left+,right+" } }] },
-  { "name": "indent-hebrew", "source": "mixed", "ops": [{ "op": "paragraph", "at": "שלום| לכל", "paragraph": { "start": 720, "first": 240 } }] },
-  { "name": "list-level", "source": "mixed", "ops": [{ "op": "paragraph", "at": "list| second", "paragraph": { "steps": 1 } }] },
-  { "name": "list-off", "source": "mixed", "ops": [{ "op": "paragraph", "at": "list| second", "paragraph": { "list": "none" } }] },
-  { "name": "list-new-number", "source": "mixed", "ops": [{ "op": "paragraph", "at": "|zulu line", "to": "echo line|", "paragraph": { "list": "number:decimal:%1." } }] },
-  { "name": "list-new-bullet", "source": "mixed", "ops": [{ "op": "paragraph", "at": "|zulu line", "to": "echo line|", "paragraph": { "list": "bullet:•" } }] },
-  { "name": "list-new-minimal", "source": "minimal", "ops": [{ "op": "paragraph", "at": "|opening words", "to": "middle words here|", "paragraph": { "list": "number:decimal:%1." } }] },
-  { "name": "style-heading", "source": "mixed", "ops": [{ "op": "style", "at": "plain| alpha", "style": "heading 1" }] },
-  { "name": "style-normal", "source": "mixed", "ops": [{ "op": "style", "at": "First| heading", "style": "Normal" }] },
-  { "name": "style-over-direct", "source": "mixed", "ops": [{ "op": "style", "at": "big| mark words", "style": "heading 1" }] },
-  { "name": "style-over-mixed", "source": "mixed", "ops": [{ "op": "style", "at": "keeps| look", "style": "heading 1" }] },
-  { "name": "paste-lines", "source": "mixed", "ops": [{ "op": "paste", "at": "plain al|pha", "lines": ["one", "two & three", "four"] }] },
-  { "name": "paste-lines-look", "source": "mixed", "ops": [{ "op": "paste", "at": "big ma|rk", "lines": ["one", "two", "three"] }] },
-  { "name": "paste-over-paragraphs", "source": "mixed", "ops": [{ "op": "paste", "at": "zulu |line", "to": "echo| line", "lines": ["one", "two"] }] },
-  { "name": "paste-in-empty-look", "source": "mixed", "ops": [{ "op": "paste", "at": "big mark words|", "down": 1, "lines": ["one", "two"] }] },
-  { "name": "replace-all", "source": "mixed", "ops": [{ "op": "replaceAll", "find": "words", "text": "terms" }] },
-  { "name": "replace-over-look", "source": "mixed", "ops": [{ "op": "replaceAll", "find": "alpha bravo", "text": "single" }] },
-  { "name": "note-new", "source": "mixed", "ops": [{ "op": "note", "at": "charlie| delta", "kind": "footnote", "text": "a new note" }] },
-  { "name": "note-new-minimal", "source": "minimal", "ops": [{ "op": "note", "at": "middle words| here", "kind": "footnote", "text": "a new note" }] },
-  { "name": "note-end-new", "source": "mixed", "ops": [{ "op": "note", "at": "charlie| delta", "kind": "endnote", "text": "a new end note" }] },
-  { "name": "note-deleted", "source": "mixed", "ops": [{ "op": "deleteNote", "at": "noted words|" }] },
-  { "name": "sort", "source": "mixed", "ops": [{ "op": "sort", "at": "|zulu line", "to": "echo line|" }] },
-  { "name": "table-new", "source": "mixed", "ops": [{ "op": "table", "at": "|second section words", "rows": 2, "columns": 3 }] },
-  { "name": "table-new-minimal", "source": "minimal", "ops": [{ "op": "table", "at": "|middle words here", "rows": 2, "columns": 2 }] },
-  { "name": "table-row-below", "source": "mixed", "ops": [{ "op": "tableEdit", "at": "grid| three", "command": "InsertRowsBelow" }] },
-  { "name": "table-row-above", "source": "mixed", "ops": [{ "op": "tableEdit", "at": "grid| three", "command": "InsertRowsAbove" }] },
-  { "name": "table-column-after", "source": "mixed", "ops": [{ "op": "tableEdit", "at": "grid| three", "command": "InsertColumnsAfter" }] },
-  { "name": "table-column-before", "source": "mixed", "ops": [{ "op": "tableEdit", "at": "grid| three", "command": "InsertColumnsBefore" }] },
-  { "name": "table-row-delete", "source": "mixed", "ops": [{ "op": "tableEdit", "at": "grid| three", "command": "DeleteRows" }] },
-  { "name": "table-column-delete", "source": "mixed", "ops": [{ "op": "tableEdit", "at": "grid| two", "command": "DeleteColumns" }] },
-  { "name": "table-delete", "source": "mixed", "ops": [{ "op": "tableEdit", "at": "grid| two", "command": "DeleteTable" }] },
-  { "name": "table-merge", "source": "mixed", "ops": [{ "op": "tableEdit", "at": "|grid one", "to": "grid two|", "command": "MergeCells" }] },
-  { "name": "table-merged-row-below", "source": "mixed", "ops": [{ "op": "tableEdit", "at": "cell| three", "command": "InsertRowsBelow" }] },
-  { "name": "undo-all", "source": "mixed", "undo": true, "ops": [{ "op": "type", "at": "plain al|pha", "text": "XY" }, { "op": "enter", "at": "keeps lo|ok" }, { "op": "format", "at": "|list first", "to": "list second|", "format": { "bold": true } }, { "op": "note", "at": "charlie| delta", "kind": "footnote", "text": "gone again" }, { "op": "table", "at": "|second section words", "rows": 2, "columns": 3 }, { "op": "paragraph", "at": "zulu| line", "paragraph": { "list": "bullet:•" } }] }
+ {
+  "name": "none",
+  "source": "mixed",
+  "ops": []
+ },
+ {
+  "name": "none-minimal",
+  "source": "minimal",
+  "ops": []
+ },
+ {
+  "name": "type-middle",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "plain al|pha",
+    "text": "XY z"
+   }
+  ]
+ },
+ {
+  "name": "type-after-bold",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "bravo| charlie",
+    "text": "NEW"
+   }
+  ]
+ },
+ {
+  "name": "type-paragraph-end",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "charlie delta|",
+    "text": " more"
+   }
+  ]
+ },
+ {
+  "name": "type-paragraph-start",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "|plain alpha",
+    "text": "start "
+   }
+  ]
+ },
+ {
+  "name": "type-tab-and-space",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "plain |alpha",
+    "text": "a\tb  "
+   }
+  ]
+ },
+ {
+  "name": "type-hebrew",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "שלום |לכל",
+    "text": "רב "
+   }
+  ]
+ },
+ {
+  "name": "type-in-empty-with-mark-look",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "big mark words|",
+    "down": 1,
+    "text": "typed in the empty one"
+   }
+  ]
+ },
+ {
+  "name": "type-in-empty-plain",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "after the empty one|",
+    "down": 1,
+    "text": "typed plain"
+   }
+  ]
+ },
+ {
+  "name": "type-in-empty-minimal",
+  "source": "minimal",
+  "ops": [
+   {
+    "op": "type",
+    "at": "middle words here|",
+    "down": 1,
+    "text": "typed plain"
+   }
+  ]
+ },
+ {
+  "name": "type-after-note",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "| after note",
+    "text": "NEXT"
+   }
+  ]
+ },
+ {
+  "name": "type-in-comment",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "commented |words",
+    "text": "more "
+   }
+  ]
+ },
+ {
+  "name": "type-beside-control",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": " control |after",
+    "text": "right "
+   }
+  ]
+ },
+ {
+  "name": "type-in-cell",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "cell |six",
+    "text": "number "
+   }
+  ]
+ },
+ {
+  "name": "type-over-range",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "alp|ha bravo",
+    "to": "alpha bra|vo",
+    "text": "NEW"
+   }
+  ]
+ },
+ {
+  "name": "delete-in-paragraph",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "alp|ha bravo",
+    "to": "alpha bra|vo"
+   }
+  ]
+ },
+ {
+  "name": "delete-over-paragraphs",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "bravo |charlie",
+    "to": "keeps |look"
+   }
+  ]
+ },
+ {
+  "name": "delete-over-bookmark",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "bookmark opens| here",
+    "to": "bookmark| closes"
+   }
+  ]
+ },
+ {
+  "name": "delete-whole-paragraph-text",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "|big mark words",
+    "to": "big mark words|"
+   }
+  ]
+ },
+ {
+  "name": "delete-over-note",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "noted |words",
+    "to": "after| note"
+   }
+  ]
+ },
+ {
+  "name": "enter-middle",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "keeps lo|ok"
+   }
+  ]
+ },
+ {
+  "name": "enter-middle-heading",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "First heading| words"
+   }
+  ]
+ },
+ {
+  "name": "enter-end-heading",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "First heading words|"
+   },
+   {
+    "op": "type",
+    "at": "First heading words|",
+    "down": 1,
+    "text": "below the heading"
+   }
+  ]
+ },
+ {
+  "name": "enter-start",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "|plain alpha"
+   }
+  ]
+ },
+ {
+  "name": "enter-end-look",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": " glow| tail"
+   }
+  ]
+ },
+ {
+  "name": "enter-end-bold",
+  "source": "minimal",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|closing words here",
+    "to": "closing words here|",
+    "format": {
+     "bold": true,
+     "size": 36
+    }
+   },
+   {
+    "op": "enter",
+    "at": "closing words here|"
+   },
+   {
+    "op": "enter",
+    "at": "closing words here|",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "enter-list",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "list first|"
+   },
+   {
+    "op": "type",
+    "at": "list first|",
+    "down": 1,
+    "text": "list between"
+   }
+  ]
+ },
+ {
+  "name": "enter-hebrew",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "שלום לכל |תלמיד"
+   }
+  ]
+ },
+ {
+  "name": "enter-section-end",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "section ends| here"
+   }
+  ]
+ },
+ {
+  "name": "enter-in-cell",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "cell| six"
+   }
+  ]
+ },
+ {
+  "name": "join-plain",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "join",
+    "at": "zulu line|"
+   }
+  ]
+ },
+ {
+  "name": "join-heading-with-text",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "join",
+    "at": "First heading words|"
+   }
+  ]
+ },
+ {
+  "name": "join-look",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "join",
+    "at": "charlie delta|"
+   }
+  ]
+ },
+ {
+  "name": "join-empty-with-next",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "join",
+    "at": "big mark words|",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "join-with-empty",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "join",
+    "at": "after the empty one|"
+   }
+  ]
+ },
+ {
+  "name": "join-bookmark",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "join",
+    "at": "bookmark opens here|"
+   }
+  ]
+ },
+ {
+  "name": "bold",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "plain |alpha",
+    "to": "bravo cha|rlie",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "bold-off",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "plain |alpha",
+    "to": "bravo cha|rlie",
+    "format": {
+     "bold": false
+    }
+   }
+  ]
+ },
+ {
+  "name": "bold-off-strong",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "look |styled",
+    "to": "styled| strong",
+    "format": {
+     "bold": false
+    }
+   }
+  ]
+ },
+ {
+  "name": "italic-hebrew",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "שלום |לכל",
+    "to": "תלמיד חדש| היום",
+    "format": {
+     "italic": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "underline-strike",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "plain |alpha",
+    "to": "alpha| bravo",
+    "format": {
+     "underline": true,
+     "strike": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "color-highlight",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "plain |alpha",
+    "to": "alpha| bravo",
+    "format": {
+     "color": "C00000",
+     "highlight": "yellow"
+    }
+   }
+  ]
+ },
+ {
+  "name": "size-font",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "keeps |look",
+    "to": "strong glow| tail",
+    "format": {
+     "size": 36,
+     "font": "Courier New"
+    }
+   }
+  ]
+ },
+ {
+  "name": "superscript",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "plain |alpha",
+    "to": "alpha| bravo",
+    "format": {
+     "vert": "superscript"
+    }
+   }
+  ]
+ },
+ {
+  "name": "size-over-paragraphs",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|big mark words",
+    "to": "after the empty one|",
+    "format": {
+     "size": 60
+    }
+   }
+  ]
+ },
+ {
+  "name": "bold-over-list",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|list first",
+    "to": "list second|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "bold-over-tracked",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|tracked before",
+    "to": " tracked after|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "color-over-field",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|page field",
+    "to": " field after|",
+    "format": {
+     "color": "C00000"
+    }
+   }
+  ]
+ },
+ {
+  "name": "bold-table",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|grid one",
+    "to": "grid four|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "clear-look",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|keeps look",
+    "to": " tail|",
+    "format": {
+     "clear": true
+    }
+   }
+  ],
+  "accept": [
+   "styleId=\"DefaultParagraphFont\""
+  ]
+ },
+ {
+  "name": "clear-all",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|keeps look",
+    "to": " tail|"
+   }
+  ]
+ },
+ {
+  "name": "case-upper",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "plain |alpha",
+    "to": "bravo cha|rlie",
+    "format": {
+     "case": "upper"
+    }
+   }
+  ]
+ },
+ {
+  "name": "grow",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|keeps look",
+    "to": " tail|",
+    "format": {
+     "grow": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "align-center",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "plain |alpha",
+    "to": "keeps| look",
+    "paragraph": {
+     "align": "center"
+    }
+   }
+  ]
+ },
+ {
+  "name": "indents-spacing",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "keeps| look",
+    "paragraph": {
+     "start": 720,
+     "end": 360,
+     "first": 240,
+     "before": 200,
+     "after": 100,
+     "line": 360
+    }
+   }
+  ]
+ },
+ {
+  "name": "hanging-exact",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "plain| alpha",
+    "paragraph": {
+     "start": 720,
+     "first": -360,
+     "line": 300,
+     "rule": "exact"
+    }
+   }
+  ]
+ },
+ {
+  "name": "direction-rtl",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "plain| alpha",
+    "paragraph": {
+     "rtl": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "shading-border",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "plain| alpha",
+    "paragraph": {
+     "shading": "FFFF00",
+     "borders": "top+,bottom+,left+,right+"
+    }
+   }
+  ]
+ },
+ {
+  "name": "indent-hebrew",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "שלום| לכל",
+    "paragraph": {
+     "start": 720,
+     "first": 240
+    }
+   }
+  ]
+ },
+ {
+  "name": "list-level",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "list| second",
+    "paragraph": {
+     "steps": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "list-off",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "list| second",
+    "paragraph": {
+     "list": "none"
+    }
+   }
+  ]
+ },
+ {
+  "name": "list-new-number",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|zulu line",
+    "to": "echo line|",
+    "paragraph": {
+     "list": "number:decimal:%1."
+    }
+   }
+  ],
+  "accept": [
+   "^word/numbering.xml ",
+   "styleId=\"ListParagraph\""
+  ]
+ },
+ {
+  "name": "list-new-bullet",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|zulu line",
+    "to": "echo line|",
+    "paragraph": {
+     "list": "bullet:•"
+    }
+   }
+  ],
+  "accept": [
+   "^word/numbering.xml ",
+   "styleId=\"ListParagraph\""
+  ]
+ },
+ {
+  "name": "list-new-minimal",
+  "source": "minimal",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|opening words",
+    "to": "middle words here|",
+    "paragraph": {
+     "list": "number:decimal:%1."
+    }
+   }
+  ],
+  "accept": [
+   "^word/numbering.xml ",
+   "styleId=\"ListParagraph\""
+  ]
+ },
+ {
+  "name": "style-heading",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "style",
+    "at": "plain| alpha",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-normal",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "style",
+    "at": "First| heading",
+    "style": "Normal"
+   }
+  ]
+ },
+ {
+  "name": "style-over-direct",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "style",
+    "at": "big| mark words",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-over-mixed",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "style",
+    "at": "keeps| look",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "paste-lines",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "plain al|pha",
+    "lines": [
+     "one",
+     "two & three",
+     "four"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-lines-look",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "big ma|rk",
+    "lines": [
+     "one",
+     "two",
+     "three"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-over-paragraphs",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "zulu |line",
+    "to": "echo| line",
+    "lines": [
+     "one",
+     "two"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-in-empty-look",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "big mark words|",
+    "down": 1,
+    "lines": [
+     "one",
+     "two"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "replace-all",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "replaceAll",
+    "find": "words",
+    "text": "terms"
+   }
+  ]
+ },
+ {
+  "name": "replace-over-look",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "replaceAll",
+    "find": "alpha bravo",
+    "text": "single"
+   }
+  ]
+ },
+ {
+  "name": "note-new",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "note",
+    "at": "charlie| delta",
+    "kind": "footnote",
+    "text": "a new note"
+   }
+  ]
+ },
+ {
+  "name": "note-new-minimal",
+  "source": "minimal",
+  "ops": [
+   {
+    "op": "note",
+    "at": "middle words| here",
+    "kind": "footnote",
+    "text": "a new note"
+   }
+  ]
+ },
+ {
+  "name": "note-end-new",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "note",
+    "at": "charlie| delta",
+    "kind": "endnote",
+    "text": "a new end note"
+   }
+  ]
+ },
+ {
+  "name": "note-deleted",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "deleteNote",
+    "at": "noted words|"
+   }
+  ]
+ },
+ {
+  "name": "sort",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "sort",
+    "at": "|zulu line",
+    "to": "echo line|"
+   }
+  ]
+ },
+ {
+  "name": "table-new",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|second section words",
+    "rows": 2,
+    "columns": 3
+   }
+  ]
+ },
+ {
+  "name": "table-new-minimal",
+  "source": "minimal",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|middle words here",
+    "rows": 2,
+    "columns": 2
+   }
+  ]
+ },
+ {
+  "name": "table-row-below",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "grid| three",
+    "command": "InsertRowsBelow"
+   }
+  ]
+ },
+ {
+  "name": "table-row-above",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "grid| three",
+    "command": "InsertRowsAbove"
+   }
+  ]
+ },
+ {
+  "name": "table-column-after",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "grid| three",
+    "command": "InsertColumnsAfter"
+   }
+  ]
+ },
+ {
+  "name": "table-column-before",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "grid| three",
+    "command": "InsertColumnsBefore"
+   }
+  ]
+ },
+ {
+  "name": "table-row-delete",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "grid| three",
+    "command": "DeleteRows"
+   }
+  ]
+ },
+ {
+  "name": "table-column-delete",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "grid| two",
+    "command": "DeleteColumns"
+   }
+  ]
+ },
+ {
+  "name": "table-delete",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "grid| two",
+    "command": "DeleteTable"
+   }
+  ]
+ },
+ {
+  "name": "table-merge",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "|grid one",
+    "to": "grid two|",
+    "command": "MergeCells"
+   }
+  ]
+ },
+ {
+  "name": "table-merged-row-below",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "cell| three",
+    "command": "InsertRowsBelow"
+   }
+  ]
+ },
+ {
+  "name": "undo-all",
+  "source": "mixed",
+  "undo": true,
+  "ops": [
+   {
+    "op": "type",
+    "at": "plain al|pha",
+    "text": "XY"
+   },
+   {
+    "op": "enter",
+    "at": "keeps lo|ok"
+   },
+   {
+    "op": "format",
+    "at": "|list first",
+    "to": "list second|",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "note",
+    "at": "charlie| delta",
+    "kind": "footnote",
+    "text": "gone again"
+   },
+   {
+    "op": "table",
+    "at": "|second section words",
+    "rows": 2,
+    "columns": 3
+   },
+   {
+    "op": "paragraph",
+    "at": "zulu| line",
+    "paragraph": {
+     "list": "bullet:•"
+    }
+   }
+  ]
+ },
+ {
+  "name": "mark-enter-middle",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "unlike| its mark"
+   }
+  ]
+ },
+ {
+  "name": "mark-enter-start",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "|unlike its mark"
+   }
+  ]
+ },
+ {
+  "name": "mark-enter-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "unlike its mark|"
+   }
+  ]
+ },
+ {
+  "name": "mark-enter-end-type",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "unlike its mark|"
+   },
+   {
+    "op": "type",
+    "at": "unlike its mark|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "mark-enter-end-bold-type",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|plain line one",
+    "to": "plain line one|",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "enter",
+    "at": "plain line one|"
+   },
+   {
+    "op": "type",
+    "at": "plain line one|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "mark-enter-at-look",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "red start| then plain"
+   }
+  ]
+ },
+ {
+  "name": "mark-enter-before-look",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "|red start"
+   }
+  ]
+ },
+ {
+  "name": "mark-enter-between",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "plain then |red end"
+   }
+  ]
+ },
+ {
+  "name": "mark-enter-red-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "red end|"
+   }
+  ]
+ },
+ {
+  "name": "mark-type-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "unlike its mark|",
+    "text": "NEXT"
+   }
+  ]
+ },
+ {
+  "name": "mark-empty-text-type",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "|red start",
+    "to": "then plain|"
+   }
+  ]
+ },
+ {
+  "name": "enter-next-style",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "titled words here|"
+   }
+  ]
+ },
+ {
+  "name": "enter-next-style-type",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "titled words here|"
+   },
+   {
+    "op": "type",
+    "at": "titled words here|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "enter-next-style-middle",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "titled words| here"
+   }
+  ]
+ },
+ {
+  "name": "enter-next-style-start",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "|titled words here"
+   }
+  ]
+ },
+ {
+  "name": "enter-list-alone",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "list alone|"
+   }
+  ]
+ },
+ {
+  "name": "join-empty-empty",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "join",
+    "at": "indented second words|",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "join-empty-next-props",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "join",
+    "at": "indented second words|",
+    "down": 2
+   }
+  ]
+ },
+ {
+  "name": "join-text-empty-props",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "join",
+    "at": "indented second words|"
+   }
+  ]
+ },
+ {
+  "name": "join-text-text-props",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "join",
+    "at": "centered first words|"
+   }
+  ]
+ },
+ {
+  "name": "delete-from-start-into",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "|centered first words",
+    "to": "indented| second words"
+   }
+  ]
+ },
+ {
+  "name": "delete-from-start-to-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "|centered first words",
+    "to": "indented second words|"
+   }
+  ]
+ },
+ {
+  "name": "delete-from-middle-into",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "centered| first words",
+    "to": "indented| second words"
+   }
+  ]
+ },
+ {
+  "name": "delete-from-middle-to-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "centered| first words",
+    "to": "indented second words|"
+   }
+  ]
+ },
+ {
+  "name": "type-from-start-into",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "|centered first words",
+    "text": "NEXT",
+    "to": "indented| second words"
+   }
+  ]
+ },
+ {
+  "name": "type-from-start-to-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "|centered first words",
+    "text": "NEXT",
+    "to": "indented second words|"
+   }
+  ]
+ },
+ {
+  "name": "paste-from-start-into",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "|centered first words",
+    "to": "indented| second words",
+    "lines": [
+     "one",
+     "two"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-from-middle-into",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "centered| first words",
+    "to": "indented| second words",
+    "lines": [
+     "one",
+     "two"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-at-end-props",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "centered first words|",
+    "lines": [
+     "one",
+     "two"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-at-title-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "titled words here|",
+    "lines": [
+     "one",
+     "two"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "style-heading-props",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "centered| first",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-normal-over-props",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "titled| words",
+    "style": "Normal"
+   }
+  ]
+ },
+ {
+  "name": "style-same-again",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "titled| words",
+    "style": "Title A"
+   }
+  ]
+ },
+ {
+  "name": "style-mostly-bold",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "mostly| bold",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-hebrew-props",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "גדול| מאוד",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-over-list",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "list| alone",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-over-list-same",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "list| alone",
+    "style": "List Paragraph"
+   }
+  ]
+ },
+ {
+  "name": "style-part-red",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "red start| then",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-over-marked",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "unlike| its",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-over-two",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "centered| first",
+    "style": "heading 1",
+    "to": "indented second| words"
+   }
+  ]
+ },
+ {
+  "name": "format-vert-highlight-marks",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|plain line one",
+    "to": "indented second| words",
+    "format": {
+     "vert": "superscript",
+     "highlight": "yellow"
+    }
+   }
+  ]
+ },
+ {
+  "name": "format-from-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "plain line one|",
+    "to": "centered| first",
+    "format": {
+     "bold": true,
+     "color": "C00000"
+    }
+   }
+  ]
+ },
+ {
+  "name": "format-over-empties",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "indented second| words",
+    "to": "after two| empties",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "indented second words|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "format-grow-marks",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|plain line one",
+    "to": "centered first| words",
+    "format": {
+     "grow": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "format-grow-hebrew",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|גדול מאוד",
+    "to": "גדול מאוד|",
+    "format": {
+     "grow": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "format-font-marks",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|plain line one",
+    "to": "centered first| words",
+    "format": {
+     "font": "Courier New"
+    }
+   }
+  ]
+ },
+ {
+  "name": "clear-over-marks",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|unlike its mark",
+    "to": "plain line| one",
+    "format": {
+     "clear": true
+    }
+   }
+  ]
+ }
 ]

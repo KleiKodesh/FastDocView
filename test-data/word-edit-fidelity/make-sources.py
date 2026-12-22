@@ -4,7 +4,9 @@ mixed-v1.docx     : hand-made, everything an edit must leave alone beside plain 
                     content controls, an equation, a text box in mc:AlternateContent, custom XML, extension attributes, sections, lists,
                     a table with merged cells, a header).
 minimal-v1.docx   : the least a document needs: no settings, numbering, notes or theme (as an app's own notebook template).
-The -word files beside them are the same two saved by Word 16 (the workflow's first step makes them again and uses its own).
+marks-v1.docx     : what a paragraph's mark and its properties do at Enter, a join, a style: marks whose look is not their text's, paragraphs of
+                    different properties one after another, a style with a next one.
+The -word files beside them are the same saved by Word 16 (the workflow's first step makes them again and uses its own).
 """
 import os, zipfile, sys
 
@@ -101,6 +103,28 @@ STYLES = (f'<w:styles {NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii
           '</w:styles>')
 
 
+def marks_body():
+    red = '<w:color w:val="C00000"/>'
+    return ''.join([
+        p(r('unlike its mark'), f'<w:rPr>{BIG}</w:rPr>'),
+        p(r('plain line one')),
+        p(r('centered first words'), '<w:spacing w:before="200"/><w:jc w:val="center"/>'),
+        p(r('indented second words'), '<w:ind w:left="720"/>'),
+        p('', '<w:jc w:val="right"/>'),
+        p('', '<w:ind w:left="360"/>'),
+        p(r('after two empties')),
+        p(r('titled words here'), '<w:pStyle w:val="TitleA"/><w:spacing w:before="600"/>'),
+        p(r('body styled words'), '<w:pStyle w:val="BodyA"/>'),
+        p(r('red start', red) + r(' then plain')),
+        p(r('plain then ') + r('red end', red)),
+        p(r('mostly bold words ', '<w:b/><w:bCs/>') + r('few'), '<w:shd w:val="clear" w:color="auto" w:fill="DDEEFF"/><w:jc w:val="center"/>'),
+        p(r('גדול מאוד', '<w:sz w:val="28"/>' + HEB), '<w:bidi/><w:ind w:left="500"/><w:jc w:val="center"/>'),
+        p(r('list alone'), '<w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr><w:ind w:left="2000"/>'),
+        p(r('last of marks')),
+        f'<w:sectPr>{PAGE}</w:sectPr>',
+    ])
+
+
 def levels():
     out = ''
     for level in range(9):
@@ -149,6 +173,13 @@ package('mixed-v1.docx', f'<w:document {NS}><w:body>{mixed_body()}</w:body></w:d
     'word/settings.xml': (SETTINGS, CT + 'settings+xml', 'settings', 'rId5'),
     'word/header1.xml': (HEADER, CT + 'header+xml', 'header', 'rId20'),
     'customXml/item1.xml': ('<data xmlns="urn:sample:data"><name>held</name></data>', None, 'customXml', 'rId6'),
+})
+_para[0] = 0x30000000
+package('marks-v1.docx', f'<w:document {NS}><w:body>{marks_body()}</w:body></w:document>', {
+    'word/styles.xml': (STYLES.replace('</w:styles>', '<w:style w:type="paragraph" w:customStyle="1" w:styleId="TitleA"><w:name w:val="Title A"/><w:basedOn w:val="Normal"/><w:next w:val="BodyA"/><w:qFormat/><w:pPr><w:jc w:val="center"/></w:pPr><w:rPr><w:sz w:val="36"/><w:szCs w:val="36"/></w:rPr></w:style>'
+                                       '<w:style w:type="paragraph" w:customStyle="1" w:styleId="BodyA"><w:name w:val="Body A"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:ind w:firstLine="400"/></w:pPr></w:style></w:styles>'), CT + 'styles+xml', 'styles', 'rId1'),
+    'word/numbering.xml': (NUMBERING, CT + 'numbering+xml', 'numbering', 'rId2'),
+    'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
 })
 MINIMAL_STYLES = '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>'
 _para[0] = 0x20000000
