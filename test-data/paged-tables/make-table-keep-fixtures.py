@@ -16,7 +16,7 @@ PLAIN_CELLS = ('<w:tblW w:w="0" w:type="auto"/><w:tblBorders>' + ''.join(f'<w:{s
                + '</w:tblBorders><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar>')
 
 
-def write(path, body, normal='', styles='', mode=15, defaults='', normal_run='', section=SECTION):
+def write(path, body, normal='', styles='', mode=15, defaults='', normal_run='', section=SECTION, compat=''):
     """normal: the default paragraph style's pPr (normal_run: its rPr); defaults: the document defaults' pPr; mode: Word's compatibility mode (None: no settings.xml, Word reads it as 12)."""
     parts = {
         'word/document.xml': f'{HEAD}<w:document {W}><w:body>{body}{section}</w:body></w:document>',
@@ -29,7 +29,7 @@ def write(path, body, normal='', styles='', mode=15, defaults='', normal_run='',
                            f'</w:tblCellMar></w:tblPr></w:style>{styles}</w:styles>',
     }
     if mode is not None:
-        parts['word/settings.xml'] = (f'{HEAD}<w:settings {W}><w:compat><w:compatSetting w:name="compatibilityMode" '
+        parts['word/settings.xml'] = (f'{HEAD}<w:settings {W}><w:compat>{compat}<w:compatSetting w:name="compatibilityMode" '
                                       f'w:uri="http://schemas.microsoft.com/office/word" w:val="{mode}"/></w:compat></w:settings>')
     kinds = [name[5:-4] for name in parts if name != 'word/document.xml']
     parts['[Content_Types].xml'] = (f'{HEAD}<Types xmlns="{PACKAGE}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
@@ -247,3 +247,20 @@ last_rows = [('LastKeeps', 22, 0, [plain] * 37 + [keeping]), ('LastTwoKeep', 22,
              ('MergedFirstKeeps', 22, 0, merged(KEEP, '')), ('MergedFirstPlain', 22, 0, merged('', KEEP))]
 write('table-keep-last-rows-v1.docx', rules_body(last_rows))
 write('table-keep-last-rows-no-mode-v1.docx', rules_body(last_rows), mode=None)
+
+# the mark of a paragraph that ends with a break, a line of its own on the next page or none: before a table, before text, before a table
+# whose paragraph holds the break alone, after a column break; and text after a paragraph with a page break before, which has no line
+# above it. 46 one-line rows or paragraphs, a page holds 43. splitPgBreakAndParaMark: the mark always moves to the next page
+def with_break(name, kind='page', text=True):
+    return paragraph(f'{name} break', '<w:pageBreakBefore/>').replace('</w:r></w:p>', f'<w:br w:type="{kind}"/></w:r></w:p>') if text else (
+        paragraph(f'{name} break', '<w:pageBreakBefore/>') + f'<w:p><w:r><w:br w:type="{kind}"/></w:r></w:p>')
+lines_of = lambda name, count=46: ''.join(paragraph(f'{name} line {i}') for i in range(count))
+marks = (with_break('BreakTable') + table('BreakTable', 46, 1) + paragraph('BreakTable after') + with_break('BreakText') + lines_of('BreakText')
+         + with_break('AloneTable', text=False) + table('AloneTable', 46, 1) + paragraph('AloneTable after')
+         + with_break('AloneText', text=False) + lines_of('AloneText')
+         + with_break('ColumnTable', 'column') + table('ColumnTable', 46, 1) + paragraph('ColumnTable after') + with_break('ColumnText', 'column') + lines_of('ColumnText')
+         + paragraph('BreakBefore line 0', '<w:pageBreakBefore/>') + ''.join(paragraph(f'BreakBefore line {i}') for i in range(1, 46)))
+write('break-mark-v1.docx', marks)
+write('break-mark-mode-14-v1.docx', marks, mode=14)
+write('break-mark-no-mode-v1.docx', marks, mode=None)
+write('break-mark-split-v1.docx', marks, compat='<w:splitPgBreakAndParaMark/>')
