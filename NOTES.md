@@ -6127,3 +6127,23 @@ Read: findModel.ts `replaceAll`, `_largeReplaceAll`, `_regularReplaceAll`, repla
 | Finding and replacing | one `String.replace` over that string | the reading thread also found the blocks of each batch; the workers shared out one batch at a time | the reading thread only inflates; each batch (blocks found, searched, replaced) is one worker's; at most 6 batches held, gathered in block order | the text is inside XML, inflated in order: the rest of the work must not wait for that |
 | One paragraph | - | its tags gone through twice (the text, then the new bytes), property tags one by one | `TryReadChars` notes where each piece of text stands (`Pieces`) and `TryReplaceEach` uses it; `w:pPr` and `w:rPr` are passed over in one search (`Reader.PassedOver`), read tag by tag as before when they hold their like, a comment, CDATA or an instruction | XML has no answer in VS Code; same bytes as the full editor (`--find-replace`, every paragraph of the test data) |
 | Paragraphs the fast path leaves to the editor (a match over several runs), and the edit's first one | the same string | read again from the body, each inflating from a checkpoint (18-26 ms for about a dozen) | the bytes the find read are handed on (`ReplacedBlock.Left`) | find and build run under one lock |
+
+## Replace All: what came before the first paint that VS Code does not have (2026-12-22)
+
+Runs 51046316739 and 51046321790: shown after 383-563 ms, Monaco 310-371. Read on vscode main, the whole path: findModel.ts `replaceAll` ->
+`_largeReplaceAll` -> `_executeEditorCommand` -> cursor.ts `CommandExecutor._innerExecuteCommands` -> textModel.ts `_pushEditOperations` ->
+editStack.ts `pushEditOperation` -> pieceTreeTextBuffer.ts `applyEdits` -> viewModelImpl.ts `onDidChangeContentOrInjectedText` -> view.ts
+`_scheduleRender`; findModel.ts `research` in the same task.
+
+| Step | VS Code | Ours before | Ours now | Why it differs |
+|---|---|---|---|---|
+| Reading the text | in memory | inflated by one thread (98-123 ms), the workers waiting for it | the spans between deflate checkpoints inflated beside each other, at most four held (`DocxInflatedView`); every checkpoint is a place to resume at (zlib examples/zran.c) | our text is in the docx on disk |
+| Drawing after an edit above the reader | the viewport's lines only, wherever the edit began (`ViewLayerRenderer.render`) | an edit of more than 4096 ranges was one range from its first block on: every page from there to the shown ones was laid out before anything was drawn (563 ms at page 11, seconds further on) | the shown pages at once, the others in idle steps (`PagedView.blocksChanged` -> `blocksChangedInPlace`) | LibreOffice: `SwLayAction::InternalAction` / `IsShortCut` (layact.cxx), the rest in `SwLayIdle` |
+| The pages not shown | line breaks of every changed line in the same task (`createLineBreaksComputer`) | a gap, laid out again from the top | pass after pass over the old pages, each from where the one before it ended (`PagedLayout.planStalePass`); the old pages stay until theirs comes, so the document keeps its length | a page's start depends on the page before it |
+| Counting the matches again | `research(false)` in the same task, before the paint | a step of 50 ms held the document while the shown blocks were asked for | the step ends after the batch under way when another request waits (`DocxWindowedDocument.IsWaitedFor`) | the count and the drawing are two requests to one service |
+
+Also fixed: after an in-place edit from inside a run, the gap after it began at the edit's first block, over the run's own pages; every
+Replace All added one more gap over the whole document, and the page total grew by the whole estimate each time. Gaps are cut to what
+no region before them covers (`planBlocksChanged`).
+
+While the pages before the shown ones are laid out when idle, text that grew above moves what is shown, as any edit above did before.

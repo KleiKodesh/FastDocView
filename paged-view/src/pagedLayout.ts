@@ -445,7 +445,17 @@ export class PagedLayout {
         if (gapFirst < gapEnd) regions.push({ kind: 'gap', gap: { first: gapFirst, end: gapEnd } })
         if (after.length > 0) regions.push({ kind: 'run', run: { pages: after, next: run.next && { ...run.next, block: move(run.next.block) } } })
       }
-      this.regions = regions
+      // a gap that began inside the edited blocks starts at the edit's first block now: it keeps only what no region before it covers
+      // (without this every Replace All added one more gap over the whole document, and its estimated pages)
+      const cutRegion = regions[cutIndex]
+      let covered = 0
+      this.regions = regions.filter(region => {
+        if (region.kind === 'run') { covered = region.run.next === null ? Number.MAX_SAFE_INTEGER : region.run.next.block; return true }
+        region.gap.first = Math.max(region.gap.first, covered)
+        covered = Math.max(covered, region.gap.end)
+        return region.gap.first < region.gap.end
+      })
+      if (cutRegion) cutIndex = this.regions.indexOf(cutRegion)
       this.prefixCount = -1
       this.refreshBlockCount()
       this.lastEditPages = null
@@ -484,6 +494,68 @@ export class PagedLayout {
     }
     return null
   }
+
+  /**
+   * One pass over changed blocks from `first` on whose pages stand as they were before the change (a Replace All's, laid out when idle):
+   * its pages take the place of the old ones up to where it ends, the old ones after it stay until the next pass takes them, so the document
+   * keeps its length and the reader's place, and each page is laid out once (LibreOffice: a frame not formatted again yet keeps its old
+   * size and place, SwLayAction::FormatContent). `from` = the first block measured, `next` = the block the next pass goes on
+   * from (-1: the document's end was reached); `staleTo` >= 0: the old pages up to the one starting in that block do not go on from the
+   * new ones. Null: given up (`isWanted`), or no page holds the block.
+   */
+  async planStalePass(first: number, isWanted: () => boolean): Promise<{ change: PagedChange; from: number; next: number; staleTo: number } | null> {
+    const kept = this.staleNext
+    this.staleNext = null
+    // right after the pass before: from its last page's end, not from a page before it (a pass of one page with footnotes would never
+    // get past the page before `first`)
+    const found = this.editRestart(first)
+    const isKeptRun = kept !== null && kept.start.block <= first && this.regions.some(region => region.kind === 'run' && region.run === kept.run)
+    const restart = isKeptRun && (found === null || compareStarts(kept.start, found.start) > 0) ? kept : found
+    if (!restart) return null
+    const { run, start } = restart, epoch = this.editEpoch
+    const pass = await this.measurePass(start, true, () => !isWanted())
+    if (pass === INTERRUPTED || pass === null || pass.pages.length === 0 || epoch !== this.editEpoch || !isWanted()) return null
+    const { next } = pass
+    const after = next === null ? new PagedPageList() : run.pages.pagesAfter(next.block - 1, block => block)
+    while (next !== null && after.length > 0 && after.compareStartAt(0, next) < 0) after.dropFirst()
+    const isJoined = next === null || after.length === 0 || after.compareStartAt(0, next) === 0
+    const change = () => {
+      this.version++
+      let index = 0
+      while (index < run.pages.length && run.pages.compareStartAt(index, start) < 0) index++
+      const oldNext = run.next
+      run.pages.truncate(index)
+      run.next = start
+      const regionIndex = this.regions.findIndex(region => region.kind === 'run' && region.run === run)
+      if (after.length > 0) {
+        for (const page of pass.pages) run.pages.push(page.start, page.geometry, page.bodyHeight, page.notes)
+        if (isJoined && next!.blanksBefore) after.replaceStart(0, { ...after.startAt(0), blanksBefore: next!.blanksBefore })
+        run.pages.pushAll(after)
+        run.next = oldNext
+        this.staleNext = { run, start: next! }
+      } else {
+        // past the run's old end: the blocks between are measured after it
+        const end = oldNext === null ? this.blockCount : oldNext.block + (oldNext.offset > 0 ? 1 : 0)
+        if (next !== null && next.block < end) {
+          const following = this.regions[regionIndex + 1]
+          if (following?.kind === 'gap') following.gap.first = next.block
+          else this.regions.splice(regionIndex + 1, 0, { kind: 'gap', gap: { first: next.block, end } })
+        }
+        this.appendPages(regionIndex, pass.pages, next)
+      }
+      this.prefixCount = -1
+      this.refreshBlockCount()
+      this.lastEditPages = null
+      return true
+    }
+    return { change, from: start.block, next: next === null ? -1 : next.block, staleTo: isJoined ? -1 : after.blockAt(0) }
+  }
+
+  /** Where the last planStalePass ended: the next one goes on from there, never from a page before it. */
+  private staleNext: { run: PagedRun; start: PageStart } | null = null
+
+  /** The block an edit of block `first` is measured again from (editRestart), or null. */
+  restartBlock(first: number): number | null { return this.editRestart(first)?.start.block ?? null }
 
   /** Starts a run at a restart point at or before block `target` inside a gap and measures its first pass. */
   async planIsland(target: number): Promise<PagedChange | null> {

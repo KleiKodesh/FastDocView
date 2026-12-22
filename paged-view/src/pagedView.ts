@@ -547,6 +547,14 @@ export class PagedView {
    * Edits run one after another, in their order.
    */
   blocksChanged(first: number, oldLast: number, newLast: number, keep: HTMLElement | null = null, drawnHtml?: string): Promise<{ fromPage: number; toPage: number } | null> {
+    // pages before the shown ones changed too, the count kept (a Replace All read in the middle of a book): the shown pages now, the
+    // others when idle, wherever the edit began - else every page from the edit's first to the shown ones is laid out before anything
+    // is drawn (page 250: 2.2 s). LibreOffice: SwLayAction::InternalAction / IsShortCut; VS Code draws the viewport's lines only
+    if (oldLast === newLast && keep === null && drawnHtml === undefined && !this.isDisposed && this.renumberings.length === 0) {
+      const from = this.shownSpan()?.from ?? first
+      const restart = from > first && from <= oldLast ? this.layout.restartBlock(from) : null
+      if (restart !== null && restart > first) return this.blocksChangedInPlace([first, oldLast])
+    }
     return this.layOutBlocks(first, oldLast, newLast, keep, drawnHtml, 'edit')
   }
 
@@ -837,19 +845,21 @@ export class PagedView {
     }
     const range = nextIdleRange(this.dirty, this.shownSpan()?.from ?? 0)
     const last = range ? Math.min(range.last, range.first + this.idleStepBlocks - 1) : -1
+    // a long range (a Replace All over the book): pass after pass, each from where the one before it ended
+    const isLong = range !== null && last < range.last
     const began = performance.now()
     try {
       if (range) {
         this.idleSteps++
         // a bounded step: a long dirty range (a refetch to the document's end) is laid out a part at a time, the rest left dirty
-        await this.cleanDirty(range.first, last, 'idle')
+        if (!isLong || !await this.stalePass(range.first)) await this.cleanDirty(range.first, last, 'idle')
       }
     } catch (error) {
       this.lastError = error
       console.error('PagedView: an idle layout step failed', { range, error })
     } finally {
       this.idleAsked = false
-      if (range) {
+      if (range && !isLong) {
         const took = performance.now() - began
         // the next step sized to the budget by this one's cost per block (a step over few blocks tells little: it only grows)
         const blocks = last - range.first + 1
@@ -863,6 +873,46 @@ export class PagedView {
     }
     if (this.dirty.length > 0) this.scheduleIdleLayout()
     else this.unwatchInputWhenDone()
+  }
+
+  /** One idle pass over a long dirty range from block `first` on (PagedLayout.planStalePass); false: not possible there. */
+  private stalePass(first: number): Promise<boolean> {
+    const realEditsAtStart = this.realEdits
+    this.editsPending++
+    this.layout.editStarted()
+    const run = async (): Promise<boolean> => {
+      let pass: Awaited<ReturnType<PagedLayout['planStalePass']>> = null
+      const isWanted = () => !this.isDisposed && this.realEdits === realEditsAtStart
+      try {
+        // an edit came first: this pass is given up, the blocks stay dirty
+        if (!isWanted()) return true
+        pass = await this.layout.planStalePass(first, isWanted)
+        if (!isWanted()) return true
+        if (pass === null) return false
+        const { from, next, staleTo, change } = pass
+        const to = next < 0 ? Number.MAX_SAFE_INTEGER : next - 1
+        this.dirty = takeDirty(this.dirty, from, to).kept
+        if (staleTo >= 0) this.addDirty(next, staleTo)
+        const end = staleTo >= 0 ? staleTo + 1 : to
+        for (const [key, element] of [...this.mounted]) {
+          const blocks = this.pageBlocks.get(element)
+          if (blocks && !(blocks.from <= end && blocks.end > from) && !blocks.notes.some(block => block >= from && block <= end)) continue
+          delete element.dataset.pageKey                       // taken out when its row is drawn again (attachRow)
+          this.mounted.delete(key)
+        }
+        this.apply(change)
+      } finally { this.editsPending-- }
+      const drawn: HTMLElement[] = this.drawnByEdit = []
+      try { for (const [container, row] of this.attached) this.attachRow(row, container) } finally { this.drawnByEdit = null }
+      if (this.attached.size > 1 || this.rowsDetached) this.tellFilled(drawn)
+      this.rowsDetached = false
+      this.isStalled = false
+      void this.pump()
+      return true
+    }
+    const done = this.edits.then(run, run)
+    this.edits = done.then(() => {}, () => {})
+    return done
   }
 
   /** The dirty blocks inside [from, to] taken out and measured again (one blocksChanged over their span), or null. */
