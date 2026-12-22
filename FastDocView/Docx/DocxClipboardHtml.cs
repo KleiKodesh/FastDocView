@@ -137,7 +137,7 @@ internal sealed class DocxClipboardHtml
 
     private void AppendRuns(string paragraphXml, List<DocxEditXmlTag> tags, string prefix, int from, int to)
     {
-        var direct = new HashSet<int>(DocxEditXmlTags.ChildrenOf(tags, 0));
+        var direct = new HashSet<int>(DocxRunEditor.RunIndexes(paragraphXml, tags));
         List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
         int run = 0, position = 0;
         for (int i = 1; i < tags.Count; i++)

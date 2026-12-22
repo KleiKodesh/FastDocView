@@ -239,13 +239,14 @@ internal static class DocxParagraphText
 
     private enum Part : byte { Text, Tab, Break, End, NotModelled, Unknown }
 
-    /// <summary>A paragraph's text, part by part, from its bytes: its direct runs' w:t, w:tab, w:br and w:cr.</summary>
+    /// <summary>A paragraph's text, part by part, from its bytes: its runs' w:t, w:tab, w:br and w:cr, those in its w:hyperlinks in their place (<see cref="DocxLinks"/>).</summary>
     private ref struct Reader(ReadOnlySpan<byte> xml)
     {
         private readonly ReadOnlySpan<byte> _xml = xml;
         private ReadOnlySpan<byte> _prefix = default;
         private int _depth = 0, _at = 0;
         private bool _isInRun = false;
+        private int _links = 0;      // the w:hyperlinks open here: the runs' depth is one more
 
         /// <summary>Of a <see cref="Part.Text"/>: where its tag starts, where its text starts, and the text's length.</summary>
         public int TagStart { get; private set; } = 0;
@@ -272,7 +273,8 @@ internal static class DocxParagraphText
                 if (isClose)
                 {
                     _depth--;
-                    if (_depth == 1) _isInRun = false;
+                    if (_links > 0 && _depth == _links) _links--;
+                    if (_depth == 1 + _links) _isInRun = false;
                     if (_depth > 0) continue;
                     return _depth < 0 ? Part.Unknown : Part.End;
                 }
@@ -290,8 +292,14 @@ internal static class DocxParagraphText
                     _prefix = tag.Slice(0, colon + 1);
                     if (isEmpty) return Part.End;
                 }
-                else if (_depth == 1) _isInRun = !isEmpty && name.SequenceEqual("r"u8) && tag.Slice(0, colon + 1).SequenceEqual(_prefix);
-                else if (_depth == 2 && _isInRun)
+                else if (_depth == 1 + _links)
+                {
+                    bool isOwn = tag.Slice(0, colon + 1).SequenceEqual(_prefix);
+                    _isInRun = !isEmpty && isOwn && name.SequenceEqual("r"u8);
+                    if (!isEmpty && isOwn && name.SequenceEqual("hyperlink"u8)) _links++;      // its children are one deeper: _depth goes up below
+                    else if (isOwn && name.SequenceEqual("fldSimple"u8)) return Part.Unknown;      // a link or not by its code
+                }
+                else if (_depth == 2 + _links && _isInRun)
                 {
                     if (name.SequenceEqual("t"u8))
                     {
@@ -326,7 +334,7 @@ internal static class DocxParagraphText
         {
             ReadOnlySpan<byte> opening, closing;
             if (_depth == 1 && tag.SequenceEqual("w:pPr"u8)) { opening = "<w:pPr"u8; closing = "</w:pPr>"u8; }
-            else if (_depth == 2 && tag.SequenceEqual("w:rPr"u8)) { opening = "<w:rPr"u8; closing = "</w:rPr>"u8; }
+            else if (_depth == 2 + _links && tag.SequenceEqual("w:rPr"u8)) { opening = "<w:rPr"u8; closing = "</w:rPr>"u8; }
             else return false;
             ReadOnlySpan<byte> rest = _xml.Slice(_at);
             int end = rest.IndexOf(closing);

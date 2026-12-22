@@ -159,7 +159,7 @@ public sealed record DocxParagraphFormatRange(int Offset, int EndBlock, int EndO
 public sealed record DocxParagraphSetStyle(int EndBlock, string? StyleName, string? StyleDefinition = null, int Offset = 0, int EndOffset = int.MaxValue) : DocxParagraphEdit;
 
 /// <summary>What an edit did: <see cref="Changed"/> false when it changed nothing (no undo step, no journal record);
-/// <see cref="UnformattedRuns"/>: runs in the range a format edit left as they were (inside hyperlinks, content controls, ...:
+/// <see cref="UnformattedRuns"/>: runs in the range a format edit left as they were (inside content controls, tracked insertions, ...:
 /// v1 scope); <see cref="SkippedTables"/>: tables in the range left as they were (text the editor does not model; a list in cells).</summary>
 /// <param name="NoteOrdinal">An inserted note: its reference's place among the block's note references (body order), else -1.</param>
 public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns = 0, int SkippedTables = 0, int Replaced = 0, int NoteOrdinal = -1)
@@ -186,7 +186,7 @@ public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns 
 
 /// <summary>
 /// Run formatting and paragraph styles by splicing a paragraph's XML (bytes the edit does not touch stay as they were).
-/// Runs are split at the range's ends, never merged; only direct runs (see <see cref="DocxRunEditor"/>) are formatted.
+/// Runs are split at the range's ends, never merged; only the paragraph's own runs, its links' too (see <see cref="DocxRunEditor"/>), are formatted.
 /// </summary>
 public static class DocxParagraphFormatter
 {
@@ -306,9 +306,9 @@ public static class DocxParagraphFormatter
     }
 
     /// <summary>
-    /// Runs of the paragraph in the range <paramref name="from"/>..<paramref name="to"/> (from included, to excluded: a nested run at the range's end comes after it) that are not its direct
-    /// children (inside a hyperlink, a content control, a tracked insertion, a smart tag, ...): their text is not counted in the
-    /// paragraph's offsets - a nested run sits at the offset of the direct runs' text before it - and they are not formatted
+    /// Runs of the paragraph in the range <paramref name="from"/>..<paramref name="to"/> (from included, to excluded: a nested run at the range's end comes after it) that are not its own
+    /// (inside a content control, a tracked insertion, a smart tag, ...): their text is not counted in the
+    /// paragraph's offsets - a nested run sits at the offset of the own runs' text before it - and they are not formatted
     /// (v1 scope).
     /// </summary>
     public static int NestedRunCount(string paragraphXml, int from, int to)
@@ -332,8 +332,8 @@ public static class DocxParagraphFormatter
     }
 
     /// <summary>
-    /// The paragraph's text from <paramref name="from"/> to <paramref name="to"/> of its edit offsets (the direct runs'
-    /// text), with the text of nested runs (hyperlink, content control, tracked insertion, ...) in document order: a
+    /// The paragraph's text from <paramref name="from"/> to <paramref name="to"/> of its edit offsets (its own runs'
+    /// text, its links' too), with the text of nested runs (content control, tracked insertion, ...) in document order: a
     /// nested run sits at a zero-width position p and counts when from &lt;= p &lt; to, as in <see cref="NestedRunCount"/>;
     /// a <paramref name="to"/> at or past the paragraph's end takes what sits at its end too. A text box's paragraphs
     /// (inside a direct run, the drawing's anchor) follow the paragraph's text one per line, as the page copy has them,
@@ -345,7 +345,7 @@ public static class DocxParagraphFormatter
         if (tags.Count == 0 || tags[0].LocalName != "p") throw new DocxEditRefusedException("Only paragraphs are edited.");
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) return "";
         string prefix = tags[0].Prefix;
-        var direct = new HashSet<int>(DocxEditXmlTags.ChildrenOf(tags, 0));
+        var direct = new HashSet<int>(DocxRunEditor.RunIndexes(paragraphXml, tags));
         List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
         if (to >= runs.Sum(r => r.text.Length)) to = int.MaxValue;
         var text = new StringBuilder();
@@ -372,7 +372,7 @@ public static class DocxParagraphFormatter
             else if (position >= from && position < to)
             {
                 text.Append(DocxRunEditor.RunText(paragraphXml.Substring(tags[i].Start, tags[close].End - tags[i].Start)));
-                AppendTextBoxes(paragraphXml, tags, i, close, prefix, textBoxes);      // a text box anchored in a hyperlink / content control
+                AppendTextBoxes(paragraphXml, tags, i, close, prefix, textBoxes);      // a text box anchored in a content control
             }
             i = close;      // what is inside a run is its own
         }
