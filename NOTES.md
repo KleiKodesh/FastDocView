@@ -370,6 +370,8 @@ so the host lists the notes of the visible blocks without a second round trip.
   another program wrote twips that differ, an edit keeps what the page shows: over left=2000 hangingChars=200 hanging=480 a new first
   line keeps left=2000, and in Word the start moves from 24 to 100 pt. Not handled: the unit of a first line with no twips beside it in
   text whose own size (not its style's) differs.
+  Speed (run 51194428573, scripts/indent-speed-compare.ps1): 50,000 paragraphs with a w14:paraId each, all selected: start indent, Increase
+  and Numbering 49-146 ms; at 14eca8bc 149-424 ms on the same runner. Paragraphs that differ in their start tag alone share one formatting.
 - Increase / Decrease Indent: a list item moves a level. Another paragraph's start indent (its first line's place when that hangs) moves to
   the next / previous multiple of w:defaultTabStop, or to a nearer start indent or first line of the paragraph just before or after it
   in the same body, cell or note; never below 0. A range moves by what its first plain paragraph moves. Measured (runs above): COM
