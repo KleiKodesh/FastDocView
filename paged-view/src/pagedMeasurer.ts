@@ -1,7 +1,7 @@
 import type { PagedSection } from './pagedDocumentSource'
 import type { PageGeometry } from './pagedGeometry'
-import { sectionIndexAt } from './pagedGeometry'
-import { buildFlow, blockStart, endsWithBreak, headerRowsGiveWay, tablesApartFromTitles, isBreakOnly, innerWidth, LEAF_OFFSET_BASE, SPLIT_OFFSET_BASE, compareStarts, type PagedFlowItem, type PageStart } from './pagedFlow'
+import { sectionIndexAt, startsNewPage } from './pagedGeometry'
+import { buildFlow, blockStart, endsWithBreak, headerRowsGiveWay, tablesApartFromTitles, isBreakOnly, innerWidth, LEAF_OFFSET_BASE, SPLIT_OFFSET_BASE, compareStarts, type PageStart } from './pagedFlow'
 
 /** Gap between measurer columns: any positive value works; a page is one column. */
 const COLUMN_GAP = 48
@@ -121,7 +121,7 @@ export class PagedMeasurer {
   private clearProbe(): void { this.probed = null; this.probe.textContent = '' }
 
   /** Measures pages from `start` over `items` (consecutive blocks from start.block) at one page geometry. */
-  measure(geometry: PageGeometry, sections: PagedSection[], start: PageStart, items: PagedFlowItem[], isLastItemTheEnd: boolean,
+  measure(geometry: PageGeometry, sections: PagedSection[], start: PageStart, items: { index: number; html: string }[], isLastItemTheEnd: boolean,
           givenHeight?: number, previousHtml?: string): MeasuredPass {
     const began = performance.now()
     const box = this.box
@@ -175,7 +175,7 @@ export class PagedMeasurer {
     const blocks = box.querySelectorAll<HTMLElement>('.paged-block')
     for (const block of blocks) {
       let first = Number.MAX_SAFE_INTEGER, last = -1
-      // a paragraph that ends at its break: the piece without height after the break is no content of that page, the table after it starts it
+      // a paragraph that ends at its break: the piece without height after the break is no content of that page, what follows it starts it
       const endsAtBreak = block.classList.contains('paged-ends-at-break')
       for (const rect of this.rectsOf(block)) {
         if (rect.height === 0 && (rect.width === 0 || endsAtBreak)) continue
@@ -236,9 +236,13 @@ export class PagedMeasurer {
     // a forced break after the last content (a page break before a new-page section, or at the document's end) leaves empty
     // columns behind it: they are empty pages too
     // (the column of the last break, not the box's scroll width: a wide table or picture runs past its column's edge)
+    // (not the page after a paragraph that ended at its break, where a section starts: that section begins on it - pagedFlow.ts buildFlow)
+    const lastBlock = blocks[blocks.length - 1], sectionBreak = lastBlock?.classList.contains('paged-ends-at-break')
+      && sections.some(section => section.firstBlockIndex === Number(lastBlock.dataset.block) + 1 && startsNewPage(section))
+      ? [...lastBlock.querySelectorAll('.page-break')].pop() : undefined
     let lastBreakColumn = -1
     for (const mark of box.querySelectorAll<HTMLElement>('.page-break, .column-break')) {
-      if (mark.closest('td, th')) continue
+      if (mark.closest('td, th') || mark === sectionBreak) continue
       const rect = this.rectOf(mark)
       lastBreakColumn = Math.max(lastBreakColumn, columnOf(rect))
     }

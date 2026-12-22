@@ -138,6 +138,14 @@ public interface IWordDocumentWithCompatibilityMode
 {
     /// <summary>11 (Word 2003), 12 (2007), 14 (2010), 15 (2013 and later).</summary>
     int WordCompatibilityMode { get; }
+
+    /// <summary>
+    /// The mark of a paragraph that ends with a page break has a line of its own on the page after the break (else what follows starts at
+    /// that page's top): up to mode 14 where settings.xml has w:splitPgBreakAndParaMark, always in .doc (whatever the
+    /// Dop's fSplitPgBreakAndParaMark), in .rtf without \spltpgpar, never from mode 15 on. Word's pages of test-data/paged-tables/break-mark-*, break-runs-* and
+    /// break-ends-* (NOTES.md, the mark after a page break); LibreOffice: DomainMapper.cxx:4796-4825, GetSplitPgBreakAndParaMark.
+    /// </summary>
+    bool HasMarkLineAfterPageBreak { get; }
 }
 
 /// <summary>

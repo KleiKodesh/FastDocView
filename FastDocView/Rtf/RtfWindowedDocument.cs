@@ -720,6 +720,9 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
     /// <summary>Word opens .rtf in mode 11 (<see cref="IWordDocumentWithCompatibilityMode"/>).</summary>
     public int WordCompatibilityMode => 11;
 
+    /// <inheritdoc/>
+    public bool HasMarkLineAfterPageBreak { get { lock (_readLock) return _index.HasMarkLineAfterPageBreak; } }
+
     /// <inheritdoc cref="IWordDocumentWithParagraphSpacing.UsesLargerParagraphSpacing"/>
     public bool UsesLargerParagraphSpacing { get { lock (_readLock) return _index.UsesLargerParagraphSpacing; } }
 

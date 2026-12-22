@@ -80,7 +80,7 @@ export const PAGED_FLOW_CSS = `
 .paged-block td [data-page-break-before], .paged-block th [data-page-break-before] { break-before: auto; }
 /* a page / column break before the page's start inside its block broke the page before: here it breaks nothing (buildFlow) */
 .paged-block .paged-break-done { break-before: auto; }
-.paged-break-only::before { content: ''; display: block; height: 1px; margin-bottom: -1px; }
+.paged-break-only::before, .paged-starts-with-break::before { content: ''; display: block; height: 1px; margin-bottom: -1px; }
 /* none of a break-only paragraph goes past its break: LibreOffice's Word import moves the break to the next paragraph's start
    (DomainMapper.cxx: deferBreak(PAGE_BREAK) :4340, kept past the paragraph's end :4147-4154, BreakType_PAGE_BEFORE on the next
    paragraph :4115-4117), so the paragraph stays one line on its page; its min-height (1lh) would otherwise carry over the
@@ -227,9 +227,6 @@ export function tablesApartFromTitles(container: HTMLElement, wordMode?: number 
   return found
 }
 
-/** A block of a flow. `isBeforeTable`: the block after it is a table in the same section (PagedLayout.layOutPass; the flow may end before that table). */
-export interface PagedFlowItem { index: number; html: string; isBeforeTable?: boolean }
-
 /**
  * Builds the flow of blocks [items] into `container`: one `.paged-block.word-document` per block, a section that starts a
  * new page breaks before its first block, consecutive blocks of a section with columns go into one nested multicol wrapper
@@ -243,7 +240,7 @@ export interface PagedFlowItem { index: number; html: string; isBeforeTable?: bo
  * the block stays as in the whole block): a page's first line begins at a line start anyway, and without a first-line indent
  * the lines after it break as measured.
  */
-export function buildFlow(container: HTMLElement, items: PagedFlowItem[], sections: PagedSection[], start: PageStart,
+export function buildFlow(container: HTMLElement, items: { index: number; html: string }[], sections: PagedSection[], start: PageStart,
                           previousHtml?: string, end?: PageStart | null): void {
   const document = container.ownerDocument             // the window the page is drawn in, never the global one
   container.textContent = ''
@@ -256,7 +253,7 @@ export function buildFlow(container: HTMLElement, items: PagedFlowItem[], sectio
   // the block before the first one (previousHtml): its space after, so the first block is spaced as when the measurer laid it
   // out after it - every flow from the same start must agree
   let previousParagraph: { afterPt: number } | null = null
-  let previousEndsWithBreak = false
+  let previousEndsWithBreak = false, previousEndsAtBreak = false                    // ...AtBreak: with no line for its mark after the break
   if (previousHtml) {
     const template = document.createElement('template')
     template.innerHTML = previousHtml
@@ -290,20 +287,21 @@ export function buildFlow(container: HTMLElement, items: PagedFlowItem[], sectio
       for (let before = mark.previousSibling; before && isEmptyInline(before); before = before.previousSibling) moved.unshift(before)
       mark.after(...moved)                                                  // in their order
     }
-    if (isBreakOnly(block)) block.classList.add('paged-break-only')
+    // (with a line for its mark after the break it is a paragraph like the others that end with one: below)
+    const hasMarkLine = root !== null && hasMarkLineAfterBreak(root, section)
+    if (isBreakOnly(block)) block.classList.add(hasMarkLine ? 'paged-starts-with-break' : 'paged-break-only')
     // an empty paragraph is one line (LibreOffice SwTextFrame::FormatEmpty, sw/source/core/text/porrst.cxx:422-426: the frame
     // gets EmptyHeight, the font's height), and pages break only between lines (SwTextFrameBreak::IsBreakNow, widorp.cxx:242-278:
     // a first line that does not fit moves the whole paragraph). Here it has no line box, only min-height (1lh), which Chromium
     // splits anywhere (tested: 11 px at a column's bottom, 9 px at the next one's top): kept whole, as a line is
     else if (root instanceof HTMLElement && isEmptyParagraph(root)) root.classList.add('paged-empty-line')
-    // A paragraph whose text ends with a page / column break: Word draws its paragraph mark as a line on the next page
-    // (word-pdf.yml paragraphInfo of test-data/paged-spacing/break-at-paragraph-end-v1.docx: the mark's line at the top of
-    // page 5, the next paragraph a line below it) - an empty line after the break. Before a table it has none (test-data/paged-tables/
-    // break-mark-v2.docx, NOTES.md): the table starts at the page's top
+    // A paragraph that ends with a page / column break: where Word puts its mark on a line of its own after the break, that line is drawn;
+    // else what follows starts at the page's top (NOTES.md, the mark after a page break: LibreOffice DomainMapper.cxx:4796-4825 splits
+    // the paragraph there only with splitPgBreakAndParaMark, else the break is the next paragraph's)
     const rootEndsWithBreak = endsWithBreak(root)                         // before the mark line is added (it is text)
-    if (!block.classList.contains('paged-break-only') && root && rootEndsWithBreak) {
-      if (item.isBeforeTable) block.classList.add('paged-ends-at-break')
-      else root.appendChild(markLine(root))
+    if (rootEndsWithBreak && root) {
+      if (hasMarkLine) root.appendChild(markLine(root))
+      else if (!block.classList.contains('paged-break-only')) block.classList.add('paged-ends-at-break')
     }
     // Each block is its own formatting context (.paged-block flow-root), so CSS adds the spacings; where Word takes the larger,
     // the second paragraph's space before keeps only what exceeds the first's space after
@@ -321,7 +319,9 @@ export function buildFlow(container: HTMLElement, items: PagedFlowItem[], sectio
     previousParagraph = isParagraph ? { afterPt: Math.max(0, pointsOf((root as HTMLElement).style.marginBottom) ?? 0) } : null
     previousEndsWithBreak = rootEndsWithBreak
     const isSectionStart = sectionIndex > 0 && section.firstBlockIndex === item.index && item.index !== start.block
-    const breaksPage = isSectionStart && startsNewPage(section)
+    // (a section after a paragraph that ended at its page break begins on the page that break started: break-ends-v1.docx, SectionEnd)
+    const breaksPage = isSectionStart && startsNewPage(section) && !previousEndsAtBreak
+    previousEndsAtBreak = block.classList.contains('paged-ends-at-break')
     const inlineClasses = root?.getAttribute('data-paged-inline') ?? null
     const isInline = inlineClasses != null
     if (isInline) {
@@ -570,6 +570,13 @@ export function endsWithBreak(root: Element | null): boolean {
     return false
   }
   return false
+}
+
+/** Whether the mark of the paragraph `root`, which ends with a break, has a line after it: always after a column break, after a page break where the document says (hasMarkLineAfterPageBreak). */
+function hasMarkLineAfterBreak(root: Element, section: PagedSection): boolean {
+  if (!endsWithBreak(root)) return false
+  const breaks = root.querySelectorAll('.page-break, .column-break')
+  return breaks[breaks.length - 1]!.matches('.column-break') || section.hasMarkLineAfterPageBreak === true
 }
 
 /**

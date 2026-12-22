@@ -29,6 +29,7 @@ public static class DocxPagedViewDataTest
         UnknownStyleFormat();
         MirrorMargins();
         ParagraphSpacing();
+        MarkLineAfterPageBreak();
         VerticalAlignment();
         PagePlacedShapes();
         PageBorders();
@@ -109,6 +110,27 @@ public static class DocxPagedViewDataTest
                     TestReport.Check(got == larger, $"{name}{extension} ({(pass == 0 ? "first open" : "reopen")}): paragraphs {(larger ? "the larger" : "the sum")} of their spacings apart (got {(got ? "larger" : "sum")})");
                 }
             }
+    }
+
+    // the line of the mark after a page break (IWordDocumentWithCompatibilityMode.HasMarkLineAfterPageBreak), from the file and, for .rtf, from the saved index;
+    // the .word.* files are Word's own saves (test-data/paged-tables, Word's pages in word-pages.txt)
+    private static void MarkLineAfterPageBreak()
+    {
+        foreach ((string name, bool expected) in new[] { ("break-mark-v2.docx", false), ("break-mark-split-v2.docx", false), ("break-runs-mode-12-split-v1.docx", true),
+                                                         ("break-runs-mode-14-split-v1.docx", true), ("break-runs-no-mode-v1.docx", false), ("break-mark-v2.word.doc", true),
+                                                         ("break-mark-v2.word.rtf", true), ("break-mark-no-split-v2.word.rtf", false), ("break-mark-v2.word.odt", false) })
+        {
+            string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-tables", name));
+            if (!File.Exists(path)) { TestReport.Check(false, $"test-data/paged-tables/{name} present"); continue; }
+            var sidecar = new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-mark-line"), ForcedMode = WordIndexMode.Sidecar };
+            for (int pass = 0; pass < 2; pass++)
+            {
+                using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, sidecar);
+                while (!document.IsIndexComplete) document.ScanAhead(1000);
+                bool got = ((IWordDocumentWithCompatibilityMode)document).HasMarkLineAfterPageBreak;
+                TestReport.Check(got == expected, $"{name} ({(pass == 0 ? "first open" : "reopen")}): the mark after a page break has {(expected ? "a" : "no")} line (got {got})");
+            }
+        }
     }
 
     // settings.xml w:mirrorMargins: even pages swap the left and right margins (test-data/paged-sides/mirror-margins-v1.docx,

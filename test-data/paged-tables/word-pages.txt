@@ -484,3 +484,106 @@ table-keep-tall-headers-v1.docx	HeaderKeepTall	line0:0 line14:0 line15:1 line47:
 table-keep-tall-headers-v1.docx	Mixed	text0:0 line0:0 line41:0 line42:1 line72:1 line73:2 line103:2 line104:3 line134:3 line135:4 line165:4 line166:5 line196:5 line197:6 line227:6 line228:7 line258:7 line259:8 line289:8 line290:9 line320:9 line321:10 line351:10 line352:11 line382:11 line383:12 line413:12 line414:13 after0:13
 table-keep-v2.docx	One	text0:0 text1:0 title0:1 row0:2 row29:2 row30:3 after0:3
 table-keep-v2.docx	Two	text0:0 text21:0 row0:1 row29:1 row30:2 after0:2
+break-mark-v2.docx	BreakTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2
+break-mark-v2.docx	BreakText	break0:0 line0:1 line41:1 line42:1 line43:2
+break-mark-v2.docx	AloneTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2
+break-mark-v2.docx	AloneText	break0:0 line0:1 line41:1 line42:1 line43:2
+break-mark-v2.docx	ColumnTable	row0:0 row41:0 row42:1 row43:1 after0:1
+break-mark-v2.docx	ColumnText	line0:0 line41:0 line42:1 line43:1
+break-mark-v2.docx	BreakBefore	line0:0 line41:0 line42:0 line43:1
+break-mark-v2.docx	(document)	pages0:20
+break-mark-v2.word.doc	BreakText	break0:0 line0:1 line41:1 line42:2 line43:2
+break-mark-v2.word.doc	AloneText	break0:0 line0:1 line41:1 line42:2 line43:2
+break-mark-v2.word.doc	ColumnText	line0:0 line41:0 line42:1 line43:1
+break-mark-v2.word.doc	BreakBefore	line0:0 line41:0 line42:0 line43:1
+break-mark-v2.word.doc	(document)	pages0:20
+break-mark-v2.word.rtf	BreakText	break0:0 line0:1 line41:1 line42:2 line43:2
+break-mark-v2.word.rtf	AloneText	break0:0 line0:1 line41:1 line42:2 line43:2
+break-mark-v2.word.rtf	ColumnText	line0:0 line41:0 line42:1 line43:1
+break-mark-v2.word.rtf	BreakBefore	line0:0 line41:0 line42:0 line43:1
+break-mark-v2.word.rtf	(document)	pages0:20
+break-mark-mode-14-v2.docx	BreakTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2
+break-mark-mode-14-v2.docx	BreakText	break0:0 line0:1 line41:1 line42:1 line43:2
+break-mark-mode-14-v2.docx	AloneTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2
+break-mark-mode-14-v2.docx	AloneText	break0:0 line0:1 line41:1 line42:1 line43:2
+break-mark-mode-14-v2.docx	ColumnTable	row0:0 row41:0 row42:1 row43:1 after0:1
+break-mark-mode-14-v2.docx	ColumnText	line0:0 line41:0 line42:1 line43:1
+break-mark-mode-14-v2.docx	BreakBefore	line0:0 line41:0 line42:0 line43:1
+break-mark-mode-14-v2.docx	(document)	pages0:20
+break-mark-no-mode-v2.docx	BreakTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2
+break-mark-no-mode-v2.docx	BreakText	break0:0 line0:1 line41:1 line42:1 line43:2
+break-mark-no-mode-v2.docx	AloneTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2
+break-mark-no-mode-v2.docx	AloneText	break0:0 line0:1 line41:1 line42:1 line43:2
+break-mark-no-mode-v2.docx	ColumnTable	row0:0 row41:0 row42:1 row43:1 after0:1
+break-mark-no-mode-v2.docx	ColumnText	line0:0 line41:0 line42:1 line43:1
+break-mark-no-mode-v2.docx	BreakBefore	line0:0 line41:0 line42:0 line43:1
+break-mark-no-mode-v2.docx	(document)	pages0:20
+break-mark-split-v2.docx	BreakTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2
+break-mark-split-v2.docx	BreakText	break0:0 line0:1 line41:1 line42:1 line43:2
+break-mark-split-v2.docx	AloneTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2
+break-mark-split-v2.docx	AloneText	break0:0 line0:1 line41:1 line42:1 line43:2
+break-mark-split-v2.docx	ColumnTable	row0:0 row41:0 row42:1 row43:1 after0:1
+break-mark-split-v2.docx	ColumnText	line0:0 line41:0 line42:1 line43:1
+break-mark-split-v2.docx	BreakBefore	line0:0 line41:0 line42:0 line43:1
+break-mark-split-v2.docx	(document)	pages0:20
+break-runs-v1.docx	SameRun	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-v1.docx	OwnRun	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-v1.docx	SameBig	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-v1.docx	OwnBig	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-v1.docx	OwnBigMark	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-v1.docx	OwnTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2
+break-runs-v1.docx	(document)	pages0:18
+break-runs-no-mode-v1.docx	SameRun	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-no-mode-v1.docx	OwnRun	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-no-mode-v1.docx	SameBig	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-no-mode-v1.docx	OwnBig	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-no-mode-v1.docx	OwnBigMark	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-no-mode-v1.docx	OwnTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2
+break-runs-no-mode-v1.docx	(document)	pages0:18
+break-runs-mode-12-split-v1.docx	SameRun	break0:0 line0:1 line41:1 line42:2 line43:2
+break-runs-mode-12-split-v1.docx	OwnRun	break0:0 line0:1 line41:1 line42:2 line43:2
+break-runs-mode-12-split-v1.docx	SameBig	break0:0 line0:1 line41:1 line42:2 line43:2	ours break0:0 line0:1 line41:2 line42:2 line43:2	the line after the break is as high as the last text, Word: as the paragraph mark (its size is not in the HTML, UNSUPPORTED-FEATURES.md)
+break-runs-mode-12-split-v1.docx	OwnBig	break0:0 line0:1 line41:1 line42:2 line43:2	ours break0:0 line0:1 line41:2 line42:2 line43:2	the line after the break is as high as the last text, Word: as the paragraph mark (its size is not in the HTML, UNSUPPORTED-FEATURES.md)
+break-runs-mode-12-split-v1.docx	OwnBigMark	break0:0 line0:1 line41:2 line42:2 line43:2
+break-runs-mode-12-split-v1.docx	OwnTable	break0:0 row0:1 row41:1 row42:2 row43:2 after0:2
+break-runs-mode-12-split-v1.docx	(document)	pages0:18
+break-runs-mode-14-split-v1.docx	SameRun	break0:0 line0:1 line41:1 line42:2 line43:2
+break-runs-mode-14-split-v1.docx	OwnRun	break0:0 line0:1 line41:1 line42:2 line43:2
+break-runs-mode-14-split-v1.docx	SameBig	break0:0 line0:1 line41:1 line42:2 line43:2	ours break0:0 line0:1 line41:2 line42:2 line43:2	the line after the break is as high as the last text, Word: as the paragraph mark (its size is not in the HTML, UNSUPPORTED-FEATURES.md)
+break-runs-mode-14-split-v1.docx	OwnBig	break0:0 line0:1 line41:1 line42:2 line43:2	ours break0:0 line0:1 line41:2 line42:2 line43:2	the line after the break is as high as the last text, Word: as the paragraph mark (its size is not in the HTML, UNSUPPORTED-FEATURES.md)
+break-runs-mode-14-split-v1.docx	OwnBigMark	break0:0 line0:1 line41:2 line42:2 line43:2
+break-runs-mode-14-split-v1.docx	OwnTable	break0:0 row0:1 row41:1 row42:2 row43:2 after0:2
+break-runs-mode-14-split-v1.docx	(document)	pages0:18
+break-ends-v1.docx	ColumnBreak	line0:0 line41:0 line42:1 line43:1
+break-ends-v1.docx	ColumnBreakTable	row0:0 row41:0 row42:1 row43:1 after0:1
+break-ends-v1.docx	SectionEnd	break0:0 line0:1 line41:1 line42:1 line43:2 last0:3
+break-ends-v1.docx	Continuous	break0:0 line0:1 line41:1 line42:1 line43:2 after0:2
+break-ends-v1.docx	Twice	break0:0
+break-ends-v1.docx	TwiceNext	break0:0 line0:1 line41:1 line42:1 line43:2
+break-ends-v1.docx	DocumentEnd	break0:0
+break-ends-v1.docx	(document)	pages0:19
+break-ends-mode-14-split-v1.docx	ColumnBreak	line0:0 line41:0 line42:1 line43:1
+break-ends-mode-14-split-v1.docx	ColumnBreakTable	row0:0 row41:0 row42:1 row43:1 after0:1
+break-ends-mode-14-split-v1.docx	SectionEnd	break0:0 line0:2 line41:2 line42:2 line43:3 last0:4
+break-ends-mode-14-split-v1.docx	Continuous	break0:0 line0:1 line41:1 line42:2 line43:2 after0:2
+break-ends-mode-14-split-v1.docx	Twice	break0:0
+break-ends-mode-14-split-v1.docx	TwiceNext	break0:0 line0:1 line41:1 line42:2 line43:2
+break-ends-mode-14-split-v1.docx	DocumentEnd	break0:0
+break-ends-mode-14-split-v1.docx	(document)	pages0:20
+break-mark-no-split-v2.word.doc	BreakText	break0:0 line0:1 line41:1 line42:2 line43:2
+break-mark-no-split-v2.word.doc	AloneText	break0:0 line0:1 line41:1 line42:2 line43:2
+break-mark-no-split-v2.word.doc	BreakBefore	line0:0 line41:0 line42:0 line43:1
+break-mark-no-split-v2.word.doc	(document)	pages0:20
+break-mark-short-dop-v2.word.doc	BreakText	break0:0 line0:1 line41:1 line42:2 line43:2
+break-mark-short-dop-v2.word.doc	AloneText	break0:0 line0:1 line41:1 line42:2 line43:2
+break-mark-short-dop-v2.word.doc	BreakBefore	line0:0 line41:0 line42:0 line43:1
+break-mark-short-dop-v2.word.doc	(document)	pages0:20
+break-mark-no-split-v2.word.rtf	BreakText	break0:0 line0:1 line41:1 line42:1 line43:2
+break-mark-no-split-v2.word.rtf	AloneText	break0:0 line0:1 line41:1 line42:1 line43:2
+break-mark-no-split-v2.word.rtf	BreakBefore	line0:0 line41:0 line42:0 line43:1
+break-mark-no-split-v2.word.rtf	(document)	pages0:20
+break-mark-v2.word.odt	BreakText	break0:0 line0:1 line41:1 line42:1 line43:2
+break-mark-v2.word.odt	AloneText	break0:0 line0:1 line41:1 line42:2 line43:2
+break-mark-v2.word.odt	ColumnText	break0:0 line41:1 line42:1 line43:2
+break-mark-v2.word.odt	BreakBefore	line0:0 line41:0 line42:0 line43:1
+break-mark-v2.word.odt	(document)	pages0:20

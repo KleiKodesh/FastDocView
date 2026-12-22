@@ -47,6 +47,11 @@ export interface PagedSection {
    * header row whether it keeps (pagedFlow.ts keepsWithNext, pagedMeasurer.ts). Absent: neither.
    */
   wordCompatibilityMode?: number | null
+  /**
+   * The mark of a paragraph that ends with a page break has a line of its own after it (a document setting repeated on every section:
+   * .doc, .rtf without \spltpgpar, and .docx below mode 15 with w:splitPgBreakAndParaMark). Absent: what follows starts at the page's top, as Word has it.
+   */
+  hasMarkLineAfterPageBreak?: boolean
   /** Where the text sits between the margins (.docx w:vAlign): 'Top' (absent), 'Center', 'Bottom', 'Justified' (drawn at the top). */
   verticalAlignment?: string
   /**
