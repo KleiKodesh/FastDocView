@@ -217,12 +217,20 @@ tall_headers = [('HeadersKeep', 0, 'HK5 HK5 K1x2 K19 K1x3 K5 K1x2 K28 K1x8'), ('
                 ('HeaderKeepTall', 0, 'H10 1x5 K1x40 1x5'),
                 ('Mixed', 1, 'H6 HK6 1x5 58 1x4 42 1 38 1x11 18 1x5 20 1x6 11 53 1x3 54 1x12 49 1x2 36 1')]
 short_page = SECTION.replace('w:h="16838"', 'w:h="12880"')
-def tall_headers_body():
+# more of it: rows that keep and are higher than what is left of the page, with and without header rows; what follows a page without them
+more_headers = [('KeptRow', 0, '1x30 K20 1x10'), ('KeptRowInChain', 0, 'K1x30 K20 K1x10 1x3'), ('KeptRowTall', 0, '1x30 K60 1x5'), ('PlainRow', 0, '1x30 20 1x10'),
+                ('KeptRowAfterKept', 0, '1x25 K1x5 K20 1x10'), ('PlainRowAfterKept', 0, '1x25 K1x5 20 1x10'), ('WholeRowTall', 0, '1x30 W60 1x5'),
+                ('HeaderKeptRow', 0, 'H30 1x5 K20 1x5'), ('HeaderKeptRowTall', 0, 'H30 1x5 K60 1x5'), ('HeaderPageLong', 0, 'H43 1x60'), ('HeaderKeepsLater', 0, 'H42 1x2 K1x3 1x3'),
+                ('HeaderWholeEnd', 0, 'H30 1x5 W20'), ('HeaderWholeFull', 0, 'H30 1x5 W20 1x23'), ('HeaderWholeOver', 0, 'H30 1x5 W20 1x24'), ('HeaderWholeTallEnd', 0, 'H5 1x5 W60'),
+                ('HeaderWholeTwice', 0, 'H30 1x5 W20 W30 1x5'), ('HeadersKept', 0, 'HK30 HK5 1x3 W10 1x5')]
+def tall_headers_body(tall_headers=tall_headers):
     return ''.join((''.join(paragraph(f'{name} text {i}', '<w:pageBreakBefore/>' if i == 0 else '') for i in range(texts)) if texts
                     else paragraph(f'{name} break', '<w:pageBreakBefore/>').replace('</w:r></w:p>', '<w:br w:type="page"/></w:r></w:p>'))
                    + lines_table(name, rows_of(rows)) + paragraph(f'{name} after') for name, texts, rows in tall_headers)
 write('table-keep-tall-headers-v1.docx', tall_headers_body(), section=short_page)
 write('table-keep-tall-headers-no-mode-v1.docx', tall_headers_body(), section=short_page, mode=None)
+write('table-keep-more-headers-v1.docx', tall_headers_body(more_headers), section=short_page)
+write('table-keep-more-headers-no-mode-v1.docx', tall_headers_body(more_headers), section=short_page, mode=None)
 
 # for all four formats (Word saves the others, as above): a table's last row that keeps, against the text after the table; and first cells
 # merged into the one above, whose own hidden paragraph decides (the second cell says the opposite)
