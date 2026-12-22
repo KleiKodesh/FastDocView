@@ -6049,7 +6049,9 @@ of a longer pass - and a page is always drawn from its own start, so the drawn p
 - **A line running past its column's edge counted as the next page's** (`pagedMeasurer` `columnFinder`): the measurer's columns stood
   48 px apart, and the last letters of an unbreakable line reached past the middle of that gap (ofz21385-1.doc block 452: the
   page started at a letter shown on the page before). The columns stand as far apart as a drawn page's (twice the page width), and a
-  rectangle belongs to the column its middle is nearest to, whichever edge it runs past.
+  rectangle belongs to the column its middle is nearest to, whichever edge it runs past. Chromium places nothing past 2^25 px (layout
+  units of 1/64 px in 32 bits): with columns that far apart, every page after about the 15,000th of one pass had the same place. A
+  pass ends before that now and the next goes on (`readableColumns`; `playwright/columnsCheck.mjs`).
 
 Then every page of the corpus was laid out twice, from its own start and from the page before, and the places of its blocks
 compared (Linux, first 60 pages a file). What differed, though the starts mostly agreed (golden run 50940661212: dor-hamelaktim
@@ -6075,8 +6077,9 @@ And every page starting inside a block was measured again from its own start, th
 - **Cells of a cut row going on from places a line or more apart** (forcepoint50-rows-1.doc block 41: 584 px and 599 px): the page
   draws the row from the least of them, so its lines end elsewhere than in the flow - `needsOwnLayout`. Such a page can be named by
   a letter of an earlier cell, so starts in one block are ordered by y0, not by offset (`compareStarts`).
+  Not when the row ends on that page as high as the page draws it (`rowEndsAsDrawn`): what follows it stands right then.
 - **A page of two or three lines** (tdf38575_fullWidthLine.docx, body 48 px): whether it gives a line up to a last page of one line
-  depends on where the flow began - `needsOwnLayout`.
+  depends on where the flow began - `needsOwnLayout`, for the page before the paragraph's last only.
 - **The block's first letter below something on the page before** (offset 0, y0 over 0) had the block's own start's name, and the
   view draws one page a name: page 1 of tdf160049_anchorMargin.doc was blank and its part on page 3. Named by its place in the
   block now (`SPLIT_OFFSET_BASE`).
@@ -6106,6 +6109,14 @@ and is taken out: without it the seven files give the same starts for every pass
 
 `playwright/layoutGolden.mjs --edit-check` (head and verify) measures the biggest cut table and the block after it again as after an
 edit that changes nothing: the same page starts must come back. verify fails on a break difference, as head and tiny do.
+
+### Documents that gave no page, or 20,084 of them (2026-12-22)
+
+| File | Before | LibreOffice | Now |
+|---|---|---|---|
+| forcepoint93-1.rtf (`\sa2147483647` in a table) | a space of 107,374,182 pt after a paragraph: 20,084 pages, 40 minutes | writerfilter ConversionHelper.cxx `convertTwipToMm100_Limited`: 32768 twips or more counts as none, "simply ignored" by Word | the same (`WordParagraphFormatting.KnownSpace`): 8 pages |
+| tdf92714_TOC_pageBreak.odt, and the title of every index in an .odt | `text:index-title` skipped: the title was not shown, and this file had no block at all | xmloff txtimp.cxx `CreateTextChildContext`: read as a section | its paragraphs are blocks |
+| testRTFBoldPlain.rtf (a header only), forcepoint-5.rtf (its shape group in `{\*\background` never closes, so the text is inside it; in LibreOffice's list of files that must fail to open) | no block: the view waited without end | a text always has one paragraph | one empty page (`PagedLayout.planEmpty`) |
 
 ## Replace All, the page's part after the service's answer (2026-12-22)
 

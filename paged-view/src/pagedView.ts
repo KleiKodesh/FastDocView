@@ -1133,7 +1133,8 @@ export class PagedView {
   /** The next pass of the run that starts at block 0 (the canonical page cuts); null when the layout is done or waits for the index. */
   private nextTask(): ((() => Promise<PagedChange | null>) & { label?: string }) | null {
     const first = this.layout.regions[0]
-    if (!first || this.editsPending > 0) return null
+    if (this.editsPending > 0) return null
+    if (!first) return this.layout.blockCount === 0 && this.source.isIndexComplete() ? Object.assign(() => this.layout.planEmpty(), { label: 'empty' }) : null
     if (first.kind === 'gap') return first.gap.first === 0 ? Object.assign(() => this.layout.planIsland(0), { label: 'start' }) : null
     const run = first.run
     if (run.next === null) return null
