@@ -537,8 +537,6 @@ export class PagedMeasurer {
     let found = -1, foundColumn = before ?? 0, lineOffset = 0
     const leaves = leafElements(block)
     for (let leaf = 0; leaf < leaves.length && foundColumn !== column; leaf++) {
-      // a table's col shows nothing: its box is the whole table's height, over every page the table is on
-      if (leaves[leaf]!.tagName === 'COL') continue
       if (before === undefined) {
         const rect = this.rectOf(leaves[leaf]!)
         if (rect.height === 0 || columnOf(rect) < column) continue

@@ -6059,7 +6059,8 @@ page 3354 and wDateValueFormat.docx pages 15 and 21, where a last line just fitt
   (dor-hamelaktim block 95737, 13.3 px; `PAGED_FLOW_CSS`) and spaces after the break (wDateValueFormat.docx block 47, 18.4 px;
   `hideSpacesAfterBreak`). Not checked: Word may keep those spaces as a line at the next page's top; no page showed it before either.
 - **The rest of a cut block not as high as the page draws it**, known for tables, also for pictures (Bug50936_3.doc block 1399:
-  207.8 px in the flow, 668 px drawn), and by any difference, not only over half a pixel: `needsOwnLayout` (was `cutsTable`).
+  207.8 px in the flow, 668 px drawn), and by any difference, not only over half a pixel
+  (fdo78904_fileHang.docx, rowspan-break-v1.docx): `needsOwnLayout` (was `cutsTable`).
 - **The first letter after a hyphenated line end** has two boxes, the hyphen's on the line before too: y0 was that line's, and the
   page showed the page before's last line again (ob_is.doc block 89, 18.4 px; `letterRect`).
 - **A block whose last content is a break** (tdf136929_framesOfParagraph.odt block 1) started a page of its own past its end; the
@@ -6081,7 +6082,13 @@ And every page starting inside a block was measured again from its own start, th
   block now (`SPLIT_OFFSET_BASE`).
 - **A split without text** took the height of the pieces before it, stretched to the column's foot (tdf138039.odt block 1: 2002 px
   of a block 1147 px high); it is the block's height less what is left now. An empty paragraph cut by the page before is no page
-  start, nor is a table's `col` (its box is the whole table: tdf158713_footnoteInHeadline.odt).
+  start (tdf130680.odt).
+
+Each of these was then turned off alone in Chrome 159 (the app's engine is Edge's, the golden check's too since 2026-12-22; the runs
+above were in Playwright's Chromium 131, which cuts table rows in two that Edge moves whole): each one changes a page start, or a
+page's own start gives another next page, in the files named. No corpus file has a picture after a break inside a paragraph;
+measured alone (text, break, picture), its page repeats without end unless `buildFlow` marks that break done. What only
+Chromium 131 needed (60329.docx, bug59058.docx: a table laid out taller from the middle of a page) is not here.
 
 | | LibreOffice | Ours | Why different |
 |---|---|---|---|
