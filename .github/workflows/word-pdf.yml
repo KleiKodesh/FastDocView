@@ -116,9 +116,14 @@ jobs:
                 $kinds = @{ 'rtf' = 6; 'doc' = 0; 'docx' = 12; 'odt' = 23 }
                 "{0}: {1} pages, compatibility mode {2}" -f $relative, $doc.ComputeStatistics(2), $doc.CompatibilityMode
                 if ($env:TEXT_PAGES) {
+                  $columns = $doc.PageSetup.TextColumns.Count
                   foreach ($p in $doc.Paragraphs) {
                     $r = $p.Range; $text = ($r.Text -replace '[\r\n\a\f\v\t]+', '').Trim()
-                    if ($text -cmatch $env:TEXT_PAGES) { "  text {0} page {1}" -f $text, $doc.Range($r.Start, $r.Start).Information(3) }
+                    if ($text -cmatch $env:TEXT_PAGES) {
+                      $at = $doc.Range($r.Start, $r.Start)
+                      # in columns also how far from the page's left edge: which column (wdHorizontalPositionRelativeToPage 5)
+                      "  text {0} page {1}{2}" -f $text, $at.Information(3), $(if ($columns -gt 1) { " left " + $at.Information(5) } else { '' })
+                    }
                   }
                 }
                 if ($env:PARAGRAPH_INFO -match '^(\d+)-(\d+)$') {

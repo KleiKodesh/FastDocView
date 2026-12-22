@@ -16,10 +16,10 @@ PLAIN_CELLS = ('<w:tblW w:w="0" w:type="auto"/><w:tblBorders>' + ''.join(f'<w:{s
                + '</w:tblBorders><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar>')
 
 
-def write(path, body, normal='', styles='', mode=15, defaults='', normal_run=''):
+def write(path, body, normal='', styles='', mode=15, defaults='', normal_run='', section=SECTION):
     """normal: the default paragraph style's pPr (normal_run: its rPr); defaults: the document defaults' pPr; mode: Word's compatibility mode (None: no settings.xml, Word reads it as 12)."""
     parts = {
-        'word/document.xml': f'{HEAD}<w:document {W}><w:body>{body}{SECTION}</w:body></w:document>',
+        'word/document.xml': f'{HEAD}<w:document {W}><w:body>{body}{section}</w:body></w:document>',
         'word/styles.xml': f'{HEAD}<w:styles {W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>'
                            '<w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:rPrDefault>'
                            + (f'<w:pPrDefault><w:pPr>{defaults}</w:pPr></w:pPrDefault>' if defaults else '<w:pPrDefault/>') + '</w:docDefaults>'
@@ -144,6 +144,20 @@ def rules_body(cases):
     return body
 for mode, label in ((11, 'mode-11-v1'), (12, 'mode-12-v1'), (14, 'mode-14-v1'), (15, 'mode-15-v2'), (None, 'no-mode-v2')):
     write(f'table-keep-rules-{label}.docx', rules_body(rules), mode=mode)
+
+# more of the same: a nested table first in the cells of a table that does not fit; repeated header rows before rows that keep not at all
+# or in part, at a page's last line and after a title there; and titles before kept tables in two columns
+HEAD_ROW, KEPT_HEAD = (P, P, HEADER), (K, P, HEADER)
+more = [('NestedLong', 22, 0, [([NESTED, KEEP], ['', ''], '')] * 24), ('NestedAlone', 22, 0, [([NESTED, ''], ['', ''], '')] * 24),
+        ('HeaderFree', 59, 0, [HEAD_ROW] + [plain] * 10), ('TwoHeadersFree', 58, 0, [HEAD_ROW] * 2 + [plain] * 10), ('KeptHeaderFree', 59, 0, [KEPT_HEAD] + [plain] * 10),
+        ('RowFree', 59, 0, [plain] * 11), ('TitleHeaderFree', 58, 1, [HEAD_ROW] + [plain] * 10), ('HeaderFirstRows', 45, 0, [HEAD_ROW] + [keeping] * 20 + [plain] * 28),
+        ('TitleHeaderFirstRows', 45, 1, [HEAD_ROW] + [keeping] * 20 + [plain] * 28), ('TitleHeaderTallFirst', 22, 1, [HEAD_ROW] + [keeping] * 70 + [plain] * 20),
+        ('TitleHeaderFull', 22, 1, [HEAD_ROW] + [keeping] * 59), ('TitleHeaderExact', 22, 1, [HEAD_ROW] + [keeping] * 58)]
+two_columns = SECTION.replace('</w:sectPr>', '<w:cols w:num="2" w:space="720"/></w:sectPr>')
+in_columns = [one for one in rules if one[0] in ('AllButLast', 'TitleShort', 'TitleFull', 'TitleTall', 'TwoTitlesTall', 'TopTitleTall')]
+for mode, label in ((15, 'v1'), (None, 'no-mode-v1')):
+    write(f'table-keep-more-rules-{label}.docx', rules_body(more), mode=mode)
+    write(f'table-keep-columns-{label}.docx', rules_body(in_columns).replace('w:w="4500"', 'w:w="2000"').replace('w:w="4000"', 'w:w="1800"'), mode=mode, section=two_columns)
 
 # the cases that tell the rules apart, for Word to save in its other formats (word-pdf.yml saveAs doc rtf odt, which opens them again
 # in Word): table-keep-formats-*-word-v1.doc / .rtf / .odt are those files
