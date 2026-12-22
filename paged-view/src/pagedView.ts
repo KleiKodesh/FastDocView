@@ -781,6 +781,7 @@ export class PagedView {
       // the visible range); an edit's own layout draws them all at once
       const inView = kind === 'edit' ? null : this.rowsInView()
       const later: [HTMLElement, number][] = []
+      if (inView) this.settleRows(inView)
       try {
         for (const [container, row] of this.attached) {
           if (inView && !inView.has(row)) later.push([container, row])
@@ -789,14 +790,7 @@ export class PagedView {
       } finally {
         this.drawnByEdit = null
       }
-      if (later.length > 0) {
-        // merged into the rows already waiting (one set, one task draws them all): a second relayout before that task must not
-        // drop the first one's rows, which would then keep their old drawing
-        const isScheduled = this.overscanToDraw !== null
-        const waiting = this.overscanToDraw ??= new Set()
-        for (const [container] of later) waiting.add(container)
-        if (!isScheduled) (this.document.defaultView ?? globalThis).setTimeout(() => this.drawOverscan())
-      }
+      if (later.length > 0) this.waitForOverscan(later.map(([container]) => container))
       if (this.attached.size > 1 || this.rowsDetached) this.tellFilled(drawn)
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
         performance.measure(`paged redraw ${first}-${newLast} ${kind} ${drawn.length} pages`, { start: drawing, end: performance.now() })
@@ -1869,6 +1863,29 @@ export class PagedView {
   /** Overscan rows a background relayout draws in the task after the rows in view (null: none waiting, no task scheduled). */
   private overscanToDraw: Set<HTMLElement> | null = null
 
+  /**
+   * Rows for the overscan task, merged into the rows already waiting (one set, one task draws them all): a second relayout before
+   * that task must not drop the first one's rows, which would then keep their old drawing.
+   */
+  private waitForOverscan(containers: Iterable<HTMLElement>): void {
+    const isScheduled = this.overscanToDraw !== null
+    const waiting = this.overscanToDraw ??= new Set()
+    for (const container of containers) waiting.add(container)
+    if (!isScheduled) (this.document.defaultView ?? globalThis).setTimeout(() => this.drawOverscan())
+  }
+
+  /**
+   * The rows in view at a background relayout's redraw, for the two frames in which the scroller extends its window over rows that
+   * became shorter (null: over). The rows it adds then out of view go to the overscan task too (attachRow): drawn where they were
+   * mounted, in the scroller's one update, they made an 80 ms update in a 106 ms frame (portrait to landscape, live run 50954457322).
+   */
+  private settlingRows: Set<number> | null = null
+
+  private settleRows(inView: Set<number>): void {
+    this.settlingRows = inView
+    void this.afterNextFrame().then(() => this.afterNextFrame()).then(() => { if (this.settlingRows === inView) this.settlingRows = null })
+  }
+
   /** A background relayout's read phase (the scroller updating for the told rows): no page may be drawn now. */
   private isReadPhase = false
 
@@ -1943,6 +1960,7 @@ export class PagedView {
       // as VS Code's view layer renumbers its lines on onLinesDeleted / onLinesInserted (viewLayer.ts RenderedLinesCollection)
       if (change && (change.removed > 0 || change.inserted > 0)) {
         const delta = change.inserted - change.removed
+        this.settlingRows = null                                 // by the old numbers
         for (const [container, row] of this.attached) {
           if (row >= change.at + change.removed) this.attached.set(container, row + delta)
           else if (row >= change.at) this.attached.set(container, change.at + Math.min(row - change.at, Math.max(0, change.inserted - 1)))
@@ -2022,11 +2040,18 @@ export class PagedView {
     if (this.deferRowDrawing) { this.attached.set(container, row); return }
     // an overscan row waiting for its own task (a background relayout drew the rows in view first): drawn then
     if (this.overscanToDraw?.has(container)) { this.attached.set(container, row); return }
+    // a row the scroller adds out of view while it settles after a background relayout (settlingRows)
+    if (this.settlingRows && !this.attached.has(container) && !this.settlingRows.has(row)) {
+      this.attached.set(container, row)
+      this.waitForOverscan([container])
+      return
+    }
     if (this.isReadPhase) {
       // never reached while the read phase defers drawing (above); counted for the live test, which checks it stays 0
       const rig = globalThis as { __pagedViewTimings?: boolean; __pagedReadPhaseDraws?: number }
       if (rig.__pagedViewTimings) rig.__pagedReadPhaseDraws = (rig.__pagedReadPhaseDraws ?? 0) + 1
     }
+    const drawing = performance.now()
     this.rebuildStrip()
     const rows = this.rowList, strip = this.strip
     if (row < 0 || row >= rows.count) { this.detachRow(container); return }
@@ -2116,6 +2141,9 @@ export class PagedView {
     const batch = (this.retireBatches.get(layer) ?? 0) + 1
     this.retireBatches.set(layer, batch)
     this.drawnByEdit?.push(...placed)
+    // the live test's frame log (set by the test rig only): which rows a long frame drew, and whether a scroller update drew them
+    if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings && performance.now() - drawing > 2)
+      performance.measure(`paged row drawn ${row} ${placed.length} pages${this.drawnByEdit ? '' : ' by the host'}`, { start: drawing, end: performance.now() })
     // a page filled from the cache was told of while the page it replaces was still there, holding the caret and the keys
     // typed into it: told again now that one is gone. A moved page: the DOM dropped the caret in it
     if (isRemoved || isMoved) this.tellFilled(placed)
