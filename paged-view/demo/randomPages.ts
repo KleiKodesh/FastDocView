@@ -36,6 +36,8 @@ function paragraph(random: Random, kind: Kind): Block {
   const text = () => random.oneIn(4) ? random.text(1 + random.below(random.oneIn(5) ? 400 : 60)) : random.lines(random.oneIn(8) ? 1 + random.below(55) : 1 + random.below(4))
   const html = (content: string, more = '') => ({ html: `<${element}${attributes}${more}>${content}</${end}>` })
   if (random.oneIn(16)) return html('')
+  // .odt: a break before is ahead of the element (a column's), one after it behind (OdtBlockHtmlRenderer.cs OpenPagination, ClosePagination)
+  if (kind === 'odt' && random.oneIn(20)) return random.oneIn(4) ? { html: COLUMN_BREAK + html(text()).html } : { html: html(text()).html + (random.oneIn(4) ? COLUMN_BREAK : BREAK) }
   if (kind === 'notes' && random.oneIn(4)) {
     const notes = Array.from({ length: 1 + random.below(2) }, (_, i): Note => ({ kind: 'footnote', number: i + 1, html: `<p>n${random.lines(1 + random.below(random.oneIn(6) ? 30 : 3))}</p>` }))
     return { ...html(notes.map(() => `${text()} <sup class="note-reference" data-note-kind="footnote">1</sup>`).join(' ')), notes }
@@ -51,38 +53,77 @@ function paragraph(random: Random, kind: Kind): Block {
   return html(text())
 }
 
-function table(random: Random, kind: Kind, depth = 0): string {
+interface Row { attributes: string; cells: string[] }
+
+/**
+ * The rows of a table, with the attributes as the renderers write them. A row keeps with the next one when its first paragraph does: .docx and
+ * .doc write data-keep-next on the paragraph AND data-row-keep on the row, .rtf and .odt only the row's (they write no pagination on a cell's
+ * paragraphs); .docx writes no data-row-keep in a nested table, only its paragraphs' attributes (DocxBlockHtmlRenderer.cs RenderTable,
+ * DocBinaryParagraphHtmlRenderer.cs RenderRowWithFields, RtfBlockHtmlRenderer.cs:470 and :1228, OdtBlockHtmlRenderer.cs RenderTable).
+ */
+function tableRows(random: Random, kind: Kind, depth: number): Row[] {
   const headers = kind === 'headers' ? 1 + random.below(3) : random.oneIn(4) ? 1 : 0, count = 1 + random.below(random.oneIn(3) ? 40 : 8)
-  const pattern = random.below(4), at = random.below(count), columns = 1 + random.below(kind === 'merged' ? 3 : 2), rows: string[] = []
-  const cell = (span = 1) => `<td${span > 1 ? ` rowspan="${span}"` : ''}>${kind === 'nested' && depth < 2 && random.oneIn(9) ? table(random, kind, depth + 1) + (random.oneIn(2) ? `<p>${random.text(1)}</p>` : '')
-    : random.oneIn(4) ? `<p>${random.text(1 + random.below(12))}</p>` : Array.from({ length: random.oneIn(9) ? 1 + random.below(55) : 1 + random.below(2) }, () => `<p${random.oneIn(20) ? ' class="tall"' : ''}>${random.oneIn(30) ? '' : random.text(1)}</p>`).join('')}</td>`
+  const pattern = random.below(4), at = random.below(count), columns = 1 + random.below(kind === 'merged' ? 3 : 2), rows: Row[] = []
+  const hasOwnAttributes = kind !== 'rtf' && kind !== 'odt'
+  const cellParagraph = (content: string, keeps: boolean, more = '') => {
+    const attributes = !hasOwnAttributes ? '' : [keeps ? ' data-keep-next' : '', random.oneIn(20) ? ' data-keep-lines' : '', random.oneIn(20) ? ' data-widow-control="0"' : '', random.oneIn(60) ? ' data-page-break-before' : ''].join('')
+    return `<p${more}${attributes}>${content}${random.oneIn(80) ? BREAK : ''}</p>`
+  }
+  /** The cell's html; `keepsFirst`: its first paragraph keeps with the next one. */
+  const cell = (keepsFirst: boolean, keepsOthers: boolean, isOneLine: boolean) => {
+    if (!isOneLine && kind === 'nested' && depth < 2 && random.oneIn(9)) return `<table>${tableRows(random, kind, depth + 1).map(rowHtml).join('')}</table>${random.oneIn(2) ? cellParagraph(random.text(1), keepsOthers) : ''}`
+    if (!isOneLine && random.oneIn(4)) return cellParagraph(random.text(1 + random.below(12)), keepsFirst)
+    return Array.from({ length: isOneLine ? 1 : random.oneIn(9) ? 1 + random.below(55) : 1 + random.below(2) }, (_, i) =>
+      cellParagraph(random.oneIn(30) ? '' : random.text(1), i === 0 ? keepsFirst : keepsOthers, random.oneIn(20) ? ' class="tall"' : '')).join('')
+  }
   /** Rows left of the merged cell of each column. */
   const spans = Array.from({ length: columns }, () => 0)
   for (let i = 0; i < headers + count; i++) {
     const isHeader = i < headers, left = isHeader ? headers - i : headers + count - i
     const keeps = isHeader ? random.oneIn(3) : pattern === 0 || (pattern === 1 && random.oneIn(4)) || (pattern === 2 && i - headers < at) || (pattern === 3 && i - headers !== at)
+    // the row's other paragraphs mostly say what its first one does
+    const keepsOthers = random.oneIn(5) ? !keeps : keeps
+    // a row's height: at least, or exact, with the cell's text clipped to it (WordTableRowHeight.cs)
+    const height = random.oneIn(12) ? 30 + random.below(60) : 0, isExact = height > 0 && random.oneIn(2) && spans.every(span => span === 0)
+    const isWide = columns === 2 && spans.every(span => span === 0) && random.oneIn(12)
     const cells: string[] = []
-    for (let c = 0; c < columns; c++) {
+    // the first paragraph of a row that begins with a cell merged into the ones above is that hidden cell's, not one drawn here
+    let isFirst = spans[0] === 0, keepsRow = keeps
+    for (let c = 0; c < (isWide ? 1 : columns); c++) {
       if (spans[c]! > 0) { spans[c]!--; continue }
       // (never every cell of a row merged into the ones above)
-      const span = kind === 'merged' && c < columns - 1 && left > 1 && random.oneIn(6) ? 2 + random.below(Math.min(3, left - 1)) : 1
+      const span = kind === 'merged' && c < columns - 1 && !isWide && !isExact && left > 1 && random.oneIn(6) ? 2 + random.below(Math.min(3, left - 1)) : 1
       spans[c] = span - 1
-      cells.push(cell(span))
+      const html = cell(isFirst ? keeps : keepsOthers, keepsOthers, isExact)
+      if (isFirst && html.startsWith('<table')) keepsRow = /<p[^>]*>/.exec(html)?.[0].includes(' data-keep-next') === true
+      isFirst = false
+      cells.push(`<td${isWide ? ' colspan="2"' : ''}${span > 1 ? ` rowspan="${span}"` : ''}>${isExact ? `<div style="max-height:${height}pt;overflow:hidden">${html}</div>` : html}</td>`)
     }
-    rows.push(`<tr${isHeader ? ' data-header-row' : ''}${keeps ? ' data-row-keep' : ''}${random.oneIn(7) ? ' data-cant-split' : ''}>${cells.join('')}</tr>`)
+    rows.push({ attributes: `${keepsRow && depth === 0 ? ' data-row-keep' : ''}${height > 0 ? ` style="height:${height}pt"` : ''}${random.oneIn(7) ? ' data-cant-split' : ''}${isHeader ? ' data-header-row' : ''}`, cells })
   }
-  return `<table>${rows.join('')}</table>`
+  return rows
+}
+const rowHtml = (row: Row) => `<tr${row.attributes}>${row.cells.join('')}</tr>`
+
+/** .doc and .rtf give a table row by row, each row a block of its own; .odt writes a table's own breaks and keeps on the table. */
+function table(random: Random, kind: Kind): Block[] {
+  const rows = tableRows(random, kind, 0)
+  if (kind === 'doc' || kind === 'rtf') return rows.map(row => ({ html: `<table class="table-row">${rowHtml(row)}</table>` }))
+  const attributes = kind !== 'odt' ? '' : [random.oneIn(20) ? ' data-page-break-before' : '', random.oneIn(5) ? ' data-keep-next' : '', random.oneIn(8) ? ' data-keep-lines' : ''].join('')
+  return [{ html: `<table${attributes}>${rows.map(rowHtml).join('')}</table>${kind === 'odt' && random.oneIn(20) ? BREAK : ''}` }]
 }
 
-function randomBlock(random: Random, kind: Kind): Block {
-  return random.oneIn(kind === 'notes' || kind.startsWith('breaks') ? 12 : 7) ? { html: table(random, kind) } : paragraph(random, kind)
+function randomBlocks(random: Random, kind: Kind): Block[] {
+  return random.oneIn(kind === 'notes' || kind.startsWith('breaks') ? 12 : 7) ? table(random, kind) : [paragraph(random, kind)]
 }
+/** One block for an edit (never of a kind whose tables are several). */
+const randomBlock = (random: Random, kind: Kind): Block => randomBlocks(random, kind)[0]!
 
 function randomDocument(random: Random, kind: Kind, blockCount: number): Doc {
   const mode = kind === 'doc' || kind === 'rtf' || kind === 'odt' ? null : [15, 15, 11, 14, null][random.below(5)]!
   const section: PagedSection = { ...DEFAULT_SECTION, ...LETTER, wordCompatibilityMode: mode }
   if (kind === 'breaks-mark-line' || kind === 'doc' || (kind === 'rtf' && random.oneIn(2))) section.hasMarkLineAfterPageBreak = true
-  const blocks = Array.from({ length: blockCount }, () => randomBlock(random, kind)), sections = [section]
+  const blocks = Array.from({ length: blockCount }, () => randomBlocks(random, kind)).flat(), sections = [section]
   if (kind === 'columns') {
     section.columnCount = random.oneIn(3) ? 1 : 2
     if (blockCount > 6 && random.oneIn(2)) sections.push({ ...section, columnCount: 3 - section.columnCount, firstBlockIndex: 3 + random.below(blockCount - 5), start: random.oneIn(2) ? 'Continuous' : 'NextPage' })
