@@ -30,3 +30,26 @@ for row, (name, lines, is_whole) in zip(t.rows, rows):
     if name == 'header': row._tr.get_or_add_trPr().append(OxmlElement('w:tblHeader'))
 for i in range(3): d.add_paragraph(f'after {i + 1}')
 d.save('header-cut-row-v1.docx')
+
+# two cells side by side whose text breaks at different places: Word goes on in each cell where it stopped
+def cells(path, nested):
+    d = new(); d.add_paragraph('before')
+    t = d.add_table(rows=1, cols=2); t.style = 'Table Grid'
+    left, right = t.rows[0].cells
+    if nested:
+        l = left.add_table(rows=2, cols=1); r = right.add_table(rows=40, cols=1)
+        for i, row in enumerate(l.rows):
+            c = row.cells[0]; c.text = f'left{i} 1'
+            for k in range(2, 21): c.add_paragraph(f'left{i} {k}')
+            row._tr.get_or_add_trPr().append(OxmlElement('w:cantSplit'))
+        for i, row in enumerate(r.rows): row.cells[0].text = f'right {i + 1}'
+        left.add_paragraph('left end'); right.add_paragraph('right end')
+    else:
+        left.text = 'left0 1'
+        for k in range(2, 21): left.add_paragraph(f'left0 {k}')
+        p = left.add_paragraph('left1 1'); p.paragraph_format.keep_together = True
+        for k in range(2, 21): p.add_run(f'\nleft1 {k}')
+        right.text = 'right 1'
+        for k in range(2, 41): right.add_paragraph(f'right {k}')
+    d.add_paragraph('after'); d.save(path)
+cells('cells-cut-apart-nested-v1.docx', True); cells('cells-cut-apart-v1.docx', False)

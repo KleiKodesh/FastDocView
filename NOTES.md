@@ -6036,6 +6036,105 @@ Differences from LibreOffice, by choice:
   visible area in the non-idle action (`SwLayAction::InternalAction` / `IsShortCut`), which input does not interrupt.
   `playwright/pagedViewCheck.mjs` (run by paged-layout-golden.yml) checks that pages wheeled to show within 1 s.
 
+## Paged view: page starts that moved with the pass size (2026-12-22; PAGED_LAYOUT_VERSION 42)
+
+Found by laying the differing files out with fitted, 3-page and 1-page passes (golden run 50746820503, sides head / verify / tiny).
+In each, a page laid out from its own start gave the same start again, or another next page, than the same page in the middle
+of a longer pass - and a page is always drawn from its own start, so the drawn page was the wrong one:
+
+- **A page / column break the page before ended at broke the next page again** (`buildFlow` `markBreaksDone`). A start's offset can be
+  the space before the break (the measurer's search takes the first character with a box from the offset on), and a block with
+  only a picture before its break gives offset 0; both left the break live. Bug50936_1.doc blocks 81 and 91, ofz21385-1.doc block 120:
+  the page repeated (without end in ofz21385-1.doc with one page a pass). Breaks before the page's first letter are done now.
+- **A line running past its column's edge counted as the next page's** (`pagedMeasurer` `columnFinder`): the measurer's columns stood
+  48 px apart, and the last letters of an unbreakable line reached past the middle of that gap (ofz21385-1.doc block 452: the
+  page started at a letter shown on the page before). The columns stand as far apart as a drawn page's (twice the page width), and a
+  rectangle belongs to the column its middle is nearest to, whichever edge it runs past. Chromium places nothing past 2^25 px (layout
+  units of 1/64 px in 32 bits): with columns that far apart, every page after about the 15,000th of one pass had the same place. A
+  pass ends before that now and the next goes on (`readableColumns`; `playwright/columnsCheck.mjs`).
+
+Then every page of the corpus was laid out twice, from its own start and from the page before, and the places of its blocks
+compared (Linux, first 60 pages a file). What differed, though the starts mostly agreed (golden run 50940661212: dor-hamelaktim
+page 3354 and wDateValueFormat.docx pages 15 and 21, where a last line just fitted or not):
+
+- **What a break-only paragraph left past its break** moved the next page's content down in the flow only: its space after
+  (dor-hamelaktim block 95737, 13.3 px; `PAGED_FLOW_CSS`) and spaces after the break (wDateValueFormat.docx block 47, 18.4 px;
+  `hideSpacesAfterBreak`). Not checked: Word may keep those spaces as a line at the next page's top; no page showed it before either.
+- **The rest of a cut block not as high as the page draws it**, known for tables, also for pictures (Bug50936_3.doc block 1399:
+  207.8 px in the flow, 668 px drawn), and by any difference, not only over half a pixel
+  (fdo78904_fileHang.docx, rowspan-break-v1.docx): `needsOwnLayout` (was `cutsTable`).
+- **The first letter after a hyphenated line end** has two boxes, the hyphen's on the line before too: y0 was that line's, and the
+  page showed the page before's last line again (ob_is.doc block 89, 18.4 px; `letterRect`).
+- **A block whose last content is a break** (tdf136929_framesOfParagraph.odt block 1) started a page of its own past its end; the
+  page starts at the next block.
+- **A page of a block with no letter on it** was given the next letter's start, twice. With a picture on it, the picture was never
+  shown (tdf160049_anchorMargin.doc: heading's picture on page 2, its text on page 3): the page starts at the picture now
+  (`leafStart`). With nothing on it (two breaks in a row, ofz21385-1.doc blocks 712, 755, 763) it is an empty page
+  (`blanksBefore`), as between two blocks.
+
+And every page starting inside a block was measured again from its own start, the next page's start compared with the kept one:
+
+- **Cells of a cut row going on from places a line or more apart** (forcepoint50-rows-1.doc block 41: 584 px and 599 px): the page
+  draws the row from the least of them, so its lines end elsewhere than in the flow - `needsOwnLayout`. Such a page can be named by
+  a letter of an earlier cell, so starts in one block are ordered by y0, not by offset (`compareStarts`).
+  Not when the last row those cells reach (a merged one spans several) ends on that page where the page draws it (`rowEndsAsDrawn`):
+  so does what follows it (bug65649.doc block 335, 99 pages of table: the same 285 page starts, laid out as often as before).
+- **A page of two or three lines** (tdf38575_fullWidthLine.docx, body 48 px): whether it gives a line up to a last page of one line
+  depends on where the flow began - `needsOwnLayout`, for the page before the paragraph's last only.
+- **The block's first letter below something on the page before** (offset 0, y0 over 0) had the block's own start's name, and the
+  view draws one page a name: page 1 of tdf160049_anchorMargin.doc was blank and its part on page 3. Named by its place in the
+  block now (`SPLIT_OFFSET_BASE`).
+- **A split without text** took the height of the pieces before it, stretched to the column's foot (tdf138039.odt block 1: 2002 px
+  of a block 1147 px high); it is the block's height less what is left now. An empty paragraph cut by the page before is no page
+  start (tdf130680.odt).
+
+Each of these was then turned off alone in Chrome 159 (the app's engine is Edge's, the golden check's too since 2026-12-22; the runs
+above were in Playwright's Chromium 131, which cuts table rows in two that Edge moves whole): each one changes a page start, or a
+page's own start gives another next page, in the files named. No corpus file has a picture after a break inside a paragraph;
+measured alone (text, break, picture), its page repeats without end unless `buildFlow` marks that break done. What only
+Chromium 131 needed (60329.docx, bug59058.docx: a table laid out taller from the middle of a page) is not here.
+
+| | LibreOffice | Ours | Why different |
+|---|---|---|---|
+| Text after a page break inside a paragraph | `SwFlowFrame::IsPageBreak` (sw/source/core/layout/flowfrm.cxx) is false for a follow (`!IsFollow()`) and when the frame is already on another page than the one before it (`FindPageFrame() != pPrev->FindPageFrame()`): a break made is never made again | the break stays in the block's html; `markBreaksDone` turns off those before the page's first letter | one block's html holds both pages |
+| Space before a page's first paragraph | `SwFlowFrame::CalcUpperSpace` (flowfrm.cxx): the lower space of the previous frame counts only when `GetPrevFrameForUpperSpaceCalc_` finds one, `GetPrev()` in the same page body - none at a page's top; a page break goes to the next paragraph (DomainMapper.cxx `deferBreak(PAGE_BREAK)`, `BreakType_PAGE_BEFORE`) | a break-only paragraph has no space after | its box goes on past its break in our flow |
+| The last page of a paragraph too short | widorp.cxx `WidowsAndOrphans::FindWidows`: the follow asks its master for lines (`PrepareHint::Widows`); none in a table row that may split (ctor, `bResetFlags`) | Chromium's widows; a page of fewer than four lines laid out on its own, as it is drawn | in a flow Chromium counts the lines of the piece before, on a page of its own the block's lines above it too. Whether LibreOffice's middle frame of two lines gives one up: not checked |
+| Which page a line is on | the frame it was formatted in (`SwTextFrame` and its follow, split at a line: `SwTextFrameBreak::IsBreakNow`, sw/source/core/text/widorp.cxx) | read back from the rectangle: the nearest column | Chromium does not tell the fragment |
+
+bug59058.docx (corpus 176: its table's cuts moved with the pass size and its last page repeated without end) and
+forcepoint50-rows-1.doc (corpus 429: a page of its table repeated without end) were the second cause too: with the 48 px gap
+both repeat a page, with the wide one both lay out to their end (52 and 139 pages on Linux), the same with fitted, 3-page and
+1-page passes. An earlier fix on this branch (e02a2432, 24ea6b3f, 2d9fb25e: a pass ended at a table's first and last page, because
+"Chromium fragments a table by where the flow holding it begins") treated the symptom, moved page starts of five other files,
+and is taken out: without it the seven files give the same starts for every pass size.
+
+`playwright/layoutGolden.mjs --edit-check` (head and verify) measures the biggest cut table and the block after it again as after an
+edit that changes nothing: the same page starts must come back. verify fails on a break difference, as head and tiny do.
+
+### Documents that gave no page, or 20,084 of them (2026-12-22)
+
+| File | Before | LibreOffice | Now |
+|---|---|---|---|
+| forcepoint93-1.rtf (`\sa` past 2^31 in a table) | a space of 107,374,182 pt after a paragraph: 20,084 pages, 40 minutes | "Spaces before and after a paragraph past Word's limits" | none, as in Word: 8 pages |
+| tdf92714_TOC_pageBreak.odt, and the title of every index in an .odt | `text:index-title` skipped: the title was not shown, and this file had no block at all | xmloff txtimp.cxx `CreateTextChildContext`: read as a section | its paragraphs are blocks |
+| testRTFBoldPlain.rtf (a header only), forcepoint-5.rtf (its shape group in `{\*\background` never closes, so the text is inside it; in LibreOffice's list of files that must fail to open) | no block: the view waited without end | a text always has one paragraph | one empty page (`PagedLayout.planEmpty`) |
+
+### One block of hundreds of pages (2026-12-22, not solved; the same in 558ef091)
+
+A drawn page holds its whole blocks, in columns, and shows one of them. Chromium's time for that grows with the cube of the block's
+pages: nine pages drawn of a paragraph of 160 pages 2 s, 325 pages 17 s, 650 pages over a minute (`x<br>` lines, Linux, a busy machine;
+2b1dba47 2.0 and 17.3 s). `columnsCheck.mjs` lays such a paragraph out without drawing it.
+
+## Replace All, the page's part after the service's answer (2026-12-22)
+
+Run 50937788814 (Pages view): the edit answered after 632 ms, the replaced text was shown 140 ms later. In it: blocks 5-36 asked for
+(32 ms), a pass, blocks 37-73 asked for (63 ms, beside the new count of the matches), a pass, the rows drawn.
+
+| Step | VS Code | Ours before | Ours now | Why it differs |
+|---|---|---|---|---|
+| Reading what is shown | viewLayer.ts `VisibleLinesCollection.renderLines` -> `ViewLayerRenderer.render`: every line from `startLineNumber` to `endLineNumber` in one step, from the model in the same process | each pass asked for its own blocks after the pass before it | `PagedLayout.planBlocksChanged` asks once for the blocks of all shown pages and of the page after them; the passes wait on that one request | the text lives in the service: one round trip instead of one a pass |
+| How far the edit's passes go | `startLineNumber..endLineNumber` only | a pass past the shown pages aimed at the fitted size when the edited range went on to the document's end (run 50697812445: 8 pages, 47 ms, in the frame that shows the text) | one page there, as for an edit wholly before it (`endsInside`) | pages need one start past the shown ones; LibreOffice formats the visible area first (`SwLayAction::IsShortCut`, layact.cxx) |
+
 ## Replace All in the service: less work a paragraph, whole batches to the workers (2026-12-22)
 
 Read: findModel.ts `replaceAll`, `_largeReplaceAll`, `_regularReplaceAll`, replaceAllCommand.ts `getEditOperations` (vscode main).
@@ -6058,7 +6157,29 @@ editStack.ts `pushEditOperation` -> pieceTreeTextBuffer.ts `applyEdits` -> viewM
 |---|---|---|---|---|
 | Reading the text | in memory | inflated by one thread (98-123 ms), the workers waiting for it | the spans between deflate checkpoints inflated beside each other, at most four held (`DocxInflatedView`); every checkpoint is a place to resume at (zlib examples/zran.c) | our text is in the docx on disk |
 | Making the edit | one string, then one edit (`replaceAll` over `model.getValue()`, `ReplaceCommand`) | found first, then built: the building began when the last match was found, though the reading thread had waited for the workers half of that time | each batch gathered goes into the new pieces at once (`ReplaceRun`), in that waiting; the new bytes are held a batch at a time, not for the whole document | our text is searched by several workers, put together by one |
+| Drawing after an edit above the reader | the viewport's lines only, wherever the edit began (`ViewLayerRenderer.render`) | an edit of more than 4096 ranges was one range from its first block on: every page from there to the shown ones was laid out before anything was drawn (563 ms at page 11, seconds further on) | the shown pages at once, the others in idle steps (`PagedView.blocksChanged` -> `blocksChangedInPlace`) | LibreOffice: `SwLayAction::InternalAction` / `IsShortCut` (layact.cxx), the rest in `SwLayIdle` |
+| The pages not shown | line breaks of every changed line in the same task (`createLineBreaksComputer`) | a gap, laid out again from the top | pass after pass over the old pages, each from where the one before it ended (`PagedLayout.planStalePass`); the old pages stay until theirs comes, so the document keeps its length | a page's start depends on the page before it |
 | Counting the matches again | `research(false)` in the same task, before the paint | a step of 50 ms held the document while the shown blocks were asked for | the step ends after the batch under way when another request waits (`DocxWindowedDocument.IsWaitedFor`) | the count and the drawing are two requests to one service |
+
+Also fixed: after an in-place edit from inside a run, the gap after it began at the edit's first block, over the run's own pages; every
+Replace All added one more gap over the whole document, and the page total grew by the whole estimate each time. Gaps are cut to what
+no region before them covers (`planBlocksChanged`).
+
+While the pages before the shown ones are laid out when idle, text that grew above moves what is shown, as any edit above did before.
+
+### Where an idle pass goes on from, after an edit (2026-12-22)
+
+An idle pass goes on from where the one before it ended (`PagedLayout.staleNext`). A paragraph inserted between two passes moved every
+later block's number and the place kept its old one: the pages laid out from it repeated text, and nothing laid them out again.
+
+| | VS Code | LibreOffice | Ours |
+|---|---|---|---|
+| Where background work goes on | the first line whose state is invalid, asked for at each step (textModelTokens.ts `getFirstInvalidLine`) | the first invalid page, looked for at each action (layact.cxx `SwLayAction::InternalAction`) | the first dirty block; from the last pass's end when that is later |
+| An edit in between | the invalid lines are renumbered in the edit (`TrackingTokenizationStateStore.acceptChange` -> `addRangeAndResize`) | nothing to renumber: the flags are on the frames | the dirty blocks are renumbered (`renumberedRanges`), the kept end is dropped (`planBlocksChanged`); it is used only right after a page that is still there (`isAfterPage`) |
+
+The kept end is needed: a dirty block's page is laid out from the page before it, so a pass of one page would never get further.
+`isComplete` was true with two runs whose pages had not met yet (no gap between them): the total was called exact too early. It is now one
+run to the document's end. `playwright/editsCheck.mjs`: edits, undo and redo between idle passes, then the pages against a fresh layout.
 
 ### The edit journal's disk flush does not hold the document (2026-12-22)
 
@@ -6092,6 +6213,34 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
 - Page starts no longer depend on how far the index was: withEndnotes (pagedEndnotes.ts) did not pass on `settledBlockCount`, so a block
   whose section's end was not read yet took the columns of the section before it (dor-hamelaktim-shabbat.docx: 7 different layouts in
   12 openings, on 558ef091 too; one in 14 after). pagedViewCheck.mjs caught it as a page showing the next one's first line (50972118697).
+- The same in .doc: its partial index is re-made less often than the scan moves on, and a block past its end took the last known
+  section's page setup and headers (dor-hamelaktim-shabbat.doc, first openings: 3999, 4001, 4011 pages). `DocBinaryWindowedDocument` says how
+  far its sections are known too (`SettledBlockCount`). The golden check could not see it: each file is laid out once before it is
+  measured, so its index is complete by then (`--paged-doc` checks it now).
+
+### The golden file recorded again (2026-12-22)
+
+In Edge (the app's engine), before in Playwright's Chromium 131. Baseline: branch `wip/replace-speed-base` 2b1dba47 = master 558ef091 with
+four commits of this branch that make its own page starts repeat (settledBlockCount in withEndnotes, SettledBlockCount for .doc, the
+demo reading provisional blocks again, the demo server keeping its connections); without them its page starts of the two dor-hamelaktim samples change from run to run. Every file
+not named here has the baseline's page starts. The files recorded from this branch instead, and why it is right:
+
+| Files | The baseline | This branch |
+|---|---|---|
+| tdf160049_anchorMargin2 / 14 / 15 / VML.docx, tdf160049_anchorMargin.doc, fdo74605.docx, ofz21385-1.doc, forcepoint50-rows-1.doc, forcepoint-3.rtf, bug59058.docx, deep-table-cell.docx | the same page start twice or more in one document (the last four never end: 21,001-27,088 pages, 631 of deep-table-cell.docx, are where the time limit stopped them, other numbers in every run) | none repeats. bug59058.docx: 52 pages, Word 52, LibreOffice 52. deep-table-cell.docx: 4 pages, each starting 624-675 letters further than the one before; Word does not open it |
+| dor-hamelaktim-shabbat.docx | pages 3354-3355 differ with the pass size: one page a pass gives this branch's | the same with every pass size |
+| Bug50936_1.doc, ca.kwsymphony...doc, clusterfuzz...4892412469968896.doc, shapes-with-text.docx, tdf133437.rtf, tdf132094.doc, effects-float-v1.doc / .rtf | a page starting inside a block named as the block's own start: two pages with one name, one of them drawn | the same page starts with a name of their own (`SPLIT_OFFSET_BASE`) |
+| ProblemExtracting.doc, testRTFHyperlink.rtf, tdf138039.odt | where a page without text starts in its block, taken with what stood before it (tdf138039.odt: 2002 px down a block 1147 px high) | the same breaks in the same places, only that height differs, so Word cannot tell the two apart; Word's pages: 15, 3, 2, ours 24, 3, 3 |
+| tdf38575_fullWidthLine.docx, LIBREOFFICE-N4LA0OHZ.rtf (48 px pages) | the lines a page keeps depended on where the pass began | the page as laid out from its own start, the same for every pass size. Not Word's: it has 4 pages for the first, and does not open the second ("a table in this document has become corrupted") |
+| parentinvguid.doc | a table row moved whole to page 41 | cut over pages 40 and 41, as in Word |
+| saut_page.docx | page 2 starts at the space before the page break | at the first letter after it, as in Word |
+| forcepoint-swfootnoteframe-1.rtf, forcepoint75-1.rtf | a page of a tall cell shown again | goes on after it; Word does not open them |
+| forcepoint93-1.rtf, testRTFBoldPlain.rtf, forcepoint-5.rtf, and the .odt files with an index title | no page, or a missing title | "Documents that gave no page" above. Word: 1 page for testRTFBoldPlain.rtf (ours 1), 1 page starting with the index's title for tdf92714_TOC_pageBreak.odt (ours 1); it opens neither of the other two .rtf files |
+| tdf136929_framesOfParagraph.odt | a page starting past its block's end | at the next block |
+
+The baseline's page starts of Bug50936_1.doc, bug59058.docx, forcepoint-3.rtf, ofz21385-1.doc and forcepoint50-rows-1.doc change with the pass
+size as well (Chrome 159, Linux). Word's page counts of the files it opens differ from ours in several (tdf133437.rtf 3, ours 22;
+fdo74605.docx 2, ours 44; tdf38575_fullWidthLine.docx 4, ours 47): the baseline's counts are as far off, not this change's.
 
 ## Paged view: text shown on two pages (2026-12-22; PAGED_LAYOUT_VERSION 41)
 
@@ -6110,6 +6259,7 @@ Repeated header rows, side by side:
 |---|---|---|---|
 | Header rows as high as a page or higher | not repeated; the part of a header row past its page is cut off | "One of the repeated headline does not fit to the page anymore": `SetRowsToRepeat(0)` (tdf#88496) | not repeated; the header row goes on on the next page, nothing is cut off |
 | Header rows that leave no room for a can't-split row (table C) | repeated; the row is cut off at the page's foot | that page has no headline (`bOmitHeadline`) | not solved: pages without end |
+
 ## Spaces before and after a paragraph past Word's limits (2026-12-22)
 
 forcepoint93-1.rtf (`\sa` past 2^31) had 107,374,182 pt after a paragraph: the pages view made 20,084 empty pages of it in 40 minutes.

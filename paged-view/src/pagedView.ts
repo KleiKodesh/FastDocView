@@ -6,7 +6,7 @@ import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type 
 import { sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import { placeStoryObjects, type PageKind } from './pagedHeaders'
-import { blockStart, buildFlow, compareStarts, isInlineBlock, LEAF_OFFSET_BASE, PAGED_FLOW_CSS, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
+import { blockStart, buildFlow, compareStarts, isInlineBlock, PAGED_FLOW_CSS, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, STRIP_BLANK, STRIP_GAP, STRIP_NONE, STRIP_PAGE } from './pagedStrip'
@@ -100,7 +100,7 @@ export interface PagedViewOptions {
 }
 
 /** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
-export const PAGED_LAYOUT_VERSION = 41   // 41: a row cut on a page that repeats header rows goes on at the right place, header rows as high as a page are not repeated; 40: an .odt's index titles are blocks, spaces past Word's limits as Word has them (29-39: branches); 28: measured without the host's CSS zoom; 27: an object a header's / footer's text runs through (a page background) takes no room in it; 26: a page starting inside a table cut by the page before is laid out on its own, as it is drawn; 25: an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break; 24: a page starting inside its block after a break of that block is not broken again by it; 23: a page start inside a block without text counts the block's pieces before it by the columns' own rule (their middle); 22: no block is laid out before its section is final (.docx while the index builds); 21: a page start inside a block without text where the page begins is named by its distance below the block top (the same whichever pass measures it); 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
+export const PAGED_LAYOUT_VERSION = 42   // 42: a break the page before ended at never breaks the next page again (a space before it, a picture before it); a line running past its column stays on its page; nothing of a break-only paragraph moves the page after it; a page after a hyphenated line starts below that line; a cut picture's page laid out as drawn; two breaks in a row leave an empty page; 41: a row cut on a page that repeats header rows goes on at the right place, header rows as high as a page are not repeated; 40: an .odt's index titles are blocks, spaces past Word's limits as Word has them (29-39: branches); 28: measured without the host's CSS zoom; 27: an object a header's / footer's text runs through (a page background) takes no room in it; 26: a page starting inside a table cut by the page before is laid out on its own, as it is drawn; 25: an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break; 24: a page starting inside its block after a break of that block is not broken again by it; 23: a page start inside a block without text counts the block's pieces before it by the columns' own rule (their middle); 22: no block is laid out before its section is final (.docx while the index builds); 21: a page start inside a block without text where the page begins is named by its distance below the block top (the same whichever pass measures it); 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
 
 /** A view's pages and its reading position, to open the same document again exactly where the reader was. */
 export interface PagedViewSnapshot {
@@ -547,6 +547,14 @@ export class PagedView {
    * Edits run one after another, in their order.
    */
   blocksChanged(first: number, oldLast: number, newLast: number, keep: HTMLElement | null = null, drawnHtml?: string): Promise<{ fromPage: number; toPage: number } | null> {
+    // pages before the shown ones changed too, the count kept (a Replace All read in the middle of a book): the shown pages now, the
+    // others when idle, wherever the edit began - else every page from the edit's first to the shown ones is laid out before anything
+    // is drawn (page 250: 2.2 s). LibreOffice: SwLayAction::InternalAction / IsShortCut; VS Code draws the viewport's lines only
+    if (oldLast === newLast && keep === null && drawnHtml === undefined && !this.isDisposed && this.renumberings.length === 0) {
+      const from = this.shownSpan()?.from ?? first
+      const restart = from > first && from <= oldLast ? this.layout.restartBlock(from) : null
+      if (restart !== null && restart > first) return this.blocksChangedInPlace([first, oldLast])
+    }
     return this.layOutBlocks(first, oldLast, newLast, keep, drawnHtml, 'edit')
   }
 
@@ -837,19 +845,21 @@ export class PagedView {
     }
     const range = nextIdleRange(this.dirty, this.shownSpan()?.from ?? 0)
     const last = range ? Math.min(range.last, range.first + this.idleStepBlocks - 1) : -1
+    // a long range (a Replace All over the book): pass after pass, each from where the one before it ended
+    const isLong = range !== null && last < range.last
     const began = performance.now()
     try {
       if (range) {
         this.idleSteps++
         // a bounded step: a long dirty range (a refetch to the document's end) is laid out a part at a time, the rest left dirty
-        await this.cleanDirty(range.first, last, 'idle')
+        if (!isLong || !await this.stalePass(range.first)) await this.cleanDirty(range.first, last, 'idle')
       }
     } catch (error) {
       this.lastError = error
       console.error('PagedView: an idle layout step failed', { range, error })
     } finally {
       this.idleAsked = false
-      if (range) {
+      if (range && !isLong) {
         const took = performance.now() - began
         // the next step sized to the budget by this one's cost per block (a step over few blocks tells little: it only grows)
         const blocks = last - range.first + 1
@@ -863,6 +873,46 @@ export class PagedView {
     }
     if (this.dirty.length > 0) this.scheduleIdleLayout()
     else this.unwatchInputWhenDone()
+  }
+
+  /** One idle pass over a long dirty range from block `first` on (PagedLayout.planStalePass); false: not possible there. */
+  private stalePass(first: number): Promise<boolean> {
+    const realEditsAtStart = this.realEdits
+    this.editsPending++
+    this.layout.editStarted()
+    const run = async (): Promise<boolean> => {
+      let pass: Awaited<ReturnType<PagedLayout['planStalePass']>> = null
+      const isWanted = () => !this.isDisposed && this.realEdits === realEditsAtStart
+      try {
+        // an edit came first: this pass is given up, the blocks stay dirty
+        if (!isWanted()) return true
+        pass = await this.layout.planStalePass(first, isWanted)
+        if (!isWanted()) return true
+        if (pass === null) return false
+        const { from, next, staleTo, change } = pass
+        const to = next < 0 ? Number.MAX_SAFE_INTEGER : next - 1
+        this.dirty = takeDirty(this.dirty, from, to).kept
+        if (staleTo >= 0) this.addDirty(next, staleTo)
+        const end = staleTo >= 0 ? staleTo + 1 : to
+        for (const [key, element] of [...this.mounted]) {
+          const blocks = this.pageBlocks.get(element)
+          if (blocks && !(blocks.from <= end && blocks.end > from) && !blocks.notes.some(block => block >= from && block <= end)) continue
+          delete element.dataset.pageKey                       // taken out when its row is drawn again (attachRow)
+          this.mounted.delete(key)
+        }
+        this.apply(change)
+      } finally { this.editsPending-- }
+      const drawn: HTMLElement[] = this.drawnByEdit = []
+      try { for (const [container, row] of this.attached) this.attachRow(row, container) } finally { this.drawnByEdit = null }
+      if (this.attached.size > 1 || this.rowsDetached) this.tellFilled(drawn)
+      this.rowsDetached = false
+      this.isStalled = false
+      void this.pump()
+      return true
+    }
+    const done = this.edits.then(run, run)
+    this.edits = done.then(() => {}, () => {})
+    return done
   }
 
   /** The dirty blocks inside [from, to] taken out and measured again (one blocksChanged over their span), or null. */
@@ -1083,7 +1133,8 @@ export class PagedView {
   /** The next pass of the run that starts at block 0 (the canonical page cuts); null when the layout is done or waits for the index. */
   private nextTask(): ((() => Promise<PagedChange | null>) & { label?: string }) | null {
     const first = this.layout.regions[0]
-    if (!first || this.editsPending > 0) return null
+    if (this.editsPending > 0) return null
+    if (!first) return this.layout.blockCount === 0 && this.source.isIndexComplete() ? Object.assign(() => this.layout.planEmpty(), { label: 'empty' }) : null
     if (first.kind === 'gap') return first.gap.first === 0 ? Object.assign(() => this.layout.planIsland(0), { label: 'start' }) : null
     const run = first.run
     if (run.next === null) return null
@@ -1454,9 +1505,13 @@ export class PagedView {
     let low = 0, high = strip.length - 1, found = -1
     while (low <= high) {
       const middle = (low + high) >> 1
-      const startBlock = this.entryBlock(middle), startOffset = this.entryOffset(middle)
-      const isBefore = startBlock < block || (startBlock === block && startOffset <= offset && startOffset < LEAF_OFFSET_BASE)
-      if (isBefore) { found = middle; low = middle + 1 } else high = middle - 1
+      // a page of this block starting at a picture has no text offset: the nearest page before it that has one decides
+      let entry = middle
+      while (entry > low && this.entryBlock(entry) === block && this.entryOffset(entry) >= SPLIT_OFFSET_BASE) entry--
+      const startBlock = this.entryBlock(entry), startOffset = this.entryOffset(entry)
+      if (startBlock === block && startOffset >= SPLIT_OFFSET_BASE) { low = middle + 1; continue }
+      const isBefore = startBlock < block || (startBlock === block && startOffset <= offset)
+      if (isBefore) { found = entry; low = middle + 1 } else high = entry - 1
     }
     // the bookmark is inside a gap (not measured) or before any page: the block's page, estimated as before
     if (found < 0 || strip.isGap(found) || this.entryBlock(found) !== block) return this.numberAtBlock(block)

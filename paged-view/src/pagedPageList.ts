@@ -1,5 +1,5 @@
 import type { PageGeometry } from './pagedGeometry'
-import type { NoteCarry, PageStart } from './pagedFlow'
+import { compareInBlock, type NoteCarry, type PageStart } from './pagedFlow'
 
 /**
  * A footnote shown on a page: the block holding its reference, which footnote of that block it is, and the part shown
@@ -62,10 +62,10 @@ export class PagedPageList {
     return start
   }
 
-  /** Page i's start compared with `start` (block, then offset), without making an object. */
+  /** Page i's start compared with `start` (as compareStarts), without making an object. */
   compareStartAt(i: number, start: PageStart): number {
     const block = this.blockAt(i)
-    return block !== start.block ? block - start.block : this.offsetAt(i) - start.offset
+    return block !== start.block ? block - start.block : compareInBlock(this.offsetAt(i), this.y0At(i), start.offset, start.y0)
   }
 
   push(start: PageStart, geometry: PageGeometry, bodyHeight: number, notes: readonly PagedPageNote[]): void {
