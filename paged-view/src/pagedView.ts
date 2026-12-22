@@ -192,6 +192,13 @@ function composedEdit(first: BlocksEdit, second: BlocksEdit): BlocksEdit {
   }
 }
 
+/** The number row `row` has after `change` (a row the change replaced: the one in its place, at most the last inserted). */
+function rowAfter(row: number, change: PagedRowsChange): number {
+  if (!change || (change.removed === 0 && change.inserted === 0) || row < change.at) return row
+  if (row >= change.at + change.removed) return row + change.inserted - change.removed
+  return change.at + Math.min(row - change.at, Math.max(0, change.inserted - 1))
+}
+
 /** Block ranges by the numbering after `edit`, without its own blocks (the edit measures them). */
 function renumberedRanges(ranges: { first: number; last: number }[], edit: BlocksEdit): { first: number; last: number }[] {
   const { first, oldLast, newLast } = edit, delta = newLast - oldLast
@@ -870,8 +877,15 @@ export class PagedView {
 
   /** A background relayout applied its pages and draws them in a task of its own: attachRow meanwhile only sizes rows. */
   private get deferRowDrawing(): boolean { return this.isDrawingHeld }
-  private set deferRowDrawing(isHeld: boolean) { this.isDrawingHeld = isHeld; this.tellDrawingState() }
+  private set deferRowDrawing(isHeld: boolean) {
+    this.isDrawingHeld = isHeld
+    if (!isHeld) this.heldEmpty.clear()                          // the caller draws every row now
+    this.tellDrawingState()
+  }
   private isDrawingHeld = false
+
+  /** Rows the scroller added while drawing is held back, without a page: drawn before the frame that shows them (drawHeldInView). */
+  private readonly heldEmpty = new Set<HTMLElement>()
 
   /** For the live test only, which jumps in these states: a relayout holds drawing back, or its rows settle. */
   private tellDrawingState(): void {
@@ -1989,15 +2003,39 @@ export class PagedView {
     if (this.isWatchingWaiting) return
     this.isWatchingWaiting = true
     try {
-      while (this.overscanToDraw && !this.isDisposed) {
+      while ((this.overscanToDraw || this.heldEmpty.size > 0) && !this.isDisposed) {
         await this.afterNextFrame(true)
-        if (!this.deferRowDrawing) this.drawOverscanInView()             // (a relayout about to redraw draws the rows in view itself)
+        if (this.deferRowDrawing) this.drawHeldInView()
+        else this.drawOverscanInView()
       }
     } finally {
       this.isWatchingWaiting = false
     }
   }
   private isWatchingWaiting = false
+
+  /**
+   * While a relayout holds drawing back, the rows in view that hold no page at all (a jump or a scroll added them) are drawn all the
+   * same: VS Code's renderer inserts and fills every line of the viewport in the frame that shows it (viewLayer.ts
+   * ViewLayerRenderer.render, _finishRendering). The rows with their old pages wait for the redraw. The scroller may count by the rows
+   * before the relayout still (pendingRowChanges), so what is in view is told by its own numbers and sizes.
+   */
+  private drawHeldInView(): void {
+    const at = this.viewport?.firstVisible()
+    if (this.isDisposed || !at || this.heldEmpty.size === 0) return
+    const size = this.viewport!.size(), isSideways = this.isSideways(), length = isSideways ? size.width : size.height
+    const shown = [...this.attached].filter(([, row]) => row >= at.row).sort((a, b) => a[1] - b[1])
+    let end = -at.offset
+    for (const [container, row] of shown) {
+      if (end >= length) break
+      end += isSideways ? container.offsetWidth : container.offsetHeight
+      if (!this.heldEmpty.delete(container)) continue
+      const now = this.pendingRowChanges.reduce(rowAfter, row)
+      if (now >= this.rowList.count) continue
+      this.drawRow(now, container)
+      this.attached.set(container, row)                          // by the scroller's numbers until it is told
+    }
+  }
 
   private drawOverscanInView(): void {
     const waiting = this.overscanToDraw
@@ -2036,11 +2074,7 @@ export class PagedView {
       // thousands of blocks away stayed mounted beside the shown ones (live trace, run 50662314269: page 27060 among 20160-20340),
       // as VS Code's view layer renumbers its lines on onLinesDeleted / onLinesInserted (viewLayer.ts RenderedLinesCollection)
       if (change && (change.removed > 0 || change.inserted > 0)) {
-        const delta = change.inserted - change.removed
-        for (const [container, row] of this.attached) {
-          if (row >= change.at + change.removed) this.attached.set(container, row + delta)
-          else if (row >= change.at) this.attached.set(container, change.at + Math.min(row - change.at, Math.max(0, change.inserted - 1)))
-        }
+        for (const [container, row] of this.attached) this.attached.set(container, rowAfter(row, change))
       }
       this.viewport.rowsChanged(change)
     }
@@ -2062,8 +2096,21 @@ export class PagedView {
     return this.rowPositionAt(this.anchorY(anchor))
   }
 
+  /**
+   * The scroller counts by the rows as they are now: a relayout that holds its row changes back until its redraw tells them at once, for
+   * a row's number is no place to land on otherwise. As VS Code flushes what it holds before it answers about a position (view.ts
+   * _flushAccumulatedAndRenderNow, from visibleRangeForPosition and the like).
+   */
+  private async whenRowsTold(): Promise<void> {
+    if (this.pendingRowChanges.length === 0 && !this.isReadPhase) return
+    this.tellRowChanges()
+    await this.viewport?.rowsSettled?.()
+  }
+
   /** Shows strip y `y` (zoom 1) at the top of the view. */
   private async showY(y: number): Promise<void> {
+    if (!this.viewport || this.isDisposed) return
+    await this.whenRowsTold()
     if (!this.viewport || this.isDisposed) return
     const { row, offset } = this.rowPositionAt(y)
     await this.viewport.showRow(row, offset)
@@ -2072,6 +2119,7 @@ export class PagedView {
   /** Shows a reading position at the top of the view, once the pages up to it are laid out. */
   private async showAnchor(anchor: ReadingAnchor): Promise<void> {
     await this.whenLaidOut(anchor.block)
+    await this.whenRowsTold()
     if (this.isDisposed || !this.viewport) return
     const { row, offset } = this.rowPositionOf(anchor)
     await this.viewport.showRow(row, offset)
@@ -2115,7 +2163,13 @@ export class PagedView {
     // a background relayout is between its apply and its redraw: the element keeps its old size, transform and pages untouched - the
     // scroller was not told of the new rows yet (pendingRowChanges), so `row` is by the old numbering - and the redraw task writes the
     // new size, place and pages together (VS Code's view layer keeps a line's old DOM until it renders it again, never a blank one)
-    if (this.deferRowDrawing) { this.tellWaiting(container, 'relayout'); this.attached.set(container, row); return }
+    // (one that holds no page yet has nothing to keep: drawn in the frame that shows it)
+    if (this.deferRowDrawing) {
+      this.tellWaiting(container, 'relayout')
+      this.attached.set(container, row)
+      if (!container.querySelector('.paged-page')) { this.heldEmpty.add(container); void this.drawWaitingInView() }
+      return
+    }
     // an overscan row waiting for its own task (a background relayout drew the rows in view first): drawn then
     if (this.overscanToDraw?.has(container)) { this.attached.set(container, row); return }
     // a row the scroller adds out of view while it settles after a background relayout (settling)
@@ -2133,6 +2187,10 @@ export class PagedView {
       const rig = globalThis as { __pagedViewTimings?: boolean; __pagedReadPhaseDraws?: number }
       if (rig.__pagedViewTimings) rig.__pagedReadPhaseDraws = (rig.__pagedReadPhaseDraws ?? 0) + 1
     }
+    this.drawRow(row, container)
+  }
+
+  private drawRow(row: number, container: HTMLElement): void {
     delete container.dataset.pagedWaits
     const drawing = performance.now()
     this.rebuildStrip()
@@ -2246,6 +2304,7 @@ export class PagedView {
   /** The host's scroller no longer shows `container`: its pages are taken out. */
   detachRow(container: HTMLElement): void {
     this.attached.delete(container)
+    this.heldEmpty.delete(container)
     this.overscanToDraw?.delete(container)                     // a row no longer shown is not drawn by the overscan task
     if (this.drawnByEdit) this.rowsDetached = true
     const layer = container.firstElementChild as HTMLElement | null
