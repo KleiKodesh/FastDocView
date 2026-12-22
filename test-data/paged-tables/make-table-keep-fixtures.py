@@ -156,10 +156,12 @@ more = [('NestedLong', 22, 0, [([NESTED, KEEP], ['', ''], '')] * 24), ('NestedAl
 # the nested table first in the cell does not keep, the paragraph after it does
 write('table-keep-nested-v1.docx', rules_body([('NestedFree', 22, 0, [([NESTED_FREE, KEEP], ['', ''], '')] * 24)]))
 two_columns = SECTION.replace('</w:sectPr>', '<w:cols w:num="2" w:space="720"/></w:sectPr>')
-in_columns = [one for one in rules if one[0] in ('AllButLast', 'TitleShort', 'TitleFull', 'TitleTall', 'TwoTitlesTall', 'TopTitleTall')]
+# one cell a row there, so every row is a line high in a column too
+in_columns = [(name, lines, titles, [(first, None, properties) for first, _, properties in rows]) for name, lines, titles, rows in rules
+              if name in ('SecondCell', 'AllButLast', 'PlainHeader', 'TallAllButLast', 'TitleShort', 'TitleFull', 'TitleTall', 'TwoTitlesTall', 'TopTitleTall', 'TopTall')]
 for mode, label in ((15, 'v1'), (None, 'no-mode-v1')):
     write(f'table-keep-more-rules-{label}.docx', rules_body(more), mode=mode)
-    write(f'table-keep-columns-{label}.docx', rules_body(in_columns).replace('w:w="4500"', 'w:w="2000"').replace('w:w="4000"', 'w:w="1800"'), mode=mode, section=two_columns)
+    write(f'table-keep-columns-{"v2" if mode else "no-mode-v2"}.docx', rules_body(in_columns).replace('w:w="4500"', 'w:w="2000"'), mode=mode, section=two_columns)
 
 # the cases that tell the rules apart, for Word to save in its other formats (word-pdf.yml saveAs doc rtf odt, which opens them again
 # in Word): table-keep-formats-*-word-v1.doc / .rtf / .odt are those files
