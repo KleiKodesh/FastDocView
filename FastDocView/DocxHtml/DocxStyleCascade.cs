@@ -495,6 +495,15 @@ public sealed class DocxStyleCascade
         return (formatting.NumberingId, formatting.NumberingLevel);
     }
 
+    /// <summary>The numId a numbering style (w:type numbering, what w:numStyleLink names) gives, its own or its base's; -1 when none.</summary>
+    public int NumberingStyleNumId(string styleId)
+    {
+        int numId = -1;
+        foreach (XElement style in StyleChain(styleId))
+            if (int.TryParse((string?)style.Element(W + "pPr")?.Element(W + "numPr")?.Element(W + "numId")?.Attribute(W + "val"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int id)) numId = id;
+        return numId;
+    }
+
     public bool IsDocumentRightToLeft => ResolveParagraphStyle(null).IsRightToLeft || DocumentDefaults.RunFormatting.IsRightToLeft;
 
     /// <summary>A style and its basedOn ancestors, base first — cached per style (asked for every run and paragraph).</summary>
