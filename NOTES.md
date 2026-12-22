@@ -6147,3 +6147,7 @@ Replace All added one more gap over the whole document, and the page total grew 
 no region before them covers (`planBlocksChanged`).
 
 While the pages before the shown ones are laid out when idle, text that grew above moves what is shown, as any edit above did before.
+
+- Page starts no longer depend on how far the index was: withEndnotes (pagedEndnotes.ts) did not pass on `settledBlockCount`, so a block
+  whose section's end was not read yet took the columns of the section before it (dor-hamelaktim-shabbat.docx: 7 different layouts in
+  12 openings, on 558ef091 too; one in 14 after). pagedViewCheck.mjs caught it as a page showing the next one's first line (50972118697).
