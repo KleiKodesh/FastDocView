@@ -821,7 +821,9 @@ public sealed partial class DocxWindowedDocument
             case DocxParagraphReplaceText inTable when IsTableLocked(blockIndex): return ReplaceTextInTableLocked(live, blockIndex, inTable);
             case DocxParagraphSplit split:
                 (string first, string second) = DocxParagraphEditor.Split(CurrentBlockXmlLocked(blockIndex), split.RunIndex, split.Offset);
-                SpliceBlocksLocked(live, blockIndex, blockIndex, first + second);
+                List<string> halves = [first, second];
+                PutNextStyleLocked(halves, ["", ""]);
+                SpliceBlocksLocked(live, blockIndex, blockIndex, halves[0] + halves[1]);
                 return new DocxEditOutcome(true);
             case DocxParagraphJoinNext:
                 // The next paragraph, past body-level markup between the two (a bookmark or comment range end, a proofing mark:
