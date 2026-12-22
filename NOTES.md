@@ -1180,7 +1180,7 @@ What we do:
   it was taken for an unterminated comment, which swallowed the body.
 - Differences from LibreOffice: (1) recovery is per block — LibreOffice drops everything after the
   first error in the part, we drop the rest of the failing block only (knowing the part-wide first
-  error needs a whole-part strict parse at index time); (2) text in the same text node before an
+  error needs a whole-part strict parse at index time); the same per w:num / w:abstractNum of numbering.xml and per style; (2) text in the same text node before an
   undeclared entity is lost (XmlReader throws for the whole node; libxml2 delivers the characters
   before '&'); (3) we open without a repair prompt.
 - Corpus: math-malformed_xml.docx, tdf165348_broken_package.docx, ExternalEntityInText.docx and
@@ -5881,7 +5881,7 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
   9.4 ms (unchanged). A full read of document.xml at open for the paged view: one streaming inflate, constant memory.
 - Check: `--section-prescan test-data samples`: 2,067 .docx, 1,833 predicted one section, 0 different from the full index;
   `--incremental-open`: every known block settled before completion, sections listed while building == the final ones.
-- Not caused here: `--incremental-open`'s "heap at 50 % bounded" fails before and after (57 MB vs a 43 MB limit).
+- Not caused here: `--incremental-open`'s "heap at 50 % bounded" fails before and after (57 MB vs a 43 MB limit); see "List labels during a scan".
 - Cost to know: the prescan runs under the document's read lock, so a very large one-section body holds other reads for
   its inflate once (341 MB XML: about 0.3 s). A damaged deflate stream gives no prediction (the old rule).
 
@@ -6134,3 +6134,35 @@ version into the name of what it saves by block number.
 
 A number past 32 bits (`\sl-4294967295`) was int.MinValue and `Math.Abs` threw: the paragraph was "[this part of the document could not be read]".
 The parser's least number is now -2147483647.
+
+## List labels during a scan (2026-12-22)
+
+`--incremental-open` failed "heap at 50 % bounded" (run 51086698071): the build of the 1,000,000-block document held 51 MB at 50 %, the limit
+is 1/8 of the text parts, 45.9 MB. Table by table (`.github/bench/OpenMemoryBench`, `open-memory.yml`, run 51171237104): the finished labels
+28 MB (the lookup with the labels' strings 20.6, the list 7.3; 100,444 different ones), the six per-block lists together 12 MB, the rest 11 MB.
+
+Read: VS Code main, tokens/contiguousTokensStore.ts, encodedTokenAttributes.ts, model/pieceTreeTextBuffer/pieceTreeBase.ts and
+pieceTreeTextBufferBuilder.ts; LibreOffice master, sw/source/core/SwNumberTree/SwNumberTree.cxx, sw/source/core/doc/number.cxx,
+sw/source/core/txtnode/ndtxt.cxx.
+
+| | VS Code | LibreOffice | Before | Now |
+|---|---|---|---|---|
+| What is kept per line / paragraph | numbers: line starts in typed arrays (`createLineStarts`), a line's tokens as (end, 32-bit metadata) (`ContiguousTokensStore.setTokens`, `MetadataConsts`) | a number in the list's tree (`SwNumberTreeNode::mnNumber`) | the finished label: text, context, CSS, w:pPr, once in a list and once in its lookup | numId, level and the list's counters as varints (`DocxListLabelTable.Add`) |
+| When the shown form is made | when a line is asked for (`ContiguousTokensStore.getTokens` makes the `LineTokens`) | when the paragraph is drawn or read: `SwTextNode::GetNumString` -> `SwNumberTreeNode::GetNumberVector` -> `SwNumRule::MakeNumString` | while scanning, for every list paragraph | when a block's label is asked for (`DocxListLabelTable` indexer -> `DocxListLabeller.LabelOf`) |
+
+- Where ours differs from LibreOffice: its number is worked out from the tree when it is not valid (`SwNumberTreeNode::Validate`); a windowed
+  reader has no tree of every paragraph, so the counters are kept as they stood at the paragraph.
+- Reading the scanned blocks through the compact table, as after the build, was not needed: the per-block lists are 12 MB, and it would inflate
+  and scan a block's span again for every window behind the scan.
+- The index file is unchanged (it never held labels). Every scan has the new form: the build, a span of the compact table, quick search.
+- Against master in one run (51175886527, Windows; medians of 7 processes each, alternated), the 1,000,000-block document: held at 50 %
+  51.1 -> 24.1 MB; open + first window 12.1 -> 12.2 ms; to the 50 % window 466 -> 377 ms; a window back 2.8 -> 2.8 ms; on to the end
+  2677 -> 2565 ms; GC pauses 81 -> 9 ms. dor-hamelaktim-shabbat.docx: held 29.0 -> 14.8 MB; first window 32.1 -> 32.0 ms; a window back
+  24.9 -> 21.0 ms. The answers of the partial index at 0 / 10 / 50 / 90 % (windows' HTML, every known block's offsets, kind, style, label, open
+  fields and length, headings, sections, notes), a search while building, and the finished index: the same digests as master.
+- A damaged numbering.xml. The label is made after the scan, so a definition must not go away in between: `DocxNumberingDefinitions` used
+  to drop every list at the first malformed element and read the part again up to the error (the w:num elements come last, so no list was
+  left; which labels were shown depended on what had been asked for before). Now a malformed w:abstractNum / w:num keeps what precedes its
+  own error and the others are read (`ParseSlice`). LibreOffice shows nothing to follow here: the parser's error leaves
+  `OOXMLDocument::resolveFastSubStream(NUMBERING)` and `resolve` before the body is read, and `WriterFilter::filter` reports a wrong format.
+  Check: `--malformed-xml`.
