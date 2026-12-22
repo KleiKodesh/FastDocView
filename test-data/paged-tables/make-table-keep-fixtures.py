@@ -199,16 +199,16 @@ def lines_table(name, rows):
     for header, keeps, whole, count in rows:
         flags = ('<w:cantSplit/>' if whole else '') + ('<w:tblHeader/>' if header else '')
         body += (f'<w:tr>{f"<w:trPr>{flags}</w:trPr>" if flags else ""}<w:tc><w:tcPr><w:tcW w:w="9000" w:type="dxa"/></w:tcPr>'
-                 + ''.join(paragraph(f'{name} line {line + i}', KEEP if keeps else '') for i in range(count)) + '</w:tc></w:tr>')
+                 + ''.join(paragraph(f'{name} line {line + i}', KEEP if keeps == 'K' or keeps == ('F' if i == 0 else 'S') else '') for i in range(count)) + '</w:tc></w:tr>')
         line += count
     return f'<w:tbl><w:tblPr>{PLAIN_CELLS}</w:tblPr><w:tblGrid><w:gridCol w:w="9000"/></w:tblGrid>{body}</w:tbl>'
 def rows_of(text):
-    """'H' header, 'K' keeps, 'W' whole (may not split), then the number of lines; 'x3' after it: three such rows."""
+    """'H' header, 'K' keeps ('F' its first line only, 'S' all but the first), 'W' whole (may not split), then the number of lines; 'x3' after it: three such rows."""
     rows = []
     for one in text.split():
         row, _, times = one.partition('x')
         flags = row.rstrip('0123456789')
-        rows += [('H' in flags, 'K' in flags, 'W' in flags, int(row[len(flags):]))] * int(times or 1)
+        rows += [('H' in flags, next((one for one in 'KFS' if one in flags), ''), 'W' in flags, int(row[len(flags):]))] * int(times or 1)
     return rows
 tall_headers = [('HeadersKeep', 0, 'HK5 HK5 K1x2 K19 K1x3 K5 K1x2 K28 K1x8'), ('HeadersKeepText', 23, 'HK5 H5 K1x2 K19 K1x3 K5 K1x2 K28 K1x18'),
                 ('HeaderPage', 0, 'H43 1x10'), ('HeaderPageText', 5, 'H43 1x10'), ('HeaderTaller', 0, 'H50 1x10'), ('TwoHeadersPage', 0, 'H22 H21 1x10'),
@@ -231,6 +231,13 @@ write('table-keep-tall-headers-v1.docx', tall_headers_body(), section=short_page
 write('table-keep-tall-headers-no-mode-v1.docx', tall_headers_body(), section=short_page, mode=None)
 write('table-keep-more-headers-v1.docx', tall_headers_body(more_headers), section=short_page)
 write('table-keep-more-headers-no-mode-v1.docx', tall_headers_body(more_headers), section=short_page, mode=None)
+# which paragraphs of a row keep it whole; rows that may not split in a chain, before the last row, cut more than once; the text after
+part_rows = [('FirstLineKeeps', 0, '1x30 F20 1x10'), ('OtherLinesKeep', 0, '1x30 S20 1x10'), ('FirstInChain', 0, 'K1x30 F20 K1x10 1x3'), ('WholeInChain', 0, 'K1x30 KW20 K1x10 1x3'),
+             ('LastKept', 0, '1x30 K20'), ('LastFirstKeeps', 0, '1x30 F20'), ('LastWhole', 0, '1x30 W20'), ('WholeAfterKept', 0, '1x25 K1x5 W20 1x10'), ('HeaderFirstLine', 0, 'H30 1x5 F20 1x5'),
+             ('HeaderWholeTwice', 0, 'H30 1x5 W100 1x5'), ('HeaderKeptTwice', 0, 'H30 1x5 K100 1x5'), ('HeaderWholeRest', 0, 'H30 1x5 W50 1x5'), ('HeaderWholeRestFits', 0, 'H30 1x5 W56'),
+             ('HeaderTallerLong', 0, 'H50 1x60'), ('KeptPair', 0, '1x20 K15 K15 1x10'), ('KeptPairTall', 0, '1x20 K25 K25 1x10')]
+for mode, name in (15, '-v1'), (14, '-mode-14-v1'), (None, '-no-mode-v1'):
+    write(f'table-keep-part-rows{name}.docx', tall_headers_body(part_rows), section=short_page, mode=mode)
 
 # for all four formats (Word saves the others, as above): a table's last row that keeps, against the text after the table; and first cells
 # merged into the one above, whose own hidden paragraph decides (the second cell says the opposite)
