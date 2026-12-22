@@ -10,3 +10,11 @@ test-data/libreoffice/sw/qa/extras/uiwriter/data/tdf153636.odt
 test-data/libreoffice/sw/qa/extras/uiwriter/data/tdf99689_figures.odt
 test-data/libreoffice/sw/qa/uitest/data/tdf113284.odt
 test-data/apache-poi/MultipleBodyBug.docx
+test-data/apache-tika/testODFwithOOo3.odt
+test-data/libreoffice/sw/qa/core/layout/data/bad-split-section.odt
+test-data/libreoffice/sw/qa/uitest/data/tdf122449.odt
+test-data/libreoffice/sw/qa/extras/layout/data/LIBREOFFICE-UXTSOREL.rtf
+test-data/libreoffice/sw/qa/extras/layout/data/forcepoint75-1.rtf
+test-data/apache-poi/SampleDoc.doc
+test-data/apache-poi/SampleDoc.docx
+test-data/libreoffice/sw/qa/extras/ooxmlexport/data/tdf102466.docx

@@ -6132,6 +6132,18 @@ A saved reading position in an .odt with a title over a table of contents (its t
 before it. Saved page starts are not used across the change (`PAGED_LAYOUT_VERSION` 40), and `IndexFormatVersion()` lets the app put the index's
 version into the name of what it saves by block number.
 
+Page starts recorded again (`test-data/paged-golden/page-starts.txt`, golden run 51180819966; head, verify and tiny agree). An index's title is one
+block more, so every later start's block number grows by one for each title before it; beyond that:
+
+| File | Pages before, now | Why |
+|---|---|---|
+| forcepoint-dtor-1.odt, page-remove-fly-table.odt, tox-update-wrong-pages.odt, ooo96040-2.odt | the same | the title takes a line of its page, so a page or two in the index end a line earlier or later |
+| tdf152307.odt | 14, 15 | the title has a page break before it (style P91, its own page style): LibreOffice has 15 too, "Inhalt" on top of page 3 |
+| tdf113284.odt | 82, 83 | the title of the index at the end has a page break before it (style P49): it starts a page, as in LibreOffice (its page 76); before, the entries went on under the bibliography. LibreOffice's 81 pages are not comparable: it sets this index in columns (6 pages), here it is one column (22), not new |
+| tdf92714_TOC_pageBreak.odt | 0, 1 | the title is its only text |
+| abi11870-2.odt | without end | not new: block 130 repeats; the recorded pages are those within the time limit |
+| forcepoint93-1.rtf | without end, 8 | the space past Word's limits |
+
 A number past 32 bits (`\sl-4294967295`) was int.MinValue and `Math.Abs` threw: the paragraph was "[this part of the document could not be read]".
 The parser's least number is now -2147483647.
 
