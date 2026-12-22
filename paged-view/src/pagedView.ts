@@ -1937,6 +1937,11 @@ export class PagedView {
     })
   }
 
+  /** For the live test only: what a row element just added waits for before it holds a page (it reads it where it finds none). */
+  private tellWaiting(container: HTMLElement, reason: 'relayout' | 'settling'): void {
+    if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings && !this.attached.has(container)) container.dataset.pagedWaits = reason
+  }
+
   /** A background relayout's read phase (the scroller updating for the told rows): no page may be drawn now. */
   private isReadPhase = false
 
@@ -2089,13 +2094,14 @@ export class PagedView {
     // a background relayout is between its apply and its redraw: the element keeps its old size, transform and pages untouched - the
     // scroller was not told of the new rows yet (pendingRowChanges), so `row` is by the old numbering - and the redraw task writes the
     // new size, place and pages together (VS Code's view layer keeps a line's old DOM until it renders it again, never a blank one)
-    if (this.deferRowDrawing) { this.attached.set(container, row); return }
+    if (this.deferRowDrawing) { this.tellWaiting(container, 'relayout'); this.attached.set(container, row); return }
     // an overscan row waiting for its own task (a background relayout drew the rows in view first): drawn then
     if (this.overscanToDraw?.has(container)) { this.attached.set(container, row); return }
     // a row the scroller adds out of view while it settles after a background relayout (settling)
     if (this.settling && !this.attached.has(container)) {
       // (no first row to read yet: the rows of a jump are being mounted, where it lands is not known - drawn now)
       if (this.viewport?.firstVisible() && !this.rowsInView().has(row)) {
+        this.tellWaiting(container, 'settling')
         this.attached.set(container, row)
         this.waitForOverscan([container])
         return
@@ -2108,6 +2114,7 @@ export class PagedView {
       const rig = globalThis as { __pagedViewTimings?: boolean; __pagedReadPhaseDraws?: number }
       if (rig.__pagedViewTimings) rig.__pagedReadPhaseDraws = (rig.__pagedReadPhaseDraws ?? 0) + 1
     }
+    delete container.dataset.pagedWaits
     const drawing = performance.now()
     this.rebuildStrip()
     const rows = this.rowList, strip = this.strip
