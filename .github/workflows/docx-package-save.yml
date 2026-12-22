@@ -439,5 +439,6 @@ jobs:
           [xml]$fodt = Get-Content (Join-Path $out 'links-v1.fodt') -Raw -Encoding UTF8
           $texts = @(Select-Xml -Xml $fodt -Namespace @{ text = 'urn:oasis:names:tc:opendocument:xmlns:text:1.0' } -XPath '//text:a' | ForEach-Object { $_.Node.InnerText })
           "LibreOffice: links $($texts -join ' | ')"
-          if (($texts -join '') -ne 'the first linkthe second linkthe third linkinside this linkcell link') { throw 'LibreOffice: the link texts of links-v1.docx differ' }
+          # (a space that starts a paragraph is a <text:s/>, no text)
+          if (($texts -join '|') -ne 'the first link|the second link|the third link|inside|this link|cell link') { throw 'LibreOffice: the link texts of links-v1.docx differ' }
           'LibreOffice: PASS (links-v1.docx opened, every link whole)'

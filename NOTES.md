@@ -6111,6 +6111,10 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
 | Enter inside it | both paragraphs hold the link (`ndtxt.cxx` CutImpl) | - | the element is made twice, with the same attributes |
 | Find / replace | written over the old characters, whose attributes stay (`ndtxt.cxx` ReplaceText) | - | the run of the first character (Word) |
 
+- Real Word (docx-package-save.yml 51168096443, through COM): bold on part of a link splits the runs in the one `w:hyperlink` and keeps
+  `w:rStyle` Hyperlink, and so do both of its clear formatting commands; typing over a whole link stays in it; Enter inside one leaves both
+  paragraphs' text a link. Ours is the same there. It differs from LibreOffice, whose rule ours follows, at the edges: text typed after a
+  link is outside it but keeps the Hyperlink style (blue, underlined, no link); text typed right before it goes into the link without the style.
 - A `w:hyperlink` holding a field's code (a table of contents' entry with PAGEREF) is formatted, its code kept; typing in it is refused as for any field.
 - Runs in a tracked insertion, a content control or a smart tag, in a link too, are still not counted (`NestedRunCount`); so is another simple field's result.
 - The find's byte reader (`DocxParagraphText`) goes into `w:hyperlink` itself; a paragraph with a `w:fldSimple` is left to the full reader.
