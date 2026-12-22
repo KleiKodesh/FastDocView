@@ -10,8 +10,6 @@ on:
       rounds:
         description: Timed rounds per commit
         default: "7"
-  push:
-    branches: [wip/open-memory]
 
 jobs:
   compare:
