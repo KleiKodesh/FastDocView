@@ -401,9 +401,9 @@ export class PagedLayout {
       pass = await this.measurePass(restart.start, inPlace)
       if (pass === null) break                                                     // the index has not reached further yet
       for (let more = 0; pass.next && !this.isEditReplaced(pass.pages, pass.next, first, oldLast, newLast, shownEnd, untilJoined, reflows) && (reflows || more < MAX_MORE_EDIT_PASSES) && isNumbered(); more++) {
-        // a reflowing step (a paper change, many passes) and an idle step (untilJoined) give the event loop a frame before every further pass: one pass a frame at
-        // most (two passes of 29 and 50 ms, a task each, made a 95 ms frame: run 51044624601) - after the pass, as before, the first further pass ran in the same task as the first (run 50657067206: two passes
-        // in one Response.arrayBuffer.then task, 100-190 ms frames)
+        // a reflowing step (a paper change, many passes) and an idle step (untilJoined) wait for a frame before every further pass:
+        // one pass a frame at most. After the pass, the first further one ran in the same task (run 50657067206: two passes in one
+        // Response.arrayBuffer.then task, 100-190 ms frames); a task each still made one frame (29 + 50 ms: 95 ms, run 51044624601)
         if (reflows || untilJoined || (more > 0 && more % EDIT_PASSES_PER_TURN === 0)) {
           await (reflows || untilJoined ? this.nextFrame() : this.nextTask())
           if (!isNumbered()) break                                                 // an edit came meanwhile: the loop's own check

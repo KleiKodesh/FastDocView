@@ -1921,14 +1921,20 @@ export class PagedView {
 
   /**
    * The two frames after a background relayout's redraw, in which the scroller extends its window over rows that became shorter. The
-   * rows it adds then out of view (as the view is when it adds them: the reader may have scrolled or jumped meanwhile) go to the overscan task too (attachRow): drawn where they were
-   * mounted, in the scroller's one update, they made an 80 ms update in a 106 ms frame (portrait to landscape, live run 50954457322).
+   * rows it adds then out of view (as the view is when it adds them: the reader may have scrolled or jumped meanwhile) go to the
+   * overscan task too (attachRow): drawn where they were mounted, in the scroller's one update, they made an 80 ms update in a
+   * 106 ms frame (portrait to landscape, live run 50954457322).
    */
   private settling: object | null = null
 
   private settleRows(): void {
-    const settling = this.settling = {}
-    void this.afterNextFrame().then(() => this.afterNextFrame()).then(() => { if (this.settling === settling) this.settling = null })
+    const settling = this.settling = {}, rig = globalThis as { __pagedViewTimings?: boolean; __pagedSettling?: boolean }
+    if (rig.__pagedViewTimings) rig.__pagedSettling = true                  // the live test jumps in these two frames
+    void this.afterNextFrame().then(() => this.afterNextFrame()).then(() => {
+      if (this.settling !== settling) return
+      this.settling = null
+      if (rig.__pagedViewTimings) rig.__pagedSettling = false
+    })
   }
 
   /** A background relayout's read phase (the scroller updating for the told rows): no page may be drawn now. */
@@ -2087,10 +2093,15 @@ export class PagedView {
     // an overscan row waiting for its own task (a background relayout drew the rows in view first): drawn then
     if (this.overscanToDraw?.has(container)) { this.attached.set(container, row); return }
     // a row the scroller adds out of view while it settles after a background relayout (settling)
-    if (this.settling && !this.attached.has(container) && !this.rowsInView().has(row)) {
-      this.attached.set(container, row)
-      this.waitForOverscan([container])
-      return
+    if (this.settling && !this.attached.has(container)) {
+      // (no first row to read yet: the rows of a jump are being mounted, where it lands is not known - drawn now)
+      if (this.viewport?.firstVisible() && !this.rowsInView().has(row)) {
+        this.attached.set(container, row)
+        this.waitForOverscan([container])
+        return
+      }
+      const rig = globalThis as { __pagedViewTimings?: boolean; __pagedSettlingDraws?: number }
+      if (rig.__pagedViewTimings) rig.__pagedSettlingDraws = (rig.__pagedSettlingDraws ?? 0) + 1
     }
     if (this.isReadPhase) {
       // never reached while the read phase defers drawing (above); counted for the live test, which checks it stays 0
