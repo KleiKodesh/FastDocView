@@ -41,7 +41,7 @@ try {
   for (const file of files) {
     const page = await browser.newPage({ viewport: { width: 1200, height: 900 } })
     // opening a document again while its blocks are read gives those reads up (409): no problem
-    page.on('console', message => { if (message.type() === 'error' && !(places > 0 && message.text().includes('409'))) problems.push(`${file}: console: ${message.text()}`) })
+    page.on('console', message => { if (message.type() === 'error' && !(places > 0 && message.text().includes('409'))) problems.push(`${file}: console: ${message.text()} ${message.location().url}`) })
     page.on('pageerror', error => problems.push(`${file}: page error: ${error.message}`))
     await page.goto(demoUrl)
     const t = expression => page.evaluate(expression)
