@@ -11,6 +11,14 @@ name: Docx package save opens in Word and LibreOffice
 
 on:
   workflow_dispatch:
+    inputs:
+      only_fidelity:
+        description: Only the edit fidelity audit (docs/EDIT-FIDELITY.md)
+        type: boolean
+        default: false
+      fidelity_cases:
+        description: Edit fidelity cases to run (a regular expression over their names; empty = all)
+        default: ''
   push:
     branches: [master]
     paths:
@@ -35,10 +43,15 @@ on:
       - 'FastDocView.Tests/DocxRunEditTest.cs'
       - 'FastDocView/Docx/DocxOverwriteReferences.cs'
       - 'FastDocView.Tests/DocxOverwriteTest.cs'
+      - 'FastDocView.Tests/WordEditFidelity.cs'
+      - 'FastDocView.SchemaCheck/**'
+      - 'scripts/word-edit-fidelity.ps1'
+      - 'test-data/word-edit-fidelity/**'
       - '.github/workflows/docx-package-save.yml'
 
 jobs:
   save:
+    if: ${{ !inputs.only_fidelity }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -336,3 +349,80 @@ jobs:
           $minimalTxt = Join-Path $out 'join-gap-v1.txt'
           if (-not (Test-Path $minimalTxt) -or -not (Select-String -Path $minimalTxt -Pattern 'onetwo' -Quiet)) { throw 'LibreOffice: could not read join-gap-v1.docx' }
           'LibreOffice: PASS (join-gap-v1.docx opened)'
+
+  # Every editing operation made twice, by the service and by real Word (COM), on the same files - hand-made ones and the same saved
+  # by Word: schema valid, opened without repair, the same pages, and Word's file of ours equal to Word's own edit, part by part.
+  edit-fidelity:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CASES: ${{ inputs.fidelity_cases }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install Word with the Office Deployment Tool (no activation)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force odt | Out-Null
+          Invoke-WebRequest https://officecdn.microsoft.com/pr/wsus/setup.exe -OutFile odt\setup.exe
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="PerpetualVL2024">
+              <Product ID="ProPlus2024Volume">
+                <Language ID="en-us" />
+                <ExcludeApp ID="Access" /><ExcludeApp ID="Excel" /><ExcludeApp ID="Lync" />
+                <ExcludeApp ID="OneDrive" /><ExcludeApp ID="OneNote" /><ExcludeApp ID="Outlook" />
+                <ExcludeApp ID="PowerPoint" /><ExcludeApp ID="Publisher" />
+              </Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Property Name="AUTOACTIVATE" Value="0" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content odt\config.xml
+          $p = Start-Process odt\setup.exe -ArgumentList '/configure', 'odt\config.xml' -Wait -PassThru
+          "ODT exit code: $($p.ExitCode)"
+
+      - name: Word saves the source documents
+        shell: pwsh
+        run: ./scripts/word-edit-fidelity.ps1 -Step sources -Folder test-data/word-edit-fidelity
+
+      - name: The service's edits; nothing else in the files changed
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          dotnet run -c Release --project FastDocView.Tests -- --edit-fidelity test-data/word-edit-fidelity TestOutput/edit-fidelity $env:CASES
+          if ($LASTEXITCODE -ne 0) { throw 'the service: see FAIL above' }
+
+      - name: The saved files are valid (Open XML SDK)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          dotnet run -c Release --project FastDocView.SchemaCheck -- --against test-data/word-edit-fidelity TestOutput/edit-fidelity
+          if ($LASTEXITCODE -ne 0) { throw 'schema errors: see FAIL above' }
+
+      - name: Word makes the same edits, and opens and saves ours
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/word-edit-fidelity.ps1 -Step edits -Folder test-data/word-edit-fidelity -Out TestOutput/edit-fidelity -Only "$env:CASES"
+
+      - name: Word's file of ours is Word's own edit
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          dotnet run -c Release --no-build --project FastDocView.Tests -- --edit-fidelity-compare test-data/word-edit-fidelity TestOutput/edit-fidelity $env:CASES
+          if ($LASTEXITCODE -ne 0) { throw 'differences: see FAIL above' }
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: edit-fidelity
+          path: |
+            TestOutput/edit-fidelity
+            test-data/word-edit-fidelity/*-word.docx
