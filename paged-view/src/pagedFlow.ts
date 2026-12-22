@@ -121,7 +121,7 @@ export function innerWidth(section: PagedSection, bodyWidth: number, isLastSecti
 const WORD_2013 = 15
 
 /** From mode 15 on a repeated header row is not asked whether it keeps with the next: it does. Before, it is asked as any row. */
-const headerRowsAlwaysKeep = (wordMode?: number) => wordMode !== undefined && wordMode >= WORD_2013
+const headerRowsAlwaysKeep = (wordMode?: number | null) => wordMode != null && wordMode >= WORD_2013
 
 /** A block whose root element keeps with the next one (w:keepNext: DocxStyleCascade writes data-keep-next). */
 const KEEP_NEXT = /^\s*<[^>]*\sdata-keep-next(?=[\s>=/])/
@@ -140,7 +140,7 @@ const KEEP_NEXT = /^\s*<[^>]*\sdata-keep-next(?=[\s>=/])/
  * than the page splits (LibreOffice: CheckMoveFwd with bEmulateTableKeep :2554-2557, bEmulateTableKeepSplitAllowed :3063-3066).
  * Side by side: NOTES.md, keep-with-next chains and tables.
  */
-export function keepsWithNext(html: string, wordMode?: number): boolean {
+export function keepsWithNext(html: string, wordMode?: number | null): boolean {
   if (KEEP_NEXT.test(html)) return true
   if (!/^\s*<table(?=[\s>])/.test(html)) return false
   const tag = /<(\/?)(table|tr)\b([^>]*)>/gi
@@ -161,7 +161,7 @@ export function keepsWithNext(html: string, wordMode?: number): boolean {
  * down to the repeated rows) - Chromium's avoid is soft, so a run of keeping rows taller than the page still splits, as LibreOffice's
  * second try does (bEffectiveTableRowKeep, :3236-3246).
  */
-function markRowKeeps(table: HTMLTableElement, wordMode?: number): void {
+function markRowKeeps(table: HTMLTableElement, wordMode?: number | null): void {
   // not the last row: its break-after would pass up to the table and keep the whole table with the next block, which only the
   // table keep (every row keeps, keepsWithNext) does - SwTabFrame::Split's row keep acts between rows of the table
   for (const row of [...table.rows].slice(0, -1))
@@ -186,8 +186,8 @@ export interface TitledTable {
  * in LibreOffice (tabfrm.cxx SwTabFrame::MakeAll bEmulateTableKeep; its test tdf91083_tableKeep2). The measurer decides which do
  * not fit (PagedMeasurer.measure) and gives the table's page start `endsPageBefore`. Not in a section of columns (UNSUPPORTED-FEATURES.md).
  */
-export function tablesApartFromTitles(container: HTMLElement, wordMode?: number): TitledTable[] {
-  if (wordMode === undefined || wordMode < WORD_2013) return []
+export function tablesApartFromTitles(container: HTMLElement, wordMode?: number | null): TitledTable[] {
+  if (wordMode == null || wordMode < WORD_2013) return []
   const found: TitledTable[] = []
   const breaksInside = (block: HTMLElement) => block.querySelector('.page-break, .column-break') !== null
   const breaksBefore = (block: HTMLElement) => block.matches('.paged-new-page, .paged-break-before') || block.firstElementChild?.hasAttribute('data-page-break-before') === true
