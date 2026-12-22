@@ -349,7 +349,7 @@ public static class DocxEditJournalTest
                          "one journal per document path (case-insensitive)");
     }
 
-    /// <summary>A journal of another format version for this document: told (never replayed, never deleted unsaid) until discarded; one without records goes.</summary>
+    /// <summary>A journal of another format version for this document: told (never replayed, never deleted unsaid) until discarded, however its records are laid out; one that is only a header goes.</summary>
     private static void OtherVersionsJournal(string source, string folder)
     {
         string path = Path.Combine(folder, "other-version.docx"), journals = Path.Combine(folder, "other-version-journals");
@@ -384,7 +384,9 @@ public static class DocxEditJournalTest
         File.Copy(path, DocxEditJournal.OriginalPathFor(journalPath, made.Ticks));
         File.SetLastWriteTimeUtc(path, made.AddMinutes(1));
         bool rescued = false;
-        TestReport.Check(!DocxWindowedDocument.RescueEdits(journals, path, _ => rescued = true, policy) && !rescued && File.Exists(journalPath), "nor from the kept original");
+        var indexed = new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = Path.Combine(folder, "other-version-index") };
+        TestReport.Check(!DocxWindowedDocument.RescueEdits(journals, path, _ => rescued = true, indexed) && !rescued && File.Exists(journalPath), "nor from the kept original");
+        TestReport.Check(!Directory.Exists(indexed.CacheDirectory) || Directory.GetFiles(indexed.CacheDirectory).Length == 0, "which is not read for that: no index of it is left");
         using (DocxWindowedDocument document = Open(path, policy))
             TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.ChangedOutside && !document.HasEdits, "and it is still told");
         using (DocxWindowedDocument document = Open(path, policy))
@@ -398,6 +400,10 @@ public static class DocxEditJournalTest
             TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable && document.RunTexts(block)[0] == "new" + text, "discarded, a new journal goes on");
             document.DiscardJournal();
         }
+        // records framed otherwise than this version's
+        File.WriteAllBytes(journalPath, [.. bytes.Take(headerEnd + 4), 1, 2, 3]);
+        using (DocxWindowedDocument document = Open(path, policy))
+            TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.ChangedOutside && File.Exists(journalPath), "another version's records laid out otherwise are told too");
         Array.Resize(ref bytes, headerEnd + 4);
         File.WriteAllBytes(journalPath, bytes);
         using (DocxWindowedDocument document = Open(path, policy))
