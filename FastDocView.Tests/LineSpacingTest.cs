@@ -35,6 +35,14 @@ public static class LineSpacingTest
             }
             TestReport.Check(blocks.Count == 34 && wrong.Count == 0, $"{file}: spaces around Word's limits as in Word {string.Join("; ", wrong)}");
         }
+        // numbers past 32 bits in an .rtf: Math.Abs throws on int.MinValue
+        string extreme = Path.Combine(TestReport.OutputDirectory, "extreme-numbers-v1.rtf");
+        File.WriteAllText(extreme, @"{\rtf1\ansi\pard\sl-4294967295 exact\par\pard\sl-4294967295\slmult1 multiple\par\pard\li-4294967295\fi4294967295 indent\par}");
+        using (IWordWindowedDocument document = WordWindowedDocumentOpener.Open(extreme))
+        {
+            TestReport.Check(document.RenderBlocks(0, 3).Count == 3, "numbers past 32 bits in an .rtf do not stop it");
+            TestReport.Check(document.IndexFormatVersion() == FastDocView.Rtf.RtfRandomAccessIndex.FormatVersion, "a document says its index's version");
+        }
         var formatting = new WordParagraphFormatting();
         byte[] grpprl = [0x12, 0x64, 0x98, 0xFE, 0, 0];      // sprmPDyaLine: dyaLine -360, fMultLinespace 0
         FastDocView.DocBinary.DocBinaryPropertyModifiers.ApplyParagraphSprms(formatting, grpprl, 0, grpprl.Length);
