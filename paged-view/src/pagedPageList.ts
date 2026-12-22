@@ -1,5 +1,5 @@
 import type { PageGeometry } from './pagedGeometry'
-import type { NoteCarry, PageStart } from './pagedFlow'
+import type { CutCell, NoteCarry, PageStart } from './pagedFlow'
 
 /**
  * A footnote shown on a page: the block holding its reference, which footnote of that block it is, and the part shown
@@ -17,15 +17,15 @@ const INITIAL_CAPACITY = 16
 const NO_NOTES: readonly PagedPageNote[] = Object.freeze([])
 
 /**
- * The measured pages of a run, held as columns of typed arrays (no object per page): block (Int32), offset (Int32: text
- * offsets and LEAF_OFFSET_BASE + leaf index stay far below 2^31), y0 (Float64), geometry (Uint16 into a small table of
- * distinct geometries) and flags (Uint8) - 19 bytes a page. What few pages have sits in side tables by page: continued
- * footnotes, empty pages before, the page's notes, and a text height that differs from its geometry's body height.
+ * The measured pages of a run, held as columns of typed arrays (no object per page): block (Int32), offset (Float64:
+ * a place without text is a fraction, pagedFlow placeOffset), y0 (Float64), geometry (Uint16 into a small table of
+ * distinct geometries) and flags (Uint8) - 23 bytes a page. What few pages have sits in side tables by page: continued
+ * footnotes, the cells of a cut row, empty pages before, the page's notes, and a text height that differs from its geometry's body height.
  * Logical index i is physical index first + i: dropping leading pages moves `first`, nothing is copied.
  */
 export class PagedPageList {
   private blocks = new Int32Array(INITIAL_CAPACITY)
-  private offsets = new Int32Array(INITIAL_CAPACITY)
+  private offsets = new Float64Array(INITIAL_CAPACITY)
   private y0s = new Float64Array(INITIAL_CAPACITY)
   private geometryIndexes = new Uint16Array(INITIAL_CAPACITY)
   private flags = new Uint8Array(INITIAL_CAPACITY)
@@ -33,9 +33,11 @@ export class PagedPageList {
   private end = 0
   private readonly geometries: PageGeometry[] = []
   private carries = new Map<number, NoteCarry[]>()
+  private cells = new Map<number, CutCell[]>()
   private blanksBefore = new Map<number, number>()
   private notes = new Map<number, PagedPageNote[]>()
   private ownBodyHeights = new Map<number, number>()
+  private lastLineGaps = new Map<number, number>()
 
   get length(): number { return this.end - this.first }
 
@@ -46,10 +48,13 @@ export class PagedPageList {
   endsPageBeforeAt(i: number): boolean { return (this.flags[this.first + i]! & ENDS_PAGE_BEFORE) !== 0 }
   breaksAnywhereAt(i: number): boolean { return (this.flags[this.first + i]! & BREAKS_ANYWHERE) !== 0 }
   carryAt(i: number): NoteCarry[] | undefined { return this.carries.get(this.first + i) }
+  cellsAt(i: number): CutCell[] | undefined { return this.cells.get(this.first + i) }
   blanksBeforeAt(i: number): number { return this.blanksBefore.get(this.first + i) ?? 0 }
   geometryAt(i: number): PageGeometry { return this.geometries[this.geometryIndexes[this.first + i]!]! }
   /** The text's height on page i: the page body less its footnotes (CSS px). */
   bodyHeightAt(i: number): number { return this.ownBodyHeights.get(this.first + i) ?? this.geometryAt(i).bodyHeight }
+  /** How far the box of page i's last line reaches below its text height: the line's gap, over the notes' area (PagedLayout.withLastLineGap). */
+  lastLineGapAt(i: number): number { return this.lastLineGaps.get(this.first + i) ?? 0 }
   /** The footnotes at page i's foot, in reference order. */
   notesAt(i: number): readonly PagedPageNote[] { return this.notes.get(this.first + i) ?? NO_NOTES }
 
@@ -61,6 +66,8 @@ export class PagedPageList {
     if (this.breaksAnywhereAt(i)) start.breaksAnywhere = true
     const carry = this.carryAt(i)
     if (carry) start.carry = carry
+    const cells = this.cellsAt(i)
+    if (cells) start.cells = cells
     const blanks = this.blanksBefore.get(this.first + i)
     if (blanks) start.blanksBefore = blanks
     return start
@@ -72,7 +79,7 @@ export class PagedPageList {
     return block !== start.block ? block - start.block : this.offsetAt(i) - start.offset
   }
 
-  push(start: PageStart, geometry: PageGeometry, bodyHeight: number, notes: readonly PagedPageNote[]): void {
+  push(start: PageStart, geometry: PageGeometry, bodyHeight: number, notes: readonly PagedPageNote[], lastLineGap = 0): void {
     if (this.end === this.blocks.length) this.grow()
     const physical = this.end++
     this.writeStart(physical, start)
@@ -80,6 +87,7 @@ export class PagedPageList {
     this.geometryIndexes[physical] = geometryIndex
     if (bodyHeight !== this.geometries[geometryIndex]!.bodyHeight) this.ownBodyHeights.set(physical, bodyHeight)
     if (notes.length > 0) this.notes.set(physical, notes as PagedPageNote[])
+    if (lastLineGap > 0) this.lastLineGaps.set(physical, lastLineGap)
   }
 
   /** Gives page i another paper (its start and notes stay; its text height becomes the new body's). */
@@ -87,6 +95,7 @@ export class PagedPageList {
     const physical = this.first + i
     this.geometryIndexes[physical] = this.geometryIndex(geometry)
     this.ownBodyHeights.delete(physical)
+    this.lastLineGaps.delete(physical)
   }
 
   /** Adds every page of `other` after the last one. */
@@ -99,9 +108,11 @@ export class PagedPageList {
     if (this.end <= this.first) return
     const physical = this.first++
     this.carries.delete(physical)
+    this.cells.delete(physical)
     this.blanksBefore.delete(physical)
     this.notes.delete(physical)
     this.ownBodyHeights.delete(physical)
+    this.lastLineGaps.delete(physical)
   }
 
   /** Keeps the first `length` pages only (an edit re-measures the rest). */
@@ -110,9 +121,11 @@ export class PagedPageList {
     const end = this.first + Math.max(0, length)
     for (let physical = end; physical < this.end; physical++) {
       this.carries.delete(physical)
+      this.cells.delete(physical)
       this.blanksBefore.delete(physical)
       this.notes.delete(physical)
       this.ownBodyHeights.delete(physical)
+      this.lastLineGaps.delete(physical)
     }
     this.end = end
   }
@@ -129,7 +142,7 @@ export class PagedPageList {
       start.block = move(start.block)
       if (start.carry) start.carry = start.carry.map(carry => ({ ...carry, block: move(carry.block) }))
       const notes = this.notesAt(i).map(note => ({ ...note, block: move(note.block) }))
-      moved.push(start, this.geometryAt(i), this.bodyHeightAt(i), notes)
+      moved.push(start, this.geometryAt(i), this.bodyHeightAt(i), notes, this.lastLineGapAt(i))
     }
     return moved
   }
@@ -138,13 +151,14 @@ export class PagedPageList {
   replaceStart(i: number, start: PageStart): void {
     const physical = this.first + i
     this.carries.delete(physical)
+    this.cells.delete(physical)
     this.blanksBefore.delete(physical)
     this.writeStart(physical, start)
   }
 
   private copyPageTo(i: number, target: PagedPageList): void {
     const physical = this.first + i
-    target.push(this.startAt(i), this.geometryAt(i), this.bodyHeightAt(i), this.notes.get(physical) ?? NO_NOTES)
+    target.push(this.startAt(i), this.geometryAt(i), this.bodyHeightAt(i), this.notes.get(physical) ?? NO_NOTES, this.lastLineGapAt(i))
   }
 
   private writeStart(physical: number, start: PageStart): void {
@@ -153,6 +167,7 @@ export class PagedPageList {
     this.y0s[physical] = start.y0
     this.flags[physical] = (start.repeatsHeader ? REPEATS_HEADER : 0) | (start.endsPageBefore ? ENDS_PAGE_BEFORE : 0) | (start.breaksAnywhere ? BREAKS_ANYWHERE : 0)
     if (start.carry?.length) this.carries.set(physical, start.carry)
+    if (start.cells?.length) this.cells.set(physical, start.cells)
     if (start.blanksBefore) this.blanksBefore.set(physical, start.blanksBefore)
   }
 
@@ -180,16 +195,18 @@ export class PagedPageList {
       return moved
     }
     this.blocks = move(this.blocks, size => new Int32Array(size))
-    this.offsets = move(this.offsets, size => new Int32Array(size))
+    this.offsets = move(this.offsets, size => new Float64Array(size))
     this.y0s = move(this.y0s, size => new Float64Array(size))
     this.geometryIndexes = move(this.geometryIndexes, size => new Uint16Array(size))
     this.flags = move(this.flags, size => new Uint8Array(size))
     if (shift > 0) {
       const rekey = <T>(table: Map<number, T>) => { const moved = new Map<number, T>(); for (const [key, value] of table) moved.set(key - shift, value); return moved }
       this.carries = rekey(this.carries)
+      this.cells = rekey(this.cells)
       this.blanksBefore = rekey(this.blanksBefore)
       this.notes = rekey(this.notes)
       this.ownBodyHeights = rekey(this.ownBodyHeights)
+      this.lastLineGaps = rekey(this.lastLineGaps)
     }
     this.first = 0
     this.end = length

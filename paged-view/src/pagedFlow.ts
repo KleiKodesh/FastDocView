@@ -3,7 +3,7 @@ import { sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
 
 /**
  * Where a page starts: a block, the text offset in it (UTF-16 units of its text nodes in DOM order; 0 = the block's start;
- * >= LEAF_OFFSET_BASE = a leaf element without text, e.g. a picture), and y0 = how far the block's first line on this page
+ * not a whole number = a place where no text begins, e.g. a picture: placeOffset), and y0 = how far the block's first line on this page
  * sits below the block's top when the block is laid out whole at the page's text width (CSS px). A page shows its blocks
  * from `block` on, the first one pulled up by y0, so the page's first line is at the top. Pure data: two starts are the
  * same page start when block and offset are equal.
@@ -15,11 +15,14 @@ export interface PageStart {
   /** The page starts inside a table at a row boundary after the table's header rows: the header rows are repeated on top. */
   repeatsHeader?: boolean
   /**
-   * Set by the measurer only, never stored: the page starts inside a table cut by the page before. Chromium lays a table it
-   * fragments out taller than the page draws it (the page shows the block from y0 with the part above clipped), so the
-   * page gets a layout of its own, as the page draws it (measurePass).
+   * The page starts in a table row cut by the page before: how much further up than y0 the content of each of its cells goes (CSS px,
+   * CutCell). A page cuts every cell at a line of its own - the lines of two cells need not end at one height, and a cell can keep a
+   * paragraph together that another splits -, so each goes on from its own place, as in LibreOffice each cell of a cut row has a follow
+   * in the row's follow line; never empty for such a row (one cell with nothing to move up stands for it: endPageAt) (tabfrm.cxx SwTabFrame::Split, lcl_InsertNewFollowFlowLine :1522; lcl_RecalcSplitLine :714 cuts each).
    */
-  cutsTable?: boolean
+  cells?: CutCell[]
+  /** Set by the measurer only, never stored: a pass does not go on over this page, the page is laid out from its own start (PagedLayout.beginsItsPass). */
+  beginsPass?: boolean
   /** Footnotes continued from the previous page (shown first at this page's foot): the first was cut `shown` px into it. */
   carry?: NoteCarry[]
   /**
@@ -42,6 +45,17 @@ export interface PageStart {
   breaksAnywhere?: boolean
 }
 
+/** A cell of a cut row: its number among the block's cells (blockCells), and how far up its content is shown in it (CSS px). */
+export interface CutCell {
+  cell: number
+  up: number
+  /**
+   * The height of its row (its first cell stands for the row), one above the cut row that a merged cell running on in it began in or crossed:
+   * what is left of that cell asks less of the row than all of it.
+   */
+  rowHeight?: number
+}
+
 /** A footnote continued on the next page: its block, which footnote of the block, and how much of it (px) was shown before. */
 export interface NoteCarry {
   block: number
@@ -49,12 +63,28 @@ export interface NoteCarry {
   shown: number
 }
 
-export const LEAF_OFFSET_BASE = 1_000_000_000
-/** Page starts inside a block that has no text where the page begins: SPLIT_OFFSET_BASE + px below the block's top (below the
- * leaves' LEAF_OFFSET_BASE, far above any text offset). Offsets from here on are not text offsets. */
-export const SPLIT_OFFSET_BASE = LEAF_OFFSET_BASE - 500_000_000
+/** Places in a block are told apart by whole px below its top, up to this (Chromium lays out no box higher). */
+const PLACE_STEPS = 2 ** 26
+/**
+ * The offset of a page start inside a block where no text begins (a picture, an empty paragraph cut, the text after a picture at the
+ * block's start), `textBefore` characters of the block before it, `y0` px below the block's top. A fraction between the text offsets on
+ * either side of it - (textBefore - 1, textBefore), the upper half of it; the lower half of (0, 1) with no text before -, higher
+ * further down: the page starts of a block stay in one order, text or none, which every binary search over them needs (compareStarts).
+ */
+export function placeOffset(textBefore: number, y0: number): number {
+  const place = Math.min(PLACE_STEPS - 1, Math.max(1, Math.round(y0))) / PLACE_STEPS / 2
+  return textBefore === 0 ? place : textBefore - 0.5 + place
+}
+/** Whether a start's offset is a text offset, not a place without text (placeOffset). */
+export const isTextOffset = (offset: number) => Number.isInteger(offset)
+/** The characters of the block before a page start. */
+export const textBeforeStart = (offset: number) => offset < 0.5 ? 0 : Math.ceil(offset)
 
 export const sameStart = (a: PageStart, b: PageStart) => a.block === b.block && a.offset === b.offset
+/** Whether two starts at the same place of a cut row show the same of every cell. */
+export const sameCells = (a: readonly CutCell[] = [], b: readonly CutCell[] = []) => a.length === b.length && a.every((one, i) => one.cell === b[i]!.cell && Math.abs(one.up - b[i]!.up) < 0.5 && Math.abs((one.rowHeight ?? 0) - (b[i]!.rowHeight ?? 0)) < 0.5)
+/** The cells of a block, those of tables nested in it too, in document order (not the ones of header rows repeated over a cut row). */
+export const blockCells = (block: HTMLElement) => [...block.querySelectorAll<HTMLTableCellElement>('td, th')].filter(cell => !cell.closest('.paged-repeated-header'))
 export const compareStarts = (a: PageStart, b: PageStart) => a.block !== b.block ? a.block - b.block : a.offset - b.offset
 export const blockStart = (block: number): PageStart => ({ block, offset: 0, y0: 0 })
 
@@ -97,6 +127,8 @@ export const PAGED_FLOW_CSS = `
 .paged-block td [data-keep-next]:not([data-keep-lines]), .paged-block th [data-keep-next]:not([data-keep-lines]) { break-inside: auto; }
 .paged-block tr.paged-row-keep { break-after: avoid; }
 .paged-own-page { break-before: column; }
+/* the part of a drawn page above the start of the next one (endPageAt) */
+.paged-stays { break-after: avoid !important; break-inside: avoid !important; }
 .paged-breaks-anywhere * { break-after: auto !important; break-inside: auto !important; orphans: 1 !important; widows: 1 !important; }
 .paged-block [data-keep-lines], .paged-keep-lines { break-inside: avoid; }
 /* an empty paragraph: one line, never split (buildFlow) */
@@ -114,6 +146,10 @@ export const PAGED_FLOW_CSS = `
    so it never pushes the body down; pagedHeaders placeStoryObjects puts it on the page, at its full size */
 .paged-story [style*="--text-through:"] { position: absolute !important; max-width: none !important; }
 .paged-story [style*="--text-through:behind"] { z-index: -1; }
+/* a cell of a row cut by the page before: its content begins where the cell goes on (PageStart.cells) */
+.paged-cut-cell { vertical-align: top !important; }
+.paged-cut-cell::before { content: ''; display: block; margin-top: calc(-1 * var(--paged-cut-up)); }
+.paged-row-held { height: var(--paged-row-height) !important; }
 .paged-cut-rest { display: flow-root; overflow-y: clip; overflow-x: visible; }
 /* repeated header rows never stay alone on a page: the only break in a chain of keeping rows below them was the one after them, and
    the page began again at the row it was to show */
@@ -138,6 +174,9 @@ const headerRowsAlwaysKeep = (wordMode?: number | null) => wordMode != null && w
 
 /** From mode 15 on repeated header rows are left out of a page whose first row does not fit under them (PagedMeasurer.keepsHeader). */
 export const headerRowsGiveWay = headerRowsAlwaysKeep
+
+/** A block that runs on in the paragraph of the block before (buildFlow, inline blocks). */
+export const isInlineBlock = (html: string) => /^\s*<[^>]*\sdata-paged-inline(?=[\s>=/])/.test(html)
 
 /** A block whose root element keeps with the next one (w:keepNext: DocxStyleCascade writes data-keep-next). */
 const KEEP_NEXT = /^\s*<[^>]*\sdata-keep-next(?=[\s>=/])/
@@ -339,19 +378,25 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     if (isInline) {
       // no y0: a page inside the paragraph starts it again at the cut
       block.classList.add('paged-inline')
-      if (item.index === start.block && start.offset > 0 && start.offset < LEAF_OFFSET_BASE) hideTextBefore(block, start.offset)
+      if (item.index === start.block && start.offset > 0 && isTextOffset(start.offset)) hideTextBefore(block, start.offset)
     }
     else if (item.index === start.block && start.repeatsHeader && start.y0 > 0) { keepRowsShownBefore(block, start); repeatHeaderOverCut(block, start.y0) }
     else if (item.index === start.block && start.repeatsHeader) repeatHeaderRows(block, start)
     else if (item.index === start.block && start.y0 > 0) block.style.marginTop = `${-start.y0}px`
-    if (item.index === start.block && start.offset > 0 && start.offset < SPLIT_OFFSET_BASE && !start.repeatsHeader) keepRowsShownBefore(block, start)
+    if (item.index === start.block && start.offset > 0 && !start.repeatsHeader) keepRowsShownBefore(block, start)
+    if (item.index === start.block && start.cells) {
+      const cells = blockCells(block)
+      for (const { cell, up, rowHeight } of start.cells) {
+        const element = cells[cell], row = element?.closest('tr')
+        if (element && up > 0) { element.classList.add('paged-cut-cell'); element.style.setProperty('--paged-cut-up', `${up}px`) }
+        if (row && rowHeight !== undefined) { row.classList.add('paged-row-held'); row.style.setProperty('--paged-row-height', `${rowHeight}px`) }
+      }
+    }
     // a page starting inside its block after a page / column break of that block: the break made the page before end there,
     // and it must not break again here (it pushed the page's text on to the next page, whose start was then the same: the
     // page repeated without end, ofz21385-1.doc)
-    if (item.index === start.block && start.offset > 0 && start.offset < SPLIT_OFFSET_BASE) markBreaksDone(block, start.offset)
+    if (item.index === start.block && start.offset > 0) markBreaksDone(block, textBeforeStart(start.offset))
 
-    // the page ends before a row it would hold a part of (PageStart.endsPageBefore, PagedMeasurer)
-    if (end?.endsPageBefore && end.offset > 0 && end.block === item.index) rowStartingAt(block, end.offset)?.classList.add('paged-own-page')
 
     if (section.columnCount > 1 && root?.hasAttribute('data-column-span')) {
       // a block across all the columns (data-column-span, CSS column-span: all): the columns before it end here, balanced (their
@@ -392,6 +437,38 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
       ;(paragraph ?? container).appendChild(block)
     }
   }
+  if (end) endPageAt(container, end)
+}
+
+/**
+ * The page drawn in `container` ends at `end`, the start of the next page, as the measurer found it: what is above that place stays on
+ * this page and what begins there does not, whatever the rules of keeping and breaking would say about this page alone. Those rules
+ * were applied once, when the page was measured (Chromium's breaks and PagedMeasurer.measure); asked again here, with other text around
+ * the page, they could answer otherwise, and a line was on no page or on two. LibreOffice has one answer for the same reason: the frames
+ * its layout made are the ones it paints, a cut paragraph or table being a frame and its follow, each with its own part (SwTextFrame::SplitFrame,
+ * frmform.cxx:780; SwLayoutFrame::PaintSwFrame draws the lower frames of the page, paintfrm.cxx:3756, and SwTextFrame::PaintSwFrame the lines
+ * of the frame, frmpaint.cxx:659).
+ * - everything above `end` avoids a break after it and inside it: Chromium breaks there only where nothing below fits either;
+ * - a row that starts the next page breaks before itself. A block that does is not drawn here at all (pagedView buildPage);
+ * - a paragraph or a row cut by the page is cut by the page's height, as it was measured: at the same place under the same content.
+ * Not in a section of columns: its columns are filled by what follows the page.
+ */
+function endPageAt(container: HTMLElement, end: PageStart): void {
+  const last = container.lastElementChild as HTMLElement | null
+  if (!last || container.querySelector('.paged-columns')) return
+  // (a paragraph of inline blocks runs on into the block the next page starts with)
+  const isCut = end.offset > 0 || last.querySelector(`.paged-inline[data-block="${end.block}"]`) !== null
+  for (const child of container.children) if (child !== last || !isCut) child.classList.add('paged-stays')
+  if (!isCut) return
+  const block = last.matches('.paged-block') ? last : null, table = block?.querySelector<HTMLTableElement>('table:not(.paged-repeated-header)')
+  if (!block || !table || (table.parentElement !== block && !table.parentElement!.closest('.paged-cut-rest'))) return
+  const starts = rowTextStarts(block), text = end.offset < 0.5 ? 0 : end.offset, rows = [...table.rows]
+  const whole = end.cells && !end.endsPageBefore ? -1 : rows.findIndex(row => starts.get(row) === text)
+  if (whole >= 0) rows[whole]!.classList.add('paged-own-page')
+  // (else the last row that starts above is the one the page cuts)
+  let cut = whole
+  if (whole < 0) rows.forEach((row, i) => { if ((starts.get(row) ?? Infinity) < text) cut = i })
+  for (let i = 0; i < cut; i++) rows[i]!.classList.add('paged-stays')
 }
 
 /** The text offset where each row holding text starts, in the block's text order. */
@@ -402,17 +479,11 @@ function rowTextStarts(block: HTMLElement): Map<HTMLTableRowElement, number> {
   for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
     if (node.parentElement && (node.parentElement.tagName === 'STYLE' || node.parentElement.tagName === 'SCRIPT')) continue   // as the measurer counts
     if (node.parentElement?.closest('.paged-repeated-header')) continue
-    const row = node.parentElement?.closest('tr')
-    if (row && !rowStart.has(row as HTMLTableRowElement)) rowStart.set(row as HTMLTableRowElement, offset)
+    // (the rows around a nested table too, whose text begins with that table's)
+    for (let row = node.parentElement?.closest('tr'); row && !rowStart.has(row) && block.contains(row); row = row.parentElement?.closest('tr')) rowStart.set(row, offset)
     offset += node.data.length
   }
   return rowStart
-}
-
-/** The row of the block's own table whose text starts at `offset`. */
-function rowStartingAt(block: HTMLElement, offset: number): HTMLTableRowElement | undefined {
-  const starts = rowTextStarts(block), table = block.querySelector('table:not(.paged-repeated-header)')
-  return [...starts].find(([row, start]) => start === offset && row.closest('table') === table)?.[0]
 }
 
 /**
@@ -442,8 +513,8 @@ function repeatHeaderRows(block: HTMLElement, start: PageStart): void {
   const rows = [...table.rows].filter(r => r.closest('table') === table)
   let headers = 0
   while (headers < rows.length && rows[headers]!.hasAttribute('data-header-row')) headers++
-  const rowStart = rowTextStarts(block)
-  const first = rows.findIndex((row, i) => i >= headers && rowStart.get(row) === start.offset)
+  const rowStart = rowTextStarts(block), rowText = start.offset < 0.5 ? 0 : start.offset      // (0.5: rows without text above it)
+  const first = rows.findIndex((row, i) => i >= headers && rowStart.get(row) === rowText)
   if (first < 0) return
   // hidden, not removed: their text stays in the block, so every offset on this page (and the next page's start found from
   // it) counts the whole block, as page starts and bookmarks do

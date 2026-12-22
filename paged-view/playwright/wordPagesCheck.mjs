@@ -86,10 +86,8 @@ try {
         const range = document.createRange()
         range.setStart(root, 0)
         const textBefore = element => { range.setEndBefore(element); return range.toString().length }
-        // a start at a leaf element (pagedFlow.ts LEAF_OFFSET_BASE + its index among the leaves): the text before that leaf. One at a
-        // height (SPLIT_OFFSET_BASE + px) has no text after it in the block
-        const leaves = [...root.querySelectorAll('*')].filter(element => element.childElementCount === 0)
-        const offsetOf = start => start.offset >= 1e9 ? textBefore(leaves[start.offset - 1e9]) : start.offset
+        // (a start where no text begins is a fraction between the text offsets on its two sides: pagedFlow.ts placeOffset)
+        const offsetOf = start => start.offset < 0.5 ? 0 : Math.ceil(start.offset)
         for (const paragraph of root.querySelectorAll('p')) {
           const offset = textBefore(paragraph)
           const isBefore = start => start.block < index || (start.block === index && offsetOf(start) <= offset)

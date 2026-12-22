@@ -75,7 +75,7 @@ async function checkBlocks() {
     const isAfter = (a, b) => a.block > b.block || (a.block === b.block && a.offset > b.offset)
     return [
       ...[['', drawn], ...others].flatMap(([size, one]) => [one.isComplete ? '' : `not laid out to its end${size && ` in passes of ${size}`}`, one.error,
-        one.starts.some(start => start.breaksAnywhere || (start.offset >= 500_000_000 && start.offset < 1_000_000_000)) ? 'the guard of PagedLayout.measurePass was needed' : '',
+        one.starts.some(start => start.breaksAnywhere) ? 'the guard of PagedLayout.measurePass was needed' : '',
         one.starts.every((start, i) => i === 0 || isAfter(start, one.starts[i - 1])) ? '' : `a page starts at or before the one before it: ${text(one).slice(0, 300)}`]),
       ...others.map(([size, one]) => text(one) === text(drawn) ? '' : `passes of ${size} give other pages: ${text(drawn).slice(0, 300)} / ${text(one).slice(0, 300)}`),
       drawn.missing.length === 0 ? '' : `${drawn.missing.length} lines on no page: ${drawn.missing.slice(0, 5)}`, ...drawn.problems.slice(0, 2),
