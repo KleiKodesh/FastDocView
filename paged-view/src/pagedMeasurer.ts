@@ -481,9 +481,8 @@ export class PagedMeasurer {
     // own (measurePass). A page the block runs on past is filled by it either way - a long table is not laid out again for
     // every page. (No probe: y0 found from even lines, which the page draws just as high.)
     // A page of fewer lines than a paragraph keeps together at its two ends (orphans and widows): the last page's lines depend
-    // on whether the page before may give one up, and in a flow Chromium keeps two there, on a page of its own (the lines
-    // above it in the same piece) one - as LibreOffice, where only a paragraph's first page has orphans
-    // (widorp.cxx WidowsAndOrphans, SwTextFrameBreak): such a page is always laid out on its own
+    // on whether the page before may give one up, and Chromium keeps two there in a flow, but one on a page of its own (the
+    // lines above it are in the same piece): such a page is always laid out on its own, as it is drawn
     // And cells of a cut row that go on here from places a line or more apart (each cell's column of lines was cut where it
     // fitted): the page draws the row from the least of them, all cells alike, so its lines end elsewhere than in the flow.
     // (Less than half a letter apart: the tops of letters of different sizes on lines cut alike.)

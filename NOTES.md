@@ -6064,13 +6064,27 @@ page 3354 and wDateValueFormat.docx pages 15 and 21, where a last line just fitt
   page showed the page before's last line again (ob_is.doc block 89, 18.4 px; `letterRect`).
 - **A block whose last content is a break** (tdf136929_framesOfParagraph.odt block 1) started a page of its own past its end; the
   page starts at the next block.
-- **Two breaks in a row inside a paragraph** (ofz21385-1.doc blocks 712, 755, 763) gave the page after them twice; the first is an
-  empty page now (`blanksBefore`), as between two blocks.
+- **A page of a block with no letter on it** was given the next letter's start, twice. With a picture on it, the picture was never
+  shown (tdf160049_anchorMargin.doc: heading's picture on page 2, its text on page 3): the page starts at the picture now
+  (`leafStart`). With nothing on it (two breaks in a row, ofz21385-1.doc blocks 712, 755, 763) it is an empty page
+  (`blanksBefore`), as between two blocks.
+
+And every page starting inside a block was measured again from its own start, the next page's start compared with the kept one:
+
+- **Cells of a cut row going on from places a line or more apart** (forcepoint50-rows-1.doc block 41: 584 px and 599 px): the page
+  draws the row from the least of them, so its lines end elsewhere than in the flow - `needsOwnLayout`. Such a page can be named by
+  a letter of an earlier cell, so starts in one block are ordered by y0, not by offset (`compareStarts`).
+- **A page of two or three lines** (tdf38575_fullWidthLine.docx, body 48 px): whether it gives a line up to a last page of one line
+  depends on where the flow began - `needsOwnLayout`.
+- **A split without text** took the height of the pieces before it, stretched to the column's foot (tdf138039.odt block 1: 2002 px
+  of a block 1147 px high); it is the block's height less what is left now. An empty paragraph cut by the page before is no page
+  start, nor is a table's `col` (its box is the whole table: tdf158713_footnoteInHeadline.odt).
 
 | | LibreOffice | Ours | Why different |
 |---|---|---|---|
 | Text after a page break inside a paragraph | `SwFlowFrame::IsPageBreak` (sw/source/core/layout/flowfrm.cxx) is false for a follow (`!IsFollow()`) and when the frame is already on another page than the one before it (`FindPageFrame() != pPrev->FindPageFrame()`): a break made is never made again | the break stays in the block's html; `markBreaksDone` turns off those before the page's first letter | one block's html holds both pages |
 | Space before a page's first paragraph | `SwFlowFrame::CalcUpperSpace` (flowfrm.cxx): the lower space of the previous frame counts only when `GetPrevFrameForUpperSpaceCalc_` finds one, `GetPrev()` in the same page body - none at a page's top; a page break goes to the next paragraph (DomainMapper.cxx `deferBreak(PAGE_BREAK)`, `BreakType_PAGE_BEFORE`) | a break-only paragraph has no space after | its box goes on past its break in our flow |
+| The last page of a paragraph too short | widorp.cxx `WidowsAndOrphans::FindWidows`: the follow asks its master for lines (`PrepareHint::Widows`); none in a table row that may split (ctor, `bResetFlags`) | Chromium's widows; a page of fewer than four lines laid out on its own, as it is drawn | in a flow Chromium counts the lines of the piece before, on a page of its own the block's lines above it too. Whether LibreOffice's middle frame of two lines gives one up: not checked |
 | Which page a line is on | the frame it was formatted in (`SwTextFrame` and its follow, split at a line: `SwTextFrameBreak::IsBreakNow`, sw/source/core/text/widorp.cxx) | read back from the rectangle: the nearest column | Chromium does not tell the fragment |
 
 bug59058.docx (corpus 176: its table's cuts moved with the pass size and its last page repeated without end) and
