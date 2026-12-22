@@ -6092,3 +6092,21 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
 - Page starts no longer depend on how far the index was: withEndnotes (pagedEndnotes.ts) did not pass on `settledBlockCount`, so a block
   whose section's end was not read yet took the columns of the section before it (dor-hamelaktim-shabbat.docx: 7 different layouts in
   12 openings, on 558ef091 too; one in 14 after). pagedViewCheck.mjs caught it as a page showing the next one's first line (50972118697).
+
+## Paged view: text shown on two pages (2026-12-22; PAGED_LAYOUT_VERSION 41)
+
+Found with 8,000 random documents (run 51174650814). `playwright/pageFaultsCheck.mjs` opens the samples and wants every line on one page only, the page
+Word has it on; before the change each of them failed it.
+
+| What was wrong | Sample | Before | Now |
+|---|---|---|---|
+| A page was drawn with two blocks past its end. Two headings that keep with a paragraph (w:keepNext) stood at its foot when that paragraph was not among the blocks drawn, and again on the next page | `paged-faults/keep-chain-v1.docx` | both headings on pages 1 and 2 | a page draws up to the next page's start, and after it only blocks set in the same line (`isInlineBlock`) |
+| A page that starts at a whole row under repeated header rows leaves out the rows before it. Where a row was cut at its foot, the next page's place was counted without those rows | `paged-faults/header-cut-row-v1.docx` | rows shown again; in other documents pages without end | the block laid out whole (`probeTop`) has those rows |
+| Header rows as high as a page were repeated, with no room below them | `paged-tables/tall-headers-split-v1.docx`, tables A and B | rows lost | not repeated (`headerRowsRepeat`) |
+
+Repeated header rows, side by side:
+
+| | Word (run 51181237650, `tall-headers-v1.docx`) | LibreOffice, SwTabFrame::Split (tabfrm.cxx) | Ours |
+|---|---|---|---|
+| Header rows as high as a page or higher | not repeated; the part of a header row past its page is cut off | "One of the repeated headline does not fit to the page anymore": `SetRowsToRepeat(0)` (tdf#88496) | not repeated; the header row goes on on the next page, nothing is cut off |
+| Header rows that leave no room for a can't-split row (table C) | repeated; the row is cut off at the page's foot | that page has no headline (`bOmitHeadline`) | not solved: pages without end |

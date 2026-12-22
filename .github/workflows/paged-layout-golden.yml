@@ -101,3 +101,10 @@ jobs:
         run: |
           cd paged-view
           node playwright/pagedViewCheck.mjs samples/dor-hamelaktim-shabbat.docx
+      # every line of the documents that showed text twice is on one page, Word's
+      - name: Lines on one page only
+        if: matrix.side == 'head' && matrix.shard == 0 && !cancelled()
+        shell: bash
+        run: |
+          cd paged-view
+          node playwright/pageFaultsCheck.mjs
