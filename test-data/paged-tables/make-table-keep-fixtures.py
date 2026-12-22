@@ -264,3 +264,16 @@ write('break-mark-v2.docx', marks, section=short_page)
 write('break-mark-mode-14-v2.docx', marks, section=short_page, mode=14)
 write('break-mark-no-mode-v2.docx', marks, section=short_page, mode=None)
 write('break-mark-split-v2.docx', marks, section=short_page, compat='<w:splitPgBreakAndParaMark/>')
+# what decides whether .docx has that line: the break in the text's run or its own, the size of the text and of the mark, the setting
+def run_break(name, own_run, size='', mark=''):
+    sized = lambda content: f'<w:r>{f"<w:rPr>{size}</w:rPr>" if size else ""}{content}</w:r>'
+    text, br = f'<w:t>{name} break</w:t>', '<w:br w:type="page"/>'
+    return (f'<w:p><w:pPr><w:pageBreakBefore/>{f"<w:rPr>{mark}</w:rPr>" if mark else ""}</w:pPr>' + (sized(text) + sized(br) if own_run else sized(text + br)) + '</w:p>')
+BIG = '<w:sz w:val="36"/>'
+run_cases = [('SameRun', False, '', ''), ('OwnRun', True, '', ''), ('SameBig', False, BIG, ''), ('OwnBig', True, BIG, ''), ('OwnBigMark', True, BIG, BIG)]
+break_runs = ''.join(run_break(name, *rest) + lines_of(name) for name, *rest in run_cases) + run_break('OwnTable', True) + table('OwnTable', 46, 1) + paragraph('OwnTable after')
+SPLIT = '<w:splitPgBreakAndParaMark/>'
+write('break-runs-v1.docx', break_runs, section=short_page)
+write('break-runs-no-mode-v1.docx', break_runs, section=short_page, mode=None)
+write('break-runs-mode-12-split-v1.docx', break_runs, section=short_page, mode=12, compat=SPLIT)
+write('break-runs-mode-14-split-v1.docx', break_runs, section=short_page, mode=14, compat=SPLIT)
