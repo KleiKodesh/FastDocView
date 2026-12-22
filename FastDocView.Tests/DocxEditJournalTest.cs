@@ -12,6 +12,200 @@ public static class DocxEditJournalTest
 {
     private const string Inserted = "FDV-JOURNAL-v1 ";
 
+    /// <summary>Edits made while other threads force the journal to the disk: none is lost, the journal replays them all, and closing waits for a flush.</summary>
+    private static void RunFlushBesideEditsChecks(string source, string folder, WordIndexPolicy policy)
+    {
+        string path = Path.Combine(folder, "journal-flush-beside-edits.docx"), journals = Path.Combine(folder, "journals-flush-beside-edits");
+        File.Copy(source, path, overwrite: true);
+        const int Edits = 300;
+        int block, flushes = 0;
+        string after;
+        Task flushing;
+        using (DocxWindowedDocument document = Open(path, policy))
+        {
+            document.AttachJournal(journals);
+            block = FirstEditableParagraph(document);
+            bool stops = false;
+            flushing = Task.Run(() => { while (!Volatile.Read(ref stops)) { document.FlushJournalToDisk(); Interlocked.Increment(ref flushes); } });
+            for (int i = 0; i < Edits; i++) document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(i, 0, "z"));
+            SpinWait.SpinUntil(() => Volatile.Read(ref flushes) > 0 || flushing.IsCompleted, 30_000);
+            after = document.BlockXml(block);
+            Volatile.Write(ref stops, true);
+        }
+        bool failed = false;
+        try { flushing.Wait(); } catch (AggregateException) { failed = true; }
+        TestReport.Check(!failed && flushes > 0, "the journal is flushed beside edits, and up to the close, without an error");
+        using (DocxWindowedDocument document = Open(path, policy))
+            TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable && document.BlockXml(block) == after,
+                             "every edit made beside the flushes is replayed");
+    }
+
+    /// <summary>A disk flush held open: edits go on, and a close, a save or a discard waits for it and loses nothing; what counts as flushed; two at once; a failed one.</summary>
+    private static void RunHeldFlushChecks(string source, string folder, WordIndexPolicy policy)
+    {
+        string path = Path.Combine(folder, "journal-held-flush.docx"), journals = Path.Combine(folder, "journals-held-flush");
+        File.Copy(source, path, overwrite: true);
+        string journalPath = DocxEditJournal.PathFor(journals, path);
+        int block = 0, typed = 0;
+        string text = "";
+        void Type(DocxWindowedDocument document)
+        {
+            document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(0, 0, "q" + typed++));
+            text = document.BlockXml(block);
+        }
+        // the flush under way when this returns, until the event is set
+        static (Task Flush, ManualResetEventSlim Go) Hold(DocxWindowedDocument document)
+        {
+            var entered = new ManualResetEventSlim();
+            var go = new ManualResetEventSlim();
+            document.JournalForTest!.BeforeDiskFlushForTest = () => { entered.Set(); go.Wait(); };
+            Task flush = Task.Run(document.FlushJournalToDisk);
+            if (!entered.Wait(30_000)) throw new TimeoutException("The flush did not begin.");
+            document.JournalForTest!.BeforeDiskFlushForTest = null;
+            return (flush, go);
+        }
+        // the action waits for the held flush, then both end without an error
+        static bool WaitsAndEnds((Task Flush, ManualResetEventSlim Go) held, Action action)
+        {
+            Task acting = Task.Run(action);
+            bool waited = !acting.Wait(300) && !held.Flush.IsCompleted;
+            held.Go.Set();
+            return Task.WaitAll([acting, held.Flush], 30_000) && waited;
+        }
+
+        // edits, undo and reads during a flush; only what was written before it counts as flushed
+        DocxWindowedDocument open = Open(path, policy);
+        open.AttachJournal(journals);
+        block = FirstEditableParagraph(open);
+        Type(open);
+        DocxEditJournal journal = open.JournalForTest!;
+        TestReport.Check(journal.HasRecordsToFlush, "an edit is to be flushed");
+        var held = Hold(open);
+        Task editing = Task.Run(() => { Type(open); open.Undo(); open.Redo(); Type(open); });
+        TestReport.Check(editing.Wait(10_000) && !held.Flush.IsCompleted, "edits, undo, redo and reads do not wait for a flush under way");
+        held.Go.Set();
+        held.Flush.Wait();
+        TestReport.Check(journal.HasRecordsToFlush, "records appended during a flush still are to be flushed");
+        int asked = 0;
+        journal.BeforeDiskFlushForTest = () => asked++;
+        open.FlushJournalToDisk();
+        TestReport.Check(asked == 1 && !journal.HasRecordsToFlush, "the next flush takes them");
+        open.FlushJournalToDisk();
+        TestReport.Check(asked == 1, "nothing written since: the disk is not asked again");
+
+        // two at once: the second waits, and asks the disk only for what the first did not take
+        Type(open);
+        held = Hold(open);
+        journal.BeforeDiskFlushForTest = () => asked++;
+        Task second = Task.Run(open.FlushJournalToDisk);
+        bool secondWaited = !second.Wait(300);
+        held.Go.Set();
+        Task.WaitAll(held.Flush, second);
+        TestReport.Check(secondWaited && asked == 1 && !journal.HasRecordsToFlush, "a second flush waits for the first, which took its records");
+        Type(open);
+        held = Hold(open);
+        journal.BeforeDiskFlushForTest = () => asked++;
+        Type(open);
+        second = Task.Run(open.FlushJournalToDisk);
+        held.Go.Set();
+        Task.WaitAll(held.Flush, second);
+        TestReport.Check(asked == 2 && !journal.HasRecordsToFlush, "a second flush takes the records written after the first began");
+
+        // a flush the disk refuses: told, nothing counted as flushed, the edits go on, the next one tries again; also with a second one waiting
+        Type(open);
+        journal.BeforeDiskFlushForTest = () => throw new IOException("Test: the disk is full.");
+        bool told = false;
+        try { open.FlushJournalToDisk(); } catch (IOException) { told = true; }
+        TestReport.Check(told && journal.HasRecordsToFlush, "a failed flush is told, and its records are still to be flushed");
+        int failures = 0;
+        Task[] both = [.. Enumerable.Range(0, 2).Select(_ => Task.Run(() => { try { open.FlushJournalToDisk(); } catch (IOException) { Interlocked.Increment(ref failures); } }))];
+        Task.WaitAll(both);
+        TestReport.Check(failures == 2, "two failing flushes are both told");
+        journal.BeforeDiskFlushForTest = null;
+        Type(open);
+        open.FlushJournalToDisk();
+        TestReport.Check(!journal.HasRecordsToFlush, "the next flush after a failed one succeeds");
+
+        // a failed append cut back (truncated) during a flush: the file is whole, and the cut is still to be flushed
+        Type(open);
+        held = Hold(open);
+        bool refused = false;
+        DocxEditJournal.FailWriteAfterBytesForTest = 10;
+        try { open.ApplyParagraphEdit(block, new DocxParagraphReplaceText(0, 0, "lost")); } catch (IOException) { refused = true; }
+        finally { DocxEditJournal.FailWriteAfterBytesForTest = -1; }
+        held.Go.Set();
+        held.Flush.Wait();
+        TestReport.Check(refused && journal.HasRecordsToFlush && open.BlockXml(block) == text, "an append that failed during a flush is cut back, and the cut is to be flushed");
+        Type(open);
+
+        // close during a flush, then opened again at once
+        held = Hold(open);
+        TestReport.Check(WaitsAndEnds(held, open.Dispose), "a close waits for the flush under way");
+        TestReport.Check(IsWholeJournal(journalPath, out int records) && records > 0, $"the journal's records are whole and in order ({records})");
+        open = Open(path, policy);
+        TestReport.Check(open.AttachJournal(journals) == DocxEditJournalState.Recoverable && open.BlockXml(block) == text, "opened again: every edit is replayed");
+        TestReport.Check(open.JournalForTest!.HasRecordsToFlush, "the records found on open are to be flushed (the last session may not have)");
+        bool closedTold = false;
+        journal = open.JournalForTest!;
+        Type(open);
+        open.Dispose();
+        try { journal.FlushToDisk(); } catch (ObjectDisposedException) { closedTold = true; }
+        TestReport.Check(closedTold, "a flush that comes after the close is told so, not reported done");
+
+        // discard during a flush: the file is deleted after it, the next edits get a new one
+        open = Open(path, policy);
+        open.AttachJournal(journals);
+        held = Hold(open);
+        TestReport.Check(WaitsAndEnds(held, open.DiscardJournal) && !File.Exists(journalPath), "a discard waits for the flush under way, then deletes the journal");
+        open.FlushJournalToDisk();
+        open.Dispose();
+
+        // save during a flush: the file has the edits, the journal is gone
+        open = Open(path, policy);
+        open.AttachJournal(journals);
+        Type(open);
+        held = Hold(open);
+        DocxWindowedDocument saving = open;
+        TestReport.Check(WaitsAndEnds(held, () => saving.SaveEdits()) && !File.Exists(journalPath), "a save waits for the flush under way, then clears the journal");
+        open.Dispose();
+        using (DocxWindowedDocument saved = Open(path, policy))
+            TestReport.Check(saved.AttachJournal(journals) == DocxEditJournalState.Empty && saved.BlockXml(block) == text, "the saved file holds every edit, nothing to recover");
+
+        // the original's copy after a flush, with an edit made during the flush: kept, and it does not claim that edit flushed
+        open = Open(path, policy);
+        open.AttachJournal(journals);
+        Type(open);
+        held = Hold(open);
+        Type(open);
+        held.Go.Set();
+        held.Flush.Wait();
+        TestReport.Check(File.Exists(journalPath) && !DocxEditJournal.FindOriginals(journalPath).Any(), "the journal is on the disk before the original is copied");
+        open.KeepOriginal();
+        TestReport.Check(DocxEditJournal.FindOriginals(journalPath).Count == 1 && open.JournalForTest!.HasRecordsToFlush, "the original is kept; the edit made during the flush waits for the next one");
+        open.Dispose();
+    }
+
+    /// <summary>Reads the journal's bytes as the format has them: header, then each record's length, its number in order, the header's salt and its CRC, to the last byte.</summary>
+    private static bool IsWholeJournal(string journalPath, out int records)
+    {
+        records = 0;
+        byte[] bytes = File.ReadAllBytes(journalPath);
+        uint salt = BitConverter.ToUInt32(bytes, 10);
+        int at = 34 + BitConverter.ToInt32(bytes, 30) + 4;      // magic 8, version 2, salt 4, length 8, ticks 8, path length 4, path, CRC 4
+        while (at < bytes.Length)
+        {
+            if (at + 12 > bytes.Length) return false;
+            int length = BitConverter.ToInt32(bytes, at);
+            if (length < 0 || at + 16 + length > bytes.Length || BitConverter.ToUInt32(bytes, at + 4) != records || BitConverter.ToUInt32(bytes, at + 8) != salt) return false;
+            DocxPackageCrc32 crc = DocxPackageCrc32.Start();
+            crc.Append(bytes, at + 4, 8 + length);
+            if (BitConverter.ToUInt32(bytes, at + 12 + length) != crc.Value) return false;
+            at += 16 + length;
+            records++;
+        }
+        return at == bytes.Length;
+    }
+
     /// <summary>
     /// A replay whose tree-bounds check fails throws (never a journal quietly cut); a record that really does not apply ends
     /// the replay and is counted (ReplayRecordsNotAppliedForTest).
@@ -70,6 +264,8 @@ public static class DocxEditJournalTest
         int block;
         string afterEdits;
         RunReplayFailureChecks(source, folder, policy);
+        RunFlushBesideEditsChecks(source, folder, policy);
+        RunHeldFlushChecks(source, folder, policy);
 
         using (DocxWindowedDocument document = Open(path, policy))
         {

@@ -284,6 +284,7 @@ public sealed partial class DocxEditJournal : IDisposable
             }
             _file.Flush(flushToDisk: false);
             _nextSequence = sequence;
+            Interlocked.Increment(ref _changesWritten);
         }
         catch
         {
@@ -294,12 +295,71 @@ public sealed partial class DocxEditJournal : IDisposable
                 _file.Position = start;
             }
             catch { _broken = true; }
+            Interlocked.Increment(ref _changesWritten);
             throw;
         }
     }
 
-    /// <summary>Forces the appended records to the disk (power-loss safe). Costs a disk flush: call it on idle, not per keystroke.</summary>
-    public void FlushToDisk() => _file?.Flush(flushToDisk: true);
+    /// <summary>
+    /// Forces the appended records to the disk (power-loss safe). Costs a disk flush: call it on idle, not per keystroke, and not under the
+    /// document's lock - appends go on beside it (VS Code writes its backups on a queue of their own, never in the model's edit path:
+    /// workingCopyBackupService.ts ioOperationQueues). Returns once every record written before the call is on the disk;
+    /// one appended meanwhile stays for the next flush (<see cref="HasRecordsToFlush"/>). One flush at a time: the second waits, and does nothing
+    /// when the first took its records too. Closing the file (close, save, discard) waits for it, so the handle lives as long as the flush.
+    /// </summary>
+    /// <exception cref="IOException">The disk refused it: the records stay to be flushed, the next call tries again.</exception>
+    /// <exception cref="ObjectDisposedException">The journal was closed before its last records were flushed.</exception>
+    public void FlushToDisk()
+    {
+        lock (_diskFlushGate)
+        {
+            // read before the flush: the changes counted are with the OS already (AppendChange), later ones are not claimed
+            long written = Interlocked.Read(ref _changesWritten);
+            if (written == Interlocked.Read(ref _changesOnDisk)) return;
+            if (_isDisposed) throw new ObjectDisposedException(nameof(DocxEditJournal));
+            BeforeDiskFlushForTest?.Invoke();
+#if NETFRAMEWORK
+            _file?.Flush(flushToDisk: true);
+#else
+            // on the handle, not the stream, which is the appending thread's
+            if (_handle is not null) RandomAccess.FlushToDisk(_handle);
+#endif
+            Interlocked.Exchange(ref _changesOnDisk, written);
+        }
+    }
+
+    /// <summary>Whether the file changed since what the last successful <see cref="FlushToDisk"/> covers.</summary>
+    internal bool HasRecordsToFlush => Interlocked.Read(ref _changesWritten) != Interlocked.Read(ref _changesOnDisk);
+
+    // counted after each change of the file (records appended, a failed or torn tail cut off), never set back
+    private long _changesWritten, _changesOnDisk;
+    private bool _isDisposed;
+
+    /// <summary>Test hook: runs inside a disk flush, before the disk is asked (holds it open, or fails it).</summary>
+    internal Action? BeforeDiskFlushForTest;
+
+    private readonly object _diskFlushGate = new();
+#if NETFRAMEWORK
+    /// <summary>Whether appends may run beside <see cref="FlushToDisk"/>; false: it is called under the document's lock.</summary>
+    public const bool FlushesBesideAppends = false;
+    private const FileOptions Options = FileOptions.None;
+#else
+    /// <summary>Whether appends may run beside <see cref="FlushToDisk"/>; false: it is called under the document's lock.</summary>
+    public const bool FlushesBesideAppends = true;
+    private Microsoft.Win32.SafeHandles.SafeFileHandle? _handle;
+    // overlapped: Windows does the operations on any other handle one after the other, so an append waited for the whole disk flush
+    // (measured in run 51126849668: 5.5 s, against 0.02 ms beside it)
+    private const FileOptions Options = FileOptions.Asynchronous;
+#endif
+
+    private FileStream OpenJournalFile(FileMode mode)
+    {
+        var file = new FileStream(_journalPath, mode, FileAccess.ReadWrite, FileShare.Read, 4096, Options);
+#if !NETFRAMEWORK
+        _handle = file.SafeFileHandle;
+#endif
+        return file;
+    }
 
     /// <summary>After a save: the saved file is the new base (its stamp), the records are gone; a new salt invalidates any left behind.</summary>
     public void Reset(long documentLength, long documentLastWriteTicksUtc)
@@ -312,6 +372,7 @@ public sealed partial class DocxEditJournal : IDisposable
         _foundCount = 0;
         _broken = false;
         CloseFile();
+        Interlocked.Exchange(ref _changesOnDisk, Interlocked.Read(ref _changesWritten));     // no records left to flush
         if (File.Exists(_journalPath)) File.Delete(_journalPath);   // the next edit writes a new header
         DeleteOriginals(_journalPath);
     }
@@ -323,22 +384,29 @@ public sealed partial class DocxEditJournal : IDisposable
     public void Dispose()
     {
         bool empty = _file is not null && _file.Length <= HeaderLength();
-        CloseFile();
+        CloseFile(isLast: true);
         lock (OpenJournals) OpenJournals.Remove(_journalPath);
         if (empty && File.Exists(_journalPath)) File.Delete(_journalPath);
     }
 
-    private void CloseFile()
+    private void CloseFile(bool isLast = false)
     {
-        _file?.Dispose();
-        _file = null;
+        lock (_diskFlushGate)
+        {
+            _isDisposed |= isLast;
+            _file?.Dispose();
+            _file = null;
+#if !NETFRAMEWORK
+            _handle = null;
+#endif
+        }
     }
 
     private void EnsureOpenForAppend()
     {
         if (_file is not null) return;
         Directory.CreateDirectory(Path.GetDirectoryName(_journalPath)!);
-        _file = new FileStream(_journalPath, FileMode.Create, FileAccess.ReadWrite, FileShare.Read);
+        _file = OpenJournalFile(FileMode.Create);
         byte[] header = Header();
         _file.Write(header, 0, header.Length);
     }
@@ -409,6 +477,7 @@ public sealed partial class DocxEditJournal : IDisposable
         if (count == 0) { Discard(); return; }
         _file.SetLength(end);
         _file.Position = end;
+        Interlocked.Increment(ref _changesWritten);
         _nextSequence = (uint)count;
         _foundCount = count;
     }
@@ -455,9 +524,10 @@ public sealed partial class DocxEditJournal : IDisposable
         State = DocxEditJournalState.Recoverable;
         _salt = salt;
         _nextSequence = (uint)count;
-        _file = new FileStream(_journalPath, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+        _file = OpenJournalFile(FileMode.Open);
         _file.SetLength(end);                    // a torn or stale tail (a record, or a change missing parts) is cut off
         _file.Position = end;
+        Interlocked.Increment(ref _changesWritten);      // the session that wrote the records found may not have flushed them
     }
 
     private static bool ReadExactly(Stream file, byte[] buffer, int count)

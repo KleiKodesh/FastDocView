@@ -6035,3 +6035,56 @@ Differences from LibreOffice, by choice:
   is in view - the wheel scrolled past the laid-out end - the layout goes on and does not drop its pass. LibreOffice formats the
   visible area in the non-idle action (`SwLayAction::InternalAction` / `IsShortCut`), which input does not interrupt.
   `playwright/pagedViewCheck.mjs` (run by paged-layout-golden.yml) checks that pages wheeled to show within 1 s.
+
+## Replace All in the service: less work a paragraph, whole batches to the workers (2026-12-22)
+
+Read: findModel.ts `replaceAll`, `_largeReplaceAll`, `_regularReplaceAll`, replaceAllCommand.ts `getEditOperations` (vscode main).
+
+| Step | VS Code | Ours before | Ours now | Why it differs |
+|---|---|---|---|---|
+| Reading the text | `model.getValue(LF)`: the text in memory, as one string | every batch of about 0.75 MB opened the file, compared it with the one on disk and closed it (run 50937788814: 80-100 ms of the read in neither inflating nor finding blocks) | the file is held open for the one find, compared with the disk before it and after it | our text is in the docx on disk (no whole document in memory) |
+| Finding and replacing | one `String.replace` over that string | the reading thread also found the blocks of each batch; the workers shared out one batch at a time | the reading thread only inflates; each batch (blocks found, searched, replaced) is one worker's; at most 6 batches held, gathered in block order | the text is inside XML, inflated in order: the rest of the work must not wait for that |
+| One paragraph | - | its tags gone through twice (the text, then the new bytes), property tags one by one | `TryReadChars` notes where each piece of text stands (`Pieces`) and `TryReplaceEach` uses it; `w:pPr` and `w:rPr` are passed over in one search (`Reader.PassedOver`), read tag by tag as before when they hold their like, a comment, CDATA or an instruction | XML has no answer in VS Code; same bytes as the full editor (`--find-replace`, every paragraph of the test data) |
+| Paragraphs the fast path leaves to the editor (a match over several runs), and the edit's first one | the same string | read again from the body, each inflating from a checkpoint (18-26 ms for about a dozen) | the bytes the find read are handed on (`ReplacedBlock.Left`) | find and build run under one lock |
+
+## Replace All: what came before the first paint that VS Code does not have (2026-12-22)
+
+Runs 51046316739 and 51046321790: shown after 383-563 ms, Monaco 310-371. Read on vscode main, the whole path: findModel.ts `replaceAll` ->
+`_largeReplaceAll` -> `_executeEditorCommand` -> cursor.ts `CommandExecutor._innerExecuteCommands` -> textModel.ts `_pushEditOperations` ->
+editStack.ts `pushEditOperation` -> pieceTreeTextBuffer.ts `applyEdits` -> viewModelImpl.ts `onDidChangeContentOrInjectedText` -> view.ts
+`_scheduleRender`; findModel.ts `research` in the same task.
+
+| Step | VS Code | Ours before | Ours now | Why it differs |
+|---|---|---|---|---|
+| Reading the text | in memory | inflated by one thread (98-123 ms), the workers waiting for it | the spans between deflate checkpoints inflated beside each other, at most four held (`DocxInflatedView`); every checkpoint is a place to resume at (zlib examples/zran.c) | our text is in the docx on disk |
+| Making the edit | one string, then one edit (`replaceAll` over `model.getValue()`, `ReplaceCommand`) | found first, then built: the building began when the last match was found, though the reading thread had waited for the workers half of that time | each batch gathered goes into the new pieces at once (`ReplaceRun`), in that waiting; the new bytes are held a batch at a time, not for the whole document | our text is searched by several workers, put together by one |
+| Counting the matches again | `research(false)` in the same task, before the paint | a step of 50 ms held the document while the shown blocks were asked for | the step ends after the batch under way when another request waits (`DocxWindowedDocument.IsWaitedFor`) | the count and the drawing are two requests to one service |
+
+### The edit journal's disk flush does not hold the document (2026-12-22)
+
+An undo right after Replace All took 1578 ms against Monaco's 768 (run 51119043475): the idle flush of the journal took 2609 ms while the
+document was locked. Letting go of the lock is not enough on Windows: operations on a file handle that is not overlapped run one after the
+other, so the next append still waited for the whole flush (5.5 s against 0.02 ms on an overlapped handle, run 51126849668).
+
+| | VS Code | Before | Now |
+|---|---|---|---|
+| Where the write runs | a queue per backup file (`workingCopyBackupService.ts` `backup` -> `ioOperationQueues.queueFor`), scheduled after the change (`workingCopyBackupTracker.ts` `scheduleBackup`), never in the edit | under the document's lock | beside it: one flush at a time (`DocxEditJournal.FlushToDisk`), edits, undo and reads go on |
+| What is written | the whole text again, to a temporary file moved over the backup | the edits' records, appended | the same records, the same format |
+| Reaching the disk | `fdatasync` before the close (`diskFileSystemProvider.ts` `close`); when it fails, logged and turned off for the session | `FlushFileBuffers`; a failure goes to the caller | the same call; a failure goes to the caller, and the next flush tries again |
+| What counts as written | the version whose write ended (`model.add(versionId)`); a queued backup of a version already there returns | not kept | the changes counted before the flush began; later ones stay to be flushed (`HasRecordsToFlush`); a flush with nothing new returns |
+| Discard, save, close meanwhile | the delete waits in the same queue (`doDiscardBackup`) | waited for the lock | waits for the flush (`CloseFile`), so the handle is valid until it ends |
+
+- The guarantee to the original's copy. Before: when it began, every edit of the document was on the disk, as none could come between.
+  Now: every edit made before the flush call is; one made during the flush is the next flush's. The copy needs no more: it reads only the file,
+  is kept only while that is unchanged, and is of use only with the journal's records (`RescueEdits` reads both).
+- The overlapped handle, from .NET's source (dotnet/runtime release/10.0): `FileStream` keeps its own position, and every synchronous read and
+  write passes it in and waits for its end (`OSFileStreamStrategy.Read` / `Write` -> `RandomAccess.ReadSyncUsingAsyncHandle` /
+  `WriteSyncUsingAsyncHandle`); a seek sets that number only (`OSFileStreamStrategy.Seek`), `SetLength` writes the buffer first and cuts by
+  handle (`BufferedFileStreamStrategy.SetLength`, `RandomAccess.SetFileLength`). `FileStream.Flush(true)` and `RandomAccess.FlushToDisk` end in the
+  same `FileStreamHelpers.FlushToDisk`; the second does not touch the stream's buffer, which is the appending thread's.
+- .NET Framework (net48) keeps the old way: the flush holds the document's lock and an edit waits for it (`FlushesBesideAppends` false; it has no
+  `RandomAccess`). The net48 build is for the Word add-in (VSTO); KleiKodeshProject has no net48 project that references FastDocView now, its
+  service is net10.
+- A host must call `FlushJournalToDisk` outside `WordWindowedDocumentSet.Use`, whose lock it would hold otherwise.
+- Checks (`--editing`, `DocxEditJournalTest.RunHeldFlushChecks`): a flush held open against edits, undo, close and reopen, save, discard, a cut-back
+  append, a second flush; a flush that fails; the journal's bytes read record by record.
