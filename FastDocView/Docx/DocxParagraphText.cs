@@ -247,6 +247,7 @@ internal static class DocxParagraphText
         private int _depth = 0, _at = 0;
         private bool _isInRun = false;
         private int _links = 0;      // the w:hyperlinks open here: the runs' depth is one more
+        private int _until = 0;      // looking ahead in a link: the end of the one that made _links this many ends the reading
 
         /// <summary>Of a <see cref="Part.Text"/>: where its tag starts, where its text starts, and the text's length.</summary>
         public int TagStart { get; private set; } = 0;
@@ -273,13 +274,14 @@ internal static class DocxParagraphText
                 if (isClose)
                 {
                     _depth--;
-                    if (_links > 0 && _depth == _links) _links--;
+                    if (_links > 0 && _depth == _links && _links-- == _until) return Part.End;
                     if (_depth == 1 + _links) _isInRun = false;
                     if (_depth > 0) continue;
                     return _depth < 0 ? Part.Unknown : Part.End;
                 }
                 bool isEmpty = tag.Length > 0 && tag[tag.Length - 1] == '/';
                 if (isEmpty) tag = tag.Slice(0, tag.Length - 1);
+                ReadOnlySpan<byte> whole = tag;
                 int nameEnd = tag.IndexOfAny((byte)' ', (byte)'\t', (byte)'\n');
                 if (nameEnd >= 0) tag = tag.Slice(0, nameEnd);
                 if (tag.IndexOf((byte)'\r') >= 0) return Part.Unknown;
@@ -296,8 +298,16 @@ internal static class DocxParagraphText
                 {
                     bool isOwn = tag.Slice(0, colon + 1).SequenceEqual(_prefix);
                     _isInRun = !isEmpty && isOwn && name.SequenceEqual("r"u8);
-                    if (!isEmpty && isOwn && name.SequenceEqual("hyperlink"u8)) _links++;      // its children are one deeper: _depth goes up below
-                    else if (isOwn && name.SequenceEqual("fldSimple"u8)) return Part.Unknown;      // a link or not by its code
+                    if (!isEmpty && isOwn && name.SequenceEqual("hyperlink"u8))
+                    {
+                        // its children are one deeper: _depth goes up below. One holding a code is no text of the paragraph (DocxLinks.IsLink)
+                        switch (!MayHoldCode() ? Part.End : _links > 0 ? Part.Unknown : Ahead())
+                        {
+                            case Part.Unknown: return Part.Unknown;
+                            case Part.End: _links++; break;
+                        }
+                    }
+                    else if (isOwn && !isEmpty && name.SequenceEqual("fldSimple"u8) && MayBeLinkCode(whole)) return Part.Unknown;      // DocxLinks.IsLink decides
                 }
                 else if (_depth == 2 + _links && _isInRun)
                 {
@@ -322,6 +332,48 @@ internal static class DocxParagraphText
                 if (!isEmpty && PassedOver(tag)) continue;
                 if (!isEmpty) _depth++;
                 if (found is { } part) return part;
+            }
+        }
+
+        /// <summary>False: the w:fldSimple's tag surely has no HYPERLINK code (<see cref="DocxLinks.IsLink"/>), so its result is not the paragraph's text.</summary>
+        private static bool MayBeLinkCode(ReadOnlySpan<byte> tag)
+        {
+            while (true)
+            {
+                int at = tag.IndexOf("instr"u8);
+                if (at < 0) return false;
+                tag = tag.Slice(at + 5);
+                int i = 0;
+                while (i < tag.Length && (tag[i] <= ' ' || tag[i] is (byte)'=' or (byte)'"' or (byte)'\'')) i++;
+                if (i >= tag.Length) continue;
+                if (tag[i] >= 0x80) return true;      // white space outside ASCII, perhaps
+                if (tag.Length - i < 9) continue;
+                bool isLink = true;
+                for (int k = 0; k < 9 && isLink; k++) isLink = (tag[i + k] & 0xDF) == "HYPERLINK"u8[k];
+                if (isLink) return true;
+            }
+        }
+
+        /// <summary>False: the w:hyperlink just opened surely holds no field's code or tracked deletion (most links; a search up to its end tag).</summary>
+        private readonly bool MayHoldCode()
+        {
+            ReadOnlySpan<byte> rest = _xml.Slice(_at);
+            int end = rest.IndexOf("hyperlink"u8);
+            if (end < 1 + _prefix.Length || rest[end - 1 - _prefix.Length] != '/') return true;      // a link in it, or the word in its text
+            rest = rest.Slice(0, end);
+            return rest.IndexOf("fldChar"u8) >= 0 || rest.IndexOf("nstrText"u8) >= 0 || rest.IndexOf("delText"u8) >= 0 || rest.IndexOf("<!"u8) >= 0;
+        }
+
+        /// <summary>The w:hyperlink just opened read to its end: <see cref="Part.NotModelled"/> when a run of its own holds a code, else <see cref="Part.End"/>, or <see cref="Part.Unknown"/>.</summary>
+        private readonly Part Ahead()
+        {
+            Reader ahead = this;
+            ahead._depth++;
+            ahead._until = ++ahead._links;
+            while (true)
+            {
+                Part part = ahead.Next();
+                if (part is Part.End or Part.Unknown or Part.NotModelled) return part;
             }
         }
 

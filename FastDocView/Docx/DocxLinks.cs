@@ -9,7 +9,8 @@ namespace FastDocView.Docx;
 /// them a character attribute over the text and no field (sw/source/writerfilter/dmapper/DomainMapper_Impl.cxx PopFieldContext
 /// sets HyperLinkURL on the range): its runs count in the paragraph's offsets, take formatting and are typed in. The
 /// link stays one element whatever its runs get (sw/source/core/txtnode/thints.cxx BuildPortions splits only formatting against
-/// formatting, never RES_TXTATR_INETFMT). Side by side with LibreOffice: NOTES.md "Text inside links".
+/// formatting, never RES_TXTATR_INETFMT). A link that holds a field's code (a table of contents' entry with its PAGEREF) is left
+/// whole, its text not counted: the text beside it is found and typed in. Side by side with LibreOffice: NOTES.md "Text inside links".
 /// </summary>
 internal static class DocxLinks
 {
@@ -26,7 +27,18 @@ internal static class DocxLinks
     /// <summary>Whether the element at tags[<paramref name="index"/>] is a link whose runs are the paragraph's text.</summary>
     public static bool IsLink(string xml, List<DocxEditXmlTag> tags, int index) =>
         tags[index].Kind == DocxEditXmlTagKind.Open && tags[index].Prefix == tags[0].Prefix
-        && (tags[index].LocalName == "hyperlink" || (tags[index].LocalName == "fldSimple" && HyperlinkCode.IsMatch(xml.Substring(tags[index].Start, tags[index].End - tags[index].Start))));
+        && (tags[index].LocalName == "hyperlink" || (tags[index].LocalName == "fldSimple" && HyperlinkCode.IsMatch(xml.Substring(tags[index].Start, tags[index].End - tags[index].Start))))
+        && !HoldsCode(tags, index);
+
+    /// <summary>Whether a run of the link itself (not of a link in it) holds a field's code or a tracked deletion.</summary>
+    private static bool HoldsCode(List<DocxEditXmlTag> tags, int link)
+    {
+        foreach (int run in DocxEditXmlTags.ChildrenOf(tags, link))
+            if (tags[run].LocalName == "r" && tags[run].Prefix == tags[0].Prefix && tags[run].Kind == DocxEditXmlTagKind.Open)
+                foreach (int part in DocxEditXmlTags.ChildrenOf(tags, run))
+                    if (tags[part].LocalName is "fldChar" or "instrText" or "delText" or "delInstrText") return true;
+        return false;
+    }
 
     /// <summary>The runs under tags[<paramref name="parent"/>], those of its links in their place, as indexes of their tags.</summary>
     public static void AddRuns(string xml, List<DocxEditXmlTag> tags, int parent, List<int> runs)
@@ -66,7 +78,8 @@ internal static class DocxLinks
     /// edge of: before the first character or after the last one of a link is outside it, only between two of its characters inside
     /// (LibreOffice: sw/source/core/txtnode/txtatr2.cxx SwTextAttrNesting sets DontExpand, LockExpandFlag and DontExpandStartAttr on a link).
     /// <paramref name="typedOver"/>: the text takes the place of a selection, and then a link that ends there goes on
-    /// (wrtsh1.cxx SwWrtShell::Insert passes bDeleted, editsh.cxx Insert2 makes it FORCEHINTEXPAND). -1: it stays in the run.
+    /// (wrtsh1.cxx SwWrtShell::Insert passes bDeleted, editsh.cxx Insert2 makes it FORCEHINTEXPAND, ndtxt.cxx Update then lengthens every
+    /// attribute that ends there) - a link just before the selection too, not only one it ends in. -1: it stays in the run.
     /// </summary>
     public static int OutsideAt(List<Link> links, int run, int offset, bool typedOver)
     {
@@ -96,7 +109,7 @@ internal static class DocxLinks
     }
 
     /// <summary>
-    /// The paragraph after a deletion without the links that have nothing left (LibreOffice: an emptied RES_TXTATR_INETFMT is taken
+    /// The paragraph after a deletion, or a half of a split one, without the links that have nothing left (LibreOffice: an emptied RES_TXTATR_INETFMT is taken
     /// away, sw/source/core/txtnode/ndtxt.cxx EraseText and GCAttr): their marks (a bookmark's ends, ...) stay in their place,
     /// their empty runs go - one stays, without the link's character style, when the paragraph has no other run to type in.
     /// </summary>
