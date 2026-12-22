@@ -101,7 +101,6 @@ jobs:
           if [ "${{ matrix.side }}" = head ] || [ "${{ matrix.side }}" = verify ]; then args+=(--edit-check); fi
           warmup="${{ inputs.warmup }}"; [ -z "$warmup" ] || [ "$warmup" = true ] && warmup=each
           if [ "$warmup" != false ]; then args+=(--warmup "$warmup"); fi
-          export PAGED_GOLDEN_EVAL="$(cat playwright/probe.js 2>/dev/null)"
           node playwright/layoutGolden.mjs "${args[@]}"
       # the live view on one sample: scrolling, jumps, zoom, and real wheel input past the laid-out end (the background layout's
       # quiet time after input never holds back the pages scrolled to)

@@ -6051,9 +6051,26 @@ of a longer pass - and a page is always drawn from its own start, so the drawn p
   page started at a letter shown on the page before). The columns stand as far apart as a drawn page's (twice the page width), and a
   rectangle belongs to the column its middle is nearest to, whichever edge it runs past.
 
+Then every page of the corpus was laid out twice, from its own start and from the page before, and the places of its blocks
+compared (Linux, first 60 pages a file). What differed, though the starts mostly agreed (golden run 50940661212: dor-hamelaktim
+page 3354 and wDateValueFormat.docx pages 15 and 21, where a last line just fitted or not):
+
+- **What a break-only paragraph left past its break** moved the next page's content down in the flow only: its space after
+  (dor-hamelaktim block 95737, 13.3 px; `PAGED_FLOW_CSS`) and spaces after the break (wDateValueFormat.docx block 47, 18.4 px;
+  `hideSpacesAfterBreak`). Not checked: Word may keep those spaces as a line at the next page's top; no page showed it before either.
+- **The rest of a cut block not as high as the page draws it**, known for tables, also for pictures (Bug50936_3.doc block 1399:
+  207.8 px in the flow, 668 px drawn), and by any difference, not only over half a pixel: `needsOwnLayout` (was `cutsTable`).
+- **The first letter after a hyphenated line end** has two boxes, the hyphen's on the line before too: y0 was that line's, and the
+  page showed the page before's last line again (ob_is.doc block 89, 18.4 px; `letterRect`).
+- **A block whose last content is a break** (tdf136929_framesOfParagraph.odt block 1) started a page of its own past its end; the
+  page starts at the next block.
+- **Two breaks in a row inside a paragraph** (ofz21385-1.doc blocks 712, 755, 763) gave the page after them twice; the first is an
+  empty page now (`blanksBefore`), as between two blocks.
+
 | | LibreOffice | Ours | Why different |
 |---|---|---|---|
 | Text after a page break inside a paragraph | `SwFlowFrame::IsPageBreak` (sw/source/core/layout/flowfrm.cxx) is false for a follow (`!IsFollow()`) and when the frame is already on another page than the one before it (`FindPageFrame() != pPrev->FindPageFrame()`): a break made is never made again | the break stays in the block's html; `markBreaksDone` turns off those before the page's first letter | one block's html holds both pages |
+| Space before a page's first paragraph | `SwFlowFrame::CalcUpperSpace` (flowfrm.cxx): the lower space of the previous frame counts only when `GetPrevFrameForUpperSpaceCalc_` finds one, `GetPrev()` in the same page body - none at a page's top; a page break goes to the next paragraph (DomainMapper.cxx `deferBreak(PAGE_BREAK)`, `BreakType_PAGE_BEFORE`) | a break-only paragraph has no space after | its box goes on past its break in our flow |
 | Which page a line is on | the frame it was formatted in (`SwTextFrame` and its follow, split at a line: `SwTextFrameBreak::IsBreakNow`, sw/source/core/text/widorp.cxx) | read back from the rectangle: the nearest column | Chromium does not tell the fragment |
 
 bug59058.docx (corpus 176: its table's cuts moved with the pass size and its last page repeated without end) and

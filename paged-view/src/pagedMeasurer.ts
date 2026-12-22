@@ -144,6 +144,9 @@ export class PagedMeasurer {
       let first = Number.MAX_SAFE_INTEGER, last = -1
       for (const rect of this.rectsOf(block)) {
         if (rect.width === 0 && rect.height === 0) continue
+        // a piece without height after another one: only the block's end is there, past a break that is its last content
+        // (a page break after the paragraph, tdf136929_framesOfParagraph.odt block 1) - the page starts at the next block
+        if (rect.height === 0 && last >= 0) continue
         const c = columnOf(rect)
         if (c < first) first = c
         if (c > last) last = c
@@ -165,7 +168,14 @@ export class PagedMeasurer {
       }
       // a kept break-only block starts its first page only; the pages after its break start at the next block with content
       if (breakOnly) { column = Math.max(column, first + 1); continue }
-      while (column <= last) { starts.push(this.splitStart(block, index, column, columnOf, boxLeft, boxTop, sections, geometry, index === start.block ? start.y0 : 0)); column++ }
+      let previous: PageStart | null = null
+      for (; column <= last; column++) {
+        const next = this.splitStart(block, index, column, columnOf, boxLeft, boxTop, sections, geometry, index === start.block ? start.y0 : 0)
+        // a column with nothing of the block in it (two breaks in a row inside its paragraph: each start found is the first
+        // letter in the column or later, the same letter twice): an empty page before the letter's page, as between two blocks
+        if (previous && next.offset === previous.offset && next.y0 === previous.y0) previous.blanksBefore = (previous.blanksBefore ?? 0) + 1
+        else starts.push(previous = next)
+      }
     }
     // footnote references, per page, with their line
     const footnotes = new Map<number, MeasuredNoteReference[]>()
@@ -458,22 +468,23 @@ export class PagedMeasurer {
       const range = textRange(texts, repeatsHeader)
       if (range && best.offset === range[0]) return { block: index, offset: best.offset, y0: 0, repeatsHeader: true }
     }
-    if (best) {
-      // a table cut by the page before and ending on this page: the page draws the block from y0 on (the part above
-      // clipped; its probe laid out whole). Where the flow's piece of it here is not as high as that (Chromium lays a
-      // fragmented table out taller, measured 26 px), the blocks after it would not be where the page draws them: the page
-      // gets a layout of its own (cutsTable, measurePass). A page the table runs on past is filled by it either way - a long
-      // table is not laid out again for every page
-      if (rows.length === 0 || best.y0 <= 0 || this.probed?.block !== block) return best
-      const isLast = (rect: DOMRect) => columnOf(rect) > column
+    // a block cut by the page before and ending on this page: the page draws it from y0 on (the part above clipped; its
+    // probe laid out whole). Where the flow's piece of it here is not as high as that (Chromium lays a fragmented table out
+    // taller, measured 26 px; it cuts a picture taller than the room left, and the page draws the picture whole,
+    // Bug50936_3.doc block 1399), the blocks after it would not be where the page draws them: the page gets a layout of its
+    // own (measurePass). A page the block runs on past is filled by it either way - a long table is not laid out again for
+    // every page. (No probe: y0 found from even lines, which the page draws just as high.)
+    const placed = (start: PageStart): PageStart => {
+      if (this.probed?.block !== block) return start
       let flowed = 0
       for (const rect of this.rectsOf(block)) {
-        if (rect.height > 0 && isLast(rect)) return best
+        if (rect.height > 0 && columnOf(rect) > column) return start
         if (inColumn(rect)) flowed += rect.height
       }
-      const drawn = this.rectOf(this.probed.clone).height - best.y0
-      return Math.abs(flowed - drawn) > 0.5 ? { ...best, cutsTable: true } : best
+      const drawn = this.rectOf(this.probed.clone).height - start.y0
+      return Math.abs(flowed - drawn) > 1 / 32 ? { ...start, needsOwnLayout: true } : start
     }
+    if (best) return placed(best)
     // no text there (a picture, an empty cell): the first leaf element laid out in the column
     const leaves = [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header'))
     for (let leaf = 0; leaf < leaves.length; leaf++) {
@@ -483,7 +494,7 @@ export class PagedMeasurer {
         const probeLeaves = [...probe.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header'))
         return (probeLeaves[leaf] ? this.rectOf(probeLeaves[leaf]!) : null)
       }, rect.top - boxTop)
-      return { block: index, offset: LEAF_OFFSET_BASE + leaf, y0: y0 ?? 0 }
+      return placed({ block: index, offset: LEAF_OFFSET_BASE + leaf, y0: y0 ?? 0 })
     }
     // no text and no leaf there (an empty paragraph's height is its min-height, which Chromium splits anywhere): the heights
     // of the block's pieces in the columns before, each piece in its column by the same rule as the pass's columns (its
@@ -494,7 +505,8 @@ export class PagedMeasurer {
     // pages of the block get larger offsets (compareStarts orders them)
     let y0 = 0
     for (const rect of this.rectsOf(block)) if (!inColumn(rect)) y0 += rect.height
-    return { block: index, offset: SPLIT_OFFSET_BASE + Math.round(hiddenAbove + y0), y0 }
+    this.probeTop(block, index, sections, geometry, () => null, 0)   // the block laid out whole, for `placed`
+    return placed({ block: index, offset: SPLIT_OFFSET_BASE + Math.round(hiddenAbove + y0), y0 })
   }
 
   /**
@@ -623,10 +635,21 @@ export class PagedMeasurer {
       if (/[\s\p{M}]/u.test(run.node.data[i]!)) continue
       this.range.setStart(run.node, i)
       this.range.setEnd(run.node, i + 1)
-      const rect = this.rectOf(this.range)
+      const rect = this.letterRect()
       if (rect.width > 0 || rect.height > 0) return rect
     }
     return null
+  }
+
+  /**
+   * The box of the letter `range` holds. The first letter after a hyphenated line end has two boxes, the hyphen's on the line
+   * before and its own: the box around both starts on the line before, so a page starting there got the y0 of the line above
+   * and showed that line again (ob_is.doc block 89). Its own box is the last one.
+   */
+  private letterRect(): DOMRect {
+    const rects = this.rectsOf(this.range)
+    for (let i = rects.length - 1; i > 0; i--) if (rects[i]!.width > 0 || rects[i]!.height > 0) return rects[i]!
+    return this.rectOf(this.range)
   }
 
   private characterRect(texts: TextRun[], offset: number): DOMRect | null {
@@ -645,7 +668,7 @@ export class PagedMeasurer {
         if (/[\s\p{M}]/u.test(data[i]!)) continue                 // spaces and combining marks (nikud) have no box of their own
         this.range.setStart(run.node, i)
         this.range.setEnd(run.node, Math.min(data.length, i + (code >= 0xd800 && code <= 0xdbff ? 2 : 1)))
-        const rect = this.rectOf(this.range)
+        const rect = this.letterRect()
         if (rect.width > 0 || rect.height > 0) return rect
       }
       if (runIndex > low + 2) break

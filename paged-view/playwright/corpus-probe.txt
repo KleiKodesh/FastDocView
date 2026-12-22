@@ -1,2 +1,0 @@
-test-data/libreoffice/sw/qa/extras/ooxmlexport/data/wDateValueFormat.docx
-samples/dor-hamelaktim-shabbat.docx

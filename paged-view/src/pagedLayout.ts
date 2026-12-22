@@ -779,7 +779,7 @@ export class PagedLayout {
       // the first later page that needs a layout of its own
       let cut = pageCount
       for (let k = 1; k < pageCount; k++) {
-        if (pass.starts[k]!.repeatsHeader || pass.starts[k]!.cutsTable || this.measuringGeometry(pass.starts[k]!).key !== geometry.key) { cut = k; break }
+        if (pass.starts[k]!.repeatsHeader || pass.starts[k]!.needsOwnLayout || this.measuringGeometry(pass.starts[k]!).key !== geometry.key) { cut = k; break }
       }
       const firstNotePage = [...pass.footnotes.keys()].filter(column => column < cut).sort((a, b) => a - b)[0]
       if (firstNotePage === 0) {
@@ -837,7 +837,7 @@ export class PagedLayout {
     const pageCount = pass.starts.length - 1
     let cut = pageCount
     for (let k = 1; k < pageCount; k++) {
-      if (pass.starts[k]!.repeatsHeader || pass.starts[k]!.cutsTable || this.measuringGeometry(pass.starts[k]!).key !== geometry.key) { cut = k; break }
+      if (pass.starts[k]!.repeatsHeader || pass.starts[k]!.needsOwnLayout || this.measuringGeometry(pass.starts[k]!).key !== geometry.key) { cut = k; break }
     }
     const firstNotePage = [...pass.footnotes.keys()].filter(column => column < cut).sort((a, b) => a - b)[0]
     // decided: the note page and every column before it laid out as in the whole pass (its next page's start, 3 blocks

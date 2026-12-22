@@ -15,11 +15,11 @@ export interface PageStart {
   /** The page starts inside a table at a row boundary after the table's header rows: the header rows are repeated on top. */
   repeatsHeader?: boolean
   /**
-   * Set by the measurer only, never stored: the page starts inside a table cut by the page before. Chromium lays a table it
-   * fragments out taller than the page draws it (the page shows the block from y0 with the part above clipped), so the
-   * page gets a layout of its own, as the page draws it (measurePass).
+   * Set by the measurer only, never stored: the page starts inside a block cut by the page before, and the flow's rest of it
+   * is not as high as the page draws it (from y0 on, the part above clipped): a table Chromium fragments out taller, a picture
+   * it cut. The page gets a layout of its own, as the page draws it (measurePass).
    */
-  cutsTable?: boolean
+  needsOwnLayout?: boolean
   /** Footnotes continued from the previous page (shown first at this page's foot): the first was cut `shown` px into it. */
   carry?: NoteCarry[]
   /**
@@ -71,9 +71,10 @@ export const PAGED_FLOW_CSS = `
 /* none of a break-only paragraph goes past its break: LibreOffice's Word import moves the break to the next paragraph's start
    (DomainMapper.cxx: deferBreak(PAGE_BREAK) :4340, kept past the paragraph's end :4147-4154, BreakType_PAGE_BEFORE on the next
    paragraph :4115-4117), so the paragraph stays one line on its page; its min-height (1lh) would otherwise carry over the
-   break and push the next page's content down a line (tdf102466.docx block 162: 15.3 px at the top of page 8) */
+   break and push the next page's content down a line (tdf102466.docx block 162: 15.3 px at the top of page 8), and so would
+   its space after (SampleDoc.doc block 3: 13.3 px), which a page laid out from its own start did not have */
 .paged-break-only > p, .paged-break-only > h1, .paged-break-only > h2, .paged-break-only > h3, .paged-break-only > h4,
-.paged-break-only > h5, .paged-break-only > h6, .paged-break-only > .word-paragraph-block { min-height: 0; }
+.paged-break-only > h5, .paged-break-only > h6, .paged-break-only > .word-paragraph-block { min-height: 0; margin-bottom: 0 !important; }
 .paged-block [data-keep-next], .paged-keep-next { break-after: avoid; break-inside: avoid; }
 .paged-block [data-keep-lines], .paged-keep-lines { break-inside: avoid; }
 /* an empty paragraph: one line, never split (buildFlow) */
@@ -160,7 +161,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
       for (let before = mark.previousSibling; before && isEmptyInline(before); before = before.previousSibling) moved.unshift(before)
       mark.after(...moved)                                                  // in their order
     }
-    if (isBreakOnly(block)) block.classList.add('paged-break-only')
+    if (isBreakOnly(block)) { block.classList.add('paged-break-only'); hideSpacesAfterBreak(block) }
     // an empty paragraph is one line (LibreOffice SwTextFrame::FormatEmpty, sw/source/core/text/porrst.cxx:422-426: the frame
     // gets EmptyHeight, the font's height), and pages break only between lines (SwTextFrameBreak::IsBreakNow, widorp.cxx:242-278:
     // a first line that does not fit moves the whole paragraph). Here it has no line box, only min-height (1lh), which Chromium
@@ -325,6 +326,22 @@ export function isBreakOnly(block: HTMLElement): boolean {
 }
 
 
+/**
+ * Hides the spaces after a break-only block's first break. The page after it starts at the next block (the measurer: a
+ * break-only block starts no page), so nothing of this block shows there; its spaces still made a line at that page's top in
+ * the flow (wDateValueFormat.docx block 47, 18.4 px) and moved everything below it - only where the pass went on through it.
+ */
+function hideSpacesAfterBreak(block: HTMLElement): void {
+  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  const spaces: Text[] = []
+  let isPastBreak = false
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.nodeType === Node.TEXT_NODE) { if (isPastBreak) spaces.push(node as Text) }
+    else if ((node as Element).matches('.page-break, .column-break')) isPastBreak = true
+  }
+  for (const text of spaces) hideNode(text)
+}
+
 /** The paragraph an inline block goes into: the open one in `parent`, else a new one with `classes`. */
 function inlineParagraph(parent: HTMLElement, open: HTMLElement | null, classes: string | null, isRightToLeft: boolean): HTMLElement {
   if (open && open.parentElement === parent && open === parent.lastElementChild) return open
@@ -335,10 +352,6 @@ function inlineParagraph(parent: HTMLElement, open: HTMLElement | null, classes:
   return paragraph
 }
 
-/**
- * Hides the block's content before text offset `offset` (a page starting inside its paragraph), in place: whole nodes before it
- * hidden, the text node holding it split there. Nothing moves, so every text offset and element of the block stays.
- */
 /**
  * Marks the page / column breaks of `block` before the letter a page starting at text offset `offset` begins with as done. The
  * offset can be a space's: the measurer's search (characterRect) takes the first character with a box from the offset on, so a
@@ -359,6 +372,10 @@ function markBreaksDone(block: HTMLElement, offset: number): void {
   }
 }
 
+/**
+ * Hides the block's content before text offset `offset` (a page starting inside its paragraph), in place: whole nodes before it
+ * hidden, the text node holding it split there. Nothing moves, so every text offset and element of the block stays.
+ */
 function hideTextBefore(block: HTMLElement, offset: number): void {
   const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
   let seen = 0
@@ -375,20 +392,22 @@ function hideTextBefore(block: HTMLElement, offset: number): void {
   }
 }
 
+/** Hides a node in place (a text node in a span of its own): the block's text offsets stay. */
+function hideNode(node: Node): void {
+  if (node.nodeType === Node.TEXT_NODE) {
+    const span = node.ownerDocument!.createElement('span')
+    span.className = 'paged-cut-hidden'
+    node.parentNode!.insertBefore(span, node)
+    span.appendChild(node)
+  } else if (node instanceof Element) node.classList.add('paged-cut-hidden')
+}
+
 /** Hides every node of `root` before `point` in document order, and `point` itself when `includePoint`. */
 function hideNodesBefore(root: Node, point: Node, includePoint: boolean): void {
-  const hide = (node: Node) => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      const span = node.ownerDocument!.createElement('span')
-      span.className = 'paged-cut-hidden'
-      node.parentNode!.insertBefore(span, node)
-      span.appendChild(node)
-    } else if (node instanceof Element) node.classList.add('paged-cut-hidden')
-  }
   for (const child of [...root.childNodes]) {
-    if (child === point) { if (includePoint) hide(child); return }
+    if (child === point) { if (includePoint) hideNode(child); return }
     if (child.contains(point)) { hideNodesBefore(child, point, includePoint); return }
-    hide(child)
+    hideNode(child)
   }
 }
 
