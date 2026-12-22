@@ -6,7 +6,7 @@ import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type 
 import { sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import { placeStoryObjects, type PageKind } from './pagedHeaders'
-import { blockStart, buildFlow, compareStarts, LEAF_OFFSET_BASE, PAGED_FLOW_CSS, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
+import { blockStart, buildFlow, compareStarts, PAGED_FLOW_CSS, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, STRIP_BLANK, STRIP_GAP, STRIP_NONE, STRIP_PAGE } from './pagedStrip'
@@ -1454,9 +1454,13 @@ export class PagedView {
     let low = 0, high = strip.length - 1, found = -1
     while (low <= high) {
       const middle = (low + high) >> 1
-      const startBlock = this.entryBlock(middle), startOffset = this.entryOffset(middle)
-      const isBefore = startBlock < block || (startBlock === block && startOffset <= offset && startOffset < LEAF_OFFSET_BASE)
-      if (isBefore) { found = middle; low = middle + 1 } else high = middle - 1
+      // a page of this block starting at a picture has no text offset: the nearest page before it that has one decides
+      let entry = middle
+      while (entry > low && this.entryBlock(entry) === block && this.entryOffset(entry) >= SPLIT_OFFSET_BASE) entry--
+      const startBlock = this.entryBlock(entry), startOffset = this.entryOffset(entry)
+      if (startBlock === block && startOffset >= SPLIT_OFFSET_BASE) { low = middle + 1; continue }
+      const isBefore = startBlock < block || (startBlock === block && startOffset <= offset)
+      if (isBefore) { found = entry; low = middle + 1 } else high = entry - 1
     }
     // the bookmark is inside a gap (not measured) or before any page: the block's page, estimated as before
     if (found < 0 || strip.isGap(found) || this.entryBlock(found) !== block) return this.numberAtBlock(block)

@@ -42,7 +42,15 @@ export const LEAF_OFFSET_BASE = 1_000_000_000
 export const SPLIT_OFFSET_BASE = LEAF_OFFSET_BASE - 500_000_000
 
 export const sameStart = (a: PageStart, b: PageStart) => a.block === b.block && a.offset === b.offset
-export const compareStarts = (a: PageStart, b: PageStart) => a.block !== b.block ? a.block - b.block : a.offset - b.offset
+/**
+ * The order of two page starts. In one block their places below its top (y0) order them: a page starting in a cut table row is
+ * named by a letter of whichever cell goes on from the least place, so a later page can have a smaller offset
+ * (forcepoint50-rows-1.doc block 41: 962, then 788), and a picture's or a split's offset is of another kind than a letter's.
+ * By offset where one has no y0 (a whole row after repeated header rows, a page inside a paragraph of inline blocks).
+ */
+export const compareStarts = (a: PageStart, b: PageStart) => a.block !== b.block ? a.block - b.block : compareInBlock(a.offset, a.y0, b.offset, b.y0)
+export const compareInBlock = (offsetA: number, y0A: number, offsetB: number, y0B: number): number =>
+  offsetA !== offsetB && y0A > 0 && y0B > 0 && y0A !== y0B ? y0A - y0B : offsetA - offsetB
 export const blockStart = (block: number): PageStart => ({ block, offset: 0, y0: 0 })
 
 /**
@@ -204,6 +212,12 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     // page repeated without end, ofz21385-1.doc)
     // (offset 0 with a y0: a picture before the break was on the page before, the page starts at the block's first letter)
     if (item.index === start.block && (start.offset > 0 || start.y0 > 0) && start.offset < SPLIT_OFFSET_BASE) markBreaksDone(block, start.offset)
+    else if (item.index === start.block && start.offset >= LEAF_OFFSET_BASE) {
+      // the same for a page starting at a picture: the breaks before it
+      const leaf = leafElements(block)[start.offset - LEAF_OFFSET_BASE]
+      if (leaf) for (const mark of block.querySelectorAll('.page-break, .column-break'))
+        if (mark.compareDocumentPosition(leaf) & Node.DOCUMENT_POSITION_FOLLOWING) mark.classList.add('paged-break-done')
+    }
 
     if (section.columnCount > 1 && root?.hasAttribute('data-column-span')) {
       // a block across all the columns (data-column-span, CSS column-span: all): the columns before it end here, balanced (their
@@ -390,6 +404,11 @@ function hideTextBefore(block: HTMLElement, offset: number): void {
     }
     seen += node.data.length
   }
+}
+
+/** The elements of a block without elements in them, in document order (LEAF_OFFSET_BASE + k names the k-th). */
+export function leafElements(block: HTMLElement): HTMLElement[] {
+  return [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header'))
 }
 
 /** Hides a node in place (a text node in a span of its own): the block's text offsets stay. */
