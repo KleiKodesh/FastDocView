@@ -359,6 +359,7 @@ so the host lists the notes of the visible blocks without a second round trip.
   | hangingChars=0 alone over a style's hangingChars=200 hanging=480 | the style's twips: hanging 24 pt |
   | over a style with left=720 right=720 firstLine=480: leftChars=500 / hangingChars=200 / leftChars=500 hangingChars=200 | left 60 pt / left 24 hanging 24 pt / left 84 hanging 24 pt: units take the lower layer's twips away |
   | a list item over a style with leftChars=300 / firstLineChars=200 | the style's; with leftChars=0 / hangingChars=0 the list's own |
+  | leftChars=0 left=2000 over leftChars=300 of a table style's part for the first row | 100 pt when the row has w:cnfStyle, as Word writes it; without it 36 pt (run 51191133917) |
   | the unit: Normal 10, 12, 16 pt; a style or the text of another size | leftChars counts in the default paragraph style's size, firstLineChars / hangingChars in the paragraph's own |
 
   LibreOffice's counterpart: docxattributeoutput.cxx FormatTextLeftMargin / FormatRightMargin / FormatFirstLineIndent write the 0 over a

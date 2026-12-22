@@ -151,8 +151,9 @@ public static class DocxParagraphFormatEditTest
                 $"<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"{style.Item1}\"><w:name w:val=\"{style.Item1}\"/><w:basedOn w:val=\"Normal\"/><w:pPr>{Ind(style.Item2)}</w:pPr>{(style.Item1 == "S16" ? "<w:rPr><w:sz w:val=\"32\"/><w:szCs w:val=\"32\"/></w:rPr>" : "")}</w:style>"))
             + $"<w:style w:type=\"table\" w:customStyle=\"1\" w:styleId=\"TL\"><w:name w:val=\"TL\"/><w:pPr>{Ind("leftChars=300 left=720")}</w:pPr></w:style>"
             + $"<w:style w:type=\"table\" w:customStyle=\"1\" w:styleId=\"TR\"><w:name w:val=\"TR\"/><w:tblStylePr w:type=\"firstRow\"><w:pPr>{Ind("leftChars=300 left=720")}</w:pPr></w:tblStylePr></w:style>";
+        // w:cnfStyle as Word writes it: without it a w:leftChars="0" does not turn the units of the style's first row off in Word
         string Around(string paragraph) => tableStyle is null ? paragraph + "<w:p/>"
-            : $"<w:tbl><w:tblPr><w:tblStyle w:val=\"{tableStyle}\"/><w:tblW w:w=\"9000\" w:type=\"dxa\"/><w:tblLook w:val=\"0020\" w:firstRow=\"1\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"9000\"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=\"9000\" w:type=\"dxa\"/></w:tcPr>{paragraph}</w:tc></w:tr></w:tbl><w:p/>";
+            : $"<w:tbl><w:tblPr><w:tblStyle w:val=\"{tableStyle}\"/><w:tblW w:w=\"9000\" w:type=\"dxa\"/><w:tblLook w:val=\"0020\" w:firstRow=\"1\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"9000\"/></w:tblGrid><w:tr><w:trPr><w:cnfStyle w:val=\"100000000000\"/></w:trPr><w:tc><w:tcPr><w:tcW w:w=\"9000\" w:type=\"dxa\"/></w:tcPr>{paragraph}</w:tc></w:tr></w:tbl><w:p/>";
         string body = string.Concat(cases.Select((c, i) => Around($"<w:p><w:pPr>{(c.Style is "" or "rtl" ? "" : $"<w:pStyle w:val=\"{c.Style}\"/>")}{(c.Style == "rtl" ? "<w:bidi/>" : "")}{Ind(c.Held)}</w:pPr><w:r><w:t>case {i} left {c.Left} right {c.Right} first {c.First}</w:t></w:r></w:p>")));
         string path = DocxFormatEditTest.WritePackage(file, styles, body);
         using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
