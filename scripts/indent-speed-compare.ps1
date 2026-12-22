@@ -33,6 +33,7 @@ var edits = new (string Name, DocxParagraphFormat Format)[]
 {
     ("start indent", new() { IndentStart = 2000 }), ("increase", new() { IndentSteps = 1 }), ("numbering", new() { List = "new:number:decimal:%1." }),
 };
+foreach (bool measured in new[] { false, true })      // the first pass over every shape and edit warms the compiler up
 foreach ((string shape, string properties) in shapes)
 {
     string path = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath)!, "speed.docx");
@@ -58,7 +59,7 @@ foreach ((string shape, string properties) in shapes)
         long allocated = GC.GetAllocatedBytesForCurrentThread();
         var watch = Stopwatch.StartNew();
         document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(document.BlockCount - 1, format));
-        Console.WriteLine($"{shape}|{name}|{watch.Elapsed.TotalMilliseconds:0.0}|{(GC.GetAllocatedBytesForCurrentThread() - allocated) >> 20}");
+        if (measured) Console.WriteLine($"{shape}|{name}|{watch.Elapsed.TotalMilliseconds:0.0}|{(GC.GetAllocatedBytesForCurrentThread() - allocated) >> 20}");
     }
 }
 '@ | Set-Content (Join-Path $folder 'Program.cs')
