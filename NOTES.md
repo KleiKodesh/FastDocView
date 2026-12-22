@@ -6035,3 +6035,7 @@ Differences from LibreOffice, by choice:
   is in view - the wheel scrolled past the laid-out end - the layout goes on and does not drop its pass. LibreOffice formats the
   visible area in the non-idle action (`SwLayAction::InternalAction` / `IsShortCut`), which input does not interrupt.
   `playwright/pagedViewCheck.mjs` (run by paged-layout-golden.yml) checks that pages wheeled to show within 1 s.
+
+- Page starts no longer depend on how far the index was: withEndnotes (pagedEndnotes.ts) did not pass on `settledBlockCount`, so a block
+  whose section's end was not read yet took the columns of the section before it (dor-hamelaktim-shabbat.docx: 7 different layouts in
+  12 openings, on 558ef091 too; one in 14 after). pagedViewCheck.mjs caught it as a page showing the next one's first line (50972118697).

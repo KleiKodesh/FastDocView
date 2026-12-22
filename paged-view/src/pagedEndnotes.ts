@@ -40,6 +40,8 @@ export function withEndnotes(source: PagedDocumentSource, endnotes: PagedEndnote
     },
     knownBlockCount: () => bodyCount() + noteCount(),
     isIndexComplete: () => source.isIndexComplete(),
+    // blocks past it have no final section yet: the layout stops there (without it a page could take the columns of the section before)
+    settledBlockCount: source.settledBlockCount ? () => source.isIndexComplete() ? bodyCount() + noteCount() : source.settledBlockCount!() : undefined,
     scan: async blocks => { await source.scan(blocks); return bodyCount() + noteCount() },
     renderHeaderFooter: source.renderHeaderFooter?.bind(source),
     renderFootnoteSeparator: source.renderFootnoteSeparator?.bind(source),
