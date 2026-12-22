@@ -201,7 +201,8 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     // a page starting inside its block after a page / column break of that block: the break made the page before end there,
     // and it must not break again here (it pushed the page's text on to the next page, whose start was then the same: the
     // page repeated without end, ofz21385-1.doc)
-    if (item.index === start.block && start.offset > 0 && start.offset < SPLIT_OFFSET_BASE) markBreaksDone(block, start.offset)
+    // (offset 0 with a y0: a picture before the break was on the page before, the page starts at the block's first letter)
+    if (item.index === start.block && (start.offset > 0 || start.y0 > 0) && start.offset < SPLIT_OFFSET_BASE) markBreaksDone(block, start.offset)
 
     if (section.columnCount > 1 && root?.hasAttribute('data-column-span')) {
       // a block across all the columns (data-column-span, CSS column-span: all): the columns before it end here, balanced (their
@@ -338,14 +339,22 @@ function inlineParagraph(parent: HTMLElement, open: HTMLElement | null, classes:
  * Hides the block's content before text offset `offset` (a page starting inside its paragraph), in place: whole nodes before it
  * hidden, the text node holding it split there. Nothing moves, so every text offset and element of the block stays.
  */
-/** Marks the page / column breaks of `block` at or before text offset `offset` (text before them, UTF-16 units) as done. */
+/**
+ * Marks the page / column breaks of `block` before the letter a page starting at text offset `offset` begins with as done. The
+ * offset can be a space's: the measurer's search (characterRect) takes the first character with a box from the offset on, so a
+ * space before the break counts as the page's start though its letter comes after the break (ofz21385-1.doc block 120).
+ */
 function markBreaksDone(block: HTMLElement, offset: number): void {
   const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
   let seen = 0
-  for (let node = walker.nextNode(); node && seen <= offset; node = walker.nextNode()) {
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (node.nodeType === Node.TEXT_NODE) {
       const parent = node.parentElement
-      if (!parent || (parent.tagName !== 'STYLE' && parent.tagName !== 'SCRIPT' && !parent.closest('.paged-repeated-header'))) seen += (node as Text).data.length
+      if (parent && (parent.tagName === 'STYLE' || parent.tagName === 'SCRIPT' || parent.closest('.paged-repeated-header'))) continue
+      const text = (node as Text).data
+      // a letter at or past the offset: the page starts with it, the breaks after it are this page's
+      if (/[^\s\p{M}]/u.test(text.slice(Math.max(0, offset - seen)))) return
+      seen += text.length
     } else if ((node as Element).matches('.page-break, .column-break')) (node as Element).classList.add('paged-break-done')
   }
 }

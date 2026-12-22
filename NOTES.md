@@ -6077,3 +6077,23 @@ with a character in this very column now wins; the pushed-on cell only when no c
 on in this column with no character here, the page starts at the row's piece here: its top in the probe plus its pieces
 shown in the columns before. Whether this
 was the cause of the repeated y0 is checked by the golden run below, not otherwise.
+
+### Page starts that still moved with the pass size (2026-12-22, same layout version)
+
+Found by laying the differing files out with fitted, 3-page and 1-page passes (golden run 50746820503, sides head / verify / tiny).
+In each, a page laid out from its own start gave the same start again, or another next page, than the same page in the middle
+of a longer pass - and a page is always drawn from its own start, so the drawn page was the wrong one:
+
+- **A page / column break the page before ended at broke the next page again** (`buildFlow` `markBreaksDone`). A start's offset can be
+  the space before the break (the measurer's search takes the first character with a box from the offset on), and a block with
+  only a picture before its break gives offset 0; both left the break live. Bug50936_1.doc blocks 81 and 91, ofz21385-1.doc block 120:
+  the page repeated (without end in ofz21385-1.doc with one page a pass). Breaks before the page's first letter are done now.
+- **A line running past its column's edge counted as the next page's** (`pagedMeasurer` `columnFinder`): the measurer's columns stood
+  48 px apart, and the last letters of an unbreakable line reached past the middle of that gap (ofz21385-1.doc block 452: the
+  page started at a letter shown on the page before). The columns stand as far apart as a drawn page's (twice the page width), and a
+  rectangle belongs to the column its middle is nearest to, whichever edge it runs past.
+
+| | LibreOffice | Ours | Why different |
+|---|---|---|---|
+| Text after a page break inside a paragraph | the break belongs to the frame boundary: `SwFlowFrame::IsPageBreak` (sw/source/core/layout/flowfrm.cxx) asks for the break attribute between two frames, never inside a page already begun | the break stays in the block's html; `markBreaksDone` turns off those before the page's first letter | one block's html holds both pages |
+| Which page a line is on | the frame it was formatted in (`SwTextFrame` and its follow, split at a line: `SwTextFrameBreak::IsBreakNow`, sw/source/core/text/widorp.cxx) | read back from the rectangle: the nearest column | Chromium does not tell the fragment |

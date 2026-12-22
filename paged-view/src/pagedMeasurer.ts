@@ -3,8 +3,18 @@ import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
 import { buildFlow, blockStart, isBreakOnly, innerWidth, LEAF_OFFSET_BASE, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
 
-/** Gap between measurer columns: any positive value works; a page is one column. */
-const COLUMN_GAP = 48
+/**
+ * The gap between the measurer's columns (a page is one column): as wide as a drawn page's (pagedView), so what runs past its
+ * column's edge - a word that cannot break, a wide table - stays nearer to its own column than to the next one. In a 48 px gap
+ * a line's last letters counted as the next page's (ofz21385-1.doc block 452: the page started again at a letter it had shown).
+ */
+const columnGapOf = (geometry: PageGeometry) => Math.ceil(geometry.pageWidth * 2)
+
+/** The column of the measuring box a rectangle is in: the one its middle is nearest to (it can run past either edge). */
+const columnFinder = (geometry: PageGeometry, boxLeft: number) => {
+  const gap = columnGapOf(geometry), pitch = geometry.bodyWidth + gap
+  return (rect: DOMRect) => Math.max(0, Math.floor((rect.left + Math.min(rect.width, pitch) / 2 - boxLeft + gap / 2) / pitch))
+}
 
 /** A footnote reference laid out on a page: its block, which footnote of the block it is, and its line (px below the column top). */
 export interface MeasuredNoteReference {
@@ -68,7 +78,7 @@ export class PagedMeasurer {
     this.box.setAttribute('aria-hidden', 'true')
     Object.assign(this.box.style, {
       position: 'fixed', left: '-100000px', top: '0', visibility: 'hidden', contain: 'strict', columnFill: 'auto',
-      columnGap: `${COLUMN_GAP}px`, direction: 'ltr', overflow: 'visible',
+      direction: 'ltr', overflow: 'visible',
     } satisfies Partial<CSSStyleDeclaration>)
     this.probe = document.createElement('div')
     this.probe.className = 'paged-measure-probe'
@@ -121,13 +131,13 @@ export class PagedMeasurer {
     box.style.width = `${geometry.bodyWidth}px`
     box.style.height = `${bodyHeight}px`
     box.style.columnWidth = `${geometry.bodyWidth}px`
+    box.style.columnGap = `${columnGapOf(geometry)}px`
     buildFlow(box, items, sections, start, previousHtml)
     this.decorate(box)
 
     const boxLeft = this.rectOf(box).left
     const boxTop = this.rectOf(box).top
-    const pitch = geometry.bodyWidth + COLUMN_GAP
-    const columnOf = (rect: DOMRect) => Math.max(0, Math.floor((rect.left + Math.min(rect.width, pitch) / 2 - boxLeft) / pitch))
+    const columnOf = columnFinder(geometry, boxLeft)
 
     const starts: PageStart[] = [start]
     const cutTables = new Set<number>()
@@ -159,7 +169,7 @@ export class PagedMeasurer {
       // a kept break-only block starts its first page only; the pages after its break start at the next block with content
       if (breakOnly) { column = Math.max(column, first + 1); continue }
       if (column <= last && block.firstElementChild?.tagName === 'TABLE') cutTables.add(index)
-      while (column <= last) { starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, index === start.block ? start.y0 : 0)); column++ }
+      while (column <= last) { starts.push(this.splitStart(block, index, column, columnOf, boxLeft, boxTop, sections, geometry, index === start.block ? start.y0 : 0)); column++ }
     }
     // footnote references, per page, with their line
     const footnotes = new Map<number, MeasuredNoteReference[]>()
@@ -209,8 +219,8 @@ export class PagedMeasurer {
     if (!block) return 0
     this.readZoom(box)
     const boxLeft = this.rectOf(box).left
-    const pitch = geometry.bodyWidth + COLUMN_GAP
-    const inNext = (r: DOMRect) => Math.floor((r.left + Math.min(r.width, pitch) / 2 - boxLeft) / pitch) === 1
+    const columnOf = columnFinder(geometry, boxLeft)
+    const inNext = (r: DOMRect) => columnOf(r) === 1
     const document = box.ownerDocument
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
     const range = document.createRange()
@@ -239,8 +249,8 @@ export class PagedMeasurer {
     const box = this.box
     this.readZoom(box)
     const boxRect = this.rectOf(box)
-    const pitch = geometry.bodyWidth + COLUMN_GAP
-    const inFirst = (r: DOMRect) => r.left + Math.min(r.width, pitch) / 2 - boxRect.left < pitch
+    const columnOf = columnFinder(geometry, boxRect.left)
+    const inFirst = (r: DOMRect) => columnOf(r) === 0
     const document = box.ownerDocument
     const range = document.createRange()
     const blocks = [...box.querySelectorAll<HTMLElement>('.paged-block')]
@@ -381,9 +391,9 @@ export class PagedMeasurer {
   }
 
   /** Where block `index`, cut by a page, continues in `column`: the first character (or leaf element) laid out there. */
-  private splitStart(block: HTMLElement, index: number, column: number, pitch: number, boxLeft: number, boxTop: number,
+  private splitStart(block: HTMLElement, index: number, column: number, columnOf: (rect: DOMRect) => number, boxLeft: number, boxTop: number,
                      sections: PagedSection[], geometry: PageGeometry, hiddenAbove = 0): PageStart {
-    const inColumn = (rect: DOMRect | null) => rect !== null && Math.floor((rect.left + Math.min(rect.width, pitch) / 2 - boxLeft) / pitch) >= column
+    const inColumn = (rect: DOMRect | null) => rect !== null && columnOf(rect) >= column
     const texts = textNodes(block)
     const total = texts.length === 0 ? 0 : texts[texts.length - 1]!.end
     // the smallest offset in [from, to) whose character lies in `column` or later; DOM order follows page order inside a
@@ -442,11 +452,11 @@ export class PagedMeasurer {
       if (offset >= to) continue
       const fragmentRect = this.characterRect(texts, offset)
       if (!fragmentRect) continue
-      const isPast = Math.floor((fragmentRect.left + Math.min(fragmentRect.width, pitch) / 2 - boxLeft) / pitch) > column
+      const isPast = columnOf(fragmentRect) > column
       const lineOffset = fragmentRect.top - boxTop                 // the line's place below the column top
       // a page starting at a whole row after the table's header rows starts at the row: y0 is 0 whatever the probe says
       const rowStart = repeatsHeader ? textRange(texts, repeatsHeader)?.[0] : undefined
-      const known = rowStart === offset ? 0 : rows.length === 0 ? this.paragraphY0(block, column, pitch, boxLeft, fragmentRect, lineOffset) : null
+      const known = rowStart === offset ? 0 : rows.length === 0 ? this.paragraphY0(block, column, geometry, boxLeft, fragmentRect, lineOffset) : null
       const y0 = known !== null && !this.verifyY0 ? known
         : this.probeTop(block, index, sections, geometry, probe => this.characterRect(textNodes(probe), offset), lineOffset)
       if (known !== null && this.verifyY0) { this.y0Checks[0]!++; if (y0 === null || (rowStart !== offset && Math.abs(y0 - known) > 1e-6)) this.y0Checks[1]!++ }
@@ -457,11 +467,10 @@ export class PagedMeasurer {
     // no cell has a character here, but the row goes on here (its cells' text all on later pages, or empty here): the page
     // starts at the row's piece in this column - its top in the probe plus what its pieces in the columns before showed
     if (best === null && bestPast !== null && pageRow) {
-      const column0 = (rect: DOMRect) => Math.floor((rect.left + Math.min(rect.width, pitch) / 2 - boxLeft) / pitch)
       const pieces = [...this.rectsOf(pageRow)].filter(rect => rect.height > 0)
-      const here = pieces.find(rect => column0(rect) === column)
+      const here = pieces.find(rect => columnOf(rect) === column)
       if (here) {
-        const shownBefore = pieces.filter(rect => column0(rect) < column).reduce((sum, rect) => sum + rect.height, 0)
+        const shownBefore = pieces.filter(rect => columnOf(rect) < column).reduce((sum, rect) => sum + rect.height, 0)
         const rowIndex = rows.indexOf(pageRow)                         // (repeated header rows left out on both sides)
         const y0 = this.probeTop(block, index, sections, geometry, probe => {
           const twin = [...probe.querySelectorAll<HTMLTableRowElement>('tr')].filter(r => !r.closest('.paged-repeated-header'))[rowIndex]
@@ -487,7 +496,7 @@ export class PagedMeasurer {
       // gets a layout of its own (cutsTable, measurePass). A page the table runs on past is filled by it either way - a long
       // table is not laid out again for every page
       if (rows.length === 0 || best.y0 <= 0 || this.probed?.block !== block) return best
-      const isLast = (rect: DOMRect) => Math.floor((rect.left + Math.min(rect.width, pitch) / 2 - boxLeft) / pitch) > column
+      const isLast = (rect: DOMRect) => columnOf(rect) > column
       let flowed = 0
       for (const rect of this.rectsOf(block)) {
         if (rect.height > 0 && isLast(rect)) return best
@@ -536,7 +545,7 @@ export class PagedMeasurer {
    * whole (the probe); a fragment's box is stretched to the column's foot, which is why the box's own heights are not y0.
    * The pitch is read between two lines of one column, and every pair must agree. Null: not provable - probe.
    */
-  private paragraphY0(block: HTMLElement, column: number, pitch: number, boxLeft: number, charRect: DOMRect, lineOffset: number): number | null {
+  private paragraphY0(block: HTMLElement, column: number, geometry: PageGeometry, boxLeft: number, charRect: DOMRect, lineOffset: number): number | null {
     if (block.childElementCount !== 1 || block.parentElement?.classList.contains('paged-columns')) return null
     const paragraph = block.firstElementChild as HTMLElement
     if (!/^(P|H[1-6])$/.test(paragraph.tagName)) return null
@@ -568,12 +577,13 @@ export class PagedMeasurer {
     // other boxes)
     const range = block.ownerDocument.createRange()
     range.selectNodeContents(paragraph)
+    const pitch = geometry.bodyWidth + columnGapOf(geometry)
     const boxes: { column: number; middle: number; top: number; height: number }[] = []
     for (const rect of this.rectsOf(range)) {
       if (rect.height === 0 || rect.width === 0) continue
       const x = rect.left + rect.width / 2 - boxLeft
       const c = Math.floor(x / pitch)
-      if (c < 0 || x - c * pitch > pitch - COLUMN_GAP) continue
+      if (c < 0 || x - c * pitch > geometry.bodyWidth) continue
       boxes.push({ column: c, middle: rect.top + rect.height / 2, top: rect.top, height: rect.height })
     }
     boxes.sort((a, b) => a.column - b.column || a.middle - b.middle)
