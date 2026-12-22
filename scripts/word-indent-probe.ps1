@@ -86,7 +86,9 @@ function Open([string]$styles, [string]$settings, [string]$body) {
   throw "Word gave no document: $body"
 }
 try {
-  $word.Visible = $true; $word.DisplayAlerts = 0
+  # hidden: shown, an unactivated Word stops at a dialog after some documents. The watchdog ends a Word that hangs all the same.
+  $word.Visible = $false; $word.DisplayAlerts = 0
+  $null = Start-Job { Start-Sleep 1500; Stop-Process -Name WINWORD -Force }
   "Word $($word.Version) build $($word.Build)"
   "`n=== layers"
   $layers = @(
@@ -97,11 +99,11 @@ try {
   foreach ($default in @('24|', '20|', '24|leftChars=300 left=720', '24|left=720', '24|firstLineChars=200 firstLine=480')) {
     $size, $ind = $default -split '\|'
     "-- document default: $size half-points [$ind]"
-    foreach ($c in $(if ($ind) { '|', '|left=2000', '|leftChars=0 left=2000', '|leftChars=0', '|leftChars=500', '|firstLine=600', '|firstLineChars=0 firstLine=600', 'SP|', 'SP|left=2000', '||num=1' } elseif ($size -eq '20') { '|leftChars=300', 'S16|leftChars=300', '|hangingChars=200' } else { $layers })) {
-      $doc = Open ((Defaults $size $ind) + $named) '' (Paragraph $c)
-      try { "{0,-48} -> {1}" -f $c, (Indents $doc.Paragraphs.Item(1)) } catch { "{0,-48} failed: {1}" -f $c, $_.Exception.Message }
-      $doc.Close(0)
-    }
+    $these = $(if ($ind) { '|', '|left=2000', '|leftChars=0 left=2000', '|leftChars=0', '|leftChars=500', '|firstLine=600', '|firstLineChars=0 firstLine=600', 'SP|', 'SP|left=2000', '||num=1' } elseif ($size -eq '20') { '|leftChars=300', 'S16|leftChars=300', '|hangingChars=200' } else { $layers })
+    $doc = Open ((Defaults $size $ind) + $named) '' (($these | ForEach-Object { Paragraph $_ }) -join '')
+    $at = 0
+    foreach ($p in $doc.Paragraphs) { if ($p.Range.Text -like 'item*') { "{0,-48} -> {1}" -f $these[$at++], (Indents $p) } }
+    $doc.Close(0)
   }
   $ways = [ordered]@{
     '+' = [ordered]@{ COM = { param($p) $p.Indent() }; IncreaseIndent = { $word.Run('IncreaseIndent') }; Mso = { $word.CommandBars.ExecuteMso('IndentIncreaseWord') } }
