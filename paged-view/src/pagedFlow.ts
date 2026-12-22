@@ -261,8 +261,8 @@ function repeatHeaderRows(block: HTMLElement, start: PageStart): void {
   const rowStart = new Map<HTMLTableRowElement, number>()
   for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
     if (node.parentElement && (node.parentElement.tagName === 'STYLE' || node.parentElement.tagName === 'SCRIPT')) continue   // as the measurer counts
-    const row = node.parentElement?.closest('tr')
-    if (row && !rowStart.has(row as HTMLTableRowElement)) rowStart.set(row as HTMLTableRowElement, offset)
+    // a row may begin with a table nested in its cell: the text is the start of both rows
+    for (let row = node.parentElement?.closest('tr'); row && !rowStart.has(row); row = row.parentElement?.closest('tr')) rowStart.set(row, offset)
     offset += node.data.length
   }
   const first = rows.findIndex((row, i) => i >= headers && rowStart.get(row) === start.offset)

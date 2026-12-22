@@ -5336,6 +5336,23 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 - breaksCheck.mjs: lines under the repeated header (clipped by .paged-cut-rest, its piece on the same page) are not counted;
   PAGED_EVAL prints a DOM expression's value.
 
+## Repeated header rows that leave a row no room (2026-12-23)
+
+- A row that did not fit under its table's repeated header rows (one that may not split, or one that keeps together) moved on to the next
+  page, where it was the same: pages without end. The page now goes without the header rows, and the next one has them again.
+
+| Word / LibreOffice | ours |
+|---|---|
+| Word 2013 and later (mode 15), read from Word: a row that may not split and does not fit under the header rows starts a page without them; the text after a table that ends so starts the next page | splitStart: fitsUnderHeader (header rows + all of a row with data-cant-split, a line of another); the text after the table stays under it |
+| Word 2010 and before (modes 11, 12, 14, none): draws both, past the bottom margin and past the paper's end (that text is lost) | as mode 15: no text is lost |
+| LibreOffice tabfrm.cxx SwTabFrame::Split (1171-1470), bOmitHeadline: the follow goes without the headline when the row fits only so | the same |
+| - | what still leaves the page empty under its header rows (rows or paragraphs that keep with the next): PagedLayout.measurePass sees that the next page would be the same one and lays it out without them |
+
+- On the way: rows left out under the header rows are laid out again in the probe that places the next page (its place was counted without
+  them), and a row that begins with a nested table is found by its text (repeatHeaderRows).
+- Check: playwright/wordPagesCheck.mjs, table-keep-more-headers-v1.docx (mode 15) and -no-mode-v1.docx, Word's pages in
+  test-data/paged-tables/word-pages.txt.
+
 ## Sections with their own footnote rule are not merged (2026-12-02)
 
 - Adjacent sections of the same page layout merged (FromSectionEnds / FromSectionStarts), so a continuous section that
