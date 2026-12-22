@@ -1,8 +1,9 @@
 // Live check of the paged view (no app): starts the C# dev server (built Release) and the demo's Vite server, opens a file,
 // scrolls, jumps, zooms, and reads window.__pagedViewTest. Prints timings and every problem; exit code 1 on a problem.
 //   node playwright/pagedViewCheck.mjs [--places <n>] <file> [<file> ...]      (paths relative to the repository root work)
-// --places: only <n> places through the document, each opened afresh, jumped to, scrolled up from and zoomed; a page that shows
-// the next page's first character is printed with its blocks' boxes.
+// --places: only <n> places through the document, each opened afresh, jumped to, scrolled up from and zoomed, then the first
+// PAGES_IN_TURN pages one after the other; a page that shows the next page's first character is printed with its blocks' boxes.
+// PAGED_VIEW_BROWSER: a browser channel or executable (default: Playwright's own Chromium)
 import { chromium } from 'playwright'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -16,6 +17,7 @@ const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188'
 const args = process.argv.slice(2)
 const places = args[0] === '--places' ? Number(args.splice(0, 2)[1]) : 0
 const files = args
+const PAGES_IN_TURN = 200
 if (files.length === 0) { console.error('usage: pagedViewCheck.mjs <file> [...]'); process.exit(2) }
 
 const isUp = () => new Promise(resolve => {
@@ -33,11 +35,13 @@ await vite.listen()
 const demoUrl = (vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`)
 
 const problems = []
-const browser = await chromium.launch()
+const channel = process.env.PAGED_VIEW_BROWSER
+const browser = await chromium.launch(!channel ? {} : channel.includes('/') ? { executablePath: channel, args: ['--no-sandbox'] } : { channel })
 try {
   for (const file of files) {
     const page = await browser.newPage({ viewport: { width: 1200, height: 900 } })
-    page.on('console', message => { if (message.type() === 'error') problems.push(`${file}: console: ${message.text()}`) })
+    // opening a document again while its blocks are read gives those reads up (409): no problem
+    page.on('console', message => { if (message.type() === 'error' && !(places > 0 && message.text().includes('409'))) problems.push(`${file}: console: ${message.text()}`) })
     page.on('pageerror', error => problems.push(`${file}: page error: ${error.message}`))
     await page.goto(demoUrl)
     const t = expression => page.evaluate(expression)
@@ -69,6 +73,16 @@ try {
         await t('window.__pagedViewTest.setZoom(1.6)'); await settle(); await checkPlace(`zoom ${fraction.toFixed(3)}`)
         await t('window.__pagedViewTest.setZoom(1)')
       }
+      await page.evaluate(f => window.__pagedViewTest.open(f), file); await settle()
+      const seen = new Set()
+      for (let screen = 0; screen < PAGES_IN_TURN * 3 && seen.size < PAGES_IN_TURN; screen++) {
+        await checkPlace(`page ${seen.size + 1}`)
+        const before = seen.size
+        for (const start of await t(`[...document.querySelectorAll('.paged-page:not(.paged-page-loading)')].map(p => p.dataset.block + '/' + p.dataset.offset)`)) seen.add(start)
+        if (seen.size === before && screen > 0 && (await t('window.__pagedViewTest.state().isComplete'))) break
+        await t('window.__pagedViewTest.scrollBy(1000)'); await settle()
+      }
+      console.log(`${file}: ${seen.size} pages checked one after the other`)
       console.log(`${file}: ${checked} checks at ${places} places, ${problems.length} problem(s)`)
       await page.close()
       continue
