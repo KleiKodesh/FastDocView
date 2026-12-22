@@ -296,9 +296,9 @@ public static class WordListNumberScripts
     private const string BulgarianLower = "\u0430\u0431\u0432\u0433\u0434\u0435\u0436\u0437\u0438\u0439\u043A\u043B\u043C\u043D\u043E\u043F\u0440\u0441\u0442\u0443\u0444\u0445\u0446\u0447\u0448\u0449\u044A\u044E\u044F";
     private const string BulgarianUpper = "\u0410\u0411\u0412\u0413\u0414\u0415\u0416\u0417\u0418\u0419\u041A\u041B\u041C\u041D\u041E\u041F\u0420\u0421\u0422\u0423\u0424\u0425\u0426\u0427\u0428\u0429\u042A\u042E\u042F";
 
-    /// <summary>Word's letter lists: the letter of (n - 1) mod count, written (n - 1) / count + 1 times.</summary>
+    /// <summary>Word's letter lists: the letter of (n - 1) mod count, written (n - 1) / count + 1 times, at most 30, then from the first again (as <c>DocxNumberingDefinitions.CycleOf</c>).</summary>
     private static string RepeatedLetter(int value, string letters)
-        => value <= 0 ? "" : new string(letters[(value - 1) % letters.Length], (value - 1) / letters.Length + 1);
+        => value <= 0 ? "" : new string(letters[(value - 1) % letters.Length], (value - 1) / letters.Length % 30 + 1);
 
     private static string ZeroPadded(int value, int width) => value.ToString(new string('0', width), CultureInfo.InvariantCulture);
 

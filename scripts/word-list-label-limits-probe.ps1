@@ -1,5 +1,5 @@
 # What Word shows (ListFormat.ListString) for list labels at the edges, from .docx files written here part by part:
-#   -Part formats: letter formats at large w:start values: "value format length first-10-characters last-character" (code points in hex)
+#   -Part formats: letter formats at large w:start values: "format value length first-10-characters last-character" (code points in hex)
 #   -Part levels:  a bullet / decimal level whose w:lvlText is missing, empty or without w:val, and a malformed numbering.xml
 # Run in GitHub Actions: word-automation-probe.yml, script "scripts/word-list-label-limits-probe.ps1".
 param([string]$Part = 'all')
@@ -49,7 +49,7 @@ function Read-Labels([string]$path, [scriptblock]$each) {
 try {
     if ($Part -in 'all', 'formats') {
         $formats = 'lowerLetter', 'upperLetter', 'hebrew1', 'hebrew2', 'russianLower', 'russianUpper', 'thaiLetters', 'arabicAlpha', 'arabicAbjad', 'chicago', 'lowerRoman', 'numberInDash',
-                   'custom:a, ç, ĝ, ...', 'custom:А, Б, В, ...', 'custom:а, б, в, ...'
+                   'custom:a, ç, ĝ, ...', 'custom:А, Й, К, ...', 'custom:а, й, к, ...'
         foreach ($value in 520, 599, 660, 661, 700, 780, 781, 806, 807, 840, 841, 870, 871, 900, 901, 1000, 1230, 1231, 1234, 2000, 4000, 32767, 32768, 65535, 65536, 100000, 2147483647) {
             $levels = foreach ($format in $formats) {
                 $fmt = if ($format -like 'custom:*') { "<mc:AlternateContent><mc:Choice Requires=`"w14`"><w:numFmt w:val=`"custom`" w:format=`"$($format.Substring(7))`"/></mc:Choice><mc:Fallback><w:numFmt w:val=`"decimal`"/></mc:Fallback></mc:AlternateContent>" }

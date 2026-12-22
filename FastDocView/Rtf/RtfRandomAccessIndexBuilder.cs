@@ -1089,12 +1089,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         _noteText?.End(_notes.Count - 1, label);
     }
 
-    /// <summary>\ftnn* formats; Chicago (*, †, ‡, § then doubled) is from memory, not source-checked.</summary>
+    /// <summary>\ftnn* formats.</summary>
     internal static string FormatNoteNumber(int number, string format)
-    {
-        if (format != "chicago") return DocxNumberingDefinitions.FormatNumber(number, format);
-        string[] symbols = ["*", "\u2020", "\u2021", "\u00A7"];
-        if (number <= 0) return "*";
-        return string.Concat(Enumerable.Repeat(symbols[(number - 1) % 4], (number - 1) / 4 + 1));
-    }
+        => format == "chicago" && number <= 0 ? "*" : DocxNumberingDefinitions.FormatNumber(number, format);
 }

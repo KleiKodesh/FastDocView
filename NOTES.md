@@ -2794,10 +2794,16 @@ Audit (yes / partial / no per .docx | .doc | RTF | ODT):
   Verified: test-data/odt-lists/make-list-formats.py writes one list per type with 163 start values (1..130, round numbers, to 32767),
   soffice prints it to PDF and text, and the harness (--list-formats) compares all 11,736 labels: equal. The PDF agrees with the text
   export for every one-line label except Myanmar / Tibetan, where pdftotext's extraction of the shaped glyphs differs.
-  Shared with Word where both draw the same: lowerLetter / upperLetter (repeated), roman up to 3999, ordinal, decimalZero, 001 / 0001 /
+  Shared with Word where both draw the same: lowerLetter / upperLetter (repeated), roman, ordinal, decimalZero, 001 / 0001 /
   00001, hindiNumbers, koreanDigital / koreanDigital2, kana / Hangul orders and Korean legal 1..99 now call ListNumberingTypes; the
   rest stay Word's own (Word's hebrew1 cycles after 392, hebrew2 repeats tav, circled numbers stop at 20, heavenly stems cycle,
   Russian / Thai / Arabic letters repeat, Greek uses a comma, counting formats have Word's own rules).
+  Large numbers (Word 16.0.17932 opening hand-written w:start values, run 51191559073, scripts/word-list-label-limits-probe.ps1): a letter
+  stands at most 30 times, then the format starts again (a..z after 780, Russian and Turkish 870, Thai 1230, * † ‡ § 120; the Bulgarian letters are taken to do
+  the same, not measured), hebrew2 and
+  the Arabic letters after 392 as hebrew1, roman numerals after 32,767 (4000 = MMMM): 1,000 is "lllllllll", 32,767 is "g". So no label grows with
+  the number (`DocxNumberingDefinitions.CycleOf`). LibreOffice repeats without a limit (`lcl_formatChars1`); .odt lists still do.
+  A level without w:lvlText, or with an empty one, has no label in Word, a bullet's too (same run).
 - **Symbol-font bullets** (`WordSymbolFontBullet`): Symbol is recoded with LibreOffice's Adobe Symbol table (unotools fontcvt.cxx:707
   aAdobeSymbolToAppleSymbolTab) and drawn in the text's font; Wingdings / Wingdings 2 / 3 / Webdings keep their U+F0xx code and their font, as Word
   draws them and as w:sym already did - LibreOffice's tables for those fonts (fontcvt.cxx:185-482) target OpenSymbol's private-use area (197 of 224
@@ -6121,6 +6127,11 @@ sw/source/core/txtnode/ndtxt.cxx.
 - A damaged numbering.xml. The label is made after the scan, so a definition must not go away in between: `DocxNumberingDefinitions` used
   to drop every list at the first malformed element and read the part again up to the error (the w:num elements come last, so no list was
   left; which labels were shown depended on what had been asked for before). Now a malformed w:abstractNum / w:num keeps what precedes its
-  own error and the others are read (`ParseSlice`). LibreOffice shows nothing to follow here: the parser's error leaves
+  own error and the others are read (`DocxNumberingPartSlices.Parse`), also when it lacks an end tag or has one too many: a definition is cut
+  at its own end tag, or where the next one starts. Still parsed whole, up to the first error only: a part cut short, with a quote left open,
+  or with an open element outside the definitions. LibreOffice shows nothing to follow here: the parser's error leaves
   `OOXMLDocument::resolveFastSubStream(NUMBERING)` and `resolve` before the body is read, and `WriterFilter::filter` reports a wrong format.
+  New lists in such a file (Bullets, Numbering, a paste) are put between the part's bytes, which stay as they are
+  (`DocxNumberingPartSlices.With`); the save used to throw the parser's XmlException. Where the part cannot be cut, the edit itself is refused
+  (`DocxEditRefusal.Lists`), never the save.
   Check: `--malformed-xml`.

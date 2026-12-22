@@ -57,8 +57,10 @@ jobs:
       - name: Times, the two alternated
         if: ${{ !cancelled() }}
         shell: bash
+        env:
+          ROUNDS: ${{ inputs.rounds || 7 }}
         run: |
-          for r in $(seq 1 ${{ inputs.rounds || 7 }}); do
+          for r in $(seq 1 "$ROUNDS"); do
             order="base head"; [ $((r % 2)) = 0 ] && order="head base"
             for f in "$RUNNER_TEMP/synthetic.docx" samples/dor-hamelaktim-shabbat.docx; do for c in $order; do
               "$RUNNER_TEMP/out-$c/FastDocView.Tests.exe" time $c "$f" | tr -d '\r' >> "$RUNNER_TEMP/times.tsv"; done; done
