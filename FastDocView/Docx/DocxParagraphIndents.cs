@@ -8,10 +8,10 @@ namespace FastDocView.Docx;
 /// A paragraph's w:ind (ECMA-376 Part 1 §17.3.1.12) with its two ways to say each indent: twips (w:left / w:start, w:right / w:end,
 /// w:firstLine, w:hanging) and hundredths of a character unit (w:leftChars / w:startChars, w:rightChars / w:endChars,
 /// w:firstLineChars, w:hangingChars), and what an edit in twips has to write so that Word shows it.
-/// <para>Measured in Word 16.0.17932 (scripts/word-home-probe.ps1; table in NOTES "Character-unit indents"):</para>
+/// <para>Measured in Word 16 (scripts/word-home-probe.ps1, scripts/word-indent-probe.ps1; tables in NOTES "Character-unit indents"):</para>
 /// <list type="bullet">
-/// <item>A character value other than 0 wins over the twips beside it, and an inherited one (a style's, a list level's) over the
-/// paragraph's own twips. 0 turns it off. Word's Increase Indent removes the paragraph's own and writes w:leftChars="0" over a style's.</item>
+/// <item>A character value other than 0 wins over the twips beside it, and an inherited one (a table style's, w:pPrDefault's, a style's, a
+/// list level's) over the paragraph's own twips. 0 turns it off. A layer's character value takes the twips of the layers under it away too.</item>
 /// <item>The start indent in character units does not count the hanging part (in either unit), w:left does; and beside w:hangingChars the
 /// w:left is not read at all, w:leftChars 0 or not.</item>
 /// </list>
@@ -23,40 +23,100 @@ namespace FastDocView.Docx;
 /// </summary>
 internal sealed class DocxParagraphIndents
 {
-    private static readonly string[] LeftNames = ["start", "left"], RightNames = ["end", "right"];
-
     /// <summary>Character values (hundredths, first line signed: hanging below 0) and twips, resolved; null where no layer names one.</summary>
     private struct Layer
     {
-        public int? LeftChars, RightChars, FirstChars, Left, First;
+        public int? LeftChars, RightChars, FirstChars, Left, Right, First;
+    }
+
+    /// <summary>One w:ind's attributes, read in one pass (an edit reads thousands of paragraphs).</summary>
+    internal struct Attributes
+    {
+        private int? _start, _left, _end, _right, _firstLine, _hanging, _startChars, _leftChars, _endChars, _rightChars, _firstLineChars, _hangingChars;
+        public readonly int? LeftChars => _startChars ?? _leftChars;
+        public readonly int? RightChars => _endChars ?? _rightChars;
+        public readonly int? FirstChars => _hangingChars is { } hanging ? -hanging : _firstLineChars;
+        public readonly int? Left => _start ?? _left;
+        public readonly int? Right => _end ?? _right;
+        public readonly int? First => _hanging is { } hanging ? -hanging : _firstLine;
+
+        public static Attributes Of(XElement? ind)
+        {
+            var read = new Attributes();
+            if (ind is not null)
+                foreach (XAttribute attribute in ind.Attributes())
+                    if (attribute.Name.Namespace == DocxStyleCascade.W) read.Set(attribute.Name.LocalName, attribute.Value);
+            return read;
+        }
+
+        public static Attributes Of(string? ind, string prefix)
+        {
+            var read = new Attributes();
+            foreach (KeyValuePair<string, string> attribute in DocxParagraphPropertyXml.AttributesOf(ind))
+                if (attribute.Key.StartsWith(prefix, StringComparison.Ordinal)) read.Set(attribute.Key.Substring(prefix.Length), attribute.Value);
+            return read;
+        }
+
+        private void Set(string name, string text)
+        {
+            int? value = int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number) ? number : null;
+            switch (name)
+            {
+                case "start": _start = value; break;
+                case "left": _left = value; break;
+                case "end": _end = value; break;
+                case "right": _right = value; break;
+                case "firstLine": _firstLine = value; break;
+                case "hanging": _hanging = value; break;
+                case "startChars": _startChars = value; break;
+                case "leftChars": _leftChars = value; break;
+                case "endChars": _endChars = value; break;
+                case "rightChars": _rightChars = value; break;
+                case "firstLineChars": _firstLineChars = value; break;
+                case "hangingChars": _hangingChars = value; break;
+            }
+        }
     }
 
     private Layer _inherited, _resolved;
-    private int _characterUnit;
+    private Attributes _held;
+    private int _characterUnit, _firstLineUnit;
+    /// <summary>A layer under the paragraph's own names character units (whether a nearer one turns them off or not).</summary>
+    private bool _leftUnits, _rightUnits, _firstUnits;
 
     /// <param name="held">The paragraph's own w:ind, null when it has none.</param>
     /// <param name="inherited">The w:ind of the layers under it, the furthest first.</param>
-    /// <param name="characterUnit">Twips of a character unit, for a character value with no twips beside it.</param>
-    public static DocxParagraphIndents Of(string? held, string prefix, IReadOnlyList<XElement> inherited, int characterUnit)
+    /// <param name="characterUnit">Twips of a character unit of the start and end indent, for a character value with no twips beside it.</param>
+    /// <param name="firstLineUnit">The same of the first line's.</param>
+    public static DocxParagraphIndents Of(string? held, string prefix, IReadOnlyList<XElement> inherited, int characterUnit, int firstLineUnit)
     {
-        var indents = new DocxParagraphIndents { _characterUnit = characterUnit };
-        foreach (XElement layer in inherited)
-            Over(ref indents._inherited, name => (string?)layer.Attribute(DocxStyleCascade.W + name));
+        var indents = new DocxParagraphIndents { _characterUnit = characterUnit, _firstLineUnit = firstLineUnit, _held = Attributes.Of(held, prefix) };
+        foreach (XElement element in inherited)
+        {
+            Attributes layer = Attributes.Of(element);
+            indents._leftUnits |= IsOn(layer.LeftChars);
+            indents._rightUnits |= IsOn(layer.RightChars);
+            indents._firstUnits |= IsOn(layer.FirstChars);
+            Over(ref indents._inherited, layer);
+        }
         indents._resolved = indents._inherited;
-        if (held is not null) Over(ref indents._resolved, name => DocxParagraphPropertyXml.Attribute(held, prefix + name));
+        Over(ref indents._resolved, indents._held);
         return indents;
     }
 
-    private static void Over(ref Layer target, Func<string, string?> attribute)
+    /// <summary>A layer over those under it: units it names without twips beside them make the twips under it (another layer's) count no more.</summary>
+    private static void Over(ref Layer target, in Attributes layer)
     {
-        int? Number(string name) => int.TryParse(attribute(name), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) ? value : null;
-        int? Either(string[] names, string suffix) { int? first = Number(names[0] + suffix), second = Number(names[1] + suffix); return first ?? second; }
-        int? hangingChars = Number("hangingChars"), firstChars = Number("firstLineChars"), hanging = Number("hanging"), first = Number("firstLine");
-        target.LeftChars = Either(LeftNames, "Chars") ?? target.LeftChars;
-        target.RightChars = Either(RightNames, "Chars") ?? target.RightChars;
-        target.FirstChars = (hangingChars is { } chars ? -chars : firstChars) ?? target.FirstChars;
-        target.Left = Either(LeftNames, "") ?? target.Left;
-        target.First = (hanging is { } twips ? -twips : first) ?? target.First;
+        static void One(ref int? characters, ref int? twips, int? layerCharacters, int? layerTwips)
+        {
+            if (IsOn(layerCharacters)) twips = null;
+            characters = layerCharacters ?? characters;
+            twips = layerTwips ?? twips;
+        }
+        if (layer.FirstChars is < 0) target.Left = null;     // beside a hanging in character units no w:left is read
+        One(ref target.LeftChars, ref target.Left, layer.LeftChars, layer.Left);
+        One(ref target.RightChars, ref target.Right, layer.RightChars, layer.Right);
+        One(ref target.FirstChars, ref target.First, layer.FirstChars, layer.First);
     }
 
     private static bool IsOn(int? characters) => characters is not (null or 0);
@@ -64,12 +124,46 @@ internal sealed class DocxParagraphIndents
 
     /// <summary>The start indent shown, twips: Word writes it as w:left beside the character value; with none there, worked out. Null when nothing names one.</summary>
     public int? Start => _resolved.Left ?? (IsOn(_resolved.LeftChars) || HasCharacterHanging
-        ? Units(_resolved.LeftChars ?? 0) + Math.Max(0, -(First ?? 0)) : null);
+        ? Units(_resolved.LeftChars ?? 0, _characterUnit) + Math.Max(0, -(First ?? 0)) : null);
 
-    private int? First => _resolved.First ?? (IsOn(_resolved.FirstChars) ? Units(_resolved.FirstChars!.Value) : null);
-    private int Units(int characters) => (int)Math.Round(characters * _characterUnit / 100.0);
+    private int? First => _resolved.First ?? (IsOn(_resolved.FirstChars) ? Units(_resolved.FirstChars!.Value, _firstLineUnit) : null);
+    private static int Units(int characters, int unit) => (int)Math.Round(characters * unit / 100.0);
 
-    /// <summary>The attributes to set (null: removed) for these indents in twips; null = left as it is, on the page and in Word.</summary>
+    /// <summary>Where the paragraph's text begins, twips from the margin: what a list's number or bullet stands at when it is put on.</summary>
+    public int TextStart => (Start ?? 0) + (First ?? 0);
+    /// <summary>The place Increase / Decrease Indent moves: the first line's when it hangs, else the start indent.</summary>
+    public int Position => (Start ?? 0) + Math.Min(0, First ?? 0);
+    /// <summary>The places Increase / Decrease Indent of a paragraph beside this one stops at.</summary>
+    public int[] Stops => [Start ?? 0, TextStart];
+
+    /// <summary>
+    /// How far one Increase (+) / Decrease (-) Indent moves a paragraph at <paramref name="position"/>, twips: to the next / previous
+    /// multiple of the default tab stop, or to a nearer place of the paragraph just before or after it; a decrease never passes 0
+    /// (Word, measured: COM Indent / Outdent, the IncreaseIndent / DecreaseIndent commands and the ribbon's buttons agree).
+    /// LibreOffice: sw/source/core/doc/docfmt.cxx SwDoc::MoveLeftMargin, multiples of the default tab stop too; the paragraphs around are Word's.
+    /// </summary>
+    public static int Step(int position, bool increase, int tabStop, IEnumerable<int> stops)
+    {
+        int target;
+        if (increase)
+        {
+            int place = Math.Max(0, position);
+            target = (place / tabStop + 1) * tabStop;
+            foreach (int stop in stops) if (stop > place) target = Math.Min(target, stop);
+            return target - position;
+        }
+        target = Math.Max(0, ((int)Math.Ceiling(position / (double)tabStop) - 1) * tabStop);
+        foreach (int stop in stops) if (stop < position) target = Math.Max(target, stop);
+        return target - position;
+    }
+
+    /// <summary>The start indent after a move of <paramref name="by"/> twips (<see cref="Step"/> of the range's first paragraph): a decrease stops at the margin.</summary>
+    public int Moved(int by, bool increase) => (Start ?? 0) + (increase ? by : Math.Max(by, -Position));
+
+    /// <summary>
+    /// The attributes to set (null: removed) for these indents in twips. Null = left as the page shows it, which is w:left's twips; Word
+    /// does not read a w:left beside w:hangingChars, so there it moves to the page's place when the hanging goes to twips.
+    /// </summary>
     public Dictionary<string, string?> Changes(int? start, int? end, int? firstLine)
     {
         var changes = new Dictionary<string, string?>(StringComparer.Ordinal);
@@ -79,39 +173,62 @@ internal sealed class DocxParagraphIndents
         if (start is { } left)
         {
             (changes["start"], changes["left"]) = (null, Number(left));
-            TurnOff(changes, "startChars", "leftChars", _inherited.LeftChars);
+            TurnOff(changes, "startChars", "leftChars", _leftUnits || _held.LeftChars == 0);
         }
         if (end is { } right)
         {
             (changes["end"], changes["right"]) = (null, Number(right));
-            TurnOff(changes, "endChars", "rightChars", _inherited.RightChars);
+            TurnOff(changes, "endChars", "rightChars", _rightUnits || _held.RightChars == 0);
         }
         if (firstLine is { } first)
         {
             changes["firstLine"] = first >= 0 ? Number(first) : null;
             changes["hanging"] = first < 0 ? Number(-first) : null;
             // either name turns off both (measured); LibreOffice takes the one of the new value's sign
-            if (first < 0) TurnOff(changes, "firstLineChars", "hangingChars", _inherited.FirstChars);
-            else TurnOff(changes, "hangingChars", "firstLineChars", _inherited.FirstChars);
+            if (first < 0) TurnOff(changes, "firstLineChars", "hangingChars", _firstUnits || _held.FirstChars == 0);
+            else TurnOff(changes, "hangingChars", "firstLineChars", _firstUnits || _held.FirstChars == 0);
         }
         return changes;
     }
 
-    /// <summary>The attributes a list item loses, so that its level's own indent (<paramref name="level"/>) shows over the style's (the inherited).</summary>
-    public Dictionary<string, string?> ListChanges(XElement? level)
+    /// <summary>
+    /// A list put on a plain paragraph: its number or bullet stands where the text began, the text the level's hanging after it, and the
+    /// level's own indent shows when the text began at the margin (Word: ListFormat.ApplyNumberDefault, and the Numbering button when it
+    /// joins a list. LibreOffice drops the indents instead: sw/source/core/doc/docnum.cxx SwDoc::SetNumRule, ResetIndentAttrs).
+    /// </summary>
+    /// <param name="level">The w:ind of the level the paragraph gets, over the style's (the inherited).</param>
+    public Dictionary<string, string?> ListOnChanges(XElement? level)
     {
-        Layer ofLevel = default;
-        if (level is not null) Over(ref ofLevel, name => (string?)level.Attribute(DocxStyleCascade.W + name));
+        Attributes ofLevel = Attributes.Of(level);
         var changes = new Dictionary<string, string?>(StringComparer.Ordinal) { ["left"] = null, ["start"] = null, ["firstLine"] = null, ["hanging"] = null };
-        TurnOff(changes, "startChars", "leftChars", ofLevel.LeftChars is null ? _inherited.LeftChars : null);
-        TurnOff(changes, "firstLineChars", "hangingChars", ofLevel.FirstChars is null ? _inherited.FirstChars : null);
+        int hanging = -(ofLevel.First ?? 0), left = TextStart + hanging;
+        bool isOfLevel = TextStart == 0 || (left == ofLevel.Left && !IsOn(ofLevel.LeftChars));
+        if (!isOfLevel) changes["left"] = Number(left);
+        TurnOff(changes, "startChars", "leftChars", isOfLevel ? ofLevel.LeftChars is null && (_leftUnits || _held.LeftChars == 0) : _leftUnits || _held.LeftChars == 0 || IsOn(ofLevel.LeftChars));
+        TurnOff(changes, "firstLineChars", "hangingChars", ofLevel.FirstChars is null && (_firstUnits || _held.FirstChars == 0));
         return changes;
     }
 
-    private static void TurnOff(Dictionary<string, string?> changes, string other, string name, int? inherited)
+    /// <summary>
+    /// A list taken off an item with an indent of its own: the text begins where the number stood (Word's Numbering button; the way back
+    /// from <see cref="ListOnChanges"/>). An item at its level's indent has nothing to take off: null.
+    /// </summary>
+    /// <param name="styles">The w:ind of the layers that stay under the paragraph.</param>
+    public Dictionary<string, string?>? ListOffChanges(IReadOnlyList<XElement> styles)
+    {
+        if (_held.Left is null && _held.First is null && !IsOn(_held.LeftChars) && !IsOn(_held.FirstChars)) return null;
+        DocxParagraphIndents left = Of(null, "", styles, _characterUnit, _firstLineUnit);
+        left._held = _held;
+        Dictionary<string, string?> changes = left.Changes(TextStart, null, 0);
+        if (left.First is null or 0) changes["firstLine"] = null;
+        return changes;
+    }
+
+    /// <summary>Character units gone: turned off with a 0 when a layer under the paragraph has some, or when it held a 0 already.</summary>
+    private static void TurnOff(Dictionary<string, string?> changes, string other, string name, bool needsZero)
     {
         changes[other] = null;
-        changes[name] = IsOn(inherited) ? "0" : null;
+        changes[name] = needsZero ? "0" : null;
     }
 
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);

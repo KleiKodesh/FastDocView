@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using FastDocView.DocxHtml;
 using FastDocView.Html;
@@ -16,13 +17,56 @@ public sealed partial class DocxWindowedDocument
         public int ListNumId => listNumId;
         /// <summary>A paragraph asked about was a list item.</summary>
         public bool HasListItem { get; private set; }
-        public (int IndentStart, bool RightToLeft) StyleLook(string? styleId)
+        public bool IsRightToLeft(string? styleId) => document._styles.ResolveParagraphStyle(styleId).IsRightToLeft;
+        private int? _move;
+        /// <summary>The paragraphs just before and after the one being formatted (null: none, or not a paragraph of the same cell).</summary>
+        public Func<(string? Before, string? After)>? Around { get; set; }
+        public int IndentMove(DocxParagraphIndents first, int steps)
         {
-            WordParagraphFormatting style = document._styles.ResolveParagraphStyle(styleId);
-            return (style.LeftIndentTwips, style.IsRightToLeft);
+            if (_move is { } known) return known;
+            (string? before, string? after) = Around?.Invoke() ?? default;
+            var stops = new List<int>();
+            foreach (string? beside in new[] { before, after })
+                if (beside is not null) stops.AddRange(DocxParagraphPropertyXml.IndentsOf(beside, this).Stops);
+            int position = first.Position;
+            for (int i = 0; i < Math.Abs(steps); i++) position += DocxParagraphIndents.Step(position, steps > 0, document._styles.Compatibility.DefaultTabStopTwips, stops);
+            _move = position - first.Position;
+            return _move.Value;
         }
-        public IReadOnlyList<XElement> StyleIndents(string? styleId) => document._styles.ChainOf(styleId ?? document._styles.DefaultParagraphStyleId)
-            .Select(style => style.Style.Element(DocxStyleCascade.W + "pPr")?.Element(DocxStyleCascade.W + "ind")).OfType<XElement>().ToList();
+        private readonly Dictionary<string, IReadOnlyList<XElement>> _indents = new(StringComparer.Ordinal);
+        private IReadOnlyList<XElement> _tableIndents = [];
+        /// <summary>The styles of the tables in the block whose paragraphs come next ("" for none): their w:ind is under the paragraph style's (<see cref="DocxStyleCascade.ResolveParagraphStyleInTable"/>).</summary>
+        public string TableStyles { get; private set; } = "";
+        /// <summary>The table whose paragraphs come next, null for the body's.</summary>
+        public string? TableXml { get; private set; }
+        /// <summary>
+        /// The next paragraphs are those of <paramref name="tableXml"/> (null: of the body). Every style named in it counts, the parts for
+        /// single rows or columns too: which one a cell has matters only to whether a character value is turned off, and a w:leftChars="0"
+        /// that was not needed changes nothing.
+        /// </summary>
+        public void InTable(string? tableXml)
+        {
+            TableXml = tableXml;
+            string[] ids = tableXml is null ? [] : Regex.Matches(tableXml, "<(?:[\\w.-]+:)?tblStyle\\s[^>]*>", RegexOptions.CultureInvariant).Cast<Match>()
+                .Select(tag => DocxParagraphPropertyXml.AttributesOf(tag.Value).FirstOrDefault(a => a.Key.EndsWith("val", StringComparison.Ordinal)).Value).OfType<string>()
+                .Select(DocxEditXmlText.Unescape).Distinct(StringComparer.Ordinal).ToArray();
+            string styles = string.Join("\u0001", ids);
+            if (styles == TableStyles) return;
+            TableStyles = styles;
+            _indents.Clear();
+            _tableIndents = ids.SelectMany(id => document._styles.ChainOf(id)).SelectMany(style => style.Style.Elements(DocxStyleCascade.W + "tblStylePr").Prepend(style.Style)).Select(IndentOf).OfType<XElement>().ToList();
+        }
+        private static XElement? IndentOf(XElement style) => style.Element(DocxStyleCascade.W + "pPr")?.Element(DocxStyleCascade.W + "ind");
+        public IReadOnlyList<XElement> StyleIndents(string? styleId)
+        {
+            styleId ??= document._styles.DefaultParagraphStyleId;
+            if (_indents.TryGetValue(styleId ?? "", out IReadOnlyList<XElement>? held)) return held;
+            var indents = new List<XElement>();
+            if (document.DefaultIndentLocked() is { } ofDocument) indents.Add(ofDocument);
+            indents.AddRange(_tableIndents);
+            indents.AddRange(document._styles.ChainOf(styleId).Select(style => IndentOf(style.Style)).OfType<XElement>());
+            return _indents[styleId ?? ""] = indents;
+        }
         public XElement? LevelIndent(string? styleId, int numId, int level)
         {
             (bool isList, _, int listNumId, int listLevel) = document.ListOfLocked(styleId, numId, level);
@@ -39,9 +83,40 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
+    private (bool IsRead, XElement? Indent) _defaultIndent;
+
     /// <summary>
-    /// The paragraphs blockIndex..EndBlock with the format's properties: one splice, one undo step. Paragraphs of one head (start tag +
-    /// w:pPr) are formatted once (VS Code-like: the cost is in the distinct shapes, not in the paragraph count).
+    /// The w:ind of styles.xml's w:docDefaults / w:pPrDefault, read on first use: a forward-only reader that stops at the first w:style
+    /// (CT_Styles puts w:docDefaults first). No edit changes it.
+    /// </summary>
+    private XElement? DefaultIndentLocked()
+    {
+        if (_defaultIndent.IsRead) return _defaultIndent.Indent;
+        XNamespace w = DocxStyleCascade.W;
+        XElement? indent = null;
+        if (_parts.PartNames.Styles is { } name && _parts.ReadPartBytes(name) is { } bytes)
+        {
+            using var reader = System.Xml.XmlReader.Create(new MemoryStream(bytes, writable: false), new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Ignore });
+            try
+            {
+                while (reader.Read())
+                {
+                    if (reader.NodeType != System.Xml.XmlNodeType.Element || reader.NamespaceURI != w.NamespaceName) continue;
+                    if (reader.LocalName == "style") break;
+                    if (reader.LocalName != "docDefaults") continue;
+                    indent = ((XElement)XNode.ReadFrom(reader)).Element(w + "pPrDefault")?.Element(w + "pPr")?.Element(w + "ind");
+                    break;
+                }
+            }
+            catch (System.Xml.XmlException) { }     // a broken part: what the cascade could not read either
+        }
+        _defaultIndent = (true, indent);
+        return indent;
+    }
+
+    /// <summary>
+    /// The paragraphs blockIndex..EndBlock with the format's properties: one splice, one undo step. Paragraphs of one w:pPr
+    /// are formatted once (VS Code-like: the cost is in the distinct shapes, not in the paragraph count).
     /// </summary>
     private DocxEditOutcome SetParagraphFormatLocked(DocxLiveBody live, int blockIndex, DocxParagraphSetFormat edit)
     {
@@ -53,29 +128,54 @@ public sealed partial class DocxWindowedDocument
         if (format.List is not null && !HasParagraphLocked(blockIndex, edit.EndBlock)) throw new DocxEditRefusedException("A list is not made in table cells yet.");
         int listNumId = format.List is { } list && list != "none" ? FormatListNumIdLocked(list, blockIndex) : 0;
         var context = new ParagraphFormatContext(this, listNumId);
-        var heads = new Dictionary<string, string>(StringComparer.Ordinal);
+        var shapes = new Dictionary<string, string>(StringComparer.Ordinal);
         int tables = 0;
+        string? BodyParagraph(int block) => block >= 0 && block < _blocks.BlockCount && _blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph ? CurrentBlockXmlLocked(block).TrimStart() : null;
         string Formatted(int block, string held)
         {
+            if (format.IndentSteps != 0 && context.TableXml is null) context.Around = () => (BodyParagraph(block - 1), BodyParagraph(block + 1));
             // the body's whitespace before a block (the first of a range holds it) stays before it
             int start = held.IndexOf('<');
             string lead = start > 0 ? held.Substring(0, start) : "", xml = start > 0 ? held.Substring(start) : held;
             if (format.DeleteTextStart > 0 && block == blockIndex) xml = DocxParagraphEditor.ReplaceText(xml, 0, format.DeleteTextStart, "");
             if (DocxParagraphPropertyXml.Head(xml) is not { } split) return lead + DocxParagraphPropertyXml.Apply(xml, format, context);
-            if (!heads.TryGetValue(split.Head, out string? head))
+            // the start tag is not part of the shape: Word gives each paragraph a w14:paraId of its own
+            string prefix = DocxParagraphPropertyXml.PrefixOf(xml), opening = $"<{prefix}p>", closing = $"</{prefix}p>", properties = split.Head.Substring(split.TagEnd);
+            string shape = context.TableStyles + opening + properties;
+            if (!shapes.TryGetValue(shape, out string? made))
             {
-                string prefix = DocxParagraphPropertyXml.PrefixOf(xml);
-                string closing = $"</{prefix}p>";
-                string formatted = DocxParagraphPropertyXml.Apply(split.Head + closing, format, context);
-                head = heads[split.Head] = formatted.Substring(0, formatted.Length - closing.Length);
+                string formatted = DocxParagraphPropertyXml.Apply(opening + properties + closing, format, context);
+                made = shapes[shape] = formatted.Substring(opening.Length, formatted.Length - opening.Length - closing.Length);
             }
-            return lead + head + split.Tail;
+            return string.Concat(lead, split.Head.Substring(0, split.TagEnd), made, split.Tail);
         }
         // a list in a cell is not made: the page draws no number or bullet there (a list label is the block's, and a table is one block)
         bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, Formatted, countTable: () => tables++,
-            editTable: format.List is not null || format.ListItemsOnly ? null : (block, xml) => DocxTableEditor.EditParagraphs(xml, block == blockIndex ? edit.Offset : 0,
-                block == edit.EndBlock ? edit.EndOffset : int.MaxValue, (paragraph, _, _, _) => Formatted(block, paragraph)));
+            editTable: format.List is not null || format.ListItemsOnly ? null : (block, xml) =>
+            {
+                context.InTable(xml);
+                int offset = block == blockIndex ? edit.Offset : 0, edited = -1;
+                context.Around = () => AroundInTable(xml, offset, edited);
+                try
+                {
+                    return DocxTableEditor.EditParagraphs(xml, offset, block == edit.EndBlock ? edit.EndOffset : int.MaxValue, (paragraph, _, _, _) =>
+                    {
+                        edited++;
+                        return Formatted(block, paragraph);
+                    });
+                }
+                finally { context.InTable(null); }
+            });
         return new DocxEditOutcome(changed, 0, tables) { HasListItem = context.HasListItem };
+    }
+
+    /// <summary>The paragraphs of the same cell just before and after the <paramref name="edited"/>-th one from <paramref name="offset"/> on.</summary>
+    private static (string? Before, string? After) AroundInTable(string tableXml, int offset, int edited)
+    {
+        DocxTableText table = DocxTableText.Read(tableXml, keepsCodes: true);
+        int at = (offset == 0 ? 0 : table.ParagraphAt(offset)) + edited;
+        return (table.Paragraphs[at].IsJoinedToPrevious ? table.XmlOf(table.Paragraphs[at - 1]) : null,
+                at + 1 < table.Paragraphs.Count && table.Paragraphs[at + 1].IsJoinedToPrevious ? table.XmlOf(table.Paragraphs[at + 1]) : null);
     }
 
     private bool HasParagraphLocked(int first, int last)

@@ -344,28 +344,47 @@ so the host lists the notes of the visible blocks without a second round trip.
   KEY_RETURN rule has no exception for it; what Word does there: no source found.
 - Character-unit indents (2026-12-22): w:ind can say each indent in hundredths of a character too (leftChars / startChars, rightChars /
   endChars, firstLineChars, hangingChars), and Word lets those win. `DocxParagraphIndents` takes them off, or turns them off with 0 when
-  a style or list level gives them, whenever an edit writes twips. Measured in Word 16.0.17932 (scripts/word-home-probe.ps1, runs
-  51165243432, 51168726967; 12 pt text, leftChars 300 = 36 pt):
+  a layer under the paragraph (w:pPrDefault, a table style and its parts for single rows or columns, a style, a list level) gives them,
+  whenever an edit writes twips; a 0 the paragraph held stays. Measured in Word 16 (scripts/word-home-probe.ps1, runs 51165243432,
+  51168726967; scripts/word-indent-probe.ps1, runs 51183586185, 51186409998; 12 pt text, leftChars 300 = 36 pt):
 
   | w:ind | Word |
   |---|---|
   | leftChars=300 left=2000 (what our edit wrote before) | 36 pt: the edit does not show |
   | left=2000, or leftChars=0 left=2000; the same with start / startChars, right / rightChars / endChars, in w:bidi too | 100 pt |
-  | left=2000 over a style (or list level) with leftChars=300 | 36 pt; with leftChars=0 beside it 100 pt |
+  | left=2000 over leftChars=300 of a style, a list level, a table style or w:pPrDefault | 36 pt; with leftChars=0 beside it 100 pt |
   | left=2000 hangingChars=200 (hanging=480), leftChars=0 or not | left 24 pt, hanging 24 pt: w:left is not read |
   | leftChars=300 with hanging=360 in twips | left 54 pt: the hanging part comes on top |
   | firstLineChars=0 or hangingChars=0 over an inherited one | both turn off both |
   | hangingChars=0 alone over a style's hangingChars=200 hanging=480 | the style's twips: hanging 24 pt |
+  | over a style with left=720 right=720 firstLine=480: leftChars=500 / hangingChars=200 / leftChars=500 hangingChars=200 | left 60 pt / left 24 hanging 24 pt / left 84 hanging 24 pt: units take the lower layer's twips away |
   | a list item over a style with leftChars=300 / firstLineChars=200 | the style's; with leftChars=0 / hangingChars=0 the list's own |
-  | Increase Indent in Word: own leftChars=300 / a style's | left=1080 / leftChars=0 left=1440 |
+  | the unit: Normal 10, 12, 16 pt; a style or the text of another size | leftChars counts in the default paragraph style's size, firstLineChars / hangingChars in the paragraph's own |
 
   LibreOffice's counterpart: docxattributeoutput.cxx FormatTextLeftMargin / FormatRightMargin / FormatFirstLineIndent write the 0 over a
   style's character units; DomainMapper.cxx (LN_CT_Ind_*) + DomainMapper_Impl.cxx finishParagraph read them. Differences: ours writes the 0
-  over a list level's units too, and moves the start indent to twips when the hanging part changes unit (LibreOffice adds the hanging part to
-  leftChars only when it is in characters; Word adds twips too). Not handled: units in w:pPrDefault or a table style.
-  The drawing still reads the twips alone (DocxStyleCascade.ApplyParagraphProperties): Word writes both, so its files look right.
-- Increase / Decrease Indent: a list item moves a level; another paragraph's start indent moves to the next / previous multiple of
-  720 twips (Word's default tab stop; Word's exact rule not checked).
+  over the other layers' units too, and moves the start indent to twips when the hanging part changes unit (LibreOffice adds the hanging
+  part to leftChars only when it is in characters; Word adds twips too).
+  The drawing still reads the twips alone (DocxStyleCascade.ApplyParagraphProperties): Word writes both, so its files look right. Where
+  another program wrote twips that differ, an edit keeps what the page shows: over left=2000 hangingChars=200 hanging=480 a new first
+  line keeps left=2000, and in Word the start moves from 24 to 100 pt. Not handled: the unit of a first line with no twips beside it in
+  text whose own size (not its style's) differs.
+- Increase / Decrease Indent: a list item moves a level. Another paragraph's start indent (its first line's place when that hangs) moves to
+  the next / previous multiple of w:defaultTabStop, or to a nearer start indent or first line of the paragraph just before or after it
+  in the same body, cell or note; never below 0. A range moves by what its first plain paragraph moves. Measured (runs above): COM
+  Indent / Outdent, the IncreaseIndent / DecreaseIndent commands and the ribbon's buttons (ExecuteMso) agree in every case but one
+  (over hangingChars COM changes nothing and the other two show the move, but the old w:ind is written; ours writes the move). The 1000 -> 1200 of run 51168726967 was a
+  neighbour's indent. LibreOffice: docfmt.cxx SwDoc::MoveLeftMargin, multiples of the default tab stop, each paragraph for itself; the
+  neighbours and the common step are Word's. Not measured: a range that starts with a list item, notes, a neighbour beyond a table.
+- A list put on a plain paragraph keeps its place: the number stands where the text began, the text the level's hanging after it
+  (`DocxParagraphIndents.ListOnChanges`; no direct w:ind when that is the level's own place, or the text began at the margin). Word:
+  COM ApplyNumberDefault / ApplyBulletDefault, and the Numbering button when it joins a list above. For a new list the button makes
+  a list definition moved by the indent instead, 18 pt further in (left=1000: number at 68 pt, not 50), and gives a range of differing
+  indents different levels; ours writes a direct indent on level one, so that the definitions stay few and taking the list off
+  gives the text's place back. LibreOffice drops the indent (docnum.cxx SwDoc::SetNumRule, ResetIndentAttrs). An item that changes its
+  list keeps its indent (the button in Word; COM drops it).
+- A list taken off an item with an indent of its own: the text begins where the number stood (Word's button: left=1440 hanging=360 -> 1080).
+  An item without one goes back to its style's indent; Word gives 0 for a list its button had just made, 18 pt for one the file held.
 - Sort (`DocxParagraphSort`, type 20): paragraphs only (a table or section break refuses), stable, case ignored, empty first.
   It reads the selected paragraphs whole (a sort needs every key).
 - `ParagraphLooks(block)`: style cascade + direct pPr resolved, list kind / format / level - for the ribbon and the dialog.

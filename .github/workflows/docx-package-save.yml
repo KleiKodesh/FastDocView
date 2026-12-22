@@ -35,6 +35,7 @@ on:
       - 'FastDocView.Tests/DocxRunEditTest.cs'
       - 'FastDocView/Docx/DocxOverwriteReferences.cs'
       - 'FastDocView.Tests/DocxOverwriteTest.cs'
+      - 'scripts/word-indent-check.ps1'
       - '.github/workflows/docx-package-save.yml'
 
 jobs:
