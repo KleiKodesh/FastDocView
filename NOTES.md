@@ -6065,3 +6065,13 @@ and is taken out: without it the seven files give the same starts for every pass
 
 `playwright/layoutGolden.mjs --edit-check` (head and verify) measures the biggest cut table and the block after it again as after an
 edit that changes nothing: the same page starts must come back. verify fails on a break difference, as head and tiny do.
+
+## Replace All, the page's part after the service's answer (2026-12-22)
+
+Run 50937788814 (Pages view): the edit answered after 632 ms, the replaced text was shown 140 ms later. In it: blocks 5-36 asked for
+(32 ms), a pass, blocks 37-73 asked for (63 ms, beside the new count of the matches), a pass, the rows drawn.
+
+| Step | VS Code | Ours before | Ours now | Why it differs |
+|---|---|---|---|---|
+| Reading what is shown | viewLayer.ts `VisibleLinesCollection.renderLines` -> `ViewLayerRenderer.render`: every line from `startLineNumber` to `endLineNumber` in one step, from the model in the same process | each pass asked for its own blocks after the pass before it | `PagedLayout.planBlocksChanged` asks once for the blocks of all shown pages and of the page after them; the passes wait on that one request | the text lives in the service: one round trip instead of one a pass |
+| How far the edit's passes go | `startLineNumber..endLineNumber` only | a pass past the shown pages aimed at the fitted size when the edited range went on to the document's end (run 50697812445: 8 pages, 47 ms, in the frame that shows the text) | one page there, as for an edit wholly before it (`endsInside`) | pages need one start past the shown ones; LibreOffice formats the visible area first (`SwLayAction::IsShortCut`, layact.cxx) |

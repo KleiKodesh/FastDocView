@@ -293,12 +293,16 @@ export class PagedLayout {
   /** Tries of an edit's pass made again because its blocks went stale while they were fetched (for the host's log). */
   editRetries = 0
 
+  /** The pages shown end inside the edited blocks [first, newLast]: only what is shown is measured with the edit. */
+  private endsInside(shownEnd: PageStart | null, first: number, newLast: number): boolean {
+    return shownEnd !== null && shownEnd.block >= first && shownEnd.block < newLast
+  }
+
   /** The pages an edit's passes measured replace every page shown after the edit: they meet a page kept, or go past `shownEnd`. */
   private isEditReplaced(pages: readonly PagedMeasuredPage[], next: PageStart, first: number, oldLast: number, newLast: number, shownEnd: PageStart | null, untilJoined: boolean): boolean {
     // the edit's last block is on no page yet (the caret goes there after a paste); not waited for when the pages shown end
     // inside the edited blocks (every block read again): only what is shown is measured then
-    const endsInside = shownEnd !== null && shownEnd.block >= first && shownEnd.block < newLast
-    if (!endsInside && compareStarts(next, blockStart(newLast)) <= 0) return false
+    if (!this.endsInside(shownEnd, first, newLast) && compareStarts(next, blockStart(newLast)) <= 0) return false
     if (pages.some(page => this.isKeptStart(page.start, oldLast, newLast)) || this.isKeptStart(next, oldLast, newLast)) return true
     // a changed range laid out on its own (dirty, often off screen): only the joint ends it, as LibreOffice formats the changed
     // frame and the frames it pushes until one lands where it was (layact.cxx SwLayAction::FormatContent: a valid frame is
@@ -354,6 +358,13 @@ export class PagedLayout {
     // A later edit splices the block cache under the pass (its fetches are dropped, so a block can come back "not
     // delivered"): that pass was overtaken, not failed, and is not an error - measured again while the numbering holds.
     if (restart) this.editPasses++
+    // the shown pages' blocks are asked for at once, up to a page past them: the passes below would ask for them one after the
+    // other, each waiting a round trip behind the one before (run 50937788814: 32 + 63 ms before the replaced text was shown).
+    // VS Code draws the viewport's lines in one step, from its first line to its last (viewLayer.ts ViewLayerRenderer.render)
+    if (restart && !untilJoined && shownEnd !== null && this.endsInside(shownEnd, first, newLast)) {
+      const from = Math.max(0, restart.start.block - 1), end = (inPlace ? this.oldPagesEnd(shownEnd, 1) : null) ?? shownEnd.block + 1
+      void this.cache.get(from, Math.min(end - from, MAX_BLOCKS_PER_PASS)).catch(() => {})      // a failure shows when a pass asks for them itself
+    }
     for (let tries = 1; restart && pass === null && isNumbered(); tries++) try {
       epoch = this.editEpoch
       pass = await this.measurePass(restart.start, inPlace)
@@ -362,8 +373,10 @@ export class PagedLayout {
         // past the pages shown, a pass only has to reach a page kept or the end of the shown ones: aimed at one page, so the frame
         // that applies the shown pages is not held by pages nobody sees (run 50697812445: 8 pages, 47 ms, in the Replace All's
         // frame); LibreOffice formats the visible area first and leaves the rest to later actions (SwLayAction::IsShortCut)
+        // only where nothing further on is waited for (isEditReplaced): past the edited blocks (a kept page can be met), or an
+        // edited range that goes on past the shown pages (a Replace All to the document's end)
         const aim: number | undefined = !untilJoined && shownEnd !== null && compareStarts(pass.next, shownEnd) >= 0
-          && compareStarts(pass.next, blockStart(newLast)) > 0 ? 1 : undefined      // past the edited blocks too: it can meet a kept page
+          && (compareStarts(pass.next, blockStart(newLast)) > 0 || this.endsInside(shownEnd, first, newLast)) ? 1 : undefined
         const following: { pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null = await this.measurePass(pass.next, inPlace, undefined, aim)
         if (!following) break
         if ((more + 1) % EDIT_PASSES_PER_TURN === 0) await new Promise(resolve => setTimeout(resolve))
@@ -678,7 +691,7 @@ export class PagedLayout {
       this.refreshBlockCount()
     }
     const baseKey = this.geometryAt(start.block).key
-    // `aimPages`: this pass's own aim (an edit's pass past the pages shown); its cost per page still fits the passes after it
+    // `aimPages`: this pass's own aim (an edit's pass past the pages shown); its cost per page does not fit the next passes' aim
     const aim = aimPages ?? this.pagesPerPass
     let wanted = (aim + 1) * this.weightPerPage
     let isFirstTry = true
