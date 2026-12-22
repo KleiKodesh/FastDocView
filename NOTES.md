@@ -1180,7 +1180,7 @@ What we do:
   it was taken for an unterminated comment, which swallowed the body.
 - Differences from LibreOffice: (1) recovery is per block — LibreOffice drops everything after the
   first error in the part, we drop the rest of the failing block only (knowing the part-wide first
-  error needs a whole-part strict parse at index time); (2) text in the same text node before an
+  error needs a whole-part strict parse at index time); the same per w:num / w:abstractNum of numbering.xml and per style; (2) text in the same text node before an
   undeclared entity is lost (XmlReader throws for the whole node; libxml2 delivers the characters
   before '&'); (3) we open without a repair prompt.
 - Corpus: math-malformed_xml.docx, tdf165348_broken_package.docx, ExternalEntityInText.docx and
@@ -6118,3 +6118,9 @@ sw/source/core/txtnode/ndtxt.cxx.
   2677 -> 2565 ms; GC pauses 81 -> 9 ms. dor-hamelaktim-shabbat.docx: held 29.0 -> 14.8 MB; first window 32.1 -> 32.0 ms; a window back
   24.9 -> 21.0 ms. The answers of the partial index at 0 / 10 / 50 / 90 % (windows' HTML, every known block's offsets, kind, style, label, open
   fields and length, headings, sections, notes), a search while building, and the finished index: the same digests as master.
+- A damaged numbering.xml. The label is made after the scan, so a definition must not go away in between: `DocxNumberingDefinitions` used
+  to drop every list at the first malformed element and read the part again up to the error (the w:num elements come last, so no list was
+  left; which labels were shown depended on what had been asked for before). Now a malformed w:abstractNum / w:num keeps what precedes its
+  own error and the others are read (`ParseSlice`). LibreOffice shows nothing to follow here: the parser's error leaves
+  `OOXMLDocument::resolveFastSubStream(NUMBERING)` and `resolve` before the body is read, and `WriterFilter::filter` reports a wrong format.
+  Check: `--malformed-xml`.

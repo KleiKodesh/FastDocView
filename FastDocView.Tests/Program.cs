@@ -89,6 +89,7 @@ for (int i = 0; i < args.Length; i++)
         case "--word-conflict": DocxOverwriteTest.RunWithWord(args[++i]); skipSynthetic = true; break;   // edit, wait while real Word saves the file (GitHub Actions), then keep this version
         case "--index-cache": WordDocumentIndexCacheTest.Run(); skipSynthetic = true; break;   // sidecar cache LRU: eviction, caps, stale / orphan cleanup, concurrency (seconds)
         case "--connector-route": OdtConnectorRouteTest.Run(); OdtConnectedShapesTest.Run(); skipSynthetic = true; break;   // only the connector routing checks (seconds)
+        case "--malformed-xml": MalformedXmlRecoveryTest.Run(); skipSynthetic = true; break;   // only the malformed .docx part checks (seconds)
         case "--mhtml-pictures": WebArchivePicturesTest.Run(); skipSynthetic = true; break;   // web archive pictures (seconds)
         case "--cold-lazy": ColdOpenLazyPartsTest.Run(); skipSynthetic = true; break;   // lazy styles / names / relationships of the cold first open against the whole parse (seconds)
         case "--word-xml": WordXmlFormatsTest.Run(); EmbeddedFontsAndNoteSeparatorsTest.Run(); Word2003WindowedTest.Run([]); skipSynthetic = true; break;
