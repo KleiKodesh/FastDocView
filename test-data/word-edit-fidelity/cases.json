@@ -1930,5 +1930,739 @@
     "live": true
    }
   ]
+ },
+ {
+  "name": "style-looks",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "sha|re49",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sha|re50",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sha|re51",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "man|yruns",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "few|runs",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "two|colors",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "cro|ssing",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "par|tred",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "siz|eonly",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "spa|ced",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "str|ongall",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "str|ongpart",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "str|ongred",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "emp|hasized",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "eff|ects",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "bol|doff",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "fre|nch",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "fon|ts",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "עבר|יתא",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "lin|kpart",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "not|edbold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "not|edraw",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "ins|ertedpart",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "fie|ldbold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "mar|konly",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "mar|kpart",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "lay|out",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "fra|med",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "סדו|רבית",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "שמא|ליתא",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-looks-links",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "lin|kpart",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "|last of",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-looks-linked",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|linked",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-looks-bluelink",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|bluelink",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-looks-over-two",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "sha|re49",
+    "style": "heading 1",
+    "to": "shar|e51"
+   }
+  ]
+ },
+ {
+  "name": "style-looks-whole",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|strongall",
+    "to": "strong|part",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-looks-normal",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "sha|re51",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "par|tred",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "mar|kpart",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "lay|out",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "סדו|רבית",
+    "style": "Normal"
+   }
+  ]
+ },
+ {
+  "name": "style-looks-again",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "sha|re49",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sha|re49",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sha|re51",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sha|re51",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "str|ongall",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "str|ongall",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "clear-looks",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|strongall",
+    "to": "strongall|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|emphasized",
+    "to": "emphasized|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|effects",
+    "to": "effects|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|boldoff",
+    "to": "boldoff|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|french",
+    "to": "french|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|fonts",
+    "to": "fonts|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|עבריתא",
+    "to": "עבריתא|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|strongpart",
+    "to": "strongpart|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|notedbold",
+    "to": "notedbold|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|notedraw",
+    "to": "notedraw|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|fieldbold",
+    "to": "fieldbold|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|markpart",
+    "to": "markpart|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|sizeonly",
+    "to": "sizeonly|",
+    "format": {
+     "clear": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "clear-looks-all",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|strongall",
+    "to": "strongall|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|emphasized",
+    "to": "emphasized|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|effects",
+    "to": "effects|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|boldoff",
+    "to": "boldoff|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|french",
+    "to": "french|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|fonts",
+    "to": "fonts|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|עבריתא",
+    "to": "עבריתא|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|strongpart",
+    "to": "strongpart|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|notedbold",
+    "to": "notedbold|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|notedraw",
+    "to": "notedraw|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|fieldbold",
+    "to": "fieldbold|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|markpart",
+    "to": "markpart|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|sizeonly",
+    "to": "sizeonly|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|layout",
+    "to": "layout|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|framed",
+    "to": "framed|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|סדורבית",
+    "to": "סדורבית|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|שמאליתא",
+    "to": "שמאליתא|"
+   }
+  ]
+ },
+ {
+  "name": "clear-looks-caret-all",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "str|ongall"
+   },
+   {
+    "op": "clearAll",
+    "at": "lay|out"
+   },
+   {
+    "op": "clearAll",
+    "at": "סדו|רבית"
+   }
+  ]
+ },
+ {
+  "name": "grow-looks",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|sizeonly",
+    "to": "sizeonly|",
+    "format": {
+     "grow": 1
+    }
+   },
+   {
+    "op": "format",
+    "at": "|share51",
+    "to": "share51|",
+    "format": {
+     "grow": 1
+    }
+   },
+   {
+    "op": "format",
+    "at": "|עבריתא",
+    "to": "עבריתא|",
+    "format": {
+     "grow": 1
+    }
+   },
+   {
+    "op": "format",
+    "at": "|סדורבית",
+    "to": "סדורבית|",
+    "format": {
+     "grow": 1
+    }
+   },
+   {
+    "op": "format",
+    "at": "|strongall",
+    "to": "strongall|",
+    "format": {
+     "grow": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "grow-looks-heading",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "סדו|רבית",
+    "style": "heading 1"
+   },
+   {
+    "op": "format",
+    "at": "|סדורבית",
+    "to": "סדורבית|",
+    "format": {
+     "grow": 1
+    }
+   },
+   {
+    "op": "style",
+    "at": "sha|re49",
+    "style": "heading 1"
+   },
+   {
+    "op": "format",
+    "at": "|share49",
+    "to": "share49|",
+    "format": {
+     "grow": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "caret-bold-enter-type",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "plain line one|",
+    "text": "BOLD",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "enter",
+    "at": "plain line oneBOLD|"
+   },
+   {
+    "op": "type",
+    "at": "plain line oneBOLD|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "caret-bold-middle-enter-type",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "plain line| one",
+    "text": "BOLD",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "enter",
+    "at": "plain lineBOLD| one"
+   },
+   {
+    "op": "type",
+    "at": "plain lineBOLD|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "caret-bold-empty-enter-type",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "indented second words|",
+    "text": "BOLD",
+    "format": {
+     "bold": true
+    },
+    "down": 1
+   },
+   {
+    "op": "enter",
+    "at": "BOLD|"
+   },
+   {
+    "op": "type",
+    "at": "BOLD|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "caret-bold-enter-type-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "plain line one|",
+    "text": "BOLD",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "enter",
+    "at": "plain line oneBOLD|",
+    "live": true
+   },
+   {
+    "op": "type",
+    "at": "plain line oneBOLD|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "caret-bold-middle-enter-type-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "plain line| one",
+    "text": "BOLD",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "enter",
+    "at": "plain lineBOLD| one",
+    "live": true
+   },
+   {
+    "op": "type",
+    "at": "plain lineBOLD|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "caret-bold-empty-enter-type-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "indented second words|",
+    "text": "BOLD",
+    "format": {
+     "bold": true
+    },
+    "down": 1
+   },
+   {
+    "op": "enter",
+    "at": "BOLD|",
+    "live": true
+   },
+   {
+    "op": "type",
+    "at": "BOLD|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ]
  }
 ]

@@ -6,6 +6,7 @@ mixed-v1.docx     : hand-made, everything an edit must leave alone beside plain 
 minimal-v1.docx   : the least a document needs: no settings, numbering, notes or theme (as an app's own notebook template).
 marks-v1.docx     : what a paragraph's mark and its properties do at Enter, a join, a style: marks whose look is not their text's, paragraphs of
                     different properties one after another, a style with a next one.
+looks-v1.docx     : a paragraph per direct look a style, a clearing or a size step meets (how much of the text it covers, links, notes, fields).
 The -word files beside them are the same saved by Word 16 (the workflow's first step makes them again and uses its own).
 """
 import os, zipfile, sys
@@ -125,6 +126,55 @@ def marks_body():
     ])
 
 
+B, RED, BLUE = '<w:b/><w:bCs/>', '<w:color w:val="C00000"/>', '<w:color w:val="0070C0"/>'
+
+
+def filler(tag, length): return (tag + ' ' + 'abcd ' * length)[:length - 1] + 'z'      # so many characters, unique from its tag
+
+
+# paragraphs a style is put on: name -> (content, properties). Looks over a known share of the text, on what Word may count or keep.
+LOOKS = {
+    'share49': (r(filler('share49', 49), B) + r('n' * 51), ''),
+    'share50': (r(filler('share50', 50), B) + r('n' * 50), ''),
+    'share51': (r(filler('share51', 51), B) + r('n' * 49), ''),
+    'manyruns': (r('manyruns ') + ''.join(r('bold ', B) + r('pl', '<w:i/><w:iCs/>') for _ in range(6)) + r('n' * 40), ''),
+    'fewruns': (r(filler('fewruns', 60), B) + ''.join(r('nn', look) for look in ('', '<w:i/>', '', '<w:u w:val="single"/>', '')), ''),
+    'twocolors': (r(filler('twocolors', 40), RED) + r('m' * 40, BLUE) + r('n' * 20), ''),
+    'crossing': (r(filler('crossing', 20), B) + r('m' * 40, B + '<w:i/><w:iCs/>') + r('n' * 20, '<w:i/><w:iCs/>') + r('o' * 20), ''),
+    'partred': (r(filler('partred', 30), B + RED) + r('m' * 40, B) + r('n' * 30), ''),
+    'sizeonly': (r(filler('sizeonly', 60), '<w:sz w:val="28"/>') + r('n' * 40), ''),
+    'spaced': (r('spaced') + r(' ' * 30, B) + r('n' * 10), ''),
+    'strongall': (r(filler('strongall', 60), '<w:rStyle w:val="Strong"/>'), ''),
+    'strongpart': (r(filler('strongpart', 60), '<w:rStyle w:val="Strong"/>') + r('n' * 40), ''),
+    'strongred': (r(filler('strongred', 60), '<w:rStyle w:val="Strong"/>' + RED), ''),
+    'emphasized': (r(filler('emphasized', 60), B + '<w:i/><w:iCs/>' + RED + '<w:u w:val="single"/><w:highlight w:val="yellow"/>'), ''),
+    'effects': (r(filler('effects', 60), '<w:strike/><w:shd w:val="clear" w:color="auto" w:fill="FFFF00"/><w:vertAlign w:val="superscript"/><w14:glow w14:rad="63500"><w14:srgbClr w14:val="FF0000"/></w14:glow>'), ''),
+    'boldoff': (r(filler('boldoff', 60), '<w:b w:val="0"/><w:bCs w:val="0"/>'), ''),
+    'french': (r(filler('french', 60), '<w:lang w:val="fr-FR"/>'), ''),
+    'fonts': (r(filler('fonts', 60), '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/><w:spacing w:val="20"/>'), ''),
+    'hebrewbold': (r('עבריתא מודגש כאן', B + '<w:szCs w:val="32"/>' + HEB), '<w:bidi/>'),
+    'linked': ('<w:hyperlink w:anchor="here">' + r(filler('linked', 60), '<w:rStyle w:val="Hyperlink"/>') + '</w:hyperlink>', ''),
+    'bluelink': ('<w:hyperlink w:anchor="here">' + r(filler('bluelink', 60), '<w:color w:val="0000FF"/><w:u w:val="single"/>') + '</w:hyperlink>', ''),
+    'linkpart': (r('linkpart ', B) + '<w:hyperlink w:anchor="here">' + r('m' * 30) + '</w:hyperlink>' + r('n' * 20, B), ''),
+    'notedbold': (r(filler('notedbold', 40), B) + '<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteReference w:id="2"/></w:r>', ''),
+    'notedraw': (r(filler('notedraw', 40), B) + '<w:r><w:rPr><w:b/><w:bCs/><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="3"/></w:r>', ''),
+    'insertedpart': (r('insertedpart ', B) + f'<w:ins w:id="101" w:author="Reader" w:date="2026-01-02T03:04:00Z">{r("m" * 30)}</w:ins>' + r('n' * 9, B), ''),
+    'fieldbold': (r('fieldbold ', B) + FIELD.replace('<w:r>', f'<w:r><w:rPr>{B}</w:rPr>') + r(' tail', B), ''),
+    'markonly': (r('markonly words'), f'<w:rPr>{BIG}</w:rPr>'),
+    'markpart': (r('markpart', B) + r(' words and more'), f'<w:rPr>{BIG}</w:rPr>'),
+    'layout': (r('layout words'), '<w:keepNext/><w:keepLines/><w:pageBreakBefore/><w:widowControl w:val="0"/><w:suppressLineNumbers/><w:pBdr><w:bottom w:val="single" w:sz="4" w:space="1" w:color="auto"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="DDEEFF"/>'
+               '<w:tabs><w:tab w:val="left" w:pos="2880"/></w:tabs><w:suppressAutoHyphens/><w:spacing w:before="100" w:line="360" w:lineRule="auto"/><w:ind w:left="700" w:right="300"/><w:contextualSpacing/><w:jc w:val="center"/><w:outlineLvl w:val="4"/>'),
+    'framed': (r('framed words'), '<w:framePr w:w="2000" w:hSpace="180" w:wrap="around" w:vAnchor="text" w:hAnchor="margin" w:y="1"/><w:jc w:val="center"/>'),
+    'hebrewset': (r('סדורבית בעברית', HEB), '<w:bidi/><w:ind w:left="500"/><w:jc w:val="center"/><w:rPr><w:rtl/></w:rPr>'),
+    'leftjust': (r('שמאליתא בעברית', HEB), '<w:bidi/><w:jc w:val="right"/>'),
+    'indentedpl': (r('indentedpl words'), '<w:ind w:left="700"/>'),
+}
+NOTE3 = f'<w:footnote w:id="3"><w:p><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/></w:r>{r(" plain note", "<w:sz w:val=" + chr(34) + "20" + chr(34) + "/>")}</w:p></w:footnote></w:footnotes>'
+
+
+def looks_body(): return ''.join(p(*look) for look in LOOKS.values()) + p(r('last of looks')) + f'<w:sectPr>{PAGE}</w:sectPr>'
+
+
 def levels():
     out = ''
     for level in range(9):
@@ -173,6 +223,12 @@ package('mixed-v1.docx', f'<w:document {NS}><w:body>{mixed_body()}</w:body></w:d
     'word/settings.xml': (SETTINGS, CT + 'settings+xml', 'settings', 'rId5'),
     'word/header1.xml': (HEADER, CT + 'header+xml', 'header', 'rId20'),
     'customXml/item1.xml': ('<data xmlns="urn:sample:data"><name>held</name></data>', None, 'customXml', 'rId6'),
+})
+_para[0] = 0x40000000
+package('looks-v1.docx', f'<w:document {NS}><w:body>{looks_body()}</w:body></w:document>', {
+    'word/styles.xml': (STYLES.replace('</w:styles>', '<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style></w:styles>'), CT + 'styles+xml', 'styles', 'rId1'),
+    'word/footnotes.xml': (FOOTNOTES.replace('</w:footnotes>', NOTE3), CT + 'footnotes+xml', 'footnotes', 'rId3'),
+    'word/settings.xml': (SETTINGS, CT + 'settings+xml', 'settings', 'rId5'),
 })
 _para[0] = 0x30000000
 package('marks-v1.docx', f'<w:document {NS}><w:body>{marks_body()}</w:body></w:document>', {

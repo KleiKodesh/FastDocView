@@ -70,7 +70,7 @@ public static class WordEditFidelity
         {
             case "type":
                 document.ApplyParagraphEdit(block, endBlock == block
-                    ? new DocxParagraphReplaceText(offset, endOffset - offset, Text("text"))
+                    ? new DocxParagraphReplaceText(offset, endOffset - offset, Text("text")) { Format = op.TryGetProperty("format", out JsonElement look) ? RunFormat(look) : null }
                     : new DocxParagraphReplaceRange(offset, endBlock, endOffset, [Text("text")]));
                 break;
             case "delete":
