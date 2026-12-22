@@ -114,9 +114,12 @@ export function innerWidth(section: PagedSection, bodyWidth: number, isLastSecti
  * paragraph starts it again at its first letter (the block's text before it hidden, still in the DOM: every text offset in
  * the block stays as in the whole block): a page's first line begins at a line start anyway, and without a first-line indent
  * the lines after it break as measured.
+ *
+ * `nextHtml`: the block after the last item, when the page after this one starts with it (a drawn page holds nothing of that page).
+ * One across all the columns ends the columns before it, so they are balanced as in the measurer's flow, which holds it.
  */
 export function buildFlow(container: HTMLElement, items: { index: number; html: string }[], sections: PagedSection[], start: PageStart,
-                          previousHtml?: string): void {
+                          previousHtml?: string, nextHtml?: string): void {
   const document = container.ownerDocument             // the window the page is drawn in, never the global one
   container.textContent = ''
   let columnsWrapper: HTMLElement | null = null
@@ -242,7 +245,11 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
       ;(paragraph ?? container).appendChild(block)
     }
   }
+  if (nextHtml && columnsWrapper && isSpanningBlock(nextHtml)) columnsWrapper.classList.remove('paged-columns-unbalanced')
 }
+
+/** A block across all the columns (data-column-span). */
+const isSpanningBlock = (html: string) => /^\s*<[^>]*\sdata-column-span(?=[\s>=/])/.test(html)
 
 /** A block set in the line of the one before it (data-paged-inline: a run-in heading). */
 export const isInlineBlock = (html: string) => /^\s*<[^>]*\sdata-paged-inline(?=[\s>=/])/.test(html)
