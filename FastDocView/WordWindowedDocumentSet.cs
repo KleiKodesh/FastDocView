@@ -17,11 +17,19 @@ namespace FastDocView;
 /// </summary>
 public sealed class WordWindowedDocumentSet : IDisposable
 {
-    private sealed class OpenDocument(IWordWindowedDocument document)
+    private sealed class OpenDocument
     {
-        public readonly IWordWindowedDocument Document = document;
+        public readonly IWordWindowedDocument Document;
         public readonly object Gate = new();
         public long LastUsedTicks = Stopwatch.GetTimestamp();
+        /// <summary>Requests waiting for <see cref="Gate"/>: a long find ends its step for them (<see cref="Docx.DocxWindowedDocument.IsWaitedFor"/>).</summary>
+        public int Waiting;
+
+        public OpenDocument(IWordWindowedDocument document)
+        {
+            Document = document;
+            if (document is Docx.DocxWindowedDocument docx) docx.IsWaitedFor = () => Volatile.Read(ref Waiting) > 0;
+        }
     }
 
     private readonly Dictionary<string, OpenDocument> _documents = new(StringComparer.Ordinal);
@@ -91,8 +99,13 @@ public sealed class WordWindowedDocumentSet : IDisposable
         OpenDocument? open;
         lock (_documentsGate) _documents.TryGetValue(documentId ?? "", out open);
         if (open is null) throw new WordDocumentClosedException("the document is not open");
-        lock (open.Gate)
+        Interlocked.Increment(ref open.Waiting);
+        bool isWaiting = true, isTaken = false;
+        try
         {
+            Monitor.Enter(open.Gate, ref isTaken);
+            Interlocked.Decrement(ref open.Waiting);
+            isWaiting = false;
             Interlocked.Exchange(ref open.LastUsedTicks, Stopwatch.GetTimestamp());
             try { return action(open.Document); }
             catch (WordDocumentSourceChangedException exception) when (open.Document is Docx.DocxWindowedDocument { HasEdits: true })
@@ -110,6 +123,11 @@ public sealed class WordWindowedDocumentSet : IDisposable
             {
                 throw new WordDocumentClosedException("the document was closed", exception);
             }
+        }
+        finally
+        {
+            if (isWaiting) Interlocked.Decrement(ref open.Waiting);
+            if (isTaken) Monitor.Exit(open.Gate);
         }
     }
 
