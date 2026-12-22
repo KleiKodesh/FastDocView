@@ -49,6 +49,7 @@ setInterval(() => {
 
 ;(window as unknown as { __pagedViewTest: unknown }).__pagedViewTest = {
   open,
+  view: () => view,
   state: () => view?.state(),
   jumpToBlock: (block: number) => view?.jumpToBlock(block),
   setZoom: (zoom: number) => view?.setZoom(zoom),
