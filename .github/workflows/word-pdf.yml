@@ -100,7 +100,8 @@ jobs:
             $word.Visible = $false; $word.DisplayAlerts = 0
             foreach ($relative in ($env:FILES -split '\s+' | Where-Object { $_ })) {
               $file = (Resolve-Path $relative).Path
-              $doc = $word.Documents.Open($file, $false, $true)
+              # a document Word refuses (a fuzzer's, a damaged one) is named, the others go on
+              try { $doc = $word.Documents.Open($file, $false, $true) } catch { "{0}: not opened by Word - {1}" -f $relative, $_.Exception.Message; continue }
               try {
                 $doc.Repaginate()
                 $name = [IO.Path]::GetFileName($file) + '.pdf'
@@ -141,7 +142,7 @@ jobs:
                   $shown = -join ($text.ToCharArray() | ForEach-Object { if ([int]$_ -lt 32) { '<' + [int]$_ + '>' } else { $_ } })
                   "  page {0} starts at cp {1}: {2}" -f $n, $start, $shown
                 }
-              } finally { $doc.Close(0) }
+              } catch { "{0}: Word stopped - {1}" -f $relative, $_.Exception.Message } finally { try { $doc.Close(0) } catch { } }
             }
           } finally { $word.Quit(0) }
 
