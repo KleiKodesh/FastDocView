@@ -55,7 +55,7 @@ public static class CompactIndexTest
             // reference: one pass with the same scanner over the whole body
             using FileStream package = WordDocumentFileStream.OpenShared(path);
             var parts = new DocxDocumentParts(package);
-            var reference = new DocxBodyBlockScanner(parts.CreateListLabelResolver(), parts.Styles.HeadingLevelOf);
+            var reference = new DocxBodyBlockScanner(parts.CreateListLabeller(), parts.Styles.HeadingLevelOf);
             var cursor = new DocxEntryInflationCursor(package, index.DocumentEntry, long.MaxValue);
             TestReport.Timed("reference full scan", () => { int read; while ((read = cursor.ReadNextChunk()) > 0) reference.Feed(cursor.Chunk, read); reference.Finish(); });
             TestReport.Check(reference.BlockStartOffsets.Count == index.BlockCount, "block count matches the reference scan");
@@ -91,7 +91,7 @@ public static class CompactIndexTest
             Console.WriteLine($"   {probes.Count} probes: locate median {times[times.Count / 2]:F1} ms, p90 {times[times.Count * 9 / 10]:F1} ms");
             TestReport.Check(mismatches == 0, $"{probes.Count} random + span-edge blocks: position, kind, text length, style and list label equal the reference scan");
             int labelled = Enumerable.Range(0, reference.BlockListLabelIds.Count).Count(b => reference.BlockListLabelIds[b] >= 0);
-            Console.WriteLine($"   reference: {labelled:N0} list paragraphs, {reference.ListLabels.Count} distinct labels");
+            Console.WriteLine($"   reference: {labelled:N0} list paragraphs, {reference.ListLabels.Count:N0} counted");
         }
     }
 }
