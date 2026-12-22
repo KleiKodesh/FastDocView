@@ -199,7 +199,7 @@ public static class DocBinaryPagedViewDataTest
         Check("apache-poi/53446.doc", html => Count(html, "data-keep-lines") == 51 && Count(html, "data-keep-next") == 61 && Count(html, "data-keep-next data-keep-lines>") >= 18
                                               && html.Where(block => block.StartsWith("<table", StringComparison.Ordinal)).All(row => !Regex.IsMatch(row, "<(p|h[1-6])[^>]*data-keep")),
               "sprmPFKeep / sprmPFKeepFollow (on its headings), none on paragraphs inside table rows");
-        Check("libreoffice/sw/qa/core/layout/data/tdf122894-4.doc", html => Count(html, "<tr data-cant-split") == 5,
+        Check("libreoffice/sw/qa/core/layout/data/tdf122894-4.doc", html => Regex.Matches(html, "<tr[^>]* data-cant-split").Count == 5,
               "sprmTFCantSplit: data-cant-split on 5 rows' <tr>");
         Check("apache-poi/59322.doc", html => Count(html, "<tr data-header-row") == 1, "sprmTTableHeader: data-header-row on the <tr>");
         Check("apache-poi/Bug53453Section.doc", html => !html.Any(block => block.Contains("data-keep") || block.Contains("data-widow") || block.Contains("data-page-break")),

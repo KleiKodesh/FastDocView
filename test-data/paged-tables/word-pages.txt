@@ -3,7 +3,7 @@
 table-keep-columns-no-mode-v2.docx	SecondCell	text0:0 row0:0 after0:0
 table-keep-columns-no-mode-v2.docx	AllButLast	text0:0 row0:0 after0:0
 table-keep-columns-no-mode-v2.docx	PlainHeader	text0:0 row0:0 after0:0
-table-keep-columns-no-mode-v2.docx	TallAllButLast	text0:0 row0:0 row34:0 row35:1 after0:1	ours text0:0 row0:0 row34:0 row35:0 after0:1	in columns ours fills the column and cuts inside the run of keeping rows, Word before it (UNSUPPORTED-FEATURES.md)
+table-keep-columns-no-mode-v2.docx	TallAllButLast	text0:0 row0:0 row34:0 row35:1 after0:1	ours text0:0 row0:0 row34:0 row35:0 after0:1	Word breaks the text of rows 10 and on over two lines, ours keeps it on one (narrower cell margins without a table style, UNSUPPORTED-FEATURES.md)
 table-keep-columns-no-mode-v2.docx	TitleShort	text0:0 title0:0 row0:0 after0:0	ours text0:0 title0:1 row0:1 after0:1	a page break in columns goes to the next column only, so the case starts in the right column (UNSUPPORTED-FEATURES.md)
 table-keep-columns-no-mode-v2.docx	TitleFull	text0:0 title0:0 row0:0 row58:0 row59:1 after0:1	ours text0:0 title0:1 row0:1 row58:1 row59:1 after0:1	a page break in columns goes to the next column only, so the case starts in the right column (UNSUPPORTED-FEATURES.md)
 table-keep-columns-no-mode-v2.docx	TitleTall	text0:0 title0:0 row0:0 row58:0 row59:1 after0:1

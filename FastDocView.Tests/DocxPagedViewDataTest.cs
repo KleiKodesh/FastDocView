@@ -25,6 +25,7 @@ public static class DocxPagedViewDataTest
         PageAnchors();
         Attributes();
         CellKeeps();
+        TableKeepDataTest.Run();
         UnknownStyleFormat();
         MirrorMargins();
         ParagraphSpacing();
