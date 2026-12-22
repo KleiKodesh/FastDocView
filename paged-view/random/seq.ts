@@ -58,6 +58,7 @@ const PAPER = [ { textWidthTwips: 9360, columnLeftTwips: 1440 }, { textWidthTwip
   const viewport = createDemoViewport(host, () => view)
   view = new PagedView(host, src, { viewport, pagesPerPass: rnd(3) ? undefined : 1 + rnd(3) }); (window as any).view = view
   if (rnd(3)) { if (!await settled(view, 20000)) log.push('INITIAL not settled') } else await tick(rnd(100))
+  for (const m of ['blocksChanged', 'blocksChangedInPlace', 'blocksRefetched', 'jumpToBlock', 'goToPage', 'verifyMountedPages', ...((opts.allowed ?? [4]).some((o: number) => o === 4 || o === 5) ? ['sectionsChanged'] : [])]) if (typeof view[m] !== 'function') throw new Error(`view.${m} is not a function`)
   const history: any[] = []
   const wait = async () => { const k = rnd(6); if (k === 0) return; if (k === 1) return tick(rnd(20)); if (k === 2) { for (let i = rnd(6); i >= 0; i--) await frame(); return } if (k === 3) return tick(100 + rnd(300)); if (k === 4) { await settled(view, 8000); return } await tick(rnd(120)) }
   const replace = (first: number, count: number, now: string[]) => { const old = d.blocks.splice(first, count, ...now), delta = now.length - count

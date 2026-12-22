@@ -35,7 +35,7 @@ jobs:
           cd paged-view && npm ci --no-audit --no-fund >/dev/null && npm i --no-save --no-audit --no-fund playwright@1.49.1 >/dev/null
           cd random
           for v in mine master; do dir=$([ $v = mine ] && echo "$GITHUB_WORKSPACE" || realpath ../../../master); for f in stat seq; do sed "s|'\.\./SRC/|'$dir/paged-view/|" $f.ts > $f-$v.ts; ../node_modules/.bin/esbuild $f-$v.ts --bundle --format=iife --outfile=$f-$v.js --log-level=error; done; done
-          if [ "$KIND" = edits ]; then for v in mine master; do echo "== $v"; timeout 2100 node seq.mjs ./seq-$v.js $((SHARD * 200)) 200 '{"allowed":[0,1,2,3,6,7,8,9],"shapes":"mid"}' | tee seq-$v.out; done
+          if [ "$KIND" = edits ]; then for v in mine master; do echo "== $v"; set -o pipefail; timeout 2100 node seq.mjs ./seq-$v.js $((SHARD * 200)) 200 '{"allowed":[0,1,2,3,6,7,8,9],"shapes":"mid"}' | tee seq-$v.out; done
           else node stat.mjs $((SHARD * 100000)) ${{ inputs.count }} "$KIND" ${{ inputs.seconds }}; fi
       - uses: actions/upload-artifact@v4
         if: always()

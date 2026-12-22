@@ -9,6 +9,7 @@ const worker = async () => { let pg = null
     let r; try { r = await Promise.race([pg.evaluate(([s, o]) => window.seq(s, o), [s * 7919 + 13, opts]), new Promise((_, j) => setTimeout(() => j(new Error('HANG')), 120000))]) } catch (e) { r = { info: 'ERR ' + e.message.slice(0, 200), log: [] } }
     const bad = ['info', 'diff', 'passDiff', 'order', 'err'].filter(k => r[k]); if (r.ver?.length) bad.push('verify'); if (r.jumpsOk === false) bad.push('jump'); if (r.errs?.length) bad.push('console')
     if (r.any) stats.breaksAnywhere = (stats.breaksAnywhere ?? 0) + 1
+    if (/is not a function|is not defined|ReferenceError|SyntaxError/.test(r.info ?? '')) { console.error('HARNESS BROKEN: ' + r.info); process.exit(3) }
     const key = bad.join('+') || 'ok'; stats[key] = (stats[key] ?? 0) + 1
     if (bad.length) { console.log(`#${s} ${key} mode ${r.mode} n=${r.n} pages=${r.pages}\n  ${bad.map(k => k + ': ' + JSON.stringify(k === 'verify' ? r.ver : k === 'console' ? r.errs : r[k]).slice(0, 700)).join('\n  ')}\n  LOG ${r.log?.join(' | ')}`); await pg.close().catch(() => {}); pg = null }
   } }
