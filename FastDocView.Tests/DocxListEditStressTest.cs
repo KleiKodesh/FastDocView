@@ -250,7 +250,7 @@ public static class DocxListEditStressTest
         changed.Clear();
         document.SpliceBlocksForTest(1, 1, document.BlockXmlForTest(1) + ListItem(1, 0, "and one more"));
         DocxBodyBlockScanner.MeasuresAllocationForTest = true;
-        DocxCompactBlockTable.FeedAllocatedForTest = DocxCompactBlockTable.FedBytesForTest = DocxBodyBlockScanner.ResolveAllocatedForTest = DocxBodyBlockScanner.InternAllocatedForTest = 0;
+        DocxCompactBlockTable.FeedAllocatedForTest = DocxCompactBlockTable.FedBytesForTest = DocxBodyBlockScanner.CountAllocatedForTest = 0;
         var boundedSteps = new List<double>();
         DocxCompactBlockTable.FoldStepPartsForTest = [];
         int foldsBeforeSteps = DocxCompactBlockTable.ListSpansFoldedForTest;
@@ -264,7 +264,7 @@ public static class DocxListEditStressTest
         PrintSlowestSteps("0 ms", boundedSteps);
         DocxBodyBlockScanner.MeasuresAllocationForTest = false;
         double perChunk = 65536.0 / Math.Max(1, DocxCompactBlockTable.FedBytesForTest);
-        Console.WriteLine($"   allocated per 64 KB scanned: Feed {DocxCompactBlockTable.FeedAllocatedForTest * perChunk / 1024:F0} KB, of it list-label Resolve {DocxBodyBlockScanner.ResolveAllocatedForTest * perChunk / 1024:F0} KB, Resolve + label interning {DocxBodyBlockScanner.InternAllocatedForTest * perChunk / 1024:F0} KB (net only)");
+        Console.WriteLine($"   allocated per 64 KB scanned: Feed {DocxCompactBlockTable.FeedAllocatedForTest * perChunk / 1024:F0} KB, of it counting the list paragraphs {DocxBodyBlockScanner.CountAllocatedForTest * perChunk / 1024:F0} KB (net only)");
         DocxCompactBlockTable.FoldStepPartsForTest = null;
         Console.WriteLine($"   0 ms steps: {boundedSteps.Count} for {spansStepped} spans, longest {boundedSteps.Max():F2} ms, median {boundedSteps.OrderBy(t => t).ElementAt(boundedSteps.Count / 2):F2} ms");
         bool steppedMatches = document.LiveIndexMatchesFreshScan(out string steppedProblem);

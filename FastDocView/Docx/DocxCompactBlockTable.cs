@@ -86,8 +86,7 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         DocxIndexAnchor anchor = AnchorAt(anchorIndex);
         DocxDocumentParts.DocxListLabeller labeller = _labellerFactory();
         labeller.ImportState(state);
-        var scanner = new DocxBodyBlockScanner(labeller.Resolve, headingLevelOfStyle: null);
-        if (_labelLookups.Count > 0) scanner.UseListLabelLookup(_labelLookups.Pop());
+        var scanner = new DocxBodyBlockScanner(labeller, headingLevelOfStyle: null);
         scanner.ReserveBlocks(SpanBlockCount(anchorIndex));
         scanner.SeedAtBodyLevel(anchor.Offset);
         return new Span { Anchor = anchorIndex, Scanner = scanner, Labeller = labeller, ScannedTo = anchor.Offset, IsComplete = anchor.Offset >= SpanEnd(anchorIndex),
@@ -320,7 +319,7 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     {
         long end = SpanEnd(span.Anchor);
         int toRead = (int)Math.Min(maxBytes, end - span.ScannedTo);
-        if (toRead <= 0) { Completed(span); return; }
+        if (toRead <= 0) { span.IsComplete = true; return; }
         _ring.CloseGapTo(_view, span.ScannedTo);   // the next span's anchor, just past the bytes the previous scan reached: the ring stays one piece
         if (_view.Position != span.ScannedTo) _view.Position = span.ScannedTo;
         int read = _view.Read(_chunk, 0, toRead);
@@ -334,16 +333,7 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         if (DocxBodyBlockScanner.MeasuresAllocationForTest) { FeedAllocatedForTest += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore; FedBytesForTest += read; }
 #endif
         span.ScannedTo += read;
-        if (span.ScannedTo >= end) Completed(span);
-    }
-
-    // label lookups of finished spans, reused by the next spans (a scanner needs its lookup only while it is fed)
-    private readonly Stack<Dictionary<DocxListLabel, int>> _labelLookups = new();
-
-    private void Completed(Span span)
-    {
-        span.IsComplete = true;
-        if (_labelLookups.Count < 4) _labelLookups.Push(span.Scanner.ReleaseListLabelLookup());
+        if (span.ScannedTo >= end) span.IsComplete = true;
     }
 
     /// <summary>Keeps a scanned chunk: in the ring, and in the read in progress when it continues that.</summary>

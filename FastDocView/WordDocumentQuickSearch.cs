@@ -365,7 +365,7 @@ public static class WordDocumentQuickSearch
         if (withFieldStates)
         {
             DocxDocumentParts parts = fileParts.Parts;
-            indexScanner = new DocxBodyBlockScanner(parts.CreateListLabeller().Resolve, parts.Styles.HeadingLevelOf, parts.Compatibility);
+            indexScanner = new DocxBodyBlockScanner(parts.CreateListLabeller(), parts.Styles.HeadingLevelOf, parts.Compatibility);
             // a first pass over the whole part, as the index builds it: every bookmark known (a missing one is missing), every block's fields
             // (checkpoints kept as the index keeps them: a bookmark's block is read back for REF's text)
             var prescan = new DocxEntryInflationCursor(file, entry, DocxRandomAccessIndexBuilder.DefaultCheckpointSpanBytes);
