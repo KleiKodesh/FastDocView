@@ -40,8 +40,10 @@ const browser = await chromium.launch(!channel ? {} : channel.includes('/') ? { 
 try {
   for (const file of files) {
     const page = await browser.newPage({ viewport: { width: 1200, height: 900 } })
-    // opening a document again while its blocks are read gives those reads up (409): no problem
-    page.on('console', message => { if (message.type() === 'error' && !(places > 0 && message.text().includes('409'))) problems.push(`${file}: console: ${message.text()} ${message.location().url}`) })
+    // opening a document again while its blocks are read gives those reads up (409, DevServer Program.cs): the one message expected
+    const isGivenUpRead = message => places > 0 && message.text() === 'Failed to load resource: the server responded with a status of 409 (Conflict)'
+      && new URL(message.location().url).pathname.startsWith('/api/documents/')
+    page.on('console', message => { if (message.type() === 'error' && !isGivenUpRead(message)) problems.push(`${file}: console: ${message.text()} ${message.location().url}`) })
     page.on('pageerror', error => problems.push(`${file}: page error: ${error.message}`))
     await page.goto(demoUrl)
     const t = expression => page.evaluate(expression)
