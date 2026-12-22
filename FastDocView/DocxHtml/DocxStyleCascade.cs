@@ -327,7 +327,7 @@ public sealed class DocxStyleCascade
     public DocxParagraphPagination ResolvePagination(string? styleId, XElement? directParagraphProperties, string? tableStyleId = null,
                                                      DocxTableConditions tableConditions = DocxTableConditions.None, XElement? numberingParagraphProperties = null)
     {
-        string paragraphStyle = styleId ?? _defaultParagraphStyleId ?? "";
+        string paragraphStyle = ParagraphStyleOrDefault(styleId);
         string key = tableStyleId is null ? paragraphStyle
                    : tableStyleId + "\u0001" + ((int)tableConditions).ToString(CultureInfo.InvariantCulture) + "\u0001" + paragraphStyle;
         if (!_resolvedPaginations.TryGetValue(key, out DocxParagraphPagination flags))
@@ -342,25 +342,11 @@ public sealed class DocxStyleCascade
     }
 
     /// <summary>
-    /// Whether a table cell paragraph's keep-with-next is a DIRECT property in LibreOffice's model - what Word's table keep asks of a
-    /// row's first paragraph (tabfrm.cxx SwTabFrame::MakeAll: AreAllRowsKeepWithNext(..., bCheckParents=false)). Set in the paragraph's
-    /// own pPr; or, when neither the pPr nor the paragraph style chain names it (document defaults do not count), from the table style's
-    /// parts that apply to the cell: LibreOffice's Word import copies a table style's paragraph properties onto such paragraphs as direct
-    /// formatting (DomainMapperTableHandler.cxx ApplyParagraphPropertiesFromTableStyle: skipped when "SetDirectlyInParaLevel", applied
-    /// when "!aParaStyle.hasValue() || bDocDefault", as an autostyle of the paragraph). Numbering's keepNext is not direct.
+    /// The paragraph style a w:pStyle value names, else the default one ("" = none): Word gives a paragraph naming a style that does
+    /// not exist, or of another type, the default paragraph style (word-pdf.yml paragraphInfo of
+    /// test-data/paged-tables/unknown-style-keep-v1.docx: KeepWithNext from Normal for both).
     /// </summary>
-    public bool IsKeepNextDirectInCell(string? styleId, XElement? directParagraphProperties, string? tableStyleId, DocxTableConditions tableConditions)
-    {
-        if (directParagraphProperties?.Element(W + "keepNext") is { } own) return IsOn(own.Attribute(W + "val"));
-        string paragraphStyle = styleId ?? _defaultParagraphStyleId ?? "";
-        foreach (XElement style in StyleChain(paragraphStyle.Length > 0 ? paragraphStyle : null))
-            if (style.Element(W + "pPr")?.Element(W + "keepNext") is not null) return false;
-        if (tableStyleId is null) return false;
-        bool isOn = false;
-        foreach ((XElement? pPr, _) in TableStyleTextLayers(tableStyleId, tableConditions))
-            if (pPr?.Element(W + "keepNext") is { } fromTable) isOn = IsOn(fromTable.Attribute(W + "val"));
-        return isOn;
-    }
+    private string ParagraphStyleOrDefault(string? styleId) => styleId is not null && StyleTypeOf(styleId) == "paragraph" ? styleId : _defaultParagraphStyleId ?? "";
 
     private static DocxParagraphPagination ApplyPagination(DocxParagraphPagination flags, XElement? pPr)
     {

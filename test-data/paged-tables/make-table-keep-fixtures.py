@@ -10,6 +10,9 @@ TYPES = 'application/vnd.openxmlformats-officedocument.wordprocessingml'
 SECTION = ('<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" '
            'w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>')
 KEEP = '<w:keepNext/>'
+# no borders and no cell margins above and below, said on each table: a row is a line of text high in Word and in every reader
+PLAIN_CELLS = ('<w:tblW w:w="0" w:type="auto"/><w:tblBorders>' + ''.join(f'<w:{side} w:val="nil"/>' for side in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'))
+               + '</w:tblBorders><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar>')
 
 
 def write(path, body, normal='', styles='', mode=15):
@@ -48,7 +51,7 @@ def table(name, rows, lines, properties='', style='', bidi=''):
     """`rows` rows; the first cell holds `lines` paragraphs, each with `properties`, the second cell one plain paragraph."""
     row = lambda i: ('<w:tr><w:tc>' + ''.join(paragraph(f'{name} row {i} line {line}', properties + bidi) for line in range(lines))
                      + f'</w:tc><w:tc>{paragraph(f"{name} row {i} side", bidi)}</w:tc></w:tr>')
-    return (f'<w:tbl><w:tblPr>{style}{"<w:bidiVisual/>" if bidi else ""}<w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid>'
+    return (f'<w:tbl><w:tblPr>{style}{"<w:bidiVisual/>" if bidi else ""}{PLAIN_CELLS}</w:tblPr><w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid>'
             + ''.join(row(i) for i in range(rows)) + '</w:tbl>')
 
 
@@ -79,7 +82,7 @@ write('table-keep-sources-v1.docx', ''.join(
 K, P = [KEEP], ['']
 def rows_table(name, rows):
     cell = lambda i, side, items: '<w:tc>' + ''.join(paragraph(f'{name} row {i}{side}', item) for item in items) + '</w:tc>'
-    return ('<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid>'
+    return (f'<w:tbl><w:tblPr>{PLAIN_CELLS}</w:tblPr><w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid>'
             + ''.join(f'<w:tr>{properties}' + cell(i, '', first) + cell(i, ' side', second) + '</w:tr>' for i, (first, second, properties) in enumerate(rows)) + '</w:tbl>')
 keeping, plain = (K, P, ''), (P, P, '')
 rules = [('SecondCell', 22, 0, [(P, K, '')] * 48), ('SecondLine', 22, 0, [(['', KEEP], ['', ''], '')] * 24), ('FirstLine', 22, 0, [([KEEP, ''], ['', ''], '')] * 24),

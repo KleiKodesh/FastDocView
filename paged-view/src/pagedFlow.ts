@@ -113,33 +113,25 @@ const KEEP_NEXT = /^\s*<[^>]*\sdata-keep-next(?=[\s>=/])/
 
 /**
  * A block keeps with the next one: a paragraph with w:keepNext (its root element carries data-keep-next), or a table every row of
- * which keeps with the next - Word's behaviour as LibreOffice emulates it (DocumentSettingId::TABLE_ROW_KEEP, set for .docx):
- * SwTabFrame::MakeAll's bEmulateTableKeep = !bLargeTable && AreAllRowsKeepWithNext(GetFirstNonHeadlineRow()) (tabfrm.cxx:2462-2465;
- * bLargeTable counts GetTabLines(), the top-level rows with the header rows, not boxes) - the repeated
- * header rows (w:tblHeader: data-header-row) are not asked -, where a row keeps when the first paragraph of its FIRST cell has
- * the keep attribute SET ON THE PARAGRAPH ITSELF (bCheckParents=false, tabfrm.cxx:2465, GetKeep(bCheckParents) :5961: not from its
- * style, the defaults or numbering - DocxBlockHtmlRenderer writes data-keep-next-direct, a table style's keepNext included as
- * LibreOffice's import copies it, DomainMapperTableHandler.cxx ApplyParagraphPropertiesFromTableStyle; the other readers do not tell
- * them apart yet, so their tables take any keep) (SwRowFrame::ShouldRowKeepWithNext: the first cell's first content frame must be a text frame - a cell
- * starting with a nested table, or with no paragraph, does not keep), and a table of more than 64 rows never does
- * (sw/source/core/layout/tabfrm.cxx). buildFlow gives such a table the keep class: break-after: avoid keeps it with the next block,
- * and break-inside: avoid keeps a table that fits on a page whole (LibreOffice moves the kept table to the next page with its
- * follower, SwTabFrame::MakeAll's CheckMoveFwd with bEmulateTableKeep, tabfrm.cxx:2554-2557, once; one taller than the page then
- * splits there, bEmulateTableKeepSplitAllowed, tabfrm.cxx:3063-3066 - LibreOffice's ww8export tesTdf91083_tableKeep2: such a table
- * "doesn't split, so it starts on page 2"). Side by side with LibreOffice: FastDocView/NOTES.md, keep-with-next chains and tables. The HTML is DocxBlockHtmlRenderer's (RenderTable): <tr [data-header-row]> <td ...> then,
- * for an exact-height row, a clipping <div>, then the cell's blocks - its first paragraph a <p> or <h1>-<h6> with the pagination
- * attributes (DocxStyleCascade.PaginationAttributes); a w:gridBefore gap is a <td class="grid-gap"> of its own, an empty cell
- * first (LibreOffice counts the gap as a cell too).
+ * which keeps - Word's rule, read from Word itself (test-data/paged-tables/word-pages.txt, word-pdf.yml): a row keeps with the next
+ * when the first paragraph of its FIRST cell keeps, set on the paragraph or coming from its style, the table style or the defaults,
+ * in a table of any length; a repeated header row (w:tblHeader: data-header-row) is not asked. LibreOffice emulates it (sw
+ * tabfrm.cxx SwTabFrame::MakeAll :2462-2467 bEmulateTableKeep, AreAllRowsKeepWithNext :2241-2253, SwRowFrame::ShouldRowKeepWithNext
+ * :5951-5962) but asks only for a keep set on the paragraph itself (bCheckParents=false) and for at most 64 rows; Word asks neither,
+ * so nor does this. A cell starting with a nested table, or with no paragraph, does not keep (ShouldRowKeepWithNext wants a text
+ * frame first). buildFlow gives such a table the keep class: break-after: avoid keeps it with the next block, break-inside: avoid
+ * moves it whole to the next page, where one taller than the page splits (LibreOffice: CheckMoveFwd with bEmulateTableKeep
+ * :2554-2557, bEmulateTableKeepSplitAllowed :3063-3066). Side by side: NOTES.md, keep-with-next chains and tables.
+ * The HTML is DocxBlockHtmlRenderer's (RenderTable): <tr [data-header-row]> <td ...> then, for an exact-height row, a clipping
+ * <div>, then the cell's blocks - its first paragraph a <p> or <h1>-<h6> with the pagination attributes
+ * (DocxStyleCascade.PaginationAttributes); a w:gridBefore gap is a <td class="grid-gap"> of its own, an empty cell first
+ * (LibreOffice counts the gap as a cell too).
  */
 export function keepsWithNext(html: string): boolean {
   if (KEEP_NEXT.test(html)) return true
-  const opening = /^\s*<table(?=[\s>])[^>]*>/.exec(html)
-  if (!opening) return false
-  // a .docx table (data-direct-keeps) tells a direct keep from an inherited one (data-keep-next-direct); the other readers do not
-  // yet, so their tables take any keep-with-next of the row's first paragraph, as before (not yet matched: bCheckParents=false)
-  const keepAttribute = /\sdata-direct-keeps(?=[\s>=/])/.test(opening[0]) ? /\sdata-keep-next-direct(?=[\s>=/]|$)/ : /\sdata-keep-next(?=[\s>=/]|$)/
+  if (!/^\s*<table(?=[\s>])/.test(html)) return false
   const tag = /<(\/?)([a-z][a-z0-9]*)\b([^>]*)>/gi
-  let depth = 0, rows = 0, bodyRows = 0
+  let depth = 0, bodyRows = 0
   // per row: 'cell' - waiting for its first cell; 'content' - inside the first cell, waiting for its first block; null - decided
   let state: 'cell' | 'content' | null = null
   for (let match = tag.exec(html); match; match = tag.exec(html)) {
@@ -152,7 +144,6 @@ export function keepsWithNext(html: string): boolean {
     if (depth !== 1) continue                                             // a nested table's rows never count
     if (name === 'tr' && !closing) {
       if (state !== null) return false                                    // the row before decided nothing: no first paragraph
-      if (++rows > 64) return false
       if (/\sdata-header-row(?=[\s>=/]|$)/.test(match[3]!)) continue      // a repeated header row: not asked
       bodyRows++
       state = 'cell'
@@ -161,7 +152,7 @@ export function keepsWithNext(html: string): boolean {
       if (closing && (name === 'td' || name === 'th')) return false       // the first cell ended without a paragraph
       if (closing || name === 'div') continue                             // the exact-height row's clipping wrapper
       if (name !== 'p' && !/^h[1-6]$/.test(name)) return false            // the first content is no paragraph
-      if (!keepAttribute.test(match[3]!)) return false                     // .docx: set on the paragraph itself (bCheckParents=false)
+      if (!/\sdata-keep-next(?=[\s>=/]|$)/.test(match[3]!)) return false
       state = null
     }
   }
