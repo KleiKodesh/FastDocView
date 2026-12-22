@@ -455,6 +455,7 @@ export class PagedMeasurer {
     const ranges: [number, number][] = []
     let repeatsHeader: HTMLTableRowElement | null = null
     let cutRow: HTMLTableRowElement | null = null
+    let keptRun: HTMLTableRowElement | null = null
     const rows = [...block.querySelectorAll<HTMLTableRowElement>('tr')].filter(row => !row.closest('.paged-repeated-header'))
     if (rows.length > 0) {
       // a table: the first row with a piece in the column; a row cut by the page is searched cell by cell
@@ -467,8 +468,10 @@ export class PagedMeasurer {
         const spanning = spanningCells(row).filter(cell => [...this.rectsOf(cell)].some(rect => rect.height > 0 && inColumn(rect)))
         const isWhole = spanning.length === 0 && [...this.rectsOf(row)].every(rect => rect.height === 0 || inColumn(rect))
         for (const part of isWhole ? [row] : [...row.cells, ...spanning]) { const range = textRange(texts, part); if (range) ranges.push(range) }
-        // a whole row after the table's leading header rows: the page repeats them on top (buildFlow)
-        // (unless they leave no room for it: that page goes without them)
+        // the first row of a run that keeps: what it keeps with may be the text after the table, which the page before does not hold
+        // when it is drawn, so the start itself says that page ends here (an edit of that text lays the page before out again too)
+        if (isWhole && row.classList.contains('paged-row-keep') && !row.previousElementSibling?.classList.contains('paged-row-keep')) keptRun = row
+        // a whole row after the table's leading header rows: the page repeats them on top (buildFlow), unless they leave no room for it
         if (isWhole && headerRowCount(row) > 0) { if (this.keepsHeader(row, null, sections, index, geometry)) repeatsHeader = row }
         else if (!isWhole) cutRow = row
       }
@@ -505,8 +508,9 @@ export class PagedMeasurer {
     if (best && !repeatsHeader && cutRow && headerRowCount(cutRow) > 0 && best.y0 > 0 && this.keepsHeader(cutRow, this.rowRest(block, cutRow, best.y0), sections, index, geometry)) return { ...best, repeatsHeader: true }
     if (best && repeatsHeader) {
       const range = textRange(texts, repeatsHeader)
-      if (range && best.offset === range[0]) return { block: index, offset: best.offset, y0: 0, repeatsHeader: true }
+      if (range && best.offset === range[0]) return { block: index, offset: best.offset, y0: 0, repeatsHeader: true, ...(keptRun ? { endsPageBefore: true } : {}) }
     }
+    if (best && keptRun && best.offset === ranges[0]?.[0]) best = { ...best, endsPageBefore: true }
     if (best) {
       // a table cut by the page before and ending on this page: the page draws the block from y0 on (the part above
       // clipped; its probe laid out whole). Where the flow's piece of it here is not as high as that (Chromium lays a
