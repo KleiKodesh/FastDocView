@@ -1,6 +1,6 @@
 import type { PagedDocumentSource, PagedSection } from './pagedDocumentSource'
 import { DEFAULT_SECTION, pageGeometry, sectionColumns, sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
-import { blockStart, compareStarts, sameStart, SPLIT_OFFSET_BASE, type NoteCarry, type PageStart } from './pagedFlow'
+import { blockStart, compareStarts, isTextOffset, placeOffset, sameCells, sameStart, textBeforeStart, type NoteCarry, type PageStart } from './pagedFlow'
 import { PagedHeaderFooters } from './pagedHeaders'
 import { isSupersededFetchError, type PagedBlockCache } from './pagedBlockCache'
 import { MeasuredKind, type MeasuredNoteReference, type MeasuredPass, type PagedMeasurer } from './pagedMeasurer'
@@ -14,6 +14,8 @@ interface PagedMeasuredPage {
   geometry: PageGeometry
   /** The text's height on this page: the page body less its footnotes (CSS px). */
   bodyHeight: number
+  /** How far its last line's box reaches below that (withLastLineGap). */
+  lastLineGap?: number
   /** The footnotes at the page's foot, in reference order. */
   notes: PagedPageNote[]
 }
@@ -666,7 +668,7 @@ export class PagedLayout {
     for (const page of pages) {
       if (run.next && compareStarts(page.start, run.next) < 0) continue          // already measured (never: a pass starts at next)
       if (this.joinFollowing(index, page.start)) return true
-      run.pages.push(page.start, page.geometry, page.bodyHeight, page.notes)
+      run.pages.push(page.start, page.geometry, page.bodyHeight, page.notes, page.lastLineGap)
     }
     run.next = next
     if (next === null) { this.regions.splice(index + 1); return false }               // the document's end: nothing follows
@@ -692,6 +694,8 @@ export class PagedLayout {
     if (following?.kind !== 'run') return false
     const pages = following.run.pages
     while (pages.length > 0 && pages.compareStartAt(0, start) < 0) pages.dropFirst()
+    // (at the same place with other cells of a cut row cut otherwise: another page, laid out again)
+    if (pages.length > 0 && pages.compareStartAt(0, start) === 0 && !sameCells(pages.cellsAt(0), start.cells)) pages.dropFirst()
     if (pages.length > 0 && pages.compareStartAt(0, start) === 0) {
       // the empty pages before the joint were counted by the run that reached it (an island starting there cannot see them)
       // (nor whether the page before ends at it)
@@ -766,9 +770,9 @@ export class PagedLayout {
       else if (!from.breaksAnywhere) from = { ...from, breaksAnywhere: true }
       else {
         const page = pass.pages[0]!
-        const y0 = from.y0 + page.bodyHeight
+        const y0 = from.y0 + page.bodyHeight + (page.lastLineGap ?? 0)
         return { ...pass, pages: [page], next: this.measurer.blockHeight(from.block, this.sections, page.geometry) > y0 + 0.5
-          ? { block: from.block, offset: SPLIT_OFFSET_BASE + Math.round(y0), y0 } : from.block + 1 < this.blockCount ? blockStart(from.block + 1) : null }
+          ? { block: from.block, offset: placeOffset(from.offset > 0 && isTextOffset(from.offset) ? from.offset + 1 : textBeforeStart(from.offset), y0), y0 } : from.block + 1 < this.blockCount ? blockStart(from.block + 1) : null }
       }
     }
   }
@@ -903,7 +907,7 @@ export class PagedLayout {
       // (a page that passes its bottom margin was laid out at a height of its own, one that breaks anywhere by a rule of its own)
       let cut = this.isPageOfItsOwn(pass, start, geometry) ? Math.min(1, pageCount) : pageCount
       for (let k = 1; k < cut; k++) {
-        if (pass.starts[k]!.repeatsHeader || pass.starts[k]!.cutsTable || this.measuringGeometry(pass.starts[k]!).key !== geometry.key) { cut = k; break }
+        if (this.beginsItsPass(pass.starts[k]!, geometry, items)) { cut = k; break }
       }
       const firstNotePage = [...pass.footnotes.keys()].filter(column => column < cut).sort((a, b) => a - b)[0]
       if (firstNotePage === 0) {
@@ -927,6 +931,17 @@ export class PagedLayout {
       const next = cut < pageCount ? pass.starts[cut]! : pass.isComplete ? nextAtBoundary : pass.starts[pageCount]!
       return { pages, next, end }
     }
+  }
+
+  /**
+   * A page that is laid out from its own start, never as a later page of a pass: one with a text area of its own (header rows repeated on
+   * top, another paper), and one that starts inside a table with rows that keep with the next. What such rows do on it depends on the rows above:
+   * laid out from its start they are above the page (buildFlow keepRowsShownBefore), in a pass from further up they are rows of the page before,
+   * and the same page could end at another place - the pages would depend on how many a pass takes.
+   */
+  private beginsItsPass(start: PageStart, geometry: PageGeometry, items: { index: number; html: string }[]): boolean {
+    return start.repeatsHeader === true || start.beginsPass === true || this.measuringGeometry(start).key !== geometry.key
+      || (start.offset > 0 && /<tr[^>]*\sdata-row-keep(?=[\s>=/])/.test(items.find(item => item.index === start.block)?.html ?? ''))
   }
 
   /** Only the first page of `pass` is laid out as the pages after it would be on their own. */
@@ -966,7 +981,7 @@ export class PagedLayout {
     const pageCount = pass.starts.length - 1
     let cut = this.isPageOfItsOwn(pass, start, geometry) ? Math.min(1, pageCount) : pageCount
     for (let k = 1; k < cut; k++) {
-      if (pass.starts[k]!.repeatsHeader || pass.starts[k]!.cutsTable || this.measuringGeometry(pass.starts[k]!).key !== geometry.key) { cut = k; break }
+      if (this.beginsItsPass(pass.starts[k]!, geometry, items)) { cut = k; break }
     }
     const firstNotePage = [...pass.footnotes.keys()].filter(column => column < cut).sort((a, b) => a - b)[0]
     // decided: the note page and every column before it laid out as in the whole pass (its next page's start, 3 blocks
@@ -1027,7 +1042,7 @@ export class PagedLayout {
    * its notes still fit; the body height (the notes area's top) stays.
    */
   private withLastLineGap(geometry: PageGeometry, start: PageStart, items: { index: number; html: string }[], isEnd: boolean,
-                          blocks: { index: number; html: string }[], chosen: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] },
+                          blocks: { index: number; html: string }[], chosen: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[]; lastLineGap?: number },
                           needOf: (references: MeasuredNoteReference[]) => number, full: number) {
     const next = chosen.pass.starts[1]
     if (!next || chosen.pass.starts.length < 2) return chosen
@@ -1055,7 +1070,7 @@ export class PagedLayout {
     if (textBottom === null || textBottom > chosen.height + 0.5) return chosen
     const references = pass.footnotes.get(0) ?? []
     if (needOf(references) > full - chosen.height + 0.5) return chosen
-    return { height: chosen.height, pass, references }
+    return { height: chosen.height, pass, references, lastLineGap: gap }
   }
 
   /**
@@ -1178,7 +1193,7 @@ export class PagedLayout {
       }
       height = target
     }
-    let chosen = cut && (!best || cut.height > best.height) ? cut : best ?? last!
+    let chosen: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[]; lastLineGap?: number } = cut && (!best || cut.height > best.height) ? cut : best ?? last!
     chosen = this.withLastLineGap(geometry, start, items, isEnd, blocks, chosen, needOf, full)
     // the notes shown here, in order; what does not fit the notes area continues on the next page
     let room = full - chosen.height - this.separatorHeight(geometry.bodyWidth)
@@ -1199,6 +1214,6 @@ export class PagedLayout {
     }
     let next = chosen.pass.starts.length > 1 ? chosen.pass.starts[1]! : null
     if (carry.length > 0) next = next ? { ...next, carry } : null
-    return { page: { start, geometry, bodyHeight: chosen.height, notes }, next, carry }
+    return { page: { start, geometry, bodyHeight: chosen.height, lastLineGap: chosen.lastLineGap, notes }, next, carry }
   }
 }

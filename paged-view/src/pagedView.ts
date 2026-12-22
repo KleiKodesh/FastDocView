@@ -6,7 +6,7 @@ import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type 
 import { sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import { placeStoryObjects, type PageKind } from './pagedHeaders'
-import { blockStart, buildFlow, compareStarts, keepsWithNext, LEAF_OFFSET_BASE, PAGED_FLOW_CSS, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
+import { blockStart, buildFlow, compareStarts, isInlineBlock, isTextOffset, PAGED_FLOW_CSS, type CutCell, type PageStart } from './pagedFlow'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, STRIP_BLANK, STRIP_GAP, STRIP_NONE, STRIP_PAGE } from './pagedStrip'
@@ -108,7 +108,7 @@ export interface PagedViewOptions {
 }
 
 /** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
-export const PAGED_LAYOUT_VERSION = 34   // 34: a page break between two paragraphs of a section of columns starts a page, not the next column; 33: the mark after a page break has a line of its own only where Word gives it one (hasMarkLineAfterPageBreak), a section after it starts on that page; no dashed rule above a paragraph with a page break before; 32: every page starts after the one before it; repeated header rows give way as in Word (from mode 15 on a page its first row does not fit under, before it where nothing would fit), header rows and rows that keep are not split while they fit on a page, the last row of a table keeps with the text after it; a box without width at a column's edge counts in its own column; 31: from compatibility mode 15 a kept table that does not fit on a page with its title starts the page after it, repeated header rows always keep; before it they are asked; tables of .doc, .rtf and .odt keep too; 30: tables whose rows keep with the next move whole, rows that keep stay together, as Word (29: branch wip/replace-speed); 28: measured without the host's CSS zoom; 27: an object a header's / footer's text runs through (a page background) takes no room in it; 26: a page starting inside a table cut by the page before is laid out on its own, as it is drawn; 25: an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break; 24: a page starting inside its block after a break of that block is not broken again by it; 23: a page start inside a block without text counts the block's pieces before it by the columns' own rule (their middle); 22: no block is laid out before its section is final (.docx while the index builds); 21: a page start inside a block without text where the page begins is named by its distance below the block top (the same whichever pass measures it); 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
+export const PAGED_LAYOUT_VERSION = 35   // 35: a page that starts in a cut table row goes on in each cell from that cell's own line, one inside a table with rows that keep or a merged cell cut is laid out from its own start; a page start without text is a fraction between text offsets, in order; 34: a page break between two paragraphs of a section of columns starts a page, not the next column; 33: the mark after a page break has a line of its own only where Word gives it one (hasMarkLineAfterPageBreak), a section after it starts on that page; no dashed rule above a paragraph with a page break before; 32: every page starts after the one before it; repeated header rows give way as in Word (from mode 15 on a page its first row does not fit under, before it where nothing would fit), header rows and rows that keep are not split while they fit on a page, the last row of a table keeps with the text after it; a box without width at a column's edge counts in its own column; 31: from compatibility mode 15 a kept table that does not fit on a page with its title starts the page after it, repeated header rows always keep; before it they are asked; tables of .doc, .rtf and .odt keep too; 30: tables whose rows keep with the next move whole, rows that keep stay together, as Word (29: branch wip/replace-speed); 28: measured without the host's CSS zoom; 27: an object a header's / footer's text runs through (a page background) takes no room in it; 26: a page starting inside a table cut by the page before is laid out on its own, as it is drawn; 25: an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break; 24: a page starting inside its block after a break of that block is not broken again by it; 23: a page start inside a block without text counts the block's pieces before it by the columns' own rule (their middle); 22: no block is laid out before its section is final (.docx while the index builds); 21: a page start inside a block without text where the page begins is named by its distance below the block top (the same whichever pass measures it); 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
 
 /** A view's pages and its reading position, to open the same document again exactly where the reader was. */
 export interface PagedViewSnapshot {
@@ -540,11 +540,15 @@ export class PagedView {
     return first?.kind === 'run' && (first.run.next === null || first.run.next.block > block + 1)
   }
 
-  /** Reports the layout's progress to the host and releases the jumps that wait for the layout. */
-  private reportLayout(): void {
+  private releaseReadyWaiters(): void {
     for (let i = this.waiters.length - 1; i >= 0; i--) {
       if (this.waiters[i]!.isReady()) this.waiters.splice(i, 1)[0]!.resolve()
     }
+  }
+
+  /** Reports the layout's progress to the host and releases the jumps that wait for the layout. */
+  private reportLayout(): void {
+    this.releaseReadyWaiters()
     let percent: number | null
     if (this.layout.isComplete) percent = null
     else {
@@ -667,7 +671,8 @@ export class PagedView {
         this.renumberings = this.renumberings.slice(this.renumberings.length - (this.renumberingCount - numbering))
         // the edits before this one that it overtook (they changed nothing in the layout): measured with it, as one
         // an idle step a real edit came after: given up before measuring anything (its blocks dirty again)
-        if (isGivenUp()) { this.addDirty(own.first, own.oldLast, reflows); return }
+        // (by the numbering of the edits announced since)
+        if (isGivenUp()) { for (const range of this.renumberings.reduce(renumberedRanges, [{ first: own.first, last: own.oldLast }])) this.addDirty(range.first, range.last, reflows); return }
         const overtaken = this.overtaken
         this.overtaken = null
         const { first, oldLast, newLast } = overtaken ? composedEdit(overtaken, own) : own
@@ -817,9 +822,8 @@ export class PagedView {
     if (this.isDisposed || last < first) return Promise.resolve(null)
     // the old HTML out of the cache (a thumbnail or a page drawn later reads the new), the pages over the range told
     this.cache.dropRange(first, last)
-    this.addDirty(first, last)
     // the pages not shown are laid out when idle too (SwLayIdle): the page count is exact again once none is dirty
-    this.scheduleIdleLayout()
+    this.addDirty(first, last)
     this.rebuildStrip()
     if (this.strip.length > 0) {
       const fromPage = Math.max(1, this.strip.ordinal[this.entryAt(this.anchorY({ block: first, offset: 0, delta: 0 }))]!)
@@ -837,9 +841,14 @@ export class PagedView {
   /** Dirty block ranges (blocksRefetched, blocksChangedInPlace), sorted and disjoint: measured again when a page over them is shown, or when idle. */
   private dirty: DirtyRange[] = []
 
+  /**
+   * Marks blocks dirty and asks for the idle step that lays them out: whoever gives a relayout up leaves none behind (LibreOffice marks
+   * the frames themselves invalid, and SwViewShell::LayoutIdle, viewsh.cxx:835, starts a SwLayIdle at every idle time, which formats what is).
+   */
   private addDirty(first: number, last: number, reflows = false): void {
     this.dirty = mergeDirtyRanges(this.dirty, [first, last])
     if (reflows) this.reflowing = mergeDirtyRanges(this.reflowing, [first, last])
+    this.scheduleIdleLayout()
   }
 
   /**
@@ -902,12 +911,11 @@ export class PagedView {
     // scroller is told the new rows while the pages are still the old ones - its patch and its anchor hold read the layout
     // before any page is written (onBeforeUpdate / onUpdated), so those reads lay out nothing of ours; the rows it updates
     // meanwhile only record their row (deferRowDrawing). Its flush is a microtask queued by the host's reactive rows.
-    this.tellRowChanges(true)
     const rig = globalThis as { __pagedViewTimings?: boolean; __pagedReadPhases?: number }
     if (rig.__pagedViewTimings) rig.__pagedReadPhases = (rig.__pagedReadPhases ?? 0) + 1
-    this.isReadPhase = true
+    this.isReadPhase = true                                        // (the scroller gets the rows there are meanwhile: whenRows)
     const reading = performance.now()
-    try { await this.stableView?.shown; await this.viewport?.rowsSettled?.() } finally { this.isReadPhase = false }
+    try { this.tellRowChanges(true); this.releaseReadyWaiters(); await this.stableView?.shown; await this.viewport?.rowsSettled?.() } finally { this.isReadPhase = false }
     if (rig.__pagedViewTimings) performance.measure(`paged read phase ${name}`, { start: reading, end: performance.now() })
     // the writes inside the next frame's animation callback (the write phase of VS Code's dom.ts scheduleAtNextAnimationFrame;
     // resolved there, so they are laid out and painted in that frame, never a frame later): whatever the scroller still does
@@ -1314,37 +1322,52 @@ export class PagedView {
   }
 
   /**
-   * Checks the pages in the DOM show what was measured: on each, the next page's first character is cut off (past the first
-   * column, or below the body). Returns the pages that do not (empty = all consistent). For tests.
+   * Checks the pages in the DOM show what was measured: on each, the first character of the page and the last one before the next
+   * page's start are in its text area, the next page's first character is not. Returns the pages where one is wrong (empty = all
+   * consistent). For tests; the lines between them are checked by the harness (demo/randomPages.ts).
    */
   verifyMountedPages(): { block: number; offset: number; problem: string }[] {
     const problems: { block: number; offset: number; problem: string }[] = []
     const range = this.document.createRange()
+    /** The box of the nearest character with one from `offset` on, forward or back. */
+    const characterAt = (block: HTMLElement, offset: number, step: 1 | -1): DOMRect | null => {
+      const runs = textNodes(block)
+      let at = runs.findIndex(run => offset >= run.start && offset < run.end)
+      for (let seen = 0; at >= 0 && at < runs.length && seen < 64; at += step) {
+        const run = runs[at]!, isFirst = offset >= run.start && offset < run.end
+        for (let i = isFirst ? offset - run.start : step > 0 ? 0 : run.node.data.length - 1; i >= 0 && i < run.node.data.length && seen < 64; i += step, seen++) {
+          if (/[\s\p{M}\p{Cs}]/u.test(run.node.data[i]!)) continue
+          range.setStart(run.node, i); range.setEnd(run.node, i + 1)
+          const rect = range.getBoundingClientRect()
+          if (rect.width > 0 || rect.height > 0) return rect
+        }
+      }
+      return null
+    }
     for (let entry = 0; entry < this.strip.length; entry++) {
       const run = this.strip.run(entry)
       if (!run) continue
       const pageIndex = this.strip.pageIndex[entry]!
       const element = this.mounted.get(this.pageKey(entry))
       if (!element || element.classList.contains('paged-page-loading')) continue
-      const next = pageIndex + 1 < run.pages.length ? run.pages.startAt(pageIndex + 1) : run.next
-      if (!next || next.offset >= SPLIT_OFFSET_BASE) continue      // a start that is no text offset (a split without text, a leaf): nothing to check
-      const body = element.querySelector<HTMLElement>('.paged-page-body')!
-      const bodyRect = body.getBoundingClientRect()
-      const block = body.querySelector<HTMLElement>(`.paged-block[data-block="${next.block}"]`)
-      if (!block) continue
-      let first: DOMRect | null = null
-      for (const run of textNodes(block)) {
-        if (next.offset < run.start || next.offset >= run.end || first) continue
-        for (let i = next.offset - run.start; i < run.node.data.length && i < next.offset - run.start + 16; i++) {
-          if (/[\s\p{M}]/u.test(run.node.data[i]!)) continue
-          range.setStart(run.node, i); range.setEnd(run.node, i + 1)
-          const rect = range.getBoundingClientRect()
-          if (rect.width > 0 || rect.height > 0) { first = rect; break }
-        }
-      }
-      if (first && first.left + first.width / 2 < bodyRect.right && first.top < bodyRect.bottom - 1) {
-        problems.push({ ...run.pages.startAt(pageIndex), problem: `next page's first character (block ${next.block} offset ${next.offset}) is shown on this page` })
-      }
+      const start = run.pages.startAt(pageIndex), next = pageIndex + 1 < run.pages.length ? run.pages.startAt(pageIndex + 1) : run.next
+      const body = element.querySelector<HTMLElement>('.paged-page-body')!, area = body.getBoundingClientRect()
+      const isOnPage = (rect: DOMRect) => rect.left + rect.width / 2 < area.right && rect.top < area.bottom - 1 && rect.bottom > area.top + 1
+      const blockOf = (index: number) => body.querySelector<HTMLElement>(`.paged-block[data-block="${index}"]`)
+      const report = (which: string, block: number, offset: number) => problems.push({ ...start, problem: `${which} (block ${block} offset ${offset})` })
+      // (a paragraph whose break comes first begins with no text: its mark's line is on the page after)
+      const first = isTextOffset(start.offset) && !(start.offset === 0 && blockOf(start.block)?.matches('.paged-starts-with-break')) ? blockOf(start.block) : null, firstBox = first && characterAt(first, start.offset, 1)
+      if (firstBox && !isOnPage(firstBox)) report("the page's first character is not on it", start.block, start.offset)
+      if (!next || !isTextOffset(next.offset)) continue            // a place without text: nothing to check
+      const block = blockOf(next.block), nextBox = block && characterAt(block, next.offset, 1)
+      if (nextBox && isOnPage(nextBox)) report("the next page's first character is shown on this page", next.block, next.offset)
+      // the text right before the next page's start (inside a table it can be another cell's)
+      const isInside = next.offset > 0
+      const last = isInside ? block : blockOf(next.block - 1)
+      if (!last || last.querySelector('table')) continue
+      const end = isInside ? next.offset : textNodes(last).at(-1)?.end ?? 0
+      const lastBox = end > (next.block === start.block ? start.offset : 0) ? characterAt(last, end - 1, -1) : null
+      if (lastBox && !isOnPage(lastBox)) report("the page's last character is not on it", isInside ? next.block : next.block - 1, end - 1)
     }
     return problems
   }
@@ -1796,7 +1819,7 @@ export class PagedView {
     while (low <= high) {
       const middle = (low + high) >> 1
       const startBlock = this.entryBlock(middle), startOffset = this.entryOffset(middle)
-      const isBefore = startBlock < block || (startBlock === block && startOffset <= offset && startOffset < LEAF_OFFSET_BASE)
+      const isBefore = startBlock < block || (startBlock === block && startOffset <= offset)
       if (isBefore) { found = middle; low = middle + 1 } else high = middle - 1
     }
     // the bookmark is inside a gap (not measured) or before any page: the block's page, estimated as before
@@ -2134,7 +2157,7 @@ export class PagedView {
     if (offset < startOffset) return null                          // on the page before
     let rects: Iterable<DOMRect> = element.getClientRects()
     if (offset > startOffset) {
-      if (offset >= SPLIT_OFFSET_BASE) return null                 // no text offset
+      if (!isTextOffset(offset)) return null                 // no text offset
       const run = textNodes(element).find(run => offset >= run.start && offset < run.end)
       if (!run) return null
       const range = this.document.createRange()
@@ -2271,9 +2294,14 @@ export class PagedView {
   /** How many row changes that moved rows the scroller was told of. */
   private rowChangesTold = 0
 
-  /** Resolves once there are `end` rows, or the whole document is laid out (the host's scroller asks for rows past the last). */
+  /**
+   * Resolves once there are `end` rows, or the whole document is laid out (the host's scroller asks for rows past the last). While a relayout
+   * waits for the scroller (tellRowsThenWaitToWrite) it resolves with the rows there are: rows only that relayout or one after it can lay out would
+   * never come, each waiting for the other. As in VS Code, where a view's scroll position is set at once within the height known then and
+   * never waits for lines (viewLayout.ts setScrollPosition, scrollable.ts setScrollPositionNow, ScrollState), the scroller lands on the last row then.
+   */
   whenRows(end: number): Promise<void> {
-    return this.waitUntil(() => { this.rebuildStrip(); return this.rowList.count >= end || this.layout.isComplete })
+    return this.waitUntil(() => { this.rebuildStrip(); return this.rowList.count >= end || this.layout.isComplete || this.isReadPhase })
   }
 
   // ── pages: only the pages of the rows the host shows are in the DOM ──────────────────────────────────────
@@ -2282,9 +2310,11 @@ export class PagedView {
     const pages = this.entryPages(entry), pageIndex = this.strip.pageIndex[entry]!
     // mirrored margins: a page whose number changes parity (an estimate made exact) is built again on its other side
     const side = this.layout.sections[this.entrySection(entry)]?.hasMirrorMargins ? `:${this.strip.number[entry]! % 2}` : ''
-    // a page the layout ended before a block it would hold (PageStart.endsPageBefore): drawn again when that changes
-    const next = pageIndex + 1 < pages.length ? (pages.endsPageBeforeAt(pageIndex + 1) ? pages.startAt(pageIndex + 1) : null) : this.strip.run(entry)?.next?.endsPageBefore ? this.strip.run(entry)!.next : null
-    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}:${pages.bodyHeightAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}${pages.repeatsHeaderAt(pageIndex) ? ':h' : ''}${pages.breaksAnywhereAt(pageIndex) ? ':any' : ''}${next ? `:ends${next.block}.${next.offset}` : ''}`
+    // where the next page starts: the page is drawn up to there (buildFlow endPageAt), and again when that changes
+    const isLast = pageIndex + 1 >= pages.length, end = isLast ? this.strip.run(entry)?.next : null
+    const cellsKey = (cells: readonly CutCell[] | undefined) => cells ? `(${cells.map(({ cell, up }) => `${cell}-${Math.round(up)}`).join()})` : ''
+    const next = !isLast ? `:to${pages.blockAt(pageIndex + 1)}.${pages.offsetAt(pageIndex + 1)}${cellsKey(pages.cellsAt(pageIndex + 1))}` : end ? `:to${end.block}.${end.offset}${cellsKey(end.cells)}` : ''
+    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}${cellsKey(pages.cellsAt(pageIndex))}:${pages.bodyHeightAt(pageIndex) + pages.lastLineGapAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}${pages.repeatsHeaderAt(pageIndex) ? ':h' : ''}${pages.breaksAnywhereAt(pageIndex) ? ':any' : ''}${next}`
   }
 
   /**
@@ -2499,7 +2529,7 @@ export class PagedView {
     // what the page needs later (it fills when its blocks arrive, after the strip may have been rebuilt): read now
     const run = this.strip.run(entry)!, pageIndex = this.strip.pageIndex[entry]!
     const sectionIndex = this.entrySection(entry), number = this.strip.number[entry]!, isExact = this.strip.isExact(entry)
-    const page = { start: run.pages.startAt(pageIndex), geometry: run.pages.geometryAt(pageIndex), bodyHeight: run.pages.bodyHeightAt(pageIndex), notes: run.pages.notesAt(pageIndex) }
+    const page = { start: run.pages.startAt(pageIndex), geometry: run.pages.geometryAt(pageIndex), bodyHeight: run.pages.bodyHeightAt(pageIndex), lastLineGap: run.pages.lastLineGapAt(pageIndex), notes: run.pages.notesAt(pageIndex) }
     const geometry = this.sideGeometry(page.geometry, sectionIndex, number)
     const section = this.layout.sections[sectionIndex]!
     const element = this.document.createElement('div')
@@ -2508,7 +2538,7 @@ export class PagedView {
     const body = this.document.createElement('div')
     body.className = 'paged-page-body'
     Object.assign(body.style, {
-      left: `${geometry.bodyLeft}px`, top: `${geometry.bodyTop}px`, width: `${geometry.bodyWidth}px`, height: `${page.bodyHeight}px`,
+      left: `${geometry.bodyLeft}px`, top: `${geometry.bodyTop}px`, width: `${geometry.bodyWidth}px`, height: `${page.bodyHeight + page.lastLineGap}px`,
       // the next page's column sits far off the page (the page box hides it); vertically the body is cut where the page
       // ends, sideways content wider than the text (a wide table) runs into the margin as in Word
       columnWidth: `${geometry.bodyWidth}px`, columnGap: `${Math.ceil(geometry.pageWidth * 2)}px`,
@@ -2517,28 +2547,20 @@ export class PagedView {
     element.dataset.block = String(page.start.block)
     element.dataset.offset = String(page.start.offset)
 
-    // the blocks from the page's start to the next page's start, plus two (keep-with-next and widows look ahead)
+    // the blocks from the page's start to the next page's start: nothing of the next page is drawn but the rest of a block cut there.
+    // Two blocks more are read: a paragraph of inline blocks runs on. (A page inside a section of columns fills them, balanced only when
+    // the section's end is on it: buildFlow)
     const next = pageIndex + 1 < run.pages.length ? run.pages.startAt(pageIndex + 1) : run.next
     const count = this.layout.blockCount
     const lastNeeded = next === null ? count : next.offset > 0 ? next.block + 1 : next.block
     const first = page.start.block
-    // a page that ends where a continuous section starts (the layout started it on the next page: footnotes from before it on
-    // this page, pagedLayout.continuousSectionAfterNotes): drawn up to that block, with nothing of the section after it
-    const endsAtContinuousSection = next !== null && next.offset === 0 && this.layout.sections.some(section => section.firstBlockIndex === next.block && section.start === 'Continuous')
-    // so is a page the layout ended before a block it would hold here (PageStart.endsPageBefore)
-    const endsAtNext = next !== null && next.offset === 0 && next.endsPageBefore === true
-    const end = endsAtContinuousSection || endsAtNext ? next!.block : Math.min(count, Math.max(lastNeeded, first + 1) + 2)
+    const end = Math.min(count, Math.max(lastNeeded, first + 1) + 2)
     const fill = () => {
       if (!isWanted()) return
       const items = []
       // a thumbnail is drawn once and kept: no search marks (they change with the query)
-      // the next page starts with a block that keeps with the one after it: the page ends before it. Why it left this page may lie
-      // further on than the two blocks looked ahead (several paragraphs keeping with each other and a table). Not in columns: there
-      // the blocks after the page's last are what fills them instead of balancing them
-      const nextSection = next === null ? undefined : this.layout.sections[sectionIndexAt(this.layout.sections, next.block)]
-      const endsAtKeep = next !== null && next.offset === 0 && next.block > first && (nextSection?.columnCount ?? 1) <= 1
-        && keepsWithNext(this.cache.peek(next.block)?.html ?? '', nextSection?.wordCompatibilityMode)
-      const drawnEnd = endsAtKeep ? next!.block : end
+      let drawnEnd = next === null ? end : Math.max(lastNeeded, first + 1)
+      while (drawnEnd < end && isInlineBlock(this.cache.peek(drawnEnd)?.html ?? '')) drawnEnd++
       for (let i = first; i < drawnEnd; i++) items.push({ index: i, html: isThumbnail ? this.cache.peek(i)?.html ?? '' : this.markedHtml(i) })
       buildFlow(body, items, this.layout.sections, page.start, first > 0 ? this.cache.peek(first - 1)?.html : undefined, next)
       if (page.notes.length > 0) element.appendChild(this.notesArea(page.notes, geometry, page.bodyHeight))
