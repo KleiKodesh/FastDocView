@@ -4,6 +4,8 @@
 #   layers: units and twips from different layers (a table style, w:pPrDefault, a style, a list level, the paragraph), other font sizes
 #   steps : Increase / Decrease Indent, by COM and by the ribbon's own commands, alone, between other paragraphs, with another default tab
 #   lists : a bullet / number put on a paragraph with an indent, by COM and by the ribbon's own commands
+#   more  : several paragraphs selected, the paragraphs around, lists put on and taken off again, Enter and Backspace in an item, List Paragraph
+param([ValidateSet('all', 'more')][string]$Part = 'all')
 $ErrorActionPreference = 'Stop'
 $ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 $folder = Join-Path $PWD 'probe-out'; New-Item -ItemType Directory -Force $folder | Out-Null
@@ -59,7 +61,14 @@ foreach ($a in @(@(1, 'left=720 hanging=360'), @(2, 'leftChars=300 left=1080 han
 foreach ($n in 1..3) { $numbering += "<w:num w:numId=`"$n`"><w:abstractNumId w:val=`"$n`"/></w:num>" }
 
 # style|own w:ind|options: num=N, rtl, table=style, size=run half-points
+# "[", "][", "]": a table opened, its next cell, closed (a cell holds the paragraphs between)
 function Paragraph([string]$case) {
+  $cell = '<w:tc><w:tcPr><w:tcW w:w="5000" w:type="dxa"/></w:tcPr>'
+  switch ($case) {
+    '[' { return '<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="5000"/><w:gridCol w:w="5000"/></w:tblGrid><w:tr>' + $cell }
+    '][' { return '</w:tc>' + $cell }
+    ']' { return '</w:tc></w:tr></w:tbl>' }
+  }
   $style, $ind, $options = $case -split '\|'
   $o = @{}; foreach ($x in "$options" -split ' ' | Where-Object { $_ }) { $k, $v = $x -split '='; $o[$k] = "$v" }
   $p = ''
@@ -90,6 +99,60 @@ try {
   $word.Visible = $false; $word.DisplayAlerts = 0
   $null = Start-Job { Start-Sleep 1500; Stop-Process -Name WINWORD -Force }
   "Word $($word.Version) build $($word.Build)"
+  if ($Part -eq 'more') {
+    # each press on the paragraphs from-to (of all in the document, 1 = the first): + - increase / decrease, N B the ribbon's buttons, K Backspace, E Enter
+    function Press([string]$acts, [string[]]$cases, [int]$from, [int]$to, [string]$settings = '', [string]$styles = '') {
+      $doc = Open $(if ($styles) { $styles } else { (Defaults 24 '') + $named }) $settings (($cases | ForEach-Object { Paragraph $_ }) -join '')
+      "{0}  [{1}] {2}-{3} {4}" -f $acts, ($cases -join ' ; '), $from, $to, $settings
+      try {
+        $range = $doc.Range($doc.Paragraphs.Item($from).Range.Start, $doc.Paragraphs.Item($to).Range.End - 1); $range.Select(); if ($from -eq $to) { $word.Selection.Collapse(1) }
+        foreach ($act in $acts.ToCharArray()) {
+          switch -CaseSensitive ("$act") {
+            '+' { $word.Run('IncreaseIndent') } '-' { $word.Run('DecreaseIndent') } 'N' { $word.Run('FormatNumberDefault') } 'B' { $word.Run('FormatBulletDefault') }
+            'K' { $word.Selection.TypeBackspace() } 'E' { $word.Selection.EndKey(5) | Out-Null; $word.Selection.TypeParagraph() }
+            '1' { $doc.Paragraphs.Item(1).Range.Select(); $word.Selection.Collapse(1) } '3' { $doc.Paragraphs.Item(3).Range.Select(); $word.Selection.Collapse(1) }
+          }
+        }
+        foreach ($p in $doc.Paragraphs) { "      {0,-3} {1}  {2}" -f $p.Range.ListFormat.ListString, (Indents $p), (Written $p) }
+      } catch { "      refused: $($_.Exception.Message)" }
+      if ($styles) { return $doc }
+      $doc.Close(0)
+    }
+    "`n=== several paragraphs"
+    foreach ($act in '+', '-') {
+      Press $act @('|', '|left=1000') 1 2; Press $act @('|left=1000', '|') 1 2; Press $act @('|left=1000', '|left=1100') 1 2; Press $act @('|left=720', '|left=1440', '|left=2000') 1 3
+      Press $act @('|left=1100', '|left=1000', '|left=1000') 2 3; Press $act @('|left=1000', '|left=1000', '|left=1100') 1 2; Press $act @('|left=900', '|left=1000', '|left=1000') 2 3; Press $act @('|left=1000 hanging=400', '|left=300') 1 2
+    }
+    "`n=== the paragraphs around, default tab 3000"
+    $tab = '<w:defaultTabStop w:val="3000"/>'
+    Press '+' @('|left=1200 hanging=400', '|left=100') 2 2 $tab; Press '+' @('|left=1200 firstLine=400', '|left=1250') 2 2 $tab; Press '+' @('|left=100', '|left=1200 hanging=400') 1 1 $tab; Press '+' @('|left=100', '|left=1200 firstLine=400') 1 1 $tab
+    Press '+' @('||num=1', '|') 2 2 $tab; Press '+' @('SP|', '|') 2 2 $tab; Press '+' @('|left=700', '|left=100', '|left=500') 2 2 $tab; Press '+' @('|left=1200', '|left=1000 hanging=400') 2 2 $tab; Press '+' @('|left=500|rtl', '|') 2 2 $tab
+    Press '+' @('[', '|left=500', '][', '|', ']', '|left=700', '|') 3 3 $tab; Press '+' @('[', '|left=500', '][', '|left=600', '|', ']', '|left=700', '|') 3 3 $tab; Press '+' @('[', '|left=500', '][', '|left=600', ']', '|', '|') 5 5 $tab; Press '+' @('|left=700', '[', '|', '][', '|left=600', ']', '|') 2 2 $tab
+    Press '-' @('|left=1200 hanging=400', '|left=2000') 2 2 $tab; Press '-' @('|left=1200 firstLine=400', '|left=2000') 2 2 $tab; Press '-' @('|left=2000', '|left=1200') 1 1 $tab; Press '-' @('||num=1', '|left=2000') 2 2 $tab
+    "`n=== lists over several paragraphs, on and off"
+    foreach ($act in 'N', 'B') {
+      Press $act @('|', '|left=1000') 1 2; Press $act @('|left=1000', '|') 1 2; Press $act @('|left=1000', '|left=1000') 1 2; Press $act @('|left=720', '|left=1440') 1 2; Press $act @('SP|', '|') 1 2
+      Press "$($act)3$act" @('|', '|', '|left=1000') 1 1; Press "$($act)3$act" @('|left=1000', '|', '|left=1000') 1 1; Press "$($act)3$act" @('|left=1000', '|', '|') 1 1
+      foreach ($c in '|', '|left=1000', '|left=1000 hanging=400', '|firstLine=400', 'SL|', 'SP|') { Press "$act$act" @($c) 1 1 }
+    }
+    foreach ($c in '||num=1', '|left=1000|num=1', 'SP||num=1', 'SL||num=1', '||num=2', '|right=500|num=1') { Press 'N' @($c) 1 1; Press 'K' @($c) 1 1; Press 'EE' @($c) 1 1 }
+    Press 'BN' @('|') 1 1; Press 'NB' @('|left=1000') 1 1; Press 'NKK' @('|') 1 1; Press 'NEE' @('|left=1000') 1 1
+    "`n=== the character unit when Normal has another size than the document's default"
+    $normal = (Defaults 24 '').Replace('<w:name w:val="Normal"/>', '<w:name w:val="Normal"/>').Replace('<w:qFormat/></w:style>', '<w:qFormat/><w:rPr><w:sz w:val="32"/></w:rPr></w:style>') + $named
+    foreach ($c in '|leftChars=300', '|hangingChars=200', '|firstLineChars=200', '|hangingChars=200|size=16', 'S8|leftChars=300', 'S8|hangingChars=200') { $doc = @(Press '' @($c) 1 1 '' $normal); $doc[0..($doc.Count - 2)]; $doc[-1].Close(0) }
+    "`n=== List Paragraph: made when missing, and one of the document's own"
+    $spaced = (Defaults 24 '').Replace('</w:rPrDefault>', '</w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160"/></w:pPr></w:pPrDefault>')
+    $own = '<w:style w:type="paragraph" w:styleId="Own"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:left="500"/></w:pPr></w:style>'
+    foreach ($styles in ($spaced + $named), ($spaced + $named + $own)) {
+      foreach ($press in @('N', '|'), @('N', '|left=1000'), @('NN', '|'), @('NN', '|left=1000'), @('N', 'SP|')) {
+        $doc = @(Press $press[0] @($press[1], '|') 1 1 '' $styles); $doc[0..($doc.Count - 2)]; $doc = $doc[-1]
+        $file = Join-Path $folder 'styles-word.docx'; $doc.SaveAs2($file, 16); $doc.Close(0)
+        $zip = [IO.Compression.ZipFile]::OpenRead($file); $reader = New-Object IO.StreamReader($zip.GetEntry('word/styles.xml').Open()); $xml = $reader.ReadToEnd(); $reader.Dispose(); $zip.Dispose()
+        "      styles.xml: " + [regex]::Match($xml, '<w:style [^>]*>\s*<w:name w:val="List Paragraph"/>.*?</w:style>', 'Singleline').Value
+      }
+    }
+    return
+  }
   "`n=== layers"
   $layers = @(
     'SP|hangingChars=200', 'SP|hangingChars=200 left=2000', 'SP|firstLineChars=300', 'SP|leftChars=500', 'SP|leftChars=500 firstLineChars=0', 'SP|rightChars=500', 'SP|leftChars=500 hangingChars=200', 'SP|leftChars=0', 'SP|firstLineChars=0', 'SP|hangingChars=0',
