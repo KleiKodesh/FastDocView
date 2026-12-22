@@ -117,10 +117,10 @@ jobs:
             done
           done
           # many places jumped to, scrolled up from and zoomed: every shown page ends where the layout ended it
-          for tree in ../live-base .; do
-            echo "LIVE places $tree $(git -C $tree rev-parse --short HEAD)"
-            (cd $tree/paged-view && node playwright/pagedViewCheck.mjs --places 60 samples/dor-hamelaktim-shabbat.docx) || echo "LIVE problems in $tree"
-          done
+          for browser in '' msedge; do for tree in ../live-base .; do
+            echo "LIVE places $tree $(git -C $tree rev-parse --short HEAD) ${browser:-chromium}"
+            (cd $tree/paged-view && PAGED_VIEW_BROWSER=$browser node playwright/pagedViewCheck.mjs --places 20 samples/dor-hamelaktim-shabbat.docx) || echo "LIVE problems in $tree"
+          done; done
       # chosen texts on the page Word puts them on (test-data/paged-tables/word-pages.txt), in Edge: the app's engine
       - name: Pages as in Word
         if: matrix.side == 'head' && matrix.shard == 0
