@@ -55,7 +55,7 @@ try {
     const scrollStart = Date.now()
     for (let i = 0; i < 30; i++) { await t('window.__pagedViewTest.scrollBy(850)'); await page.waitForTimeout(30) }
     state = await settle()
-    console.log(`  scrolled 30 screens in ${Date.now() - scrollStart} ms: visible ${JSON.stringify(state.visiblePages.map(p => p.ordinal))}; measured ${state.measuredPages} pages, ${(state.measureMilliseconds - before).toFixed(1)} ms in ${state.passes - passesBefore} passes; mounted ${state.mountedPages}`)
+    console.log(`  scrolled 30 screens in ${Date.now() - scrollStart} ms: visible ${JSON.stringify(state.visiblePages.map(p => p.ordinal))}; measured ${state.measuredPages} pages, ${(state.measureMilliseconds - before).toFixed(1)} ms in ${state.passes - passesBefore} passes; mounted ${state.mountedPages}; index ${state.isIndexComplete ? 'complete' : 'being built'}, next ${state.nextTask}`)
     if (state.mountedPages > 12) problems.push(`${file}: ${state.mountedPages} pages in the DOM after scrolling`)
     if (state.regions.length !== 2 && state.regions.length !== 1) problems.push(`${file}: after scrolling from the start expected one run (+ gap), got ${JSON.stringify(state.regions.map(r => r.kind))}`)
     await check('scrolled')

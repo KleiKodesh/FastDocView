@@ -10,6 +10,10 @@ on:
       base:
         description: Baseline commit (its DevServer and paged view are measured too; empty = none)
         default: ''
+      live_only:
+        description: Only the live view check, this commit and the baseline (inputs.base, else master) in turn on one runner
+        type: boolean
+        default: false
       warmup:
         description: Lay out one document in the same browser before measuring ('each' = every file first, default; 'false' = no; or a path)
         default: 'true'
@@ -42,8 +46,8 @@ jobs:
         # verify: this commit with every formula y0 checked against the probe (y0Checked / y0Different in STATS)
         # tiny: this commit with one page per pass, the least the fitted aim (pagedLayout.ts passTook) can fall to; checked
         # against the golden file like head: the page starts must not depend on the pass size
-        side: [base, head, verify, tiny]
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
+        side: ${{ fromJSON(inputs.live_only && '["head"]' || '["base", "head", "verify", "tiny"]') }}
+        shard: ${{ fromJSON(inputs.live_only && '[0]' || '[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,6 +82,7 @@ jobs:
           (cd paged-view && npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@1.49.1 && npx playwright install chromium)
           [ -n "$TREE" ] && (cd "$TREE/paged-view" && npm ci --no-audit --no-fund) || true
       - name: Lay out the corpus
+        if: ${{ !inputs.live_only }}
         shell: bash
         run: |
           cd paged-view
@@ -93,6 +98,24 @@ jobs:
           warmup="${{ inputs.warmup }}"; [ -z "$warmup" ] || [ "$warmup" = true ] && warmup=each
           if [ "$warmup" != false ]; then args+=(--warmup "$warmup"); fi
           node playwright/layoutGolden.mjs "${args[@]}"
+      # this commit and the baseline in turn, three times each, on this runner (timings of two runners do not compare); the
+      # baseline runs this commit's check and demo, so only the paged view and its server differ. The step below decides
+      - name: Live view check beside the baseline
+        if: inputs.live_only
+        shell: bash
+        run: |
+          git worktree add ../live-base "${{ inputs.base || 'origin/master' }}"
+          git -C ../live-base submodule update --init --recursive
+          dotnet build ../live-base/FastDocView.DevServer -c Release -nologo -v q
+          cp paged-view/playwright/pagedViewCheck.mjs ../live-base/paged-view/playwright/
+          cp paged-view/demo/* ../live-base/paged-view/demo/
+          (cd ../live-base/paged-view && npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@1.49.1)
+          for round in 1 2 3; do
+            for tree in ../live-base .; do
+              echo "LIVE round $round $tree $(git -C $tree rev-parse --short HEAD)"
+              (cd $tree/paged-view && node playwright/pagedViewCheck.mjs samples/dor-hamelaktim-shabbat.docx) || echo "LIVE problems in $tree"
+            done
+          done
       # the live view on one sample: scrolling, jumps, zoom, and real wheel input past the laid-out end (the background layout's
       # quiet time after input never holds back the pages scrolled to)
       - name: Live view check
