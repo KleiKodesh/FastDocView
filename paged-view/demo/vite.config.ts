@@ -7,10 +7,12 @@ import { fileURLToPath, URL } from 'node:url'
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   server: {
+    // one address: "localhost" is two (::1 and 127.0.0.1) and Vite listens on one of them, a connection tried on the other is refused
+    host: '127.0.0.1',
     port: Number(process.env.PAGED_VIEW_DEMO_PORT ?? 5190),
     strictPort: true,
-    // connections kept: without an agent Vite's proxy closes both of its connections after every request (some 4,000 for a layout of the
-    // .docx sample), and on Windows a new one is then refused now and then ("Failed to fetch" in the golden check)
+    // connections kept: without an agent Vite's proxy closes both of its connections after every request (some 4,000 for a layout
+    // of the .docx sample), and on Windows new ones were refused now and then ("Failed to fetch" in the golden check)
     proxy: { '/api': { target: process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188', agent: new Agent({ keepAlive: true }) } },
   },
 })
