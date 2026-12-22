@@ -908,7 +908,9 @@ public sealed partial class DocxWindowedDocument
             case DocxParagraphSetStyle style:
             {
                 (string? styleId, XElement? added) = ResolveParagraphStyleLocked(style.StyleName, style.StyleDefinition);
-                return PutStyleLocked(live, blockIndex, style.EndBlock, style.Offset, style.EndOffset, styleId, added, (xml, _) => DocxParagraphFormatter.SetStyle(xml, styleId));
+                var values = new Dictionary<(string?, string), string?>();
+                var put = new DocxStylePut(styleId, (of, name) => values.TryGetValue((of, name), out string? value) ? value : values[(of, name)] = DocxStylePut.ValueIn(_styles, of, name));
+                return PutStyleLocked(live, blockIndex, style.EndBlock, style.Offset, style.EndOffset, styleId, added, (xml, _) => put.Apply(xml));
             }
             case DocxParagraphCreateStyle create:
             {

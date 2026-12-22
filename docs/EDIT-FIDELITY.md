@@ -38,7 +38,7 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 | Clear formatting | the same + `ResetParagraph` | `w:rPr`, `w:pPr` | `clear-*` | open: a character style stays |
 | Paragraph formatting (`SetFormat`) | `DocxParagraphPropertyXml.Apply` | `w:pPr` | `align-*`, `indent*`, `hanging-*`, `shading-border`, `direction-rtl` | same as Word |
 | Lists (`SetFormat.List`) | `DocxWindowedDocument.Paragraphs.cs` | `w:numPr`, numbering.xml | `list-*` | open: List Paragraph style |
-| Paragraph style (`SetStyle`) | `DocxParagraphFormatter.SetStyle` | `w:pStyle` | `style-*` | open: direct formatting |
+| Paragraph style (`SetStyle`) | `DocxParagraphFormatter.SetStyle` | `w:pStyle` | `style-*` | fixed (`DocxStylePut`); open: below |
 | Styles made, updated, renamed, deleted | `DocxWindowedDocument.Styles.cs` | styles.xml | none | gap: no case |
 | Sort | `DocxWindowedDocument.Paragraphs.cs` | paragraphs moved | `sort` | same as Word |
 | Replace All (`ReplacePlain`) | `DocxWindowedDocument.FindReplace.cs` | as typing | `replace-*` | open: a match partly in a tracked insertion |
@@ -68,6 +68,17 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
   `delete-from-start-*`), else the first's (`paste-from-middle-into`). LibreOffice: `sw/source/core/doc/docedt.cxx sw_GetJoinFlags`, which
   differs in one case, a range up to the last paragraph's end (it keeps the first's); Word's is followed.
 
+## Paragraph styles (put on over direct formatting)
+
+- The direct paragraph properties go, numbering, frame and borders too. Word also drops the writing direction; ours keeps it on purpose, as LibreOffice
+  (`docfmt.cxx lcl_RstAttr`, tdf#151857).
+- Each character property on its own: the value most characters of the first selected paragraph have goes, from every selected paragraph, when more have it than have
+  none (`style-count-values`, `style-looks`). Of two values as long, the one that comes first in the text. The mark counts as one character, a field's code and marks, a tracked
+  change's and a content control's text too; a link counts its field code, plain (`style-count-runs`; the code's length for an outside address is not counted: not measured).
+- What the new style gives itself goes as well (`threesizes`, `boldoff`).
+- Kept: text with a character style whole, highlight, shading, a border, superscript, text width, text effects, language (`style-looks`, `style-count-kinds`).
+- LibreOffice keeps the characters' direct formatting unless asked to reset it (`docfmt.cxx lcl_SetTextFormatColl`); Word's is followed.
+
 ## Font sizes (Grow / Shrink Font)
 
 - Each size, left-to-right (`w:sz`) and right-to-left (`w:szCs`), grows from its own effective one: the run's, else its character, paragraph and table style's, else the
@@ -90,8 +101,8 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 - `cell-bold-across`, `cell-bold-from-body`, `cell-bold-to-body`: a selection over several cells is of whole cells in Word, one that begins or ends outside
   the table of whole rows; ours formats the text selected, as the page shows it.
 - `type-after-note`: text typed right after a note's mark goes before it: the edit's offset cannot say which side (the page's change too).
-- `style-*`, `all-style-*`: Word takes the direct paragraph properties away, numbering too (`style-over-list`: the paragraph leaves its list), and the character ones that cover
-  most of the paragraph.
+- `style-select-one-part`: a part of one paragraph selected: Word puts the style's look on that part alone, ours the style on the paragraph.
+- `style-select-one-whole`: a selection that ends at the next paragraph's start leaves that paragraph in Word; the page sends it as the range's end.
 - `clear-*`, `all-clear-*`: Word takes a character style and the language too, and keeps the highlight, which ours removes; clearing all of a paragraph's part leaves its paragraph properties, clearing
   whole paragraphs takes the writing direction and the numbering too.
 - `list-new-*`, `list-off`: Word puts List Paragraph on a new list's items and takes it off with the list.

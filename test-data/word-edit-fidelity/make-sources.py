@@ -214,6 +214,8 @@ LOOKS.update({
     'othertwo': (r('othertwo plain words') + r(' bold', B), '<w:ind w:left="700"/>'),
     'onewhole': (shares('onewhole', (60, B), (40, '')), '<w:bidi/><w:jc w:val="center"/>'),
     'onepart': (shares('onepart', (60, B), (40, '')), '<w:jc w:val="center"/>'),
+    'tiebold': (shares('tiebold', (51, B), (50, '')), ''),
+    'tieplain': (shares('tieplain', (50, ''), (51, B)), ''),
 })
 NOTE3 = f'<w:footnote w:id="3"><w:p><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/></w:r>{r(" plain note", "<w:sz w:val=" + chr(34) + "20" + chr(34) + "/>")}</w:p></w:footnote></w:footnotes>'
 

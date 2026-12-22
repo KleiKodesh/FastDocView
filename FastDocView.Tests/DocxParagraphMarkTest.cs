@@ -66,6 +66,7 @@ public static class DocxParagraphMarkTest
 
         RunDocumentChecks();
         RunCellsAndSizesChecks();
+        RunStyleChecks();
     }
 
     private static void RunDocumentChecks()
@@ -109,6 +110,27 @@ public static class DocxParagraphMarkTest
         TestReport.Check(document.BlockXml(0).Contains(Bold + "</w:pPr>") && !document.BlockXml(1).Contains(Bold + "</w:pPr>"), "to another paragraph's end: every mark but the last one's");
         document.Undo();
         TestReport.Check(string.Concat(Enumerable.Range(0, 3).Select(document.BlockXml)) == original, "undone to the same bytes");
+    }
+
+    /// <summary>A style over direct formatting, as Word leaves it (docs/EDIT-FIDELITY.md, "Paragraph styles").</summary>
+    private static void RunStyleChecks()
+    {
+        string? Gives(string? style, string name) => style == "H" ? name == "sz" ? "val=32" : "0" : name == "sz" ? "val=22" : name is "b" or "bCs" ? "0" : null;
+        string Put(string first, params string[] others) { var put = new DocxStylePut("H", Gives); return string.Concat(new[] { first }.Concat(others).Select(put.Apply)); }
+        void Is(string made, string expected, string what) => TestReport.Check(made == expected, "a style: " + what + (made == expected ? "" : $": {made}"));
+        const string Styled = "<w:pStyle w:val=\"H\"/>", Blue = "<w:rPr><w:color w:val=\"0000FF\"/></w:rPr>";
+        Is(Put(P(R("ab"), "<w:pStyle w:val=\"X\"/><w:keepNext/><w:numPr><w:numId w:val=\"1\"/></w:numPr><w:bidi/><w:jc w:val=\"center\"/><w:sectPr/>")), P(R("ab"), Styled + "<w:bidi/><w:sectPr/>"), "the direct paragraph properties go, the writing direction and the section stay");
+        Is(Put(P(R("abc", Bold) + R("de"))), P(R("abc", Bold) + R("de"), Styled), "bold on half of the paragraph with its mark stays");
+        Is(Put(P(R("abcd", Bold) + R("de"))), P(R("abcd") + R("de"), Styled), "on most of it goes");
+        Is(Put(P(R("abcd", Red) + R("efgh", Blue) + R("i"))), P(R("abcd") + R("efgh", Blue) + R("i"), Styled), "of two colours as long the first goes");
+        Is(Put(P(R("abc", Red) + R("efg", Blue) + R("ijkl"))), P(R("abc", Red) + R("efg", Blue) + R("ijkl"), Styled), "neither, when more has none");
+        Is(Put(P(R("abcd", Bold)), P(R("x", Bold) + R("long plain"), Bold)), P(R("abcd"), Styled) + P(R("x") + R("long plain"), Styled), "the first paragraph decides for all, their marks too");
+        Is(Put(P(R("long plain")), P(R("abcd", Bold))), P(R("long plain"), Styled) + P(R("abcd", Bold), Styled), "a plain first one leaves the others' looks");
+        Is(Put(P(R("abcd", "<w:rPr><w:rStyle w:val=\"C\"/><w:b/></w:rPr>"))), P(R("abcd", "<w:rPr><w:rStyle w:val=\"C\"/><w:b/></w:rPr>"), Styled), "text with a character style keeps its look");
+        Is(Put(P(R("abcd", "<w:rPr><w:b/><w:highlight w:val=\"yellow\"/><w:rtl/></w:rPr>"))), P(R("abcd", "<w:rPr><w:highlight w:val=\"yellow\"/><w:rtl/></w:rPr>"), Styled), "highlight and direction stay");
+        Is(Put(P(R("ab", "<w:rPr><w:sz w:val=\"32\"/></w:rPr>") + R("long plain"))), P(R("ab") + R("long plain"), Styled), "what the style gives itself goes");
+        Is(Put(P(R("abcd", "<w:rPr><w:rFonts w:ascii=\"A\" w:cs=\"B\"/></w:rPr>") + R("abc", "<w:rPr><w:rFonts w:ascii=\"C\" w:cs=\"B\"/></w:rPr>"))), P(R("abcd") + R("abc", "<w:rPr><w:rFonts w:ascii=\"C\"/></w:rPr>"), Styled), "each face of a font on its own");
+        Is(Put(P(R("ab") + $"<w:ins w:id=\"1\">{R("cdef", Bold)}</w:ins>")), P(R("ab") + $"<w:ins w:id=\"1\">{R("cdef")}</w:ins>", Styled), "tracked insertions counted and cleaned");
     }
 
     /// <summary>Two paragraphs in a cell, and Word's Grow Font from the size each run shows (docs/EDIT-FIDELITY.md); a heading's Enter replayed from the journal.</summary>

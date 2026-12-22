@@ -856,8 +856,7 @@
     "at": "big| mark words",
     "style": "heading 1"
    }
-  ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  ]
  },
  {
   "name": "style-over-mixed",
@@ -868,8 +867,7 @@
     "at": "keeps| look",
     "style": "heading 1"
    }
-  ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  ]
  },
  {
   "name": "paste-lines",
@@ -1551,8 +1549,7 @@
     "at": "centered| first",
     "style": "heading 1"
    }
-  ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  ]
  },
  {
   "name": "style-normal-over-props",
@@ -1563,8 +1560,7 @@
     "at": "titled| words",
     "style": "Normal"
    }
-  ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  ]
  },
  {
   "name": "style-same-again",
@@ -1575,8 +1571,7 @@
     "at": "titled| words",
     "style": "Title A"
    }
-  ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  ]
  },
  {
   "name": "style-mostly-bold",
@@ -1587,8 +1582,7 @@
     "at": "mostly| bold",
     "style": "heading 1"
    }
-  ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  ]
  },
  {
   "name": "style-hebrew-props",
@@ -1600,7 +1594,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
  },
  {
   "name": "style-over-list",
@@ -1611,8 +1605,7 @@
     "at": "list| alone",
     "style": "heading 1"
    }
-  ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  ]
  },
  {
   "name": "style-over-list-same",
@@ -1623,8 +1616,7 @@
     "at": "list| alone",
     "style": "List Paragraph"
    }
-  ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  ]
  },
  {
   "name": "style-part-red",
@@ -1658,8 +1650,7 @@
     "style": "heading 1",
     "to": "indented second| words"
    }
-  ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  ]
  },
  {
   "name": "format-vert-highlight-marks",
@@ -2110,7 +2101,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
  },
  {
   "name": "style-looks-links",
@@ -2150,8 +2141,7 @@
     "down": 2,
     "style": "heading 1"
    }
-  ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  ]
  },
  {
   "name": "style-looks-over-two",
@@ -2207,7 +2197,7 @@
     "style": "Normal"
    }
   ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
  },
  {
   "name": "style-looks-again",
@@ -2243,8 +2233,7 @@
     "at": "str|ongall",
     "style": "heading 1"
    }
-  ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  ]
  },
  {
   "name": "clear-looks",
@@ -2545,7 +2534,7 @@
     }
    }
   ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
  },
  {
   "name": "caret-bold-enter-type",
@@ -3079,8 +3068,7 @@
     "all": true,
     "style": "heading 1"
    }
-  ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  ]
  },
  {
   "name": "all-bold-marks",
@@ -3142,7 +3130,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
  },
  {
   "name": "to-end-bold-marks",
@@ -3269,8 +3257,7 @@
     "at": "bol|donoff",
     "style": "heading 1"
    }
-  ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  ]
  },
  {
   "name": "style-count-runs",
@@ -3331,8 +3318,7 @@
     "at": "tab|bed",
     "style": "heading 1"
    }
-  ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  ]
  },
  {
   "name": "style-count-kinds",
@@ -3369,7 +3355,23 @@
     "style": "heading 1"
    }
   ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
+ },
+ {
+  "name": "style-count-tie",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "tie|bold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "tie|plain",
+    "style": "heading 1"
+   }
+  ]
  },
  {
   "name": "style-select-two",
@@ -3381,8 +3383,7 @@
     "style": "heading 1",
     "to": "othertwo pl|ain"
    }
-  ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  ]
  },
  {
   "name": "style-select-two-majority",
@@ -3394,8 +3395,7 @@
     "style": "heading 1",
     "to": "outl|ined"
    }
-  ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  ]
  },
  {
   "name": "style-select-one-whole",
@@ -3408,7 +3408,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose; a selection to the next paragraph's start does not take that paragraph in Word"
  },
  {
   "name": "style-select-one-part",
@@ -3421,7 +3421,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  "open": "on a part of one paragraph Word puts the style's character twin or its look; ours is put on the paragraph"
  },
  {
   "name": "style-select-one-text",
@@ -3439,8 +3439,7 @@
     "to": "markpart words and more|",
     "style": "heading 1"
    }
-  ],
-  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
+  ]
  },
  {
   "name": "clear-one-text",
