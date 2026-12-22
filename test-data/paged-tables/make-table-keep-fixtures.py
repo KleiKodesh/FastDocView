@@ -73,6 +73,32 @@ write('table-keep-sources-v1.docx', ''.join(
     ''.join(paragraph(f'{name} text {i}', '<w:pageBreakBefore/>' if i == 0 else '') for i in range(22))
     + table(name, rows, lines, properties, style) + paragraph(f'{name} after') for name, rows, lines, properties, style in cases), styles=styles)
 
+# what Word asks of a row, and a kept table after a paragraph that keeps (a title): each case on a new page, `lines` lines of text, its
+# titles, its table; rows as (paragraphs of the first cell, paragraphs of the second cell, row properties), a paragraph = its pPr.
+# A page holds 60 lines, so a table of 60 rows fits alone and not below a title. With and without compatibility mode 15.
+K, P = [KEEP], ['']
+def rows_table(name, rows):
+    cell = lambda i, side, items: '<w:tc>' + ''.join(paragraph(f'{name} row {i}{side}', item) for item in items) + '</w:tc>'
+    return ('<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid>'
+            + ''.join(f'<w:tr>{properties}' + cell(i, '', first) + cell(i, ' side', second) + '</w:tr>' for i, (first, second, properties) in enumerate(rows)) + '</w:tbl>')
+keeping, plain = (K, P, ''), (P, P, '')
+rules = [('SecondCell', 22, 0, [(P, K, '')] * 48), ('SecondLine', 22, 0, [(['', KEEP], ['', ''], '')] * 24), ('FirstLine', 22, 0, [([KEEP, ''], ['', ''], '')] * 24),
+         ('AllButLast', 22, 0, [keeping] * 47 + [plain]), ('AllButMiddle', 22, 0, [keeping] * 24 + [plain] + [keeping] * 23), ('FirstRows', 22, 0, [keeping] * 20 + [plain] * 28),
+         ('PlainHeader', 22, 0, [(P, P, '<w:trPr><w:tblHeader/></w:trPr>')] + [keeping] * 47), ('TallAllButLast', 22, 0, [keeping] * 79 + [plain]),
+         ('TitleShort', 22, 1, [keeping] * 48), ('TitleFull', 22, 1, [keeping] * 60), ('TitleTall', 22, 1, [keeping] * 64), ('TwoTitlesTall', 22, 2, [keeping] * 80),
+         ('TopTitleTall', 0, 1, [keeping] * 80), ('TopTitleShort', 0, 1, [keeping] * 48), ('TopTall', 0, 0, [keeping] * 80), ('TitleTallPlain', 58, 1, [plain] * 80),
+         ('LineTall', 1, 0, [keeping] * 80), ('ManyPages', 22, 0, [keeping] * 130)]
+def rules_body():
+    body = ''
+    for name, lines, titles, rows in rules:
+        body += ''.join(paragraph(f'{name} text {i}', '<w:pageBreakBefore/>' if i == 0 else '') for i in range(lines))
+        body += ''.join(paragraph(f'{name} title {i}', KEEP + ('<w:pageBreakBefore/>' if lines == 0 and i == 0 else '')) for i in range(titles))
+        if lines == 0 and titles == 0: body += paragraph(f'{name} text 0', '<w:pageBreakBefore/>').replace(f'{name} text 0', f'{name} break').replace('</w:r></w:p>', '<w:br w:type="page"/></w:r></w:p>')
+        body += rows_table(name, rows) + paragraph(f'{name} after')
+    return body
+write('table-keep-rules-v1.docx', rules_body())
+write('table-keep-rules-no-mode-v1.docx', rules_body(), mode=None)
+
 # the default paragraph style keeps with the next: does a paragraph naming a style that does not exist (or is of another type) get it?
 write('unknown-style-keep-v1.docx',
       paragraph('no style') + paragraph('unknown style', '<w:pStyle w:val="Missing"/>') + paragraph('style not based on Normal', '<w:pStyle w:val="Alone"/>')
