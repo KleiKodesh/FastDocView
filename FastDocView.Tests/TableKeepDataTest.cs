@@ -21,6 +21,9 @@ public static class TableKeepDataTest
         // the first cell's first paragraph: empty, after a grid gap (w:gridBefore), hidden in a merged cell; the second line does not count
         Check("table-keep-rules-mode-11-v1.docx", 11, "SecondLine 24-, FirstLine 24K, EmptyKeeps 48K, EmptyPlain 48-, GridBefore 48K, MergedKeeps 48K, MergedPlain " + string.Join(" ", Enumerable.Repeat("1K 1-", 24)));
         Check("table-keep-rules-mode-14-v1.docx", 14, "FirstRows 20K 28-, TwoHeaders 2- 46K, KeptHeader 48K");
+        // the last row keeps like any other, and a cell merged into the one above decides its row's keep, in all four formats
+        foreach ((string file, int mode) in new[] { ("table-keep-last-rows-v1.docx", 15), ("table-keep-last-rows-no-mode-v1.docx", 12), ("table-keep-last-rows-word-v1.doc", 11), ("table-keep-last-rows-word-v1.rtf", 11), ("table-keep-last-rows-word-v1.odt", 15) })
+            Check(file, mode, "LastKeeps 37- 1K, LastTwoKeep 36- 2K, AllKeepFit 38K, AllKeepOneMore 39K, LastPlain 37K 1-, OneRow 1K, MergedFirstKeeps 48K, MergedFirstPlain 48-");
         NestedTableFirst();
     }
 

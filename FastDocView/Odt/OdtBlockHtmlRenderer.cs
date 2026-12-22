@@ -1079,7 +1079,15 @@ public sealed partial class OdtBlockHtmlRenderer
             bool isFirstCell = isTopLevel && _textBoxDepth == 0;
             foreach (XElement cell in row.Elements())
             {
-                if (cell.Name != TableNs + "table-cell") continue;          // table:covered-table-cell: part of a span
+                if (cell.Name == TableNs + "covered-table-cell")             // part of a span: not drawn
+                {
+                    // but its own paragraph is the row's first one in Word (the MergedFirst* cases of word-pages.txt), as in .docx
+                    if (isFirstCell && cell.Descendants().FirstOrDefault(one => one.Name == TextNs + "p" || one.Name == TextNs + "h") is { } hidden
+                        && _styles.PaginationOf("paragraph", (string?)hidden.Attribute(TextNs + "style-name")).IsKeepWithNext) html.Insert(rowOpen + 3, " data-row-keep");
+                    isFirstCell = false;
+                    continue;
+                }
+                if (cell.Name != TableNs + "table-cell") continue;
                 html.Append("<td");
                 if ((int?)cell.Attribute(TableNs + "number-columns-spanned") is > 1 and var columns) html.Append(" colspan=\"").Append(columns).Append('"');
                 if ((int?)cell.Attribute(TableNs + "number-rows-spanned") is > 1 and var rows) html.Append(" rowspan=\"").Append(rows).Append('"');

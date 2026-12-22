@@ -1137,6 +1137,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             inCell.NestingLevel = (byte)level;
             EmitParagraph(inCell, isSectionEnd: false);
         }
+        else if (_flow == _bodyFlow) _rowKeeps ??= (state.Keep & RtfParagraphKeep.KeepWithNext) != 0;     // an empty cell (one merged into the one above too): its paragraph counts
         FlushNestedTablesAbove(level);
         TableLevel table = CellOf(level);
         table.Cells.Add(table.Cell.ToString());
