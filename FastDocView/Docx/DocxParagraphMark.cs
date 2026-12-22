@@ -12,9 +12,31 @@ internal static class DocxParagraphMark
     /// <summary>A mark's revisions (CT_ParaRPr): not its look. The first four come before the look, the change after it.</summary>
     private static bool IsRevision(string localName) => localName is "ins" or "del" or "moveFrom" or "moveTo" or "rPrChange";
 
-    /// <summary>Whether a range inside one paragraph takes its mark too: when it is all of its text, as in Word (over several paragraphs the last one's mark stays out); Word's Grow Font leaves it.</summary>
-    public static bool IsTakenBy(string paragraphXml, int from, int to, DocxRunFormat format) =>
-        format.GrowSteps is null && from == 0 && to > 0 && to != int.MaxValue && to == DocxParagraphEditor.Text(paragraphXml, keepsCodes: true).Length;
+    /// <summary>
+    /// Whether a range inside one paragraph takes its mark too: when it is all of the paragraph, as in Word; Word's Grow Font leaves it. Content
+    /// the offsets do not count (a link, a tracked change, a note's mark, a picture) before the first character or after the last may be
+    /// outside the range (its offsets cannot say): the mark is left then.
+    /// </summary>
+    public static bool IsTakenBy(string paragraphXml, int from, int to, DocxRunFormat format)
+    {
+        if (format.GrowSteps is not null || from != 0 || to <= 0 || to == int.MaxValue) return false;
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
+        if (tags[0].Kind == DocxEditXmlTagKind.Empty) return false;
+        List<DocxRunEditor.RunRead> runs = DocxRunEditor.ReadRuns(paragraphXml, tags, keepsCodes: true);
+        int length = 0, first = -1, last = -1;
+        foreach (DocxRunEditor.RunRead run in runs)
+        {
+            // a field's marks and code, a tracked deletion's run: formatted with the range
+            if (run.Text.Length == 0 && run.Code == DocxRunEditor.RunCode.None) continue;
+            length += run.Text.Length;
+            if (first < 0) first = run.Start;
+            last = run.Start;
+        }
+        if (to != length) return false;
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
+            if ((tags[child].Start < first || tags[child].Start > last) && tags[child].LocalName != "pPr" && !DocxParagraphEditor.HoldsNothing(tags, child)) return false;
+        return true;
+    }
 
     /// <summary>The run properties text typed into the empty paragraph gets (a whole w:rPr); "" for none.</summary>
     public static string LookOf(string paragraphXml, List<DocxEditXmlTag> tags)

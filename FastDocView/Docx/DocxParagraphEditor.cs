@@ -539,15 +539,23 @@ public static class DocxParagraphEditor
     {
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) return true;
         foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
-        {
-            if (tags[child].LocalName is "pPr" or "bookmarkStart" or "bookmarkEnd" or "commentRangeStart" or "commentRangeEnd" or "proofErr" or "permStart" or "permEnd") continue;
-            if (tags[child].LocalName != "r") return false;
-            foreach (int content in tags[child].Kind == DocxEditXmlTagKind.Empty ? [] : DocxEditXmlTags.ChildrenOf(tags, child))
-                if (tags[content].LocalName is not ("rPr" or "lastRenderedPageBreak")
-                    && !(tags[content].LocalName == "t" && tags[DocxEditXmlTags.CloseOf(tags, content)].Start <= tags[content].End)) return false;
-        }
+            if (tags[child].LocalName != "pPr" && !HoldsNothing(tags, child)) return false;
         return true;
     }
+
+    /// <summary>The same of the paragraph's child <paramref name="child"/> (not its properties).</summary>
+    internal static bool HoldsNothing(List<DocxEditXmlTag> tags, int child)
+    {
+        if (tags[child].LocalName is "bookmarkStart" or "bookmarkEnd" or "commentRangeStart" or "commentRangeEnd" or "proofErr" or "permStart" or "permEnd") return true;
+        if (tags[child].LocalName != "r") return false;
+        foreach (int content in tags[child].Kind == DocxEditXmlTagKind.Empty ? [] : DocxEditXmlTags.ChildrenOf(tags, child))
+            if (tags[content].LocalName is not ("rPr" or "lastRenderedPageBreak")
+                && !(tags[content].LocalName == "t" && tags[DocxEditXmlTags.CloseOf(tags, content)].Start <= tags[content].End)) return false;
+        return true;
+    }
+
+    /// <summary>Whether the run <paramref name="runXml"/> holds nothing but its properties.</summary>
+    internal static bool IsEmptyRun(string runXml) => EmptyRun.IsMatch(runXml);
 
     /// <summary>The paragraph with the whole w:pPr of <paramref name="fromXml"/> in place of its own.</summary>
     private static string WithPropertiesOf(string xml, List<DocxEditXmlTag> tags, string fromXml)

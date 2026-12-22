@@ -279,8 +279,8 @@ public static class DocxParagraphFormatter
                 continue;
             }
             position += text.Length;
-            // outside the range, or no text; an empty line's run holds the look the text typed there gets
-            if (runFrom >= runTo) { if (withMark && total == 0) PutLook(read); continue; }
+            // outside the range, or no text; an empty line's run holds the look the text typed there gets (a note's mark or a picture alone in the line keeps its own)
+            if (runFrom >= runTo) { if (withMark && total == 0 && DocxParagraphEditor.IsEmptyRun(paragraphXml.Substring(start, end - start))) PutLook(read); continue; }
             ThrowIfInsidePair(text, runFrom);
             ThrowIfInsidePair(text, runTo);
             bool isRecased = cased is not null && string.CompareOrdinal(cased, position - text.Length, text, 0, text.Length) != 0;

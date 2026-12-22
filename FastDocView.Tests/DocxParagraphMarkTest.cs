@@ -33,6 +33,20 @@ public static class DocxParagraphMarkTest
         Is(split[0], P(R("ab")), "Enter: a mark's revision is not copied to the new one");
         Is(split[1], P($"<w:r>{Bold}</w:r>", $"<w:rPr>{Inserted}<w:b/><w:bCs/></w:rPr>"), "Enter at the end: the empty line has its mark's look");
 
+        const string NoteMark = "<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"2\"/></w:r>";
+        Is(DocxParagraphFormatter.FormatRange(P(NoteMark), 0, int.MaxValue, new DocxRunFormat(Clear: true)), P(NoteMark), "a note's mark alone in its line keeps its look");
+        string link = "<w:hyperlink w:anchor=\"a\">" + R("link") + "</w:hyperlink>", added = $"<w:ins w:id=\"1\">{R("added")}</w:ins>", held = $"<w:sdt><w:sdtContent>{R("held")}</w:sdtContent></w:sdt>";
+        foreach ((string content, bool taken, string what) in new[]
+                 {
+                     (R("ab"), true, "text alone"), (R("a") + link + R("b"), true, "a link inside the text"), (R("ab") + "<w:bookmarkEnd w:id=\"1\"/>", true, "a marker after the text"),
+                     (R("ab") + link, false, "a link after the text"), (link + R("ab"), false, "a link before the text"), (R("ab") + added, false, "a tracked insertion after the text"),
+                     (R("ab") + held, false, "a content control after the text"), (R("ab") + NoteMark, false, "a note's mark after the text"),
+                 })
+            TestReport.Check(DocxParagraphMark.IsTakenBy(P(content), 0, 2, bold) == taken, $"the mark is {(taken ? "" : "not ")}taken by a range over {what}");
+        string cell = $"<w:tbl {W}><w:tr><w:tc>{P(R("ab"))}</w:tc><w:tc>{P(R("cd") + link)}</w:tc></w:tr></w:tbl>";
+        int Taken(DocxRunFormat format, int from, int to) { int marks = 0; DocxTableEditor.EditParagraphs(cell, from, to, (xml, start, end, _) => { if (end == int.MaxValue || DocxParagraphMark.IsTakenBy(xml, start, end, format)) marks++; return xml; }); return marks; }
+        TestReport.Check(Taken(bold, 0, 2) == 1 && Taken(new DocxRunFormat { GrowSteps = 1 }, 0, 2) == 0 && Taken(bold, 3, 5) == 0 && Taken(bold, 0, 5) == 2, "a cell's mark: all its text alone, not Grow Font, not before a link; whole cells");
+
         string centered = P(R("one"), "<w:jc w:val=\"center\"/>"), indented = P(R("two"), "<w:ind w:left=\"720\"/>");
         Is(DocxParagraphEditor.Join(centered, indented), P(R("one") + R("two"), "<w:jc w:val=\"center\"/>"), "a join keeps the first paragraph's properties");
         Is(DocxParagraphEditor.Join(P("", "<w:jc w:val=\"center\"/>"), indented), indented, "an empty first paragraph leaves them to the second");
@@ -58,6 +72,10 @@ public static class DocxParagraphMarkTest
         void Enter(int block, int at) => document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(at, block, at, ["", ""]));
         Enter(0, 5);
         TestReport.Check(document.BlockXml(1) == "<w:p><w:pPr><w:bidi/></w:pPr><w:r></w:r></w:p>", "Enter at a heading's end: the style's next one, its writing direction alone kept: " + document.BlockXml(1));
+        document.Undo();
+        (int run, int within) = DocxParagraphEditor.RunAt(document.BlockXml(0), 5);
+        document.ApplyParagraphEdit(0, new DocxParagraphSplit(run, within));
+        TestReport.Check(document.BlockXml(1) == "<w:p><w:pPr><w:bidi/></w:pPr><w:r></w:r></w:p>", "the page's Enter, a split, does the same: " + document.BlockXml(1));
         Enter(2, 3);
         TestReport.Check(document.BlockXml(3).Contains("<w:pStyle w:val=\"H\"/>"), "a next style that is not the default one");
         Enter(0, 2);

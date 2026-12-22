@@ -91,7 +91,7 @@ internal static partial class DocxTableEditor
     /// Every paragraph the range touches through <paramref name="edit"/> (its XML, the covered part of its text, whether all of it);
     /// the same string when nothing changed. A field's code and a tracked deletion count no text and stop nothing here (it is
     /// <paramref name="edit"/> that refuses them); a paragraph the range goes on past is edited to int.MaxValue (its mark too), as
-    /// each is over the whole table, and the last one when the range takes all of it and is in it alone or comes from another cell (whole cells are then selected).
+    /// each is over the whole table, and the last one when the range takes all of it and comes from another cell (whole cells are then selected).
     /// </summary>
     public static string EditParagraphs(string tableXml, int offset, int endOffset, Func<string, int, int, bool, string> edit)
     {
@@ -115,7 +115,7 @@ internal static partial class DocxTableEditor
             DocxTableText.Paragraph paragraph = table.Paragraphs[i];
             int from = i == first ? offset - paragraph.TextStart : 0, to = i == last ? endOffset - paragraph.TextStart : paragraph.TextLength;
             bool isWhole = from == 0 && to == paragraph.TextLength;
-            if (i < last || isWhole && (last == first && to > 0 || paragraph.Cell != table.Paragraphs[first].Cell)) to = int.MaxValue;
+            if (i < last || isWhole && paragraph.Cell != table.Paragraphs[first].Cell) to = int.MaxValue;
             string held = table.XmlOf(paragraph), edited = edit(held, from, to, isWhole);
             if (!string.Equals(held, edited, StringComparison.Ordinal)) replacements.Add((paragraph.Start, paragraph.End, edited));
         }
