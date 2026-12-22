@@ -96,8 +96,25 @@ public sealed partial class DocxWindowedDocument
     /// <summary>The index as it stands (harness checks: an edit's index against a fresh scan's).</summary>
     internal DocxRandomAccessIndex CurrentIndex { get { lock (_readLock) return _index!; } }
 
-    /// <summary>Forces the journal to the disk (survives power loss). For idle moments: it costs a disk flush.</summary>
-    public void FlushJournalToDisk() { lock (_readLock) _journal?.FlushToDisk(); }
+    /// <summary>
+    /// Forces the journal to the disk (survives power loss): on return, every edit made before the call is on it. For idle moments: it costs a
+    /// disk flush, seconds on a busy disk. On .NET (not .NET Framework) the document is not locked meanwhile - reads, edits and undo go on -
+    /// so call it outside <see cref="WordWindowedDocumentSet.Use{T}"/> too.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The document was closed before its last edits were flushed.</exception>
+    public void FlushJournalToDisk()
+    {
+        DocxEditJournal? journal;
+        lock (_readLock)
+        {
+            journal = _journal;
+            if (!DocxEditJournal.FlushesBesideAppends) { journal?.FlushToDisk(); return; }
+        }
+        journal?.FlushToDisk();
+    }
+
+    /// <summary>The attached journal (harness checks: a flush held open or failed).</summary>
+    internal DocxEditJournal? JournalForTest { get { lock (_readLock) return _journal; } }
 
     /// <summary>
     /// The blocks that hold unsaved edits, in body order (after a recovery: the ones to draw again). Empty for a small

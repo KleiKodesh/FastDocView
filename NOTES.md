@@ -6149,6 +6149,35 @@ no region before them covers (`planBlocksChanged`).
 
 While the pages before the shown ones are laid out when idle, text that grew above moves what is shown, as any edit above did before.
 
+### The edit journal's disk flush does not hold the document (2026-12-22)
+
+An undo right after Replace All took 1578 ms against Monaco's 768 (run 51119043475): the idle flush of the journal took 2609 ms while the
+document was locked. Letting go of the lock is not enough on Windows: operations on a file handle that is not overlapped run one after the
+other, so the next append still waited for the whole flush (5.5 s against 0.02 ms on an overlapped handle, run 51126849668).
+
+| | VS Code | Before | Now |
+|---|---|---|---|
+| Where the write runs | a queue per backup file (`workingCopyBackupService.ts` `backup` -> `ioOperationQueues.queueFor`), scheduled after the change (`workingCopyBackupTracker.ts` `scheduleBackup`), never in the edit | under the document's lock | beside it: one flush at a time (`DocxEditJournal.FlushToDisk`), edits, undo and reads go on |
+| What is written | the whole text again, to a temporary file moved over the backup | the edits' records, appended | the same records, the same format |
+| Reaching the disk | `fdatasync` before the close (`diskFileSystemProvider.ts` `close`); when it fails, logged and turned off for the session | `FlushFileBuffers`; a failure goes to the caller | the same call; a failure goes to the caller, and the next flush tries again |
+| What counts as written | the version whose write ended (`model.add(versionId)`); a queued backup of a version already there returns | not kept | the changes counted before the flush began; later ones stay to be flushed (`HasRecordsToFlush`); a flush with nothing new returns |
+| Discard, save, close meanwhile | the delete waits in the same queue (`doDiscardBackup`) | waited for the lock | waits for the flush (`CloseFile`), so the handle is valid until it ends |
+
+- The guarantee to the original's copy. Before: when it began, every edit of the document was on the disk, as none could come between.
+  Now: every edit made before the flush call is; one made during the flush is the next flush's. The copy needs no more: it reads only the file,
+  is kept only while that is unchanged, and is of use only with the journal's records (`RescueEdits` reads both).
+- The overlapped handle, from .NET's source (dotnet/runtime release/10.0): `FileStream` keeps its own position, and every synchronous read and
+  write passes it in and waits for its end (`OSFileStreamStrategy.Read` / `Write` -> `RandomAccess.ReadSyncUsingAsyncHandle` /
+  `WriteSyncUsingAsyncHandle`); a seek sets that number only (`OSFileStreamStrategy.Seek`), `SetLength` writes the buffer first and cuts by
+  handle (`BufferedFileStreamStrategy.SetLength`, `RandomAccess.SetFileLength`). `FileStream.Flush(true)` and `RandomAccess.FlushToDisk` end in the
+  same `FileStreamHelpers.FlushToDisk`; the second does not touch the stream's buffer, which is the appending thread's.
+- .NET Framework (net48) keeps the old way: the flush holds the document's lock and an edit waits for it (`FlushesBesideAppends` false; it has no
+  `RandomAccess`). The net48 build is for the Word add-in (VSTO); KleiKodeshProject has no net48 project that references FastDocView now, its
+  service is net10.
+- A host must call `FlushJournalToDisk` outside `WordWindowedDocumentSet.Use`, whose lock it would hold otherwise.
+- Checks (`--editing`, `DocxEditJournalTest.RunHeldFlushChecks`): a flush held open against edits, undo, close and reopen, save, discard, a cut-back
+  append, a second flush; a flush that fails; the journal's bytes read record by record.
+
 - Page starts no longer depend on how far the index was: withEndnotes (pagedEndnotes.ts) did not pass on `settledBlockCount`, so a block
   whose section's end was not read yet took the columns of the section before it (dor-hamelaktim-shabbat.docx: 7 different layouts in
   12 openings, on 558ef091 too; one in 14 after). pagedViewCheck.mjs caught it as a page showing the next one's first line (50972118697).
