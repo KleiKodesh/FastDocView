@@ -4,8 +4,8 @@ Audited 2026-11-10 against the code (readers, cascades and renderers under `Fast
 Cells: **yes** = read and rendered; **partial** = rendered with a limit (numbered note under the table);
 **no** = not rendered (see [UNSUPPORTED-FEATURES.md](UNSUPPORTED-FEATURES.md)); **n.a.** = the format has no such thing.
 
-The view is a **flow view** (Word's draft / continuous view): no pages. Anything page-bound waits for the
-separate paged view, which is not built yet.
+The tables are about the **flow view** (Word's draft / continuous view): no pages. Anything page-bound is drawn by the
+separate Pages view (`paged-view/`).
 
 - MHTML = Word web archives: the HTML Word saved is passed through block by block; the `<style>` sheet is parsed and
   checked, and its rules are resolved into each element's inline style (it never reaches the page as written). Pictures are read from their archive part on request (the `<img>` Word writes; its VML copy is skipped).
@@ -179,7 +179,7 @@ T4. ODT: style:writing-mode / loext:writing-mode on the cell (tb-rl, bt-lr, tb-r
 
 14. Letter with 1 inch margins (LibreOffice's Word-import default).
 15. ODT shows the saved text of page fields (page number, page count, references by page) until there are pages.
-16. Data only, for the paged view being built on branch paged-view (docs/paged-view/PAGINATION-CONTRACT.md); the flow view
+16. Data only, for the Pages view (docs/paged-view/PAGINATION-CONTRACT.md); the flow view
     does not use it. .docx: w:sectPr read in the index pass, w:lastRenderedPageBreak kept as page anchors in the index, the
     attributes on the block HTML (`--paged-docx`).
 
@@ -201,7 +201,7 @@ P1. Data for the paged view only (docs/paged-view/PAGINATION-CONTRACT.md); the f
     `\facingp`, `\pgndec` / `\pgnucrm` / `\pgnlcrm` / `\pgnucltr` / `\pgnlcltr` as the section's page number format; `\chpgn` is a
     PAGE placeholder in the body too (`--headers-rtf`). Other formats: their own commits.
 
-Paged-view data (read now, for the paged view in progress on branch paged-view; docs/paged-view/PAGINATION-CONTRACT.md).
+Paged-view data (read now, for the Pages view; docs/paged-view/PAGINATION-CONTRACT.md).
 The flow view does not use it, except that a page break draws its dashed rule:
 
 | Data | docx | doc | rtf | odt/fodt |
@@ -224,7 +224,7 @@ P4. Plcfhdd stories ([MS-DOC] 2.3.3: six per section in Word 97+, only the ones 
 
 Headers / footers, columns and page layout are not shown (flow view): see UNSUPPORTED-FEATURES.md.
 
-### Paged view data, .odt / .fodt (docs/paged-view/PAGINATION-CONTRACT.md; the paged view itself is not built yet)
+### Paged view data, .odt / .fodt (docs/paged-view/PAGINATION-CONTRACT.md; drawn by the Pages view)
 
 | Data | odt/fodt |
 |---|---|

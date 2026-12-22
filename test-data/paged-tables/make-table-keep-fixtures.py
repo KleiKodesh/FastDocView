@@ -264,6 +264,18 @@ write('break-mark-v2.docx', marks, section=short_page)
 write('break-mark-mode-14-v2.docx', marks, section=short_page, mode=14)
 write('break-mark-no-mode-v2.docx', marks, section=short_page, mode=None)
 write('break-mark-split-v2.docx', marks, section=short_page, compat='<w:splitPgBreakAndParaMark/>')
+# Word's own saves of break-mark-v2.docx (word-pdf.yml saveAs, run 51083933017: break-mark-v2.word.doc / .rtf / .odt) with the setting of that line
+# changed by hand, no save of Word's: .patched.*
+def patched(source, path, was, now, at=None):
+    data = open(source, 'rb').read()
+    at = data.index(was) if at is None else at
+    assert data[at:at + len(was)] == was, f'{source}: not the bytes to patch'
+    open(path, 'wb').write(data[:at] + now + data[at + len(was):])
+# the Dop's copts bit fSplitPgBreakAndParaMark off (Dop2000 offset 512, bit 27: byte 515, 0x08; the Dop is in the table stream at fcDop)
+patched('break-mark-v2.word.doc', 'break-mark-no-split-v2.patched.doc', b'\xfd', b'\xf5', 0x1cae6)
+# a Dop too short to hold that bit: the FIB's lcbDop 694 -> 500
+patched('break-mark-v2.word.doc', 'break-mark-short-dop-v2.patched.doc', b'\xb6\x02', b'\xf4\x01', 0x396)
+patched('break-mark-v2.word.rtf', 'break-mark-no-split-v2.patched.rtf', b'\\jexpand\\', b'\\jexpand\\spltpgpar\\')
 # what decides whether .docx has that line: the break in the text's run or its own, the size of the text and of the mark, the setting
 def run_break(name, own_run, size='', mark=''):
     sized = lambda content: f'<w:r>{f"<w:rPr>{size}</w:rPr>" if size else ""}{content}</w:r>'

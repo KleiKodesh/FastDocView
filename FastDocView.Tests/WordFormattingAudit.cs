@@ -243,7 +243,7 @@ public static class WordFormattingAudit
          "doNotFlipMirrorIndents",
          // East Asian line breaking and layout: the browser breaks lines
          "useFELayout", "doNotLeaveBackslashAlone", "doNotWrapTextWithPunct", "doNotUseEastAsianBreakRules", "doNotSnapToGridInCell", "useWord97LineBreakRules",
-         // pagination, columns, floating objects: there are no pages
+         // pagination, columns, floating objects: the flow view has no pages, and the Pages view does not read these
          "doNotBreakWrappedTables", "noColumnBalance", "cachedColBalance", "allowTextAfterFloatingTableBreak", "doNotVertAlignInTxbx",
          "doNotUseLongFileNames", "doNotBreakConstrainedForcedTable", "layoutRawTableWidth", "layoutTableRowsApart", "doNotLayoutInCell",
          "differentiateMultirowTableHeaders", "footnoteLayoutLikeWW8", "shapeLayoutLikeWW8", "useAltKinsokuLineBreakRules",
