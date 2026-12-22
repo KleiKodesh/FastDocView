@@ -6120,15 +6120,18 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
   PAGEREF a field inside the link's text, one character of the paragraph; ours has no such field in the body yet.)
   - Deleted with the text it stands in (`DocxLinks.LeftWhole`): strictly inside the range, or in a paragraph the range runs through. LibreOffice deletes the ends' text and the
     paragraphs between whole (`DocumentContentOperationsManager.cxx` DeleteRangeImplImpl). It has no length here, so one exactly at the range's edge stays (note
-    references go by the same rule); a find's match over it leaves it. One holding a single end of a field is refused: the other end would stay.
+    references go by the same rule), unless the edge is the document's own
+    (`DocxParagraphReplaceRange.DocumentEdge`: select all, Ctrl+Shift+Home / End): a contents link that is the whole first paragraph goes with select all; a find's match over it leaves it. One holding a single end of a field is refused: the other end would stay.
   - The page maps drawn places to the file's when the selection is made and keeps the paragraph's drawn text with it, so a row scrolled away since is still
     mapped (app `notebookDomText.ts` alignDrawn). VS Code converts at the same moment (`oneCursor.ts` _setState, convertViewPositionToModelPosition). An offset does not
     tell the two sides of such a link: a copy sends them beside it (`SelectionText` startsPastNested, endsPastNested).
+  - A cut writes the clipboard, then deletes, as VS Code (`clipboard.ts` registerExecCommandImpl). VS Code's delete is refused only where the whole editor is read-only; ours may be
+    for the range, so it is asked first with nothing edited (`DocxWindowedDocument.CheckDelete`: the edit's own code up to the splice).
   - Not yet: in the page, typing in a paragraph that shows such a link, and a deletion that starts or ends in one, are refused; format and copy work. The service accepts
     them, but text typed at the link's place always goes before it, whichever side the caret is on.
 - Runs in a tracked insertion, a content control or a smart tag, in a link too, are still not counted (`NestedRunCount`); so is another simple field's result.
 - The find's byte reader (`DocxParagraphText`) goes into `w:hyperlink` itself and past every simple field but a HYPERLINK one; that, and a link in a link that holds a code or a third link, are left to the full reader.
-- Offsets are counted differently from now on in a paragraph with a link, so `DocxEditJournal.FormatVersion` is 2: a version 1 journal is told as edits that
+- Offsets are counted differently from now on in a paragraph with a link, so `DocxEditJournal.FormatVersion` rose (3 now): another version's journal is told as edits that
   cannot be made again (`DocxEditJournalState.ChangedOutside`: the app says the unsaved edits were dropped), never replayed at wrong places nor deleted unsaid. VS Code
   with a backup it cannot read logs it, opens the file as it is and leaves the backup (`workingCopyBackupService.ts` resolve).
 - Typed over the character right after a link (`[LINK].` with a comma over the point): the comma is in the link, as in LibreOffice. SwWrtShell::Insert deletes the selection, then

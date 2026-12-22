@@ -531,13 +531,16 @@ public sealed partial class DocxWindowedDocument
     /// <summary>
     /// [<paramref name="offset"/> of <paramref name="blockIndex"/>, <paramref name="endOffset"/> of <paramref name="endBlock"/>) becomes
     /// <paramref name="lines"/>, one paragraph each, in one splice; with <paramref name="pastedParagraphs"/> (rich paste) their runs'
-    /// formatting and styles are applied to the new paragraphs before the splice (still one change).
+    /// formatting and styles are applied to the new paragraphs before the splice (still one change). <paramref name="checksOnly"/>: only refused as the edit would be.
     /// </summary>
-    private DocxEditOutcome ReplaceRangeLocked(DocxLiveBody live, int blockIndex, int offset, int endBlock, int endOffset, string[] lines, DocxPastedParagraph[]? pastedParagraphs)
+    private DocxEditOutcome ReplaceRangeLocked(DocxLiveBody live, int blockIndex, int offset, int endBlock, int endOffset, string[] lines, DocxPastedParagraph[]? pastedParagraphs, bool checksOnly = false)
     {
         if (endBlock < blockIndex) throw new ArgumentException("The range ends before it starts.", nameof(endBlock));
         ThrowUnlessParagraphOrTable(endBlock);
-        if (blockIndex == endBlock && IsTableLocked(blockIndex)) return ReplaceRangeInTableLocked(live, blockIndex, offset, endOffset, lines, pastedParagraphs);
+        bool fromStart = offset == DocxParagraphReplaceRange.DocumentEdge, toEnd = endOffset == DocxParagraphReplaceRange.DocumentEdge;
+        if (fromStart) offset = 0;
+        if (toEnd) endOffset = TextOfBlock(CurrentBlockXmlLocked(endBlock)).Length;
+        if (blockIndex == endBlock && IsTableLocked(blockIndex)) return ReplaceRangeInTableLocked(live, blockIndex, offset, endOffset, lines, pastedParagraphs, fromStart, toEnd, checksOnly);
         // Tables in the range (Word): one the range covers whole goes with the text around it; one the range starts or ends in keeps
         // its cells, the covered text in them deleted - the new text then goes into the first of those cells.
         string? startTable = null, endTable = null;
@@ -581,9 +584,10 @@ public sealed partial class DocxWindowedDocument
         if (runsIn) offset = 0;
         if (runsOut) endOffset = DocxParagraphEditor.Text(paragraphs[paragraphs.Count - 1]).Length;
         List<string> replacedParagraphs;
-        try { replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, offset, endOffset, lines, runsIn, runsOut); }
+        try { replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, offset, endOffset, lines, runsIn || fromStart, runsOut || toEnd); }
         catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0 && exception.Paragraph < paragraphBlocks.Count)
         { throw exception.AtBlock(paragraphBlocks[exception.Paragraph]); }
+        if (checksOnly) return default;
         if (pastedParagraphs is not null) FormatPastedLocked(replacedParagraphs, offset, pastedParagraphs);
         // the new paragraphs go into buffers a chunk at a time (a 10 MB paste is never joined into one string);
         // each is one block, as the editor made it
@@ -605,6 +609,29 @@ public sealed partial class DocxWindowedDocument
         SpliceRunLocked(live, blockIndex, endBlock, pasted);
         return new DocxEditOutcome(true);
     }
+
+    /// <summary>
+    /// Throws what deleting [<paramref name="offset"/> of <paramref name="blockIndex"/>, <paramref name="endOffset"/> of <paramref name="endBlock"/>) would throw
+    /// (<see cref="DocxParagraphReplaceRange"/>), and edits nothing: a cut asks before it writes the clipboard.
+    /// </summary>
+    public void CheckDelete(int blockIndex, int offset, int endBlock, int endOffset)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            ThrowIfBigBodyChangedOutside();
+            try
+            {
+                ThrowIfJournalWaiting();
+                ThrowUnlessParagraphOrTable(blockIndex);
+                ReplaceRangeLocked(LiveForEditLocked(), blockIndex, offset, endBlock, endOffset, [""], null, checksOnly: true);
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
+    private DocxLiveBody LiveForEditLocked() => LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
+        : "This document's body cannot be edited by paragraphs (it is not a .docx body read through an index).");
 
     /// <summary>
     /// The rich paste's formatting over the paragraphs <see cref="DocxParagraphEditor.ReplaceRange"/> made: paragraph i holds pasted
@@ -816,8 +843,7 @@ public sealed partial class DocxWindowedDocument
         }
         else if (TakesTables(edit)) ThrowUnlessParagraphOrTable(blockIndex);
         else ThrowUnlessParagraph(blockIndex);
-        DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
-            : "This document's body cannot be edited by paragraphs (it is not a .docx body read through an index).");
+        DocxLiveBody live = LiveForEditLocked();
         switch (edit)
         {
             case DocxInsertTable insertTable: return InsertTableLocked(live, blockIndex, insertTable);
@@ -1013,8 +1039,7 @@ public sealed partial class DocxWindowedDocument
     private DocxEditOutcome SetNotePropertiesLocked(DocxSetNoteProperties properties)
     {
         properties.ThrowIfInvalid();
-        DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
-            : "This document's body cannot be edited by paragraphs (it is not a .docx body read through an index).");
+        DocxLiveBody live = LiveForEditLocked();
         int[] sectionEnds = _index!.SectionLastBlocks.ToArray();
         if (sectionEnds.Length == 0) throw new DocxEditRefusedException("The document has no section properties to hold its note settings.");
         bool changed = false;

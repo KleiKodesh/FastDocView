@@ -50,6 +50,64 @@ internal static class DocxLinkEditTest
         RunReadsAndFind();
         RunOtherNestedRuns();
         RunDocument();
+        RunDocumentEdges();
+    }
+
+    /// <summary>Select all and Delete where the first and last paragraphs are contents links alone; a delete checked before a cut edits nothing.</summary>
+    private static void RunDocumentEdges()
+    {
+        string Entry(string title) => "<w:p>" + Link(T(title) + Char("begin") + Code(" PAGEREF x \\h ") + Char("separate") + T("7") + Char("end")) + "</w:p>";
+        string Cell(string content) => "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"4000\"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/></w:tcPr>" + content + "</w:tc></w:tr></w:tbl>";
+        const int edge = DocxParagraphReplaceRange.DocumentEdge;
+        void On(string path, Action<DocxWindowedDocument> check)
+        {
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+            document.ScanAhead(int.MaxValue);
+            check(document);
+        }
+        string Write(string name, string body) => DocxFormatEditTest.WritePackage(name, LinkStyle, body);
+        string entries = Write("links-edges-v1.docx", Entry("One") + "<w:p>" + T("middle") + "</w:p>" + Entry("Two"));
+        string journals = Path.Combine(TestReport.OutputDirectory, "package-save", "edges-journals");
+        string[] left = [];
+        if (Directory.Exists(journals)) Directory.Delete(journals, true);
+        On(entries, document =>
+        {
+            document.AttachJournal(journals);
+            string[] All() => Enumerable.Range(0, document.BlockCount).Select(document.BlockXml).ToArray();
+            string[] original = All();
+            document.CheckDelete(0, edge, 2, edge);
+            TestReport.Check(All().SequenceEqual(original) && !document.CanUndo, "a delete that is only checked edits nothing and makes no undo step");
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, 2, 0, [""]));
+            TestReport.Check(Count(document.BlockXml(0), "<w:hyperlink ") == 2, "deleted between two links by offsets: both stay");
+            document.Undo();
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(edge, 2, edge, [""]));
+            TestReport.Check(document.BlockCount == original.Length - 2 && !document.BlockXml(0).Contains("hyperlink") && !document.BlockXml(0).Contains("fldChar"), "select all and Delete: the contents links at the document's edges go: " + document.BlockXml(0));
+            document.Undo();
+            TestReport.Check(All().SequenceEqual(original), "one undo brings them back");
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(edge, 1, 3, ["new"]));
+            TestReport.Check(document.ParagraphText(0) == "newdle" && !document.BlockXml(0).Contains("hyperlink") && document.BlockXml(1) == original[2], "Ctrl+Shift+Home and typing: the link at the start goes, the one after the selection stays");
+            left = All();
+            document.FlushJournalToDisk();
+        });
+        On(entries, document =>
+        {
+            document.AttachJournal(journals);
+            TestReport.Check(Enumerable.Range(0, document.BlockCount).Select(document.BlockXml).SequenceEqual(left), "after a crash the journal makes the same document");
+            document.DiscardJournal();
+        });
+        On(Write("links-edges-alone-v1.docx", Entry("One")), document =>
+        {
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(edge, 0, edge, ["x"]));
+            TestReport.Check(document.ParagraphText(0) == "x" && !document.BlockXml(0).Contains("hyperlink"), "typed over a document that is one contents link");
+        });
+        On(Write("links-edges-table-v1.docx", Cell(Entry("One") + "<w:p>" + T("in") + "</w:p>")), document =>
+        {
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(edge, 0, edge, [""]));
+            TestReport.Check(!document.BlockXml(0).Contains("hyperlink") && document.BlockXml(0).Contains("<w:tc>"), "a document that is one table: its cell emptied, the link at its start too");
+        });
+        // one paragraph between holds half a field: refused by the edit, and told by the check before it
+        On(Write("links-edges-refused-v1.docx", "<w:p>" + T("one") + "</w:p><w:p>" + T("a") + Char("begin") + Code(" PAGE ") + Char("separate") + T("7") + Char("end") + "</w:p><w:p>" + T("two") + "</w:p>"), document =>
+            TestReport.Check(Refused(() => document.CheckDelete(0, 1, 2, 2)) && Refused(() => document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(1, 2, 2, [""]))), "a delete the edit refuses is refused by the check"));
     }
 
     private static void RunFormats()

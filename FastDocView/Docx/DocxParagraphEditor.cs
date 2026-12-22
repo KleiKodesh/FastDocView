@@ -40,7 +40,14 @@ public sealed record DocxParagraphJoinNext : DocxParagraphEdit;
 /// the text before, the last the text after). One change of the body: one undo step, one journal record. Body-level
 /// markup between the paragraphs (kind Other, no content) is kept, after the new paragraphs.
 /// </summary>
-public sealed record DocxParagraphReplaceRange(int Offset, int EndBlock, int EndOffset, string[] Lines) : DocxParagraphEdit;
+public sealed record DocxParagraphReplaceRange(int Offset, int EndBlock, int EndOffset, string[] Lines) : DocxParagraphEdit
+{
+    /// <summary>
+    /// As Offset, the document's start; as EndOffset, its end (select all, Ctrl+Shift+Home / End; <see cref="DocxParagraphReplaceRangeFormatted"/> too): what stands
+    /// there and counts no text (a link left whole, a note reference) goes too. An offset alone does not tell its two sides.
+    /// </summary>
+    public const int DocumentEdge = -1;
+}
 
 /// <summary>A pasted run: its text and the direct formatting it gets (null: it takes the formatting of the text it joins).</summary>
 public sealed record DocxPastedRun(string Text, DocxRunFormat? Format = null);
