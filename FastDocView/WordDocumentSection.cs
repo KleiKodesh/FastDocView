@@ -179,7 +179,8 @@ public interface IWordDocumentWithPageAnchors
 
 /// <summary>
 /// A document whose sections are known only up to a point while its on-demand index builds (.docx: a section's w:sectPr comes at
-/// its END in document.xml, so the blocks after the last one read belong to a section whose page setup is not known yet). The
+/// its END in document.xml, so the blocks after the last one read belong to a section whose page setup is not known yet; .doc: the
+/// blocks scanned since its partial index was last made). The
 /// paged view lays out only blocks below <see cref="SettledBlockCount"/> until the index is complete, so a page never takes a
 /// provisional page setup (its breaks would then depend on how far the index had got). Formats whose page setup is known where a
 /// section begins do not implement it: every known block's section is final.
