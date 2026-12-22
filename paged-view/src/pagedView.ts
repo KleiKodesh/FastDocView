@@ -40,6 +40,8 @@ export interface PagedViewport {
   size(): { width: number; height: number }
   /** Shows `row` at the viewport's start, `offset` px into it (a jump). Resolves true when shown; false when superseded. */
   showRow(row: number, offset: number): Promise<boolean>
+  /** Moves the view by `px` along its axis at once (the last px of a jump: recoverStableView). None: a jump is as exact as its rows. */
+  nudge?(px: number): void
   /** Scrolls across the rows (a vertical arrangement's horizontal scroll: the column centred, the text column of a 'text' fit). */
   scrollAcross(left: number): void
   /**
@@ -786,6 +788,7 @@ export class PagedView {
         this.drawnByEdit = null
       }
       if (later.length > 0) this.waitForOverscan(later.map(([container]) => container))
+      this.recoverStableView()
       if (this.attached.size > 1 || this.rowsDetached) this.tellFilled(drawn)
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
         performance.measure(`paged redraw ${first}-${newLast} ${kind} ${drawn.length} pages`, { start: drawing, end: performance.now() })
@@ -899,12 +902,12 @@ export class PagedView {
     // scroller is told the new rows while the pages are still the old ones - its patch and its anchor hold read the layout
     // before any page is written (onBeforeUpdate / onUpdated), so those reads lay out nothing of ours; the rows it updates
     // meanwhile only record their row (deferRowDrawing). Its flush is a microtask queued by the host's reactive rows.
-    this.tellRowChanges()
+    this.tellRowChanges(true)
     const rig = globalThis as { __pagedViewTimings?: boolean; __pagedReadPhases?: number }
     if (rig.__pagedViewTimings) rig.__pagedReadPhases = (rig.__pagedReadPhases ?? 0) + 1
     this.isReadPhase = true
     const reading = performance.now()
-    try { await this.viewport?.rowsSettled?.() } finally { this.isReadPhase = false }
+    try { await this.stableView?.shown; await this.viewport?.rowsSettled?.() } finally { this.isReadPhase = false }
     if (rig.__pagedViewTimings) performance.measure(`paged read phase ${name}`, { start: reading, end: performance.now() })
     // the writes inside the next frame's animation callback (the write phase of VS Code's dom.ts scheduleAtNextAnimationFrame;
     // resolved there, so they are laid out and painted in that frame, never a frame later): whatever the scroller still does
@@ -921,6 +924,7 @@ export class PagedView {
    * Drawn in the task of the service's answer, the scroller's update wrote the new pages and then read the layout for its anchor:
    * 78 ms with 39 ms forced layout, a 107 ms frame together with an idle pass (notebook-live run 51041671126).
    */
+  private isRepapering = false
   private repaperShown(): void {
     this.editsPending++
     const ranges = this.reflowing.map(range => ({ ...range })), sections = this.layout.sections
@@ -933,7 +937,8 @@ export class PagedView {
         const edit = this.overtaken
         this.layout.repaper(ranges, sections, edit ? block => block > edit.oldLast ? block + edit.newLast - edit.oldLast : Math.min(block, Math.max(edit.first, edit.newLast)) : undefined)
         this.rebuildStrip()
-        await this.tellRowsThenWaitToWrite('paper')
+        this.isRepapering = true
+        try { await this.tellRowsThenWaitToWrite('paper') } finally { this.isRepapering = false }
       } catch (error) {
         this.lastError = error
         console.error('PagedView: drawing the pages on their new paper failed', error)
@@ -950,6 +955,7 @@ export class PagedView {
         if (inView.has(row)) { this.overscanToDraw?.delete(container); this.attachRow(row, container) } else later.push(container)
       }
       if (later.length > 0) this.waitForOverscan(later)
+      this.recoverStableView()
     }
     this.edits = this.edits.then(run, run)
   }
@@ -2060,10 +2066,88 @@ export class PagedView {
   private pendingRowChanges: PagedRowsChange[] = []
 
   /** Tells the scroller of the row changes held back while drawing was deferred (in order, as published). */
-  private tellRowChanges(): void {
+  private tellRowChanges(keepsView = false): void {
     const changes = this.pendingRowChanges
     this.pendingRowChanges = []
+    const stable = keepsView ? this.captureStableView(changes) : null
     for (const change of changes) this.tellRowChange(change)
+    if (stable) this.showStableView(stable)
+  }
+
+  /**
+   * What a background relayout keeps at the top of the view when it replaces the row there: the block and how far (CSS px at the zoom)
+   * its top lies past the view's. As VS Code's StableViewport (viewModelImpl.ts _captureStableViewport / recoverViewportStart: the model
+   * position of the first line in view and its delta, kept when the lines are wrapped again). The scroller alone can hold a kept row
+   * only: a step that laid out the 50 pages around the reader again left them up to 50 pages away (notebook-live 51113293107).
+   */
+  private stableView: { block: number; y: number; at?: { row: number; offset: number } | null; shown?: Promise<void> } | null = null
+
+  /** The stable view, read from the pages still drawn, when the first row in view is replaced by `changes` or drawn again; null: it stays as it is. */
+  private captureStableView(changes: readonly PagedRowsChange[]): { block: number; y: number; isRowKept: boolean } | null {
+    const at = this.viewport?.firstVisible()
+    if (!at || (at.row === 0 && at.offset <= 0) || this.isSideways()) return null        // (the document's top stays the top)
+    let row = at.row
+    const isReplaced = changes.some(change => {
+      if (row >= change.at && row < change.at + change.removed) return true
+      row = rowAfter(row, change)
+      return false
+    })
+    const rows = [...this.attached].filter(([, shown]) => shown >= at.row).sort((a, b) => a[1] - b[1])
+    if (rows.length === 0 || rows[0]![1] !== at.row) return null
+    // (a page to be drawn again lost its key: layOutBlocks; on new paper every page is: repaperShown)
+    if (!isReplaced && !this.isRepapering && !rows[0]![0].querySelector('.paged-page:not([data-page-key])')) return null
+    const viewLength = this.viewport!.size().height
+    const box = rows[0]![0].getBoundingClientRect(), scale = box.height / Math.max(1, rows[0]![0].offsetHeight) || 1
+    const viewTop = box.top + at.offset * scale
+    let crossing: { block: number; y: number; isRowKept: boolean } | null = null
+    for (const [container] of rows) {
+      for (const element of container.querySelectorAll<HTMLElement>('.paged-block[data-block]')) {
+        const place = element.getBoundingClientRect(), y = (place.top - viewTop) / scale
+        if (place.height === 0 || (place.bottom - viewTop) / scale <= 0) continue
+        if (y >= viewLength) return crossing
+        const found = { block: Number(element.dataset.block), y, isRowKept: !isReplaced }
+        if (y >= 0) return found                                 // the first block that begins in view, else the one running through it
+        crossing = found
+      }
+    }
+    return crossing
+  }
+
+  /** Shows the rows where `stable` is now, by the pages' starts and the blocks' weights: exact once they are drawn (recoverStableView). */
+  private showStableView(stable: { block: number; y: number; isRowKept: boolean }): void {
+    if (!this.viewport || this.isDisposed) return
+    const kept: NonNullable<typeof this.stableView> = this.stableView = { block: stable.block, y: stable.y, at: null }
+    const shown = (isShown: boolean) => {
+      if (this.stableView !== kept) return
+      if (isShown) kept.at = this.viewport?.firstVisible() ?? null
+      else this.stableView = null                                // a jump came meanwhile
+    }
+    if (stable.isRowKept) { kept.shown = Promise.resolve(this.viewport.rowsSettled?.()).then(() => shown(true)); return }   // the scroller holds the row
+    this.rebuildStrip()
+    const top = this.anchorY({ block: stable.block, offset: 0, delta: 0 }), entry = this.entryAt(top)
+    const first = this.entryBlock(entry), end = entry + 1 < this.strip.length ? this.entryBlock(entry + 1) : this.layout.blockCount
+    const part = end > first ? this.layout.weight(first, Math.min(stable.block, end)) / Math.max(1, this.layout.weight(first, end)) : 0
+    const { row, offset } = this.rowPositionAt(top + part * this.entryHeight(entry) - stable.y / this.zoom)
+    kept.shown = this.viewport.showRow(row, offset).then(shown)
+  }
+
+  /** The pages are drawn: the kept block goes back to its very place in the view, before the frame is painted. */
+  private recoverStableView(): void {
+    const stable = this.stableView
+    this.stableView = null
+    const at = this.viewport?.firstVisible()
+    if (!stable?.at || !at || !this.viewport?.nudge || at.row !== stable.at.row || Math.abs(at.offset - stable.at.offset) > 1) return     // the reader scrolled
+    let first: HTMLElement | null = null
+    for (const [container, row] of this.attached) if (row === at.row) first = container
+    if (!first) return
+    const box = first.getBoundingClientRect(), scale = box.height / Math.max(1, first.offsetHeight) || 1
+    for (const [container] of [...this.attached].sort((a, b) => a[1] - b[1])) {
+      const element = container.querySelector<HTMLElement>(`.paged-page .paged-block[data-block="${stable.block}"]`)
+      if (!element) continue
+      const move = Math.round((element.getBoundingClientRect().top - box.top) / scale - at.offset - stable.y)
+      if (move !== 0) { this.viewport.nudge(move); this.drawOverscanInView() }
+      return
+    }
   }
 
   private tellRowChange(change: PagedRowsChange): void {
@@ -2074,6 +2158,7 @@ export class PagedView {
       // thousands of blocks away stayed mounted beside the shown ones (live trace, run 50662314269: page 27060 among 20160-20340),
       // as VS Code's view layer renumbers its lines on onLinesDeleted / onLinesInserted (viewLayer.ts RenderedLinesCollection)
       if (change && (change.removed > 0 || change.inserted > 0)) {
+        this.rowChangesTold++
         for (const [container, row] of this.attached) this.attached.set(container, rowAfter(row, change))
       }
       this.viewport.rowsChanged(change)
@@ -2108,22 +2193,32 @@ export class PagedView {
   }
 
   /** Shows strip y `y` (zoom 1) at the top of the view. */
-  private async showY(y: number): Promise<void> {
-    if (!this.viewport || this.isDisposed) return
-    await this.whenRowsTold()
-    if (!this.viewport || this.isDisposed) return
-    const { row, offset } = this.rowPositionAt(y)
-    await this.viewport.showRow(row, offset)
+  private showY(y: number): Promise<void> {
+    return this.showPosition(() => this.rowPositionAt(y))
   }
 
   /** Shows a reading position at the top of the view, once the pages up to it are laid out. */
   private async showAnchor(anchor: ReadingAnchor): Promise<void> {
-    await this.whenLaidOut(anchor.block)
-    await this.whenRowsTold()
-    if (this.isDisposed || !this.viewport) return
-    const { row, offset } = this.rowPositionOf(anchor)
-    await this.viewport.showRow(row, offset)
+    await this.showPosition(() => this.rowPositionOf(anchor), () => this.whenLaidOut(anchor.block))
   }
+
+  /** A jump: to where `position` is by the rows as they are when it lands. Rows told while it was under way moved the row it went to: once more. */
+  private async showPosition(position: () => { row: number; offset: number }, whenReady?: () => Promise<void>): Promise<void> {
+    const jump = this.jump = {}
+    await whenReady?.()
+    for (let told = -1; told !== this.rowChangesTold;) {
+      await this.whenRowsTold()
+      if (!this.viewport || this.isDisposed || this.jump !== jump) return
+      this.stableView = null                                     // the reader leaves what a relayout keeps in view
+      told = this.rowChangesTold
+      const { row, offset } = position()
+      await this.viewport.showRow(row, offset)
+      if (this.isDisposed || this.jump !== jump) return
+    }
+  }
+  private jump: object | null = null
+  /** How many row changes that moved rows the scroller was told of. */
+  private rowChangesTold = 0
 
   /** Resolves once there are `end` rows, or the whole document is laid out (the host's scroller asks for rows past the last). */
   whenRows(end: number): Promise<void> {

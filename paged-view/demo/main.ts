@@ -10,6 +10,7 @@ const status = document.getElementById('status') as HTMLElement
 let view: PagedView | null = null
 let close: (() => Promise<void>) | null = null
 let documentId = ''
+let opened: Awaited<ReturnType<typeof openDevServerSource>> | null = null
 let viewport: ReturnType<typeof createDemoViewport> | null = null
 
 /** Blocks edited in place by the checks (block -> its HTML); empty again with the next document. */
@@ -24,6 +25,7 @@ async function open(path: string, edits: Record<number, string> = {}) {
   const source = await openDevServerSource(path, edited)
   close = () => source.close()
   documentId = source.id
+  opened = source
   host.scrollTop = 0
   viewport = createDemoViewport(host, () => view)
   // ?verifyY0: every y0 found without the probe is checked against it (playwright/layoutGolden.mjs --verify-y0)
@@ -72,6 +74,12 @@ setInterval(() => {
     }),
   // a block's HTML replaced (null: the file's own again) and the pages laid out again, as an edit in the app does
   editBlock: (block: number, html: string | null) => { if (html === null) edited.delete(block); else edited.set(block, html); return view?.blocksChanged(block, block, block) },
+  // every section's left and right margins, twips more or less, as Layout > Margins in the app does (PagedView.sectionsChanged)
+  widenText: (twips: number) => {
+    if (!view || !opened) return null
+    Object.assign(opened, { sections: opened.sections.map(section => ({ ...section, textWidthTwips: section.textWidthTwips + 2 * twips, columnLeftTwips: section.columnLeftTwips - twips })) })
+    return view.sectionsChanged([0, opened.knownBlockCount() - 1])
+  },
   // the page starts as the saved page index gives them back
   savedPageStarts: () => view && decodePagedLayout(encodePagedLayout(view.snapshot().layout)).regions
     .flatMap(region => region.kind === 'run' ? Array.from({ length: region.run.pages.length }, (_, i) => region.run.pages.startAt(i)) : []),

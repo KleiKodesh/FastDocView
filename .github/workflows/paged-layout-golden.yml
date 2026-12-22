@@ -138,6 +138,11 @@ jobs:
         if: ${{ !cancelled() && matrix.side == 'head' && matrix.shard == 0 }}
         shell: bash
         run: cd paged-view && node playwright/tableKeepCheck.mjs
+
+      - name: The reader's place through a relayout of the whole document
+        if: ${{ !cancelled() && matrix.side == 'head' && matrix.shard == 0 }}
+        shell: bash
+        run: cd paged-view && node playwright/stableViewCheck.mjs
       # the live view on one sample: scrolling, jumps, zoom, and real wheel input past the laid-out end (the background layout's
       # quiet time after input never holds back the pages scrolled to)
       - name: Live view check
