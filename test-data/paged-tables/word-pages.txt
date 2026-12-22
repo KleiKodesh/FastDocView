@@ -587,3 +587,13 @@ break-mark-v2.word.odt	AloneText	break0:0 line0:1 line41:1 line42:2 line43:2
 break-mark-v2.word.odt	ColumnText	break0:0 line41:1 line42:1 line43:2
 break-mark-v2.word.odt	BreakBefore	line0:0 line41:0 line42:0 line43:1
 break-mark-v2.word.odt	(document)	pages0:20
+break-starts-v1.docx	TextThenBefore	break0:0 line0:1 line41:1 line42:1 line43:2
+break-starts-v1.docx	AloneThenBefore	text0:0 line0:1 line41:1 line42:1 line43:2
+break-starts-v1.docx	AloneSection	text0:0 line0:1 line41:1 line42:1 line43:2 last0:3
+break-starts-v1.docx	TextTableBefore	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2
+break-starts-v1.docx	(document)	pages0:13
+break-starts-mode-14-split-v1.docx	TextThenBefore	break0:0 line0:2 line41:2 line42:2 line43:3
+break-starts-mode-14-split-v1.docx	AloneThenBefore	text0:0 line0:2 line41:2 line42:2 line43:3
+break-starts-mode-14-split-v1.docx	AloneSection	text0:0 line0:2 line41:2 line42:2 line43:3 last0:4
+break-starts-mode-14-split-v1.docx	TextTableBefore	break0:0 row0:2 row41:2 row42:2 row43:3 after0:3	ours break0:0 row0:1 row41:1 row42:2 row43:2 after0:2	a page break before in the first cell of a table does not start a page (UNSUPPORTED-FEATURES.md)
+break-starts-mode-14-split-v1.docx	(document)	pages0:17	ours pages0:16	a page break before in the first cell of a table does not start a page (UNSUPPORTED-FEATURES.md)

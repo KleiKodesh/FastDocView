@@ -6205,8 +6205,21 @@ allowed): its notes on §17.6.3 / §17.6.4 are NOT read; Word's behaviour is che
   its very px (`captureStableView`, `recoverStableView`). VS Code: viewModelImpl.ts _captureStableViewport / StableViewport
   .recoverViewportStart (the first line in view and its delta, when lines are wrapped again); ours reads the block's place on the drawn page, as
   a page start alone is up to a page off. Before, the scroller had no kept row to hold: an idle step over the 50 pages around the reader left
-  them at its first page (block 5000, run 51113293107). `playwright/stableViewCheck.mjs`: 4,650 pages laid out again on other margins, the block
-  at the top within 0.5 px in every painted frame, after a jump in the middle of it too.
+  them at its first page (block 5000, run 51113293107).
+- A page holds the next page's first blocks too, cut off past its column or below its body: the reader's block is looked for among what is
+  seen of a page only, and a block running on from the page before by the text its page starts with (`placeOnDrawnPage`). Looked for in all
+  of it, the copy on the page above was taken for the block.
+- A jump to pages the idle steps have not reached lays out the pages in view at once (`layOutLandedOn`); left to the idle steps they kept
+  their old ends on the new paper, text drawn twice or cut off at the foot, for 840 frames and more in the check. The frame the jump lands in
+  still has the old ends, and so have such pages reached by scrolling. LibreOffice: layact.cxx SwLayAction::InternalAction / IsShortCut formats the visible area
+  first wherever it is.
+- A step over old pages that ended before pages laid out on the new paper already (those the reader was at) gave the next of them its own
+  start and left it its old end: wrong page starts, for good. It goes on until it meets one of their starts, or old paper (`isOldPaper`;
+  vitest pagedLayoutEdit "a paper change with the pages the reader is at laid out first").
+- `pageInfo().isExact` was true while the last step still measured (its blocks are taken out of `dirty` first): up to 10 pages off, 4,640 told
+  of 4,650. Print waits for it. Now the steps under way count too (`cleaning`).
+- `playwright/stableViewCheck.mjs`: dor-hamelaktim-shabbat.docx, 4,650 pages laid out again on other margins six times, three of them with a jump in
+  the middle: the block at its place within 0.5 px in every painted frame, and the same page starts again on the same margins.
 - `WithColumns` finds w:col by namespace with each tag's prefix (or default namespace) resolved in its own scope - the block's
   declarations from the tag outward, then the root's w:sectPr prefix (`WordNamespaces`); not XmlReader, which refuses the root's
   undeclared prefixes in a block fragment.
@@ -6288,9 +6301,10 @@ saves of break-mark-v2.docx; Word's pages in word-pages.txt, asked by wordPagesC
 | rtfdocumentimpl.cxx:365 (on), rtfdispatchflag.cxx RTFKeyword::SPLTPGPAR (off, "opposite to what spec says") | RtfRandomAccessIndexBuilder: on without \spltpgpar | Same |
 | ww8scan.cxx:7994 reads the Dop's bit; ww8par.cxx does not use it | always on | Word gives the line whatever the bit |
 
-- What follows a paragraph that ended at its break and is a section starting on a new page begins on the page of the break, no empty page
-  between (break-ends-v1.docx, SectionEnd: 19 pages); with a mark line the page of the mark comes first (20 pages). At the document's end the
-  page after the break exists in both.
+- Where the mark has no line, a section starting on a new page, or a paragraph or table with a page break before, right after such a break begins
+  on the page of that break, no empty page between, after a break-only paragraph too (break-ends-v1.docx, SectionEnd: 19 pages;
+  break-starts-v1.docx: 13 pages, ours were 16; run 51119814733). With a mark line the page of the mark comes first (break-ends-mode-14-split-v1.docx: 20
+  pages; break-starts-mode-14-split-v1.docx, run 51119827715). At the document's end the page after the break exists in both.
 - The line is as high as the paragraph's last text run; Word's is as high as the mark (break-runs-mode-12-split-v1.docx, SameBig and OwnBig: the
   mark is 10 pt, the text 18): the mark's size is not in the HTML (UNSUPPORTED-FEATURES.md, pinned in word-pages.txt).
 - The measurer: the piece without height after such a break counts for no page, else that page began at a point of the paragraph and the

@@ -73,6 +73,8 @@ export const PAGED_FLOW_CSS = `
 .paged-block .column-break { display: block; break-before: column; height: 0; margin: 0; border: 0; padding: 0; }
 .paged-block hr.section-break { display: none; }
 .paged-block [data-page-break-before], .paged-new-page, .paged-break-before { break-before: column; }
+/* right after a page break whose paragraph ended there (its mark has no line): that page is begun already (break-starts-v1.docx) */
+.paged-page-begun [data-page-break-before] { break-before: auto; }
 .paged-block.word-document [data-page-break-before]:not(table)::before { display: none; }   /* the flow view's dashed rule (WordDocumentHtmlStylesheet.cs, as specific) */
 /* breaks inside a table cell do not break the page (LibreOffice SwFlowFrame::IsPageBreak: not in tables, flowfrm.cxx:1306-1307;
    Word ignores them there, ww8par.cxx:3442-3444) */
@@ -254,6 +256,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
   // out after it - every flow from the same start must agree
   let previousParagraph: { afterPt: number } | null = null
   let previousEndsWithBreak = false, previousEndsAtBreak = false                    // ...AtBreak: with no line for its mark after the break
+  // (a page break is all that begins a page here: a column break always has that line, hasMarkLineAfterBreak)
   if (previousHtml) {
     const template = document.createElement('template')
     template.innerHTML = previousHtml
@@ -274,7 +277,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
       if (root.hasAttribute('data-keep-next') || (root.tagName === 'TABLE' && keepsWithNext(item.html, section.wordCompatibilityMode))) block.classList.add('paged-keep-next')
       if (root.hasAttribute('data-keep-lines')) block.classList.add('paged-keep-lines')
       if (root instanceof (document.defaultView ?? globalThis).HTMLTableElement) markRowKeeps(root, section.wordCompatibilityMode)
-      if (root.hasAttribute('data-page-break-before') && item.index !== start.block) block.classList.add('paged-break-before')
+      if (root.hasAttribute('data-page-break-before') && item.index !== start.block) block.classList.add(previousEndsAtBreak ? 'paged-page-begun' : 'paged-break-before')
     }
     // a paragraph holding only a break: Word keeps its line before the break on the page (a page break right at a page's top
     // still leaves that page empty); Chromium drops a forced break at a column's start, so the line gets a sliver of height
@@ -319,9 +322,10 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     previousParagraph = isParagraph ? { afterPt: Math.max(0, pointsOf((root as HTMLElement).style.marginBottom) ?? 0) } : null
     previousEndsWithBreak = rootEndsWithBreak
     const isSectionStart = sectionIndex > 0 && section.firstBlockIndex === item.index && item.index !== start.block
-    // (a section after a paragraph that ended at its page break begins on the page that break started: break-ends-v1.docx, SectionEnd)
+    // (a section after a paragraph that ended at its page break begins on the page that break started, as a page break before does:
+    // break-ends-v1.docx and break-starts-v1.docx)
     const breaksPage = isSectionStart && startsNewPage(section) && !previousEndsAtBreak
-    previousEndsAtBreak = block.classList.contains('paged-ends-at-break')
+    previousEndsAtBreak = rootEndsWithBreak && !hasMarkLine
     const inlineClasses = root?.getAttribute('data-paged-inline') ?? null
     const isInline = inlineClasses != null
     if (isInline) {
