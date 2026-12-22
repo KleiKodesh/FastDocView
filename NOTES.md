@@ -6158,9 +6158,9 @@ While the pages before the shown ones are laid out when idle, text that grew abo
 
 ### The golden file recorded again (2026-12-22)
 
-In Edge (the app's engine), before in Playwright's Chromium 131. Baseline: branch `wip/replace-speed-base` c5d7a8a1 = master 558ef091 with
-three commits of this branch that make its own page starts repeat (settledBlockCount in withEndnotes, SettledBlockCount for .doc, the
-demo reading provisional blocks again); without them its page starts of the two dor-hamelaktim samples change from run to run. Every file
+In Edge (the app's engine), before in Playwright's Chromium 131. Baseline: branch `wip/replace-speed-base` 2b1dba47 = master 558ef091 with
+four commits of this branch that make its own page starts repeat (settledBlockCount in withEndnotes, SettledBlockCount for .doc, the
+demo reading provisional blocks again, the demo server keeping its connections); without them its page starts of the two dor-hamelaktim samples change from run to run. Every file
 not named here has the baseline's page starts. The files recorded from this branch instead, and why it is right:
 
 | Files | The baseline | This branch |

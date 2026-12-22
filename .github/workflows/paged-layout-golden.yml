@@ -27,8 +27,8 @@ on:
     paths: ['paged-view/**', '.github/workflows/paged-layout-golden.yml', 'test-data/paged-golden/**']
 
 env:
-  # master's layout: the golden file is recorded from it, in Edge (the app's engine)
-  DEFAULT_BASE: 558ef0913b3e86c6337a72c50f781402cc929564
+  # master 558ef091 with the fixes that make its page starts repeat: the golden file is recorded from it, in Edge (NOTES.md "The golden file recorded again")
+  DEFAULT_BASE: 2b1dba476348ffd208e45cd350cbe156ec08d60a
   # stress files with 12,000+ pages need more than the default 900 s
   PAGED_GOLDEN_TIMEOUT: 2400
 
