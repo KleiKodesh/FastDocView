@@ -6151,3 +6151,30 @@ While the pages before the shown ones are laid out when idle, text that grew abo
 - Page starts no longer depend on how far the index was: withEndnotes (pagedEndnotes.ts) did not pass on `settledBlockCount`, so a block
   whose section's end was not read yet took the columns of the section before it (dor-hamelaktim-shabbat.docx: 7 different layouts in
   12 openings, on 558ef091 too; one in 14 after). pagedViewCheck.mjs caught it as a page showing the next one's first line (50972118697).
+- The same in .doc: its partial index is re-made less often than the scan moves on, and a block past its end took the last known
+  section's page setup and headers (dor-hamelaktim-shabbat.doc, first openings: 3999, 4001, 4011 pages). `DocBinaryWindowedDocument` says how
+  far its sections are known too (`SettledBlockCount`). The golden check could not see it: each file is laid out once before it is
+  measured, so its index is complete by then (`--paged-doc` checks it now).
+
+### The golden file recorded again (2026-12-22)
+
+In Edge (the app's engine), before in Playwright's Chromium 131. Baseline: branch `wip/replace-speed-base` c5d7a8a1 = master 558ef091 with
+three commits of this branch that make its own page starts repeat (settledBlockCount in withEndnotes, SettledBlockCount for .doc, the
+demo reading provisional blocks again); without them its page starts of the two dor-hamelaktim samples change from run to run. Every file
+not named here has the baseline's page starts. The files recorded from this branch instead, and why it is right:
+
+| Files | The baseline | This branch |
+|---|---|---|
+| tdf160049_anchorMargin2 / 14 / 15 / VML.docx, tdf160049_anchorMargin.doc, fdo74605.docx, ofz21385-1.doc, forcepoint50-rows-1.doc, forcepoint-3.rtf, bug59058.docx, deep-table-cell.docx | the same page start twice or more in one document (the last four never end: 21,001-27,088 pages, 631 of deep-table-cell.docx) | none repeats. bug59058.docx: 52 pages, Word 52, LibreOffice 52. deep-table-cell.docx: 4 pages, each starting 624-675 letters further than the one before; Word does not open it |
+| dor-hamelaktim-shabbat.docx | pages 3354-3355 differ with the pass size: one page a pass gives this branch's | the same with every pass size |
+| Bug50936_1.doc, ca.kwsymphony...doc, clusterfuzz...4892412469968896.doc, shapes-with-text.docx, tdf133437.rtf, tdf132094.doc, effects-float-v1.doc / .rtf | a page starting inside a block named as the block's own start: two pages with one name, one of them drawn | the same page starts with a name of their own (`SPLIT_OFFSET_BASE`) |
+| ProblemExtracting.doc, testRTFHyperlink.rtf, tdf138039.odt | where a page without text starts in its block, taken with what stood before it | the same break, the right height |
+| tdf38575_fullWidthLine.docx, LIBREOFFICE-N4LA0OHZ.rtf (48 px pages) | the lines a page keeps depended on where the pass began | the page as laid out from its own start |
+| parentinvguid.doc | a table row moved whole to page 41 | cut over pages 40 and 41, as in Word |
+| saut_page.docx | page 2 starts at the space before the page break | at the first letter after it, as in Word |
+| forcepoint-swfootnoteframe-1.rtf, forcepoint75-1.rtf | a page of a tall cell shown again | goes on after it; Word does not open them |
+| tdf136929_framesOfParagraph.odt | a page starting past its block's end | at the next block |
+
+The baseline's page starts of Bug50936_1.doc, bug59058.docx, forcepoint-3.rtf, ofz21385-1.doc and forcepoint50-rows-1.doc change with the pass
+size as well (Chrome 159, Linux). Word's page counts of the files it opens differ from ours in several (tdf133437.rtf 3, ours 22;
+fdo74605.docx 2, ours 44; tdf38575_fullWidthLine.docx 4, ours 47): the baseline's counts are as far off, not this change's.
