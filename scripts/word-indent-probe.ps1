@@ -32,16 +32,22 @@ function New-Docx([string]$name, [string]$styles, [string]$numbering, [string]$s
   $zip.Dispose(); $path
 }
 function Attributes([string]$text) { ($text -split ' ' | Where-Object { $_ } | ForEach-Object { $n, $v = $_ -split '='; "w:$n=`"$v`"" }) -join ' ' }
+function Properties([string]$ind) { if ($ind) { '<w:pPr><w:ind ' + (Attributes $ind) + '/></w:pPr>' } }
+function Size([string]$halfPoints) { if ($halfPoints) { '<w:rPr><w:sz w:val="{0}"/><w:szCs w:val="{0}"/></w:rPr>' -f $halfPoints } }
 function Written($paragraph) { [regex]::Match([regex]::Match($paragraph.Range.WordOpenXML, '<w:body>.*?</w:body>', 'Singleline').Value, '<w:pPr>.*?</w:pPr>', 'Singleline').Value }
 function Indents($paragraph) {
   $f = $paragraph.Format
   "left $([math]::Round($f.LeftIndent * 20)) right $([math]::Round($f.RightIndent * 20)) first $([math]::Round($f.FirstLineIndent * 20)) twips; units $($f.CharacterUnitLeftIndent) / $($f.CharacterUnitRightIndent) / $($f.CharacterUnitFirstLineIndent)"
 }
-function Defaults([int]$halfPoints, [string]$ind) { "<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=`"Arial`" w:hAnsi=`"Arial`" w:cs=`"Arial`"/><w:sz w:val=`"$halfPoints`"/><w:szCs w:val=`"$halfPoints`"/></w:rPr></w:rPrDefault>$(if ($ind) { "<w:pPrDefault><w:pPr><w:ind $(Attributes $ind)/></w:pPr></w:pPrDefault>" })</w:docDefaults><w:style w:type=`"paragraph`" w:default=`"1`" w:styleId=`"Normal`"><w:name w:val=`"Normal`"/><w:qFormat/></w:style>" }
+function Defaults([int]$halfPoints, [string]$ind) {
+  $run = '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="{0}"/><w:szCs w:val="{0}"/>' -f $halfPoints
+  $paragraph = if ($ind) { '<w:pPrDefault>' + (Properties $ind) + '</w:pPrDefault>' }
+  "<w:docDefaults><w:rPrDefault><w:rPr>$run</w:rPr></w:rPrDefault>$paragraph</w:docDefaults>" + '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>'
+}
 $named = ''
 foreach ($s in @(@('SL', 'leftChars=300 left=720', ''), @('SF', 'firstLineChars=200 firstLine=480', ''), @('SH', 'left=480 hangingChars=200 hanging=480', ''), @('SP', 'left=720 right=720 firstLine=480', ''), @('SU', 'leftChars=300', ''), @('SG', 'leftChars=300 hangingChars=200', ''),
     @('S8', '', '16'), @('S16', '', '32'), @('S16U', 'leftChars=300', '32'))) {
-  $named += "<w:style w:type=`"paragraph`" w:customStyle=`"1`" w:styleId=`"$($s[0])`"><w:name w:val=`"$($s[0])`"/><w:basedOn w:val=`"Normal`"/>$(if ($s[1]) { "<w:pPr><w:ind $(Attributes $s[1])/></w:pPr>" })$(if ($s[2]) { "<w:rPr><w:sz w:val=`"$($s[2])`"/><w:szCs w:val=`"$($s[2])`"/></w:rPr>" })</w:style>"
+  $named += "<w:style w:type=`"paragraph`" w:customStyle=`"1`" w:styleId=`"$($s[0])`"><w:name w:val=`"$($s[0])`"/><w:basedOn w:val=`"Normal`"/>" + (Properties $s[1]) + (Size $s[2]) + '</w:style>'
 }
 foreach ($t in @(@('TL', 'leftChars=300 left=720'), @('TU', 'leftChars=300'), @('TF', 'firstLineChars=200 firstLine=480'))) {
   $named += "<w:style w:type=`"table`" w:customStyle=`"1`" w:styleId=`"$($t[0])`"><w:name w:val=`"$($t[0])`"/><w:pPr><w:ind $(Attributes $t[1])/></w:pPr></w:style>"
@@ -61,8 +67,9 @@ function Paragraph([string]$case) {
   if ($o.num) { $p += "<w:numPr><w:ilvl w:val=`"0`"/><w:numId w:val=`"$($o.num)`"/></w:numPr>" }
   if ($o.ContainsKey('rtl')) { $p += '<w:bidi/>' }
   if ($ind) { $p += "<w:ind $(Attributes $ind)/>" }
-  $run = if ($o.size) { "<w:rPr><w:sz w:val=`"$($o.size)`"/><w:szCs w:val=`"$($o.size)`"/></w:rPr>" }
-  $xml = "<w:p>$(if ($p) { "<w:pPr>$p</w:pPr>" })<w:r>$run<w:t>item</w:t></w:r></w:p>"
+  $run = Size $o.size
+  if ($p) { $p = "<w:pPr>$p</w:pPr>" }
+  $xml = "<w:p>$p<w:r>$run<w:t>item</w:t></w:r></w:p>"
   if ($o.table) { $xml = "<w:tbl><w:tblPr><w:tblStyle w:val=`"$($o.table)`"/><w:tblW w:w=`"5000`" w:type=`"dxa`"/></w:tblPr><w:tblGrid><w:gridCol w:w=`"5000`"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=`"5000`" w:type=`"dxa`"/></w:tcPr>$xml</w:tc></w:tr></w:tbl><w:p/>" }
   $xml
 }
