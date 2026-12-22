@@ -170,6 +170,50 @@ LOOKS = {
     'leftjust': (r('שמאליתא בעברית', HEB), '<w:bidi/><w:jc w:val="right"/>'),
     'indentedpl': (r('indentedpl words'), '<w:ind w:left="700"/>'),
 }
+def shares(tag, *parts): return ''.join(r(filler(tag, n) if i == 0 else 'mnopq'[i - 1] * n, look) for i, (n, look) in enumerate(parts))
+
+
+def size(half): return f'<w:sz w:val="{half}"/><w:szCs w:val="{half}"/>'
+
+
+STRONG = '<w:rStyle w:val="Strong"/>'
+# what counts for "most of the paragraph": several values of one property, runs with a character style, the mark, text not counted as the paragraph's own
+LOOKS.update({
+    'quarrela': (shares('quarrela', (30, RED), (30, BLUE), (40, '')), ''),
+    'quarrelb': (shares('quarrelb', (40, ''), (30, RED), (30, BLUE)), ''),
+    'quarrelc': (shares('quarrelc', (40, BLUE), (40, RED), (20, '')), ''),
+    'quarreld': (shares('quarreld', (20, ''), (40, RED), (40, BLUE)), ''),
+    'quarrele': (shares('quarrele', (30, RED), (40, BLUE), (30, '')), ''),
+    'quarrelf': (shares('quarrelf', (25, RED), (25, BLUE), (25, RED), (25, '')), ''),
+    'quarrelg': (shares('quarrelg', (45, RED), (55, BLUE)), ''),
+    'quarrelh': (shares('quarrelh', (55, RED), (45, BLUE)), ''),
+    'quarreli': (shares('quarreli', (20, RED), (20, BLUE), (60, '')), ''),
+    'quarrelj': (shares('quarrelj', (52, RED), (48, BLUE)), ''),
+    'threesizes': (shares('threesizes', (35, size(28)), (33, size(32)), (32, size(36))), ''),
+    'sizesplain': (shares('sizesplain', (20, size(28)), (20, size(32)), (20, size(36)), (40, '')), ''),
+    'boldonoff': (shares('boldonoff', (40, B), (30, '<w:b w:val="0"/><w:bCs w:val="0"/>'), (30, '')), ''),
+    'strongrest': (shares('strongrest', (40, STRONG + RED), (60, RED)), ''),
+    'strongmost': (shares('strongmost', (60, STRONG + RED), (40, RED)), ''),
+    'markhalf': (shares('markhalf', (50, B), (50, '')), f'<w:rPr>{B}</w:rPr>'),
+    'markmost': (shares('markmost', (60, B), (40, '')), f'<w:rPr>{BIG}</w:rPr>'),
+    'linkbold': (r(filler('linkbold', 40)) + '<w:hyperlink w:anchor="here">' + r('m' * 60, B) + '</w:hyperlink>', ''),
+    'linkadds': (r(filler('linkadds', 30), B) + '<w:hyperlink w:anchor="here">' + r('m' * 30, B) + '</w:hyperlink>' + r('n' * 40), ''),
+    'insbold': (r(filler('insbold', 40)) + f'<w:ins w:id="102" w:author="Reader" w:date="2026-01-02T03:04:00Z">{r("m" * 60, B)}</w:ins>', ''),
+    'delbold': (r(filler('delbold', 40)) + f'<w:del w:id="103" w:author="Reader" w:date="2026-01-02T03:04:00Z"><w:r><w:rPr>{B}</w:rPr><w:delText>{"m" * 60}</w:delText></w:r></w:del>', ''),
+    'sdtbold': (r(filler('sdtbold', 40)) + f'<w:sdt><w:sdtPr><w:id w:val="445588"/></w:sdtPr><w:sdtContent>{r("m" * 60, B)}</w:sdtContent></w:sdt>', ''),
+    'codebold': (r(filler('codebold', 10), B) + FIELD.replace('<w:r>', f'<w:r><w:rPr>{B}</w:rPr>') + r(' plaintail'), ''),
+    'capsall': (shares('capsall', (60, '<w:caps/>'), (40, '')), ''),
+    'smallcaps': (shares('smallcaps', (60, '<w:smallCaps/><w:kern w:val="28"/><w:w w:val="150"/><w:position w:val="6"/>'), (40, '')), ''),
+    'outlined': (shares('outlined', (60, '<w:dstrike/><w:outline/><w:shadow/>'), (40, '')), ''),
+    'embossed': (shares('embossed', (60, '<w:emboss/><w:vanish/><w:bdr w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:em w:val="dot"/>'), (40, '')), ''),
+    'latinfont': (shares('latinfont', (60, '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/>'), (40, '')), ''),
+    'szcsonly': (r('שיןקטנה' + ' בעברית' * 6, '<w:szCs w:val="32"/><w:bCs/>' + HEB) + r(' מעט', HEB), '<w:bidi/>'),
+    'tabbed': ('<w:r><w:rPr>' + B + '</w:rPr><w:t>tabbed</w:t>' + '<w:tab/>' * 6 + '</w:r>' + r('n' * 8), ''),
+    'twolines': (r('twolines ', B) + r('mmm') + r('nnnnnnn', B), '<w:jc w:val="center"/>'),
+    'othertwo': (r('othertwo plain words') + r(' bold', B), '<w:ind w:left="700"/>'),
+    'onewhole': (shares('onewhole', (60, B), (40, '')), '<w:bidi/><w:jc w:val="center"/>'),
+    'onepart': (shares('onepart', (60, B), (40, '')), '<w:jc w:val="center"/>'),
+})
 NOTE3 = f'<w:footnote w:id="3"><w:p><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/></w:r>{r(" plain note", "<w:sz w:val=" + chr(34) + "20" + chr(34) + "/>")}</w:p></w:footnote></w:footnotes>'
 
 

@@ -3204,5 +3204,272 @@
    }
   ],
   "open": "the edit cannot tell Ctrl+Shift+End from a selection to the text's end"
+ },
+ {
+  "name": "style-count-values",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "qua|rrela",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "qua|rrelb",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "qua|rrelc",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "qua|rreld",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "qua|rrele",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "qua|rrelf",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "qua|rrelg",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "qua|rrelh",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "qua|rreli",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "qua|rrelj",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "thr|eesizes",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "siz|esplain",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "bol|donoff",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-count-runs",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "str|ongrest",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "str|ongmost",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "mar|khalf",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "mar|kmost",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "lin|kbold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "lin|kadds",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "ins|bold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "del|bold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sdt|bold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "cod|ebold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "tab|bed",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-count-kinds",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "cap|sall",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sma|llcaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "out|lined",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "emb|ossed",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "lat|infont",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "שין|קטנה",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-select-two",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "two|lines",
+    "style": "heading 1",
+    "to": "othertwo pl|ain"
+   }
+  ]
+ },
+ {
+  "name": "style-select-two-majority",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "sma|llcaps",
+    "style": "heading 1",
+    "to": "outl|ined"
+   }
+  ]
+ },
+ {
+  "name": "style-select-one-whole",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|onewhole",
+    "to": "|onepart",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-select-one-part",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "on|epart",
+    "to": "onep|art",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-select-one-text",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|layout words",
+    "to": "layout words|",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "|markpart words",
+    "to": "markpart words and more|",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "clear-one-text",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|layout words",
+    "to": "layout words|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|סדורבית בעברית",
+    "to": "סדורבית בעברית|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|markpart words and more",
+    "to": "markpart words and more|"
+   }
+  ]
+ },
+ {
+  "name": "note-new-old",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "note",
+    "at": "markonly| words",
+    "kind": "footnote",
+    "text": "a note beside old ones"
+   }
+  ]
  }
 ]
