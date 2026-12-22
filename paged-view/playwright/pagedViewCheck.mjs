@@ -1,6 +1,8 @@
 // Live check of the paged view (no app): starts the C# dev server (built Release) and the demo's Vite server, opens a file,
 // scrolls, jumps, zooms, and reads window.__pagedViewTest. Prints timings and every problem; exit code 1 on a problem.
-//   node playwright/pagedViewCheck.mjs <file> [<file> ...]      (paths relative to the repository root work)
+//   node playwright/pagedViewCheck.mjs [--places <n>] <file> [<file> ...]      (paths relative to the repository root work)
+// --places: only <n> places through the document, each opened afresh, jumped to, scrolled up from and zoomed; a page that shows
+// the next page's first character is printed with its blocks' boxes.
 import { chromium } from 'playwright'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -11,7 +13,9 @@ import { createServer } from 'vite'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repository = path.resolve(here, '../..')
 const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188'
-const files = process.argv.slice(2)
+const args = process.argv.slice(2)
+const places = args[0] === '--places' ? Number(args.splice(0, 2)[1]) : 0
+const files = args
 if (files.length === 0) { console.error('usage: pagedViewCheck.mjs <file> [...]'); process.exit(2) }
 
 const isUp = () => new Promise(resolve => {
@@ -42,6 +46,32 @@ try {
       const bad = await t('window.__pagedViewTest.verify()')
       for (const b of bad) problems.push(`${file} ${label}: page at block ${b.block}/${b.offset}: ${b.problem}`)
       return bad.length
+    }
+    if (places > 0) {
+      let checked = 0
+      const checkPlace = async label => {
+        checked++
+        for (const bad of await t('window.__pagedViewTest.verify()')) {
+          problems.push(`${file} ${label}: page at block ${bad.block}/${bad.offset}: ${bad.problem}`)
+          console.log(`  ${label}: ${JSON.stringify(await page.evaluate(start => {
+            const body = [...document.querySelectorAll('.paged-page')].find(p => p.dataset.block == start.block && p.dataset.offset == start.offset)?.querySelector('.paged-page-body')
+            const box = r => [r.left, r.top, r.right, r.bottom].map(v => Math.round(v * 100) / 100)
+            return body && { bodyHeight: body.style.height, body: box(body.getBoundingClientRect()), blocks: [...body.querySelectorAll('.paged-block')].map(b => [b.dataset.block, ...[...b.getClientRects()].map(box)]) }
+          }, bad))}`)
+        }
+      }
+      for (let place = 0; place < places; place++) {
+        const fraction = (place + 0.5) / places
+        await page.evaluate(f => window.__pagedViewTest.open(f), file); await settle()
+        await t(`window.__pagedViewTest.scrollToFraction(${fraction})`); await settle(); await checkPlace(`jump ${fraction.toFixed(3)}`)
+        for (let i = 0; i < 8; i++) { await t('window.__pagedViewTest.scrollBy(-850)'); await page.waitForTimeout(30) }
+        await settle(); await checkPlace(`up ${fraction.toFixed(3)}`)
+        await t('window.__pagedViewTest.setZoom(1.6)'); await settle(); await checkPlace(`zoom ${fraction.toFixed(3)}`)
+        await t('window.__pagedViewTest.setZoom(1)')
+      }
+      console.log(`${file}: ${checked} checks at ${places} places, ${problems.length} problem(s)`)
+      await page.close()
+      continue
     }
     const opened = await page.evaluate(f => window.__pagedViewTest.open(f), file)
     let state = await settle()

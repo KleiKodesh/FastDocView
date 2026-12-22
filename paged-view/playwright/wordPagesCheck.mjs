@@ -1,8 +1,9 @@
 // The page of chosen texts in our layout against Word's own (test-data/paged-tables/word-pages.txt, read from word-pdf.yml).
 //   node playwright/wordPagesCheck.mjs [<word pages file>]
-// A line of the file: <fixture beside it> TAB <case> TAB <kind><n>:<page> ... TAB [known: <reason>], the pages counted from the case's
+// A line of the file: <fixture beside it> TAB <case> TAB <kind><n>:<page> ... TAB [ours <kind><n>:<page> ... TAB <reason>], the pages counted from the case's
 // first text (so one wrong case does not move the ones after it). A text is the paragraph "<case> <kind> <n>" of the fixture (its first
-// line when it has several). SAME / DIFF per case; exit 1 on a DIFF without a `known:` reason, and on a known one that is SAME by now.
+// line when it has several). SAME / DIFF per case; exit 1 on a DIFF. A case where ours is known to differ gives our own pages beside
+// Word's and why: exactly those pages are asked for, so any other answer (Word's too: take them out then) is a failure as well.
 import { chromium } from 'playwright'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -16,8 +17,9 @@ const repository = path.resolve(here, '../..')
 const pagesFile = path.resolve(process.argv[2] ?? path.join(repository, 'test-data/paged-tables/word-pages.txt'))
 const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188'
 const cases = fs.readFileSync(pagesFile, 'utf8').split(/\r?\n/).filter(line => line && !line.startsWith('#')).map(line => {
-  const [file, name, pages, known] = line.split('\t')
-  return { file, name, known: known?.replace(/^known:\s*/, ''), texts: pages.split(' ').map(text => { const [, kind, n, page] = /^([a-z]+)(\d+):(\d+)$/.exec(text); return { kind, n: Number(n), page: Number(page) } }) }
+  const [file, name, pages, pinned, reason] = line.split('\t')
+  if (pinned !== undefined && !(pinned.startsWith('ours ') && reason)) throw new Error(`${pagesFile}: ${file} ${name}: our pages (ours ...) and the reason are both needed`)
+  return { file, name, pinned: pinned?.slice(5), reason, texts: pages.split(' ').map(text => { const [, kind, n, page] = /^([a-z]+)(\d+):(\d+)$/.exec(text); return { kind, n: Number(n), page: Number(page) } }) }
 })
 
 const isUp = () => new Promise(resolve => {
@@ -69,14 +71,16 @@ try {
       return places
     })
     await page.close()
-    for (const { name, texts, known } of cases.filter(one => one.file === file)) {
+    for (const { name, texts, pinned, reason } of cases.filter(one => one.file === file)) {
       const pages = texts.map(({ kind, n }) => places[`${name} ${kind} ${n}`] ?? places[`${name} ${kind} ${n} line 0`] ?? places[`${name} ${kind}`])
       if (pages.includes(undefined)) { failures++; console.log(`DIFF ${file} ${name}: a text of the list is not in the document`); continue }
       const ours = texts.map((text, i) => `${text.kind}${text.n}:${pages[i] - pages[0]}`).join(' ')
       const word = texts.map(text => `${text.kind}${text.n}:${text.page}`).join(' ')
       const isSame = ours === word
-      if (isSame === (known !== undefined)) failures++
-      console.log(`${isSame ? 'SAME' : 'DIFF'} ${file} ${name}: Word ${word}${isSame ? '' : `, ours ${ours}`}${known === undefined ? '' : isSame ? ' - listed as known, the same now: take the reason out' : ` - known: ${known}`}`)
+      const isAsExpected = pinned === undefined ? isSame : ours === pinned && !isSame
+      if (!isAsExpected) failures++
+      const verdict = isAsExpected ? (isSame ? 'SAME' : 'PINNED') : 'DIFF'
+      console.log(`${verdict} ${file} ${name}: Word ${word}${isSame ? '' : `, ours ${ours}`}${pinned === undefined ? '' : isAsExpected ? ` - ${reason}` : `, listed as ours ${pinned}`}`)
     }
   }
 } finally {
