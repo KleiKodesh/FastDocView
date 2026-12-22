@@ -84,11 +84,6 @@ try {
   for (const { i, file, isWarmup } of runs) {
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
     if (process.env.PAGED_GOLDEN_INIT) await page.addInitScript(process.env.PAGED_GOLDEN_INIT)
-    // --trace: the layout's pass log (PagedLayout.measurePass) printed as TRACE lines
-    if (argv.includes('--trace')) {
-      await page.addInitScript('globalThis.__pagedViewTimings = true')
-      page.on('console', message => { if (message.text().startsWith('[paged] pass ')) console.log(`TRACE ${i} ${message.text().slice(8)}`) })
-    }
     let pageError = false
     page.on('pageerror', () => { pageError = true })
     // PAGED_GOLDEN_CPU_SLOWDOWN=<n>: the page's CPU n times slower (Chromium's throttling): the layout must not depend on timing

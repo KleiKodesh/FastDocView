@@ -6036,49 +6036,7 @@ Differences from LibreOffice, by choice:
   visible area in the non-idle action (`SwLayAction::InternalAction` / `IsShortCut`), which input does not interrupt.
   `playwright/pagedViewCheck.mjs` (run by paged-layout-golden.yml) checks that pages wheeled to show within 1 s.
 
-## Paged view: a table's page cuts come from one layout started at its first page (2026-12-21; PAGED_LAYOUT_VERSION 29)
-
-bug59058.docx (corpus 176) had different page starts with different pass sizes: its table (block 19, 46k characters) was
-first cut at character 160 with the fitted pass size and at character 12 with three pages a pass, and every later cut
-moved with it. Chromium fragments a table by where the flow holding it begins, so a pass that began pages before the
-table cut it differently from a pass that began at the table's page. Now a pass that meets a table cut by pages, having
-begun before the page the table starts on, ends at that page (`PagedLayout.ownLayoutCut`); the next pass starts there
-and its layout of the whole table gives the cuts. Passes after it start at a cut found before and go on from it.
-
-| | LibreOffice (sw/source/core/layout/tabfrm.cxx) | Ours (paged-view/src) | Why different |
-|---|---|---|---|
-| Where a table is split | `SwTabFrame::MakeAll` calls `Split(nDeadLine, ...)` (3249) at the frame's own page bottom | the measurer's CSS columns: Chromium breaks the table in one flow | Chromium does the row layout |
-| From where | rows' places "calculated consecutively starting from the table" (`Split`, 1186-1188) | the pass holding the table begins at the table's first page (`ownLayoutCut`) | a pass may begin pages earlier; it ends at the table's page instead |
-| The rest of the table | moved into the follow (`GetFollow()` or `new SwTabFrame( *this )`, 1437-1458), split again only from its own first row | each later pass begins at a cut found before and lays out from it | same chain: a cut never re-derived from another start |
-| One long layout | a frame per page, formatted when the layout action reaches it | the table's pass lays the table out whole once (as before), its starts kept up to the first page needing a layout of its own | the cost was already there; no extra layout |
-
-QA of the first version (e02a2432), done the same day:
-- The flow ends before a table heavier than a page (by the index's weight; a top-level table element), so the pass before it
-  measures up to it and the table's pages are not measured and thrown away; the next pass starts at the page the flow
-  before it ended on and lays the table out whole, keeping every page of it (past its aim: the flow holds the whole table
-  anyway). A lighter table cut by pages still ends the pass at its page after the layout (`ownLayoutCut`); one starting at a
-  page top is the next pass's start itself. If the blocks before the table fill no page, the table is laid out with them.
-- The page a cut table ends on is laid out on its own, from its start, whatever the start (a picture's leaf offset too): the
-  blocks after the table are placed as the page draws the table's rest (from y0, clipped above), never as a flow that
-  fragmented the whole table placed them. cutsTable did this only where a text start's two heights differed by 0.5 px; in
-  wDateValueFormat.docx a leaf start inside a table moved the blocks after the table with the pass size (trace run
-  50728141317).
-- `passTook` counts the kept pages only.
-- An edit never restarts inside a block cut by pages (`editRestart`): back to the page its start is on, so an edit's passes
-  find the cuts the whole layout found. Passes ended early at a table do not count against MAX_MORE_EDIT_PASSES (a limit of
-  their own).
-- `cutTables` marks blocks whose own element is a table only (not a text box holding rows).
-- The harness: head and verify run `layoutGolden.mjs --edit-check` (the biggest cut table and the block after it measured
-  again as after an edit: the same page starts), and verify fails on a break difference as head and tiny do.
-
-Also fixed: a page start inside a cut row took the least y0 of the row's cells, and a cell whose text all lies past this
-column (pushed on whole) gave its row's top - the y0 of the page before (two pages of bug59058 had the same y0). A cell
-with a character in this very column now wins; the pushed-on cell only when no cell has one (`splitStart`). When the row goes
-on in this column with no character here, the page starts at the row's piece here: its top in the probe plus its pieces
-shown in the columns before. Whether this
-was the cause of the repeated y0 is checked by the golden run below, not otherwise.
-
-### Page starts that still moved with the pass size (2026-12-22, same layout version)
+## Paged view: page starts that moved with the pass size (2026-12-22; PAGED_LAYOUT_VERSION 29)
 
 Found by laying the differing files out with fitted, 3-page and 1-page passes (golden run 50746820503, sides head / verify / tiny).
 In each, a page laid out from its own start gave the same start again, or another next page, than the same page in the middle
@@ -6095,5 +6053,15 @@ of a longer pass - and a page is always drawn from its own start, so the drawn p
 
 | | LibreOffice | Ours | Why different |
 |---|---|---|---|
-| Text after a page break inside a paragraph | the break belongs to the frame boundary: `SwFlowFrame::IsPageBreak` (sw/source/core/layout/flowfrm.cxx) asks for the break attribute between two frames, never inside a page already begun | the break stays in the block's html; `markBreaksDone` turns off those before the page's first letter | one block's html holds both pages |
+| Text after a page break inside a paragraph | `SwFlowFrame::IsPageBreak` (sw/source/core/layout/flowfrm.cxx) is false for a follow (`!IsFollow()`) and when the frame is already on another page than the one before it (`FindPageFrame() != pPrev->FindPageFrame()`): a break made is never made again | the break stays in the block's html; `markBreaksDone` turns off those before the page's first letter | one block's html holds both pages |
 | Which page a line is on | the frame it was formatted in (`SwTextFrame` and its follow, split at a line: `SwTextFrameBreak::IsBreakNow`, sw/source/core/text/widorp.cxx) | read back from the rectangle: the nearest column | Chromium does not tell the fragment |
+
+bug59058.docx (corpus 176: its table's cuts moved with the pass size and its last page repeated without end) and
+forcepoint50-rows-1.doc (corpus 429: a page of its table repeated without end) were the second cause too: with the 48 px gap
+both repeat a page, with the wide one both lay out to their end (52 and 139 pages on Linux), the same with fitted, 3-page and
+1-page passes. An earlier fix on this branch (e02a2432, 24ea6b3f, 2d9fb25e: a pass ended at a table's first and last page, because
+"Chromium fragments a table by where the flow holding it begins") treated the symptom, moved page starts of five other files,
+and is taken out: without it the seven files give the same starts for every pass size.
+
+`playwright/layoutGolden.mjs --edit-check` (head and verify) measures the biggest cut table and the block after it again as after an
+edit that changes nothing: the same page starts must come back. verify fails on a break difference, as head and tiny do.

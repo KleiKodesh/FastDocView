@@ -5,3 +5,4 @@ test-data/apache-poi/parentinvguid.doc
 test-data/libreoffice/sw/qa/core/data/ww6/pass/ofz21385-1.doc
 test-data/libreoffice/sw/qa/extras/ooxmlexport/data/fdo78420.docx
 test-data/libreoffice/sw/qa/extras/ooxmlexport/data/wDateValueFormat.docx
+test-data/libreoffice/sw/qa/core/data/ww8/pass/forcepoint50-rows-1.doc

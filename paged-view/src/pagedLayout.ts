@@ -358,18 +358,14 @@ export class PagedLayout {
       epoch = this.editEpoch
       pass = await this.measurePass(restart.start, inPlace)
       if (pass === null) break                                                     // the index has not reached further yet
-      // passes ended early at a table (ownLayoutCut) do not count against the limit: a table moves where the passes end, not
-      // how far the edit reaches; they have a limit of their own
-      let aligned = 0
-      for (let more = 0; pass.next && !this.isEditReplaced(pass.pages, pass.next, first, oldLast, newLast, shownEnd, untilJoined) && more - aligned < MAX_MORE_EDIT_PASSES && aligned < MAX_MORE_EDIT_PASSES && isNumbered(); more++) {
+      for (let more = 0; pass.next && !this.isEditReplaced(pass.pages, pass.next, first, oldLast, newLast, shownEnd, untilJoined) && more < MAX_MORE_EDIT_PASSES && isNumbered(); more++) {
         // past the pages shown, a pass only has to reach a page kept or the end of the shown ones: aimed at one page, so the frame
         // that applies the shown pages is not held by pages nobody sees (run 50697812445: 8 pages, 47 ms, in the Replace All's
         // frame); LibreOffice formats the visible area first and leaves the rest to later actions (SwLayAction::IsShortCut)
         const aim: number | undefined = !untilJoined && shownEnd !== null && compareStarts(pass.next, shownEnd) >= 0
           && compareStarts(pass.next, blockStart(newLast)) > 0 ? 1 : undefined      // past the edited blocks too: it can meet a kept page
-        const following: MeasuredRun | null = await this.measurePass(pass.next, inPlace, undefined, aim)
+        const following: { pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null = await this.measurePass(pass.next, inPlace, undefined, aim)
         if (!following) break
-        if (following.tableAligned) aligned++
         if ((more + 1) % EDIT_PASSES_PER_TURN === 0) await new Promise(resolve => setTimeout(resolve))
         pass = { ...following, pages: [...pass.pages, ...following.pages] }
       }
@@ -468,16 +464,9 @@ export class PagedLayout {
         const middle = (low + high) >> 1
         if (pages.compareStartAt(middle, probe) <= 0) { page = middle; low = middle + 1 } else high = middle - 1
       }
-      let pageIndex = Math.max(0, page - 1)
+      const pageIndex = Math.max(0, page - 1)
       // a run starting inside the edited block (an offset in its old text): not a start to measure from
       if (pages.blockAt(pageIndex) === first && pages.offsetAt(pageIndex) > 0) return null
-      // never from inside a block cut by pages (a table): back to the page its start is on, where every pass lays it out
-      // from (ownLayoutCut), so an edit's passes find the cuts the layout found before it
-      while (pageIndex > 0 && pages.offsetAt(pageIndex) > 0) {
-        const block = pages.blockAt(pageIndex)
-        pageIndex--
-        if (pages.blockAt(pageIndex) !== block) break                // the page before holds the block's start
-      }
       return { run, pageIndex, start: pages.startAt(pageIndex) }
     }
     return null
@@ -678,9 +667,9 @@ export class PagedLayout {
    * in the service): when true nothing is measured and INTERRUPTED comes back, as SwLayAction stops at IsInterrupt between
    * frames. An edit's passes never give way.
    */
-  private async measurePass(start: PageStart, boundByOldPages?: boolean, isInterrupted?: undefined, aimPages?: number): Promise<MeasuredRun | null>
-  private async measurePass(start: PageStart, boundByOldPages: boolean, isInterrupted: () => boolean): Promise<MeasuredRun | null | typeof INTERRUPTED>
-  private async measurePass(start: PageStart, boundByOldPages = false, isInterrupted?: () => boolean, aimPages?: number): Promise<MeasuredRun | null | typeof INTERRUPTED> {
+  private async measurePass(start: PageStart, boundByOldPages?: boolean, isInterrupted?: undefined, aimPages?: number): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null>
+  private async measurePass(start: PageStart, boundByOldPages: boolean, isInterrupted: () => boolean): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null | typeof INTERRUPTED>
+  private async measurePass(start: PageStart, boundByOldPages = false, isInterrupted?: () => boolean, aimPages?: number): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null | typeof INTERRUPTED> {
     // the start's own section must be final before its paper is read
     while (!this.source.isIndexComplete() && this.settledBlockCount <= start.block) {
       const known = this.blockCount
@@ -698,9 +687,6 @@ export class PagedLayout {
     // of light blocks by several times (measured: a pass aimed at 3 pages laid out 12, 70-90 ms in one frame). A first try
     // that comes out short grows past this bound as without it.
     const oldEnd = boundByOldPages ? this.oldPagesEnd(start, aim + 1) : null
-    // the flow ends before a table heavier than a page (a table that pages will cut), as ownLayoutCut would cut it there after
-    // the layout: the table is laid out once, by the pass starting at its page. Off once a flow ending there kept no page
-    let endsAtTable = true
     for (;;) {
       const sections = this.sections
       const reach = this.settledBlockCount
@@ -727,7 +713,7 @@ export class PagedLayout {
       for (let i = sectionIndexAt(sections, start.block); i < sections.length && sections[i]!.firstBlockIndex < end; i++) touched.add(i)
       await Promise.all([...[...touched].map(i => this.headers.prepare(sections[i]!)), this.prepareSeparator()])
       // from the block before the start: its space after spaces the first block (buildFlow previousHtml)
-      let blocks = await this.cache.get(Math.max(0, start.block - 1), end - Math.max(0, start.block - 1))
+      const blocks = await this.cache.get(Math.max(0, start.block - 1), end - Math.max(0, start.block - 1))
       if (isInterrupted?.()) {
         this.interruptedPasses++
         // the live test's log (set by the test rig only): whether a background pass's blocks came back after a key and were dropped
@@ -739,13 +725,9 @@ export class PagedLayout {
       }
       // the next pass's blocks are asked for now, while this one measures (one request, nothing waits on it)
       if (end < this.blockCount) void this.cache.get(end, Math.max(1, end - start.block)).catch(() => {})   // a failure shows when the next pass asks for them itself
-      const table = endsAtTable && !start.carry?.length ? blocks.find(block => block.index > start.block && block.index < end && TABLE_HTML.test(block.html)
-        && this.weight(block.index, block.index + 1) > this.weightPerPage)?.index : undefined
-      const isBeforeTable = table !== undefined
-      if (isBeforeTable) { blocks = blocks.filter(block => block.index < table); end = table; endsAtBoundary = false }
       for (const carried of start.carry ?? []) if (!blocks.some(block => block.index === carried.block)) blocks.push(...await this.cache.get(carried.block, 1))
       const items = blocks.filter(block => block.index >= start.block).map(block => ({ index: block.index, html: block.html }))
-      const isEnd = !isBeforeTable && (endsAtBoundary || (reachesEnd && this.source.isIndexComplete()))
+      const isEnd = endsAtBoundary || (reachesEnd && this.source.isIndexComplete())
       const geometry = this.measuringGeometry(start)
       const nextAfterAll = endsAtBoundary ? blockStart(end) : null
       if (start.carry?.length) {
@@ -769,26 +751,23 @@ export class PagedLayout {
       const laying = performance.now()
       const bounded = isFirstTry ? this.noteBoundedPass(geometry, start, blocks.filter(block => block.index >= start.block), end, previousHtml) : null
       const pass = bounded?.pass ?? this.measurer.measure(geometry, sections, start, items, isEnd, undefined, previousHtml)
-      const took = performance.now() - laying
+      // a pass with its own aim (one page) says little of the cost per page (its fixed cost weighs more): it does not fit the aim
+      if (aimPages === undefined) this.passTook(performance.now() - laying, pass.starts.length)
       // the live test's frame log: each pass's pages and cost (set by the test rig only)
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
         performance.measure(`paged pass ${start.block}-${end} ${pass.starts.length} pages (aim ${aim})`, { start: laying, end: performance.now() })
       if (!bounded) this.counted(pass, MeasuredKind.Pass)
       isFirstTry = false
       if (!pass.isComplete && pass.starts.length < 2) {
-        // the blocks before the table fill no page: the table starts on the pass's own page, laid out with it
-        if (isBeforeTable) { endsAtTable = false; continue }
-        if (aimPages === undefined) this.passTook(took, pass.starts.length)
         if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) { wanted *= 2; continue }
         if (!isEnd) return null                                                  // the index has not reached further yet: try later
       }
       const pageCount = pass.isComplete ? pass.starts.length : pass.starts.length - 1
       // the first later page that needs a layout of its own
-      const own = this.ownLayoutCut(pass, pageCount, start, geometry)
-      let cut = own.cut
-      // a pass with its own aim (one page) says little of the cost per page (its fixed cost weighs more): it does not fit the
-      // aim. Only the pages kept count: a pass cut early at a table measured more than it keeps
-      if (aimPages === undefined) this.passTook(took, Math.max(1, cut))
+      let cut = pageCount
+      for (let k = 1; k < pageCount; k++) {
+        if (pass.starts[k]!.repeatsHeader || pass.starts[k]!.cutsTable || this.measuringGeometry(pass.starts[k]!).key !== geometry.key) { cut = k; break }
+      }
       const firstNotePage = [...pass.footnotes.keys()].filter(column => column < cut).sort((a, b) => a - b)[0]
       if (firstNotePage === 0) {
         // the note page alone: its text only shrinks below what the full-height layout put on it, so the blocks up to the
@@ -809,42 +788,8 @@ export class PagedLayout {
       // a forced break right before a new-page section leaves empty pages: the section's first page counts them
       const nextAtBoundary = nextAfterAll && pass.trailingBlanks > 0 ? { ...nextAfterAll, blanksBefore: pass.trailingBlanks } : nextAfterAll
       const next = cut < pageCount ? pass.starts[cut]! : pass.isComplete ? nextAtBoundary : pass.starts[pageCount]!
-      // the golden check's trace (layoutGolden.mjs --trace; set by the test rig only): where each pass began, ended and why
-      if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings) {
-        const at = (s: PageStart | null) => s ? `${s.block},${s.offset},${Math.round(s.y0 * 100) / 100}` : '-'
-        console.debug(`[paged] pass ${at(start)} blocks<${end} pages=${pass.starts.length} kept=${cut} next=${at(next)}${isBeforeTable ? ' before-table' : ''}${own.atTable && cut === own.cut ? ' at-table' : ''}${aimPages !== undefined ? ` aim=${aimPages}` : ''}`)
-      }
-      return { pages, next, end, tableAligned: isBeforeTable || (own.atTable && cut === own.cut) }
+      return { pages, next, end }
     }
-  }
-
-  /**
-   * The first page after a pass's start (of its first `pageCount`) that needs a layout of its own: a page repeating a
-   * table's header rows or one whose table piece the flow lays out taller (cutsTable), a page of another geometry - and
-   * the page a table cut by pages begins on, when the pass began before that page. A table's page cuts come from one
-   * layout of the table started at its first page, whatever page the pass began at: Chromium fragments a table by where
-   * the flow holding it begins (bug59058 in the golden runs: its table's first cut came at character 160 with the fitted
-   * pass size and at character 12 with three pages a pass, every later cut moving with it). Later passes keep those
-   * cuts: each starts at a cut the layout before it found and goes on from there, as LibreOffice's follow frames do - SwTabFrame::Split (tabfrm.cxx:1171)
-   * moves the rows past the cut into the follow (GetFollow, or a new SwTabFrame( *this ), tabfrm.cxx:1437-1458), and the
-   * follow is split again only from its own first row, never from the master's: SwTabFrame::MakeAll splits each frame at
-   * its own page's deadline (Split(nDeadLine, ...), tabfrm.cxx:3249), its rows' places "calculated consecutively starting
-   * from the table" (tabfrm.cxx:1186-1188).
-   */
-  private ownLayoutCut(pass: MeasuredPass, pageCount: number, start: PageStart, geometry: PageGeometry): { cut: number; atTable: boolean } {
-    for (let k = 1; k < pageCount; k++) {
-      const page = pass.starts[k]!
-      if (page.repeatsHeader || page.cutsTable || this.measuringGeometry(page).key !== geometry.key) return { cut: k, atTable: false }
-      // the page a cut table ends on: laid out from its start, as the page draws it (the table's rest from y0, clipped above),
-      // not as the flow fragmented the whole table - cutsTable for every such page, whatever the start (a picture's leaf
-      // offset too: wDateValueFormat.docx, its blocks after the table moved with the pass size)
-      if (isInside(page, page.block) && pass.cutTables.has(page.block) && (k + 1 >= pass.starts.length || pass.starts[k + 1]!.block !== page.block))
-        return { cut: k, atTable: true }
-      // the first page starting inside a table the pass did not begin in: the page before it holds the table's start (the
-      // table itself when it starts at that page's top: the next pass starts at the table)
-      if (k > 1 && page.block !== start.block && pass.cutTables.has(page.block) && !isInside(pass.starts[k - 1]!, page.block)) return { cut: k - 1, atTable: true }
-    }
-    return { cut: pageCount, atTable: false }
   }
 
   /** A note page found by a pass (laid out there at full height in the pass's flow) and the start of the page after it. */
@@ -877,7 +822,10 @@ export class PagedLayout {
     const pass = this.measurer.measure(geometry, this.sections, start, items.filter(item => item.index < bound), false, undefined, previousHtml)
     this.counted(pass, MeasuredKind.Pass)
     const pageCount = pass.starts.length - 1
-    const cut = this.ownLayoutCut(pass, pageCount, start, geometry).cut
+    let cut = pageCount
+    for (let k = 1; k < pageCount; k++) {
+      if (pass.starts[k]!.repeatsHeader || pass.starts[k]!.cutsTable || this.measuringGeometry(pass.starts[k]!).key !== geometry.key) { cut = k; break }
+    }
     const firstNotePage = [...pass.footnotes.keys()].filter(column => column < cut).sort((a, b) => a - b)[0]
     // decided: the note page and every column before it laid out as in the whole pass (its next page's start, 3 blocks
     // inside the flow's end)
@@ -1112,12 +1060,3 @@ export class PagedLayout {
     return { page: { start, geometry, bodyHeight: chosen.height, notes }, next, carry }
   }
 }
-
-/** A block whose own element is a table (its html begins with it). */
-const TABLE_HTML = /^\s*<table[\s>]/i
-
-/** What a pass measured: its pages, where the next pass starts, the block after its flow; `tableAligned`: it ended early at a table. */
-interface MeasuredRun { pages: PagedMeasuredPage[]; next: PageStart | null; end: number; tableAligned?: boolean }
-
-/** True when `start` is a page start inside block `block` (past its beginning). */
-function isInside(start: PageStart, block: number): boolean { return start.block === block && !sameStart(start, blockStart(block)) }

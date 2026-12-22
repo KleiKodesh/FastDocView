@@ -16,9 +16,12 @@ on:
       corpus:
         description: Corpus list under paged-view/ (default playwright/layout-corpus.txt)
         default: ''
-      trace:
-        description: Print each pass's start, end and cut (TRACE lines; for a short corpus)
-        default: 'false'
+      shards:
+        description: Shards as a JSON list (a short corpus needs few, e.g. [0,1]); empty = 24
+        default: ''
+      sides:
+        description: 'Sides as a JSON list (empty = all: ["base","head","verify","tiny"])'
+        default: ''
   push:
     branches: ['claude/**']
     paths: ['paged-view/**', '.github/workflows/paged-layout-golden.yml', 'test-data/paged-golden/**']
@@ -45,8 +48,8 @@ jobs:
         # verify: this commit with every formula y0 checked against the probe (y0Checked / y0Different in STATS)
         # tiny: this commit with one page per pass, the least the fitted aim (pagedLayout.ts passTook) can fall to; checked
         # against the golden file like head: the page starts must not depend on the pass size
-        side: [base, head, verify, tiny]
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
+        side: ${{ fromJSON(inputs.sides || '["base","head","verify","tiny"]') }}
+        shard: ${{ fromJSON(inputs.shards || '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -85,7 +88,8 @@ jobs:
         run: |
           cd paged-view
           corpus="${{ inputs.corpus }}"; corpus="${corpus:-playwright/layout-corpus.txt}"
-          args=("$corpus" --shard ${{ matrix.shard }}/24 --record "$RUNNER_TEMP/starts.txt")
+          shards=$(node -p "JSON.parse('${{ inputs.shards }}' || '[]').length || 24")
+          args=("$corpus" --shard ${{ matrix.shard }}/$shards --record "$RUNNER_TEMP/starts.txt")
           if [ "${{ matrix.side }}" = base ]; then args+=(--tree "$TREE")
           elif { [ "${{ matrix.side }}" = head ] || [ "${{ matrix.side }}" = tiny ] || [ "${{ matrix.side }}" = verify ]; } && [ -f ../test-data/paged-golden/page-starts.txt ]; then args+=(--check ../test-data/paged-golden/page-starts.txt)
           elif [ -f ../test-data/paged-golden/page-starts.txt ]; then args+=(--compare ../test-data/paged-golden/page-starts.txt)
@@ -97,7 +101,6 @@ jobs:
           if [ "${{ matrix.side }}" = head ] || [ "${{ matrix.side }}" = verify ]; then args+=(--edit-check); fi
           warmup="${{ inputs.warmup }}"; [ -z "$warmup" ] || [ "$warmup" = true ] && warmup=each
           if [ "$warmup" != false ]; then args+=(--warmup "$warmup"); fi
-          if [ "${{ inputs.trace }}" = true ]; then args+=(--trace); fi
           node playwright/layoutGolden.mjs "${args[@]}"
       # the live view on one sample: scrolling, jumps, zoom, and real wheel input past the laid-out end (the background layout's
       # quiet time after input never holds back the pages scrolled to)
