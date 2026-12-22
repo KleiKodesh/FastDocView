@@ -1167,6 +1167,9 @@
      "list": "bullet:•"
     }
    }
+  ],
+  "accept": [
+   "^word/numbering.xml ours: "
   ]
  },
  {
@@ -1740,6 +1743,9 @@
      "clear": true
     }
    }
+  ],
+  "accept": [
+   "styleId=\"DefaultParagraphFont\""
   ]
  },
  {
@@ -1863,6 +1869,65 @@
     "at": "plain then red end|",
     "text": "NEXT",
     "down": 1
+   }
+  ]
+ },
+ {
+  "name": "enter-red-end-type-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "red end|"
+   },
+   {
+    "op": "type",
+    "at": "plain then red end|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "enter-marked-end-type-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "unlike its mark|"
+   },
+   {
+    "op": "type",
+    "at": "unlike its mark|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "enter-next-colored-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|titled words here",
+    "to": "titled words here|",
+    "format": {
+     "color": "C00000"
+    }
+   },
+   {
+    "op": "enter",
+    "at": "titled words here|"
+   },
+   {
+    "op": "type",
+    "at": "titled words here|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
    }
   ]
  }

@@ -12,9 +12,9 @@ internal static class DocxParagraphMark
     /// <summary>A mark's revisions (CT_ParaRPr): not its look. The first four come before the look, the change after it.</summary>
     private static bool IsRevision(string localName) => localName is "ins" or "del" or "moveFrom" or "moveTo" or "rPrChange";
 
-    /// <summary>Whether a range inside one paragraph takes its mark too: when it is all of its text, as in Word (over several paragraphs the last one's mark stays out).</summary>
-    public static bool IsTakenBy(string paragraphXml, int from, int to) =>
-        from == 0 && to > 0 && to != int.MaxValue && to == DocxParagraphEditor.Text(paragraphXml, keepsCodes: true).Length;
+    /// <summary>Whether a range inside one paragraph takes its mark too: when it is all of its text, as in Word (over several paragraphs the last one's mark stays out); Word's Grow Font leaves it.</summary>
+    public static bool IsTakenBy(string paragraphXml, int from, int to, DocxRunFormat format) =>
+        format.GrowSteps is null && from == 0 && to > 0 && to != int.MaxValue && to == DocxParagraphEditor.Text(paragraphXml, keepsCodes: true).Length;
 
     /// <summary>The run properties text typed into the empty paragraph gets (a whole w:rPr); "" for none.</summary>
     public static string LookOf(string paragraphXml, List<DocxEditXmlTag> tags)

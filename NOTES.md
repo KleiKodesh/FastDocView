@@ -5920,6 +5920,17 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
   file's styles part still lacks before its end tag (other bytes kept), read from the file at save time so an overwrite keeps
   Word's newer styles; the overwrite reference check counts them as defined. The added style is on the edit's undo step and goes with it.
 
+## Editing: paragraph marks and properties (2026-12-22)
+
+Word's rules, measured by making each edit in real Word and comparing files: `docs/EDIT-FIDELITY.md`. Code: `DocxParagraphMark.cs` (the mark's
+look), `DocxParagraphEditor.Split` / `JoinContents`, `DocxWindowedDocument.NextStyle.cs`. A mark's revisions (w:ins, w:del, w:rPrChange) are not its
+look: kept by a format, not copied to the new mark at Enter.
+
+| | Word (measured) | LibreOffice | Ours |
+|---|---|---|---|
+| Enter at a heading's end | the style's w:next, direct properties gone | next style, direct ones kept (ndtxt.cxx MakeNewTextNode) | Word's; the writing direction stays |
+| Range from a paragraph's start into another | the last one's properties | the same (docedt.cxx sw_GetJoinFlags), but the first's when the range ends at the last one's end | Word's |
+
 ## Editing tables (2026-12-15)
 
 - A table block's text (`DocxTableText`) = its drawn cell paragraphs in document order, '\r' between two paragraphs of one cell and

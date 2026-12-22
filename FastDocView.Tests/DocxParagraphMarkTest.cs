@@ -49,7 +49,7 @@ public static class DocxParagraphMarkTest
     private static void RunDocumentChecks()
     {
         string styles = "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>"
-            + "<w:style w:type=\"paragraph\" w:styleId=\"H\"><w:name w:val=\"heading 1\"/><w:next w:val=\"Normal\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"T\"><w:name w:val=\"Own title\"/><w:next w:val=\"H\"/></w:style>";
+            + "<w:style w:type=\"paragraph\" w:styleId=\"H\"><w:name w:val=\"heading 1\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"T\"><w:name w:val=\"Own title\"/><w:basedOn w:val=\"H\"/><w:next w:val=\"H\"/></w:style>";
         string path = DocxFormatEditTest.WritePackage("paragraph-marks-v1.docx", styles,
             $"<w:p><w:pPr><w:pStyle w:val=\"H\"/><w:bidi/><w:spacing w:before=\"600\"/></w:pPr>{R("title", Red)}</w:p><w:p><w:pPr><w:pStyle w:val=\"T\"/></w:pPr>{R("own")}</w:p><w:p>{R("last")}</w:p>");
         using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });

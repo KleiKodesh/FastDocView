@@ -41,7 +41,7 @@ $highlights = @{ yellow = 7 }
 
 function Invoke-Op($word, $doc, $op) {
   $s = $word.Selection
-  if ($op.at) {
+  if ($op.at -and -not $op.live) {      # live: typing goes on where the edit before left the caret
     $from = Get-Place $doc $op.at ([int]$op.down)
     $to = if ($op.to) { Get-Place $doc $op.to 0 } else { $from }
     $doc.Range($from, $to).Select(); $s = $word.Selection

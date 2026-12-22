@@ -84,7 +84,7 @@ public static class WordEditFidelity
             case "format": document.ApplyParagraphEdit(block, new DocxParagraphFormatRange(offset, endBlock, endOffset, RunFormat(op.GetProperty("format")))); break;
             case "clearAll": document.ApplyParagraphEdit(block, new DocxParagraphFormatRange(offset, endBlock, endOffset, new DocxRunFormat(Clear: true), ResetParagraphs: true)); break;
             case "paragraph": document.ApplyParagraphEdit(block, new DocxParagraphSetFormat(endBlock, ParagraphFormat(op.GetProperty("paragraph")), offset, endOffset)); break;
-            case "style": document.ApplyParagraphEdit(block, new DocxParagraphSetStyle(endBlock, Text("style"))); break;
+            case "style": document.ApplyParagraphEdit(block, new DocxParagraphSetStyle(endBlock, Text("style"), Offset: offset, EndOffset: endOffset)); break;
             case "sort": document.ApplyParagraphEdit(block, new DocxParagraphSort(endBlock)); break;
             case "table": document.ApplyParagraphEdit(block, new DocxInsertTable(offset, op.GetProperty("rows").GetInt32(), op.GetProperty("columns").GetInt32())); break;
             case "tableEdit": document.ApplyParagraphEdit(block, new DocxTableEdit(offset, endOffset, Enum.Parse<DocxTableCommand>(Text("command")))); break;
@@ -151,7 +151,8 @@ public static class WordEditFidelity
     private static bool MayWrite(string part, JsonElement testCase)
     {
         string ops = testCase.GetProperty("ops").GetRawText();
-        if (testCase.TryGetProperty("undo", out _)) return false;
+        // a list's definition stays after its undo, used by nothing (as Word keeps those no paragraph uses any more)
+        if (testCase.TryGetProperty("undo", out _)) return part is "word/numbering.xml" && ops.Contains("\"list\": ");
         if (part is "word/document.xml") return ops != "[]";
         bool notes = ops.Contains("\"note\"") || ops.Contains("deleteNote") || Regex.IsMatch(ops, "\"at\": \"noted "), lists = ops.Contains("\"list\": \"number") || ops.Contains("\"list\": \"bullet");
         bool table = ops.Contains("\"op\": \"table\"");

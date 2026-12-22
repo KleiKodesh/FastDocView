@@ -1,0 +1,59 @@
+# Edits compared with real Word (docx fidelity audit)
+
+What the editor saves must show the same in Word, open without repair, and keep everything Word wrote. This audit makes every edit
+twice from the same file, by the service and by real Word (COM), lets Word save both, and compares the two files.
+
+- Cases: `test-data/word-edit-fidelity/cases.json`. Sources: `mixed-v1` (tracked change, comment, bookmark over two paragraphs, content
+  control, equation, text box in mc:AlternateContent, footnote, list, field, merged table, section with a header, custom XML, w14
+  attributes), `minimal-v1` (nothing but styles), `marks-v1` (marks and properties unlike their neighbours'), each as made by
+  `make-sources.py` and again as saved by Word (`-word`, made in the run).
+- Run: docx-package-save.yml, job `edit-fidelity` (input `only_fidelity`; `fidelity_cases` = a regular expression over the names).
+  1. `--edit-fidelity`: the service's edits; every part the edit does not concern is byte for byte the source's; undo gives the source's body.
+  2. `FastDocView.SchemaCheck`: Open XML SDK validation (Microsoft 365), errors the source has too left out.
+  3. `scripts/word-edit-fidelity.ps1`: Word's own edit; Word opens ours (DisplayAlerts 0: a file to repair makes Open throw); pages compared.
+  4. `--edit-fidelity-compare`: both files as Word wrote them, part by part, without session ids (rsid, paraId, nsid) and with runs of one look joined.
+- `"accept"` in a case: a difference that is no fault, a regular expression over its line, with the reason below.
+
+## Inventory: each edit, what it writes, what proves it in Word
+
+All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`ApplyParagraphEdit`).
+
+| Edit (record) | Made by | XML written | Cases | State |
+|---|---|---|---|---|
+| Typing, delete (`ReplaceText`) | `DocxParagraphEditor.ReplaceText`, `DocxRunEditor` | the run's `w:t` / `w:tab` / `w:br` | `type-*`, `delete-*` | same as Word |
+| Typing in an empty line | `DocxRunEditor.WithFirstRun` | a run with the mark's look | `type-in-empty-*` | fixed |
+| Enter (`ReplaceRange` of two empty lines, `Split`) | `DocxParagraphEditor.Split`, `PutNextStyleLocked` | two `w:p`; new mark's `w:rPr`; `w:next`'s style | `enter-*`, `mark-enter-*` | fixed |
+| Join (`JoinNext`) | `DocxParagraphEditor.Join` | one `w:p` | `join-*` | fixed |
+| Plain paste, typing over paragraphs (`ReplaceRange`) | `DocxParagraphEditor.ReplaceRange` | as above | `paste-*`, `type-from-*`, `delete-from-*` | fixed |
+| Rich paste (`ReplaceRangeFormatted`) | `FormatPastedLocked` | runs, styles, lists | none | gap: no case |
+| Character formatting (`FormatRange`) | `DocxParagraphFormatter.FormatRange` | `w:rPr`, the mark's `w:pPr/w:rPr` | `bold*`, `size-*`, `format-*`, ... | marks fixed; open: runs inside a tracked insertion, `grow` (below) |
+| Clear formatting | the same + `ResetParagraph` | `w:rPr`, `w:pPr` | `clear-*` | open: a character style stays |
+| Paragraph formatting (`SetFormat`) | `DocxParagraphPropertyXml.Apply` | `w:pPr` | `align-*`, `indent*`, `hanging-*`, `shading-border`, `direction-rtl` | same as Word |
+| Lists (`SetFormat.List`) | `DocxWindowedDocument.Paragraphs.cs` | `w:numPr`, numbering.xml | `list-*` | open: List Paragraph style |
+| Paragraph style (`SetStyle`) | `DocxParagraphFormatter.SetStyle` | `w:pStyle` | `style-*` | open: direct formatting |
+| Styles made, updated, renamed, deleted | `DocxWindowedDocument.Styles.cs` | styles.xml | none | gap: no case |
+| Sort | `DocxWindowedDocument.Paragraphs.cs` | paragraphs moved | `sort` | same as Word |
+| Replace All (`ReplacePlain`) | `DocxWindowedDocument.FindReplace.cs` | as typing | `replace-*` | open: a match partly in a tracked insertion |
+| Replace (`ReplaceEach`, `ReplaceFound`, `ReplaceSpans`) | the same | as typing | none | gap: no case |
+| Notes (`InsertNote`, `SetNoteText`, `DeleteNote`) | `DocxNoteEditor` | footnotes.xml / endnotes.xml, the reference | `note-*` | open: the notes' styles |
+| Note text edits, numbering (`EditNote`, `SetNoteProperties`) | `DocxWindowedDocument.NoteEditing.cs` | the note; `w:footnotePr` | none | gap: no case |
+| Tables (`InsertTable`, `TableEdit`, `SplitCell`) | `DocxTableEditor` | `w:tbl` | `table-*` | rows, delete, merge as Word; open: below; `SplitCell` no case |
+| Undo, then save | `Undo` | the source's body | `undo-all` | same (accepted: an unused list definition stays) |
+
+## Paragraph marks (measured in Word 16, the cases named)
+
+- The mark's look is formatted by a range that goes on past its paragraph (`size-over-paragraphs`, `bold-over-list`), and by one over all of
+  a single paragraph's text (`format-whole-paragraph`, `color-over-field`); the last of several paragraphs keeps its mark's look.
+- Text typed or pasted in an empty line has the mark's look (`type-in-empty-with-mark-look`, `paste-in-empty-look`).
+- Enter: the new mark, the first half's, has the look of the place (`enter-end-look`); the second half keeps the old mark (`mark-enter-end`).
+- Enter at the end of a paragraph whose style has a `w:next`: that style, no direct properties (`enter-end-heading`, `enter-next-style`).
+- Joined, or a range replaced from the paragraph's start: the last paragraph's properties when nothing is left of the first (`join-empty-*`,
+  `delete-from-start-*`), else the first's (`paste-from-middle-into`). LibreOffice: `sw/source/core/doc/docedt.cxx sw_GetJoinFlags`, which
+  differs in one case, a range up to the last paragraph's end (it keeps the first's); Word's is followed.
+
+## Where ours differs, and why
+
+- `delete-over-*`: Word's own Delete / Backspace over COM leaves the two paragraphs apart when the range starts inside the first; its typing and
+  pasting over the same range join them, as ours does. The script types over the range and takes the letter away. Real key presses: not checked.
+- `size-font`, `format-font-marks`: ours names the East Asian font too; the runner's Word has no East Asian support and refuses it.
+- `list-new-*`: numbering.xml not compared: over COM Word makes a one-level definition, ours is the nine-level one its buttons make.
