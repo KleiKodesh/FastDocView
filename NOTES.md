@@ -6187,8 +6187,8 @@ allowed): its notes on §17.6.3 / §17.6.4 are NOT read; Word's behaviour is che
 - The redraw task's read phase: the scroller is told the rows, then the view awaits `PagedViewport.rowsSettled()` (the host:
   `WindowedScrollerApi.whenUpdated()` = Vue's nextTick, which resolves after the scroller's patch and its onUpdated anchor hold) before
   it writes a page; the live test counts pages drawn in that phase (`__pagedReadPhaseDraws`, must stay 0). Then the rows in view are
-  drawn; overscan rows wait in one set (`overscanToDraw`, merged across relayouts, one task drains it) and a reader scroll draws any
-  that came into view at once (`viewportScrolled`, from the host's move event).
+  drawn; overscan rows wait in one set (`overscanToDraw`, merged across relayouts, one task drains it) and while any wait,
+  every frame draws the ones in view before it is painted (`drawWaitingInView`).
 - The scroller's own-hold mark is one-shot (`ownScrollTop`): set only when a hold actually wrote scrollTop, cleared by the next
   scroll event, so a reader returning to the same pixel is a reader's scroll (fill and move). Told sizes the observer never sees are
   forgotten after two frames.

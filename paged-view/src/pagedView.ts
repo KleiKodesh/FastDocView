@@ -1917,6 +1917,7 @@ export class PagedView {
     const waiting = this.overscanToDraw ??= new Set()
     for (const container of containers) waiting.add(container)
     if (!isScheduled) (this.document.defaultView ?? globalThis).setTimeout(() => this.drawOverscan())
+    void this.drawWaitingInView()
   }
 
   /**
@@ -1966,17 +1967,25 @@ export class PagedView {
   }
 
   /**
-   * The reader scrolled: an overscan row still waiting for its task that came into view is drawn now (it would show its old pages
-   * until that task otherwise).
+   * While overscan rows wait for their tasks, every frame draws the ones in view before it is painted: the reader scrolled, a jump
+   * landed (its rows are added before the scroll position is set, so out of view then) or the rows moved. Only the frame knows what it
+   * shows, so VS Code reads its viewport there and renders it in the same frame (view.ts View._scheduleRender, prepareRenderText:
+   * getLinesViewportData). A check in the task after the frame left a row without a page in one to
+   * three painted frames of five jumps in twelve (notebook-live 51066542285).
    */
-  viewportScrolled(): void {
-    if (this.isDisposed || !this.overscanToDraw || this.overscanToDraw.size === 0 || this.isScrollCheckAsked) return
-    // read in the task after the next frame (layout clean): in the scroll event the scroller's fill has just written the window
-    this.isScrollCheckAsked = true
-    void this.afterNextFrame().then(() => { this.isScrollCheckAsked = false; this.drawOverscanInView() })
+  private async drawWaitingInView(): Promise<void> {
+    if (this.isWatchingWaiting) return
+    this.isWatchingWaiting = true
+    try {
+      while (this.overscanToDraw && !this.isDisposed) {
+        await this.afterNextFrame(true)
+        if (!this.deferRowDrawing) this.drawOverscanInView()             // (a relayout about to redraw draws the rows in view itself)
+      }
+    } finally {
+      this.isWatchingWaiting = false
+    }
   }
-
-  private isScrollCheckAsked = false
+  private isWatchingWaiting = false
 
   private drawOverscanInView(): void {
     const waiting = this.overscanToDraw
@@ -2099,8 +2108,8 @@ export class PagedView {
     if (this.overscanToDraw?.has(container)) { this.attached.set(container, row); return }
     // a row the scroller adds out of view while it settles after a background relayout (settling)
     if (this.settling && !this.attached.has(container)) {
-      // (no first row to read yet: the rows of a jump are being mounted, where it lands is not known - drawn now)
-      if (this.viewport?.firstVisible() && !this.rowsInView().has(row)) {
+      // (one that comes into view before the next frame is drawn in it: drawWaitingInView)
+      if (!this.rowsInView().has(row)) {
         this.tellWaiting(container, 'settling')
         this.attached.set(container, row)
         this.waitForOverscan([container])
