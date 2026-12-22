@@ -6077,7 +6077,8 @@ And every page starting inside a block was measured again from its own start, th
 - **Cells of a cut row going on from places a line or more apart** (forcepoint50-rows-1.doc block 41: 584 px and 599 px): the page
   draws the row from the least of them, so its lines end elsewhere than in the flow - `needsOwnLayout`. Such a page can be named by
   a letter of an earlier cell, so starts in one block are ordered by y0, not by offset (`compareStarts`).
-  Not when the row ends on that page as high as the page draws it (`rowEndsAsDrawn`): what follows it stands right then.
+  Not when the last row those cells reach (a merged one spans several) ends on that page where the page draws it (`rowEndsAsDrawn`):
+  so does what follows it (bug65649.doc block 335, 99 pages of table: the same 285 page starts, laid out as often as before).
 - **A page of two or three lines** (tdf38575_fullWidthLine.docx, body 48 px): whether it gives a line up to a last page of one line
   depends on where the flow began - `needsOwnLayout`, for the page before the paragraph's last only.
 - **The block's first letter below something on the page before** (offset 0, y0 over 0) had the block's own start's name, and the
@@ -6114,9 +6115,15 @@ edit that changes nothing: the same page starts must come back. verify fails on 
 
 | File | Before | LibreOffice | Now |
 |---|---|---|---|
-| forcepoint93-1.rtf (`\sa2147483647` in a table) | a space of 107,374,182 pt after a paragraph: 20,084 pages, 40 minutes | writerfilter ConversionHelper.cxx `convertTwipToMm100_Limited`: 32768 twips or more counts as none, "simply ignored" by Word | the same (`WordParagraphFormatting.KnownSpace`): 8 pages |
+| forcepoint93-1.rtf (`\sa` past 2^31 in a table) | a space of 107,374,182 pt after a paragraph: 20,084 pages, 40 minutes | "Spaces before and after a paragraph past Word's limits" | none, as in Word: 8 pages |
 | tdf92714_TOC_pageBreak.odt, and the title of every index in an .odt | `text:index-title` skipped: the title was not shown, and this file had no block at all | xmloff txtimp.cxx `CreateTextChildContext`: read as a section | its paragraphs are blocks |
 | testRTFBoldPlain.rtf (a header only), forcepoint-5.rtf (its shape group in `{\*\background` never closes, so the text is inside it; in LibreOffice's list of files that must fail to open) | no block: the view waited without end | a text always has one paragraph | one empty page (`PagedLayout.planEmpty`) |
+
+### One block of hundreds of pages (2026-12-22, not solved; the same in 558ef091)
+
+A drawn page holds its whole blocks, in columns, and shows one of them. Chromium's time for that grows with the cube of the block's
+pages: nine pages drawn of a paragraph of 160 pages 2 s, 325 pages 17 s, 650 pages over a minute (`x<br>` lines, Linux, a busy machine;
+2b1dba47 2.0 and 17.3 s). `columnsCheck.mjs` lays such a paragraph out without drawing it.
 
 ## Replace All, the page's part after the service's answer (2026-12-22)
 
@@ -6220,14 +6227,15 @@ not named here has the baseline's page starts. The files recorded from this bran
 
 | Files | The baseline | This branch |
 |---|---|---|
-| tdf160049_anchorMargin2 / 14 / 15 / VML.docx, tdf160049_anchorMargin.doc, fdo74605.docx, ofz21385-1.doc, forcepoint50-rows-1.doc, forcepoint-3.rtf, bug59058.docx, deep-table-cell.docx | the same page start twice or more in one document (the last four never end: 21,001-27,088 pages, 631 of deep-table-cell.docx) | none repeats. bug59058.docx: 52 pages, Word 52, LibreOffice 52. deep-table-cell.docx: 4 pages, each starting 624-675 letters further than the one before; Word does not open it |
+| tdf160049_anchorMargin2 / 14 / 15 / VML.docx, tdf160049_anchorMargin.doc, fdo74605.docx, ofz21385-1.doc, forcepoint50-rows-1.doc, forcepoint-3.rtf, bug59058.docx, deep-table-cell.docx | the same page start twice or more in one document (the last four never end: 21,001-27,088 pages, 631 of deep-table-cell.docx, are where the time limit stopped them, other numbers in every run) | none repeats. bug59058.docx: 52 pages, Word 52, LibreOffice 52. deep-table-cell.docx: 4 pages, each starting 624-675 letters further than the one before; Word does not open it |
 | dor-hamelaktim-shabbat.docx | pages 3354-3355 differ with the pass size: one page a pass gives this branch's | the same with every pass size |
 | Bug50936_1.doc, ca.kwsymphony...doc, clusterfuzz...4892412469968896.doc, shapes-with-text.docx, tdf133437.rtf, tdf132094.doc, effects-float-v1.doc / .rtf | a page starting inside a block named as the block's own start: two pages with one name, one of them drawn | the same page starts with a name of their own (`SPLIT_OFFSET_BASE`) |
-| ProblemExtracting.doc, testRTFHyperlink.rtf, tdf138039.odt | where a page without text starts in its block, taken with what stood before it | the same break, the right height |
-| tdf38575_fullWidthLine.docx, LIBREOFFICE-N4LA0OHZ.rtf (48 px pages) | the lines a page keeps depended on where the pass began | the page as laid out from its own start |
+| ProblemExtracting.doc, testRTFHyperlink.rtf, tdf138039.odt | where a page without text starts in its block, taken with what stood before it (tdf138039.odt: 2002 px down a block 1147 px high) | the same breaks in the same places, only that height differs, so Word cannot tell the two apart; Word's pages: 15, 3, 2, ours 24, 3, 3 |
+| tdf38575_fullWidthLine.docx, LIBREOFFICE-N4LA0OHZ.rtf (48 px pages) | the lines a page keeps depended on where the pass began | the page as laid out from its own start, the same for every pass size. Not Word's: it has 4 pages for the first, and does not open the second ("a table in this document has become corrupted") |
 | parentinvguid.doc | a table row moved whole to page 41 | cut over pages 40 and 41, as in Word |
 | saut_page.docx | page 2 starts at the space before the page break | at the first letter after it, as in Word |
 | forcepoint-swfootnoteframe-1.rtf, forcepoint75-1.rtf | a page of a tall cell shown again | goes on after it; Word does not open them |
+| forcepoint93-1.rtf, testRTFBoldPlain.rtf, forcepoint-5.rtf, and the .odt files with an index title | no page, or a missing title | "Documents that gave no page" above. Word: 1 page for testRTFBoldPlain.rtf (ours 1), 1 page starting with the index's title for tdf92714_TOC_pageBreak.odt (ours 1); it opens neither of the other two .rtf files |
 | tdf136929_framesOfParagraph.odt | a page starting past its block's end | at the next block |
 
 The baseline's page starts of Bug50936_1.doc, bug59058.docx, forcepoint-3.rtf, ofz21385-1.doc and forcepoint50-rows-1.doc change with the pass

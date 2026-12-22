@@ -2,7 +2,10 @@
 // 1. the browser itself: the column where places stop being told apart is the one the constant says;
 // 2. a pass that reaches the limit ends there and the next goes on: the same pages as without it (a limit lowered to a few columns, as
 //    a document of 15,000 pages in one block takes minutes).
-//   node playwright/columnsCheck.mjs
+// 3. a document that really passes it: a paragraph of 1,300 pages of five lines on very wide paper (88 inches), so that the
+//    limit comes at about 1,320 columns, and 60 paragraphs with a page break before each, all in one pass. Without the limit
+//    (--no-limit) the pages of the last paragraphs are lost.
+//   node playwright/columnsCheck.mjs [--no-limit]
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
@@ -65,6 +68,31 @@ try {
     }, Promise.resolve([]))
   }, `/@fs/${path.join(here, '../src/index.ts').replaceAll('\\', '/')}`)
   for (const facts of cut) report(`passes of at most ${facts.columns} columns: the same pages`, facts.firstDifferent === null && facts.pages[0] === facts.pages[1] && facts.passes[1] > facts.passes[0], facts)
+  const wide = await page.evaluate(async ([source, isUnlimited]) => {
+    const { PagedView } = await import(source)
+    const { createDemoViewport } = await import('/demoViewport.ts')
+    const host = document.getElementById('pages'), lines = 6500, breaks = 60
+    const section = { firstBlockIndex: 0, textWidthTwips: 123840, columnLeftTwips: 1440, topMarginTwips: 300, bottomMarginTwips: 300, pageWidthTwips: 126720,
+      pageHeightTwips: 2125, columnCount: 1, columnSpacingTwips: 720, hasColumnSeparator: false, start: 'NextPage', isRightToLeft: false, hasTitlePage: false,
+      isColumnBalanceOff: false, headerDistanceTwips: 0, footerDistanceTwips: 0, pageNumberStart: -1 }
+    const html = `<p style="margin:0;font:16px/20px Arial;orphans:1;widows:1">${'x<br>'.repeat(lines - 1)}x</p>`
+    const blocks = [html, ...Array.from({ length: breaks }, () => '<p style="margin:0;font:16px/20px Arial;break-before:column" data-page-break-before>y</p>')]
+    let viewport
+    const view = new PagedView(host, { knownBlockCount: () => blocks.length, isIndexComplete: () => true, scan: async () => blocks.length, stylesheet: '', isRightToLeft: false,
+      sections: [section], anchors: [], weights: Int32Array.from(blocks, () => 1),
+      renderBlocks: async (first, count) => blocks.slice(first, first + count).map((html, i) => ({ index: first + i, html })) }, { viewport: viewport = createDemoViewport(host, () => view) })
+    // the layout only: Chromium takes over a minute to draw one page of a paragraph this long (NOTES.md "One block of hundreds of pages")
+    view.buildPage = () => document.createElement('div')
+    if (isUnlimited) view.measurer.coordinateLimit = Infinity
+    const until = performance.now() + 240_000
+    while (!view.pageInfo().isExact && performance.now() < until) await new Promise(resolve => setTimeout(resolve, 50))
+    const starts = view.layout.regions.flatMap(region => region.kind === 'gap' ? [] : Array.from({ length: region.run.pages.length }, (_, i) => region.run.pages.startAt(i)))
+    const long = lines / 5, wrong = starts.findIndex((start, i) => i < long ? start.block !== 0 || Math.abs(start.y0 - i * 100) > 0.01 : start.block !== i - long + 1)
+    const facts = { isExact: view.pageInfo().isExact, wanted: long + breaks, pages: starts.length, passes: view.layout.passes, firstWrongPage: wrong < 0 ? null : wrong + 1 }
+    view.dispose(); viewport.dispose()
+    return facts
+  }, [`/@fs/${path.join(here, '../src/index.ts').replaceAll('\\', '/')}`, process.argv.includes('--no-limit')])
+  report('more pages than the browser has places for', wide.isExact && wide.firstWrongPage === null && wide.pages === wide.wanted && wide.passes > 1, wide)
 } finally { await browser.close(); await vite.close() }
 console.log(failures === 0 ? 'ALL PASSED' : `${failures} FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)

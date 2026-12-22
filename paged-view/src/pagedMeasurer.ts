@@ -439,7 +439,7 @@ export class PagedMeasurer {
     }
     const ranges: [number, number][] = []
     let repeatsHeader: HTMLTableRowElement | null = null
-    let cutRow: HTMLTableRowElement | null = null, hasSpanning = false
+    let cutRow: HTMLTableRowElement | null = null, lastCutRow: HTMLTableRowElement | null = null
     const rows = [...block.querySelectorAll<HTMLTableRowElement>('tr')].filter(row => !row.closest('.paged-repeated-header'))
     if (rows.length > 0) {
       // a table: the first row with a piece in the column; a row cut by the page is searched cell by cell
@@ -454,7 +454,13 @@ export class PagedMeasurer {
         for (const part of isWhole ? [row] : [...row.cells, ...spanning]) { const range = textRange(texts, part); if (range) ranges.push(range) }
         // a whole row after the table's leading header rows: the page repeats them on top (buildFlow)
         if (isWhole && headerRowCount(row) > 0) repeatsHeader = row
-        else if (!isWhole) { cutRow = row; hasSpanning = spanning.length > 0 }
+        else if (!isWhole) {
+          cutRow = row
+          // the last row one of those cells reaches
+          const group = [...(row.parentElement as HTMLTableSectionElement).rows]
+          const reach = (cell: HTMLTableCellElement) => cell.rowSpan === 0 ? group.length - 1 : group.indexOf(cell.parentElement as HTMLTableRowElement) + cell.rowSpan - 1
+          lastCutRow = group[Math.min(group.length - 1, Math.max(...[...row.cells, ...spanning].map(reach)))] ?? null
+        }
       }
     } else if (total > 0) ranges.push([0, total])
     let best: PageStart | null = null
@@ -514,14 +520,14 @@ export class PagedMeasurer {
     // own (the lines above it are in the same piece): the page before the paragraph's last is laid out on its own, as drawn
     // And cells of a cut row that go on here from places a line or more apart (each cell's column of lines was cut where it
     // fitted): the page draws the row from the least of them, all cells alike, so its lines end elsewhere than in the flow.
-    // (Less than half a letter apart: the tops of letters of different sizes on lines cut alike.) Not when the row ends on this
-    // page as high as the page draws it: what comes after it is then where the page draws it.
+    // (Less than half a letter apart: the tops of letters of different sizes on lines cut alike.) Not when the last row
+    // these cells reach (a merged one spans several) ends on this page where the page draws it: so does what comes after it.
     const rowEndsAsDrawn = (y0: number): boolean => {
-      if (!cutRow || hasSpanning || this.probed?.block !== block) return false
+      if (!lastCutRow || this.probed?.block !== block) return false
       let flowed = 0
-      for (const rect of [cutRow, ...cutRow.cells].flatMap(part => [...this.rectsOf(part)])) if (rect.height > 0 && columnOf(rect) > column) return false
-      for (const rect of this.rectsOf(cutRow)) if (inColumn(rect)) flowed += rect.height
-      const drawn = [...this.probed.clone.querySelectorAll<HTMLTableRowElement>('tr')].filter(row => !row.closest('.paged-repeated-header'))[rows.indexOf(cutRow)]
+      for (const rect of [lastCutRow, ...lastCutRow.cells].flatMap(part => [...this.rectsOf(part)])) if (rect.height > 0 && columnOf(rect) > column) return false
+      for (const rect of this.rectsOf(lastCutRow)) if (inColumn(rect)) flowed = Math.max(flowed, rect.bottom - boxTop)
+      const drawn = [...this.probed.clone.querySelectorAll<HTMLTableRowElement>('tr')].filter(row => !row.closest('.paged-repeated-header'))[rows.indexOf(lastCutRow)]
       return drawn !== undefined && Math.abs(this.rectOf(drawn).bottom - this.rectOf(this.probed.clone).top - y0 - flowed) <= 1 / 32
     }
     const linesOwn = (start: PageStart, letter: DOMRect | null): PageStart =>
