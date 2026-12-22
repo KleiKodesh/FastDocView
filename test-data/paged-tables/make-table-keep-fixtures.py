@@ -1,5 +1,6 @@
-"""Tables whose rows keep with the next (Word's table keep), for word-pdf.yml (paragraphInfo: Word's page of every paragraph) and
-the app's live check (notebook-live only_page_layout reads table-keep-v1.docx). Run: python make-table-keep-fixtures.py"""
+"""Tables whose rows keep with the next (Word's table keep), for word-pdf.yml (textPages: Word's page of every text) and
+playwright/wordPagesCheck.mjs; the app's live check (notebook-live only_page_layout) opens table-keep-v2.docx and
+table-keep-no-mode-v2.docx. A file whose bytes change gets the next version number. Run: python make-table-keep-fixtures.py"""
 import zipfile
 
 W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
@@ -15,13 +16,14 @@ PLAIN_CELLS = ('<w:tblW w:w="0" w:type="auto"/><w:tblBorders>' + ''.join(f'<w:{s
                + '</w:tblBorders><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar>')
 
 
-def write(path, body, normal='', styles='', mode=15):
-    """normal: the default paragraph style's pPr; mode: Word's compatibility mode (None: no settings.xml, Word reads it as 12)."""
+def write(path, body, normal='', styles='', mode=15, defaults='', normal_run=''):
+    """normal: the default paragraph style's pPr (normal_run: its rPr); defaults: the document defaults' pPr; mode: Word's compatibility mode (None: no settings.xml, Word reads it as 12)."""
     parts = {
         'word/document.xml': f'{HEAD}<w:document {W}><w:body>{body}{SECTION}</w:body></w:document>',
         'word/styles.xml': f'{HEAD}<w:styles {W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>'
-                           '<w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults>'
-                           f'<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr>{normal}</w:pPr></w:style>'
+                           '<w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:rPrDefault>'
+                           + (f'<w:pPrDefault><w:pPr>{defaults}</w:pPr></w:pPrDefault>' if defaults else '<w:pPrDefault/>') + '</w:docDefaults>'
+                           f'<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr>{normal}</w:pPr>{f"<w:rPr>{normal_run}</w:rPr>" if normal_run else ""}</w:style>'
                            '<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/>'
                            '<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/>'
                            f'</w:tblCellMar></w:tblPr></w:style>{styles}</w:styles>',
@@ -61,8 +63,8 @@ BIDI = '<w:bidi/>'
 two_tables = (paragraph('One text 0', BIDI) + paragraph('One text 1', BIDI) + paragraph('One title', KEEP + BIDI) + table('One', 40, 2, KEEP, bidi=BIDI)
               + paragraph('One after', BIDI) + paragraph('Two text 0', '<w:pageBreakBefore/>' + BIDI) + ''.join(paragraph(f'Two text {i}', BIDI) for i in range(1, 22))
               + table('Two', 40, 2, KEEP, bidi=BIDI) + paragraph('Two after', BIDI))
-write('table-keep-v1.docx', two_tables)
-write('table-keep-no-mode-v1.docx', two_tables, mode=None)
+write('table-keep-v2.docx', two_tables)
+write('table-keep-no-mode-v2.docx', two_tables, mode=None)
 
 # where the keep comes from: each case 22 lines of text on a new page, then its table. Short: fits on a page, not below the text;
 # tall: taller than a page; Many: 70 rows (LibreOffice's emulation never keeps more than 64)
@@ -72,25 +74,66 @@ KEPT, TABLE_STYLE = '<w:pStyle w:val="Kept"/>', '<w:tblStyle w:val="KeepTable"/>
 cases = [('ShortPlain', 48, 1, '', ''), ('ShortDirect', 48, 1, KEEP, ''), ('ShortStyle', 48, 1, KEPT, ''), ('ShortTableStyle', 48, 1, '', TABLE_STYLE),
          ('TallPlain', 40, 2, '', ''), ('TallDirect', 40, 2, KEEP, ''), ('TallStyle', 40, 2, KEPT, ''), ('TallTableStyle', 40, 2, '', TABLE_STYLE),
          ('ManyDirect', 70, 1, KEEP, '')]
-write('table-keep-sources-v1.docx', ''.join(
+sources = ''.join(
     ''.join(paragraph(f'{name} text {i}', '<w:pageBreakBefore/>' if i == 0 else '') for i in range(22))
-    + table(name, rows, lines, properties, style) + paragraph(f'{name} after') for name, rows, lines, properties, style in cases), styles=styles)
+    + table(name, rows, lines, properties, style) + paragraph(f'{name} after') for name, rows, lines, properties, style in cases)
+write('table-keep-sources-v2.docx', sources, styles=styles)
+write('table-keep-sources-no-mode-v1.docx', sources, styles=styles, mode=None)
+
+# the keep in the document defaults: the cells' paragraphs have only that; the text outside turns it off in its style, or is in
+# a style that turns it off in the last case's cells
+free = '<w:pStyle w:val="Free"/>'
+free_style = '<w:style w:type="paragraph" w:styleId="Free"><w:name w:val="Free"/><w:pPr><w:keepNext w:val="0"/></w:pPr></w:style>'
+def defaults_body():
+    return ''.join(''.join(paragraph(f'{name} text {i}', free + ('<w:pageBreakBefore/>' if i == 0 else '')) for i in range(22))
+                   + table(name, rows, 1, properties) + paragraph(f'{name} after', free)
+                   for name, rows, properties in [('DefaultShort', 48, ''), ('DefaultTall', 80, ''), ('DefaultOff', 48, free)])
+write('table-keep-defaults-v1.docx', defaults_body(), styles=free_style, defaults=KEEP)
+write('table-keep-defaults-no-mode-v1.docx', defaults_body(), styles=free_style, defaults=KEEP, mode=None)
 
 # what Word asks of a row, and a kept table after a paragraph that keeps (a title): each case on a new page, `lines` lines of text, its
 # titles, its table; rows as (paragraphs of the first cell, paragraphs of the second cell, row properties), a paragraph = its pPr.
-# A page holds 60 lines, so a table of 60 rows fits alone and not below a title. With and without compatibility mode 15.
+# A page holds 60 lines, so a table of 60 rows fits alone and not below a title. In compatibility modes 11, 12, 14, 15 and none.
 K, P = [KEEP], ['']
+HEADER = '<w:trPr><w:tblHeader/></w:trPr>'
+NESTED, EMPTY = 'nested', '<!--empty-->'       # a table of one keeping row in place of a paragraph; a paragraph without text
 def rows_table(name, rows):
-    cell = lambda i, side, items: '<w:tc>' + ''.join(paragraph(f'{name} row {i}{side}', item) for item in items) + '</w:tc>'
+    def item(i, side, properties):
+        if properties == NESTED:
+            return (f'<w:tbl><w:tblPr>{PLAIN_CELLS}</w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>'
+                    + paragraph(f'{name} inner {i}', KEEP) + '</w:tc></w:tr></w:tbl>')
+        if EMPTY in properties: return f'<w:p><w:pPr>{properties.replace(EMPTY, "")}</w:pPr></w:p>'
+        return paragraph(f'{name} row {i}{side}', properties)
+    def cell(i, side, items):
+        if items is None: return ''
+        width = '<w:tcW w:w="4500" w:type="dxa"/>'
+        if items[0].startswith('<w:vMerge'): width, items = width + items[0], items[1:]
+        return f'<w:tc><w:tcPr>{width}</w:tcPr>' + ''.join(item(i, side, one) for one in items) + '</w:tc>'
+    # a first cell without text: the row is named by its second cell
+    named_by_second = lambda first: any(EMPTY in one for one in first)
     return (f'<w:tbl><w:tblPr>{PLAIN_CELLS}</w:tblPr><w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid>'
-            + ''.join(f'<w:tr>{properties}' + cell(i, '', first) + cell(i, ' side', second) + '</w:tr>' for i, (first, second, properties) in enumerate(rows)) + '</w:tbl>')
+            + ''.join(f'<w:tr>{"" if properties == "merge" else properties}' + cell(i, '', first) + cell(i, '' if named_by_second(first) else ' side', second) + '</w:tr>'
+                      for i, (first, second, properties) in enumerate(rows)) + '</w:tbl>')
 keeping, plain = (K, P, ''), (P, P, '')
 rules = [('SecondCell', 22, 0, [(P, K, '')] * 48), ('SecondLine', 22, 0, [(['', KEEP], ['', ''], '')] * 24), ('FirstLine', 22, 0, [([KEEP, ''], ['', ''], '')] * 24),
          ('AllButLast', 22, 0, [keeping] * 47 + [plain]), ('AllButMiddle', 22, 0, [keeping] * 24 + [plain] + [keeping] * 23), ('FirstRows', 22, 0, [keeping] * 20 + [plain] * 28),
-         ('PlainHeader', 22, 0, [(P, P, '<w:trPr><w:tblHeader/></w:trPr>')] + [keeping] * 47), ('TallAllButLast', 22, 0, [keeping] * 79 + [plain]),
+         ('PlainHeader', 22, 0, [(P, P, HEADER)] + [keeping] * 47), ('TallAllButLast', 22, 0, [keeping] * 79 + [plain]),
          ('TitleShort', 22, 1, [keeping] * 48), ('TitleFull', 22, 1, [keeping] * 60), ('TitleTall', 22, 1, [keeping] * 64), ('TwoTitlesTall', 22, 2, [keeping] * 80),
          ('TopTitleTall', 0, 1, [keeping] * 80), ('TopTitleShort', 0, 1, [keeping] * 48), ('TopTall', 0, 0, [keeping] * 80), ('TitleTallPlain', 58, 1, [plain] * 80),
-         ('LineTall', 1, 0, [keeping] * 80), ('ManyPages', 22, 0, [keeping] * 130)]
+         ('LineTall', 1, 0, [keeping] * 80), ('ManyPages', 22, 0, [keeping] * 130),
+         # the group a keep makes, against the page: exactly a page, with and without the title, and the line after it
+         ('Exact', 22, 0, [keeping] * 60), ('TitleExact', 22, 1, [keeping] * 59), ('TitleOneLess', 22, 1, [keeping] * 58),
+         # a table that keeps only in part, after a title: the last row free, the first rows kept (fitting on a page and not)
+         ('TitleAllButLast', 22, 1, [keeping] * 47 + [plain]), ('TitleFullLast', 22, 1, [keeping] * 59 + [plain]), ('TitleTallLast', 22, 1, [keeping] * 79 + [plain]),
+         ('TitleFirstRows', 45, 1, [keeping] * 20 + [plain] * 28), ('TitleTallFirst', 22, 1, [keeping] * 70 + [plain] * 20), ('TitleFirstRowPlain', 22, 1, [plain] + [keeping] * 70),
+         # repeated header rows that do not keep: one or two of them, a table taller than a page, after a title; and one that does
+         ('TwoHeaders', 22, 0, [(P, P, HEADER)] * 2 + [keeping] * 46), ('TallHeader', 22, 0, [(P, P, HEADER)] + [keeping] * 79), ('TitleHeader', 22, 1, [(P, P, HEADER)] + [keeping] * 40),
+         ('TitleTallHeader', 22, 1, [(P, P, HEADER)] + [keeping] * 79), ('KeptHeader', 22, 0, [(K, P, HEADER)] + [keeping] * 47),
+         # the first cell: a table nested first in it, an empty paragraph (keeping or not), none of its own (w:gridBefore), a merged one going on
+         ('NestedFirst', 22, 0, [([NESTED, KEEP], ['', ''], '')] * 16), ('EmptyKeeps', 22, 0, [([EMPTY + KEEP], P, '')] * 48), ('EmptyPlain', 22, 0, [([EMPTY], K, '')] * 48),
+         ('GridBefore', 22, 0, [(K, None, '<w:trPr><w:gridBefore w:val="1"/><w:wBefore w:w="4500" w:type="dxa"/></w:trPr>')] * 48),
+         ('MergedKeeps', 22, 0, [(['<w:vMerge w:val="restart"/>', KEEP], P, 'merge'), (['<w:vMerge/>', EMPTY + KEEP], P, 'merge')] * 24),
+         ('MergedPlain', 22, 0, [(['<w:vMerge w:val="restart"/>', KEEP], P, 'merge'), (['<w:vMerge/>', EMPTY], P, 'merge')] * 24)]
 def rules_body():
     body = ''
     for name, lines, titles, rows in rules:
@@ -99,11 +142,24 @@ def rules_body():
         if lines == 0 and titles == 0: body += paragraph(f'{name} text 0', '<w:pageBreakBefore/>').replace(f'{name} text 0', f'{name} break').replace('</w:r></w:p>', '<w:br w:type="page"/></w:r></w:p>')
         body += rows_table(name, rows) + paragraph(f'{name} after')
     return body
-write('table-keep-rules-v1.docx', rules_body())
-write('table-keep-rules-no-mode-v1.docx', rules_body(), mode=None)
+for mode, label in ((11, 'mode-11-v1'), (12, 'mode-12-v1'), (14, 'mode-14-v1'), (15, 'mode-15-v2'), (None, 'no-mode-v2')):
+    write(f'table-keep-rules-{label}.docx', rules_body(), mode=mode)
 
 # the default paragraph style keeps with the next: does a paragraph naming a style that does not exist (or is of another type) get it?
 write('unknown-style-keep-v1.docx',
       paragraph('no style') + paragraph('unknown style', '<w:pStyle w:val="Missing"/>') + paragraph('style not based on Normal', '<w:pStyle w:val="Alone"/>')
       + paragraph('character style id', '<w:pStyle w:val="Letters"/>') + paragraph('end'), normal=KEEP,
       styles='<w:style w:type="paragraph" w:styleId="Alone"><w:name w:val="Alone"/></w:style><w:style w:type="character" w:styleId="Letters"><w:name w:val="Letters"/></w:style>')
+
+# the default paragraph style sets font, size, spacing, line height, indents and alignment, the document defaults others: which does a
+# paragraph naming no paragraph style get, in the text and in a cell of a table with a style of its own?
+styled = ('<w:style w:type="character" w:styleId="Letters2"><w:name w:val="Letters2"/></w:style>'
+          '<w:style w:type="paragraph" w:styleId="Alone"><w:name w:val="Alone"/></w:style>'
+          '<w:style w:type="table" w:styleId="Look"><w:name w:val="Look"/><w:basedOn w:val="TableNormal"/><w:pPr><w:spacing w:after="60"/></w:pPr><w:rPr><w:sz w:val="36"/></w:rPr></w:style>')
+named = [('no style', ''), ('unknown style', 'NotThere'), ('character style id', 'Letters2'), ('table style id', 'Look'), ('style not based on Normal', 'Alone')]
+as_style = lambda one: f'<w:pStyle w:val="{one}"/>' if one else ''
+write('unknown-style-format-v1.docx', ''.join(paragraph(f'text {name}', as_style(style)) for name, style in named)
+      + f'<w:tbl><w:tblPr><w:tblStyle w:val="Look"/>{PLAIN_CELLS}</w:tblPr><w:tblGrid><w:gridCol w:w="9000"/></w:tblGrid>'
+      + ''.join(f'<w:tr><w:tc><w:tcPr><w:tcW w:w="9000" w:type="dxa"/></w:tcPr>{paragraph(f"cell {name}", as_style(style))}</w:tc></w:tr>' for name, style in named) + '</w:tbl>' + paragraph('end'),
+      normal='<w:spacing w:before="120" w:after="240" w:line="360" w:lineRule="auto"/><w:ind w:left="720" w:firstLine="360"/><w:jc w:val="right"/>', styles=styled,
+      normal_run='<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/><w:b/><w:sz w:val="28"/><w:szCs w:val="28"/>')
