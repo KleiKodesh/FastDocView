@@ -6092,3 +6092,22 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
 - Page starts no longer depend on how far the index was: withEndnotes (pagedEndnotes.ts) did not pass on `settledBlockCount`, so a block
   whose section's end was not read yet took the columns of the section before it (dor-hamelaktim-shabbat.docx: 7 different layouts in
   12 openings, on 558ef091 too; one in 14 after). pagedViewCheck.mjs caught it as a page showing the next one's first line (50972118697).
+
+## Spaces before and after a paragraph past Word's limits (2026-12-22)
+
+forcepoint93-1.rtf (`\sa` past 2^31) had 107,374,182 pt after a paragraph: the pages view made 20,084 empty pages of it in 40 minutes.
+Measured in Word (word-pdf run 51148139134, `test-data/paged-spacing/space-limits.docx` and `.rtf`, 17 values each before and after):
+
+| Twips in the file | Word, .docx | Word, .rtf | LibreOffice, .docx after (DomainMapper.cxx, `convertTwipToMm100_Limited`) |
+|---|---|---|---|
+| 31680, 31681 | as stated | as stated | as stated |
+| 32000, 32767 | as stated | none | as stated |
+| 32768, 40000 | as stated | none | none |
+| 65535 | none | none | none |
+| 65536, 65736 | 0, 10 pt (the low 16 bits) | none | none |
+| 2147483647 | none (low 16 bits 65535) | none | none |
+| -200, -31680 | 3266.8, 1692.8 pt (the low 16 bits, unsigned) | the same | none (a negative value is left out) |
+| -32768, -40000 | 1638.4, 1276.8 pt | none | none |
+
+Ours is Word's (`WordParagraphFormatting.WordSpace`, `WordRtfSpace`; a .doc holds 16 bits, only its 65535 changes). Between 31681 and 32000 in an .rtf
+Word's exact limit was not looked for. LibreOffice reads the .docx space before without a limit (`LN_CT_Spacing_before`). An .odt is not touched.
