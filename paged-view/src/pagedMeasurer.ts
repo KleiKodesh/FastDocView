@@ -359,10 +359,11 @@ export class PagedMeasurer {
 
   /** The height of a header / footer story laid out at `width`: objects its text runs through take no room (.paged-story). */
   storyHeight(html: string, width: number, pageHeight: number): number {
-    // a space past Word's limits (WordParagraphFormatting.SpaceCss) is at most half the page here: Word starts the body half a page below the
-    // header's distance then (space-stories.docx: 432 pt = 36 + 396)
     this.probe.style.setProperty('--paged-body-height', `${pageHeight / 2}px`)
-    return this.noteHeight(html, width, 'paged-note paged-story word-document')
+    const height = this.noteHeight(html, width, 'paged-note paged-story word-document')
+    // a space past Word's limits (WordParagraphFormatting.SpaceCss): the story is half the page high at most, Word starts the body half a
+    // page below the header's distance then (space-stories.docx: 432 pt = 36 + 396)
+    return html.includes('--paged-body-height') ? Math.min(height, pageHeight / 2) : height
   }
 
   /** The height of a note body laid out at `width` (margins included). */
