@@ -5,13 +5,19 @@ twice from the same file, by the service and by real Word (COM), lets Word save 
 
 - Cases: `test-data/word-edit-fidelity/cases.json`. Sources: `mixed-v1` (tracked change, comment, bookmark over two paragraphs, content
   control, equation, text box in mc:AlternateContent, footnote, list, field, merged table, section with a header, custom XML, w14
-  attributes), `minimal-v1` (nothing but styles), `marks-v1` (marks and properties unlike their neighbours'), each as made by
+  attributes), `minimal-v1` (nothing but styles), `marks-v1` (marks and properties unlike their neighbours'), `edges-v1` (tracked marks and
+  properties, links and notes at a paragraph's edges), `looks-v1` (direct looks a style or a clearing meets), each as made by
   `make-sources.py` and again as saved by Word (`-word`, made in the run).
-- Run: docx-package-save.yml, job `edit-fidelity` (input `only_fidelity`; `fidelity_cases` = a regular expression over the names).
+- Run: docx-package-save.yml, job `edit-fidelity` (every push to master that touches the editing; by hand input `only_fidelity`, `fidelity_cases` =
+  a regular expression over the names).
   1. `--edit-fidelity`: the service's edits; every part the edit does not concern is byte for byte the source's; undo gives the source's body.
   2. `FastDocView.SchemaCheck`: Open XML SDK validation (Microsoft 365), errors the source has too left out.
   3. `scripts/word-edit-fidelity.ps1`: Word's own edit; Word opens ours (DisplayAlerts 0: a file to repair makes Open throw); pages compared.
   4. `--edit-fidelity-compare`: both files as Word wrote them, part by part, without session ids (rsid, paraId, nsid) and with runs of one look joined.
+- The edits are the ones the page sends (`useFastDocViewEditor.ts`, `FastDocViewOpenDocuments.Editing.cs`): Enter is a split (in a table a replace), made
+  as a replace too, which must give the same document; a note's text is typed into it.
+- `"open"` in a case: a known difference with its reason, listed below. The run stays green with it, and fails when it is gone, until the mark is taken off.
+- Lists are compared by the level each paragraph has, not by the definitions: over COM Word makes a one-level one, ours is the nine-level one its buttons make.
 - `"accept"` in a case: a difference that is no fault, a regular expression over its line, with the reason below.
 
 ## Inventory: each edit, what it writes, what proves it in Word
@@ -22,7 +28,7 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 |---|---|---|---|---|
 | Typing, delete (`ReplaceText`) | `DocxParagraphEditor.ReplaceText`, `DocxRunEditor` | the run's `w:t` / `w:tab` / `w:br` | `type-*`, `delete-*` | same as Word |
 | Typing in an empty line | `DocxRunEditor.WithFirstRun` | a run with the mark's look | `type-in-empty-*` | fixed |
-| Enter (`ReplaceRange` of two empty lines, `Split`) | `DocxParagraphEditor.Split`, `PutNextStyleLocked` | two `w:p`; new mark's `w:rPr`; `w:next`'s style | `enter-*`, `mark-enter-*` | fixed |
+| Enter (`Split`; in a table `ReplaceRange` of two empty lines) | `DocxParagraphEditor.Split`, `PutNextStyleLocked` | two `w:p`; new mark's `w:rPr`; `w:next`'s style | `enter-*`, `mark-enter-*` | fixed |
 | Join (`JoinNext`) | `DocxParagraphEditor.Join` | one `w:p` | `join-*` | fixed |
 | Plain paste, typing over paragraphs (`ReplaceRange`) | `DocxParagraphEditor.ReplaceRange` | as above | `paste-*`, `type-from-*`, `delete-from-*` | fixed |
 | Rich paste (`ReplaceRangeFormatted`) | `FormatPastedLocked` | runs, styles, lists | none | gap: no case |
@@ -43,11 +49,18 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 ## Paragraph marks (measured in Word 16, the cases named)
 
 - The mark's look is formatted by a range that goes on past its paragraph (`size-over-paragraphs`, `bold-over-list`), and by one over all of
-  a single paragraph's text (`format-whole-paragraph`, `color-over-field`); the last of several paragraphs keeps its mark's look.
+  a single paragraph's text (`format-whole-paragraph`, `color-over-field`); the last of several paragraphs keeps its mark's look, unless it
+  is the document's last and the range goes to its end (`all-*`, `to-end-*`: Ctrl+A, Ctrl+Shift+End), empty or not. Grow Font leaves a single paragraph's mark,
+  in a cell too (`edge-grow-cell`), and takes the others.
+- A link, a tracked insertion, a content control or a note's mark at the paragraph's edge and outside the range leaves the mark alone (`edge-bold-*`).
+  The edit's offsets do not say whether such content is in the range: ours then leaves the mark, also when it was selected with the text.
+- Ctrl+Shift+End inside the last paragraph takes its mark in Word (`to-end-bold-part`); ours leaves it: the edit is the same as Shift+End's (Word's Shift+End: not measured).
 - Text typed or pasted in an empty line has the mark's look (`type-in-empty-with-mark-look`, `paste-in-empty-look`).
 - Enter: the new mark, the first half's, has the look of the place (`enter-end-look`); the second half keeps the old mark (`mark-enter-end`).
 - Enter at the end of a paragraph whose style has a `w:next`: that style, no direct properties but the
-  writing direction (`enter-end-heading`, `enter-next-style`, `enter-next-bidi`).
+  writing direction (`enter-end-heading`, `enter-next-style`, `enter-next-bidi`); an empty heading too (`edge-enter-empty-heading`).
+- Enter and tracked changes (`edge-enter-*`): the second half's mark stays inserted or deleted, the new one is not; the change of the paragraph's
+  properties (`w:pPrChange`) ends in both halves; a mark's `w:rPrChange` stays with the second half, not with a next style.
 - Joined, or a range replaced from the paragraph's start: the last paragraph's properties when nothing is left of the first (`join-empty-*`,
   `delete-from-start-*`), else the first's (`paste-from-middle-into`). LibreOffice: `sw/source/core/doc/docedt.cxx sw_GetJoinFlags`, which
   differs in one case, a range up to the last paragraph's end (it keeps the first's); Word's is followed.
@@ -57,19 +70,25 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 - `delete-over-*`: Word's own Delete / Backspace over COM leaves the two paragraphs apart when the range starts inside the first; its typing and
   pasting over the same range join them, as ours does. The script types over the range and takes the letter away. Real key presses: not checked.
 - `size-font`, `format-font-marks`: ours names the East Asian font too; the runner's Word has no East Asian support and refuses it.
-- `list-new-*`: numbering.xml not compared: over COM Word makes a one-level definition, ours is the nine-level one its buttons make.
+- `list-new-bullet`: ours writes the bullet character U+2022, Word the Symbol font's; both draw a round bullet.
 
-## Open (Word's own edit differs; run 51174264861 and 51172189560)
+## Open (the cases marked "open"; full run 51185514970)
 
-- `enter-red-end-type`: a coloured run ends the paragraph, its mark is plain: Word types plain on the next line, ours goes on coloured. To
-  measure first: Bold pressed at the caret, typing, Enter, typing.
-- `bold-over-tracked`: runs inside a tracked insertion are not formatted (nor inside a content control).
+- `enter-red-end-type*`, `caret-bold-*`: Bold chosen at the caret at a paragraph's end and typed: Word puts it on the paragraph's mark too, so Enter goes on bold.
+  A coloured run ends the paragraph and its mark is plain: Word types plain on the next line. Ours takes the last run's look in both.
+- `bold-over-tracked`, `edge-bold-link-middle`, `all-bold-edges`, `all-size-edges`: runs inside a tracked insertion, a link, a content control are not formatted;
+  Word formats a note's mark too (`edge-lone-mark-*`; ours leaves it, also where Clear takes a directly superscript mark's look away).
+- `to-end-bold-part`: above, "Paragraph marks".
 - `type-after-note`: text typed right after a note's mark goes before it: the edit's offset cannot say which side (the page's change too).
-- `style-*`: Word takes the direct paragraph properties away, and the character ones that cover most of the paragraph.
-- `clear-look`, `clear-all`: Word takes a character style and the language too.
-- `grow`, `format-grow-hebrew`: a run with only `w:sz` has its right-to-left size grown from `w:sz`; Word grows it from its own (the style's).
+- `style-*`, `all-style-*`: Word takes the direct paragraph properties away, numbering too (`style-over-list`: the paragraph leaves its list), and the character ones that cover
+  most of the paragraph.
+- `clear-*`, `all-clear-*`: Word takes a character style and the language too; clearing all of a paragraph's part leaves its paragraph properties, clearing
+  whole paragraphs takes the writing direction and the numbering too.
+- `grow*`, `format-grow-hebrew`, `all-grow-*`: Word grows each size, left-to-right and right-to-left, from its own effective one (a heading's); ours takes the missing
+  one from the other, or 11 / 12 points.
 - `list-new-*`, `list-off`: Word puts List Paragraph on a new list's items and takes it off with the list.
-- `note-new*`, `note-end-new`: ours writes a superscript mark and 10 pt text; Word uses its footnote styles, whose spacing moved a page (3 against 2).
+- `note-new*`, `note-end-new`: ours writes a superscript mark and 10 pt text; Word uses its footnote styles, whose spacing moved a page (3 against 2). The
+  separators of a new notes part: Word gives them `w:spacing` after 0, single line; ours have none.
 - `replace-all`: Word finds a text that goes on into a tracked insertion.
 - `table-new-minimal` (indent, width, no `w:basedOn` in the new Table Grid), `table-new` (cell widths up to 4 twips), `table-column-*` (Word
   keeps the columns' widths, the table grows), `table-merged-row-below` (Word puts the row in the merged cell, ours below it).

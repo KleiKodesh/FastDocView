@@ -120,7 +120,8 @@
     "at": "| after note",
     "text": "NEXT"
    }
-  ]
+  ],
+  "open": "text typed right after a note's mark goes before it"
  },
  {
   "name": "type-in-comment",
@@ -564,7 +565,8 @@
      "bold": true
     }
    }
-  ]
+  ],
+  "open": "runs in a link, a tracked insertion, a content control and notes' marks are not formatted"
  },
  {
   "name": "color-over-field",
@@ -609,7 +611,8 @@
   ],
   "accept": [
    "styleId=\"DefaultParagraphFont\""
-  ]
+  ],
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering; Word's clearing of a part leaves the paragraph's properties"
  },
  {
   "name": "clear-all",
@@ -620,7 +623,8 @@
     "at": "|keeps look",
     "to": " tail|"
    }
-  ]
+  ],
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering; Word's clearing of a part leaves the paragraph's properties"
  },
  {
   "name": "case-upper",
@@ -648,7 +652,8 @@
      "grow": 1
     }
    }
-  ]
+  ],
+  "open": "sizes grow from one another or the default size, not each from its own; links and notes' marks not grown"
  },
  {
   "name": "align-center",
@@ -763,7 +768,8 @@
      "list": "none"
     }
    }
-  ]
+  ],
+  "open": "the List Paragraph style is not put on a new list's items nor taken off"
  },
  {
   "name": "list-new-number",
@@ -780,7 +786,8 @@
   ],
   "accept": [
    "styleId=\"ListParagraph\""
-  ]
+  ],
+  "open": "the List Paragraph style is not put on a new list's items nor taken off"
  },
  {
   "name": "list-new-bullet",
@@ -798,7 +805,8 @@
   "accept": [
    "styleId=\"ListParagraph\"",
    "^lists .*<numFmt val=\"bullet\" /><lvlText val=\"(•|)\" />"
-  ]
+  ],
+  "open": "the List Paragraph style is not put on a new list's items nor taken off"
  },
  {
   "name": "list-new-minimal",
@@ -815,7 +823,8 @@
   ],
   "accept": [
    "styleId=\"ListParagraph\""
-  ]
+  ],
+  "open": "the List Paragraph style is not put on a new list's items nor taken off"
  },
  {
   "name": "style-heading",
@@ -848,7 +857,8 @@
     "at": "big| mark words",
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "style-over-mixed",
@@ -859,7 +869,8 @@
     "at": "keeps| look",
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "paste-lines",
@@ -930,7 +941,8 @@
     "find": "words",
     "text": "terms"
    }
-  ]
+  ],
+  "open": "a text that goes on into a tracked insertion is not found"
  },
  {
   "name": "replace-over-look",
@@ -953,7 +965,8 @@
     "kind": "footnote",
     "text": "a new note"
    }
-  ]
+  ],
+  "open": "the notes' own styles are not used, the new part's separators have no spacing of their own"
  },
  {
   "name": "note-new-minimal",
@@ -965,7 +978,8 @@
     "kind": "footnote",
     "text": "a new note"
    }
-  ]
+  ],
+  "open": "the notes' own styles are not used, the new part's separators have no spacing of their own"
  },
  {
   "name": "note-end-new",
@@ -977,7 +991,8 @@
     "kind": "endnote",
     "text": "a new end note"
    }
-  ]
+  ],
+  "open": "the notes' own styles are not used, the new part's separators have no spacing of their own"
  },
  {
   "name": "note-deleted",
@@ -1010,7 +1025,8 @@
     "rows": 2,
     "columns": 3
    }
-  ]
+  ],
+  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
  },
  {
   "name": "table-new-minimal",
@@ -1022,7 +1038,8 @@
     "rows": 2,
     "columns": 2
    }
-  ]
+  ],
+  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
  },
  {
   "name": "table-row-below",
@@ -1055,7 +1072,8 @@
     "at": "grid| three",
     "command": "InsertColumnsAfter"
    }
-  ]
+  ],
+  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
  },
  {
   "name": "table-column-before",
@@ -1066,7 +1084,8 @@
     "at": "grid| three",
     "command": "InsertColumnsBefore"
    }
-  ]
+  ],
+  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
  },
  {
   "name": "table-row-delete",
@@ -1122,7 +1141,8 @@
     "at": "cell| three",
     "command": "InsertRowsBelow"
    }
-  ]
+  ],
+  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
  },
  {
   "name": "undo-all",
@@ -1532,7 +1552,8 @@
     "at": "centered| first",
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "style-normal-over-props",
@@ -1543,7 +1564,8 @@
     "at": "titled| words",
     "style": "Normal"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "style-same-again",
@@ -1554,7 +1576,8 @@
     "at": "titled| words",
     "style": "Title A"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "style-mostly-bold",
@@ -1565,7 +1588,8 @@
     "at": "mostly| bold",
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "style-hebrew-props",
@@ -1576,7 +1600,8 @@
     "at": "גדול| מאוד",
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "style-over-list",
@@ -1587,7 +1612,8 @@
     "at": "list| alone",
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "style-over-list-same",
@@ -1598,7 +1624,8 @@
     "at": "list| alone",
     "style": "List Paragraph"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "style-part-red",
@@ -1632,7 +1659,8 @@
     "style": "heading 1",
     "to": "indented second| words"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "format-vert-highlight-marks",
@@ -1710,7 +1738,8 @@
      "grow": 1
     }
    }
-  ]
+  ],
+  "open": "sizes grow from one another or the default size, not each from its own; links and notes' marks not grown"
  },
  {
   "name": "format-font-marks",
@@ -1865,7 +1894,8 @@
     "text": "NEXT",
     "down": 1
    }
-  ]
+  ],
+  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
  },
  {
   "name": "enter-red-end-type-live",
@@ -1882,7 +1912,8 @@
     "down": 1,
     "live": true
    }
-  ]
+  ],
+  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
  },
  {
   "name": "enter-marked-end-type-live",
@@ -2080,7 +2111,8 @@
     "at": "שמא|ליתא",
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "style-looks-links",
@@ -2104,10 +2136,12 @@
   "ops": [
    {
     "op": "style",
-    "at": "|linked",
+    "at": "|עבריתא",
+    "down": 1,
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "style-looks-bluelink",
@@ -2115,10 +2149,12 @@
   "ops": [
    {
     "op": "style",
-    "at": "|bluelink",
+    "at": "|עבריתא",
+    "down": 2,
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "style-looks-over-two",
@@ -2173,7 +2209,8 @@
     "at": "סדו|רבית",
     "style": "Normal"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "style-looks-again",
@@ -2209,7 +2246,8 @@
     "at": "str|ongall",
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "clear-looks",
@@ -2319,7 +2357,8 @@
      "clear": true
     }
    }
-  ]
+  ],
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering; Word's clearing of a part leaves the paragraph's properties"
  },
  {
   "name": "clear-looks-all",
@@ -2410,7 +2449,8 @@
     "at": "|שמאליתא",
     "to": "שמאליתא|"
    }
-  ]
+  ],
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering; Word's clearing of a part leaves the paragraph's properties"
  },
  {
   "name": "clear-looks-caret-all",
@@ -2428,7 +2468,8 @@
     "op": "clearAll",
     "at": "סדו|רבית"
    }
-  ]
+  ],
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering; Word's clearing of a part leaves the paragraph's properties"
  },
  {
   "name": "grow-looks",
@@ -2474,7 +2515,8 @@
      "grow": 1
     }
    }
-  ]
+  ],
+  "open": "sizes grow from one another or the default size, not each from its own; links and notes' marks not grown"
  },
  {
   "name": "grow-looks-heading",
@@ -2506,7 +2548,8 @@
      "grow": 1
     }
    }
-  ]
+  ],
+  "open": "sizes grow from one another or the default size, not each from its own; links and notes' marks not grown"
  },
  {
   "name": "caret-bold-enter-type",
@@ -2530,7 +2573,8 @@
     "text": "NEXT",
     "down": 1
    }
-  ]
+  ],
+  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
  },
  {
   "name": "caret-bold-middle-enter-type",
@@ -2579,7 +2623,8 @@
     "text": "NEXT",
     "down": 1
    }
-  ]
+  ],
+  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
  },
  {
   "name": "caret-bold-enter-type-live",
@@ -2605,7 +2650,8 @@
     "down": 1,
     "live": true
    }
-  ]
+  ],
+  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
  },
  {
   "name": "caret-bold-middle-enter-type-live",
@@ -2658,7 +2704,8 @@
     "down": 1,
     "live": true
    }
-  ]
+  ],
+  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
  },
  {
   "name": "edge-enter-inserted-heading",
@@ -2890,7 +2937,8 @@
      "bold": true
     }
    }
-  ]
+  ],
+  "open": "runs in a link, a tracked insertion, a content control and notes' marks are not formatted"
  },
  {
   "name": "edge-bold-cells",
@@ -2940,7 +2988,8 @@
      "clear": true
     }
    }
-  ]
+  ],
+  "open": "a note's mark keeps its own look; Word formats it as text"
  },
  {
   "name": "edge-lone-mark-baseline",
@@ -2954,7 +3003,8 @@
      "vert": "baseline"
     }
    }
-  ]
+  ],
+  "open": "a note's mark keeps its own look; Word formats it as text"
  },
  {
   "name": "edge-lone-mark-bold",
@@ -2968,7 +3018,8 @@
      "bold": true
     }
    }
-  ]
+  ],
+  "open": "a note's mark keeps its own look; Word formats it as text"
  },
  {
   "name": "all-bold-edges",
@@ -2981,7 +3032,8 @@
     },
     "all": true
    }
-  ]
+  ],
+  "open": "runs in a link, a tracked insertion, a content control and notes' marks are not formatted"
  },
  {
   "name": "all-size-edges",
@@ -2994,7 +3046,8 @@
     },
     "all": true
    }
-  ]
+  ],
+  "open": "runs in a link, a tracked insertion, a content control and notes' marks are not formatted"
  },
  {
   "name": "all-grow-edges",
@@ -3007,7 +3060,8 @@
     },
     "all": true
    }
-  ]
+  ],
+  "open": "sizes grow from one another or the default size, not each from its own; links and notes' marks not grown"
  },
  {
   "name": "all-clear-edges",
@@ -3017,7 +3071,8 @@
     "op": "clearAll",
     "all": true
    }
-  ]
+  ],
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering; Word's clearing of a part leaves the paragraph's properties"
  },
  {
   "name": "all-style-edges",
@@ -3028,7 +3083,8 @@
     "all": true,
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "all-bold-marks",
@@ -3067,7 +3123,8 @@
     },
     "all": true
    }
-  ]
+  ],
+  "open": "sizes grow from one another or the default size, not each from its own; links and notes' marks not grown"
  },
  {
   "name": "all-clear-marks",
@@ -3077,7 +3134,8 @@
     "op": "clearAll",
     "all": true
    }
-  ]
+  ],
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering; Word's clearing of a part leaves the paragraph's properties"
  },
  {
   "name": "all-style-marks",
@@ -3088,7 +3146,8 @@
     "all": true,
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "to-end-bold-marks",
@@ -3144,6 +3203,7 @@
     },
     "toEnd": true
    }
-  ]
+  ],
+  "open": "the edit cannot tell Ctrl+Shift+End from a selection to the text's end"
  }
 ]
