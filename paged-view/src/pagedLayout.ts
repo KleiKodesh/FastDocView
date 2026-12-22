@@ -45,6 +45,9 @@ export interface PagedLayoutSnapshot {
 
 export type PagedRegion = { kind: 'run'; run: PagedRun } | { kind: 'gap'; gap: PagedGap }
 
+/** What a measuring pass found: its pages, where the next pass starts (null: the document's end) and the block its flow ended before. */
+interface PassResult { pages: PagedMeasuredPage[]; next: PageStart | null; end: number }
+
 /** A measured change, applied later in one synchronous step (the viewer keeps the reading position around it). */
 export type PagedChange = () => boolean
 
@@ -714,9 +717,8 @@ export class PagedLayout {
   // ── measuring ─────────────────────────────────────────────────────────────────────────────────────────────
 
   /** True when `start` begins its section's first page (a section that starts a new page, at its first block). */
-  isSectionFirst(start: PageStart): boolean {
+  isSectionFirst(start: PageStart, sections = this.sections): boolean {
     if (start.offset !== 0) return false
-    const sections = this.sections
     const section = sections[sectionIndexAt(sections, start.block)]!
     return section.firstBlockIndex === start.block && (start.block === 0 || startsNewPage(section))
   }
@@ -725,6 +727,41 @@ export class PagedLayout {
   measuringGeometry(start: PageStart): PageGeometry {
     const sections = this.sections
     return this.headers.bodyGeometry(sections[sectionIndexAt(sections, start.block)]!, this.isSectionFirst(start))
+  }
+
+  /**
+   * One measuring pass (layOutPass), every page start of it and the next one after the one before it: a page that holds nothing would
+   * begin again without end. LibreOffice guards the same place (SwTabFrame::Split's bKeepNextRow stops at the repeated rows,
+   * tabfrm.cxx:1361-1395; MakeAll tries again without the row keep, :3236-3246). A pass that does not go on from its page k ends
+   * before it; one that does not go on from its first page lays that page out again without the repeated header rows, then breaking
+   * wherever it is full, and at last cuts the block at the page's height - each start stored as laid out, so it is drawn the same, and
+   * nothing is skipped: the next page starts where this one's content ends.
+   */
+  private async measurePass(start: PageStart, boundByOldPages?: boolean): Promise<PassResult | null>
+  private async measurePass(start: PageStart, boundByOldPages: boolean, isInterrupted: () => boolean): Promise<PassResult | null | typeof INTERRUPTED>
+  private async measurePass(start: PageStart, boundByOldPages = false, isInterrupted?: () => boolean): Promise<PassResult | null | typeof INTERRUPTED> {
+    let from = start
+    for (;;) {
+      const pass = await this.layOutPass(from, boundByOldPages, isInterrupted)
+      if (pass === null || pass === INTERRUPTED) return pass
+      const follows = (k: number) => {
+        const next = k + 1 < pass.pages.length ? pass.pages[k + 1]!.start : pass.next
+        return next === null || compareStarts(next, pass.pages[k]!.start) > 0
+      }
+      let stuck = 0
+      while (stuck < pass.pages.length && follows(stuck)) stuck++
+      if (stuck === pass.pages.length) return pass
+      if (stuck > 0) return { ...pass, pages: pass.pages.slice(0, stuck), next: pass.pages[stuck]!.start }
+      if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings) console.debug('[paged] a page without progress', from)
+      if (from.repeatsHeader) from = this.measurer.withoutHeader(from, this.sections, this.measuringGeometry(from))
+      else if (!from.breaksAnywhere) from = { ...from, breaksAnywhere: true }
+      else {
+        const page = pass.pages[0]!
+        const y0 = from.y0 + page.bodyHeight
+        return { ...pass, pages: [page], next: this.measurer.blockHeight(from.block, this.sections, page.geometry) > y0 + 0.5
+          ? { block: from.block, offset: SPLIT_OFFSET_BASE + Math.round(y0), y0 } : from.block + 1 < this.blockCount ? blockStart(from.block + 1) : null }
+      }
+    }
   }
 
   /**
@@ -739,9 +776,7 @@ export class PagedLayout {
    * in the service): when true nothing is measured and INTERRUPTED comes back, as SwLayAction stops at IsInterrupt between
    * frames. An edit's passes never give way.
    */
-  private async measurePass(start: PageStart, boundByOldPages?: boolean): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null>
-  private async measurePass(start: PageStart, boundByOldPages: boolean, isInterrupted: () => boolean): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null | typeof INTERRUPTED>
-  private async measurePass(start: PageStart, boundByOldPages = false, isInterrupted?: () => boolean): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null | typeof INTERRUPTED> {
+  private async layOutPass(start: PageStart, boundByOldPages: boolean, isInterrupted?: () => boolean): Promise<PassResult | null | typeof INTERRUPTED> {
     // the start's own section must be final before its paper is read
     while (!this.source.isIndexComplete() && this.settledBlockCount <= start.block) {
       const known = this.blockCount
@@ -856,8 +891,9 @@ export class PagedLayout {
       // IsKeepFwdMoveAllowed, flowfrm.cxx:124-147, is false once the chain's first frame cannot move on).
       const pageCount = pass.isComplete ? pass.starts.length : pass.starts.length - 1
       // the first later page that needs a layout of its own
-      let cut = pageCount
-      for (let k = 1; k < pageCount; k++) {
+      // (a page that passes its bottom margin was laid out at a height of its own, one that breaks anywhere by a rule of its own)
+      let cut = this.isPageOfItsOwn(pass, start, geometry) ? Math.min(1, pageCount) : pageCount
+      for (let k = 1; k < cut; k++) {
         if (pass.starts[k]!.repeatsHeader || pass.starts[k]!.cutsTable || this.measuringGeometry(pass.starts[k]!).key !== geometry.key) { cut = k; break }
       }
       const firstNotePage = [...pass.footnotes.keys()].filter(column => column < cut).sort((a, b) => a - b)[0]
@@ -866,7 +902,7 @@ export class PagedLayout {
         // next page's start (plus a few for keep-with-next and widows) are all it can hold
         const limit = pass.starts.length > 1 ? Math.min(end, pass.starts[1]!.block + 3) : end
         // the bounded pass over exactly the blocks below the limit is the fixpoint's first layout (full height, same flow)
-        const firstLayout = bounded && bounded.end === limit ? pass : undefined
+        const firstLayout = bounded && bounded.end === limit && pass.bodyHeight === geometry.bodyHeight ? pass : undefined
         const page = this.footnoteFixpoint(geometry, start, blocks.filter(block => block.index < limit), isEnd && limit >= end, firstLayout)
         const sectionCut = this.continuousSectionAfterNotes(start, page)
         if (sectionCut !== null) return this.cutAtSection(geometry, start, blocks, sectionCut, end)
@@ -876,12 +912,17 @@ export class PagedLayout {
       if (firstNotePage !== undefined) cut = firstNotePage
       // the note page the next pass starts at, and its next page's start here: the next pass's bounded layout ends there
       if (firstNotePage !== undefined && firstNotePage + 1 < pass.starts.length) this.notePageAhead = { start: pass.starts[firstNotePage]!, next: pass.starts[firstNotePage + 1]! }
-      const pages = pass.starts.slice(0, cut).map(s => ({ start: s, geometry, bodyHeight: geometry.bodyHeight, notes: [] }))
+      const pages = pass.starts.slice(0, cut).map(s => ({ start: s, geometry, bodyHeight: pass.bodyHeight, notes: [] }))
       // a forced break right before a new-page section leaves empty pages: the section's first page counts them
       const nextAtBoundary = nextAfterAll && pass.trailingBlanks > 0 ? { ...nextAfterAll, blanksBefore: pass.trailingBlanks } : nextAfterAll
       const next = cut < pageCount ? pass.starts[cut]! : pass.isComplete ? nextAtBoundary : pass.starts[pageCount]!
       return { pages, next, end }
     }
+  }
+
+  /** Only the first page of `pass` is laid out as the pages after it would be on their own. */
+  private isPageOfItsOwn(pass: MeasuredPass, start: PageStart, geometry: PageGeometry): boolean {
+    return pass.bodyHeight !== geometry.bodyHeight || start.breaksAnywhere === true
   }
 
   /** A note page found by a pass (laid out there at full height in the pass's flow) and the start of the page after it. */
@@ -914,8 +955,8 @@ export class PagedLayout {
     const pass = this.measurer.measure(geometry, this.sections, start, items.filter(item => item.index < bound), false, undefined, previousHtml)
     this.counted(pass, MeasuredKind.Pass)
     const pageCount = pass.starts.length - 1
-    let cut = pageCount
-    for (let k = 1; k < pageCount; k++) {
+    let cut = this.isPageOfItsOwn(pass, start, geometry) ? Math.min(1, pageCount) : pageCount
+    for (let k = 1; k < cut; k++) {
       if (pass.starts[k]!.repeatsHeader || pass.starts[k]!.cutsTable || this.measuringGeometry(pass.starts[k]!).key !== geometry.key) { cut = k; break }
     }
     const firstNotePage = [...pass.footnotes.keys()].filter(column => column < cut).sort((a, b) => a - b)[0]

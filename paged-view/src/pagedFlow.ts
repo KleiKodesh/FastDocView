@@ -28,12 +28,18 @@ export interface PageStart {
    */
   blanksBefore?: number
   /**
-   * The page before ends right before this block, though it has room for it: a table that does not fit on a page with the paragraphs
+   * The page before ends right before this start, though it has room for more: a row that is not split while it fits on a page
+   * (offset > 0), the text after a table whose last page goes without its repeated header rows (PagedMeasurer.measure), or a table that does not fit on a page with the paragraphs
    * keeping with it (Word 2013 and later, tablesApartFromTitles). Stored with the page start, so a shown page ends where the measured
    * one did (pagedView buildPage), as VS Code's view draws the line breaks its model stored and wraps nothing again
    * (viewModelLines.ts ViewModelLinesFromProjectedModel.getViewLinesData).
    */
   endsPageBefore?: boolean
+  /**
+   * The page breaks where it is full, whatever asks to stay together: laid out as asked it held nothing (PagedLayout.measurePass,
+   * SwTabFrame::MakeAll's tries without the row keep, tabfrm.cxx:3236-3246). Stored: the shown page is drawn the same way.
+   */
+  breaksAnywhere?: boolean
 }
 
 /** A footnote continued on the next page: its block, which footnote of the block, and how much of it (px) was shown before. */
@@ -89,11 +95,15 @@ export const PAGED_FLOW_CSS = `
 .paged-block td [data-keep-next]:not([data-keep-lines]), .paged-block th [data-keep-next]:not([data-keep-lines]) { break-inside: auto; }
 .paged-block tr.paged-row-keep { break-after: avoid; }
 .paged-own-page { break-before: column; }
+.paged-breaks-anywhere * { break-after: auto !important; break-inside: auto !important; orphans: 1 !important; widows: 1 !important; }
 .paged-block [data-keep-lines], .paged-keep-lines { break-inside: avoid; }
 /* an empty paragraph: one line, never split (buildFlow) */
 .paged-block .paged-empty-line { break-inside: avoid; }
 .paged-block [data-widow-control="0"] { orphans: 1; widows: 1; }
-.paged-block tr[data-cant-split] { break-inside: avoid; }
+/* a row that keeps is not split either while it fits on a page, nor is a repeated header row (cases KeptRow*, HeaderPageText of word-pages.txt) */
+.paged-block tr[data-cant-split], .paged-block tr[data-header-row], .paged-block tr.paged-row-whole { break-inside: avoid; }
+/* the row the page before cut goes on here and fills the page: kept whole it went on to the next page from under its header rows */
+.paged-block tr.paged-row-cut { break-inside: auto; }
 .paged-block tr.paged-row-shown-before { display: none; }
 /* an object placed on the page that the text runs through (--page-top, WordPictureHtml.AppendPlacement): out of the flow; the
    page view moves it onto the page where its anchor is (pagedView placeOnPage) */
@@ -103,7 +113,9 @@ export const PAGED_FLOW_CSS = `
 .paged-story [style*="--text-through:"] { position: absolute !important; max-width: none !important; }
 .paged-story [style*="--text-through:behind"] { z-index: -1; }
 .paged-cut-rest { display: flow-root; overflow-y: clip; overflow-x: visible; }
-.paged-repeated-header { margin-bottom: 0 !important; }
+/* repeated header rows never stay alone on a page: the only break in a chain of keeping rows below them was the one after them, and
+   the page began again at the row it was to show */
+.paged-repeated-header { margin-bottom: 0 !important; break-after: avoid; break-inside: avoid; }
 .paged-columns { column-fill: balance; }
 .paged-endnotes-separator { height: 18px; position: relative; }
 .paged-endnotes-separator::after { content: ''; position: absolute; top: 60%; inset-inline-start: 0; width: 144px; border-top: 1px solid currentColor; }
@@ -121,6 +133,9 @@ const WORD_2013 = 15
 
 /** From mode 15 on a repeated header row is not asked whether it keeps with the next: it does. Before, it is asked as any row. */
 const headerRowsAlwaysKeep = (wordMode?: number | null) => wordMode != null && wordMode >= WORD_2013
+
+/** From mode 15 on repeated header rows are left out of a page whose first row does not fit under them (PagedMeasurer.keepsHeader). */
+export const headerRowsGiveWay = headerRowsAlwaysKeep
 
 /** A block whose root element keeps with the next one (w:keepNext: DocxStyleCascade writes data-keep-next). */
 const KEEP_NEXT = /^\s*<[^>]*\sdata-keep-next(?=[\s>=/])/
@@ -161,10 +176,12 @@ export function keepsWithNext(html: string, wordMode?: number | null): boolean {
  * second try does (bEffectiveTableRowKeep, :3236-3246).
  */
 function markRowKeeps(table: HTMLTableElement, wordMode?: number | null): void {
-  // not the last row: its break-after would pass up to the table and keep the whole table with the next block, which only the
-  // table keep (every row keeps, keepsWithNext) does - SwTabFrame::Split's row keep acts between rows of the table
-  for (const row of [...table.rows].slice(0, -1))
-    if (row.hasAttribute('data-row-keep') || (headerRowsAlwaysKeep(wordMode) && row.hasAttribute('data-header-row'))) row.classList.add('paged-row-keep')
+  // the last row too: it keeps with the text after the table (its break-after passes up to the table; the table then breaks before
+  // that row), in every format and mode (Word: cases LastKeeps, LastTwoKeep of word-pages.txt; LibreOffice's row keep acts between rows only)
+  for (const row of table.rows) {
+    if (row.hasAttribute('data-row-keep')) row.classList.add('paged-row-keep', 'paged-row-whole')
+    else if (headerRowsAlwaysKeep(wordMode) && row.hasAttribute('data-header-row')) row.classList.add('paged-row-keep')
+  }
 }
 
 /** A table in a flow after paragraphs that keep with it (its title). */
@@ -224,9 +241,10 @@ export function tablesApartFromTitles(container: HTMLElement, wordMode?: number 
  * the lines after it break as measured.
  */
 export function buildFlow(container: HTMLElement, items: { index: number; html: string }[], sections: PagedSection[], start: PageStart,
-                          previousHtml?: string): void {
+                          previousHtml?: string, end?: PageStart | null): void {
   const document = container.ownerDocument             // the window the page is drawn in, never the global one
   container.textContent = ''
+  container.classList.toggle('paged-breaks-anywhere', start.breaksAnywhere === true)
   let columnsWrapper: HTMLElement | null = null
   let columnsSection = -1
   /** The paragraph inline blocks are going into now (null after a block that is not inline). */
@@ -304,7 +322,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
       block.classList.add('paged-inline')
       if (item.index === start.block && start.offset > 0 && start.offset < LEAF_OFFSET_BASE) hideTextBefore(block, start.offset)
     }
-    else if (item.index === start.block && start.repeatsHeader && start.y0 > 0) repeatHeaderOverCut(block, start.y0)
+    else if (item.index === start.block && start.repeatsHeader && start.y0 > 0) { keepRowsShownBefore(block, start); repeatHeaderOverCut(block, start.y0) }
     else if (item.index === start.block && start.repeatsHeader) repeatHeaderRows(block, start)
     else if (item.index === start.block && start.y0 > 0) block.style.marginTop = `${-start.y0}px`
     if (item.index === start.block && start.offset > 0 && start.offset < SPLIT_OFFSET_BASE && !start.repeatsHeader) keepRowsShownBefore(block, start)
@@ -312,6 +330,9 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     // and it must not break again here (it pushed the page's text on to the next page, whose start was then the same: the
     // page repeated without end, ofz21385-1.doc)
     if (item.index === start.block && start.offset > 0 && start.offset < SPLIT_OFFSET_BASE) markBreaksDone(block, start.offset)
+
+    // the page ends before a row it would hold a part of (PageStart.endsPageBefore, PagedMeasurer)
+    if (end?.endsPageBefore && end.offset > 0 && end.block === item.index) rowStartingAt(block, end.offset)?.classList.add('paged-own-page')
 
     if (section.columnCount > 1 && root?.hasAttribute('data-column-span')) {
       // a block across all the columns (data-column-span, CSS column-span: all): the columns before it end here, balanced (their
@@ -361,11 +382,18 @@ function rowTextStarts(block: HTMLElement): Map<HTMLTableRowElement, number> {
   const rowStart = new Map<HTMLTableRowElement, number>()
   for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
     if (node.parentElement && (node.parentElement.tagName === 'STYLE' || node.parentElement.tagName === 'SCRIPT')) continue   // as the measurer counts
+    if (node.parentElement?.closest('.paged-repeated-header')) continue
     const row = node.parentElement?.closest('tr')
     if (row && !rowStart.has(row as HTMLTableRowElement)) rowStart.set(row as HTMLTableRowElement, offset)
     offset += node.data.length
   }
   return rowStart
+}
+
+/** The row of the block's own table whose text starts at `offset`. */
+function rowStartingAt(block: HTMLElement, offset: number): HTMLTableRowElement | undefined {
+  const starts = rowTextStarts(block), table = block.querySelector('table:not(.paged-repeated-header)')
+  return [...starts].find(([row, start]) => start === offset && row.closest('table') === table)?.[0]
 }
 
 /**
@@ -377,10 +405,11 @@ function keepRowsShownBefore(block: HTMLElement, start: PageStart): void {
   const table = block.firstElementChild
   if (table?.tagName !== 'TABLE') return
   const rowStart = rowTextStarts(block)
-  for (const row of (table as HTMLTableElement).rows) {
-    if ((rowStart.get(row) ?? 0) >= start.offset) break
-    row.classList.add('paged-row-keep')
-  }
+  const rows = [...(table as HTMLTableElement).rows], at = rows.findIndex(row => (rowStart.get(row) ?? 0) >= start.offset)
+  const above = at < 0 ? rows : rows.slice(0, at)
+  // the page starts inside the last of them: what is left of it is shown, and keeps with the next as the row itself does
+  if (at < 0 || rowStart.get(rows[at]!) !== start.offset) above.pop()?.classList.add('paged-row-cut')
+  for (const row of above) row.classList.add('paged-row-keep')
 }
 
 /**
