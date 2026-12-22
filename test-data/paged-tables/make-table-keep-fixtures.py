@@ -286,3 +286,11 @@ break_ends = (end_break('ColumnBreak', 'column') + lines_of('ColumnBreak') + end
               + end_break('Twice') + end_break('TwiceNext').replace('<w:pageBreakBefore/>', '') + lines_of('TwiceNext') + end_break('DocumentEnd'))
 write('break-ends-v1.docx', break_ends, section=short_page)
 write('break-ends-mode-14-split-v1.docx', break_ends, section=short_page, mode=14, compat=SPLIT)
+# what itself starts a page right after such a break: a paragraph with a page break before, a section; after a paragraph with text and after one that holds the break only
+def alone_break(name, section=''): return paragraph(f'{name} text', '<w:pageBreakBefore/>') + f'<w:p><w:pPr>{section}</w:pPr><w:r><w:br w:type="page"/></w:r></w:p>'
+before_lines = lambda name: lines_of(name).replace('<w:pPr></w:pPr>', '<w:pPr><w:pageBreakBefore/></w:pPr>', 1)
+break_starts = (end_break('TextThenBefore') + before_lines('TextThenBefore') + alone_break('AloneThenBefore') + before_lines('AloneThenBefore')
+                + alone_break('AloneSection', short_page) + lines_of('AloneSection') + paragraph('AloneSection last', '<w:pageBreakBefore/>')
+                + end_break('TextTableBefore') + table('TextTableBefore', 46, 1, '<w:pageBreakBefore/>').replace('<w:pageBreakBefore/>', '@', 1).replace('<w:pageBreakBefore/>', '').replace('@', '<w:pageBreakBefore/>') + paragraph('TextTableBefore after'))
+write('break-starts-v1.docx', break_starts, section=short_page)
+write('break-starts-mode-14-split-v1.docx', break_starts, section=short_page, mode=14, compat=SPLIT)
