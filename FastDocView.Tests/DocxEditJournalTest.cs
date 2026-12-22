@@ -336,6 +336,7 @@ public static class DocxEditJournalTest
             TestReport.Check(document.RunTexts(block)[0] == "z" + afterEdits, "after discard, editing goes on");
             document.Undo();
         }
+        OtherVersionsJournal(source, folder);
         CloseOtherEditingCopies(path, folder, journals, block);
         RescueFromKeptOriginal(source, folder, policy, "small");
         RescueFromKeptOriginal(source, folder, new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = Path.Combine(folder, "rescue-index") }, "big");
@@ -346,6 +347,61 @@ public static class DocxEditJournalTest
         TestReport.Check(DocxEditJournal.PathFor(journals, path) != DocxEditJournal.PathFor(journals, path + "x")
                          && DocxEditJournal.PathFor(journals, path) == DocxEditJournal.PathFor(journals, path.ToUpperInvariant()),
                          "one journal per document path (case-insensitive)");
+    }
+
+    /// <summary>A journal of another format version for this document: told (never replayed, never deleted unsaid) until discarded; one without records goes.</summary>
+    private static void OtherVersionsJournal(string source, string folder)
+    {
+        string path = Path.Combine(folder, "other-version.docx"), journals = Path.Combine(folder, "other-version-journals");
+        File.Copy(source, path, true);
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        string text;
+        int block = 0;
+        using (DocxWindowedDocument document = Open(path, policy))
+        {
+            document.AttachJournal(journals);
+            while (true)
+                try { text = document.RunTexts(block)[0]; document.ApplyEdit(block, new DocxRunInsertText(0, 0, "old")); break; }
+                catch (Exception e) when (e is DocxEditRefusedException or ArgumentOutOfRangeException && block < 50) { block++; }
+        }
+        string journalPath = DocxEditJournal.PathFor(journals, path);
+        byte[] bytes = File.ReadAllBytes(journalPath);
+        TestReport.Check(BitConverter.ToUInt16(bytes, 8) > 1, "a journal is written with a format version after 1");
+        // the same journal as version 1 wrote it: the header's version, its CRC made again
+        bytes[8] = 1;
+        int headerEnd = 34 + BitConverter.ToInt32(bytes, 30);
+        DocxPackageCrc32 crc = DocxPackageCrc32.Start();
+        crc.Append(bytes, 0, headerEnd);
+        BitConverter.GetBytes(crc.Value).CopyTo(bytes, headerEnd);
+        File.WriteAllBytes(journalPath, bytes);
+        for (int time = 0; time < 2; time++)
+            using (DocxWindowedDocument document = Open(path, policy))
+                TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.ChangedOutside && document.RunTexts(block)[0] == text && !document.HasEdits && File.Exists(journalPath),
+                                 "a version 1 journal: told as edits that cannot be made again, not replayed, still there");
+        TestReport.Check(!DocxWindowedDocument.RescueEdits(journals, path, _ => { }, policy) && File.Exists(journalPath), "nothing is rescued from it");
+        // the file changed since too, its original kept: the edits are not made again on that either
+        DateTime made = File.GetLastWriteTimeUtc(path);
+        File.Copy(path, DocxEditJournal.OriginalPathFor(journalPath, made.Ticks));
+        File.SetLastWriteTimeUtc(path, made.AddMinutes(1));
+        bool rescued = false;
+        TestReport.Check(!DocxWindowedDocument.RescueEdits(journals, path, _ => rescued = true, policy) && !rescued && File.Exists(journalPath), "nor from the kept original");
+        using (DocxWindowedDocument document = Open(path, policy))
+            TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.ChangedOutside && !document.HasEdits, "and it is still told");
+        using (DocxWindowedDocument document = Open(path, policy))
+        {
+            document.AttachJournal(journals);
+            document.DiscardJournal();
+            document.ApplyEdit(block, new DocxRunInsertText(0, 0, "new"));
+        }
+        using (DocxWindowedDocument document = Open(path, policy))
+        {
+            TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable && document.RunTexts(block)[0] == "new" + text, "discarded, a new journal goes on");
+            document.DiscardJournal();
+        }
+        Array.Resize(ref bytes, headerEnd + 4);
+        File.WriteAllBytes(journalPath, bytes);
+        using (DocxWindowedDocument document = Open(path, policy))
+            TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Empty && !File.Exists(journalPath), "a version 1 journal without edits is nothing to tell");
     }
 
     /// <summary>
