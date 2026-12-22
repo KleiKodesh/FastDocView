@@ -11,7 +11,7 @@ import type { NoteCarry, PageStart } from './pagedFlow'
  */
 const FORMAT_VERSION = 1
 const PIXEL_STEPS = 64
-const HAS_REPEATED_HEADER = 1, HAS_CARRY = 2, HAS_OWN_BODY_HEIGHT = 4, HAS_NOTES = 8, HAS_BLANKS_BEFORE = 16
+const HAS_REPEATED_HEADER = 1, HAS_CARRY = 2, HAS_OWN_BODY_HEIGHT = 4, HAS_NOTES = 8, HAS_BLANKS_BEFORE = 16, BREAKS_ANYWHERE = 32
 const NOTE_HAS_FROM = 1, NOTE_HAS_TO = 2
 
 class Writer {
@@ -58,12 +58,13 @@ function writeStart(out: Writer, start: PageStart, previousBlock: number, flags:
 
 /** The flags a page start itself needs (repeated header, continued notes, empty pages before it). */
 function startFlags(start: PageStart): number {
-  return (start.repeatsHeader ? HAS_REPEATED_HEADER : 0) | (start.carry?.length ? HAS_CARRY : 0) | (start.blanksBefore ? HAS_BLANKS_BEFORE : 0)
+  return (start.repeatsHeader ? HAS_REPEATED_HEADER : 0) | (start.carry?.length ? HAS_CARRY : 0) | (start.blanksBefore ? HAS_BLANKS_BEFORE : 0) | (start.breaksAnywhere ? BREAKS_ANYWHERE : 0)
 }
 
 function readStart(input: Reader, previousBlock: number, flags: number): PageStart {
   const start: PageStart = { block: previousBlock + input.varint(), offset: input.varint(), y0: input.pixels() }
   if (flags & HAS_REPEATED_HEADER) start.repeatsHeader = true
+  if (flags & BREAKS_ANYWHERE) start.breaksAnywhere = true
   if (flags & HAS_CARRY) {
     const carry: NoteCarry[] = []
     for (let n = input.varint(); n > 0; n--) carry.push({ block: input.varint(), ordinal: input.varint(), shown: input.pixels() })

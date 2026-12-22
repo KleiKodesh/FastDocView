@@ -685,6 +685,8 @@ export class PagedLayout {
       // the pages before it stand; it is laid out again in a pass of its own
       if (stuck > 0) return { ...pass, pages: pages.slice(0, stuck), next: pages[stuck]!.start }
       if (from.repeatsHeader) { from = this.measurer.withoutHeader(from, this.sections, this.measuringGeometry(from)); continue }
+      // what stands on it keeps together, higher than a page: it breaks where the page is full
+      if (!from.breaksAnywhere) { from = { ...from, breaksAnywhere: true }; continue }
       // the block goes on a page's height below
       const y0 = from.y0 + pages[0]!.bodyHeight
       const rest = this.measurer.blockHeight(from.block, this.sections, pages[0]!.geometry) - y0
@@ -785,6 +787,7 @@ export class PagedLayout {
       const pageCount = pass.isComplete ? pass.starts.length : pass.starts.length - 1
       // the first later page that needs a layout of its own
       let cut = pageCount
+      if (start.breaksAnywhere) cut = Math.min(cut, 1)                        // so are only this page's breaks
       for (let k = 1; k < pageCount; k++) {
         if (pass.starts[k]!.repeatsHeader || pass.starts[k]!.cutsTable || this.measuringGeometry(pass.starts[k]!).key !== geometry.key) { cut = k; break }
       }
@@ -843,6 +846,7 @@ export class PagedLayout {
     this.counted(pass, MeasuredKind.Pass)
     const pageCount = pass.starts.length - 1
     let cut = pageCount
+    if (start.breaksAnywhere) cut = Math.min(cut, 1)
     for (let k = 1; k < pageCount; k++) {
       if (pass.starts[k]!.repeatsHeader || pass.starts[k]!.cutsTable || this.measuringGeometry(pass.starts[k]!).key !== geometry.key) { cut = k; break }
     }

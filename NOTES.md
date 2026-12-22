@@ -5348,7 +5348,7 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 | Word 2013 and later (mode 15), read from Word: a row that may not split and does not fit under the header rows starts a page without them; the text after a table that ends so starts the next page | fitsUnderHeader (header rows + all of a row with data-cant-split, a line of another); the text after the table stays under it |
 | Word 2010 and before (modes 11, 12, 14, none): draws both, past the bottom margin and past the paper's end (that text is lost) | as mode 15: no text is lost |
 | LibreOffice tabfrm.cxx SwTabFrame::Split (1171-1470), bOmitHeadline: the follow goes without the headline when the row fits only so | the same |
-| LibreOffice, the same function: a header row does not fit on the page (SetRowsToRepeat(0), tdf#88496), or the header rows fill it exactly; not inside sections (tdf#150149). Word: see "text shown on two pages" | the header rows and a line do not fit on the page that would repeat them, in sections too: a page is never without a line of its own |
+| LibreOffice, the same function: one of the header rows does not fit on the page: never repeated again (first case, SetRowsToRepeat(0), tdf#88496), but not inside a section (tdf#150149). They fit and the next row does not (second case, an exact fit too): the row stays on their page or bOmitHeadline. Word: "text shown on two pages" | the header rows and a line do not fit on the page that would repeat them, in sections too: a page is never without a line of its own |
 
 - The room is that of the page that repeats the rows, not of the one before it (a title page has another header): bodyHeightAt.
 - On the way: a row that begins with a nested table is found by its text (repeatHeaderRows).

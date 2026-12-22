@@ -1640,7 +1640,7 @@ export class PagedView {
     const pages = this.entryPages(entry), pageIndex = this.strip.pageIndex[entry]!
     // mirrored margins: a page whose number changes parity (an estimate made exact) is built again on its other side
     const side = this.layout.sections[this.entrySection(entry)]?.hasMirrorMargins ? `:${this.strip.number[entry]! % 2}` : ''
-    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}:${pages.bodyHeightAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}`
+    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}:${pages.bodyHeightAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}${pages.repeatsHeaderAt(pageIndex) ? ':header' : ''}${pages.breaksAnywhereAt(pageIndex) ? ':anywhere' : ''}`
   }
 
   /**

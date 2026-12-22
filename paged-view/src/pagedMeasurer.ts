@@ -155,7 +155,12 @@ export class PagedMeasurer {
       }
       // a kept break-only block starts its first page only; the pages after its break start at the next block with content
       if (breakOnly) { column = Math.max(column, first + 1); continue }
-      while (column <= last) { starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, index === start.block ? start.y0 : 0)); column++ }
+      for (; column <= last; column++) {
+        const next = this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, index === start.block ? start.y0 : 0), before = starts[starts.length - 1]!
+        // what stays together there is higher than the page: drawn from its own start, with the table's part above it, Chromium moves it on
+        if (before !== start && before.block === index && before.y0 > 0 && this.breaksWhatStays(block, next)) before.cutsTable = true
+        starts.push(next)
+      }
     }
     // footnote references, per page, with their line
     const footnotes = new Map<number, MeasuredNoteReference[]>()
@@ -644,6 +649,19 @@ export class PagedMeasurer {
       return row ? this.rectOf(row) : null
     }, 0)
     return { ...plain, y0: y0 ?? 0 }
+  }
+
+  /** Whether a page that starts at `next` breaks a table's block where it asks to stay together: inside a row or paragraph kept whole, or after one that keeps with the next. */
+  private breaksWhatStays(block: HTMLElement, next: PageStart): boolean {
+    if (next.offset >= SPLIT_OFFSET_BASE || !block.querySelector('tr')) return false
+    const texts = textNodes(block), at = texts.findIndex(run => next.offset < run.end), view = block.ownerDocument.defaultView!
+    if (at < 0) return false
+    const { node, start } = texts[at]!
+    for (let element = node.parentElement; element && element !== block; element = element.parentElement)
+      if (view.getComputedStyle(element).breakInside === 'avoid' && (next.offset > start || textRange(texts, element)![0] < next.offset)) return true
+    for (let element = texts[at - 1]?.node.parentElement; element && element !== block && !element.contains(node); element = element.parentElement)
+      if (view.getComputedStyle(element).breakAfter === 'avoid') return true
+    return false
   }
 
   /** The body height of a page starting at `start` (PagedLayout: its section's header and footer taken off). */

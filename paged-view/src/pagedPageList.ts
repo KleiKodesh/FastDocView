@@ -12,7 +12,7 @@ export interface PagedPageNote {
   to?: number
 }
 
-const REPEATS_HEADER = 1
+const REPEATS_HEADER = 1, BREAKS_ANYWHERE = 2
 const INITIAL_CAPACITY = 16
 const NO_NOTES: readonly PagedPageNote[] = Object.freeze([])
 
@@ -43,6 +43,7 @@ export class PagedPageList {
   offsetAt(i: number): number { return this.offsets[this.first + i]! }
   y0At(i: number): number { return this.y0s[this.first + i]! }
   repeatsHeaderAt(i: number): boolean { return (this.flags[this.first + i]! & REPEATS_HEADER) !== 0 }
+  breaksAnywhereAt(i: number): boolean { return (this.flags[this.first + i]! & BREAKS_ANYWHERE) !== 0 }
   carryAt(i: number): NoteCarry[] | undefined { return this.carries.get(this.first + i) }
   blanksBeforeAt(i: number): number { return this.blanksBefore.get(this.first + i) ?? 0 }
   geometryAt(i: number): PageGeometry { return this.geometries[this.geometryIndexes[this.first + i]!]! }
@@ -55,6 +56,7 @@ export class PagedPageList {
   startAt(i: number): PageStart {
     const start: PageStart = { block: this.blockAt(i), offset: this.offsetAt(i), y0: this.y0At(i) }
     if (this.repeatsHeaderAt(i)) start.repeatsHeader = true
+    if (this.breaksAnywhereAt(i)) start.breaksAnywhere = true
     const carry = this.carryAt(i)
     if (carry) start.carry = carry
     const blanks = this.blanksBefore.get(this.first + i)
@@ -140,7 +142,7 @@ export class PagedPageList {
     this.blocks[physical] = start.block
     this.offsets[physical] = start.offset
     this.y0s[physical] = start.y0
-    this.flags[physical] = start.repeatsHeader ? REPEATS_HEADER : 0
+    this.flags[physical] = (start.repeatsHeader ? REPEATS_HEADER : 0) | (start.breaksAnywhere ? BREAKS_ANYWHERE : 0)
     if (start.carry?.length) this.carries.set(physical, start.carry)
     if (start.blanksBefore) this.blanksBefore.set(physical, start.blanksBefore)
   }

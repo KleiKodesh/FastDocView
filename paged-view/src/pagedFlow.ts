@@ -27,6 +27,11 @@ export interface PageStart {
    * page) leave a page with nothing on it, as Word and LibreOffice print it.
    */
   blanksBefore?: number
+  /**
+   * The page breaks where it is full, whatever asks to stay together: laid out as asked it held nothing (PagedLayout.measurePass; LibreOffice
+   * SwTabFrame::MakeAll tries again without the row keep, tabfrm.cxx:3236-3246). Stored: the shown page is drawn the same way.
+   */
+  breaksAnywhere?: boolean
 }
 
 /** A footnote continued on the next page: its block, which footnote of the block, and how much of it (px) was shown before. */
@@ -93,6 +98,7 @@ export const PAGED_FLOW_CSS = `
 .paged-block [data-widow-control="0"] { orphans: 1; widows: 1; }
 .paged-block tr[data-cant-split] { break-inside: avoid; }
 .paged-block tr.paged-row-shown-before { display: none; }
+.paged-breaks-anywhere * { break-after: auto !important; break-inside: auto !important; orphans: 1 !important; widows: 1 !important; }
 /* an object placed on the page that the text runs through (--page-top, WordPictureHtml.AppendPlacement): out of the flow; the
    page view moves it onto the page where its anchor is (pagedView placeOnPage) */
 .paged-block [style*="--page-top:"] { position: absolute !important; margin: 0 !important; }
@@ -134,6 +140,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
                           previousHtml?: string, nextHtml?: string): void {
   const document = container.ownerDocument             // the window the page is drawn in, never the global one
   container.textContent = ''
+  container.classList.toggle('paged-breaks-anywhere', start.breaksAnywhere === true)
   let columnsWrapper: HTMLElement | null = null
   let columnsSection = -1
   /** The paragraph inline blocks are going into now (null after a block that is not inline). */
