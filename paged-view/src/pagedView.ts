@@ -702,6 +702,9 @@ export class PagedView {
           isOvertaken = true
           return
         }
+        // the rows in view that still wait for their pages get them now, by the pages before this change: until the redraw below nothing
+        // is drawn, and they would stand empty (a jump to pages not laid out yet starts this very relayout)
+        if (kind === 'idle' || kind === 'dirty') this.drawOverscanInView()
         for (const [key, element] of [...this.mounted]) {
           const blocks = this.pageBlocks.get(element)
           if ((element === keep && overtaken === null) || (blocks && !touches(blocks.from, blocks.end, blocks.notes))) continue
@@ -902,6 +905,7 @@ export class PagedView {
     const run = async () => {
       try {
         if (this.isDisposed) return
+        this.drawOverscanInView()                                    // (as layOutBlocks: they would stand empty until the redraw)
         this.deferRowDrawing = true
         // an edit before the change that a later one overtook: its count change is not in the pages yet
         const edit = this.overtaken
@@ -1940,7 +1944,8 @@ export class PagedView {
 
   /** For the live test only: what a row element just added waits for before it holds a page (it reads it where it finds none). */
   private tellWaiting(container: HTMLElement, reason: 'relayout' | 'settling'): void {
-    if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings && !this.attached.has(container)) container.dataset.pagedWaits = reason
+    if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings && (!this.attached.has(container) || container.dataset.pagedWaits === 'settling'))
+      container.dataset.pagedWaits = this.attached.has(container) ? 'settling, then relayout' : reason
   }
 
   /** A background relayout's read phase (the scroller updating for the told rows): no page may be drawn now. */
