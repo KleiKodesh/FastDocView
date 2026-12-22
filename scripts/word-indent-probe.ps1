@@ -7,7 +7,9 @@
 #   more  : several paragraphs selected, the paragraphs around, lists put on and taken off again, Enter and Backspace in an item, List Paragraph
 #   parts : a table style's part for the first row, over which a paragraph's own w:leftChars="0" does not win
 #   numbers: Restart / Continue Numbering over gaps, sub-levels and other lists; a range that starts with a list item; List Paragraph held by the file
-param([ValidateSet('all', 'more', 'parts', 'numbers')][string]$Part = 'all')
+#   cells : a table style's parts for other rows, a nested table, w:cnfStyle left out / after row and cell commands, a style's own list over
+#           w:pPrDefault and a table style, lists on and off where the number lands on the level's own place
+param([ValidateSet('all', 'more', 'parts', 'numbers', 'cells')][string]$Part = 'all')
 $ErrorActionPreference = 'Stop'
 $ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 $folder = Join-Path $PWD 'probe-out'; New-Item -ItemType Directory -Force $folder | Out-Null
@@ -130,7 +132,7 @@ try {
     }
     return
   }
-  if ($Part -in 'more', 'numbers') {
+  if ($Part -in 'more', 'numbers', 'cells') {
     # each press on the paragraphs from-to (of all in the document, 1 = the first): + - increase / decrease, N B the ribbon's buttons, K Backspace, E Enter
     function Press([string]$acts, [string[]]$cases, [int]$from, [int]$to, [string]$settings = '', [string]$styles = '') {
       $doc = Open $(if ($styles) { $styles } else { (Defaults 24 '') + $named }) $settings (($cases | ForEach-Object { Paragraph $_ }) -join '')
@@ -149,6 +151,71 @@ try {
       } catch { "      refused: $($_.Exception.Message)" }
       if ($styles) { return $doc }
       $doc.Close(0)
+    }
+    if ($Part -eq 'cells') {
+      $listed = '<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:uiPriority w:val="34"/><w:qFormat/><w:pPr><w:ind w:left="720"/><w:contextualSpacing/></w:pPr></w:style>'
+      foreach ($n in @(@('LN', 'Normal', '1', ''), @('LNI', 'Normal', '1', 'left=2500'), @('LC', 'Normal', '2', ''), @('LB', 'SP', '1', ''))) {     # a style with a list, its own w:ind, on a style with an indent
+        $listed += "<w:style w:type=`"paragraph`" w:customStyle=`"1`" w:styleId=`"$($n[0])`"><w:name w:val=`"$($n[0])`"/><w:basedOn w:val=`"$($n[1])`"/><w:pPr><w:numPr><w:numId w:val=`"$($n[2])`"/></w:numPr>$(if ($n[3]) { "<w:ind $(Attributes $n[3])/>" })</w:pPr></w:style>"
+      }
+      $listed += '<w:style w:type="table" w:customStyle="1" w:styleId="TB"><w:name w:val="TB"/><w:tblStylePr w:type="firstRow"><w:pPr><w:ind w:leftChars="300" w:left="720"/></w:pPr></w:tblStylePr><w:tblStylePr w:type="lastRow"><w:pPr><w:ind w:left="1500"/></w:pPr></w:tblStylePr></w:style>'
+      $all = (Defaults 24 '') + $named + $listed
+      function Show([string]$title, $doc) { $title; foreach ($p in $doc.Paragraphs) { "      {0,-3} {1}  {2}" -f $p.Range.ListFormat.ListString, (Indents $p), (Written $p) } }
+      "`n=== lists on and off at the level's own place"
+      foreach ($act in 'N', 'B', 'NN', 'BB') {
+        foreach ($c in '|left=360', 'ListParagraph|left=0', 'SL|leftChars=0 left=0', 'SP|left=0', 'SP|left=0 firstLine=0', 'ListParagraph|left=360', 'ListParagraph|', 'SP|left=360 firstLine=0', 'SL|leftChars=0 left=360', '|left=0', '|left=1000 hanging=400', '|left=1000 right=500') {
+          $doc = @(Press $act @($c, '|') 1 1 '' $all); $doc[0..($doc.Count - 2)]; $doc[-1].Close(0)
+        }
+      }
+      "`n=== a style's own list over the document default and a table style"
+      foreach ($default in '', 'left=1000', 'left=1000 firstLine=200', 'leftChars=300 left=720', 'firstLineChars=200 firstLine=480') {
+        $styles = (Defaults 24 $default) + $named + $listed
+        $these = 'LN|', 'LNI|', 'LC|', 'LB|', '||num=1', 'LN|left=3000', 'LN||table=TL', 'LN||table=TU', 'LN||table=TF', 'LN||table=TRT', 'LNI||table=TL', 'LB||table=TL', '||num=1 table=TL', '||table=TL', '|'
+        foreach ($c in $these) { $doc = Open $styles '' (Paragraph $c); "[{0}] {1,-22} {2}  -> {3}" -f $default, $c, $doc.Paragraphs.Item(1).Range.ListFormat.ListString, (Indents $doc.Paragraphs.Item(1)); $doc.Close(0) }
+      }
+      # rows of cells; {n} in a cell's text: which one; $cnf: which of row, cell, paragraph name the first row's part
+      function Rows([string]$style, [int]$count, [string]$own, [string]$cnf, [string]$look = 'w:val="0060" w:firstRow="1" w:lastRow="1" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"', [string]$inside = '') {
+        $x = "<w:tbl><w:tblPr><w:tblStyle w:val=`"$style`"/><w:tblW w:w=`"5000`" w:type=`"dxa`"/><w:tblLook $look/></w:tblPr><w:tblGrid><w:gridCol w:w=`"2500`"/><w:gridCol w:w=`"2500`"/></w:tblGrid>"
+        foreach ($r in 1..$count) {
+          $c = if ($r -eq 1) { '<w:cnfStyle w:val="100000000000" w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:oddVBand="0" w:evenVBand="0" w:oddHBand="0" w:evenHBand="0" w:firstRowFirstColumn="0" w:firstRowLastColumn="0" w:lastRowFirstColumn="0" w:lastRowLastColumn="0"/>' }
+          $x += '<w:tr>' + $(if ($c -and $cnf -match 'r') { "<w:trPr>$c</w:trPr>" })
+          foreach ($k in 1, 2) {
+            $ind = if ($own) { "<w:ind $(Attributes $own)/>" }
+            $x += '<w:tc><w:tcPr>' + $(if ($c -and $cnf -match 'c') { $c }) + '<w:tcW w:w="2500" w:type="dxa"/></w:tcPr>' + $(if ($k -eq 1 -and $r -eq 1) { $inside }) + '<w:p><w:pPr>' + $(if ($c -and $cnf -match 'p') { $c }) + "$ind</w:pPr><w:r><w:t>r$($r)c$k</w:t></w:r></w:p></w:tc>"
+          }
+          $x += '</w:tr>'
+        }
+        $x + '</w:tbl><w:p/>'
+      }
+      "`n=== the parts of a table style by row, a nested table"
+      foreach ($t in 'TR', 'TRT', 'TB') {
+        foreach ($act in 'as it is', 'Indent()', 'FirstLineIndent = -30') {
+          $doc = Open $all '' (Rows $t 3 '' 'rcp'); foreach ($p in @($doc.Paragraphs)) { if ($p.Range.Text -like 'r*') { if ($act -eq 'Indent()') { $p.Indent() } elseif ($act -ne 'as it is') { $p.Format.FirstLineIndent = -30 } } }
+          Show "$t $act" $doc; $doc.Close(0)
+        }
+        $doc = Open $all '' (Rows $t 2 '' 'rcp' -inside ((Rows 'TF' 2 '' 'rcp') -replace '<w:p/>$', '')); Show "$t with a nested TF" $doc; $doc.Close(0)
+        $doc = Open $all '' (Rows 'TF' 2 '' 'rcp' -inside ((Rows $t 2 '' 'rcp') -replace '<w:p/>$', '')); Show "TF with a nested $t" $doc; $doc.Close(0)
+      }
+      "`n=== which w:cnfStyle Word needs to see that w:leftChars=0 turns the first row's units off"
+      foreach ($cnf in '', 'r', 'c', 'p', 'rc', 'rp', 'cp', 'rcp') { $doc = Open $all '' (Rows 'TR' 2 'leftChars=0 left=100' $cnf); "[{0,-3}] {1}" -f $cnf, (Indents $doc.Paragraphs.Item(1)); $doc.Close(0) }
+      "`n=== w:cnfStyle after Word's own commands"
+      $commands = [ordered]@{
+        'nothing' = { }; 'row above' = { $doc.Tables.Item(1).Cell(1, 1).Select(); $word.Selection.InsertRowsAbove(1) }; 'row below' = { $doc.Tables.Item(1).Cell(1, 1).Select(); $word.Selection.InsertRowsBelow(1) }
+        'column right' = { $doc.Tables.Item(1).Cell(1, 1).Select(); $word.Selection.InsertColumnsRight() }; 'split 2 x 2' = { $doc.Tables.Item(1).Cell(1, 1).Split(2, 2) }
+        'merge across' = { $doc.Tables.Item(1).Cell(1, 1).Merge($doc.Tables.Item(1).Cell(1, 2)) }; 'merge down' = { $doc.Tables.Item(1).Cell(1, 1).Merge($doc.Tables.Item(1).Cell(2, 1)) }
+        'Enter' = { $doc.Tables.Item(1).Cell(1, 1).Select(); $word.Selection.Collapse(1); $null = $word.Selection.EndKey(5); $word.Selection.TypeParagraph() }; 'delete row 1' = { $doc.Tables.Item(1).Rows.Item(1).Delete() }
+      }
+      foreach ($name in $commands.Keys) {
+        foreach ($cnf in 'rcp', '') {
+          $doc = Open $all '' (Rows 'TR' 3 'leftChars=0 left=100' $cnf)
+          try { & $commands[$name] | Out-Null } catch { "refused: $($_.Exception.Message)" }
+          "$name [$cnf]"
+          $file = Join-Path $folder "cells-$($script:opened++).docx"; $doc.SaveAs2($file, 16); $doc.Close(0)
+          $zip = [IO.Compression.ZipFile]::OpenRead($file); $reader = New-Object IO.StreamReader($zip.GetEntry('word/document.xml').Open()); $xml = $reader.ReadToEnd(); $reader.Dispose(); $zip.Dispose()
+          "      " + (([regex]::Matches($xml, '<w:(tr|tc|p)[ >]|<w:cnfStyle w:val="\d+"|<w:ind [^>]*>|<w:t>[^<]*') | ForEach-Object { $_.Value -replace '^<w:cnfStyle w:val=', 'cnf ' -replace '^<w:t>', '' -replace '^<w:', '<' }) -join ' ')
+          $doc = $word.Documents.Open($file, $false, $false, $false); "      shown: " + ((@($doc.Paragraphs) | ForEach-Object { $_.Range.Text.Trim([char]13, [char]7) + ' ' + [math]::Round($_.Format.LeftIndent * 20) }) -join '; '); $doc.Close(0)
+        }
+      }
+      return
     }
     if ($Part -eq 'numbers') {
       "`n=== restart and continue"
