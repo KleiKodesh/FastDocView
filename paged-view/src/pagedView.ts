@@ -1828,6 +1828,8 @@ export class PagedView {
       // ends, sideways content wider than the text (a wide table) runs into the margin as in Word
       columnWidth: `${geometry.bodyWidth}px`, columnGap: `${Math.ceil(geometry.pageWidth * 2)}px`,
     })
+    element.style.setProperty('--paged-body-height', `${geometry.pageHeight / 2}px`)      // its header and footer (storyHeight)
+    body.style.setProperty('--paged-body-height', `${geometry.bodyHeight}px`)
     element.append(body)
     element.dataset.block = String(page.start.block)
     element.dataset.offset = String(page.start.offset)
@@ -2379,7 +2381,7 @@ export class PagedView {
     }
     make(stories.header, 'paged-page-header', { top: `${placement.headerTop}px` }, () => placement.headerTop)
     make(stories.footer, 'paged-page-footer', { bottom: `${placement.footerBottom}px` },
-      () => geometry.pageHeight - placement.footerBottom - this.layout.headers.height(stories.footer, geometry.bodyWidth))
+      () => geometry.pageHeight - placement.footerBottom - this.layout.headers.height(stories.footer, geometry.bodyWidth, geometry.pageHeight))
     if (!stories.header && !stories.footer) {
       // a page without a header or footer: the page number under the body, as the view's own marker
       const marker = this.document.createElement('div')
