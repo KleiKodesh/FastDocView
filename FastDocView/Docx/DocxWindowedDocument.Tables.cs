@@ -36,11 +36,11 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>The lines a range takes from a table: its covered paragraphs one by one, as the page's copy has them.</summary>
-    private static List<string> TableLines(string xml, int from, int to)
+    private static List<string> TableLines(string xml, int from, int to, bool startsPastNested = false, bool? endsPastNested = null)
     {
         DocxTableText table = DocxTableText.Read(xml);
         int length = table.Text.Length;
-        if (table.Paragraphs.Count == 0 || from <= 0 && to >= length) return DocxParagraphFormatter.PlainParagraphs(xml);      // the whole table, hidden cells' paragraphs too
+        if (table.Paragraphs.Count == 0 || from <= 0 && to >= length && !startsPastNested && endsPastNested != false) return DocxParagraphFormatter.PlainParagraphs(xml);      // the whole table, hidden cells' paragraphs too
         to = Math.Min(to, length);
         from = Math.Min(from, to);      // places read from a drawing that shows more than the modelled text (a link): never past it
         var lines = new List<string>();
@@ -49,8 +49,10 @@ public sealed partial class DocxWindowedDocument
             DocxTableText.Paragraph paragraph = table.Paragraphs[i];
             int start = Math.Max(0, from - paragraph.TextStart), end = Math.Min(paragraph.TextLength, to - paragraph.TextStart);
             // as a paragraph's copy: the text of links and content controls in the part too
-            bool isWhole = start == 0 && end == paragraph.TextLength;
-            lines.Add(DocxParagraphFormatter.RangeText(table.XmlOf(paragraph), start, isWhole ? int.MaxValue : Math.Max(start, end)));
+            bool startsPast = startsPastNested && i == table.ParagraphAt(from);
+            bool? endsPast = i == last ? endsPastNested : null;
+            bool isWhole = start == 0 && end == paragraph.TextLength && !startsPast && endsPast is null;
+            lines.Add(DocxParagraphFormatter.RangeText(table.XmlOf(paragraph), start, isWhole ? int.MaxValue : Math.Max(start, end), startsPast, endsPast));
         }
         return lines;
     }

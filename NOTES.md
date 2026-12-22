@@ -6118,6 +6118,14 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
 - A link holding a field's code or a tracked deletion in a run of its own (a table of contents' entry with PAGEREF) is no text of the paragraph, as before links were: left
   whole, byte for byte, its runs told as unformatted; the text beside it is found, replaced and typed in, in table cells too. (LibreOffice makes the
   PAGEREF a field inside the link's text, one character of the paragraph; ours has no such field in the body yet.)
+  - Deleted with the text it stands in (`DocxLinks.LeftWhole`): strictly inside the range, or in a paragraph the range runs through. LibreOffice deletes the ends' text and the
+    paragraphs between whole (`DocumentContentOperationsManager.cxx` DeleteRangeImplImpl). It has no length here, so one exactly at the range's edge stays (note
+    references go by the same rule); a find's match over it leaves it. One holding a single end of a field is refused: the other end would stay.
+  - The page maps drawn places to the file's when the selection is made and keeps the paragraph's drawn text with it, so a row scrolled away since is still
+    mapped (app `notebookDomText.ts` alignDrawn). VS Code converts at the same moment (`oneCursor.ts` _setState, convertViewPositionToModelPosition). An offset does not
+    tell the two sides of such a link: a copy sends them beside it (`SelectionText` startsPastNested, endsPastNested).
+  - Not yet: in the page, typing in a paragraph that shows such a link, and a deletion that starts or ends in one, are refused; format and copy work. The service accepts
+    them, but text typed at the link's place always goes before it, whichever side the caret is on.
 - Runs in a tracked insertion, a content control or a smart tag, in a link too, are still not counted (`NestedRunCount`); so is another simple field's result.
 - The find's byte reader (`DocxParagraphText`) goes into `w:hyperlink` itself and past every simple field but a HYPERLINK one; that, and a link in a link that holds a code or a third link, are left to the full reader.
 - Offsets are counted differently from now on in a paragraph with a link, so `DocxEditJournal.FormatVersion` is 2: a version 1 journal is told as edits that

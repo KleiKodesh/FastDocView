@@ -111,8 +111,9 @@ public static class DocxParagraphEditor
     /// <see cref="ReplaceText(string, int, int, string)"/> as the user deletes or types over a range: the note references
     /// strictly inside it go too (find / replace as well: only a custom mark a match covers whole can go, see DocxParagraphFind.SpansMark).
     /// </summary>
-    public static string ReplaceTextDeletingNotes(string paragraphXml, int offset, int length, string text) =>
-        ReplaceText(paragraphXml, offset, length, text, length > 0 ? (from, to) => Inside(from, to, offset, offset + length) : null);
+    /// <param name="keepsLinks">A link left whole (<see cref="DocxLinks.LeftWhole"/>) inside the range stays: a find match does not say its text, so a replace must not take it.</param>
+    public static string ReplaceTextDeletingNotes(string paragraphXml, int offset, int length, string text, bool keepsLinks = false) =>
+        ReplaceText(paragraphXml, offset, length, text, length > 0 ? (from, to) => Inside(from, to, offset, offset + length) : null, keepsLinks: keepsLinks);
 
     /// <summary>
     /// A reference over [from, to) of the text goes with a deletion of [start, end): a numbered one (no length) when strictly
@@ -123,14 +124,26 @@ public static class DocxParagraphEditor
     /// <summary>
     /// <see cref="ReplaceText(string, int, int, string)"/>, the note references over a span of the text (from, to) that
     /// <paramref name="removesReferenceAt"/> names deleted with the text (Word: deleting over a reference mark deletes its note). A reference has no length in the
-    /// text, so a place on the range's edge is the caller's to decide: inside one paragraph only places strictly inside go.
+    /// text, so a place on the range's edge is the caller's to decide: inside one paragraph only places strictly inside go. The links
+    /// left whole go by the same rule (<see cref="DocxLinks.LeftWhole"/>).
     /// </summary>
     /// <param name="typedOver">The text takes the place of a selection already deleted (<see cref="DocxLinks.OutsideAt"/>); with a length it always does.</param>
-    internal static string ReplaceText(string paragraphXml, int offset, int length, string text, Func<int, int, bool>? removesReferenceAt, bool typedOver = false)
+    internal static string ReplaceText(string paragraphXml, int offset, int length, string text, Func<int, int, bool>? removesReferenceAt, bool typedOver = false, bool keepsLinks = false)
     {
         bool removedReference = false;
         if (removesReferenceAt is not null)
         {
+            // the links left whole: no length in the text either
+            if (!keepsLinks && DocxLinks.MayHold(paragraphXml))
+            {
+                List<(int Start, int End, int Position, bool IsBalanced)> links = DocxLinks.LeftWhole(paragraphXml, DocxRunEditor.Runs(paragraphXml));
+                for (int i = links.Count - 1; i >= 0; i--)
+                {
+                    if (!removesReferenceAt(links[i].Position, links[i].Position)) continue;
+                    if (!links[i].IsBalanced) throw new DocxEditRefusedException("A link holding one end of a field is not deleted: the field's other end would stay.", DocxEditRefusal.Field);
+                    paragraphXml = paragraphXml.Substring(0, links[i].Start) + paragraphXml.Substring(links[i].End);
+                }
+            }
             List<(int start, int end, int position, int length)> references = DocxNoteEditor.ReferenceRuns(paragraphXml, DocxRunEditor.Runs(paragraphXml));
             // from the end: the earlier runs' places hold; no text moves (a custom mark's text stays, deleted below as text)
             for (int i = references.Count - 1; i >= 0; i--)
@@ -404,7 +417,7 @@ public static class DocxParagraphEditor
         // first and deleting after (a deletion stays inside its runs), in time linear in the range (a select-all delete).
         int last = paragraphs.Count - 1;
         // a paragraph the range runs through loses all its text: what it brings to the join is made once per shape
-        // (its note references go with it: a reference has no length, so the range's edges decide - the first paragraph
+        // (its note references and links left whole go with it: a reference has no length, so the range's edges decide - the first paragraph
         // loses those after the range's start, the last those before its end, the ones between all)
         var middle = new DocxParagraphShapeMemo(xml => (JoinedContent(ReplaceText(xml, 0, Text(xml).Length, "", (_, _) => true)), 0));
         string Trimmed(int i)

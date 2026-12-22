@@ -10,7 +10,7 @@ namespace FastDocView.Docx;
 /// sets HyperLinkURL on the range): its runs count in the paragraph's offsets, take formatting and are typed in. The
 /// link stays one element whatever its runs get (sw/source/core/txtnode/thints.cxx BuildPortions splits only formatting against
 /// formatting, never RES_TXTATR_INETFMT). A link that holds a field's code (a table of contents' entry with its PAGEREF) is left
-/// whole, its text not counted: the text beside it is found and typed in. Side by side with LibreOffice: NOTES.md "Text inside links".
+/// whole, its text not counted: the text beside it is found and typed in, and a deletion that runs over it takes it (<see cref="LeftWhole"/>). Side by side with LibreOffice: NOTES.md "Text inside links".
 /// </summary>
 internal static class DocxLinks
 {
@@ -25,10 +25,11 @@ internal static class DocxLinks
         paragraphXml.IndexOf("hyperlink", StringComparison.Ordinal) >= 0 || (paragraphXml.IndexOf("fldSimple", StringComparison.Ordinal) >= 0 && paragraphXml.IndexOf("HYPERLINK", StringComparison.OrdinalIgnoreCase) >= 0);
 
     /// <summary>Whether the element at tags[<paramref name="index"/>] is a link whose runs are the paragraph's text.</summary>
-    public static bool IsLink(string xml, List<DocxEditXmlTag> tags, int index) =>
+    public static bool IsLink(string xml, List<DocxEditXmlTag> tags, int index) => IsLinkElement(xml, tags, index) && !HoldsCode(tags, index);
+
+    private static bool IsLinkElement(string xml, List<DocxEditXmlTag> tags, int index) =>
         tags[index].Kind == DocxEditXmlTagKind.Open && tags[index].Prefix == tags[0].Prefix
-        && (tags[index].LocalName == "hyperlink" || (tags[index].LocalName == "fldSimple" && HyperlinkCode.IsMatch(xml.Substring(tags[index].Start, tags[index].End - tags[index].Start))))
-        && !HoldsCode(tags, index);
+        && (tags[index].LocalName == "hyperlink" || (tags[index].LocalName == "fldSimple" && HyperlinkCode.IsMatch(xml.Substring(tags[index].Start, tags[index].End - tags[index].Start))));
 
     /// <summary>Whether a run of the link itself (not of a link in it) holds a field's code or a tracked deletion.</summary>
     private static bool HoldsCode(List<DocxEditXmlTag> tags, int link)
@@ -72,6 +73,44 @@ internal static class DocxLinks
         if (tags[0].Kind == DocxEditXmlTagKind.Open) Add(0);
         return links;
     }
+
+    /// <summary>
+    /// The links left whole (<see cref="HoldsCode"/>), the outermost ones, with their place in the paragraph's text, where they
+    /// have no length: what a deletion over that place takes with it (LibreOffice: such a link is text and fields like any
+    /// other, deleted with the range: sw/source/core/doc/DocumentContentOperationsManager.cxx DeleteRangeImplImpl erases the ends' text and
+    /// deletes the paragraphs between whole). <c>IsBalanced</c>: every
+    /// field in it starts and ends in it, so nothing outside is left half.
+    /// </summary>
+    public static List<(int Start, int End, int Position, bool IsBalanced)> LeftWhole(string xml, List<(int start, int end, string text)> runs)
+    {
+        var found = new List<(int, int, int, bool)>();
+        if (!MayHold(xml) || (xml.IndexOf("fldChar", StringComparison.Ordinal) < 0 && xml.IndexOf("instrText", StringComparison.Ordinal) < 0 && xml.IndexOf("delText", StringComparison.Ordinal) < 0
+                              && xml.IndexOf("delInstrText", StringComparison.Ordinal) < 0)) return found;
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
+        void Add(int parent)
+        {
+            foreach (int child in DocxEditXmlTags.ChildrenOf(tags, parent))
+            {
+                if (IsLink(xml, tags, child)) { Add(child); continue; }
+                if (!IsLinkElement(xml, tags, child)) continue;
+                int close = DocxEditXmlTags.CloseOf(tags, child), start = tags[child].Start, position = 0, depth = 0;
+                bool isBalanced = true;
+                foreach ((int runStart, int runEnd, string text) in runs) if (runEnd <= start) position += text.Length;
+                for (int i = child + 1; i < close; i++)
+                {
+                    if (tags[i].LocalName != "fldChar" || tags[i].Kind == DocxEditXmlTagKind.Close) continue;
+                    string tag = xml.Substring(tags[i].Start, tags[i].End - tags[i].Start);
+                    if (FieldBegin.IsMatch(tag)) depth++;
+                    else if (FieldEnd.IsMatch(tag) && --depth < 0) isBalanced = false;
+                }
+                found.Add((start, tags[close].End, position, isBalanced && depth == 0));
+            }
+        }
+        if (tags[0].Kind == DocxEditXmlTagKind.Open) Add(0);
+        return found;
+    }
+
+    private static readonly Regex FieldBegin = new(@"fldCharType\s*=\s*[""']begin[""']", RegexOptions.CultureInvariant), FieldEnd = new(@"fldCharType\s*=\s*[""']end[""']", RegexOptions.CultureInvariant);
 
     /// <summary>
     /// Where text put in at <paramref name="offset"/>, which run <paramref name="run"/> would take, leaves the links it stands at the

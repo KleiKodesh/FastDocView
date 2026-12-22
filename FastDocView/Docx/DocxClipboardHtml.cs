@@ -56,7 +56,7 @@ internal sealed class DocxClipboardHtml
     /// Paragraph <paramref name="paragraphXml"/>'s text from <paramref name="from"/> to <paramref name="to"/> (edit offsets, as
     /// <see cref="DocxParagraphFormatter.RangeText"/>: nested runs - links, content controls - whole when they start in the range).
     /// </summary>
-    public void AddParagraph(string paragraphXml, int from, int to)
+    public void AddParagraph(string paragraphXml, int from, int to, bool startsPastNested = false, bool? endsPastNested = null)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
         if (tags.Count == 0 || tags[0].LocalName != "p") throw new DocxEditRefusedException("Only paragraphs are edited.");
@@ -98,7 +98,7 @@ internal sealed class DocxClipboardHtml
         _html.Append(" dir=\"").Append(rightToLeft ? "rtl" : "ltr").Append('"');
         if (style.Length > 0) _html.Append(" style=\"").Append(style).Append('"');
         _html.Append('>');
-        AppendRuns(paragraphXml, tags, prefix, from, to);
+        AppendRuns(paragraphXml, tags, prefix, from, to, startsPastNested, endsPastNested);
         _html.Append("</").Append(tag).Append('>');
     }
 
@@ -135,10 +135,11 @@ internal sealed class DocxClipboardHtml
         _lists.RemoveAt(_lists.Count - 1);
     }
 
-    private void AppendRuns(string paragraphXml, List<DocxEditXmlTag> tags, string prefix, int from, int to)
+    private void AppendRuns(string paragraphXml, List<DocxEditXmlTag> tags, string prefix, int from, int to, bool startsPastNested, bool? endsPastNested)
     {
         var direct = new HashSet<int>(DocxRunEditor.RunIndexes(paragraphXml, tags));
         List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
+        bool endsPast = endsPastNested ?? to >= runs.Sum(one => one.text.Length);
         int run = 0, position = 0;
         for (int i = 1; i < tags.Count; i++)
         {
@@ -158,7 +159,7 @@ internal sealed class DocxClipboardHtml
                 AppendRun(runXml, prefix, runText.Substring(clipStart, clipEnd - clipStart));
                 position += runText.Length;
             }
-            else if (position >= from && position < to) AppendRun(runXml, prefix, DocxRunEditor.RunText(runXml));
+            else if (DocxParagraphFormatter.IsNestedIn(position, from, to, startsPastNested, endsPast)) AppendRun(runXml, prefix, DocxRunEditor.RunText(runXml, keepsCodes: true));
             i = close;
         }
     }

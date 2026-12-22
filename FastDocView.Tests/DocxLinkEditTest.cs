@@ -250,6 +250,35 @@ internal static class DocxLinkEditTest
         string coded = Link(T("Title ") + field), line = P(T("see ") + coded + T(" now"));
         Same(DocxParagraphEditor.ReplaceText(line, 6, 0, "x"), P(T("see ") + coded + T(" nxow")), "typed after it");
         TestReport.Check(DocxParagraphEditor.ReplaceText(line, 1, 2, "o").Contains(coded, StringComparison.Ordinal), "typed over text before it: the link is as it was");
+        Same(DocxParagraphEditor.ReplaceTextDeletingNotes(line, 3, 2, ""), P(T("see") + T("now")), "a deletion that runs over it takes it");
+        Same(DocxParagraphEditor.ReplaceTextDeletingNotes(line, 2, 2, ""), P(T("se") + coded + T(" now")), "one that ends at it does not");
+        Same(DocxParagraphEditor.ReplaceTextDeletingNotes(line, 4, 1, ""), P(T("see ") + coded + T("now")), "one that starts at it does not");
+        Same(DocxParagraphEditor.ReplaceRange([line], 3, 5, [""])[0], P(T("see") + T("now")), "the same as a range");
+        TestReport.Check(DocxParagraphFind.Replace(line, new System.Text.RegularExpressions.Regex("see  now"), new DocxFindOptions("see  now"), "x").Xml is var found && found.Contains(coded) && DocxParagraphEditor.Text(found) == "x", "a find's match over it: its text is not the match's, it stays");
+        string plain = P(T("one two")), lastLine = P(T("three ") + coded + T(" four"));
+        TestReport.Check(DocxParagraphEditor.ReplaceRange([plain, line, plain], 3, 3, [""])[0] is var over && !over.Contains("hyperlink") && !over.Contains("PAGEREF") && DocxParagraphEditor.Text(over) == "one two", "over paragraphs: the one between goes with its link: " + over);
+        TestReport.Check(!DocxParagraphEditor.ReplaceRange([plain, line, P(coded), plain], 3, 3, ["", "x"]).Any(one => one.Contains("PAGEREF")), "and typed over");
+        TestReport.Check(DocxParagraphEditor.ReplaceRange([line, plain], 3, 3, [""])[0] is var fromLine && !fromLine.Contains("PAGEREF") && DocxParagraphEditor.Text(fromLine) == "see two", "a link after the range's start in its first paragraph goes");
+        TestReport.Check(DocxParagraphEditor.ReplaceRange([plain, lastLine], 3, 7, [""])[0] is var toLine && !toLine.Contains("PAGEREF") && DocxParagraphEditor.Text(toLine) == "onefour", "and one before its end in the last");
+        TestReport.Check(DocxParagraphEditor.ReplaceRange([line, lastLine], 4, 6, [""])[0] is var edges && Count(edges, "PAGEREF") == 2, "those at the range's ends stay");
+        string half = Link(Char("begin") + Code(" PAGE ") + T("x"));
+        bool isRefused = false;
+        try { DocxParagraphEditor.ReplaceRange([plain, P(half + T("a")), plain], 3, 3, [""]); } catch (DocxEditRefusedException refused) { isRefused = refused.Reason == DocxEditRefusal.Field; }
+        TestReport.Check(isRefused, "a link that holds one end of a field is not deleted: refused");
+        (int From, int To, bool StartsPast, bool? EndsPast, string Taken)[] copies =
+        [
+            (4, 8, false, false, "Title 7 now"), (4, 8, true, false, " now"), (0, 4, false, false, "see "), (0, 4, false, true, "see Title 7"), (4, 4, false, true, "Title 7"),
+            (4, 8, true, null, " now"), (0, 4, false, null, "see "),
+        ];
+        foreach ((int from, int to, bool startsPast, bool? endsPast, string taken) in copies)
+        {
+            string text = DocxParagraphFormatter.RangeText(line, from, to, startsPast, endsPast);
+            var html = new DocxClipboardHtml(_ => 0, (_, _, _) => default, _ => false);
+            html.AddParagraph(line, from, to, startsPast, endsPast);
+            string htmlText = System.Text.RegularExpressions.Regex.Replace(html.ToString(), "<[^>]*>", "").Replace("&nbsp;", " ").Replace("&#160;", " ");
+            TestReport.Check(text == taken && htmlText.Replace('\u00a0', ' ') == taken, $"a copy of {from}..{to} on its sides of the link takes '{text}', as HTML '{htmlText}'");
+        }
+        TestReport.Check(DocxParagraphFormatter.RangeText(P(T("see ") + coded), 0, 4) == "see Title 7" && DocxParagraphFormatter.RangeText(P(T("see ") + coded), 0, 4, false, false) == "see ", "at the paragraph's end: taken unless told that the selection ends before it");
         TestReport.Check(DocxParagraphEditor.ReplaceText(line, 0, 8, "").Contains(coded, StringComparison.Ordinal), "all the text beside it deleted: the link stays");
         string[] halves = [.. DocxParagraphEditor.ReplaceRange([line], 6, 6, ["", ""])];
         TestReport.Check(halves[0] == P(T("see ") + coded + T(" n")) && halves[1] == P(T("ow")), "Enter after it");
@@ -262,6 +291,13 @@ internal static class DocxLinkEditTest
         TestReport.Check(replaced.Replaced == 2 && document.ParagraphText(0) == "see two  now two" && document.BlockXml(0).Contains(coded, StringComparison.Ordinal), "Replace All beside it, the link byte for byte");
         document.Undo();
         TestReport.Check(document.ParagraphText(0) == "see one  now one", "undone");
+        TestReport.Check(document.SelectionText(0, 8, 0, 12) == "Title 7 now" && document.SelectionText(0, 8, 0, 12, startsPastNested: true) == " now" && document.SelectionText(0, 8, 0, 8, endsPastNested: true) == "Title 7"
+                         && document.SelectionText(0, 8, 1, 3, startsPastNested: true) == " now one\nEnd" && document.SelectionHtml(0, 8, 0, 8) == "" && document.SelectionHtml(0, 8, 0, 8, endsPastNested: true).Contains("Title"), "a selection's text and HTML on its sides of the link");
+        string before = document.BlockXml(0);
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(4, 8, ""));
+        TestReport.Check(document.ParagraphText(0) == "see  one" && !document.BlockXml(0).Contains("PAGEREF"), "a deletion over it in the document");
+        document.Undo();
+        TestReport.Check(document.BlockXml(0) == before, "undone: the link back byte for byte");
 
         static string Cell(string content) => "<w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p>" + content + "</w:p></w:tc>";
         string table = $"<w:tbl {W}><w:tblPr/><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid><w:tr>" + Cell(T("one ") + coded) + Cell(T("two")) + "</w:tr></w:tbl>";

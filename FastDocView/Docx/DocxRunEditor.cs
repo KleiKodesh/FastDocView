@@ -118,10 +118,11 @@ public static class DocxRunEditor
     }
 
     /// <summary>One run's text (<paramref name="runXml"/> is a whole w:r element): text, a tab as '\t', a break as '\n'.</summary>
-    internal static string RunText(string runXml)
+    /// <param name="keepsCodes">A field's code or a tracked deletion in the run is no text (a copy of nested content); else refused.</param>
+    internal static string RunText(string runXml, bool keepsCodes = false)
     {
         var builder = new StringBuilder();
-        foreach (Segment segment in Segments(runXml, out _, out _))
+        foreach (Segment segment in Segments(runXml, out _, out _, keepsCodes))
             builder.Append(segment.Kind switch { SegmentKind.Text => segment.Text, SegmentKind.Tab => "\t", SegmentKind.Break => "\n", _ => "" });
         return builder.ToString();
     }
