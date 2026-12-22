@@ -12,7 +12,7 @@ try {
       if ($p.Range.Text -notmatch 'left (-?\d+) right (-?\d+) first (-?\d+)') { continue }
       $wanted = @(1, 2, 3 | ForEach-Object { [int]$Matches[$_] / 20 })
       $got = @($p.Format.LeftIndent, $p.Format.RightIndent, $p.Format.FirstLineIndent)
-      $same = -not (0..2 | Where-Object { [math]::Abs($wanted[$_] - $got[$_]) -gt 0.06 })
+      $same = @(0..2 | Where-Object { [math]::Abs($wanted[$_] - $got[$_]) -gt 0.06 }).Count -eq 0      # counted: a lone index 0 is false
       $checked++; if (-not $same) { $wrong++ }
       "$(if ($same) { 'PASS' } else { 'FAIL' })  $($p.Range.Text.Trim()) twips: Word gives $($got -join ' / ') pt"
     }

@@ -344,8 +344,8 @@ so the host lists the notes of the visible blocks without a second round trip.
   KEY_RETURN rule has no exception for it; what Word does there: no source found.
 - Character-unit indents (2026-12-22): w:ind can say each indent in hundredths of a character too (leftChars / startChars, rightChars /
   endChars, firstLineChars, hangingChars), and Word lets those win. `DocxParagraphIndents` takes them off, or turns them off with 0 when
-  a style or list level gives them, whenever an edit writes twips. Measured in Word 16.0.17932 (scripts/word-home-probe.ps1, run
-  51165243432; 12 pt text, leftChars 300 = 36 pt):
+  a style or list level gives them, whenever an edit writes twips. Measured in Word 16.0.17932 (scripts/word-home-probe.ps1, runs
+  51165243432, 51168726967; 12 pt text, leftChars 300 = 36 pt):
 
   | w:ind | Word |
   |---|---|
@@ -356,6 +356,7 @@ so the host lists the notes of the visible blocks without a second round trip.
   | leftChars=300 with hanging=360 in twips | left 54 pt: the hanging part comes on top |
   | firstLineChars=0 or hangingChars=0 over an inherited one | both turn off both |
   | hangingChars=0 alone over a style's hangingChars=200 hanging=480 | the style's twips: hanging 24 pt |
+  | a list item over a style with leftChars=300 / firstLineChars=200 | the style's; with leftChars=0 / hangingChars=0 the list's own |
   | Increase Indent in Word: own leftChars=300 / a style's | left=1080 / leftChars=0 left=1440 |
 
   LibreOffice's counterpart: docxattributeoutput.cxx FormatTextLeftMargin / FormatRightMargin / FormatFirstLineIndent write the 0 over a
