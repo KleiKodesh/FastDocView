@@ -244,6 +244,9 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
   }
 }
 
+/** A block set in the line of the one before it (data-paged-inline: a run-in heading). */
+export const isInlineBlock = (html: string) => /^\s*<[^>]*\sdata-paged-inline(?=[\s>=/])/.test(html)
+
 /**
  * A page that starts inside a table at a row after its header rows: the table keeps its header rows and the rows from the
  * page's row on (the rows between were on earlier pages), so the header repeats as Word repeats it (w:tblHeader,

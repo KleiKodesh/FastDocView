@@ -63,3 +63,23 @@ def make_many_rows(path):
     d.add_paragraph("After table")
     d.save(path)
 make_many_rows('many-rows-header-v1.docx')
+
+# header rows as tall as a page or taller, or leaving no room for the next row: are they repeated? (32 lines of 20 pt to a page)
+def make_tall_headers(path):
+    from docx.shared import Pt
+    from docx.enum.text import WD_LINE_SPACING
+    d = docx.Document(); s = d.sections[0]
+    s.page_width, s.page_height = Pt(612), Pt(792); s.top_margin = s.bottom_margin = Pt(72)
+    f = d.styles['Normal'].paragraph_format; f.space_after = Pt(0); f.line_spacing_rule = WD_LINE_SPACING.EXACTLY; f.line_spacing = Pt(20)
+    def table(name, headers, rows, cant=False):
+        p = d.add_paragraph(name); p.paragraph_format.page_break_before = True
+        t = d.add_table(rows=len(headers) + len(rows), cols=1); t.style = 'Table Grid'
+        for i, n in enumerate(headers + rows):
+            c = t.cell(i, 0); c.text = f"{name} {'H' if i < len(headers) else 'R'}{i} L1"
+            for k in range(2, n + 1): c.add_paragraph(f"{name} {'H' if i < len(headers) else 'R'}{i} L{k}")
+            trPr = t.rows[i]._tr.get_or_add_trPr()
+            if cant: trPr.append(OxmlElement('w:cantSplit'))
+            if i < len(headers): trPr.append(OxmlElement('w:tblHeader'))
+    table('A', [40], [1] * 40); table('B', [20, 20], [1] * 40); table('C', [28], [8] * 3, True); table('D', [28], [8] * 3); table('E', [30], [1] * 5)
+    d.save(path)
+make_tall_headers('tall-headers-v1.docx')

@@ -6,7 +6,7 @@ import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type 
 import { sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import { placeStoryObjects, type PageKind } from './pagedHeaders'
-import { blockStart, buildFlow, compareStarts, LEAF_OFFSET_BASE, PAGED_FLOW_CSS, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
+import { blockStart, buildFlow, compareStarts, isInlineBlock, LEAF_OFFSET_BASE, PAGED_FLOW_CSS, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, STRIP_BLANK, STRIP_GAP, STRIP_NONE, STRIP_PAGE } from './pagedStrip'
@@ -1844,8 +1844,12 @@ export class PagedView {
     const fill = () => {
       if (!isWanted()) return
       const items = []
+      // nothing of the next page's blocks: two paragraphs that keep with a third (headings) stood here too when the third was not
+      // among the blocks drawn. Only blocks that go on in the last one's line stay with it
+      let drawnEnd = next === null ? end : Math.min(end, Math.max(lastNeeded, first + 1))
+      while (drawnEnd < end && isInlineBlock(this.cache.peek(drawnEnd)?.html ?? '')) drawnEnd++
       // a thumbnail is drawn once and kept: no search marks (they change with the query)
-      for (let i = first; i < end; i++) items.push({ index: i, html: isThumbnail ? this.cache.peek(i)?.html ?? '' : this.markedHtml(i) })
+      for (let i = first; i < drawnEnd; i++) items.push({ index: i, html: isThumbnail ? this.cache.peek(i)?.html ?? '' : this.markedHtml(i) })
       buildFlow(body, items, this.layout.sections, page.start, first > 0 ? this.cache.peek(first - 1)?.html : undefined)
       if (page.notes.length > 0) element.appendChild(this.notesArea(page.notes, geometry, page.bodyHeight))
       this.numberFootnotesByPage(element, body, run, pageIndex, sectionIndex)
