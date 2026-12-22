@@ -84,7 +84,7 @@ public static class DocxFormatEditTest
             recovered.ScanAhead(int.MaxValue);
             TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable, "the font group's journal is found");
             string xml = recovered.BlockXml(0);
-            TestReport.Check(recovered.ParagraphText(0) == "One two" && xml.Contains("<w:sz w:val=\"22\"/>") && xml.Contains("\"wave\"") && xml.Contains("\"subscript\"")
+            TestReport.Check(recovered.ParagraphText(0) == "One two" && xml.Contains("<w:sz w:val=\"18\"/>") && xml.Contains("\"wave\"") && xml.Contains("\"subscript\"")
                              && xml.Contains("w:cs=\"Arial\""), "the new kinds replay from the journal: " + xml);
         }
     }
@@ -479,7 +479,7 @@ public static class DocxFormatEditTest
         document.ScanAhead(int.MaxValue);
         string[] All() => Enumerable.Range(0, 6).Select(document.BlockXml).ToArray();
         string[] original = All();
-        DocxEditOutcome all = document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 5, document.ParagraphText(5, keepsCodes: true).Length, bold));
+        DocxEditOutcome all = document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 5, document.ParagraphText(5, keepsCodes: true).Length, bold, ToDocumentEnd: true));
         string[] formatted = All();
         TestReport.Check(all.Changed && all.SkippedTables == 0 && all.UnformattedRuns == 0
                          && Enumerable.Range(0, 6).All(b => Count(formatted[b], "<w:b/>") == Count(original[b], "<w:r>") + Count(original[b], "<w:p>")), "select all over fields, a table of contents and a table: every run and every mark gets the format");
@@ -490,7 +490,7 @@ public static class DocxFormatEditTest
         document.Undo();
         document.Redo();
         document.Undo();
-        document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 5, 6, bold));
+        document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 5, 6, bold, ToDocumentEnd: true));
         string saved = Path.Combine(Path.GetDirectoryName(path)!, "format-fields-saved-v1.docx");
         File.Delete(saved);
         document.SaveEditsAsCopy(saved);

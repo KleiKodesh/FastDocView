@@ -65,6 +65,7 @@ public static class DocxParagraphMarkTest
         TestReport.Check(over.Contains("<w:jc ") && !over.Contains("<w:ind ") && DocxParagraphEditor.Text(over) == "oXwo", "one from inside it keeps the first one's: " + over);
 
         RunDocumentChecks();
+        RunCellsAndSizesChecks();
     }
 
     private static void RunDocumentChecks()
@@ -96,11 +97,66 @@ public static class DocxParagraphMarkTest
         TestReport.Check(document.BlockXml(2) == $"<w:p><w:pPr>{Bold}</w:pPr>{R("last", Bold)}</w:p>", "a format over all of one paragraph's text formats its mark: " + document.BlockXml(2));
         document.Undo();
         document.ApplyParagraphEdit(1, new DocxParagraphFormatRange(0, 2, 4, new DocxRunFormat(Bold: true)));
-        TestReport.Check(document.BlockXml(1).Contains("<w:pPr><w:pStyle w:val=\"T\"/>" + Bold) && document.BlockXml(2) == $"<w:p><w:pPr>{Bold}</w:pPr>{R("last", Bold)}</w:p>", "over several paragraphs to the document's end: every mark");
+        TestReport.Check(document.BlockXml(1).Contains("<w:pPr><w:pStyle w:val=\"T\"/>" + Bold) && document.BlockXml(2) == $"<w:p>{R("last", Bold)}</w:p>", "over several paragraphs to the last text's end (a drag): the last mark left: " + document.BlockXml(2));
+        document.Undo();
+        document.ApplyParagraphEdit(1, new DocxParagraphFormatRange(0, 2, 4, new DocxRunFormat(Bold: true), ToDocumentEnd: true));
+        TestReport.Check(document.BlockXml(1).Contains("<w:pPr><w:pStyle w:val=\"T\"/>" + Bold) && document.BlockXml(2) == $"<w:p><w:pPr>{Bold}</w:pPr>{R("last", Bold)}</w:p>", "on to the document's end (select all): every mark");
+        document.Undo();
+        document.ApplyParagraphEdit(2, new DocxParagraphFormatRange(2, 2, 4, new DocxRunFormat(Bold: true), ToDocumentEnd: true));
+        TestReport.Check(document.BlockXml(2) == $"<w:p><w:pPr>{Bold}</w:pPr>{R("la")}{R("st", Bold)}</w:p>", "from inside the last paragraph on to the document's end: its mark: " + document.BlockXml(2));
         document.Undo();
         document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 1, 3, new DocxRunFormat(Bold: true)));
         TestReport.Check(document.BlockXml(0).Contains(Bold + "</w:pPr>") && !document.BlockXml(1).Contains(Bold + "</w:pPr>"), "to another paragraph's end: every mark but the last one's");
         document.Undo();
         TestReport.Check(string.Concat(Enumerable.Range(0, 3).Select(document.BlockXml)) == original, "undone to the same bytes");
+    }
+
+    /// <summary>Two paragraphs in a cell, and Word's Grow Font from the size each run shows (docs/EDIT-FIDELITY.md); a heading's Enter replayed from the journal.</summary>
+    private static void RunCellsAndSizesChecks()
+    {
+        static string Style(string type, string id, string look, string more = "") => $"<w:style w:type=\"{type}\"{more} w:styleId=\"{id}\"><w:name w:val=\"{(id == "H" ? "heading 1" : id)}\"/>{(id == "H" ? "<w:next w:val=\"Normal\"/>" : "")}<w:rPr>{look}</w:rPr></w:style>";
+        static string Size(int latin, int complex) => $"<w:sz w:val=\"{latin}\"/><w:szCs w:val=\"{complex}\"/>";
+        string styles = Style("paragraph", "Normal", "", " w:default=\"1\"") + Style("paragraph", "H", Size(32, 36)) + Style("character", "C", "<w:sz w:val=\"48\"/>") + Style("table", "T", Size(28, 28));
+        static string Table(string style, string cells) => $"<w:tbl><w:tblPr>{style}</w:tblPr><w:tr>{cells}</w:tr></w:tbl>";
+        string path = DocxFormatEditTest.WritePackage("paragraph-marks-cells-v1.docx", styles,
+            $"<w:p><w:pPr><w:pStyle w:val=\"H\"/></w:pPr>{R("title")}{R("own", "<w:rPr><w:szCs w:val=\"40\"/></w:rPr>")}{R("char", "<w:rPr><w:rStyle w:val=\"C\"/></w:rPr>")}</w:p>"
+            + Table("", $"<w:tc><w:p>{R("ab")}</w:p><w:p>{R("cd")}</w:p></w:tc><w:tc><w:p>{R("ef")}</w:p></w:tc>") + Table("<w:tblStyle w:val=\"T\"/>", $"<w:tc><w:p>{R("ab")}</w:p></w:tc>") + $"<w:p>{R("last")}</w:p>");
+        string journals = path + "-journals";
+        if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        string split;
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            string After(int block, int offset, int endBlock, int endOffset, DocxRunFormat format, int read, bool toEnd = false)
+            {
+                document.ApplyParagraphEdit(block, new DocxParagraphFormatRange(offset, endBlock, endOffset, format, ToDocumentEnd: toEnd));
+                string xml = document.BlockXml(read);
+                document.Undo();
+                return xml;
+            }
+            var bold = new DocxRunFormat(Bold: true);
+            var grow = new DocxRunFormat { GrowSteps = 1 };
+            string marked = $"<w:p><w:pPr>{Bold}</w:pPr>";
+            string made = After(1, 0, 1, 5, bold, 1);
+            TestReport.Check(made.Contains($"{marked}{R("ab", Bold)}</w:p><w:p>{R("cd", Bold)}</w:p>"), "two paragraphs of a cell: the first one's mark, not the last one's: " + made);
+            made = After(1, 3, 1, 5, bold, 1);
+            TestReport.Check(made.Contains($"<w:p>{R("ab")}</w:p>{marked}{R("cd", Bold)}</w:p>"), "the second alone: its mark: " + made);
+            made = After(0, 0, 0, 12, grow, 0);
+            TestReport.Check(made.Contains(R("title", $"<w:rPr>{Size(36, 40)}</w:rPr>")) && made.Contains(R("own", $"<w:rPr>{Size(36, 44)}</w:rPr>")) && made.Contains($"<w:rStyle w:val=\"C\"/>{Size(52, 40)}"),
+                             "Grow Font: each size from what the paragraph's and the character's style give: " + made);
+            made = After(1, 0, 2, 2, grow, 1) + After(1, 0, 2, 2, grow, 2);
+            TestReport.Check(made.Contains(R("ab", $"<w:rPr>{Size(22, 22)}</w:rPr>")) && made.Contains(R("ab", $"<w:rPr>{Size(32, 32)}</w:rPr>")), "in a table: from its style's size, 10 pt where nothing gives one: " + made);
+            (int run, int within) = DocxParagraphEditor.RunAt(document.BlockXml(0), 12);
+            document.ApplyParagraphEdit(0, new DocxParagraphSplit(run, within));
+            document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 4, 4, grow, ToDocumentEnd: true));
+            split = string.Concat(Enumerable.Range(0, 5).Select(document.BlockXml));
+            TestReport.Check(document.BlockXml(0).Contains("<w:pStyle w:val=\"H\"/>") && !document.BlockXml(1).Contains("pStyle"), "Enter at the heading's end: " + document.BlockXml(1));
+            document.FlushJournalToDisk();
+        }
+        using DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy);
+        recovered.ScanAhead(int.MaxValue);
+        TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable && string.Concat(Enumerable.Range(0, 5).Select(recovered.BlockXml)) == split, "the heading's split and a format to the document's end replay from the journal to the same bytes");
     }
 }

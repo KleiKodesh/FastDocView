@@ -69,10 +69,10 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>A paragraph's XML with the typed text (offsets in this paragraph).</summary>
-    private static string WithTypedText(string paragraphXml, DocxParagraphReplaceText replace)
+    private string WithTypedText(string paragraphXml, DocxParagraphReplaceText replace, string? tableXml = null)
     {
         string typed = DocxParagraphEditor.ReplaceTextDeletingNotes(paragraphXml, replace.Offset, replace.Length, replace.Text);
-        return TypedFormatOf(replace) is { } format ? DocxParagraphFormatter.FormatRange(typed, replace.Offset, replace.Offset + replace.Text.Length, format) : typed;
+        return TypedFormatOf(replace) is { } format ? DocxParagraphFormatter.FormatRange(typed, replace.Offset, replace.Offset + replace.Text.Length, LooksLocked(format, tableXml), out _) : typed;
     }
 
     /// <summary>Typing in a cell; over several cells each is emptied and the text goes into the first.</summary>
@@ -85,13 +85,13 @@ public sealed partial class DocxWindowedDocument
         string edited;
         if (table.ParagraphAt(replace.Offset + replace.Length) == at)
         {
-            string typed = WithTypedText(table.XmlOf(paragraph), replace with { Offset = replace.Offset - paragraph.TextStart });
+            string typed = WithTypedText(table.XmlOf(paragraph), replace with { Offset = replace.Offset - paragraph.TextStart }, current);
             edited = current.Substring(0, paragraph.Start) + typed + current.Substring(paragraph.End);
         }
         else
             edited = DocxTableEditor.ReplaceRange(current, replace.Offset, replace.Offset + replace.Length, [replace.Text], (made, offset) =>
             {
-                if (TypedFormatOf(replace) is { } format) made[0] = DocxParagraphFormatter.FormatRange(made[0], offset, offset + replace.Text.Length, format);
+                if (TypedFormatOf(replace) is { } format) made[0] = DocxParagraphFormatter.FormatRange(made[0], offset, offset + replace.Text.Length, LooksLocked(format, current), out _);
             });
         if (string.Equals(current, edited, StringComparison.Ordinal)) return new DocxEditOutcome(false);
         ReplaceLiveBlockLocked(live, blockIndex, current, edited, replace.ContinuesUndoStep && (replace.Format is not null || !replace.ClearFormat));

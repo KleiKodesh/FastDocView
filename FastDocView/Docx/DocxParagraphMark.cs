@@ -5,7 +5,7 @@ namespace FastDocView.Docx;
 /// <summary>
 /// The look of a paragraph's mark (<c>w:pPr/w:rPr</c>, ECMA-376 Part 1 §17.3.1.29): the height of an empty line, a list label's look,
 /// and what is typed into an empty paragraph. The mark is a character to Word: a range that goes on past the paragraph
-/// formats it with the text, as one over all of a paragraph's text or to the document's end does; Enter gives the new one the look of the place (measured: docs/EDIT-FIDELITY.md, "Paragraph marks").
+/// formats it with the text, as one over all of a single paragraph's text or on to the document's end (<see cref="DocxParagraphFormatRange.ToDocumentEnd"/>) does; Enter gives the new one the look of the place (measured: docs/EDIT-FIDELITY.md, "Paragraph marks").
 /// </summary>
 internal static class DocxParagraphMark
 {
@@ -14,13 +14,13 @@ internal static class DocxParagraphMark
 
     /// <summary>Whether a range inside one paragraph takes its mark too: when it is all of the paragraph, as in Word; Word's Grow Font leaves it.</summary>
     public static bool IsTakenBy(string paragraphXml, int from, int to, DocxRunFormat format) =>
-        format.GrowSteps is null && from == 0 && to > 0 && to != int.MaxValue && IsAllUpTo(paragraphXml, to, fromStart: true);
+        format.GrowSteps is null && from == 0 && to > 0 && to != int.MaxValue && IsAllUpTo(paragraphXml, to);
 
     /// <summary>
-    /// Whether the text up to <paramref name="to"/> is all there is to the paragraph's end (<paramref name="fromStart"/>: and from its start). Content the
-    /// offsets do not count (a link, a tracked change, a note's mark, a picture) after the last character may be outside the range, its offset cannot say: then not.
+    /// Whether the text up to <paramref name="to"/> is all there is in the paragraph. Content the offsets do not count (a link, a tracked change, a note's
+    /// mark, a picture) before the first or after the last character may be outside the range, its offset cannot say: then not.
     /// </summary>
-    public static bool IsAllUpTo(string paragraphXml, int to, bool fromStart = false)
+    private static bool IsAllUpTo(string paragraphXml, int to)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) return to == 0;
@@ -35,7 +35,7 @@ internal static class DocxParagraphMark
         }
         if (to != length) return false;
         foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
-            if ((tags[child].Start > last || fromStart && tags[child].Start < first) && tags[child].LocalName != "pPr" && !DocxParagraphEditor.HoldsNothing(tags, child)) return false;
+            if ((tags[child].Start > last || tags[child].Start < first) && tags[child].LocalName != "pPr" && !DocxParagraphEditor.HoldsNothing(tags, child)) return false;
         return true;
     }
 

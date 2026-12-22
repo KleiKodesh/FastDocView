@@ -11,6 +11,13 @@ internal static class DocxParagraphStyles
 
     private static readonly Regex Value = new(@"[\s:]val\s*=\s*([""'])(.*?)\1", RegexOptions.CultureInvariant);
 
+    /// <summary>The w:rStyle among a run's properties (inner XML), null for none.</summary>
+    public static string? CharacterStyleIdOf(string runProperties, string prefix)
+    {
+        int at = runProperties.IndexOf($"<{prefix}rStyle", StringComparison.Ordinal);
+        return at >= 0 && Value.Match(runProperties, at, runProperties.IndexOf('>', at) - at) is { Success: true } value ? DocxEditXmlText.Unescape(value.Groups[2].Value) : null;
+    }
+
     /// <summary>The paragraph's own w:pStyle, null for none.</summary>
     public static string? StyleIdOf(string paragraphXml)
     {
