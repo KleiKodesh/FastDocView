@@ -66,10 +66,7 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>The raw bytes of the next blocks up to <paramref name="end"/> (one lock, one read), where each block is in them, and their kinds; 0: none left.</summary>
-    /// <param name="borrow">The caller holds the read lock until it is done with the bytes (Replace All under the edit lock): the raw read
-    /// hands over the table's own search buffer instead of a copy - it is the next batch's, read only after this one is done, and no
-    /// other reader can take it meanwhile. A copy a batch was a large-object array each time (about 0.75 MB): full collections in the find.</param>
-    private int ReadFindBatch(int next, int end, bool fromIndex, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds, bool borrow = false)
+    private int ReadFindBatch(int next, int end, bool fromIndex, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds)
     {
         bytes = [];
         blocks = null!;
@@ -94,12 +91,7 @@ public sealed partial class DocxWindowedDocument
                     count = stop - next;
                     blocks = DocxBlockSpans.Find(buffer.AsSpan(start, length), next, count, isEndExact, out kinds)!;      // null: what the bytes do not tell, the loop asks the index
                     long t2 = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                    if (blocks is not null && borrow && System.Threading.Monitor.IsEntered(_readLock))
-                    {
-                        bytes = buffer;
-                        if (start != 0) for (int k = 0; k < blocks.Count; k++) blocks[k] = (blocks[k].blockIndex, blocks[k].start + start, blocks[k].length);
-                    }
-                    else if (blocks is not null) bytes = buffer.AsSpan(start, length).ToArray();      // the buffer is the next read's
+                    if (blocks is not null) bytes = buffer.AsSpan(start, length).ToArray();      // the buffer is the next read's
                     if (FineTimings) { _findInflateTicks += t1 - t0; Interlocked.Add(ref _findSpansTicks, t2 - t1); _findCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t2; }
                     continue;
                 }
@@ -128,14 +120,15 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// A paragraph's new bytes, made while it was searched (<see cref="ReplacePlainLocked"/>). Only the new bytes are kept - they are the
-    /// edit's own text, which the piece run takes over by reference - never the old ones, and the build does not read those again: it
+    /// edit's own text, which the piece run takes over by reference - never the old ones (but <paramref name="Left"/>: the bytes as read of a
+    /// block with matches that the build itself replaces, a match over several runs or a table), and the build does not read those again: it
     /// takes the premade bytes when the live body's tree is still at the version the find read (find and build run under the one edit
     /// lock) and the block's length in the tree is <paramref name="BeforeLength"/>. <paramref name="BeforeHash"/>: the old bytes' 64-bit
     /// hash, made and compared only under <see cref="VerifiesTreeBounds"/> (0 otherwise). <paramref name="Differs"/>: the new bytes are not
     /// the old ones (a block left as it was is neither touched nor listed). <paramref name="BeforeMayBeBlank"/>: what
     /// <see cref="DocxTextOnlyChanges.MayBeBlank"/> said of the old bytes, for the texts-only index update without them.
     /// </summary>
-    private readonly record struct ReplacedBlock(ReadOnlyMemory<byte> After, int TextDelta, int BeforeLength, ulong BeforeHash, bool Differs, bool BeforeMayBeBlank);
+    private readonly record struct ReplacedBlock(ReadOnlyMemory<byte> After, int TextDelta, int BeforeLength, ulong BeforeHash, bool Differs, bool BeforeMayBeBlank, byte[]? Left = null);
 
     /// <summary>FNV-1a over the bytes: under <see cref="VerifiesTreeBounds"/>, the check that a premade block was made from the live bytes.</summary>
     private static ulong HashOf(ReadOnlySpan<byte> bytes)
@@ -160,43 +153,38 @@ public sealed partial class DocxWindowedDocument
         lock (_readLock) end = Math.Min(BlockCount, endBlock == int.MaxValue ? int.MaxValue : endBlock + 1);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         int stoppedAt = 0;
-        // one batch searched (and, for Replace All, replaced) over the workers
-        void Search(byte[] bytes, List<(int blockIndex, int start, int length)> blocks, WordDocumentBlockKind[] kinds, List<int>?[] found, ReplacedBlock?[]? made)
+        // block i of a batch searched (and, for Replace All, replaced), with one worker's own characters, writer and chunk
+        void SearchBlock(int i, byte[] bytes, List<(int blockIndex, int start, int length)> blocks, WordDocumentBlockKind[] kinds, List<int>?[] found, ReplacedBlock?[]? made,
+                         ref char[] chars, DocxParagraphText.Pieces? pieces, DocxByteWriter? writer, ref (byte[]? Bytes, int Used) chunk)
         {
-            Parallel.For(0, kinds.Length, () => (Writer: replace is null ? null : new DocxByteWriter(), Chars: System.Buffers.ArrayPool<char>.Shared.Rent(4096), Chunk: arena?.TakeChunk() ?? default), (i, _, local) =>
+            int block = blocks[i].blockIndex, from = block == fromBlock ? fromOffset : 0, to = block == endBlock ? endOffset : int.MaxValue;
+            bool isRead = false;
+            // a plain paragraph read into the thread's own characters, no string made (VS Code searches its buffer in place)
+            if (kinds[i] == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryReadChars(bytes, blocks[i].start, blocks[i].length, ref chars, out int length, pieces))
             {
-                int block = blocks[i].blockIndex, from = block == fromBlock ? fromOffset : 0, to = block == endBlock ? endOffset : int.MaxValue;
-                // a plain paragraph read into the thread's own characters, no string made (VS Code searches its buffer in place)
-                if (kinds[i] == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryReadChars(bytes, blocks[i].start, blocks[i].length, ref local.Chars, out int length))
-                {
-                    if (length >= 0) found[i] = find.StartsIn(local.Chars.AsSpan(0, length), null, from, to);
-                }
-                else
-                {
-                    (string? text, int[]? marks) = FindTextOf(kinds[i], bytes, blocks[i].start, blocks[i].length);
-                    if (text is not null) found[i] = find.StartsIn(text, marks, from, to);
-                }
-                DocxByteWriter? writer = local.Writer;
-                if (writer is not null && found[i] is { Count: > 0 } starts && kinds[i] == WordDocumentBlockKind.Paragraph)
-                {
-                    var here = new DocxTextChange[starts.Count];
-                    for (int k = 0; k < here.Length; k++) here[k] = new DocxTextChange(block, starts[k], block, starts[k] + replace!.Length, replace.Text);
-                    ReadOnlySpan<byte> before = bytes.AsSpan(blocks[i].start, blocks[i].length);
-                    if (DocxParagraphText.TryReplaceEach(before, here, writer, out int textDelta))
-                    {
-                        ReadOnlySpan<byte> after = writer.Written();
-                        // what the build needs of the old bytes, found here: it does not read them again (VS Code findModel._regularReplaceAll
-                        // finds and replaces in one synchronous call on the one buffer); the hash only for the checks that verify it
-                        made![i] = new ReplacedBlock(arena is not null ? arena.Keep(ref local.Chunk, after) : after.ToArray(), textDelta, before.Length, VerifiesTreeBounds ? HashOf(before) : 0,
-                                                     !after.SequenceEqual(before), DocxTextOnlyChanges.MayBeBlank(before));
-                    }
-                }
-                return local;
-            }, local =>
+                isRead = length >= 0;
+                if (length >= 0) found[i] = find.StartsIn(chars.AsSpan(0, length), null, from, to);
+            }
+            else
             {
-                System.Buffers.ArrayPool<char>.Shared.Return(local.Chars);
-                arena?.GiveBack(local.Chunk);
-            });
+                (string? text, int[]? marks) = FindTextOf(kinds[i], bytes, blocks[i].start, blocks[i].length);
+                if (text is not null) found[i] = find.StartsIn(text, marks, from, to);
+            }
+            if (writer is null || found[i] is not { Count: > 0 } starts) return;
+            var here = new DocxTextChange[starts.Count];
+            for (int k = 0; k < here.Length; k++) here[k] = new DocxTextChange(block, starts[k], block, starts[k] + replace!.Length, replace.Text);
+            ReadOnlySpan<byte> before = bytes.AsSpan(blocks[i].start, blocks[i].length);
+            if (!isRead || !DocxParagraphText.TryReplaceEach(before, chars, pieces!, here, writer, out int textDelta))
+            {
+                // left to the build, with the bytes read here: it does not inflate a stretch of the body for one block
+                made![i] = new ReplacedBlock(default, 0, before.Length, VerifiesTreeBounds ? HashOf(before) : 0, false, false, before.ToArray());
+                return;
+            }
+            ReadOnlySpan<byte> after = writer.Written();
+            // what the build needs of the old bytes, found here: it does not read them again (VS Code findModel._regularReplaceAll
+            // finds and replaces in one synchronous call on the one buffer); the hash only for the checks that verify it
+            made![i] = new ReplacedBlock(arena is not null ? arena.Keep(ref chunk, after) : after.ToArray(), textDelta, before.Length, VerifiesTreeBounds ? HashOf(before) : 0,
+                                         !after.SequenceEqual(before), DocxTextOnlyChanges.MayBeBlank(before));
         }
         // a searched batch's matches gathered in block order (on this thread); false: the limit is reached at stoppedAt
         bool Collect(byte[] bytes, List<(int blockIndex, int start, int length)> blocks, List<int>?[] found, ReplacedBlock?[]? made)
@@ -219,57 +207,76 @@ public sealed partial class DocxWindowedDocument
         }
         if (replace is not null)
         {
-            // Replace All (under the edit lock, no limit): the next batch is read - inflated, its blocks found - on this thread while the
-            // workers search the one before, as a pipeline; each batch is copied out of the search buffer into one of two buffers kept
-            // for the whole find, so the read never overwrites what is being searched
-            byte[][] owned = [[], []];
-            int turn = 0;
-            (Task Task, byte[] Bytes, List<(int blockIndex, int start, int length)> Blocks, List<int>?[] Found, ReplacedBlock?[] Made)? searching = null;
+            // Replace All (under the edit lock, no limit), as a pipeline: this thread inflates the next batches while each batch read is
+            // searched whole - its blocks found, each searched and replaced - by one worker, and gathers them in block order. A batch keeps
+            // its buffer until it is gathered, so at most ReplaceBatches of them are held, whatever the document's size
+            int slots = Math.Max(2, Math.Min(ReplaceBatches, Environment.ProcessorCount));
+            var free = new Stack<ReplaceSlot>(slots);
+            for (int k = 0; k < slots; k++) free.Push(new ReplaceSlot());
+            var searching = new Queue<ReplaceSlot>(slots);
+            void SearchSlot(ReplaceSlot slot)
+            {
+                long t = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                slot.Blocks = DocxBlockSpans.Find(slot.Bytes.AsSpan(0, slot.Length), slot.First, slot.Count, slot.IsEndExact, out slot.Kinds);
+                if (FineTimings) Interlocked.Add(ref _findSpansTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t);
+                if (slot.Blocks is not null) SearchBlocksOf(slot, slot.Bytes);      // null: what the bytes do not tell, the index is asked (GatherOldest)
+            }
+            void SearchBlocksOf(ReplaceSlot slot, byte[] bytes)
+            {
+                slot.Found = new List<int>?[slot.Kinds.Length];
+                slot.Made = new ReplacedBlock?[slot.Kinds.Length];
+                for (int i = 0; i < slot.Kinds.Length; i++) SearchBlock(i, bytes, slot.Blocks!, slot.Kinds, slot.Found, slot.Made, ref slot.Chars, slot.Pieces, slot.Writer, ref slot.Chunk);
+            }
+            void GatherOldest()
+            {
+                long w = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                ReplaceSlot slot = searching.Dequeue();
+                free.Push(slot);
+                slot.Search!.GetAwaiter().GetResult();
+                if (FineTimings) _findWaitTicks += System.Diagnostics.Stopwatch.GetTimestamp() - w;
+                byte[] bytes = slot.Bytes;
+                if (slot.Blocks is null)
+                {
+                    ReadFindBatch(slot.First, slot.First + slot.Count, fromIndex: true, out bytes, out slot.Blocks, out slot.Kinds);
+                    SearchBlocksOf(slot, bytes);
+                }
+                Collect(bytes, slot.Blocks, slot.Found, slot.Made);
+            }
+            // the file is held open for the whole find (one request, under the one lock), not opened and looked at again for each batch
+            _releasableFile?.BeginHold();
             try
             {
+                ThrowIfSourceChanged();
                 while (next < end)
                 {
+                    if (free.Count == 0) GatherOldest();
+                    ReplaceSlot slot = free.Pop();
                     long readStart = System.Diagnostics.Stopwatch.GetTimestamp();
-                    int count = ReadFindBatch(next, end, fromIndex: false, out byte[] read, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds, borrow: true);
-                    if (count > 0 && blocks.Count > 0)
-                    {
-                        long t = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                        int from = blocks[0].start, to = blocks[blocks.Count - 1].start + blocks[blocks.Count - 1].length;
-                        ref byte[] mine = ref owned[turn];
-                        if (mine.Length < to - from) mine = new byte[Math.Max(to - from, mine.Length * 2)];
-                        read.AsSpan(from, to - from).CopyTo(mine);
-                        if (from != 0) for (int k = 0; k < blocks.Count; k++) blocks[k] = (blocks[k].blockIndex, blocks[k].start - from, blocks[k].length);
-                        read = mine;
-                        turn ^= 1;
-                        if (FineTimings) _findCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t;
-                    }
+                    slot.First = next;
+                    slot.Count = ReadRawBatch(next, end, slot);
                     readTicks += System.Diagnostics.Stopwatch.GetTimestamp() - readStart;
-                    if (searching is { } before)
-                    {
-                        long w = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                        searching = null;
-                        before.Task.GetAwaiter().GetResult();
-                        if (FineTimings) _findWaitTicks += System.Diagnostics.Stopwatch.GetTimestamp() - w;
-                        Collect(before.Bytes, before.Blocks, before.Found, before.Made);
-                    }
-                    if (count == 0) break;
-                    next += count;
-                    var found = new List<int>?[kinds.Length];
-                    var made = new ReplacedBlock?[kinds.Length];
-                    byte[] bytes = read;
-                    searching = (Task.Run(() => Search(bytes, blocks, kinds, found, made)), bytes, blocks, found, made);
+                    if (slot.Count == 0) { free.Push(slot); break; }
+                    next += slot.Count;
+                    slot.Search = slot.Length < 0 ? Task.CompletedTask : Task.Run(() => SearchSlot(slot));
+                    searching.Enqueue(slot);
                 }
-                if (searching is { } last)
-                {
-                    searching = null;
-                    last.Task.GetAwaiter().GetResult();
-                    Collect(last.Bytes, last.Blocks, last.Found, last.Made);
-                }
+                while (searching.Count > 0) GatherOldest();
+                ThrowIfSourceChanged();      // saved by another program meanwhile: the edit is not made from a mix of two files
             }
             finally
             {
                 // a read that failed: the workers finish before the find's chunks and buffers are given back
-                if (searching is { } running) try { running.Task.Wait(); } catch (AggregateException) { }
+                foreach (ReplaceSlot running in searching)
+                {
+                    try { running.Search!.Wait(); } catch (AggregateException) { }
+                    free.Push(running);
+                }
+                foreach (ReplaceSlot slot in free)
+                {
+                    System.Buffers.ArrayPool<char>.Shared.Return(slot.Chars);
+                    arena?.GiveBack(slot.Chunk);
+                }
+                _releasableFile?.EndHold();
             }
             return new DocxPlainMatches(places.ToArray(), -1);
         }
@@ -280,12 +287,63 @@ public sealed partial class DocxWindowedDocument
             readTicks += System.Diagnostics.Stopwatch.GetTimestamp() - readStart;
             if (count == 0) break;
             var found = new List<int>?[kinds.Length];
-            Search(bytes, blocks, kinds, found, null);
+            Parallel.For(0, kinds.Length, () => System.Buffers.ArrayPool<char>.Shared.Rent(4096), (i, _, chars) =>
+            {
+                (byte[]? Bytes, int Used) none = default;
+                SearchBlock(i, bytes, blocks, kinds, found, null, ref chars, null, null, ref none);
+                return chars;
+            }, chars => System.Buffers.ArrayPool<char>.Shared.Return(chars));
             next += count;
             if (!Collect(bytes, blocks, found, null)) return new DocxPlainMatches(places.ToArray(), stoppedAt);
             if (watch.ElapsedMilliseconds >= milliseconds) break;
         }
         return new DocxPlainMatches(places.ToArray(), next < end ? next : -1);
+    }
+
+    /// <summary>The batches Replace All holds at once, read or being searched (each about 0.75 MB of the body).</summary>
+    private const int ReplaceBatches = 6;
+
+    /// <summary>One batch of Replace All's find: its bytes, where its blocks are, what was found and made, and the worker's own buffers (kept from batch to batch).</summary>
+    private sealed class ReplaceSlot
+    {
+        public byte[] Bytes = [];
+        public int First, Count, Length;      // Length -1: not readable raw, the index is asked for it
+        public bool IsEndExact;
+        public Task? Search;
+        public List<(int blockIndex, int start, int length)>? Blocks;
+        public WordDocumentBlockKind[] Kinds = [];
+        public List<int>?[] Found = [];
+        public ReplacedBlock?[] Made = [];
+        public readonly DocxByteWriter Writer = new();
+        public readonly DocxParagraphText.Pieces Pieces = new();
+        public char[] Chars = System.Buffers.ArrayPool<char>.Shared.Rent(4096);
+        public (byte[]? Bytes, int Used) Chunk;
+    }
+
+    /// <summary>The raw bytes of the next blocks, up to a block start the index knows, into the slot's own buffer (under the edit lock); how many blocks, 0 at the end.</summary>
+    private int ReadRawBatch(int next, int end, ReplaceSlot slot)
+    {
+        int stop = Math.Min(Math.Min(end, BlockCount), next + SearchPieceBlocks);
+        slot.Blocks = null;
+        slot.Length = -1;
+        if (stop <= next) return 0;
+        if (_blocks is not DocxCompactBlockTable compact || _blockReader.Edits is { HasEdits: true }) return stop - next;
+        stop = compact.LastKnownStart(next, stop);
+        long t0 = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        (byte[] buffer, int start, int length) = compact.ReadSearchBytes(next, stop, out _, out slot.IsEndExact);
+        long t1 = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        if (slot.Bytes.Length < length) slot.Bytes = new byte[Math.Max(length, slot.Bytes.Length * 2)];
+        buffer.AsSpan(start, length).CopyTo(slot.Bytes);      // the table's buffer is the next read's
+        slot.Length = length;
+        compact.ShrinkSearchBuffer();
+        if (FineTimings) { _findInflateTicks += t1 - t0; _findCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t1; }
+        return stop - next;
+    }
+
+    private void ThrowIfSourceChanged()
+    {
+        ThrowIfSavedOver();
+        if (_releasableFile is not null && _isReadingFromFile && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
     }
 
     private DocxEditOutcome ReplacePlainLocked(DocxLiveBody live, int firstBlock, DocxParagraphReplacePlain edit)
@@ -446,10 +504,13 @@ public sealed partial class DocxWindowedDocument
             // live body's own - DocxBlockXmlReader.OverLiveBody (a DocxPieceTreeStream over live.Tree) after any edit, since every index
             // update swaps in a new reader (UseLiveIndexLocked); before the first edit the tree's one piece is the file view the table
             // reads (DocxOriginalBodyBuffer.OverView). A journal replay goes through the same edits. Under VerifiesTreeBounds the hash checks it.
-            if (lastBlock == block && block > firstBlock && premadeBlocks is not null && premadeBlocks.TryGetValue(block, out ReplacedBlock premade)
+            // The edit's first block too: its new bytes start with "<w:p" (DocxParagraphText.TryReplaceEach), no white space to trim before it.
+            ReplacedBlock premade = default;
+            bool isPremade = lastBlock == block && premadeBlocks is not null && premadeBlocks.TryGetValue(block, out premade)
                 && tree.BlockEndOffset(block) - tree.BlockStartOffset(block) == premade.BeforeLength
                 && (!VerifiesTreeBounds || HashOf(BytesOf(block)) == premade.BeforeHash
-                    || PremadeNotLive(block)))
+                    || PremadeNotLive(block));
+            if (isPremade && premade.Left is null)
             {
                 changed |= premade.Differs;
                 if (premade.Differs)
@@ -466,7 +527,7 @@ public sealed partial class DocxWindowedDocument
                 textsTicks += System.Diagnostics.Stopwatch.GetTimestamp() - mark;
                 continue;
             }
-            byte[] bytes = BytesOf(block);
+            byte[] bytes = isPremade ? premade.Left! : BytesOf(block);
             if (lastBlock == block && block > firstBlock && DocxParagraphText.TryReplaceEach(bytes, here, written, out int textDelta))
             {
                 bool differs = !written.Written().SequenceEqual(bytes);

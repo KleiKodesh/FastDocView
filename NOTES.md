@@ -6075,3 +6075,14 @@ Run 50937788814 (Pages view): the edit answered after 632 ms, the replaced text 
 |---|---|---|---|---|
 | Reading what is shown | viewLayer.ts `VisibleLinesCollection.renderLines` -> `ViewLayerRenderer.render`: every line from `startLineNumber` to `endLineNumber` in one step, from the model in the same process | each pass asked for its own blocks after the pass before it | `PagedLayout.planBlocksChanged` asks once for the blocks of all shown pages and of the page after them; the passes wait on that one request | the text lives in the service: one round trip instead of one a pass |
 | How far the edit's passes go | `startLineNumber..endLineNumber` only | a pass past the shown pages aimed at the fitted size when the edited range went on to the document's end (run 50697812445: 8 pages, 47 ms, in the frame that shows the text) | one page there, as for an edit wholly before it (`endsInside`) | pages need one start past the shown ones; LibreOffice formats the visible area first (`SwLayAction::IsShortCut`, layact.cxx) |
+
+## Replace All in the service: less work a paragraph, whole batches to the workers (2026-12-22)
+
+Read: findModel.ts `replaceAll`, `_largeReplaceAll`, `_regularReplaceAll`, replaceAllCommand.ts `getEditOperations` (vscode main).
+
+| Step | VS Code | Ours before | Ours now | Why it differs |
+|---|---|---|---|---|
+| Reading the text | `model.getValue(LF)`: the text in memory, as one string | every batch of about 0.75 MB opened the file, compared it with the one on disk and closed it (run 50937788814: 80-100 ms of the read in neither inflating nor finding blocks) | the file is held open for the one find, compared with the disk before it and after it | our text is in the docx on disk (no whole document in memory) |
+| Finding and replacing | one `String.replace` over that string | the reading thread also found the blocks of each batch; the workers shared out one batch at a time | the reading thread only inflates; each batch (blocks found, searched, replaced) is one worker's; at most 6 batches held, gathered in block order | the text is inside XML, inflated in order: the rest of the work must not wait for that |
+| One paragraph | - | its tags gone through twice (the text, then the new bytes), property tags one by one | `TryReadChars` notes where each piece of text stands (`Pieces`) and `TryReplaceEach` uses it; `w:pPr` and `w:rPr` are passed over in one search (`Reader.PassedOver`), read tag by tag as before when they hold their like, a comment, CDATA or an instruction | XML has no answer in VS Code; same bytes as the full editor (`--find-replace`, every paragraph of the test data) |
+| Paragraphs the fast path leaves to the editor (a match over several runs), and the edit's first one | the same string | read again from the body, each inflating from a checkpoint (18-26 ms for about a dozen) | the bytes the find read are handed on (`ReplacedBlock.Left`) | find and build run under one lock |

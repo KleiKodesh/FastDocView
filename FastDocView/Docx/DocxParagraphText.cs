@@ -45,9 +45,11 @@ internal static class DocxParagraphText
     /// for a find over the whole document, which needs only where the matches start. <paramref name="length"/> -1: a paragraph the
     /// editor does not model. The paragraph is <paramref name="count"/> bytes of <paramref name="bytes"/> from <paramref name="start"/>.
     /// </summary>
-    public static bool TryReadChars(byte[] bytes, int start, int count, ref char[] chars, out int length)
+    /// <param name="pieces">Receives where each piece of the text stands in the bytes, for <see cref="TryReplaceEach(ReadOnlySpan{byte}, char[], Pieces, ReadOnlySpan{DocxTextChange}, DocxByteWriter, out int)"/>.</param>
+    public static bool TryReadChars(byte[] bytes, int start, int count, ref char[] chars, out int length, Pieces? pieces = null)
     {
         length = -1;
+        pieces?.Clear();
         ReadOnlySpan<byte> xml = bytes.AsSpan(start, count);
         if (xml.IndexOf("noteReference"u8) >= 0) return false;
         int written = 0;
@@ -60,10 +62,17 @@ internal static class DocxParagraphText
                 case Part.End:
                     length = written;
                     return true;
-                case Part.Tab: Put(ref chars, ref written, '\t'); break;
-                case Part.Break: Put(ref chars, ref written, '\n'); break;
+                case Part.Tab:
+                    pieces?.Add(new Piece(-1, 0, 0, written, 1));
+                    Put(ref chars, ref written, '\t');
+                    break;
+                case Part.Break:
+                    pieces?.Add(new Piece(-1, 0, 0, written, 1));
+                    Put(ref chars, ref written, '\n');
+                    break;
                 default:
-                    if (reader.TextLength == 0) continue;
+                    int before = written;
+                    if (reader.TextLength == 0) { pieces?.Add(new Piece(reader.TagStart, reader.TextStart, 0, before, 0)); continue; }
                     ReadOnlySpan<byte> raw = xml.Slice(reader.TextStart, reader.TextLength);
                     if (raw.IndexOf((byte)'&') >= 0)
                     {
@@ -71,10 +80,13 @@ internal static class DocxParagraphText
                         Reserve(ref chars, written + piece.Length);
                         piece.CopyTo(0, chars, written, piece.Length);
                         written += piece.Length;
-                        break;
                     }
-                    Reserve(ref chars, written + reader.TextLength);      // UTF-8 never makes more UTF-16 units than bytes
-                    written += Encoding.UTF8.GetChars(bytes, start + reader.TextStart, reader.TextLength, chars, written);
+                    else
+                    {
+                        Reserve(ref chars, written + reader.TextLength);      // UTF-8 never makes more UTF-16 units than bytes
+                        written += Encoding.UTF8.GetChars(bytes, start + reader.TextStart, reader.TextLength, chars, written);
+                    }
+                    pieces?.Add(new Piece(reader.TagStart, reader.TextStart, reader.TextLength, before, written - before));
                     break;
             }
         }
@@ -107,100 +119,96 @@ internal static class DocxParagraphText
     /// <param name="changes">Ascending, not overlapping, all in this paragraph.</param>
     /// <param name="made">Receives the paragraph's new bytes.</param>
     /// <param name="textDelta">By how much the bytes between the w:t tags grew.</param>
-    public static bool TryReplaceEach(ReadOnlySpan<byte> xml, ReadOnlySpan<DocxTextChange> changes, DocxByteWriter made, out int textDelta)
+    public static bool TryReplaceEach(byte[] xml, ReadOnlySpan<DocxTextChange> changes, DocxByteWriter made, out int textDelta)
+    {
+        char[] chars = System.Buffers.ArrayPool<char>.Shared.Rent(4096);
+        try
+        {
+            var pieces = new Pieces();
+            textDelta = 0;
+            return TryReadChars(xml, 0, xml.Length, ref chars, out int length, pieces) && length >= 0 && TryReplaceEach(xml, chars, pieces, changes, made, out textDelta);
+        }
+        finally { System.Buffers.ArrayPool<char>.Shared.Return(chars); }
+    }
+
+    /// <summary><inheritdoc cref="TryReplaceEach(byte[], ReadOnlySpan{DocxTextChange}, DocxByteWriter, out int)"/> The paragraph as
+    /// <see cref="TryReadChars"/> just read it (<paramref name="chars"/>, <paramref name="pieces"/>): its tags are not gone through again.</summary>
+    public static bool TryReplaceEach(ReadOnlySpan<byte> xml, char[] chars, Pieces pieces, ReadOnlySpan<DocxTextChange> changes, DocxByteWriter made, out int textDelta)
     {
         textDelta = 0;
         made.Clear();
-        if (!xml.StartsWith("<w:p"u8) || xml.IndexOf("noteReference"u8) >= 0) return false;
-        int copied = 0, position = 0, next = 0;      // bytes copied, the place in the text (UTF-16 units), the next change
-        for (var reader = new Reader(xml); ;)
+        if (!xml.StartsWith("<w:p"u8)) return false;
+        int copied = 0, next = 0;      // bytes copied, the next change
+        for (int k = 0; k < pieces.Count && next < changes.Length; k++)      // the pieces after the last change stay as they are
         {
-            Part part = reader.Next();
-            if (part == Part.End) break;
-            if (part is Part.Unknown or Part.NotModelled) return false;
-            if (part != Part.Text)
+            Piece piece = pieces[k];
+            int end = piece.CharStart + piece.CharCount;
+            if (piece.TagStart < 0)
             {
-                position++;      // a tab or a break: a change may end before it or start after it, not take it
-                if (next < changes.Length && changes[next].Offset < position) return false;
+                // a tab or a break: a change may end before it or start after it, not take it
+                if (changes[next].Offset < end) return false;
                 continue;
             }
-            if (next == changes.Length) continue;      // the rest is only read on, for what is not edited here
-            ReadOnlySpan<byte> raw = xml.Slice(reader.TextStart, reader.TextLength);
-            if (!xml.Slice(reader.TagStart).StartsWith("<w:t"u8)) return false;
+            ReadOnlySpan<byte> raw = xml.Slice(piece.TextStart, piece.TextLength);
+            if (!xml.Slice(piece.TagStart).StartsWith("<w:t"u8)) return false;
             // escaped characters are not their own length, and a bare '>' is written escaped by the full editor
             if (raw.IndexOfAny((byte)'&', (byte)'>') >= 0) return false;
-            int at = 0, textStart = made.Length;
+            int at = 0, atChar = piece.CharStart, textStart = made.Length;
             bool isTouched = false;
             while (next < changes.Length)
             {
                 DocxTextChange change = changes[next];
-                int from = Advance(raw, at, change.Offset - position);
-                if (from == BeyondEnd || from == raw.Length) break;      // at the element's end: the next one's first character
-                if (from == SplitsCharacter || change.EndOffset <= change.Offset || !IsPlain(change.Text)) return false;
-                int to = Advance(raw, from, change.EndOffset - change.Offset);
-                if (to < 0) return false;
+                if (change.Offset >= end) break;      // at the element's end: the next one's first character
+                if (change.Offset < atChar || change.EndOffset <= change.Offset || change.EndOffset > end || !IsPlain(change.Text)) return false;
+                if (SplitsPair(chars, change.Offset, piece.CharStart, end) || SplitsPair(chars, change.EndOffset, piece.CharStart, end)) return false;
+                int from = at + Encoding.UTF8.GetByteCount(chars, atChar, change.Offset - atChar);
+                int to = from + Encoding.UTF8.GetByteCount(chars, change.Offset, change.EndOffset - change.Offset);
+                if (to > raw.Length) return false;      // bytes that are no UTF-8 (read as U+FFFD): the characters do not tell the places
                 if (!isTouched)
                 {
-                    made.Write(xml.Slice(copied, reader.TextStart - copied));
+                    made.Write(xml.Slice(copied, piece.TextStart - copied));
                     textStart = made.Length;
                     isTouched = true;
                 }
                 made.Write(raw.Slice(at, from - at));
                 made.WriteEscaped(change.Text);
                 at = to;
-                position = change.EndOffset;
+                atChar = change.EndOffset;
                 next++;
             }
-            position += LengthOf(raw.Slice(at));
             if (!isTouched) continue;
+            if (at + Encoding.UTF8.GetByteCount(chars, atChar, end - atChar) != raw.Length) return false;      // no UTF-8, as above
             made.Write(raw.Slice(at));
-            copied = reader.TextStart + reader.TextLength;
+            copied = piece.TextStart + piece.TextLength;
             ReadOnlySpan<byte> text = made.Written(textStart);
             if (text.IsEmpty) return false;          // an element left empty goes
             textDelta += text.Length - raw.Length;
             // white space at an end needs xml:space="preserve" (ECMA-376 Part 1 17.3.3.31): the tag changes
-            if ((IsWhiteSpace(FirstCharacter(text)) || IsWhiteSpace(LastCharacter(text))) && xml.Slice(reader.TagStart, reader.TextStart - reader.TagStart).IndexOf("xml:space"u8) < 0) return false;
+            if ((IsWhiteSpace(FirstCharacter(text)) || IsWhiteSpace(LastCharacter(text))) && xml.Slice(piece.TagStart, piece.TextStart - piece.TagStart).IndexOf("xml:space"u8) < 0) return false;
         }
         if (next < changes.Length) return false;
         made.Write(xml.Slice(copied));
         return true;
     }
 
-    private const int BeyondEnd = -1, SplitsCharacter = -2;
+    /// <summary>A place between the two halves of a surrogate pair inside [<paramref name="start"/>, <paramref name="end"/>).</summary>
+    private static bool SplitsPair(char[] chars, int at, int start, int end) => at > start && at < end && char.IsLowSurrogate(chars[at]) && char.IsHighSurrogate(chars[at - 1]);
 
-    /// <summary>The byte <paramref name="units"/> UTF-16 units after byte <paramref name="at"/>; <see cref="BeyondEnd"/>, or <see cref="SplitsCharacter"/> inside a character of two.</summary>
-    private static int Advance(ReadOnlySpan<byte> utf8, int at, int units)
-    {
-        if (units < 0) return SplitsCharacter;
-        while (units > 0)
-        {
-            if (at >= utf8.Length) return BeyondEnd;
-            byte lead = utf8[at];
-            if (lead >= 0xF0)
-            {
-                if (units == 1) return SplitsCharacter;
-                units -= 2;
-                at += 4;
-            }
-            else
-            {
-                units--;
-                at += lead < 0x80 ? 1 : lead < 0xE0 ? 2 : 3;
-            }
-        }
-        return at > utf8.Length ? SplitsCharacter : at;
-    }
+    /// <summary>One piece of a paragraph's text: a w:t (its tag, its text's bytes, its characters in the text), or a tab or break (<see cref="TagStart"/> -1).</summary>
+    internal readonly record struct Piece(int TagStart, int TextStart, int TextLength, int CharStart, int CharCount);
 
-    /// <summary>The UTF-16 units of <paramref name="utf8"/>: one per character, two for one of four bytes.</summary>
-    private static int LengthOf(ReadOnlySpan<byte> utf8)
+    /// <summary>The pieces of the paragraph read last, in one list used again for the next.</summary>
+    internal sealed class Pieces
     {
-        int units = 0;
-        foreach (byte b in utf8)
+        private Piece[] _items = new Piece[16];
+        public int Count { get; private set; }
+        public Piece this[int index] => _items[index];
+        public void Clear() => Count = 0;
+        public void Add(in Piece piece)
         {
-            if ((b & 0xC0) != 0x80) units++;
-            if (b >= 0xF0) units++;
+            if (Count == _items.Length) Array.Resize(ref _items, 2 * Count);
+            _items[Count++] = piece;
         }
-        return units;
     }
 
     /// <summary>Text that goes into a w:t as it is (escaped): no tab, line end or line break U+2028 (elements of their own), no unpaired or forbidden character.</summary>
@@ -302,9 +310,31 @@ internal static class DocxParagraphText
                     else if (name.SequenceEqual("br"u8) || name.SequenceEqual("cr"u8)) found = Part.Break;
                     else if (name.SequenceEqual("fldChar"u8) || name.SequenceEqual("instrText"u8) || name.SequenceEqual("delText"u8) || name.SequenceEqual("delInstrText"u8)) return Part.NotModelled;
                 }
+                // the properties hold no text of the paragraph: gone past in one search, not tag by tag (most of a paragraph's bytes)
+                if (!isEmpty && PassedOver(tag)) continue;
                 if (!isEmpty) _depth++;
                 if (found is { } part) return part;
             }
+        }
+
+        /// <summary>
+        /// True: a paragraph's w:pPr or a run's w:rPr just opened, and the place is past its end tag now. False (read on tag by tag): another
+        /// element, or one that holds its like (a tracked change's old properties), a comment, CDATA or an instruction. An attribute's
+        /// value holds no '&lt;' (XML 1.0, 3.1), so an end tag found is one.
+        /// </summary>
+        private bool PassedOver(ReadOnlySpan<byte> tag)
+        {
+            ReadOnlySpan<byte> opening, closing;
+            if (_depth == 1 && tag.SequenceEqual("w:pPr"u8)) { opening = "<w:pPr"u8; closing = "</w:pPr>"u8; }
+            else if (_depth == 2 && tag.SequenceEqual("w:rPr"u8)) { opening = "<w:rPr"u8; closing = "</w:rPr>"u8; }
+            else return false;
+            ReadOnlySpan<byte> rest = _xml.Slice(_at);
+            int end = rest.IndexOf(closing);
+            if (end < 0) return false;
+            ReadOnlySpan<byte> inside = rest.Slice(0, end);
+            if (inside.IndexOf(opening) >= 0 || inside.IndexOf("<!"u8) >= 0 || inside.IndexOf("<?"u8) >= 0) return false;
+            _at += end + closing.Length;
+            return true;
         }
     }
 
