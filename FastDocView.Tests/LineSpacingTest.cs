@@ -16,9 +16,25 @@ public static class LineSpacingTest
         TestReport.Check(Css(480, true, false).Contains("line-height:2.3;"), "auto 480: two single lines");
         TestReport.Check(Css(360, false, true).Contains("line-height:18pt;"), "exact: the stated height");
         TestReport.Check(Css(200, false, false).Contains("line-height:max(1.15em,10pt);"), "at least: never below a single line");
-        static string SpaceCss(int before, int after) => new WordParagraphFormatting { SpaceBeforeTwips = before, SpaceAfterTwips = after }.ToCss();
-        TestReport.Check(SpaceCss(32760, 200) is var near && near.Contains("margin-top:1638pt;") && near.Contains("margin-bottom:10pt;"), "space before and after: as stated");
-        TestReport.Check(SpaceCss(32768, int.MaxValue) is var far && !far.Contains("margin-top") && !far.Contains("margin-bottom:1"), "a space of 32768 twips or more is ignored");
+        // the paragraphs of test-data/paged-spacing/space-limits.*, 17 with the space after and 17 with it before, and Word's own points for them
+        string samples = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-spacing");
+        double[] docx = [0, 10, 1584, 1584.05, 1600, 1638.35, 1638.4, 2000, 0, 0, 10, 0, 0, 3266.8, 1692.8, 1638.4, 1276.8];
+        double[] rtf = [0, 10, 1584, 1584.05, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3266.8, 1692.8, 0, 0];
+        foreach ((string file, double[] points) in new[] { ("space-limits.docx", docx), ("space-limits.rtf", rtf) })
+        {
+            using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(Path.Combine(samples, file));
+            var blocks = document.RenderBlocks(0, 34);
+            var wrong = new List<string>();
+            for (int i = 0; i < 34; i++)
+            {
+                string property = i < 17 ? "margin-bottom:" : "margin-top:";
+                // (a style holds tenths of a point)
+                int at = blocks[i].Html.IndexOf(property, StringComparison.Ordinal);
+                double drawn = at < 0 ? 0 : double.Parse(blocks[i].Html.Substring(at + property.Length).Split("pt")[0], System.Globalization.CultureInfo.InvariantCulture);
+                if (Math.Abs(drawn - points[i % 17]) > 0.051) wrong.Add($"{(i < 17 ? "after" : "before")} {i % 17}: {drawn}, Word {points[i % 17]}");
+            }
+            TestReport.Check(blocks.Count == 34 && wrong.Count == 0, $"{file}: spaces around Word's limits as in Word {string.Join("; ", wrong)}");
+        }
         var formatting = new WordParagraphFormatting();
         byte[] grpprl = [0x12, 0x64, 0x98, 0xFE, 0, 0];      // sprmPDyaLine: dyaLine -360, fMultLinespace 0
         FastDocView.DocBinary.DocBinaryPropertyModifiers.ApplyParagraphSprms(formatting, grpprl, 0, grpprl.Length);

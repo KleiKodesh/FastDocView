@@ -24,15 +24,16 @@ public sealed class WordParagraphFormatting
     /// <summary>.doc only: the indent came from sprmPDxaLeft80 / sprmPDxaRight80 — physical left / right ([MS-DOC] 2.6.2), not start / end.</summary>
     public bool IsLeftIndentPhysical, IsRightIndentPhysical;
     public int FirstLineIndentTwips;        // negative = hanging
-    public int SpaceBeforeTwips { get => _spaceBeforeTwips; set => _spaceBeforeTwips = KnownSpace(value); }
-    public int SpaceAfterTwips { get => _spaceAfterTwips; set => _spaceAfterTwips = KnownSpace(value); }
-    private int _spaceBeforeTwips, _spaceAfterTwips;
+    public int SpaceBeforeTwips;
+    public int SpaceAfterTwips;
     /// <summary>
-    /// A space of 32768 twips or more is no space at all, as in LibreOffice (writerfilter ConversionHelper.cxx
-    /// convertTwipToMm100_Limited: "anything that's bigger than 32767 appears to be simply ignored" by Word): \sa2147483647
-    /// (forcepoint93-1.rtf) laid out 20,084 pages of nothing.
+    /// The space before or after a paragraph as Word takes it from a .docx or .doc (measured in Word, test-data/paged-spacing/space-limits.docx,
+    /// NOTES.md): the low 16 bits, unsigned - 40000 is 2000 pt, 65736 is 10 pt, -200 is 3266.8 pt - and 65535 is none.
+    /// (LibreOffice, writerfilter ConversionHelper.cxx convertTwipToMm100_Limited, takes any "after" from 32768 on as none.)
     /// </summary>
-    private static int KnownSpace(int twips) => twips < 0x8000 ? twips : 0;
+    public static int WordSpace(int twips) => (twips & 0xFFFF) is var space && space != 0xFFFF ? space : 0;
+    /// <summary>The same from .rtf \sb and \sa (space-limits.rtf): Word ignores a value out of range - 31681 counts, 32000 does not, below zero alike.</summary>
+    public static int WordRtfSpace(int twips) => twips is > 31681 or < -31681 ? 0 : WordSpace(twips);
     public bool IsSpaceBeforeAuto;          // w:spacing beforeAutospacing: Word's HTML-style automatic spacing (resolved by the renderer)
     public bool IsSpaceAfterAuto;           // w:spacing afterAutospacing
     public int LineSpacingTwipsOrAuto;      // >0 with IsLineSpacingAuto → multiple of 240
