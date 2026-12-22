@@ -237,7 +237,7 @@ export class PagedMeasurer {
     // columns behind it: they are empty pages too
     // (the column of the last break, not the box's scroll width: a wide table or picture runs past its column's edge)
     // (not the page after a paragraph that ended at its break, where a section starts: that section begins on it - pagedFlow.ts buildFlow)
-    const lastBlock = blocks[blocks.length - 1], sectionBreak = lastBlock?.classList.contains('paged-ends-at-break')
+    const lastBlock = blocks[blocks.length - 1], sectionBreak = lastBlock?.matches('.paged-ends-at-break, .paged-break-only')
       && sections.some(section => section.firstBlockIndex === Number(lastBlock.dataset.block) + 1 && startsNewPage(section))
       ? [...lastBlock.querySelectorAll('.page-break')].pop() : undefined
     let lastBreakColumn = -1

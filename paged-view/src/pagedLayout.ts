@@ -326,13 +326,15 @@ export class PagedLayout {
   editRetries = 0
 
   /** The pages an edit's passes measured replace every page shown after the edit: they meet a page kept, or go past `shownEnd`. */
-  private isEditReplaced(pages: readonly PagedMeasuredPage[], next: PageStart, first: number, oldLast: number, newLast: number, shownEnd: PageStart | null, untilJoined: boolean, reflows: boolean): boolean {
+  private isEditReplaced(pages: readonly PagedMeasuredPage[], next: PageStart, first: number, oldLast: number, newLast: number, shownEnd: PageStart | null, untilJoined: boolean, isOldPaper: ((block: number) => boolean) | null): boolean {
     // the edit's last block is on no page yet (the caret goes there after a paste); not waited for when the pages shown end
     // inside the edited blocks (every block read again): only what is shown is measured then
     // a page setup change: the pages after the range were cut for the old paper, so no page start of theirs comes again - the
     // whole range laid out is enough, and the next old page is joined where the pass ends (appendPages `reflows`; dirty still)
     // (and only that: a page kept or the shown end never ends it early - the old page joined would hold the blocks left out)
-    if (reflows) return this.coversRange(next, newLast)
+    // (pages laid out on the new paper already, those the reader was at, are no old pages: with a new start and their old end they would hold
+    // too much or too little for good, as nothing lays them out again. The pass goes on until it meets a start of theirs, or old paper)
+    if (isOldPaper) return this.coversRange(next, newLast) && (isOldPaper(next.block) || this.isKeptStart(next, oldLast, newLast))
     const endsInside = shownEnd !== null && shownEnd.block >= first && shownEnd.block < newLast
     if (!endsInside && compareStarts(next, blockStart(newLast)) <= 0) return false
     if (pages.some(page => this.isKeptStart(page.start, oldLast, newLast)) || this.isKeptStart(next, oldLast, newLast)) return true
@@ -380,7 +382,8 @@ export class PagedLayout {
    * holds, and the later edit measures its own block after it.
    */
   async planBlocksChanged(first: number, oldLast: number, newLast: number, shownEnd: PageStart | null, isNumbered: () => boolean, untilJoined = false,
-                          reflows = false): Promise<PagedChange | null> {
+                          isOldPaper: ((block: number) => boolean) | null = null): Promise<PagedChange | null> {
+    const reflows = isOldPaper !== null
     let epoch = this.editEpoch + 1
     this.editEpoch = epoch
     // the notes measured so far are named by block: renumbered or edited, measured again
@@ -400,7 +403,7 @@ export class PagedLayout {
       epoch = this.editEpoch
       pass = await this.measurePass(restart.start, inPlace)
       if (pass === null) break                                                     // the index has not reached further yet
-      for (let more = 0; pass.next && !this.isEditReplaced(pass.pages, pass.next, first, oldLast, newLast, shownEnd, untilJoined, reflows) && (reflows || more < MAX_MORE_EDIT_PASSES) && isNumbered(); more++) {
+      for (let more = 0; pass.next && !this.isEditReplaced(pass.pages, pass.next, first, oldLast, newLast, shownEnd, untilJoined, isOldPaper) && (reflows || more < MAX_MORE_EDIT_PASSES) && isNumbered(); more++) {
         // a reflowing step (a paper change, many passes) and an idle step (untilJoined) wait for a frame before every further pass:
         // one pass a frame at most. After the pass, the first further one ran in the same task (run 50657067206: two passes in one
         // Response.arrayBuffer.then task, 100-190 ms frames); a task each still made one frame (29 + 50 ms: 95 ms, run 51044624601)
