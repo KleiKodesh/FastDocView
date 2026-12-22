@@ -96,6 +96,8 @@ try {
     if (process.env.PAGED_GOLDEN_INIT) await page.addInitScript(process.env.PAGED_GOLDEN_INIT)
     let pageError = false
     page.on('pageerror', () => { pageError = true })
+    // a fetch the browser gave up on: "Failed to fetch" alone does not say why
+    page.on('requestfailed', request => { if (!page.isClosed()) console.log(`REQUESTFAILED ${i} ${request.failure()?.errorText} ${new URL(request.url()).pathname}${new URL(request.url()).search}`) })
     // PAGED_GOLDEN_CPU_SLOWDOWN=<n>: the page's CPU n times slower (Chromium's throttling): the layout must not depend on timing
     if (process.env.PAGED_GOLDEN_CPU_SLOWDOWN) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.PAGED_GOLDEN_CPU_SLOWDOWN) })
     let status = 'complete', starts = [], stats = null, reason = ''
