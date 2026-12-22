@@ -1,18 +1,20 @@
 (async () => {
   const layout = window.__pagedViewTest.view().layout, m = layout.measurer, out = []
   const starts = layout.regions.flatMap(r => { if (r.kind !== 'run') return []; const o = []; for (let i = 0; i < r.run.pages.length; i++) o.push(r.run.pages.startAt(i)); return o })
-  for (let k = 16; k < 20; k++) {
-    const start = starts[k], end = 166
+  const ks = starts.length === 21 ? [13, 14, 18, 19, 20] : starts.length === 4376 ? [3352, 3353] : []
+  for (const k of ks) for (let from = k - 3; from < k; from++) {
+    const start = starts[from], target = starts[k], end = target.block + 4
     const blocks = await layout.cache.get(Math.max(0, start.block - 1), end - Math.max(0, start.block - 1)), g = layout.measuringGeometry(start)
     const pass = m.measure(g, layout.sections, start, blocks.filter(b => b.index >= start.block).map(b => ({ index: b.index, html: b.html })), false, undefined, blocks.find(b => b.index === start.block - 1)?.html)
     const bl = m.box.getBoundingClientRect(), pitch = g.bodyWidth + Math.ceil(g.pageWidth * 2)
-    out.push(`from page ${k + 1} h=${g.bodyHeight}: ` + pass.starts.map(s => `${s.block},${s.offset},${s.y0}${s.cutsTable ? 'C' : ''}`).join(' '))
+    const S = s => `${s.block},${s.offset},${s.y0}${s.cutsTable ? 'C' : ''}`
+    out.push(`== page ${k + 1} (${S(target)}) from page ${from + 1} h=${g.bodyHeight}: ` + pass.starts.map(S).join(' '))
     const R = e => [...e.getClientRects()].map(r => `c${Math.floor((r.left - bl.left + pitch / 4) / pitch)}@${(r.top - bl.top).toFixed(4)}+${r.height.toFixed(4)}`).join(' ')
-    for (const b of m.box.querySelectorAll('.paged-block')) if (+b.dataset.block >= 153 && +b.dataset.block <= 161) out.push(`  ${b.dataset.block} ${R(b)}`)
-    const b154 = m.box.querySelector('[data-block="154"]')
-    if (b154) { const w = document.createTreeWalker(b154, 4), rg = document.createRange(); let n = 0; for (let x = w.nextNode(); x; x = w.nextNode()) for (let i = 0; i < x.data.length; i++, n++) if (n >= 380 && n < 440) { rg.setStart(x, i); rg.setEnd(x, i + 1); out.push('  ch ' + n + ' ' + x.data.charCodeAt(i).toString(16) + ' ' + R(rg) + ' x' + Math.round(rg.getBoundingClientRect().left - bl.left)) }
-      const leaf = [...b154.querySelectorAll('*')].filter(e => e.childElementCount === 0 && !e.closest('.paged-repeated-header')); for (let n = 55; n < 72; n++) if (leaf[n]) out.push('  leaf ' + n + ' ' + leaf[n].tagName + ' row ' + leaf[n].closest('tr').rowIndex + ' cell ' + leaf[n].closest('td').cellIndex + ' len ' + leaf[n].textContent.length + ' ' + R(leaf[n])) }
-    const t = m.box.querySelector('[data-block="154"] table'); if (t) out.push('  rows ' + [...t.rows].slice(0, 60).map((r, n) => n + ':' + R(r)).join(' '))
+    for (const b of m.box.querySelectorAll('.paged-block')) if (+b.dataset.block >= starts[k - 1].block && +b.dataset.block <= target.block + 1) {
+      out.push(`  ${b.dataset.block} ${b.firstElementChild?.tagName} ${R(b)}`)
+      const t = b.querySelector('table'); if (t) { out.push('    rows ' + [...t.rows].slice(0, 60).map((r, n) => n + ':' + R(r)).join(' ')); if (from === k - 1) for (const r of [...t.rows].slice(0, 14)) out.push('    row ' + r.rowIndex + ' ' + [...r.querySelectorAll('p')].map(p => p.textContent.length + ':' + R(p)).join(' ')) }
+      else if (+b.dataset.block >= target.block - 1) { const r = document.createRange(); r.selectNodeContents(b); out.push('    lines ' + [...new Set([...r.getClientRects()].map(q => `c${Math.floor((q.left - bl.left + pitch / 4) / pitch)}@${(q.top - bl.top).toFixed(3)}+${q.height.toFixed(3)}`))].slice(0, 30).join(' ')) }
+    }
   }
   return out
 })()
