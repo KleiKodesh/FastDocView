@@ -453,7 +453,7 @@ export class PagedMeasurer {
         const isWhole = spanning.length === 0 && [...this.rectsOf(row)].every(rect => rect.height === 0 || inColumn(rect))
         for (const part of isWhole ? [row] : [...row.cells, ...spanning]) { const range = textRange(texts, part); if (range) ranges.push(range) }
         // a whole row after the table's leading header rows: the page repeats them on top (buildFlow)
-        if (isWhole && headerRowCount(row) > 0) repeatsHeader = row
+        if (isWhole && this.headerRowsRepeat(row, block, index, sections, geometry)) repeatsHeader = row
         else if (!isWhole) {
           cutRow = row
           // the last row one of those cells reaches
@@ -504,7 +504,7 @@ export class PagedMeasurer {
     if (best && best.offset === 0 && best.y0 > 0) best = { ...best, offset: SPLIT_OFFSET_BASE + Math.round(best.y0) }
     // a page starting inside a cut row (or a merged cell running on) after the table's header rows: they are repeated on top
     // of it too (LibreOffice tabfrm.cxx:1470); buildFlow clips the block's part above y0 under them
-    if (best && !repeatsHeader && cutRow && headerRowCount(cutRow) > 0 && best.y0 > 0) return { ...best, repeatsHeader: true }
+    if (best && !repeatsHeader && cutRow && best.y0 > 0 && this.headerRowsRepeat(cutRow, block, index, sections, geometry)) return { ...best, repeatsHeader: true }
     if (best && repeatsHeader) {
       const range = textRange(texts, repeatsHeader)
       if (range && best.offset === range[0]) return { block: index, offset: best.offset, y0: 0, repeatsHeader: true }
@@ -719,6 +719,24 @@ export class PagedMeasurer {
     const rect = find(clone)
     const top = this.rectOf(clone).top
     return rect === null ? null : Math.max(0, rect.top - lineOffset - top)
+  }
+
+  /**
+   * Whether a page starting at or inside `row` repeats the header rows above it: not when they are as high as a page or higher - nothing
+   * else would fit under them. Word: test-data/paged-tables/tall-headers-v1.docx, tables A and B (word-pdf run 51181237650); LibreOffice
+   * SwTabFrame::Split, tabfrm.cxx "One of the repeated headline does not fit to the page anymore" (tdf#88496: SetRowsToRepeat(0)).
+   */
+  private headerRowsRepeat(row: HTMLTableRowElement, block: HTMLElement, index: number, sections: PagedSection[], geometry: PageGeometry): boolean {
+    const count = headerRowCount(row)
+    if (count === 0) return false
+    const own = (within: HTMLElement) => { const table = within.querySelector('table:not(.paged-repeated-header)'); return [...within.querySelectorAll('tr')].filter(r => r.closest('table') === table) }
+    // the pieces of rows cut by pages are together no lower than the rows whole: lower than a page, they fit
+    let height = 0
+    for (const header of own(block).slice(0, count)) for (const rect of this.rectsOf(header)) height += rect.height
+    if (height < geometry.bodyHeight) return true
+    // where the first row below them starts in the block laid out whole
+    const below = this.probeTop(block, index, sections, geometry, probe => { const first = own(probe)[count]; return first ? this.rectOf(first) : null }, 0)
+    return below === null || below < geometry.bodyHeight
   }
 
   /** The column where the paragraph holding character `offset` of a block ends. */
