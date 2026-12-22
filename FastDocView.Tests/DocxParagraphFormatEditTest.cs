@@ -14,6 +14,7 @@ public static class DocxParagraphFormatEditTest
     {
         TestReport.Step("Docx paragraph formatting: alignment, direction, indents, spacing, shading, borders, lists, sort");
         RunXmlChecks();
+        RunCharacterUnitIndentChecks();
         RunDocumentChecks();
     }
 
@@ -61,6 +62,66 @@ public static class DocxParagraphFormatEditTest
         public (int IndentStart, bool RightToLeft) StyleLook(string? styleId) => (0, false);
         public (bool IsList, int NumId, int Level) ListOf(string? styleId, int numId, int level) => numId > 0 ? (true, numId, Math.Max(0, level)) : (false, 0, 0);
         public int ListNumId => 7;
+    }
+
+    /// <summary>
+    /// Indents set over w:ind's character units (leftChars, firstLineChars...), the paragraph's own and inherited: the units go or are
+    /// turned off, as they win over the twips in Word. Each paragraph's text names the indents wanted, which real Word must give
+    /// (scripts/word-indent-check.ps1 on indent-chars-v1.docx).
+    /// </summary>
+    private static void RunCharacterUnitIndentChecks()
+    {
+        static string Ind(string attributes) => attributes.Length == 0 ? "" : "<w:ind " + string.Join(" ", attributes.Split(' ').Select(a => "w:" + a.Replace("=", "=\"") + "\"")) + "/>";
+        string styles = "<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"Arial\"/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>"
+            + string.Concat(new[] { ("SL", "leftChars=300 left=720"), ("SR", "rightChars=300 right=720"), ("SF", "firstLineChars=200 firstLine=480"), ("SH", "left=480 hangingChars=200 hanging=480"), ("SP", "left=720") }.Select(style =>
+                $"<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"{style.Item1}\"><w:name w:val=\"{style.Item1}\"/><w:basedOn w:val=\"Normal\"/><w:pPr>{Ind(style.Item2)}</w:pPr></w:style>"));
+        DocxParagraphFormat Start(int value) => new() { IndentStart = value };
+        DocxParagraphFormat End(int value) => new() { IndentEnd = value };
+        DocxParagraphFormat First(int value) => new() { FirstLine = value };
+        DocxParagraphFormat Steps(int value) => new() { IndentSteps = value };
+        var numbered = new DocxParagraphFormat { List = "number:decimal:%1." };
+        // style (rtl: a right-to-left paragraph), own w:ind, the edit, the w:ind written, then left / right / first line wanted in twips
+        (string Style, string Held, DocxParagraphFormat Edit, string Written, int Left, int Right, int First)[] cases =
+        [
+            ("", "leftChars=300 left=720", Start(2000), "left=2000", 2000, 0, 0), ("", "startChars=300 start=720", Start(2000), "left=2000", 2000, 0, 0),
+            ("rtl", "leftChars=300 left=720", Start(2000), "left=2000", 2000, 0, 0), ("rtl", "endChars=300 end=720", End(2000), "right=2000", 0, 2000, 0),
+            ("", "rightChars=300 right=720", End(2000), "right=2000", 0, 2000, 0), ("", "firstLineChars=200 firstLine=480", First(600), "firstLine=600", 0, 0, 600),
+            ("", "firstLineChars=200 firstLine=480", First(0), "firstLine=0", 0, 0, 0), ("", "left=480 hangingChars=200 hanging=480", First(-600), "left=480 hanging=600", 480, 0, -600),
+            ("", "left=480 hangingChars=200 hanging=480", Start(2000), "left=2000 hanging=480", 2000, 0, -480), ("", "hangingChars=200", Start(2000), "left=2000 hanging=480", 2000, 0, -480),
+            ("", "hangingChars=200", First(300), "left=480 firstLine=300", 480, 0, 300),
+            ("", "leftChars=300 left=1200 hangingChars=200 hanging=480", First(600), "left=1200 firstLine=600", 1200, 0, 600),
+            ("", "leftChars=300 left=720", First(-600), "left=720 hanging=600", 720, 0, -600), ("", "leftChars=300 left=720", First(600), "leftChars=300 left=720 firstLine=600", 720, 0, 600),
+            ("", "leftChars=300 left=720 firstLineChars=200 firstLine=480", Start(2000), "left=2000 firstLineChars=200 firstLine=480", 2000, 0, 480),
+            ("", "leftChars=300 left=720 rightChars=300 right=720", Start(2000), "left=2000 rightChars=300 right=720", 2000, 720, 0),
+            ("SL", "", Start(2000), "left=2000 leftChars=0", 2000, 0, 0), ("SL", "leftChars=0 left=100", Start(2000), "leftChars=0 left=2000", 2000, 0, 0), ("SR", "", End(2000), "right=2000 rightChars=0", 0, 2000, 0),
+            ("SL", "", First(-600), "left=720 leftChars=0 hanging=600", 720, 0, -600), ("SF", "", First(600), "firstLine=600 firstLineChars=0", 0, 0, 600), ("SF", "", First(-600), "hanging=600 hangingChars=0", 0, 0, -600),
+            ("SH", "", First(600), "firstLine=600 firstLineChars=0", 480, 0, 600), ("SH", "", Start(2000), "left=2000 hanging=480 hangingChars=0", 2000, 0, -480),
+            ("", "leftChars=300 left=720", Steps(1), "left=1440", 1440, 0, 0), ("", "leftChars=300 left=720", Steps(-1), "left=0", 0, 0, 0), ("SL", "", Steps(1), "left=1440 leftChars=0", 1440, 0, 0),
+            ("SL", "", Steps(-1), "left=0 leftChars=0", 0, 0, 0), ("SP", "", Steps(-1), "left=0", 0, 0, 0), ("", "", Steps(-1), "", 0, 0, 0),
+            ("", "leftChars=300 left=720 firstLineChars=200 firstLine=480", numbered, "", 720, 0, -360), ("SL", "", numbered, "leftChars=0", 720, 0, -360), ("SF", "", numbered, "hangingChars=0", 720, 0, -360),
+        ];
+        string body = string.Concat(cases.Select((c, i) => $"<w:p><w:pPr>{(c.Style is "" or "rtl" ? "" : $"<w:pStyle w:val=\"{c.Style}\"/>")}{(c.Style == "rtl" ? "<w:bidi/>" : "")}{Ind(c.Held)}</w:pPr><w:r><w:t>case {i} left {c.Left} right {c.Right} first {c.First}</w:t></w:r></w:p>"));
+        string path = DocxFormatEditTest.WritePackage("indent-chars-v1.docx", styles, body);
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        document.ScanAhead(int.MaxValue);
+        string[] before = Enumerable.Range(0, cases.Length).Select(document.BlockXml).ToArray();
+        for (int i = 0; i < cases.Length; i++)
+        {
+            (string style, string held, DocxParagraphFormat edit, string written, int left, int right, int first) = cases[i];
+            document.ApplyParagraphEdit(i, new DocxParagraphSetFormat(i, edit));
+            string made = System.Text.RegularExpressions.Regex.Match(document.BlockXml(i), "<w:ind[^>]*/>").Value;
+            string Sorted(string attributes) => string.Join(" ", attributes.Split([' '], StringSplitOptions.RemoveEmptyEntries).OrderBy(a => a, StringComparer.Ordinal));
+            string got = System.Text.RegularExpressions.Regex.Replace(made, "<w:ind |/>|w:|\"", "");
+            DocxParagraphLooks looks = document.ParagraphLooks(i);
+            TestReport.Check(Sorted(got) == Sorted(written), $"[{style}] {held} + {edit.Encode()} -> {got} (wanted {written})");
+            if (edit.List is null) TestReport.Check((looks.IndentStart, looks.IndentEnd, looks.FirstLine) == (left, right, first), $"the page's indents: {looks.IndentStart} {looks.IndentEnd} {looks.FirstLine}");
+        }
+        string[] after = Enumerable.Range(0, cases.Length).Select(document.BlockXml).ToArray();
+        while (document.CanUndo) document.Undo();
+        TestReport.Check(Enumerable.Range(0, cases.Length).All(i => document.BlockXml(i) == before[i]), "undone: every paragraph's bytes as they were");
+        while (document.CanRedo) document.Redo();
+        TestReport.Check(Enumerable.Range(0, cases.Length).All(i => document.BlockXml(i) == after[i]), "redone");
+        document.SaveEdits();
     }
 
     private static bool IsParagraph(DocxWindowedDocument document, int block) =>

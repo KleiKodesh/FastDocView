@@ -70,7 +70,7 @@ try {
       @('style-hanging-to-first', 'SH', 0, 'firstLine=600', 'F=30'), @('style-hanging-to-first-hzero', 'SH', 0, 'hangingChars=0 firstLine=600', ''), @('style-hanging-to-first-fzero', 'SH', 0, 'firstLineChars=0 firstLine=600', ''),
       @('increase', '', 0, 'leftChars=300 left=720', '+'), @('decrease', '', 0, 'leftChars=300 left=720', '-'), @('increase-hanging', '', 0, 'left=480 hangingChars=200 hanging=480', '+'), @('style-increase', 'SL', 0, '', '+'), @('style-decrease', 'SL', 0, '', '-'), @('increase-plain', '', 0, 'left=1000', '+'),
       @('number-put-on', '', 0, 'leftChars=300 left=720 firstLineChars=200 firstLine=480', 'N'), @('bullet-put-on', '', 0, 'leftChars=300 left=720', 'B'), @('style-number-put-on', 'SL', 0, '', 'N'),
-      @('list', '', 1, '', ''), @('list-chars-left', '', 1, 'leftChars=300', ''), @('list-style-left', 'SL', 1, '', ''), @('list-style-first', 'SF', 1, '', ''), @('list-level-chars', '', 2, '', 'L=100'), @('list-level-chars-direct', '', 2, 'left=2000', ''), @('list-level-chars-zero', '', 2, 'leftChars=0 left=2000', '')
+      @('list', '', 1, '', ''), @('list-chars-left', '', 1, 'leftChars=300', ''), @('list-style-left', 'SL', 1, '', ''), @('list-style-first', 'SF', 1, '', ''), @('list-style-left-zero', 'SL', 1, 'leftChars=0', ''), @('list-style-first-zero', 'SF', 1, 'hangingChars=0', ''), @('list-level-chars', '', 2, '', 'L=100'), @('list-level-chars-direct', '', 2, 'left=2000', ''), @('list-level-chars-zero', '', 2, 'leftChars=0 left=2000', '')
     )
     $body = ''
     foreach ($c in $cases) {
