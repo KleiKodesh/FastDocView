@@ -3,7 +3,8 @@
 #   indents: w:ind with character-unit attributes (leftChars, rightChars, firstLineChars, hangingChars; startChars, endChars), direct and
 #            inherited: the indents Word gives, and the w:pPr Word itself writes when the user changes them.
 #   lists  : the numbers Word draws after an item that points at another w:num of the same w:abstractNum with a w:startOverride.
-param([ValidateSet('all', 'indents', 'lists')][string]$Part = 'all')
+#   commands: Word's own Restart / Continue numbering commands on each form, the nums and numbers after them.
+param([ValidateSet('all', 'indents', 'lists', 'commands')][string]$Part = 'all')
 $ErrorActionPreference = 'Stop'
 $ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 $folder = Join-Path $PWD 'probe-out'; New-Item -ItemType Directory -Force $folder | Out-Null
@@ -41,7 +42,7 @@ $word = New-Object -ComObject Word.Application
 try {
   $word.Visible = $false; $word.DisplayAlerts = 0
   "Word $($word.Version) build $($word.Build)"
-  if ($Part -ne 'lists') {
+  if ($Part -in 'all', 'indents') {
     $styles = $normal
     foreach ($s in @(@('SL', 'leftChars=300 left=720'), @('SR', 'rightChars=300 right=720'), @('SF', 'firstLineChars=200 firstLine=480'), @('SH', 'left=480 hangingChars=200 hanging=480'), @('SP', 'left=720 right=720 firstLine=480'))) {
       $styles += "<w:style w:type=`"paragraph`" w:customStyle=`"1`" w:styleId=`"$($s[0])`"><w:name w:val=`"$($s[0])`"/><w:basedOn w:val=`"Normal`"/><w:pPr><w:ind $(Attributes $s[1])/></w:pPr></w:style>"
@@ -110,6 +111,44 @@ try {
     # nums that restart: id = 10 * abstract + n
     function Restart([int]$id, [int]$abstract, [string]$starts) { "<w:num w:numId=`"$id`"><w:abstractNumId w:val=`"$abstract`"/>" + (($starts -split ',' | ForEach-Object { $l, $v = $_ -split ':'; "<w:lvlOverride w:ilvl=`"$l`"><w:startOverride w:val=`"$v`"/></w:lvlOverride>" }) -join '') + '</w:num>' }
     $numbering += (Restart 11 1 '0:1') + (Restart 21 2 '0:5') + (Restart 31 3 '0:1') + (Restart 41 4 '0:1,1:1') + (Restart 51 5 '1:1') + (Restart 61 6 '0:1,1:1') + (Restart 71 7 '0:1') + (Restart 72 7 '0:1') + (Restart 81 8 '0:1')
+    if ($Part -eq 'commands') {
+      # num 1 and 2: two lists; 11 / 12: num 1's list restarted at 1 / 5 at level 0; 13: at level 1
+      $word.ListCommands($true)
+      $table = $word.ActiveDocument.Content.Text
+      "`n=== Word's commands about lists"
+      ([regex]::Matches($table, '[A-Za-z]*(?:Number|Restart|Continu|List)[A-Za-z]*') | ForEach-Object Value | Sort-Object -Unique) -join ' '
+      $word.ActiveDocument.Close(0)
+      $numbering += (Restart 12 1 '0:5') + (Restart 13 1 '0:1,1:1')
+      $cases = @(
+        @('plain item', 4, '1/0 1/0 1/0 1/0 1/0 1/0'), @('restarted, the rest on the old num', 4, '1/0 1/0 1/0 11/0 1/0 1/0'), @('restarted, the rest on the new num', 4, '1/0 1/0 1/0 11/0 11/0 11/0'),
+        @('follower of a restarted item on the new num', 5, '1/0 1/0 1/0 11/0 11/0 11/0'), @('first of another list after text', 4, '1/0 1/0 - 2/0 2/0 2/0'), @('second of another list after text', 5, '1/0 1/0 - 2/0 2/0 2/0'),
+        @('first of another list right after', 3, '1/0 1/0 2/0 2/0 2/0'), @('sub-item in the middle', 4, '1/0 1/1 1/1 1/1 1/1 1/0 1/1'), @('restarted sub-item, the rest on the old num', 4, '1/0 1/1 1/1 13/1 1/1 1/0 1/1'),
+        @('first sub-item of another list', 5, '1/0 1/1 1/1 - 2/1 2/1 2/0'), @('restarted twice', 5, '1/0 1/0 12/0 1/0 11/0 1/0'), @('nothing above', 2, '- 1/0 1/0 1/0'), @('restart right after a restart', 4, '1/0 1/0 11/0 1/0 1/0')
+      )
+      foreach ($command in 'before', 'NumberingRestart', 'NumberingContinue', 'RestartNumbering', 'ContinueNumbering', 'FormatNumberingRestart', 'FormatNumberingContinue') {
+        "`n=== $command"
+        $said = $false
+        foreach ($c in $cases) {
+          $body = ''
+          foreach ($item in $c[2] -split ' ') {
+            if ($item -eq '-') { $body += '<w:p><w:r><w:t>plain</w:t></w:r></w:p>'; continue }
+            $num, $level = $item -split '/'
+            $body += "<w:p><w:pPr><w:numPr><w:ilvl w:val=`"$level`"/><w:numId w:val=`"$num`"/></w:numPr></w:pPr><w:r><w:t>item</w:t></w:r></w:p>"
+          }
+          $doc = $word.Documents.Open((New-Docx 'command.docx' $normal $numbering $body), $false, $false, $false)
+          if ($command -ne 'before') {
+            $doc.Paragraphs.Item($c[1]).Range.Select(); $word.Selection.Collapse(1)
+            $ok = $false
+            foreach ($try in { $word.Run($command) }, { $word.CommandBars.ExecuteMso($command) }) { if (-not $ok) { try { $null = & $try; $ok = $true } catch { if (-not $said) { "refused: $($_.Exception.Message)" } } } }
+            if (-not $ok) { $said = $true; $doc.Close(0); break }
+          }
+          $shown = foreach ($p in $doc.Paragraphs) { $w = Written $p; $n = [regex]::Match($w, 'numId w:val="(\d+)"').Groups[1].Value; if ($n) { "$($p.Range.ListFormat.ListString)[$n]" } else { '-' } }
+          "{0,-46} item {1}: {2}" -f $c[0], $c[1], ($shown -join '  ')
+          $doc.Undo(1) | Out-Null; $doc.Close(0)
+        }
+      }
+      return
+    }
     # each: what it asks, then numId/level of every item ('-' = a plain paragraph)
     $lists = @(
       @('restart one item, the rest keep the old num', '1/0 1/0 1/0 11/0 1/0 1/0'), @('set value 5, the rest keep the old num', '2/0 2/0 21/0 2/0 2/0'),
