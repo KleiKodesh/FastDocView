@@ -85,6 +85,8 @@ async function checkBlocks() {
   const known = [['two header rows, all rows keep', [[0, 0, 'HK5 HK5 K1x2 K19 K1x3 K5 K1x2 K28 K1x8']]], ['the same after text', [[23, 0, 'HK5 H5 K1x2 K19 K1x3 K5 K1x2 K28 K1x18']]],
     ['a header row as high as the page', [[0, 0, 'H43 1x10']]], ['a header row higher than the page', [[0, 0, 'H50 1x60']]], ['a line left under the header row', [[0, 0, 'H42 W3 1x10']]],
     ['many tall rows under header rows', [[1, 0, 'H6 HK6 1x5 58 1x4 42 1 38 1x11 18 1x5 20 1x6 11 53 1x3 54 1x12 49 1x2 36 1']]]]
+  // drawn, the first page held the last rows too: the text they keep with is not in its flow (random seed 1710036992)
+  known.push(['last rows that keep with the text and the header rows after them', [[38, 0, 'K1x5 1 K1x11'], [0, 2, 'H35 H5 H33 K1x10 1x4']]])
   for (const mode of [null, 11, 14, 15]) for (const [name, parts] of known) {
     const problems = await problemsOf(parts, mode, [1, 2, 20])
     check(`mode ${mode}, ${name}: laid out to its end, every line on a page`, problems === '', problems)

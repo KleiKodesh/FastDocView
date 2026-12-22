@@ -29,8 +29,8 @@ export interface PageStart {
   blanksBefore?: number
   /**
    * The page before ends right before this start, though it has room for more: a row that is not split while it fits on a page
-   * (offset > 0), the text after a table whose last page goes without its repeated header rows (PagedMeasurer.measure), or a table that does not fit on a page with the paragraphs
-   * keeping with it (Word 2013 and later, tablesApartFromTitles). Stored with the page start, so a shown page ends where the measured
+   * or the first of a run of rows that keep (offset > 0), the text after a table whose last page goes without its repeated header rows
+   * (PagedMeasurer.measure), or a table that does not fit on a page with the paragraphs keeping with it (Word 2013 and later, tablesApartFromTitles). Stored with the page start, so a shown page ends where the measured
    * one did (pagedView buildPage), as VS Code's view draws the line breaks its model stored and wraps nothing again
    * (viewModelLines.ts ViewModelLinesFromProjectedModel.getViewLinesData).
    */
