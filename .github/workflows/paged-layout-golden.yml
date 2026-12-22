@@ -40,7 +40,61 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: random-${{ strategy.job-index }}
-          path: |
-            paged-view/random/faults.json
-            paged-view/random/*.out
+          node-version: 22
+      - name: Baseline tree
+        if: startsWith(matrix.side, 'base')
+        shell: bash
+        run: |
+          base="${{ inputs.base }}"; base="${base:-$DEFAULT_BASE}"
+          git worktree add ../base "$base"
+          git -C ../base submodule update --init --recursive
+          echo "TREE=$(cd ../base && pwd -W 2>/dev/null || pwd)" >> "$GITHUB_ENV"
+      - name: Build and install
+        shell: bash
+        run: |
+          tree="${TREE:-$PWD}"
+          dotnet build "$tree/FastDocView.DevServer" -c Release -nologo -v q
+          (cd paged-view && npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@1.49.1 && npx playwright install chromium)
+          [ -n "$TREE" ] && (cd "$TREE/paged-view" && npm ci --no-audit --no-fund) || true
+      - name: Lay out the corpus
+        shell: bash
+        run: |
+          cd paged-view
+          corpus="${{ inputs.corpus }}"; corpus="${corpus:-playwright/layout-corpus.txt}"
+          shards=$(node -p "JSON.parse('${{ inputs.shards }}' || '[]').length || 24")
+          args=("$corpus" --shard ${{ matrix.shard }}/$shards --record "$RUNNER_TEMP/starts.txt")
+          if [ -n "$TREE" ]; then args+=(--tree "$TREE")
+          elif { [ "${{ matrix.side }}" = head ] || [ "${{ matrix.side }}" = tiny ] || [ "${{ matrix.side }}" = verify ]; } && [ -f ../test-data/paged-golden/page-starts.txt ]; then args+=(--check ../test-data/paged-golden/page-starts.txt)
+          elif [ -f ../test-data/paged-golden/page-starts.txt ]; then args+=(--compare ../test-data/paged-golden/page-starts.txt)
+          fi
+          # the check side: every y0 found without the probe checked, and passes of another size (page starts must not move)
+          if [ "${{ matrix.side }}" = verify ] || [ "${{ matrix.side }}" = base-verify ]; then args+=(--verify-y0 --pages-per-pass 3); fi
+          if [ "${{ matrix.side }}" = tiny ] || [ "${{ matrix.side }}" = base-tiny ]; then args+=(--pages-per-pass 1); fi
+          # an edit inside and after the biggest cut table must find the same page starts (head: fitted passes; verify: 3 a pass)
+          if [ "${{ matrix.side }}" = head ] || [ "${{ matrix.side }}" = verify ]; then args+=(--edit-check); fi
+          warmup="${{ inputs.warmup }}"; [ -z "$warmup" ] || [ "$warmup" = true ] && warmup=each
+          if [ "$warmup" != false ]; then args+=(--warmup "$warmup"); fi
+          node playwright/layoutGolden.mjs "${args[@]}"
+      # the live view on one sample: scrolling, jumps, zoom, and real wheel input past the laid-out end (the background layout's
+      # quiet time after input never holds back the pages scrolled to)
+      - name: Live view check
+        if: matrix.side == 'head' && matrix.shard == 0
+        shell: bash
+        run: |
+          cd paged-view
+          node playwright/pagedViewCheck.mjs samples/dor-hamelaktim-shabbat.docx
+      # edits, undo and redo between the idle layout's passes: the pages they settle at are a fresh layout's
+      - name: Edits between idle passes, and the browser's last column
+        if: matrix.side == 'head' && matrix.shard == 0 && !cancelled()
+        shell: bash
+        run: |
+          cd paged-view
+          node playwright/editsCheck.mjs
+          node playwright/columnsCheck.mjs
+      # every line of the documents that showed text twice is on one page, Word's
+      - name: Lines on one page only
+        if: matrix.side == 'head' && matrix.shard == 0 && !cancelled()
+        shell: bash
+        run: |
+          cd paged-view
+          node playwright/pageFaultsCheck.mjs

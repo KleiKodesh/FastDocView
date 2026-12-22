@@ -65,7 +65,7 @@ def make_many_rows(path):
 make_many_rows('many-rows-header-v1.docx')
 
 # header rows as tall as a page or taller, or leaving no room for the next row: are they repeated? (32 lines of 20 pt to a page)
-def make_tall_headers(path):
+def make_tall_headers(path, with_cant_split=True):
     from docx.shared import Pt
     from docx.enum.text import WD_LINE_SPACING
     d = docx.Document(); s = d.sections[0]
@@ -80,6 +80,10 @@ def make_tall_headers(path):
             trPr = t.rows[i]._tr.get_or_add_trPr()
             if cant: trPr.append(OxmlElement('w:cantSplit'))
             if i < len(headers): trPr.append(OxmlElement('w:tblHeader'))
-    table('A', [40], [1] * 40); table('B', [20, 20], [1] * 40); table('C', [28], [8] * 3, True); table('D', [28], [8] * 3); table('E', [30], [1] * 5)
+    table('A', [40], [1] * 40); table('B', [20, 20], [1] * 40)
+    if with_cant_split: table('C', [28], [8] * 3, True)
+    table('D', [28], [8] * 3); table('E', [30], [1] * 5)
     d.save(path)
 make_tall_headers('tall-headers-v1.docx')
+# without table C: a can't-split row that does not fit under its header rows gives pages without end still (NOTES.md)
+make_tall_headers('tall-headers-split-v1.docx', False)

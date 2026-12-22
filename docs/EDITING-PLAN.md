@@ -34,6 +34,8 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
   the record. Append only; flushed every 1-2 s or when typing stops.
 - On open: journal present -> check the fingerprint. Same -> replay up to the first bad CRC/salt and cut
   the file there. Different (document changed outside) -> ask: recover or discard.
+- Every change to what an edit writes, or to how places are counted, raises `DocxEditJournal.FormatVersion`: a replay runs the new
+  rules while undo / redo is stored as byte offsets. A journal of another version is told as `ChangedOutside`, never replayed or deleted unsaid.
 - After a successful save: new salt, new fingerprint, truncate.
 - Pattern from SQLite WAL (salted, checksummed frames; recovery stops at the first bad frame).
 
