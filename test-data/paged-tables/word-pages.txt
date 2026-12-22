@@ -12,7 +12,7 @@ table-keep-sources-v1.docx	TallPlain	text0:0 text21:0 row0:0 row39:1 after0:1
 table-keep-sources-v1.docx	TallDirect	text0:0 text21:0 row0:1 row39:2 after0:2
 table-keep-sources-v1.docx	TallStyle	text0:0 text21:0 row0:1 row39:2 after0:2
 table-keep-sources-v1.docx	TallTableStyle	text0:0 text21:0 row0:1 row39:2 after0:2
-table-keep-sources-v1.docx	ManyDirect	text0:0 text21:0 row0:1
+table-keep-sources-v1.docx	ManyDirect	text0:0 text21:0 row0:1 row69:2 after0:2
 table-keep-rules-v1.docx	SecondCell	text0:0 text21:0 row0:0 row47:1 after0:1
 table-keep-rules-v1.docx	SecondLine	text0:0 text21:0 row0:0 row23:1 after0:1
 table-keep-rules-v1.docx	FirstLine	text0:0 text21:0 row0:1 row23:1 after0:1
