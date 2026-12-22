@@ -6115,9 +6115,18 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
   `w:rStyle` Hyperlink, and so do both of its clear formatting commands; typing over a whole link stays in it; Enter inside one leaves both
   paragraphs' text a link. Ours is the same there. It differs from LibreOffice, whose rule ours follows, at the edges: text typed after a
   link is outside it but keeps the Hyperlink style (blue, underlined, no link); text typed right before it goes into the link without the style.
-- A `w:hyperlink` holding a field's code (a table of contents' entry with PAGEREF) is formatted, its code kept; typing in it is refused as for any field.
+- A link holding a field's code or a tracked deletion in a run of its own (a table of contents' entry with PAGEREF) is no text of the paragraph, as before links were: left
+  whole, byte for byte, its runs told as unformatted; the text beside it is found, replaced and typed in, in table cells too. (LibreOffice makes the
+  PAGEREF a field inside the link's text, one character of the paragraph; ours has no such field in the body yet.)
 - Runs in a tracked insertion, a content control or a smart tag, in a link too, are still not counted (`NestedRunCount`); so is another simple field's result.
-- The find's byte reader (`DocxParagraphText`) goes into `w:hyperlink` itself; a paragraph with a `w:fldSimple` is left to the full reader.
-- Offsets are counted differently from now on in a paragraph with a link: a journal written before replays at other places there, so
-  `DocxEditJournal.FormatVersion` must go up with this.
+- The find's byte reader (`DocxParagraphText`) goes into `w:hyperlink` itself and past every simple field but a HYPERLINK one; that, and a link in a link that holds a code or a third link, are left to the full reader.
+- Offsets are counted differently from now on in a paragraph with a link, so `DocxEditJournal.FormatVersion` is 2: a version 1 journal is told as edits that
+  cannot be made again (`DocxEditJournalState.ChangedOutside`: the app says the unsaved edits were dropped), never replayed at wrong places nor deleted unsaid. VS Code
+  with a backup it cannot read logs it, opens the file as it is and leaves the backup (`workingCopyBackupService.ts` resolve).
+- Typed over the character right after a link (`[LINK].` with a comma over the point): the comma is in the link, as in LibreOffice. SwWrtShell::Insert deletes the selection, then
+  inserts with FORCEHINTEXPAND (DelRight answers true for a selection over several paragraphs too), and `ndtxt.cxx` Update lengthens every attribute that ends at the place.
+  Find / replace puts it outside, as there: SwTextNode::ReplaceText writes over the characters found and lengthens only what covers them.
+- Enter in a link where only emptied runs are left on one side makes no link there (`DocxLinks.WithoutEmptied` on both halves).
+- Why the edges are LibreOffice's and not Word's: the user decided on 2026-12-22 that open questions of the editor follow LibreOffice's source; Word
+  decides how a saved file must look. Word's own behaviour there, measured, is just above.
 - Checks: `--link-edit` (in `--editing`); docx-package-save.yml: the schema, real Word against its own bold on the same words, LibreOffice.
