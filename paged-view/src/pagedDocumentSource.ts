@@ -46,7 +46,7 @@ export interface PagedSection {
    * starts a kept table that does not fit on a page with its title on the page after the title, and does not ask the repeated
    * header row whether it keeps (pagedFlow.ts keepsWithNext, pagedMeasurer.ts). Absent: neither.
    */
-  wordCompatibilityMode?: number
+  wordCompatibilityMode?: number | null
   /** Where the text sits between the margins (.docx w:vAlign): 'Top' (absent), 'Center', 'Bottom', 'Justified' (drawn at the top). */
   verticalAlignment?: string
   /**
