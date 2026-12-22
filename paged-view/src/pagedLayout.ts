@@ -215,6 +215,7 @@ export class PagedLayout {
     this.weightPerPage = snapshot.weightPerPage
     this.measuredWeight = snapshot.measuredWeight
     this.measuredPages = snapshot.measuredPages
+    this.staleNext = null
     this.prefixCount = -1                                       // refreshBlockCount re-reads the covered end
     this.refreshBlockCount()
   }
@@ -246,8 +247,12 @@ export class PagedLayout {
     return pageGeometry(sections[sectionIndexAt(sections, block)]!)
   }
 
-  /** True when every region is a run: the whole document is measured (page numbers and the page count are exact). */
-  get isComplete(): boolean { return this.regions.every(region => region.kind === 'run') && this.source.isIndexComplete() }
+  /** The whole document is measured, its pages in one run (page numbers and the page count are exact). */
+  get isComplete(): boolean {
+    // one run to the document's end: two runs with no gap between them do not go on from each other until their pages meet
+    const only = this.regions[0]
+    return this.regions.length === 1 && only?.kind === 'run' && only.run.next === null && this.source.isIndexComplete()
+  }
 
   /** The footnote body minimum of the source (see PagedDocumentSource.footnoteBodyMinimum). */
   private get footnoteBodyMinimum() { return this.source.footnoteBodyMinimum ?? 0.2 }
@@ -400,6 +405,8 @@ export class PagedLayout {
     if (!isNumbered()) return null
     return () => {
       this.version++
+      // blocks renumbered, pages measured again: the place the last stale pass ended at is no place of these pages any more
+      this.staleNext = null
       const delta = newLast - oldLast
       const move = (block: number) => block > oldLast ? block + delta : block
       const moveFirst = (block: number) => block < first ? block : block > oldLast ? block + delta : first
@@ -509,8 +516,8 @@ export class PagedLayout {
     // right after the pass before: from its last page's end, not from a page before it (a pass of one page with footnotes would never
     // get past the page before `first`)
     const found = this.editRestart(first)
-    const isKeptRun = kept !== null && kept.start.block <= first && this.regions.some(region => region.kind === 'run' && region.run === kept.run)
-    const restart = isKeptRun && (found === null || compareStarts(kept.start, found.start) > 0) ? kept : found
+    const isKept = kept !== null && kept.start.block <= first && this.isAfterPage(kept)
+    const restart = isKept && (found === null || compareStarts(kept.start, found.start) > 0) ? kept : found
     if (!restart) return null
     const { run, start } = restart, epoch = this.editEpoch
     const pass = await this.measurePass(start, true, () => !isWanted())
@@ -532,7 +539,7 @@ export class PagedLayout {
         if (isJoined && next!.blanksBefore) after.replaceStart(0, { ...after.startAt(0), blanksBefore: next!.blanksBefore })
         run.pages.pushAll(after)
         run.next = oldNext
-        this.staleNext = { run, start: next! }
+        this.staleNext = { run, last: pass.pages[pass.pages.length - 1]!.start, start: next! }
       } else {
         // past the run's old end: the blocks between are measured after it
         const end = oldNext === null ? this.blockCount : oldNext.block + (oldNext.offset > 0 ? 1 : 0)
@@ -551,8 +558,25 @@ export class PagedLayout {
     return { change, from: start.block, next: next === null ? -1 : next.block, staleTo: isJoined ? -1 : after.blockAt(0) }
   }
 
-  /** Where the last planStalePass ended: the next one goes on from there, never from a page before it. */
-  private staleNext: { run: PagedRun; start: PageStart } | null = null
+  /**
+   * Where the last planStalePass ended: the next one goes on from there, never from a page before it. `last` = the start of its last
+   * page. Dropped by every change of blocks (planBlocksChanged: an edit, an undo, a redo): it names a block by its number.
+   */
+  private staleNext: { run: PagedRun; last: PageStart; start: PageStart } | null = null
+
+  /** Whether `place.last` is a page of the run now, and no page starts between it and `place.start`. */
+  private isAfterPage({ run, last, start }: { run: PagedRun; last: PageStart; start: PageStart }): boolean {
+    if (!this.regions.some(region => region.kind === 'run' && region.run === run)) return false
+    const { pages } = run
+    let low = 0, high = pages.length
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (pages.compareStartAt(middle, last) < 0) low = middle + 1
+      else high = middle
+    }
+    if (low === pages.length || pages.compareStartAt(low, last) !== 0) return false
+    return low + 1 < pages.length ? pages.compareStartAt(low + 1, start) >= 0 : run.next !== null && sameStart(run.next, start)
+  }
 
   /** The block an edit of block `first` is measured again from (editRestart), or null. */
   restartBlock(first: number): number | null { return this.editRestart(first)?.start.block ?? null }

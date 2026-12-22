@@ -6149,6 +6149,20 @@ no region before them covers (`planBlocksChanged`).
 
 While the pages before the shown ones are laid out when idle, text that grew above moves what is shown, as any edit above did before.
 
+### Where an idle pass goes on from, after an edit (2026-12-22)
+
+An idle pass goes on from where the one before it ended (`PagedLayout.staleNext`). A paragraph inserted between two passes moved every
+later block's number and the place kept its old one: the pages laid out from it repeated text, and nothing laid them out again.
+
+| | VS Code | LibreOffice | Ours |
+|---|---|---|---|
+| Where background work goes on | the first line whose state is invalid, asked for at each step (textModelTokens.ts `getFirstInvalidLine`) | the first invalid page, looked for at each action (layact.cxx `SwLayAction::InternalAction`) | the first dirty block; from the last pass's end when that is later |
+| An edit in between | the invalid lines are renumbered in the edit (`TrackingTokenizationStateStore.acceptChange` -> `addRangeAndResize`) | nothing to renumber: the flags are on the frames | the dirty blocks are renumbered (`renumberedRanges`), the kept end is dropped (`planBlocksChanged`); it is used only right after a page that is still there (`isAfterPage`) |
+
+The kept end is needed: a dirty block's page is laid out from the page before it, so a pass of one page would never get further.
+`isComplete` was true with two runs whose pages had not met yet (no gap between them): the total was called exact too early. It is now one
+run to the document's end. `playwright/editsCheck.mjs`: edits, undo and redo between idle passes, then the pages against a fresh layout.
+
 ### The edit journal's disk flush does not hold the document (2026-12-22)
 
 An undo right after Replace All took 1578 ms against Monaco's 768 (run 51119043475): the idle flush of the journal took 2609 ms while the
