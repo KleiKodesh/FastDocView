@@ -744,23 +744,7 @@ export class PagedView {
             if (!this.isDisposed) { this.tellRowChanges(); for (const [container, row] of this.attached) this.attachRow(row, container) }
             return
           }
-          // read phase, then writes (VS Code dom.ts scheduleAtNextAnimationFrame: measure runners before render runners): the
-          // scroller is told the new rows while the pages are still the old ones - its patch and its anchor hold read the layout
-          // before any page is written (onBeforeUpdate / onUpdated), so those reads lay out nothing of ours; the rows it updates
-          // meanwhile only record their row (deferRowDrawing). Its flush is a microtask queued by the host's reactive rows.
-          this.tellRowChanges()
-          const rig = globalThis as { __pagedViewTimings?: boolean; __pagedReadPhases?: number }
-          if (rig.__pagedViewTimings) rig.__pagedReadPhases = (rig.__pagedReadPhases ?? 0) + 1
-          this.isReadPhase = true
-          const reading = performance.now()
-          try { await this.viewport?.rowsSettled?.() } finally { this.isReadPhase = false }
-          if (rig.__pagedViewTimings) performance.measure(`paged read phase ${first}-${newLast} ${kind}`, { start: reading, end: performance.now() })
-          // the writes inside the next frame's animation callback (the write phase of VS Code's dom.ts scheduleAtNextAnimationFrame;
-          // resolved there, so they are laid out and painted in that frame, never a frame later): whatever the scroller still does
-          // for the told rows in this task's later microtasks (a window extension once the rows it asked for exist) runs before them,
-          // on the old pages - in the same task after the writes, its anchor hold laid out the new pages (167 ms update, run
-          // 50710714346). Rows it updates meanwhile still only record their row. A hidden window: the next task (afterNextFrame).
-          await this.afterNextFrame(true)
+          await this.tellRowsThenWaitToWrite(`${first}-${newLast} ${kind}`)
           this.deferRowDrawing = false
           if (this.isDisposed) return
           if (this.overtaken !== null || this.renumberingCount !== numbering) {
@@ -866,8 +850,8 @@ export class PagedView {
   sectionsChanged(pairs: readonly number[]): Promise<{ fromPage: number; toPage: number } | null> {
     if (!this.isDisposed && pairs.length > 0 && isOrderedPairs(pairs)) {
       this.reflowing = mergeDirtyRanges(this.reflowing, pairs)
-      // every page over them on the new paper now (SwPageFrame::UpdateAttr_), their starts laid out again below and when idle
-      for (let k = 0; k < pairs.length; k += 2) this.layout.repaper(pairs[k]!, pairs[k + 1]!)
+      // every page over them on the new paper first (SwPageFrame::UpdateAttr_), their starts laid out again after it and when idle
+      this.repaperShown()
     }
     return this.layOutInPlace(pairs, false)
   }
@@ -882,6 +866,62 @@ export class PagedView {
 
   /** A background relayout applied its pages and draws them in a task of its own: attachRow meanwhile only sizes rows. */
   private deferRowDrawing = false
+
+  /** The scroller learns a background relayout's rows, then the caller writes the pages (deferRowDrawing is still on when it returns). */
+  private async tellRowsThenWaitToWrite(name: string): Promise<void> {
+    // read phase, then writes (VS Code dom.ts scheduleAtNextAnimationFrame: measure runners before render runners): the
+    // scroller is told the new rows while the pages are still the old ones - its patch and its anchor hold read the layout
+    // before any page is written (onBeforeUpdate / onUpdated), so those reads lay out nothing of ours; the rows it updates
+    // meanwhile only record their row (deferRowDrawing). Its flush is a microtask queued by the host's reactive rows.
+    this.tellRowChanges()
+    const rig = globalThis as { __pagedViewTimings?: boolean; __pagedReadPhases?: number }
+    if (rig.__pagedViewTimings) rig.__pagedReadPhases = (rig.__pagedReadPhases ?? 0) + 1
+    this.isReadPhase = true
+    const reading = performance.now()
+    try { await this.viewport?.rowsSettled?.() } finally { this.isReadPhase = false }
+    if (rig.__pagedViewTimings) performance.measure(`paged read phase ${name}`, { start: reading, end: performance.now() })
+    // the writes inside the next frame's animation callback (the write phase of VS Code's dom.ts scheduleAtNextAnimationFrame;
+    // resolved there, so they are laid out and painted in that frame, never a frame later): whatever the scroller still does
+    // for the told rows in this task's later microtasks (a window extension once the rows it asked for exist) runs before them,
+    // on the old pages - in the same task after the writes, its anchor hold laid out the new pages (167 ms update, run
+    // 50710714346). Rows it updates meanwhile still only record their row. A hidden window: the next task (afterNextFrame).
+    await this.afterNextFrame(true)
+  }
+
+  /**
+   * The shown pages on their sections' new paper, drawn in two phases like a background relayout. In line with the edits: a step
+   * laid out before it ends first, and its blocks are the ranges still `reflowing` (they follow an edit's new numbering).
+   * Drawn in the task of the service's answer, the scroller's update wrote the new pages and then read the layout for its anchor:
+   * 78 ms with 39 ms forced layout, a 107 ms frame together with an idle pass (notebook-live run 51041671126).
+   */
+  private repaperShown(): void {
+    this.editsPending++
+    const run = async () => {
+      try {
+        if (this.isDisposed) return
+        this.deferRowDrawing = true
+        for (const { first, last } of this.reflowing) this.layout.repaper(first, last)
+        this.rebuildStrip()
+        await this.tellRowsThenWaitToWrite('paper')
+      } catch (error) {
+        this.lastError = error
+        console.error('PagedView: drawing the pages on their new paper failed', error)
+      } finally {
+        this.editsPending--
+        this.deferRowDrawing = false
+      }
+      if (this.isDisposed) return
+      this.tellRowChanges()
+      const inView = this.rowsInView()
+      this.settleRows(inView)
+      const later: HTMLElement[] = []
+      for (const [container, row] of this.attached) {
+        if (inView.has(row)) { this.overscanToDraw?.delete(container); this.attachRow(row, container) } else later.push(container)
+      }
+      if (later.length > 0) this.waitForOverscan(later)
+    }
+    this.edits = this.edits.then(run, run)
+  }
 
   private layOutInPlace(pairs: readonly number[], dropsHtml: boolean): Promise<{ fromPage: number; toPage: number } | null> {
     if (this.isDisposed || pairs.length === 0) return Promise.resolve(null)

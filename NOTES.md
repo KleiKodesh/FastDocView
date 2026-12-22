@@ -6354,6 +6354,9 @@ allowed): its notes on §17.6.3 / §17.6.4 are NOT read; Word's behaviour is che
   `WindowedScrollerApi.rowsResized`, as VS Code's onLinesChanged / ViewLayout.onHeightMaybeChanged): rows wholly below the window
   change only the scrollbar; rows above are held by the anchor; the scroller's ResizeObserver skips a content-size change that
   equals what was told.
+- The first draw on a new paper (PagedView.repaperShown) goes through the same two phases as a relayout's redraw: the scroller is
+  told the new rows and reads its layout on the old pages, the pages are written in the next frame's callback. Before, both ran in the
+  task of the service's answer: 78 ms, 39 ms of it forced layout (landscape, 107 ms frame, notebook-live 51041671126).
 - Shown rounds wait for a rendered frame (`afterNextFrame`), or 100 ms / none in a hidden window: VS Code's
   `scheduleAtNextAnimationFrame` (dom.ts) has no such fallback, but here the edit's promise must settle in a hidden window too.
 - The redraw task's read phase: the scroller is told the rows, then the view awaits `PagedViewport.rowsSettled()` (the host:
