@@ -5,7 +5,11 @@
 // no scrolling), and its page starts are read. Numbers only are printed - never the document's text:
 //   STATS <i> status=... pages=... firstPageMs=... layoutMs=... measureMs=... passes=... perPage=... kinds=a/b/c/d/e/f
 //   GOLDEN <i> <status> <starts>            (--record: also written to the file, one line per document)
-//   MATCH <i> / DIFF <i> page=<k> ...       (--check)
+//   MATCH <i> / DIFF <i> page=<k> ... / NOT COMPARED <i> <reason>      (--check)
+// A document the library refuses has no pages to compare: its status is "refused:<encrypted|corrupt|...>", printed as NOT COMPARED
+// and counted apart; refused for another reason than the golden file's, or no longer refused, is a DIFF. One that takes longer than
+// the time limit is in the golden file as "first": its first pages only (as many as every run reaches), and the run stops once it has
+// them; a run that gives fewer, or none, is a DIFF, never a match.
 // A page is "block,offset,blanksBefore,repeatsHeader" (its start: the pass condition) + ",y0,bodyHeight" + notes carried onto
 // it ("|c<block>.<ordinal>.<shown>") and shown on it ("|n<block>.<ordinal>.<from>.<to>"): the rest of the layout's output.
 // --tree: the repository whose DevServer and paged-view sources are run (a baseline checkout); the corpus paths are this
@@ -75,14 +79,9 @@ const formatStart = s => [s.block, s.offset, s.blanksBefore ?? 0, s.repeatsHeade
   + (s.notes ?? []).map(n => `|n${n.block}.${n.ordinal}.${n.from}.${n.to ?? ''}`).join('')
 // the pass condition compares block, offset, blanks and header repeats; y0 and carried notes are compared and reported apart
 const breakOf = start => start.split('|')[0].split(',').slice(0, 4).join(',')
-// the same page start under another name: the same place in the block (y0 below its top), named by a letter, a leaf or the place
-const isSamePlace = (a, b) => {
-  const [blockA, , blanksA, headerA, y0A] = a.split('|')[0].split(','), [blockB, , blanksB, headerB, y0B] = b.split('|')[0].split(',')
-  return breakOf(a) === breakOf(b) || (blockA === blockB && blanksA === blanksB && headerA === headerB && Number(y0A) > 0 && y0A === y0B)
-}
 
 const out = recordFile ? fs.createWriteStream(recordFile) : null
-const totals = { editDiffs: 0, y0Checked: 0, y0Different: 0, documents: 0, matched: 0, breaksMatched: 0, diffs: 0, measured: 0, measuredColumns: 0, kept: 0 }
+const totals = { editDiffs: 0, y0Checked: 0, y0Different: 0, documents: 0, matched: 0, breaksMatched: 0, notCompared: 0, diffs: 0, measured: 0, measuredColumns: 0, kept: 0 }
 try {
   // --warmup <file>: laid out first in this same browser and not counted (the first document a fresh browser lays out on a
   // Windows runner measures differently; a later one in the same browser does not)
@@ -110,11 +109,14 @@ try {
       const { firstPageMilliseconds } = opened.value
       // the view lays the canonical run out to the end by itself (a pass per frame); wait for it, or for it to stall
       let state
+      const firstPages = golden.get(file)?.status === 'first' ? golden.get(file).starts.split(' ').length : 0
       for (;;) {
         const asked = await within(page.evaluate(() => window.__pagedViewTest.state()), remaining())
         if (!asked) { status = 'timeout'; break }
         state = asked.value
         if (state?.isComplete) break
+        // (one page more: the last page is there once the next one is)
+        if (firstPages > 0 && state?.regions?.[0]?.pages > firstPages) { status = 'first'; break }
         if (state?.isStalled || state?.lastError) { status = state.lastError ? 'error' : 'stalled'; reason = state.lastError ?? ''; break }
         if (Date.now() - began > timeoutSeconds * 1000) { status = 'timeout'; break }
         await page.waitForTimeout(50)
@@ -122,6 +124,7 @@ try {
       const layoutMs = Date.now() - began
       // a busy page is given a minute more for its pages so far (a timed-out layout is compared on those)
       starts = (await within(page.evaluate(() => window.__pagedViewTest.pageStarts()), Math.max(remaining(), 60_000)))?.value ?? []
+      if (status === 'first') starts = starts.slice(0, firstPages)
       // --edit-check: the block cut by the most pages that has a table (a big table), and the block after it, each measured
       // again as after an edit that changes nothing: an edit's passes must find the same page starts as the whole layout
       if (argv.includes('--edit-check') && status === 'complete') {
@@ -151,6 +154,8 @@ try {
     } catch (error) {
       status = error?.isTimeout ? 'timeout' : 'error'
       reason = String(error?.message ?? error)
+      const refused = /FastDocViewOpenFailed:(\w+)/.exec(reason)?.[1]
+      if (refused) status = `refused:${refused}`
     }
     if (pageError && status === 'complete') status = 'complete-pageerror'
     // a page that is still busy is not waited for: the browser goes and a new one lays out the next file
@@ -168,18 +173,18 @@ try {
       const want = golden.get(file)
       if (!want) { console.log(`DIFF ${i} no-golden`); totals.diffs++; continue }
       let wanted = want.starts ? want.starts.split(' ') : [], got = line ? line.split(' ') : []
-      // a layout stopped by the time limit: the pages it reached are final (the run goes front to back), so the pages both
-      // runs reached are compared
-      const prefix = want.status === 'timeout' || status === 'timeout'
-      if (prefix) { const n = Math.min(wanted.length, got.length); wanted = wanted.slice(0, n); got = got.slice(0, n) }
-      const statusEqual = prefix || want.status === status
-      const breaksEqual = statusEqual && wanted.length === got.length && wanted.every((s, k) => isSamePlace(s, got[k]))
-      if (statusEqual && wanted.join(' ') === got.join(' ')) { totals.matched++; totals.breaksMatched++; console.log(`MATCH ${i}${prefix ? ` first-pages=${got.length}` : ''}`); continue }
+      if (status.startsWith('refused:') && want.status === status) { totals.notCompared++; console.log(`NOT COMPARED ${i} ${status}`); continue }
+      // the first pages only (the run goes front to back: the pages it reached are final); a layout faster than before may be complete
+      const isFirst = want.status === 'first' && (status === 'first' || status === 'complete')
+      if (isFirst) got = got.slice(0, wanted.length)
+      const statusEqual = isFirst || (want.status === status && status !== 'timeout')
+      const breaksEqual = statusEqual && got.length > 0 && wanted.length === got.length && wanted.every((s, k) => breakOf(s) === breakOf(got[k]))
+      if (breaksEqual && wanted.join(' ') === got.join(' ')) { totals.matched++; totals.breaksMatched++; console.log(`MATCH ${i} pages=${got.length}${isFirst ? ' (the first ones only)' : ''}`); continue }
       if (breaksEqual) totals.breaksMatched++
       else totals.diffs++
       const k = wanted.findIndex((s, n) => s !== got[n])
       const at = k < 0 ? Math.min(wanted.length, got.length) : k
-      console.log(`DIFF ${i} ${breaksEqual ? 'y0-notes-or-name-only' : 'BREAKS'} status=${want.status}->${status} pages=${wanted.length}->${got.length} page=${at + 1} golden=${wanted[at] ?? '-'} now=${got[at] ?? '-'}`)
+      console.log(`DIFF ${i} ${breaksEqual ? 'y0-or-notes-only' : 'BREAKS'} status=${want.status}->${status} pages=${wanted.length}->${got.length} page=${at + 1} golden=${wanted[at] ?? '-'} now=${got[at] ?? '-'}`)
     }
   }
 } finally {
@@ -190,6 +195,6 @@ const perPage = totals.kept > 0 ? (totals.measured / totals.kept).toFixed(3) : '
 const perPageColumns = totals.kept > 0 ? (totals.measuredColumns / totals.kept).toFixed(3) : 'n/a'
 console.log(`SUMMARY shard=${shard}/${shards} documents=${totals.documents} perPage=${perPage} perPageColumns=${perPageColumns} measured=${Math.round(totals.measured)} kept=${Math.round(totals.kept)}`
   + (argv.includes('--verify-y0') ? ` y0Checked=${totals.y0Checked} y0Different=${totals.y0Different}` : '')
-  + (checkFile ? ` matched=${totals.matched} breaksMatched=${totals.breaksMatched} breakDiffs=${totals.diffs}` : '')
+  + (checkFile ? ` matched=${totals.matched} breaksMatched=${totals.breaksMatched} breakDiffs=${totals.diffs} notCompared=${totals.notCompared}` : '')
   + (argv.includes('--edit-check') ? ` editDiffs=${totals.editDiffs}` : ''))
 process.exit((failOnDiff && totals.diffs > 0) || totals.editDiffs > 0 ? 1 : 0)

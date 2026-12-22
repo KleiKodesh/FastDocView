@@ -27,8 +27,8 @@ on:
     paths: ['paged-view/**', '.github/workflows/paged-layout-golden.yml', 'test-data/paged-golden/**']
 
 env:
-  # master 558ef091 with the fixes that make its page starts repeat: the golden file is recorded from it, in Edge (NOTES.md "The golden file recorded again")
-  DEFAULT_BASE: 2b1dba476348ffd208e45cd350cbe156ec08d60a
+  # the last master commit before the page fixes of 2026-12-22 (NOTES.md "The golden file recorded again")
+  DEFAULT_BASE: b4f90e51cdd7d34c6b04a960d83d75603a42bace
   # stress files with 12,000+ pages need more than the default 900 s
   PAGED_GOLDEN_TIMEOUT: 2400
 
@@ -102,9 +102,10 @@ jobs:
           cd paged-view
           node playwright/pagedViewCheck.mjs samples/dor-hamelaktim-shabbat.docx
       # edits, undo and redo between the idle layout's passes: the pages they settle at are a fresh layout's
-      - name: Edits between idle passes
+      - name: Edits between idle passes, and the browser's last column
         if: matrix.side == 'head' && matrix.shard == 0 && !cancelled()
         shell: bash
         run: |
           cd paged-view
           node playwright/editsCheck.mjs
+          node playwright/columnsCheck.mjs
