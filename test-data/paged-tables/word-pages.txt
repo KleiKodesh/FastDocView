@@ -1,17 +1,25 @@
 # Word's page of each case's texts, counted from the case's first text, read by playwright/wordPagesCheck.mjs (format there).
 # From real Word (word-pdf.yml with paragraphInfo on the fixtures make-table-keep-fixtures.py writes); do not edit a page by hand.
-table-keep-columns-no-mode-v1.docx	AllButLast	text0:0 row0:0 row29:0 row30:1 after0:1
-table-keep-columns-no-mode-v1.docx	TitleShort	text0:0 title0:0 row0:0 row29:0 row30:1 after0:1
-table-keep-columns-no-mode-v1.docx	TitleFull	text0:0 title0:0 row0:0 row58:0 row59:1 after0:1
-table-keep-columns-no-mode-v1.docx	TitleTall	text0:0 title0:0 row0:0 row58:0 row59:1 after0:1
-table-keep-columns-no-mode-v1.docx	TwoTitlesTall	text0:0 title0:0 title1:0 row0:0 row28:0 row29:1 after0:1
-table-keep-columns-no-mode-v1.docx	TopTitleTall	title0:0 row0:0 row59:0 row60:1 after0:1
-table-keep-columns-v1.docx	AllButLast	text0:0 row0:1 row29:1 row30:2 after0:2
-table-keep-columns-v1.docx	TitleShort	text0:0 title0:1 row0:2 row29:2 row30:3 after0:3
-table-keep-columns-v1.docx	TitleFull	text0:0 title0:1 row0:2 row59:2 after0:3
-table-keep-columns-v1.docx	TitleTall	text0:0 title0:1 row0:2 row59:2 row60:3 after0:3
-table-keep-columns-v1.docx	TwoTitlesTall	text0:0 title0:1 title1:1 row0:2 row29:2 row30:3 row59:3 row60:4 after0:4
-table-keep-columns-v1.docx	TopTitleTall	title0:0 row0:1 row29:1 row30:2 row59:2 row60:3 after0:3
+table-keep-columns-no-mode-v2.docx	SecondCell	text0:0 row0:0 after0:0
+table-keep-columns-no-mode-v2.docx	AllButLast	text0:0 row0:0 after0:0
+table-keep-columns-no-mode-v2.docx	PlainHeader	text0:0 row0:0 after0:0
+table-keep-columns-no-mode-v2.docx	TallAllButLast	text0:0 row0:0 row34:0 row35:1 after0:1	ours text0:0 row0:0 row34:0 row35:0 after0:1	in columns ours fills the column and cuts inside the run of keeping rows, Word before it (UNSUPPORTED-FEATURES.md)
+table-keep-columns-no-mode-v2.docx	TitleShort	text0:0 title0:0 row0:0 after0:0	ours text0:0 title0:1 row0:1 after0:1	a page break in columns goes to the next column only, so the case starts in the right column (UNSUPPORTED-FEATURES.md)
+table-keep-columns-no-mode-v2.docx	TitleFull	text0:0 title0:0 row0:0 row58:0 row59:1 after0:1	ours text0:0 title0:1 row0:1 row58:1 row59:1 after0:1	a page break in columns goes to the next column only, so the case starts in the right column (UNSUPPORTED-FEATURES.md)
+table-keep-columns-no-mode-v2.docx	TitleTall	text0:0 title0:0 row0:0 row58:0 row59:1 after0:1
+table-keep-columns-no-mode-v2.docx	TwoTitlesTall	text0:0 title0:0 title1:0 row0:0 row33:0 row34:1 after0:1	ours text0:0 title0:1 title1:1 row0:1 row33:1 row34:1 after0:1	a page break in columns goes to the next column only, so the case starts in the right column (UNSUPPORTED-FEATURES.md)
+table-keep-columns-no-mode-v2.docx	TopTitleTall	title0:0 row0:0 after0:0
+table-keep-columns-no-mode-v2.docx	TopTall	row0:0 after0:0
+table-keep-columns-v2.docx	SecondCell	text0:0 row0:0 after0:0
+table-keep-columns-v2.docx	AllButLast	text0:0 row0:0 after0:0
+table-keep-columns-v2.docx	PlainHeader	text0:0 row0:0 after0:0
+table-keep-columns-v2.docx	TallAllButLast	text0:0 row0:1 row34:1 row35:2 row64:2 row65:3 after0:3	ours text0:0 row0:0 row34:0 row35:0 row64:1 row65:1 after0:1	columns: compatibility mode 15 moves a kept table by whole pages, ours by columns; a page break goes to the next column only (UNSUPPORTED-FEATURES.md)
+table-keep-columns-v2.docx	TitleShort	text0:0 title0:0 row0:0 after0:0	ours text0:0 title0:1 row0:1 after0:1	columns: compatibility mode 15 moves a kept table by whole pages, ours by columns; a page break goes to the next column only (UNSUPPORTED-FEATURES.md)
+table-keep-columns-v2.docx	TitleFull	text0:0 title0:1 row0:2 row59:2 after0:3	ours text0:0 title0:1 row0:1 row59:1 after0:1	columns: compatibility mode 15 moves a kept table by whole pages, ours by columns; a page break goes to the next column only (UNSUPPORTED-FEATURES.md)
+table-keep-columns-v2.docx	TitleTall	text0:0 title0:1 row0:2 row59:2 row60:3 after0:3	ours text0:0 title0:0 row0:0 row59:1 row60:1 after0:1	columns: compatibility mode 15 moves a kept table by whole pages, ours by columns; a page break goes to the next column only (UNSUPPORTED-FEATURES.md)
+table-keep-columns-v2.docx	TwoTitlesTall	text0:0 title0:1 title1:1 row0:2 row34:2 row35:3 row64:3 row65:4 after0:4	ours text0:0 title0:1 title1:1 row0:1 row34:1 row35:1 row64:1 row65:1 after0:1	columns: compatibility mode 15 moves a kept table by whole pages, ours by columns; a page break goes to the next column only (UNSUPPORTED-FEATURES.md)
+table-keep-columns-v2.docx	TopTitleTall	title0:0 row0:1 row59:1 row60:2 after0:2	ours title0:0 row0:0 row59:0 row60:0 after0:0	columns: compatibility mode 15 moves a kept table by whole pages, ours by columns; a page break goes to the next column only (UNSUPPORTED-FEATURES.md)
+table-keep-columns-v2.docx	TopTall	row0:0 row59:0 row60:1 after0:1	ours row0:0 row59:0 row60:0 after0:0	columns: compatibility mode 15 moves a kept table by whole pages, ours by columns; a page break goes to the next column only (UNSUPPORTED-FEATURES.md)
 table-keep-defaults-no-mode-v1.docx	DefaultShort	text0:0 text21:0 row0:1 after0:1
 table-keep-defaults-no-mode-v1.docx	DefaultTall	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
 table-keep-defaults-no-mode-v1.docx	DefaultOff	text0:0 row0:0 row37:0 row38:1 after0:1
@@ -38,31 +46,31 @@ table-keep-formats-no-mode-v1.docx	TitleFull	text0:0 title0:1 row0:1 row58:1 row
 table-keep-formats-no-mode-v1.docx	TitleTall	text0:0 title0:1 row0:1 row58:1 row59:2 after0:2
 table-keep-formats-no-mode-word-v1.doc	Kept	text0:0 row0:1 after0:1
 table-keep-formats-no-mode-word-v1.doc	KeptByStyle	text0:0 row0:1 after0:1
-table-keep-formats-no-mode-word-v1.doc	Over64Rows	text0:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3
-table-keep-formats-no-mode-word-v1.doc	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-formats-no-mode-word-v1.doc	Over64Rows	text0:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3	ours text0:0 row0:1 row59:2 row60:2 row119:3 row120:3 after0:3	our rows are taller than Word's in this format, a page holds fewer (NOTES.md, paged view: keep-with-next)
+table-keep-formats-no-mode-word-v1.doc	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1	ours text0:0 row0:0 row37:1 row38:1 after0:1	our rows are taller than Word's in this format, a page holds fewer (NOTES.md, paged view: keep-with-next)
 table-keep-formats-no-mode-word-v1.doc	AllButLast	text0:0 row0:1 after0:1
 table-keep-formats-no-mode-word-v1.doc	PlainHeader	text0:0 row0:0 row1:1 after0:1
 table-keep-formats-no-mode-word-v1.doc	TitleShort	text0:0 title0:1 row0:1 after0:1
-table-keep-formats-no-mode-word-v1.doc	TitleFull	text0:0 title0:1 row0:1 row58:1 row59:2 after0:2
-table-keep-formats-no-mode-word-v1.doc	TitleTall	text0:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-formats-no-mode-word-v1.doc	TitleFull	text0:0 title0:1 row0:1 row58:1 row59:2 after0:2	ours text0:0 title0:1 row0:1 row58:2 row59:2 after0:2	our rows are taller than Word's in this format, a page holds fewer (NOTES.md, paged view: keep-with-next)
+table-keep-formats-no-mode-word-v1.doc	TitleTall	text0:0 title0:1 row0:1 row58:1 row59:2 after0:2	ours text0:0 title0:1 row0:1 row58:2 row59:2 after0:2	our rows are taller than Word's in this format, a page holds fewer (NOTES.md, paged view: keep-with-next)
 table-keep-formats-no-mode-word-v1.odt	Kept	text0:0 row0:1 after0:1
 table-keep-formats-no-mode-word-v1.odt	KeptByStyle	text0:0 row0:1 after0:1
-table-keep-formats-no-mode-word-v1.odt	Over64Rows	text0:0 row0:1 row58:1 row59:2 row117:2 row118:3 after0:3
-table-keep-formats-no-mode-word-v1.odt	SecondCell	text0:0 row0:0 row36:0 row37:1 after0:1
+table-keep-formats-no-mode-word-v1.odt	Over64Rows	text0:0 row0:1 row58:1 row59:2 row117:2 row118:3 after0:3	ours text0:0 row0:1 row58:2 row59:2 row117:3 row118:3 after0:3	our rows are taller than Word's in this format, a page holds fewer (NOTES.md, paged view: keep-with-next)
+table-keep-formats-no-mode-word-v1.odt	SecondCell	text0:0 row0:0 row36:0 row37:1 after0:1	ours text0:0 row0:0 row36:1 row37:1 after0:1	our rows are taller than Word's in this format, a page holds fewer (NOTES.md, paged view: keep-with-next)
 table-keep-formats-no-mode-word-v1.odt	AllButLast	text0:0 row0:1 after0:1
 table-keep-formats-no-mode-word-v1.odt	PlainHeader	text0:0 row0:1 after0:1
 table-keep-formats-no-mode-word-v1.odt	TitleShort	text0:0 title0:1 row0:1 after0:1
-table-keep-formats-no-mode-word-v1.odt	TitleFull	text0:0 title0:1 row0:2 row58:2 row59:3 after0:3
-table-keep-formats-no-mode-word-v1.odt	TitleTall	text0:0 title0:1 row0:2 row58:2 row59:3 after0:3
+table-keep-formats-no-mode-word-v1.odt	TitleFull	text0:0 title0:1 row0:2 row58:2 row59:3 after0:3	ours text0:0 title0:1 row0:2 row58:3 row59:3 after0:3	our rows are taller than Word's in this format, a page holds fewer (NOTES.md, paged view: keep-with-next)
+table-keep-formats-no-mode-word-v1.odt	TitleTall	text0:0 title0:1 row0:2 row58:2 row59:3 after0:3	ours text0:0 title0:1 row0:2 row58:3 row59:3 after0:3	our rows are taller than Word's in this format, a page holds fewer (NOTES.md, paged view: keep-with-next)
 table-keep-formats-no-mode-word-v1.rtf	Kept	text0:0 row0:1 after0:1
 table-keep-formats-no-mode-word-v1.rtf	KeptByStyle	text0:0 row0:1 after0:1
-table-keep-formats-no-mode-word-v1.rtf	Over64Rows	text0:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3
-table-keep-formats-no-mode-word-v1.rtf	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-formats-no-mode-word-v1.rtf	Over64Rows	text0:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3	ours text0:0 row0:1 row59:2 row60:2 row119:3 row120:3 after0:3	our rows are taller than Word's in this format, a page holds fewer (NOTES.md, paged view: keep-with-next)
+table-keep-formats-no-mode-word-v1.rtf	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1	ours text0:0 row0:0 row37:1 row38:1 after0:1	our rows are taller than Word's in this format, a page holds fewer (NOTES.md, paged view: keep-with-next)
 table-keep-formats-no-mode-word-v1.rtf	AllButLast	text0:0 row0:1 after0:1
 table-keep-formats-no-mode-word-v1.rtf	PlainHeader	text0:0 row0:0 row1:1 after0:1
 table-keep-formats-no-mode-word-v1.rtf	TitleShort	text0:0 title0:1 row0:1 after0:1
-table-keep-formats-no-mode-word-v1.rtf	TitleFull	text0:0 title0:1 row0:1 row58:1 row59:2 after0:2
-table-keep-formats-no-mode-word-v1.rtf	TitleTall	text0:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-formats-no-mode-word-v1.rtf	TitleFull	text0:0 title0:1 row0:1 row58:1 row59:2 after0:2	ours text0:0 title0:1 row0:1 row58:2 row59:2 after0:2	our rows are taller than Word's in this format, a page holds fewer (NOTES.md, paged view: keep-with-next)
+table-keep-formats-no-mode-word-v1.rtf	TitleTall	text0:0 title0:1 row0:1 row58:1 row59:2 after0:2	ours text0:0 title0:1 row0:1 row58:2 row59:2 after0:2	our rows are taller than Word's in this format, a page holds fewer (NOTES.md, paged view: keep-with-next)
 table-keep-more-rules-no-mode-v1.docx	NestedLong	text0:0 inner0:1 after0:1
 table-keep-more-rules-no-mode-v1.docx	NestedAlone	text0:0 inner0:1 after0:1
 table-keep-more-rules-no-mode-v1.docx	HeaderFree	text0:0 row0:0 row1:1 after0:1
@@ -87,6 +95,7 @@ table-keep-more-rules-v1.docx	TitleHeaderFirstRows	text0:0 title0:1 row0:1 after
 table-keep-more-rules-v1.docx	TitleHeaderTallFirst	text0:0 title0:1 row0:2 row59:2 row60:3 after0:3
 table-keep-more-rules-v1.docx	TitleHeaderFull	text0:0 title0:1 row0:2 row59:2 after0:3
 table-keep-more-rules-v1.docx	TitleHeaderExact	text0:0 title0:1 row0:1 row58:1 after0:2
+table-keep-nested-v1.docx	NestedFree	text0:0 row18:0 inner19:1 after0:1
 table-keep-no-mode-v2.docx	One	text0:0 text1:0 title0:1 row0:1 row29:1 row30:2 after0:2
 table-keep-no-mode-v2.docx	Two	text0:0 text21:0 row0:1 row29:1 row30:2 after0:2
 table-keep-rules-mode-11-v1.docx	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1

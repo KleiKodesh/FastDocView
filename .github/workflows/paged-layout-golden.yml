@@ -116,16 +116,21 @@ jobs:
               (cd $tree/paged-view && node playwright/pagedViewCheck.mjs samples/dor-hamelaktim-shabbat.docx) || echo "LIVE problems in $tree"
             done
           done
-      # where the golden check's browser and the app's (Edge) cut a table between columns; facts only
-      - name: Where a browser cuts a table
-        if: matrix.side == 'head' && matrix.shard == 0
-        shell: bash
-        run: cd paged-view && node playwright/tableCutProbe.mjs
+          # many places jumped to, scrolled up from and zoomed: every shown page ends where the layout ended it
+          for tree in ../live-base .; do
+            echo "LIVE places $tree $(git -C $tree rev-parse --short HEAD)"
+            (cd $tree/paged-view && node playwright/pagedViewCheck.mjs --places 60 samples/dor-hamelaktim-shabbat.docx) || echo "LIVE problems in $tree"
+          done
       # chosen texts on the page Word puts them on (test-data/paged-tables/word-pages.txt), in Edge: the app's engine
       - name: Pages as in Word
         if: matrix.side == 'head' && matrix.shard == 0
         shell: bash
         run: cd paged-view && node playwright/wordPagesCheck.mjs
+      # the same documents: the shown pages hold what the layout put on them, for every pass size, from a saved layout, after an edit
+      - name: Kept tables as laid out
+        if: matrix.side == 'head' && matrix.shard == 0
+        shell: bash
+        run: cd paged-view && node playwright/tableKeepCheck.mjs
       # the live view on one sample: scrolling, jumps, zoom, and real wheel input past the laid-out end (the background layout's
       # quiet time after input never holds back the pages scrolled to)
       - name: Live view check
