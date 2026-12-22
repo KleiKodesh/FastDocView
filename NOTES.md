@@ -6220,6 +6220,10 @@ allowed): its notes on §17.6.3 / §17.6.4 are NOT read; Word's behaviour is che
   of 4,650. Print waits for it. Now the steps under way count too (`cleaning`).
 - `playwright/stableViewCheck.mjs`: dor-hamelaktim-shabbat.docx, 4,650 pages laid out again on other margins six times, three of them with a jump in
   the middle: the block at its place within 0.5 px in every painted frame, and the same page starts again on the same margins.
+  Its first runs in CI had one page start more than the first open (51133348937, 51138335950, 51143841579): the demo page kept a block drawn
+  from an index still being built (95518, a list of links; `provisional`). It asks for those again once the index is complete, as the app's
+  refetchProvisionalBlocks does; an open with an empty index cache then gives the pages of the next one.
+- Not checked against Word: chains that keep with the next on pages with footnotes, and on pages aligned to the bottom, centre or justified.
 - `WithColumns` finds w:col by namespace with each tag's prefix (or default namespace) resolved in its own scope - the block's
   declarations from the tag outward, then the root's w:sectPr prefix (`WordNamespaces`); not XmlReader, which refuses the root's
   undeclared prefixes in a block fragment.
