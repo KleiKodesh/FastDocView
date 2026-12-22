@@ -35,6 +35,12 @@ public static class LineSpacingTest
             }
             TestReport.Check(blocks.Count == 34 && wrong.Count == 0, $"{file}: spaces around Word's limits as in Word {string.Join("; ", wrong)}");
         }
+        // Word's limits in an .rtf, 31681 both ways (space-bounds.rtf, one value a paragraph): past them the space is 0, also over a \\sa200 before it
+        using (IWordWindowedDocument document = WordWindowedDocumentOpener.Open(Path.Combine(samples, "space-bounds.rtf")))
+        {
+            var spaced = document.RenderBlocks(0, 27).Select((block, index) => (block.Html, index)).Where(block => block.Html.Contains("margin-bottom:") || block.Html.Contains("margin-top:")).Select(block => block.index).ToList();
+            TestReport.Check(spaced.SequenceEqual([10]), $"space-bounds.rtf: a space only at -31681, as in Word ({string.Join(",", spaced)})");
+        }
         // numbers past 32 bits in an .rtf: Math.Abs throws on int.MinValue
         string extreme = Path.Combine(TestReport.OutputDirectory, "extreme-numbers-v1.rtf");
         File.WriteAllText(extreme, @"{\rtf1\ansi\pard\sl-4294967295 exact\par\pard\sl-4294967295\slmult1 multiple\par\pard\li-4294967295\fi4294967295 indent\par}");

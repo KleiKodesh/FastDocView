@@ -37,7 +37,7 @@ public sealed class WordParagraphFormatting
     /// the page's height: Word ends the page there, in a table cell too (space-cells.*), and a browser's table row runs on through empty pages.
     /// </summary>
     private static string SpaceCss(int twips) => twips <= 31681 ? TwipsToPt(twips) + "pt" : $"min({TwipsToPt(twips)}pt,var(--paged-body-height,{TwipsToPt(twips)}pt))";
-    /// <summary>The same from .rtf \sb and \sa (space-limits.rtf): Word ignores a value out of range - 31681 counts, 32000 does not, below zero alike.</summary>
+    /// <summary>The same from .rtf \sb and \sa (space-limits.rtf, space-bounds.rtf): past 31681 either way Word has no space, not the one set before it.</summary>
     public static int WordRtfSpace(int twips) => twips is > 31681 or < -31681 ? 0 : WordSpace(twips);
     public bool IsSpaceBeforeAuto;          // w:spacing beforeAutospacing: Word's HTML-style automatic spacing (resolved by the renderer)
     public bool IsSpaceAfterAuto;           // w:spacing afterAutospacing

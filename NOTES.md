@@ -6109,5 +6109,28 @@ Measured in Word (word-pdf run 51148139134, `test-data/paged-spacing/space-limit
 | -200, -31680 | 3266.8, 1692.8 pt (the low 16 bits, unsigned) | the same | none (a negative value is left out) |
 | -32768, -40000 | 1638.4, 1276.8 pt | none | none |
 
-Ours is Word's (`WordParagraphFormatting.WordSpace`, `WordRtfSpace`; a .doc holds 16 bits, only its 65535 changes). Between 31681 and 32000 in an .rtf
-Word's exact limit was not looked for. LibreOffice reads the .docx space before without a limit (`LN_CT_Spacing_before`). An .odt is not touched.
+Ours is Word's (`WordParagraphFormatting.WordSpace`, `WordRtfSpace`). The .rtf limits, measured one by one (`space-bounds.rtf`, run 51175039723): 31681
+and -31681 count, 31682 and -31682 up to 31999 do not, and `\sa200\sa40000` is 0, not 10 pt. A .doc saved by Word from the .docx keeps the 16 bits and
+Word reads 65535 as none there too (`space-limits.doc`, runs 51179024748 and 51180688910). LibreOffice reads the .docx space before without a
+limit (`LN_CT_Spacing_before`). An .odt is not touched.
+
+In a table cell, a header and a note (run 51175039723, `space-cells.docx`, `.rtf`, `space-stories.docx`) the numbers are the same: `w:after="-200"` is
+3266.8 pt in a cell too. What Word does with it: the page ends there, no empty pages follow; a header's
+text starts at 36 pt and the body at 432 pt, half the page. A browser's table row goes on through as many pages as the space is high (four
+empty ones here), so in the pages view a space past 31681 twips is at most a page's height, half the paper's in a header or footer
+(`WordParagraphFormatting.SpaceCss`, `--paged-body-height`); the scrolling view has the full space.
+
+| `space-cells`, `space-stories` | Word | ours |
+|---|---|---|
+| cell, after -200 or 40000 | the paragraph moves to a page of its own; the cell's next paragraph is below the paper's edge, not seen; the next row on a new page | the paragraph stays, the cell's next paragraph starts the next page |
+| cell, before -200 or 40000 | a page of its own, the paragraph and the next one below the paper's edge, not seen | the paragraph starts the next page |
+| pages of `space-cells.docx` | 13 | 7 (every line seen; Word's lost lines are not copied) |
+| header, after -200 | body from 432 pt | body from 432 pt |
+| note, last paragraph after -200 | the note's space runs into the next page: 2 pages | the note takes a page: 3 pages (not solved; no real document known) |
+
+A saved reading position in an .odt with a title over a table of contents (its title is a block now) opens one block early, once for each title
+before it. Saved page starts are not used across the change (`PAGED_LAYOUT_VERSION` 40), and `IndexFormatVersion()` lets the app put the index's
+version into the name of what it saves by block number.
+
+A number past 32 bits (`\sl-4294967295`) was int.MinValue and `Math.Abs` threw: the paragraph was "[this part of the document could not be read]".
+The parser's least number is now -2147483647.
