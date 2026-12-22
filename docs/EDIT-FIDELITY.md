@@ -46,7 +46,8 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
   a single paragraph's text (`format-whole-paragraph`, `color-over-field`); the last of several paragraphs keeps its mark's look.
 - Text typed or pasted in an empty line has the mark's look (`type-in-empty-with-mark-look`, `paste-in-empty-look`).
 - Enter: the new mark, the first half's, has the look of the place (`enter-end-look`); the second half keeps the old mark (`mark-enter-end`).
-- Enter at the end of a paragraph whose style has a `w:next`: that style, no direct properties (`enter-end-heading`, `enter-next-style`).
+- Enter at the end of a paragraph whose style has a `w:next`: that style, no direct properties but the
+  writing direction (`enter-end-heading`, `enter-next-style`, `enter-next-bidi`).
 - Joined, or a range replaced from the paragraph's start: the last paragraph's properties when nothing is left of the first (`join-empty-*`,
   `delete-from-start-*`), else the first's (`paste-from-middle-into`). LibreOffice: `sw/source/core/doc/docedt.cxx sw_GetJoinFlags`, which
   differs in one case, a range up to the last paragraph's end (it keeps the first's); Word's is followed.
@@ -57,3 +58,19 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
   pasting over the same range join them, as ours does. The script types over the range and takes the letter away. Real key presses: not checked.
 - `size-font`, `format-font-marks`: ours names the East Asian font too; the runner's Word has no East Asian support and refuses it.
 - `list-new-*`: numbering.xml not compared: over COM Word makes a one-level definition, ours is the nine-level one its buttons make.
+
+## Open (Word's own edit differs; run 51174264861 and 51172189560)
+
+- `enter-red-end-type`: a coloured run ends the paragraph, its mark is plain: Word types plain on the next line, ours goes on coloured. To
+  measure first: Bold pressed at the caret, typing, Enter, typing.
+- `bold-over-tracked`: runs inside a tracked insertion are not formatted (nor inside a content control).
+- `type-after-note`: text typed right after a note's mark goes before it: the edit's offset cannot say which side (the page's change too).
+- `style-*`: Word takes the direct paragraph properties away, and the character ones that cover most of the paragraph.
+- `clear-look`, `clear-all`: Word takes a character style and the language too.
+- `grow`, `format-grow-hebrew`: a run with only `w:sz` has its right-to-left size grown from `w:sz`; Word grows it from its own (the style's).
+- `list-new-*`, `list-off`: Word puts List Paragraph on a new list's items and takes it off with the list.
+- `note-new*`, `note-end-new`: ours writes a superscript mark and 10 pt text; Word uses its footnote styles, whose spacing moved a page (3 against 2).
+- `replace-all`: Word finds a text that goes on into a tracked insertion.
+- `table-new-minimal` (indent, width, no `w:basedOn` in the new Table Grid), `table-new` (cell widths up to 4 twips), `table-column-*` (Word
+  keeps the columns' widths, the table grows), `table-merged-row-below` (Word puts the row in the merged cell, ours below it).
+- Not covered: change tracking switched on, Strict documents, and the gaps in the table above.
