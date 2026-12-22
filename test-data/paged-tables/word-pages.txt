@@ -9,7 +9,7 @@ table-keep-columns-no-mode-v2.docx	TitleFull	text0:0 title0:0 row0:0 row58:0 row
 table-keep-columns-no-mode-v2.docx	TitleTall	text0:0 title0:0 row0:0 row58:0 row59:1 after0:1
 table-keep-columns-no-mode-v2.docx	TwoTitlesTall	text0:0 title0:0 title1:0 row0:0 row33:0 row34:1 after0:1	ours text0:0 title0:1 title1:1 row0:1 row33:1 row34:1 after0:1	a page break in columns goes to the next column only, so the case starts in the right column (UNSUPPORTED-FEATURES.md)
 table-keep-columns-no-mode-v2.docx	TopTitleTall	title0:0 row0:0 after0:0
-table-keep-columns-no-mode-v2.docx	TopTall	row0:0 after0:0
+table-keep-columns-no-mode-v2.docx	TopTall	row0:0 after0:0	ours row0:0 after0:1	a page break in columns goes to the next column only, so the case starts in the right column (UNSUPPORTED-FEATURES.md)
 table-keep-columns-v2.docx	SecondCell	text0:0 row0:0 after0:0
 table-keep-columns-v2.docx	AllButLast	text0:0 row0:0 after0:0
 table-keep-columns-v2.docx	PlainHeader	text0:0 row0:0 after0:0
@@ -19,7 +19,7 @@ table-keep-columns-v2.docx	TitleFull	text0:0 title0:1 row0:2 row59:2 after0:3	ou
 table-keep-columns-v2.docx	TitleTall	text0:0 title0:1 row0:2 row59:2 row60:3 after0:3	ours text0:0 title0:0 row0:0 row59:1 row60:1 after0:1	columns: compatibility mode 15 moves a kept table by whole pages, ours by columns; a page break goes to the next column only (UNSUPPORTED-FEATURES.md)
 table-keep-columns-v2.docx	TwoTitlesTall	text0:0 title0:1 title1:1 row0:2 row34:2 row35:3 row64:3 row65:4 after0:4	ours text0:0 title0:1 title1:1 row0:1 row34:1 row35:1 row64:1 row65:1 after0:1	columns: compatibility mode 15 moves a kept table by whole pages, ours by columns; a page break goes to the next column only (UNSUPPORTED-FEATURES.md)
 table-keep-columns-v2.docx	TopTitleTall	title0:0 row0:1 row59:1 row60:2 after0:2	ours title0:0 row0:0 row59:0 row60:0 after0:0	columns: compatibility mode 15 moves a kept table by whole pages, ours by columns; a page break goes to the next column only (UNSUPPORTED-FEATURES.md)
-table-keep-columns-v2.docx	TopTall	row0:0 row59:0 row60:1 after0:1	ours row0:0 row59:0 row60:0 after0:0	columns: compatibility mode 15 moves a kept table by whole pages, ours by columns; a page break goes to the next column only (UNSUPPORTED-FEATURES.md)
+table-keep-columns-v2.docx	TopTall	row0:0 row59:0 row60:1 after0:1
 table-keep-defaults-no-mode-v1.docx	DefaultShort	text0:0 text21:0 row0:1 after0:1
 table-keep-defaults-no-mode-v1.docx	DefaultTall	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
 table-keep-defaults-no-mode-v1.docx	DefaultOff	text0:0 row0:0 row37:0 row38:1 after0:1
@@ -88,7 +88,7 @@ table-keep-last-rows-no-mode-word-v1.doc	OneRow	text0:0 text58:0 row0:1 after0:1
 table-keep-last-rows-no-mode-word-v1.doc	MergedFirstKeeps	text0:0 text21:0 row0:1 after0:1
 table-keep-last-rows-no-mode-word-v1.doc	MergedFirstPlain	text0:0 row0:0 row37:0 row38:1 after0:1	ours text0:0 row0:0 row37:1 row38:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
 table-keep-last-rows-no-mode-word-v1.odt	LastKeeps	text0:0 row0:0 row36:0 row37:1 after0:1	ours text0:0 row0:0 row36:1 row37:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
-table-keep-last-rows-no-mode-word-v1.odt	LastTwoKeep	text0:0 row0:0 row35:0 row36:1 after0:1	ours text0:0 row0:0 row35:1 row36:1 after0:1	a line less on the page: the mark of a paragraph that ends with a page break takes a line above a table, a paragraph with a page break before 9 px (found, not fixed: UNSUPPORTED-FEATURES.md); without them the pages are Word's
+table-keep-last-rows-no-mode-word-v1.odt	LastTwoKeep	text0:0 row0:0 row35:0 row36:1 after0:1
 table-keep-last-rows-no-mode-word-v1.odt	AllKeepFit	text0:0 text21:0 row0:1 after0:1
 table-keep-last-rows-no-mode-word-v1.odt	AllKeepOneMore	text0:0 text21:0 row0:1 after0:1
 table-keep-last-rows-no-mode-word-v1.odt	LastPlain	text0:0 text21:0 row0:1 after0:1
@@ -120,7 +120,7 @@ table-keep-last-rows-word-v1.doc	OneRow	text0:0 text58:0 row0:1 after0:1
 table-keep-last-rows-word-v1.doc	MergedFirstKeeps	text0:0 text21:0 row0:1 after0:1
 table-keep-last-rows-word-v1.doc	MergedFirstPlain	text0:0 row0:0 row37:0 row38:1 after0:1	ours text0:0 row0:0 row37:1 row38:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
 table-keep-last-rows-word-v1.odt	LastKeeps	text0:0 row0:0 row36:0 row37:1 after0:1	ours text0:0 row0:0 row36:1 row37:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
-table-keep-last-rows-word-v1.odt	LastTwoKeep	text0:0 row0:0 row35:0 row36:1 after0:1	ours text0:0 row0:0 row35:1 row36:1 after0:1	a line less on the page: the mark of a paragraph that ends with a page break takes a line above a table, a paragraph with a page break before 9 px (found, not fixed: UNSUPPORTED-FEATURES.md); without them the pages are Word's
+table-keep-last-rows-word-v1.odt	LastTwoKeep	text0:0 row0:0 row35:0 row36:1 after0:1
 table-keep-last-rows-word-v1.odt	AllKeepFit	text0:0 text21:0 row0:1 after0:1
 table-keep-last-rows-word-v1.odt	AllKeepOneMore	text0:0 text21:0 row0:1 after0:1
 table-keep-last-rows-word-v1.odt	LastPlain	text0:0 text21:0 row0:1 after0:1
@@ -138,14 +138,14 @@ table-keep-last-rows-word-v1.rtf	MergedFirstPlain	text0:0 row0:0 row37:0 row38:1
 table-keep-more-headers-no-mode-v1.docx	KeptRow	line0:0 line29:0 line30:1 after0:1
 table-keep-more-headers-no-mode-v1.docx	KeptRowInChain	line0:0 line42:0 line43:1 after0:1
 table-keep-more-headers-no-mode-v1.docx	KeptRowTall	line0:0 line29:0 line30:1 line72:1 line73:2 after0:2
-table-keep-more-headers-no-mode-v1.docx	PlainRow	line0:0 line42:0 line43:1 after0:1	ours line0:0 line42:1 line43:1 after0:1	a line less on the page: the mark of a paragraph that ends with a page break takes a line above a table, a paragraph with a page break before 9 px (found, not fixed: UNSUPPORTED-FEATURES.md); without them the pages are Word's
+table-keep-more-headers-no-mode-v1.docx	PlainRow	line0:0 line42:0 line43:1 after0:1
 table-keep-more-headers-no-mode-v1.docx	KeptRowAfterKept	line0:0 line24:0 line25:1 after0:1
-table-keep-more-headers-no-mode-v1.docx	PlainRowAfterKept	line0:0 line42:0 line43:1 after0:1	ours line0:0 line42:1 line43:1 after0:1	a line less on the page: the mark of a paragraph that ends with a page break takes a line above a table, a paragraph with a page break before 9 px (found, not fixed: UNSUPPORTED-FEATURES.md); without them the pages are Word's
+table-keep-more-headers-no-mode-v1.docx	PlainRowAfterKept	line0:0 line42:0 line43:1 after0:1
 table-keep-more-headers-no-mode-v1.docx	WholeRowTall	line0:0 line29:0 line30:1 line89:1 line90:2 after0:2	ours line0:0 line29:0 line30:1 line89:2 line90:2 after0:2	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
 table-keep-more-headers-no-mode-v1.docx	HeaderKeptRow	line0:0 line34:0 line35:1 line47:1 line48:2 after0:2
 table-keep-more-headers-no-mode-v1.docx	HeaderKeptRowTall	line0:0 line34:0 line35:1 line47:1 line48:2 line60:2 line61:3 line73:3 line74:4 line86:4 line87:5 line99:5 after0:6
 table-keep-more-headers-no-mode-v1.docx	HeaderPageLong	line0:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 line50:8 line51:9 line52:10 line53:11 line54:12 line55:13 line56:14 line57:15 line58:16 line59:17 line60:18 line61:19 line62:20 line63:21 line64:22 line65:23 line66:24 line67:25 line68:26 line69:27 line70:28 line71:29 line72:30 line73:31 line74:32 line75:33 line76:34 line77:35 line78:36 line79:37 line80:38 line81:39 line82:40 line83:41 line84:42 line85:43 line86:44 line87:45 line88:46 line89:47 line90:48 line91:49 line92:50 line93:51 line94:52 line95:53 line96:54 line97:55 line98:56 line99:57 line100:58 line101:59 line102:60 after0:61
-table-keep-more-headers-no-mode-v1.docx	HeaderKeepsLater	line0:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 after0:8	ours line0:0 line42:1 line43:2 line44:3 line45:4 line46:5 line47:6 line48:7 line49:8 after0:9	a line less on the page: the mark of a paragraph that ends with a page break takes a line above a table, a paragraph with a page break before 9 px (found, not fixed: UNSUPPORTED-FEATURES.md); without them the pages are Word's
+table-keep-more-headers-no-mode-v1.docx	HeaderKeepsLater	line0:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 after0:8
 table-keep-more-headers-no-mode-v1.docx	HeaderWholeEnd	line0:0 line34:0 line35:1 line54:1 after0:2	ours line0:0 line34:0 line35:1 line54:1 after0:1	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
 table-keep-more-headers-no-mode-v1.docx	HeaderWholeFull	line0:0 line34:0 line35:1 line54:1 line55:2 line67:2 line68:3 after0:3	ours line0:0 line34:0 line35:1 line54:1 line55:1 line67:1 line68:1 after0:2	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
 table-keep-more-headers-no-mode-v1.docx	HeaderWholeOver	line0:0 line34:0 line35:1 line54:1 line55:2 line67:2 line68:3 after0:3	ours line0:0 line34:0 line35:1 line54:1 line55:1 line67:1 line68:1 after0:2	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
@@ -155,9 +155,9 @@ table-keep-more-headers-no-mode-v1.docx	HeadersKept	line0:0 line37:0 line38:1 li
 table-keep-more-headers-v1.docx	KeptRow	line0:0 line29:0 line30:1 after0:1
 table-keep-more-headers-v1.docx	KeptRowInChain	line0:0 line29:0 line30:1 after0:1
 table-keep-more-headers-v1.docx	KeptRowTall	line0:0 line29:0 line30:1 line72:1 line73:2 after0:2
-table-keep-more-headers-v1.docx	PlainRow	line0:0 line42:0 line43:1 after0:1	ours line0:0 line42:1 line43:1 after0:1	a line less on the page: the mark of a paragraph that ends with a page break takes a line above a table, a paragraph with a page break before 9 px (found, not fixed: UNSUPPORTED-FEATURES.md); without them the pages are Word's
+table-keep-more-headers-v1.docx	PlainRow	line0:0 line42:0 line43:1 after0:1
 table-keep-more-headers-v1.docx	KeptRowAfterKept	line0:0 line24:0 line25:1 after0:1
-table-keep-more-headers-v1.docx	PlainRowAfterKept	line0:0 line42:0 line43:1 after0:1	ours line0:0 line42:1 line43:1 after0:1	a line less on the page: the mark of a paragraph that ends with a page break takes a line above a table, a paragraph with a page break before 9 px (found, not fixed: UNSUPPORTED-FEATURES.md); without them the pages are Word's
+table-keep-more-headers-v1.docx	PlainRowAfterKept	line0:0 line42:0 line43:1 after0:1
 table-keep-more-headers-v1.docx	WholeRowTall	line0:0 line29:0 line30:1 line72:1 line73:2 after0:2
 table-keep-more-headers-v1.docx	HeaderKeptRow	line0:0 line34:0 line35:1 line59:1 after0:2
 table-keep-more-headers-v1.docx	HeaderKeptRowTall	line0:0 line34:0 line35:1 line77:1 line78:2 line99:2 after0:3
@@ -197,7 +197,7 @@ table-keep-nested-v1.docx	NestedFree	text0:0 row18:0 inner19:1 after0:1
 table-keep-no-mode-v2.docx	One	text0:0 text1:0 title0:1 row0:1 row29:1 row30:2 after0:2
 table-keep-no-mode-v2.docx	Two	text0:0 text21:0 row0:1 row29:1 row30:2 after0:2
 table-keep-part-rows-mode-14-v1.docx	FirstLineKeeps	line0:0 line29:0 line30:1 after0:1
-table-keep-part-rows-mode-14-v1.docx	OtherLinesKeep	line0:0 line42:0 line43:1 after0:1	ours line0:0 line42:1 line43:1 after0:1	a line less on the page: the mark of a paragraph that ends with a page break takes a line above a table, a paragraph with a page break before 9 px (found, not fixed: UNSUPPORTED-FEATURES.md); without them the pages are Word's
+table-keep-part-rows-mode-14-v1.docx	OtherLinesKeep	line0:0 line42:0 line43:1 after0:1
 table-keep-part-rows-mode-14-v1.docx	FirstInChain	line0:0 line42:0 line43:1 after0:1
 table-keep-part-rows-mode-14-v1.docx	WholeInChain	line0:0 line29:0 line30:1 after0:1
 table-keep-part-rows-mode-14-v1.docx	LastKept	line0:0 line29:0 line30:1 after0:1
@@ -213,7 +213,7 @@ table-keep-part-rows-mode-14-v1.docx	HeaderTallerLong	line0:0 line49:0 line50:1 
 table-keep-part-rows-mode-14-v1.docx	KeptPair	line0:0 line19:0 line20:1 after0:1
 table-keep-part-rows-mode-14-v1.docx	KeptPairTall	line0:0 line19:0 line20:1 line62:1 line63:2 after0:2
 table-keep-part-rows-no-mode-v1.docx	FirstLineKeeps	line0:0 line29:0 line30:1 after0:1
-table-keep-part-rows-no-mode-v1.docx	OtherLinesKeep	line0:0 line42:0 line43:1 after0:1	ours line0:0 line42:1 line43:1 after0:1	a line less on the page: the mark of a paragraph that ends with a page break takes a line above a table, a paragraph with a page break before 9 px (found, not fixed: UNSUPPORTED-FEATURES.md); without them the pages are Word's
+table-keep-part-rows-no-mode-v1.docx	OtherLinesKeep	line0:0 line42:0 line43:1 after0:1
 table-keep-part-rows-no-mode-v1.docx	FirstInChain	line0:0 line42:0 line43:1 after0:1
 table-keep-part-rows-no-mode-v1.docx	WholeInChain	line0:0 line29:0 line30:1 after0:1
 table-keep-part-rows-no-mode-v1.docx	LastKept	line0:0 line29:0 line30:1 after0:1
@@ -457,16 +457,16 @@ table-keep-tall-headers-no-mode-v1.docx	HeadersKeepText	text0:0 line0:0 line9:0 
 table-keep-tall-headers-no-mode-v1.docx	HeaderPage	line0:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 line50:8 line51:9 line52:10 after0:11
 table-keep-tall-headers-no-mode-v1.docx	HeaderPageText	text0:0 text4:0 line0:1 line42:1 line43:2 line44:3 line45:4 line46:5 line47:6 line48:7 line49:8 line50:9 line51:10 line52:11 after0:12
 table-keep-tall-headers-no-mode-v1.docx	HeaderTaller	line0:0 line49:0 line50:1 after0:1	ours line0:0 line49:1 line50:1 after0:1	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
-table-keep-tall-headers-no-mode-v1.docx	TwoHeadersPage	line0:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 line50:8 line51:9 line52:10 after0:11	ours line0:0 line42:1 line43:1 line44:1 line45:1 line46:1 line47:1 line48:1 line49:1 line50:1 line51:1 line52:1 after0:1	a line less on the page: the mark of a paragraph that ends with a page break takes a line above a table, a paragraph with a page break before 9 px (found, not fixed: UNSUPPORTED-FEATURES.md); without them the pages are Word's
-table-keep-tall-headers-no-mode-v1.docx	HeaderLineLeft	line0:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 line50:8 line51:9 after0:10	ours line0:0 line42:1 line43:2 line44:3 line45:4 line46:5 line47:6 line48:7 line49:8 line50:9 line51:10 after0:11	a line less on the page: the mark of a paragraph that ends with a page break takes a line above a table, a paragraph with a page break before 9 px (found, not fixed: UNSUPPORTED-FEATURES.md); without them the pages are Word's
-table-keep-tall-headers-no-mode-v1.docx	HeaderSplit	line0:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 line50:8 line51:9 line52:10 line53:11 line54:12 after0:13	ours line0:0 line42:1 line43:2 line44:3 line45:4 line46:5 line47:6 line48:7 line49:8 line50:9 line51:10 line52:11 line53:12 line54:13 after0:14	a line less on the page: the mark of a paragraph that ends with a page break takes a line above a table, a paragraph with a page break before 9 px (found, not fixed: UNSUPPORTED-FEATURES.md); without them the pages are Word's
+table-keep-tall-headers-no-mode-v1.docx	TwoHeadersPage	line0:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 line50:8 line51:9 line52:10 after0:11
+table-keep-tall-headers-no-mode-v1.docx	HeaderLineLeft	line0:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 line50:8 line51:9 after0:10
+table-keep-tall-headers-no-mode-v1.docx	HeaderSplit	line0:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 line50:8 line51:9 line52:10 line53:11 line54:12 after0:13
 table-keep-tall-headers-no-mode-v1.docx	HeaderWhole	line0:0 line41:0 line42:1 line44:1 line45:2 line46:3 line47:4 line48:5 line49:6 line50:7 line51:8 line52:9 line53:10 line54:11 after0:12
 table-keep-tall-headers-no-mode-v1.docx	HeaderKeeps	line0:0 line41:0 line42:1 line43:2 line44:3 line45:4 line46:5 line47:6 line48:7 line49:8 line50:9 line51:10 line52:11 line53:12 line54:13 after0:14
 table-keep-tall-headers-no-mode-v1.docx	HeaderWholeLater	line0:0 line34:0 line35:1 line54:1 line55:2 line59:2 line60:3 line73:3 line74:4 line78:4 line79:5 line91:5 line92:6 after0:6	ours line0:0 line34:0 line35:1 line54:1 line55:1 line59:1 line60:1 line73:1 line74:1 line78:2 line79:3 line91:3 line92:4 after0:4	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
-table-keep-tall-headers-no-mode-v1.docx	HeaderSplitTall	line0:0 line42:0 line43:1 line55:1 line56:2 line68:2 line69:3 line81:3 line82:4 line94:4 line95:5 after0:5	ours line0:0 line42:1 line43:1 line55:2 line56:2 line68:3 line69:3 line81:4 line82:4 line94:5 line95:5 after0:5	a line less on the page: the mark of a paragraph that ends with a page break takes a line above a table, a paragraph with a page break before 9 px (found, not fixed: UNSUPPORTED-FEATURES.md); without them the pages are Word's
+table-keep-tall-headers-no-mode-v1.docx	HeaderSplitTall	line0:0 line42:0 line43:1 line55:1 line56:2 line68:2 line69:3 line81:3 line82:4 line94:4 line95:5 after0:5
 table-keep-tall-headers-no-mode-v1.docx	HeaderWholeTall	line0:0 line9:0 line10:1 line69:1 line70:2 after0:2	ours line0:0 line9:0 line10:1 line69:2 line70:2 after0:2	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
 table-keep-tall-headers-no-mode-v1.docx	HeaderKeepTall	line0:0 line14:0 line15:1 line47:1 line48:2 after0:2
-table-keep-tall-headers-no-mode-v1.docx	Mixed	text0:0 line0:0 line41:0 line42:1 line72:1 line73:2 line103:2 line104:3 line134:3 line135:4 line165:4 line166:5 line196:5 line197:6 line227:6 line228:7 line258:7 line259:8 line289:8 line290:9 line320:9 line321:10 line351:10 line352:11 line382:11 line383:12 line413:12 line414:13 after0:13	ours text0:0 line0:0 line41:1 line42:1 line72:2 line73:2 line103:3 line104:3 line134:4 line135:4 line165:5 line166:5 line196:6 line197:6 line227:7 line228:7 line258:8 line259:8 line289:9 line290:9 line320:10 line321:10 line351:11 line352:11 line382:12 line383:12 line413:13 line414:13 after0:13	a line less on the page: the mark of a paragraph that ends with a page break takes a line above a table, a paragraph with a page break before 9 px (found, not fixed: UNSUPPORTED-FEATURES.md); without them the pages are Word's
+table-keep-tall-headers-no-mode-v1.docx	Mixed	text0:0 line0:0 line41:0 line42:1 line72:1 line73:2 line103:2 line104:3 line134:3 line135:4 line165:4 line166:5 line196:5 line197:6 line227:6 line228:7 line258:7 line259:8 line289:8 line290:9 line320:9 line321:10 line351:10 line352:11 line382:11 line383:12 line413:12 line414:13 after0:13
 table-keep-tall-headers-v1.docx	HeadersKeep	line0:0 line40:0 line41:1 line73:1 line74:2 after0:2
 table-keep-tall-headers-v1.docx	HeadersKeepText	text0:0 text22:0 line0:1 line40:1 line41:2 line73:2 line74:3 after0:3
 table-keep-tall-headers-v1.docx	HeaderPage	line0:0 line42:0 line43:1 line52:1 after0:2
@@ -478,9 +478,9 @@ table-keep-tall-headers-v1.docx	HeaderSplit	line0:0 line42:0 line43:1 line44:2 l
 table-keep-tall-headers-v1.docx	HeaderWhole	line0:0 line41:0 line42:1 line54:1 after0:2
 table-keep-tall-headers-v1.docx	HeaderKeeps	line0:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 line50:8 line51:9 line52:10 line53:11 line54:12 after0:13
 table-keep-tall-headers-v1.docx	HeaderWholeLater	line0:0 line34:0 line35:1 line77:1 line78:2 line79:3 line91:3 line92:4 after0:4
-table-keep-tall-headers-v1.docx	HeaderSplitTall	line0:0 line42:0 line43:1 line55:1 line56:2 line68:2 line69:3 line81:3 line82:4 line94:4 line95:5 after0:5	ours line0:0 line42:1 line43:1 line55:2 line56:2 line68:3 line69:3 line81:4 line82:4 line94:5 line95:5 after0:5	a line less on the page: the mark of a paragraph that ends with a page break takes a line above a table, a paragraph with a page break before 9 px (found, not fixed: UNSUPPORTED-FEATURES.md); without them the pages are Word's
+table-keep-tall-headers-v1.docx	HeaderSplitTall	line0:0 line42:0 line43:1 line55:1 line56:2 line68:2 line69:3 line81:3 line82:4 line94:4 line95:5 after0:5
 table-keep-tall-headers-v1.docx	HeaderWholeTall	line0:0 line9:0 line10:1 line52:1 line53:2 after0:2
 table-keep-tall-headers-v1.docx	HeaderKeepTall	line0:0 line14:0 line15:1 line47:1 line48:2 after0:2
-table-keep-tall-headers-v1.docx	Mixed	text0:0 line0:0 line41:0 line42:1 line72:1 line73:2 line103:2 line104:3 line134:3 line135:4 line165:4 line166:5 line196:5 line197:6 line227:6 line228:7 line258:7 line259:8 line289:8 line290:9 line320:9 line321:10 line351:10 line352:11 line382:11 line383:12 line413:12 line414:13 after0:13	ours text0:0 line0:0 line41:1 line42:1 line72:2 line73:2 line103:3 line104:3 line134:4 line135:4 line165:5 line166:5 line196:6 line197:6 line227:7 line228:7 line258:8 line259:8 line289:9 line290:9 line320:10 line321:10 line351:11 line352:11 line382:12 line383:12 line413:13 line414:13 after0:13	a line less on the page: the mark of a paragraph that ends with a page break takes a line above a table, a paragraph with a page break before 9 px (found, not fixed: UNSUPPORTED-FEATURES.md); without them the pages are Word's
+table-keep-tall-headers-v1.docx	Mixed	text0:0 line0:0 line41:0 line42:1 line72:1 line73:2 line103:2 line104:3 line134:3 line135:4 line165:4 line166:5 line196:5 line197:6 line227:6 line228:7 line258:7 line259:8 line289:8 line290:9 line320:9 line321:10 line351:10 line352:11 line382:11 line383:12 line413:12 line414:13 after0:13
 table-keep-v2.docx	One	text0:0 text1:0 title0:1 row0:2 row29:2 row30:3 after0:3
 table-keep-v2.docx	Two	text0:0 text21:0 row0:1 row29:1 row30:2 after0:2

@@ -836,7 +836,14 @@ export class PagedLayout {
         performance.measure(`paged headers prepare ${touched.size} sections`, { start: preparing, end: performance.now() })
       const reading = performance.now()
       // from the block before the start: its space after spaces the first block (buildFlow previousHtml)
-      const blocks = await this.cache.get(Math.max(0, start.block - 1), end - Math.max(0, start.block - 1))
+      // and one block past the end: a block says whether a table follows it, wherever the pass ends (page starts never depend on that)
+      const from = Math.max(0, start.block - 1), isNextKnown = end < reach
+      const read = await this.cache.get(from, end + (isNextKnown ? 1 : 0) - from)
+      const sectionStarts = new Set(sections.map(section => section.firstBlockIndex))
+      const blocks = read.filter(block => block.index < end).map((block): (typeof read)[number] & { isBeforeTable?: boolean } => {
+        const next = read.find(one => one.index === block.index + 1)
+        return next && /^\s*<table\b/i.test(next.html) && !sectionStarts.has(next.index) ? { ...block, isBeforeTable: true } : block
+      })
       if (isInterrupted?.()) {
         this.interruptedPasses++
         // the live test's log (set by the test rig only): whether a background pass's blocks came back after a key and were dropped
@@ -851,7 +858,7 @@ export class PagedLayout {
       for (const carried of start.carry ?? []) if (!blocks.some(block => block.index === carried.block)) blocks.push(...await this.cache.get(carried.block, 1))
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings && performance.now() - reading > 2)
         performance.measure(`paged pass blocks read ${start.block}-${end}`, { start: reading, end: performance.now() })
-      const items = blocks.filter(block => block.index >= start.block).map(block => ({ index: block.index, html: block.html }))
+      const items = blocks.filter(block => block.index >= start.block).map(block => ({ index: block.index, html: block.html, isBeforeTable: block.isBeforeTable }))
       const isEnd = endsAtBoundary || (reachesEnd && this.source.isIndexComplete())
       const geometry = this.measuringGeometry(start)
       const nextAfterAll = endsAtBoundary ? blockStart(end) : null
@@ -943,7 +950,7 @@ export class PagedLayout {
    * its first note page's next page starts at least 3 blocks before its end, and the end splits no paragraph of inline blocks
    * and no section of columns (balanced over all of its blocks). Null: no footnote, or not decided - the whole pass is laid out.
    */
-  private noteBoundedPass(geometry: PageGeometry, start: PageStart, items: { index: number; html: string; notes?: { kind: string }[] }[], end: number,
+  private noteBoundedPass(geometry: PageGeometry, start: PageStart, items: { index: number; html: string; isBeforeTable?: boolean; notes?: { kind: string }[] }[], end: number,
                           previousHtml: string | undefined): { pass: MeasuredPass; end: number } | null {
     const noteBlock = items.find(item => item.notes?.some(note => note.kind === 'footnote'))?.index
     if (noteBlock === undefined) return null
@@ -973,7 +980,7 @@ export class PagedLayout {
   }
 
   /** True when the flow of `items` may end before block `end`: it continues no paragraph of inline blocks and splits no section of columns. */
-  private isFlowEnd(items: { index: number; html: string }[], end: number): boolean {
+  private isFlowEnd(items: { index: number; html: string; isBeforeTable?: boolean }[], end: number): boolean {
     const after = items.find(item => item.index === end)
     if (!after || /^\s*<[^>]*\bdata-paged-inline\b/.test(after.html)) return false
     const sections = this.sections
@@ -987,7 +994,7 @@ export class PagedLayout {
    * at the latest. Its own next start when that is earlier (a reference line that moved on with its note), else the section's
    * first block; a note cut at the page's foot goes on there (its carry).
    */
-  private cutAtSection(geometry: PageGeometry, start: PageStart, blocks: { index: number; html: string; notes?: { kind: string; html: string }[] }[],
+  private cutAtSection(geometry: PageGeometry, start: PageStart, blocks: { index: number; html: string; isBeforeTable?: boolean; notes?: { kind: string; html: string }[] }[],
                        sectionCut: number, end: number): { pages: PagedMeasuredPage[]; next: PageStart; end: number } {
     this.measuringSectionCut = true
     let relaid
@@ -1023,8 +1030,8 @@ export class PagedLayout {
    * separator at 615.76 pt, the line's gap below that). The next page's first line comes onto this page when it fits so and
    * its notes still fit; the body height (the notes area's top) stays.
    */
-  private withLastLineGap(geometry: PageGeometry, start: PageStart, items: { index: number; html: string }[], isEnd: boolean,
-                          blocks: { index: number; html: string }[], chosen: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] },
+  private withLastLineGap(geometry: PageGeometry, start: PageStart, items: { index: number; html: string; isBeforeTable?: boolean }[], isEnd: boolean,
+                          blocks: { index: number; html: string; isBeforeTable?: boolean }[], chosen: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] },
                           needOf: (references: MeasuredNoteReference[]) => number, full: number) {
     const next = chosen.pass.starts[1]
     if (!next || chosen.pass.starts.length < 2) return chosen
@@ -1063,10 +1070,10 @@ export class PagedLayout {
    * page ends and continue at the next page's foot (ftnfrm.cxx AddChained). Laid out again until the height settles; of the
    * layouts whose notes fit, the tallest body wins.
    */
-  private footnoteFixpoint(geometry: PageGeometry, start: PageStart, blocks: { index: number; html: string; notes?: { kind: string; html: string }[] }[],
+  private footnoteFixpoint(geometry: PageGeometry, start: PageStart, blocks: { index: number; html: string; isBeforeTable?: boolean; notes?: { kind: string; html: string }[] }[],
                            isEnd: boolean, firstLayout?: MeasuredPass): { page: PagedMeasuredPage; next: PageStart | null; carry: NoteCarry[] } {
     const sections = this.sections
-    const items = blocks.filter(block => block.index >= start.block).map(block => ({ index: block.index, html: block.html }))
+    const items = blocks.filter(block => block.index >= start.block).map(block => ({ index: block.index, html: block.html, isBeforeTable: block.isBeforeTable }))
     const full = geometry.bodyHeight
     const minimum = full * this.footnoteBodyMinimum
     const noteHeight = (block: number, ordinal: number) => {
