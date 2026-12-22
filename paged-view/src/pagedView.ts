@@ -869,7 +869,15 @@ export class PagedView {
   private reflowing: DirtyRange[] = []
 
   /** A background relayout applied its pages and draws them in a task of its own: attachRow meanwhile only sizes rows. */
-  private deferRowDrawing = false
+  private get deferRowDrawing(): boolean { return this.isDrawingHeld }
+  private set deferRowDrawing(isHeld: boolean) { this.isDrawingHeld = isHeld; this.tellDrawingState() }
+  private isDrawingHeld = false
+
+  /** For the live test only, which jumps in these states: a relayout holds drawing back, or its rows settle. */
+  private tellDrawingState(): void {
+    const rig = globalThis as { __pagedViewTimings?: boolean; __pagedDrawingState?: string }
+    if (rig.__pagedViewTimings) rig.__pagedDrawingState = this.isDrawingHeld ? 'holding' : this.settling ? 'settling' : ''
+  }
 
   /** The scroller learns a background relayout's rows, then the caller writes the pages (deferRowDrawing is still on when it returns). */
   private async tellRowsThenWaitToWrite(name: string): Promise<void> {
@@ -1933,12 +1941,12 @@ export class PagedView {
   private settling: object | null = null
 
   private settleRows(): void {
-    const settling = this.settling = {}, rig = globalThis as { __pagedViewTimings?: boolean; __pagedSettling?: boolean }
-    if (rig.__pagedViewTimings) rig.__pagedSettling = true                  // the live test jumps in these two frames
+    const settling = this.settling = {}
+    this.tellDrawingState()
     void this.afterNextFrame().then(() => this.afterNextFrame()).then(() => {
       if (this.settling !== settling) return
       this.settling = null
-      if (rig.__pagedViewTimings) rig.__pagedSettling = false
+      this.tellDrawingState()
     })
   }
 
@@ -2119,8 +2127,6 @@ export class PagedView {
         this.waitForOverscan([container])
         return
       }
-      const rig = globalThis as { __pagedViewTimings?: boolean; __pagedSettlingDraws?: number }
-      if (rig.__pagedViewTimings) rig.__pagedSettlingDraws = (rig.__pagedSettlingDraws ?? 0) + 1
     }
     if (this.isReadPhase) {
       // never reached while the read phase defers drawing (above); counted for the live test, which checks it stays 0
