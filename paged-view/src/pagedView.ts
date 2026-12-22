@@ -6,7 +6,7 @@ import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type 
 import { sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import { placeStoryObjects, type PageKind } from './pagedHeaders'
-import { blockStart, buildFlow, compareStarts, LEAF_OFFSET_BASE, PAGED_FLOW_CSS, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
+import { blockStart, buildFlow, compareStarts, keepsWithNext, LEAF_OFFSET_BASE, PAGED_FLOW_CSS, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, STRIP_BLANK, STRIP_GAP, STRIP_NONE, STRIP_PAGE } from './pagedStrip'
@@ -2246,7 +2246,14 @@ export class PagedView {
       if (!isWanted()) return
       const items = []
       // a thumbnail is drawn once and kept: no search marks (they change with the query)
-      for (let i = first; i < end; i++) items.push({ index: i, html: isThumbnail ? this.cache.peek(i)?.html ?? '' : this.markedHtml(i) })
+      // the next page starts with a block that keeps with the one after it: the page ends before it. Why it left this page may lie
+      // further on than the two blocks looked ahead (several paragraphs keeping with each other and a table). Not in columns: there
+      // the blocks after the page's last are what fills them instead of balancing them
+      const nextSection = next === null ? undefined : this.layout.sections[sectionIndexAt(this.layout.sections, next.block)]
+      const endsAtKeep = next !== null && next.offset === 0 && next.block > first && (nextSection?.columnCount ?? 1) <= 1
+        && keepsWithNext(this.cache.peek(next.block)?.html ?? '', nextSection?.wordCompatibilityMode)
+      const drawnEnd = endsAtKeep ? next!.block : end
+      for (let i = first; i < drawnEnd; i++) items.push({ index: i, html: isThumbnail ? this.cache.peek(i)?.html ?? '' : this.markedHtml(i) })
       buildFlow(body, items, this.layout.sections, page.start, first > 0 ? this.cache.peek(first - 1)?.html : undefined)
       if (page.notes.length > 0) element.appendChild(this.notesArea(page.notes, geometry, page.bodyHeight))
       this.numberFootnotesByPage(element, body, run, pageIndex, sectionIndex)

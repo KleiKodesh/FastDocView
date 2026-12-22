@@ -169,9 +169,7 @@ export class PagedMeasurer {
         // columns left empty (two forced breaks in a row) are empty pages, as Word prints them
         const start: PageStart = blockStart(index)
         if (first > column) start.blanksBefore = first - column
-        // paragraphs keeping with each other past what a shown page looks ahead (two blocks, pagedView buildPage)
-        const keeps = (one: Element | null | undefined) => one?.classList.contains('paged-keep-next') === true
-        if (ownPages.has(block) || (keeps(block) && keeps(block.nextElementSibling))) start.endsPageBefore = true
+        if (ownPages.has(block)) start.endsPageBefore = true
         starts.push(start)
         column = first + 1
       }
