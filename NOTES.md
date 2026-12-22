@@ -6110,3 +6110,21 @@ Repeated header rows, side by side:
 |---|---|---|---|
 | Header rows as high as a page or higher | not repeated; the part of a header row past its page is cut off | "One of the repeated headline does not fit to the page anymore": `SetRowsToRepeat(0)` (tdf#88496) | not repeated; the header row goes on on the next page, nothing is cut off |
 | Header rows that leave no room for a can't-split row (table C) | repeated; the row is cut off at the page's foot | that page has no headline (`bOmitHeadline`) | not solved: pages without end |
+## Spaces before and after a paragraph past Word's limits (2026-12-22)
+
+forcepoint93-1.rtf (`\sa` past 2^31) had 107,374,182 pt after a paragraph: the pages view made 20,084 empty pages of it in 40 minutes.
+Measured in Word (word-pdf run 51148139134, `test-data/paged-spacing/space-limits.docx` and `.rtf`, 17 values each before and after):
+
+| Twips in the file | Word, .docx | Word, .rtf | LibreOffice, .docx after (DomainMapper.cxx, `convertTwipToMm100_Limited`) |
+|---|---|---|---|
+| 31680, 31681 | as stated | as stated | as stated |
+| 32000, 32767 | as stated | none | as stated |
+| 32768, 40000 | as stated | none | none |
+| 65535 | none | none | none |
+| 65536, 65736 | 0, 10 pt (the low 16 bits) | none | none |
+| 2147483647 | none (low 16 bits 65535) | none | none |
+| -200, -31680 | 3266.8, 1692.8 pt (the low 16 bits, unsigned) | the same | none (a negative value is left out) |
+| -32768, -40000 | 1638.4, 1276.8 pt | none | none |
+
+Ours is Word's (`WordParagraphFormatting.WordSpace`, `WordRtfSpace`; a .doc holds 16 bits, only its 65535 changes). Between 31681 and 32000 in an .rtf
+Word's exact limit was not looked for. LibreOffice reads the .docx space before without a limit (`LN_CT_Spacing_before`). An .odt is not touched.
