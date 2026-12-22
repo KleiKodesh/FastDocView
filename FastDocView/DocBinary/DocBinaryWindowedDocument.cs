@@ -8,7 +8,7 @@ namespace FastDocView.DocBinary;
 /// small files and saved as a sidecar for big ones (policy). Everything else — PAPX, CHPX, styles,
 /// fonts, note bodies — is looked up on demand. <see cref="OpenFromStream"/> is the host-agnostic (WASM) entry.
 /// </summary>
-public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentNoteTextScan, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithNoteNumbering, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator
+public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentNoteTextScan, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithNoteNumbering, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator, IWordDocumentWithSectionReach
 {
     private readonly CompoundFileReader? _compoundFile;       // null for a Word 1.x / 2.0 file (no compound file)
     private readonly Stream? _word2File;
@@ -112,6 +112,14 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         get { lock (_readLock) return _sections ??= DocBinarySectionTable.Sections(_index.SectionFirstBlocks, _index.SectionLayouts, _notes.Numbering.FootnoteRules); }
     }
     private IReadOnlyList<WordDocumentSection>? _sections;
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The blocks the partial index covers: it is re-made less often than the scan moves on (<see cref="IsRefreshDue"/>), and the sections
+    /// past its end all stand at that end, so a block after it would take the last section's page setup and headers.
+    /// </remarks>
+    public int SettledBlockCount { get { lock (_readLock) return _builder is null ? _indexField.BlockCount : _index.BlockCount; } }
+
     public bool IsIndexComplete { get { lock (_readLock) return _builder is null; } }
     public int KnownBlockCount { get { lock (_readLock) return _builder?.KnownBlockCount ?? _indexField.BlockCount; } }
 

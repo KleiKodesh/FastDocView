@@ -18,6 +18,7 @@ public static class DocBinaryPagedViewDataTest
         TestReport.Step(".doc paged-view data");
         if (scanFolder is not null) Scan(scanFolder);
         Sections();
+        SettledSections();
         Attributes();
         Breaks();
         PagePlacedShapes();
@@ -26,6 +27,34 @@ public static class DocBinaryPagedViewDataTest
         FootnoteSeparator();
         CachedIndexRoundTrip();
         Sample();
+    }
+
+    // while the index is scanned on demand, a block below SettledBlockCount has the section the finished index gives it
+    private static void SettledSections()
+    {
+        string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "samples", "dor-hamelaktim-shabbat.doc"));
+        if (!File.Exists(path)) { TestReport.Check(false, "samples/dor-hamelaktim-shabbat.doc present"); return; }
+        string cache = Path.Combine(TestReport.OutputDirectory, "index-settled-sections");
+        if (Directory.Exists(cache)) Directory.Delete(cache, true);
+        using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = cache, IndexesOnDemand = true });
+        var sectioned = (FastDocView.DocBinary.DocBinaryWindowedDocument)document;
+        static WordDocumentSection At(IReadOnlyList<WordDocumentSection> sections, int block) => sections.Last(section => section.FirstBlockIndex <= block);
+        var seen = new List<(int Block, WordDocumentSection Section)>();
+        int steps = 0;
+        while (!document.IsIndexComplete)
+        {
+            document.ScanAhead(700);
+            // as the paged view asks: how far first, the sections after it
+            int settled = sectioned.SettledBlockCount;
+            IReadOnlyList<WordDocumentSection> sections = sectioned.Sections;
+            for (int block = Math.Max(0, settled - 700); block < settled; block += 50) seen.Add((block, At(sections, block)));
+            if (settled > 0) seen.Add((settled - 1, At(sections, settled - 1)));
+            steps++;
+        }
+        IReadOnlyList<WordDocumentSection> final = sectioned.Sections;
+        int different = seen.Count(one => !one.Section.Equals(At(final, one.Block)));
+        TestReport.Check(steps > 20 && different == 0, $"blocks below the settled count have their final section while the index grows ({steps} steps, {seen.Count} blocks, {different} different)");
+        TestReport.Check(sectioned.SettledBlockCount == document.KnownBlockCount, "every block is settled once the index is complete");
     }
 
     // sprmSVjc per section (test-data/paged-sides/vertical-alignment-v2.doc, LibreOffice's save of the .docx: center, bottom,
