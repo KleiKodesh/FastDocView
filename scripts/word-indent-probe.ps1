@@ -74,7 +74,17 @@ function Paragraph([string]$case) {
   $xml
 }
 $word = New-Object -ComObject Word.Application
-function Open([string]$styles, [string]$settings, [string]$body) { $word.Documents.Open((New-Docx 'case.docx' $styles $numbering $settings $body), $false, $false, $false) }
+$script:opened = 0
+function Open([string]$styles, [string]$settings, [string]$body) {
+  # hundreds of files one after another: Word now and then gives no document back
+  foreach ($try in 1..5) {
+    $path = New-Docx "case-$($script:opened++).docx" $styles $numbering $settings $body
+    try { $doc = $word.Documents.Open($path, $false, $false, $false) } catch { $doc = $null }
+    if ($doc -and $doc.Paragraphs.Count) { return $doc }
+    Start-Sleep -Milliseconds 500
+  }
+  throw "Word gave no document: $body"
+}
 try {
   $word.Visible = $true; $word.DisplayAlerts = 0
   "Word $($word.Version) build $($word.Build)"
@@ -89,7 +99,8 @@ try {
     "-- document default: $size half-points [$ind]"
     foreach ($c in $(if ($ind) { '|', '|left=2000', '|leftChars=0 left=2000', '|leftChars=0', '|leftChars=500', '|firstLine=600', '|firstLineChars=0 firstLine=600', 'SP|', 'SP|left=2000', '||num=1' } elseif ($size -eq '20') { '|leftChars=300', 'S16|leftChars=300', '|hangingChars=200' } else { $layers })) {
       $doc = Open ((Defaults $size $ind) + $named) '' (Paragraph $c)
-      "{0,-48} -> {1}" -f $c, (Indents $doc.Paragraphs.Item(1)); $doc.Close(0)
+      try { "{0,-48} -> {1}" -f $c, (Indents $doc.Paragraphs.Item(1)) } catch { "{0,-48} failed: {1}" -f $c, $_.Exception.Message }
+      $doc.Close(0)
     }
   }
   $ways = [ordered]@{
