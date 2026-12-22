@@ -626,7 +626,9 @@ export class PagedMeasurer {
       const texts = textNodes(row), first = texts.length > 0 ? this.characterRect(texts, 0) : null
       if (first) needed = Math.min(needed, Math.max(first.height, parseFloat(row.ownerDocument.defaultView!.getComputedStyle(texts[0]!.node.parentElement!).lineHeight) || 0))
     }
-    return headers + needed <= geometry.bodyHeight + 0.5
+    // the page that repeats them: its own header and footer can leave it another height than this one's (a title page)
+    const room = this.bodyHeightAt?.({ block: index, offset: 1, y0: 0 }) ?? geometry.bodyHeight
+    return headers + needed <= room + 0.5
   }
 
   /**
@@ -642,6 +644,17 @@ export class PagedMeasurer {
       return row ? this.rectOf(row) : null
     }, 0)
     return { ...plain, y0: y0 ?? 0 }
+  }
+
+  /** The body height of a page starting at `start` (PagedLayout: its section's header and footer taken off). */
+  bodyHeightAt: ((start: PageStart) => number) | null = null
+
+  /** The height of block `index` of the box laid out whole. */
+  blockHeight(index: number, sections: PagedSection[], geometry: PageGeometry): number {
+    const block = this.box.querySelector<HTMLElement>(`.paged-block[data-block="${index}"]`)
+    if (!block) return 0
+    this.probeTop(block, index, sections, geometry, probe => this.rectOf(probe), 0)
+    return this.probed ? this.rectOf(this.probed.clone).height : 0
   }
 
   /** The height left of `row` below `y0` of its block laid out whole (the probe splitStart just used). */

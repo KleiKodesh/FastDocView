@@ -1,6 +1,6 @@
 import type { PagedDocumentSource } from './pagedDocumentSource'
 import { DEFAULT_SECTION, pageGeometry, sectionColumns, sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
-import { blockStart, compareStarts, sameStart, type NoteCarry, type PageStart } from './pagedFlow'
+import { blockStart, compareStarts, sameStart, startAfter, type NoteCarry, type PageStart } from './pagedFlow'
 import { PagedHeaderFooters } from './pagedHeaders'
 import { isSupersededFetchError, type PagedBlockCache } from './pagedBlockCache'
 import { MeasuredKind, type MeasuredNoteReference, type MeasuredPass, type PagedMeasurer } from './pagedMeasurer'
@@ -122,6 +122,7 @@ export class PagedLayout {
     this.pagesPerPass = fixedPagesPerPass ?? PAGES_PER_PASS
     this.fitsPassToBudget = fixedPagesPerPass === undefined
     this.headers = new PagedHeaderFooters(source, measurer)
+    measurer.bodyHeightAt = start => this.measuringGeometry(start).bodyHeight
     this.refreshBlockCount()
   }
 
@@ -665,13 +666,30 @@ export class PagedLayout {
   private async measurePass(start: PageStart, boundByOldPages?: boolean): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null>
   private async measurePass(start: PageStart, boundByOldPages: boolean, isInterrupted: () => boolean): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null | typeof INTERRUPTED>
   private async measurePass(start: PageStart, boundByOldPages = false, isInterrupted?: () => boolean): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null | typeof INTERRUPTED> {
-    const pass = await this.layOutPass(start, boundByOldPages, isInterrupted)
-    if (pass === null || pass === INTERRUPTED || !start.repeatsHeader) return pass
-    // nothing went on the page under its repeated header rows (what stands there keeps together, or with what follows): the next page
-    // would be the same one, without end. The page goes without them
-    const next = pass.pages[1]?.start ?? pass.next
-    if (next === null || compareStarts(next, start) > 0) return pass
-    return this.layOutPass(this.measurer.withoutHeader(start, this.sections, this.measuringGeometry(start)), boundByOldPages, isInterrupted)
+    let from = start
+    for (;;) {
+      const pass = await this.layOutPass(from, boundByOldPages, isInterrupted)
+      if (pass === null || pass === INTERRUPTED) return pass
+      // each start strictly after the one before it, whatever the cause: a page that holds nothing would come again without end
+      const { pages } = pass
+      let stuck = -1, next = pass.next
+      for (let k = 0; k < pages.length && stuck < 0; k++) {
+        const isLast = k + 1 === pages.length, following = isLast ? next : pages[k + 1]!.start
+        if (following === null) continue
+        const ordered = startAfter(pages[k]!.start, following)
+        if (ordered === null) stuck = k
+        else if (isLast) next = ordered
+        else if (ordered !== following) pages[k + 1] = { ...pages[k + 1]!, start: ordered }
+      }
+      if (stuck < 0) return { ...pass, next }
+      // the pages before it stand; it is laid out again in a pass of its own
+      if (stuck > 0) return { ...pass, pages: pages.slice(0, stuck), next: pages[stuck]!.start }
+      if (from.repeatsHeader) { from = this.measurer.withoutHeader(from, this.sections, this.measuringGeometry(from)); continue }
+      // the block goes on a page's height below
+      const y0 = from.y0 + pages[0]!.bodyHeight
+      const rest = this.measurer.blockHeight(from.block, this.sections, pages[0]!.geometry) - y0
+      return { ...pass, pages: [pages[0]!], next: rest > 0.5 ? { block: from.block, offset: from.offset + 1, y0 } : from.block + 1 < this.blockCount ? blockStart(from.block + 1) : null }
+    }
   }
 
   private async layOutPass(start: PageStart, boundByOldPages: boolean, isInterrupted?: () => boolean): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null | typeof INTERRUPTED> {

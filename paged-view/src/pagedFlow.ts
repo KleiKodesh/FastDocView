@@ -43,6 +43,18 @@ export const SPLIT_OFFSET_BASE = LEAF_OFFSET_BASE - 500_000_000
 
 export const sameStart = (a: PageStart, b: PageStart) => a.block === b.block && a.offset === b.offset
 export const compareStarts = (a: PageStart, b: PageStart) => a.block !== b.block ? a.block - b.block : a.offset - b.offset
+/**
+ * `next` as the page start after `start`: itself where it comes after it (or goes on with the notes `start` carried), at the first place after
+ * it where it is lower in the block but its text stands earlier (cells side by side, tables in them), null where it does not go on.
+ */
+export function startAfter(start: PageStart, next: PageStart): PageStart | null {
+  if (compareStarts(next, start) > 0) return next
+  if (next.block !== start.block) return null
+  if (next.offset === start.offset && next.carry?.length && JSON.stringify(next.carry) !== JSON.stringify(start.carry)) return next
+  // (a page that starts at a whole row under repeated header rows has y0 0: its place in the block is not known here)
+  const isPlaced = start.y0 > 0 || (start.offset === 0 && !start.repeatsHeader)
+  return isPlaced && next.y0 > start.y0 + 0.5 ? { ...next, offset: start.offset + 1 } : null
+}
 export const blockStart = (block: number): PageStart => ({ block, offset: 0, y0: 0 })
 
 /**

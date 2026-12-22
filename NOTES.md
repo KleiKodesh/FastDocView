@@ -5338,18 +5338,20 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 
 ## Repeated header rows that leave a row no room (2026-12-23)
 
-- A row that did not fit under its table's repeated header rows (one that may not split, or one that keeps together) moved on to the next
-  page, where it was the same: pages without end. The page now goes without the header rows, and the next one has them again.
+- Header rows that left the next row no room (all of a row that may not split, one line of any other row) sent it on to the next page, where it
+  was the same: pages without end. The page now goes without the header rows, and the next one has them again. One rule, fitsUnderHeader.
+- PagedLayout.measurePass holds the invariant, whatever the cause: each page start comes strictly after the one before it (startAfter). A pass
+  ends before a page that does not go on; that page is laid out again without header rows, and at last goes on a page's height below.
 
 | Word / LibreOffice | ours |
 |---|---|
-| Word 2013 and later (mode 15), read from Word: a row that may not split and does not fit under the header rows starts a page without them; the text after a table that ends so starts the next page | splitStart: fitsUnderHeader (header rows + all of a row with data-cant-split, a line of another); the text after the table stays under it |
+| Word 2013 and later (mode 15), read from Word: a row that may not split and does not fit under the header rows starts a page without them; the text after a table that ends so starts the next page | fitsUnderHeader (header rows + all of a row with data-cant-split, a line of another); the text after the table stays under it |
 | Word 2010 and before (modes 11, 12, 14, none): draws both, past the bottom margin and past the paper's end (that text is lost) | as mode 15: no text is lost |
 | LibreOffice tabfrm.cxx SwTabFrame::Split (1171-1470), bOmitHeadline: the follow goes without the headline when the row fits only so | the same |
-| - | what still leaves the page empty under its header rows (rows or paragraphs that keep with the next): PagedLayout.measurePass sees that the next page would be the same one and lays it out without them |
+| LibreOffice, the same function: a header row does not fit on the page (SetRowsToRepeat(0), tdf#88496), or the header rows fill it exactly; not inside sections (tdf#150149). Word: see "text shown on two pages" | the header rows and a line do not fit on the page that would repeat them, in sections too: a page is never without a line of its own |
 
-- On the way: rows left out under the header rows are laid out again in the probe that places the next page (its place was counted without
-  them), and a row that begins with a nested table is found by its text (repeatHeaderRows).
+- The room is that of the page that repeats the rows, not of the one before it (a title page has another header): bodyHeightAt.
+- On the way: a row that begins with a nested table is found by its text (repeatHeaderRows).
 - Check: playwright/wordPagesCheck.mjs, table-keep-more-headers-v1.docx (mode 15) and -no-mode-v1.docx, Word's pages in
   test-data/paged-tables/word-pages.txt.
 
