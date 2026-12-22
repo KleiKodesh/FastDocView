@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace FastDocView.Tests;
 
@@ -23,7 +24,7 @@ public static class DocxPagedViewDataTest
         CompatibilitySections();
         PageAnchors();
         Attributes();
-        DirectKeeps();
+        CellKeeps();
         MirrorMargins();
         ParagraphSpacing();
         VerticalAlignment();
@@ -269,31 +270,52 @@ public static class DocxPagedViewDataTest
                          "flow view stylesheet: .column-break ends the line and draws nothing");
     }
 
-    // data-keep-next-direct on a cell paragraph: the keep Word's table keep asks of a row's first paragraph (LibreOffice tabfrm.cxx
-    // AreAllRowsKeepWithNext bCheckParents=false), a table style's keepNext included (DomainMapperTableHandler.cxx
-    // ApplyParagraphPropertiesFromTableStyle copies it as direct formatting); never outside a table
-    private static void DirectKeeps()
+    // keep-with-next of a table cell's paragraph (what a row, and the whole table, keeps by: pagedFlow.ts keepsWithNext) from every
+    // place Word takes it (word-pdf.yml paragraphInfo of test-data/paged-tables/table-keep-sources-v1.docx, unknown-style-keep-v1.docx)
+    private static void CellKeeps()
     {
         const string styles =
             "<w:style w:type=\"paragraph\" w:styleId=\"Kept\"><w:name w:val=\"Kept\"/><w:pPr><w:keepNext/></w:pPr></w:style>"
-          + "<w:style w:type=\"table\" w:styleId=\"KeepTable\"><w:name w:val=\"KeepTable\"/><w:pPr><w:keepNext/></w:pPr></w:style>";
-        string Cell(string text, string pPr) => "<w:tc>" + P(text, pPr) + "</w:tc>";
-        string Table(string cells, string tblPr = "") => "<w:tbl>" + (tblPr.Length > 0 ? "<w:tblPr>" + tblPr + "</w:tblPr>" : "") + "<w:tr>" + cells + "</w:tr></w:tbl>";
-        string body =
-            Table(Cell("direct", "<w:keepNext/>"))                                                               // 0
-          + Table(Cell("off", "<w:keepNext w:val=\"0\"/>"))                                                      // 1
-          + Table(Cell("style", "<w:pStyle w:val=\"Kept\"/>"))                                                    // 2
-          + P("outside", "<w:keepNext/>")                                                                          // 3
-          + Table(Cell("from table style", ""), "<w:tblStyle w:val=\"KeepTable\"/>")                              // 4
-          + Table(Cell("style over table style", "<w:pStyle w:val=\"Kept\"/>"), "<w:tblStyle w:val=\"KeepTable\"/>");   // 5
-        List<string> html = Render("direct-keeps", body, styles, "");
-        string At(int block) => html.Count > block ? html[block] : "";
-        TestReport.Check(At(0).Contains("data-direct-keeps") && At(0).Contains("data-keep-next-direct"), $"docx cell paragraph direct w:keepNext → data-keep-next-direct ({At(0)})");
-        TestReport.Check(!At(1).Contains("data-keep-next-direct"), $"docx cell paragraph w:keepNext w:val=0 → no data-keep-next-direct ({At(1)})");
-        TestReport.Check(At(2).Contains("data-keep-next") && !At(2).Contains("data-keep-next-direct"), $"docx cell paragraph keepNext from its style only → data-keep-next, not -direct ({At(2)})");
-        TestReport.Check(At(3).Contains("data-keep-next") && !At(3).Contains("data-keep-next-direct"), $"docx paragraph outside a table → no data-keep-next-direct ({At(3)})");
-        TestReport.Check(At(4).Contains("data-keep-next-direct"), $"docx table style w:keepNext, no paragraph style setting → direct, as LibreOffice copies it ({At(4)})");
-        TestReport.Check(!At(5).Contains("data-keep-next-direct"), $"docx paragraph style naming keepNext → the table style's is not copied ({At(5)})");
+          + "<w:style w:type=\"paragraph\" w:styleId=\"BasedOnKept\"><w:name w:val=\"BasedOnKept\"/><w:basedOn w:val=\"Kept\"/></w:style>"
+          + "<w:style w:type=\"paragraph\" w:styleId=\"NotKept\"><w:name w:val=\"NotKept\"/><w:basedOn w:val=\"Kept\"/><w:pPr><w:keepNext w:val=\"0\"/></w:pPr></w:style>"
+          + "<w:style w:type=\"character\" w:styleId=\"Letters\"><w:name w:val=\"Letters\"/></w:style>"
+          + "<w:style w:type=\"table\" w:styleId=\"KeepTable\"><w:name w:val=\"KeepTable\"/><w:pPr><w:keepNext/></w:pPr></w:style>"
+          + "<w:style w:type=\"table\" w:styleId=\"BasedOnKeepTable\"><w:name w:val=\"BasedOnKeepTable\"/><w:basedOn w:val=\"KeepTable\"/></w:style>"
+          + "<w:style w:type=\"table\" w:styleId=\"KeepFirstRow\"><w:name w:val=\"KeepFirstRow\"/><w:tblStylePr w:type=\"firstRow\"><w:pPr><w:keepNext/></w:pPr></w:tblStylePr></w:style>";
+        const string keptDefault = "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:pPr><w:keepNext/></w:pPr></w:style>";
+        string Row(string pPr) => "<w:tr><w:tc>" + P("cell", pPr) + "</w:tc></w:tr>";
+        string Table(string rows, string style = "") => "<w:tbl><w:tblPr>" + (style.Length > 0 ? "<w:tblStyle w:val=\"" + style + "\"/>" : "")
+                                                      + "<w:tblLook w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:noHBand=\"1\" w:noVBand=\"1\"/></w:tblPr>" + rows + "</w:tbl>";
+        string Style(string id) => "<w:pStyle w:val=\"" + id + "\"/>";
+        // the rows' keeps, a K or - per row
+        string Keeps(string html) => string.Concat(Regex.Matches(html, "<p[ >][^>]*>").Cast<Match>().Select(tag => tag.Value.Contains("data-keep-next") ? "K" : "-"));
+        void Check(string name, string documentStyles, params (string what, string table, string expected)[] cases)
+        {
+            List<string> html = Render(name, string.Concat(cases.Select(one => one.table + P("between"))), documentStyles, "");
+            for (int i = 0; i < cases.Length; i++)
+            {
+                string got = html.Count > 2 * i ? Keeps(html[2 * i]) : "no block";
+                TestReport.Check(got == cases[i].expected, $"docx cell keepNext: {cases[i].what} → {cases[i].expected} (got {got})");
+            }
+        }
+        Check("cell-keeps", styles,
+            ("set on the paragraph", Table(Row("<w:keepNext/>")), "K"),
+            ("w:val 0 on the paragraph", Table(Row("<w:keepNext w:val=\"0\"/>")), "-"),
+            ("from the paragraph style", Table(Row(Style("Kept"))), "K"),
+            ("from the style its style is based on", Table(Row(Style("BasedOnKept"))), "K"),
+            ("off in the style, on in its base", Table(Row(Style("NotKept"))), "-"),
+            ("from the table style", Table(Row("") + Row(""), "KeepTable"), "KK"),
+            ("from the style the table style is based on", Table(Row(""), "BasedOnKeepTable"), "K"),
+            ("from the table style's firstRow part, that row only", Table(Row("") + Row(""), "KeepFirstRow"), "K-"),
+            ("off in the paragraph style, on in the table style", Table(Row(Style("NotKept")), "KeepTable"), "-"),
+            ("off on the paragraph, on in the firstRow part", Table(Row("<w:keepNext w:val=\"0\"/>"), "KeepFirstRow"), "-"),
+            ("a style that does not exist, the default style without it", Table(Row(Style("Missing"))), "-"),
+            ("a style that does not exist, on in the table style", Table(Row(Style("Missing")), "KeepTable"), "K"));
+        Check("cell-keeps-default", styles + keptDefault,
+            ("no style, the default style keeps", Table(Row("")), "K"),
+            ("a style that does not exist, the default style keeps", Table(Row(Style("Missing"))), "K"),
+            ("a character style's id, the default style keeps", Table(Row(Style("Letters"))), "K"),
+            ("a style that turns it off, the default style keeps", Table(Row(Style("NotKept"))), "-"));
     }
 
     private static void RealDocument(string path)
