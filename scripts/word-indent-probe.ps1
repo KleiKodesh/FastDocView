@@ -5,7 +5,8 @@
 #   steps : Increase / Decrease Indent, by COM and by the ribbon's own commands, alone, between other paragraphs, with another default tab
 #   lists : a bullet / number put on a paragraph with an indent, by COM and by the ribbon's own commands
 #   more  : several paragraphs selected, the paragraphs around, lists put on and taken off again, Enter and Backspace in an item, List Paragraph
-param([ValidateSet('all', 'more')][string]$Part = 'all')
+#   parts : a table style's part for the first row, over which a paragraph's own w:leftChars="0" does not win
+param([ValidateSet('all', 'more', 'parts')][string]$Part = 'all')
 $ErrorActionPreference = 'Stop'
 $ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 $folder = Join-Path $PWD 'probe-out'; New-Item -ItemType Directory -Force $folder | Out-Null
@@ -54,6 +55,9 @@ foreach ($s in @(@('SL', 'leftChars=300 left=720', ''), @('SF', 'firstLineChars=
 foreach ($t in @(@('TL', 'leftChars=300 left=720'), @('TU', 'leftChars=300'), @('TF', 'firstLineChars=200 firstLine=480'))) {
   $named += "<w:style w:type=`"table`" w:customStyle=`"1`" w:styleId=`"$($t[0])`"><w:name w:val=`"$($t[0])`"/><w:pPr><w:ind $(Attributes $t[1])/></w:pPr></w:style>"
 }
+foreach ($t in @(@('TR', 'leftChars=300 left=720'), @('TRF', 'firstLineChars=200 firstLine=480'), @('TRT', 'left=720'))) {
+  $named += "<w:style w:type=`"table`" w:customStyle=`"1`" w:styleId=`"$($t[0])`"><w:name w:val=`"$($t[0])`"/><w:tblStylePr w:type=`"firstRow`"><w:pPr><w:ind $(Attributes $t[1])/></w:pPr></w:tblStylePr></w:style>"
+}
 $numbering = ''
 foreach ($a in @(@(1, 'left=720 hanging=360'), @(2, 'leftChars=300 left=1080 hanging=360'), @(3, 'left=1000 hanging=500'))) {
   $numbering += "<w:abstractNum w:abstractNumId=`"$($a[0])`"><w:multiLevelType w:val=`"singleLevel`"/><w:lvl w:ilvl=`"0`"><w:start w:val=`"1`"/><w:numFmt w:val=`"decimal`"/><w:lvlText w:val=`"%1.`"/><w:lvlJc w:val=`"left`"/><w:pPr><w:ind $(Attributes $a[1])/></w:pPr></w:lvl></w:abstractNum>"
@@ -79,7 +83,7 @@ function Paragraph([string]$case) {
   $run = Size $o.size
   if ($p) { $p = "<w:pPr>$p</w:pPr>" }
   $xml = "<w:p>$p<w:r>$run<w:t>item</w:t></w:r></w:p>"
-  if ($o.table) { $xml = "<w:tbl><w:tblPr><w:tblStyle w:val=`"$($o.table)`"/><w:tblW w:w=`"5000`" w:type=`"dxa`"/></w:tblPr><w:tblGrid><w:gridCol w:w=`"5000`"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=`"5000`" w:type=`"dxa`"/></w:tcPr>$xml</w:tc></w:tr></w:tbl><w:p/>" }
+  if ($o.table) { $xml = "<w:tbl><w:tblPr><w:tblStyle w:val=`"$($o.table)`"/><w:tblW w:w=`"5000`" w:type=`"dxa`"/><w:tblLook w:val=`"0020`" w:firstRow=`"1`"/></w:tblPr><w:tblGrid><w:gridCol w:w=`"5000`"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=`"5000`" w:type=`"dxa`"/></w:tcPr>$xml</w:tc></w:tr></w:tbl><w:p/>" }
   $xml
 }
 $word = New-Object -ComObject Word.Application
@@ -99,6 +103,26 @@ try {
   $word.Visible = $false; $word.DisplayAlerts = 0
   $null = Start-Job { Start-Sleep 1500; Stop-Process -Name WINWORD -Force }
   "Word $($word.Version) build $($word.Build)"
+  if ($Part -eq 'parts') {
+    "`n=== a table style's first row"
+    foreach ($t in 'TR', 'TRF', 'TRT') {
+      foreach ($own in '', 'left=2000', 'leftChars=0 left=2000', 'leftChars=0', 'leftChars=500', 'leftChars=1 left=2000', 'leftChars=833', 'startChars=0 start=2000', 'firstLine=600', 'firstLineChars=0 firstLine=600', 'hangingChars=0 firstLine=600', 'firstLineChars=300', 'hanging=600', 'hangingChars=0 hanging=600') {
+        foreach ($style in '', 'SP', 'SL') {
+          $doc = Open ((Defaults 24 '') + $named) '' (Paragraph "$style|$own|table=$t")
+          "{0} {1,-2} {2,-32} -> {3}" -f $t, $style, $own, (Indents $doc.Paragraphs.Item(1)); $doc.Close(0)
+        }
+      }
+      foreach ($act in 'LeftIndent = 100', 'LeftIndent = 0', 'FirstLineIndent = 30', 'FirstLineIndent = -30', 'Indent()') {
+        $doc = Open ((Defaults 24 '') + $named) '' (Paragraph "||table=$t")
+        $p = $doc.Paragraphs.Item(1)
+        switch ($act) { 'LeftIndent = 100' { $p.Format.LeftIndent = 100 } 'LeftIndent = 0' { $p.Format.LeftIndent = 0 } 'FirstLineIndent = 30' { $p.Format.FirstLineIndent = 30 } 'FirstLineIndent = -30' { $p.Format.FirstLineIndent = -30 } 'Indent()' { $p.Indent() } }
+        $shown = Indents $p; $file = Join-Path $folder "parts-$($script:opened++).docx"; $doc.SaveAs2($file, 16); $doc.Close(0)
+        $doc = $word.Documents.Open($file, $false, $false, $false); $p = $doc.Paragraphs.Item(1)
+        "{0} {1,-22} -> {2}  {3}; reopened {4}" -f $t, $act, $shown, (Written $p), (Indents $p); $doc.Close(0)
+      }
+    }
+    return
+  }
   if ($Part -eq 'more') {
     # each press on the paragraphs from-to (of all in the document, 1 = the first): + - increase / decrease, N B the ribbon's buttons, K Backspace, E Enter
     function Press([string]$acts, [string[]]$cases, [int]$from, [int]$to, [string]$settings = '', [string]$styles = '') {
