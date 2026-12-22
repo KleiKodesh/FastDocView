@@ -467,6 +467,10 @@ export class PagedMeasurer {
     // letter's, tdf160049_anchorMargin.doc: the picture's page was lost and the letter's shown twice): the page starts there.
     // Nothing there: an empty page (measure)
     if (best && bestColumn > column && !repeatsHeader) best = this.leafStart(block, index, column, columnOf, boxTop, sections, geometry, bestColumn) ?? best
+    // the block's first letter, below something on the page before (a picture, a tall space before): not the block's start,
+    // which offset 0 names - the two pages had one name, and the view drew one of them (tdf160049_anchorMargin.doc: page 1
+    // blank, its part on page 3). Named by its place in the block, as a page without text is
+    if (best && best.offset === 0 && best.y0 > 0) best = { ...best, offset: SPLIT_OFFSET_BASE + Math.round(best.y0) }
     // a page starting inside a cut row (or a merged cell running on) after the table's header rows: they are repeated on top
     // of it too (LibreOffice tabfrm.cxx:1470); buildFlow clips the block's part above y0 under them
     if (best && !repeatsHeader && cutRow && headerRowCount(cutRow) > 0 && best.y0 > 0) return { ...best, repeatsHeader: true }

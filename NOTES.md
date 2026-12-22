@@ -6076,6 +6076,9 @@ And every page starting inside a block was measured again from its own start, th
   a letter of an earlier cell, so starts in one block are ordered by y0, not by offset (`compareStarts`).
 - **A page of two or three lines** (tdf38575_fullWidthLine.docx, body 48 px): whether it gives a line up to a last page of one line
   depends on where the flow began - `needsOwnLayout`.
+- **The block's first letter below something on the page before** (offset 0, y0 over 0) had the block's own start's name, and the
+  view draws one page a name: page 1 of tdf160049_anchorMargin.doc was blank and its part on page 3. Named by its place in the
+  block now (`SPLIT_OFFSET_BASE`).
 - **A split without text** took the height of the pieces before it, stretched to the column's foot (tdf138039.odt block 1: 2002 px
   of a block 1147 px high); it is the block's height less what is left now. An empty paragraph cut by the page before is no page
   start, nor is a table's `col` (its box is the whole table: tdf158713_footnoteInHeadline.odt).

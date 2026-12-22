@@ -37,7 +37,8 @@ export interface NoteCarry {
 }
 
 export const LEAF_OFFSET_BASE = 1_000_000_000
-/** Page starts inside a block that has no text where the page begins: SPLIT_OFFSET_BASE + px below the block's top (below the
+/** Page starts inside a block that has no text where the page begins, or its first letter below something shown on the page
+ * before (offset 0 is the block's start): SPLIT_OFFSET_BASE + px below the block's top (below the
  * leaves' LEAF_OFFSET_BASE, far above any text offset). Offsets from here on are not text offsets. */
 export const SPLIT_OFFSET_BASE = LEAF_OFFSET_BASE - 500_000_000
 
@@ -210,8 +211,9 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     // a page starting inside its block after a page / column break of that block: the break made the page before end there,
     // and it must not break again here (it pushed the page's text on to the next page, whose start was then the same: the
     // page repeated without end, ofz21385-1.doc)
-    // (offset 0 with a y0: a picture before the break was on the page before, the page starts at the block's first letter)
-    if (item.index === start.block && (start.offset > 0 || start.y0 > 0) && start.offset < SPLIT_OFFSET_BASE) markBreaksDone(block, start.offset)
+    // (a place in the block, SPLIT_OFFSET_BASE: at its first letter, a picture before the break was on the page before, or past
+    // its text: the breaks before the first letter are done either way)
+    if (item.index === start.block && start.offset > 0 && start.offset < LEAF_OFFSET_BASE) markBreaksDone(block, start.offset < SPLIT_OFFSET_BASE ? start.offset : 0)
     else if (item.index === start.block && start.offset >= LEAF_OFFSET_BASE) {
       // the same for a page starting at a picture: the breaks before it
       const leaf = leafElements(block)[start.offset - LEAF_OFFSET_BASE]
