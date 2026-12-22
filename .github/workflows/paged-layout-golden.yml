@@ -115,3 +115,8 @@ jobs:
         run: |
           cd paged-view
           node playwright/pageFaultsCheck.mjs
+      # chosen texts on the page Word puts them on (test-data/paged-tables/word-pages.txt), in Edge: the app's engine
+      - name: Pages as in Word
+        if: ${{ !cancelled() && matrix.side == 'head' && matrix.shard == 0 }}
+        shell: bash
+        run: cd paged-view && node playwright/wordPagesCheck.mjs

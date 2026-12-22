@@ -665,6 +665,16 @@ export class PagedLayout {
   private async measurePass(start: PageStart, boundByOldPages?: boolean): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null>
   private async measurePass(start: PageStart, boundByOldPages: boolean, isInterrupted: () => boolean): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null | typeof INTERRUPTED>
   private async measurePass(start: PageStart, boundByOldPages = false, isInterrupted?: () => boolean): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null | typeof INTERRUPTED> {
+    const pass = await this.layOutPass(start, boundByOldPages, isInterrupted)
+    if (pass === null || pass === INTERRUPTED || !start.repeatsHeader) return pass
+    // nothing went on the page under its repeated header rows (what stands there keeps together, or with what follows): the next page
+    // would be the same one, without end. The page goes without them
+    const next = pass.pages[1]?.start ?? pass.next
+    if (next === null || compareStarts(next, start) > 0) return pass
+    return this.layOutPass(this.measurer.withoutHeader(start, this.sections, this.measuringGeometry(start)), boundByOldPages, isInterrupted)
+  }
+
+  private async layOutPass(start: PageStart, boundByOldPages: boolean, isInterrupted?: () => boolean): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null | typeof INTERRUPTED> {
     // the start's own section must be final before its paper is read
     while (!this.source.isIndexComplete() && this.settledBlockCount <= start.block) {
       const known = this.blockCount

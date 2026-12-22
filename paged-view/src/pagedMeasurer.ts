@@ -410,7 +410,7 @@ export class PagedMeasurer {
         const isWhole = spanning.length === 0 && [...this.rectsOf(row)].every(rect => rect.height === 0 || inColumn(rect))
         for (const part of isWhole ? [row] : [...row.cells, ...spanning]) { const range = textRange(texts, part); if (range) ranges.push(range) }
         // a whole row after the table's leading header rows: the page repeats them on top (buildFlow)
-        if (isWhole && this.headerRowsRepeat(row, block, index, sections, geometry)) repeatsHeader = row
+        if (isWhole && headerRowCount(row) > 0) { if (this.fitsUnderHeader(row, null, block, index, sections, geometry)) repeatsHeader = row }
         else if (!isWhole) cutRow = row
       }
     } else if (total > 0) ranges.push([0, total])
@@ -443,7 +443,7 @@ export class PagedMeasurer {
     }
     // a page starting inside a cut row (or a merged cell running on) after the table's header rows: they are repeated on top
     // of it too (LibreOffice tabfrm.cxx:1470); buildFlow clips the block's part above y0 under them
-    if (best && !repeatsHeader && cutRow && best.y0 > 0 && this.headerRowsRepeat(cutRow, block, index, sections, geometry)) return { ...best, repeatsHeader: true }
+    if (best && !repeatsHeader && cutRow && headerRowCount(cutRow) > 0 && best.y0 > 0 && this.fitsUnderHeader(cutRow, this.rowRest(block, cutRow, best.y0), block, index, sections, geometry)) return { ...best, repeatsHeader: true }
     if (best && repeatsHeader) {
       const range = textRange(texts, repeatsHeader)
       if (range && best.offset === range[0]) return { block: index, offset: best.offset, y0: 0, repeatsHeader: true }
@@ -605,22 +605,51 @@ export class PagedMeasurer {
     return rect === null ? null : Math.max(0, rect.top - lineOffset - top)
   }
 
+  private heightOf(element: Element): number { return Array.from(this.rectsOf(element)).reduce((sum, rect) => sum + rect.height, 0) }
+
   /**
-   * Whether a page starting at or inside `row` repeats the header rows above it: not when they are as high as a page or higher - nothing
-   * else would fit under them. Word: test-data/paged-tables/tall-headers-v1.docx, tables A and B (word-pdf run 51181237650); LibreOffice
-   * SwTabFrame::Split, tabfrm.cxx "One of the repeated headline does not fit to the page anymore" (tdf#88496: SetRowsToRepeat(0)).
+   * Whether a page that starts at `row` (inside it: `rest` of it is left) has room for it under the table's repeated header rows - all of a
+   * row that may not split, the first line of another. Where it has not, Word leaves the header rows out on that page, and only there
+   * (table-keep-more-headers-v1.docx of test-data/paged-tables), as LibreOffice SwTabFrame::Split does (bOmitHeadline, tabfrm.cxx:1171-1470).
+   * Header rows as high as a page leave no row room: Word tall-headers-v1.docx, tables A and B (word-pdf run 51181237650); LibreOffice "One of the
+   * repeated headline does not fit to the page anymore" (tdf#88496: SetRowsToRepeat(0)).
    */
-  private headerRowsRepeat(row: HTMLTableRowElement, block: HTMLElement, index: number, sections: PagedSection[], geometry: PageGeometry): boolean {
-    const count = headerRowCount(row)
-    if (count === 0) return false
-    const own = (within: HTMLElement) => { const table = within.querySelector('table:not(.paged-repeated-header)'); return [...within.querySelectorAll('tr')].filter(r => r.closest('table') === table) }
-    // the pieces of rows cut by pages are together no lower than the rows whole: lower than a page, they fit
-    let height = 0
-    for (const header of own(block).slice(0, count)) for (const rect of this.rectsOf(header)) height += rect.height
-    if (height < geometry.bodyHeight) return true
-    // where the first row below them starts in the block laid out whole
-    const below = this.probeTop(block, index, sections, geometry, probe => { const first = own(probe)[count]; return first ? this.rectOf(first) : null }, 0)
-    return below === null || below < geometry.bodyHeight
+  private fitsUnderHeader(row: HTMLTableRowElement, rest: number | null, block: HTMLElement, index: number, sections: PagedSection[], geometry: PageGeometry): boolean {
+    const count = headerRowCount(row), headerRows = [...row.closest('table')!.rows].slice(0, count)
+    let headers = headerRows.reduce((sum, header) => sum + this.heightOf(header), 0)
+    // cut by a page, their pieces are together higher than the rows: where the first row below them starts in the block laid out whole
+    if (headerRows.some(header => this.rectsOf(header).length > 1))
+      headers = this.probeTop(block, index, sections, geometry, probe => { const first = probe.querySelector<HTMLTableElement>('table:not(.paged-repeated-header)')?.rows[count]; return first ? this.rectOf(first) : null }, 0) ?? headers
+    // (a merged cell that starts in the row is part of it, down to its own end: Chromium does not split that either)
+    let needed = rest ?? Math.max(this.heightOf(row), ...Array.from(row.cells, cell => this.heightOf(cell)))
+    if (!row.hasAttribute('data-cant-split')) {
+      const texts = textNodes(row), first = texts.length > 0 ? this.characterRect(texts, 0) : null
+      if (first) needed = Math.min(needed, Math.max(first.height, parseFloat(row.ownerDocument.defaultView!.getComputedStyle(texts[0]!.node.parentElement!).lineHeight) || 0))
+    }
+    return headers + needed <= geometry.bodyHeight + 0.5
+  }
+
+  /**
+   * `start`, a page that repeats header rows, without them: at its row's place in the whole block. The box holds the block, laid out from
+   * `start`.
+   */
+  withoutHeader(start: PageStart, sections: PagedSection[], geometry: PageGeometry): PageStart {
+    const { repeatsHeader: _, ...plain } = start
+    const block = start.y0 > 0 ? null : this.box.querySelector<HTMLElement>(`.paged-block[data-block="${start.block}"]`)
+    if (!block) return plain
+    const y0 = this.probeTop(block, start.block, sections, geometry, probe => {
+      const texts = textNodes(probe), row = [...probe.querySelectorAll('tr')].find(one => textRange(texts, one)?.[0] === start.offset)
+      return row ? this.rectOf(row) : null
+    }, 0)
+    return { ...plain, y0: y0 ?? 0 }
+  }
+
+  /** The height left of `row` below `y0` of its block laid out whole (the probe splitStart just used). */
+  private rowRest(block: HTMLElement, row: HTMLTableRowElement, y0: number): number {
+    if (this.probed?.block !== block) return this.heightOf(row)
+    const rowsOf = (root: HTMLElement) => [...root.querySelectorAll('tr')].filter(one => !one.closest('.paged-repeated-header'))
+    const whole = rowsOf(this.probed.clone)[rowsOf(block).indexOf(row)]
+    return whole ? this.rectOf(whole).bottom - this.rectOf(this.probed.clone).top - y0 : this.heightOf(row)
   }
 
   /** The nearest character with a box before `offset` (up to 16 back), for a search that landed on spaces. */

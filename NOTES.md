@@ -5336,6 +5336,23 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 - breaksCheck.mjs: lines under the repeated header (clipped by .paged-cut-rest, its piece on the same page) are not counted;
   PAGED_EVAL prints a DOM expression's value.
 
+## Repeated header rows that leave a row no room (2026-12-23)
+
+- A row that did not fit under its table's repeated header rows (one that may not split, or one that keeps together) moved on to the next
+  page, where it was the same: pages without end. The page now goes without the header rows, and the next one has them again.
+
+| Word / LibreOffice | ours |
+|---|---|
+| Word 2013 and later (mode 15), read from Word: a row that may not split and does not fit under the header rows starts a page without them; the text after a table that ends so starts the next page | splitStart: fitsUnderHeader (header rows + all of a row with data-cant-split, a line of another); the text after the table stays under it |
+| Word 2010 and before (modes 11, 12, 14, none): draws both, past the bottom margin and past the paper's end (that text is lost) | as mode 15: no text is lost |
+| LibreOffice tabfrm.cxx SwTabFrame::Split (1171-1470), bOmitHeadline: the follow goes without the headline when the row fits only so | the same |
+| - | what still leaves the page empty under its header rows (rows or paragraphs that keep with the next): PagedLayout.measurePass sees that the next page would be the same one and lays it out without them |
+
+- On the way: rows left out under the header rows are laid out again in the probe that places the next page (its place was counted without
+  them), and a row that begins with a nested table is found by its text (repeatHeaderRows).
+- Check: playwright/wordPagesCheck.mjs, table-keep-more-headers-v1.docx (mode 15) and -no-mode-v1.docx, Word's pages in
+  test-data/paged-tables/word-pages.txt.
+
 ## Sections with their own footnote rule are not merged (2026-12-02)
 
 - Adjacent sections of the same page layout merged (FromSectionEnds / FromSectionStarts), so a continuous section that
@@ -6102,11 +6119,11 @@ Word has it on; before the change each of them failed it.
 |---|---|---|---|
 | A page was drawn with two blocks past its end. Two headings that keep with a paragraph (w:keepNext) stood at its foot when that paragraph was not among the blocks drawn, and again on the next page | `paged-faults/keep-chain-v1.docx` | both headings on pages 1 and 2 | a page draws up to the next page's start, and after it only blocks set in the same line (`isInlineBlock`) |
 | A page that starts at a whole row under repeated header rows leaves out the rows before it. Where a row was cut at its foot, the next page's place was counted without those rows | `paged-faults/header-cut-row-v1.docx` | rows shown again; in other documents pages without end | the block laid out whole (`probeTop`) has those rows |
-| Header rows as high as a page were repeated, with no room below them | `paged-tables/tall-headers-split-v1.docx`, tables A and B | rows lost | not repeated (`headerRowsRepeat`) |
+| Header rows as high as a page were repeated, with no room below them | `paged-tables/tall-headers-split-v1.docx`, tables A and B | rows lost | not repeated (`fitsUnderHeader`) |
 
 Repeated header rows, side by side:
 
 | | Word (run 51181237650, `tall-headers-v1.docx`) | LibreOffice, SwTabFrame::Split (tabfrm.cxx) | Ours |
 |---|---|---|---|
 | Header rows as high as a page or higher | not repeated; the part of a header row past its page is cut off | "One of the repeated headline does not fit to the page anymore": `SetRowsToRepeat(0)` (tdf#88496) | not repeated; the header row goes on on the next page, nothing is cut off |
-| Header rows that leave no room for a can't-split row (table C) | repeated; the row is cut off at the page's foot | that page has no headline (`bOmitHeadline`) | not solved: pages without end |
+| Header rows that leave no room for a can't-split row (table C) | repeated; the row is cut off at the page's foot | that page has no headline (`bOmitHeadline`) | that page has no header rows: "Repeated header rows that leave a row no room" |
