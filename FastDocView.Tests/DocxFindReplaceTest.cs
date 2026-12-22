@@ -26,6 +26,86 @@ public static class DocxFindReplaceTest
         RunLineBreakInTextChecks();
         RunPlainFindChecks();
         RunReplaceInBytesChecks();
+        RunReadAheadChecks();
+        RunStepEndChecks();
+    }
+
+    /// <summary>
+    /// The body inflated ahead of a Replace All (DocxInflatedView) is the body: every span between checkpoints resumed on its own, at every
+    /// bit a checkpoint can stand at in its byte, for deflate data of every kind of block; a step back and a read after its end too.
+    /// </summary>
+    private static void RunReadAheadChecks()
+    {
+        string path = Path.Combine(TestReport.OutputDirectory, "read-ahead.zip");
+        var random = new Random(20261222);
+        var leftovers = new HashSet<int>();
+        bool isSame = true, isBackSame = true, isAfterSame = true;
+        foreach (System.IO.Compression.CompressionLevel level in new[] { System.IO.Compression.CompressionLevel.Optimal, System.IO.Compression.CompressionLevel.Fastest, System.IO.Compression.CompressionLevel.NoCompression })
+        {
+            // text of a few words, with stretches of noise (stored blocks) and of one byte (long matches)
+            var bytes = new byte[6_000_000];
+            for (int at = 0; at < bytes.Length;)
+            {
+                int length = Math.Min(bytes.Length - at, random.Next(1, 60_000)), kind = random.Next(8);
+                if (kind == 0) { var noise = new byte[length]; random.NextBytes(noise); noise.CopyTo(bytes, at); }
+                else for (int k = 0; k < length; k++) bytes[at + k] = kind == 1 ? (byte)'x' : (byte)("<w:r><w:t>"[(k + kind) % 10] + (random.Next(5) == 0 ? random.Next(9) : 0));
+                at += length;
+            }
+            File.Delete(path);
+            using (var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create))
+            using (Stream entry = zip.CreateEntry("body", level).Open()) entry.Write(bytes, 0, bytes.Length);
+            using var package = new WordDocumentFileStream(path);
+            SeekableDeflate.ZipEntryLocation location = SeekableDeflate.ZipEntryLocator.Locate(package, "body")!;
+            if (!location.IsDeflate) continue;
+            List<SeekableDeflate.DeflateCheckpoint> checkpoints = DocxEntryInflation.Run(package, location, (_, _) => { }, 40_000, default);
+            foreach (SeekableDeflate.DeflateCheckpoint checkpoint in checkpoints) leftovers.Add(checkpoint.LeftoverBitCount);
+            using var view = (DocxInflatedView)DocxEntryInflation.OpenView(package, location, checkpoints);
+            var buffer = new byte[200_000];
+            bool Reads(int from, int to)
+            {
+                view.Position = from;
+                for (int at = from; at < to;)
+                {
+                    int read = view.Read(buffer, 0, Math.Min(to - at, random.Next(1, buffer.Length)));
+                    if (read <= 0 || !buffer.AsSpan(0, read).SequenceEqual(bytes.AsSpan(at, read))) return false;
+                    at += read;
+                }
+                return true;
+            }
+            view.BeginReadAhead();
+            isSame &= Reads(0, bytes.Length);
+            view.EndReadAhead();
+            view.BeginReadAhead();
+            isBackSame &= Reads(3_000_000, 4_000_000) && Reads(1_000_000, 1_500_000) && Reads(4_500_000, 5_000_000);
+            view.EndReadAhead();
+            isAfterSame &= Reads(2_000_000, 2_300_000);
+        }
+        TestReport.Check(isSame, "the body inflated ahead is the body, byte for byte");
+        TestReport.Check(isBackSame, "a jump on and a step back while inflating ahead read the same bytes");
+        TestReport.Check(isAfterSame, "a read after the read ahead ended is the same bytes");
+        TestReport.Check(leftovers.Count == 8, $"checkpoints at every bit of a byte were resumed ({string.Join(",", leftovers.OrderBy(count => count))})");
+        File.Delete(path);
+    }
+
+    /// <summary>A find's step ends after the batch under way when another request waits for the document, and goes on from there with nothing lost.</summary>
+    private static void RunStepEndChecks()
+    {
+        string path = Path.Combine(TestReport.OutputDirectory, "find-step-end.docx");
+        WritePackage(path, string.Concat(Enumerable.Range(0, 5000).Select(i => $"<w:p><w:r><w:t>word {i}</w:t></w:r></w:p>")));
+        using var document = (DocxWindowedDocument)WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache") });
+        document.ScanAhead(int.MaxValue);
+        var find = new DocxPlainFind("word", true, false);
+        int[] whole = document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue).Places;
+        document.IsWaitedFor = () => true;
+        var places = new List<int>();
+        int steps = 0;
+        for (int from = 0; from >= 0; steps++)
+        {
+            DocxPlainMatches found = document.FindPlain(find, from, 0, int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue);
+            places.AddRange(found.Places);
+            from = found.NextBlock;
+        }
+        TestReport.Check(whole.Length == 10_000 && steps > 1 && places.SequenceEqual(whole), $"a find that gives way after each batch finds the same places ({steps} steps)");
     }
 
     /// <summary>

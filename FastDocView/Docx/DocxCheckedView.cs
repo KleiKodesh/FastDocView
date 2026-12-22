@@ -10,6 +10,9 @@ internal sealed class DocxCheckedView(Stream inner, Action throwIfSourceChanged)
     /// <summary>For tests: how many file checks ran, and their time in Stopwatch ticks.</summary>
     internal static long ChecksForTest, CheckTicksForTest;
 
+    /// <summary>The view under the checks (its own calls run under this view's lock).</summary>
+    internal Stream Inner => inner;
+
     private void Check()
     {
         long began = System.Diagnostics.Stopwatch.GetTimestamp();

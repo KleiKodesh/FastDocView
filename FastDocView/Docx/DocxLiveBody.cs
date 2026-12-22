@@ -24,8 +24,10 @@ internal sealed class DocxLiveBody
     /// (the checkpointed inflation view, windowed); nothing of it is held. <see cref="Body"/> is refused: the save streams
     /// the pieces (<see cref="DocxPieceTreeStream"/>).
     /// </summary>
-    public DocxLiveBody(DocxOriginalBodyBuffer original, Func<byte[], int[]> blockStartsOf)
+    /// <param name="originalView">The view under <paramref name="original"/>'s checks.</param>
+    public DocxLiveBody(DocxOriginalBodyBuffer original, Func<byte[], int[]> blockStartsOf, Stream? originalView = null)
     {
+        OriginalView = originalView;
         _tree = new DocxPieceTree(original);
         _blockStartsOf = blockStartsOf;
         IsOverFile = true;
@@ -33,6 +35,9 @@ internal sealed class DocxLiveBody
 
     /// <summary>The original body is read from the file (sidecar mode), not held: the body is never flattened.</summary>
     public bool IsOverFile { get; }
+
+    /// <summary>The inflated view of the file's body the original buffer reads (sidecar mode), else null.</summary>
+    public Stream? OriginalView { get; }
 
     /// <param name="body">The file's body (in-memory mode), never copied: the original buffer reads it.</param>
     /// <param name="table">The file's block table (the blocks of <paramref name="body"/>).</param>

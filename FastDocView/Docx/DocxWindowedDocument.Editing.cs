@@ -1742,7 +1742,7 @@ public sealed partial class DocxWindowedDocument
                     if ((got = view.Read(head, read, head.Length - read)) <= 0) throw new EndOfStreamException("The document ended before its body.");
                 _documentHead = head;
             }
-            _live = new DocxLiveBody(DocxOriginalBodyBuffer.OverView(view, view.Length, table, index.BlockStarts), BlockStartsOfInserted);
+            _live = new DocxLiveBody(DocxOriginalBodyBuffer.OverView(view, view.Length, table, index.BlockStarts), BlockStartsOfInserted, view.Inner);
             _live.Tree.ChangeLock = _readLock;
             _live.StyleSetter = SetCascadeStyle;
             CaptureDefaultDirectionLocked();

@@ -112,8 +112,9 @@ public sealed partial class DocxWindowedDocument
     /// <summary>
     /// The matches of <paramref name="find"/> from <paramref name="fromBlock"/> (its <paramref name="fromOffset"/>) to
     /// <paramref name="endOffset"/> of <paramref name="endBlock"/>: searched where the text is, only the places handed over. A step ends
-    /// at <paramref name="limit"/> matches (at the end of the block that reached it) or after <paramref name="milliseconds"/>, so
-    /// what the user does next never waits for a search of the whole document.
+    /// at <paramref name="limit"/> matches (at the end of the block that reached it), after <paramref name="milliseconds"/>, or after the
+    /// batch under way when another request waits for the document (<see cref="IsWaitedFor"/>), so what the user does next never waits
+    /// for a search of the whole document.
     /// </summary>
     public DocxPlainMatches FindPlain(DocxPlainFind find, int fromBlock, int fromOffset, int endBlock, int endOffset, int limit, int milliseconds)
         => FindPlain(find, fromBlock, fromOffset, endBlock, endOffset, limit, milliseconds, null, null, out _);
@@ -244,9 +245,12 @@ public sealed partial class DocxWindowedDocument
             }
             // the file is held open for the whole find (one request, under the one lock), not opened and looked at again for each batch
             _releasableFile?.BeginHold();
+            // the body is read once from the first block to the last: inflated ahead of this thread (DocxInflatedView)
+            DocxInflatedView? inflated = InflatedBodyView();
             try
             {
                 ThrowIfSourceChanged();
+                inflated?.BeginReadAhead();
                 while (next < end)
                 {
                     if (free.Count == 0) GatherOldest();
@@ -276,6 +280,7 @@ public sealed partial class DocxWindowedDocument
                     System.Buffers.ArrayPool<char>.Shared.Return(slot.Chars);
                     arena?.GiveBack(slot.Chunk);
                 }
+                inflated?.EndReadAhead();
                 _releasableFile?.EndHold();
             }
             return new DocxPlainMatches(places.ToArray(), -1);
@@ -295,10 +300,16 @@ public sealed partial class DocxWindowedDocument
             }, chars => System.Buffers.ArrayPool<char>.Shared.Return(chars));
             next += count;
             if (!Collect(bytes, blocks, found, null)) return new DocxPlainMatches(places.ToArray(), stoppedAt);
-            if (watch.ElapsedMilliseconds >= milliseconds) break;
+            if (watch.ElapsedMilliseconds >= milliseconds || IsWaitedFor?.Invoke() == true) break;
         }
         return new DocxPlainMatches(places.ToArray(), next < end ? next : -1);
     }
+
+    /// <summary>
+    /// Whether another request waits for this document (<see cref="WordWindowedDocumentSet"/> sets it; null: not known). The find run again
+    /// after a Replace All ends its step then: the blocks the reader looks at are drawn first, not after the step's whole time.
+    /// </summary>
+    internal Func<bool>? IsWaitedFor { get; set; }
 
     /// <summary>The batches Replace All holds at once, read or being searched (each about 0.75 MB of the body).</summary>
     private const int ReplaceBatches = 6;
@@ -339,6 +350,10 @@ public sealed partial class DocxWindowedDocument
         if (FineTimings) { _findInflateTicks += t1 - t0; _findCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t1; }
         return stop - next;
     }
+
+    /// <summary>The inflated view the block table reads: the file's body, or the edited body's original text; null when the body is in memory or not deflated in the file itself.</summary>
+    private DocxInflatedView? InflatedBodyView() =>
+        (_blockReader.DocumentXmlView is DocxPieceTreeStream ? _live?.OriginalView : _blockReader.DocumentXmlView) as DocxInflatedView;
 
     private void ThrowIfSourceChanged()
     {

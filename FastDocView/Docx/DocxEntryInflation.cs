@@ -32,6 +32,7 @@ internal static class DocxEntryInflation
         => entry.CompressionMethod == DocxVirtualPackageStream.DerivedPartMethod && package is IDocxDerivedPartSource derived
             ? derived.OpenView(entry, checkpoints)
             : entry.IsDeflate
-            ? new DeflateRandomAccessStream(package, entry.DataOffset, entry.CompressedSize, entry.UncompressedSize, checkpoints)
+            ? new DocxInflatedView(new DeflateRandomAccessStream(package, entry.DataOffset, entry.CompressedSize, entry.UncompressedSize, checkpoints), entry, checkpoints,
+                                   (package as WordDocumentFileStream)?.Path)
             : new ZipStoredEntryStream(package, entry.DataOffset, entry.CompressedSize);
 }
