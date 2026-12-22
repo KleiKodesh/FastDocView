@@ -40,6 +40,7 @@ Block-level elements (`p`, heading elements, `table`, `tr`) may carry these attr
 | `data-widow-control="0"` | widow control off: `w:widowControl w:val=0`, sprmPFWidowControl 0, no `\widctlpar` (RTF's default is off), `fo:widows`/`fo:orphans` = 0 | `orphans: 1; widows: 1` (on is the CSS default, 2) |
 | `data-page-break-before` | `w:pageBreakBefore`, sprmPFPageBreakBefore, `\pagebb`, `fo:break-before="page"` | `break-before: column` |
 | `data-cant-split` (on `tr`) | `w:cantSplit`, sprmTFCantSplit, `\trkeep`, `style:may-break-between-rows`/`fo:keep-together` on rows | `break-inside: avoid` |
+| `data-row-keep` (on `tr`) | the first paragraph of the row's first cell keeps with the next, whatever sets it (a nested table's first paragraph, an empty one, a merged cell's hidden one count); tables of the body text only | `break-after: avoid` on the row, never the last; a table every row of which has it: as `data-keep-next`. By the document's Word compatibility mode (`IWordDocumentWithCompatibilityMode`): NOTES.md, keep-with-next chains and tables |
 | `data-header-row` (on `tr`) | `w:tblHeader`, sprmTTableHeader, `\trhdr`, `table:table-header-rows` | repeated by the paginator |
 
 Inline markers inside a block:

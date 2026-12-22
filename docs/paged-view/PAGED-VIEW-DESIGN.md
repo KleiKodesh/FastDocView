@@ -505,7 +505,7 @@ Each item comes from the repo inventory: what is missing today, with file:line w
 
    The dev server's `/sections` also drops `ColumnLeftTwips` today.
 2. **Pagination attributes on the HTML:** `data-keep-next`, `data-keep-lines`,
-   `data-widow-control`, `data-page-break-before`; on rows `data-cant-split`, `data-header-row`.
+   `data-widow-control`, `data-page-break-before`; on rows `data-cant-split`, `data-header-row`, `data-row-keep`.
    All are dropped today (FastDocView.Tests/WordFormattingAudit.cs:23-25,
    FastDocView.Tests/RtfFormattingAudit.cs:52-65; for .doc, sprmPFKeep / KeepFollow /
    WidowControl appear only in the opcode maps, e.g. DocBinaryWord6Sprms.cs:99,108, and no
