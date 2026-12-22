@@ -1975,8 +1975,7 @@ export class PagedView {
    * While overscan rows wait for their tasks, every frame draws the ones in view before it is painted: the reader scrolled, a jump
    * landed (its rows are added before the scroll position is set, so out of view then) or the rows moved. Only the frame knows what it
    * shows, so VS Code reads its viewport there and renders it in the same frame (view.ts View._scheduleRender, prepareRenderText:
-   * getLinesViewportData). A check in the task after the frame left a row without a page in one to
-   * three painted frames of five jumps in twelve (notebook-live 51066542285).
+   * getLinesViewportData). A check in the task after the frame came one painted frame late.
    */
   private async drawWaitingInView(): Promise<void> {
     if (this.isWatchingWaiting) return

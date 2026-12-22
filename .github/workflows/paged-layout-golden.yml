@@ -130,18 +130,18 @@ jobs:
           exit $failed
       # chosen texts on the page Word puts them on (test-data/paged-tables/word-pages.txt), in Edge: the app's engine
       - name: Pages as in Word
-        if: matrix.side == 'head' && matrix.shard == 0
+        if: ${{ !cancelled() && matrix.side == 'head' && matrix.shard == 0 }}
         shell: bash
         run: cd paged-view && node playwright/wordPagesCheck.mjs
       # the same documents: the shown pages hold what the layout put on them, for every pass size, from a saved layout, after an edit
       - name: Kept tables as laid out
-        if: matrix.side == 'head' && matrix.shard == 0
+        if: ${{ !cancelled() && matrix.side == 'head' && matrix.shard == 0 }}
         shell: bash
         run: cd paged-view && node playwright/tableKeepCheck.mjs
       # the live view on one sample: scrolling, jumps, zoom, and real wheel input past the laid-out end (the background layout's
       # quiet time after input never holds back the pages scrolled to)
       - name: Live view check
-        if: matrix.side == 'head' && matrix.shard == 0
+        if: ${{ !cancelled() && matrix.side == 'head' && matrix.shard == 0 }}
         shell: bash
         run: |
           cd paged-view
