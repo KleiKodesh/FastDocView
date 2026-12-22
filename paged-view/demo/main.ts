@@ -33,6 +33,8 @@ async function open(path: string, edits: Record<number, string> = {}) {
   const parameters = new URLSearchParams(location.search)
   const pagesPerPass = Number(parameters.get('pagesPerPass')) || undefined
   view = new PagedView(host, withEndnotes(source, devServerEndnotes(source.id)), { viewport, verifyY0: parameters.has('verifyY0'), pagesPerPass })
+  const shown = view
+  source.onProvisionalStale = blocks => { for (const block of blocks) void shown.blocksRefetched(block, block) }
   await view.ready
   const firstPageMilliseconds = performance.now() - began
   status.textContent = `${path}: first page ${firstPageMilliseconds.toFixed(0)} ms`
