@@ -20,7 +20,7 @@ public static class LineSpacingTest
         string samples = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-spacing");
         double[] docx = [0, 10, 1584, 1584.05, 1600, 1638.35, 1638.4, 2000, 0, 0, 10, 0, 0, 3266.8, 1692.8, 1638.4, 1276.8];
         double[] rtf = [0, 10, 1584, 1584.05, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3266.8, 1692.8, 0, 0];
-        foreach ((string file, double[] points) in new[] { ("space-limits.docx", docx), ("space-limits.rtf", rtf) })
+        foreach ((string file, double[] points) in new[] { ("space-limits.docx", docx), ("space-limits.doc", docx), ("space-limits.rtf", rtf) })
         {
             using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(Path.Combine(samples, file));
             var blocks = document.RenderBlocks(0, 34);
@@ -30,7 +30,7 @@ public static class LineSpacingTest
                 string property = i < 17 ? "margin-bottom:" : "margin-top:";
                 // (a style holds tenths of a point)
                 int at = blocks[i].Html.IndexOf(property, StringComparison.Ordinal);
-                double drawn = at < 0 ? 0 : double.Parse(blocks[i].Html.Substring(at + property.Length).Split("pt")[0], System.Globalization.CultureInfo.InvariantCulture);
+                double drawn = at < 0 ? 0 : double.Parse(blocks[i].Html.Substring(at + property.Length).Replace("min(", "").Split("pt")[0], System.Globalization.CultureInfo.InvariantCulture);
                 if (Math.Abs(drawn - points[i % 17]) > 0.051) wrong.Add($"{(i < 17 ? "after" : "before")} {i % 17}: {drawn}, Word {points[i % 17]}");
             }
             TestReport.Check(blocks.Count == 34 && wrong.Count == 0, $"{file}: spaces around Word's limits as in Word {string.Join("; ", wrong)}");
@@ -40,7 +40,7 @@ public static class LineSpacingTest
         File.WriteAllText(extreme, @"{\rtf1\ansi\pard\sl-4294967295 exact\par\pard\sl-4294967295\slmult1 multiple\par\pard\li-4294967295\fi4294967295 indent\par}");
         using (IWordWindowedDocument document = WordWindowedDocumentOpener.Open(extreme))
         {
-            TestReport.Check(document.RenderBlocks(0, 3).Count == 3, "numbers past 32 bits in an .rtf do not stop it");
+            TestReport.Check(string.Concat(document.RenderBlocks(0, 3).Select(block => block.Html)) is var drawn && drawn.Contains(">exact<") && drawn.Contains(">multiple<") && drawn.Contains(">indent<"), "numbers past 32 bits in an .rtf do not stop it");
             TestReport.Check(document.IndexFormatVersion() == FastDocView.Rtf.RtfRandomAccessIndex.FormatVersion, "a document says its index's version");
         }
         var formatting = new WordParagraphFormatting();

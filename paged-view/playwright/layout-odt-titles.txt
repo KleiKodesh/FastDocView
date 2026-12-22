@@ -1,0 +1,12 @@
+test-data/libreoffice/sw/qa/core/data/odt/fail/forcepoint-dtor-1.odt
+test-data/libreoffice/sw/qa/core/layout/data/page-remove-fly-table.odt
+test-data/libreoffice/sw/qa/extras/layout/data/abi11870-2.odt
+test-data/libreoffice/sw/qa/extras/layout/data/forcepoint93-1.rtf
+test-data/libreoffice/sw/qa/extras/layout/data/tdf152307.odt
+test-data/libreoffice/sw/qa/extras/layout/data/tdf92714_TOC_pageBreak.odt
+test-data/libreoffice/sw/qa/extras/layout/data/tox-update-wrong-pages.odt
+test-data/libreoffice/sw/qa/extras/ooxmlexport/data/ooo96040-2.odt
+test-data/libreoffice/sw/qa/extras/uiwriter/data/tdf153636.odt
+test-data/libreoffice/sw/qa/extras/uiwriter/data/tdf99689_figures.odt
+test-data/libreoffice/sw/qa/uitest/data/tdf113284.odt
+test-data/apache-poi/MultipleBodyBug.docx
