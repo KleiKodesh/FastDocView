@@ -21,6 +21,16 @@ public sealed partial class DocxWindowedDocument
             WordParagraphFormatting style = document._styles.ResolveParagraphStyle(styleId);
             return (style.LeftIndentTwips, style.IsRightToLeft);
         }
+        public IReadOnlyList<XElement> StyleIndents(string? styleId) => document._styles.ChainOf(styleId ?? document._styles.DefaultParagraphStyleId)
+            .Select(style => style.Style.Element(DocxStyleCascade.W + "pPr")?.Element(DocxStyleCascade.W + "ind")).OfType<XElement>().ToList();
+        public XElement? LevelIndent(string? styleId, int numId, int level)
+        {
+            (bool isList, _, int listNumId, int listLevel) = document.ListOfLocked(styleId, numId, level);
+            DocxNumberingDefinitions numbering = document._parts.Numbering;
+            return isList && numbering.AbstractIdOf(listNumId) is { } abstractId
+                ? numbering.LevelOf(listNumId, abstractId, Math.Min(Math.Max(listLevel, 0), 8))?.ParagraphProperties?.Element(DocxStyleCascade.W + "ind") : null;
+        }
+        public int CharacterUnit(string? styleId) => document._styles.ResolveParagraphStyle(styleId).RunFormatting.FontSizeHalfPoints is > 0 and int size ? size * 10 : 200;
         public (bool IsList, int NumId, int Level) ListOf(string? styleId, int numId, int level)
         {
             (bool isList, _, int resolvedNumId, int resolvedLevel) = document.ListOfLocked(styleId, numId, level);

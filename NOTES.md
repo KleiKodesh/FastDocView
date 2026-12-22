@@ -342,6 +342,27 @@ so the host lists the notes of the visible blocks without a second round trip.
   level an item stays and the others move; LibreOffice then changes none of them (#i24560#).
 - Enter on an empty list item that ends a section (w:sectPr in its w:pPr): it leaves the list and keeps the break. LibreOffice's
   KEY_RETURN rule has no exception for it; what Word does there: no source found.
+- Character-unit indents (2026-12-22): w:ind can say each indent in hundredths of a character too (leftChars / startChars, rightChars /
+  endChars, firstLineChars, hangingChars), and Word lets those win. `DocxParagraphIndents` takes them off, or turns them off with 0 when
+  a style or list level gives them, whenever an edit writes twips. Measured in Word 16.0.17932 (scripts/word-home-probe.ps1, run
+  51165243432; 12 pt text, leftChars 300 = 36 pt):
+
+  | w:ind | Word |
+  |---|---|
+  | leftChars=300 left=2000 (what our edit wrote before) | 36 pt: the edit does not show |
+  | left=2000, or leftChars=0 left=2000; the same with start / startChars, right / rightChars / endChars, in w:bidi too | 100 pt |
+  | left=2000 over a style (or list level) with leftChars=300 | 36 pt; with leftChars=0 beside it 100 pt |
+  | left=2000 hangingChars=200 (hanging=480), leftChars=0 or not | left 24 pt, hanging 24 pt: w:left is not read |
+  | leftChars=300 with hanging=360 in twips | left 54 pt: the hanging part comes on top |
+  | firstLineChars=0 or hangingChars=0 over an inherited one | both turn off both |
+  | hangingChars=0 alone over a style's hangingChars=200 hanging=480 | the style's twips: hanging 24 pt |
+  | Increase Indent in Word: own leftChars=300 / a style's | left=1080 / leftChars=0 left=1440 |
+
+  LibreOffice's counterpart: docxattributeoutput.cxx FormatTextLeftMargin / FormatRightMargin / FormatFirstLineIndent write the 0 over a
+  style's character units; DomainMapper.cxx (LN_CT_Ind_*) + DomainMapper_Impl.cxx finishParagraph read them. Differences: ours writes the 0
+  over a list level's units too, and moves the start indent to twips when the hanging part changes unit (LibreOffice adds the hanging part to
+  leftChars only when it is in characters; Word adds twips too). Not handled: units in w:pPrDefault or a table style.
+  The drawing still reads the twips alone (DocxStyleCascade.ApplyParagraphProperties): Word writes both, so its files look right.
 - Increase / Decrease Indent: a list item moves a level; another paragraph's start indent moves to the next / previous multiple of
   720 twips (Word's default tab stop; Word's exact rule not checked).
 - Sort (`DocxParagraphSort`, type 20): paragraphs only (a table or section break refuses), stable, case ignored, empty first.

@@ -60,6 +60,9 @@ public static class DocxParagraphFormatEditTest
     private sealed class TestContext : IDocxParagraphFormatContext
     {
         public (int IndentStart, bool RightToLeft) StyleLook(string? styleId) => (0, false);
+        public IReadOnlyList<System.Xml.Linq.XElement> StyleIndents(string? styleId) => [];
+        public System.Xml.Linq.XElement? LevelIndent(string? styleId, int numId, int level) => null;
+        public int CharacterUnit(string? styleId) => 240;
         public (bool IsList, int NumId, int Level) ListOf(string? styleId, int numId, int level) => numId > 0 ? (true, numId, Math.Max(0, level)) : (false, 0, 0);
         public int ListNumId => 7;
     }
@@ -122,6 +125,14 @@ public static class DocxParagraphFormatEditTest
         while (document.CanRedo) document.Redo();
         TestReport.Check(Enumerable.Range(0, cases.Length).All(i => document.BlockXml(i) == after[i]), "redone");
         document.SaveEdits();
+
+        // a list level's own units: turned off under a direct indent, kept when the list is put on
+        System.Xml.Linq.XElement Element(string attributes) => System.Xml.Linq.XElement.Parse(Ind(attributes).Replace("<w:ind", $"<w:ind {W}"));
+        System.Xml.Linq.XElement level = Element("leftChars=300 left=1080 hanging=360"), ofStyle = Element("leftChars=200 left=480 firstLineChars=200");
+        string Text(Dictionary<string, string?> changes) => string.Join(" ", changes.Where(c => c.Value is not null).Select(c => $"{c.Key}={c.Value}"));
+        string direct = Text(DocxParagraphIndents.Of(null, "w:", [level], 240).Changes(2000, null, null)), put = Text(DocxParagraphIndents.Of(null, "w:", [ofStyle], 240).ListChanges(level));
+        TestReport.Check(direct == "left=2000 leftChars=0", "over a list level in character units: " + direct);
+        TestReport.Check(put == "hangingChars=0", "a list in character units put on: the style's first line turned off, the level's start kept: " + put);
     }
 
     private static bool IsParagraph(DocxWindowedDocument document, int block) =>

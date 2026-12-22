@@ -13,7 +13,7 @@ namespace FastDocView.Docx;
 /// the page turns Word's visual buttons (Align Left / Right) into the logical value from the paragraph's direction.</item>
 /// <item><see cref="RightToLeft"/>: <c>w:bidi</c> (§17.3.1.6).</item>
 /// <item><see cref="IndentStart"/>, <see cref="IndentEnd"/>, <see cref="FirstLine"/> (negative = hanging): <c>w:ind</c> (§17.3.1.12),
-/// written as w:left / w:right / w:firstLine / w:hanging (transitional names).</item>
+/// written as w:left / w:right / w:firstLine / w:hanging (transitional names); character units that would win over them go (<see cref="DocxParagraphIndents"/>).</item>
 /// <item><see cref="IndentSteps"/>: Increase (+) / Decrease (-) Indent: a list item changes level, any other paragraph moves its
 /// start indent to the next / previous multiple of 720 twips (Word's default tab stop, 0.5"). With <see cref="ListItemsOnly"/>
 /// (Tab / Shift+Tab over a selection) only the list items change.</item>
@@ -238,6 +238,12 @@ internal interface IDocxParagraphFormatContext
 {
     /// <summary>The style's resolved start indent (twips) and direction.</summary>
     (int IndentStart, bool RightToLeft) StyleLook(string? styleId);
+    /// <summary>The w:ind of the style's chain, the furthest layer first.</summary>
+    IReadOnlyList<System.Xml.Linq.XElement> StyleIndents(string? styleId);
+    /// <summary>The w:ind of the paragraph's list level (by its direct numPr, else its style's), null for none.</summary>
+    System.Xml.Linq.XElement? LevelIndent(string? styleId, int numId, int level);
+    /// <summary>The font size of the style's text in twips: Word's character unit (12 pt text: leftChars 100 = 12 pt, measured) where no w:left etc. stands beside it.</summary>
+    int CharacterUnit(string? styleId);
     /// <summary>The paragraph's list from its direct numPr (numId / ilvl, -1 when not set) and its style's.</summary>
     (bool IsList, int NumId, int Level) ListOf(string? styleId, int numId, int level);
     /// <summary>The w:numId the range's list items get (made once per edit).</summary>
@@ -273,15 +279,9 @@ internal static class DocxParagraphPropertyXml
             xml = SetChild(xml, "bidi", rtl ? $"<{prefix}bidi/>" : context.StyleLook(styleId).RightToLeft ? $"<{prefix}bidi {prefix}val=\"0\"/>" : null);
         if (format.IndentStart is not null || format.IndentEnd is not null || format.FirstLine is not null)
         {
-            var changes = new Dictionary<string, string?>();
-            if (format.IndentStart is { } start) { changes["start"] = null; changes["left"] = Number(start); }
-            if (format.IndentEnd is { } end) { changes["end"] = null; changes["right"] = Number(end); }
-            if (format.FirstLine is { } first)
-            {
-                changes["firstLine"] = first > 0 ? Number(first) : first == 0 ? "0" : null;
-                changes["hanging"] = first < 0 ? Number(-first) : null;
-            }
-            xml = SetChild(xml, "ind", WithAttributes(Child(xml, "ind"), prefix, "ind", changes));
+            (int numId, int level) = DirectNumbering(xml, prefix);
+            var indents = DocxParagraphIndents.Of(Child(xml, "ind"), prefix, InheritedIndents(context, styleId, numId, level), context.CharacterUnit(styleId));
+            xml = SetChild(xml, "ind", WithAttributes(Child(xml, "ind"), prefix, "ind", indents.Changes(format.IndentStart, format.IndentEnd, format.FirstLine)));
         }
         if (format.List is { } list)
         {
@@ -296,9 +296,12 @@ internal static class DocxParagraphPropertyXml
             {
                 (bool isList, _, int current) = context.ListOf(styleId, numId, level);
                 xml = SetChild(xml, "numPr", NumPr(prefix, context.ListNumId, isList ? current : 0));
-                // the list's own indent shows: a direct start indent / first line would hide it (Word drops them too: not checked)
-                if (Child(xml, "ind") is { } ind)
-                    xml = SetChild(xml, "ind", WithAttributes(ind, prefix, "ind", new() { ["left"] = null, ["start"] = null, ["firstLine"] = null, ["hanging"] = null }));
+                // the list's own indent shows: a direct start indent / first line would hide it (Word drops them too: not checked),
+                // and so would the style's in character units, which Word puts over the level's twips (measured): turned off
+                string? ind = Child(xml, "ind");
+                Dictionary<string, string?> changes = DocxParagraphIndents.Of(ind, prefix, context.StyleIndents(styleId), 0)
+                    .ListChanges(context.LevelIndent(styleId, context.ListNumId, isList ? current : 0));
+                xml = SetChild(xml, "ind", WithAttributes(ind, prefix, "ind", changes));
             }
         }
         if (format.IndentSteps != 0)
@@ -314,12 +317,13 @@ internal static class DocxParagraphPropertyXml
             else if (!format.ListItemsOnly)
             {
                 string? ind = Child(xml, "ind");
-                int indent = (Attribute(ind, prefix + "start") ?? Attribute(ind, prefix + "left")) is { } held
-                    && int.TryParse(held, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) ? value : context.StyleLook(styleId).IndentStart;
+                var indents = DocxParagraphIndents.Of(ind, prefix, InheritedIndents(context, styleId, numId, level), context.CharacterUnit(styleId));
+                int inheritedStart = context.StyleLook(styleId).IndentStart, indent = indents.Start ?? inheritedStart;
                 const int Step = 720;
                 int moved = format.IndentSteps > 0 ? (FloorDiv(indent, Step) + format.IndentSteps) * Step
                                                    : Math.Max(0, (CeilDiv(indent, Step) + format.IndentSteps) * Step);
-                xml = SetChild(xml, "ind", WithAttributes(ind, prefix, "ind", new() { ["start"] = null, ["left"] = moved == 0 && ind is null ? null : Number(moved) }));
+                // nothing to take away: no direct w:ind is made for a zero the style gives already
+                if (moved != 0 || ind is not null || indent != 0) xml = SetChild(xml, "ind", WithAttributes(ind, prefix, "ind", indents.Changes(moved, null, null)));
             }
         }
         if (format.SpaceBefore is not null || format.SpaceAfter is not null || format.Line is not null)
@@ -334,6 +338,14 @@ internal static class DocxParagraphPropertyXml
             xml = SetChild(xml, "shd", fill.Length == 0 ? null : $"<{prefix}shd {prefix}val=\"clear\" {prefix}color=\"auto\" {prefix}fill=\"{fill.ToUpperInvariant()}\"/>");
         if (format.Borders is { } borders) xml = SetChild(xml, "pBdr", Borders(Child(xml, "pBdr"), prefix, borders));
         return xml;
+    }
+
+    /// <summary>What the paragraph's own w:ind goes over: its own list's level over the style, the style's list under it (DocxStyleCascade.ApplyNumberingLevel).</summary>
+    private static IReadOnlyList<System.Xml.Linq.XElement> InheritedIndents(IDocxParagraphFormatContext context, string? styleId, int numId, int level)
+    {
+        IReadOnlyList<System.Xml.Linq.XElement> styles = context.StyleIndents(styleId);
+        if (context.LevelIndent(styleId, numId, level) is not { } ofLevel) return styles;
+        return numId > 0 ? [.. styles, ofLevel] : [ofLevel, .. styles];
     }
 
     private static int FloorDiv(int a, int b) => (int)Math.Floor(a / (double)b);
