@@ -20,21 +20,15 @@ on:
         description: Shards as a JSON list (a short corpus needs few, e.g. [0,1]); empty = 24
         default: ''
       sides:
-        description: 'Sides as a JSON list (empty = all: ["base","head","verify","tiny"])'
+        description: 'Sides as a JSON list (empty = all: ["base","head","verify","tiny"]); base-verify, base-tiny: the baseline with 3 pages and 1 page a pass'
         default: ''
   push:
     branches: ['claude/**']
     paths: ['paged-view/**', '.github/workflows/paged-layout-golden.yml', 'test-data/paged-golden/**']
 
 env:
-  # master's layout with the measurements-per-page counter and the settled-section fix only (page starts that do not depend
-  # on index timing): the golden file comes from it
-  DEFAULT_BASE: 8a11ba747f342a5387dd6a0352a01dd825291a74
-  # a page starting inside an empty paragraph keeps the part still to show (page starts did not repeat without it)
-  # and a break before the page's start inside its block breaks no page again (the page repeated without end)
-  # and an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break
-  # and a page starting inside a table cut by the page before is laid out on its own (its lines were shown twice)
-  BASE_FIXES: 0e60118df21e28afe4d080f41f9feff2b06e27de c847044ccae09ce172001ab07d2273caa244b0d2 a8cc8d359cc86987724246cc5c98a418de943a47 5dade6738641a108e8f8789f7b4bebba13905ce8 0c66e954c2d9e6d7babbd2da38b6854823a02d32
+  # master's layout: the golden file is recorded from it, in Edge (the app's engine)
+  DEFAULT_BASE: 558ef0913b3e86c6337a72c50f781402cc929564
   # stress files with 12,000+ pages need more than the default 900 s
   PAGED_GOLDEN_TIMEOUT: 2400
 
@@ -66,15 +60,12 @@ jobs:
         with:
           node-version: 22
       - name: Baseline tree
-        if: matrix.side == 'base'
+        if: startsWith(matrix.side, 'base')
         shell: bash
         run: |
           base="${{ inputs.base }}"; base="${base:-$DEFAULT_BASE}"
           git worktree add ../base "$base"
           git -C ../base submodule update --init --recursive
-          # fixes of the base's own layout that make its page starts repeatable, applied on top (not committed there)
-          # -X ours: a fix's hunk in code the base does not have yet (noteBoundedPass) keeps the base's side
-          for fix in $BASE_FIXES; do git -C ../base cherry-pick --no-commit -X ours "$fix"; done
           echo "TREE=$(cd ../base && pwd -W 2>/dev/null || pwd)" >> "$GITHUB_ENV"
       - name: Build and install
         shell: bash
@@ -90,13 +81,13 @@ jobs:
           corpus="${{ inputs.corpus }}"; corpus="${corpus:-playwright/layout-corpus.txt}"
           shards=$(node -p "JSON.parse('${{ inputs.shards }}' || '[]').length || 24")
           args=("$corpus" --shard ${{ matrix.shard }}/$shards --record "$RUNNER_TEMP/starts.txt")
-          if [ "${{ matrix.side }}" = base ]; then args+=(--tree "$TREE")
+          if [ -n "$TREE" ]; then args+=(--tree "$TREE")
           elif { [ "${{ matrix.side }}" = head ] || [ "${{ matrix.side }}" = tiny ] || [ "${{ matrix.side }}" = verify ]; } && [ -f ../test-data/paged-golden/page-starts.txt ]; then args+=(--check ../test-data/paged-golden/page-starts.txt)
           elif [ -f ../test-data/paged-golden/page-starts.txt ]; then args+=(--compare ../test-data/paged-golden/page-starts.txt)
           fi
           # the check side: every y0 found without the probe checked, and passes of another size (page starts must not move)
-          if [ "${{ matrix.side }}" = verify ]; then args+=(--verify-y0 --pages-per-pass 3); fi
-          if [ "${{ matrix.side }}" = tiny ]; then args+=(--pages-per-pass 1); fi
+          if [ "${{ matrix.side }}" = verify ] || [ "${{ matrix.side }}" = base-verify ]; then args+=(--verify-y0 --pages-per-pass 3); fi
+          if [ "${{ matrix.side }}" = tiny ] || [ "${{ matrix.side }}" = base-tiny ]; then args+=(--pages-per-pass 1); fi
           # an edit inside and after the biggest cut table must find the same page starts (head: fitted passes; verify: 3 a pass)
           if [ "${{ matrix.side }}" = head ] || [ "${{ matrix.side }}" = verify ]; then args+=(--edit-check); fi
           warmup="${{ inputs.warmup }}"; [ -z "$warmup" ] || [ "$warmup" = true ] && warmup=each

@@ -55,7 +55,12 @@ await vite.listen()
 // --pages-per-pass <n>: layout passes of another size (page starts must not depend on where a pass starts)
 const query = [argv.includes('--verify-y0') ? 'verifyY0' : '', option('--pages-per-pass') ? `pagesPerPass=${option('--pages-per-pass')}` : ''].filter(Boolean).join('&')
 const url = (vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`) + (query ? `?${query}` : '')
-let browser = await chromium.launch()
+// PAGED_VIEW_BROWSER: a browser channel (msedge: the app's WebView2 engine) or a browser's path. Never Playwright's own headless
+// shell (Chromium 131): it cuts table rows in two that Edge moves whole, so its page starts are not the app's
+const channel = process.env.PAGED_VIEW_BROWSER ?? 'msedge'
+const launch = () => chromium.launch(channel.includes('/') ? { executablePath: channel, args: ['--no-sandbox', '--headless=new'] } : { channel })
+let browser = await launch()
+console.log(`browser ${channel} ${browser.version()}`)
 // a call into the page with a time limit: null when it did not answer in time (the page is busy for that long: a frame
 // that takes minutes on a stress file), so the run's limit holds even while the page cannot be asked anything
 const within = async (promise, milliseconds) => {
@@ -70,6 +75,11 @@ const formatStart = s => [s.block, s.offset, s.blanksBefore ?? 0, s.repeatsHeade
   + (s.notes ?? []).map(n => `|n${n.block}.${n.ordinal}.${n.from}.${n.to ?? ''}`).join('')
 // the pass condition compares block, offset, blanks and header repeats; y0 and carried notes are compared and reported apart
 const breakOf = start => start.split('|')[0].split(',').slice(0, 4).join(',')
+// the same page start under another name: the same place in the block (y0 below its top), named by a letter, a leaf or the place
+const isSamePlace = (a, b) => {
+  const [blockA, , blanksA, headerA, y0A] = a.split('|')[0].split(','), [blockB, , blanksB, headerB, y0B] = b.split('|')[0].split(',')
+  return breakOf(a) === breakOf(b) || (blockA === blockB && blanksA === blanksB && headerA === headerB && Number(y0A) > 0 && y0A === y0B)
+}
 
 const out = recordFile ? fs.createWriteStream(recordFile) : null
 const totals = { editDiffs: 0, y0Checked: 0, y0Different: 0, documents: 0, matched: 0, breaksMatched: 0, diffs: 0, measured: 0, measuredColumns: 0, kept: 0 }
@@ -141,7 +151,7 @@ try {
     }
     if (pageError && status === 'complete') status = 'complete-pageerror'
     // a page that is still busy is not waited for: the browser goes and a new one lays out the next file
-    if (!(await within(page.close().catch(() => null), 30_000))) { await within(browser.close().catch(() => null), 30_000); browser = await chromium.launch() }
+    if (!(await within(page.close().catch(() => null), 30_000))) { await within(browser.close().catch(() => null), 30_000); browser = await launch() }
     const line = starts.map(formatStart).join(' ')
     if (isWarmup) { console.log(`WARMUP ${i} status=${status} pages=${starts.length}`); continue }
     totals.documents++
@@ -160,13 +170,13 @@ try {
       const prefix = want.status === 'timeout' || status === 'timeout'
       if (prefix) { const n = Math.min(wanted.length, got.length); wanted = wanted.slice(0, n); got = got.slice(0, n) }
       const statusEqual = prefix || want.status === status
-      const breaksEqual = statusEqual && wanted.length === got.length && wanted.every((s, k) => breakOf(s) === breakOf(got[k]))
+      const breaksEqual = statusEqual && wanted.length === got.length && wanted.every((s, k) => isSamePlace(s, got[k]))
       if (statusEqual && wanted.join(' ') === got.join(' ')) { totals.matched++; totals.breaksMatched++; console.log(`MATCH ${i}${prefix ? ` first-pages=${got.length}` : ''}`); continue }
       if (breaksEqual) totals.breaksMatched++
       else totals.diffs++
       const k = wanted.findIndex((s, n) => s !== got[n])
       const at = k < 0 ? Math.min(wanted.length, got.length) : k
-      console.log(`DIFF ${i} ${breaksEqual ? 'y0-or-notes-only' : 'BREAKS'} status=${want.status}->${status} pages=${wanted.length}->${got.length} page=${at + 1} golden=${wanted[at] ?? '-'} now=${got[at] ?? '-'}`)
+      console.log(`DIFF ${i} ${breaksEqual ? 'y0-notes-or-name-only' : 'BREAKS'} status=${want.status}->${status} pages=${wanted.length}->${got.length} page=${at + 1} golden=${wanted[at] ?? '-'} now=${got[at] ?? '-'}`)
     }
   }
 } finally {
