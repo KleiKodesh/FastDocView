@@ -17,7 +17,7 @@ PLAIN_CELLS = ('<w:tblW w:w="0" w:type="auto"/><w:tblBorders>' + ''.join(f'<w:{s
 
 
 def write(path, body, normal='', styles='', mode=15, defaults='', normal_run='', section=SECTION, compat=''):
-    """normal: the default paragraph style's pPr (normal_run: its rPr); defaults: the document defaults' pPr; mode: Word's compatibility mode (None: no settings.xml, Word reads it as 12)."""
+    """normal: the default paragraph style's pPr (normal_run: its rPr); defaults: the document defaults' pPr; mode: Word's compatibility mode (None: none is written, and no settings.xml without `compat`; Word reads it as 12)."""
     parts = {
         'word/document.xml': f'{HEAD}<w:document {W}><w:body>{body}{section}</w:body></w:document>',
         'word/styles.xml': f'{HEAD}<w:styles {W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>'
@@ -28,9 +28,9 @@ def write(path, body, normal='', styles='', mode=15, defaults='', normal_run='',
                            '<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/>'
                            f'</w:tblCellMar></w:tblPr></w:style>{styles}</w:styles>',
     }
-    if mode is not None:
-        parts['word/settings.xml'] = (f'{HEAD}<w:settings {W}><w:compat>{compat}<w:compatSetting w:name="compatibilityMode" '
-                                      f'w:uri="http://schemas.microsoft.com/office/word" w:val="{mode}"/></w:compat></w:settings>')
+    if mode is not None or compat:
+        setting = '' if mode is None else f'<w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="{mode}"/>'
+        parts['word/settings.xml'] = f'{HEAD}<w:settings {W}><w:compat>{compat}{setting}</w:compat></w:settings>'
     kinds = [name[5:-4] for name in parts if name != 'word/document.xml']
     parts['[Content_Types].xml'] = (f'{HEAD}<Types xmlns="{PACKAGE}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
                                     f'<Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="{TYPES}.document.main+xml"/>'
@@ -277,6 +277,11 @@ write('break-runs-v1.docx', break_runs, section=short_page)
 write('break-runs-no-mode-v1.docx', break_runs, section=short_page, mode=None)
 write('break-runs-mode-12-split-v1.docx', break_runs, section=short_page, mode=12, compat=SPLIT)
 write('break-runs-mode-14-split-v1.docx', break_runs, section=short_page, mode=14, compat=SPLIT)
+# (what Word does with the setting where no mode, 11 or 15 is said, and with the setting off)
+write('break-runs-no-mode-split-v1.docx', break_runs, section=short_page, mode=None, compat=SPLIT)
+write('break-runs-mode-11-split-v1.docx', break_runs, section=short_page, mode=11, compat=SPLIT)
+write('break-runs-split-v1.docx', break_runs, section=short_page, compat=SPLIT)
+write('break-runs-mode-14-split-off-v1.docx', break_runs, section=short_page, mode=14, compat='<w:splitPgBreakAndParaMark w:val="0"/>')
 # the break at a section's and the document's end, a column break (on a page without columns: a page break), and the break in another inline element
 def end_break(name, kind='page', section=''): return f'<w:p><w:pPr><w:pageBreakBefore/>{section}</w:pPr><w:r><w:t>{name} break</w:t><w:br w:type="{kind}"/></w:r></w:p>'
 continuous = short_page.replace('<w:sectPr>', '<w:sectPr><w:type w:val="continuous"/>')
