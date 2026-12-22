@@ -708,6 +708,8 @@ export class PagedMeasurer {
       // a block that repeats header rows over a cut row: probed as the plain block (its own content, unshifted)
       const rest = clone.querySelector(':scope > .paged-cut-rest')
       if (rest) clone.replaceChildren(...(rest.firstElementChild?.childNodes ?? []))
+      // rows this page leaves out under its repeated header rows (repeatHeaderRows) are there: y0 counts the whole block
+      for (const row of clone.querySelectorAll('.paged-row-shown-before')) row.classList.remove('paged-row-shown-before')
       clone.classList.remove('paged-new-page', 'paged-break-before')
       if (block.parentElement?.classList.contains('paged-columns')) clone.dir = block.parentElement.dir
       this.probe.replaceChildren(clone)
