@@ -53,7 +53,10 @@ jobs:
         with:
           submodules: recursive
           fetch-depth: 0
+      # the golden page starts are measured with them; the live checks compare the view with its own layout, and Word's pages are in Arial
+      # (the download can hang on the runner: runs 51063632199, 51066822811)
       - name: Install Windows Hebrew fonts
+        if: ${{ !inputs.live_only }}
         shell: pwsh
         run: |
           $r = Add-WindowsCapability -Online -Name 'Language.Fonts.Hebr~~~und-HEBR~0.0.1.0' -ErrorAction Continue; "restart needed: $($r.RestartNeeded)"
