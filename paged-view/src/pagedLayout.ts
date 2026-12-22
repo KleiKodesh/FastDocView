@@ -500,6 +500,8 @@ export class PagedLayout {
         const middle = (low + high) >> 1
         if (pages.compareStartAt(middle, probe) <= 0) { page = middle; low = middle + 1 } else high = middle - 1
       }
+      // a page ended at the next one's block (endsPageBefore): what it holds may be drawn back with that block, one page further back
+      while (page > 1 && pages.endsPageBeforeAt(page)) page--
       const pageIndex = Math.max(0, page - 1)
       // a run starting inside the edited block (an offset in its old text): not a start to measure from
       if (pages.blockAt(pageIndex) === first && pages.offsetAt(pageIndex) > 0) return null
@@ -681,8 +683,8 @@ export class PagedLayout {
     while (pages.length > 0 && pages.compareStartAt(0, start) < 0) pages.dropFirst()
     if (pages.length > 0 && pages.compareStartAt(0, start) === 0) {
       // the empty pages before the joint were counted by the run that reached it (an island starting there cannot see them)
-      const { blanksBefore: _, ...joined } = pages.startAt(0)
-      pages.replaceStart(0, start.blanksBefore ? { ...joined, blanksBefore: start.blanksBefore } : joined)
+      // (nor whether the page before ends at it)
+      pages.replaceStart(0, { ...pages.startAt(0), blanksBefore: start.blanksBefore, endsPageBefore: start.endsPageBefore })
       run.pages.pushAll(pages)
       run.next = following.run.next
       this.regions.splice(index + 1, followingIndex - index)

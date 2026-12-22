@@ -409,6 +409,10 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
 
     // ── paragraphs ───────────────────────────────────────────────────────────────────
 
+    /// <summary>Whether the first paragraph of the body row being read keeps with the next (\keepn; null: none read yet): the row does then
+    /// (data-row-keep, docs/paged-view/PAGINATION-CONTRACT.md §3).</summary>
+    private bool? _rowKeeps;
+
     public override void ParagraphEnd(in RtfGroupState state, bool isSectionEnd)
     {
         if (_listTextTarget is not null) return;                         // a \par inside \listtext: ignored
@@ -420,6 +424,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     {
         bool isInTable = (_flow == _bodyFlow || _flow.IsTextBox) && (state.IsInTable || _flow.Tables.Count > 0 && _flow.Tables[0].Cells.Count > 0);
         bool isTopLevel = _flow == _bodyFlow && !isInTable;
+        if (isInTable && _flow == _bodyFlow) _rowKeeps ??= (state.Keep & RtfParagraphKeep.KeepWithNext) != 0;
         if (IsNotesOnly && isTopLevel)
         {
             // only the notes are wanted: the body paragraph is dropped with the same state changes as below (a note's HTML is
@@ -1217,6 +1222,11 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         // \trkeep / \trhdr (the paged view's row attributes, PAGINATION-CONTRACT.md §3), right after "<tr"
         if ((_parser.RowPagination & RtfRowPagination.HeaderRow) != 0) html.Insert(rowOpen + 3, " data-header-row");
         if ((_parser.RowPagination & RtfRowPagination.CantSplit) != 0) html.Insert(rowOpen + 3, " data-cant-split");
+        if (_flow == _bodyFlow)
+        {
+            if (_rowKeeps == true) html.Insert(rowOpen + 3, " data-row-keep");
+            _rowKeeps = null;
+        }
         ulong mergedBelow = _flow == _bodyFlow ? _cellsMergedBelow : 0;
         AppendRowCells(html, cells, _parser.RowBorders, cellsHtml, rowLeft, rowSpans: null, mergedBelow, _parser.RowHeightTwips);
         html.Append("</tr></table>");

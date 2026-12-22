@@ -1,51 +1,301 @@
 # Word's page of each case's texts, counted from the case's first text, read by playwright/wordPagesCheck.mjs (format there).
 # From real Word (word-pdf.yml with paragraphInfo on the fixtures make-table-keep-fixtures.py writes); do not edit a page by hand.
-table-keep-v2.docx	One	text0:0 text1:0 title0:1 row0:2 row39:3 after0:3	known: in compatibility mode 15 Word starts a kept table on a new page when it does not fit on the page together with the paragraphs that keep with it; ours, as LibreOffice and Word without the mode, lets it follow them and splits it
-table-keep-v2.docx	Two	text0:0 text21:0 row0:1 row39:2 after0:2
-table-keep-no-mode-v2.docx	One	text0:0 text1:0 title0:1 row0:1 row39:2 after0:2
-table-keep-no-mode-v2.docx	Two	text0:0 text21:0 row0:1 row39:2 after0:2
-table-keep-sources-v2.docx	ShortPlain	text0:0 text21:0 row0:0 row47:1 after0:1
-table-keep-sources-v2.docx	ShortDirect	text0:0 text21:0 row0:1 row47:1 after0:1
-table-keep-sources-v2.docx	ShortStyle	text0:0 text21:0 row0:1 row47:1 after0:1
-table-keep-sources-v2.docx	ShortTableStyle	text0:0 text21:0 row0:1 row47:1 after0:1
-table-keep-sources-v2.docx	TallPlain	text0:0 text21:0 row0:0 row39:1 after0:1
-table-keep-sources-v2.docx	TallDirect	text0:0 text21:0 row0:1 row39:2 after0:2
-table-keep-sources-v2.docx	TallStyle	text0:0 text21:0 row0:1 row39:2 after0:2
-table-keep-sources-v2.docx	TallTableStyle	text0:0 text21:0 row0:1 row39:2 after0:2
-table-keep-sources-v2.docx	ManyDirect	text0:0 text21:0 row0:1 row69:2 after0:2
-table-keep-rules-mode-15-v2.docx	SecondCell	text0:0 text21:0 row0:0 row47:1 after0:1
-table-keep-rules-mode-15-v2.docx	SecondLine	text0:0 text21:0 row0:0 row23:1 after0:1
-table-keep-rules-mode-15-v2.docx	FirstLine	text0:0 text21:0 row0:1 row23:1 after0:1
-table-keep-rules-mode-15-v2.docx	AllButLast	text0:0 text21:0 row0:1 row47:1 after0:1
-table-keep-rules-mode-15-v2.docx	AllButMiddle	text0:0 text21:0 row0:0 row47:1 after0:1
-table-keep-rules-mode-15-v2.docx	FirstRows	text0:0 text21:0 row0:0 row47:1 after0:1
-table-keep-rules-mode-15-v2.docx	PlainHeader	text0:0 text21:0 row0:1 row47:1 after0:1
-table-keep-rules-mode-15-v2.docx	TallAllButLast	text0:0 text21:0 row0:1 row79:2 after0:2
-table-keep-rules-mode-15-v2.docx	TitleShort	text0:0 text21:0 title0:1 row0:1 row47:1 after0:1
-table-keep-rules-mode-15-v2.docx	TitleFull	text0:0 text21:0 title0:1 row0:2 row59:2 after0:3	known: in compatibility mode 15 Word starts a kept table on a new page when it does not fit on the page together with the paragraphs that keep with it; ours, as LibreOffice and Word without the mode, lets it follow them and splits it
-table-keep-rules-mode-15-v2.docx	TitleTall	text0:0 text21:0 title0:1 row0:2 row63:3 after0:3	known: in compatibility mode 15 Word starts a kept table on a new page when it does not fit on the page together with the paragraphs that keep with it; ours, as LibreOffice and Word without the mode, lets it follow them and splits it
-table-keep-rules-mode-15-v2.docx	TwoTitlesTall	text0:0 text21:0 title0:1 title1:1 row0:2 row79:3 after0:3	known: in compatibility mode 15 Word starts a kept table on a new page when it does not fit on the page together with the paragraphs that keep with it; ours, as LibreOffice and Word without the mode, lets it follow them and splits it
-table-keep-rules-mode-15-v2.docx	TopTitleTall	title0:0 row0:1 row79:2 after0:2	known: in compatibility mode 15 Word starts a kept table on a new page when it does not fit on the page together with the paragraphs that keep with it; ours, as LibreOffice and Word without the mode, lets it follow them and splits it
-table-keep-rules-mode-15-v2.docx	TopTitleShort	title0:0 row0:0 row47:0 after0:0
-table-keep-rules-mode-15-v2.docx	TopTall	row0:0 row79:1 after0:1
-table-keep-rules-mode-15-v2.docx	TitleTallPlain	text0:0 text57:0 title0:0 row0:0 row79:2 after0:2
-table-keep-rules-mode-15-v2.docx	LineTall	text0:0 row0:1 row79:2 after0:2
-table-keep-rules-mode-15-v2.docx	ManyPages	text0:0 text21:0 row0:1 row129:3 after0:3
-table-keep-rules-no-mode-v2.docx	SecondCell	text0:0 text21:0 row0:0 row47:1 after0:1
-table-keep-rules-no-mode-v2.docx	SecondLine	text0:0 text21:0 row0:0 row23:1 after0:1
-table-keep-rules-no-mode-v2.docx	FirstLine	text0:0 text21:0 row0:1 row23:1 after0:1
-table-keep-rules-no-mode-v2.docx	AllButLast	text0:0 text21:0 row0:1 row47:1 after0:1
-table-keep-rules-no-mode-v2.docx	AllButMiddle	text0:0 text21:0 row0:0 row47:1 after0:1
-table-keep-rules-no-mode-v2.docx	FirstRows	text0:0 text21:0 row0:0 row47:1 after0:1
-table-keep-rules-no-mode-v2.docx	PlainHeader	text0:0 text21:0 row0:0 row47:1 after0:1	known: without compatibility mode 15 Word asks the repeated header row too, and leaves it alone on the page before; ours, as LibreOffice and mode 15, does not ask it
-table-keep-rules-no-mode-v2.docx	TallAllButLast	text0:0 text21:0 row0:1 row79:2 after0:2
-table-keep-rules-no-mode-v2.docx	TitleShort	text0:0 text21:0 title0:1 row0:1 row47:1 after0:1
-table-keep-rules-no-mode-v2.docx	TitleFull	text0:0 text21:0 title0:1 row0:1 row59:2 after0:2
-table-keep-rules-no-mode-v2.docx	TitleTall	text0:0 text21:0 title0:1 row0:1 row63:2 after0:2
-table-keep-rules-no-mode-v2.docx	TwoTitlesTall	text0:0 text21:0 title0:1 title1:1 row0:1 row79:2 after0:2
-table-keep-rules-no-mode-v2.docx	TopTitleTall	title0:0 row0:0 row79:1 after0:1
-table-keep-rules-no-mode-v2.docx	TopTitleShort	title0:0 row0:0 row47:0 after0:0
-table-keep-rules-no-mode-v2.docx	TopTall	row0:0 row79:1 after0:1
-table-keep-rules-no-mode-v2.docx	TitleTallPlain	text0:0 text57:0 title0:0 row0:0 row79:2 after0:2
-table-keep-rules-no-mode-v2.docx	LineTall	text0:0 row0:1 row79:2 after0:2
-table-keep-rules-no-mode-v2.docx	ManyPages	text0:0 text21:0 row0:1 row129:3 after0:3
+table-keep-columns-no-mode-v1.docx	AllButLast	text0:0 row0:0 row29:0 row30:1 after0:1
+table-keep-columns-no-mode-v1.docx	TitleShort	text0:0 title0:0 row0:0 row29:0 row30:1 after0:1
+table-keep-columns-no-mode-v1.docx	TitleFull	text0:0 title0:0 row0:0 row58:0 row59:1 after0:1
+table-keep-columns-no-mode-v1.docx	TitleTall	text0:0 title0:0 row0:0 row58:0 row59:1 after0:1
+table-keep-columns-no-mode-v1.docx	TwoTitlesTall	text0:0 title0:0 title1:0 row0:0 row28:0 row29:1 after0:1
+table-keep-columns-no-mode-v1.docx	TopTitleTall	title0:0 row0:0 row59:0 row60:1 after0:1
+table-keep-columns-v1.docx	AllButLast	text0:0 row0:1 row29:1 row30:2 after0:2
+table-keep-columns-v1.docx	TitleShort	text0:0 title0:1 row0:2 row29:2 row30:3 after0:3
+table-keep-columns-v1.docx	TitleFull	text0:0 title0:1 row0:2 row59:2 after0:3
+table-keep-columns-v1.docx	TitleTall	text0:0 title0:1 row0:2 row59:2 row60:3 after0:3
+table-keep-columns-v1.docx	TwoTitlesTall	text0:0 title0:1 title1:1 row0:2 row29:2 row30:3 row59:3 row60:4 after0:4
+table-keep-columns-v1.docx	TopTitleTall	title0:0 row0:1 row29:1 row30:2 row59:2 row60:3 after0:3
+table-keep-defaults-no-mode-v1.docx	DefaultShort	text0:0 text21:0 row0:1 after0:1
+table-keep-defaults-no-mode-v1.docx	DefaultTall	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
+table-keep-defaults-no-mode-v1.docx	DefaultOff	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-defaults-v1.docx	DefaultShort	text0:0 text21:0 row0:1 after0:1
+table-keep-defaults-v1.docx	DefaultTall	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
+table-keep-defaults-v1.docx	DefaultOff	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-formats-mode-15-v1.docx	Kept	text0:0 row0:1 after0:1
+table-keep-formats-mode-15-v1.docx	KeptByStyle	text0:0 row0:1 after0:1
+table-keep-formats-mode-15-v1.docx	Over64Rows	text0:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3
+table-keep-formats-mode-15-v1.docx	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-formats-mode-15-v1.docx	AllButLast	text0:0 row0:1 after0:1
+table-keep-formats-mode-15-v1.docx	PlainHeader	text0:0 row0:1 after0:1
+table-keep-formats-mode-15-v1.docx	TitleShort	text0:0 title0:1 row0:1 after0:1
+table-keep-formats-mode-15-v1.docx	TitleFull	text0:0 title0:1 row0:2 row59:2 after0:3
+table-keep-formats-mode-15-v1.docx	TitleTall	text0:0 title0:1 row0:2 row59:2 row60:3 after0:3
+table-keep-formats-no-mode-v1.docx	Kept	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-v1.docx	KeptByStyle	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-v1.docx	Over64Rows	text0:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3
+table-keep-formats-no-mode-v1.docx	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-formats-no-mode-v1.docx	AllButLast	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-v1.docx	PlainHeader	text0:0 row0:0 row1:1 after0:1
+table-keep-formats-no-mode-v1.docx	TitleShort	text0:0 title0:1 row0:1 after0:1
+table-keep-formats-no-mode-v1.docx	TitleFull	text0:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-formats-no-mode-v1.docx	TitleTall	text0:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-formats-no-mode-word-v1.doc	Kept	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-word-v1.doc	KeptByStyle	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-word-v1.doc	Over64Rows	text0:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3
+table-keep-formats-no-mode-word-v1.doc	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-formats-no-mode-word-v1.doc	AllButLast	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-word-v1.doc	PlainHeader	text0:0 row0:0 row1:1 after0:1
+table-keep-formats-no-mode-word-v1.doc	TitleShort	text0:0 title0:1 row0:1 after0:1
+table-keep-formats-no-mode-word-v1.doc	TitleFull	text0:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-formats-no-mode-word-v1.doc	TitleTall	text0:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-formats-no-mode-word-v1.odt	Kept	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-word-v1.odt	KeptByStyle	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-word-v1.odt	Over64Rows	text0:0 row0:1 row58:1 row59:2 row117:2 row118:3 after0:3
+table-keep-formats-no-mode-word-v1.odt	SecondCell	text0:0 row0:0 row36:0 row37:1 after0:1
+table-keep-formats-no-mode-word-v1.odt	AllButLast	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-word-v1.odt	PlainHeader	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-word-v1.odt	TitleShort	text0:0 title0:1 row0:1 after0:1
+table-keep-formats-no-mode-word-v1.odt	TitleFull	text0:0 title0:1 row0:2 row58:2 row59:3 after0:3
+table-keep-formats-no-mode-word-v1.odt	TitleTall	text0:0 title0:1 row0:2 row58:2 row59:3 after0:3
+table-keep-formats-no-mode-word-v1.rtf	Kept	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-word-v1.rtf	KeptByStyle	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-word-v1.rtf	Over64Rows	text0:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3
+table-keep-formats-no-mode-word-v1.rtf	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-formats-no-mode-word-v1.rtf	AllButLast	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-word-v1.rtf	PlainHeader	text0:0 row0:0 row1:1 after0:1
+table-keep-formats-no-mode-word-v1.rtf	TitleShort	text0:0 title0:1 row0:1 after0:1
+table-keep-formats-no-mode-word-v1.rtf	TitleFull	text0:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-formats-no-mode-word-v1.rtf	TitleTall	text0:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-more-rules-no-mode-v1.docx	NestedLong	text0:0 inner0:1 after0:1
+table-keep-more-rules-no-mode-v1.docx	NestedAlone	text0:0 inner0:1 after0:1
+table-keep-more-rules-no-mode-v1.docx	HeaderFree	text0:0 row0:0 row1:1 after0:1
+table-keep-more-rules-no-mode-v1.docx	TwoHeadersFree	text0:0 row0:0 row1:0 row2:1 after0:1
+table-keep-more-rules-no-mode-v1.docx	KeptHeaderFree	text0:0 row0:1 after0:1
+table-keep-more-rules-no-mode-v1.docx	RowFree	text0:0 row0:0 row1:1 after0:1
+table-keep-more-rules-no-mode-v1.docx	TitleHeaderFree	text0:0 title0:0 row0:0 row1:1 after0:1
+table-keep-more-rules-no-mode-v1.docx	HeaderFirstRows	text0:0 row0:0 row1:1 after0:1
+table-keep-more-rules-no-mode-v1.docx	TitleHeaderFirstRows	text0:0 title0:0 row0:0 row1:1 after0:1
+table-keep-more-rules-no-mode-v1.docx	TitleHeaderTallFirst	text0:0 title0:0 row0:0 row1:1 row59:1 row60:2 after0:2
+table-keep-more-rules-no-mode-v1.docx	TitleHeaderFull	text0:0 title0:0 row0:0 row1:1 row59:1 after0:2
+table-keep-more-rules-no-mode-v1.docx	TitleHeaderExact	text0:0 title0:0 row0:0 row1:1 after0:1
+table-keep-more-rules-v1.docx	NestedLong	text0:0 inner0:1 after0:1
+table-keep-more-rules-v1.docx	NestedAlone	text0:0 inner0:1 after0:1
+table-keep-more-rules-v1.docx	HeaderFree	text0:0 row0:1 after0:1
+table-keep-more-rules-v1.docx	TwoHeadersFree	text0:0 row0:1 after0:1
+table-keep-more-rules-v1.docx	KeptHeaderFree	text0:0 row0:1 after0:1
+table-keep-more-rules-v1.docx	RowFree	text0:0 row0:0 row1:1 after0:1
+table-keep-more-rules-v1.docx	TitleHeaderFree	text0:0 title0:1 row0:1 after0:1
+table-keep-more-rules-v1.docx	HeaderFirstRows	text0:0 row0:1 after0:1
+table-keep-more-rules-v1.docx	TitleHeaderFirstRows	text0:0 title0:1 row0:1 after0:1
+table-keep-more-rules-v1.docx	TitleHeaderTallFirst	text0:0 title0:1 row0:2 row59:2 row60:3 after0:3
+table-keep-more-rules-v1.docx	TitleHeaderFull	text0:0 title0:1 row0:2 row59:2 after0:3
+table-keep-more-rules-v1.docx	TitleHeaderExact	text0:0 title0:1 row0:1 row58:1 after0:2
+table-keep-no-mode-v2.docx	One	text0:0 text1:0 title0:1 row0:1 row29:1 row30:2 after0:2
+table-keep-no-mode-v2.docx	Two	text0:0 text21:0 row0:1 row29:1 row30:2 after0:2
+table-keep-rules-mode-11-v1.docx	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-11-v1.docx	SecondLine	text0:0 row0:0 row18:0 row19:1 after0:1
+table-keep-rules-mode-11-v1.docx	FirstLine	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-11-v1.docx	AllButLast	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-11-v1.docx	AllButMiddle	text0:0 row0:0 row24:0 row25:1 after0:1
+table-keep-rules-mode-11-v1.docx	FirstRows	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-11-v1.docx	PlainHeader	text0:0 row0:0 row1:1 after0:1
+table-keep-rules-mode-11-v1.docx	TallAllButLast	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-11-v1.docx	TitleShort	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-11-v1.docx	TitleFull	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-mode-11-v1.docx	TitleTall	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-mode-11-v1.docx	TwoTitlesTall	text0:0 text21:0 title0:1 title1:1 row0:1 row57:1 row58:2 after0:2
+table-keep-rules-mode-11-v1.docx	TopTitleTall	title0:0 row0:0 row58:0 row59:1 after0:1
+table-keep-rules-mode-11-v1.docx	TopTitleShort	title0:0 row0:0 after0:0
+table-keep-rules-mode-11-v1.docx	TopTall	row0:0 row59:0 row60:1 after0:1
+table-keep-rules-mode-11-v1.docx	TitleTallPlain	text0:0 title0:0 row0:0 row1:1 row60:1 row61:2 after0:2
+table-keep-rules-mode-11-v1.docx	LineTall	text0:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-11-v1.docx	ManyPages	text0:0 text21:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3
+table-keep-rules-mode-11-v1.docx	Exact	text0:0 text21:0 row0:1 row59:1 after0:2
+table-keep-rules-mode-11-v1.docx	TitleExact	text0:0 text21:0 title0:1 row0:1 row58:1 after0:2
+table-keep-rules-mode-11-v1.docx	TitleOneLess	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-11-v1.docx	TitleAllButLast	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-11-v1.docx	TitleFullLast	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-mode-11-v1.docx	TitleTallLast	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-mode-11-v1.docx	TitleFirstRows	text0:0 text44:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-11-v1.docx	TitleTallFirst	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-mode-11-v1.docx	TitleFirstRowPlain	text0:0 title0:0 row0:0 row1:1 row60:1 row61:2 after0:2
+table-keep-rules-mode-11-v1.docx	TwoHeaders	text0:0 row0:0 row1:0 row2:1 after0:1
+table-keep-rules-mode-11-v1.docx	TallHeader	text0:0 row0:0 row1:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-11-v1.docx	TitleHeader	text0:0 title0:0 row0:0 row1:1 after0:1
+table-keep-rules-mode-11-v1.docx	TitleTallHeader	text0:0 title0:0 row0:0 row1:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-11-v1.docx	KeptHeader	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-11-v1.docx	NestedFirst	text0:0 after0:0
+table-keep-rules-mode-11-v1.docx	EmptyKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-11-v1.docx	EmptyPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-11-v1.docx	GridBefore	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-11-v1.docx	MergedKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-11-v1.docx	MergedPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-12-v1.docx	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-12-v1.docx	SecondLine	text0:0 row0:0 row18:0 row19:1 after0:1
+table-keep-rules-mode-12-v1.docx	FirstLine	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-12-v1.docx	AllButLast	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-12-v1.docx	AllButMiddle	text0:0 row0:0 row24:0 row25:1 after0:1
+table-keep-rules-mode-12-v1.docx	FirstRows	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-12-v1.docx	PlainHeader	text0:0 row0:0 row1:1 after0:1
+table-keep-rules-mode-12-v1.docx	TallAllButLast	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-12-v1.docx	TitleShort	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-12-v1.docx	TitleFull	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-mode-12-v1.docx	TitleTall	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-mode-12-v1.docx	TwoTitlesTall	text0:0 text21:0 title0:1 title1:1 row0:1 row57:1 row58:2 after0:2
+table-keep-rules-mode-12-v1.docx	TopTitleTall	title0:0 row0:0 row58:0 row59:1 after0:1
+table-keep-rules-mode-12-v1.docx	TopTitleShort	title0:0 row0:0 after0:0
+table-keep-rules-mode-12-v1.docx	TopTall	row0:0 row59:0 row60:1 after0:1
+table-keep-rules-mode-12-v1.docx	TitleTallPlain	text0:0 title0:0 row0:0 row1:1 row60:1 row61:2 after0:2
+table-keep-rules-mode-12-v1.docx	LineTall	text0:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-12-v1.docx	ManyPages	text0:0 text21:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3
+table-keep-rules-mode-12-v1.docx	Exact	text0:0 text21:0 row0:1 row59:1 after0:2
+table-keep-rules-mode-12-v1.docx	TitleExact	text0:0 text21:0 title0:1 row0:1 row58:1 after0:2
+table-keep-rules-mode-12-v1.docx	TitleOneLess	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-12-v1.docx	TitleAllButLast	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-12-v1.docx	TitleFullLast	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-mode-12-v1.docx	TitleTallLast	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-mode-12-v1.docx	TitleFirstRows	text0:0 text44:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-12-v1.docx	TitleTallFirst	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-mode-12-v1.docx	TitleFirstRowPlain	text0:0 title0:0 row0:0 row1:1 row60:1 row61:2 after0:2
+table-keep-rules-mode-12-v1.docx	TwoHeaders	text0:0 row0:0 row1:0 row2:1 after0:1
+table-keep-rules-mode-12-v1.docx	TallHeader	text0:0 row0:0 row1:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-12-v1.docx	TitleHeader	text0:0 title0:0 row0:0 row1:1 after0:1
+table-keep-rules-mode-12-v1.docx	TitleTallHeader	text0:0 title0:0 row0:0 row1:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-12-v1.docx	KeptHeader	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-12-v1.docx	NestedFirst	text0:0 after0:0
+table-keep-rules-mode-12-v1.docx	EmptyKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-12-v1.docx	EmptyPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-12-v1.docx	GridBefore	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-12-v1.docx	MergedKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-12-v1.docx	MergedPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-14-v1.docx	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-14-v1.docx	SecondLine	text0:0 row0:0 row18:0 row19:1 after0:1
+table-keep-rules-mode-14-v1.docx	FirstLine	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-14-v1.docx	AllButLast	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-14-v1.docx	AllButMiddle	text0:0 row0:0 row24:0 row25:1 after0:1
+table-keep-rules-mode-14-v1.docx	FirstRows	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-14-v1.docx	PlainHeader	text0:0 row0:0 row1:1 after0:1
+table-keep-rules-mode-14-v1.docx	TallAllButLast	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-14-v1.docx	TitleShort	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-14-v1.docx	TitleFull	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-mode-14-v1.docx	TitleTall	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-mode-14-v1.docx	TwoTitlesTall	text0:0 text21:0 title0:1 title1:1 row0:1 row57:1 row58:2 after0:2
+table-keep-rules-mode-14-v1.docx	TopTitleTall	title0:0 row0:0 row58:0 row59:1 after0:1
+table-keep-rules-mode-14-v1.docx	TopTitleShort	title0:0 row0:0 after0:0
+table-keep-rules-mode-14-v1.docx	TopTall	row0:0 row59:0 row60:1 after0:1
+table-keep-rules-mode-14-v1.docx	TitleTallPlain	text0:0 title0:0 row0:0 row1:1 row60:1 row61:2 after0:2
+table-keep-rules-mode-14-v1.docx	LineTall	text0:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-14-v1.docx	ManyPages	text0:0 text21:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3
+table-keep-rules-mode-14-v1.docx	Exact	text0:0 text21:0 row0:1 row59:1 after0:2
+table-keep-rules-mode-14-v1.docx	TitleExact	text0:0 text21:0 title0:1 row0:1 row58:1 after0:2
+table-keep-rules-mode-14-v1.docx	TitleOneLess	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-14-v1.docx	TitleAllButLast	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-14-v1.docx	TitleFullLast	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-mode-14-v1.docx	TitleTallLast	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-mode-14-v1.docx	TitleFirstRows	text0:0 text44:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-14-v1.docx	TitleTallFirst	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-mode-14-v1.docx	TitleFirstRowPlain	text0:0 title0:0 row0:0 row1:1 row60:1 row61:2 after0:2
+table-keep-rules-mode-14-v1.docx	TwoHeaders	text0:0 row0:0 row1:0 row2:1 after0:1
+table-keep-rules-mode-14-v1.docx	TallHeader	text0:0 row0:0 row1:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-14-v1.docx	TitleHeader	text0:0 title0:0 row0:0 row1:1 after0:1
+table-keep-rules-mode-14-v1.docx	TitleTallHeader	text0:0 title0:0 row0:0 row1:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-14-v1.docx	KeptHeader	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-14-v1.docx	NestedFirst	text0:0 after0:0
+table-keep-rules-mode-14-v1.docx	EmptyKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-14-v1.docx	EmptyPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-14-v1.docx	GridBefore	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-14-v1.docx	MergedKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-14-v1.docx	MergedPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-15-v2.docx	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-15-v2.docx	SecondLine	text0:0 row0:0 row18:0 row19:1 after0:1
+table-keep-rules-mode-15-v2.docx	FirstLine	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	AllButLast	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	AllButMiddle	text0:0 row0:0 row24:0 row25:1 after0:1
+table-keep-rules-mode-15-v2.docx	FirstRows	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-15-v2.docx	PlainHeader	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	TallAllButLast	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-15-v2.docx	TitleShort	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	TitleFull	text0:0 text21:0 title0:1 row0:2 row59:2 after0:3
+table-keep-rules-mode-15-v2.docx	TitleTall	text0:0 text21:0 title0:1 row0:2 row59:2 row60:3 after0:3
+table-keep-rules-mode-15-v2.docx	TwoTitlesTall	text0:0 text21:0 title0:1 title1:1 row0:2 row59:2 row60:3 after0:3
+table-keep-rules-mode-15-v2.docx	TopTitleTall	title0:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-15-v2.docx	TopTitleShort	title0:0 row0:0 after0:0
+table-keep-rules-mode-15-v2.docx	TopTall	row0:0 row59:0 row60:1 after0:1
+table-keep-rules-mode-15-v2.docx	TitleTallPlain	text0:0 title0:0 row0:0 row1:1 row60:1 row61:2 after0:2
+table-keep-rules-mode-15-v2.docx	LineTall	text0:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-15-v2.docx	ManyPages	text0:0 text21:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3
+table-keep-rules-mode-15-v2.docx	Exact	text0:0 text21:0 row0:1 row59:1 after0:2
+table-keep-rules-mode-15-v2.docx	TitleExact	text0:0 text21:0 title0:1 row0:1 row58:1 after0:2
+table-keep-rules-mode-15-v2.docx	TitleOneLess	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	TitleAllButLast	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	TitleFullLast	text0:0 text21:0 title0:1 row0:2 row59:2 after0:3
+table-keep-rules-mode-15-v2.docx	TitleTallLast	text0:0 text21:0 title0:1 row0:2 row59:2 row60:3 after0:3
+table-keep-rules-mode-15-v2.docx	TitleFirstRows	text0:0 text44:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	TitleTallFirst	text0:0 text21:0 title0:1 row0:2 row59:2 row60:3 after0:3
+table-keep-rules-mode-15-v2.docx	TitleFirstRowPlain	text0:0 title0:0 row0:0 row1:1 row60:1 row61:2 after0:2
+table-keep-rules-mode-15-v2.docx	TwoHeaders	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	TallHeader	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-15-v2.docx	TitleHeader	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	TitleTallHeader	text0:0 text21:0 title0:1 row0:2 row59:2 row60:3 after0:3
+table-keep-rules-mode-15-v2.docx	KeptHeader	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	NestedFirst	text0:0 after0:0
+table-keep-rules-mode-15-v2.docx	EmptyKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	EmptyPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-15-v2.docx	GridBefore	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	MergedKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	MergedPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-no-mode-v2.docx	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-no-mode-v2.docx	SecondLine	text0:0 row0:0 row18:0 row19:1 after0:1
+table-keep-rules-no-mode-v2.docx	FirstLine	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-no-mode-v2.docx	AllButLast	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-no-mode-v2.docx	AllButMiddle	text0:0 row0:0 row24:0 row25:1 after0:1
+table-keep-rules-no-mode-v2.docx	FirstRows	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-no-mode-v2.docx	PlainHeader	text0:0 row0:0 row1:1 after0:1
+table-keep-rules-no-mode-v2.docx	TallAllButLast	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-no-mode-v2.docx	TitleShort	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-no-mode-v2.docx	TitleFull	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-no-mode-v2.docx	TitleTall	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-no-mode-v2.docx	TwoTitlesTall	text0:0 text21:0 title0:1 title1:1 row0:1 row57:1 row58:2 after0:2
+table-keep-rules-no-mode-v2.docx	TopTitleTall	title0:0 row0:0 row58:0 row59:1 after0:1
+table-keep-rules-no-mode-v2.docx	TopTitleShort	title0:0 row0:0 after0:0
+table-keep-rules-no-mode-v2.docx	TopTall	row0:0 row59:0 row60:1 after0:1
+table-keep-rules-no-mode-v2.docx	TitleTallPlain	text0:0 title0:0 row0:0 row1:1 row60:1 row61:2 after0:2
+table-keep-rules-no-mode-v2.docx	LineTall	text0:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-no-mode-v2.docx	ManyPages	text0:0 text21:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3
+table-keep-rules-no-mode-v2.docx	Exact	text0:0 text21:0 row0:1 row59:1 after0:2
+table-keep-rules-no-mode-v2.docx	TitleExact	text0:0 text21:0 title0:1 row0:1 row58:1 after0:2
+table-keep-rules-no-mode-v2.docx	TitleOneLess	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-no-mode-v2.docx	TitleAllButLast	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-no-mode-v2.docx	TitleFullLast	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-no-mode-v2.docx	TitleTallLast	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-no-mode-v2.docx	TitleFirstRows	text0:0 text44:0 title0:1 row0:1 after0:1
+table-keep-rules-no-mode-v2.docx	TitleTallFirst	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-no-mode-v2.docx	TitleFirstRowPlain	text0:0 title0:0 row0:0 row1:1 row60:1 row61:2 after0:2
+table-keep-rules-no-mode-v2.docx	TwoHeaders	text0:0 row0:0 row1:0 row2:1 after0:1
+table-keep-rules-no-mode-v2.docx	TallHeader	text0:0 row0:0 row1:1 row59:1 row60:2 after0:2
+table-keep-rules-no-mode-v2.docx	TitleHeader	text0:0 title0:0 row0:0 row1:1 after0:1
+table-keep-rules-no-mode-v2.docx	TitleTallHeader	text0:0 title0:0 row0:0 row1:1 row59:1 row60:2 after0:2
+table-keep-rules-no-mode-v2.docx	KeptHeader	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-no-mode-v2.docx	NestedFirst	text0:0 after0:0
+table-keep-rules-no-mode-v2.docx	EmptyKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-no-mode-v2.docx	EmptyPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-no-mode-v2.docx	GridBefore	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-no-mode-v2.docx	MergedKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-no-mode-v2.docx	MergedPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-sources-no-mode-v1.docx	ShortPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-sources-no-mode-v1.docx	ShortDirect	text0:0 text21:0 row0:1 after0:1
+table-keep-sources-no-mode-v1.docx	ShortStyle	text0:0 text21:0 row0:1 after0:1
+table-keep-sources-no-mode-v1.docx	ShortTableStyle	text0:0 text21:0 row0:1 after0:1
+table-keep-sources-no-mode-v1.docx	TallPlain	text0:0 row0:0 row18:0 row19:1 after0:1
+table-keep-sources-no-mode-v1.docx	TallDirect	text0:0 text21:0 row0:1 row29:1 row30:2 after0:2
+table-keep-sources-no-mode-v1.docx	TallStyle	text0:0 text21:0 row0:1 row29:1 row30:2 after0:2
+table-keep-sources-no-mode-v1.docx	TallTableStyle	text0:0 text21:0 row0:1 row29:1 row30:2 after0:2
+table-keep-sources-no-mode-v1.docx	ManyDirect	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
+table-keep-sources-v2.docx	ShortPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-sources-v2.docx	ShortDirect	text0:0 text21:0 row0:1 after0:1
+table-keep-sources-v2.docx	ShortStyle	text0:0 text21:0 row0:1 after0:1
+table-keep-sources-v2.docx	ShortTableStyle	text0:0 text21:0 row0:1 after0:1
+table-keep-sources-v2.docx	TallPlain	text0:0 row0:0 row18:0 row19:1 after0:1
+table-keep-sources-v2.docx	TallDirect	text0:0 text21:0 row0:1 row29:1 row30:2 after0:2
+table-keep-sources-v2.docx	TallStyle	text0:0 text21:0 row0:1 row29:1 row30:2 after0:2
+table-keep-sources-v2.docx	TallTableStyle	text0:0 text21:0 row0:1 row29:1 row30:2 after0:2
+table-keep-sources-v2.docx	ManyDirect	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
+table-keep-v2.docx	One	text0:0 text1:0 title0:1 row0:2 row29:2 row30:3 after0:3
+table-keep-v2.docx	Two	text0:0 text21:0 row0:1 row29:1 row30:2 after0:2

@@ -2,8 +2,9 @@ import type { PagedAnchor, PagedBlock, PagedDocumentSource, PagedSection, PagedE
 
 interface DocumentSummary { id: string; blockCount: number; isRightToLeft: boolean; stylesheet: string; knownBlockCount: number; isIndexComplete: boolean; settledBlockCount: number }
 
-/** The paged view's source over the dev server's HTTP API (FastDocView.DevServer): the same calls the app's service makes. */
-export async function openDevServerSource(path: string): Promise<PagedDocumentSource & { id: string; close(): Promise<void> }> {
+/** `edited`: blocks given with other HTML than the file's, for checks of an edit's relayout (tableKeepCheck.mjs).
+ * The paged view's source over the dev server's HTTP API (FastDocView.DevServer): the same calls the app's service makes. */
+export async function openDevServerSource(path: string, edited: Map<number, string> = new Map()): Promise<PagedDocumentSource & { id: string; close(): Promise<void> }> {
   const response = await fetch('/api/documents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) })
   if (!response.ok) throw new Error(`open failed: ${response.status} ${await response.text()}`)
   const summary = await response.json() as DocumentSummary
@@ -47,7 +48,7 @@ export async function openDevServerSource(path: string): Promise<PagedDocumentSo
     async renderBlocks(first: number, count: number): Promise<PagedBlock[]> {
       const reply = await fetch(`${base}/blocks?first=${first}&count=${count}`)
       // the known count and completeness move only in scan, together with the sections they need (a render may index further)
-      return (await reply.json() as PagedBlock[]).map(block => ({ index: block.index, html: block.html, notes: block.notes }))
+      return (await reply.json() as PagedBlock[]).map(block => ({ index: block.index, html: edited.get(block.index) ?? block.html, notes: block.notes }))
     },
     async renderHeaderFooter(story: number) {
       const reply = await fetch(`${base}/header-footer?story=${story}`)

@@ -13,7 +13,7 @@ namespace FastDocView.Odt;
 /// <see cref="OnDemandFirstBlockCount"/> blocks and extends the index as blocks are asked for
 /// (<see cref="OdtIncrementalIndexBuilder"/>); the finished index is saved when the scan completes.
 /// </summary>
-public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentNoteTextScan, IOdtFieldLookups, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing
+public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentNoteTextScan, IOdtFieldLookups, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithCompatibilityMode
 {
     public const int OnDemandFirstBlockCount = 100;
 
@@ -253,6 +253,9 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             _ = Stylesheet;
         }
     }
+
+    /// <summary>Word opens .odt in mode 15 (<see cref="IWordDocumentWithCompatibilityMode"/>).</summary>
+    public int WordCompatibilityMode => 15;
 
     /// <summary>
     /// settings.xml AddParaTableSpacing false: two paragraphs the larger of their spacings apart, as LibreOffice lays them

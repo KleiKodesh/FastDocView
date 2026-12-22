@@ -1,4 +1,4 @@
-import { PagedView, withEndnotes, type PagedPageList, type PagedScrollMode, type PagedSpreadMode } from '../src'
+import { PagedView, decodePagedLayout, encodePagedLayout, withEndnotes, type PagedPageList, type PagedScrollMode, type PagedSpreadMode } from '../src'
 import { devServerEndnotes, openDevServerSource } from './devServerSource'
 import { createDemoViewport } from './demoViewport'
 
@@ -12,12 +12,16 @@ let close: (() => Promise<void>) | null = null
 let documentId = ''
 let viewport: ReturnType<typeof createDemoViewport> | null = null
 
-async function open(path: string) {
+/** Blocks edited in place by the checks (block -> its HTML); empty again with the next document. */
+let edited = new Map<number, string>()
+
+async function open(path: string, edits: Record<number, string> = {}) {
   view?.dispose()
   viewport?.dispose()
   await close?.()
   const began = performance.now()
-  const source = await openDevServerSource(path)
+  edited = new Map(Object.entries(edits).map(([block, html]) => [Number(block), html]))
+  const source = await openDevServerSource(path, edited)
   close = () => source.close()
   documentId = source.id
   host.scrollTop = 0
@@ -66,6 +70,11 @@ setInterval(() => {
         return { ...pages.startAt(i), bodyHeight: pages.bodyHeightAt(i), notes: notes.length > 0 ? notes : undefined }
       })
     }),
+  // a block's HTML replaced (null: the file's own again) and the pages laid out again, as an edit in the app does
+  editBlock: (block: number, html: string | null) => { if (html === null) edited.delete(block); else edited.set(block, html); return view?.blocksChanged(block, block, block) },
+  // the page starts as the saved page index gives them back
+  savedPageStarts: () => view && decodePagedLayout(encodePagedLayout(view.snapshot().layout)).regions
+    .flatMap(region => region.kind === 'run' ? Array.from({ length: region.run.pages.length }, (_, i) => region.run.pages.startAt(i)) : []),
   documentId: () => documentId,
   scrollBy: (pixels: number) => { host.scrollTop += pixels },
   scrollToFraction: (fraction: number) => { host.scrollTop = fraction * (host.scrollHeight - host.clientHeight) },
