@@ -190,3 +190,45 @@ write('unknown-style-format-v1.docx', ''.join(paragraph(f'text {name}', as_style
       + ''.join(f'<w:tr><w:tc><w:tcPr><w:tcW w:w="9000" w:type="dxa"/></w:tcPr>{paragraph(f"cell {name}", as_style(style))}</w:tc></w:tr>' for name, style in named) + '</w:tbl>' + paragraph('end'),
       normal='<w:spacing w:before="120" w:after="240" w:line="360" w:lineRule="auto"/><w:ind w:left="720" w:firstLine="360"/><w:jc w:val="right"/>', styles=styled,
       normal_run='<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/><w:b/><w:sz w:val="28"/><w:szCs w:val="28"/>')
+
+# repeated header rows that leave little or no room under them, rows that may not split and rows taller than the page: 43 lines a page.
+# A row is (header, keeps, may not split, lines); every line of a table is "<case> line <n>", counted over the table; each case starts a
+# page, after `texts` lines. HeadersKeep and Mixed are what the layout's random test found (tableKeepCheck.mjs): pages without end.
+def lines_table(name, rows):
+    body, line = '', 0
+    for header, keeps, whole, count in rows:
+        flags = ('<w:cantSplit/>' if whole else '') + ('<w:tblHeader/>' if header else '')
+        body += (f'<w:tr>{f"<w:trPr>{flags}</w:trPr>" if flags else ""}<w:tc><w:tcPr><w:tcW w:w="9000" w:type="dxa"/></w:tcPr>'
+                 + ''.join(paragraph(f'{name} line {line + i}', KEEP if keeps else '') for i in range(count)) + '</w:tc></w:tr>')
+        line += count
+    return f'<w:tbl><w:tblPr>{PLAIN_CELLS}</w:tblPr><w:tblGrid><w:gridCol w:w="9000"/></w:tblGrid>{body}</w:tbl>'
+def rows_of(text):
+    """'H' header, 'K' keeps, 'W' whole (may not split), then the number of lines; 'x3' after it: three such rows."""
+    rows = []
+    for one in text.split():
+        row, _, times = one.partition('x')
+        flags = row.rstrip('0123456789')
+        rows += [('H' in flags, 'K' in flags, 'W' in flags, int(row[len(flags):]))] * int(times or 1)
+    return rows
+tall_headers = [('HeadersKeep', 0, 'HK5 HK5 K1x2 K19 K1x3 K5 K1x2 K28 K1x8'), ('HeadersKeepText', 23, 'HK5 H5 K1x2 K19 K1x3 K5 K1x2 K28 K1x18'),
+                ('HeaderPage', 0, 'H43 1x10'), ('HeaderPageText', 5, 'H43 1x10'), ('HeaderTaller', 0, 'H50 1x10'), ('TwoHeadersPage', 0, 'H22 H21 1x10'),
+                ('HeaderLineLeft', 0, 'H42 1x10'), ('HeaderSplit', 0, 'H42 3 1x10'), ('HeaderWhole', 0, 'H42 W3 1x10'), ('HeaderKeeps', 0, 'H42 K1x3 1x10'),
+                ('HeaderWholeLater', 0, 'H30 1x5 W20 1x5 W14 1x5 W13 1x3'), ('HeaderSplitTall', 0, 'H30 1x5 60 1x5'), ('HeaderWholeTall', 0, 'H5 1x5 W60 1x5'),
+                ('HeaderKeepTall', 0, 'H10 1x5 K1x40 1x5'),
+                ('Mixed', 1, 'H6 HK6 1x5 58 1x4 42 1 38 1x11 18 1x5 20 1x6 11 53 1x3 54 1x12 49 1x2 36 1')]
+short_page = SECTION.replace('w:h="16838"', 'w:h="12880"')
+def tall_headers_body():
+    return ''.join((''.join(paragraph(f'{name} text {i}', '<w:pageBreakBefore/>' if i == 0 else '') for i in range(texts)) if texts
+                    else paragraph(f'{name} break', '<w:pageBreakBefore/>').replace('</w:r></w:p>', '<w:br w:type="page"/></w:r></w:p>'))
+                   + lines_table(name, rows_of(rows)) + paragraph(f'{name} after') for name, texts, rows in tall_headers)
+write('table-keep-tall-headers-v1.docx', tall_headers_body(), section=short_page)
+write('table-keep-tall-headers-no-mode-v1.docx', tall_headers_body(), section=short_page, mode=None)
+
+# for all four formats (Word saves the others, as above): a table's last row that keeps, against the text after the table; and first cells
+# merged into the one above, whose own hidden paragraph decides (the second cell says the opposite)
+merged = lambda properties, second: [(['<w:vMerge w:val="restart"/>', properties], [second], 'merge'), (['<w:vMerge/>', EMPTY + properties], [second], 'merge')] * 24
+last_rows = [('LastKeeps', 22, 0, [plain] * 37 + [keeping]), ('LastTwoKeep', 22, 0, [plain] * 36 + [keeping] * 2), ('AllKeepFit', 22, 0, [keeping] * 38),
+             ('AllKeepOneMore', 22, 0, [keeping] * 39), ('LastPlain', 22, 0, [keeping] * 37 + [plain]), ('OneRow', 59, 0, [keeping]),
+             ('MergedFirstKeeps', 22, 0, merged(KEEP, '')), ('MergedFirstPlain', 22, 0, merged('', KEEP))]
+write('table-keep-last-rows-v1.docx', rules_body(last_rows))
+write('table-keep-last-rows-no-mode-v1.docx', rules_body(last_rows), mode=None)
