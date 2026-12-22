@@ -64,11 +64,12 @@ jobs:
           temp=$(cygpath -m "$RUNNER_TEMP")
           dotnet build "$temp/edit-speed-base" -c Release -nologo -v q -p:Library="$temp/base-src/FastDocView/FastDocView.csproj"
           dotnet build "$temp/edit-speed-now" -c Release -nologo -v q -p:Library="$(cygpath -m "$PWD")/FastDocView/FastDocView.csproj"
-          for round in 1 2 3; do for which in base now; do
+          # the order turned round each time, so neither commit is always the first
+          for order in 'base now' 'now base' 'base now' 'now base' 'base now' 'now base'; do for which in $order; do
             "$RUNNER_TEMP/edit-speed-$which/bin/Release/net10.0/EditSpeed.exe" $which "$temp/edit-speed" | tee -a "$RUNNER_TEMP/speed.txt"
           done; done
           sort -t'|' -k2,2 -s "$RUNNER_TEMP/speed.txt" | tee "$RUNNER_TEMP/speed-sorted.txt" > /dev/null
-          echo "=== side by side, three rounds each"; cat "$RUNNER_TEMP/speed-sorted.txt"
+          echo "=== side by side, six rounds each"; cat "$RUNNER_TEMP/speed-sorted.txt"
       - name: Run modes
         timeout-minutes: 120
         shell: bash

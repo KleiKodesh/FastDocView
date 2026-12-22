@@ -72,17 +72,17 @@ void Find(string query)
     for (int next = 0; next < 50_000;) next = document.FindPlain(find, next, 0, 50_000, 0, int.MaxValue, 10_000).NextBlock is var to && to > next ? to : 50_000;
 }
 Times(5, () => Find("absent"));
-Report("50,000 paragraphs: find, no match", Times(25, () => Find("absent")));
-Report("50,000 paragraphs: find, a match in each", Times(25, () => Find("a word")));
+Report("50,000 paragraphs: find, no match", Times(120, () => Find("absent")));
+Report("50,000 paragraphs: find, a match in each", Times(120, () => Find("a word")));
 var replace = new DocxParagraphReplacePlain(0, 49_999, int.MaxValue, new DocxPlainFind("a word", false, false), 6, "one term");
 var replaced = new List<double>();
-for (int i = 0; i < 12; i++)
+for (int i = 0; i < 60; i++)
 {
     long start = Stopwatch.GetTimestamp();
     int count = document.ApplyParagraphEdit(0, replace).Replaced;
     double time = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
     if (count < 49_000) throw new InvalidOperationException($"{count} replaced");
-    if (i > 1) replaced.Add(time);
+    if (i > 9) replaced.Add(time);
     document.Undo();
 }
 Report("50,000 paragraphs: Replace All, 50,000 matches", replaced);
