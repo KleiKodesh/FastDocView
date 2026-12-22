@@ -703,8 +703,8 @@ public static class DocxEditJournalTest
                              && document.SelectionText(lastBlock + 3, 0, lastBlock + 9, 0) == "", $"{name}: out-of-range blocks clamped; an empty range gives nothing");
             TestReport.Check(document.SelectionText(0, 2, 3, 2) == "bc\ndef\nT\nU\nTB\ngh", $"{name}: a range: start and end offsets applied");
             TestReport.Check(document.SelectionText(1, 1, 1, 3) == "ef", $"{name}: inside one paragraph, across runs");
-            TestReport.Check(document.SelectionText(4, 2, 4, 3) == "LINKc" && document.SelectionText(4, 0, 4, 2) == "ab" && document.SelectionText(3, 1, 4, 2) == "hi\nab",
-                             $"{name}: hyperlink text at its place: in when from <= p < to, out at the range's end");
+            TestReport.Check(document.SelectionText(4, 2, 4, 3) == "L" && document.SelectionText(4, 0, 4, 2) == "ab" && document.SelectionText(3, 1, 4, 2) == "hi\nab",
+                             $"{name}: a hyperlink's text counts as the paragraph's own");
             TestReport.Check(document.SelectionText(3, 0, 6, 0) == "ghi\nabLINKcd\n7", $"{name}: a range ending in an empty paragraph");
             int hostBlock = -1, endLinkBlock = -1;
             for (int b = 6; b <= lastBlock; b++)
@@ -715,8 +715,8 @@ public static class DocxEditJournalTest
             }
             TestReport.Check(hostBlock > 0 && document.SelectionText(hostBlock, 0, hostBlock, 4) == "host\nBOX" && document.SelectionText(hostBlock, 0, hostBlock, 2) == "ho",
                              $"{name}: a text box's paragraph after its host's text when its anchor is in the range");
-            TestReport.Check(endLinkBlock > 0 && document.SelectionText(endLinkBlock, 0, endLinkBlock, 2) == "abEND" && document.SelectionText(endLinkBlock, 0, endLinkBlock, 1) == "a" && document.SelectionText(endLinkBlock, 2, endLinkBlock, 2) == "",
-                             $"{name}: a hyperlink at a paragraph's end comes with a range reaching that end");
+            TestReport.Check(endLinkBlock > 0 && document.SelectionText(endLinkBlock, 0, endLinkBlock, 5) == "abEND" && document.SelectionText(endLinkBlock, 0, endLinkBlock, 2) == "ab" && document.SelectionText(endLinkBlock, 0, endLinkBlock, 1) == "a" && document.SelectionText(endLinkBlock, 2, endLinkBlock, 2) == "",
+                             $"{name}: a hyperlink at a paragraph's end: the range's characters alone");
         }
     }
 

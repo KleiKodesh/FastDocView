@@ -12,8 +12,8 @@ namespace FastDocView.Docx;
 /// (<see cref="DocxEditRefusedException"/>): a block that is not a paragraph, and runs holding field codes or
 /// tracked deletions (<c>w:fldChar</c>, <c>w:instrText</c>, <c>w:delText</c>, <c>w:delInstrText</c>) - but not by an
 /// edit of the runs' look alone (<c>keepsCodes</c>): there they are content without length, kept as it is. Runs
-/// nested in hyperlinks, fields, content controls or revisions are not direct children, so they are not
-/// addressable yet.
+/// inside a link (w:hyperlink, a HYPERLINK w:fldSimple) are the paragraph's as its direct ones (<see cref="DocxLinks"/>); those
+/// nested in other fields, content controls or revisions are not addressable yet.
 /// </summary>
 public static class DocxRunEditor
 {
@@ -64,7 +64,7 @@ public static class DocxRunEditor
     internal static List<RunRead> ReadRuns(string paragraphXml, List<DocxEditXmlTag> tags, bool keepsCodes)
     {
         var runs = new List<RunRead>();
-        foreach (int index in RunIndexes(tags))
+        foreach (int index in RunIndexes(paragraphXml, tags))
         {
             DocxEditXmlTag open = tags[index];
             int close = DocxEditXmlTags.CloseOf(tags, index);
@@ -209,18 +209,17 @@ public static class DocxRunEditor
     private static List<(int start, int end)> RunRanges(string paragraphXml)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
-        return RunIndexes(tags).Select(index => (tags[index].Start, tags[DocxEditXmlTags.CloseOf(tags, index)].End)).ToList();
+        return RunIndexes(paragraphXml, tags).Select(index => (tags[index].Start, tags[DocxEditXmlTags.CloseOf(tags, index)].End)).ToList();
     }
 
-    /// <summary>The paragraph's direct runs as indexes of their tags.</summary>
-    internal static List<int> RunIndexes(List<DocxEditXmlTag> tags)
+    /// <summary>The paragraph's runs, its links' in their place, as indexes of their tags.</summary>
+    internal static List<int> RunIndexes(string paragraphXml, List<DocxEditXmlTag> tags)
     {
         if (tags.Count == 0 || tags[0].LocalName != "p" || tags[0].Kind == DocxEditXmlTagKind.Close)
             throw new DocxEditRefusedException("Only paragraphs are edited.");
         var runs = new List<int>();
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) return runs;
-        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
-            if (tags[child].LocalName == "r" && tags[child].Prefix == tags[0].Prefix) runs.Add(child);
+        DocxLinks.AddRuns(paragraphXml, tags, 0, runs);
         return runs;
     }
 
