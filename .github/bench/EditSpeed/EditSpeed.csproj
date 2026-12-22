@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Times edits of paragraphs through the library's public API, for two commits side by side in one run (harness.yml, input
+       baseline): built once per commit with -p:Library=<that commit's FastDocView.csproj>. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(Library)" />
+  </ItemGroup>
+
+</Project>
