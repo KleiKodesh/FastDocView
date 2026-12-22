@@ -3,7 +3,7 @@ import type { PagedAnchor, PagedBlock, PagedDocumentSource, PagedSection, PagedE
 interface DocumentSummary { id: string; blockCount: number; isRightToLeft: boolean; stylesheet: string; knownBlockCount: number; isIndexComplete: boolean; settledBlockCount: number }
 
 /** The paged view's source over the dev server's HTTP API (FastDocView.DevServer): the same calls the app's service makes. */
-export async function openDevServerSource(path: string): Promise<PagedDocumentSource & { id: string; close(): Promise<void> }> {
+export async function openDevServerSource(path: string): Promise<PagedDocumentSource & { id: string; takeProvisional(): number[]; close(): Promise<void> }> {
   const response = await fetch('/api/documents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) })
   if (!response.ok) throw new Error(`open failed: ${response.status} ${await response.text()}`)
   const summary = await response.json() as DocumentSummary
@@ -11,6 +11,8 @@ export async function openDevServerSource(path: string): Promise<PagedDocumentSo
   let knownBlockCount = summary.knownBlockCount
   let isIndexComplete = summary.isIndexComplete
   let settledBlockCount = summary.settledBlockCount
+  // blocks drawn before the index was complete with something only the whole index knows (a table of contents' entries), as the app marks them
+  const provisional = new Set<number>()
   const readWeights = async () => new Int32Array(await (await fetch(`${base}/weights`)).arrayBuffer())
   const [sections, anchors, weights] = await Promise.all([
     fetch(`${base}/page-sections`).then(r => r.json() as Promise<PagedSection[]>),
@@ -47,7 +49,16 @@ export async function openDevServerSource(path: string): Promise<PagedDocumentSo
     async renderBlocks(first: number, count: number): Promise<PagedBlock[]> {
       const reply = await fetch(`${base}/blocks?first=${first}&count=${count}`)
       // the known count and completeness move only in scan, together with the sections they need (a render may index further)
-      return (await reply.json() as PagedBlock[]).map(block => ({ index: block.index, html: block.html, notes: block.notes }))
+      return (await reply.json() as (PagedBlock & { provisional?: boolean })[]).map(block => {
+        if (block.provisional) provisional.add(block.index)
+        return { index: block.index, html: block.html, notes: block.notes }
+      })
+    },
+    /** The provisional blocks, once the index is complete: to be read again (none before that, none twice). */
+    takeProvisional() {
+      const blocks = isIndexComplete ? [...provisional].sort((a, b) => a - b) : []
+      if (isIndexComplete) provisional.clear()
+      return blocks
     },
     async renderHeaderFooter(story: number) {
       const reply = await fetch(`${base}/header-footer?story=${story}`)
