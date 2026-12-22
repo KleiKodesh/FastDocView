@@ -6268,7 +6268,14 @@ modes 15 and none and in passes of several sizes: the layout ends, page starts s
   (unknown-style-format-v1.docx, run 50972111652); DocxStyleCascade.ParagraphStyleOrDefault, asked by every layer.
 - Cases where our pages differ have ours beside Word's in word-pages.txt, with the reason, and the check asks for exactly those. In .doc
   and .rtf our row is 13.5 pt, Word's 11.5 (the stylesheet's 1 pt cell padding above and below); in .odt 12.2 against 11.5. In columns:
-  UNSUPPORTED-FEATURES.md.
+  UNSUPPORTED-FEATURES.md. LibreOffice saves the hidden cell of a vertical merge empty; its row does not keep, in Word either (MergedFirstKeeps
+  of table-keep-last-rows-libreoffice-v1.odt starts under its text, where Word's own .odt goes to the next page; run 51160053161).
+- A page break between two paragraphs of a section of columns starts a page: buildFlow closes the columns' box and the next block opens a new one
+  with a page break before (LibreOffice flowfrm.cxx SwFlowFrame::CheckMoveFwd: IsPageBreak moves on to a new page, IsColBreak to the next column).
+  Before, it went to the next column, and cases agreed with Word by chance (TopTall of table-keep-columns-v2.docx: its rows ended on the next page
+  as it began in the right column). The two TopTall files are the same table; Word puts row 60 in the page's right column without a
+  compatibility mode (page 15, 315.75 pt from the left) and on the next page in mode 15 (page 27, 77.25 pt; run 50976564674), so no one rule
+  gives both: mode 15 needs its own, pages for kept rows (pinned, UNSUPPORTED-FEATURES.md).
 - Mode 15: the text after a table whose last page goes without its header rows starts the next page (HeaderPage, HeaderWhole, HeaderTallerLong), unless
   that page starts inside the header rows (HeaderTaller).
 - A page that starts at the mark's line after a page break (a box without width) was found by height only where the page's width is not a whole
@@ -6284,18 +6291,19 @@ modes 15 and none and in passes of several sizes: the layout ends, page starts s
   straight through its rows, as a picture (a 12-row table over 100 px columns: row 6 has 10 px in one column and 5 in the next; Edge
   159 moves the row, same Windows run 50972118697): the golden page starts inside tables are that engine's, not the app's.
 
-## Paged view: the mark after a page break (2026-12-22, branch pages-layout-rebased; PAGED_LAYOUT_VERSION 33, RTF index 36)
+## Paged view: the mark after a page break (2026-12-22, branch pages-layout-rebased; PAGED_LAYOUT_VERSION 34, RTF index 36)
 
 A paragraph whose text (or nothing) is followed by a page break and then its mark: does the mark have a line of its own on the page after
 the break? Word 16, 43 lines to a page (test-data/paged-tables/break-*.docx by make-table-keep-fixtures.py; the .word.* files are Word's
-saves of break-mark-v2.docx; Word's pages in word-pages.txt, asked by wordPagesCheck.mjs):
+saves of break-mark-v2.docx, the .patched.* ones those saves with bytes changed by that script, never saved by Word; Word's pages in word-pages.txt, asked by wordPagesCheck.mjs):
 
 | Document | The mark's line | Runs |
 |---|---|---|
-| .docx mode 15, w:splitPgBreakAndParaMark or not; modes 14, 12 and none without it | none: text and tables start at the page's top | 51083933017, 51083950586, 51083938426, 51083944186, 51110855258, 51110861644 |
-| .docx modes 12 and 14 with w:splitPgBreakAndParaMark | one line, before text and tables | 51110868562, 51110873252 |
-| .doc (mode 11) | one line; also with the Dop's fSplitPgBreakAndParaMark cleared, and with a Dop too short to hold it | 51083933017, 51115777568, 51115791750 |
-| .rtf (mode 11) | one line; none with \spltpgpar | 51083933017, 51115809197 |
+| .docx mode 15, w:splitPgBreakAndParaMark or not (with it two files, a run each: 51083950586, 51160044613) | none: text and tables start at the page's top | 51083933017, 51110855258 |
+| .docx modes 14 and none (12) without it; mode 14 with w:val="0" | none | 51083938426, 51083944186, 51110861644; 51160048849 |
+| .docx modes 11, 12, 14 and no compatibilityMode with w:splitPgBreakAndParaMark | one line, before text and tables | 51160040282, 51110868562, 51110873252, 51160035822 |
+| .doc (mode 11) | one line; also with the Dop's fSplitPgBreakAndParaMark cleared, and with a Dop too short to hold it (both .patched.doc) | 51083933017, 51115777568, 51115791750 |
+| .rtf (mode 11) | one line; none with \spltpgpar (.patched.rtf) | 51083933017, 51115809197 |
 | .odt | none (ODF has the break on the next paragraph; Word writes a break-only paragraph as an empty one, which is a line) | 51083933017 |
 | a column break on a page without columns | one line in every mode, on the page the break starts | 51115740318, 51115756133 |
 
@@ -6309,6 +6317,10 @@ saves of break-mark-v2.docx; Word's pages in word-pages.txt, asked by wordPagesC
   on the page of that break, no empty page between, after a break-only paragraph too (break-ends-v1.docx, SectionEnd: 19 pages;
   break-starts-v1.docx: 13 pages, ours were 16; run 51119814733). With a mark line the page of the mark comes first (break-ends-mode-14-split-v1.docx: 20
   pages; break-starts-mode-14-split-v1.docx, run 51119827715). At the document's end the page after the break exists in both.
+- In the .odt Word saved, the table has the break (fo:break-before on its style), and Word itself leaves BreakTable's first row on the page
+  before it; ours starts the table after the break (pinned; UNSUPPORTED-FEATURES.md). AloneTable and ColumnTable start after it in Word too.
+- Word's saves of the mode 14, none and split files (.doc, .rtf, .odt in runs 51083938426, 51083944186, 51083950586) gave every text the page it has in
+  the saves of break-mark-v2.docx, so they are not kept as fixtures; nor are the .word.* saves of table-keep-formats-mode-15-v1.docx (50972526815).
 - The line is as high as the paragraph's last text run; Word's is as high as the mark (break-runs-mode-12-split-v1.docx, SameBig and OwnBig: the
   mark is 10 pt, the text 18): the mark's size is not in the HTML (UNSUPPORTED-FEATURES.md, pinned in word-pages.txt).
 - The measurer: the piece without height after such a break counts for no page, else that page began at a point of the paragraph and the

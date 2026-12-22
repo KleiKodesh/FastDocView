@@ -165,7 +165,7 @@ internal static class RtfControlWords
         // \htmautsp: two paragraphs the larger of their spacings apart; Word writes it unless the .docx has w:doNotUseHTMLParagraphAutoSpacing
         // (word-pdf.yml saveAs rtf of test-data/paged-spacing/*.docx; LibreOffice rtfexport.cxx:1081, rtfdispatchflag.cxx:1354)
         ("htmautsp", RtfWord.HtmlAutoSpacing),
-        // \spltpgpar: the mark of a paragraph that ends with a page break has no line after it (Word's reading, break-mark-no-split-v2.word.rtf;
+        // \spltpgpar: the mark of a paragraph that ends with a page break has no line after it (Word's reading, break-mark-no-split-v2.patched.rtf;
         // LibreOffice too: "opposite to what spec says", rtfdispatchflag.cxx RTFKeyword::SPLTPGPAR)
         ("spltpgpar", RtfWord.PageBreakKeepsParagraphMark),
         ("facingp", RtfWord.FacingPages), ("pgndec", RtfWord.SectionPageNumberDecimal), ("pgnucrm", RtfWord.SectionPageNumberUpperRoman),

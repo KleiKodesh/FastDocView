@@ -256,6 +256,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
   // out after it - every flow from the same start must agree
   let previousParagraph: { afterPt: number } | null = null
   let previousEndsWithBreak = false, previousEndsAtBreak = false                    // ...AtBreak: with no line for its mark after the break
+  let isPageDue = false                                                             // a page break in columns, which the next block carries out
   // (a page break is all that begins a page here: a column break always has that line, hasMarkLineAfterBreak)
   if (previousHtml) {
     const template = document.createElement('template')
@@ -324,8 +325,15 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     const isSectionStart = sectionIndex > 0 && section.firstBlockIndex === item.index && item.index !== start.block
     // (a section after a paragraph that ended at its page break begins on the page that break started, as a page break before does:
     // break-ends-v1.docx and break-starts-v1.docx)
-    const breaksPage = isSectionStart && startsNewPage(section) && !previousEndsAtBreak
+    // A page break between two paragraphs of a section of columns starts a page, not the next column (LibreOffice flowfrm.cxx SwFlowFrame::CheckMoveFwd:
+    // IsPageBreak moves on to a new page's leaf, IsColBreak to the next column's; Word: the Top* and TitleShort cases of table-keep-columns-*.docx). Inside the
+    // columns' own box every forced break is a column's, so the block after it opens a new box on a page of its own
+    const isPageBreakInColumns = isPageDue || (section.columnCount > 1 && item.index !== start.block && root?.hasAttribute('data-page-break-before') === true)
+    const breaksPage = isPageBreakInColumns || (isSectionStart && startsNewPage(section) && !previousEndsAtBreak)
     previousEndsAtBreak = rootEndsWithBreak && !hasMarkLine
+    isPageDue = previousEndsAtBreak && section.columnCount > 1 && !root!.hasAttribute('data-paged-inline')
+    if (isPageDue) { const breaks = root!.querySelectorAll('.page-break'); breaks[breaks.length - 1]!.classList.add('paged-break-done') }
+    if (isPageBreakInColumns) { columnsWrapper?.classList.add('paged-columns-unbalanced'); columnsWrapper = null }   // full columns above it, as above a page's end
     const inlineClasses = root?.getAttribute('data-paged-inline') ?? null
     const isInline = inlineClasses != null
     if (isInline) {

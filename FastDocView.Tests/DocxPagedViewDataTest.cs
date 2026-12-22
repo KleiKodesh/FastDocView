@@ -113,12 +113,14 @@ public static class DocxPagedViewDataTest
     }
 
     // the line of the mark after a page break (IWordDocumentWithCompatibilityMode.HasMarkLineAfterPageBreak), from the file and, for .rtf, from the saved index;
-    // the .word.* files are Word's own saves (test-data/paged-tables, Word's pages in word-pages.txt)
+    // the .word.* files are Word's own saves, the .patched.* ones those with bytes changed by make-table-keep-fixtures.py
+    // (test-data/paged-tables, Word's pages in word-pages.txt)
     private static void MarkLineAfterPageBreak()
     {
         foreach ((string name, bool expected) in new[] { ("break-mark-v2.docx", false), ("break-mark-split-v2.docx", false), ("break-runs-mode-12-split-v1.docx", true),
-                                                         ("break-runs-mode-14-split-v1.docx", true), ("break-runs-no-mode-v1.docx", false), ("break-mark-v2.word.doc", true),
-                                                         ("break-mark-v2.word.rtf", true), ("break-mark-no-split-v2.word.rtf", false), ("break-mark-v2.word.odt", false) })
+                                                         ("break-runs-mode-14-split-v1.docx", true), ("break-runs-mode-11-split-v1.docx", true), ("break-runs-no-mode-split-v1.docx", true),
+                                                         ("break-runs-mode-14-split-off-v1.docx", false), ("break-runs-split-v1.docx", false), ("break-runs-no-mode-v1.docx", false), ("break-mark-v2.word.doc", true),
+                                                         ("break-mark-v2.word.rtf", true), ("break-mark-no-split-v2.patched.rtf", false), ("break-mark-v2.word.odt", false) })
         {
             string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-tables", name));
             if (!File.Exists(path)) { TestReport.Check(false, $"test-data/paged-tables/{name} present"); continue; }

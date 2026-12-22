@@ -1081,7 +1081,8 @@ public sealed partial class OdtBlockHtmlRenderer
             {
                 if (cell.Name == TableNs + "covered-table-cell")             // part of a span: not drawn
                 {
-                    // but its own paragraph is the row's first one in Word (the MergedFirst* cases of word-pages.txt), as in .docx
+                    // but its own paragraph is the row's first one in Word (the MergedFirst* cases of word-pages.txt), as in .docx. LibreOffice saves the cell
+                    // empty: the row does not keep then, in Word either (table-keep-last-rows-libreoffice-v1.odt)
                     if (isFirstCell && cell.Descendants().FirstOrDefault(one => one.Name == TextNs + "p" || one.Name == TextNs + "h") is { } hidden
                         && _styles.PaginationOf("paragraph", (string?)hidden.Attribute(TextNs + "style-name")).IsKeepWithNext) html.Insert(rowOpen + 3, " data-row-keep");
                     isFirstCell = false;
