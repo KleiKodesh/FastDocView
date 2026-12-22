@@ -110,8 +110,7 @@ internal static class DocxStyleFromText
         }
         Drop(0, "pPr", paragraphGiven);
         if (PropertiesOf(tags, 0, "pPr", prefix) is { } pPr) Drop(pPr, "rPr", runGiven);
-        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
-            if (tags[child].LocalName == "r" && tags[child].Prefix == prefix) Drop(child, "rPr", runGiven);
+        foreach (int run in DocxRunEditor.RunIndexes(paragraphXml, tags)) Drop(run, "rPr", runGiven);
         if (dropped.Count == 0) return paragraphXml;
         dropped.Sort();
         var result = new StringBuilder(paragraphXml.Length);
@@ -124,7 +123,7 @@ internal static class DocxStyleFromText
         return result.Append(paragraphXml, copied, paragraphXml.Length - copied).ToString();
     }
 
-    /// <summary>The direct run holding the text at <paramref name="offset"/> (at a caret: the text before it); without text the first run, null when there is none.</summary>
+    /// <summary>The run holding the text at <paramref name="offset"/> (at a caret: the text before it); without text the first run, null when there is none.</summary>
     private static string? RunAt(string paragraphXml, int offset, bool atCaret)
     {
         int position = 0;
