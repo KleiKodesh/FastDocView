@@ -20,9 +20,9 @@ internal static class DocxLinks
     private static readonly Regex HyperlinkCode = new(@"\s(?:[A-Za-z_][\w.-]*:)?instr\s*=\s*(?:""\s*HYPERLINK(?=[\s""&\\])|'\s*HYPERLINK(?=[\s'&\\]))",
                                                       RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
-    /// <summary>False: the paragraph surely holds no link (most paragraphs; a search, no tags read).</summary>
+    /// <summary>False: the paragraph surely holds no link (most paragraphs, one with a page number too; a search, no tags read).</summary>
     public static bool MayHold(string paragraphXml) =>
-        paragraphXml.IndexOf("hyperlink", StringComparison.Ordinal) >= 0 || paragraphXml.IndexOf("fldSimple", StringComparison.Ordinal) >= 0;
+        paragraphXml.IndexOf("hyperlink", StringComparison.Ordinal) >= 0 || (paragraphXml.IndexOf("fldSimple", StringComparison.Ordinal) >= 0 && paragraphXml.IndexOf("HYPERLINK", StringComparison.OrdinalIgnoreCase) >= 0);
 
     /// <summary>Whether the element at tags[<paramref name="index"/>] is a link whose runs are the paragraph's text.</summary>
     public static bool IsLink(string xml, List<DocxEditXmlTag> tags, int index) =>
