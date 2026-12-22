@@ -654,6 +654,9 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
     /// <summary>Word opens .doc in mode 11 (<see cref="IWordDocumentWithCompatibilityMode"/>).</summary>
     public int WordCompatibilityMode => 11;
 
+    /// <inheritdoc/>
+    public bool HasMarkLineAfterPageBreak => true;
+
     /// <inheritdoc cref="IWordDocumentWithParagraphSpacing.UsesLargerParagraphSpacing"/>
     public bool UsesLargerParagraphSpacing { get; }
 

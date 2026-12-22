@@ -257,6 +257,9 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
     /// <summary>Word opens .odt in mode 15 (<see cref="IWordDocumentWithCompatibilityMode"/>).</summary>
     public int WordCompatibilityMode => 15;
 
+    /// <inheritdoc/>
+    public bool HasMarkLineAfterPageBreak => false;
+
     /// <summary>
     /// settings.xml AddParaTableSpacing false: two paragraphs the larger of their spacings apart, as LibreOffice lays them
     /// (<see cref="IWordDocumentWithParagraphSpacing"/>); absent or true: their sum.

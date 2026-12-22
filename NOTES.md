@@ -5662,10 +5662,9 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   paragraph: Word's hon-yosef.doc holds a heading's page break and its text in one paragraph (paragraphInfo para 3: its line on
   the next page). We split such a paragraph in two blocks, and the second took contextual spacing as a paragraph of its own.
   Now one block, as the .docx path already had it. tdf99120.doc: "\fPage 2" is one paragraph (break at its start).
-- Word draws the mark of a paragraph that ends with a page break as a line on the next page (break-at-paragraph-end-v1.docx:
-  the mark at the top of page 5, the next paragraph 17.25 pt below). buildFlow adds that line (a zero-width character in the
-  paragraph's last run style) after a paragraph whose text ends with a break; break-only paragraphs keep their handling.
-  Ours: 20.7 pt (the run's single line) vs Word's 17.25 - not explained yet.
+- The mark of a paragraph that ends with a page break: see "The mark after a page break" (2026-12-22). What stood here (a line on the next
+  page in every document, break-at-paragraph-end-v1.docx) held for .doc only: in that .docx Word has the next paragraph at the page's
+  top (72 pt, run 51110877354).
 - Test fixtures: test-data/paged-spacing/break-in-paragraph-v1.docx (Word: text after the break at 72 / with 16.8 pt before
   88.5 / bordered 73.5 - ours 72 / 88.8 / 73.8), break-at-paragraph-end-v1.docx and Word's .doc of it.
 - RTF list labels: in a paragraph without a strut the label's list-marker span gets its own line-height (the exact value, or
@@ -6368,6 +6367,21 @@ allowed): its notes on §17.6.3 / §17.6.4 are NOT read; Word's behaviour is che
 - The scroller's own-hold mark is one-shot (`ownScrollTop`): set only when a hold actually wrote scrollTop, cleared by the next
   scroll event, so a reader returning to the same pixel is a reader's scroll (fill and move). Told sizes the observer never sees are
   forgotten after two frames.
+- A jump while a relayout holds its drawing back (measured 2026-12-22, `__pagedDrawingState` 'holding' / 'settling'; frames of the scenario
+  "a jump right after a margin change"): before drawWaitingInView (its code put back, run 51084448712) 2 of 9 jumps while the rows settle
+  and 0 of 12 with no layout going on showed a row without a page, one frame each (looked at in the task after the frame); with it 0 of 10 (run 51084266688), but 1 of 7
+  jumps into a held relayout did, one frame. The runs quoted for those two fixes before (51066542285, 51069430088) counted rows
+  outside the scroller's box too: their "five" and "three of twelve" are not to be relied on.
+- Now a row that holds no page is drawn in the frame that shows it even while drawing is held back (`drawHeldInView`); rows with their old
+  pages wait for the redraw. VS Code: viewLayer.ts ViewLayerRenderer.render / _finishRendering insert and fill every line of the viewport
+  in the frame. A jump tells the scroller the held row changes first and goes to its row again when rows were told while it was under way
+  (`showPosition`), as view.ts _flushAccumulatedAndRenderNow before a position is answered.
+- The reader's place: a relayout step that replaces the first row in view (or draws it again) keeps the block at the top of the view at
+  its very px (`captureStableView`, `recoverStableView`). VS Code: viewModelImpl.ts _captureStableViewport / StableViewport
+  .recoverViewportStart (the first line in view and its delta, when lines are wrapped again); ours reads the block's place on the drawn page, as
+  a page start alone is up to a page off. Before, the scroller had no kept row to hold: an idle step over the 50 pages around the reader left
+  them at its first page (block 5000, run 51113293107). `playwright/stableViewCheck.mjs`: 4,650 pages laid out again on other margins, the block
+  at the top within 0.5 px in every painted frame, after a jump in the middle of it too.
 - `WithColumns` finds w:col by namespace with each tag's prefix (or default namespace) resolved in its own scope - the block's
   declarations from the tag outward, then the root's w:sectPr prefix (`WordNamespaces`); not XmlReader, which refuses the root's
   undeclared prefixes in a block fragment.
@@ -6417,10 +6431,7 @@ modes 15 and none and in passes of several sizes: the layout ends, page starts s
   that page starts inside the header rows (HeaderTaller).
 - A page that starts at the mark's line after a page break (a box without width) was found by height only where the page's width is not a whole
   number of px, and drawn empty: Chromium places the column up to 1/64 px left of the pitch (PagedMeasurer columnAt).
-- Found, not fixed (they move page starts of the golden file; without both, the 16 cases pinned for them give Word's pages): the mark of a paragraph
-  that ends with a page break takes a line above a table, Word gives it none there (43 lines of the table fit; before a paragraph it has one,
-  break-at-paragraph-end-v1.docx); and the flow view's dashed rule for a page break before (`.word-document [data-page-break-before]:not(table)::before`)
-  is drawn in the Pages view, 9 px, since the `:not(table)` outweighs pagedFlow.ts's `display: none`.
+- The 16 cases once pinned for the mark after a page break and the dashed rule are Word's pages now (next section).
 - tdf158349_SDTstreamStateStack.docx in the golden file: body height confirmed against Word, page starts differ from Word (3 pages, ours
   4; run 50937528573). Its 9 checkbox cells stand in a content control of their own (w:tr/w:sdt/w:sdtContent/w:tc) and are not drawn, so
   the text cell takes the narrow first column and grows about 66 pt; with the cells unwrapped still 4 pages, by a few lines.
@@ -6430,3 +6441,35 @@ modes 15 and none and in passes of several sizes: the layout ends, page starts s
 - The checks run in Edge, the app's engine. Playwright 1.49's headless shell (Chromium 131), which layoutGolden.mjs uses, cuts a table
   straight through its rows, as a picture (a 12-row table over 100 px columns: row 6 has 10 px in one column and 5 in the next; Edge
   159 moves the row, same Windows run 50972118697): the golden page starts inside tables are that engine's, not the app's.
+
+## Paged view: the mark after a page break (2026-12-22, branch pages-layout-rebased; PAGED_LAYOUT_VERSION 33, RTF index 36)
+
+A paragraph whose text (or nothing) is followed by a page break and then its mark: does the mark have a line of its own on the page after
+the break? Word 16, 43 lines to a page (test-data/paged-tables/break-*.docx by make-table-keep-fixtures.py; the .word.* files are Word's
+saves of break-mark-v2.docx; Word's pages in word-pages.txt, asked by wordPagesCheck.mjs):
+
+| Document | The mark's line | Runs |
+|---|---|---|
+| .docx mode 15, w:splitPgBreakAndParaMark or not; modes 14, 12 and none without it | none: text and tables start at the page's top | 51083933017, 51083950586, 51083938426, 51083944186, 51110855258, 51110861644 |
+| .docx modes 12 and 14 with w:splitPgBreakAndParaMark | one line, before text and tables | 51110868562, 51110873252 |
+| .doc (mode 11) | one line; also with the Dop's fSplitPgBreakAndParaMark cleared, and with a Dop too short to hold it | 51083933017, 51115777568, 51115791750 |
+| .rtf (mode 11) | one line; none with \spltpgpar | 51083933017, 51115809197 |
+| .odt | none (ODF has the break on the next paragraph; Word writes a break-only paragraph as an empty one, which is a line) | 51083933017 |
+| a column break on a page without columns | one line in every mode, on the page the break starts | 51115740318, 51115756133 |
+
+| LibreOffice (file:function) | Ours | Difference and reason |
+|---|---|---|
+| writerfilter DomainMapper.cxx:4340 (0x0c -> deferBreak), :4796-4825 (at the paragraph's end the paragraph is split only with GetSplitPgBreakAndParaMark, else the break stays deferred: PAGE_BEFORE of the next paragraph, no line) | `IWordDocumentWithCompatibilityMode.HasMarkLineAfterPageBreak` -> `PagedSection.hasMarkLineAfterPageBreak` -> buildFlow adds the mark's line or marks the block `paged-ends-at-break` | Word leaves the setting unread in mode 15 (break-mark-split-v2.docx); LibreOffice asks no mode |
+| rtfdocumentimpl.cxx:365 (on), rtfdispatchflag.cxx RTFKeyword::SPLTPGPAR (off, "opposite to what spec says") | RtfRandomAccessIndexBuilder: on without \spltpgpar | Same |
+| ww8scan.cxx:7994 reads the Dop's bit; ww8par.cxx does not use it | always on | Word gives the line whatever the bit |
+
+- What follows a paragraph that ended at its break and is a section starting on a new page begins on the page of the break, no empty page
+  between (break-ends-v1.docx, SectionEnd: 19 pages); with a mark line the page of the mark comes first (20 pages). At the document's end the
+  page after the break exists in both.
+- The line is as high as the paragraph's last text run; Word's is as high as the mark (break-runs-mode-12-split-v1.docx, SameBig and OwnBig: the
+  mark is 10 pt, the text 18): the mark's size is not in the HTML (UNSUPPORTED-FEATURES.md, pinned in word-pages.txt).
+- The measurer: the piece without height after such a break counts for no page, else that page began at a point of the paragraph and the
+  table after it was drawn on none.
+- The flow view's dashed rule for a page break before (`.word-document [data-page-break-before]:not(table)::before`) was drawn in the Pages
+  view too, 9 px, its `:not(table)` outweighing pagedFlow.ts's `display: none`; wordPagesCheck.mjs asks for it in the flow view and
+  for none on the pages.

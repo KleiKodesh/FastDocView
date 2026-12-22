@@ -850,6 +850,9 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     /// <summary>settings.xml compatibilityMode, 12 without one (<see cref="IWordDocumentWithCompatibilityMode"/>).</summary>
     public int WordCompatibilityMode => _parts.Compatibility.CompatibilityMode;
 
+    /// <inheritdoc/>
+    public bool HasMarkLineAfterPageBreak => _parts.Compatibility.SplitsPageBreakAndParagraphMark && WordCompatibilityMode < 15;
+
     /// <summary>No w:doNotUseHTMLParagraphAutoSpacing (<see cref="IWordDocumentWithParagraphSpacing"/>).</summary>
     public bool UsesLargerParagraphSpacing => !_parts.Compatibility.DoesNotUseHtmlParagraphAutoSpacing;
 

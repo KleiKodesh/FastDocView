@@ -2,7 +2,7 @@
 //   node playwright/wordPagesCheck.mjs [<word pages file>]
 // A line of the file: <fixture beside it> TAB <case> TAB <kind><n>:<page> ... TAB [ours <kind><n>:<page> ... TAB <reason>], the pages counted from the case's
 // first text (so one wrong case does not move the ones after it). A text is the paragraph "<case> <kind> <n>" of the fixture (its first
-// line when it has several). SAME / DIFF per case; exit 1 on a DIFF. A case where ours is known to differ gives our own pages beside
+// line when it has several); the case (document) with the one text pages0 is the document's page count. SAME / DIFF per case; exit 1 on a DIFF. A case where ours is known to differ gives our own pages beside
 // Word's and why: exactly those pages are asked for, so any other answer (Word's too: take them out then) is a failure as well.
 import { chromium } from 'playwright'
 import { spawn } from 'node:child_process'
@@ -96,13 +96,15 @@ try {
           places[paragraph.textContent.trim()] ??= starts.filter(isBefore).length
         }
       }
+      places['(document)'] = window.__pagedViewTest.pageInfo().total
       return places
     })
     await page.close()
     for (const { name, texts, pinned, reason } of cases.filter(one => one.file === file)) {
-      const pages = texts.map(({ kind, n }) => places[`${name} ${kind} ${n}`] ?? places[`${name} ${kind} ${n} line 0`] ?? places[`${name} ${kind}`])
+      const pages = texts.map(({ kind, n }) => places[`${name} ${kind} ${n}`] ?? places[`${name} ${kind} ${n} line 0`] ?? places[`${name} ${kind}`] ?? (name === '(document)' ? places[name] : undefined))
       if (pages.includes(undefined)) { failures++; console.log(`DIFF ${file} ${name}: a text of the list is not in the document`); continue }
-      const ours = texts.map((text, i) => `${text.kind}${text.n}:${pages[i] - pages[0]}`).join(' ')
+      const from = name === '(document)' ? 0 : pages[0]
+      const ours = texts.map((text, i) => `${text.kind}${text.n}:${pages[i] - from}`).join(' ')
       const word = texts.map(text => `${text.kind}${text.n}:${text.page}`).join(' ')
       const isSame = ours === word
       const isAsExpected = pinned === undefined ? isSame : ours === pinned && !isSame
