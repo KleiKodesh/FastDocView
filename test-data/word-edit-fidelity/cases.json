@@ -779,7 +779,6 @@
    }
   ],
   "accept": [
-   "^word/numbering.xml ",
    "styleId=\"ListParagraph\""
   ]
  },
@@ -797,8 +796,8 @@
    }
   ],
   "accept": [
-   "^word/numbering.xml ",
-   "styleId=\"ListParagraph\""
+   "styleId=\"ListParagraph\"",
+   "^lists .*<numFmt val=\"bullet\" /><lvlText val=\"(•|)\" />"
   ]
  },
  {
@@ -815,7 +814,6 @@
    }
   ],
   "accept": [
-   "^word/numbering.xml ",
    "styleId=\"ListParagraph\""
   ]
  },
@@ -1167,9 +1165,6 @@
      "list": "bullet:•"
     }
    }
-  ],
-  "accept": [
-   "^word/numbering.xml ours: "
   ]
  },
  {
@@ -2662,6 +2657,492 @@
     "text": "NEXT",
     "down": 1,
     "live": true
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-inserted-heading",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "inserted heading|"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-inserted-heading-middle",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "inse|rted heading"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-deleted-heading",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "deleted heading|"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-deleted-heading-middle",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "dele|ted heading"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-changed-heading",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "changed heading|"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-changed-heading-middle",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "chan|ged heading"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-recolored-heading",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "recolored heading|"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-recolored-heading-middle",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "reco|lored heading"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-changed-plain",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "changed plain words|"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-changed-plain-middle",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "chan|ged plain words"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-inserted-plain",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "inserted plain words|"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-inserted-plain-middle",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "inse|rted plain words"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-empty-heading",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "|before empty heading",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-empty-heading-type",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "|before empty heading",
+    "down": 1
+   },
+   {
+    "op": "type",
+    "at": "|before empty heading",
+    "down": 2,
+    "text": "TYPED"
+   }
+  ]
+ },
+ {
+  "name": "edge-bold-link-tail",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|see linktail",
+    "to": "see linktail |",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "edge-bold-link-head",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "| linkhead rest",
+    "to": "linkhead rest|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "edge-bold-inserted-tail",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|see instail",
+    "to": "see instail |",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "edge-bold-control-tail",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|see sdttail",
+    "to": "see sdttail |",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "edge-bold-note-tail",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|notetail",
+    "to": "notetail|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "edge-bold-link-middle",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|linkmid ",
+    "to": " linkmidend|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "edge-bold-cells",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|cellplain",
+    "to": "cellplain|",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|celllink",
+    "to": "celllink |",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "edge-grow-cell",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|cellgrow",
+    "to": "cellgrow|",
+    "format": {
+     "grow": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "edge-lone-mark-clear",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|before lone marks",
+    "to": "after lone| marks",
+    "format": {
+     "clear": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "edge-lone-mark-baseline",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|before lone marks",
+    "to": "after lone| marks",
+    "format": {
+     "vert": "baseline"
+    }
+   }
+  ]
+ },
+ {
+  "name": "edge-lone-mark-bold",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|before lone marks",
+    "to": "after lone| marks",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "all-bold-edges",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "format": {
+     "bold": true
+    },
+    "all": true
+   }
+  ]
+ },
+ {
+  "name": "all-size-edges",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "format": {
+     "size": 30
+    },
+    "all": true
+   }
+  ]
+ },
+ {
+  "name": "all-grow-edges",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "format": {
+     "grow": 1
+    },
+    "all": true
+   }
+  ]
+ },
+ {
+  "name": "all-clear-edges",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "clearAll",
+    "all": true
+   }
+  ]
+ },
+ {
+  "name": "all-style-edges",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "style",
+    "all": true,
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "all-bold-marks",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "format": {
+     "bold": true
+    },
+    "all": true
+   }
+  ]
+ },
+ {
+  "name": "all-size-marks",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "format": {
+     "size": 30
+    },
+    "all": true
+   }
+  ]
+ },
+ {
+  "name": "all-grow-marks",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "format": {
+     "grow": 1
+    },
+    "all": true
+   }
+  ]
+ },
+ {
+  "name": "all-clear-marks",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "clearAll",
+    "all": true
+   }
+  ]
+ },
+ {
+  "name": "all-style-marks",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "all": true,
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "to-end-bold-marks",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "list| alone",
+    "format": {
+     "bold": true
+    },
+    "toEnd": true
+   }
+  ]
+ },
+ {
+  "name": "to-end-bold-edges",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "last| words of edges",
+    "format": {
+     "bold": true
+    },
+    "toEnd": true
+   }
+  ]
+ },
+ {
+  "name": "to-end-bold-one",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|last of marks",
+    "format": {
+     "bold": true
+    },
+    "toEnd": true
+   }
+  ]
+ },
+ {
+  "name": "to-end-bold-part",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "last |of marks",
+    "format": {
+     "bold": true
+    },
+    "toEnd": true
    }
   ]
  }

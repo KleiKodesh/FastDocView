@@ -6,6 +6,7 @@ mixed-v1.docx     : hand-made, everything an edit must leave alone beside plain 
 minimal-v1.docx   : the least a document needs: no settings, numbering, notes or theme (as an app's own notebook template).
 marks-v1.docx     : what a paragraph's mark and its properties do at Enter, a join, a style: marks whose look is not their text's, paragraphs of
                     different properties one after another, a style with a next one.
+edges-v1.docx     : tracked marks and properties, content the edit offsets do not count at a paragraph's edges, an empty heading, an empty last paragraph.
 looks-v1.docx     : a paragraph per direct look a style, a clearing or a size step meets (how much of the text it covers, links, notes, fields).
 The -word files beside them are the same saved by Word 16 (the workflow's first step makes them again and uses its own).
 """
@@ -175,6 +176,43 @@ NOTE3 = f'<w:footnote w:id="3"><w:p><w:r><w:rPr><w:vertAlign w:val="superscript"
 def looks_body(): return ''.join(p(*look) for look in LOOKS.values()) + p(r('last of looks')) + f'<w:sectPr>{PAGE}</w:sectPr>'
 
 
+BY = 'w:author="Reader" w:date="2026-01-02T03:04:00Z"'
+
+
+def link(text): return f'<w:hyperlink w:anchor="here">{r(text)}</w:hyperlink>'
+
+
+def edges_body():
+    h, center = '<w:pStyle w:val="Heading1"/>', '<w:jc w:val="center"/>'
+    def changed(old): return f'<w:pPrChange w:id="201" {BY}><w:pPr>{old}</w:pPr></w:pPrChange>'
+    note = '<w:r><w:rPr>%s</w:rPr><w:footnoteReference w:id="%d"/></w:r>'
+    cells = [p(r('cellplain')), p(r('celllink ') + link('cell target')), p(r('cellgrow'))]
+    table = SIMPLE_TABLE[:SIMPLE_TABLE.index('<w:tr>')].replace('<w:gridCol w:w="4500"/>' * 2, '<w:gridCol w:w="3000"/>' * 3)
+    return ''.join([
+        p(r('inserted heading'), f'{h}<w:rPr><w:ins w:id="202" {BY}/></w:rPr>'),
+        p(r('deleted heading'), f'{h}<w:rPr><w:del w:id="203" {BY}/></w:rPr>'),
+        p(r('changed heading'), h + center + changed('<w:pStyle w:val="Normal"/>')),
+        p(r('recolored heading', RED), f'{h}<w:rPr>{RED}<w:rPrChange w:id="204" {BY}><w:rPr/></w:rPrChange></w:rPr>'),
+        p(r('changed plain words'), center + changed('')),
+        p(r('inserted plain words'), f'<w:rPr><w:ins w:id="205" {BY}/></w:rPr>'),
+        p(r('see linktail ') + link('target words')),
+        p(link('first target') + r(' linkhead rest')),
+        p(r('linkmid ') + link('middle target') + r(' linkmidend')),
+        p(r('see instail ') + f'<w:ins w:id="206" {BY}>{r("added")}</w:ins>'),
+        p(r('see sdttail ') + f'<w:sdt><w:sdtPr><w:id w:val="445577"/><w:text/></w:sdtPr><w:sdtContent>{r("held")}</w:sdtContent></w:sdt>'),
+        p(r('notetail') + note % ('<w:rStyle w:val="FootnoteReference"/>', 2)),
+        p(r('before lone marks')),
+        p(note % ('<w:vertAlign w:val="superscript"/>', 3)),
+        p(r('after lone marks')),
+        p(r('before empty heading')),
+        p('', h),
+        f'{table}<w:tr>' + ''.join(f'<w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>{c}</w:tc>' for c in cells) + '</w:tr></w:tbl>',
+        p(r('last words of edges')),
+        p('', '<w:jc w:val="right"/>'),
+        f'<w:sectPr>{PAGE}</w:sectPr>',
+    ])
+
+
 def levels():
     out = ''
     for level in range(9):
@@ -223,6 +261,12 @@ package('mixed-v1.docx', f'<w:document {NS}><w:body>{mixed_body()}</w:body></w:d
     'word/settings.xml': (SETTINGS, CT + 'settings+xml', 'settings', 'rId5'),
     'word/header1.xml': (HEADER, CT + 'header+xml', 'header', 'rId20'),
     'customXml/item1.xml': ('<data xmlns="urn:sample:data"><name>held</name></data>', None, 'customXml', 'rId6'),
+})
+_para[0] = 0x50000000
+package('edges-v1.docx', f'<w:document {NS}><w:body>{edges_body()}</w:body></w:document>', {
+    'word/styles.xml': (STYLES, CT + 'styles+xml', 'styles', 'rId1'),
+    'word/footnotes.xml': (FOOTNOTES.replace('</w:footnotes>', NOTE3), CT + 'footnotes+xml', 'footnotes', 'rId3'),
+    'word/settings.xml': (SETTINGS, CT + 'settings+xml', 'settings', 'rId5'),
 })
 _para[0] = 0x40000000
 package('looks-v1.docx', f'<w:document {NS}><w:body>{looks_body()}</w:body></w:document>', {

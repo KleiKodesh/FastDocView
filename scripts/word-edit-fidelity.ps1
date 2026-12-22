@@ -46,6 +46,8 @@ function Invoke-Op($word, $doc, $op) {
     $to = if ($op.to) { Get-Place $doc $op.to 0 } else { $from }
     $doc.Range($from, $to).Select(); $s = $word.Selection
   }
+  if ($op.all) { $s.WholeStory() }                          # Ctrl+A
+  if ($op.toEnd) { $null = $s.EndKey(6, 1) }                # Ctrl+Shift+End
   switch ($op.op) {
     'type'   { if ($op.format.bold) { $s.Font.Bold = 1; $s.Font.BoldBi = 1 }; $s.TypeText($op.text) }      # with a look: pressed at the caret first
     # typed over, then the letter taken: Word's delete over COM (Selection.Delete, TypeBackspace) leaves two paragraphs apart when the range
@@ -67,6 +69,7 @@ function Invoke-Op($word, $doc, $op) {
       if ($f.font) { $font.Name = $f.font; $font.NameAscii = $f.font; $font.NameOther = $f.font; $font.NameBi = $f.font
         try { $font.NameFarEast = $f.font } catch { } }        # refused where Word has no East Asian support
       if ($f.vert -eq 'superscript') { $font.Superscript = 1 }
+      if ($f.vert -eq 'baseline') { $font.Superscript = 0; $font.Subscript = 0 }
       if ($f.case -eq 'upper') { $s.Range.Case = 1 }
       if ($f.grow -gt 0) { for ($i = 0; $i -lt $f.grow; $i++) { $font.Grow() } }
     }
@@ -142,7 +145,8 @@ try {
         $doc = $word.Documents.Open("$base.ours.docx", $false, $true, $false)
         try { $doc.Repaginate(); $pages += $doc.ComputeStatistics(2); $doc.SaveAs2("$base.ours-word.docx", 12) } finally { $doc.Close(0) }
       } catch { $failed++; "FAIL $($case.name)${variant}: Word opening ours: $($_.Exception.Message)" }
-      if ($pages.Count -eq 2 -and $pages[0] -ne $pages[1]) { $failed++; "FAIL $($case.name)${variant}: $($pages[1]) pages, Word's own edit $($pages[0])" }
+      if ($pages.Count -eq 2 -and $pages[0] -ne $pages[1] -and $case.open) { "open $($case.name)${variant}: $($pages[1]) pages, Word's own edit $($pages[0])" }
+      elseif ($pages.Count -eq 2 -and $pages[0] -ne $pages[1]) { $failed++; "FAIL $($case.name)${variant}: $($pages[1]) pages, Word's own edit $($pages[0])" }
       else { "ok   $($case.name)${variant}: opened without repair, pages $($pages -join ' / ')" }
     }
   }
