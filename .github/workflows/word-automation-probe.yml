@@ -4,6 +4,10 @@ name: Word automation probe (unactivated Office)
 
 on:
   workflow_dispatch:
+    inputs:
+      script:
+        description: 'Only this script instead of the probe, with Word installed (e.g. scripts/word-home-probe.ps1)'
+        default: ''
   push:
     branches: [ci/word-probe]  # push to this branch to run without dispatch
 
@@ -40,7 +44,15 @@ jobs:
           "Install took: $([int]$sw.Elapsed.TotalSeconds) s"
           Get-ChildItem 'C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE' -ErrorAction SilentlyContinue | ForEach-Object { "WINWORD: $($_.VersionInfo.FileVersion)" }
 
+      - name: The script asked for
+        if: ${{ inputs.script }}
+        shell: pwsh
+        env:
+          SCRIPT: ${{ inputs.script }}
+        run: '& "./$env:SCRIPT"'
+
       - name: Licence state
+        if: ${{ !inputs.script }}
         shell: pwsh
         continue-on-error: true
         run: |
@@ -48,6 +60,7 @@ jobs:
           if (Test-Path $ospp) { cscript //nologo $ospp /dstatus } else { 'OSPP.VBS not found' }
 
       - name: Word COM automation - create, open existing, save, export PDF
+        if: ${{ !inputs.script }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
