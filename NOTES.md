@@ -6230,6 +6230,9 @@ pass size, a saved layout, an edit and its undo); both are steps of paged-layout
 - tdf158349_SDTstreamStateStack.docx in the golden file: body height confirmed against Word, page starts differ from Word (3 pages, ours
   4; run 50937528573). Its 9 checkbox cells stand in a content control of their own (w:tr/w:sdt/w:sdtContent/w:tc) and are not drawn, so
   the text cell takes the narrow first column and grows about 66 pt; with the cells unwrapped still 4 pages, by a few lines.
+- Page starts no longer depend on how far the index was: withEndnotes (pagedEndnotes.ts) did not pass on `settledBlockCount`, so a block
+  whose section's end was not read yet took the columns of the section before it (dor-hamelaktim-shabbat.docx: 7 different layouts in
+  12 openings, on 558ef091 too; one in 14 after). pagedViewCheck.mjs caught it as a page showing the next one's first line (50972118697).
 - The checks run in Edge, the app's engine. Playwright 1.49's headless shell (Chromium 131), which layoutGolden.mjs uses, cuts a table
   straight through its rows, as a picture (a 12-row table over 100 px columns: row 6 has 10 px in one column and 5 in the next; Edge
   159 moves the row, same Windows run 50972118697): the golden page starts inside tables are that engine's, not the app's.
