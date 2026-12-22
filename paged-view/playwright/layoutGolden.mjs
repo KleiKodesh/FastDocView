@@ -125,7 +125,8 @@ try {
       if (argv.includes('--edit-check') && status === 'complete') {
         const cuts = new Map()
         for (const s of starts) if (s.offset > 0) cuts.set(s.block, (cuts.get(s.block) ?? 0) + 1)
-        const tables = new Set(await page.evaluate(async blocks => { const is = await Promise.all(blocks.map(b => window.__pagedViewTest.isTableBlock(b))); return blocks.filter((_, k) => is[k]) }, [...cuts.keys()]))
+        // one request after another: about 1,200 at once and Chromium refuses the rest ("Failed to fetch", also for the pages after it)
+        const tables = new Set(await page.evaluate(async blocks => { const found = []; for (const b of blocks) if (await window.__pagedViewTest.isTableBlock(b)) found.push(b); return found }, [...cuts].filter(([, n]) => n >= 2).map(([block]) => block)))
         const table = [...cuts].filter(([block, n]) => n >= 2 && tables.has(block)).sort((a, b) => b[1] - a[1])[0]?.[0]
         if (table !== undefined) for (const block of [table, table + 1]) {
           const done = await within(page.evaluate(async b => {
