@@ -40,6 +40,34 @@ const browser = await chromium.launch(channel.includes('/') ? { executablePath: 
 console.log(`browser ${channel} ${browser.version()}`)
 let failures = 0
 try {
+  // the dashed rule of a page break before is the flow view's (WordDocumentHtmlStylesheet.cs): shown there, never on a page
+  {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
+    await page.goto(vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`)
+    await page.evaluate(f => window.__pagedViewTest.open(f), path.join(path.dirname(pagesFile), 'break-mark-v2.docx'))
+    await page.waitForFunction(() => window.__pagedViewTest.state()?.isComplete, null, { timeout: 120_000 })
+    const rules = await page.evaluate(async () => {
+      const number = window.__pagedViewTest.pageStarts().length
+      const flow = document.createElement('div')
+      flow.className = 'word-document'
+      flow.innerHTML = '<p data-page-break-before="">text</p>'
+      document.body.append(flow)
+      const ruleOf = paragraph => { const style = getComputedStyle(paragraph, '::before'); return style.display === 'none' || style.content === 'none' ? 'none' : style.borderTopStyle }
+      const inFlow = ruleOf(flow.firstElementChild)
+      flow.remove()
+      const onPages = new Set()
+      for (let n = 1; n <= number; n++) {
+        await window.__pagedViewTest.goToPage(n)
+        await new Promise(resolve => setTimeout(resolve, 100))
+        for (const paragraph of document.querySelectorAll('.paged-page [data-page-break-before]')) onPages.add(ruleOf(paragraph))
+      }
+      return { inFlow, onPages: [...onPages].join() }
+    })
+    await page.close()
+    const isRight = rules.inFlow === 'dashed' && rules.onPages === 'none'
+    if (!isRight) failures++
+    console.log(`${isRight ? 'SAME' : 'DIFF'} the dashed rule of a page break before: ${rules.inFlow} in the flow view, ${rules.onPages} on the pages`)
+  }
   for (const file of new Set(cases.map(one => one.file))) {
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
     await page.goto(vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`)

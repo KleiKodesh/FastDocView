@@ -1,7 +1,7 @@
 import type { PagedSection } from './pagedDocumentSource'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
-import { buildFlow, blockStart, endsWithBreak, headerRowsGiveWay, tablesApartFromTitles, isBreakOnly, innerWidth, LEAF_OFFSET_BASE, SPLIT_OFFSET_BASE, compareStarts, type PageStart } from './pagedFlow'
+import { buildFlow, blockStart, endsWithBreak, headerRowsGiveWay, tablesApartFromTitles, isBreakOnly, innerWidth, LEAF_OFFSET_BASE, SPLIT_OFFSET_BASE, compareStarts, type PagedFlowItem, type PageStart } from './pagedFlow'
 
 /** Gap between measurer columns: any positive value works; a page is one column. */
 const COLUMN_GAP = 48
@@ -121,7 +121,7 @@ export class PagedMeasurer {
   private clearProbe(): void { this.probed = null; this.probe.textContent = '' }
 
   /** Measures pages from `start` over `items` (consecutive blocks from start.block) at one page geometry. */
-  measure(geometry: PageGeometry, sections: PagedSection[], start: PageStart, items: { index: number; html: string }[], isLastItemTheEnd: boolean,
+  measure(geometry: PageGeometry, sections: PagedSection[], start: PageStart, items: PagedFlowItem[], isLastItemTheEnd: boolean,
           givenHeight?: number, previousHtml?: string): MeasuredPass {
     const began = performance.now()
     const box = this.box
@@ -175,8 +175,10 @@ export class PagedMeasurer {
     const blocks = box.querySelectorAll<HTMLElement>('.paged-block')
     for (const block of blocks) {
       let first = Number.MAX_SAFE_INTEGER, last = -1
+      // a paragraph that ends at its break: the piece without height after the break is no content of that page, the table after it starts it
+      const endsAtBreak = block.classList.contains('paged-ends-at-break')
       for (const rect of this.rectsOf(block)) {
-        if (rect.width === 0 && rect.height === 0) continue
+        if (rect.height === 0 && (rect.width === 0 || endsAtBreak)) continue
         const c = columnOf(rect)
         if (c < first) first = c
         if (c > last) last = c

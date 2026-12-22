@@ -73,7 +73,7 @@ export const PAGED_FLOW_CSS = `
 .paged-block .column-break { display: block; break-before: column; height: 0; margin: 0; border: 0; padding: 0; }
 .paged-block hr.section-break { display: none; }
 .paged-block [data-page-break-before], .paged-new-page, .paged-break-before { break-before: column; }
-.paged-block [data-page-break-before]::before { display: none; }
+.paged-block.word-document [data-page-break-before]:not(table)::before { display: none; }   /* the flow view's dashed rule (WordDocumentHtmlStylesheet.cs, as specific) */
 /* breaks inside a table cell do not break the page (LibreOffice SwFlowFrame::IsPageBreak: not in tables, flowfrm.cxx:1306-1307;
    Word ignores them there, ww8par.cxx:3442-3444) */
 .paged-block td .page-break, .paged-block th .page-break, .paged-block td .column-break, .paged-block th .column-break { display: none; }
@@ -227,6 +227,9 @@ export function tablesApartFromTitles(container: HTMLElement, wordMode?: number 
   return found
 }
 
+/** A block of a flow. `isBeforeTable`: the block after it is a table in the same section (PagedLayout.layOutPass; the flow may end before that table). */
+export interface PagedFlowItem { index: number; html: string; isBeforeTable?: boolean }
+
 /**
  * Builds the flow of blocks [items] into `container`: one `.paged-block.word-document` per block, a section that starts a
  * new page breaks before its first block, consecutive blocks of a section with columns go into one nested multicol wrapper
@@ -240,7 +243,7 @@ export function tablesApartFromTitles(container: HTMLElement, wordMode?: number 
  * the block stays as in the whole block): a page's first line begins at a line start anyway, and without a first-line indent
  * the lines after it break as measured.
  */
-export function buildFlow(container: HTMLElement, items: { index: number; html: string }[], sections: PagedSection[], start: PageStart,
+export function buildFlow(container: HTMLElement, items: PagedFlowItem[], sections: PagedSection[], start: PageStart,
                           previousHtml?: string, end?: PageStart | null): void {
   const document = container.ownerDocument             // the window the page is drawn in, never the global one
   container.textContent = ''
@@ -295,9 +298,13 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     else if (root instanceof HTMLElement && isEmptyParagraph(root)) root.classList.add('paged-empty-line')
     // A paragraph whose text ends with a page / column break: Word draws its paragraph mark as a line on the next page
     // (word-pdf.yml paragraphInfo of test-data/paged-spacing/break-at-paragraph-end-v1.docx: the mark's line at the top of
-    // page 5, the next paragraph a line below it) - an empty line after the break
+    // page 5, the next paragraph a line below it) - an empty line after the break. Before a table it has none (test-data/paged-tables/
+    // break-mark-v2.docx, NOTES.md): the table starts at the page's top
     const rootEndsWithBreak = endsWithBreak(root)                         // before the mark line is added (it is text)
-    if (!block.classList.contains('paged-break-only') && root && rootEndsWithBreak) root.appendChild(markLine(root))
+    if (!block.classList.contains('paged-break-only') && root && rootEndsWithBreak) {
+      if (item.isBeforeTable) block.classList.add('paged-ends-at-break')
+      else root.appendChild(markLine(root))
+    }
     // Each block is its own formatting context (.paged-block flow-root), so CSS adds the spacings; where Word takes the larger,
     // the second paragraph's space before keeps only what exceeds the first's space after
     const isParagraph = root instanceof HTMLElement && /^(P|H[1-6])$/.test(root.tagName) && !root.hasAttribute('data-paged-inline')
