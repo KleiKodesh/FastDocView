@@ -327,7 +327,7 @@ public sealed class DocxDocumentParts
             stream.CopyTo(buffer);
             bytes = buffer.ToArray();
         }
-        return new DocxNumberingDefinitions(bytes, styleId => Styles.NumberingOf(styleId).numId);
+        return new DocxNumberingDefinitions(bytes, styleId => Styles.NumberingStyleNumId(styleId));
     }
 
     /// <summary>The scanner's hook: paragraph style / direct numPr → the next label of that list.</summary>
