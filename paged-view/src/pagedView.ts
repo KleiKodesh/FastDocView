@@ -704,7 +704,6 @@ export class PagedView {
         }
         // the rows in view that still wait for their pages get them now, by the pages before this change: until the redraw below nothing
         // is drawn, and they would stand empty (a jump to pages not laid out yet starts this very relayout)
-        if (kind === 'idle' || kind === 'dirty') this.drawOverscanInView()
         for (const [key, element] of [...this.mounted]) {
           const blocks = this.pageBlocks.get(element)
           if ((element === keep && overtaken === null) || (blocks && !touches(blocks.from, blocks.end, blocks.notes))) continue
@@ -913,7 +912,6 @@ export class PagedView {
     const run = async () => {
       try {
         if (this.isDisposed) return
-        this.drawOverscanInView()                                    // (as layOutBlocks: they would stand empty until the redraw)
         this.deferRowDrawing = true
         // an edit before the change that a later one overtook: its count change is not in the pages yet
         const edit = this.overtaken
@@ -1929,7 +1927,6 @@ export class PagedView {
     const waiting = this.overscanToDraw ??= new Set()
     for (const container of containers) waiting.add(container)
     if (!isScheduled) (this.document.defaultView ?? globalThis).setTimeout(() => this.drawOverscan())
-    void this.drawWaitingInView()
   }
 
   /**
@@ -1939,9 +1936,11 @@ export class PagedView {
    * 106 ms frame (portrait to landscape, live run 50954457322).
    */
   private settling: object | null = null
+  private settlingRows = new Set<number>()
 
   private settleRows(): void {
     const settling = this.settling = {}
+    this.settlingRows = this.rowsInView()
     this.tellDrawingState()
     void this.afterNextFrame().then(() => this.afterNextFrame()).then(() => {
       if (this.settling !== settling) return
@@ -1985,7 +1984,7 @@ export class PagedView {
    * shows, so VS Code reads its viewport there and renders it in the same frame (view.ts View._scheduleRender, prepareRenderText:
    * getLinesViewportData). A check in the task after the frame came one painted frame late.
    */
-  private async drawWaitingInView(): Promise<void> {
+  async drawWaitingInView(): Promise<void> {
     if (this.isWatchingWaiting) return
     this.isWatchingWaiting = true
     try {
@@ -2121,7 +2120,7 @@ export class PagedView {
     // a row the scroller adds out of view while it settles after a background relayout (settling)
     if (this.settling && !this.attached.has(container)) {
       // (one that comes into view before the next frame is drawn in it: drawWaitingInView)
-      if (!this.rowsInView().has(row)) {
+      if (!this.settlingRows.has(row)) {
         this.tellWaiting(container, 'settling')
         this.attached.set(container, row)
         this.waitForOverscan([container])
