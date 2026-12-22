@@ -1,5 +1,5 @@
-name: First open - memory and times, a commit against master
-# .github/bench/OpenMemoryBench built at master and at this commit, in ONE job on one runner:
+name: First open - memory and times, a commit against a base
+# .github/bench/OpenMemoryBench built at the base (a branch or a commit) and at this commit, in ONE job on one runner:
 # - what the index build holds at 50 % of the harness's 1,000,000-block document, table by table;
 # - what the partial index answers (html, labels, lengths, headings, sections, search): the same digests at both;
 # - times, one process per open, the two alternated.
@@ -7,6 +7,9 @@ name: First open - memory and times, a commit against master
 on:
   workflow_dispatch:
     inputs:
+      base:
+        description: Branch or commit to compare with (an older one when run on master itself)
+        default: master
       rounds:
         description: Timed rounds per commit
         default: "7"
@@ -25,34 +28,38 @@ jobs:
           dotnet-version: 10.0.x
       - name: Build the bench at both
         shell: bash
+        env:
+          BASE: ${{ inputs.base }}
         run: |
-          git worktree add -f "$RUNNER_TEMP/w-master" origin/master
-          git -C "$RUNNER_TEMP/w-master" submodule update --init --recursive -q
-          mkdir -p "$RUNNER_TEMP/w-master/.github/bench"
-          cp -r .github/bench/OpenMemoryBench "$RUNNER_TEMP/w-master/.github/bench/"
-          echo "master = $(git -C "$RUNNER_TEMP/w-master" log -1 --format='%h %s')"; echo "head = $(git log -1 --format='%h %s')"
-          timeout 15m dotnet build "$RUNNER_TEMP/w-master/.github/bench/OpenMemoryBench" -c Release -nologo -v q -o "$RUNNER_TEMP/out-master"
+          base=$(git rev-parse --verify -q "origin/$BASE^{commit}" || git rev-parse --verify "$BASE^{commit}")
+          [ "$base" != "$(git rev-parse HEAD)" ] || { echo "::error::base $BASE is this commit: name an older one"; exit 1; }
+          git worktree add -f "$RUNNER_TEMP/w-base" "$base"
+          git -C "$RUNNER_TEMP/w-base" submodule update --init --recursive -q
+          mkdir -p "$RUNNER_TEMP/w-base/.github/bench"
+          cp -r .github/bench/OpenMemoryBench "$RUNNER_TEMP/w-base/.github/bench/"
+          echo "base = $(git -C "$RUNNER_TEMP/w-base" log -1 --format='%h %s')"; echo "head = $(git log -1 --format='%h %s')"
+          timeout 15m dotnet build "$RUNNER_TEMP/w-base/.github/bench/OpenMemoryBench" -c Release -nologo -v q -o "$RUNNER_TEMP/out-base"
           timeout 15m dotnet build .github/bench/OpenMemoryBench -c Release -nologo -v q -o "$RUNNER_TEMP/out-head"
           "$RUNNER_TEMP/out-head/FastDocView.Tests.exe" generate "$RUNNER_TEMP/synthetic.docx" 1000000
       - name: Memory at 50 %, table by table
         shell: bash
         run: |
-          for c in master head; do for f in "$RUNNER_TEMP/synthetic.docx" samples/dor-hamelaktim-shabbat.docx; do
+          for c in base head; do for f in "$RUNNER_TEMP/synthetic.docx" samples/dor-hamelaktim-shabbat.docx; do
             echo "== $c $(basename "$f")"; "$RUNNER_TEMP/out-$c/FastDocView.Tests.exe" memory $c "$f"; done; done
       - name: Same answers while the index is built
         shell: bash
         run: |
-          for c in master head; do for f in "$RUNNER_TEMP/synthetic.docx" samples/dor-hamelaktim-shabbat.docx; do
+          for c in base head; do for f in "$RUNNER_TEMP/synthetic.docx" samples/dor-hamelaktim-shabbat.docx; do
             "$RUNNER_TEMP/out-$c/FastDocView.Tests.exe" digest $c "$f"; done > "$RUNNER_TEMP/digest-$c.txt"; done
           wc -l "$RUNNER_TEMP"/digest-*.txt
-          [ -s "$RUNNER_TEMP/digest-master.txt" ]
-          diff "$RUNNER_TEMP/digest-master.txt" "$RUNNER_TEMP/digest-head.txt" && echo "SAME answers"
+          [ -s "$RUNNER_TEMP/digest-base.txt" ]
+          diff "$RUNNER_TEMP/digest-base.txt" "$RUNNER_TEMP/digest-head.txt" && echo "SAME answers"
       - name: Times, the two alternated
         if: ${{ !cancelled() }}
         shell: bash
         run: |
           for r in $(seq 1 ${{ inputs.rounds || 7 }}); do
-            order="master head"; [ $((r % 2)) = 0 ] && order="head master"
+            order="base head"; [ $((r % 2)) = 0 ] && order="head base"
             for f in "$RUNNER_TEMP/synthetic.docx" samples/dor-hamelaktim-shabbat.docx; do for c in $order; do
               "$RUNNER_TEMP/out-$c/FastDocView.Tests.exe" time $c "$f" | tr -d '\r' >> "$RUNNER_TEMP/times.tsv"; done; done
           done
@@ -63,7 +70,7 @@ jobs:
               f = line.rstrip('\n').split('\t')
               if f[0] == 'TIME': v.setdefault((f[2], f[3]), {}).setdefault(f[1], []).append(float(f[4]))
           for (file, what), c in v.items():
-              print(f"{file:32} {what:36} " + '  '.join(f"{k}: median {s.median(x):9.2f} min {min(x):9.2f}" for k, x in sorted(c.items(), reverse=True)))
+              print(f"{file:32} {what:36} " + '  '.join(f"{k}: median {s.median(x):9.2f} min {min(x):9.2f}" for k, x in sorted(c.items())))
           P
       - name: Harness --incremental-open at this commit
         if: ${{ !cancelled() }}
