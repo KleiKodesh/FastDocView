@@ -31,7 +31,7 @@ try {
   await page.waitForFunction(() => window.__pagedViewTest.pageInfo()?.isExact, null, { timeout: 180_000, polling: 200 })
   const pageStarts = () => page.evaluate(() => window.__pagedViewTest.pageStarts().map(start => `${start.block}:${start.offset}`))
   let width = 0
-  const startsAt = new Map([[width, await pageStarts()]])
+  const startsAt = new Map([[width, await pageStarts()]])                // (the first: laid out as the document opened)
   for (const { part, twips, jumps } of [{ part: 0.5, twips: 700 }, { part: 0.9, twips: -700 }, { part: 0.2, twips: 700, jumps: 0.7 }, { part: 0.2, twips: -700, jumps: 0.33 }, { part: 0.6, twips: 700, jumps: 0.55 }, { part: 0.35, twips: -700 }]) {
     const result = await page.evaluate(async ({ part, twips, jumps }) => {
       const test = window.__pagedViewTest, host = document.getElementById('pages')
@@ -82,9 +82,10 @@ try {
     console.log(`${part} ${twips}${jumps ? ' with a jump' : ''}: ${JSON.stringify(result)}`)
     if (!result.isExact || result.pages === result.pagesBefore) problems.push(`${part}: the pages were not laid out again`)
     width += twips
-    const starts = await pageStarts(), expected = startsAt.get(width) ?? starts, wrong = starts.filter(start => !expected.includes(start)).length
+    const starts = await pageStarts(), expected = startsAt.get(width) ?? starts, only = (some, others) => { const known = new Set(others); return some.filter(start => !known.has(start)) }
+    const wrong = only(starts, expected).length
     startsAt.set(width, expected)
-    if (wrong > 0 || starts.length !== expected.length) problems.push(`${part}: ${starts.length} pages, ${wrong} of them starting where none did on this paper before (${expected.length} pages)`)
+    if (wrong > 0 || starts.length !== expected.length) problems.push(`${part}: ${starts.length} pages, ${wrong} of them starting where none did on this paper before (${expected.length} pages): ${only(starts, expected).slice(0, 5)} for ${only(expected, starts).slice(0, 5)}, then ${starts.slice(starts.indexOf(only(starts, expected)[0]) - 2).slice(0, 5)}`)
     if (result.gone > 0 || result.moved > 0) problems.push(`${part}: block ${result.kept.block} left its place in ${result.gone + result.moved} of ${result.frames} frames (at most ${result.most} px, ${result.gone} without it)`)
   }
 } finally {
