@@ -1640,7 +1640,9 @@ export class PagedView {
     const pages = this.entryPages(entry), pageIndex = this.strip.pageIndex[entry]!
     // mirrored margins: a page whose number changes parity (an estimate made exact) is built again on its other side
     const side = this.layout.sections[this.entrySection(entry)]?.hasMirrorMargins ? `:${this.strip.number[entry]! % 2}` : ''
-    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}:${pages.bodyHeightAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}${pages.repeatsHeaderAt(pageIndex) ? ':header' : ''}${pages.breaksAnywhereAt(pageIndex) ? ':anywhere' : ''}`
+    // the page ends above the next one's row (buildFlow endPageAbove): another row, another page
+    const next = pageIndex + 1 < pages.length ? pages.startAt(pageIndex + 1) : this.strip.run(entry)?.next
+    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}:${pages.bodyHeightAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}${pages.repeatsHeaderAt(pageIndex) ? ':header' : ''}${pages.breaksAnywhereAt(pageIndex) ? ':anywhere' : ''}${next?.startsRow ? `:to${next.block}:${next.offset}` : ''}`
   }
 
   /**
@@ -1851,7 +1853,7 @@ export class PagedView {
       // a thumbnail is drawn once and kept: no search marks (they change with the query)
       for (let i = first; i < drawnEnd; i++) items.push({ index: i, html: isThumbnail ? this.cache.peek(i)?.html ?? '' : this.markedHtml(i) })
       buildFlow(body, items, this.layout.sections, page.start, first > 0 ? this.cache.peek(first - 1)?.html : undefined,
-        next !== null && next.offset === 0 && drawnEnd === next.block && drawnEnd < end ? this.cache.peek(next.block)?.html : undefined)
+        next !== null && next.offset === 0 && drawnEnd === next.block && drawnEnd < end ? this.cache.peek(next.block)?.html : undefined, next)
       if (page.notes.length > 0) element.appendChild(this.notesArea(page.notes, geometry, page.bodyHeight))
       this.numberFootnotesByPage(element, body, run, pageIndex, sectionIndex)
       this.addHeaderFooter(element, sectionIndex, number, isExact, this.layout.isSectionFirst(page.start), page.geometry)

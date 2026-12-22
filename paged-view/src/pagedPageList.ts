@@ -12,7 +12,7 @@ export interface PagedPageNote {
   to?: number
 }
 
-const REPEATS_HEADER = 1, BREAKS_ANYWHERE = 2
+const REPEATS_HEADER = 1, BREAKS_ANYWHERE = 2, STARTS_ROW = 4
 const INITIAL_CAPACITY = 16
 const NO_NOTES: readonly PagedPageNote[] = Object.freeze([])
 
@@ -57,6 +57,7 @@ export class PagedPageList {
     const start: PageStart = { block: this.blockAt(i), offset: this.offsetAt(i), y0: this.y0At(i) }
     if (this.repeatsHeaderAt(i)) start.repeatsHeader = true
     if (this.breaksAnywhereAt(i)) start.breaksAnywhere = true
+    if ((this.flags[this.first + i]! & STARTS_ROW) !== 0) start.startsRow = true
     const carry = this.carryAt(i)
     if (carry) start.carry = carry
     const blanks = this.blanksBefore.get(this.first + i)
@@ -142,7 +143,7 @@ export class PagedPageList {
     this.blocks[physical] = start.block
     this.offsets[physical] = start.offset
     this.y0s[physical] = start.y0
-    this.flags[physical] = (start.repeatsHeader ? REPEATS_HEADER : 0) | (start.breaksAnywhere ? BREAKS_ANYWHERE : 0)
+    this.flags[physical] = (start.repeatsHeader ? REPEATS_HEADER : 0) | (start.breaksAnywhere ? BREAKS_ANYWHERE : 0) | (start.startsRow ? STARTS_ROW : 0)
     if (start.carry?.length) this.carries.set(physical, start.carry)
     if (start.blanksBefore) this.blanksBefore.set(physical, start.blanksBefore)
   }

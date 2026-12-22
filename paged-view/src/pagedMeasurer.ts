@@ -158,7 +158,7 @@ export class PagedMeasurer {
       for (; column <= last; column++) {
         const next = this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, index === start.block ? start.y0 : 0), before = starts[starts.length - 1]!
         // what stays together there is higher than the page: drawn from its own start, with the table's part above it, Chromium moves it on
-        if (before !== start && before.block === index && before.y0 > 0 && this.breaksWhatStays(block, next)) before.cutsTable = true
+        if (before !== start && before.y0 > 0 && blocks[before.block - Number(blocks[0]!.dataset.block)]?.querySelector('tr') && this.breaksWhatStays(block, next)) before.cutsTable = true
         starts.push(next)
       }
     }
@@ -402,6 +402,7 @@ export class PagedMeasurer {
     const ranges: [number, number][] = []
     let repeatsHeader: HTMLTableRowElement | null = null
     let cutRow: HTMLTableRowElement | null = null
+    let wholeRow = {}
     const rows = [...block.querySelectorAll<HTMLTableRowElement>('tr')].filter(row => !row.closest('.paged-repeated-header'))
     if (rows.length > 0) {
       // a table: the first row with a piece in the column; a row cut by the page is searched cell by cell
@@ -417,6 +418,7 @@ export class PagedMeasurer {
         // a whole row after the table's leading header rows: the page repeats them on top (buildFlow)
         if (isWhole && headerRowCount(row) > 0) { if (this.fitsUnderHeader(row, null, block, index, sections, geometry)) repeatsHeader = row }
         else if (!isWhole) cutRow = row
+        if (isWhole) wholeRow = { startsRow: true }
       }
     } else if (total > 0) ranges.push([0, total])
     let best: PageStart | null = null
@@ -444,14 +446,14 @@ export class PagedMeasurer {
       const y0 = known !== null && !this.verifyY0 ? known
         : this.probeTop(block, index, sections, geometry, probe => this.characterRect(textNodes(probe), offset), lineOffset)
       if (known !== null && this.verifyY0) { this.y0Checks[0]!++; if (y0 === null || (rowStart !== offset && Math.abs(y0 - known) > 1e-6)) this.y0Checks[1]!++ }
-      if (y0 !== null && (best === null || y0 < best.y0)) best = { block: index, offset, y0 }
+      if (y0 !== null && (best === null || y0 < best.y0)) best = { block: index, offset, y0, ...wholeRow }
     }
     // a page starting inside a cut row (or a merged cell running on) after the table's header rows: they are repeated on top
     // of it too (LibreOffice tabfrm.cxx:1470); buildFlow clips the block's part above y0 under them
     if (best && !repeatsHeader && cutRow && headerRowCount(cutRow) > 0 && best.y0 > 0 && this.fitsUnderHeader(cutRow, this.rowRest(block, cutRow, best.y0), block, index, sections, geometry)) return { ...best, repeatsHeader: true }
     if (best && repeatsHeader) {
       const range = textRange(texts, repeatsHeader)
-      if (range && best.offset === range[0]) return { block: index, offset: best.offset, y0: 0, repeatsHeader: true }
+      if (range && best.offset === range[0]) return { block: index, offset: best.offset, y0: 0, repeatsHeader: true, ...wholeRow }
     }
     if (best) {
       // a table cut by the page before and ending on this page: the page draws the block from y0 on (the part above
@@ -651,9 +653,9 @@ export class PagedMeasurer {
     return { ...plain, y0: y0 ?? 0 }
   }
 
-  /** Whether a page that starts at `next` breaks a table's block where it asks to stay together: inside a row or paragraph kept whole, or after one that keeps with the next. */
+  /** Whether a page that starts at `next` breaks a block where it asks to stay together: inside a row or paragraph kept whole, or after one that keeps with the next. */
   private breaksWhatStays(block: HTMLElement, next: PageStart): boolean {
-    if (next.offset >= SPLIT_OFFSET_BASE || !block.querySelector('tr')) return false
+    if (next.offset >= SPLIT_OFFSET_BASE) return false
     const texts = textNodes(block), at = texts.findIndex(run => next.offset < run.end), view = block.ownerDocument.defaultView!
     if (at < 0) return false
     const { node, start } = texts[at]!

@@ -32,6 +32,8 @@ export interface PageStart {
    * SwTabFrame::MakeAll tries again without the row keep, tabfrm.cxx:3236-3246). Stored: the shown page is drawn the same way.
    */
   breaksAnywhere?: boolean
+  /** The page starts at a whole row of its table: the page before ends above that row, also where the blocks that moved it on are not drawn (endPageAbove). */
+  startsRow?: boolean
 }
 
 /** A footnote continued on the next page: its block, which footnote of the block, and how much of it (px) was shown before. */
@@ -98,6 +100,7 @@ export const PAGED_FLOW_CSS = `
 .paged-block [data-widow-control="0"] { orphans: 1; widows: 1; }
 .paged-block tr[data-cant-split] { break-inside: avoid; }
 .paged-block tr.paged-row-shown-before { display: none; }
+.paged-row-of-next-page { break-before: column !important; }
 .paged-breaks-anywhere * { break-after: auto !important; break-inside: auto !important; orphans: 1 !important; widows: 1 !important; }
 /* an object placed on the page that the text runs through (--page-top, WordPictureHtml.AppendPlacement): out of the flow; the
    page view moves it onto the page where its anchor is (pagedView placeOnPage) */
@@ -134,10 +137,11 @@ export function innerWidth(section: PagedSection, bodyWidth: number, isLastSecti
  * the lines after it break as measured.
  *
  * `nextHtml`: the block after the last item, when the page after this one starts with it (a drawn page holds nothing of that page).
+ * `next`: that page's start: the page drawn ends above its row (endPageAbove).
  * One across all the columns ends the columns before it, so they are balanced as in the measurer's flow, which holds it.
  */
 export function buildFlow(container: HTMLElement, items: { index: number; html: string }[], sections: PagedSection[], start: PageStart,
-                          previousHtml?: string, nextHtml?: string): void {
+                          previousHtml?: string, nextHtml?: string, next?: PageStart | null): void {
   const document = container.ownerDocument             // the window the page is drawn in, never the global one
   container.textContent = ''
   container.classList.toggle('paged-breaks-anywhere', start.breaksAnywhere === true)
@@ -264,6 +268,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
       ;(paragraph ?? container).appendChild(block)
     }
   }
+  if (next?.startsRow) endPageAbove(container, next)
   if (nextHtml && columnsWrapper && isSpanningBlock(nextHtml)) columnsWrapper.classList.remove('paged-columns-unbalanced')
 }
 
@@ -284,21 +289,39 @@ function repeatHeaderRows(block: HTMLElement, start: PageStart): void {
   const rows = [...table.rows].filter(r => r.closest('table') === table)
   let headers = 0
   while (headers < rows.length && rows[headers]!.hasAttribute('data-header-row')) headers++
-  // the text offset where each row starts, in the block's text order
-  let offset = 0
-  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
-  const rowStart = new Map<HTMLTableRowElement, number>()
-  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-    if (node.parentElement && (node.parentElement.tagName === 'STYLE' || node.parentElement.tagName === 'SCRIPT')) continue   // as the measurer counts
-    // a row may begin with a table nested in its cell: the text is the start of both rows
-    for (let row = node.parentElement?.closest('tr'); row && !rowStart.has(row); row = row.parentElement?.closest('tr')) rowStart.set(row, offset)
-    offset += node.data.length
-  }
+  const rowStart = rowTextStarts(block)
   const first = rows.findIndex((row, i) => i >= headers && rowStart.get(row) === start.offset)
   if (first < 0) return
   // hidden, not removed: their text stays in the block, so every offset on this page (and the next page's start found from
   // it) counts the whole block, as page starts and bookmarks do
   for (let i = headers; i < first; i++) rows[i]!.classList.add('paged-row-shown-before')
+}
+
+/**
+ * The page drawn ends above the row the next page starts at. What moved that row on may stand past the page (a row that keeps with the text after
+ * the table), and is not drawn here: the row stood on both pages.
+ */
+function endPageAbove(container: HTMLElement, next: PageStart): void {
+  const block = container.querySelector<HTMLElement>(`:scope > .paged-block[data-block="${next.block}"]`)
+  const table = block?.querySelector<HTMLTableElement>('table:not(.paged-repeated-header)')
+  if (!block || !table) return
+  const starts = rowTextStarts(block)
+  for (const row of table.rows) if (starts.get(row) === next.offset) { row.classList.add('paged-row-of-next-page'); return }
+}
+
+/** The text offset where each row of a block starts, in the block's text order (a repeated copy of the header rows is not the block's text). */
+function rowTextStarts(block: HTMLElement): Map<HTMLTableRowElement, number> {
+  let offset = 0
+  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+  const rowStart = new Map<HTMLTableRowElement, number>()
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    if (node.parentElement && (node.parentElement.tagName === 'STYLE' || node.parentElement.tagName === 'SCRIPT')) continue   // as the measurer counts
+    if (node.parentElement?.closest('.paged-repeated-header')) continue
+    // a row may begin with a table nested in its cell: the text is the start of both rows
+    for (let row = node.parentElement?.closest('tr'); row && !rowStart.has(row); row = row.parentElement?.closest('tr')) rowStart.set(row, offset)
+    offset += node.data.length
+  }
+  return rowStart
 }
 
 /**
