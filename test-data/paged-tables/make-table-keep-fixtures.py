@@ -134,16 +134,25 @@ rules = [('SecondCell', 22, 0, [(P, K, '')] * 48), ('SecondLine', 22, 0, [(['', 
          ('GridBefore', 22, 0, [(K, None, '<w:trPr><w:gridBefore w:val="1"/><w:wBefore w:w="4500" w:type="dxa"/></w:trPr>')] * 48),
          ('MergedKeeps', 22, 0, [(['<w:vMerge w:val="restart"/>', KEEP], P, 'merge'), (['<w:vMerge/>', EMPTY + KEEP], P, 'merge')] * 24),
          ('MergedPlain', 22, 0, [(['<w:vMerge w:val="restart"/>', KEEP], P, 'merge'), (['<w:vMerge/>', EMPTY], P, 'merge')] * 24)]
-def rules_body():
+def rules_body(cases):
     body = ''
-    for name, lines, titles, rows in rules:
+    for name, lines, titles, rows in cases:
         body += ''.join(paragraph(f'{name} text {i}', '<w:pageBreakBefore/>' if i == 0 else '') for i in range(lines))
         body += ''.join(paragraph(f'{name} title {i}', KEEP + ('<w:pageBreakBefore/>' if lines == 0 and i == 0 else '')) for i in range(titles))
         if lines == 0 and titles == 0: body += paragraph(f'{name} text 0', '<w:pageBreakBefore/>').replace(f'{name} text 0', f'{name} break').replace('</w:r></w:p>', '<w:br w:type="page"/></w:r></w:p>')
         body += rows_table(name, rows) + paragraph(f'{name} after')
     return body
 for mode, label in ((11, 'mode-11-v1'), (12, 'mode-12-v1'), (14, 'mode-14-v1'), (15, 'mode-15-v2'), (None, 'no-mode-v2')):
-    write(f'table-keep-rules-{label}.docx', rules_body(), mode=mode)
+    write(f'table-keep-rules-{label}.docx', rules_body(rules), mode=mode)
+
+# the cases that tell the rules apart, for Word to save in its other formats (word-pdf.yml saveAs doc rtf odt, which opens them again
+# in Word): table-keep-formats-*-word-v1.doc / .rtf / .odt are those files
+KS = ['<w:pStyle w:val="KeepStyle"/>']
+formats = [('Kept', 22, 0, [keeping] * 48), ('KeptByStyle', 22, 0, [(KS, P, '')] * 48), ('Over64Rows', 22, 0, [keeping] * 130),
+           *(one for one in rules if one[0] in ('SecondCell', 'AllButLast', 'PlainHeader', 'TitleFull', 'TitleTall', 'TitleShort'))]
+keep_style = f'<w:style w:type="paragraph" w:styleId="KeepStyle"><w:name w:val="KeepStyle"/><w:basedOn w:val="Normal"/><w:pPr>{KEEP}</w:pPr></w:style>'
+write('table-keep-formats-mode-15-v1.docx', rules_body(formats), styles=keep_style)
+write('table-keep-formats-no-mode-v1.docx', rules_body(formats), styles=keep_style, mode=None)
 
 # the default paragraph style keeps with the next: does a paragraph naming a style that does not exist (or is of another type) get it?
 write('unknown-style-keep-v1.docx',

@@ -13,7 +13,7 @@ on:
         description: Also print the first N pages' start positions (character position and text) of each document
         default: '0'
       saveAs:
-        description: Also save each document in Word's own formats of these kinds (space-separated; rtf / doc / docx / odt), into the artifact
+        description: Also save each document in Word's own formats of these kinds (space-separated; rtf / doc / docx / odt), into the artifact; with textPages, open them again and print theirs
         default: ''
       paragraphInfo:
         description: Also print Word's own facts for paragraphs N-M of each document (e.g. "1-20"), from Word's object model
@@ -102,7 +102,10 @@ jobs:
           $word = New-Object -ComObject Word.Application
           try {
             $word.Visible = $false; $word.DisplayAlerts = 0
-            foreach ($relative in ($env:FILES -split '\s+' | Where-Object { $_ })) {
+            $queue = [Collections.Generic.Queue[string]]::new()
+            foreach ($relative in ($env:FILES -split '\s+' | Where-Object { $_ })) { $queue.Enqueue($relative) }
+            while ($queue.Count -gt 0) {
+              $relative = $queue.Dequeue()
               $file = (Resolve-Path $relative).Path
               $doc = $word.Documents.Open($file, $false, $true)
               try {
@@ -150,8 +153,14 @@ jobs:
                   $shown = -join ($text.ToCharArray() | ForEach-Object { if ([int]$_ -lt 32) { '<' + [int]$_ + '>' } else { $_ } })
                   "  page {0} starts at cp {1}: {2}" -f $n, $start, $shown
                 }
-                # last: a save in another format changes the open document
-                foreach ($kind in ($env:SAVE_AS -split '\s+' | Where-Object { $kinds.ContainsKey($_) })) { $doc.SaveAs2((Join-Path $out ([IO.Path]::GetFileName($file) + '.word.' + $kind)), $kinds[$kind]) }
+                # last: a save in another format changes the open document. With textPages each saved file is opened again too
+                if ($file -notmatch '\.word\.\w+$') {
+                  foreach ($kind in ($env:SAVE_AS -split '\s+' | Where-Object { $kinds.ContainsKey($_) })) {
+                    $saved = Join-Path $out ([IO.Path]::GetFileName($file) + '.word.' + $kind)
+                    $doc.SaveAs2($saved, $kinds[$kind])
+                    if ($env:TEXT_PAGES) { $queue.Enqueue($saved) }
+                  }
+                }
               } finally { $doc.Close(0) }
             }
           } finally { $word.Quit(0) }
