@@ -29,6 +29,22 @@ try {
   await page.goto(vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`)
   await page.evaluate(name => window.__pagedViewTest.open(name), file)
   await page.waitForFunction(() => window.__pagedViewTest.pageInfo()?.isExact, null, { timeout: 180_000, polling: 200 })
+  // what the page starting at `start` holds, and what does not fit its layout
+  const pageAt = (page, start) => page.evaluate(async start => {
+    const test = window.__pagedViewTest, [block, offset] = start.split(':').map(Number)
+    await test.jumpToBlock(block)
+    let shown = null
+    for (let i = 0; i < 100 && !shown; i++) {
+      await new Promise(resolve => setTimeout(resolve, 50))
+      test.scrollBy(i % 20 === 19 ? 600 : 0)
+      shown = document.querySelector(`.paged-page[data-block="${block}"][data-offset="${offset}"]:not(.paged-page-loading)`)
+    }
+    if (!shown) return 'not shown'
+    const body = shown.querySelector('.paged-page-body').getBoundingClientRect()
+    return JSON.stringify({ height: Math.round(body.height * 10) / 10, notes: Math.round(shown.querySelector('.paged-page-notes')?.getBoundingClientRect().height ?? 0),
+      blocks: [...shown.querySelectorAll('.paged-page-body .paged-block[data-block]')].map(one => [Number(one.dataset.block), ...[...one.getClientRects()].map(r => `${Math.round(r.left - body.left)},${Math.round((r.top - body.top) * 10) / 10}..${Math.round((r.bottom - body.top) * 10) / 10}`)].join(' ')),
+      problems: test.verify() })
+  }, start)
   const pageStarts = () => page.evaluate(() => window.__pagedViewTest.pageStarts().map(start => `${start.block}:${start.offset}`))
   let width = 0
   const startsAt = new Map([[width, await pageStarts()]])                // (the first: laid out as the document opened)
@@ -85,6 +101,16 @@ try {
     const starts = await pageStarts(), expected = startsAt.get(width) ?? starts, only = (some, others) => { const known = new Set(others); return some.filter(start => !known.has(start)) }
     const wrong = only(starts, expected).length
     startsAt.set(width, expected)
+    if (wrong > 0 && width === 0) {                                 // which of the two is right: the page before the first one that differs, both ways
+      const at = starts[starts.indexOf(only(starts, expected)[0]) - 1]
+      console.log(`  page ${at} laid out again: ${await pageAt(page, at)}`)
+      const other = await browser.newPage({ viewport: { width: 1200, height: 900 } })
+      await other.goto(page.url())
+      await other.evaluate(name => window.__pagedViewTest.open(name), file)
+      await other.waitForFunction(() => window.__pagedViewTest.pageInfo()?.isExact, null, { timeout: 180_000, polling: 200 })
+      console.log(`  page ${at} opened again: ${await pageAt(other, at)}`)
+      await other.close()
+    }
     if (wrong > 0 || starts.length !== expected.length) problems.push(`${part}: ${starts.length} pages, ${wrong} of them starting where none did on this paper before (${expected.length} pages): ${only(starts, expected).slice(0, 5)} for ${only(expected, starts).slice(0, 5)}, then ${starts.slice(starts.indexOf(only(starts, expected)[0]) - 2).slice(0, 5)}`)
     if (result.gone > 0 || result.moved > 0) problems.push(`${part}: block ${result.kept.block} left its place in ${result.gone + result.moved} of ${result.frames} frames (at most ${result.most} px, ${result.gone} without it)`)
   }
