@@ -274,7 +274,7 @@ public static class DocxParagraphEditor
         int linkRun = -1;      // typed over a selection that ends with a whole link: the link gets the text (ndtxt.cxx EraseText keeps an attribute that ends with the range)
         if (length > 0)
         {
-            if (text.Length > 0)
+            if (text.Length > 0 && DocxLinks.MayHold(paragraphXml))
                 foreach (DocxLinks.Link link in DocxLinks.Of(paragraphXml, DocxRunEditor.Runs(paragraphXml)))
                     if (linkRun < 0 && link.TextStart >= offset && link.TextEnd == offset + length && link.TextEnd > link.TextStart)
                         for (linkRun = link.FirstRun; runs[linkRun].Length == 0;) linkRun++;
@@ -381,7 +381,8 @@ public static class DocxParagraphEditor
 
         string first = startTag + WithoutSectionBreak(properties) + firstContent + closeTag;
         string second = WithoutParagraphIds(startTag) + properties + secondContent + closeTag;
-        return (first, second);
+        // a link cut where only its emptied runs were left is on one side alone
+        return (DocxLinks.WithoutEmptied(first), DocxLinks.WithoutEmptied(second));
     }
 
     /// <summary>
