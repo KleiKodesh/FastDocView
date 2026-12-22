@@ -6260,6 +6260,13 @@ Repeated header rows, side by side:
 | Header rows as high as a page or higher | not repeated; the part of a header row past its page is cut off | "One of the repeated headline does not fit to the page anymore": `SetRowsToRepeat(0)` (tdf#88496) | not repeated; the header row goes on on the next page, nothing is cut off |
 | Header rows that leave no room for a can't-split row (table C) | repeated; the row is cut off at the page's foot | that page has no headline (`bOmitHeadline`) | not solved: pages without end |
 
+### Two cells of a cut row that stop at different heights (2026-12-22, not solved; the same on master 14eca8bc)
+
+Word (run 51190461090, `paged-faults/cells-cut-apart-v1.docx`, `cells-cut-apart-nested-v1.docx`) ends each cell of a cut row by itself: when a
+part of one cell does not split and moves to the next page, the cell beside it still fills the page and goes on from its own last line. A page
+start here has one height for the whole row (`PageStart.y0`), the least of its cells', so the next page shows the lines after it in the other cell
+again: `right 21` - `31` on pages 1 and 2, `right 19` - `26` in the nested one. No line is lost. To solve it a page start needs a height for each cell.
+
 ## Spaces before and after a paragraph past Word's limits (2026-12-22)
 
 forcepoint93-1.rtf (`\sa` past 2^31) had 107,374,182 pt after a paragraph: the pages view made 20,084 empty pages of it in 40 minutes.
