@@ -1,7 +1,7 @@
 import type { PagedSection } from './pagedDocumentSource'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
-import { buildFlow, blockStart, isBreakOnly, innerWidth, LEAF_OFFSET_BASE, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
+import { buildFlow, blockStart, endsWithBreak, tablesApartFromTitles, isBreakOnly, innerWidth, LEAF_OFFSET_BASE, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
 
 /** Gap between measurer columns: any positive value works; a page is one column. */
 const COLUMN_GAP = 48
@@ -129,6 +129,23 @@ export class PagedMeasurer {
     const pitch = geometry.bodyWidth + COLUMN_GAP
     const columnOf = (rect: DOMRect) => Math.max(0, Math.floor((rect.left + Math.min(rect.width, pitch) / 2 - boxLeft) / pitch))
 
+    // a table that does not fit on a page with its title starts the page after it (Word 2013 and later): each is decided on the
+    // layout with the ones before it in place, by the blocks and the page's height alone, so any pass holding them decides the same
+    const ownPages = new Set<HTMLElement>()
+    for (const { first, table, lastRow } of tablesApartFromTitles(box, sections[0]?.wordCompatibilityMode)) {
+      const shown = (element: HTMLElement) => [...this.rectsOf(element)].filter(rect => rect.width > 0 || rect.height > 0)
+      const title = shown(first).at(-1), end = shown(lastRow).at(-1)
+      if (!title || !end || columnOf(title) === columnOf(end)) continue
+      // the title too: with its table gone it would go back under the text before it. Where a break put it at the top it stays there
+      // (a second break would leave an empty page)
+      const isAtTop = title.top - boxTop <= 1
+      const before = first.previousElementSibling as HTMLElement | null
+      if (before && !(isAtTop && (first.matches('.paged-new-page, .paged-break-before') || endsWithBreak(before.firstElementChild)))
+          && !first.querySelector('.page-break, .column-break')) first.classList.add('paged-own-page')
+      table.classList.add('paged-own-page')
+      ownPages.add(table)
+    }
+
     const starts: PageStart[] = [start]
     let column = 1
     const blocks = box.querySelectorAll<HTMLElement>('.paged-block')
@@ -152,6 +169,9 @@ export class PagedMeasurer {
         // columns left empty (two forced breaks in a row) are empty pages, as Word prints them
         const start: PageStart = blockStart(index)
         if (first > column) start.blanksBefore = first - column
+        // paragraphs keeping with each other past what a shown page looks ahead (two blocks, pagedView buildPage)
+        const keeps = (one: Element | null | undefined) => one?.classList.contains('paged-keep-next') === true
+        if (ownPages.has(block) || (keeps(block) && keeps(block.nextElementSibling))) start.endsPageBefore = true
         starts.push(start)
         column = first + 1
       }

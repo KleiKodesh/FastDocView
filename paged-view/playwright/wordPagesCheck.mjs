@@ -46,7 +46,10 @@ try {
     // every paragraph's place (block, text offset in it), and the page starts: a text is on the last page that starts at or before it
     const places = await page.evaluate(async () => {
       const starts = window.__pagedViewTest.pageStarts(), places = {}
-      const blocks = await (await fetch(`/api/documents/${window.__pagedViewTest.documentId()}/blocks?first=0&count=100000`)).json()
+      const blocks = []
+      // the server gives at most 500 blocks at a time (a table of a .doc / .rtf is a block a row)
+      for (let more = null; !more || more.length > 0; blocks.push(...more))
+        more = await (await fetch(`/api/documents/${window.__pagedViewTest.documentId()}/blocks?first=${blocks.length}&count=500`)).json()
       for (const { index, html } of blocks) {
         const root = document.createElement('div')
         root.innerHTML = html

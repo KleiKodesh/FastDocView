@@ -27,6 +27,14 @@ export interface PageStart {
    * page) leave a page with nothing on it, as Word and LibreOffice print it.
    */
   blanksBefore?: number
+  /**
+   * The page before ends right before this block, though it would hold the block when drawn with only the blocks a shown page looks
+   * ahead: a table that does not fit on a page with the paragraphs keeping with it (Word 2013 and later, tablesApartFromTitles), or
+   * the first of several paragraphs keeping with each other. Stored with the page start, so a shown page ends where the measured
+   * one did (pagedView buildPage), as VS Code's view draws the line breaks its model stored and wraps nothing again
+   * (viewModelLines.ts ViewModelLinesFromProjectedModel.getViewLinesData).
+   */
+  endsPageBefore?: boolean
 }
 
 /** A footnote continued on the next page: its block, which footnote of the block, and how much of it (px) was shown before. */
@@ -76,11 +84,12 @@ export const PAGED_FLOW_CSS = `
 .paged-break-only > h5, .paged-break-only > h6, .paged-break-only > .word-paragraph-block { min-height: 0; }
 .paged-block [data-keep-next], .paged-keep-next { break-after: avoid; break-inside: avoid; }
 /* keep-with-next is ignored for a paragraph in a table cell (LibreOffice flowfrm.cxx SwFlowFrame::IsKeep: "For compatibility reasons,
-   the keep attribute is ignored for frames inside table cells"); it keeps the ROW with the next one instead (buildFlow: paged-row-keep,
-   tabfrm.cxx SwRowFrame::ShouldRowKeepWithNext; SwTabFrame::Split moves the cut back over rows that keep, :1361-1395) */
+   the keep attribute is ignored for frames inside table cells"); a row's first one keeps the ROW with the next instead (data-row-keep,
+   buildFlow: paged-row-keep, tabfrm.cxx SwRowFrame::ShouldRowKeepWithNext; SwTabFrame::Split moves the cut back over rows that keep, :1361-1395) */
 .paged-block td [data-keep-next], .paged-block th [data-keep-next] { break-after: auto; }
 .paged-block td [data-keep-next]:not([data-keep-lines]), .paged-block th [data-keep-next]:not([data-keep-lines]) { break-inside: auto; }
 .paged-block tr.paged-row-keep { break-after: avoid; }
+.paged-own-page { break-before: column; }
 .paged-block [data-keep-lines], .paged-keep-lines { break-inside: avoid; }
 /* an empty paragraph: one line, never split (buildFlow) */
 .paged-block .paged-empty-line { break-inside: avoid; }
@@ -108,72 +117,98 @@ export function innerWidth(section: PagedSection, bodyWidth: number, isLastSecti
   return columns.count <= 1 ? bodyWidth : (bodyWidth - columns.gap * (columns.count - 1)) / columns.count
 }
 
+/** Word 2013 and later (compatibility mode 15) lay out a kept table by rules of their own: keepsWithNext, tablesApartFromTitles. */
+const WORD_2013 = 15
+
+/** From mode 15 on a repeated header row is not asked whether it keeps with the next: it does. Before, it is asked as any row. */
+const headerRowsAlwaysKeep = (wordMode?: number) => wordMode !== undefined && wordMode >= WORD_2013
+
 /** A block whose root element keeps with the next one (w:keepNext: DocxStyleCascade writes data-keep-next). */
 const KEEP_NEXT = /^\s*<[^>]*\sdata-keep-next(?=[\s>=/])/
 
 /**
  * A block keeps with the next one: a paragraph with w:keepNext (its root element carries data-keep-next), or a table every row of
  * which keeps - Word's rule, read from Word itself (test-data/paged-tables/word-pages.txt, word-pdf.yml): a row keeps with the next
- * when the first paragraph of its FIRST cell keeps, set on the paragraph or coming from its style, the table style or the defaults,
- * in a table of any length; a repeated header row (w:tblHeader: data-header-row) is not asked. LibreOffice emulates it (sw
+ * when its FIRST paragraph keeps, set on the paragraph or coming from its style, the table style or the defaults - the first cell's
+ * first paragraph, also one in a nested table there, empty, or in a cell merged into the one above - in a table of any length. The
+ * renderers write that as data-row-keep on the <tr>. A repeated header row (w:tblHeader: data-header-row) is asked like the others up
+ * to Word 2010 (compatibility modes 11, 12, 14) and always keeps from Word 2013 on (mode 15). LibreOffice emulates the table keep (sw
  * tabfrm.cxx SwTabFrame::MakeAll :2462-2467 bEmulateTableKeep, AreAllRowsKeepWithNext :2241-2253, SwRowFrame::ShouldRowKeepWithNext
- * :5951-5962) but asks only for a keep set on the paragraph itself (bCheckParents=false) and for at most 64 rows; Word asks neither,
- * so nor does this. A cell starting with a nested table, or with no paragraph, does not keep (ShouldRowKeepWithNext wants a text
- * frame first). buildFlow gives such a table the keep class: break-after: avoid keeps it with the next block, break-inside: avoid
- * moves it whole to the next page, where one taller than the page splits (LibreOffice: CheckMoveFwd with bEmulateTableKeep
- * :2554-2557, bEmulateTableKeepSplitAllowed :3063-3066). Side by side: NOTES.md, keep-with-next chains and tables.
- * The HTML is DocxBlockHtmlRenderer's (RenderTable): <tr [data-header-row]> <td ...> then, for an exact-height row, a clipping
- * <div>, then the cell's blocks - its first paragraph a <p> or <h1>-<h6> with the pagination attributes
- * (DocxStyleCascade.PaginationAttributes); a w:gridBefore gap is a <td class="grid-gap"> of its own, an empty cell first
- * (LibreOffice counts the gap as a cell too).
+ * :5951-5962) but asks only for a keep set on the paragraph itself (bCheckParents=false), wants a text frame first in the cell, never
+ * asks a repeated header row and takes at most 64 rows; Word does none of that, so nor does this. buildFlow gives such a table the
+ * keep class: break-after: avoid keeps it with the next block, break-inside: avoid moves it whole to the next page, where one taller
+ * than the page splits (LibreOffice: CheckMoveFwd with bEmulateTableKeep :2554-2557, bEmulateTableKeepSplitAllowed :3063-3066).
+ * Side by side: NOTES.md, keep-with-next chains and tables.
  */
-export function keepsWithNext(html: string): boolean {
+export function keepsWithNext(html: string, wordMode?: number): boolean {
   if (KEEP_NEXT.test(html)) return true
   if (!/^\s*<table(?=[\s>])/.test(html)) return false
-  const tag = /<(\/?)([a-z][a-z0-9]*)\b([^>]*)>/gi
-  let depth = 0, bodyRows = 0
-  // per row: 'cell' - waiting for its first cell; 'content' - inside the first cell, waiting for its first block; null - decided
-  let state: 'cell' | 'content' | null = null
+  const tag = /<(\/?)(table|tr)\b([^>]*)>/gi
+  let depth = 0, askedRows = 0
   for (let match = tag.exec(html); match; match = tag.exec(html)) {
-    const closing = match[1] === '/', name = match[2]!.toLowerCase()
-    if (name === 'table') {
-      if (!closing && depth === 1 && state === 'content') return false     // the first cell starts with a nested table
-      depth += closing ? -1 : 1
-      continue
-    }
-    if (depth !== 1) continue                                             // a nested table's rows never count
-    if (name === 'tr' && !closing) {
-      if (state !== null) return false                                    // the row before decided nothing: no first paragraph
-      if (/\sdata-header-row(?=[\s>=/]|$)/.test(match[3]!)) continue      // a repeated header row: not asked
-      bodyRows++
-      state = 'cell'
-    } else if (state === 'cell' && !closing && (name === 'td' || name === 'th')) state = 'content'
-    else if (state === 'content') {
-      if (closing && (name === 'td' || name === 'th')) return false       // the first cell ended without a paragraph
-      if (closing || name === 'div') continue                             // the exact-height row's clipping wrapper
-      if (name !== 'p' && !/^h[1-6]$/.test(name)) return false            // the first content is no paragraph
-      if (!/\sdata-keep-next(?=[\s>=/]|$)/.test(match[3]!)) return false
-      state = null
-    }
+    if (match[2]!.toLowerCase() === 'table') { depth += match[1] === '/' ? -1 : 1; continue }
+    if (depth !== 1 || match[1] === '/') continue                         // a nested table's rows never count
+    if (headerRowsAlwaysKeep(wordMode) && /\sdata-header-row(?=[\s>=/]|$)/.test(match[3]!)) continue
+    if (!/\sdata-row-keep(?=[\s>=/]|$)/.test(match[3]!)) return false
+    askedRows++
   }
-  return bodyRows > 0 && state === null
+  return askedRows > 0
 }
 /**
- * Marks the rows of a table (not of tables nested in it) that keep with the next row: the first paragraph of the row's first cell has
- * keep-with-next (LibreOffice tabfrm.cxx SwRowFrame::ShouldRowKeepWithNext, :5951-5962: the cell's first lower must be a text frame).
- * Their break-after: avoid makes the layout cut the table before them where it can, as SwTabFrame::Split moves the cut back over rows
- * that keep (tabfrm.cxx:1361-1395, down to the repeated rows) - Chromium's avoid is soft, so a run of keeping rows taller than the page
- * still splits, as LibreOffice's second try does (bEffectiveTableRowKeep, :3236-3246).
+ * Marks the rows of a table (not of tables nested in it) that keep with the next row (data-row-keep; a repeated header row always from
+ * Word 2013 on: keepsWithNext). LibreOffice: tabfrm.cxx SwRowFrame::ShouldRowKeepWithNext, :5951-5962. Their break-after: avoid makes
+ * the layout cut the table before them where it can, as SwTabFrame::Split moves the cut back over rows that keep (tabfrm.cxx:1361-1395,
+ * down to the repeated rows) - Chromium's avoid is soft, so a run of keeping rows taller than the page still splits, as LibreOffice's
+ * second try does (bEffectiveTableRowKeep, :3236-3246).
  */
-function markRowKeeps(table: HTMLTableElement): void {
+function markRowKeeps(table: HTMLTableElement, wordMode?: number): void {
   // not the last row: its break-after would pass up to the table and keep the whole table with the next block, which only the
   // table keep (every row keeps, keepsWithNext) does - SwTabFrame::Split's row keep acts between rows of the table
-  const rows = [...table.rows]
-  for (const row of rows.slice(0, -1)) {
-    let first = row.cells[0]?.firstElementChild ?? null
-    while (first && first.tagName === 'DIV' && !first.hasAttribute('data-keep-next')) first = first.firstElementChild   // the exact-height row's clipping div
-    if (first && /^(P|H[1-6])$/.test(first.tagName) && first.hasAttribute('data-keep-next')) row.classList.add('paged-row-keep')
+  for (const row of [...table.rows].slice(0, -1))
+    if (row.hasAttribute('data-row-keep') || (headerRowsAlwaysKeep(wordMode) && row.hasAttribute('data-header-row'))) row.classList.add('paged-row-keep')
+}
+
+/** A table in a flow after paragraphs that keep with it (its title). */
+export interface TitledTable {
+  /** The first of the paragraphs keeping with each other and with the table. */
+  first: HTMLElement
+  table: HTMLElement
+  /** The last row the table's first row is kept with. */
+  lastRow: HTMLTableRowElement
+}
+
+/**
+ * The tables of a flow (buildFlow's `container`) that Word 2013 and later put on the page after their title when both do not fit on
+ * one page: the title goes to a page of its own (it stays where it is at a page's top) and the table starts the next one, though the
+ * table fits a page alone. What must fit is the paragraphs keeping with the table and the rows its first row is kept with - all of a
+ * table every row of which keeps, the rows down to the first that does not keep otherwise. Read from Word: word-pages.txt, cases
+ * Title* of table-keep-rules-mode-15-v2.docx beside modes 11, 12, 14 and none, where the table starts under the title and splits, as
+ * in LibreOffice (tabfrm.cxx SwTabFrame::MakeAll bEmulateTableKeep; its test tdf91083_tableKeep2). The measurer decides which do
+ * not fit (PagedMeasurer.measure) and gives the table's page start `endsPageBefore`. Not in a section of columns (UNSUPPORTED-FEATURES.md).
+ */
+export function tablesApartFromTitles(container: HTMLElement, wordMode?: number): TitledTable[] {
+  if (wordMode === undefined || wordMode < WORD_2013) return []
+  const found: TitledTable[] = []
+  const breaksInside = (block: HTMLElement) => block.querySelector('.page-break, .column-break') !== null
+  const breaksBefore = (block: HTMLElement) => block.matches('.paged-new-page, .paged-break-before') || block.firstElementChild?.hasAttribute('data-page-break-before') === true
+  /** The block before `block`, when it is a paragraph that keeps with it. */
+  const keeperOf = (block: HTMLElement): HTMLElement | null => {
+    const before = block.previousElementSibling as HTMLElement | null
+    return before?.classList.contains('paged-keep-next') && before.firstElementChild?.tagName !== 'TABLE' && !breaksBefore(block) ? before : null
   }
+  for (const block of container.children as Iterable<Element> as Iterable<HTMLElement>) {
+    const table = block.firstElementChild
+    if (table?.tagName !== 'TABLE') continue
+    let first = keeperOf(block)
+    if (!first) continue
+    // up the paragraphs that keep; one with a page break in it is on two pages itself, the title is what follows its break
+    for (let before = keeperOf(first); before && !breaksInside(first); before = keeperOf(first)) first = before
+    const rows = (table as HTMLTableElement).rows
+    let last = 0
+    while (last < rows.length - 1 && rows[last]!.classList.contains('paged-row-keep')) last++
+    if (last > 0) found.push({ first, table: block, lastRow: rows[last]! })
+  }
+  return found
 }
 
 /**
@@ -219,9 +254,9 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     block.innerHTML = item.html
     const root = block.firstElementChild
     if (root) {
-      if (root.hasAttribute('data-keep-next') || (root.tagName === 'TABLE' && keepsWithNext(item.html))) block.classList.add('paged-keep-next')
+      if (root.hasAttribute('data-keep-next') || (root.tagName === 'TABLE' && keepsWithNext(item.html, section.wordCompatibilityMode))) block.classList.add('paged-keep-next')
       if (root.hasAttribute('data-keep-lines')) block.classList.add('paged-keep-lines')
-      if (root instanceof (document.defaultView ?? globalThis).HTMLTableElement) markRowKeeps(root)
+      if (root instanceof (document.defaultView ?? globalThis).HTMLTableElement) markRowKeeps(root, section.wordCompatibilityMode)
       if (root.hasAttribute('data-page-break-before') && item.index !== start.block) block.classList.add('paged-break-before')
     }
     // a paragraph holding only a break: Word keeps its line before the break on the page (a page break right at a page's top
@@ -273,6 +308,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     else if (item.index === start.block && start.repeatsHeader && start.y0 > 0) repeatHeaderOverCut(block, start.y0)
     else if (item.index === start.block && start.repeatsHeader) repeatHeaderRows(block, start)
     else if (item.index === start.block && start.y0 > 0) block.style.marginTop = `${-start.y0}px`
+    if (item.index === start.block && start.offset > 0 && start.offset < SPLIT_OFFSET_BASE && !start.repeatsHeader) keepRowsShownBefore(block, start)
     // a page starting inside its block after a page / column break of that block: the break made the page before end there,
     // and it must not break again here (it pushed the page's text on to the next page, whose start was then the same: the
     // page repeated without end, ofz21385-1.doc)
@@ -319,6 +355,35 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
   }
 }
 
+/** The text offset where each row holding text starts, in the block's text order. */
+function rowTextStarts(block: HTMLElement): Map<HTMLTableRowElement, number> {
+  let offset = 0
+  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+  const rowStart = new Map<HTMLTableRowElement, number>()
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    if (node.parentElement && (node.parentElement.tagName === 'STYLE' || node.parentElement.tagName === 'SCRIPT')) continue   // as the measurer counts
+    const row = node.parentElement?.closest('tr')
+    if (row && !rowStart.has(row as HTMLTableRowElement)) rowStart.set(row as HTMLTableRowElement, offset)
+    offset += node.data.length
+  }
+  return rowStart
+}
+
+/**
+ * A page that starts at a row of a table, the rows before it above the page's top: those keep with the row the page starts at. Rows
+ * that keep and do not fit on a page would otherwise go on to the next page from there, as from a row standing on this one, and leave
+ * this page empty (case TitleFirstRowPlain of word-pages.txt).
+ */
+function keepRowsShownBefore(block: HTMLElement, start: PageStart): void {
+  const table = block.firstElementChild
+  if (table?.tagName !== 'TABLE') return
+  const rowStart = rowTextStarts(block)
+  for (const row of (table as HTMLTableElement).rows) {
+    if ((rowStart.get(row) ?? 0) >= start.offset) break
+    row.classList.add('paged-row-keep')
+  }
+}
+
 /**
  * A page that starts inside a table at a row after its header rows: the table keeps its header rows and the rows from the
  * page's row on (the rows between were on earlier pages), so the header repeats as Word repeats it (w:tblHeader,
@@ -330,21 +395,16 @@ function repeatHeaderRows(block: HTMLElement, start: PageStart): void {
   const rows = [...table.rows].filter(r => r.closest('table') === table)
   let headers = 0
   while (headers < rows.length && rows[headers]!.hasAttribute('data-header-row')) headers++
-  // the text offset where each row starts, in the block's text order
-  let offset = 0
-  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
-  const rowStart = new Map<HTMLTableRowElement, number>()
-  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-    if (node.parentElement && (node.parentElement.tagName === 'STYLE' || node.parentElement.tagName === 'SCRIPT')) continue   // as the measurer counts
-    const row = node.parentElement?.closest('tr')
-    if (row && !rowStart.has(row as HTMLTableRowElement)) rowStart.set(row as HTMLTableRowElement, offset)
-    offset += node.data.length
-  }
+  const rowStart = rowTextStarts(block)
   const first = rows.findIndex((row, i) => i >= headers && rowStart.get(row) === start.offset)
   if (first < 0) return
   // hidden, not removed: their text stays in the block, so every offset on this page (and the next page's start found from
   // it) counts the whole block, as page starts and bookmarks do
   for (let i = headers; i < first; i++) rows[i]!.classList.add('paged-row-shown-before')
+  // the repeated rows never stay alone at the page's top: the row the page starts at comes with them, keeping rows that do not fit on a
+  // page included (Word: case TallHeader of word-pages.txt; LibreOffice SwTabFrame::Split counts the repeated rows into the least it
+  // leaves on a page). The page would start at that same row again otherwise
+  for (let i = 0; i < headers; i++) rows[i]!.classList.add('paged-row-keep')
 }
 
 /**
@@ -465,7 +525,7 @@ function pointsOf(value: string): number | null {
 }
 
 /** A block whose paragraph ends with a page / column break (its last content, empty inline elements after it skipped; not in a table cell): the next block starts a column. */
-function endsWithBreak(root: Element | null): boolean {
+export function endsWithBreak(root: Element | null): boolean {
   if (!root || root.tagName === 'TABLE') return false
   let node: Node | null = root.lastChild
   while (node) {

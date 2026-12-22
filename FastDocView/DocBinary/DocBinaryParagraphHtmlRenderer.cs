@@ -247,6 +247,9 @@ public sealed class DocBinaryParagraphHtmlRenderer
     /// <summary>The paragraph's pagination attributes (<see cref="DocBinaryParagraphPagination"/>): style chain, list level, PAPX, Prm -
     /// the order <see cref="ResolveParagraph"/> applies them in.</summary>
     private string? PaginationAttributes(int cpStart, int cpEnd, int styleIndex, WordParagraphFormatting formatting)
+        => DocBinaryParagraphPaginationSprms.Attributes(PaginationOf(cpStart, cpEnd, styleIndex, formatting));
+
+    private DocBinaryParagraphPagination PaginationOf(int cpStart, int cpEnd, int styleIndex, WordParagraphFormatting formatting)
     {
         DocBinaryParagraphPagination flags = _styles.ResolveParagraphPagination(styleIndex);
         if (Lists.LevelOfParagraph(formatting.NumberingId, formatting.NumberingLevel) is { ParagraphGrpprl.Length: > 0 } level)
@@ -257,7 +260,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
             flags = DocBinaryParagraphPaginationSprms.Apply(flags, grpprl, start, length);
         }
         if (PrmGrpprlOfParagraph(cpStart, cpEnd) is { } prm) flags = DocBinaryParagraphPaginationSprms.Apply(flags, prm, 0, prm.Length);
-        return DocBinaryParagraphPaginationSprms.Attributes(flags);
+        return flags;
     }
 
     /// <summary>A row's pagination attributes for its &lt;tr&gt; (docs/paged-view/PAGINATION-CONTRACT.md §3); null when none. A header row
@@ -641,6 +644,13 @@ public sealed class DocBinaryParagraphHtmlRenderer
         int rowOpenAt = html.Length;
         WordTableRowHeight.AppendRowOpen(html, rowInfo.RowHeightTwips);
         if (RowPaginationAttributes(rowInfo) is { } rowAttributes) html.Insert(rowOpenAt + "<tr".Length, " " + rowAttributes);
+        // the row keeps with the next one when its first paragraph does, in a nested table or a cell merged into the one above too (§3)
+        if (_textBoxDepth == 0 && contentCount > 0)
+        {
+            (int firstStart, int firstEnd, _) = paragraphs[0];
+            (WordParagraphFormatting formatting, int styleIndex) = ResolveParagraph(firstStart, firstEnd);
+            if ((PaginationOf(firstStart, firstEnd, styleIndex, formatting) & DocBinaryParagraphPagination.KeepWithNext) != 0) html.Insert(rowOpenAt + "<tr".Length, " data-row-keep");
+        }
         AppendRowCells(html, rowInfo, row.Cells, null, cellsMergedBelow, isFirstRow, isLastRow);
         html.Append("</tr></table>");
         return html.ToString();

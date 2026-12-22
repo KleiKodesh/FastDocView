@@ -31,6 +31,7 @@ public sealed class DocxBlockHtmlRenderer
     private string? _currentNoteLabel;    // inside a note body: the label its w:footnoteRef/w:endnoteRef shows
     private WordDocumentNoteKind _currentNoteKind;
     private string? _tableStyleId;        // inside a table: its style, layered under paragraph styles
+    private bool? _rowKeeps;                         // the outermost table's row being drawn: whether its first paragraph so far keeps with the next (null: none yet)
     private DocxTableConditions _tableConditions;   // inside a table cell: the table style's conditional parts that apply to it
     private int _textBoxDepth;
 
@@ -328,8 +329,12 @@ public sealed class DocxBlockHtmlRenderer
         // keep-with-next, keep-lines, widow control, page break before: data for the paged view (docs/paged-view/PAGINATION-CONTRACT.md
         // §3); a text box paragraph is not in the page flow
         string? attributes = formatting.ParagraphAttributes;
-        if (_textBoxDepth == 0 && DocxStyleCascade.PaginationAttributes(_styles.ResolvePagination(styleId, pPr, _tableStyleId, _tableConditions, levelProperties)) is { } pagination)
-            attributes = attributes is null ? pagination : attributes + " " + pagination;
+        if (_textBoxDepth == 0)
+        {
+            DocxParagraphPagination flags = _styles.ResolvePagination(styleId, pPr, _tableStyleId, _tableConditions, levelProperties);
+            _rowKeeps ??= (flags & DocxParagraphPagination.KeepNext) != 0;
+            if (DocxStyleCascade.PaginationAttributes(flags) is { } pagination) attributes = attributes is null ? pagination : attributes + " " + pagination;
+        }
         int tagStart = html.Length;
         double outerLineEm = _paragraphLineEm;                     // a paragraph inside this one (a text box) keeps its own
         _paragraphLineEm = 0;
@@ -1654,7 +1659,10 @@ public sealed class DocxBlockHtmlRenderer
             // absent or "auto"/"atLeast" is a minimum). A table row's CSS height is already a minimum.
             int? rowHeight = DocxStyleCascade.TwipsAttribute(trPr?.Element(W + "trHeight"), "val");
             bool isExactHeight = rowHeight is > 0 && (string?)trPr?.Element(W + "trHeight")?.Attribute(W + "hRule") == "exact";
+            // a row of a table in the text keeps with the next one when its first paragraph does (data-row-keep, PAGINATION-CONTRACT.md §3)
+            bool isPagedRow = _textBoxDepth == 0 && _cellDepth == 0, isFirstCell = isPagedRow, isKept = false;
             html.Append("<tr");
+            int rowAttributesAt = html.Length;
             if (rowHeight is > 0) html.Append(" style=\"height:").Append(WordParagraphFormatting.TwipsToPt(rowHeight.Value)).Append("pt\"");
             // pagination data for the paged view (PAGINATION-CONTRACT.md §3): w:cantSplit (17.4.6, LibreOffice
             // TablePropertiesHandler.cxx:149-155 IsSplitAllowed = !cantSplit) and the repeated header rows
@@ -1677,8 +1685,18 @@ public sealed class DocxBlockHtmlRenderer
                 string? verticalMerge = tcPr?.Element(W + "vMerge") is { } merge ? ((string?)merge.Attribute(W + "val") ?? "continue") : null;
                 DocxTableConditions conditions = CellConditions(rowConditions, cellIndex++, cellCount, look, columnBandSize);
                 if (tcPr?.Element(W + "cellDel") is not null) continue;      // a deleted cell (AcceptDeletedCellsTransform removes it)
-                if (verticalMerge == "continue") { column += span; continue; }
                 _tableConditions = conditions;
+                if (verticalMerge == "continue")
+                {
+                    // not drawn, but its own paragraph is the row's first one in Word (the MergedKeeps / MergedPlain cases of word-pages.txt)
+                    if (isFirstCell && cell.Descendants(W + "p").FirstOrDefault() is { } hidden)
+                        isKept = (_styles.ResolvePagination((string?)hidden.Element(W + "pPr")?.Element(W + "pStyle")?.Attribute(W + "val"), hidden.Element(W + "pPr"), tableStyleId, conditions)
+                                  & DocxParagraphPagination.KeepNext) != 0;
+                    isFirstCell = false;
+                    column += span;
+                    continue;
+                }
+                if (isFirstCell) _rowKeeps = null;
 
                 int rowSpan = verticalMerge == "restart" ? CountVerticalMergeSpan(rows, rowIndex, column) : 1;
                 html.Append("<td");
@@ -1701,6 +1719,7 @@ public sealed class DocxBlockHtmlRenderer
                 _cellDepth++;
                 yield return new(RenderBlocks(cell.Elements(), html, isAutoSpacingContainer: true));
                 _cellDepth--;
+                if (isFirstCell) { isKept = _rowKeeps == true; isFirstCell = false; }
                 if (FieldContext is not null) FieldContext.Table = outerTable;
                 if (isClipped) html.Append("</div>");
                 _previousStyleKey = previous;
@@ -1709,6 +1728,7 @@ public sealed class DocxBlockHtmlRenderer
             }
             int gridAfter = GridSkip(trPr, "gridAfter");
             if (gridAfter > 0) AppendGridGap(html, gridAfter, trPr?.Element(W + "wAfter"));
+            if (isKept) html.Insert(rowAttributesAt, " data-row-keep");
             html.Append("</tr>");
         }
         html.Append("</table>");

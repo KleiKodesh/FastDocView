@@ -15,7 +15,7 @@ namespace FastDocView.Docx;
 /// (<see cref="DocxIncrementalIndexBuilder"/>), and when the scan reaches the end the finished index
 /// replaces the builder (and is saved as the sidecar by <see cref="Open"/>).
 /// </summary>
-public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentNoteTextScan, IWordDocumentWithPageAnchors, IWordDocumentWithSectionReach, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator,
+public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentNoteTextScan, IWordDocumentWithPageAnchors, IWordDocumentWithSectionReach, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithCompatibilityMode, IWordDocumentWithNoteSeparator,
                                            IWordDocumentWithNoteNumbering
 {
     /// <summary>Blocks scanned before an on-demand open returns — more than a first screen.</summary>
@@ -846,6 +846,9 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             finally { _releasableFile?.Release(); }
         }
     }
+
+    /// <summary>settings.xml compatibilityMode, 12 without one (<see cref="IWordDocumentWithCompatibilityMode"/>).</summary>
+    public int WordCompatibilityMode => _parts.Compatibility.CompatibilityMode;
 
     /// <summary>No w:doNotUseHTMLParagraphAutoSpacing (<see cref="IWordDocumentWithParagraphSpacing"/>).</summary>
     public bool UsesLargerParagraphSpacing => !_parts.Compatibility.DoesNotUseHtmlParagraphAutoSpacing;

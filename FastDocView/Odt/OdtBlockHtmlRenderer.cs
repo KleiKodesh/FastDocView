@@ -242,6 +242,7 @@ public sealed partial class OdtBlockHtmlRenderer
             // list indentation: list-level positions are not read; one step of 0.25in per level plus the label
             css += "margin-inline-start:" + ((formatting.LeftIndentTwips + 360 * (_listLevel + 1)) / 20.0).ToString("0.#", CultureInfo.InvariantCulture) + "pt;";
         }
+        if (_textBoxDepth == 0) _rowKeeps ??= _styles.PaginationOf("paragraph", styleName).IsKeepWithNext;
         OdtStyleCascade.OdtBlockPagination? pagination = isTopLevel && _textBoxDepth == 0 ? _styles.PaginationOf("paragraph", styleName) : null;
         string? paginationAttributes = pagination is { } blockPagination ? OpenPagination(html, blockPagination, "paragraph", styleName) : null;
         string? attributes = (formatting.ParagraphAttributes, paginationAttributes) switch
@@ -1047,6 +1048,10 @@ public sealed partial class OdtBlockHtmlRenderer
 
     // ── tables ────────────────────────────────────────────────────────────────────────
 
+    /// <summary>Whether the first paragraph drawn since the row of a table in the text began keeps with the next (null: none yet): the row
+    /// does then, as Word reads it (data-row-keep, docs/paged-view/PAGINATION-CONTRACT.md §3).</summary>
+    private bool? _rowKeeps;
+
     private void RenderTable(XElement table, StringBuilder html, bool isTopLevel)
     {
         string? tableStyleName = (string?)table.Attribute(TableNs + "style-name");
@@ -1071,6 +1076,7 @@ public sealed partial class OdtBlockHtmlRenderer
             // (ODF 1.3 part 3 9.1.7: repeated on every page the table runs onto)
             string rowAttributes = (_styles.IsRowKeptTogether(rowStyleName) ? " data-cant-split" : "") + (isHeaderRow ? " data-header-row" : "");
             if (rowAttributes.Length > 0) html.Insert(rowOpen + 3, rowAttributes);
+            bool isFirstCell = isTopLevel && _textBoxDepth == 0;
             foreach (XElement cell in row.Elements())
             {
                 if (cell.Name != TableNs + "table-cell") continue;          // table:covered-table-cell: part of a span
@@ -1083,7 +1089,10 @@ public sealed partial class OdtBlockHtmlRenderer
                 string? savedLabel = _listLabel; int savedLevel = _listLevel;
                 _listLabel = null; _listLevel = -1;
                 var content = new StringBuilder();
+                if (isFirstCell) _rowKeeps = null;
                 foreach (XElement child in cell.Elements()) RenderBlock(child, content, isTopLevel: false);
+                if (isFirstCell && _rowKeeps == true) html.Insert(rowOpen + 3, " data-row-keep");
+                isFirstCell = false;
                 WordTableRowHeight.AppendCellContent(html, content.ToString(), rowHeight, (int?)cell.Attribute(TableNs + "number-rows-spanned") ?? 1);
                 _listLabel = savedLabel; _listLevel = savedLevel;
                 html.Append("</td>");

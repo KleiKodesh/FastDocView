@@ -130,6 +130,17 @@ public interface IWordDocumentWithParagraphSpacing
 }
 
 /// <summary>
+/// The Word version a document is laid out for (the paged view's table rules that changed with Word 2013, pagedFlow.ts): .docx
+/// settings.xml's compatibilityMode, 12 without one; .doc and .rtf open in Word in mode 11 and .odt in mode 15, whatever saved them
+/// (Document.CompatibilityMode, word-pdf.yml runs 50972526815, 50974068867, 50974715476; an .rtf with \nouicompat opens in 12, whose table rules are 11's).
+/// </summary>
+public interface IWordDocumentWithCompatibilityMode
+{
+    /// <summary>11 (Word 2003), 12 (2007), 14 (2010), 15 (2013 and later).</summary>
+    int WordCompatibilityMode { get; }
+}
+
+/// <summary>
 /// A document whose header and footer stories can be rendered (the paged view). Ids come from
 /// <see cref="WordDocumentSection.Headers"/>. A story is small and read on its own when asked for - never the body.
 /// </summary>
