@@ -27,7 +27,8 @@ internal static class DocxLinks
     /// <summary>Whether the element at tags[<paramref name="index"/>] is a link whose runs are the paragraph's text.</summary>
     public static bool IsLink(string xml, List<DocxEditXmlTag> tags, int index) => IsLinkElement(xml, tags, index) && !HoldsCode(tags, index);
 
-    private static bool IsLinkElement(string xml, List<DocxEditXmlTag> tags, int index) =>
+    /// <summary>A link's element, whatever its runs hold.</summary>
+    internal static bool IsLinkElement(string xml, List<DocxEditXmlTag> tags, int index) =>
         tags[index].Kind == DocxEditXmlTagKind.Open && tags[index].Prefix == tags[0].Prefix
         && (tags[index].LocalName == "hyperlink" || (tags[index].LocalName == "fldSimple" && HyperlinkCode.IsMatch(xml.Substring(tags[index].Start, tags[index].End - tags[index].Start))));
 

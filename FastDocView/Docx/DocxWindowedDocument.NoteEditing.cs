@@ -33,19 +33,23 @@ public sealed partial class DocxWindowedDocument
         {
             case DocxParagraphReplaceRange range:
                 if (range.Lines.Length == 0) throw new ArgumentException("No lines: an empty replacement is one empty line.", nameof(step));      // as its journal record is read
+            {
+                var fields = new DocxNoteFields();
                 return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, range.EndBlock,
-                    paragraphs => DocxNoteEditor.ReplaceRange(paragraphs, range.Offset, range.EndOffset, range.Lines));
+                    paragraphs => fields.Restored(DocxNoteEditor.ReplaceRange(paragraphs.Select(fields.Without).ToList(), range.Offset, range.EndOffset, range.Lines)));
+            }
             case DocxParagraphFormatRange format:
             {
                 format.Format.Validate();
                 int nested = 0;
-                string formatted = DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, format.EndBlock, paragraphs => paragraphs.Select((paragraph, i) =>
+                var fields = new DocxNoteFields();
+                string formatted = DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, format.EndBlock, paragraphs => fields.Restored(paragraphs.Select((paragraph, i) =>
                 {
                     int from = i == 0 ? format.Offset : 0, to = i == paragraphs.Count - 1 ? format.EndOffset : int.MaxValue;
-                    nested += DocxParagraphFormatter.NestedRunCount(paragraph, from, to);
-                    string ranged = from == to ? paragraph : DocxParagraphFormatter.FormatRange(paragraph, from, to, format.Format);
+                    string ranged = fields.Formatted(fields.Without(paragraph), from, to, format.Format, out int nestedHere);
+                    nested += nestedHere;
                     return format.ResetParagraphs ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
-                }).ToList());
+                }).ToList()));
                 unformatted += nested;
                 return formatted;
             }
@@ -75,11 +79,16 @@ public sealed partial class DocxWindowedDocument
                 if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
                 DocxNoteReference reference = NoteReferenceLocked(blockIndex, ordinal);
                 string xml = NoteXmlLocked(reference) ?? throw new DocxEditRefusedException("The note is not in the document.");
-                return (RenderNote(reference).Html, DocxNoteEditor.ParagraphTexts(xml), reference.NoteId);
+                return (NoteHtmlForEditingLocked(reference, xml), DocxNoteEditor.ParagraphTexts(xml), reference.NoteId);
             }
             finally { _releasableFile?.Release(); }
         }
     }
+
+    /// <summary><see cref="RenderNote"/>'s HTML, a field that is one character of the note's text in an element of its own.</summary>
+    private string NoteHtmlForEditingLocked(DocxNoteReference reference, string xml) =>
+        DocxNoteFields.WithDrawnFields(xml, noteXml => ReferenceEquals(noteXml, xml) ? RenderNote(reference).Html
+            : _renderer.RenderNote(XElement.Parse(noteXml), reference.Kind, NoteLabel(reference)));
 
     /// <summary>The resolved look of paragraph <paramref name="paragraph"/> of that note (<see cref="ParagraphLooks(int, int)"/> of a body paragraph).</summary>
     public DocxParagraphLooks NoteParagraphLooks(int blockIndex, int ordinal, int paragraph)
