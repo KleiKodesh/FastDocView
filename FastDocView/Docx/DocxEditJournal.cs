@@ -12,8 +12,10 @@ public enum DocxEditJournalState : byte
     Recoverable,
     /// <summary>
     /// Records of unsaved edits made on another version of the document (it changed outside, or a save swapped
-    /// the file in just before a crash). They are not replayed: block positions may no longer match. The host
-    /// asks the user and calls <see cref="DocxEditJournal.Discard"/>, or leaves the journal for later.
+    /// the file in just before a crash), or by an app version whose journals count a paragraph's text otherwise
+    /// (another format version). They are not replayed: positions may no longer match. The host tells or asks the
+    /// user and calls <see cref="DocxEditJournal.Discard"/>, or leaves the journal for later. (VS Code keeps to the file
+    /// too when a backup cannot be read, and deletes nothing then: workingCopyBackupService.ts resolve returns undefined.)
     /// </summary>
     ChangedOutside,
 }
@@ -63,7 +65,8 @@ public sealed record DocxEditJournalNote(WordDocumentNoteKind Kind, int Id, stri
 public sealed partial class DocxEditJournal : IDisposable
 {
     private static readonly byte[] Magic = Encoding.ASCII.GetBytes("FDVJRNL1");
-    private const ushort FormatVersion = 1;
+    /// <summary>2: the text of links counts in a paragraph's offsets (<see cref="DocxLinks"/>); 1 left it out, so its places are other ones.</summary>
+    private const ushort FormatVersion = 2;
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 
@@ -488,10 +491,18 @@ public sealed partial class DocxEditJournal : IDisposable
         uint salt; long length, ticks; long end; int count = 0;
         using (var file = new FileStream(_journalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16))
         {
-            bool ours = TryReadHeader(file, out salt, out length, out ticks, out string path)
+            bool ours = TryReadHeader(file, out ushort version, out salt, out length, out ticks, out string path)
                         && string.Equals(path, _documentPath, StringComparison.OrdinalIgnoreCase);
             _foundStart = file.Position;
             end = _foundStart;
+            if (ours && version != FormatVersion)
+            {
+                // another version's edits, not decoded: only whether there are any
+                if (SkipRecord(file, salt, 0)) { State = DocxEditJournalState.ChangedOutside; return; }
+                file.Dispose();
+                File.Delete(_journalPath);
+                return;
+            }
             if (ours)
             {
                 // record by record; a change in parts counts only once its last part is read (all or nothing)
@@ -543,14 +554,14 @@ public sealed partial class DocxEditJournal : IDisposable
         return true;
     }
 
-    private static bool TryReadHeader(Stream file, out uint salt, out long length, out long ticks, out string path)
+    private static bool TryReadHeader(Stream file, out ushort version, out uint salt, out long length, out long ticks, out string path)
     {
-        salt = 0; length = 0; ticks = 0; path = "";
+        version = 0; salt = 0; length = 0; ticks = 0; path = "";
         int fixedLength = Magic.Length + 2 + 4 + 8 + 8 + 4;
         var head = new byte[fixedLength];
         if (!ReadExactly(file, head, fixedLength)) return false;
         for (int i = 0; i < Magic.Length; i++) if (head[i] != Magic[i]) return false;
-        if (BitConverter.ToUInt16(head, 8) != FormatVersion) return false;
+        version = BitConverter.ToUInt16(head, 8);
         int pathLength = BitConverter.ToInt32(head, 30);
         if (pathLength < 0 || pathLength > 1 << 16) return false;
         var rest = new byte[pathLength + 4];
