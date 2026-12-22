@@ -6123,6 +6123,10 @@ Word has it on; before the change each of them failed it.
 | A page that starts at a whole row under repeated header rows leaves out the rows before it. Where a row was cut at its foot, the next page's place was counted without those rows | `paged-faults/header-cut-row-v1.docx` | rows shown again; in other documents pages without end | the block laid out whole (`probeTop`) has those rows |
 | Header rows as high as a page were repeated, with no room below them | `paged-tables/tall-headers-split-v1.docx`, tables A and B | rows lost | not repeated (`fitsUnderHeader`) |
 
+A page drawn without the next page's blocks must still know one thing of them: a heading across all the columns (data-column-span) ends the columns
+before it, which are then balanced. `buildFlow` is given that block's html (`nextHtml`); without it 60 lines in two columns stood 43 / 17 instead of 30 / 30.
+`pageFaultsCheck.mjs` has these cases, left to right and right to left, with `levelColumnEnds` on and off.
+
 Repeated header rows, side by side:
 
 | | Word (run 51181237650, `tall-headers-v1.docx`) | LibreOffice, SwTabFrame::Split (tabfrm.cxx) | Ours |
