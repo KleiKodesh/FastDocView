@@ -6212,8 +6212,9 @@ Word itself (word-pdf.yml paragraphInfo, runs 50935647578 and 50937104046; fixtu
 Word's pages in word-pages.txt, compared by `node playwright/wordPagesCheck.mjs`, a step of paged-layout-golden.yml):
 - A row keeps by the first paragraph of its first cell only (SecondCell, SecondLine do not; FirstLine does). Rows that keep stay with
   the next row, so a table whose last row alone does not keep still moves whole (AllButLast) and one with a plain row in it is cut there.
-- A paragraph whose w:pStyle names no style, or a style of another type, takes the default paragraph style's keepNext
-  (unknown-style-keep-v1.docx); DocxStyleCascade.ParagraphStyleOrDefault, for the pagination attributes only.
+- A paragraph whose w:pStyle names no style, or a style of another type, takes the default paragraph style: its keepNext
+  (unknown-style-keep-v1.docx) and its font, size, spacing, line height, indents and alignment, in the text and in a cell
+  (unknown-style-format-v1.docx, run 50972111652); DocxStyleCascade.ParagraphStyleOrDefault, asked by every layer.
 - Two differences left, listed as `known:` in word-pages.txt. In compatibility mode 15 a kept table that does not fit on a page together
   with the paragraphs keeping with it starts on a new page after them (its title stays alone); without the mode Word lets the table
   follow the title and splits it, as LibreOffice and we do in both. Without mode 15 Word also asks the repeated header row, and leaves

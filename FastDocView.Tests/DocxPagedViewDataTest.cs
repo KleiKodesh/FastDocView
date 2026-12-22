@@ -25,6 +25,7 @@ public static class DocxPagedViewDataTest
         PageAnchors();
         Attributes();
         CellKeeps();
+        UnknownStyleFormat();
         MirrorMargins();
         ParagraphSpacing();
         VerticalAlignment();
@@ -271,7 +272,7 @@ public static class DocxPagedViewDataTest
     }
 
     // keep-with-next of a table cell's paragraph (what a row, and the whole table, keeps by: pagedFlow.ts keepsWithNext) from every
-    // place Word takes it (word-pdf.yml paragraphInfo of test-data/paged-tables/table-keep-sources-v1.docx, unknown-style-keep-v1.docx)
+    // place Word takes it (word-pdf.yml paragraphInfo of test-data/paged-tables/table-keep-sources-v2.docx, unknown-style-keep-v1.docx)
     private static void CellKeeps()
     {
         const string styles =
@@ -316,6 +317,31 @@ public static class DocxPagedViewDataTest
             ("a style that does not exist, the default style keeps", Table(Row(Style("Missing"))), "K"),
             ("a character style's id, the default style keeps", Table(Row(Style("Letters"))), "K"),
             ("a style that turns it off, the default style keeps", Table(Row(Style("NotKept"))), "-"));
+    }
+
+    // the same paragraph style for formatting: a w:pStyle naming no paragraph style gives the default one's font, size, spacing, line
+    // height, indents and alignment, in a cell too (Word: word-pdf.yml paragraphInfo, run 50972111652: Courier New 14, 6 / 12 pt,
+    // 1.5 lines, 36 / 18 pt, right for every line but the style not based on Normal)
+    private static void UnknownStyleFormat()
+    {
+        string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-tables", "unknown-style-format-v1.docx"));
+        if (!File.Exists(path)) { TestReport.Check(false, "test-data/paged-tables/unknown-style-format-v1.docx present"); return; }
+        using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-paged-docx"), ForcedMode = WordIndexMode.InMemory });
+        string html = string.Concat(document.RenderBlocks(0, document.BlockCount).Select(block => block.Html));
+        // a paragraph's own look: its tag's style and its first run's
+        string Look(string text)
+        {
+            Match match = Regex.Match(html, "<p([^>]*)>((?:(?!</p>).)*)" + Regex.Escape(text) + "<");
+            return match.Success ? match.Groups[1].Value + "|" + match.Groups[2].Value : "not found";
+        }
+        foreach (string place in new[] { "text ", "cell " })
+        {
+            string byDefault = Look(place + "no style");
+            TestReport.Check(byDefault.Contains("text-indent") && byDefault.Contains("Courier New"), $"docx {place}without w:pStyle: the default style's look ({byDefault})");
+            foreach (string named in new[] { "unknown style", "character style id", "table style id" })
+                TestReport.Check(Look(place + named) == byDefault, $"docx {place}{named}: as without w:pStyle ({Look(place + named)})");
+            TestReport.Check(Look(place + "style not based on Normal") != byDefault, $"docx {place}style not based on Normal: its own look");
+        }
     }
 
     private static void RealDocument(string path)
