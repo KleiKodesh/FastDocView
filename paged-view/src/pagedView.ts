@@ -106,7 +106,7 @@ export interface PagedViewOptions {
 }
 
 /** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
-export const PAGED_LAYOUT_VERSION = 31   // 31: from compatibility mode 15 a kept table that does not fit on a page with its title starts the page after it, repeated header rows always keep; before it they are asked; tables of .doc, .rtf and .odt keep too; 30: tables whose rows keep with the next move whole, rows that keep stay together, as Word (29: branch wip/replace-speed); 28: measured without the host's CSS zoom; 27: an object a header's / footer's text runs through (a page background) takes no room in it; 26: a page starting inside a table cut by the page before is laid out on its own, as it is drawn; 25: an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break; 24: a page starting inside its block after a break of that block is not broken again by it; 23: a page start inside a block without text counts the block's pieces before it by the columns' own rule (their middle); 22: no block is laid out before its section is final (.docx while the index builds); 21: a page start inside a block without text where the page begins is named by its distance below the block top (the same whichever pass measures it); 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
+export const PAGED_LAYOUT_VERSION = 32   // 32: every page starts after the one before it; repeated header rows give way as in Word (from mode 15 on a page its first row does not fit under, before it where nothing would fit), header rows and rows that keep are not split while they fit on a page, the last row of a table keeps with the text after it; a box without width at a column's edge counts in its own column; 31: from compatibility mode 15 a kept table that does not fit on a page with its title starts the page after it, repeated header rows always keep; before it they are asked; tables of .doc, .rtf and .odt keep too; 30: tables whose rows keep with the next move whole, rows that keep stay together, as Word (29: branch wip/replace-speed); 28: measured without the host's CSS zoom; 27: an object a header's / footer's text runs through (a page background) takes no room in it; 26: a page starting inside a table cut by the page before is laid out on its own, as it is drawn; 25: an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break; 24: a page starting inside its block after a break of that block is not broken again by it; 23: a page start inside a block without text counts the block's pieces before it by the columns' own rule (their middle); 22: no block is laid out before its section is final (.docx while the index builds); 21: a page start inside a block without text where the page begins is named by its distance below the block top (the same whichever pass measures it); 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
 
 /** A view's pages and its reading position, to open the same document again exactly where the reader was. */
 export interface PagedViewSnapshot {
@@ -303,6 +303,7 @@ export class PagedView {
     this.measurer.verifyY0 = options.verifyY0 ?? false
     this.layout = new PagedLayout(source, this.cache, this.measurer, options.pagesPerPass)
     this.layout.inputCount = () => this.inputs
+    this.layout.nextFrame = () => this.afterNextFrame()
     this.layout.isBackground = () => this.isBackgroundLayout()
     this.onLayoutProgress = options.onLayoutProgress ?? (() => {})
     this.onPageFilled = options.onPageFilled ?? (() => {})
@@ -765,7 +766,7 @@ export class PagedView {
       // the visible range); an edit's own layout draws them all at once
       const inView = kind === 'edit' ? null : this.rowsInView()
       const later: [HTMLElement, number][] = []
-      if (inView) this.settleRows(inView)
+      if (inView) this.settleRows()
       try {
         for (const [container, row] of this.attached) {
           if (inView && !inView.has(row)) later.push([container, row])
@@ -890,17 +891,21 @@ export class PagedView {
 
   /**
    * The shown pages on their sections' new paper, drawn in two phases like a background relayout. In line with the edits: a step
-   * laid out before it ends first, and its blocks are the ranges still `reflowing` (they follow an edit's new numbering).
+   * laid out before it ends first. The ranges and the sections are the ones of this change, never read again when its turn comes: an
+   * edit announced meanwhile has renumbered `reflowing` and the sections already, and the pages only when its own turn comes.
    * Drawn in the task of the service's answer, the scroller's update wrote the new pages and then read the layout for its anchor:
    * 78 ms with 39 ms forced layout, a 107 ms frame together with an idle pass (notebook-live run 51041671126).
    */
   private repaperShown(): void {
     this.editsPending++
+    const ranges = this.reflowing.map(range => ({ ...range })), sections = this.layout.sections
     const run = async () => {
       try {
         if (this.isDisposed) return
         this.deferRowDrawing = true
-        for (const { first, last } of this.reflowing) this.layout.repaper(first, last)
+        // an edit before the change that a later one overtook: its count change is not in the pages yet
+        const edit = this.overtaken
+        this.layout.repaper(ranges, sections, edit ? block => block > edit.oldLast ? block + edit.newLast - edit.oldLast : Math.min(block, Math.max(edit.first, edit.newLast)) : undefined)
         this.rebuildStrip()
         await this.tellRowsThenWaitToWrite('paper')
       } catch (error) {
@@ -913,7 +918,7 @@ export class PagedView {
       if (this.isDisposed) return
       this.tellRowChanges()
       const inView = this.rowsInView()
-      this.settleRows(inView)
+      this.settleRows()
       const later: HTMLElement[] = []
       for (const [container, row] of this.attached) {
         if (inView.has(row)) { this.overscanToDraw?.delete(container); this.attachRow(row, container) } else later.push(container)
@@ -1915,15 +1920,15 @@ export class PagedView {
   }
 
   /**
-   * The rows in view at a background relayout's redraw, for the two frames in which the scroller extends its window over rows that
-   * became shorter (null: over). The rows it adds then out of view go to the overscan task too (attachRow): drawn where they were
+   * The two frames after a background relayout's redraw, in which the scroller extends its window over rows that became shorter. The
+   * rows it adds then out of view (as the view is when it adds them: the reader may have scrolled or jumped meanwhile) go to the overscan task too (attachRow): drawn where they were
    * mounted, in the scroller's one update, they made an 80 ms update in a 106 ms frame (portrait to landscape, live run 50954457322).
    */
-  private settlingRows: Set<number> | null = null
+  private settling: object | null = null
 
-  private settleRows(inView: Set<number>): void {
-    this.settlingRows = inView
-    void this.afterNextFrame().then(() => this.afterNextFrame()).then(() => { if (this.settlingRows === inView) this.settlingRows = null })
+  private settleRows(): void {
+    const settling = this.settling = {}
+    void this.afterNextFrame().then(() => this.afterNextFrame()).then(() => { if (this.settling === settling) this.settling = null })
   }
 
   /** A background relayout's read phase (the scroller updating for the told rows): no page may be drawn now. */
@@ -2000,7 +2005,6 @@ export class PagedView {
       // as VS Code's view layer renumbers its lines on onLinesDeleted / onLinesInserted (viewLayer.ts RenderedLinesCollection)
       if (change && (change.removed > 0 || change.inserted > 0)) {
         const delta = change.inserted - change.removed
-        this.settlingRows = null                                 // by the old numbers
         for (const [container, row] of this.attached) {
           if (row >= change.at + change.removed) this.attached.set(container, row + delta)
           else if (row >= change.at) this.attached.set(container, change.at + Math.min(row - change.at, Math.max(0, change.inserted - 1)))
@@ -2053,8 +2057,8 @@ export class PagedView {
     // mirrored margins: a page whose number changes parity (an estimate made exact) is built again on its other side
     const side = this.layout.sections[this.entrySection(entry)]?.hasMirrorMargins ? `:${this.strip.number[entry]! % 2}` : ''
     // a page the layout ended before a block it would hold (PageStart.endsPageBefore): drawn again when that changes
-    const next = pageIndex + 1 < pages.length ? (pages.endsPageBeforeAt(pageIndex + 1) ? pages.blockAt(pageIndex + 1) : -1) : this.strip.run(entry)?.next?.endsPageBefore ? this.strip.run(entry)!.next!.block : -1
-    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}:${pages.bodyHeightAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}${next >= 0 ? `:ends${next}` : ''}`
+    const next = pageIndex + 1 < pages.length ? (pages.endsPageBeforeAt(pageIndex + 1) ? pages.startAt(pageIndex + 1) : null) : this.strip.run(entry)?.next?.endsPageBefore ? this.strip.run(entry)!.next : null
+    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}:${pages.bodyHeightAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}${pages.repeatsHeaderAt(pageIndex) ? ':h' : ''}${pages.breaksAnywhereAt(pageIndex) ? ':any' : ''}${next ? `:ends${next.block}.${next.offset}` : ''}`
   }
 
   /**
@@ -2082,8 +2086,8 @@ export class PagedView {
     if (this.deferRowDrawing) { this.attached.set(container, row); return }
     // an overscan row waiting for its own task (a background relayout drew the rows in view first): drawn then
     if (this.overscanToDraw?.has(container)) { this.attached.set(container, row); return }
-    // a row the scroller adds out of view while it settles after a background relayout (settlingRows)
-    if (this.settlingRows && !this.attached.has(container) && !this.settlingRows.has(row)) {
+    // a row the scroller adds out of view while it settles after a background relayout (settling)
+    if (this.settling && !this.attached.has(container) && !this.rowsInView().has(row)) {
       this.attached.set(container, row)
       this.waitForOverscan([container])
       return
@@ -2294,7 +2298,7 @@ export class PagedView {
         && keepsWithNext(this.cache.peek(next.block)?.html ?? '', nextSection?.wordCompatibilityMode)
       const drawnEnd = endsAtKeep ? next!.block : end
       for (let i = first; i < drawnEnd; i++) items.push({ index: i, html: isThumbnail ? this.cache.peek(i)?.html ?? '' : this.markedHtml(i) })
-      buildFlow(body, items, this.layout.sections, page.start, first > 0 ? this.cache.peek(first - 1)?.html : undefined)
+      buildFlow(body, items, this.layout.sections, page.start, first > 0 ? this.cache.peek(first - 1)?.html : undefined, next)
       if (page.notes.length > 0) element.appendChild(this.notesArea(page.notes, geometry, page.bodyHeight))
       this.numberFootnotesByPage(element, body, run, pageIndex, sectionIndex)
       this.addHeaderFooter(element, sectionIndex, number, isExact, this.layout.isSectionFirst(page.start), page.geometry)
