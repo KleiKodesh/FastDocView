@@ -74,7 +74,8 @@ public static class WordEditFidelity
         (int block, int offset) = op.TryGetProperty("at", out JsonElement at)
             ? Place(document, at.GetString()!, op.TryGetProperty("down", out JsonElement down) ? down.GetInt32() : 0) : (0, 0);
         (int endBlock, int endOffset) = op.TryGetProperty("to", out JsonElement to) ? Place(document, to.GetString()!, 0) : (block, offset);
-        if (op.TryGetProperty("all", out _) || op.TryGetProperty("toEnd", out _)) (endBlock, endOffset) = DocumentEnd(document);
+        bool toEnd = op.TryGetProperty("all", out _) || op.TryGetProperty("toEnd", out _);
+        if (toEnd) (endBlock, endOffset) = DocumentEnd(document);
         int NoteOrdinal() => Regex.Matches(document.BlockXml(block).Substring(0, document.BlockXml(block).IndexOf(Text("at").Split('|')[0], StringComparison.Ordinal)), "noteReference ").Count;
         switch (Text("op"))
         {
@@ -99,8 +100,8 @@ public static class WordEditFidelity
                 break;
             case "join": document.ApplyParagraphEdit(block, new DocxParagraphJoinNext()); break;
             case "paste": document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(offset, endBlock, endOffset, op.GetProperty("lines").EnumerateArray().Select(line => line.GetString()!).ToArray())); break;
-            case "format": document.ApplyParagraphEdit(block, new DocxParagraphFormatRange(offset, endBlock, endOffset, RunFormat(op.GetProperty("format")))); break;
-            case "clearAll": document.ApplyParagraphEdit(block, new DocxParagraphFormatRange(offset, endBlock, endOffset, new DocxRunFormat(Clear: true), ResetParagraphs: true)); break;
+            case "format": document.ApplyParagraphEdit(block, new DocxParagraphFormatRange(offset, endBlock, endOffset, RunFormat(op.GetProperty("format")), ToDocumentEnd: toEnd)); break;
+            case "clearAll": document.ApplyParagraphEdit(block, new DocxParagraphFormatRange(offset, endBlock, endOffset, new DocxRunFormat(Clear: true), ResetParagraphs: true, ToDocumentEnd: toEnd)); break;
             case "paragraph": document.ApplyParagraphEdit(block, new DocxParagraphSetFormat(endBlock, ParagraphFormat(op.GetProperty("paragraph")), offset, endOffset)); break;
             case "style": document.ApplyParagraphEdit(block, new DocxParagraphSetStyle(endBlock, Text("style"), Offset: offset, EndOffset: endOffset)); break;
             case "sort": document.ApplyParagraphEdit(block, new DocxParagraphSort(endBlock)); break;
@@ -112,7 +113,7 @@ public static class WordEditFidelity
             case "note":
                 var kind = Text("kind") == "endnote" ? WordDocumentNoteKind.Endnote : WordDocumentNoteKind.Footnote;
                 DocxEditOutcome made = document.ApplyParagraphEdit(block, new DocxParagraphInsertNote(offset, kind));
-                document.ApplyParagraphEdit(block, new DocxParagraphEditNote(made.NoteOrdinal, [new DocxNoteStep(0, new DocxParagraphReplaceRange(0, 0, 0, [Text("text")]))]));      // typed in the note, as the page sends it
+                document.ApplyParagraphEdit(block, new DocxParagraphEditNote(made.NoteOrdinal, [new DocxNoteStep(0, new DocxParagraphReplaceRange(1, 0, 1, [Text("text")]))]));      // typed where the page puts the caret, the note's end (useFastDocViewNoteField.ts endOfNote): after the space its mark is followed by
                 break;
             case "deleteNote": document.ApplyParagraphEdit(block, new DocxParagraphDeleteNote(NoteOrdinal())); break;
             default: throw new InvalidOperationException("Unknown op " + Text("op"));
@@ -224,11 +225,18 @@ public static class WordEditFidelity
     /// what the edits did differently differs. Ids and marks of the editing session (rsid, paraId, proofing, saved page breaks) are
     /// left out, runs of one look joined, numbering compared by the level each paragraph has. A difference a case names in "accept" (a regular expression over the line) is not one.
     /// </summary>
-    public static void Compare(string folder, string output, string? only = null)
+    /// <remarks>
+    /// An "open" case is held to open-differences.json: the hash of its differences and the pages (Word's own edit / ours). Another
+    /// difference, for the better or the worse, fails with its lines; <paramref name="record"/> writes the ones of this run instead.
+    /// </remarks>
+    public static void Compare(string folder, string output, string? only = null, bool record = false)
     {
         TestReport.Step("Edit fidelity: Word's file of the edit against Word's file of ours");
         using JsonDocument cases = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "cases.json")));
         int compared = 0, known = 0;
+        string openFile = Path.Combine(folder, "open-differences.json");
+        var held = new SortedDictionary<string, string>(File.Exists(openFile) ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(openFile))! : [], StringComparer.Ordinal);
+        var openNow = new HashSet<string>(StringComparer.Ordinal);
         foreach (string variant in new[] { "", "-word" })
             foreach (JsonElement testCase in cases.RootElement.EnumerateArray())
             {
@@ -242,13 +250,33 @@ public static class WordEditFidelity
                 // "open": a known difference, with its reason; one that is gone must be taken off the list, so it is guarded from then on
                 if (testCase.TryGetProperty("open", out JsonElement open))
                 {
-                    if (differences.Count > 0) { known++; Console.WriteLine($"   open  {name}{variant}: {open.GetString()}"); }
-                    else TestReport.Check(false, $"{name}{variant}: is as Word's own edit now: take its \"open\" off cases.json");
+                    openNow.Add(name + variant);
+                    string pages = Path.Combine(output, "case" + variant, name + ".pages.txt");
+                    string found = $"{differences.Count} lines, {Hash(differences)}, pages {(File.Exists(pages) ? File.ReadAllText(pages).Trim() : "unknown")}";
+                    if (differences.Count == 0) TestReport.Check(false, $"{name}{variant}: is as Word's own edit now: take its \"open\" off cases.json");
+                    else if (record) held[name + variant] = found;
+                    else if (held.TryGetValue(name + variant, out string? expected) && expected == found)
+                    {
+                        known++;
+                        Console.WriteLine($"   open  {name}{variant}: {open.GetString()}");
+                        continue;
+                    }
+                    else TestReport.Check(false, $"{name}{variant}: differs from Word's own edit otherwise than known: {found}; open-differences.json: {expected ?? "nothing"}");
                 }
                 else TestReport.Check(differences.Count == 0, $"{name}{variant}: as Word's own edit");
-                foreach (string line in differences.Take(24)) Console.WriteLine("         " + (line.Length > 900 ? line.Substring(0, 900) + "..." : line));
+                if (!record) foreach (string line in differences) Console.WriteLine("         " + line);
             }
+        if (only is null)
+            foreach (string gone in held.Keys.Where(key => !openNow.Contains(key)).ToList())
+                if (record) held.Remove(gone); else TestReport.Check(false, $"{gone}: in open-differences.json, but not \"open\" in cases.json");
+        if (record) File.WriteAllText(openFile, JsonSerializer.Serialize(held, new JsonSerializerOptions { WriteIndented = true }).Replace("\r\n", "\n") + "\n");
         TestReport.Check(compared > 0, $"{compared} cases compared, {known} of them known to differ");
+    }
+
+    private static string Hash(List<string> lines)
+    {
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        return Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(string.Join("\n", lines)))).Substring(0, 16);
     }
 
     private static List<string> Differences(string words, string ours)
@@ -276,7 +304,7 @@ public static class WordEditFidelity
         return differences;
     }
 
-    private static readonly HashSet<string> SessionElements = ["proofErr", "lastRenderedPageBreak", "rsids", "zoom", "nsid", "tmpl", "noProof", "docId", "chartTrackingRefBased", "docVars", "proofState", "attachedTemplate"];
+    private static readonly HashSet<string> SessionElements = ["proofErr", "lastRenderedPageBreak", "rsids", "rsid", "zoom", "nsid", "tmpl", "noProof", "docId", "chartTrackingRefBased", "docVars", "proofState", "attachedTemplate"];
 
     /// <summary>The parts Word wrote as comparable lines: one per paragraph, table row property, style, list level, note, setting.</summary>
     private static Dictionary<string, List<string>> Lines(string path)

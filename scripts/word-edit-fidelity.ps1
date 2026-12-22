@@ -145,6 +145,7 @@ try {
         $doc = $word.Documents.Open("$base.ours.docx", $false, $true, $false)
         try { $doc.Repaginate(); $pages += $doc.ComputeStatistics(2); $doc.SaveAs2("$base.ours-word.docx", 12) } finally { $doc.Close(0) }
       } catch { $failed++; "FAIL $($case.name)${variant}: Word opening ours: $($_.Exception.Message)" }
+      Set-Content "$base.pages.txt" ($pages -join ' / ')      # an open case's are held to open-differences.json (--edit-fidelity-compare)
       if ($pages.Count -eq 2 -and $pages[0] -ne $pages[1] -and $case.open) { "open $($case.name)${variant}: $($pages[1]) pages, Word's own edit $($pages[0])" }
       elseif ($pages.Count -eq 2 -and $pages[0] -ne $pages[1]) { $failed++; "FAIL $($case.name)${variant}: $($pages[1]) pages, Word's own edit $($pages[0])" }
       else { "ok   $($case.name)${variant}: opened without repair, pages $($pages -join ' / ')" }

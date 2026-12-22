@@ -44,12 +44,20 @@ on:
       - 'FastDocView/Docx/DocxOverwriteReferences.cs'
       - 'FastDocView.Tests/DocxOverwriteTest.cs'
       - 'FastDocView/Docx/DocxWindowedDocument.*.cs'
+      - 'FastDocView/Docx/DocxCaseChange.cs'
+      - 'FastDocView/Docx/DocxPlainFind.cs'
+      - 'FastDocView/Docx/DocxPastedParagraphShapes.cs'
       - 'FastDocView/Docx/DocxStyle*.cs'
       - 'FastDocView.Tests/WordEditFidelity.cs'
       - 'FastDocView.SchemaCheck/**'
       - 'scripts/word-edit-fidelity.ps1'
       - 'test-data/word-edit-fidelity/**'
       - '.github/workflows/docx-package-save.yml'
+
+# a newer push of the branch takes the place of the one still running; a run asked for by hand is left alone
+concurrency:
+  group: ${{ github.event_name == 'push' && format('docx-package-save-{0}', github.ref) || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   save:
@@ -88,6 +96,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "edit stress on the 12 MB sample failed: $LASTEXITCODE" }
 
       - name: Install Word with the Office Deployment Tool (no activation)
+        timeout-minutes: 15
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force odt | Out-Null
@@ -108,9 +117,10 @@ jobs:
           </Configuration>
           '@ | Set-Content odt\config.xml
           $p = Start-Process odt\setup.exe -ArgumentList '/configure', 'odt\config.xml' -Wait -PassThru
-          "ODT exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "Office Deployment Tool: exit code $($p.ExitCode)" }
 
       - name: Word opens the saved package
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $file = (Resolve-Path 'TestOutput\package-save\save-v1.docx').Path
@@ -145,6 +155,7 @@ jobs:
           } finally { $word.Quit(0) }
 
       - name: Word opens the notebooks with new, deleted and edited footnotes
+        timeout-minutes: 10
         shell: pwsh
         run: |
           # Open throws for a package Word finds damaged (DisplayAlerts 0: no repair prompt is shown, Open fails instead)
@@ -171,6 +182,7 @@ jobs:
           } finally { $word.Quit(0) }
 
       - name: Word opens the notebook with new endnotes and Hebrew footnote numbering
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $word = New-Object -ComObject Word.Application
@@ -190,6 +202,7 @@ jobs:
           } finally { $word.Quit(0) }
 
       - name: Word opens the notebook with Home > Paragraph edits (lists in a new numbering.xml, sort, shading, border, spacing, indents)
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $word = New-Object -ComObject Word.Application
@@ -210,6 +223,7 @@ jobs:
           } finally { $word.Quit(0) }
 
       - name: Word opens the notebook with an inserted table (right-to-left, a row added, text typed and formatted in its cells)
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $word = New-Object -ComObject Word.Application
@@ -230,6 +244,7 @@ jobs:
           } finally { $word.Quit(0) }
 
       - name: Word opens the tables with rows and columns put in and taken out (plain, with merged cells, and with cells merged and split)
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $word = New-Object -ComObject Word.Application
@@ -250,6 +265,7 @@ jobs:
           } finally { $word.Quit(0) }
 
       - name: What Word's own Insert > Table writes (the source of DocxInsertTable's table properties, style and column limit)
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $word = New-Object -ComObject Word.Application
@@ -271,6 +287,7 @@ jobs:
           } finally { $word.Quit(0) }
 
       - name: Keep this version over a file Word saved meanwhile
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $folder = Join-Path $PWD 'TestOutput\word-conflict'
@@ -354,11 +371,12 @@ jobs:
 
   # Every editing operation made twice, by the service and by real Word (COM), on the same files - hand-made ones and the same saved
   # by Word: schema valid, opened without repair, the same pages, and Word's file of ours equal to Word's own edit, part by part.
-  # Only when asked for: it stays red while docs/EDIT-FIDELITY.md lists open differences.
+  # On every push to master that touches the editing, and alone by hand (only_fidelity). A known difference ("open" in cases.json) is held
+  # to what test-data/word-edit-fidelity/open-differences.json says it is; any other fails the run.
   edit-fidelity:
     if: ${{ inputs.only_fidelity || github.event_name == 'push' }}
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     env:
       CASES: ${{ inputs.fidelity_cases }}
     steps:
@@ -371,6 +389,7 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Install Word with the Office Deployment Tool (no activation)
+        timeout-minutes: 15
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force odt | Out-Null
@@ -391,13 +410,15 @@ jobs:
           </Configuration>
           '@ | Set-Content odt\config.xml
           $p = Start-Process odt\setup.exe -ArgumentList '/configure', 'odt\config.xml' -Wait -PassThru
-          "ODT exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "Office Deployment Tool: exit code $($p.ExitCode)" }
 
       - name: Word saves the source documents
+        timeout-minutes: 5
         shell: pwsh
         run: ./scripts/word-edit-fidelity.ps1 -Step sources -Folder test-data/word-edit-fidelity
 
       - name: The service's edits; nothing else in the files changed
+        timeout-minutes: 10
         if: ${{ !cancelled() }}
         shell: pwsh
         run: |
@@ -405,6 +426,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'the service: see FAIL above' }
 
       - name: The saved files are valid (Open XML SDK)
+        timeout-minutes: 5
         if: ${{ !cancelled() }}
         shell: pwsh
         run: |
@@ -412,11 +434,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'schema errors: see FAIL above' }
 
       - name: Word makes the same edits, and opens and saves ours
+        timeout-minutes: 30
         if: ${{ !cancelled() }}
         shell: pwsh
         run: ./scripts/word-edit-fidelity.ps1 -Step edits -Folder test-data/word-edit-fidelity -Out TestOutput/edit-fidelity -Only "$env:CASES"
 
       - name: Word's file of ours is Word's own edit
+        timeout-minutes: 5
         if: ${{ !cancelled() }}
         shell: pwsh
         run: |

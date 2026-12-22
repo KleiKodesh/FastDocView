@@ -7,6 +7,7 @@ minimal-v1.docx   : the least a document needs: no settings, numbering, notes or
 marks-v1.docx     : what a paragraph's mark and its properties do at Enter, a join, a style: marks whose look is not their text's, paragraphs of
                     different properties one after another, a style with a next one.
 edges-v1.docx     : tracked marks and properties, content the edit offsets do not count at a paragraph's edges, an empty heading, an empty last paragraph.
+cells-v1.docx     : a cell of two paragraphs, a table style with a size, text ending above an empty last line.
 looks-v1.docx     : a paragraph per direct look a style, a clearing or a size step meets (how much of the text it covers, links, notes, fields).
 The -word files beside them are the same saved by Word 16 (the workflow's first step makes them again and uses its own).
 """
@@ -205,7 +206,7 @@ LOOKS.update({
     'capsall': (shares('capsall', (60, '<w:caps/>'), (40, '')), ''),
     'smallcaps': (shares('smallcaps', (60, '<w:smallCaps/><w:kern w:val="28"/><w:w w:val="150"/><w:position w:val="6"/>'), (40, '')), ''),
     'outlined': (shares('outlined', (60, '<w:dstrike/><w:outline/><w:shadow/>'), (40, '')), ''),
-    'embossed': (shares('embossed', (60, '<w:emboss/><w:vanish/><w:bdr w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:em w:val="dot"/>'), (40, '')), ''),
+    'embossed': (shares('embossed', (60, '<w:emboss/><w:bdr w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:em w:val="dot"/>'), (40, '')), ''),
     'latinfont': (shares('latinfont', (60, '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/>'), (40, '')), ''),
     'szcsonly': (r('שיןקטנה' + ' בעברית' * 6, '<w:szCs w:val="32"/><w:bCs/>' + HEB) + r(' מעט', HEB), '<w:bidi/>'),
     'tabbed': ('<w:r><w:rPr>' + B + '</w:rPr><w:t>tabbed</w:t>' + '<w:tab/>' * 6 + '</w:r>' + r('n' * 8), ''),
@@ -253,6 +254,22 @@ def edges_body():
         f'{table}<w:tr>' + ''.join(f'<w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>{c}</w:tc>' for c in cells) + '</w:tr></w:tbl>',
         p(r('last words of edges')),
         p('', '<w:jc w:val="right"/>'),
+        f'<w:sectPr>{PAGE}</w:sectPr>',
+    ])
+
+
+def cells_body():
+    def held(*paragraphs, width=4500): return f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/></w:tcPr>{"".join(paragraphs)}</w:tc>'
+    table = SIMPLE_TABLE[:SIMPLE_TABLE.index('<w:tr>')]
+    return ''.join([
+        p(r('before cells')),
+        f'{table}<w:tr>{held(p(r("celltwo first")), p(r("celltwo second")))}{held(p(r("other cell words")))}</w:tr>'
+        f'<w:tr>{held(p(r("lower cell words")))}{held(p(r("headed cell words"), "<w:pStyle w:val=" + chr(34) + "Heading1" + chr(34) + "/>"))}</w:tr></w:tbl>',
+        p(r('between cells')),
+        table.replace('TableGrid', 'SizedTable') + f'<w:tr>{held(p(r("sized cell words")))}{held(p(r("small sized words", "<w:sz w:val=" + chr(34) + "18" + chr(34) + "/>")))}</w:tr></w:tbl>',
+        p(r('drag start words')),
+        p(r('final words here')),
+        p('', f'<w:jc w:val="right"/><w:rPr>{RED}</w:rPr>'),
         f'<w:sectPr>{PAGE}</w:sectPr>',
     ])
 
@@ -311,6 +328,11 @@ package('edges-v1.docx', f'<w:document {NS}><w:body>{edges_body()}</w:body></w:d
     'word/styles.xml': (STYLES, CT + 'styles+xml', 'styles', 'rId1'),
     'word/footnotes.xml': (FOOTNOTES.replace('</w:footnotes>', NOTE3), CT + 'footnotes+xml', 'footnotes', 'rId3'),
     'word/settings.xml': (SETTINGS, CT + 'settings+xml', 'settings', 'rId5'),
+})
+_para[0] = 0x60000000
+package('cells-v1.docx', f'<w:document {NS}><w:body>{cells_body()}</w:body></w:document>', {
+    'word/styles.xml': (STYLES.replace('</w:styles>', '<w:style w:type="table" w:customStyle="1" w:styleId="SizedTable"><w:name w:val="Sized Table"/><w:basedOn w:val="TableNormal"/><w:uiPriority w:val="99"/><w:rPr><w:sz w:val="28"/><w:szCs w:val="32"/></w:rPr></w:style></w:styles>'), CT + 'styles+xml', 'styles', 'rId1'),
+    'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
 })
 _para[0] = 0x40000000
 package('looks-v1.docx', f'<w:document {NS}><w:body>{looks_body()}</w:body></w:document>', {

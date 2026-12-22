@@ -612,7 +612,7 @@
   "accept": [
    "styleId=\"DefaultParagraphFont\""
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering; Word's clearing of a part leaves the paragraph's properties"
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
  },
  {
   "name": "clear-all",
@@ -624,7 +624,7 @@
     "to": " tail|"
    }
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering; Word's clearing of a part leaves the paragraph's properties"
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
  },
  {
   "name": "case-upper",
@@ -942,7 +942,7 @@
     "text": "terms"
    }
   ],
-  "open": "a text that goes on into a tracked insertion is not found"
+  "open": "a text wholly inside a tracked insertion is not found"
  },
  {
   "name": "replace-over-look",
@@ -2357,7 +2357,7 @@
     }
    }
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering; Word's clearing of a part leaves the paragraph's properties"
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
  },
  {
   "name": "clear-looks-all",
@@ -2449,7 +2449,7 @@
     "to": "שמאליתא|"
    }
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering; Word's clearing of a part leaves the paragraph's properties"
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
  },
  {
   "name": "clear-looks-caret-all",
@@ -2468,7 +2468,7 @@
     "at": "סדו|רבית"
    }
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering; Word's clearing of a part leaves the paragraph's properties"
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
  },
  {
   "name": "grow-looks",
@@ -3071,7 +3071,7 @@
     "all": true
    }
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering; Word's clearing of a part leaves the paragraph's properties"
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
  },
  {
   "name": "all-style-edges",
@@ -3134,7 +3134,7 @@
     "all": true
    }
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering; Word's clearing of a part leaves the paragraph's properties"
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
  },
  {
   "name": "all-style-marks",
@@ -3274,7 +3274,8 @@
     "at": "bol|donoff",
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "style-count-runs",
@@ -3335,7 +3336,8 @@
     "at": "tab|bed",
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "style-count-kinds",
@@ -3371,7 +3373,8 @@
     "at": "שין|קטנה",
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "style-select-two",
@@ -3383,7 +3386,8 @@
     "style": "heading 1",
     "to": "othertwo pl|ain"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "style-select-two-majority",
@@ -3395,7 +3399,8 @@
     "style": "heading 1",
     "to": "outl|ined"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "style-select-one-whole",
@@ -3407,7 +3412,8 @@
     "to": "|onepart",
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "style-select-one-part",
@@ -3419,7 +3425,8 @@
     "to": "onep|art",
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "style-select-one-text",
@@ -3437,7 +3444,8 @@
     "to": "markpart words and more|",
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "direct paragraph properties, numbering, and character formatting covering most of the paragraph stay"
  },
  {
   "name": "clear-one-text",
@@ -3458,7 +3466,8 @@
     "at": "|markpart words and more",
     "to": "markpart words and more|"
    }
-  ]
+  ],
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
  },
  {
   "name": "note-new-old",
@@ -3469,6 +3478,253 @@
     "at": "markonly| words",
     "kind": "footnote",
     "text": "a note beside old ones"
+   }
+  ],
+  "open": "the notes' own styles are not used, the new part's separators have no spacing of their own"
+ },
+ {
+  "name": "cell-bold-two",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|celltwo first",
+    "to": "celltwo second|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "cell-bold-two-part",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "celltwo| first",
+    "to": "celltwo second|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "cell-grow-two",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|celltwo first",
+    "to": "celltwo second|",
+    "format": {
+     "grow": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "cell-bold-second",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|celltwo second",
+    "to": "celltwo second|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "cell-bold-across",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|celltwo second",
+    "to": "other cell words|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "cell-bold-from-body",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "before| cells",
+    "to": "celltwo second|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "cell-bold-to-body",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "celltwo |second",
+    "to": "between cells|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "cell-grow-styles",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|headed cell",
+    "to": "headed cell words|",
+    "format": {
+     "grow": 1
+    }
+   },
+   {
+    "op": "format",
+    "at": "|sized cell",
+    "to": "sized cell words|",
+    "format": {
+     "grow": 1
+    }
+   },
+   {
+    "op": "format",
+    "at": "|small sized",
+    "to": "small sized words|",
+    "format": {
+     "grow": 1
+    }
+   },
+   {
+    "op": "format",
+    "at": "|lower cell",
+    "to": "lower cell words|",
+    "format": {
+     "grow": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "drag-size-to-text-end",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "drag| start words",
+    "to": "final words here|",
+    "format": {
+     "size": 30
+    }
+   }
+  ]
+ },
+ {
+  "name": "drag-bold-to-text-end",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|drag start words",
+    "to": "final words here|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "drag-bold-to-last-text",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "list| alone",
+    "to": "last of marks|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "drag-bold-last-part",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "last |of marks",
+    "to": "last of marks|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "drag-bold-last-whole",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|last of marks",
+    "to": "last of marks|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "all-size-cells",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "format": {
+     "size": 30
+    },
+    "all": true
+   }
+  ]
+ },
+ {
+  "name": "all-grow-cells",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "format": {
+     "grow": 1
+    },
+    "all": true
+   }
+  ]
+ },
+ {
+  "name": "to-end-size-cells",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "final| words",
+    "format": {
+     "size": 30
+    },
+    "toEnd": true
    }
   ]
  }
