@@ -9,6 +9,7 @@ export function createDemoViewport(scrollBox: HTMLElement, view: () => PagedView
   const document = scrollBox.ownerDocument
   const content = document.createElement('div')
   scrollBox.replaceChildren(content)
+  scrollBox.style.overflowAnchor = 'none'                       // the view and rowsChanged say where the scroll goes
   const rows: HTMLElement[] = []
   // the rows near the window now: only these hold pages (a detached row keeps its empty layer element, so having a child does
   // not tell it is shown) - as VS Code's view layer draws only the lines of the viewport (viewLayer.ts RenderedLinesCollection)
@@ -25,6 +26,13 @@ export function createDemoViewport(scrollBox: HTMLElement, view: () => PagedView
   }, { root: scrollBox, rootMargin: '100%' })
   let isHorizontal = false, isRightToLeft = false
 
+  const newRow = (before: HTMLElement | null) => {
+    const row = document.createElement('div')
+    content.insertBefore(row, before)
+    observer.observe(row)
+    return row
+  }
+
   const sync = () => {
     const pages = view()
     if (!pages) return
@@ -38,11 +46,8 @@ export function createDemoViewport(scrollBox: HTMLElement, view: () => PagedView
     content.style.alignItems = 'flex-start'
     const sizes = pages.rowSizes
     while (rows.length > sizes.length) { const row = rows.pop()!; observer.unobserve(row); near.delete(row); pages.detachRow(row); row.remove() }
-    while (rows.length < sizes.length) {
-      const row = document.createElement('div')
-      if (arrangement.snap) row.style.scrollSnapAlign = 'start'
-      rows.push(row); content.appendChild(row); observer.observe(row)
-    }
+    while (rows.length < sizes.length) rows.push(newRow(null))
+    for (const row of rows) row.style.scrollSnapAlign = arrangement.snap ? 'start' : ''
     rows.forEach((row, index) => {
       if (isHorizontal) row.style.width = `${sizes[index]}px`
       else row.style.height = `${sizes[index]}px`
@@ -52,6 +57,16 @@ export function createDemoViewport(scrollBox: HTMLElement, view: () => PagedView
   const rowStart = (row: HTMLElement) => isHorizontal
     ? (isRightToLeft ? content.offsetWidth - row.offsetLeft - row.offsetWidth : row.offsetLeft) : row.offsetTop
   const scrolled = () => isHorizontal ? Math.abs(scrollBox.scrollLeft) : scrollBox.scrollTop
+
+  /** The rows in view and near it hold their pages at once: the observer tells of them a frame later. */
+  const attachShown = () => {
+    const start = scrolled(), length = isHorizontal ? scrollBox.clientWidth : scrollBox.clientHeight, pages = view()
+    for (const [index, row] of rows.entries()) {
+      const top = rowStart(row), size = isHorizontal ? row.offsetWidth : row.offsetHeight
+      if (top > start + length) break
+      if (top + size > start && !near.has(row)) { near.add(row); pages?.attachRow(index, row) }
+    }
+  }
 
   return {
     firstVisible() {
@@ -71,13 +86,23 @@ export function createDemoViewport(scrollBox: HTMLElement, view: () => PagedView
       const position = rowStart(element) + offset
       if (isHorizontal) scrollBox.scrollLeft = isRightToLeft ? -position : position
       else scrollBox.scrollTop = position
+      attachShown()
       return true
     },
+    nudge(px) { if (!isHorizontal) scrollBox.scrollTop += px },
     scrollAcross(left) { if (!isHorizontal) scrollBox.scrollLeft = left },
-    rowsChanged() {
+    rowsChanged(change) {
+      const at = this.firstVisible(), held = at ? rows[at.row]! : null
+      // the rows after the change keep their elements, and the first row in view its place while it is not one of the replaced, as in
+      // the app's scroller (WindowedScroller.vue replaceRows)
+      for (const row of rows.splice(change.at, change.removed)) { observer.unobserve(row); near.delete(row); view()?.detachRow(row); row.remove() }
+      const before = rows[change.at] ?? null
+      rows.splice(change.at, 0, ...Array.from({ length: change.inserted }, () => newRow(before)))
       sync()
+      if (at && held && rows.includes(held)) void this.showRow(rows.indexOf(held), at.offset)
       const pages = view()
       rows.forEach((row, index) => { if (near.has(row)) pages?.attachRow(index, row) })
+      attachShown()
     },
     rowsReplaced(start) {
       const pages = view()
