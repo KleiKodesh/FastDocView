@@ -437,8 +437,8 @@ public static class DocxFormatEditTest
         TestReport.Check(link.Changed && link.UnformattedRuns == 1, "runs inside a link are reported as left unformatted");
         DocxEditOutcome afterLink = document.ApplyParagraphEdit(1, new DocxParagraphFormatRange(2, 1, 6, new DocxRunFormat(Underline: true)));
         TestReport.Check(afterLink.Changed && afterLink.UnformattedRuns == 0, "a link outside the range is not reported");
-        TestReport.Check(document.ApplyParagraphEdit(2, new DocxParagraphFormatRange(0, 2, 1, new DocxRunFormat(Bold: true))).Changed && Count(document.BlockXml(2), "<w:b/>") == 4
-                         && document.BlockXml(2).Contains("<w:instrText>PAGE</w:instrText>"), "a field in the range gets the format, its code kept");
+        TestReport.Check(document.ApplyParagraphEdit(2, new DocxParagraphFormatRange(0, 2, 1, new DocxRunFormat(Bold: true))).Changed && Count(document.BlockXml(2), "<w:b/>") == 5
+                         && document.BlockXml(2).Contains("<w:instrText>PAGE</w:instrText>"), "a field in the range gets the format, its code kept (4 runs and the mark: all of the paragraph is taken)");
         TestReport.Check(RefusedFor(() => document.ApplyParagraphEdit(2, new DocxParagraphReplaceText(0, 0, "y")), DocxEditRefusal.Field)
                          && RefusedFor(() => document.ParagraphText(2), DocxEditRefusal.Field) && document.ParagraphText(2, keepsCodes: true) == "x",
                          "typing in a paragraph holding a field is still refused with the reason Field");
@@ -467,9 +467,9 @@ public static class DocxFormatEditTest
         string plainEnd = $"<w:p {W}>{Text("x")}{Begin}{Code(" PAGE ")}{End}{Text("y")}</w:p>";
         TestReport.Check(Count(DocxParagraphFormatter.FormatRange(plainEnd, 0, 1, bold), "<w:b/>") == 1, "text before a field with no result: no part of the field is formatted");
         string box = $"<w:p {W}>{Text("a")}<w:r><w:pict><w:txbxContent><w:p>{Begin}{Code(" PAGE ")}{End}</w:p></w:txbxContent></w:pict></w:r></w:p>";
-        TestReport.Check(Count(DocxParagraphFormatter.FormatRange(box, 0, int.MaxValue, bold), "<w:b/>") == 1, "a run holding a text box with a field in it is left as it was");
+        TestReport.Check(Count(DocxParagraphFormatter.FormatRange(box, 0, int.MaxValue, bold), "<w:b/>") == 2, "a run holding a text box with a field in it is left as it was (the text and the paragraph's mark get the format)");
         string codes = $"<w:p {W}>{End}</w:p>";
-        TestReport.Check(Count(DocxParagraphFormatter.FormatRange(codes, 0, int.MaxValue, bold), "<w:b/>") == 1, "a paragraph of a field's end alone gets the format");
+        TestReport.Check(Count(DocxParagraphFormatter.FormatRange(codes, 0, int.MaxValue, bold), "<w:b/>") == 2, "a paragraph of a field's end alone gets the format, its mark too");
 
         string body = $"<w:p>{Text("top")}</w:p><w:p>{Begin}{Code(" TOC ")}{Separate}{Text("one")}</w:p><w:p>{Text("two")}</w:p><w:p>{End}</w:p>"
             + $"<w:tbl><w:tr><w:tc><w:p>{Text("ab")}{Begin}{Code(" PAGE ")}{Separate}{Text("1")}{End}</w:p></w:tc><w:tc><w:p>{Text("cd")}</w:p></w:tc></w:tr></w:tbl><w:p>{Text("last ")}{Begin}{Code(" PAGE ")}{Separate}{Text("7")}{End}</w:p>";
@@ -482,7 +482,7 @@ public static class DocxFormatEditTest
         DocxEditOutcome all = document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 5, document.ParagraphText(5, keepsCodes: true).Length, bold));
         string[] formatted = All();
         TestReport.Check(all.Changed && all.SkippedTables == 0 && all.UnformattedRuns == 0
-                         && Enumerable.Range(0, 6).All(b => Count(formatted[b], "<w:b/>") == Count(original[b], "<w:r>")), "select all over fields, a table of contents and a table: every run gets the format");
+                         && Enumerable.Range(0, 6).All(b => Count(formatted[b], "<w:b/>") == Count(original[b], "<w:r>") + (b == 5 ? 0 : Count(original[b], "<w:p>"))), "select all over fields, a table of contents and a table: every run gets the format, and every mark but the last");
         document.Undo();
         TestReport.Check(All().SequenceEqual(original), "one undo takes it back");
         document.ApplyParagraphEdit(4, new DocxParagraphFormatRange(0, 4, 2, bold));

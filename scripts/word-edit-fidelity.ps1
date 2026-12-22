@@ -48,7 +48,9 @@ function Invoke-Op($word, $doc, $op) {
   }
   switch ($op.op) {
     'type'   { $s.TypeText($op.text) }
-    'delete' { $s.TypeBackspace() }                    # the key: Selection.Delete keeps the paragraphs apart, which the key does not
+    # typed over, then the letter taken: Word's delete over COM (Selection.Delete, TypeBackspace) leaves two paragraphs apart when the range
+    # starts inside the first, its typing and pasting over the same range join them
+    'delete' { $s.TypeText('x'); $word.Selection.TypeBackspace() }
     'enter'  { $s.TypeParagraph() }
     'join'   { $p = $s.Paragraphs.Item(1).Range; $doc.Range($p.End - 1, $p.End - 1).Select(); $null = $word.Selection.Delete(1, 1) }
     'paste'  { Set-Clipboard -Value ($op.lines -join "`r`n"); $s.PasteSpecial($false, $false, 0, $false, 2) }      # wdPasteText

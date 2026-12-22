@@ -42,6 +42,7 @@ public sealed partial class DocxWindowedDocument
                 string formatted = DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, format.EndBlock, paragraphs => paragraphs.Select((paragraph, i) =>
                 {
                     int from = i == 0 ? format.Offset : 0, to = i == paragraphs.Count - 1 ? format.EndOffset : int.MaxValue;
+                    if (paragraphs.Count == 1 && DocxParagraphMark.IsTakenBy(paragraph, from, to)) to = int.MaxValue;
                     nested += DocxParagraphFormatter.NestedRunCount(paragraph, from, to);
                     string ranged = from == to ? paragraph : DocxParagraphFormatter.FormatRange(paragraph, from, to, format.Format);
                     return format.ResetParagraphs ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;

@@ -1741,5 +1741,129 @@
     }
    }
   ]
+ },
+ {
+  "name": "enter-next-bidi",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "titled| words",
+    "paragraph": {
+     "rtl": true
+    }
+   },
+   {
+    "op": "enter",
+    "at": "titled words here|"
+   }
+  ]
+ },
+ {
+  "name": "enter-next-colored",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|titled words here",
+    "to": "titled words here|",
+    "format": {
+     "color": "C00000"
+    }
+   },
+   {
+    "op": "enter",
+    "at": "titled words here|"
+   },
+   {
+    "op": "type",
+    "at": "titled words here|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "enter-next-cell-title",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "style",
+    "at": "grid| one",
+    "style": "heading 1"
+   },
+   {
+    "op": "enter",
+    "at": "grid one|"
+   }
+  ]
+ },
+ {
+  "name": "format-whole-in-cell",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|grid one",
+    "to": "grid one|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "format-whole-paragraph",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|plain line one",
+    "to": "plain line one|",
+    "format": {
+     "color": "C00000"
+    }
+   }
+  ]
+ },
+ {
+  "name": "format-whole-paragraph-type",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|plain line one",
+    "to": "plain line one|",
+    "format": {
+     "color": "C00000"
+    }
+   },
+   {
+    "op": "enter",
+    "at": "plain line one|"
+   },
+   {
+    "op": "type",
+    "at": "plain line one|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "enter-red-end-type",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "red end|"
+   },
+   {
+    "op": "type",
+    "at": "plain then red end|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
  }
 ]

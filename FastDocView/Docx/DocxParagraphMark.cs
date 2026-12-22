@@ -5,12 +5,16 @@ namespace FastDocView.Docx;
 /// <summary>
 /// The look of a paragraph's mark (<c>w:pPr/w:rPr</c>, ECMA-376 Part 1 §17.3.1.29): the height of an empty line, a list label's look,
 /// and what is typed into an empty paragraph. The mark is a character to Word: a range that goes on past the paragraph
-/// formats it with the text, Enter gives the new one the look of the place (measured: docs/EDIT-FIDELITY.md, "Paragraph marks").
+/// formats it with the text, as one over all of a paragraph's text does; Enter gives the new one the look of the place (measured: docs/EDIT-FIDELITY.md, "Paragraph marks").
 /// </summary>
 internal static class DocxParagraphMark
 {
     /// <summary>A mark's revisions (CT_ParaRPr): not its look. The first four come before the look, the change after it.</summary>
     private static bool IsRevision(string localName) => localName is "ins" or "del" or "moveFrom" or "moveTo" or "rPrChange";
+
+    /// <summary>Whether a range inside one paragraph takes its mark too: when it is all of its text, as in Word (over several paragraphs the last one's mark stays out).</summary>
+    public static bool IsTakenBy(string paragraphXml, int from, int to) =>
+        from == 0 && to > 0 && to != int.MaxValue && to == DocxParagraphEditor.Text(paragraphXml, keepsCodes: true).Length;
 
     /// <summary>The run properties text typed into the empty paragraph gets (a whole w:rPr); "" for none.</summary>
     public static string LookOf(string paragraphXml, List<DocxEditXmlTag> tags)
@@ -54,11 +58,10 @@ internal static class DocxParagraphMark
     }
 
     /// <summary>
-    /// The <paramref name="properties"/> (a whole w:pPr, "" for none) with the mark's look <paramref name="runProperties"/> (a whole
-    /// w:rPr, null for none); "" when nothing is left.
+    /// The <paramref name="properties"/> (a whole w:pPr, "" for none) for a new mark with the look <paramref name="runProperties"/> (a
+    /// whole w:rPr, null for none) and none of the old mark's revisions; "" when nothing is left.
     /// </summary>
-    /// <param name="keepsRevision">The mark stays the one it was: its revisions are kept. False for a new mark.</param>
-    public static string SetLook(string properties, string prefix, string? runProperties, bool keepsRevision)
+    public static string SetLook(string properties, string prefix, string? runProperties)
     {
         string look = "";
         if (runProperties is not null)
@@ -73,10 +76,9 @@ internal static class DocxParagraphMark
         }
         if (properties.Length == 0) return look.Length == 0 ? "" : $"<{prefix}pPr><{prefix}rPr>{look}</{prefix}rPr></{prefix}pPr>";
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(properties);
-        (string before, _, string after, bool hasOthers, bool hasMark) = Parts(properties, tags, 0);
-        string inner = keepsRevision ? before + look + after : look;
-        if (!hasMark && inner.Length == 0) return properties;
-        return !hasOthers && inner.Length == 0 ? "" : Put(properties, tags, 0, inner);
+        (_, _, _, bool hasOthers, bool hasMark) = Parts(properties, tags, 0);
+        if (!hasMark && look.Length == 0) return properties;
+        return !hasOthers && look.Length == 0 ? "" : Put(properties, tags, 0, look);
     }
 
     /// <summary>The tag of the paragraph's w:pPr, -1 for none.</summary>

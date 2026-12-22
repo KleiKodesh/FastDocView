@@ -101,7 +101,7 @@ public sealed partial class DocxWindowedDocument
     private DocxEditOutcome ReplaceRangeInTableLocked(DocxLiveBody live, int blockIndex, int offset, int endOffset, string[] lines, DocxPastedParagraph[]? pasted)
     {
         string current = CurrentBlockXmlLocked(blockIndex);
-        string edited = DocxTableEditor.ReplaceRange(current, offset, endOffset, lines, pasted is null ? null : (made, at) => FormatPastedLocked(made, at, pasted));
+        string edited = DocxTableEditor.ReplaceRange(current, offset, endOffset, lines, pasted is null ? (made, _) => PutNextStyleLocked(made, lines) : (made, at) => FormatPastedLocked(made, at, pasted));
         if (string.Equals(current, edited, StringComparison.Ordinal)) return new DocxEditOutcome(false);
         SpliceBlocksLocked(live, blockIndex, blockIndex, edited);
         return new DocxEditOutcome(true);

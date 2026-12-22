@@ -579,6 +579,7 @@ public sealed partial class DocxWindowedDocument
         catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0 && exception.Paragraph < paragraphBlocks.Count)
         { throw exception.AtBlock(paragraphBlocks[exception.Paragraph]); }
         if (pastedParagraphs is not null) FormatPastedLocked(replacedParagraphs, offset, pastedParagraphs);
+        else PutNextStyleLocked(replacedParagraphs, lines);
         // the new paragraphs go into buffers a chunk at a time (a 10 MB paste is never joined into one string);
         // each is one block, as the editor made it
         DocxPieceRunBuilder pasted = live.NewRunBuilder();
@@ -882,6 +883,7 @@ public sealed partial class DocxWindowedDocument
                     if (block != blockIndex && block != format.EndBlock && !format.Format.DependsOnText) return FormatWhole(xml);
                     int from = block == blockIndex ? format.Offset : 0;
                     int to = block == format.EndBlock ? format.EndOffset : int.MaxValue;
+                    if (blockIndex == format.EndBlock && DocxParagraphMark.IsTakenBy(xml, from, to)) to = int.MaxValue;
                     // nested runs (links, content controls) count up to the range's end; in a paragraph the range runs past, to its end
                     return FormatPart(xml, from, to, block == format.EndBlock ? format.EndOffset : int.MaxValue);
                 }, countTable: () => tables++, editTable: (block, xml) => DocxTableEditor.EditParagraphs(xml, block == blockIndex ? format.Offset : 0,

@@ -258,6 +258,8 @@ public static class WordEditFidelity
             foreach (XAttribute attribute in element.Attributes().ToList())
                 if (attribute.Name.LocalName.StartsWith("rsid", StringComparison.Ordinal) || attribute.Name.LocalName is "paraId" or "textId" or "anchorId" or "editId" or "durableId" or "restartNumberingAfterBreak" or "relativeHeight" or "tplc") attribute.Remove();
         }
+        // ours names the East Asian font too; a Word without East Asian support does not take one (the runner's)
+        foreach (XElement fonts in root.Descendants(W + "rFonts")) if ((string?)fonts.Attribute(W + "eastAsia") == (string?)fonts.Attribute(W + "ascii")) fonts.Attribute(W + "eastAsia")?.Remove();
         foreach (XElement bookmark in root.Descendants().Where(e => e.Name.LocalName is "bookmarkStart" or "bookmarkEnd").ToList()) bookmark.Attribute(W + "id")?.Remove();
         foreach (XElement run in root.Descendants(W + "rPr").Where(e => !e.HasElements).ToList()) run.Remove();
         foreach (XElement paragraph in root.DescendantsAndSelf().Where(e => e.Elements(W + "r").Any()).ToList())
