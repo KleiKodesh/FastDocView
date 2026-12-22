@@ -303,6 +303,7 @@ export class PagedView {
     this.measurer.verifyY0 = options.verifyY0 ?? false
     this.layout = new PagedLayout(source, this.cache, this.measurer, options.pagesPerPass)
     this.layout.inputCount = () => this.inputs
+    this.layout.nextFrame = () => this.afterNextFrame()
     this.layout.isBackground = () => this.isBackgroundLayout()
     this.onLayoutProgress = options.onLayoutProgress ?? (() => {})
     this.onPageFilled = options.onPageFilled ?? (() => {})
@@ -765,7 +766,7 @@ export class PagedView {
       // the visible range); an edit's own layout draws them all at once
       const inView = kind === 'edit' ? null : this.rowsInView()
       const later: [HTMLElement, number][] = []
-      if (inView) this.settleRows(inView)
+      if (inView) this.settleRows()
       try {
         for (const [container, row] of this.attached) {
           if (inView && !inView.has(row)) later.push([container, row])
@@ -890,17 +891,21 @@ export class PagedView {
 
   /**
    * The shown pages on their sections' new paper, drawn in two phases like a background relayout. In line with the edits: a step
-   * laid out before it ends first, and its blocks are the ranges still `reflowing` (they follow an edit's new numbering).
+   * laid out before it ends first. The ranges and the sections are the ones of this change, never read again when its turn comes: an
+   * edit announced meanwhile has renumbered `reflowing` and the sections already, and the pages only when its own turn comes.
    * Drawn in the task of the service's answer, the scroller's update wrote the new pages and then read the layout for its anchor:
    * 78 ms with 39 ms forced layout, a 107 ms frame together with an idle pass (notebook-live run 51041671126).
    */
   private repaperShown(): void {
     this.editsPending++
+    const ranges = this.reflowing.map(range => ({ ...range })), sections = this.layout.sections
     const run = async () => {
       try {
         if (this.isDisposed) return
         this.deferRowDrawing = true
-        for (const { first, last } of this.reflowing) this.layout.repaper(first, last)
+        // an edit before the change that a later one overtook: its count change is not in the pages yet
+        const edit = this.overtaken
+        this.layout.repaper(ranges, sections, edit ? block => block > edit.oldLast ? block + edit.newLast - edit.oldLast : Math.min(block, Math.max(edit.first, edit.newLast)) : undefined)
         this.rebuildStrip()
         await this.tellRowsThenWaitToWrite('paper')
       } catch (error) {
@@ -913,7 +918,7 @@ export class PagedView {
       if (this.isDisposed) return
       this.tellRowChanges()
       const inView = this.rowsInView()
-      this.settleRows(inView)
+      this.settleRows()
       const later: HTMLElement[] = []
       for (const [container, row] of this.attached) {
         if (inView.has(row)) { this.overscanToDraw?.delete(container); this.attachRow(row, container) } else later.push(container)
@@ -1915,15 +1920,15 @@ export class PagedView {
   }
 
   /**
-   * The rows in view at a background relayout's redraw, for the two frames in which the scroller extends its window over rows that
-   * became shorter (null: over). The rows it adds then out of view go to the overscan task too (attachRow): drawn where they were
+   * The two frames after a background relayout's redraw, in which the scroller extends its window over rows that became shorter. The
+   * rows it adds then out of view (as the view is when it adds them: the reader may have scrolled or jumped meanwhile) go to the overscan task too (attachRow): drawn where they were
    * mounted, in the scroller's one update, they made an 80 ms update in a 106 ms frame (portrait to landscape, live run 50954457322).
    */
-  private settlingRows: Set<number> | null = null
+  private settling: object | null = null
 
-  private settleRows(inView: Set<number>): void {
-    this.settlingRows = inView
-    void this.afterNextFrame().then(() => this.afterNextFrame()).then(() => { if (this.settlingRows === inView) this.settlingRows = null })
+  private settleRows(): void {
+    const settling = this.settling = {}
+    void this.afterNextFrame().then(() => this.afterNextFrame()).then(() => { if (this.settling === settling) this.settling = null })
   }
 
   /** A background relayout's read phase (the scroller updating for the told rows): no page may be drawn now. */
@@ -2000,7 +2005,6 @@ export class PagedView {
       // as VS Code's view layer renumbers its lines on onLinesDeleted / onLinesInserted (viewLayer.ts RenderedLinesCollection)
       if (change && (change.removed > 0 || change.inserted > 0)) {
         const delta = change.inserted - change.removed
-        this.settlingRows = null                                 // by the old numbers
         for (const [container, row] of this.attached) {
           if (row >= change.at + change.removed) this.attached.set(container, row + delta)
           else if (row >= change.at) this.attached.set(container, change.at + Math.min(row - change.at, Math.max(0, change.inserted - 1)))
@@ -2082,8 +2086,8 @@ export class PagedView {
     if (this.deferRowDrawing) { this.attached.set(container, row); return }
     // an overscan row waiting for its own task (a background relayout drew the rows in view first): drawn then
     if (this.overscanToDraw?.has(container)) { this.attached.set(container, row); return }
-    // a row the scroller adds out of view while it settles after a background relayout (settlingRows)
-    if (this.settlingRows && !this.attached.has(container) && !this.settlingRows.has(row)) {
+    // a row the scroller adds out of view while it settles after a background relayout (settling)
+    if (this.settling && !this.attached.has(container) && !this.rowsInView().has(row)) {
       this.attached.set(container, row)
       this.waitForOverscan([container])
       return

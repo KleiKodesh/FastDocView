@@ -1,6 +1,6 @@
-import type { PagedDocumentSource } from './pagedDocumentSource'
+import type { PagedDocumentSource, PagedSection } from './pagedDocumentSource'
 import { DEFAULT_SECTION, pageGeometry, sectionColumns, sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
-import { blockStart, compareStarts, sameStart, type NoteCarry, type PageStart } from './pagedFlow'
+import { blockStart, compareStarts, sameStart, SPLIT_OFFSET_BASE, type NoteCarry, type PageStart } from './pagedFlow'
 import { PagedHeaderFooters } from './pagedHeaders'
 import { isSupersededFetchError, type PagedBlockCache } from './pagedBlockCache'
 import { MeasuredKind, type MeasuredNoteReference, type MeasuredPass, type PagedMeasurer } from './pagedMeasurer'
@@ -128,6 +128,9 @@ export class PagedLayout {
     this.refreshBlockCount()
   }
 
+  private nextTask(): Promise<void> { return new Promise(resolve => this.hostWindow().setTimeout(resolve)) }
+  /** The task after the window's next frame (the view sets it; a hidden window renders none). */
+  nextFrame: () => Promise<void> = () => this.nextTask()
   /** The window the pages are measured in, for its timers (a measurer without one - a test's stand-in - : the global). */
   private hostWindow(): Window & typeof globalThis { return (this.measurer as { view?: Window & typeof globalThis }).view ?? globalThis as Window & typeof globalThis }
 
@@ -300,17 +303,19 @@ export class PagedLayout {
    * Sections' paper changed (blocks [first, last]): every page laid out over them takes its section's new paper at once, as
    * LibreOffice's SwPageFrame::UpdateAttr_ (RES_FRM_SIZE) sets each page frame of the changed page style to the new size before
    * any content is formatted again. The page starts stay until the view lays the blocks out again (they are dirty).
+   * `ranges`, `sections`: as when the paper changed; `numbered`: the number a block of these pages had then (an edit before the
+   * change is not laid out yet).
    */
-  repaper(first: number, last: number): void {
+  repaper(ranges: readonly { first: number; last: number }[], sections: PagedSection[], numbered: (block: number) => number = block => block): void {
     this.version++
     for (const region of this.regions) {
       if (region.kind !== 'run') continue
       const pages = region.run.pages
-      for (let i = 0; i < pages.length; i++) {
-        const block = pages.blockAt(i)
-        if (block < first) continue
-        if (block > last) break
-        pages.replaceGeometry(i, this.measuringGeometry(pages.startAt(i)))
+      // both ascending: one walk
+      for (let i = 0, k = 0; i < pages.length && k < ranges.length; i++) {
+        const block = numbered(pages.blockAt(i))
+        while (k < ranges.length && ranges[k]!.last < block) k++
+        if (k < ranges.length && block >= ranges[k]!.first) pages.replaceGeometry(i, this.geometryOf({ ...pages.startAt(i), block }, sections))
       }
     }
   }
@@ -396,11 +401,11 @@ export class PagedLayout {
       pass = await this.measurePass(restart.start, inPlace)
       if (pass === null) break                                                     // the index has not reached further yet
       for (let more = 0; pass.next && !this.isEditReplaced(pass.pages, pass.next, first, oldLast, newLast, shownEnd, untilJoined, reflows) && (reflows || more < MAX_MORE_EDIT_PASSES) && isNumbered(); more++) {
-        // a reflowing step (a paper change, many passes) and an idle step (untilJoined) give the event loop a turn before every further pass: one pass a task at
-        // most - after the pass, as before, the first further pass ran in the same task as the first (run 50657067206: two passes
+        // a reflowing step (a paper change, many passes) and an idle step (untilJoined) give the event loop a frame before every further pass: one pass a frame at
+        // most (two passes of 29 and 50 ms, a task each, made a 95 ms frame: run 51044624601) - after the pass, as before, the first further pass ran in the same task as the first (run 50657067206: two passes
         // in one Response.arrayBuffer.then task, 100-190 ms frames)
         if (reflows || untilJoined || (more > 0 && more % EDIT_PASSES_PER_TURN === 0)) {
-          await new Promise(resolve => this.hostWindow().setTimeout(resolve))
+          await (reflows || untilJoined ? this.nextFrame() : this.nextTask())
           if (!isNumbered()) break                                                 // an edit came meanwhile: the loop's own check
         }
         const following: Awaited<ReturnType<PagedLayout['measurePass']>> = await this.measurePass(pass.next, inPlace)
@@ -724,9 +729,10 @@ export class PagedLayout {
   }
 
   /** The geometry a page from `start` is measured at: its section's page with the body moved by the header and footer. */
-  measuringGeometry(start: PageStart): PageGeometry {
-    const sections = this.sections
-    return this.headers.bodyGeometry(sections[sectionIndexAt(sections, start.block)]!, this.isSectionFirst(start))
+  measuringGeometry(start: PageStart): PageGeometry { return this.geometryOf(start, this.sections) }
+
+  private geometryOf(start: PageStart, sections: PagedSection[]): PageGeometry {
+    return this.headers.bodyGeometry(sections[sectionIndexAt(sections, start.block)]!, this.isSectionFirst(start, sections))
   }
 
   /**
