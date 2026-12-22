@@ -277,3 +277,12 @@ write('break-runs-v1.docx', break_runs, section=short_page)
 write('break-runs-no-mode-v1.docx', break_runs, section=short_page, mode=None)
 write('break-runs-mode-12-split-v1.docx', break_runs, section=short_page, mode=12, compat=SPLIT)
 write('break-runs-mode-14-split-v1.docx', break_runs, section=short_page, mode=14, compat=SPLIT)
+# the break at a section's and the document's end, a column break (on a page without columns: a page break), and the break in another inline element
+def end_break(name, kind='page', section=''): return f'<w:p><w:pPr><w:pageBreakBefore/>{section}</w:pPr><w:r><w:t>{name} break</w:t><w:br w:type="{kind}"/></w:r></w:p>'
+continuous = short_page.replace('<w:sectPr>', '<w:sectPr><w:type w:val="continuous"/>')
+break_ends = (end_break('ColumnBreak', 'column') + lines_of('ColumnBreak') + end_break('ColumnBreakTable', 'column') + table('ColumnBreakTable', 46, 1) + paragraph('ColumnBreakTable after')
+              + end_break('SectionEnd', section=short_page) + lines_of('SectionEnd') + paragraph('SectionEnd last', '<w:pageBreakBefore/>')
+              + end_break('Continuous', section=short_page) + lines_of('Continuous').replace('</w:p>', '</w:p>', 1) + f'<w:p><w:pPr>{continuous}</w:pPr><w:r><w:t>Continuous after</w:t></w:r></w:p>'
+              + end_break('Twice') + end_break('TwiceNext').replace('<w:pageBreakBefore/>', '') + lines_of('TwiceNext') + end_break('DocumentEnd'))
+write('break-ends-v1.docx', break_ends, section=short_page)
+write('break-ends-mode-14-split-v1.docx', break_ends, section=short_page, mode=14, compat=SPLIT)
