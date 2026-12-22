@@ -5924,11 +5924,12 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
 
 Word's rules, measured by making each edit in real Word and comparing files: `docs/EDIT-FIDELITY.md`. Code: `DocxParagraphMark.cs` (the mark's
 look), `DocxParagraphEditor.Split` / `JoinContents`, `DocxWindowedDocument.NextStyle.cs`. A mark's revisions (w:ins, w:del, w:rPrChange) are not its
-look: kept by a format, not copied to the new mark at Enter.
+look: kept by a format, not copied to the new mark at Enter; the second half keeps w:ins / w:del, in the next style too (its w:rPrChange goes then).
+A tracked change of the paragraph's properties (w:pPrChange) ends at Enter, in both halves.
 
 | | Word (measured) | LibreOffice | Ours |
 |---|---|---|---|
-| Enter at a heading's end | the style's w:next, direct properties gone | next style, direct ones kept (ndtxt.cxx MakeNewTextNode) | Word's; the writing direction stays |
+| Enter at a heading's end | the style's w:next, direct properties gone | next style; direct ones kept but page break, page style, keep with next, no split, an outline paragraph's numbering (ndtxt.cxx MakeNewTextNode, called with bNext false) | Word's; the writing direction stays |
 | Range from a paragraph's start into another | the last one's properties | the same (docedt.cxx sw_GetJoinFlags), but the first's when the range ends at the last one's end | Word's |
 
 ## Editing tables (2026-12-15)

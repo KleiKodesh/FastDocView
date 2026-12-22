@@ -482,7 +482,7 @@ public static class DocxFormatEditTest
         DocxEditOutcome all = document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 5, document.ParagraphText(5, keepsCodes: true).Length, bold));
         string[] formatted = All();
         TestReport.Check(all.Changed && all.SkippedTables == 0 && all.UnformattedRuns == 0
-                         && Enumerable.Range(0, 6).All(b => Count(formatted[b], "<w:b/>") == Count(original[b], "<w:r>") + (b == 5 ? 0 : Count(original[b], "<w:p>"))), "select all over fields, a table of contents and a table: every run gets the format, and every mark but the last");
+                         && Enumerable.Range(0, 6).All(b => Count(formatted[b], "<w:b/>") == Count(original[b], "<w:r>") + Count(original[b], "<w:p>")), "select all over fields, a table of contents and a table: every run and every mark gets the format");
         document.Undo();
         TestReport.Check(All().SequenceEqual(original), "one undo takes it back");
         document.ApplyParagraphEdit(4, new DocxParagraphFormatRange(0, 4, 2, bold));

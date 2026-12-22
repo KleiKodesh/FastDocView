@@ -5,26 +5,27 @@ namespace FastDocView.Docx;
 /// <summary>
 /// The look of a paragraph's mark (<c>w:pPr/w:rPr</c>, ECMA-376 Part 1 §17.3.1.29): the height of an empty line, a list label's look,
 /// and what is typed into an empty paragraph. The mark is a character to Word: a range that goes on past the paragraph
-/// formats it with the text, as one over all of a paragraph's text does; Enter gives the new one the look of the place (measured: docs/EDIT-FIDELITY.md, "Paragraph marks").
+/// formats it with the text, as one over all of a paragraph's text or to the document's end does; Enter gives the new one the look of the place (measured: docs/EDIT-FIDELITY.md, "Paragraph marks").
 /// </summary>
 internal static class DocxParagraphMark
 {
     /// <summary>A mark's revisions (CT_ParaRPr): not its look. The first four come before the look, the change after it.</summary>
-    private static bool IsRevision(string localName) => localName is "ins" or "del" or "moveFrom" or "moveTo" or "rPrChange";
+    internal static bool IsRevision(string localName) => localName is "ins" or "del" or "moveFrom" or "moveTo" or "rPrChange";
+
+    /// <summary>Whether a range inside one paragraph takes its mark too: when it is all of the paragraph, as in Word; Word's Grow Font leaves it.</summary>
+    public static bool IsTakenBy(string paragraphXml, int from, int to, DocxRunFormat format) =>
+        format.GrowSteps is null && from == 0 && to > 0 && to != int.MaxValue && IsAllUpTo(paragraphXml, to, fromStart: true);
 
     /// <summary>
-    /// Whether a range inside one paragraph takes its mark too: when it is all of the paragraph, as in Word; Word's Grow Font leaves it. Content
-    /// the offsets do not count (a link, a tracked change, a note's mark, a picture) before the first character or after the last may be
-    /// outside the range (its offsets cannot say): the mark is left then.
+    /// Whether the text up to <paramref name="to"/> is all there is to the paragraph's end (<paramref name="fromStart"/>: and from its start). Content the
+    /// offsets do not count (a link, a tracked change, a note's mark, a picture) after the last character may be outside the range, its offset cannot say: then not.
     /// </summary>
-    public static bool IsTakenBy(string paragraphXml, int from, int to, DocxRunFormat format)
+    public static bool IsAllUpTo(string paragraphXml, int to, bool fromStart = false)
     {
-        if (format.GrowSteps is not null || from != 0 || to <= 0 || to == int.MaxValue) return false;
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
-        if (tags[0].Kind == DocxEditXmlTagKind.Empty) return false;
-        List<DocxRunEditor.RunRead> runs = DocxRunEditor.ReadRuns(paragraphXml, tags, keepsCodes: true);
+        if (tags[0].Kind == DocxEditXmlTagKind.Empty) return to == 0;
         int length = 0, first = -1, last = -1;
-        foreach (DocxRunEditor.RunRead run in runs)
+        foreach (DocxRunEditor.RunRead run in DocxRunEditor.ReadRuns(paragraphXml, tags, keepsCodes: true))
         {
             // a field's marks and code, a tracked deletion's run: formatted with the range
             if (run.Text.Length == 0 && run.Code == DocxRunEditor.RunCode.None) continue;
@@ -34,7 +35,7 @@ internal static class DocxParagraphMark
         }
         if (to != length) return false;
         foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
-            if ((tags[child].Start < first || tags[child].Start > last) && tags[child].LocalName != "pPr" && !DocxParagraphEditor.HoldsNothing(tags, child)) return false;
+            if ((tags[child].Start > last || fromStart && tags[child].Start < first) && tags[child].LocalName != "pPr" && !DocxParagraphEditor.HoldsNothing(tags, child)) return false;
         return true;
     }
 
@@ -101,6 +102,17 @@ internal static class DocxParagraphMark
         (_, _, _, bool hasOthers, bool hasMark) = Parts(properties, tags, 0);
         if (!hasMark && look.Length == 0) return properties;
         return !hasOthers && look.Length == 0 ? "" : Put(properties, tags, 0, look);
+    }
+
+    /// <summary>The <paramref name="properties"/> (a whole w:pPr) without the tracked change of them; "" when nothing is left.</summary>
+    public static string WithoutChange(string properties)
+    {
+        if (!properties.Contains("pPrChange", StringComparison.Ordinal)) return properties;
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(properties);
+        List<int> children = tags[0].Kind == DocxEditXmlTagKind.Empty ? [] : DocxEditXmlTags.ChildrenOf(tags, 0).ToList();
+        int change = children.FindIndex(child => tags[child].LocalName == "pPrChange" && tags[child].Prefix == tags[0].Prefix);
+        if (change < 0) return properties;
+        return children.Count == 1 ? "" : properties.Remove(tags[children[change]].Start, tags[DocxEditXmlTags.CloseOf(tags, children[change])].End - tags[children[change]].Start);
     }
 
     /// <summary>The tag of the paragraph's w:pPr, -1 for none.</summary>

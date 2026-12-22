@@ -801,6 +801,14 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
+    /// <summary>Whether nothing but body-level markup (the last section's) follows the block.</summary>
+    private bool IsLastWithContentLocked(int block)
+    {
+        for (int after = block + 1; after < _blocks.BlockCount; after++)
+            if (_blocks.BlockKindOf(after) != WordDocumentBlockKind.Other) return false;
+        return true;
+    }
+
     private DocxEditOutcome MakeParagraphEditLocked(int blockIndex, DocxParagraphEdit edit)
     {
         if (edit is DocxSetNoteProperties noteProperties) return SetNotePropertiesLocked(noteProperties);
@@ -878,6 +886,7 @@ public sealed partial class DocxWindowedDocument
                     unformatted += from == to || nestedTo != to ? DocxParagraphFormatter.NestedRunCount(xml, from, nestedTo) : nested;
                     return format.ResetParagraphs ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
                 }
+                bool endsDocument = format.EndBlock > blockIndex && IsLastWithContentLocked(format.EndBlock);
                 bool changed = ReplaceParagraphsLocked(live, blockIndex, format.EndBlock, (block, xml) =>
                 {
                     // a change of case reads the text: no paragraph is formatted by its shape
@@ -885,7 +894,9 @@ public sealed partial class DocxWindowedDocument
                     if (block != blockIndex && block != format.EndBlock && !format.Format.DependsOnText) return FormatWhole(xml);
                     int from = block == blockIndex ? format.Offset : 0;
                     int to = block == format.EndBlock ? format.EndOffset : int.MaxValue;
-                    if (blockIndex == format.EndBlock && DocxParagraphMark.IsTakenBy(xml, from, to, format.Format)) to = int.MaxValue;
+                    // the document's last mark: in a range over paragraphs up to its end (select all), as in Word
+                    if (endsDocument && block == format.EndBlock ? DocxParagraphMark.IsAllUpTo(xml, to) : blockIndex == format.EndBlock && DocxParagraphMark.IsTakenBy(xml, from, to, format.Format))
+                        to = int.MaxValue;
                     // nested runs (links, content controls) count up to the range's end; in a paragraph the range runs past, to its end
                     return FormatPart(xml, from, to, block == format.EndBlock ? format.EndOffset : int.MaxValue);
                 }, countTable: () => tables++, editTable: (block, xml) => DocxTableEditor.EditParagraphs(xml, block == blockIndex ? format.Offset : 0,

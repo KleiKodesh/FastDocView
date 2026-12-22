@@ -335,7 +335,8 @@ public static class DocxParagraphEditor
         {
             DocxEditXmlTag tag = tags[child];
             int end = tags[DocxEditXmlTags.CloseOf(tags, child)].End;
-            if (tag.LocalName == "pPr" && tag.Prefix == prefix) { properties = xml.Substring(tag.Start, end - tag.Start); continue; }
+            // Enter ends the tracked change of the properties, in both halves (Word; its id would be there twice)
+            if (tag.LocalName == "pPr" && tag.Prefix == prefix) { properties = DocxParagraphMark.WithoutChange(xml.Substring(tag.Start, end - tag.Start)); continue; }
             bool isRun = tag.LocalName == "r" && tag.Prefix == prefix;
             string? look = isRun ? RunPropertiesOf(xml.Substring(tag.Start, end - tag.Start)) : null;
             // a note's mark is no text: the line begun beside it is not one either

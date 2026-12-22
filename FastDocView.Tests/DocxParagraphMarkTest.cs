@@ -47,6 +47,13 @@ public static class DocxParagraphMarkTest
         int Taken(DocxRunFormat format, int from, int to) { int marks = 0; DocxTableEditor.EditParagraphs(cell, from, to, (xml, start, end, _) => { if (end == int.MaxValue || DocxParagraphMark.IsTakenBy(xml, start, end, format)) marks++; return xml; }); return marks; }
         TestReport.Check(Taken(bold, 0, 2) == 1 && Taken(new DocxRunFormat { GrowSteps = 1 }, 0, 2) == 0 && Taken(bold, 3, 5) == 0 && Taken(bold, 0, 5) == 2, "a cell's mark: all its text alone, not Grow Font, not before a link; whole cells");
 
+        const string Changed = "<w:pPrChange w:id=\"3\"><w:pPr/></w:pPrChange>";
+        split = Enter(P(R("ab"), "<w:jc w:val=\"center\"/>" + Changed), 1);
+        Is(split[0] + split[1], P(R("a"), "<w:jc w:val=\"center\"/>") + P(R("b"), "<w:jc w:val=\"center\"/>"), "Enter ends the tracked change of the properties, in both halves");
+        split = Enter(P(R("ab"), Changed), 1);
+        Is(split[0] + split[1], P(R("a")) + P(R("b")), "the same when it was all there was");
+        Is(DocxParagraphStyles.AsNewWithStyle(P("<w:r></w:r>", $"<w:jc w:val=\"center\"/><w:rPr>{Inserted}<w:b/>{Change}</w:rPr>"), "N"), P("<w:r></w:r>", $"<w:pStyle w:val=\"N\"/><w:rPr>{Inserted}</w:rPr>"), "a next style's line keeps that its mark is inserted, not its look");
+
         string centered = P(R("one"), "<w:jc w:val=\"center\"/>"), indented = P(R("two"), "<w:ind w:left=\"720\"/>");
         Is(DocxParagraphEditor.Join(centered, indented), P(R("one") + R("two"), "<w:jc w:val=\"center\"/>"), "a join keeps the first paragraph's properties");
         Is(DocxParagraphEditor.Join(P("", "<w:jc w:val=\"center\"/>"), indented), indented, "an empty first paragraph leaves them to the second");
@@ -81,11 +88,18 @@ public static class DocxParagraphMarkTest
         Enter(0, 2);
         TestReport.Check(document.BlockXml(1).Contains("<w:pStyle w:val=\"H\"/>") && document.BlockXml(1).Contains("w:before"), "Enter inside a heading: both halves headings");
         while (document.CanUndo) document.Undo();
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 5, ""));
+        Enter(0, 0);
+        TestReport.Check(document.BlockXml(0).Contains("<w:pStyle w:val=\"H\"/>") && !document.BlockXml(1).Contains("pStyle"), "Enter in an empty heading: the next style too: " + document.BlockXml(1));
+        while (document.CanUndo) document.Undo();
         document.ApplyParagraphEdit(2, new DocxParagraphFormatRange(0, 2, 4, new DocxRunFormat(Bold: true)));
         TestReport.Check(document.BlockXml(2) == $"<w:p><w:pPr>{Bold}</w:pPr>{R("last", Bold)}</w:p>", "a format over all of one paragraph's text formats its mark: " + document.BlockXml(2));
         document.Undo();
         document.ApplyParagraphEdit(1, new DocxParagraphFormatRange(0, 2, 4, new DocxRunFormat(Bold: true)));
-        TestReport.Check(document.BlockXml(1).Contains("<w:pPr><w:pStyle w:val=\"T\"/>" + Bold) && document.BlockXml(2) == $"<w:p>{R("last", Bold)}</w:p>", "over several paragraphs: every mark but the last one's");
+        TestReport.Check(document.BlockXml(1).Contains("<w:pPr><w:pStyle w:val=\"T\"/>" + Bold) && document.BlockXml(2) == $"<w:p><w:pPr>{Bold}</w:pPr>{R("last", Bold)}</w:p>", "over several paragraphs to the document's end: every mark");
+        document.Undo();
+        document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 1, 3, new DocxRunFormat(Bold: true)));
+        TestReport.Check(document.BlockXml(0).Contains(Bold + "</w:pPr>") && !document.BlockXml(1).Contains(Bold + "</w:pPr>"), "to another paragraph's end: every mark but the last one's");
         document.Undo();
         TestReport.Check(string.Concat(Enumerable.Range(0, 3).Select(document.BlockXml)) == original, "undone to the same bytes");
     }

@@ -6,7 +6,7 @@ namespace FastDocView.Docx;
 /// <summary>Paragraph styles in a paragraph's XML beyond setting the style's id (<see cref="DocxParagraphFormatter.SetStyle"/>).</summary>
 internal static class DocxParagraphStyles
 {
-    /// <summary>What a paragraph keeps when it is begun anew in another style: its section's end (structure), its writing direction.</summary>
+    /// <summary>What a paragraph keeps when it is begun anew in another style: its section's end (structure), its writing direction (its mark's w:ins / w:del too, below).</summary>
     private static bool IsKeptByNew(string localName) => localName is "sectPr" or "bidi";
 
     private static readonly Regex Value = new(@"[\s:]val\s*=\s*([""'])(.*?)\1", RegexOptions.CultureInvariant);
@@ -30,13 +30,14 @@ internal static class DocxParagraphStyles
 
     /// <summary>
     /// The empty paragraph begun anew in style <paramref name="styleId"/> (null: the default one): no direct properties but those
-    /// <see cref="IsKeptByNew"/>, no look of its mark or its empty runs.
+    /// <see cref="IsKeptByNew"/>, no look of its mark or its empty runs. That the mark is inserted or deleted (tracked) stays, as in Word.
     /// </summary>
     public static string AsNewWithStyle(string paragraphXml, string? styleId)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) return DocxParagraphFormatter.SetStyle(paragraphXml, styleId);
         string prefix = tags[0].Prefix;
+        string XmlOf(int tag) => paragraphXml.Substring(tags[tag].Start, tags[DocxEditXmlTags.CloseOf(tags, tag)].End - tags[tag].Start);
         var made = new StringBuilder(paragraphXml.Substring(0, tags[0].End));
         foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
         {
@@ -46,8 +47,16 @@ internal static class DocxParagraphStyles
                 var kept = new StringBuilder();
                 if (tags[child].Kind != DocxEditXmlTagKind.Empty)
                     foreach (int property in DocxEditXmlTags.ChildrenOf(tags, child))
-                        if (tags[property].Prefix == prefix && IsKeptByNew(tags[property].LocalName))
-                            kept.Append(paragraphXml, tags[property].Start, tags[DocxEditXmlTags.CloseOf(tags, property)].End - tags[property].Start);
+                    {
+                        if (tags[property].Prefix != prefix) continue;
+                        if (IsKeptByNew(tags[property].LocalName)) kept.Append(XmlOf(property));
+                        else if (tags[property].LocalName == "rPr" && tags[property].Kind != DocxEditXmlTagKind.Empty)
+                        {
+                            string revisions = string.Concat(DocxEditXmlTags.ChildrenOf(tags, property)
+                                .Where(own => tags[own].Prefix == prefix && tags[own].LocalName != "rPrChange" && DocxParagraphMark.IsRevision(tags[own].LocalName)).Select(XmlOf));
+                            if (revisions.Length > 0) kept.Append($"<{prefix}rPr>{revisions}</{prefix}rPr>");
+                        }
+                    }
                 if (kept.Length > 0) made.Append($"<{prefix}pPr>").Append(kept).Append($"</{prefix}pPr>");
             }
             else if (tags[child].Prefix == prefix && tags[child].LocalName == "r") made.Append($"<{prefix}r></{prefix}r>");
