@@ -24,8 +24,15 @@ public sealed class WordParagraphFormatting
     /// <summary>.doc only: the indent came from sprmPDxaLeft80 / sprmPDxaRight80 — physical left / right ([MS-DOC] 2.6.2), not start / end.</summary>
     public bool IsLeftIndentPhysical, IsRightIndentPhysical;
     public int FirstLineIndentTwips;        // negative = hanging
-    public int SpaceBeforeTwips;
-    public int SpaceAfterTwips;
+    public int SpaceBeforeTwips { get => _spaceBeforeTwips; set => _spaceBeforeTwips = KnownSpace(value); }
+    public int SpaceAfterTwips { get => _spaceAfterTwips; set => _spaceAfterTwips = KnownSpace(value); }
+    private int _spaceBeforeTwips, _spaceAfterTwips;
+    /// <summary>
+    /// A space of 32768 twips or more is no space at all, as in LibreOffice (writerfilter ConversionHelper.cxx
+    /// convertTwipToMm100_Limited: "anything that's bigger than 32767 appears to be simply ignored" by Word): \sa2147483647
+    /// (forcepoint93-1.rtf) laid out 20,084 pages of nothing.
+    /// </summary>
+    private static int KnownSpace(int twips) => twips < 0x8000 ? twips : 0;
     public bool IsSpaceBeforeAuto;          // w:spacing beforeAutospacing: Word's HTML-style automatic spacing (resolved by the renderer)
     public bool IsSpaceAfterAuto;           // w:spacing afterAutospacing
     public int LineSpacingTwipsOrAuto;      // >0 with IsLineSpacingAuto → multiple of 240
