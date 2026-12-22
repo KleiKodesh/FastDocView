@@ -99,7 +99,8 @@ jobs:
           if [ "$warmup" != false ]; then args+=(--warmup "$warmup"); fi
           node playwright/layoutGolden.mjs "${args[@]}"
       # this commit and the baseline in turn, three times each, on this runner (timings of two runners do not compare); the
-      # baseline runs this commit's check and demo, so only the paged view and its server differ. The step below decides
+      # baseline runs this commit's check and demo, so only the paged view and its server differ. A problem in this commit fails the
+      # step, after every round has run; the baseline's are printed only
       - name: Live view check beside the baseline
         if: inputs.live_only
         shell: bash
@@ -110,17 +111,20 @@ jobs:
           cp paged-view/playwright/pagedViewCheck.mjs ../live-base/paged-view/playwright/
           cp paged-view/demo/* ../live-base/paged-view/demo/
           (cd ../live-base/paged-view && npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@1.49.1)
+          failed=0
+          problems() { echo "LIVE problems in $1"; if [ "$1" = . ]; then failed=1; fi; }
           for round in 1 2 3; do
             for tree in ../live-base .; do
               echo "LIVE round $round $tree $(git -C $tree rev-parse --short HEAD)"
-              (cd $tree/paged-view && node playwright/pagedViewCheck.mjs samples/dor-hamelaktim-shabbat.docx) || echo "LIVE problems in $tree"
+              (cd $tree/paged-view && node playwright/pagedViewCheck.mjs samples/dor-hamelaktim-shabbat.docx) || problems "$tree"
             done
           done
           # many places jumped to, scrolled up from and zoomed: every shown page ends where the layout ended it
           for browser in '' msedge; do for tree in ../live-base .; do
             echo "LIVE places $tree $(git -C $tree rev-parse --short HEAD) ${browser:-chromium}"
-            (cd $tree/paged-view && PAGED_VIEW_BROWSER=$browser node playwright/pagedViewCheck.mjs --places 20 samples/dor-hamelaktim-shabbat.docx) || echo "LIVE problems in $tree"
+            (cd $tree/paged-view && PAGED_VIEW_BROWSER=$browser node playwright/pagedViewCheck.mjs --places 20 samples/dor-hamelaktim-shabbat.docx) || problems "$tree"
           done; done
+          exit $failed
       # chosen texts on the page Word puts them on (test-data/paged-tables/word-pages.txt), in Edge: the app's engine
       - name: Pages as in Word
         if: matrix.side == 'head' && matrix.shard == 0
