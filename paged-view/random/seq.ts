@@ -6,6 +6,8 @@ const tick = (ms: number) => new Promise(r => setTimeout(r, ms))
 const frame = () => new Promise(r => requestAnimationFrame(() => r(0)))
 let seed = 1
 const rnd = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return (seed >> 8) % n }
+// a kept row as the renderers write it: data-keep-next on its cells' paragraphs (DocxBlockHtmlRenderer); data-row-keep on the row is the Layout branch's
+const kept = (html: string) => { if (!html.includes('data-row-keep')) return html; const t = document.createElement('template'); t.innerHTML = html; for (const p of t.content.querySelectorAll('tr[data-row-keep] > td > p')) p.setAttribute('data-keep-next', ''); return t.innerHTML }
 let id = 0
 const words = (n: number) => Array.from({ length: n }, () => 'w' + (id++) ).join(' ')
 let shapes = 'all'
@@ -42,7 +44,7 @@ function source(d: Doc, delay: () => number) {
   return { d, knownBlockCount: () => d.blocks.length, isIndexComplete: () => true, scan: async () => d.blocks.length, stylesheet: css, isRightToLeft: false,
     get sections() { return d.sections }, anchors: [], weightsFor: null as any, _w: null as any,
     get weights() { return this._w ??= Int32Array.from(d.blocks, w) }, touch() { this._w = null },
-    renderBlocks: async (f: number, c: number) => { const ms = delay(); const at = d.blocks.slice(f, f + c); if (ms > 0) await tick(ms); return at.map((html, i) => ({ index: f + i, html })) } } as any
+    renderBlocks: async (f: number, c: number) => { const ms = delay(); const at = d.blocks.slice(f, f + c).map(kept); if (ms > 0) await tick(ms); return at.map((html, i) => ({ index: f + i, html })) } } as any
 }
 const startsOf = (view: any) => view.layout.regions.flatMap((r: any) => r.run ? Array.from({ length: r.run.pages.length }, (_, i) => { const s = r.run.pages.startAt(i), b = Math.round(r.run.pages.bodyHeightAt(i)); return `${s.block}:${s.offset}@${Math.round(s.y0)}${s.repeatsHeader ? 'H' : ''}${s.endsPageBefore ? 'E' : ''}${s.breaksAnywhere ? 'A' : ''}${s.blanksBefore ? 'B' + s.blanksBefore : ''}|${b}|${r.run.pages.geometryAt(i).key}` }) : ['GAP'])
 const settled = async (view: any, ms: number) => { const t = performance.now(); let ok = 0; while (performance.now() - t < ms) { const s = view.state(); if (s.isComplete && s.dirtyBlocks === 0 && !s.hasLayoutWork && view.pageInfo().isExact && view.editsPending === 0) { if (++ok > 4) return true } else ok = 0; if (startsOf(view).length > 1500) return false; await tick(15) } return false }
