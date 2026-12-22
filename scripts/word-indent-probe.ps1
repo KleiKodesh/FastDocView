@@ -9,7 +9,8 @@
 #   numbers: Restart / Continue Numbering over gaps, sub-levels and other lists; a range that starts with a list item; List Paragraph held by the file
 #   cells : a table style's parts for other rows, a nested table, w:cnfStyle left out / after row and cell commands, a style's own list over
 #           w:pPrDefault and a table style, lists on and off where the number lands on the level's own place
-param([ValidateSet('all', 'more', 'parts', 'numbers', 'cells')][string]$Part = 'all')
+#   order : where a style's own list stands among the styles it is based on and those based on it, and over a table style in twips
+param([ValidateSet('all', 'more', 'parts', 'numbers', 'cells', 'order')][string]$Part = 'all')
 $ErrorActionPreference = 'Stop'
 $ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 $folder = Join-Path $PWD 'probe-out'; New-Item -ItemType Directory -Force $folder | Out-Null
@@ -130,6 +131,18 @@ try {
         "{0} {1,-22} -> {2}  {3}; reopened {4}" -f $t, $act, $shown, (Written $p), (Indents $p); $doc.Close(0)
       }
     }
+    return
+  }
+  if ($Part -eq 'order') {
+    $made = (Defaults 24 '') + '<w:style w:type="table" w:customStyle="1" w:styleId="T3"><w:name w:val="T3"/><w:pPr><w:ind w:left="3000" w:right="300" w:firstLine="600"/></w:pPr></w:style>'
+    foreach ($n in @(@('S3', 'Normal', '', 'left=3000 right=300 firstLine=600'), @('L3', 'S3', '1', ''), @('L3I', 'S3', '1', 'left=2500'), @('L3F', 'S3', '1', 'firstLine=100'), @('LN', 'Normal', '1', ''), @('D', 'LN', '', 'left=2500'), @('DF', 'LN', '', 'firstLine=100'), @('D3', 'L3', '', ''), @('D3I', 'L3', '', 'left=2500'),
+        @('LI', 'Normal', '1', 'left=2500'), @('L2', 'LI', '3', ''), @('L0', 'L3', '0', ''))) {
+      $made += "<w:style w:type=`"paragraph`" w:customStyle=`"1`" w:styleId=`"$($n[0])`"><w:name w:val=`"$($n[0])`"/><w:basedOn w:val=`"$($n[1])`"/><w:pPr>$(if ($n[2]) { "<w:numPr><w:numId w:val=`"$($n[2])`"/></w:numPr>" })$(if ($n[3]) { "<w:ind $(Attributes $n[3])/>" })</w:pPr></w:style>"
+    }
+    foreach ($c in 'S3', 'L3', 'L3I', 'L3F', 'LN', 'D', 'DF', 'D3', 'D3I', 'LI', 'L2', 'L0') {
+      foreach ($rest in '|', '||num=3', '||table=T3') { $doc = Open $made '' (Paragraph "$c$rest"); "{0,-4} {1,-10} {2,-3} -> {3}" -f $c, $rest, $doc.Paragraphs.Item(1).Range.ListFormat.ListString, (Indents $doc.Paragraphs.Item(1)); $doc.Close(0) }
+    }
+    foreach ($c in '||table=T3', '||num=1 table=T3', '||num=3 table=T3') { $doc = Open $made '' (Paragraph $c); "{0} -> {1}" -f $c, (Indents $doc.Paragraphs.Item(1)); $doc.Close(0) }
     return
   }
   if ($Part -in 'more', 'numbers', 'cells') {
