@@ -180,8 +180,11 @@ internal sealed class DocxTableCellConditions
         List<int> children = tags[0].Kind == DocxEditXmlTagKind.Open ? DocxEditXmlTags.ChildrenOf(tags, 0) : [];
         List<int> marks = children.Where(child => tags[child].LocalName == "cnfStyle").ToList();
         DocxTableConditions among = properties == "trPr" ? RowParts : ~RowParts;
-        // one that names the parts (Word's own names those of w:tblLook), or none and none needed, stays as it is
-        if (marks.Count == 0 ? !needed : marks.Count == 1 && (NamesParts(held, tags[marks[0]], parts, among) || NamesParts(held, tags[marks[0]], partsByLook(), among))) return;
+        // one that names the parts (Word's own names those of w:tblLook), or none and none needed, stays as it is; not one that leaves out the part whose
+        // units are turned off: a first row the style has no part for shows as a band, and Word keeps the band's units there (run 51280649844)
+        bool IsNamed(int mark) => NamesParts(held, tags[mark], parts, among)
+            || ((!needed || (parts & InUnits & ~partsByLook()) == 0) && NamesParts(held, tags[mark], partsByLook(), among));
+        if (marks.Count == 0 ? !needed : marks.Count == 1 && IsNamed(marks[0])) return;
         if (!needed && marks.Count == children.Count) { changes.Add((start, end, "")); return; }
         if (marks.Count > 0) held = DocxTableEditor.WithoutChildren(held, "cnfStyle");
         // the first child of both (CT_TcPr's sequence; CT_TrPr takes any order)

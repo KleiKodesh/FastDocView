@@ -171,7 +171,7 @@ public static class DocxParagraphFormatEditTest
             // cells without w:tcPr (CT_Tc: it may be left out)
             + Table("TC", Column, $"<w:tc>{P("", 1440)}</w:tc><w:tc>{P("", 0)}</w:tc>") + "<w:p/>"
             + Table("TB", Rows, Merged("<w:vMerge w:val=\"restart\"/>", P("", 1440)) + Cell(P("", 0)), Merged("<w:vMerge/>", "<w:p/>") + Cell(P("", 0)), Cell(P("", 1500)) + Cell(P("", 1500))) + "<w:p/>"
-            // the first row and bands asked for, a style with no part for the first row: Word names the row first all the same
+            // the first row and bands asked for, a style with no part for the first row: Word names the row first all the same, and shows it as a band
             + Table("TH", "0420", Cell(P("", 1000)), Cell("<w:p/>")).Replace("<w:tr><w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/></w:tcPr><w:p><w:pPr>", $"<w:tr>{FirstRow}<w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/></w:tcPr><w:p><w:pPr>") + "<w:p/>";
         string path = DocxFormatEditTest.WritePackage("indent-chars-rows-v1.docx", styles, body);
         using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
@@ -225,7 +225,7 @@ public static class DocxParagraphFormatEditTest
         document.ApplyParagraphEdit(12, new DocxTableEdit(0, 0, DocxTableCommand.InsertRowsAbove));
         document.ApplyParagraphEdit(12, new DocxParagraphReplaceText(0, 0, "left 1440 right 0 first 0"));
         Edit(14, "left 1000", 0, new DocxParagraphFormat { IndentStart = 1000 });
-        TestReport.Check(document.BlockXml(14).Contains(FirstRow) && Marks(document.BlockXml(14)) == 1 && Indents(14) == "left=1000 leftChars=0", "Word's own first row mark stays on a row the page counts as a band: " + document.BlockXml(14));
+        TestReport.Check(document.BlockXml(14).Contains(FirstRow.Replace("100000000000", "000000100000")) && Marks(document.BlockXml(14)) == 1 && Indents(14) == "left=1000 leftChars=0", "a first row shown as a band names the band, whose units are turned off: " + document.BlockXml(14));
         string[] after = Tables();
         while (document.CanUndo) document.Undo();
         TestReport.Check(before.SequenceEqual(Tables()), "undone: the tables' bytes as they were");
