@@ -241,6 +241,10 @@ internal interface IDocxParagraphFormatContext
     bool IsRightToLeft(string? styleId);
     /// <summary>The w:ind of the layers under a paragraph of the style: w:pPrDefault, its table's styles, the style's chain; the furthest first.</summary>
     IReadOnlyList<System.Xml.Linq.XElement> StyleIndents(string? styleId);
+    /// <summary>How many of <see cref="StyleIndents"/> lie under the list a style of the chain names: those of the layers before that style (all, when none names one).</summary>
+    int IndentsUnderStyleList(string? styleId);
+    /// <summary>The w:ind of the table style's parts for other cells than the paragraph's.</summary>
+    IReadOnlyList<System.Xml.Linq.XElement> IndentsElsewhere { get; }
     /// <summary>The w:ind of the paragraph's list level (by its direct numPr, else its style's), null for none.</summary>
     System.Xml.Linq.XElement? LevelIndent(string? styleId, int numId, int level);
     /// <summary>The font size of the style's text (null: the default paragraph style's) in twips: Word's character unit is the default style's for the start and end indent, the paragraph's for the first line (measured at 8, 10, 12 and 16 pt).</summary>
@@ -291,7 +295,7 @@ internal static class DocxParagraphPropertyXml
             Dictionary<string, string?>? changes = null;
             if (list == "none")
             {
-                if (isList) changes = IndentsOf(xml, prefix, styleId, context).ListOffChanges(context.StyleIndents(styleId));
+                if (isList) changes = IndentsOf(xml, prefix, styleId, context).ListOffChanges(context.StyleIndents(styleId), context.LevelIndent(styleId, numId, level));
                 xml = SetChild(xml, "numPr", null);
                 // a list item by its style: Word's numId 0 takes the style's list away (§17.9.18 numId: 0 removes numbering)
                 if (context.ListOf(styleId, -1, -1).IsList) xml = SetChild(xml, "numPr", NumPr(prefix, 0, 0));
@@ -345,15 +349,20 @@ internal static class DocxParagraphPropertyXml
     private static DocxParagraphIndents IndentsOf(string xml, string prefix, string? styleId, IDocxParagraphFormatContext context)
     {
         (int numId, int level) = DirectNumbering(xml, prefix);
-        return DocxParagraphIndents.Of(Child(xml, "ind"), prefix, InheritedIndents(context, styleId, numId, level), context.CharacterUnit(null), context.CharacterUnit(styleId));
+        return DocxParagraphIndents.Of(Child(xml, "ind"), prefix, InheritedIndents(context, styleId, numId, level), context.CharacterUnit(null), context.CharacterUnit(styleId), context.IndentsElsewhere);
     }
 
-    /// <summary>What the paragraph's own w:ind goes over: its own list's level over the style, the style's list under it (DocxStyleCascade.ApplyNumberingLevel).</summary>
+    /// <summary>
+    /// What the paragraph's own w:ind goes over: its own list's level over every style. A style's list goes where the style that names it
+    /// stands: over the document default, the table style and the styles it is based on, under its own w:ind and those of styles based on it
+    /// (Word, scripts/word-indent-probe.ps1 -Part cells and order).
+    /// </summary>
     private static IReadOnlyList<System.Xml.Linq.XElement> InheritedIndents(IDocxParagraphFormatContext context, string? styleId, int numId, int level)
     {
         IReadOnlyList<System.Xml.Linq.XElement> styles = context.StyleIndents(styleId);
         if (context.LevelIndent(styleId, numId, level) is not { } ofLevel) return styles;
-        return numId > 0 ? [.. styles, ofLevel] : [ofLevel, .. styles];
+        int under = numId > 0 ? styles.Count : context.IndentsUnderStyleList(styleId);
+        return [.. styles.Take(under), ofLevel, .. styles.Skip(under)];
     }
 
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);

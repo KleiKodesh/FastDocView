@@ -359,7 +359,8 @@ so the host lists the notes of the visible blocks without a second round trip.
   | hangingChars=0 alone over a style's hangingChars=200 hanging=480 | the style's twips: hanging 24 pt |
   | over a style with left=720 right=720 firstLine=480: leftChars=500 / hangingChars=200 / leftChars=500 hangingChars=200 | left 60 pt / left 24 hanging 24 pt / left 84 hanging 24 pt: units take the lower layer's twips away |
   | a list item over a style with leftChars=300 / firstLineChars=200 | the style's; with leftChars=0 / hangingChars=0 the list's own |
-  | leftChars=0 left=2000 over leftChars=300 of a table style's part for the first row | 100 pt when the row has w:cnfStyle, as Word writes it; without it 36 pt (run 51191133917) |
+  | leftChars=0 left=2000 over leftChars=300 of a table style's part for the first row | 100 pt when the row, the cell or the paragraph has w:cnfStyle (Word writes the row's); with none of them 36 pt (runs 51191133917, 51201574011) |
+  | a style that names a list (w:numPr), in a chain | its level's indents go over w:pPrDefault, the table style and the styles it is based on, under its own w:ind and those of styles based on it (runs 51201574011, 51203541392) |
   | the unit: Normal 10, 12, 16 pt; a style or the text of another size | leftChars counts in the default paragraph style's size, firstLineChars / hangingChars in the paragraph's own |
 
   LibreOffice's counterpart: docxattributeoutput.cxx FormatTextLeftMargin / FormatRightMargin / FormatFirstLineIndent write the 0 over a
@@ -370,6 +371,14 @@ so the host lists the notes of the visible blocks without a second round trip.
   another program wrote twips that differ, an edit keeps what the page shows: over left=2000 hangingChars=200 hanging=480 a new first
   line keeps left=2000, and in Word the start moves from 24 to 100 pt. Not handled: the unit of a first line with no twips beside it in
   text whose own size (not its style's) differs.
+  Table style parts (`DocxTableCellConditions`): an edit works from the parts the cell itself gets, by the renderer's rules
+  (`DocxTableConditionOrder.OfRow` / `OfCell`); of the other cells' parts only the units count, turned off in case a row moves there. A
+  nested table has none of the outer one's (Word). After a paragraph or table edit `WithMarks` names the part on w:trPr / w:tcPr of
+  the cells whose part indents in units, as the table editor's new rows and cells have no w:cnfStyle of their own; no other table
+  gets one. Word drops a w:leftChars="0" in a row that is not the first, so there a deleted first row brings the units back; ours keep the 0.
+  A style's list level among its styles: `IndentsUnderStyleList`. The drawing (DocxStyleCascade.ApplyNumberingLevel) still lets a w:ind of a
+  style UNDER the naming one win; Word does not. Not handled: a style with numId 0 over a list style also takes the indents
+  under it away in Word (left 0).
   Speed (run 51194428573, scripts/indent-speed-compare.ps1): 50,000 paragraphs with a w14:paraId each, all selected: start indent, Increase
   and Numbering 49-146 ms; at 14eca8bc 149-424 ms on the same runner. Paragraphs that differ in their start tag alone share one formatting.
 - Increase / Decrease Indent: a list item moves a level. Another paragraph's start indent (its first line's place when that hangs) moves to
@@ -380,11 +389,15 @@ so the host lists the notes of the visible blocks without a second round trip.
   neighbour's indent. LibreOffice: docfmt.cxx SwDoc::MoveLeftMargin, multiples of the default tab stop, each paragraph for itself; the
   neighbours and the common step are Word's. Not measured: a range that starts with a list item, notes, a neighbour beyond a table.
 - A list put on a plain paragraph keeps its place: the number stands where the text began, the text the level's hanging after it
-  (`DocxParagraphIndents.ListOnChanges`; no direct w:ind when that is the level's own place, or the text began at the margin). Word:
+  (`DocxParagraphIndents.ListOnChanges`; no direct w:left when the text began at the margin, or when that is the level's own place and
+  the styles alone begin the text there). Word:
   COM ApplyNumberDefault / ApplyBulletDefault, and the Numbering button when it joins a list above. For a new list the button makes
   a list definition moved by the indent instead, 18 pt further in (left=1000: number at 68 pt, not 50), and gives a range of differing
   indents different levels; ours writes a direct indent on level one, so that the definitions stay few and taking the list off
-  gives the text's place back. LibreOffice drops the indent (docnum.cxx SwDoc::SetNumRule, ResetIndentAttrs). An item that changes its
+  gives the first line's place back, as in Word (left=1000 hanging=400 comes back as left=600: the hanging is gone there too). A text at the
+  margin over a style's indent gets the level's own w:hanging, by which taking the list off finds the margin (Word, run 51201574011:
+  a direct left=0 over List Paragraph comes back at 0). LibreOffice drops the start, end and first-line indents (docnum.cxx SwDoc::SetNumRule,
+  ResetIndentAttrs); Word and ours keep the end indent. An item that changes its
   list keeps its indent (the button in Word; COM drops it).
 - A list taken off an item with an indent of its own: the text begins where the number stood (Word's button: left=1440 hanging=360 -> 1080).
   An item without one goes back to its style's indent; Word gives 0 for a list its button had just made, 18 pt for one the file held.

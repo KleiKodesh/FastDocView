@@ -120,7 +120,7 @@ internal static partial class DocxTableEditor
     }
 
     /// <summary>Replacements in order, not overlapping; the same string for none.</summary>
-    private static string Splice(string xml, List<(int start, int end, string xml)> replacements)
+    internal static string Splice(string xml, List<(int start, int end, string xml)> replacements)
     {
         if (replacements.Count == 0) return xml;
         var result = new StringBuilder(xml.Length + 256);
@@ -360,7 +360,7 @@ internal static partial class DocxTableEditor
     }
 
     /// <summary>The element without its direct children of these local names.</summary>
-    private static string WithoutChildren(string xml, params string[] localNames)
+    internal static string WithoutChildren(string xml, params string[] localNames)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) return xml;

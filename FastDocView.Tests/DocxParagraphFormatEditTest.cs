@@ -1,4 +1,5 @@
 using FastDocView.Docx;
+using FastDocView.DocxHtml;
 
 namespace FastDocView.Tests;
 
@@ -31,9 +32,9 @@ public static class DocxParagraphFormatEditTest
         TestReport.Check(all.Contains("<w:pPr><w:pStyle w:val=\"x\"/><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"7\"/></w:numPr><w:pBdr><w:top ")
                          && all.Contains("</w:pBdr><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"FFFF00\"/><w:bidi/><w:spacing w:before=\"240\" w:after=\"0\" w:line=\"360\" w:lineRule=\"auto\"/>")
                          && all.Contains("<w:jc w:val=\"both\"/><w:rPr><w:b/></w:rPr></w:pPr>") && all.Contains("<w:bottom "), "every property in CT_PPrBase order: " + all);
-        TestReport.Check(!all.Contains("w:left") && !all.Contains("hanging"), "a list put on where its level's number stands: the level's own indent, no direct one");
+        TestReport.Check(all.Contains("<w:ind w:left=\"720\"/>"), "a list put on where its level's number stands: the level's place, written so the text finds its own again");
         string removed = DocxParagraphPropertyXml.Apply(all, new DocxParagraphFormat { Alignment = "", Shading = "", Borders = "none", List = "none", RightToLeft = false }, context);
-        TestReport.Check(removed == $"<w:p {W}><w:pPr><w:pStyle w:val=\"x\"/><w:spacing w:before=\"240\" w:after=\"0\" w:line=\"360\" w:lineRule=\"auto\"/><w:rPr><w:b/></w:rPr></w:pPr><w:r><w:t>a</w:t></w:r></w:p>",
+        TestReport.Check(removed == $"<w:p {W}><w:pPr><w:pStyle w:val=\"x\"/><w:spacing w:before=\"240\" w:after=\"0\" w:line=\"360\" w:lineRule=\"auto\"/><w:ind w:left=\"360\"/><w:rPr><w:b/></w:rPr></w:pPr><w:r><w:t>a</w:t></w:r></w:p>",
                          "each removed again: " + removed);
         string bare = $"<w:p {W}><w:r><w:t>a</w:t></w:r></w:p>";
         string indented = DocxParagraphPropertyXml.Apply(bare, new DocxParagraphFormat { IndentSteps = 1 }, context);
@@ -63,6 +64,8 @@ public static class DocxParagraphFormatEditTest
         private static readonly System.Xml.Linq.XElement Level = System.Xml.Linq.XElement.Parse($"<w:ind {W} w:left=\"720\" w:hanging=\"360\"/>");
         public bool IsRightToLeft(string? styleId) => false;
         public IReadOnlyList<System.Xml.Linq.XElement> StyleIndents(string? styleId) => [];
+        public IReadOnlyList<System.Xml.Linq.XElement> IndentsElsewhere => [];
+        public int IndentsUnderStyleList(string? styleId) => 0;
         public System.Xml.Linq.XElement? LevelIndent(string? styleId, int numId, int level) => numId > 0 ? Level : null;
         public int CharacterUnit(string? styleId) => 240;
         public (bool IsList, int NumId, int Level) ListOf(string? styleId, int numId, int level) => numId > 0 ? (true, numId, Math.Max(0, level)) : (false, 0, 0);
@@ -108,8 +111,8 @@ public static class DocxParagraphFormatEditTest
             // a list put on: the number where the text began
             ("", "leftChars=300 left=720 firstLineChars=200 firstLine=480", numbered, "left=1560", 1560, 0, -360), ("SL", "", numbered, "left=1080 leftChars=0", 1080, 0, -360), ("SF", "", numbered, "left=840 hangingChars=0", 840, 0, -360),
             ("", "leftChars=300 left=720", numbered, "left=1080", 1080, 0, -360), ("", "left=1000 firstLine=400", numbered, "left=1760", 1760, 0, -360), ("", "left=1000 hanging=400", numbered, "left=960", 960, 0, -360),
-            ("", "left=360", numbered, "", 720, 0, -360), ("", "", numbered, "", 720, 0, -360), ("", "left=480 hangingChars=200 hanging=480", numbered, "", 720, 0, -360), ("SM", "", numbered, "left=1560", 1560, 720, -360),
-            ("SL", "leftChars=0 left=100", numbered, "left=460 leftChars=0", 460, 0, -360),
+            ("", "left=360", numbered, "left=720", 720, 0, -360), ("", "", numbered, "", 720, 0, -360), ("", "left=480 hangingChars=200 hanging=480", numbered, "", 720, 0, -360), ("SM", "", numbered, "left=1560", 1560, 720, -360),
+            ("SL", "leftChars=0 left=100", numbered, "left=460 leftChars=0", 460, 0, -360), ("SL", "leftChars=0 left=0", numbered, "leftChars=0 hanging=360", 720, 0, -360), ("SP", "left=0", numbered, "hanging=360", 720, 0, -360),
             // units over another layer's twips: those twips count no more
             ("SM", "hangingChars=200", Start(2000), "left=2000 hanging=480", 2000, 720, -480), ("SM", "leftChars=500", First(-600), "left=1200 hanging=600", 1200, 720, -600),
             ("SM", "hangingChars=200", First(600), "left=480 firstLine=600", 480, 720, 600), ("SM", "leftChars=500 hangingChars=200", Start(2000), "left=2000 hanging=480", 2000, 720, -480),
@@ -131,6 +134,7 @@ public static class DocxParagraphFormatEditTest
                 ("", "", First(-600), "left=720 leftChars=0 hanging=600", 720, 0, -600), ("", "", Steps(1), "left=1440 leftChars=0", 1440, 0, 0), ("SM", "", Start(2000), "left=2000 leftChars=0", 2000, 720, 480),
             ]);
 
+        RunTablePartChecks();
         // a list level's own units: turned off under a direct indent, kept when the list is put on
         System.Xml.Linq.XElement Element(string attributes) => System.Xml.Linq.XElement.Parse(Ind(attributes).Replace("<w:ind", $"<w:ind {W}"));
         System.Xml.Linq.XElement level = Element("leftChars=300 left=1080 hanging=360"), ofStyle = Element("leftChars=200 left=480 firstLineChars=200");
@@ -138,6 +142,82 @@ public static class DocxParagraphFormatEditTest
         string direct = Text(DocxParagraphIndents.Of(null, "w:", [level], 240, 240).Changes(2000, null, null)), put = Text(DocxParagraphIndents.Of(null, "w:", [ofStyle], 240, 240).ListOnChanges(level));
         TestReport.Check(direct == "left=2000 leftChars=0", "over a list level in character units: " + direct);
         TestReport.Check(put == "left=1320 leftChars=0 hangingChars=0", "a list in character units put on: its number where the text began: " + put);
+    }
+
+    /// <summary>
+    /// Table style parts by row (style TB: the first row indents in character units, the last in twips): an edit works from the indent the
+    /// cell shows, a part of another row, a nested table or the table around does not count. The files have no w:cnfStyle: Word needs
+    /// the one we write (scripts/word-indent-check.ps1 opens them), also on rows an edit brings to the first place.
+    /// </summary>
+    private static void RunTablePartChecks()
+    {
+        string Part(string type, string ind) => $"<w:tblStylePr w:type=\"{type}\"><w:pPr>{Ind(ind)}</w:pPr></w:tblStylePr>";
+        string TableStyle(string id, string parts) => $"<w:style w:type=\"table\" w:customStyle=\"1\" w:styleId=\"{id}\"><w:name w:val=\"{id}\"/>{parts}</w:style>";
+        string styles = "<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>"
+            + TableStyle("TB", Part("firstRow", "leftChars=300 left=720") + Part("lastRow", "left=1500")) + TableStyle("TC", Part("firstCol", "leftChars=300 left=720"));
+        string P(string ind, int left, int first = 0) => $"<w:p><w:pPr>{Ind(ind)}</w:pPr><w:r><w:t>left {left} right 0 first {first}</w:t></w:r></w:p>";
+        string Cell(string content) => $"<w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/></w:tcPr>{content}</w:tc>";
+        string Table(string? style, string look, params string[] rows) => $"<w:tbl><w:tblPr>{(style is null ? "" : $"<w:tblStyle w:val=\"{style}\"/>")}<w:tblW w:w=\"8000\" w:type=\"dxa\"/><w:tblLook w:val=\"{look}\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"4000\"/><w:gridCol w:w=\"4000\"/></w:tblGrid>{string.Concat(rows.Select(row => $"<w:tr>{row}</w:tr>"))}</w:tbl>";
+        const string Rows = "0660", Column = "0680";      // first and last row; first column; no bands
+        string body = Table("TB", Rows, Cell(P("", 1440)) + Cell(Table(null, "0600", Cell(P("", 720))) + P("", 1320, -600)), Cell(P("", 720)) + Cell(P("", 0, -600)), Cell(P("", 2160)) + Cell(P("", 1500))) + "<w:p/>"
+            + Table("TB", Rows, Cell(P("leftChars=0 left=100", 100)), Cell(P("", 1500))) + "<w:p/>"
+            + Table("TB", Rows, Cell(P("", 720)), Cell(P("leftChars=0 left=200", 200)), Cell(P("", 1500))) + "<w:p/>"
+            + Table("TC", Column, Cell(P("", 1440)) + Cell(P("", 720))) + "<w:p/>";
+        string path = DocxFormatEditTest.WritePackage("indent-chars-rows-v1.docx", styles, body);
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        document.ScanAhead(int.MaxValue);
+        string[] before = [document.BlockXml(0), document.BlockXml(2), document.BlockXml(4), document.BlockXml(6)];
+        void Edit(int block, string text, int occurrence, DocxParagraphFormat format)
+        {
+            int at = -1;
+            for (int i = 0; i <= occurrence; i++) at = document.ParagraphText(block).IndexOf(text, at + 1, StringComparison.Ordinal);
+            document.ApplyParagraphEdit(block, new DocxParagraphSetFormat(block, format, at, at));
+        }
+        string Indents(int block) => string.Join(" ; ", System.Text.RegularExpressions.Regex.Matches(document.BlockXml(block), "<w:pPr>(.*?)</w:pPr>").Cast<System.Text.RegularExpressions.Match>()
+            .Select(m => System.Text.RegularExpressions.Regex.Replace(m.Groups[1].Value, "<w:ind |/>|w:|\"", "")));
+        var more = new DocxParagraphFormat { IndentSteps = 1 };
+        var hang = new DocxParagraphFormat { FirstLine = -600 };
+        Edit(0, "left 1440", 0, more); Edit(0, "left 720", 0, more); Edit(0, "left 1320", 0, new DocxParagraphFormat { IndentStart = 1320, FirstLine = -600 });
+        Edit(0, "left 720", 1, more); Edit(0, "left 0", 0, hang); Edit(0, "left 2160", 0, more);
+        string got = Indents(0);
+        TestReport.Check(got == "left=1440 leftChars=0 ; left=720 ; left=1320 leftChars=0 hanging=600 ; left=720 leftChars=0 ; hanging=600 ; left=2160 leftChars=0 ; ", "a table style's parts by row: each cell from the indent it shows: " + got);
+        static int Marks(string xml) => System.Text.RegularExpressions.Regex.Matches(xml, "cnfStyle").Count;
+        TestReport.Check(Marks(document.BlockXml(0)) == 1 && document.BlockXml(0).Contains("<w:tr><w:trPr><w:cnfStyle w:val=\"100000000000\"/></w:trPr>"), "the first row names its part for Word, the others and the nested table do not");
+
+        document.ApplyParagraphEdit(2, new DocxTableEdit(0, 0, DocxTableCommand.InsertRowsAbove));
+        document.ApplyParagraphEdit(2, new DocxParagraphReplaceText(0, 0, "left 100 right 0 first 0"));
+        TestReport.Check(document.BlockXml(2).Contains("<w:tr><w:trPr><w:cnfStyle w:val=\"100000000000\"/></w:trPr>"), "a row put above the first names the part: " + document.BlockXml(2));
+        document.ApplyParagraphEdit(4, new DocxTableEdit(0, 0, DocxTableCommand.DeleteRows));
+        TestReport.Check(Indents(4) == "leftChars=0 left=200 ; " && document.BlockXml(4).Contains("<w:tr><w:trPr><w:cnfStyle w:val=\"100000000000\"/></w:trPr>"), "the row that comes to the first place too: " + document.BlockXml(4));
+        Edit(6, "left 1440", 0, more); Edit(6, "left 720", 0, more);
+        got = Indents(6);
+        TestReport.Check(got == "left=1440 leftChars=0 ; left=720 leftChars=0" && Marks(document.BlockXml(6)) == 1 && document.BlockXml(6).Contains("<w:tcPr><w:cnfStyle w:val=\"001000000000\"/><w:tcW"), "a first column's part is named on its cell: " + document.BlockXml(6));
+
+        string[] after = [document.BlockXml(0), document.BlockXml(2), document.BlockXml(4), document.BlockXml(6)];
+        while (document.CanUndo) document.Undo();
+        TestReport.Check(before.SequenceEqual([document.BlockXml(0), document.BlockXml(2), document.BlockXml(4), document.BlockXml(6)]), "undone: the tables' bytes as they were");
+        while (document.CanRedo) document.Redo();
+        TestReport.Check(after.SequenceEqual([document.BlockXml(0), document.BlockXml(2), document.BlockXml(4), document.BlockXml(6)]), "redone");
+        document.SaveEdits();
+
+        // the page draws each cell by the same parts (DocxBlockHtmlRenderer): twelve parts, each with an indent of its own, over tables of all looks
+        string[] types = DocxTableConditionOrder.Layers.Select(layer => layer.type).ToArray();
+        string parts = string.Concat(types.Select((type, i) => Part(type, $"left={100 * (i + 1)}")));
+        string looks = string.Concat(new[] { "0000", "0020", "0060", "00A0", "01E0", "04A0", "0200", "0600", "07E0" }.Select(look => Table("TA", look, Enumerable.Range(0, 4).Select(_ => string.Concat(Enumerable.Repeat(Cell(P("", 0)), 4))).ToArray())
+            .Replace("<w:tr>", "<w:tr><w:trPr><w:gridBefore w:val=\"1\"/></w:trPr>") + "<w:p/>"));
+        string all = DocxFormatEditTest.WritePackage("indent-chars-parts-v1.docx", "<w:docDefaults/>" + TableStyle("TA", parts), looks);
+        using DocxWindowedDocument drawn = DocxWindowedDocument.Open(all, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        drawn.ScanAhead(int.MaxValue);
+        var cascade = new DocxStyleCascade(System.Xml.Linq.XDocument.Parse($"<w:styles {W}>{TableStyle("TA", parts)}</w:styles>"));
+        for (int block = 0; block < 18; block += 2)
+        {
+            DocxTableText text = DocxTableText.Read(drawn.BlockXml(block));
+            var conditions = new DocxTableCellConditions(text, text.Root, cascade);
+            string wanted = string.Join(" ", text.Paragraphs.Select(paragraph => conditions.Of(paragraph.Cell)).Select(of => 5 * (1 + Array.FindLastIndex(DocxTableConditionOrder.Layers, layer => (of & layer.condition) != 0))));
+            string html = drawn.RenderBlocks(block, 1)[0].Html;
+            string page = string.Join(" ", html.Split(["<td"], StringSplitOptions.None).Where(cell => cell.Contains("left 0")).Select(cell => System.Text.RegularExpressions.Regex.Match(cell, "margin-inline-start:([0-9.]+)pt").Groups[1].Value is { Length: > 0 } left ? left : "0"));
+            TestReport.Check(page == wanted, $"the parts an edit counts are those the page draws, table {block / 2}: {page} (edit: {wanted})");
+        }
     }
 
     private static string Ind(string attributes) => attributes.Length == 0 ? "" : "<w:ind " + string.Join(" ", attributes.Split(' ').Select(a => "w:" + a.Replace("=", "=\"") + "\"")) + "/>";
@@ -215,6 +295,34 @@ public static class DocxParagraphFormatEditTest
             document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, new DocxParagraphFormat { IndentSteps = 1 }, 0, 0));
             string got = string.Join(" ", new[] { 0, 5, 10 }.Select(offset => document.ParagraphLooks(0, offset).IndentStart));
             TestReport.Check(got == "720 600 600", "in a cell the paragraph beside counts, the next cell's does not: " + got + " (Word: 600 for the second of a cell)");
+        }
+        // a list on and off again over a style with an indent of its own, or where the number lands on the level's own place (Word gives the same places)
+        string named = string.Concat(new[] { ("LP", "left=720"), ("SL", "leftChars=300 left=720"), ("SF", "left=720 firstLine=480"), ("S3", "left=360") }.Select(style =>
+            $"<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"{style.Item1}\"><w:name w:val=\"{style.Item1}\"/><w:pPr>{Ind(style.Item2)}</w:pPr></w:style>"));
+        foreach ((string style, string held, string on, string off) in new[]
+        {
+            ("", "left=360", "left=720", "left=360"), ("", "", "", ""), ("", "left=0", "", ""), ("LP", "left=0", "hanging=360", "left=0"), ("LP", "left=360", "left=720", "left=360"), ("LP", "", "left=1080", "left=720"), ("SL", "leftChars=0 left=0", "leftChars=0 hanging=360", "leftChars=0 left=0"),
+            ("SL", "leftChars=0 left=360", "leftChars=0 left=720", "leftChars=0 left=360"), ("SF", "left=0 firstLine=0", "hanging=360", "firstLine=0 left=0"), ("SF", "left=360 firstLine=0", "left=720", "left=360 firstLine=0"), ("S3", "", "", ""),
+        })
+        {
+            string file = DocxFormatEditTest.WritePackage($"indent-steps-{files++}-v1.docx", named, $"<w:p><w:pPr>{(style.Length == 0 ? "" : $"<w:pStyle w:val=\"{style}\"/>")}{Ind(held)}</w:pPr><w:r><w:t>text</w:t></w:r></w:p><w:p/>");
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(file, policy);
+            document.ScanAhead(int.MaxValue);
+            string Held() => string.Join(" ", System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Match(document.BlockXml(0), "<w:ind[^>]*/>").Value, "<w:ind |/>|w:|\"", "").Split([' '], StringSplitOptions.RemoveEmptyEntries).OrderBy(a => a, StringComparer.Ordinal));
+            string Sorted(string attributes) => string.Join(" ", attributes.Split([' '], StringSplitOptions.RemoveEmptyEntries).OrderBy(a => a, StringComparer.Ordinal));
+            var steps = new List<string> { document.BlockXml(0) };
+            document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, new DocxParagraphFormat { List = "number:decimal:%1." }));
+            string gotOn = Held();
+            steps.Add(document.BlockXml(0));
+            document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, new DocxParagraphFormat { List = "none" }));
+            TestReport.Check(gotOn == Sorted(on) && Held() == Sorted(off), $"[{style}] {held}: a list on: {gotOn}, off again: {Held()} (wanted {on}, {off})");
+            steps.Add(document.BlockXml(0));
+            document.Undo();
+            bool undone = document.BlockXml(0) == steps[1];
+            document.Undo();
+            undone &= document.BlockXml(0) == steps[0] && !document.CanUndo;
+            document.Redo(); document.Redo();
+            TestReport.Check(undone && document.BlockXml(0) == steps[2], "taking the list off undone, then putting it on, then both redone: each step's bytes");
         }
         foreach ((string held, string wanted) in new[] { ("left=1000", "left=1000"), ("left=1000 firstLine=400", "left=1400"), ("left=1000 hanging=400", "left=600"), ("left=1000 right=500", "left=1000 right=500") })
         {

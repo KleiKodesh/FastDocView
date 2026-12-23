@@ -35,26 +35,40 @@ public sealed partial class DocxWindowedDocument
         }
         private readonly Dictionary<string, IReadOnlyList<XElement>> _indents = new(StringComparer.Ordinal);
         private IReadOnlyList<XElement> _tableIndents = [];
-        /// <summary>The styles of the tables in the block whose paragraphs come next ("" for none): their w:ind is under the paragraph style's (<see cref="DocxStyleCascade.ResolveParagraphStyleInTable"/>).</summary>
-        public string TableStyles { get; private set; } = "";
-        /// <summary>The table whose paragraphs come next, null for the body's.</summary>
-        public string? TableXml { get; private set; }
+        public IReadOnlyList<XElement> IndentsElsewhere { get; private set; } = [];
+        private DocxTableText.Table? _table;
+        private DocxTableCellConditions? _conditions;
+        private DocxTableText.Cell? _cell;
         /// <summary>
-        /// The next paragraphs are those of <paramref name="tableXml"/> (null: of the body). Every style named in it counts, the parts for
-        /// single rows or columns too: which one a cell has matters only to whether a character value is turned off, and a w:leftChars="0"
-        /// that was not needed changes nothing.
+        /// The table style of the cell the next paragraph is in and the style's parts that apply there ("" in the body): their w:ind is under
+        /// the paragraph style's (<see cref="DocxStyleCascade.ResolveParagraphStyleInTable"/>).
         /// </summary>
-        public void InTable(string? tableXml)
+        public string TableStyle { get; private set; } = "";
+        /// <summary>The next paragraph is in <paramref name="cell"/> of <paramref name="text"/> (null: in the body).</summary>
+        public void InCell(DocxTableText? text, DocxTableText.Cell? cell)
         {
-            TableXml = tableXml;
-            string[] ids = tableXml is null ? [] : Regex.Matches(tableXml, "<(?:[\\w.-]+:)?tblStyle\\s[^>]*>", RegexOptions.CultureInvariant).Cast<Match>()
-                .Select(tag => DocxParagraphPropertyXml.AttributesOf(tag.Value).FirstOrDefault(a => a.Key.EndsWith("val", StringComparison.Ordinal)).Value).OfType<string>()
-                .Select(DocxEditXmlText.Unescape).Distinct(StringComparer.Ordinal).ToArray();
-            string styles = string.Join("\u0001", ids);
-            if (styles == TableStyles) return;
-            TableStyles = styles;
+            if (ReferenceEquals(cell, _cell)) return;
+            _cell = cell;
+            if (!ReferenceEquals(cell?.Row.Table, _table))
+            {
+                _table = cell?.Row.Table;
+                _conditions = cell is null ? null : new DocxTableCellConditions(text!, cell.Row.Table, document._styles);
+            }
+            DocxTableConditions conditions = _conditions?.StyleId is null ? DocxTableConditions.None : _conditions.Of(cell!);
+            string style = _conditions?.StyleId is { } id ? id + "\u0001" + ((int)conditions).ToString(CultureInfo.InvariantCulture) + "\u0001" : "";
+            if (style == TableStyle) return;
+            TableStyle = style;
             _indents.Clear();
-            _tableIndents = ids.SelectMany(id => document._styles.ChainOf(id)).SelectMany(style => style.Style.Elements(DocxStyleCascade.W + "tblStylePr").Prepend(style.Style)).Select(IndentOf).OfType<XElement>().ToList();
+            // each style's whole-table part, then the parts for the cell in their order (DocxStyleCascade.TableStyleTextLayers)
+            var chain = _conditions?.StyleId is { } styleId ? document._styles.ChainOf(styleId) : [];
+            var indents = chain.Select(held => IndentOf(held.Style)).OfType<XElement>().ToList();
+            var elsewhere = new List<XElement>();
+            foreach ((DocxTableConditions condition, string type) in DocxTableConditionOrder.Layers)
+                foreach ((string _, XElement held) in chain)
+                    foreach (XElement part in held.Elements(DocxStyleCascade.W + "tblStylePr"))
+                        if ((string?)part.Attribute(DocxStyleCascade.W + "type") == type && IndentOf(part) is { } indent)
+                            ((conditions & condition) != 0 ? indents : elsewhere).Add(indent);
+            (_tableIndents, IndentsElsewhere) = (indents, elsewhere);
         }
         private static XElement? IndentOf(XElement style) => style.Element(DocxStyleCascade.W + "pPr")?.Element(DocxStyleCascade.W + "ind");
         public IReadOnlyList<XElement> StyleIndents(string? styleId)
@@ -66,6 +80,16 @@ public sealed partial class DocxWindowedDocument
             indents.AddRange(_tableIndents);
             indents.AddRange(document._styles.ChainOf(styleId).Select(style => IndentOf(style.Style)).OfType<XElement>());
             return _indents[styleId ?? ""] = indents;
+        }
+        public int IndentsUnderStyleList(string? styleId)
+        {
+            int above = 0;
+            foreach ((string _, XElement style) in Enumerable.Reverse(document._styles.ChainOf(styleId ?? document._styles.DefaultParagraphStyleId)))
+            {
+                if (IndentOf(style) is not null) above++;
+                if (style.Element(DocxStyleCascade.W + "pPr")?.Element(DocxStyleCascade.W + "numPr")?.Element(DocxStyleCascade.W + "numId") is not null) return StyleIndents(styleId).Count - above;
+            }
+            return StyleIndents(styleId).Count;
         }
         public XElement? LevelIndent(string? styleId, int numId, int level)
         {
@@ -130,10 +154,11 @@ public sealed partial class DocxWindowedDocument
         var context = new ParagraphFormatContext(this, listNumId);
         var shapes = new Dictionary<string, string>(StringComparer.Ordinal);
         int tables = 0;
+        bool inTable = false;
         string? BodyParagraph(int block) => block >= 0 && block < _blocks.BlockCount && _blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph ? CurrentBlockXmlLocked(block).TrimStart() : null;
         string Formatted(int block, string held)
         {
-            if (format.IndentSteps != 0 && context.TableXml is null) context.Around = () => (BodyParagraph(block - 1), BodyParagraph(block + 1));
+            if (format.IndentSteps != 0 && !inTable) context.Around = () => (BodyParagraph(block - 1), BodyParagraph(block + 1));
             // the body's whitespace before a block (the first of a range holds it) stays before it
             int start = held.IndexOf('<');
             string lead = start > 0 ? held.Substring(0, start) : "", xml = start > 0 ? held.Substring(start) : held;
@@ -141,7 +166,7 @@ public sealed partial class DocxWindowedDocument
             if (DocxParagraphPropertyXml.Head(xml) is not { } split) return lead + DocxParagraphPropertyXml.Apply(xml, format, context);
             // the start tag is not part of the shape: Word gives each paragraph a w14:paraId of its own
             string prefix = DocxParagraphPropertyXml.PrefixOf(xml), opening = $"<{prefix}p>", closing = $"</{prefix}p>", properties = split.Head.Substring(split.TagEnd);
-            string shape = context.TableStyles + opening + properties;
+            string shape = context.TableStyle + opening + properties;
             if (!shapes.TryGetValue(shape, out string? made))
             {
                 string formatted = DocxParagraphPropertyXml.Apply(opening + properties + closing, format, context);
@@ -153,30 +178,35 @@ public sealed partial class DocxWindowedDocument
         bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, Formatted, countTable: () => tables++,
             editTable: format.List is not null || format.ListItemsOnly ? null : (block, xml) =>
             {
-                context.InTable(xml);
-                int offset = block == blockIndex ? edit.Offset : 0, edited = -1;
-                context.Around = () => AroundInTable(xml, offset, edited);
+                int offset = block == blockIndex ? edit.Offset : 0;
+                DocxTableText text = DocxTableText.Read(xml, keepsCodes: true);
+                int at = offset == 0 ? 0 : text.ParagraphAt(offset);
+                context.Around = () => AroundInCell(text, at);
+                inTable = true;
                 try
                 {
-                    return DocxTableEditor.EditParagraphs(xml, offset, block == edit.EndBlock ? edit.EndOffset : int.MaxValue, (paragraph, _, _, _) =>
+                    string edited = DocxTableEditor.EditParagraphs(xml, offset, block == edit.EndBlock ? edit.EndOffset : int.MaxValue, (paragraph, _, _, _) =>
                     {
-                        edited++;
-                        return Formatted(block, paragraph);
+                        context.InCell(text, text.Paragraphs[at].Cell);
+                        string made = Formatted(block, paragraph);
+                        at++;
+                        return made;
                     });
+                    return string.Equals(edited, xml, StringComparison.Ordinal) ? xml : DocxTableCellConditions.WithMarks(edited, _styles);
                 }
-                finally { context.InTable(null); }
+                finally
+                {
+                    inTable = false;
+                    context.InCell(null, null);
+                }
             });
         return new DocxEditOutcome(changed, 0, tables) { HasListItem = context.HasListItem };
     }
 
-    /// <summary>The paragraphs of the same cell just before and after the <paramref name="edited"/>-th one from <paramref name="offset"/> on.</summary>
-    private static (string? Before, string? After) AroundInTable(string tableXml, int offset, int edited)
-    {
-        DocxTableText table = DocxTableText.Read(tableXml, keepsCodes: true);
-        int at = (offset == 0 ? 0 : table.ParagraphAt(offset)) + edited;
-        return (table.Paragraphs[at].IsJoinedToPrevious ? table.XmlOf(table.Paragraphs[at - 1]) : null,
-                at + 1 < table.Paragraphs.Count && table.Paragraphs[at + 1].IsJoinedToPrevious ? table.XmlOf(table.Paragraphs[at + 1]) : null);
-    }
+    /// <summary>The paragraphs of the same cell just before and after the one at <paramref name="at"/>.</summary>
+    private static (string? Before, string? After) AroundInCell(DocxTableText table, int at) =>
+        (table.Paragraphs[at].IsJoinedToPrevious ? table.XmlOf(table.Paragraphs[at - 1]) : null,
+         at + 1 < table.Paragraphs.Count && table.Paragraphs[at + 1].IsJoinedToPrevious ? table.XmlOf(table.Paragraphs[at + 1]) : null);
 
     private bool HasParagraphLocked(int first, int last)
     {
