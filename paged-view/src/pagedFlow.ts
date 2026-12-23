@@ -295,15 +295,17 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
   // out after it - every flow from the same start must agree
   let previousParagraph: { afterPt: number } | null = null
   let previousEndsWithBreak = false, previousEndsAtBreak = false                    // ...AtBreak: with no line for its mark after the break
+  let breakDue: string | null = null                                                // a break behind the previous block's paragraph or table (breaksAround)
   let isPageDue = false                                                             // a page break in columns, which the next block carries out
   // (a page break is all that begins a page here: a column break always has that line, hasMarkLineAfterBreak)
   if (previousHtml) {
     const template = document.createElement('template')
-    template.innerHTML = previousHtml
+    const { html, after } = breaksAround(previousHtml)
+    template.innerHTML = html
     const before = template.content.firstElementChild
     if (before instanceof HTMLElement && /^(P|H[1-6])$/.test(before.tagName) && !before.hasAttribute('data-paged-inline'))
       previousParagraph = { afterPt: Math.max(0, pointsOf(before.style.marginBottom) ?? 0) }
-    previousEndsWithBreak = endsWithBreak(before ?? null)
+    previousEndsWithBreak = after !== null || endsWithBreak(before ?? null)
   }
   for (const item of items) {
     const sectionIndex = sectionIndexAt(sections, item.index)
@@ -311,10 +313,14 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     const block = document.createElement('div')
     block.className = 'paged-block word-document'
     block.dataset.block = String(item.index)
-    block.innerHTML = item.html
+    const { html, before: breakBefore, after: breakAfter } = breaksAround(item.html)
+    block.innerHTML = html
+    if ((breakBefore || breakDue) && item.index !== start.block) block.classList.add('paged-break-before')
+    if (breakDue === 'page' && section.columnCount > 1) isPageDue = true
+    breakDue = breakAfter
     const root = block.firstElementChild
     if (root) {
-      if (root.hasAttribute('data-keep-next') || (root.tagName === 'TABLE' && keepsWithNext(item.html, section.wordCompatibilityMode))) block.classList.add('paged-keep-next')
+      if (root.hasAttribute('data-keep-next') || (root.tagName === 'TABLE' && keepsWithNext(html, section.wordCompatibilityMode))) block.classList.add('paged-keep-next')
       if (root.hasAttribute('data-keep-lines')) block.classList.add('paged-keep-lines')
       if (root instanceof (document.defaultView ?? globalThis).HTMLTableElement) markRowKeeps(root, section.wordCompatibilityMode)
       if (root.hasAttribute('data-page-break-before') && item.index !== start.block) block.classList.add(previousEndsAtBreak ? 'paged-page-begun' : 'paged-break-before')
@@ -360,7 +366,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
       if (before != null && before > 0 && previousParagraph.afterPt > 0) root.style.marginTop = `${Math.max(0, before - previousParagraph.afterPt)}pt`
     }
     previousParagraph = isParagraph ? { afterPt: Math.max(0, pointsOf((root as HTMLElement).style.marginBottom) ?? 0) } : null
-    previousEndsWithBreak = rootEndsWithBreak
+    previousEndsWithBreak = rootEndsWithBreak || breakAfter !== null
     const isSectionStart = sectionIndex > 0 && section.firstBlockIndex === item.index && item.index !== start.block
     // (a section after a paragraph that ended at its page break begins on the page that break started, as a page break before does:
     // break-ends-v1.docx and break-starts-v1.docx)
@@ -551,6 +557,18 @@ function repeatHeaderOverCut(block: HTMLElement, y0: number): void {
   shifted.append(...block.childNodes)
   rest.append(shifted)
   block.append(header, rest)
+}
+
+/**
+ * The breaks an .odt block has outside its paragraph or table: ahead of it (fo:break-before column) and behind it (fo:break-after), OdtBlockHtmlRenderer.cs
+ * OpenPagination and ClosePagination. The block itself, or the one after it, breaks before itself then, as in LibreOffice (SwFlowFrame::IsPageBreak and
+ * IsColBreak, flowfrm.cxx: this frame's break before, or the previous frame's break after). An element for the break is no place a page can start at,
+ * and one behind the document's last block would begin a page with nothing on it.
+ */
+function breaksAround(html: string): { html: string; before: string | null; after: string | null } {
+  const before = /^\s*<span class="(page|column)-break"><\/span>(?=<(?:p|h[1-6]|div|table)\b)/.exec(html)
+  const after = /(?<=<\/(?:p|h[1-6]|div|table)>)<span class="(page|column)-break"><\/span>\s*$/.exec(html)
+  return before || after ? { html: html.slice(before?.[0].length ?? 0, after?.index), before: before?.[1] ?? null, after: after?.[1] ?? null } : { html, before: null, after: null }
 }
 
 /** An element with nothing in it (no text, no children), or an empty text node: shows nothing in the line. */

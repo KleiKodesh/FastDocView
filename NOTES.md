@@ -6503,3 +6503,8 @@ saves of break-mark-v2.docx, the .patched.* ones those saves with bytes changed 
 - The flow view's dashed rule for a page break before (`.word-document [data-page-break-before]:not(table)::before`) was drawn in the Pages
   view too, 9 px, its `:not(table)` outweighing pagedFlow.ts's `display: none`; wordPagesCheck.mjs asks for it in the flow view and
   for none on the pages.
+
+A break outside the paragraph (.odt only: fo:break-before column, fo:break-after): the block it is ahead of, or the next one, breaks before itself (`breaksAround`,
+pagedFlow.ts), as LibreOffice asks it: SwFlowFrame::IsPageBreak and IsColBreak (flowfrm.cxx:1304, :1366) take this frame's break before or the previous frame's break
+after. As an element of its own the break was a place a page started at, and the text after it was on no page (randomPagesCheck odt, seeds 7000 and 7005; on master
+bf84d47a too). Behind the last block it begins no page, as no frame follows there to ask. Word's page for that last case: not checked.
