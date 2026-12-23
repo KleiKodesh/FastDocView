@@ -5,7 +5,7 @@ import { createDemoViewport } from './demoViewport'
 // A paragraph with data-line="<n>" is one line the check follows.
 const STYLES = 'p { margin: 0; font: 16px/20px Arial; } td { padding: 0; border: 0; } table { border-collapse: collapse; border-spacing: 0; }'
 
-export interface BlocksResult { isComplete: boolean; error: string; starts: { block: number; offset: number; y0: number; repeatsHeader?: boolean; breaksAnywhere?: boolean }[]; missing: string[]; problems: string[] }
+export interface BlocksResult { isComplete: boolean; error: string; starts: { block: number; offset: number; y0: number; repeatsHeader?: boolean; breaksAnywhere?: boolean }[]; missing: string[]; problems: string[]; /** Per drawn page, the widths of the first row it shows of its first block's table. */ columns: string[]; milliseconds: number }
 
 /** The page starts of `blocks`; with `isDrawn` every page is shown too: the lines on none of them, and pages that do not end where the next begins. */
 async function layOut(blocks: string[], wordCompatibilityMode: number | null, pagesPerPass?: number, isDrawn = false, milliseconds = 20_000): Promise<BlocksResult> {
@@ -21,9 +21,10 @@ async function layOut(blocks: string[], wordCompatibilityMode: number | null, pa
   const { layout } = view as unknown as { layout: { regions: { run?: { pages: { length: number; startAt(i: number): BlocksResult['starts'][number] } } }[] } }
   const startsNow = () => layout.regions.flatMap(({ run }) => run ? Array.from({ length: run.pages.length }, (_, i) => run.pages.startAt(i)) : [])
   // (a layout without end: stopped at a page count no check has)
-  for (const began = performance.now(); !view.state().isComplete && performance.now() - began < milliseconds && startsNow().length < 1200;) await new Promise(resolve => setTimeout(resolve, 5))
+  const began = performance.now()
+  for (; !view.state().isComplete && performance.now() - began < milliseconds && startsNow().length < 1200 && !view.state().lastError;) await new Promise(resolve => setTimeout(resolve, 5))
   const { isComplete, lastError } = view.state(), starts = startsNow()
-  const result: BlocksResult = { isComplete, error: lastError ? String(lastError) : '', starts, missing: [], problems: [] }
+  const result: BlocksResult = { isComplete, error: lastError ? String(lastError) : '', starts, missing: [], problems: [], columns: [], milliseconds: Math.round(performance.now() - began) }
   if (isDrawn && isComplete) {
     const seen = new Set<string>()
     for (let i = 0; i < starts.length; i++) {
@@ -32,6 +33,8 @@ async function layOut(blocks: string[], wordCompatibilityMode: number | null, pa
       for (let tries = 0; tries < 200 && !find(); tries++) await new Promise(resolve => setTimeout(resolve, 10))
       const area = find()?.querySelector('.paged-page-body')?.getBoundingClientRect()
       if (!area) { result.problems.push(`page ${i + 1} is not drawn`); continue }
+      const row = [...find()!.querySelectorAll<HTMLTableRowElement>('.paged-page-body > .paged-block:first-child tr')].find(one => one.getBoundingClientRect().height > 0)
+      if (row) result.columns.push([...row.cells].map(cell => Math.round(cell.getClientRects()[0]?.width ?? 0)).join('/'))
       for (const line of find()!.querySelectorAll<HTMLElement>('[data-line]')) {
         const rect = line.getBoundingClientRect()
         if (rect.height > 0 && rect.left < area.right && rect.right > area.left && rect.top > area.top - 1 && rect.bottom < area.bottom + 1) seen.add(line.dataset.line!)

@@ -390,6 +390,7 @@ export class PagedLayout {
     this.editEpoch = epoch
     // the notes measured so far are named by block: renumbered or edited, measured again
     this.noteHeights.clear()
+    this.measurer.forgetTable()
     // the next note page's start is named by block too
     this.notePageAhead = null
     this.noteFirstLines.clear()
@@ -884,7 +885,7 @@ export class PagedLayout {
       // first block with a footnote (noteBoundedPass); the whole pass when that layout does not decide the same pages
       const laying = performance.now()
       const bounded = isFirstTry ? this.noteBoundedPass(geometry, start, blocks.filter(block => block.index >= start.block), end, previousHtml) : null
-      const pass = bounded?.pass ?? this.measurer.measure(geometry, sections, start, items, isEnd, undefined, previousHtml, one => this.beginsItsPass(one, geometry, items))
+      const pass = bounded?.pass ?? this.measurer.measure(geometry, sections, start, items, isEnd, undefined, previousHtml, one => this.beginsItsPass(one, geometry, items), this.pagesOfPass(start, geometry, items))
       this.passTook(performance.now() - laying, pass.starts.length)
       if (pass.starts.length >= 2) {
         const held = pass.starts[pass.starts.length - 1]!.block - start.block
@@ -946,6 +947,11 @@ export class PagedLayout {
       || (start.offset > 0 && /<tr[^>]*\sdata-row-keep(?=[\s>=/])/.test(items.find(item => item.index === start.block)?.html ?? ''))
   }
 
+  /** The pages a pass from `start` is for (PagedMeasurer.measure): one where each is likely to begin its own. */
+  private pagesOfPass(start: PageStart, geometry: PageGeometry, items: { index: number; html: string }[]): number {
+    return start.offset > 0 && this.beginsItsPass(start, geometry, items) ? 1 : this.pagesPerPass
+  }
+
   /** Only the first page of `pass` is laid out as the pages after it would be on their own. */
   private isPageOfItsOwn(pass: MeasuredPass, start: PageStart, geometry: PageGeometry): boolean {
     return pass.bodyHeight !== geometry.bodyHeight || start.breaksAnywhere === true
@@ -978,7 +984,7 @@ export class PagedLayout {
       bound += 3
     }
     if (bound >= end || !this.isFlowEnd(items, bound)) return null
-    const pass = this.measurer.measure(geometry, this.sections, start, items.filter(item => item.index < bound), false, undefined, previousHtml, one => this.beginsItsPass(one, geometry, items))
+    const pass = this.measurer.measure(geometry, this.sections, start, items.filter(item => item.index < bound), false, undefined, previousHtml, one => this.beginsItsPass(one, geometry, items), this.pagesOfPass(start, geometry, items))
     this.counted(pass, MeasuredKind.Pass)
     const pageCount = pass.starts.length - 1
     let cut = this.isPageOfItsOwn(pass, start, geometry) ? Math.min(1, pageCount) : pageCount
@@ -1072,7 +1078,7 @@ export class PagedLayout {
     if (needOf(chosen.references) > full - chosen.height + 0.5) return chosen
     const previousHtml = blocks.find(block => block.index === start.block - 1)?.html
     const measure = (height: number) => {
-      const pass = this.measurer.measure(geometry, this.sections, start, items, isEnd, height, previousHtml)
+      const pass = this.measurer.measure(geometry, this.sections, start, items, isEnd, height, previousHtml, undefined, 1)
       this.counted(pass, MeasuredKind.LastLineGap)
       return pass
     }
@@ -1151,7 +1157,7 @@ export class PagedLayout {
     for (let attempt = 0; attempt < MAX_FOOTNOTE_PASSES; attempt++) {
       // the first layout at the full height may be given: the same flow laid out already (measurePass's bounded pass)
       const given = attempt === 0 && firstLayout && height === full ? firstLayout : undefined
-      const pass = given ?? this.measurer.measure(geometry, sections, start, items, isEnd, height, blocks.find(block => block.index === start.block - 1)?.html)
+      const pass = given ?? this.measurer.measure(geometry, sections, start, items, isEnd, height, blocks.find(block => block.index === start.block - 1)?.html, undefined, 1)
       if (!given) this.counted(pass, this.measuringSectionCut ? MeasuredKind.SectionCut : MeasuredKind.Fixpoint)
       const references = pass.footnotes.get(0) ?? []
       const need = needOf(references)
