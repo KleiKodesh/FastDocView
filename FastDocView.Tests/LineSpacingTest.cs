@@ -16,6 +16,39 @@ public static class LineSpacingTest
         TestReport.Check(Css(480, true, false).Contains("line-height:2.3;"), "auto 480: two single lines");
         TestReport.Check(Css(360, false, true).Contains("line-height:18pt;"), "exact: the stated height");
         TestReport.Check(Css(200, false, false).Contains("line-height:max(1.15em,10pt);"), "at least: never below a single line");
+        // the paragraphs of test-data/paged-spacing/space-limits.*, 17 with the space after and 17 with it before, and Word's own points for them
+        string samples = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-spacing");
+        double[] docx = [0, 10, 1584, 1584.05, 1600, 1638.35, 1638.4, 2000, 0, 0, 10, 0, 0, 3266.8, 1692.8, 1638.4, 1276.8];
+        double[] rtf = [0, 10, 1584, 1584.05, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3266.8, 1692.8, 0, 0];
+        foreach ((string file, double[] points) in new[] { ("space-limits.docx", docx), ("space-limits.doc", docx), ("space-limits.rtf", rtf) })
+        {
+            using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(Path.Combine(samples, file));
+            var blocks = document.RenderBlocks(0, 34);
+            var wrong = new List<string>();
+            for (int i = 0; i < 34; i++)
+            {
+                string property = i < 17 ? "margin-bottom:" : "margin-top:";
+                // (a style holds tenths of a point)
+                int at = blocks[i].Html.IndexOf(property, StringComparison.Ordinal);
+                double drawn = at < 0 ? 0 : double.Parse(blocks[i].Html.Substring(at + property.Length).Replace("min(", "").Split("pt")[0], System.Globalization.CultureInfo.InvariantCulture);
+                if (Math.Abs(drawn - points[i % 17]) > 0.051) wrong.Add($"{(i < 17 ? "after" : "before")} {i % 17}: {drawn}, Word {points[i % 17]}");
+            }
+            TestReport.Check(blocks.Count == 34 && wrong.Count == 0, $"{file}: spaces around Word's limits as in Word {string.Join("; ", wrong)}");
+        }
+        // Word's limits in an .rtf, 31681 both ways (space-bounds.rtf, one value a paragraph): past them the space is 0, also over a \\sa200 before it
+        using (IWordWindowedDocument document = WordWindowedDocumentOpener.Open(Path.Combine(samples, "space-bounds.rtf")))
+        {
+            var spaced = document.RenderBlocks(0, 27).Select((block, index) => (block.Html, index)).Where(block => block.Html.Contains("margin-bottom:") || block.Html.Contains("margin-top:")).Select(block => block.index).ToList();
+            TestReport.Check(spaced.SequenceEqual([10]), $"space-bounds.rtf: a space only at -31681, as in Word ({string.Join(",", spaced)})");
+        }
+        // numbers past 32 bits in an .rtf: Math.Abs throws on int.MinValue
+        string extreme = Path.Combine(TestReport.OutputDirectory, "extreme-numbers-v1.rtf");
+        File.WriteAllText(extreme, @"{\rtf1\ansi\pard\sl-4294967295 exact\par\pard\sl-4294967295\slmult1 multiple\par\pard\li-4294967295\fi4294967295 indent\par}");
+        using (IWordWindowedDocument document = WordWindowedDocumentOpener.Open(extreme))
+        {
+            TestReport.Check(string.Concat(document.RenderBlocks(0, 3).Select(block => block.Html)) is var drawn && drawn.Contains(">exact<") && drawn.Contains(">multiple<") && drawn.Contains(">indent<"), "numbers past 32 bits in an .rtf do not stop it");
+            TestReport.Check(document.IndexFormatVersion() == FastDocView.Rtf.RtfRandomAccessIndex.FormatVersion, "a document says its index's version");
+        }
         var formatting = new WordParagraphFormatting();
         byte[] grpprl = [0x12, 0x64, 0x98, 0xFE, 0, 0];      // sprmPDyaLine: dyaLine -360, fMultLinespace 0
         FastDocView.DocBinary.DocBinaryPropertyModifiers.ApplyParagraphSprms(formatting, grpprl, 0, grpprl.Length);
