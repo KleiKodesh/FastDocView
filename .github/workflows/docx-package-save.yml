@@ -352,6 +352,25 @@ jobs:
             }
           } finally { $word.Quit(0) }
 
+      - name: Word opens a document with text put in on both sides of links that hold a field
+        shell: pwsh
+        run: |
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            $doc = $word.Documents.Open((Resolve-Path 'TestOutput\package-save\link-places-v1.docx').Path, $false, $true, $false)
+            try {
+              $first = $doc.Paragraphs.Item(1).Range
+              $links = @($doc.Hyperlinks | ForEach-Object { $_.Range.Text })
+              $pages = @($doc.Fields | Where-Object { $_.Type -eq 37 }).Count      # wdFieldPageRef
+              "Word: '$($first.Text)', links '$($links -join "', '")', $pages PAGEREF fields, $($doc.Tables.Count) tables"
+              if ($first.Text.TrimEnd("`r") -notmatch '^abBTitle .*XYcd$') { throw 'Word: the first paragraph is not the one saved' }
+              if ($links.Count -ne 3 -or $pages -ne 3 -or $doc.Tables.Count -ne 2) { throw 'Word: not 3 links with a page number each and 2 tables' }
+              foreach ($text in $links) { if ($text -notmatch '^Title ' -or $text -match 'XY|abB|before|after') { throw "Word: the link '$text' has the text put beside it" } }
+              'Word: PASS (link-places-v1.docx opened without repair, the text beside the links outside them)'
+            } finally { $doc.Close(0) }
+          } finally { $word.Quit(0) }
+
       - name: The files with edited links are valid against the Office schema
         shell: pwsh
         run: |
@@ -375,7 +394,7 @@ jobs:
           Console.WriteLine($"schema: {errors} errors in {args.Length} files");
           return errors == 0 ? 0 : 1;
           '@
-          dotnet run (Join-Path $folder 'validate.cs') -- (Resolve-Path 'TestOutput\package-save\links-v1.docx').Path (Resolve-Path 'TestOutput\package-save\links-source-v1.docx').Path
+          dotnet run (Join-Path $folder 'validate.cs') -- (Resolve-Path 'TestOutput\package-save\link-places-v1.docx').Path (Resolve-Path 'TestOutput\package-save\links-v1.docx').Path (Resolve-Path 'TestOutput\package-save\links-source-v1.docx').Path
           if ($LASTEXITCODE -ne 0) { throw 'the edited links are not valid' }
 
       - name: Word opens the edited links, and makes the same formatting itself
