@@ -39,14 +39,14 @@ public sealed partial class DocxWindowedDocument
             {
                 format.Format.Validate();
                 int nested = 0;
-                DocxParagraphFormatter.RunLooks looks = LooksLocked(format.Format);
+                DocxParagraphFormatter.RunLooks looks = LooksLocked(format.Format, clearsAll: format.ResetParagraphs);
                 string formatted = DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, format.EndBlock, paragraphs => paragraphs.Select((paragraph, i) =>
                 {
                     int from = i == 0 ? format.Offset : 0, to = i == paragraphs.Count - 1 && !format.ToDocumentEnd ? format.EndOffset : int.MaxValue;
                     if (paragraphs.Count == 1 && DocxParagraphMark.IsTakenBy(paragraph, from, to, format.Format)) to = int.MaxValue;
                     nested += DocxParagraphFormatter.NestedRunCount(paragraph, from, to);
                     string ranged = from == to ? paragraph : DocxParagraphFormatter.FormatRange(paragraph, from, to, looks, out _);
-                    return format.ResetParagraphs && !(i > 0 && to == 0) ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
+                    return format.ResetParagraphs && !(i > 0 && to == 0) && (paragraphs.Count > 1 || from == to || (from == 0 && to == int.MaxValue)) ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
                 }).ToList());
                 unformatted += nested;
                 return formatted;

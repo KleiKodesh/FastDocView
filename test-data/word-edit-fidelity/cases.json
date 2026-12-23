@@ -3901,6 +3901,72 @@
   "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
  },
  {
+  "name": "clear-across-parts",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "centered| first words",
+    "to": "indented| second words"
+   }
+  ]
+ },
+ {
+  "name": "clear-part-middle",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "centered| first words",
+    "to": "centered first| words"
+   }
+  ]
+ },
+ {
+  "name": "clear-list-text",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|list alone",
+    "to": "list alone|"
+   }
+  ]
+ },
+ {
+  "name": "clear-list-part",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|list alone",
+    "to": "list| alone"
+   }
+  ]
+ },
+ {
+  "name": "clear-cells-across",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|celltwo first",
+    "to": "celltwo| second"
+   }
+  ]
+ },
+ {
+  "name": "clear-cell-part",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|celltwo first",
+    "to": "celltwo| first"
+   }
+  ]
+ },
+ {
   "name": "note-new-old",
   "source": "looks",
   "ops": [
