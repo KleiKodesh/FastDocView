@@ -155,39 +155,41 @@ public sealed partial class DocxWindowedDocument
         int stoppedAt = 0;
         // block i of a batch searched (and, for Replace All, replaced), with one worker's own characters, writer and chunk
         void SearchBlock(int i, byte[] bytes, List<(int blockIndex, int start, int length)> blocks, WordDocumentBlockKind[] kinds, List<int>?[] found, ReplacedBlock?[]? made,
-                         ref char[] chars, DocxParagraphText.Pieces? pieces = null, DocxByteWriter? writer = null, DocxByteWriter? news = null)
+                         ref char[] chars, ReplaceSlot? slot = null)
         {
             int block = blocks[i].blockIndex, from = block == fromBlock ? fromOffset : 0, to = block == endBlock ? endOffset : int.MaxValue;
             bool isRead = false;
-            int textLength = 0;
+            ReadOnlySpan<char> blockText = default;
             // a plain paragraph read into the thread's own characters, no string made (VS Code searches its buffer in place)
-            if (kinds[i] == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryReadChars(bytes, blocks[i].start, blocks[i].length, ref chars, out int length, pieces))
+            if (kinds[i] == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryReadChars(bytes, blocks[i].start, blocks[i].length, ref chars, out int length, slot?.Pieces))
             {
                 isRead = length >= 0;
-                textLength = Math.Max(0, length);
-                if (length >= 0) found[i] = find.StartsIn(chars.AsSpan(0, length), null, from, to);
+                blockText = chars.AsSpan(0, Math.Max(0, length));
+                if (isRead) found[i] = find.StartsIn(blockText, null, from, to);
             }
             else
             {
                 (string? text, int[]? marks) = FindTextOf(kinds[i], bytes, blocks[i].start, blocks[i].length);
-                if (text is not null) found[i] = find.StartsIn(text, marks, from, to);
+                blockText = text.AsSpan();
+                if (text is not null) found[i] = find.StartsIn(blockText, marks, from, to);
             }
-            if (writer is null || found[i] is not { Count: > 0 } starts) return;
+            if (slot is null || found[i] is not { Count: > 0 } starts) return;
             DocxTextChange[] here = ChangesAt(block, starts, replace!);
             ReadOnlySpan<byte> before = bytes.AsSpan(blocks[i].start, blocks[i].length);
             // the new text searched here, by the worker that has it: the document is not searched again after the edit (one match is enough to know)
-            if (!run!.MayMatchAgain && (!isRead || find.StartsIn(TextWith(chars.AsSpan(0, textLength), here), null, 0, int.MaxValue) is not null)) run.MayMatchAgain = true;
-            if (!isRead || !DocxParagraphText.TryReplaceEach(before, chars, pieces!, here, writer, out int textDelta))
+            // - a table and a paragraph with a note's mark too; a match across a mark, which the find passes over, is told as one that may be left
+            if (!run!.MayMatchAgain && find.StartsIn(TextWith(blockText, here, ref slot.NewChars), null, 0, int.MaxValue) is not null) run.MayMatchAgain = true;
+            if (!isRead || !DocxParagraphText.TryReplaceEach(before, chars, slot.Pieces, here, slot.Writer, out int textDelta))
             {
                 // left to the build, with the bytes read here: it does not inflate a stretch of the body for one block
                 made![i] = new ReplacedBlock(0, 0, 0, before.Length, VerifiesTreeBounds ? HashOf(before) : 0, false, false, before.ToArray());
                 return;
             }
-            ReadOnlySpan<byte> after = writer.Written();
+            ReadOnlySpan<byte> after = slot.Writer.Written();
             // what the build needs of the old bytes, found here: it does not read them again (VS Code findModel._regularReplaceAll
             // finds and replaces in one synchronous call on the one buffer); the hash only for the checks that verify it
-            int at = news!.Length;
-            news.Write(after);
+            int at = slot.New.Length;
+            slot.New.Write(after);
             made![i] = new ReplacedBlock(at, after.Length, textDelta, before.Length, VerifiesTreeBounds ? HashOf(before) : 0,
                                          !after.SequenceEqual(before), DocxTextOnlyChanges.MayBeBlank(before));
         }
@@ -232,7 +234,7 @@ public sealed partial class DocxWindowedDocument
                 slot.Found = new List<int>?[slot.Kinds.Length];
                 slot.Made = new ReplacedBlock?[slot.Kinds.Length];
                 slot.New.Clear();
-                for (int i = 0; i < slot.Kinds.Length; i++) SearchBlock(i, bytes, slot.Blocks!, slot.Kinds, slot.Found, slot.Made, ref slot.Chars, slot.Pieces, slot.Writer, slot.New);
+                for (int i = 0; i < slot.Kinds.Length; i++) SearchBlock(i, bytes, slot.Blocks!, slot.Kinds, slot.Found, slot.Made, ref slot.Chars, slot);
             }
             void GatherOldest()
             {
@@ -329,6 +331,8 @@ public sealed partial class DocxWindowedDocument
         public readonly DocxByteWriter Writer = new();
         public readonly DocxParagraphText.Pieces Pieces = new();
         public char[] Chars = System.Buffers.ArrayPool<char>.Shared.Rent(4096);
+        /// <summary>The new text of the block just replaced (<see cref="TextWith"/>).</summary>
+        public char[] NewChars = [];
         /// <summary>The new bytes of the batch's replaced paragraphs, one after the other (<see cref="ReplacedBlock"/>).</summary>
         public readonly DocxByteWriter New = new();
     }
@@ -462,19 +466,23 @@ public sealed partial class DocxWindowedDocument
         return run.Splice(edit);
     }
 
-    /// <summary>A block's text with <paramref name="changes"/> (in order, all inside it) made.</summary>
-    private static string TextWith(ReadOnlySpan<char> text, DocxTextChange[] changes)
+    /// <summary>A block's text with <paramref name="changes"/> (in order, all inside it) made, in <paramref name="made"/> (a longer one when it is too short).</summary>
+    private static ReadOnlySpan<char> TextWith(ReadOnlySpan<char> text, DocxTextChange[] changes, ref char[] made)
     {
-        var made = new StringBuilder(text.Length);
-        int at = 0;
+        int length = text.Length;
+        foreach (DocxTextChange change in changes) length += change.Text.Length - (change.EndOffset - change.Offset);
+        if (made.Length < length) made = new char[Math.Max(length, 2 * made.Length)];
+        int at = 0, to = 0;
         foreach (DocxTextChange change in changes)
         {
-            foreach (char c in text.Slice(at, change.Offset - at)) made.Append(c);
-            made.Append(change.Text);
+            text.Slice(at, change.Offset - at).CopyTo(made.AsSpan(to));
+            to += change.Offset - at;
+            change.Text.AsSpan().CopyTo(made.AsSpan(to));
+            to += change.Text.Length;
             at = change.EndOffset;
         }
-        foreach (char c in text.Slice(at)) made.Append(c);
-        return made.ToString();
+        text.Slice(at).CopyTo(made.AsSpan(to));
+        return made.AsSpan(0, length);
     }
 
     private static DocxTextChange[] ChangesAt(int block, List<int> starts, DocxParagraphReplacePlain replace)

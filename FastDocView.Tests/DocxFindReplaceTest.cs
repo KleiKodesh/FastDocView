@@ -656,6 +656,28 @@ public static class DocxFindReplaceTest
                 TestReport.Check(!joined.HasNoMatchLeft && document.FindTexts(1, 1).Texts[0] == "ab", "a match made of what stood on both sides of the old one is told");
             }
 
+        // the same for the blocks not read as plain paragraphs: one with a footnote's mark, a match over several runs, a table
+        string leftOver = Path.Combine(TestReport.OutputDirectory, "replace-each", "replace-plain-left-others.docx");
+        const string NoteMark = "<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"2\"/></w:r>";
+        foreach ((string name, string body) in new[]
+                 {
+                     ("a footnote's mark", $"<w:p><w:r><w:t>x ab y</w:t></w:r>{NoteMark}<w:r><w:t> z</w:t></w:r></w:p>"),
+                     ("a match over runs", "<w:p><w:r><w:t>x a</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>b y</w:t></w:r></w:p>"),
+                     ("a table", "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"2000\"/></w:tblGrid><w:tr><w:tc><w:tcPr/>" + P("x ab y") + "</w:tc></w:tr></w:tbl>" + P("none")),
+                 })
+        {
+            WritePackage(leftOver, body);
+            foreach (string by in new[] { "X", "-ab-" })
+                using (DocxWindowedDocument document = DocxWindowedDocument.Open(leftOver, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+                {
+                    document.ScanAhead(int.MaxValue);
+                    var find = new DocxPlainFind("ab", true, false);
+                    DocxEditOutcome one = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 0, int.MaxValue, find, 2, by));
+                    bool isLeft = document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, 1, int.MaxValue).Places.Length > 0;
+                    TestReport.Check(one.Replaced == 1 && one.HasNoMatchLeft == (by == "X") && isLeft != one.HasNoMatchLeft, $"{name}, replaced by '{by}': {(one.HasNoMatchLeft ? "no match left" : "a match may be left")}");
+                }
+        }
+
         // headings renamed: not a texts-only step (the outline changes), the block count kept - its undo and redo still list the blocks
         string headings = Path.Combine(TestReport.OutputDirectory, "replace-each", "replace-plain-headings.docx");
         WritePackage(headings, string.Concat(Enumerable.Range(0, 300).Select(i => i % 50 == 3

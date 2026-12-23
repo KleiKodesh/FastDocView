@@ -97,6 +97,23 @@ try {
     return from === 0 || passes.length === 0 || passes.some(block => block < from - 20) || wrong ? { from, passes, wrong } : null
   }))
 
+  // The same, the changed blocks all above the shown pages: nothing is laid out before the edit is done, the pages above when idle
+  report('an edit that ends above the shown pages: laid out when idle', await page.evaluate(async () => {
+    const doc = await openText(Array.from({ length: 3000 }, (_, i) => ({ words: 12 + i * 7 % 23, breaks: i > 0 && i % 100 === 0 })))
+    await settled(doc.view)
+    await doc.view.goToPage(100)
+    for (let i = 0; i < 200 && doc.view.shownSpan().from === 0; i++) await new Promise(resolve => setTimeout(resolve, 10))
+    const from = doc.view.shownSpan().from, { measurer } = doc.view, measure = measurer.measure
+    let passes = 0
+    measurer.measure = function (...given) { passes++; return measure.apply(measurer, given) }
+    await doc.change(0, 200, doc.text.blocks.slice(0, 200).map(block => ({ ...block, words: block.words + 3 })))
+    const atOnce = passes
+    await settled(doc.view)
+    delete measurer.measure
+    const wrong = await compare(doc)
+    return from <= 200 || atOnce > 0 || passes === 0 || wrong ? { from, atOnce, passes, wrong } : null
+  }))
+
   // The pages above are laid out after the shown ones and get more: the text in view stays where it is, its page number and the notes going on into it
   // are in the end those of a fresh layout, and until then the page count is not called exact
   report('the pages above get more after the shown ones are laid out: the reader stays, numbers and notes come right', await page.evaluate(async () => {
