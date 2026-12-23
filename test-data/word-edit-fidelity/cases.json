@@ -4647,7 +4647,8 @@
   ],
   "accept": [
    "shapeDefaults|shapedefaults|shapelayout|o:idmap"
-  ]
+  ],
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
  },
  {
   "name": "link-note-clear-part",
