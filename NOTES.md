@@ -2415,6 +2415,8 @@ One engine in `Fields/` for .docx, .doc and .rtf; each format only finds the fie
 
   Harness `--field-counters`: a letter in a heading, a caption and a reference far below one caption reads the body 0 times; 10,000 captions on
   50,000 paragraphs; random fields, headings, tables, edits, undo and redo against a fresh scan at every block.
+  Cost of the list (GitHub, Linux, run 51454550856): 10,000 counted fields and 1,000 headings among 50,000 blocks against the same bytes with a field
+  that does not count: scan 31.2 / 29.6 ms, held 7566 / 7208 KB, Find 32.6 / 27.2 ms.
 - Harness: `--fields` (seconds; also in `--fidelity`): WordFieldsFidelityTest (switches, formulas, counters, .docx render
   + both search readers), WordFieldsOtherFormatsTest (test-data/word-fields/fields-v1.doc / .rtf saved by Word 16 with
   make-fields-fixtures.ps1, and hand-written RTF: no \fldrslt, \fldlock, \fldpriv, \formfield, counters across index

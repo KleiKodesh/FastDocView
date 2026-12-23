@@ -267,16 +267,19 @@ public static class DocxFieldCountersTest
         {
             bool isBig = seed % 2 == 0;
             var random = new Random(1000 + seed);
+            // half of them as w:fldSimple: a paragraph with a w:fldChar field refuses typing as yet (DocxRunEditor; RunLocal puts such a paragraph's new XML in instead)
+            string Caption(string code, string text, string after, string style = "") => random.Next(2) == 0 ? Counted(code, text, after, style)
+                : $"<w:p>{(style.Length > 0 ? $"<w:pPr><w:pStyle w:val=\"{style}\"/></w:pPr>" : "")}<w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r><w:fldSimple w:instr=\" {code} \"><w:r><w:t>0</w:t></w:r></w:fldSimple><w:r><w:t>{after}</w:t></w:r></w:p>";
             string Paragraph(int i) => random.Next(8) switch
             {
                 0 => P("Head " + i, "H1"),
                 1 => P("Sub " + i, "H2"),
-                2 => Counted("SEQ A \\s 1", "Table ", ": title " + i),
-                3 => Counted("SEQ B \\r 3", "Set ", " to three"),
-                4 => Counted(random.Next(2) == 0 ? "AUTONUM" : "LISTNUM \\l 2", "n ", " auto"),
-                5 => Counted("REF Mark \\h", "see ", " there"),
+                2 => Caption("SEQ A \\s 1", "Table ", ": title " + i),
+                3 => Caption("SEQ B \\r 3", "Set ", " to three"),
+                4 => Caption(random.Next(2) == 0 ? "AUTONUM" : "LISTNUM \\l 2", "n ", " auto"),
+                5 => Caption("REF Mark \\h", "see ", " there"),
                 6 => P("plain text " + i),
-                _ => Counted("SEQ Figure \\* ARABIC", "Figure ", ": title " + i, random.Next(4) == 0 ? "H2" : ""),
+                _ => Caption("SEQ Figure \\* ARABIC", "Figure ", ": title " + i, random.Next(4) == 0 ? "H2" : ""),
             };
             string path = DocxFormatEditTest.WritePackage($"field-counters-edits-{seed}.docx", Styles, string.Concat(Enumerable.Range(0, isBig ? 3000 : 250).Select(Paragraph)) + P("end"));
             string cache = Fresh("field-counters-edits-index");
@@ -290,11 +293,11 @@ public static class DocxFieldCountersTest
             }
             DocxWindowedDocument document = Opened(null);
             string problem = "", scans = "";
-            int refused = 0, saves = 0, made = 0, moved = 0;
+            int refused = 0, refusedForField = 0, saves = 0, made = 0, moved = 0, typedInHeading = 0, typedInField = 0;
             try
             {
                 string[] before = Texts(document);
-                for (int step = 0; step < 120 && problem.Length == 0; step++)
+                for (int step = 0; step < 300 && problem.Length == 0; step++)
                 {
                     int at = random.Next(document.BlockCount - 3), length = document.ParagraphText(at, keepsCodes: true).Length, kind = random.Next(12), blocks = document.BlockCount;
                     int rescans = DocxWindowedDocument.WholeRescansForTest;
@@ -325,8 +328,14 @@ public static class DocxFieldCountersTest
                             default: continue;
                         }
                     }
-                    catch (Exception exception) when (exception is DocxEditRefusedException or DocxPlaceOutsideParagraphException) { refused++; continue; }
+                    catch (Exception exception) when (exception is DocxEditRefusedException or DocxPlaceOutsideParagraphException) { refused++; if (exception is DocxEditRefusedException { Reason: DocxEditRefusal.Field }) refusedForField++; continue; }
                     made++;
+                    if (isEdit && kind <= 2)
+                    {
+                        string typed = document.BlockXml(at);
+                        if (typed.Contains("w:val=\"H1\"") || typed.Contains("w:val=\"H2\"")) typedInHeading++;
+                        if (typed.Contains("w:fldSimple")) typedInField++;
+                    }
                     int read = DocxWindowedDocument.WholeRescansForTest - rescans;
                     if (read > 0) scans += $" {what} (step {step})";
                     string[] now = Texts(document);
@@ -344,8 +353,8 @@ public static class DocxFieldCountersTest
                 }
             }
             finally { document.Dispose(); }
-            TestReport.Check(problem.Length == 0 && scans.Length == 0 && made > 60 && moved > 3,
-                $"edits at random, {(isBig ? "over the file" : "held")}, seed {seed}: {made} made ({moved} moved numbers), {refused} refused, {saves} saves; the body read again:{(scans.Length == 0 ? " never" : scans)}. {problem}");
+            TestReport.Check(problem.Length == 0 && scans.Length == 0 && made > 60 && moved > 3 && typedInHeading > 3 && typedInField > 3,
+                $"edits at random, {(isBig ? "over the file" : "held")}, seed {seed}: {made} made ({moved} moved numbers), typed {typedInHeading} times in a heading, {typedInField} beside a field, {refused} refused ({refusedForField} for a w:fldChar field), {saves} saves; the body read again:{(scans.Length == 0 ? " never" : scans)}. {problem}");
         }
     }
 
