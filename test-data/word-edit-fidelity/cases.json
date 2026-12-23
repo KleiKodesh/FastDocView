@@ -3485,6 +3485,43 @@
   ]
  },
  {
+  "name": "note-new-start",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "note",
+    "at": "|notedbold",
+    "kind": "footnote",
+    "text": "at the start"
+   }
+  ]
+ },
+ {
+  "name": "note-new-empty",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "note",
+    "at": "indented second words|",
+    "down": 1,
+    "kind": "footnote",
+    "text": "in an empty one"
+   }
+  ]
+ },
+ {
+  "name": "note-new-styled",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "note",
+    "at": "styled| strong",
+    "kind": "footnote",
+    "text": "in styled text"
+   }
+  ]
+ },
+ {
   "name": "note-new-hebrew",
   "source": "looks",
   "ops": [

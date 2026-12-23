@@ -317,6 +317,8 @@ public static class WordEditFidelity
             Clean(root);
             var lines = new List<string>();
             AddLines(root, lines, "");
+            // the styles' order says nothing: a new one is put last here, among the others by Word
+            if (part == "word/styles.xml") lines.Sort(StringComparer.Ordinal);
             parts[part] = lines;
         }
         return parts;

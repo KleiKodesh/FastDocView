@@ -25,7 +25,13 @@ public sealed partial class DocxWindowedDocument
             _styles.AddStyle(style);        // known while the paragraph is drawn and indexed
             _addedStyles.Add(style);
         }
-        string characters = BasedOn(_styles.StyleIdByName("Default Paragraph Font", "character"));
+        string? font = _styles.StyleIdByName("Default Paragraph Font", "character");
+        if (font is null)
+        {
+            font = FreeStyleIdLocked("DefaultParagraphFont");
+            Add($"<w:style xmlns:w=\"{DocxNoteEditor.WordNamespace}\" w:type=\"character\" w:default=\"1\" w:styleId=\"{font}\"><w:name w:val=\"Default Paragraph Font\"/><w:uiPriority w:val=\"1\"/><w:semiHidden/><w:unhideWhenUsed/></w:style>");
+        }
+        string characters = BasedOn(font);
         const string Size = "<w:rPr><w:sz w:val=\"20\"/><w:szCs w:val=\"20\"/></w:rPr>";
         if (text is null)
         {
