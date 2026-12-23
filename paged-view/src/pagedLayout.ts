@@ -1207,7 +1207,10 @@ export class PagedLayout {
       if (carry.length > 0) { carry.push({ block: note.block, ordinal: note.ordinal, shown: note.from }); continue }
       if (note.height <= room + 0.5) { notes.push({ block: note.block, ordinal: note.ordinal, from: note.from }); room -= note.height; continue }
       // cut: the part that fits stays (at least a line's worth, else all of it moves on)
-      const shown = room >= (note.from === 0 ? Math.max(12, firstLines(note.block, note.ordinal)) : 12) ? room : 0
+      // (between two lines: a line cut in two stood half on each page)
+      const html = blocks.find(b => b.index === note.block)?.notes?.filter(one => one.kind === 'footnote')[note.ordinal]?.html ?? ''
+      const isEnough = room >= (note.from === 0 ? Math.max(12, firstLines(note.block, note.ordinal)) : 12)
+      const shown = isEnough ? Math.max(0, this.measurer.noteCut(html, geometry.bodyWidth, note.from + room) - note.from) : 0
       if (shown > 0) notes.push({ block: note.block, ordinal: note.ordinal, from: note.from, to: note.from + shown })
       carry.push({ block: note.block, ordinal: note.ordinal, shown: note.from + shown })
       room = 0
