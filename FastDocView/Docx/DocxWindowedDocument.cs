@@ -879,11 +879,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             {
                 // drawings collapsed to their layout first, as a body block's or a note's bytes are (DocxXmlFragment.Parse); a malformed part keeps what precedes its first error
                 XElement? root = null;
-                if (_parts.ReadPartBytes(partName) is { } bytes)
-                {
-                    ArraySegment<byte> stripped = DocxDrawingStripper.Strip(bytes, 0, bytes.Length);
-                    root = WordDocumentXml.LoadPartKeepingContentBeforeFirstError(() => new MemoryStream(stripped.Array!, stripped.Offset, stripped.Count, writable: false))?.Root;
-                }
+                if (HeaderFooterBytesNowLocked(partName) is { } bytes) root = StoryRoot(bytes);
                 (string html, bool isProvisional) = root is null ? ("", false) : RenderStory(partName, root, StorySection(id));
                 if (!isProvisional)
                 {
@@ -897,7 +893,12 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         }
     }
 
-    /// <summary>A w:hdr / w:ftr's blocks rendered in order, as the body's are (border groups and deleted paragraph marks across its own paragraphs).</summary>
+    private static XElement? StoryRoot(byte[] bytes)
+    {
+        ArraySegment<byte> stripped = DocxDrawingStripper.Strip(bytes, 0, bytes.Length);
+        return WordDocumentXml.LoadPartKeepingContentBeforeFirstError(() => new MemoryStream(stripped.Array!, stripped.Offset, stripped.Count, writable: false))?.Root;
+    }
+
     /// <summary>The first section showing story <paramref name="id"/>: its text column is the one a floating object in the story is placed against.</summary>
     private WordDocumentSection StorySection(int id)
     {
@@ -910,6 +911,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         return sections[0];
     }
 
+    /// <summary>A w:hdr / w:ftr's blocks rendered in order, as the body's are (border groups and deleted paragraph marks across its own paragraphs).</summary>
     /// <param name="section">The section whose text column the story is laid out in.</param>
     private (string html, bool isProvisional) RenderStory(string partName, XElement root, WordDocumentSection section)
     {

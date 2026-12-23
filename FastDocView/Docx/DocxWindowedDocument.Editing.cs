@@ -1085,6 +1085,7 @@ public sealed partial class DocxWindowedDocument
                 return new DocxEditOutcome(true);
             }
             case DocxParagraphEditNote editNote: return EditNoteLocked(live, blockIndex, editNote);
+            case DocxEditHeaderFooter headerFooter: return EditHeaderFooterLocked(live, blockIndex, headerFooter);
             case DocxParagraphDeleteNote delete:
             {
                 DocxNoteReference removed = NoteReferenceLocked(blockIndex, delete.Ordinal);     // the index's count, as the page's

@@ -395,6 +395,19 @@ public sealed partial class DocxWindowedDocument
     {
         // a header's text, or a setting that says which header a page shows; an element of many (a comment) is in neither
         if (changes is not null && changes.All(change => change.Key.Attribute is not null)) return;
+        if (changes is not null && changes.All(change => !change.Key.IsElement) && _index is { } index)
+        {
+            // whole parts alone: only the headers and footers that are among them (with their relationships)
+            for (int i = 0; i < index.HeaderFooterParts.Length; i++)
+            {
+                string part = index.HeaderFooterParts[i], relationships = DocxPackagePartNames.RelationshipsPartName(part);
+                if (!changes.Any(change => string.Equals(change.Key.PartName, part, StringComparison.OrdinalIgnoreCase) || string.Equals(change.Key.PartName, relationships, StringComparison.OrdinalIgnoreCase))
+                    || !_headerFooterHtmlCache.TryGetValue(i + 1, out string? html)) continue;
+                _headerFooterHtmlCache.Remove(i + 1);
+                _headerFooterHtmlCacheCharacters -= html.Length;
+            }
+            return;
+        }
         _headerFooterHtmlCache.Clear();
         _headerFooterHtmlCacheCharacters = 0;
     }

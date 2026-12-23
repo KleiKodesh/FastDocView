@@ -6419,6 +6419,23 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
   `break-words.yml` runs the first, and lays out 50,000 paragraphs beside the baseline: the same page starts (2273 pages), the whole
   layout 6.6-6.8 s on both sides, the measuring part 2-5 % longer (some 0.2 ms a pass), the page's memory the same (run 51297720928).
 
+## The text of headers and footers edited (2026-12-24)
+
+`DocxWindowedDocument.HeaderFooterEditing.cs`: `HeaderFooterForEditing(id)` gives a part's HTML and its paragraphs' texts, `DocxEditHeaderFooter` changes them with
+the notes' editors (`NoteStepLocked`), one undo step of a changed part (`StepLocked`). LibreOffice at 519be9d0:
+
+| | LibreOffice | Ours | Difference |
+| --- | --- | --- | --- |
+| Where the text is | DocumentLayoutManager.cxx `MakeLayoutFormat`: `MakeTextSection` with `SwHeaderStartNode` / `SwFooterStartNode`, nodes of the document like the body's | the part's own text, held from its first change | - |
+| Typing, Enter, joins, character and paragraph format, styles | the functions of the body, the nodes being the same kind | the body's paragraph editors, on the part's paragraphs, those in tables and content controls too | refused, open: text over two cells, a new list, a style the document lacks |
+| A new note in a header | textsh1.cxx `GetState` FN_INSERT_FOOTNOTE: off in `FrameTypeFlags::HEADER` / `FOOTER` | refused | - |
+| Sections that share a header | sections of one page style show one header; others hold copies | data as Word's file: the edit is made in the part shown, so every section that refers to it or inherits it shows it | named: Word's file has one part there |
+
+- Work of an edit: the part's text (a page's header), its paragraphs read once; no block of the body, no index. Only that part is drawn again.
+- Typing joins the last step when it goes on in the same part at the same block. The journal keeps the edit itself (paragraph kind 60).
+- Not checked: which part real Word writes to when the header of a section linked to the one before is edited (probe case linked-second-edited).
+Check: `--header-edit` (also in `--editing`), small and big documents.
+
 ## One undo step over several places and the parts beside the body (2026-12-23)
 
 `DocxWindowedDocument.PartSteps.cs`, `DocxHeldParts.cs`, `DocxPartElements.cs`: for the commands that change more than one place or a part beside

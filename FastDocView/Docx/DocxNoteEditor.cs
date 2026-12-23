@@ -353,12 +353,30 @@ public static class DocxNoteEditor
         return xml.Append($"</w:{element}>").ToString();
     }
 
-    /// <summary>The note's own paragraphs (its direct children: a table's are not among them), each one's place in the note's XML.</summary>
+    /// <summary>The element a story edited by these editors is: a note, or a header / footer part's.</summary>
+    internal static bool IsStoryRoot(DocxEditXmlTag tag) => tag.LocalName is "footnote" or "endnote" or "hdr" or "ftr";
+
+    /// <summary>
+    /// The note's own paragraphs (its direct children: a table's are not among them), each one's place in the note's XML. Of a header or footer
+    /// all that stand in no other paragraph, those in its tables and content controls too: headers are often laid out in a table.
+    /// </summary>
     internal static List<(int start, int end)> ParagraphSpans(string noteXml)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(noteXml);
-        int root = tags.FindIndex(tag => tag.LocalName is "footnote" or "endnote" && tag.Kind == DocxEditXmlTagKind.Open);
+        int root = tags.FindIndex(tag => IsStoryRoot(tag) && tag.Kind == DocxEditXmlTagKind.Open);
         if (root < 0) return [];
+        if (tags[root].LocalName is "hdr" or "ftr")
+        {
+            var spans = new List<(int start, int end)>();
+            for (int i = root + 1; i < tags.Count; i++)
+            {
+                if (tags[i].LocalName != "p" || tags[i].Prefix != tags[root].Prefix || tags[i].Kind == DocxEditXmlTagKind.Close) continue;
+                int close = DocxEditXmlTags.CloseOf(tags, i);
+                spans.Add((tags[i].Start, tags[close].End));
+                i = close;
+            }
+            return spans;
+        }
         return DocxEditXmlTags.ChildrenOf(tags, root).Where(child => tags[child].LocalName == "p")
             .Select(child => (tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End)).ToList();
     }

@@ -658,7 +658,7 @@ internal sealed class DocxNoteFields
             copied = end;
         }
         if (!fields._fields.Any(field => field.Shape == FieldShape.Character)) return render(noteXml);
-        string prefix = DocxEditXmlTags.Read(noteXml).First(tag => tag.LocalName is "footnote" or "endnote").Prefix;
+        string prefix = DocxEditXmlTags.Read(noteXml).First(DocxNoteEditor.IsStoryRoot).Prefix;
         string named = Mark;
         while (noteXml.IndexOf(named, StringComparison.Ordinal) >= 0) named += "_";      // never a bookmark of the document
         string Name(int number, bool isEnd) => $"{named}{(isEnd ? "End" : "Start")}{number}";
