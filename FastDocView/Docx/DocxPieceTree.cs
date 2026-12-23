@@ -258,6 +258,16 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
         }
     }
 
+    internal int BufferCount => _buffers.Count;
+
+    /// <summary>Buffers written before this tree was made (a history carried over a save), read only by pieces of its undo steps; returns the first one's index.</summary>
+    internal int AddBuffers(IReadOnlyList<DocxPieceBuffer> buffers)
+    {
+        int first = _buffers.Count;
+        _buffers.AddRange(buffers);
+        return first;
+    }
+
     /// <summary>A run of pieces of this tree's own buffers, one after another.</summary>
     internal DocxPieceRun RunOf(Piece[] pieces) => NewRun(pieces);
 

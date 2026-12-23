@@ -104,6 +104,14 @@ public static class DocxNoteEditTest
         RunEndnotes();
         RunEditInPlace();
         DocxNoteFieldsTest.Run();
+        RunNotebook(WordIndexMode.Sidecar);
+        RunNotebook(WordIndexMode.InMemory);
+        RunMarks();
+    }
+
+    /// <summary>Notes made, changed and deleted, saved, and undone past the save: a body over the file (a big document) and one held.</summary>
+    private static void RunNotebook(WordIndexMode mode)
+    {
         string folder = Path.Combine(TestReport.OutputDirectory, "note-edit");
         Directory.CreateDirectory(folder);
         string path = Path.Combine(folder, "note-edit-v1.docx");
@@ -112,7 +120,7 @@ public static class DocxNoteEditTest
         var body = new System.Text.StringBuilder();
         for (int i = 0; i < 40; i++) body.Append($"<w:p><w:r><w:t xml:space=\"preserve\">line {i} of the notebook</w:t></w:r></w:p>");
         WritePackage(path, body.ToString());
-        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        var policy = new WordIndexPolicy { ForcedMode = mode, CacheDirectory = Path.Combine(folder, "index") };
         string Numbers(DocxWindowedDocument document) => string.Join(",", document.CurrentIndex.NoteReferences.Select(r => $"{r.BlockIndex}:{r.Number}"));
 
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
@@ -211,6 +219,10 @@ public static class DocxNoteEditTest
                              "saved after the undo: both notes in the part, the old text back");
         }
         File.Copy(path, Path.Combine(folder, "note-undone-v1.docx"), true);
+    }
+
+    private static void RunMarks()
+    {
 
         // A custom mark (w:customMarkFollows, §17.11.13): the mark is the run's text; deleting the whole mark deletes the reference.
         string custom = $"<w:p {W}><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>*</w:t></w:r><w:r><w:t>cd</w:t></w:r></w:p>";
