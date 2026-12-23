@@ -20,6 +20,7 @@ public static class DocxHeaderFooterEditTest
     public static void Run()
     {
         TestReport.Step("Headers and footers edited");
+        RunKeptReferences();
         foreach (bool big in new[] { false, true })
         {
             RunText(big);
@@ -28,6 +29,34 @@ public static class DocxHeaderFooterEditTest
             RunStyle(big);
             RunRefused(big);
         }
+    }
+
+    /// <summary>Which references a command adds so that later sections show what they showed. A section is written "start [title] | slot=id ...".</summary>
+    private static void RunKeptReferences()
+    {
+        static DocxSectionReferenceState State(bool even, params string[] sections) => new(sections.Select(text =>
+        {
+            string[] words = text.Split([' '], StringSplitOptions.RemoveEmptyEntries);
+            var ids = new string?[DocxSectionReferences.Slots];
+            foreach (string word in words.Where(word => word.Contains('='))) ids[word[0] - '0'] = word.Substring(2);
+            return new DocxSectionReferenceSet(words.Contains("continuous") ? WordDocumentSectionStart.Continuous : WordDocumentSectionStart.NextPage, words.Contains("title"), ids);
+        }).ToList(), even);
+        static void Check(string what, DocxSectionReferenceState before, int fromBefore, DocxSectionReferenceState after, int fromAfter, string expected)
+        {
+            string added = string.Join(" ", DocxSectionReferences.KeepShown(before, fromBefore, after, fromAfter).Select(one => $"{one.Section}:{one.Slot}={one.Id ?? "empty"}"));
+            TestReport.Check(added == expected, $"{what} ({(added.Length == 0 ? "nothing" : added)})");
+        }
+        // a break between a and b deleted, the section left shows a
+        Check("the section after a deleted break keeps what it showed", State(false, "0=a", "0=b", ""), 2, State(false, "0=a", ""), 1, "1:0=b");
+        Check("a header put on in a section: the one after shows none still, by an empty part", State(false, "", "", ""), 2, State(false, "", "0=n", ""), 2, "2:0=empty");
+        Check("a continuous one goes along, the next one does not", State(false, "0=a", "continuous", "", ""), 1, State(false, "0=n", "continuous", "", ""), 1, "2:0=a");
+        Check("a continuous one with a reference of its own does not go along", State(false, "0=a", "continuous 3=f", ""), 1, State(false, "0=n", "continuous 3=f", ""), 1, "1:0=a");
+        Check("one with its own reference ends the search", State(false, "0=a", "0=b", ""), 1, State(false, "0=n", "0=b", ""), 1, "");
+        Check("a first header changed: only a section that shows one gets it", State(false, "title 1=f", "", "title"), 1, State(false, "title 1=n", "", "title"), 1, "2:1=f");
+        Check("an even header changed with the setting off adds nothing", State(false, "2=e", ""), 1, State(false, "2=n", ""), 1, "");
+        Check("even pages switched on show the default they showed", State(false, "0=a", "0=b"), 1, State(true, "0=a 2=n", "0=b"), 1, "1:2=b");
+        Check("what follows alike needs one reference", State(false, "0=a", "", ""), 1, State(false, "0=n", "", ""), 1, "1:0=a");
+        Check("nothing changed, nothing added", State(true, "title 0=a 1=f 2=e", "title", ""), 1, State(true, "title 0=a 1=f 2=e", "title", ""), 1, "");
     }
 
     private static string P(string text) => $"<w:p><w:pPr><w:pStyle w:val=\"Header\"/></w:pPr><w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>";
