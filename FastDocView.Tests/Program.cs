@@ -78,6 +78,7 @@ for (int i = 0; i < args.Length; i++)
         case "--search": searchOnly = true; while (i + 1 < args.Length && !args[i + 1].StartsWith("--")) searchPaths.Add(args[++i]); break;   // in-document search checks (+ timings on the given files)
         case "--table-edit": DocxTableEditTest.Run(); skipSynthetic = true; break;   // tables only (seconds)
         case "--find-replace": DocxFindReplaceTest.Run(); skipSynthetic = true; break;   // find and replace only (seconds)
+        case "--comment-marks": DocxCommentMarksTest.Show(i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[++i] : null); return 0;   // [Word-saved .docx]: what each edit leaves of the comments, as scripts/word-comments-probe.ps1 prints Word's
         case "--note-edit": DocxNoteEditTest.Run(); skipSynthetic = true; break;   // footnote editing only (seconds)
         case "--editing": DocxPackageSaveTest.Run(); DocxRunEditTest.Run(); DocxEditJournalTest.Run(); DocxParagraphEditTest.Run(); DocxFormatEditTest.Run(); DocxParagraphFormatEditTest.Run(); DocxTableEditTest.Run(); DocxFindReplaceTest.Run(); DocxNoteEditTest.Run(); DocxIndexAfterSaveTest.Run(); DocxOverwriteTest.Run(); DocxUndoAcrossSaveTest.Run(); skipSynthetic = true; break;   // editing: package save (replaced document.xml, raw copy of the rest, safe swap) + run edits, undo / redo, save, reopen + edit journal (seconds)
         case "--undo-across-save": DocxUndoAcrossSaveTest.Run(); skipSynthetic = true; break;   // undo / redo past saves of a big document (seconds)
