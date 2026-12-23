@@ -6287,6 +6287,9 @@ Ours differs because the document is not held in memory: a step names bytes, and
 - A save with nothing edited since the last one hands the waiting history on as it is.
 - Cost: no step's bytes are read but text newly gone. `DocxUndoAcrossSaveTest` prints it: 20 edits and a save, 200 times, on 50,000 paragraphs.
 - The journal logs an undo past the save as a body change, as before (`UndoRedoRecord`).
+- Typing that goes on in the same place after a save is a step of its own (`DocxLiveBody.Pushed`): VS Code's `doSave` closes the element (editStack.ts
+  `canAppend` is then false). LibreOffice's `SwUndoInsert::CanGrouping` (unins.cxx) does not ask about a save. Joined, a replay after a crash undid less than the
+  live document had: its journal knows only the typing after the save. Note and style steps never join.
 Check: `--undo-across-save` (also in `--editing`); the note, style and format history tests run over a big and a held body.
 
 ## Undo and redo tell which blocks they changed (2026-12-23)
@@ -6298,7 +6301,7 @@ every page from the first one: at the end of 50,000 paragraphs an undo took 11 t
 | --- | --- | --- | --- |
 | The step undone | textModel.ts `_applyUndo` / `_applyRedo`: the stored `TextChange`s turned round -> `_applyUndoRedoEdits` -> `_doApplyEdits`, the function an edit goes through | `DocxLiveBody.Undo` / `Redo` -> `DocxPieceTree.ReplaceWithRun` | Same: one splice |
 | What changed | `_doApplyEdits`: from the change's own range and line breaks - `ModelRawLineChanged` a line edited, `ModelRawLinesDeleted` / `ModelRawLinesInserted` for the rest | `UndoOrRedoToldLocked`: from the step's own bytes - the tree counts the blocks before them (`BlocksBefore`, O(log n)) and the blocks added -> `DocxBlocksChange` First, OldLast, NewLast | One range instead of a list of lines: a step is one splice. The number of blocks is read from the tree, so it holds whatever way the index follows, and for a step from before a save |
-| Several steps | each its own event (`beginDeferredEmit` / `endDeferredEmit` around one step) | `DocxBlocksChange.Add`: touching ranges and steps in place together, others apart, in order | The host asks for all the steps in one call |
+| Several steps | each its own event (`beginDeferredEmit` / `endDeferredEmit` around one step) | `DocxUndoneChange.Then` (`DocxBlocksChange.Add`): touching ranges and steps in place together, others apart, in order | The host asks for all the steps in one call |
 | The view | viewModelImpl.ts `onDidChangeContentOrInjectedText`: `_lines.onModelLineChanged` / `onModelLinesInserted` / `onModelLinesDeleted`; viewLayer.ts `RenderedLinesCollection`: lines above only shift, only changed ones in the window are drawn | the host's 'blocks' change, the one its own edits tell | Same |
 
 LibreOffice (read 2026-12-23, core e0111ec, sw/source/core) has no list of changed paragraphs either: docundo.cxx `UndoManager::impl_DoUndoRedo`

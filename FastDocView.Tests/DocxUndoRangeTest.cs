@@ -31,10 +31,11 @@ public static class DocxUndoRangeTest
             void Told(string what, int block, DocxParagraphEdit edit, DocxBlocksChange undone, DocxBlocksChange redone)
             {
                 if (!document.ApplyParagraphEdit(block, edit).Changed) { TestReport.Check(false, $"{what} ({where}): nothing changed"); return; }
-                document.Undo(out DocxBlocksChange? undo);
-                document.Redo(out DocxBlocksChange? redo);
+                document.Undo(out DocxUndoneChange? undo);
+                document.Redo(out DocxUndoneChange? redo);
                 document.Undo();
-                TestReport.Check(undo is { } u && u with { ChangedBlocks = null } == undone && redo is { } r && r with { ChangedBlocks = null } == redone, $"{what} ({where}): undo {undo}, redo {redo}");
+                TestReport.Check(undo is { Blocks: [var u], Parts: [] } && u with { ChangedBlocks = null } == undone && redo is { Blocks: [var r], Parts: [] } && r with { ChangedBlocks = null } == redone,
+                                 $"{what} ({where}): undo {string.Join(" ", undo?.Blocks ?? [])}, redo {string.Join(" ", redo?.Blocks ?? [])}");
             }
             DocxBlocksChange One(int block, bool renumbers = false) => new(block, block, block) { RenumbersFrom = renumbers ? block + 1 : null };
             Told("typing in a paragraph", Plain, new DocxParagraphReplaceText(0, 0, "x"), One(Plain), One(Plain));
@@ -119,14 +120,15 @@ public static class DocxUndoRangeTest
                 { wrong = $"step {i}: the text lengths asked for together are not those asked for one by one"; break; }
                 string names = string.Join(", ", (undo ? document.EditSteps(count).Undo : document.EditSteps(count).Redo).Select(step => step.Kind));
                 string[] before = Drawn(document);
-                var changes = new List<DocxBlocksChange>();
+                DocxUndoneChange? together = null;
                 for (int step = 0; step < count; step++)
                 {
-                    int? done = undo ? document.Undo(out DocxBlocksChange? change) : document.Redo(out change);
+                    int? done = undo ? document.Undo(out DocxUndoneChange? change) : document.Redo(out change);
                     if (done is null != change is null) wrong = "a step made tells no change, or none made tells one";
-                    if (change is not { } told) break;
-                    DocxBlocksChange.Add(changes, told);
+                    if (change is null) break;
+                    together = together?.Then(change) ?? change;
                 }
+                List<DocxBlocksChange> changes = [.. together?.Blocks ?? []];
                 string[] after = Drawn(document);
                 undos++;
                 string?[] expected = Followed(before, changes);

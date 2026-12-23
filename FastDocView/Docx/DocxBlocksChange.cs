@@ -1,5 +1,19 @@
 namespace FastDocView.Docx;
 
+/// <summary>What an undo or a redo changed. A step of several changes tells each, in the order they were made.</summary>
+/// <param name="Blocks">The block ranges, each by the numbering the ones before it left (empty: no body block).</param>
+/// <param name="Parts">The names of the parts of the package changed beside the body and the notes (a header's text); empty: none.</param>
+public sealed record DocxUndoneChange(DocxBlocksChange[] Blocks, string[] Parts)
+{
+    /// <summary>This one, then <paramref name="next"/> (several steps undone at once).</summary>
+    public DocxUndoneChange Then(DocxUndoneChange next)
+    {
+        var blocks = new List<DocxBlocksChange>(Blocks);
+        foreach (DocxBlocksChange change in next.Blocks) DocxBlocksChange.Add(blocks, change);
+        return new DocxUndoneChange(blocks.ToArray(), Parts.Union(next.Parts).ToArray());
+    }
+}
+
 /// <summary>
 /// What an undo or a redo changed, in blocks: [<see cref="First"/>, <see cref="OldLast"/>] as they were numbered before it are
 /// [<see cref="First"/>, <see cref="NewLast"/>] now, every block after them only moved. VS Code tells an undo by the same content

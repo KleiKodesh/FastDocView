@@ -2783,22 +2783,13 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>Takes back the last edit; returns the block to draw again, or null.</summary>
-    public int? Undo() => Undo(out DocxBlocksChange? _);
+    public int? Undo() => Undo(out _);
 
     /// <summary>
-    /// <see cref="Undo()"/>, and <paramref name="changedBlocks"/>: when the step kept the block count and changed only some blocks
-    /// (a Replace All), those blocks as [first, last] pairs ascending, bounded as <see cref="DocxEditOutcome.ChangedBlocks"/>; else
-    /// null (the step's whole range). VS Code textModel._applyUndo -> _doApplyEdits: an undo tells the same changes as the edit.
+    /// <see cref="Undo()"/>, and what it changed (null: there was nothing to undo). VS Code textModel.ts _applyUndo -> _doApplyEdits:
+    /// an undo tells the same changes as the edit.
     /// </summary>
-    public int? Undo(out int[]? changedBlocks)
-    {
-        int? block = Undo(out DocxBlocksChange? change);
-        changedBlocks = change?.ChangedBlocks;
-        return block;
-    }
-
-    /// <summary><see cref="Undo()"/>, and the blocks it changed (null: none).</summary>
-    public int? Undo(out DocxBlocksChange? change)
+    public int? Undo(out DocxUndoneChange? change)
     {
         lock (_readLock)
         {
@@ -2810,7 +2801,7 @@ public sealed partial class DocxWindowedDocument
             try
             {
                 int? block = UndoLocked();
-                change = _undoRedoChange;
+                change = _undoRedoChange is { } made ? new DocxUndoneChange([made], []) : null;
                 Stage("undo");
                 if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalUndo()), () => RedoLocked());
                 Stage("journal");
@@ -2822,18 +2813,10 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>Makes the last undone edit again; returns the block to draw again, or null.</summary>
-    public int? Redo() => Redo(out DocxBlocksChange? _);
+    public int? Redo() => Redo(out _);
 
-    /// <summary><see cref="Redo()"/>, and the blocks it changed as <see cref="Undo(out int[])"/> tells them.</summary>
-    public int? Redo(out int[]? changedBlocks)
-    {
-        int? block = Redo(out DocxBlocksChange? change);
-        changedBlocks = change?.ChangedBlocks;
-        return block;
-    }
-
-    /// <summary><see cref="Redo()"/>, and the blocks it changed (null: none).</summary>
-    public int? Redo(out DocxBlocksChange? change)
+    /// <summary><see cref="Redo()"/>, and what it changed (null: there was nothing to redo).</summary>
+    public int? Redo(out DocxUndoneChange? change)
     {
         lock (_readLock)
         {
@@ -2845,7 +2828,7 @@ public sealed partial class DocxWindowedDocument
             try
             {
                 int? block = RedoLocked();
-                change = _undoRedoChange;
+                change = _undoRedoChange is { } made ? new DocxUndoneChange([made], []) : null;
                 Stage("redo");
                 if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalRedo()), () => UndoLocked());
                 Stage("journal");
