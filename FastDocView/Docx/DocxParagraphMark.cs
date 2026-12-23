@@ -17,7 +17,7 @@ internal static class DocxParagraphMark
         format.GrowSteps is null && from == 0 && to > 0 && to != int.MaxValue && IsAllUpTo(paragraphXml, to);
 
     /// <summary>
-    /// Whether the text up to <paramref name="to"/> is all there is in the paragraph. Content the offsets do not count (a link, a tracked change, a note's
+    /// Whether the text up to <paramref name="to"/> is all there is in the paragraph. Content the offsets do not count (a link that holds a field, a tracked change, a note's
     /// mark, a picture) before the first or after the last character may be outside the range, its offset cannot say: then not.
     /// </summary>
     private static bool IsAllUpTo(string paragraphXml, int to)
@@ -35,7 +35,7 @@ internal static class DocxParagraphMark
         }
         if (to != length) return false;
         foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
-            if ((tags[child].Start > last || tags[child].Start < first) && tags[child].LocalName != "pPr" && !DocxParagraphEditor.HoldsNothing(tags, child)) return false;
+            if ((tags[child].Start > last || tags[DocxEditXmlTags.CloseOf(tags, child)].End <= first) && tags[child].LocalName != "pPr" && !DocxParagraphEditor.HoldsNothing(tags, child)) return false;
         return true;
     }
 

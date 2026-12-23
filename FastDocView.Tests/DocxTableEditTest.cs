@@ -262,7 +262,7 @@ public static class DocxTableEditTest
         Check(0, 5, 1, 5, [""], ["start", "mid"], "a whole table covered from the text before it");
     }
 
-    /// <summary>What a cell may hold that its text does not count (a link, a note's reference), row exceptions, a list style.</summary>
+    /// <summary>What a cell may hold that its text does not count (a note's reference) and a link, row exceptions, a list style.</summary>
     private static void RunCellContents()
     {
         static string Cell(string content) => $"<w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/></w:tcPr>{content}</w:tc>";
@@ -275,20 +275,20 @@ public static class DocxTableEditTest
         using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
         document.ScanAhead(int.MaxValue);
         string original = Body(document);
-        TestReport.Check(document.ParagraphText(0) == "see \x07\x07" + "b", "a link's text is not in the cell's text");
-        TestReport.Check(document.SelectionText(0, 0, 0, 5) == "see link", "copy of a part of a table keeps the link's text: " + document.SelectionText(0, 0, 0, 5).Replace('\n', '/'));
+        TestReport.Check(document.ParagraphText(0) == "see link\x07\x07" + "b", "a link's text is in the cell's text");
+        TestReport.Check(document.SelectionText(0, 0, 0, 9) == "see link", "copy of a part of a table keeps the link's text: " + document.SelectionText(0, 0, 0, 9).Replace('\n', '/'));
         TestReport.Check(document.SelectionText(0, 2, 0, 40).Contains('b') && document.SelectionText(0, 30, 0, 40) == "", "places past the table's text are its end");
-        document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(4, 0, 7, [""]));
-        TestReport.Check(document.ParagraphText(0) == "see \x07\x07" && !document.BlockXml(0).Contains("w:id=\"3\"") && document.BlockXml(0).Contains("w:id=\"2\""), "deleting over cells takes the note of a cell it runs through, not the one at its very end (as in the body): " + document.BlockXml(0));
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(8, 0, 11, [""]));
+        TestReport.Check(document.ParagraphText(0) == "see link\x07\x07" && !document.BlockXml(0).Contains("w:id=\"3\"") && document.BlockXml(0).Contains("w:id=\"2\""), "deleting over cells takes the note of a cell it runs through, not the one at its very end (as in the body): " + document.BlockXml(0));
         document.Undo();
         TestReport.Check(Body(document) == original, "undone");
-        document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, 0, 5, [""]));
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, 0, 9, [""]));
         TestReport.Check(document.BlockXml(0).Contains("w:id=\"2\"") && document.BlockXml(0).Contains("w:id=\"3\""), "a range that ends before a cell's text leaves its note");
         document.Undo();
-        document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(7, 1, 2, [""]));
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(11, 1, 2, [""]));
         TestReport.Check(!document.BlockXml(1).Contains("footnoteReference") && document.ParagraphText(1) == "ter", "from a table into the text after it: the reference at that text's start goes too: " + document.BlockXml(1));
         document.Undo();
-        document.ApplyParagraphEdit(0, new DocxTableEdit(7, 7, DocxTableCommand.InsertRowBelow));
+        document.ApplyParagraphEdit(0, new DocxTableEdit(11, 11, DocxTableCommand.InsertRowBelow));
         XElement[] rows = Table(document, 0).Elements(W + "tr").ToArray();
         TestReport.Check(rows.Length == 2 && rows[1].Elements().Take(2).Select(e => e.Name.LocalName).SequenceEqual(["tblPrEx", "trPr"]), "a new row keeps the row's own table properties, before w:trPr");
         document.Undo();

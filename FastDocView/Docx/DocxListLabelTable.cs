@@ -1,0 +1,63 @@
+namespace FastDocView.Docx;
+
+/// <summary>
+/// The list labels one scan met, each kept as what it is made of - its list, its level and the list's counters at that
+/// paragraph, a few bytes - and made into a <see cref="DocxListLabel"/> when one is asked for: a window shows forty, the scan
+/// passes hundreds of thousands, and in a numbered list no two are alike. As LibreOffice keeps numbers on its nodes and builds
+/// the string on request (sw/source/core/SwNumberTree/SwNumberTree.cxx SwNumberTreeNode::GetNumberVector,
+/// sw/source/core/doc/number.cxx SwNumRule::MakeNumString, called by ndtxt.cxx SwTextNode::GetNumString).
+/// Not safe for concurrent use, like the scanner that fills it.
+/// </summary>
+public sealed class DocxListLabelTable
+{
+    private readonly DocxDocumentParts.DocxListLabeller? _labeller;
+    private readonly int[] _counters = new int[DocxHtml.DocxListCounter.MaxLevels];
+    private byte[] _records = [];
+    private int _length;
+
+    internal DocxListLabelTable(DocxDocumentParts.DocxListLabeller? labeller) => _labeller = labeller;
+
+    /// <summary>How many list paragraphs were counted.</summary>
+    public int Count { get; private set; }
+
+    /// <summary>
+    /// Keeps a counted paragraph (<see cref="DocxDocumentParts.DocxListLabeller.Count"/>) and returns its id for the indexer: where
+    /// its record starts. The record is varints: numId, level, how many counters follow, the counters (zigzag: a list that starts
+    /// at 0 counts from -1) up to the last that is not 0.
+    /// </summary>
+    internal int Add(int numId, int level, int[] counters)
+    {
+        const int mostBytes = 5 * (3 + DocxHtml.DocxListCounter.MaxLevels);
+        if (_length + mostBytes > _records.Length) Array.Resize(ref _records, Math.Max(256, checked(_records.Length * 2)));
+        int id = _length, used = counters.Length;
+        while (used > 0 && counters[used - 1] == 0) used--;
+        Append((uint)numId);
+        Append((uint)((level << 1) ^ (level >> 31)));      // as the paragraph names it: the labeller brings it into range
+        Append((uint)used);
+        for (int i = 0; i < used; i++) Append((uint)((counters[i] << 1) ^ (counters[i] >> 31)));
+        Count++;
+        return id;
+    }
+
+    /// <summary>The label of the paragraph <see cref="Add"/> gave this id.</summary>
+    public DocxListLabel this[int id]
+    {
+        get
+        {
+            int position = id;
+            int numId = (int)Read(ref position), level = Unzigzag(Read(ref position)), used = (int)Read(ref position);
+            for (int i = 0; i < _counters.Length; i++) _counters[i] = i < used ? Unzigzag(Read(ref position)) : 0;
+            return _labeller!.LabelOf(numId, level, _counters);
+        }
+    }
+
+    private void Append(uint value)
+    {
+        for (; value >= 0x80; value >>= 7) _records[_length++] = (byte)(value | 0x80);
+        _records[_length++] = (byte)value;
+    }
+
+    private uint Read(ref int position) => (uint)IndexBinaryArrays.ReadVarint(_records, ref position);
+
+    private static int Unzigzag(uint value) => (int)(value >> 1) ^ -(int)(value & 1);
+}

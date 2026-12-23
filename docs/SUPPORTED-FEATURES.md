@@ -164,7 +164,7 @@ T4. ODT: style:writing-mode / loext:writing-mode on the cell (tb-rl, bt-lr, tb-r
 | Pages view: a footnote that does not fit below its reference's line is cut (at least its first two lines on the page) or moved whole, the line staying, as in Word (NOTES.md 2026-12-03) | yes | yes | yes | yes | n.a. | n.a. |
 | Editing (small .docx): insert a footnote, edit its text (plain lines), delete it with its reference; numbers counted again locally; saved into footnotes.xml (NOTES.md "Editing footnotes") | yes | - | - | - | n.a. | n.a. |
 | Editing (.docx): insert an endnote; the Footnote and Endnote dialog (location, number format incl. hebrew1 / hebrew2, start at, numbering) saved to every w:sectPr and settings.xml (NOTES.md "Editing endnotes and note properties") | yes | - | - | - | n.a. | n.a. |
-| Editing (.docx): Home > Paragraph - alignment, direction, indents (+ Increase / Decrease), line and paragraph spacing, shading, borders, bullets / numbering (incl. hebrew1 / hebrew2) / multilevel lists (also from a marker typed as text: `DeleteTextStart`, "new=N:"), sort (NOTES.md "Editing paragraph properties") | yes | - | - | - | n.a. | n.a. |
+| Editing (.docx): Home > Paragraph - alignment, direction, indents (+ Increase / Decrease; character units such as w:leftChars, which would win in Word, taken or turned off), line and paragraph spacing, shading, borders, bullets / numbering (incl. hebrew1 / hebrew2) / multilevel lists (also from a marker typed as text: `DeleteTextStart`, "new=N:"), sort (NOTES.md "Editing paragraph properties") | yes | - | - | - | n.a. | n.a. |
 | Editing (.docx): Home > Styles - the Quick Style gallery (w:qFormat paragraph styles, not hidden, by w:uiPriority, each in its look), the paragraph's style, apply over the selection (NOTES.md "Home > Styles") | yes | - | - | - | n.a. | n.a. |
 | Pages view footnotes area: every note's lines and space after, the last note's included, as in Word (NOTES.md 2026-12-03 correction) | yes | yes | yes | yes | n.a. | n.a. |
 | Auto (multiple) line heights written to 4 decimals of an em, so lines keep Word's pitch down a page (NOTES.md 2026-12-04) | yes | yes | yes | yes | n.a. | n.a. |
@@ -480,4 +480,7 @@ Tables (NOTES.md "Editing tables"; harness `--table-edit`, in `--editing`):
 | Delete the table | `DocxTableEdit` DeleteTable | - |
 
 Runs are split at the range's ends and never merged; `w:rPr` children go in EG_RPrBase order (LibreOffice model.xml:13784).
-Not yet: big (sidecar) documents; runs inside hyperlinks / fields / content controls. Harness `--editing` (DocxFormatEditTest).
+Text inside links (`w:hyperlink`, HYPERLINK fields) is formatted as any other, whole or in part, the link staying one with its address and character style; in
+`w:hyperlink` and simple HYPERLINK fields it is typed in, split and replaced too (NOTES.md "Text inside links"; harness `--link-edit`).
+A link that holds a field's code (a table of contents' entry) is left whole: copied, and deleted with the text around it; the text beside it is formatted and copied at its place.
+Not yet: big (sidecar) documents; runs inside content controls and tracked insertions. Harness `--editing` (DocxFormatEditTest).

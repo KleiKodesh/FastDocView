@@ -19,6 +19,8 @@ public sealed partial class DocxWindowedDocument
 
     private static string? Value(XElement style, string name) => (string?)style.Element(DocxStyleCascade.W + name)?.Attribute(DocxStyleCascade.W + "val");
 
+    internal string? StyleDefinitionForTest(string styleId) => _styles.DefinitionOf(styleId);
+
     private void SetCascadeStyle(string id, string? xml)
     {
         if (xml is null) _styles.RemoveStyle(id);

@@ -36,11 +36,11 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>The lines a range takes from a table: its covered paragraphs one by one, as the page's copy has them.</summary>
-    private static List<string> TableLines(string xml, int from, int to)
+    private static List<string> TableLines(string xml, int from, int to, bool startsPastNested = false, bool? endsPastNested = null)
     {
         DocxTableText table = DocxTableText.Read(xml);
         int length = table.Text.Length;
-        if (table.Paragraphs.Count == 0 || from <= 0 && to >= length) return DocxParagraphFormatter.PlainParagraphs(xml);      // the whole table, hidden cells' paragraphs too
+        if (table.Paragraphs.Count == 0 || from <= 0 && to >= length && !startsPastNested && endsPastNested != false) return DocxParagraphFormatter.PlainParagraphs(xml);      // the whole table, hidden cells' paragraphs too
         to = Math.Min(to, length);
         from = Math.Min(from, to);      // places read from a drawing that shows more than the modelled text (a link): never past it
         var lines = new List<string>();
@@ -49,8 +49,10 @@ public sealed partial class DocxWindowedDocument
             DocxTableText.Paragraph paragraph = table.Paragraphs[i];
             int start = Math.Max(0, from - paragraph.TextStart), end = Math.Min(paragraph.TextLength, to - paragraph.TextStart);
             // as a paragraph's copy: the text of links and content controls in the part too
-            bool isWhole = start == 0 && end == paragraph.TextLength;
-            lines.Add(DocxParagraphFormatter.RangeText(table.XmlOf(paragraph), start, isWhole ? int.MaxValue : Math.Max(start, end)));
+            bool startsPast = startsPastNested && i == table.ParagraphAt(from);
+            bool? endsPast = i == last ? endsPastNested : null;
+            bool isWhole = start == 0 && end == paragraph.TextLength && !startsPast && endsPast is null;
+            lines.Add(DocxParagraphFormatter.RangeText(table.XmlOf(paragraph), start, isWhole ? int.MaxValue : Math.Max(start, end), startsPast, endsPast));
         }
         return lines;
     }
@@ -98,10 +100,11 @@ public sealed partial class DocxWindowedDocument
         return new DocxEditOutcome(true);
     }
 
-    private DocxEditOutcome ReplaceRangeInTableLocked(DocxLiveBody live, int blockIndex, int offset, int endOffset, string[] lines, DocxPastedParagraph[]? pasted)
+    private DocxEditOutcome ReplaceRangeInTableLocked(DocxLiveBody live, int blockIndex, int offset, int endOffset, string[] lines, DocxPastedParagraph[]? pasted, bool runsIn, bool runsOut, bool checksOnly)
     {
         string current = CurrentBlockXmlLocked(blockIndex);
-        string edited = DocxTableEditor.ReplaceRange(current, offset, endOffset, lines, pasted is null ? (made, _) => PutNextStyleLocked(made, lines) : (made, at) => FormatPastedLocked(made, at, pasted));
+        string edited = DocxTableEditor.ReplaceRange(current, offset, endOffset, lines, pasted is null ? (made, _) => PutNextStyleLocked(made, lines) : (made, at) => FormatPastedLocked(made, at, pasted), runsIn, runsOut);
+        if (checksOnly) return default;
         if (string.Equals(current, edited, StringComparison.Ordinal)) return new DocxEditOutcome(false);
         SpliceBlocksLocked(live, blockIndex, blockIndex, edited);
         return new DocxEditOutcome(true);
@@ -197,7 +200,7 @@ public sealed partial class DocxWindowedDocument
                 return DeleteTableLocked(live, blockIndex, table, inner);
             case DocxTableCommand.InsertRowBelow:
                 (string edited, int caret) = DocxTableEditor.InsertRowBelow(table, inner, DocxTableEditor.RowOf(table, inner, edit.EndOffset));
-                SpliceBlocksLocked(live, blockIndex, blockIndex, edited);
+                SpliceBlocksLocked(live, blockIndex, blockIndex, DocxTableCellConditions.WithMarks(table, inner, edited, _styles));
                 return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = caret };
         }
         DocxTableEditor.CellRange range = DocxTableEditor.RangeOf(table, edit.Offset, edit.EndOffset);
@@ -213,7 +216,7 @@ public sealed partial class DocxWindowedDocument
             _ => throw new ArgumentException($"Unknown table command {edit.Command}."),
         };
         if (made is null) return DeleteTableLocked(live, blockIndex, table, range.Table);
-        SpliceBlocksLocked(live, blockIndex, blockIndex, made.Value.Xml);
+        SpliceBlocksLocked(live, blockIndex, blockIndex, DocxTableCellConditions.WithMarks(table, range.Table, made.Value.Xml, _styles));
         return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = made.Value.CaretOffset };
     }
 
@@ -223,9 +226,10 @@ public sealed partial class DocxWindowedDocument
         if (split.Rows < 1 || split.Rows > DocxInsertTable.MaxRows || split.Columns < 1 || split.Columns > DocxInsertTable.MaxColumns)
             throw new ArgumentException($"A split into {split.Rows} x {split.Columns} cells is outside 1..{DocxInsertTable.MaxRows} rows, 1..{DocxInsertTable.MaxColumns} columns.");
         DocxTableText table = DocxTableText.Read(CurrentBlockXmlLocked(blockIndex));
-        (string Xml, int CaretOffset)? made = DocxTableEditor.SplitCells(table, DocxTableEditor.RangeOf(table, split.Offset, split.EndOffset), split.Rows, split.Columns);
+        DocxTableEditor.CellRange range = DocxTableEditor.RangeOf(table, split.Offset, split.EndOffset);
+        (string Xml, int CaretOffset)? made = DocxTableEditor.SplitCells(table, range, split.Rows, split.Columns);
         if (made is null) return new DocxEditOutcome(false);
-        SpliceBlocksLocked(live, blockIndex, blockIndex, made.Value.Xml);
+        SpliceBlocksLocked(live, blockIndex, blockIndex, DocxTableCellConditions.WithMarks(table, range.Table, made.Value.Xml, _styles));
         return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = made.Value.CaretOffset };
     }
 

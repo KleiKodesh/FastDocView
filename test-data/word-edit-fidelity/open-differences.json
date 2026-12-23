@@ -1,25 +1,17 @@
 {
   "all-bold-edges": [
-    "16 lines, 3F109548F1127B3B, pages 1 / 1",
-    "word/document.xml Word:   <p><pPr><rPr><b /><bCs /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>see linktail </t></r><hyperlink anchor=\"here\"><r><rPr><b /><bCs /></rPr><t>target words</t></r></hyperlink></p>",
-    "word/document.xml Word:   <p><pPr><rPr><b /><bCs /></rPr></pPr><hyperlink anchor=\"here\"><r><rPr><b /><bCs /></rPr><t>first target</t></r></hyperlink><r><rPr><b /><bCs /></rPr><t> linkhead rest</t></r></p>",
-    "word/document.xml Word:   <p><pPr><rPr><b /><bCs /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>linkmid </t></r><hyperlink anchor=\"here\"><r><rPr><b /><bCs /></rPr><t>middle target</t></r></hyperlink><r><rPr><b /><bCs /></rPr><t> linkmidend</t></r></p>",
+    "8 lines, 1812E7153880E292, pages 1 / 1",
     "word/document.xml Word:   <p><pPr><rPr><b /><bCs /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>see instail </t></r><ins author=\"Reader\" date=\"2026-01-02T03:04:00Z\"><r><rPr><b /><bCs /></rPr><t>added</t></r></ins></p>",
     "word/document.xml Word:   <p><pPr><rPr><b /><bCs /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>see sdttail </t></r><sdt><sdtPr><rPr><b /><bCs /></rPr><id val=\"445577\" /><text /></sdtPr><sdtEndPr /><sdtContent><r><rPr><b /><bCs /></rPr><t>held</t></r></sdtContent></sdt></p>",
     "word/document.xml Word:   <p><pPr><rPr><b /><bCs /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>notetail</t></r><r><rPr><rStyle val=\"FootnoteReference\" /><b /><bCs /></rPr><footnoteReference id=\"1\" /></r></p>",
-    "word/document.xml ours:   <p><pPr><rPr><b /><bCs /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>see linktail </t></r><hyperlink anchor=\"here\"><r><t>target words</t></r></hyperlink></p>",
-    "word/document.xml ours:   <p><pPr><rPr><b /><bCs /></rPr></pPr><hyperlink anchor=\"here\"><r><t>first target</t></r></hyperlink><r><rPr><b /><bCs /></rPr><t> linkhead rest</t></r></p>",
-    "word/document.xml ours:   <p><pPr><rPr><b /><bCs /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>linkmid </t></r><hyperlink anchor=\"here\"><r><t>middle target</t></r></hyperlink><r><rPr><b /><bCs /></rPr><t> linkmidend</t></r></p>",
     "word/document.xml ours:   <p><pPr><rPr><b /><bCs /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>see instail </t></r><ins author=\"Reader\" date=\"2026-01-02T03:04:00Z\"><r><t>added</t></r></ins></p>",
     "word/document.xml ours:   <p><pPr><rPr><b /><bCs /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>see sdttail </t></r><sdt><sdtPr><id val=\"445577\" /><text /></sdtPr><sdtEndPr /><sdtContent><r><t>held</t></r></sdtContent></sdt></p>",
     "word/document.xml ours:   <p><pPr><rPr><b /><bCs /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>notetail</t></r><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r></p>",
     "word/document.xml Word:   <p><pPr><rPr><b /><bCs /></rPr></pPr><r><rPr><b /><bCs /><vertAlign val=\"superscript\" /></rPr><footnoteReference id=\"2\" /></r></p>",
-    "word/document.xml ours:   <p><pPr><rPr><b /><bCs /></rPr></pPr><r><rPr><vertAlign val=\"superscript\" /></rPr><footnoteReference id=\"2\" /></r></p>",
-    "word/document.xml Word:      <p><pPr><rPr><b /><bCs /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>celllink </t></r><hyperlink anchor=\"here\"><r><rPr><b /><bCs /></rPr><t>cell target</t></r></hyperlink></p>",
-    "word/document.xml ours:      <p><pPr><rPr><b /><bCs /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>celllink </t></r><hyperlink anchor=\"here\"><r><t>cell target</t></r></hyperlink></p>"
+    "word/document.xml ours:   <p><pPr><rPr><b /><bCs /></rPr></pPr><r><rPr><vertAlign val=\"superscript\" /></rPr><footnoteReference id=\"2\" /></r></p>"
   ],
   "all-bold-edges-word": [
-    "16 lines, 3F109548F1127B3B, pages 1 / 1"
+    "8 lines, 1812E7153880E292, pages 1 / 1"
   ],
   "all-clear-edges": [
     "13 lines, 51A89E31B4AFD8E4, pages 1 / 1",
@@ -52,48 +44,32 @@
     "5 lines, A44D1F2EC8388B09, pages 1 / 1"
   ],
   "all-grow-edges": [
-    "16 lines, E22E943E12668B05, pages 1 / 1",
-    "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>see linktail </t></r><hyperlink anchor=\"here\"><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>target words</t></r></hyperlink></p>",
-    "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><hyperlink anchor=\"here\"><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>first target</t></r></hyperlink><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t> linkhead rest</t></r></p>",
-    "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>linkmid </t></r><hyperlink anchor=\"here\"><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>middle target</t></r></hyperlink><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t> linkmidend</t></r></p>",
+    "8 lines, 954769CD5B4EB5AB, pages 1 / 1",
     "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>see instail </t></r><ins author=\"Reader\" date=\"2026-01-02T03:04:00Z\"><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>added</t></r></ins></p>",
     "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>see sdttail </t></r><sdt><sdtPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><id val=\"445577\" /><text /></sdtPr><sdtEndPr /><sdtContent><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>held</t></r></sdtContent></sdt></p>",
     "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>notetail</t></r><r><rPr><rStyle val=\"FootnoteReference\" /><sz val=\"24\" /><szCs val=\"24\" /></rPr><footnoteReference id=\"1\" /></r></p>",
-    "word/document.xml ours:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>see linktail </t></r><hyperlink anchor=\"here\"><r><t>target words</t></r></hyperlink></p>",
-    "word/document.xml ours:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><hyperlink anchor=\"here\"><r><t>first target</t></r></hyperlink><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t> linkhead rest</t></r></p>",
-    "word/document.xml ours:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>linkmid </t></r><hyperlink anchor=\"here\"><r><t>middle target</t></r></hyperlink><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t> linkmidend</t></r></p>",
     "word/document.xml ours:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>see instail </t></r><ins author=\"Reader\" date=\"2026-01-02T03:04:00Z\"><r><t>added</t></r></ins></p>",
     "word/document.xml ours:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>see sdttail </t></r><sdt><sdtPr><id val=\"445577\" /><text /></sdtPr><sdtEndPr /><sdtContent><r><t>held</t></r></sdtContent></sdt></p>",
     "word/document.xml ours:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>notetail</t></r><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r></p>",
     "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /><vertAlign val=\"superscript\" /></rPr><footnoteReference id=\"2\" /></r></p>",
-    "word/document.xml ours:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><vertAlign val=\"superscript\" /></rPr><footnoteReference id=\"2\" /></r></p>",
-    "word/document.xml Word:      <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>celllink </t></r><hyperlink anchor=\"here\"><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>cell target</t></r></hyperlink></p>",
-    "word/document.xml ours:      <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>celllink </t></r><hyperlink anchor=\"here\"><r><t>cell target</t></r></hyperlink></p>"
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><vertAlign val=\"superscript\" /></rPr><footnoteReference id=\"2\" /></r></p>"
   ],
   "all-grow-edges-word": [
-    "16 lines, E22E943E12668B05, pages 1 / 1"
+    "8 lines, 954769CD5B4EB5AB, pages 1 / 1"
   ],
   "all-size-edges": [
-    "16 lines, EAA10E6335F3BE9A, pages 1 / 1",
-    "word/document.xml Word:   <p><pPr><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr></pPr><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>see linktail </t></r><hyperlink anchor=\"here\"><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>target words</t></r></hyperlink></p>",
-    "word/document.xml Word:   <p><pPr><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr></pPr><hyperlink anchor=\"here\"><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>first target</t></r></hyperlink><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t> linkhead rest</t></r></p>",
-    "word/document.xml Word:   <p><pPr><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr></pPr><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>linkmid </t></r><hyperlink anchor=\"here\"><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>middle target</t></r></hyperlink><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t> linkmidend</t></r></p>",
+    "8 lines, B74DDAF45C647F6F, pages 1 / 1",
     "word/document.xml Word:   <p><pPr><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr></pPr><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>see instail </t></r><ins author=\"Reader\" date=\"2026-01-02T03:04:00Z\"><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>added</t></r></ins></p>",
     "word/document.xml Word:   <p><pPr><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr></pPr><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>see sdttail </t></r><sdt><sdtPr><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><id val=\"445577\" /><text /></sdtPr><sdtEndPr /><sdtContent><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>held</t></r></sdtContent></sdt></p>",
     "word/document.xml Word:   <p><pPr><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr></pPr><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>notetail</t></r><r><rPr><rStyle val=\"FootnoteReference\" /><sz val=\"30\" /><szCs val=\"30\" /></rPr><footnoteReference id=\"1\" /></r></p>",
-    "word/document.xml ours:   <p><pPr><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr></pPr><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>see linktail </t></r><hyperlink anchor=\"here\"><r><t>target words</t></r></hyperlink></p>",
-    "word/document.xml ours:   <p><pPr><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr></pPr><hyperlink anchor=\"here\"><r><t>first target</t></r></hyperlink><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t> linkhead rest</t></r></p>",
-    "word/document.xml ours:   <p><pPr><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr></pPr><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>linkmid </t></r><hyperlink anchor=\"here\"><r><t>middle target</t></r></hyperlink><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t> linkmidend</t></r></p>",
     "word/document.xml ours:   <p><pPr><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr></pPr><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>see instail </t></r><ins author=\"Reader\" date=\"2026-01-02T03:04:00Z\"><r><t>added</t></r></ins></p>",
     "word/document.xml ours:   <p><pPr><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr></pPr><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>see sdttail </t></r><sdt><sdtPr><id val=\"445577\" /><text /></sdtPr><sdtEndPr /><sdtContent><r><t>held</t></r></sdtContent></sdt></p>",
     "word/document.xml ours:   <p><pPr><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr></pPr><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>notetail</t></r><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r></p>",
     "word/document.xml Word:   <p><pPr><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr></pPr><r><rPr><sz val=\"30\" /><szCs val=\"30\" /><vertAlign val=\"superscript\" /></rPr><footnoteReference id=\"2\" /></r></p>",
-    "word/document.xml ours:   <p><pPr><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr></pPr><r><rPr><vertAlign val=\"superscript\" /></rPr><footnoteReference id=\"2\" /></r></p>",
-    "word/document.xml Word:      <p><pPr><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr></pPr><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>celllink </t></r><hyperlink anchor=\"here\"><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>cell target</t></r></hyperlink></p>",
-    "word/document.xml ours:      <p><pPr><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr></pPr><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>celllink </t></r><hyperlink anchor=\"here\"><r><t>cell target</t></r></hyperlink></p>"
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr></pPr><r><rPr><vertAlign val=\"superscript\" /></rPr><footnoteReference id=\"2\" /></r></p>"
   ],
   "all-size-edges-word": [
-    "16 lines, EAA10E6335F3BE9A, pages 1 / 1"
+    "8 lines, B74DDAF45C647F6F, pages 1 / 1"
   ],
   "all-style-marks": [
     "2 lines, 94D10BED060B0929, pages 1 / 1",
@@ -239,14 +215,6 @@
   "clear-one-text-word": [
     "2 lines, 22A813C00D053BDD, pages 4 / 4"
   ],
-  "edge-bold-link-middle": [
-    "2 lines, 861894225F8CB377, pages 1 / 1",
-    "word/document.xml Word:   <p><pPr><rPr><b /><bCs /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>linkmid </t></r><hyperlink anchor=\"here\"><r><rPr><b /><bCs /></rPr><t>middle target</t></r></hyperlink><r><rPr><b /><bCs /></rPr><t> linkmidend</t></r></p>",
-    "word/document.xml ours:   <p><pPr><rPr><b /><bCs /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>linkmid </t></r><hyperlink anchor=\"here\"><r><t>middle target</t></r></hyperlink><r><rPr><b /><bCs /></rPr><t> linkmidend</t></r></p>"
-  ],
-  "edge-bold-link-middle-word": [
-    "2 lines, 861894225F8CB377, pages 1 / 1"
-  ],
   "edge-lone-mark-baseline": [
     "2 lines, 059D7077AB75212B, pages 1 / 1",
     "word/document.xml Word:   <p><r><footnoteReference id=\"2\" /></r></p>",
@@ -296,6 +264,86 @@
   ],
   "grow-looks-heading-word": [
     "2 lines, 5DD0A2965D03A94D, pages 5 / 5"
+  ],
+  "link-bold-from": [
+    "2 lines, 09B79A6683315F13, pages 1 / 1",
+    "word/document.xml Word:   <p><r><t>midlink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /><b /><bCs /></rPr><t>the held target</t></r></hyperlink><r><rPr><b /><bCs /></rPr><t> and </t></r><r><t>after</t></r></p>",
+    "word/document.xml ours:   <p><r><t>midlink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>the held </t></r><r><rPr><rStyle val=\"Hyperlink\" /><b /><bCs /></rPr><t>target</t></r></hyperlink><r><rPr><b /><bCs /></rPr><t> and </t></r><r><t>after</t></r></p>"
+  ],
+  "link-bold-from-word": [
+    "2 lines, 09B79A6683315F13, pages 1 / 1"
+  ],
+  "link-bold-half": [
+    "2 lines, E344225655776166, pages 1 / 1",
+    "word/document.xml Word:   <p><r><rPr><b /><bCs /></rPr><t>splitlink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /><b /><bCs /></rPr><t>first half</t></r><r><rPr><rStyle val=\"Hyperlink\" /><b /><bCs /><i /><iCs /></rPr><t> second half</t></r></hyperlink><r><t> done</t></r></p>",
+    "word/document.xml ours:   <p><r><rPr><b /><bCs /></rPr><t>splitlink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /><b /><bCs /></rPr><t>first half</t></r><r><rPr><rStyle val=\"Hyperlink\" /><i /><iCs /></rPr><t> second half</t></r></hyperlink><r><t> done</t></r></p>"
+  ],
+  "link-bold-half-word": [
+    "2 lines, E344225655776166, pages 1 / 1"
+  ],
+  "link-bold-into": [
+    "2 lines, 340E2FE486ABFFD2, pages 1 / 1",
+    "word/document.xml Word:   <p><r><t>midlink </t></r><r><rPr><b /><bCs /></rPr><t>before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /><b /><bCs /></rPr><t>the held target</t></r></hyperlink><r><t> and after</t></r></p>",
+    "word/document.xml ours:   <p><r><t>midlink </t></r><r><rPr><b /><bCs /></rPr><t>before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /><b /><bCs /></rPr><t>the held</t></r><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t> target</t></r></hyperlink><r><t> and after</t></r></p>"
+  ],
+  "link-bold-into-word": [
+    "2 lines, 340E2FE486ABFFD2, pages 1 / 1"
+  ],
+  "link-clear-half": [
+    "2 lines, A223643889256617, pages 1 / 1",
+    "word/document.xml Word:   <p><r><t>splitlink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>first half second half</t></r></hyperlink><r><t> done</t></r></p>",
+    "word/document.xml ours:   <p><r><t>splitlink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>first half</t></r><r><rPr><rStyle val=\"Hyperlink\" /><i /><iCs /></rPr><t> second half</t></r></hyperlink><r><t> done</t></r></p>"
+  ],
+  "link-clear-half-word": [
+    "2 lines, A223643889256617, pages 1 / 1"
+  ],
+  "link-note-bold-part": [
+    "2 lines, 24B976EB9E1AC216, pages 1 / 1",
+    "word/footnotes.xml Word:   <p><pPr><pStyle val=\"FootnoteText\" /></pPr><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteRef /></r><r><t> the held </t></r><r><rPr><i /><iCs /></rPr><t>note</t></r><r><t> </t></r><r><rPr><b /><bCs /></rPr><t>beside </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /><b /><bCs /></rPr><t>its target</t></r></hyperlink><r><t> closing</t></r></p>",
+    "word/footnotes.xml ours:   <p><pPr><pStyle val=\"FootnoteText\" /></pPr><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteRef /></r><r><t> the held </t></r><r><rPr><i /><iCs /></rPr><t>note</t></r><r><t> </t></r><r><rPr><b /><bCs /></rPr><t>beside </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /><b /><bCs /></rPr><t>its</t></r><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t> target</t></r></hyperlink><r><t> closing</t></r></p>"
+  ],
+  "link-note-bold-part-word": [
+    "2 lines, 24B976EB9E1AC216, pages 1 / 1"
+  ],
+  "link-note-clear-part": [
+    "2 lines, FEBAB766D5312B44, pages 1 / 1",
+    "word/footnotes.xml Word:   <p><pPr><pStyle val=\"FootnoteText\" /></pPr><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteRef /></r><r><t> the held </t></r><r><rPr><i /><iCs /></rPr><t>note</t></r><r><t> beside </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>its target</t></r></hyperlink><r><t> closing</t></r></p>",
+    "word/footnotes.xml ours:   <p><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteRef /></r><r><t> the held </t></r><r><rPr><i /><iCs /></rPr><t>note</t></r><r><t> beside </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>its target</t></r></hyperlink><r><t> closing</t></r></p>"
+  ],
+  "link-note-clear-part-word": [
+    "2 lines, FEBAB766D5312B44, pages 1 / 1"
+  ],
+  "link-style-half": [
+    "2 lines, 1D10A3BBC87FB12A, pages 1 / 1",
+    "word/document.xml Word:   <p><r><rPr><color val=\"2E74B5\" /><sz val=\"32\" /><szCs val=\"32\" /></rPr><t>splitlink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /><color val=\"2E74B5\" /><sz val=\"32\" /><szCs val=\"32\" /></rPr><t>first half</t></r><r><rPr><rStyle val=\"Hyperlink\" /><i /><iCs /><color val=\"2E74B5\" /><sz val=\"32\" /><szCs val=\"32\" /></rPr><t> second half</t></r></hyperlink><r><t> done</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>splitlink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>first half</t></r><r><rPr><rStyle val=\"Hyperlink\" /><i /><iCs /></rPr><t> second half</t></r></hyperlink><r><t> done</t></r></p>"
+  ],
+  "link-style-half-word": [
+    "2 lines, 1D10A3BBC87FB12A, pages 1 / 1"
+  ],
+  "link-style-into": [
+    "2 lines, 06A2DB2317995334, pages 1 / 1",
+    "word/document.xml Word:   <p><r><t>midlink </t></r><r><rPr><color val=\"2E74B5\" /><sz val=\"32\" /><szCs val=\"32\" /></rPr><t>before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /><color val=\"2E74B5\" /><sz val=\"32\" /><szCs val=\"32\" /></rPr><t>the held target</t></r></hyperlink><r><t> and after</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>midlink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>the held target</t></r></hyperlink><r><t> and after</t></r></p>"
+  ],
+  "link-style-into-word": [
+    "2 lines, 06A2DB2317995334, pages 1 / 1"
+  ],
+  "link-style-upto": [
+    "2 lines, 06A2DB2317995334, pages 1 / 1",
+    "word/document.xml Word:   <p><r><t>midlink </t></r><r><rPr><color val=\"2E74B5\" /><sz val=\"32\" /><szCs val=\"32\" /></rPr><t>before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /><color val=\"2E74B5\" /><sz val=\"32\" /><szCs val=\"32\" /></rPr><t>the held target</t></r></hyperlink><r><t> and after</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>midlink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>the held target</t></r></hyperlink><r><t> and after</t></r></p>"
+  ],
+  "link-style-upto-word": [
+    "2 lines, 06A2DB2317995334, pages 1 / 1"
+  ],
+  "link-underline-into": [
+    "2 lines, 031299BD93923C04, pages 1 / 1",
+    "word/document.xml Word:   <p><r><t>midlink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /><u val=\"none\" /></rPr><t>the held target</t></r></hyperlink><r><t> and after</t></r></p>",
+    "word/document.xml ours:   <p><r><t>midlink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /><u val=\"none\" /></rPr><t>the held</t></r><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t> target</t></r></hyperlink><r><t> and after</t></r></p>"
+  ],
+  "link-underline-into-word": [
+    "2 lines, 031299BD93923C04, pages 1 / 1"
   ],
   "list-new-bullet": [
     "6 lines, 0B5F90C9F0ABCA53, pages 2 / 2",
@@ -422,6 +470,14 @@
   ],
   "replace-all-word": [
     "2 lines, 53F87B1273D2800D, pages 2 / 2"
+  ],
+  "select-end-create-style-cell": [
+    "2 lines, D2DC08DACC48988D, pages 1 / 1",
+    "word/styles.xml Word:  <style type=\"paragraph\" customStyle=\"1\" styleId=\"Madehere\"><name val=\"Made here\" /><basedOn val=\"Normal\" /><qFormat /><pPr><spacing after=\"0\" line=\"240\" lineRule=\"auto\" /></pPr></style>",
+    "word/styles.xml ours:  <style type=\"paragraph\" customStyle=\"1\" styleId=\"Madehere\"><name val=\"Made here\" /><basedOn val=\"Normal\" /><qFormat /></style>"
+  ],
+  "select-end-create-style-cell-word": [
+    "2 lines, D2DC08DACC48988D, pages 1 / 1"
   ],
   "select-end-list": [
     "2 lines, 31C378A8760A762F, pages 1 / 1",

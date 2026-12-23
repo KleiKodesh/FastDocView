@@ -31,8 +31,13 @@ public static class WordEditFidelity
             if (at < 0) continue;
             if (down == 0) return (block, at + bar);
             for (; down > 0; down--)
-                do block++; while (!Regex.IsMatch(document.BlockXml(block), @"^\s*<w:p[\s/>]"));
-            return (block, 0);
+            {
+                at = held.IndexOfAny([DocxTableText.ParagraphMark, DocxTableText.CellMark], at) + 1;      // a table's paragraphs one by one, as Word's
+                if (at > 0) continue;
+                do block++; while (!Regex.IsMatch(document.BlockXml(block), @"^\s*<w:(p|tbl)[\s/>]"));
+                held = document.ParagraphText(block, keepsCodes: true);
+            }
+            return (block, at);
         }
         throw new InvalidOperationException($"\"{marker}\" is not in the document.");
     }
@@ -73,7 +78,7 @@ public static class WordEditFidelity
         string Text(string name) => op.GetProperty(name).GetString()!;
         (int block, int offset) = op.TryGetProperty("at", out JsonElement at)
             ? Place(document, at.GetString()!, op.TryGetProperty("down", out JsonElement down) ? down.GetInt32() : 0) : (0, 0);
-        (int endBlock, int endOffset) = op.TryGetProperty("to", out JsonElement to) ? Place(document, to.GetString()!, 0) : (block, offset);
+        (int endBlock, int endOffset) = op.TryGetProperty("to", out JsonElement to) ? Place(document, to.GetString()!, op.TryGetProperty("toDown", out JsonElement toDown) ? toDown.GetInt32() : 0) : (block, offset);
         bool toEnd = op.TryGetProperty("all", out _) || op.TryGetProperty("toEnd", out _);
         if (toEnd) (endBlock, endOffset) = DocumentEnd(document);
         int NoteOrdinal() => Regex.Matches(document.BlockXml(block).Substring(0, document.BlockXml(block).IndexOf(Text("at").Split('|')[0], StringComparison.Ordinal)), "noteReference ").Count;
@@ -104,6 +109,7 @@ public static class WordEditFidelity
             case "clearAll": document.ApplyParagraphEdit(block, new DocxParagraphFormatRange(offset, endBlock, endOffset, new DocxRunFormat(Clear: true), ResetParagraphs: true, ToDocumentEnd: toEnd)); break;
             case "paragraph": document.ApplyParagraphEdit(block, new DocxParagraphSetFormat(endBlock, ParagraphFormat(op.GetProperty("paragraph")), offset, toEnd ? int.MaxValue : endOffset)); break;
             case "style": document.ApplyParagraphEdit(block, new DocxParagraphSetStyle(endBlock, Text("style"), Offset: offset, EndOffset: toEnd ? int.MaxValue : endOffset)); break;
+            case "createStyle": document.ApplyParagraphEdit(block, new DocxParagraphCreateStyle(endBlock, Text("style"), offset, toEnd ? int.MaxValue : endOffset)); break;
             case "sort": document.ApplyParagraphEdit(block, new DocxParagraphSort(endBlock)); break;
             case "table": document.ApplyParagraphEdit(block, new DocxInsertTable(offset, op.GetProperty("rows").GetInt32(), op.GetProperty("columns").GetInt32())); break;
             case "tableEdit": document.ApplyParagraphEdit(block, new DocxTableEdit(offset, endOffset, Enum.Parse<DocxTableCommand>(Text("command")))); break;
@@ -114,6 +120,14 @@ public static class WordEditFidelity
                 var kind = Text("kind") == "endnote" ? WordDocumentNoteKind.Endnote : WordDocumentNoteKind.Footnote;
                 DocxEditOutcome made = document.ApplyParagraphEdit(block, new DocxParagraphInsertNote(offset, kind));
                 document.ApplyParagraphEdit(block, new DocxParagraphEditNote(made.NoteOrdinal, [new DocxNoteStep(0, new DocxParagraphReplaceRange(1, 0, 1, [Text("text")]))]));      // typed where the page puts the caret, the note's end (useFastDocViewNoteField.ts endOfNote): after the space its mark is followed by
+                break;
+            case "noteFormat":      // the note of `at`'s paragraph, from the words `first` (none: its start) to the words `last`
+                string noteText = document.NoteForEditing(block, 0).Paragraphs[0]!;
+                int from = op.TryGetProperty("first", out _) ? noteText.IndexOf(Text("first"), StringComparison.Ordinal) : 0, until = noteText.IndexOf(Text("last"), StringComparison.Ordinal) + Text("last").Length;
+                DocxParagraphEdit noteEdit = op.TryGetProperty("align", out JsonElement align) ? new DocxParagraphSetFormat(0, new DocxParagraphFormat { Alignment = align.GetString() }, from, until)
+                    : op.TryGetProperty("clearAll", out _) ? new DocxParagraphFormatRange(from, 0, until, new DocxRunFormat(Clear: true), ResetParagraphs: true)
+                    : new DocxParagraphFormatRange(from, 0, until, new DocxRunFormat(Bold: true));
+                document.ApplyParagraphEdit(block, new DocxParagraphEditNote(0, [new DocxNoteStep(0, noteEdit)]));
                 break;
             case "deleteNote": document.ApplyParagraphEdit(block, new DocxParagraphDeleteNote(NoteOrdinal())); break;
             default: throw new InvalidOperationException("Unknown op " + Text("op"));
@@ -190,14 +204,14 @@ public static class WordEditFidelity
         // a list's definition stays after its undo, used by nothing (as Word keeps those no paragraph uses any more)
         if (testCase.TryGetProperty("undo", out _)) return part is "word/numbering.xml" && ops.Contains("\"list\": ");
         if (part is "word/document.xml") return ops != "[]";
-        bool notes = ops.Contains("\"note\"") || ops.Contains("deleteNote") || Regex.IsMatch(ops, "\"at\": \"noted "), lists = ops.Contains("\"list\": \"number") || ops.Contains("\"list\": \"bullet");
+        bool notes = ops.Contains("\"note\"") || ops.Contains("noteFormat") || ops.Contains("deleteNote") || Regex.IsMatch(ops, "\"at\": \"noted "), lists = ops.Contains("\"list\": \"number") || ops.Contains("\"list\": \"bullet");
         bool table = ops.Contains("\"op\": \"table\"");
         return part switch
         {
             "word/footnotes.xml" or "word/endnotes.xml" => notes,
             "word/settings.xml" => notes,
             "word/numbering.xml" => lists,
-            "word/styles.xml" => table || notes || lists,
+            "word/styles.xml" => table || notes || lists || ops.Contains("createStyle"),
             "[Content_Types].xml" or "word/_rels/document.xml.rels" => notes || lists,
             _ => false,
         };

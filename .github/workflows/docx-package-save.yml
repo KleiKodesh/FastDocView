@@ -35,6 +35,8 @@ on:
       - 'FastDocView/Docx/DocxRandomAccessIndex*.cs'
       - 'FastDocView/Docx/DocxParagraph*.cs'
       - 'FastDocView/Docx/DocxNoteEditor.cs'
+      - 'FastDocView/Docx/DocxLinks.cs'
+      - 'FastDocView.Tests/DocxLinkEditTest.cs'
       - 'FastDocView/Docx/DocxTable*.cs'
       - 'FastDocView/Docx/DocxWindowedDocument.Tables.cs'
       - 'FastDocView.Tests/DocxTableEditTest.cs'
@@ -56,6 +58,7 @@ on:
       - 'FastDocView.SchemaCheck/**'
       - 'scripts/word-edit-fidelity.ps1'
       - 'test-data/word-edit-fidelity/**'
+      - 'scripts/word-indent-check.ps1'
       - '.github/workflows/docx-package-save.yml'
 
 # a newer push of the branch takes the place of the one still running; a run asked for by hand is left alone
@@ -241,6 +244,10 @@ jobs:
             } finally { $doc.Close(0) }
           } finally { $word.Quit(0) }
 
+      - name: Word gives the indents set over character units (leftChars, hangingChars..., direct and inherited)
+        shell: pwsh
+        run: ./scripts/word-indent-check.ps1
+
       - name: Word opens the notebook with an inserted table (right-to-left, a row added, text typed and formatted in its cells)
         timeout-minutes: 10
         shell: pwsh
@@ -281,6 +288,102 @@ jobs:
               } finally { $doc.Close(0) }
             }
             'Word: PASS (rows and columns put in and taken out, opened without repair)'
+          } finally { $word.Quit(0) }
+
+      - name: The files with edited links are valid against the Office schema
+        shell: pwsh
+        run: |
+          $folder = Join-Path $PWD 'schema-check'; New-Item -ItemType Directory -Force $folder | Out-Null
+          Set-Content (Join-Path $folder 'validate.cs') @'
+          #:package DocumentFormat.OpenXml@3.3.0
+          #:property PublishAot=false
+          using DocumentFormat.OpenXml;
+          using DocumentFormat.OpenXml.Packaging;
+          using DocumentFormat.OpenXml.Validation;
+          int errors = 0;
+          foreach (string file in args)
+          {
+              using WordprocessingDocument document = WordprocessingDocument.Open(file, false);
+              foreach (ValidationErrorInfo error in new OpenXmlValidator(FileFormatVersions.Microsoft365).Validate(document))
+              {
+                  errors++;
+                  Console.WriteLine($"{Path.GetFileName(file)}: {error.Part?.Uri} {error.Path?.XPath}: {error.Description}");
+              }
+          }
+          Console.WriteLine($"schema: {errors} errors in {args.Length} files");
+          return errors == 0 ? 0 : 1;
+          '@
+          dotnet run (Join-Path $folder 'validate.cs') -- (Resolve-Path 'TestOutput\package-save\links-v1.docx').Path (Resolve-Path 'TestOutput\package-save\links-source-v1.docx').Path
+          if ($LASTEXITCODE -ne 0) { throw 'the edited links are not valid' }
+
+      - name: Word opens the edited links, and makes the same formatting itself
+        shell: pwsh
+        run: |
+          # each shown character of a paragraph with its look; runs of one look joined
+          function Look($paragraph) {
+            $parts = @(); $last = $null; $text = ''
+            foreach ($c in $paragraph.Range.Characters) {
+              $look = "b$($c.Font.Bold) i$($c.Font.Italic) u$($c.Font.Underline) c$($c.Font.Color)"
+              if ($look -ne $last) { if ($text) { $parts += "'$text' $last" }; $last = $look; $text = '' }
+              $text += $c.Text -replace '[\r\a]', ''
+            }
+            if ($text) { $parts += "'$text' $last" }
+            $parts -join ' | '
+          }
+          function BodyXml($doc, $paragraph) { [regex]::Match($doc.Paragraphs.Item($paragraph).Range.WordOpenXML, '<w:body>(.*?)<w:sectPr', 'Singleline').Groups[1].Value }
+          function Pick($doc, $paragraph, $words) {
+            $range = $doc.Paragraphs.Item($paragraph).Range
+            if (-not $range.Find.Execute($words)) { throw "Word: '$words' not found in paragraph $paragraph" }
+            $range
+          }
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            $ours = $word.Documents.Open((Resolve-Path 'TestOutput\package-save\links-v1.docx').Path, $false, $true, $false)
+            $theirs = $word.Documents.Open((Resolve-Path 'TestOutput\package-save\links-source-v1.docx').Path, $false, $true, $false)
+            try {
+              $links = @($ours.Hyperlinks | ForEach-Object { "$($_.SubAddress)=$($_.TextToDisplay)" })
+              "Word: links $($links -join '; ')"
+              $expected = 'place=the first link; place=the second link; place=the third link; place=inside; place= this link; place=cell link'
+              if (($links -join '; ') -ne $expected) { throw "Word: the links are not $expected" }
+              Pick $theirs 2 'first ' | ForEach-Object { $_.Font.Bold = 1 }
+              Pick $theirs 3 'second' | ForEach-Object { $_.Font.Bold = 1 }
+              Pick $theirs 4 'third ' | ForEach-Object { $_.Font.Bold = 1 }
+              foreach ($p in 2, 3, 4) {
+                $a = Look $ours.Paragraphs.Item($p); $b = Look $theirs.Paragraphs.Item($p)
+                "OURS  ${p}: $a"; "WORD  ${p}: $b"
+                if ($a -ne $b) { throw "Word: paragraph $p does not look as Word's own bold" }
+                if ($a -notmatch 'b(1|-1) ') { throw "Word: paragraph $p has no bold part" }
+                "WORD XML ${p}: $(BodyXml $theirs $p)"
+              }
+              "OURS split: $(Look $ours.Paragraphs.Item(5)) || $(Look $ours.Paragraphs.Item(6))"
+              # for the record (NOTES.md "Text inside links"): what Word itself does at a link's edges and on clearing
+              $theirs.Paragraphs.Item(5).Range.Select()
+              $null = $word.Selection.Find.Execute('in this link')
+              $word.Selection.Collapse(0); $word.Selection.TypeText('AFTER')
+              "WORD typed after a link: $(BodyXml $theirs 5)"
+              $null = $theirs.Undo(1)
+              $theirs.Paragraphs.Item(5).Range.Select()
+              $null = $word.Selection.Find.Execute('in this link')
+              $word.Selection.Collapse(1); $word.Selection.TypeText('BEFORE')
+              "WORD typed before a link: $(BodyXml $theirs 5)"
+              $null = $theirs.Undo(1)
+              $theirs.Paragraphs.Item(5).Range.Select()
+              $null = $word.Selection.Find.Execute('in this link')
+              $word.Selection.TypeText('OVER')
+              "WORD typed over a whole link: $(BodyXml $theirs 5)"
+              $null = $theirs.Undo(1)
+              $clear = Pick $theirs 2 'first '
+              $clear.Select(); $word.Selection.ClearCharacterDirectFormatting()
+              "WORD cleared direct formatting: $(BodyXml $theirs 2)"
+              $clear = Pick $theirs 2 'first '
+              $clear.Select(); $word.Selection.ClearFormatting()
+              "WORD cleared all formatting: $(BodyXml $theirs 2)"
+              $split = Pick $theirs 5 'in this link'
+              $split.SetRange($split.Start + 2, $split.Start + 2); $split.InsertParagraph()
+              "WORD Enter inside a link: $(BodyXml $theirs 5) || $(BodyXml $theirs 6)"
+              'Word: PASS (links-v1.docx opened without repair; bold on part of each kind of link looks as Word makes it)'
+            } finally { $ours.Close(0); $theirs.Close(0) }
           } finally { $word.Quit(0) }
 
       - name: What Word's own Insert > Table writes (the source of DocxInsertTable's table properties, style and column limit)
@@ -387,6 +490,14 @@ jobs:
           $minimalTxt = Join-Path $out 'join-gap-v1.txt'
           if (-not (Test-Path $minimalTxt) -or -not (Select-String -Path $minimalTxt -Pattern 'onetwo' -Quiet)) { throw 'LibreOffice: could not read join-gap-v1.docx' }
           'LibreOffice: PASS (join-gap-v1.docx opened)'
+          $links = (Resolve-Path 'TestOutput\package-save\links-v1.docx').Path
+          & $exe "-env:UserInstallation=$loProfile" --headless --invisible --norestore --nologo --convert-to fodt --outdir $out $links
+          [xml]$fodt = Get-Content (Join-Path $out 'links-v1.fodt') -Raw -Encoding UTF8
+          $texts = @(Select-Xml -Xml $fodt -Namespace @{ text = 'urn:oasis:names:tc:opendocument:xmlns:text:1.0' } -XPath '//text:a' | ForEach-Object { $_.Node.InnerText })
+          "LibreOffice: links $($texts -join ' | ')"
+          # (a space that starts a paragraph is a <text:s/>, no text)
+          if (($texts -join '|') -ne 'the first link|the second link|the third link|inside|this link|cell link') { throw 'LibreOffice: the link texts of links-v1.docx differ' }
+          'LibreOffice: PASS (links-v1.docx opened, every link whole)'
 
   # Every editing operation made twice, by the service and by real Word (COM), on the same files - hand-made ones and the same saved
   # by Word: schema valid, opened without repair, the same pages, and Word's file of ours equal to Word's own edit, part by part.

@@ -43,7 +43,7 @@ function Invoke-Op($word, $doc, $op) {
   $s = $word.Selection
   if ($op.at -and -not $op.live) {      # live: typing goes on where the edit before left the caret
     $from = Get-Place $doc $op.at ([int]$op.down)
-    $to = if ($op.to) { Get-Place $doc $op.to 0 } else { $from }
+    $to = if ($op.to) { Get-Place $doc $op.to ([int]$op.toDown) } else { $from }
     $doc.Range($from, $to).Select(); $s = $word.Selection
   }
   if ($op.all) { $s.WholeStory() }                          # Ctrl+A
@@ -95,11 +95,21 @@ function Invoke-Op($word, $doc, $op) {
       elseif ($f.list -like 'bullet*') { $s.Range.ListFormat.ApplyBulletDefault() }
     }
     'style' { $s.Style = $op.style }
+    'createStyle' { $new = $doc.Styles.Add($op.style, 5); $new.QuickStyle = $true; $s.Style = $op.style }      # wdStyleTypeParagraphOnly, with the selection's look, in the gallery as the button puts it
     'replaceAll' {
       $find = $doc.Content.Find; $find.ClearFormatting(); $find.Replacement.ClearFormatting()
       $null = $find.Execute($op.find, $true, $false, $false, $false, $false, $true, 0, $false, $op.text, 2)
     }
     'note' { if ($op.kind -eq 'endnote') { $null = $doc.Endnotes.Add($s.Range, [Type]::Missing, $op.text) } else { $null = $doc.Footnotes.Add($s.Range, [Type]::Missing, $op.text) } }
+    'noteFormat' {      # the first note, from the words `first` (none: after its mark) to the words `last`
+      $first = $doc.Footnotes.Item(1).Range; $last = $doc.Footnotes.Item(1).Range
+      if (-not $op.first) { $first = $first.Paragraphs.Item(1).Range; $first.SetRange($first.Start + 1, $first.Start + 1) }
+      foreach ($pair in @($first, $op.first), @($last, $op.last)) { if ($pair[1] -and -not $pair[0].Find.Execute($pair[1])) { throw "'$($pair[1])' is not in the note" } }
+      $first.SetRange($first.Start, $last.End); $first.Select(); $s = $word.Selection
+      if ($op.clearAll) { $s.ClearFormatting() }
+      if ($op.bold) { $s.Font.Bold = 1; $s.Font.BoldBi = 1 }
+      if ($op.align) { $s.ParagraphFormat.Alignment = @{ left = 0; center = 1; right = 2 }[$op.align] }
+    }
     'deleteNote' { $doc.Range($from, $from + 1).Delete() | Out-Null }
     'sort' { $s.Sort($false, 1, 0, 0) }
     'table' { $null = $doc.Tables.Add($s.Range, $op.rows, $op.columns, 1, 0) }                   # wdWord9TableBehavior, wdAutoFitFixed

@@ -354,8 +354,8 @@ public static class DocxFindReplaceTest
     {
         string data = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data");
         if (!Directory.Exists(data)) { Console.WriteLine("   the text reader: no test-data folder, not compared"); return; }
-        int files = 0, read = 0, left = 0, different = 0;
-        string firstDifference = "";
+        int files = 0, read = 0, left = 0, different = 0, besideLinks = 0, lost = 0;
+        string firstDifference = "", firstLost = "";
         foreach (string file in Directory.EnumerateFiles(data, "*.docx", SearchOption.AllDirectories))
         {
             byte[] bytes;
@@ -374,6 +374,11 @@ public static class DocxFindReplaceTest
             if (xml.Contains("<!DOCTYPE")) continue;      // entities of its own: refused by both
             foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(xml, @"<w:p(?: [^<>]*)?(?:/>|>(?:(?!<w:p[ >/]).)*?</w:p>)", System.Text.RegularExpressions.RegexOptions.Singleline))
             {
+                if (match.Value.Contains("hyperlink", StringComparison.Ordinal) && DocxLinkEditTest.TextBesideLinks(match.Value) is { } beside)
+                {
+                    besideLinks++;
+                    if (!DocxLinkEditTest.HoldsAll(match.Value, beside) && lost++ == 0) firstLost = $"{Path.GetFileName(file)}: {match.Value.Substring(0, Math.Min(400, match.Value.Length))}";
+                }
                 if (!DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(match.Value), out string? text)) { left++; continue; }
                 string? expected;
                 try { expected = DocxParagraphEditor.Text(match.Value); } catch (DocxEditRefusedException) { expected = null; }
@@ -382,6 +387,7 @@ public static class DocxFindReplaceTest
                 if (different++ == 0) firstDifference = $"{Path.GetFileName(file)}: '{text}' for '{expected}' in {match.Value.Substring(0, Math.Min(400, match.Value.Length))}";
             }
         }
+        TestReport.Check(besideLinks > 0 && lost == 0, $"text beside links is found as before links' text was counted: {besideLinks} paragraphs, {lost} lost {firstLost}");
         TestReport.Check(read > 0 && different == 0, $"the find's reader gives the editor's text: {files} files, {read} paragraphs, {left} left to the editor's, {different} different {firstDifference}");
     }
 

@@ -342,8 +342,68 @@ so the host lists the notes of the visible blocks without a second round trip.
   level an item stays and the others move; LibreOffice then changes none of them (#i24560#).
 - Enter on an empty list item that ends a section (w:sectPr in its w:pPr): it leaves the list and keeps the break. LibreOffice's
   KEY_RETURN rule has no exception for it; what Word does there: no source found.
-- Increase / Decrease Indent: a list item moves a level; another paragraph's start indent moves to the next / previous multiple of
-  720 twips (Word's default tab stop; Word's exact rule not checked).
+- Character-unit indents (2026-12-22): w:ind can say each indent in hundredths of a character too (leftChars / startChars, rightChars /
+  endChars, firstLineChars, hangingChars), and Word lets those win. `DocxParagraphIndents` takes them off, or turns them off with 0 when
+  a layer under the paragraph (w:pPrDefault, a table style and its parts for single rows or columns, a style, a list level) gives them,
+  whenever an edit writes twips; a 0 the paragraph held stays. Measured in Word 16 (scripts/word-home-probe.ps1, runs 51165243432,
+  51168726967; scripts/word-indent-probe.ps1, runs 51183586185, 51186409998; 12 pt text, leftChars 300 = 36 pt):
+
+  | w:ind | Word |
+  |---|---|
+  | leftChars=300 left=2000 (what our edit wrote before) | 36 pt: the edit does not show |
+  | left=2000, or leftChars=0 left=2000; the same with start / startChars, right / rightChars / endChars, in w:bidi too | 100 pt |
+  | left=2000 over leftChars=300 of a style, a list level, a table style or w:pPrDefault | 36 pt; with leftChars=0 beside it 100 pt |
+  | left=2000 hangingChars=200 (hanging=480), leftChars=0 or not | left 24 pt, hanging 24 pt: w:left is not read |
+  | leftChars=300 with hanging=360 in twips | left 54 pt: the hanging part comes on top |
+  | firstLineChars=0 or hangingChars=0 over an inherited one | both turn off both |
+  | hangingChars=0 alone over a style's hangingChars=200 hanging=480 | the style's twips: hanging 24 pt |
+  | over a style with left=720 right=720 firstLine=480: leftChars=500 / hangingChars=200 / leftChars=500 hangingChars=200 | left 60 pt / left 24 hanging 24 pt / left 84 hanging 24 pt: units take the lower layer's twips away |
+  | a list item over a style with leftChars=300 / firstLineChars=200 | the style's; with leftChars=0 / hangingChars=0 the list's own |
+  | leftChars=0 left=2000 over leftChars=300 of a table style's part for the first row | 100 pt when the row, the cell or the paragraph has w:cnfStyle (Word writes the row's); with none of them 36 pt (runs 51191133917, 51201574011) |
+  | a style that names a list (w:numPr), in a chain | its level's indents go over w:pPrDefault, the table style and the styles it is based on, under its own w:ind and those of styles based on it (runs 51201574011, 51203541392) |
+  | the unit: Normal 10, 12, 16 pt; a style or the text of another size | leftChars counts in the default paragraph style's size, firstLineChars / hangingChars in the paragraph's own |
+
+  LibreOffice's counterpart: docxattributeoutput.cxx FormatTextLeftMargin / FormatRightMargin / FormatFirstLineIndent write the 0 over a
+  style's character units; DomainMapper.cxx (LN_CT_Ind_*) + DomainMapper_Impl.cxx finishParagraph read them. Differences: ours writes the 0
+  over the other layers' units too, and moves the start indent to twips when the hanging part changes unit (LibreOffice adds the hanging
+  part to leftChars only when it is in characters; Word adds twips too).
+  The drawing still reads the twips alone (DocxStyleCascade.ApplyParagraphProperties): Word writes both, so its files look right. Where
+  another program wrote twips that differ, an edit keeps what the page shows: over left=2000 hangingChars=200 hanging=480 a new first
+  line keeps left=2000, and in Word the start moves from 24 to 100 pt. Not handled: the unit of a first line with no twips beside it in
+  text whose own size (not its style's) differs.
+  Table style parts (`DocxTableCellConditions`): an edit works from the parts the cell itself gets, by the renderer's rules
+  (`DocxTableConditionOrder.OfRow` / `OfCell`); of the other cells' parts only the units count, turned off in case a row moves there. A
+  nested table has none of the outer one's (Word). The part is named (w:cnfStyle on w:trPr / w:tcPr) only on the rows and
+  cells whose w:ind an indent edit changed (`MarksOf`) and on those a table command made, changed or brought to another part when a
+  paragraph there turns units off (`WithMarks`), and only when the style's part indents in units; a mark naming a part the row or cell
+  no longer has is taken away there. A paragraph's own w:cnfStyle is left. Word drops a w:leftChars="0" in a row that is not the first, so there a deleted first row brings the units back; ours keep the 0.
+  A style's list level among its styles: `IndentsUnderStyleList`. The drawing (DocxStyleCascade.ApplyNumberingLevel) still lets a w:ind of a
+  style UNDER the naming one win; Word does not. Not handled: a style with numId 0 over a list style also takes the indents
+  under it away in Word (left 0).
+  Speed (run 51194428573, scripts/indent-speed-compare.ps1): 50,000 paragraphs with a w14:paraId each, all selected: start indent, Increase
+  and Numbering 49-146 ms; at 14eca8bc 149-424 ms on the same runner. Paragraphs that differ in their start tag alone share one formatting.
+- Increase / Decrease Indent: a list item moves a level and gives up its own start and first line indents (`LevelChanges`; Word, run
+  51200964936: left=2000 at level 1 is 2160 at level 2, no w:ind; LibreOffice's SwDoc::NumUpDown sets the level alone and keeps them),
+  except the w:hanging that says the text began at the margin, which becomes the new level's. Another paragraph's start indent (its first line's place when that hangs) moves to
+  the next / previous multiple of w:defaultTabStop, or to a nearer start indent or first line of the paragraph just before or after it
+  in the same body, cell or note; never below 0. A range moves by what its first plain paragraph moves. Measured (runs above): COM
+  Indent / Outdent, the IncreaseIndent / DecreaseIndent commands and the ribbon's buttons (ExecuteMso) agree in every case but one
+  (over hangingChars COM changes nothing and the other two show the move, but the old w:ind is written; ours writes the move). The 1000 -> 1200 of run 51168726967 was a
+  neighbour's indent. LibreOffice: docfmt.cxx SwDoc::MoveLeftMargin, multiples of the default tab stop, each paragraph for itself; the
+  neighbours and the common step are Word's. Not measured: a range that starts with a list item, notes, a neighbour beyond a table.
+- A list put on a plain paragraph keeps its place: the number stands where the text began, the text the level's hanging after it
+  (`DocxParagraphIndents.ListOnChanges`; no direct w:left when the text began at the margin, or when that is the level's own place and
+  the styles alone begin the text there). Word:
+  COM ApplyNumberDefault / ApplyBulletDefault, and the Numbering button when it joins a list above. For a new list the button makes
+  a list definition moved by the indent instead, 18 pt further in (left=1000: number at 68 pt, not 50), and gives a range of differing
+  indents different levels; ours writes a direct indent on level one, so that the definitions stay few and taking the list off
+  gives the first line's place back, as in Word (left=1000 hanging=400 comes back as left=600: the hanging is gone there too). A text at the
+  margin over a style's indent gets the level's own w:hanging, by which taking the list off finds the margin (Word, run 51201574011:
+  a direct left=0 over List Paragraph comes back at 0). LibreOffice drops the start, end and first-line indents (docnum.cxx SwDoc::SetNumRule,
+  ResetIndentAttrs); Word and ours keep the end indent. An item that changes its
+  list keeps its indent (the button in Word; COM drops it).
+- A list taken off an item with an indent of its own: the text begins where the number stood (Word's button: left=1440 hanging=360 -> 1080).
+  An item without one goes back to its style's indent; Word gives 0 for a list its button had just made, 18 pt for one the file held.
 - Sort (`DocxParagraphSort`, type 20): paragraphs only (a table or section break refuses), stable, case ignored, empty first.
   It reads the selected paragraphs whole (a sort needs every key).
 - `ParagraphLooks(block)`: style cascade + direct pPr resolved, list kind / format / level - for the ribbon and the dialog.
@@ -1180,7 +1240,7 @@ What we do:
   it was taken for an unterminated comment, which swallowed the body.
 - Differences from LibreOffice: (1) recovery is per block — LibreOffice drops everything after the
   first error in the part, we drop the rest of the failing block only (knowing the part-wide first
-  error needs a whole-part strict parse at index time); (2) text in the same text node before an
+  error needs a whole-part strict parse at index time); the same per w:num / w:abstractNum of numbering.xml and per style; (2) text in the same text node before an
   undeclared entity is lost (XmlReader throws for the whole node; libxml2 delivers the characters
   before '&'); (3) we open without a repair prompt.
 - Corpus: math-malformed_xml.docx, tdf165348_broken_package.docx, ExternalEntityInText.docx and
@@ -5881,7 +5941,7 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
   9.4 ms (unchanged). A full read of document.xml at open for the paged view: one streaming inflate, constant memory.
 - Check: `--section-prescan test-data samples`: 2,067 .docx, 1,833 predicted one section, 0 different from the full index;
   `--incremental-open`: every known block settled before completion, sections listed while building == the final ones.
-- Not caused here: `--incremental-open`'s "heap at 50 % bounded" fails before and after (57 MB vs a 43 MB limit).
+- Not caused here: `--incremental-open`'s "heap at 50 % bounded" fails before and after (57 MB vs a 43 MB limit); see "List labels during a scan".
 - Cost to know: the prescan runs under the document's read lock, so a very large one-section body holds other reads for
   its inflate once (341 MB XML: about 0.3 s). A damaged deflate stream gives no prediction (the old rule).
 
@@ -5905,7 +5965,7 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
   heading 1) is from memory, not found in a source. The default paragraph style (and "Normal" when no style has the name)
   removes `w:pStyle`. A missing w:type counts as paragraph (ECMA-376 §17.7.4.17, from memory).
 - No-op edits make no undo step and no journal record; format / style splices never join typing (`DocxLiveBody` Joinable).
-  Runs inside hyperlinks / content controls are left and counted (`DocxEditOutcome.UnformattedRuns`); refusals carry
+  Runs inside content controls / tracked insertions are left and counted (`DocxEditOutcome.UnformattedRuns`; links: "Text inside links"); refusals carry
   `DocxEditRefusal` (Field, TrackedChange, Style, Other). A range end inside a surrogate pair is refused.
 - Styles changed (`DocxWindowedDocument.Styles.cs`): each undo step holds the changed styles' whole XML before and after
   (`DocxLiveBody.StyleChange`); the cascade always has them as they stand (`StyleSetter`), the save writes the ones the history
@@ -6111,3 +6171,84 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
 - Page starts no longer depend on how far the index was: withEndnotes (pagedEndnotes.ts) did not pass on `settledBlockCount`, so a block
   whose section's end was not read yet took the columns of the section before it (dor-hamelaktim-shabbat.docx: 7 different layouts in
   12 openings, on 558ef091 too; one in 14 after). pagedViewCheck.mjs caught it as a page showing the next one's first line (50972118697).
+
+## List labels during a scan (2026-12-22)
+
+`--incremental-open` failed "heap at 50 % bounded" (run 51086698071): the build of the 1,000,000-block document held 51 MB at 50 %, the limit
+is 1/8 of the text parts, 45.9 MB. Table by table (`.github/bench/OpenMemoryBench`, `open-memory.yml`, run 51171237104): the finished labels
+28 MB (the lookup with the labels' strings 20.6, the list 7.3; 100,444 different ones), the six per-block lists together 12 MB, the rest 11 MB.
+
+Read: VS Code main, tokens/contiguousTokensStore.ts, encodedTokenAttributes.ts, model/pieceTreeTextBuffer/pieceTreeBase.ts and
+pieceTreeTextBufferBuilder.ts; LibreOffice master, sw/source/core/SwNumberTree/SwNumberTree.cxx, sw/source/core/doc/number.cxx,
+sw/source/core/txtnode/ndtxt.cxx.
+
+| | VS Code | LibreOffice | Before | Now |
+|---|---|---|---|---|
+| What is kept per line / paragraph | numbers: line starts in typed arrays (`createLineStarts`), a line's tokens as (end, 32-bit metadata) (`ContiguousTokensStore.setTokens`, `MetadataConsts`) | a number in the list's tree (`SwNumberTreeNode::mnNumber`) | the finished label: text, context, CSS, w:pPr, once in a list and once in its lookup | numId, level and the list's counters as varints (`DocxListLabelTable.Add`) |
+| When the shown form is made | when a line is asked for (`ContiguousTokensStore.getTokens` makes the `LineTokens`) | when the paragraph is drawn or read: `SwTextNode::GetNumString` -> `SwNumberTreeNode::GetNumberVector` -> `SwNumRule::MakeNumString` | while scanning, for every list paragraph | when a block's label is asked for (`DocxListLabelTable` indexer -> `DocxListLabeller.LabelOf`) |
+
+- Where ours differs from LibreOffice: its number is worked out from the tree when it is not valid (`SwNumberTreeNode::Validate`); a windowed
+  reader has no tree of every paragraph, so the counters are kept as they stood at the paragraph.
+- Reading the scanned blocks through the compact table, as after the build, was not needed: the per-block lists are 12 MB, and it would inflate
+  and scan a block's span again for every window behind the scan.
+- The index file is unchanged (it never held labels). Every scan has the new form: the build, a span of the compact table, quick search.
+- Against master in one run (51175886527, Windows; medians of 7 processes each, alternated), the 1,000,000-block document: held at 50 %
+  51.1 -> 24.1 MB; open + first window 12.1 -> 12.2 ms; to the 50 % window 466 -> 377 ms; a window back 2.8 -> 2.8 ms; on to the end
+  2677 -> 2565 ms; GC pauses 81 -> 9 ms. dor-hamelaktim-shabbat.docx: held 29.0 -> 14.8 MB; first window 32.1 -> 32.0 ms; a window back
+  24.9 -> 21.0 ms. The answers of the partial index at 0 / 10 / 50 / 90 % (windows' HTML, every known block's offsets, kind, style, label, open
+  fields and length, headings, sections, notes), a search while building, and the finished index: the same digests as master.
+- A damaged numbering.xml. The label is made after the scan, so a definition must not go away in between: `DocxNumberingDefinitions` used
+  to drop every list at the first malformed element and read the part again up to the error (the w:num elements come last, so no list was
+  left; which labels were shown depended on what had been asked for before). Now a malformed w:abstractNum / w:num keeps what precedes its
+  own error and the others are read (`ParseSlice`). LibreOffice shows nothing to follow here: the parser's error leaves
+  `OOXMLDocument::resolveFastSubStream(NUMBERING)` and `resolve` before the body is read, and `WriterFilter::filter` reports a wrong format.
+  Check: `--malformed-xml`.
+
+## Text inside links (2026-12-22)
+
+A link's text is the paragraph's text: it counts in the edit offsets, takes formatting and is typed in, for `w:hyperlink` and for a
+`w:fldSimple` whose code is HYPERLINK (`DocxLinks`). A complex HYPERLINK field's result runs were counted by formats already; typing in a paragraph holding a
+complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS Code at 1789a0bd (main).
+
+| | LibreOffice | VS Code | Ours |
+|---|---|---|---|
+| What a link is | a character attribute over the text, for `w:hyperlink` and both kinds of HYPERLINK field: the import sets HyperLinkURL on the range and makes no field (`Handler.cxx` OOXMLHyperlinkHandler::writetext, `DomainMapper_Impl.cxx` PopFieldContext) | a decoration over the text (`links.ts` LinkDetector) | the element; its runs are the paragraph's (`DocxRunEditor.RunIndexes`) |
+| Formatting part of it | formatting is split against formatting only, the link stays one attribute (`thints.cxx` SwpHints::BuildPortions) | decorations lie over each other | runs split inside the one element |
+| Its character style (Hyperlink) | kept under direct formatting (`BuildPortions`: CHARFMT and AUTOFMT are two attributes) | - | `w:rStyle` kept |
+| Clear formatting | the link and character styles are not in the reset set (`textsh1.cxx` FN_FORMAT_RESET, aResetableSetRange) | - | the same. With a caret alone LibreOffice resets the whole link (`docfmt.cxx` SwDoc::ResetAttrs); ours formats a selection only |
+| Text typed at its edge | outside: DontExpand, LockExpandFlag, DontExpandStartAttr (`txtatr2.cxx` SwTextAttrNesting; `ndtxt.cxx` Update, InsertText) | outside: NeverGrowsWhenTypingAtEdges (`links.ts`; `intervalTree.ts` nodeAcceptEdit) | outside, in a run with the link's run's look less its character style (`DocxLinks.OutsideAt`) |
+| Text typed over a selection | a link that ends with the selection, or that the selection starts in, goes on over it (`wrtsh1.cxx` SwWrtShell::Insert -> `editsh.cxx` Insert2 FORCEHINTEXPAND; `ndtxt.cxx` EraseText keeps an attribute ending with the range); one that lies inside goes; before one whose first part was selected: outside | a decoration the edit covers collapses (collapseOnReplaceEdit) | LibreOffice's. Over several paragraphs a link whose whole text ends the selection goes: each paragraph's part is deleted before the text is put in (LibreOffice there: not checked) |
+| All its text deleted | the attribute goes (`ndtxt.cxx` EraseText, GCAttr) | - | the element goes, marks in it (bookmarks, comment ends) stay; one holding a picture stays |
+| Enter inside it | both paragraphs hold the link (`ndtxt.cxx` CutImpl) | - | the element is made twice, with the same attributes |
+| Find / replace | written over the old characters, whose attributes stay (`ndtxt.cxx` ReplaceText) | - | the run of the first character (Word) |
+
+- Real Word (docx-package-save.yml 51168096443, through COM): bold on part of a link splits the runs in the one `w:hyperlink` and keeps
+  `w:rStyle` Hyperlink, and so do both of its clear formatting commands; typing over a whole link stays in it; Enter inside one leaves both
+  paragraphs' text a link. Ours is the same there. It differs from LibreOffice, whose rule ours follows, at the edges: text typed after a
+  link is outside it but keeps the Hyperlink style (blue, underlined, no link); text typed right before it goes into the link without the style.
+- A link holding a field's code or a tracked deletion in a run of its own (a table of contents' entry with PAGEREF) is no text of the paragraph, as before links were: left
+  whole, byte for byte, its runs told as unformatted; the text beside it is found, replaced and typed in, in table cells too. (LibreOffice makes the
+  PAGEREF a field inside the link's text, one character of the paragraph; ours has no such field in the body yet.)
+  - Deleted with the text it stands in (`DocxLinks.LeftWhole`): strictly inside the range, or in a paragraph the range runs through. LibreOffice deletes the ends' text and the
+    paragraphs between whole (`DocumentContentOperationsManager.cxx` DeleteRangeImplImpl). It has no length here, so one exactly at the range's edge stays (note
+    references go by the same rule), unless the edge is the document's own
+    (`DocxParagraphReplaceRange.DocumentEdge`: select all, Ctrl+Shift+Home / End): a contents link that is the whole first paragraph goes with select all; a find's match over it leaves it. One holding a single end of a field is refused: the other end would stay.
+  - The page maps drawn places to the file's when the selection is made and keeps the paragraph's drawn text with it, so a row scrolled away since is still
+    mapped (app `notebookDomText.ts` alignDrawn). VS Code converts at the same moment (`oneCursor.ts` _setState, convertViewPositionToModelPosition). An offset does not
+    tell the two sides of such a link: a copy sends them beside it (`SelectionText` startsPastNested, endsPastNested).
+  - A cut writes the clipboard, then deletes, as VS Code (`clipboard.ts` registerExecCommandImpl). VS Code's delete is refused only where the whole editor is read-only; ours may be
+    for the range, so it is asked first with nothing edited (`DocxWindowedDocument.CheckDelete`: the edit's own code up to the splice).
+  - Not yet: in the page, typing in a paragraph that shows such a link, and a deletion that starts or ends in one, are refused; format and copy work. The service accepts
+    them, but text typed at the link's place always goes before it, whichever side the caret is on.
+- Runs in a tracked insertion, a content control or a smart tag, in a link too, are still not counted (`NestedRunCount`); so is another simple field's result.
+- The find's byte reader (`DocxParagraphText`) goes into `w:hyperlink` itself and past every simple field but a HYPERLINK one; that, and a link in a link that holds a code or a third link, are left to the full reader.
+- Offsets are counted differently from now on in a paragraph with a link, so `DocxEditJournal.FormatVersion` rose (3 now): another version's journal is told as edits that
+  cannot be made again (`DocxEditJournalState.ChangedOutside`: the app says the unsaved edits were dropped), never replayed at wrong places nor deleted unsaid. VS Code
+  with a backup it cannot read logs it, opens the file as it is and leaves the backup (`workingCopyBackupService.ts` resolve).
+- Typed over the character right after a link (`[LINK].` with a comma over the point): the comma is in the link, as in LibreOffice. SwWrtShell::Insert deletes the selection, then
+  inserts with FORCEHINTEXPAND (DelRight answers true for a selection over several paragraphs too), and `ndtxt.cxx` Update lengthens every attribute that ends at the place.
+  Find / replace puts it outside, as there: SwTextNode::ReplaceText writes over the characters found and lengthens only what covers them.
+- Enter in a link where only emptied runs are left on one side makes no link there (`DocxLinks.WithoutEmptied` on both halves).
+- Why the edges are LibreOffice's and not Word's: the user decided on 2026-12-22 that open questions of the editor follow LibreOffice's source; Word
+  decides how a saved file must look. Word's own behaviour there, measured, is just above.
+- Checks: `--link-edit` (in `--editing`); docx-package-save.yml: the schema, real Word against its own bold on the same words, LibreOffice.

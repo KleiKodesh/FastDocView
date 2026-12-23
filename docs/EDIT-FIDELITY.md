@@ -6,7 +6,7 @@ twice from the same file, by the service and by real Word (COM), lets Word save 
 - Cases: `test-data/word-edit-fidelity/cases.json`. Sources: `mixed-v1` (tracked change, comment, bookmark over two paragraphs, content
   control, equation, text box in mc:AlternateContent, footnote, list, field, merged table, section with a header, custom XML, w14
   attributes), `minimal-v1` (nothing but styles), `marks-v1` (marks and properties unlike their neighbours'), `edges-v1` (tracked marks and
-  properties, links and notes at a paragraph's edges), `bold-v1` (a style that is bold itself), `cells-v1` (two paragraphs in a cell, a table style with a size, an empty last line), `looks-v1` (direct looks a style or a clearing meets), each as made by
+  properties, links and notes at a paragraph's edges), `bold-v1` (a style that is bold itself), `ends-v1` (an empty line and an empty cell a selection comes to), `links-v1` (links at a paragraph's start, middle and end, alone, of two looks, in a note), `cells-v1` (two paragraphs in a cell, a table style with a size, an empty last line), `looks-v1` (direct looks a style or a clearing meets), each as made by
   `make-sources.py` and again as saved by Word (`-word`, made in the run).
 - Run: docx-package-save.yml, job `edit-fidelity` (every push to master that touches the editing; by hand input `only_fidelity`, `fidelity_cases` =
   a regular expression over the names).
@@ -78,7 +78,7 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 - What the new style gives itself goes as well (`threesizes`, `boldoff`), and what the old one gave: Word does not even read a direct value that says what the paragraph's
   style says, so bold text in a bold style is plain in Normal (`style-bold-to-normal`; Word's own files hold no such value). A bold or the like turned off goes always (`style-bold-again`).
 - A selection that ends at a paragraph's start does not take that paragraph (`select-end-*`; a browser's triple click gives one): so with every edit of whole paragraphs, in a
-  cell too (`TakenTo`). LibreOffice does take it (`docfmt.cxx SwDoc::SetTextFormatColl`). The document's end is given as an end of int.MaxValue.
+  cell too (`TakenTo`). An empty cell too, by a format of characters as well (`select-end-empty-cell-*`); a style made or updated takes no look from it (`select-end-create-style*`). LibreOffice does take it (`docfmt.cxx SwDoc::SetTextFormatColl`). The document's end is given as an end of int.MaxValue.
 - Kept: text with a character style whole, highlight, shading, a border, superscript, text width, text effects, language (`style-looks`, `style-count-kinds`).
 - LibreOffice takes away only a look that covers the whole paragraph (`edfcol.cxx SwEditShell::SetTextFormatColl`: `RstTextAttrs` with bExactRange), the rest when asked to
   (`docfmt.cxx lcl_SetTextFormatColl`); Word's is followed.
@@ -106,12 +106,14 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 
 - `enter-red-end-type*`, `caret-bold-*`: Bold chosen at the caret at a paragraph's end and typed: Word puts it on the paragraph's mark too, so Enter goes on bold.
   A coloured run ends the paragraph and its mark is plain: Word types plain on the next line. Ours takes the last run's look in both.
-- `bold-over-tracked`, `edge-bold-link-middle`, `all-bold-edges`, `all-size-edges`, `all-grow-edges`: runs inside a tracked insertion, a link, a content control are not formatted;
+- `bold-over-tracked`, `all-bold-edges`, `all-size-edges`, `all-grow-edges`: runs inside a tracked insertion, a content control are not formatted;
   Word formats a note's mark too (`edge-lone-mark-*`; ours leaves it, also where Clear takes a directly superscript mark's look away).
 - `cell-bold-across`, `cell-bold-from-body`, `cell-bold-to-body`: a selection over several cells is of whole cells in Word, one that begins or ends outside
   the table of whole rows; ours formats the text selected, as the page shows it. LibreOffice too selects whole cells (`crsrsh.cxx SwCursorShell::UpdateCursor`: the table cursor) and
   the whole table from outside (`swcrsr.cxx SwCursor::IsSelOvr`; from inside a table out it refuses). The page's selection has to show whole cells first; then the edit follows it.
 - `type-after-note`: text typed right after a note's mark goes before it: the edit's offset cannot say which side (the page's change too).
+- `link-*-into`, `-from`, `-half`: Word selects all of a link a selection's edge falls in; ours formats what is selected.
+- `select-end-create-style-cell`: a style made from a cell's text takes the spacing the table's style gives too in Word; ours the paragraph's own look alone.
 - `style-select-one-part`: a part of one paragraph selected: Word puts the style's look on that part alone, ours the style on the paragraph, as LibreOffice (`docfmt.cxx SwDoc::SetTextFormatColl`).
 - `clear-*`, `all-clear-*`: Word takes a character style and the language too, and keeps the highlight, which ours removes (Font.Reset always; ClearFormatting kept it in one run of
   six, `clear-looks-all`: held as either); clearing all of a paragraph's part leaves its paragraph properties, clearing

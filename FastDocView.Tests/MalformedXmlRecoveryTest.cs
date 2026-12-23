@@ -67,6 +67,66 @@ public static class MalformedXmlRecoveryTest
             TestReport.Check(scanner.BlockStartOffsets.Count == 3 && scanner.BodyEndOffset > 0,
                              $"body scanner, chunks of {chunkSize}: DOCTYPE and a comment with D/'/[ skipped — {scanner.BlockStartOffsets.Count} blocks");
         }
+        RunDamagedNumbering();
+    }
+
+    /// <summary>
+    /// A w:abstractNum with an error inside (a duplicate attribute in a level's w:lvlText) costs that list what follows the error,
+    /// never another list its label or a paragraph its text: the scan counts every list before a window asks for the first label.
+    /// </summary>
+    private static void RunDamagedNumbering()
+    {
+        const string w = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+        static string Level(int level, string text) => $"<w:lvl w:ilvl=\"{level}\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/>{text}</w:lvl>";
+        static string Item(int numId, string text, int level = 0)
+            => $"<w:p><w:pPr><w:numPr><w:ilvl w:val=\"{level}\"/><w:numId w:val=\"{numId}\"/></w:numPr></w:pPr>{text}</w:p>";
+        static string Run(string text) => $"<w:r><w:t>{text}</w:t></w:r>";
+        string numbering = $"<w:numbering {w}><w:abstractNum w:abstractNumId=\"1\">{Level(0, "<w:lvlText w:val=\"%1)\"/>")}</w:abstractNum>"
+                         + $"<w:abstractNum w:abstractNumId=\"2\">{Level(0, "<w:lvlText w:val=\"[%1]\"/>")}{Level(1, "<w:lvlText w:val=\"(%2)\" w:val=\"(%2)\"/>")}</w:abstractNum>"
+                         + string.Concat(new[] { (1, 1), (2, 2), (3, 1) }.Select(num => $"<w:num w:numId=\"{num.Item1}\"><w:abstractNumId w:val=\"{num.Item2}\"/></w:num>")) + "</w:numbering>";
+        static string Reference(string switches) => $"<w:p><w:r><w:t xml:space=\"preserve\">see </w:t></w:r><w:fldSimple w:instr=\" REF first {switches} \"><w:r><w:t>old</w:t></w:r></w:fldSimple></w:p>";
+        string body = $"<w:document {w}><w:body>"
+                    + Item(1, "<w:bookmarkStart w:id=\"1\" w:name=\"first\"/>" + Run("alpha") + "<w:bookmarkEnd w:id=\"1\"/>") + Item(2, Run("beta")) + Item(1, Run("gamma"))
+                    + Item(2, Run("delta")) + Item(3, Run("epsilon")) + Reference("\\n") + Reference("\\r") + Reference("\\w") + "<w:sectPr/></w:body></w:document>";
+        string[] expected = ["1)alpha", "[1]beta", "2)gamma", "[2]delta", "3)epsilon", "see 1)", "see 1)", "see 1)"];
+
+        string folder = Path.Combine(Path.GetTempPath(), "damaged-numbering-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            string path = Path.Combine(folder, "damaged.docx");
+            using (var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                void Part(string name, string xml) { using var writer = new StreamWriter(zip.CreateEntry(name).Open()); writer.Write(xml); }
+                const string relationships = "http://schemas.openxmlformats.org/officeDocument/2006/relationships", types = "application/vnd.openxmlformats-officedocument.wordprocessingml";
+                Part("[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+                     + $"<Override PartName=\"/word/document.xml\" ContentType=\"{types}.document.main+xml\"/><Override PartName=\"/word/numbering.xml\" ContentType=\"{types}.numbering+xml\"/></Types>");
+                Part("_rels/.rels", $"<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"{relationships}/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
+                Part("word/_rels/document.xml.rels", $"<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"{relationships}/numbering\" Target=\"numbering.xml\"/></Relationships>");
+                Part("word/document.xml", body);
+                Part("word/numbering.xml", numbering);
+            }
+            var policy = new WordIndexPolicy { CacheDirectory = Path.Combine(folder, "index"), ForcedMode = WordIndexMode.Sidecar, IndexesOnDemand = true };
+            using (var building = (DocxWindowedDocument)WordWindowedDocumentOpener.Open(path, policy))
+            {
+                Check("while the index is built", building, expected.Take(5));
+                building.ScanAhead(int.MaxValue);
+                Check("the index just finished", building, expected);
+            }
+            using (var reopened = (DocxWindowedDocument)WordWindowedDocumentOpener.Open(path, policy)) Check("from its sidecar", reopened, expected);
+            using (var lastFirst = (DocxWindowedDocument)WordWindowedDocumentOpener.Open(path, policy))
+            {
+                lastFirst.RenderBlocks(3, 1);
+                Check("from its sidecar, the damaged list asked for first", lastFirst, expected);
+            }
+        }
+        finally { Directory.Delete(folder, true); }
+
+        static void Check(string when, DocxWindowedDocument document, IEnumerable<string> expected)
+        {
+            string[] shown = document.RenderBlocks(0, expected.Count()).Select(block => System.Text.RegularExpressions.Regex.Replace(block.Html, "<[^>]*>", "").Trim()).ToArray();
+            TestReport.Check(shown.SequenceEqual(expected), $"damaged numbering.xml, {when}: {string.Join(" | ", shown)}");
+        }
     }
 
     private static XElement? Load(string xml)

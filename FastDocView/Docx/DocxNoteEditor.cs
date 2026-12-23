@@ -141,7 +141,12 @@ public static class DocxNoteEditor
             return paragraphXml.Substring(0, insertAt) + reference + paragraphXml.Substring(insertAt);
         }
         // The run the place ends (typing there continues it); at the paragraph's start before the first run.
-        if (offset == 0) return paragraphXml.Substring(0, runs[0].start) + Reference(LookOf(paragraphXml.Substring(runs[0].start, runs[0].end - runs[0].start), ofMark: false)) + paragraphXml.Substring(runs[0].start);
+        // At a link's edge the mark goes beside the link, as typed text (thints.cxx SwTextNode::InsertHint puts the note's character in with InsertText).
+        List<DocxLinks.Link> links = DocxLinks.Of(paragraphXml, runs);
+        string LookOfRun(int run) => LookOf(paragraphXml.Substring(runs[run].start, runs[run].end - runs[run].start), ofMark: false);
+        if (links.Count > 0 && DocxParagraphEditor.RunAt(paragraphXml, offset).runIndex is var besideRun && DocxLinks.OutsideAt(links, besideRun, offset, typedOver: false) is >= 0 and var beside)
+            return paragraphXml.Insert(beside, Reference(LookOfRun(besideRun)));
+        if (offset == 0) return paragraphXml.Insert(runs[0].start, Reference(LookOfRun(0)));
         int at = 0;
         foreach ((int start, int end, string text) in runs)
         {

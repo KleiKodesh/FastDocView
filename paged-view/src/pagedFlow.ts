@@ -411,6 +411,7 @@ function markLine(root: Element): HTMLElement {
   const runs = [...root.querySelectorAll('span[style]')].filter(run => !run.matches('.page-break, .column-break') && run.textContent?.trim())
   const last = runs[runs.length - 1]
   if (last) line.setAttribute('style', last.getAttribute('style')!)
+  line.className = 'paged-mark-line'
   line.textContent = '\u200B'
   return line
 }

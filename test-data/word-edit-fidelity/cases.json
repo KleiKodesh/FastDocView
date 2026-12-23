@@ -566,7 +566,7 @@
     }
    }
   ],
-  "open": "runs in a link, a tracked insertion, a content control and notes' marks are not formatted"
+  "open": "runs in a tracked insertion, a content control and notes' marks are not formatted"
  },
  {
   "name": "color-over-field",
@@ -2919,8 +2919,7 @@
      "bold": true
     }
    }
-  ],
-  "open": "runs in a link, a tracked insertion, a content control and notes' marks are not formatted"
+  ]
  },
  {
   "name": "edge-bold-cells",
@@ -3015,7 +3014,7 @@
     "all": true
    }
   ],
-  "open": "runs in a link, a tracked insertion, a content control and notes' marks are not formatted"
+  "open": "runs in a tracked insertion, a content control and notes' marks are not formatted"
  },
  {
   "name": "all-size-edges",
@@ -3029,7 +3028,7 @@
     "all": true
    }
   ],
-  "open": "runs in a link, a tracked insertion, a content control and notes' marks are not formatted"
+  "open": "runs in a tracked insertion, a content control and notes' marks are not formatted"
  },
  {
   "name": "all-grow-edges",
@@ -3043,7 +3042,7 @@
     "all": true
    }
   ],
-  "open": "runs in a link, a tracked insertion, a content control and notes' marks are not formatted"
+  "open": "runs in a tracked insertion, a content control and notes' marks are not formatted"
  },
  {
   "name": "all-clear-edges",
@@ -3742,6 +3741,113 @@
   ]
  },
  {
+  "name": "select-end-cell-indent",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|celltwo first",
+    "to": "|celltwo second",
+    "paragraph": {
+     "start": 700
+    }
+   }
+  ]
+ },
+ {
+  "name": "select-end-empty-cell-mid-clear",
+  "source": "ends",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|cellone aa",
+    "to": "cellone| aa",
+    "toDown": 1
+   }
+  ]
+ },
+ {
+  "name": "select-end-empty-cell-mid-bold",
+  "source": "ends",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|cellone aa",
+    "to": "cellone| aa",
+    "toDown": 1,
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "select-end-empty-cell-last-clear",
+  "source": "ends",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|cellthree bb",
+    "to": "cellthree| bb",
+    "toDown": 1
+   }
+  ]
+ },
+ {
+  "name": "select-end-empty-cell-last-bold",
+  "source": "ends",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|cellthree bb",
+    "to": "cellthree| bb",
+    "toDown": 1,
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "select-end-create-style",
+  "source": "ends",
+  "ops": [
+   {
+    "op": "createStyle",
+    "at": "before the| empty line",
+    "down": 1,
+    "to": "|strong centred words",
+    "style": "Made here"
+   }
+  ]
+ },
+ {
+  "name": "select-end-create-style-text",
+  "source": "ends",
+  "ops": [
+   {
+    "op": "createStyle",
+    "at": "|strong centred words",
+    "to": "|between the two",
+    "style": "Made here"
+   }
+  ]
+ },
+ {
+  "name": "select-end-create-style-cell",
+  "source": "ends",
+  "ops": [
+   {
+    "op": "createStyle",
+    "at": "after the| first table",
+    "down": 1,
+    "to": "|cellstrong words",
+    "style": "Made here"
+   }
+  ],
+  "open": "a style made from a cell's text takes what the table's style gives its paragraphs too in Word; ours takes the paragraph's own look, so it can be used outside the table"
+ },
+ {
   "name": "style-select-one-part",
   "source": "looks",
   "ops": [
@@ -3855,6 +3961,54 @@
    }
   ],
   "open": "in text of a character style Word gives the note's mark that style's look as its own; ours has the note's style alone"
+ },
+ {
+  "name": "note-new-link-tail",
+  "source": "links",
+  "ops": [
+   {
+    "op": "note",
+    "at": "the last target|",
+    "kind": "footnote",
+    "text": "a note by a link"
+   }
+  ]
+ },
+ {
+  "name": "note-new-link-head",
+  "source": "links",
+  "ops": [
+   {
+    "op": "note",
+    "at": "|the leading target",
+    "kind": "footnote",
+    "text": "a note by a link"
+   }
+  ]
+ },
+ {
+  "name": "note-new-link-middle",
+  "source": "links",
+  "ops": [
+   {
+    "op": "note",
+    "at": "the held| target",
+    "kind": "footnote",
+    "text": "a note by a link"
+   }
+  ]
+ },
+ {
+  "name": "note-new-link-heavy",
+  "source": "links",
+  "ops": [
+   {
+    "op": "note",
+    "at": "strong target|",
+    "kind": "footnote",
+    "text": "a note by a link"
+   }
+  ]
  },
  {
   "name": "note-new-hebrew",
@@ -4127,6 +4281,522 @@
     },
     "toEnd": true
    }
+  ]
+ },
+ {
+  "name": "link-bold-mid",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|midlink",
+    "to": "and after|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-clear-mid",
+  "source": "links",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|midlink",
+    "to": "and after|"
+   }
+  ]
+ },
+ {
+  "name": "link-bold-tail",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|taillink",
+    "to": "last target|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-clear-tail",
+  "source": "links",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|taillink",
+    "to": "last target|"
+   }
+  ]
+ },
+ {
+  "name": "link-bold-head",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|the leading",
+    "to": "headlink after|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-clear-head",
+  "source": "links",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|the leading",
+    "to": "headlink after|"
+   }
+  ]
+ },
+ {
+  "name": "link-bold-only",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|the only",
+    "to": "only target|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-clear-only",
+  "source": "links",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|the only",
+    "to": "only target|"
+   }
+  ]
+ },
+ {
+  "name": "link-bold-heavy",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|heavylink",
+    "to": "strong rest|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-clear-heavy",
+  "source": "links",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|heavylink",
+    "to": "strong rest|"
+   }
+  ]
+ },
+ {
+  "name": "link-bold-half",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|splitlink",
+    "to": "first half| second",
+    "format": {
+     "bold": true
+    }
+   }
+  ],
+  "open": "a selection that crosses a link's edge is of the whole link in Word; the page's stays where it was drawn"
+ },
+ {
+  "name": "link-clear-half",
+  "source": "links",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|splitlink",
+    "to": "first half| second"
+   }
+  ],
+  "open": "a selection that crosses a link's edge is of the whole link in Word; the page's stays where it was drawn"
+ },
+ {
+  "name": "link-bold-into",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "midlink |before",
+    "to": "the held| target",
+    "format": {
+     "bold": true
+    }
+   }
+  ],
+  "open": "a selection that crosses a link's edge is of the whole link in Word; the page's stays where it was drawn"
+ },
+ {
+  "name": "link-clear-into",
+  "source": "links",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "midlink |before",
+    "to": "the held| target"
+   }
+  ]
+ },
+ {
+  "name": "link-bold-upto",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "midlink |before",
+    "to": "the held target|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-clear-upto",
+  "source": "links",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "midlink |before",
+    "to": "the held target|"
+   }
+  ]
+ },
+ {
+  "name": "link-bold-from",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "held |target",
+    "to": "and |after",
+    "format": {
+     "bold": true
+    }
+   }
+  ],
+  "open": "a selection that crosses a link's edge is of the whole link in Word; the page's stays where it was drawn"
+ },
+ {
+  "name": "link-clear-from",
+  "source": "links",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "held |target",
+    "to": "and |after"
+   }
+  ]
+ },
+ {
+  "name": "link-bold-inside",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "the |held target",
+    "to": "the held| target",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-clear-inside",
+  "source": "links",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "the |held target",
+    "to": "the held| target"
+   }
+  ]
+ },
+ {
+  "name": "link-align-mid",
+  "source": "links",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|midlink",
+    "to": "and after|",
+    "paragraph": {
+     "align": "center"
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-align-into",
+  "source": "links",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "midlink |before",
+    "to": "the held| target",
+    "paragraph": {
+     "align": "center"
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-align-upto",
+  "source": "links",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "midlink |before",
+    "to": "the held target|",
+    "paragraph": {
+     "align": "center"
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-align-tail",
+  "source": "links",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|taillink",
+    "to": "last target|",
+    "paragraph": {
+     "align": "center"
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-style-mid",
+  "source": "links",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|midlink",
+    "to": "and after|",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "link-style-into",
+  "source": "links",
+  "ops": [
+   {
+    "op": "style",
+    "at": "midlink |before",
+    "to": "the held| target",
+    "style": "heading 1"
+   }
+  ],
+  "open": "on a part of one paragraph Word puts the style's character twin or its look; ours is put on the paragraph"
+ },
+ {
+  "name": "link-style-upto",
+  "source": "links",
+  "ops": [
+   {
+    "op": "style",
+    "at": "midlink |before",
+    "to": "the held target|",
+    "style": "heading 1"
+   }
+  ],
+  "open": "on a part of one paragraph Word puts the style's character twin or its look; ours is put on the paragraph"
+ },
+ {
+  "name": "link-style-head",
+  "source": "links",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|the leading",
+    "to": "headlink after|",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "link-style-only",
+  "source": "links",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|the only",
+    "to": "only target|",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "link-style-heavy",
+  "source": "links",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|heavylink",
+    "to": "strong rest|",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "link-style-half",
+  "source": "links",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|splitlink",
+    "to": "first half| second",
+    "style": "heading 1"
+   }
+  ],
+  "open": "on a part of one paragraph Word puts the style's character twin or its look; ours is put on the paragraph"
+ },
+ {
+  "name": "link-color-mid",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|midlink",
+    "to": "and after|",
+    "format": {
+     "color": "C00000"
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-underline-into",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "midlink |before",
+    "to": "the held| target",
+    "format": {
+     "underline": false
+    }
+   }
+  ],
+  "open": "a selection that crosses a link's edge is of the whole link in Word; the page's stays where it was drawn"
+ },
+ {
+  "name": "link-style-caret",
+  "source": "links",
+  "ops": [
+   {
+    "op": "style",
+    "at": "held |target",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "link-note-bold",
+  "source": "links",
+  "ops": [
+   {
+    "op": "noteFormat",
+    "at": "noted link words|",
+    "last": "closing",
+    "bold": true
+   }
+  ],
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
+  ]
+ },
+ {
+  "name": "link-note-bold-part",
+  "source": "links",
+  "ops": [
+   {
+    "op": "noteFormat",
+    "at": "noted link words|",
+    "first": "beside",
+    "last": "its",
+    "bold": true
+   }
+  ],
+  "open": "a selection that crosses a link's edge is of the whole link in Word; the page's stays where it was drawn",
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
+  ]
+ },
+ {
+  "name": "link-note-clear",
+  "source": "links",
+  "ops": [
+   {
+    "op": "noteFormat",
+    "at": "noted link words|",
+    "last": "closing",
+    "clearAll": true
+   }
+  ],
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
+  ]
+ },
+ {
+  "name": "link-note-clear-part",
+  "source": "links",
+  "ops": [
+   {
+    "op": "noteFormat",
+    "at": "noted link words|",
+    "first": "beside",
+    "last": "its",
+    "clearAll": true
+   }
+  ],
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties",
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
+  ]
+ },
+ {
+  "name": "link-note-align",
+  "source": "links",
+  "ops": [
+   {
+    "op": "noteFormat",
+    "at": "noted link words|",
+    "last": "closing",
+    "align": "center"
+   }
+  ],
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ]
  }
 ]

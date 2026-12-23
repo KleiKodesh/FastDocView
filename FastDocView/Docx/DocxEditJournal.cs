@@ -69,10 +69,10 @@ public sealed partial class DocxEditJournal : IDisposable
     /// RULE: raised by every change to what an edit writes or to how a paragraph's places are counted, not only to the records' format.
     /// A replay makes the recorded edits again by the rules of the version that runs, while undo and redo are recorded as byte
     /// offsets of the body (<see cref="DocxEditJournalBodyChange"/>): with other bytes under them they would land at other places.
-    /// Another version's journal is never replayed, nor deleted unsaid (<see cref="DocxEditJournalState.ChangedOutside"/>). The header's layout
-    /// stays as it is, so any version's can be told.
+    /// Another version's journal is never replayed, nor deleted unsaid (<see cref="DocxEditJournalState.ChangedOutside"/>): whatever follows its
+    /// header counts as edits, as its records may be laid out otherwise. The header's layout alone stays as it is, so any version's can be told.
     /// </summary>
-    private const ushort FormatVersion = 2;
+    private const ushort FormatVersion = 3;
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 
@@ -510,8 +510,8 @@ public sealed partial class DocxEditJournal : IDisposable
             end = _foundStart;
             if (ours && version != FormatVersion)
             {
-                // another version's edits, not decoded: only whether there are any
-                if (SkipRecord(file, salt, 0)) { State = DocxEditJournalState.ChangedOutside; return; }
+                // another version's edits, not decoded: only whether anything is there
+                if (file.Position < file.Length) { State = DocxEditJournalState.ChangedOutside; return; }
                 file.Dispose();
                 File.Delete(_journalPath);
                 return;
@@ -552,6 +552,13 @@ public sealed partial class DocxEditJournal : IDisposable
         _file.SetLength(end);                    // a torn or stale tail (a record, or a change missing parts) is cut off
         _file.Position = end;
         Interlocked.Increment(ref _changesWritten);      // the session that wrote the records found may not have flushed them
+    }
+
+    /// <summary>The journal's header is of another <see cref="FormatVersion"/>: its edits are not made again (only the header is read).</summary>
+    internal static bool IsOfAnotherVersion(string journalPath)
+    {
+        using var file = new FileStream(journalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return TryReadHeader(file, out ushort version, out _, out _, out _, out _) && version != FormatVersion;
     }
 
     private static bool ReadExactly(Stream file, byte[] buffer, int count)
