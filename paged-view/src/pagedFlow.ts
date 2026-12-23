@@ -55,6 +55,8 @@ export interface CutCell {
    * what is left of that cell asks less of the row than all of it.
    */
   rowHeight?: number
+  /** Set on a cell of the row the page starts inside, where that row began on a page before (cutRowOf). */
+  isCut?: true
 }
 
 /** A footnote continued on the next page: its block, which footnote of the block, and how much of it (px) was shown before. */
@@ -83,7 +85,7 @@ export const textBeforeStart = (offset: number) => offset < 0.5 ? 0 : Math.ceil(
 
 export const sameStart = (a: PageStart, b: PageStart) => a.block === b.block && a.offset === b.offset
 /** Whether two starts at the same place of a cut row show the same of every cell. */
-export const sameCells = (a: readonly CutCell[] = [], b: readonly CutCell[] = []) => a.length === b.length && a.every((one, i) => one.cell === b[i]!.cell && Math.abs(one.up - b[i]!.up) < 0.5 && Math.abs((one.rowHeight ?? 0) - (b[i]!.rowHeight ?? 0)) < 0.5)
+export const sameCells = (a: readonly CutCell[] = [], b: readonly CutCell[] = []) => a.length === b.length && a.every((one, i) => one.cell === b[i]!.cell && one.isCut === b[i]!.isCut && Math.abs(one.up - b[i]!.up) < 0.5 && Math.abs((one.rowHeight ?? 0) - (b[i]!.rowHeight ?? 0)) < 0.5)
 /** Whether two starts at the same place go on with the same notes, from the same place in them. */
 export const sameCarry = (a: readonly NoteCarry[] = [], b: readonly NoteCarry[] = []) => a.length === b.length && a.every((one, i) => one.block === b[i]!.block && one.ordinal === b[i]!.ordinal && Math.abs(one.shown - b[i]!.shown) < 0.5)
 /** The cells of a block, those of tables nested in it too, in document order (not the ones of header rows repeated over a cut row). */
@@ -495,7 +497,8 @@ function endPageAt(container: HTMLElement, end: PageStart): void {
   if (whole >= 0) rows[whole]!.classList.add('paged-own-page')
   // (else the last row that starts above is the one the page cuts)
   let cut = whole
-  if (whole < 0) rows.forEach((row, i) => { if ((starts.get(row) ?? Infinity) < text) cut = i })
+  if (whole < 0) cut = cutRowOf(block, rows, end)
+  if (whole < 0 && cut < 0) rows.forEach((row, i) => { if ((starts.get(row) ?? Infinity) < text) cut = i })
   for (let i = 0; i < cut; i++) rows[i]!.classList.add('paged-stays')
 }
 
@@ -515,6 +518,17 @@ export function rowTextStarts(block: HTMLElement): Map<HTMLTableRowElement, numb
 }
 
 /**
+ * The row a page starts inside, as the measurer named it (CutCell.isCut). Not by the text above the page: what is left may be of a merged cell of an
+ * earlier row, whose text stands before this row's. -1: none, the first row of the page begins on it.
+ */
+function cutRowOf(block: HTMLElement, rows: HTMLTableRowElement[], start: PageStart): number {
+  const cut = start.cells?.find(({ isCut }) => isCut)?.cell
+  if (cut === undefined) return -1
+  const numbers = cellNumbers(block)
+  return rows.findIndex(row => [...row.cells].some(cell => numbers.get(cell) === cut))
+}
+
+/**
  * A page that starts at a row of a table, the rows before it above the page's top: those keep with the row the page starts at. Rows
  * that keep and do not fit on a page would otherwise go on to the next page from there, as from a row standing on this one, and leave
  * this page empty (case TitleFirstRowPlain of word-pages.txt).
@@ -523,10 +537,10 @@ function keepRowsShownBefore(block: HTMLElement, start: PageStart): void {
   const table = block.firstElementChild
   if (table?.tagName !== 'TABLE') return
   const rowStart = rowTextStarts(block)
-  const rows = [...(table as HTMLTableElement).rows], at = rows.findIndex(row => (rowStart.get(row) ?? 0) >= start.offset)
+  const rows = [...(table as HTMLTableElement).rows], cut = cutRowOf(block, rows, start), at = cut >= 0 ? cut + 1 : rows.findIndex(row => (rowStart.get(row) ?? 0) >= start.offset)
   const above = at < 0 ? rows : rows.slice(0, at)
   // the page starts inside the last of them: what is left of it is shown, and keeps with the next as the row itself does
-  if (at < 0 || rowStart.get(rows[at]!) !== start.offset) above.pop()?.classList.add('paged-row-cut')
+  if (cut >= 0 || at < 0 || rowStart.get(rows[at]!) !== start.offset) above.pop()?.classList.add('paged-row-cut')
   for (const row of above) row.classList.add('paged-row-keep')
 }
 
