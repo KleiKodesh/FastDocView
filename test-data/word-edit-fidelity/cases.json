@@ -3853,7 +3853,8 @@
     "kind": "footnote",
     "text": "in styled text"
    }
-  ]
+  ],
+  "open": "in text of a character style Word gives the note's mark that style's look as its own; ours has the note's style alone"
  },
  {
   "name": "note-new-hebrew",

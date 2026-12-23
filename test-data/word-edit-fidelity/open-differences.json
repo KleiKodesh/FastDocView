@@ -404,6 +404,14 @@
   "note-new-old-word": [
     "4 lines, 918E0CC8F92BB5E3, pages 5 / 5"
   ],
+  "note-new-styled": [
+    "2 lines, 628588DF4B874466, pages 2 / 2",
+    "word/document.xml Word:   <p><pPr><keepNext /><tabs><tab val=\"left\" pos=\"2880\" /></tabs><spacing before=\"120\" after=\"240\" /><ind left=\"360\" /><jc val=\"both\" /></pPr><r><t>keeps look </t></r><r><rPr><rStyle val=\"Strong\" /></rPr><t>styled</t></r><r><rPr><rStyle val=\"FootnoteReference\" /><b /><bCs /></rPr><footnoteReference id=\"1\" /></r><r><rPr><rStyle val=\"Strong\" /></rPr><t> strong</t></r><r><rPr><sz val=\"28\" /><w14:glow w14:rad=\"63500\"><w14:srgbClr w14:val=\"FF0000\" /></w14:glow></rPr><t> glow</t></r><r><rPr><lang val=\"fr-FR\" /></rPr><t> tail</t></r></p>",
+    "word/document.xml ours:   <p><pPr><keepNext /><tabs><tab val=\"left\" pos=\"2880\" /></tabs><spacing before=\"120\" after=\"240\" /><ind left=\"360\" /><jc val=\"both\" /></pPr><r><t>keeps look </t></r><r><rPr><rStyle val=\"Strong\" /></rPr><t>styled</t></r><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r><r><rPr><rStyle val=\"Strong\" /></rPr><t> strong</t></r><r><rPr><sz val=\"28\" /><w14:glow w14:rad=\"63500\"><w14:srgbClr w14:val=\"FF0000\" /></w14:glow></rPr><t> glow</t></r><r><rPr><lang val=\"fr-FR\" /></rPr><t> tail</t></r></p>"
+  ],
+  "note-new-styled-word": [
+    "2 lines, 628588DF4B874466, pages 2 / 2"
+  ],
   "note-new-word": [
     "4 lines, 86EEE05E3C391971, pages 2 / 3"
   ],

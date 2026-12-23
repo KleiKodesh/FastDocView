@@ -83,6 +83,12 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 - LibreOffice takes away only a look that covers the whole paragraph (`edfcol.cxx SwEditShell::SetTextFormatColl`: `RstTextAttrs` with bExactRange), the rest when asked to
   (`docfmt.cxx lcl_SetTextFormatColl`); Word's is followed.
 
+## New notes
+
+- The note's text and mark have Word's note styles (footnote text, footnote reference; endnote likewise), found by their names, made as Word makes them when the document has
+  none (`DocxWindowedDocument.NoteStyles.cs`; `note-new-minimal`), Default Paragraph Font with them.
+- The mark in the text has the direct look of the text it is put in (`note-new-bold`, `note-new-hebrew`), of the paragraph's mark in an empty one (`note-new-empty`).
+
 ## Font sizes (Grow / Shrink Font)
 
 - Each size, left-to-right (`w:sz`) and right-to-left (`w:szCs`), grows from its own effective one: the run's, else its character, paragraph and table style's, else the
@@ -111,8 +117,7 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
   six, `clear-looks-all`: held as either); clearing all of a paragraph's part leaves its paragraph properties, clearing
   whole paragraphs takes the writing direction and the numbering too.
 - `list-new-*`, `list-off`: Word puts List Paragraph on a new list's items and takes it off with the list.
-- `note-new*`, `note-end-new`: ours writes a superscript mark and 10 pt text; Word uses its footnote styles, whose spacing moved a page (3 against 2). The
-  separators of a new notes part: Word gives them `w:spacing` after 0, single line; ours have none.
+- `note-new-styled`: in text of a character style Word gives the note's mark that style's look as its own; ours has the note's style alone.
 - `replace-all`: Word finds a text that is wholly inside a tracked insertion too; ours does not read it.
 - `table-new-minimal` (indent, width, no `w:basedOn` in the new Table Grid), `table-new` (cell widths up to 4 twips), `table-column-*` (Word
   keeps the columns' widths, the table grows), `table-merged-row-below` (Word puts the row in the merged cell, ours below it).
