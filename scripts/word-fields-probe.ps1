@@ -1,0 +1,103 @@
+# What real Word writes for captions, own counters, cross-references and dates (the Hebrew calendar among them), and what it computes for them:
+# NOTES "Putting fields in". Each case is made by Word itself and saved; its body, the bookmarks and the styles used are printed. Asserts nothing.
+# Run in GitHub Actions: word-automation-probe.yml, input script = scripts/word-fields-probe.ps1 [-Part captions|references|dates].
+param([string]$Part = '')
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$folder = Join-Path $PWD 'probe-out'; New-Item -ItemType Directory -Force $folder | Out-Null
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+
+function Read-Part([string]$file, [string]$name) {
+  $zip = [IO.Compression.ZipFile]::OpenRead($file)
+  try { $entry = $zip.GetEntry($name); if (-not $entry) { return '' }; $reader = [IO.StreamReader]::new($entry.Open()); $xml = $reader.ReadToEnd(); $reader.Dispose(); $xml } finally { $zip.Dispose() }
+}
+function Write-Part([string]$file, [string]$name, [string]$text) {
+  $zip = [IO.Compression.ZipFile]::Open($file, 'Update')
+  try { $entry = $zip.GetEntry($name); if ($entry) { $entry.Delete() }; $writer = [IO.StreamWriter]::new($zip.CreateEntry($name).Open()); $writer.Write($text); $writer.Dispose() } finally { $zip.Dispose() }
+}
+function Dump([string]$file, [string]$styles = 'Caption|FootnoteReference|EndnoteReference') {
+  $xml = [regex]::Replace((Read-Part $file 'word/document.xml'), ' (w:rsid\w*|w14:paraId|w14:textId)="[0-9A-Fa-f]+"', '')
+  $body = [regex]::Match($xml, '<w:body>(.*)<w:sectPr', 'Singleline').Groups[1].Value
+  '---- body'; $body -replace '(?=<w:p[ >])', "`n"
+  '---- styles'; ([regex]::Matches((Read-Part $file 'word/styles.xml'), "<w:style [^>]*w:styleId=`"($styles)`".*?</w:style>", 'Singleline') | ForEach-Object { $_.Value }) -join "`n"
+}
+$word = New-Object -ComObject Word.Application
+try {
+  $word.Visible = $true; $word.DisplayAlerts = 0
+  "Word $($word.Version) build $($word.Build), system culture $((Get-Culture).Name), time zone $((Get-TimeZone).Id)"
+  function Case([string]$part, [string]$name, [scriptblock]$make) {
+    if ($script:Part -and $part -ne $script:Part) { return }
+    "================ CASE $name"
+    $path = Join-Path $folder "$name.docx"
+    $doc = $word.Documents.Add()
+    try { & $make $doc $word.Selection; $doc.SaveAs2($path, 16) }
+    catch { "CASE $name FAILED: $($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)" } finally { $doc.Close(0) }
+    if (Test-Path $path) { Dump $path }
+  }
+  # ---- captions: Selection.InsertCaption(Label, Title, TitleAutoText, Position 0 above / 1 below, ExcludeLabel)
+  Case 'captions' 'caption-in-text' { param($d, $s) $s.TypeText('one'); $s.TypeParagraph(); $s.TypeText('two'); $s.InsertCaption('Figure', ': a title', '', 1, 0); $s.TypeText('|caret') }
+  Case 'captions' 'caption-in-the-middle' { param($d, $s) $s.TypeText('onetwo'); [void]$s.MoveLeft(1, 3); $s.InsertCaption('Figure', ' t', '', 0, 0); $s.TypeText('|caret') }
+  Case 'captions' 'caption-in-empty-paragraph' { param($d, $s) $s.TypeText('one'); $s.TypeParagraph(); $s.InsertCaption('Table', '', '', 1, 0) }
+  Case 'captions' 'caption-table-above' { param($d, $s) $t = $d.Tables.Add($s.Range, 2, 2); $t.Select(); $word.Selection.InsertCaption('Table', ' t', '', 0, 0) }
+  Case 'captions' 'caption-table-below' { param($d, $s) $t = $d.Tables.Add($s.Range, 2, 2); $t.Select(); $word.Selection.InsertCaption('Table', ' t', '', 1, 0) }
+  Case 'captions' 'caption-own-label' { param($d, $s) $l = $word.CaptionLabels.Add("$([char]0x05D0)$([char]0x05D9)$([char]0x05D5)$([char]0x05E8)"); $l.NumberStyle = 45; $s.TypeText('one'); $s.InsertCaption($l.Name, ' t', '', 1, 0); $l.NumberStyle = 0; $s.InsertCaption($l.Name, ' u', '', 1, 0) }
+  Case 'captions' 'caption-own-label-spaces' { param($d, $s) $l = $word.CaptionLabels.Add('My Label'); $s.TypeText('one'); $s.InsertCaption('My Label', ' t', '', 1, 0); $l.Delete() }
+  Case 'captions' 'caption-number-styles' { param($d, $s) $l = $word.CaptionLabels.Item('Figure'); foreach ($n in 0, 1, 2, 3, 4, 45, 47) { try { $l.NumberStyle = $n; $s.InsertCaption('Figure', " style $n", '', 1, 0) } catch { "style $n : $($_.Exception.Message)" } }; $l.NumberStyle = 0 }
+  Case 'captions' 'caption-no-label' { param($d, $s) $s.TypeText('one'); $s.InsertCaption('Figure', ' t', '', 1, 1) }
+  Case 'captions' 'caption-chapter' { param($d, $s) $s.TypeText('Chapter'); $d.Paragraphs.Item(1).Style = 'Heading 1'; $lt = $word.ListGalleries.Item(3).ListTemplates.Item(5); $lt.ListLevels.Item(1).LinkedStyle = 'Heading 1'
+    $d.Paragraphs.Item(1).Range.ListFormat.ApplyListTemplate($lt); $s.TypeParagraph(); $s.TypeText('text'); $l = $word.CaptionLabels.Item('Figure'); $l.IncludeChapterNumber = $true; $l.ChapterStyleLevel = 1; $l.Separator = 0
+    $s.InsertCaption('Figure', ' t', '', 1, 0); $l.IncludeChapterNumber = $false }
+  Case 'captions' 'caption-right-to-left' { param($d, $s) $s.RtlPara(); $s.RtlRun(); $s.TypeText('one'); $s.InsertCaption('Figure', ' t', '', 1, 0) }
+  # own counters: what Update makes of each code, with a heading for \s
+  Case 'captions' 'counters' { param($d, $s) $s.TypeText('H'); $d.Paragraphs.Item(1).Style = 'Heading 1'; $s.TypeParagraph()
+    foreach ($code in 'SEQ A', 'SEQ A \n', 'SEQ A \c', 'SEQ A \r 7', 'SEQ A', 'SEQ A \h', 'SEQ A \* hebrew1', 'SEQ A \r 0', 'SEQ a', 'SEQ B \c', 'SEQ A \s 1', 'SEQ A \r 3 \c', 'SEQ "A B"', 'SEQ A_B', 'SEQ', 'SEQ A Mark', 'SEQ A \* MERGEFORMAT') {
+      $f = $d.Fields.Add($s.Range, -1, $code, $false); [void]$f.Update(); [void]$s.EndKey(6); "[$code] -> '$($f.Result.Text)'"; $s.TypeText(' ') } }
+  # ---- cross-references: Selection.InsertCrossReference(Type, Kind, Item, InsertAsHyperlink, IncludePosition, SeparateNumbers, SeparatorString)
+  function Sources($d, $s) {
+    $s.TypeText('First heading'); $d.Paragraphs.Item(1).Style = 'Heading 1'; $s.TypeParagraph(); $s.Style = 'Normal'
+    $s.TypeText('text with a note'); [void]$d.Footnotes.Add($s.Range, [ref]([Type]::Missing), 'foot'); [void]$s.EndKey(6); $s.TypeText(' and an endnote'); [void]$d.Endnotes.Add($s.Range, [ref]([Type]::Missing), 'end'); [void]$s.EndKey(6); $s.TypeParagraph()
+    $s.TypeText('item one'); $s.Range.ListFormat.ApplyNumberDefault(); $s.TypeParagraph(); $s.TypeText('item two'); $s.TypeParagraph(); $s.Range.ListFormat.RemoveNumbers(); $s.Style = 'Normal'
+    $s.TypeText('marked'); $r = $d.Paragraphs.Item($d.Paragraphs.Count).Range; [void]$r.MoveEnd(1, -1); [void]$d.Bookmarks.Add('Mark', $r); [void]$s.EndKey(6)
+    $s.InsertCaption('Figure', ': the title', '', 1, 0); [void]$s.EndKey(6); $s.TypeParagraph(); $s.Style = 'Normal'; $s.TypeText('refs: ')
+  }
+  $kinds = [ordered]@{ 'text' = -1; 'number-relative' = -2; 'number-no-context' = -3; 'number-full' = -4; 'page' = 7; 'position' = 15 }
+  function References($d, $s, $type) { Sources $d $s; foreach ($k in $kinds.GetEnumerator()) { try { $s.TypeText("[$($k.Key)] "); $s.InsertCrossReference($type, $k.Value, 1, $true, $false); $s.TypeText(' ') } catch { "$type $($k.Key): $($_.Exception.Message)" } } }
+  Case 'references' 'ref-heading' { param($d, $s) References $d $s 1 }
+  Case 'references' 'ref-item' { param($d, $s) References $d $s 0 }
+  Case 'references' 'ref-bookmark' { param($d, $s) References $d $s 2 }
+  Case 'references' 'ref-notes' { param($d, $s) Sources $d $s; foreach ($p in @(3, 5), @(3, 16), @(3, 7), @(3, 15), @(4, 6), @(4, 17), @(4, 7)) { try { $s.TypeText("[$($p[0]) $($p[1])] "); $s.InsertCrossReference($p[0], $p[1], 1, $true, $false); $s.TypeText(' ') } catch { "note $($p -join ' '): $($_.Exception.Message)" } } }
+  Case 'references' 'ref-caption' { param($d, $s) Sources $d $s; foreach ($k in 2, 3, 4, 7, 15) { try { $s.TypeText("[$k] "); $s.InsertCrossReference('Figure', $k, 1, $true, $false); $s.TypeText(' ') } catch { "caption ${k}: $($_.Exception.Message)" } } }
+  Case 'references' 'ref-no-link-with-position' { param($d, $s) Sources $d $s; $s.InsertCrossReference(1, -1, 1, $false, $false); $s.TypeText(' '); $s.InsertCrossReference(1, -4, 1, $true, $true); $s.TypeText(' '); $s.InsertCrossReference(1, 7, 1, $true, $true) }
+  Case 'references' 'ref-right-to-left' { param($d, $s) Sources $d $s; $s.TypeParagraph(); $s.RtlPara(); $s.RtlRun(); $s.InsertCrossReference(1, -1, 1, $true, $false); $s.TypeText(' '); $s.InsertCrossReference(1, 7, 1, $true, $false) }
+  Case 'references' 'ref-edit-then-update' { param($d, $s) Sources $d $s; $s.InsertCrossReference('Figure', 3, 1, $true, $false); $r = $d.Range(0, 0); $r.InsertParagraphBefore(); $d.Range(0, 0).Select(); $word.Selection.InsertCaption('Figure', ' before', '', 0, 0); [void]$d.Fields.Update()
+    foreach ($f in $d.Fields) { "$($f.Code.Text) -> $($f.Result.Text)" } }
+  # ---- dates. InsertDateTime(DateTimeFormat, InsertAsField, InsertAsFullWidth, DateLanguage 10 = right to left, CalendarType 0 western, 2 Hebrew)
+  Case 'dates' 'date-dialog-hebrew' { param($d, $s) $s.RtlPara(); $s.RtlRun(); foreach ($field in $true, $false) { foreach ($picture in 'd MMMM yyyy', 'dddd, d MMMM yyyy', 'dd/MM/yyyy') { foreach ($calendar in 0, 2) { try { $s.InsertDateTime($picture, $field, $false, 10, $calendar) } catch { "$picture $field ${calendar}: $($_.Exception.Message)" }; [void]$s.EndKey(6); $s.TypeParagraph() } } } }
+  Case 'dates' 'date-dialog-hebrew-latin' { param($d, $s) foreach ($field in $true, $false) { try { $s.InsertDateTime('d MMMM yyyy', $field, $false, 0, 2) } catch { $_.Exception.Message }; [void]$s.EndKey(6); $s.TypeParagraph() } }
+  Case 'dates' 'info-fields' { param($d, $s) $s.TypeText('Head'); $d.Paragraphs.Item(1).Style = 'Heading 1'; $s.TypeParagraph()
+    foreach ($code in 'TITLE', 'SUBJECT', 'AUTHOR', 'FILENAME', 'FILENAME \p', 'NUMWORDS', 'PAGE', 'NUMPAGES', 'SECTIONPAGES', 'STYLEREF "Heading 1"', 'STYLEREF 1', 'DOCPROPERTY Title', 'DATE', 'TIME', 'CREATEDATE', 'SAVEDATE', 'PRINTDATE', 'DATE \@ "d MMMM yyyy" \h') {
+      $f = $d.Fields.Add($s.Range, -1, $code, $false); [void]$f.Update(); [void]$s.EndKey(6); "[$code] -> '$($f.Result.Text)'"; $s.TypeText(' ') } }
+  if (-not $Part -or $Part -eq 'dates') {
+    # what Word shows for a date in the Hebrew calendar: the file's creation date set to each day, its CREATEDATE fields updated
+    '================ HEBREW DATES'
+    $base = Join-Path $folder 'hebrew-dates.docx'
+    $doc = $word.Documents.Add()
+    $codes = 'CREATEDATE \h \@ "d MMMM yyyy"', 'CREATEDATE \h', 'CREATEDATE \h \@ "dddd, d MMMM yyyy"', 'CREATEDATE \h \@ "dd/MM/yy"', 'CREATEDATE \h \@ "d M y"', 'CREATEDATE \h \@ "ddd dd MMM yyyy HH:mm"', 'CREATEDATE \h \@ "yyyy"', 'CREATEDATE \h \@ "MMMM"', 'CREATEDATE \@ "dddd, d MMMM yyyy"'
+    try {
+      foreach ($hebrew in $true, $false) { foreach ($code in $codes) { $r = $doc.Range($doc.Content.End - 1, $doc.Content.End - 1); $f = $doc.Fields.Add($r, -1, $code, $false)
+        $p = $doc.Paragraphs.Item($doc.Paragraphs.Count).Range; if ($hebrew) { $p.LanguageID = 1037; $p.Select(); $word.Selection.RtlPara(); $word.Selection.RtlRun() }; $doc.Content.InsertParagraphAfter() } }
+      $doc.SaveAs2($base, 16)
+    } finally { $doc.Close(0) }
+    $dates = '2026-12-23T10:00:00', '2026-12-23T23:30:00', '2026-12-24T00:10:00', '2024-02-10T12:00:00', '2024-03-10T12:00:00', '2024-03-11T12:00:00', '2024-04-08T12:00:00', '2024-04-09T12:00:00', '2025-02-28T12:00:00', '2025-03-14T12:00:00',
+      '2023-09-15T12:00:00', '2023-09-16T12:00:00', '2023-09-30T12:00:00', '2023-10-01T12:00:00', '2023-10-15T12:00:00', '2023-11-14T12:00:00', '2023-12-13T12:00:00', '2024-01-11T12:00:00', '2024-05-09T12:00:00', '2024-06-07T12:00:00', '2024-07-07T12:00:00', '2024-08-05T12:00:00', '2024-09-04T12:00:00',
+      '2024-10-02T12:00:00', '2026-09-12T12:00:00', '2027-10-02T12:00:00', '2039-09-19T12:00:00', '2040-09-08T12:00:00', '1939-09-14T12:00:00', '1984-09-27T12:00:00', '2239-09-30T12:00:00'
+    foreach ($date in $dates) {
+      $file = Join-Path $folder 'hebrew-dates-one.docx'; Copy-Item $base $file -Force
+      $utc = [DateTime]::Parse($date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+      Write-Part $file 'docProps/core.xml' ([regex]::Replace((Read-Part $file 'docProps/core.xml'), '(<dcterms:created[^>]*>)[^<]*', "`${1}$utc"))
+      $doc = $word.Documents.Open($file, $false, $false, $false)
+      try { [void]$doc.Fields.Update(); $shown = @($doc.Fields | ForEach-Object { $_.Result.Text }); "DATE $date => $($shown -join ' # ')" } catch { "DATE $date FAILED: $($_.Exception.Message)" } finally { $doc.Close(0) }
+    }
+    '---- saved fields'; $doc = $word.Documents.Open($base, $false, $false, $false); try { [void]$doc.Fields.Update(); $doc.Save() } finally { $doc.Close(0) }; Dump $base
+  }
+} finally { $word.Quit(0) }
