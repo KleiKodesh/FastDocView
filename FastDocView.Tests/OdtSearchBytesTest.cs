@@ -227,7 +227,9 @@ public static class OdtSearchBytesTest
          + "<text:p/>"                                                                                                                   // 15: empty
          + "<table:table table:name=\"T\"><table:table-column/><table:table-row><table:table-cell><text:p>split</text:p><text:p>here</text:p></table:table-cell></table:table-row></table:table>" // 16
          + "<text:p xmlns:t2=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\">other<t2:span>prefix</t2:span><t2:s t2:c=\"2\"/>z</text:p>" // 17: a namespace bound to another prefix
-         + "<text:h text:outline-level=\"1\">\U0001D400plane<text:span>s</text:span></text:h>";                                          // 18: supplementary character, heading
+         + "<text:h text:outline-level=\"1\">\U0001D400plane<text:span>s</text:span></text:h>"                                          // 18: supplementary character, heading
+         + "<text:table-of-content text:name=\"TOC2\"><text:index-body><text:index-title text:name=\"TOC2_Head\"><text:p>contents title</text:p></text:index-title>"  // 19: an index's title
+             + "<text:p>second entry</text:p></text:index-body></text:table-of-content>";                                               // 20
 
     private static (string package, string flat) WriteSamples() => WriteSamples("search-bytes-v1", Namespaces, Body());
 
@@ -260,7 +262,7 @@ public static class OdtSearchBytesTest
         {
             string format = Path.GetExtension(path).TrimStart('.');
             using var document = (OdtWindowedDocument)WordWindowedDocumentOpener.Open(path, policy);
-            TestReport.Check(document.BlockCount == 19, $"{format} bytes: the sample has the expected 19 blocks ({document.BlockCount})");
+            TestReport.Check(document.BlockCount == 21, $"{format} bytes: the sample has the expected 21 blocks ({document.BlockCount})");
             void Expect(string query, int[] blocks, string what, WordDocumentSearchOptions? options = null)
             {
                 foreach (int batch in new[] { 3, 500 })
@@ -292,6 +294,9 @@ public static class OdtSearchBytesTest
             Expect("listed", [9, 10], "list items and list headers are blocks");
             Expect("in section", [11], "a paragraph in a section");
             Expect("toc entry", [12], "an index body holds blocks");
+            Expect("contents title", [19], "an index's title is a block");
+            Expect("second entry", [20], "the entries after an index's title");
+            TestReport.Check(document.RenderBlocksForDisplay(19, 1)[0].Html.Contains("contents title"), $"{format}: an index's title is drawn");
             Expect("template", [], "an index source template is not content");
             Expect("removed", [], "tracked changes are not blocks");
             Expect("epsilon", [13], "a comment and CDATA inside a word");

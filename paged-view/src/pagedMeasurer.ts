@@ -46,6 +46,12 @@ export const MeasuredKind = { Pass: 0, Fixpoint: 1, LastLineGap: 2, SectionCut: 
 export type MeasuredKind = typeof MeasuredKind[keyof typeof MeasuredKind]
 
 /**
+ * A space past Word's limits in a footnote (WordParagraphFormatting.SpaceCss) takes no room, measured and drawn alike: one as high as the
+ * page left the note no page it fits on, and its text was not shown at all (space-stories.docx, space-contextual.docx).
+ */
+export const NOTE_SPACE_LIMIT = '0px'
+
+/**
  * The page measurer: a hidden box one page body high whose CSS columns are one page body wide, so each column is a page and
  * Chromium decides every break (orphans, widows, avoid, row splits). Blocks of a pass are added, laid out once, and the
  * page starts are read from their rects; a block cut by a page gets its text offset by binary search with one Range and
@@ -102,8 +108,12 @@ export class PagedMeasurer {
 
   /** Where the first page's part of the box begins: half a gap left of its column, so each column has as much room on both sides. */
   private columnsLeft(box: HTMLElement): number { return this.rectOf(box).left - COLUMN_GAP / 2 }
-  /** The page's column a piece stands in: by its middle, with half the gap on either side of the column its own (every reading goes through here). */
-  private columnAt(rect: DOMRect, boxLeft: number, pitch: number): number { return Math.floor((rect.left + Math.min(rect.width, pitch) / 2 - boxLeft) / pitch) }
+  /**
+   * The page's column a piece stands in: by its middle, with half the gap on either side of the column its own (every reading
+   * goes through here). A box that reaches over into the next column (a cell cut by the page) is the first one's: no more than half
+   * the gap of it counts.
+   */
+  private columnAt(rect: DOMRect, boxLeft: number, pitch: number): number { return Math.floor((rect.left + Math.min(rect.width, COLUMN_GAP / 2) / 2 - boxLeft) / pitch) }
 
   /** The pass the measuring box holds now (its flow, as laid out): measuring the same again would lay out the same. */
   private shown: MeasuredPass | null = null
@@ -130,6 +140,7 @@ export class PagedMeasurer {
     box.style.width = `${geometry.bodyWidth}px`
     box.style.height = `${bodyHeight}px`
     box.style.columnWidth = `${geometry.bodyWidth}px`
+    for (const part of [box, this.probe]) part.style.setProperty('--paged-body-height', `${geometry.bodyHeight}px`)
     buildFlow(box, items, sections, start, previousHtml)
     this.decorate(box)
 
@@ -139,6 +150,7 @@ export class PagedMeasurer {
     const columnOf = (rect: DOMRect) => Math.max(0, this.columnAt(rect, boxLeft, pitch))
 
     const starts: PageStart[] = [start]
+    const startColumns = [0]                                       // the column of each: empty pages stand between (blanksBefore)
     let column = 1
     const blocks = box.querySelectorAll<HTMLElement>('.paged-block')
     for (const block of blocks) {
@@ -162,13 +174,14 @@ export class PagedMeasurer {
         const start: PageStart = blockStart(index)
         if (first > column) start.blanksBefore = first - column
         starts.push(start)
+        startColumns.push(first)
         column = first + 1
       }
       // a kept break-only block starts its first page only; the pages after its break start at the next block with content
       if (breakOnly) { column = Math.max(column, first + 1); continue }
-      while (column <= last) { starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, index === start.block ? start.y0 : 0)); column++ }
+      while (column <= last) { starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, index === start.block ? start.y0 : 0)); startColumns.push(column++) }
     }
-    // footnote references, per page, with their line
+    // footnote references, per page of `starts` (by its place in the list: after an empty page it is not its column), with their line
     const footnotes = new Map<number, MeasuredNoteReference[]>()
     for (const block of blocks) {
       const references = block.querySelectorAll<HTMLElement>('.note-reference[data-note-kind="footnote"]:not(.paged-repeated-header *)')
@@ -176,14 +189,15 @@ export class PagedMeasurer {
         const rect = this.rectOf(reference)
         if (rect.width === 0 && rect.height === 0) return
         const c = columnOf(rect)
-        const list = footnotes.get(c) ?? []
+        const page = startColumns.filter(column => column <= c).length - 1
+        const list = footnotes.get(page) ?? []
         const lineBottom = this.lineBottom(reference, rect) - boxTop
         // a line above the page's top: the part of a cut block shown on the page before (its notes were placed or carried there)
         // (nor a reference that itself stands above it: its line's bottom is read from the next line's text, which stands lower
         // than that line's top beside a picture)
         if (c === 0 && (lineBottom <= 1 || rect.bottom - boxTop <= 1)) return
         list.push({ block: Number(block.dataset.block), ordinal, lineTop: this.lineTop(reference, rect) - boxTop, lineBottom })
-        footnotes.set(c, list)
+        footnotes.set(page, list)
       })
     }
     // a forced break after the last content (a page break before a new-page section, or at the document's end) leaves empty
@@ -339,6 +353,7 @@ export class PagedMeasurer {
    */
   noteFirstLinesHeight(html: string, width: number, lines: number): number {
     this.probed = null
+    this.probe.style.setProperty('--paged-body-height', NOTE_SPACE_LIMIT)
     this.readZoom(this.probe)
     this.probe.style.width = `${width}px`
     const note = this.probe.ownerDocument.createElement('div')
@@ -371,11 +386,17 @@ export class PagedMeasurer {
   }
 
   /** The height of a header / footer story laid out at `width`: objects its text runs through take no room (.paged-story). */
-  storyHeight(html: string, width: number): number { return this.noteHeight(html, width, 'paged-note paged-story word-document') }
+  storyHeight(html: string, width: number, pageHeight: number): number {
+    const height = this.noteHeight(html, width, 'paged-note paged-story word-document', `${pageHeight / 2}px`)
+    // a space past Word's limits (WordParagraphFormatting.SpaceCss): the story is half the page high at most, Word starts the body half a
+    // page below the header's distance then (space-stories.docx: 432 pt = 36 + 396)
+    return html.includes('--paged-body-height') ? Math.min(height, pageHeight / 2) : height
+  }
 
   /** The height of a note body laid out at `width` (margins included). */
-  noteHeight(html: string, width: number, className = 'paged-note word-document'): number {
+  noteHeight(html: string, width: number, className = 'paged-note word-document', spaceLimit = NOTE_SPACE_LIMIT): number {
     this.probed = null
+    this.probe.style.setProperty('--paged-body-height', spaceLimit)
     this.readZoom(this.probe)
     this.probe.style.width = `${width}px`
     const note = this.probe.ownerDocument.createElement('div')
@@ -643,7 +664,10 @@ export class PagedMeasurer {
         if (/[\s\p{M}]/u.test(data[i]!)) continue                 // spaces and combining marks (nikud) have no box of their own
         this.range.setStart(run.node, i)
         this.range.setEnd(run.node, Math.min(data.length, i + (code >= 0xd800 && code <= 0xdbff ? 2 : 1)))
-        const rect = this.rectOf(this.range)
+        // the first letter after a line cut inside a word has two boxes in Chromium, the first of them the hyphen at the line's
+        // end: the letter's own is the last (read as one box it named the page a letter late, or gave the line before's place)
+        const boxes = this.rectsOf(this.range)
+        const rect = boxes.length > 1 ? boxes[boxes.length - 1]! : this.rectOf(this.range)
         if (rect.width > 0 || rect.height > 0) return rect
       }
       if (runIndex > low + 2) break
