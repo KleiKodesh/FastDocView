@@ -510,7 +510,17 @@ export class PagedLayout {
         if (gapFirst < gapEnd) regions.push({ kind: 'gap', gap: { first: gapFirst, end: gapEnd } })
         if (after.length > 0) regions.push({ kind: 'run', run: { pages: after, next: run.next && { ...run.next, block: move(run.next.block) } } })
       }
-      this.regions = regions
+      // a gap that began inside the edited blocks starts at the edit's first block now: it keeps only what no region before it covers
+      // (without this every Replace All added one more gap over the whole document, and its estimated pages)
+      const cutRegion = regions[cutIndex]
+      let covered = 0
+      this.regions = regions.filter(region => {
+        if (region.kind === 'run') { covered = region.run.next === null ? Number.MAX_SAFE_INTEGER : region.run.next.block; return true }
+        region.gap.first = Math.max(region.gap.first, covered)
+        covered = Math.max(covered, region.gap.end)
+        return region.gap.first < region.gap.end
+      })
+      if (cutRegion) cutIndex = this.regions.indexOf(cutRegion)
       this.prefixCount = -1
       this.refreshBlockCount()
       this.lastEditPages = null

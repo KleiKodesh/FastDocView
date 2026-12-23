@@ -21,6 +21,10 @@ jobs:
       # an edit under a footnote that goes on: no pass without end
       - name: Edit under a long footnote
         run: node playwright/noteEditCheck.mjs
+      # edits over long ranges: the shown pages first, and in the end the pages of a fresh layout
+      - name: Edits over long ranges
+        if: ${{ !cancelled() }}
+        run: node playwright/editsCheck.mjs
       # long tables laid out page by page: every line on one page, the same columns on every page
       - name: Long tables
         if: ${{ !cancelled() }}

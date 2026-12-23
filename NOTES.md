@@ -6518,3 +6518,15 @@ bf84d47a too). Behind the last block it begins no page, as no frame follows ther
 | The cut | Between two lines, with widow and orphan control | Between two lines (`PagedMeasurer.noteCut`); no widow or orphan control in notes |
 
 Checked: randomPagesCheck notes, 60 documents (every footnote word whole on exactly one page). Not read from Word: the last page's rest, and the section with another paper.
+
+## Replace All over the layout of 2026-12: the page's part, piece by piece (2026-12-23)
+
+Only what the layout did not have yet is taken from the first version (branch wip/replace-pages); its own answers for the pages inside cut rows
+(`cells`, `beginsItsPass`, `endPageAt`) stay. `playwright/editsCheck.mjs` tests each piece and fails without it; it runs in page-checks.yml.
+
+| | LibreOffice / VS Code | here |
+|---|---|---|
+| an edit over the pages before the shown ones and over them (Replace All read at page 100) | `SwLayAction::InternalAction` / `IsShortCut` (layact.cxx): the visible area first, the rest by `SwLayIdle`; `ViewLayerRenderer.render` (viewLayer.ts) draws the viewport's lines only | `blocksChanged` goes the way of an edit in place: shown pages now, the others when idle. Before, 19 passes from page 1 on came first |
+| the shown pages' text | the viewport's lines in one step, first to last (viewLayer.ts) | their blocks in one request (`planBlocksChanged`), not one after each pass |
+| past the shown pages | later actions (`IsShortCut`) | a pass aims at one page there, and its time does not change the aim of the others |
+| gaps | - (every frame exists) | a gap keeps only what no region before it covers; before, every Replace All added one over the whole document |
