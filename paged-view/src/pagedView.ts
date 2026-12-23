@@ -622,6 +622,14 @@ export class PagedView {
    * Edits run one after another, in their order.
    */
   blocksChanged(first: number, oldLast: number, newLast: number, keep: HTMLElement | null = null, drawnHtml?: string): Promise<{ fromPage: number; toPage: number } | null> {
+    // pages before the shown ones changed too, the count kept (a Replace All read in the middle of a book): the shown pages now, the
+    // others when idle, wherever the edit began - else every page from the edit's first to the shown ones is laid out before anything
+    // is drawn (page 250: 2.2 s). LibreOffice: SwLayAction::InternalAction / IsShortCut; VS Code draws the viewport's lines only
+    if (oldLast === newLast && keep === null && drawnHtml === undefined && !this.isDisposed && this.renumberings.length === 0) {
+      const from = this.shownSpan()?.from ?? first
+      const restart = from > first && from <= oldLast ? this.layout.blockLaidOutFrom(from) : null
+      if (restart !== null && restart > first) return this.blocksChangedInPlace([first, oldLast])
+    }
     return this.layOutBlocks(first, oldLast, newLast, keep, drawnHtml, 'edit')
   }
 

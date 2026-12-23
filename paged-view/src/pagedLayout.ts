@@ -535,6 +535,9 @@ export class PagedLayout {
     return null
   }
 
+  /** The block an edit of block `first` is laid out again from (editRestart), or null. */
+  blockLaidOutFrom(first: number): number | null { return this.editRestart(first)?.start.block ?? null }
+
   /** Starts a run at a restart point at or before block `target` inside a gap and measures its first pass. */
   async planIsland(target: number): Promise<PagedChange | null> {
     const gapIndex = this.gapIndexAt(target)
