@@ -480,3 +480,13 @@ Tables (NOTES.md "Editing tables"; harness `--table-edit`, in `--editing`):
 
 Runs are split at the range's ends and never merged; `w:rPr` children go in EG_RPrBase order (LibreOffice model.xml:13784).
 Not yet: big (sidecar) documents; runs inside hyperlinks / fields / content controls. Harness `--editing` (DocxFormatEditTest).
+
+## Find and Replace All (.docx)
+
+| Feature | Where | Source |
+|---|---|---|
+| Plain text, match case, whole word, expressions (groups, `$1`, `\u \l \U \L`), preserve case: one pass, one undo step, journaled | `DocxPlainFind`, `DocxExpressionFind`, `DocxReplaceText` | VS Code textModelSearch.ts, replacePattern.ts |
+| In paragraphs, tables and block-level content controls; a locked control's matches are counted and left | `DocxTableText`, `ReplaceInTable` | - |
+| A match over a note's mark: the note goes with it, undo brings it back | `DocxTextFind.Matches` | LibreOffice findtxt.cxx `lcl_CleanStr`, ndtxt.cxx `SwTextNode::ReplaceText` |
+
+Harness `--find-replace`.
