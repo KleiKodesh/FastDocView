@@ -21,7 +21,7 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// Reads the body's list items a stretch at a time, either way from a block: the bytes are searched for w:numId and for the names of the
-    /// styles that name a list, and only the blocks with one are read as XML. Nothing of the body is kept but the distinct paragraph
+    /// styles that name a list, and only the blocks with one are read as XML (all of them when the default style names one). Nothing of the body is kept but the distinct paragraph
     /// properties met (a document's thousands of items share a few).
     /// </summary>
     private sealed class ListItemScan
@@ -36,6 +36,12 @@ public sealed partial class DocxWindowedDocument
         public ListItemScan(DocxWindowedDocument document, DocxLiveBody live)
         {
             (_document, _live, _tree) = (document, live, live.Tree);
+            if (document._styles.NumberingOf(null).numId > 0)
+            {
+                // the default style names a list: every paragraph may be an item
+                _needles = [Encoding.ASCII.GetBytes("w:p")];      // (without the "<": a hit is past its block's first byte)
+                return;
+            }
             foreach ((string id, XElement _) in document._styles.ParagraphStyles())
                 if (document._styles.NumberingOf(id).numId > 0) _needles.Add(Encoding.UTF8.GetBytes("\"" + DocxEditXmlText.EscapeAttribute(id) + "\""));
         }
@@ -118,16 +124,27 @@ public sealed partial class DocxWindowedDocument
         /// <summary>The paragraph's list, null when it is no item.</summary>
         public ListItem? ItemOf(string paragraph)
         {
-            int end = paragraph.IndexOf("</w:pPr>", StringComparison.Ordinal);
-            // a paragraph's start tag may hold ids of its own: the properties alone are the shape (the first w:pPr is the paragraph's)
-            int start = end < 0 ? -1 : paragraph.IndexOf("<w:pPr", StringComparison.Ordinal);
-            string key = start < 0 ? "" : paragraph.Substring(start, end - start);
+            string key = OwnProperties(paragraph);
             if (key.Length > 0 && _byProperties.TryGetValue(key, out ListItem? known)) return known;
             (int numId, int level) = DocxParagraphPropertyXml.DirectNumbering(paragraph, "w:");
             (bool isList, bool isBullet, int listNumId, int listLevel) = _document.ListOfLocked(DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(paragraph, "pStyle"), "w:val"), numId, level);
             ListItem? item = isList ? new ListItem(listNumId, Math.Min(8, Math.Max(0, listLevel)), isBullet) : null;
             if (key.Length > 0) _byProperties[key] = item;
             return item;
+        }
+
+        /// <summary>
+        /// The w:pPr right after the paragraph's start tag, up to its first end tag (a w:pPrChange's, which comes after the paragraph's own
+        /// properties), "-" when the paragraph holds none; "" when another place has one: it may be a text box's.
+        /// </summary>
+        private static string OwnProperties(string paragraph)
+        {
+            int start = DocxEditXmlTags.TagEnd(paragraph, 0);
+            while (start < paragraph.Length && char.IsWhiteSpace(paragraph[start])) start++;
+            if (string.CompareOrdinal(paragraph, start, "<w:pPr", 0, 6) != 0) return paragraph.IndexOf("<w:pPr", start, StringComparison.Ordinal) < 0 ? "-" : "";
+            int tagEnd = DocxEditXmlTags.TagEnd(paragraph, start);
+            int end = paragraph[tagEnd - 2] == '/' ? tagEnd : paragraph.IndexOf("</w:pPr>", tagEnd, StringComparison.Ordinal);
+            return end < 0 ? "" : paragraph.Substring(start, end - start);
         }
     }
 

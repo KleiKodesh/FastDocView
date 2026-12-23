@@ -404,6 +404,9 @@ so the host lists the notes of the visible blocks without a second round trip.
   list keeps its indent (the button in Word; COM drops it).
 - A list taken off an item with an indent of its own: the text begins where the number stood (Word's button: left=1440 hanging=360 -> 1080).
   An item without one goes back to its style's indent; Word gives 0 for a list its button had just made, 18 pt for one the file held.
+- A list the default paragraph style names (2026-12-23): every paragraph that names no style, or has no w:pPr at all, is an item of it. The scanner
+  counts such a paragraph before its first content (DocxBodyBlockScanner._isParagraphUncounted; a text box in it names lists of its own), and
+  the numbers' edits read every block then (ListItemScan). Word's numbers: scripts/word-list-check.ps1, list-default-style-v1.docx.
 - Numbering anew (2026-12-23, DocxWindowedDocument.ListNumbering.cs): list "restart", "restart=N" (0-32767) and "previous" on one numbered item
   (Word: Restart at 1, Set Numbering Value, Continue Numbering). One scan of the live body (256 KB stretches) finds the items that go
   along, one splice gives them their w:numId, one undo step. The stored form is Word's (runs of scripts/word-list-check.ps1): a new w:num

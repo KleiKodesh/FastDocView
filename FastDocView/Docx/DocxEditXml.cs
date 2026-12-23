@@ -87,7 +87,7 @@ internal static class DocxEditXmlTags
         return children;
     }
 
-    private static int TagEnd(string xml, int from)
+    internal static int TagEnd(string xml, int from)
     {
         char quote = '\0';
         for (int i = from; i < xml.Length; i++)
