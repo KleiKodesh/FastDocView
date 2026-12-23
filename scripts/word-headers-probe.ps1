@@ -34,9 +34,15 @@ try {
     if ($Only -and $name -notlike $Only) { return }
     "================ CASE $name"
     $path = Join-Path $folder "$name.docx"
-    $doc = $word.Documents.Add()
-    try { $doc.Content.Text = "one`rtwo`rthree`rfour"; & $make $doc; $doc.SaveAs2($path, 16) }
-    catch { "CASE $name FAILED: $($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)" } finally { $doc.Close(0) }
+    # Word busy with something of its own refuses a call (RPC_E_CALL_REJECTED, seen in run 51417810381): the case is made again
+    foreach ($try in 1..5) {
+      $doc = $null
+      try {
+        $doc = $word.Documents.Add(); $doc.Content.Text = "one`rtwo`rthree`rfour"; $said = & $make $doc | Out-String
+        $doc.SaveAs2($path, 16); if ($said) { $said }; break
+      } catch { "CASE $name try $try FAILED: $($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)"; Start-Sleep -Seconds 5 }
+      finally { if ($doc) { foreach ($close in 1..10) { try { $doc.Close(0); break } catch { Start-Sleep -Seconds 2 } } } }
+    }
     if (Test-Path $path) { Dump $path }
   }
   # Headers / Footers: 1 primary, 2 first page, 3 even pages. SeekView: 9 the page's header, 10 its footer, 0 the text.
