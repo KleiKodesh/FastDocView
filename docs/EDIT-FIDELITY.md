@@ -44,7 +44,8 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 | Replace All (`ReplacePlain`) | `DocxWindowedDocument.FindReplace.cs` | as typing | `replace-*` | open: a match partly in a tracked insertion |
 | Replace (`ReplaceEach`, `ReplaceFound`, `ReplaceSpans`) | the same | as typing | none | gap: no case |
 | Notes (`InsertNote`, `SetNoteText`, `DeleteNote`) | `DocxNoteEditor` | footnotes.xml / endnotes.xml, the reference | `note-*` | open: the notes' styles |
-| Note text edits, numbering (`EditNote`, `SetNoteProperties`) | `DocxWindowedDocument.NoteEditing.cs` | the note; `w:footnotePr` | none | gap: no case |
+| Note text edits (`EditNote`) | `DocxWindowedDocument.NoteEditing.cs` | the note | none | gap: no case |
+| Note settings (`SetNoteProperties`) | `DocxNoteEditor.WithNoteProperties`, `WithSettingsNoteProperties` | `w:footnotePr` / `w:endnotePr` of the sections and of settings.xml | harness `RunAsWordWrites` (Word's own output, `scripts/word-note-sections.ps1`) | same as Word |
 | Tables (`InsertTable`, `TableEdit`, `SplitCell`) | `DocxTableEditor` | `w:tbl` | `table-*` | rows, delete, merge as Word; open: below; `SplitCell` no case |
 | Undo, then save | `Undo` | the source's body | `undo-all` | same (accepted: an unused list definition stays) |
 

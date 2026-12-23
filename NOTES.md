@@ -430,16 +430,25 @@ so the host lists the notes of the visible blocks without a second round trip.
   the journal go through the footnote paths (journal paragraph type 17). A document without endnotes.xml gets one at save
   with the two separators (ids 0, 1), its relationship, content type and settings.xml `w:endnotePr` list, as LibreOffice
   writes it (docxattributeoutput.cxx FootnotesEndnotes, WriteFootnoteEndnotePr).
-- "Footnote and Endnote" dialog, whole document: `DocxSetNoteProperties(kind, pos, numFmt, numStart, numRestart)` rewrites
-  every section's `w:footnotePr` / `w:endnotePr` (CT_SectPr order: after the header / footer references, footnotePr before
-  endnotePr - docxattributeoutput.cxx StartSection aOrder; children as WriteFootnoteEndnotePr writes them: pos when not the
-  default, numFmt, numStart when not 1, numRestart when not continuous); one undo step (journal type 18). The index stays
-  local: a sectPr that changed only in its note properties carries its section record with the new rules
-  (`TryIndexSpliceLocked`), numbers come from the rules when drawn - no whole rescan (harness check). A save mirrors the
-  last section's values into settings.xml's footnotePr / endnotePr (LibreOffice writes both from one setting); Word itself
-  numbers by the sections (see the numbering note above). `NoteProperties(kind)` reads the last section's values.
+- "Footnote and Endnote" dialog, whole document: `DocxSetNoteProperties(kind, pos, numFmt, numStart, numRestart)`, one undo step (journal type 18) over every
+  section that has other values and settings.xml (`StepLocked`, `DocxStepParts.SetSetting`). What is written is Word's (2026-12-23; real Word 16.0.17932,
+  `scripts/word-note-sections.ps1`, runs 51418753039 and 51421557817; harness `RunAsWordWrites` compares the XML):
+
+  | Data | Word | LibreOffice | Ours |
+  |---|---|---|---|
+  | settings.xml's numbering and footnote place | always the FIRST section's | one document setting, written to settings.xml and every section (docxattributeoutput.cxx WriteFootnoteEndnotePr) | as Word (before 2026-12-23 the last section's, wrong) |
+  | The endnotes' place | settings.xml's `w:pos` only, for the whole document; one in a `w:sectPr` has no effect and is kept | read from settings.xml only (SettingsTable.cxx LN_CT_EdnProps_pos) | as Word (before: read from and written to the sections; changing the endnotes' format lost a file's own place) |
+  | Children | only values other than the default (an endnote's "decimal" is one), pos, numFmt, numStart, numRestart; none left = no element | numFmt always | as Word; an unchanged custom format keeps its `w:format` |
+  | Start with each section / each page | refused, must be 1 | dialog: set to 1 and disabled (docfnote.cxx SwEndNoteOptionPage::NumCountHdl) | becomes 1 |
+  | Start | 0 to 16383 | not compared | as Word |
+
+  Work: the sections, and the one setting; no block is read but those that end a section, the index stays local (a sectPr that changed only in its note
+  properties carries its section record with the new rules, `TryIndexSpliceLocked`), numbers come from the rules when drawn. `NoteProperties(kind)` reads the last
+  section's values and the endnotes' place from settings.xml. Named difference: a file whose restarting section has a start other than 1 (Word cannot write one)
+  is counted from that start, as Word 2019 printed it; Word 2024 counts from 1.
 - Hebrew note numbers: hebrew1 / hebrew2 are drawn by `DocxNumberingDefinitions.FormatNumber`, the list formats (harness:
-  15 = טו, 16 = טז, hebrew2 2 = ב). Not checked against Word's own note numbers past 22 (where list and field hebrew2 differ).
+  15 = טו, 16 = טז, hebrew2 2 = ב). Checked against Word's own note numbers (`note-sections-word-numbers.txt`: 420 notes in hebrew1, which starts again after 392;
+  hebrew2 past 22; harness `--note-numbering`).
 
 ### Editing footnotes (small documents, 2026-12-13)
 

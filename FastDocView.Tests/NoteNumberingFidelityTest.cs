@@ -68,6 +68,9 @@ internal static class NoteNumberingFidelityTest
             $".docx: a continuous section of the same layout with its own footnote rule stays a section (got {sections.Count} sections, second at {(sections.Count > 1 ? sections[1].FirstBlockIndex : -1)}, rule {second})");
     }
 
+    /// <summary>The numbers in words of the fixtures, as Word's list has them.</summary>
+    private static readonly string[] InWords = ["third", "fourth", "fifth"];
+
     /// <summary>Every note number of the "settings per section" fixtures against the list real Word gave (note-sections-word-numbers.txt).</summary>
     private static void RunWordNumbers()
     {
@@ -78,6 +81,11 @@ internal static class NoteNumberingFidelityTest
             while (!document.IsIndexComplete) document.ScanAhead(1000);
             WordDocumentNoteKind kind = row[1] == "footnotes" ? WordDocumentNoteKind.Footnote : WordDocumentNoteKind.Endnote;
             string[] word = row[2].Split(" | "), ours = document.RenderNotes(0, document.NoteReferences.Count).Where(note => note.Kind == kind).Select(note => note.Label).ToArray();
+            // two things Word's list leaves out of what it prints: the capital of a number in words (its PDF of the same run: "Third") and the
+            // invisible joiner of Arabic letters (U+200C, which ours writes so that each letter keeps its own shape)
+            ours = ours.Select((label, i) => label.Replace("\u200C", "") is { Length: > 0 } plain
+                ? word.ElementAtOrDefault(i) is { Length: > 0 } listed && char.IsLower(listed[0]) && InWords.Contains(listed) ? char.ToLowerInvariant(plain[0]) + plain.Substring(1) : plain
+                : label).ToArray();
             string differing = string.Join(", ", Enumerable.Range(0, Math.Max(word.Length, ours.Length))
                 .Where(i => word.ElementAtOrDefault(i) != ours.ElementAtOrDefault(i))
                 .Take(8).Select(i => $"{i + 1}: Word {word.ElementAtOrDefault(i) ?? "none"}, ours {ours.ElementAtOrDefault(i) ?? "none"}"));
