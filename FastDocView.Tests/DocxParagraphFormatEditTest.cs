@@ -71,6 +71,8 @@ public static class DocxParagraphFormatEditTest
         public int CharacterUnit(string? styleId) => 240;
         public (bool IsList, int NumId, int Level) ListOf(string? styleId, int numId, int level) => numId > 0 ? (true, numId, Math.Max(0, level)) : (false, 0, 0);
         public int ListNumId => 7;
+        public string? ListStyleFor(string? styleId) => null;
+        public bool IsListStyle(string styleId) => false;
         public DocxIndentStepKind IndentStepOf(bool isListItem, bool canMove) => !isListItem ? DocxIndentStepKind.Indent : canMove ? DocxIndentStepKind.Level : DocxIndentStepKind.None;
         public int IndentMove(DocxParagraphIndents first, int steps) => DocxParagraphIndents.Step(first.Position, steps > 0, 720, []);
     }
@@ -141,7 +143,7 @@ public static class DocxParagraphFormatEditTest
         System.Xml.Linq.XElement Element(string attributes) => System.Xml.Linq.XElement.Parse(Ind(attributes).Replace("<w:ind", $"<w:ind {W}"));
         System.Xml.Linq.XElement level = Element("leftChars=300 left=1080 hanging=360"), ofStyle = Element("leftChars=200 left=480 firstLineChars=200");
         string Text(Dictionary<string, string?> changes) => string.Join(" ", changes.Where(c => c.Value is not null).Select(c => $"{c.Key}={c.Value}"));
-        string direct = Text(DocxParagraphIndents.Of(null, "w:", [level], 240, 240).Changes(2000, null, null)), put = Text(DocxParagraphIndents.Of(null, "w:", [ofStyle], 240, 240).ListOnChanges(level));
+        string direct = Text(DocxParagraphIndents.Of(null, "w:", [level], 240, 240).Changes(2000, null, null)), put = Text(DocxParagraphIndents.Of(null, "w:", [ofStyle], 240, 240).ListOnChanges(level, []));
         TestReport.Check(direct == "left=2000 leftChars=0", "over a list level in character units: " + direct);
         TestReport.Check(put == "left=1320 leftChars=0 hangingChars=0", "a list in character units put on: its number where the text began: " + put);
     }

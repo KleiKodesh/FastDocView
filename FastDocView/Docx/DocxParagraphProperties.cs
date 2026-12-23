@@ -272,6 +272,10 @@ internal interface IDocxParagraphFormatContext
     (bool IsList, int NumId, int Level) ListOf(string? styleId, int numId, int level);
     /// <summary>The w:numId the range's list items get (made once per edit).</summary>
     int ListNumId { get; }
+    /// <summary>The style a new list item of the default paragraph style (null: no w:pStyle) gets, "List Paragraph" as in Word; null for a paragraph of another style, or none to give.</summary>
+    string? ListStyleFor(string? styleId);
+    /// <summary>The style is "List Paragraph": it goes with the list.</summary>
+    bool IsListStyle(string styleId);
     /// <summary>What Increase / Decrease Indent does to a paragraph of the range (<see cref="DocxIndentStepKind"/>); <paramref name="canMove"/>: a list item not at the last level that way.</summary>
     DocxIndentStepKind IndentStepOf(bool isListItem, bool canMove);
     /// <summary>How far the range's plain paragraphs move, twips: one Increase / Decrease Indent (<paramref name="steps"/> of them) of the first asked about.</summary>
@@ -316,7 +320,13 @@ internal static class DocxParagraphPropertyXml
             Dictionary<string, string?>? changes = null;
             if (list == "none")
             {
-                if (isList) changes = IndentsOf(xml, prefix, styleId, context).ListOffChanges(context.StyleIndents(styleId), context.LevelIndent(styleId, numId, level));
+                if (isList)
+                {
+                    DocxParagraphIndents indents = IndentsOf(xml, prefix, styleId, context);
+                    System.Xml.Linq.XElement? ofLevel = context.LevelIndent(styleId, numId, level);
+                    if (styleId is not null && context.IsListStyle(styleId)) (xml, styleId) = (SetChild(xml, "pStyle", null), null);
+                    changes = indents.ListOffChanges(context.StyleIndents(styleId), ofLevel);
+                }
                 xml = SetChild(xml, "numPr", null);
                 // a list item by its style: Word's numId 0 takes the style's list away (§17.9.18 numId: 0 removes numbering)
                 if (context.ListOf(styleId, -1, -1).IsList) xml = SetChild(xml, "numPr", NumPr(prefix, 0, 0));
@@ -324,7 +334,12 @@ internal static class DocxParagraphPropertyXml
             else
             {
                 // an item that changes its list keeps its indent (Word's buttons)
-                if (!isList) changes = IndentsOf(xml, prefix, styleId, context).ListOnChanges(context.LevelIndent(styleId, context.ListNumId, 0));
+                if (!isList)
+                {
+                    string? listStyle = context.ListStyleFor(styleId);
+                    changes = IndentsOf(xml, prefix, styleId, context).ListOnChanges(context.LevelIndent(styleId, context.ListNumId, 0), listStyle is null ? [] : context.StyleIndents(listStyle));
+                    if (listStyle is not null) xml = SetChild(xml, "pStyle", $"<{prefix}pStyle {prefix}val=\"{DocxEditXmlText.EscapeAttribute(listStyle)}\"/>");
+                }
                 xml = SetChild(xml, "numPr", NumPr(prefix, context.ListNumId, isList ? current : 0));
             }
             if (changes is not null) xml = SetChild(xml, "ind", WithAttributes(Child(xml, "ind"), prefix, "ind", changes));

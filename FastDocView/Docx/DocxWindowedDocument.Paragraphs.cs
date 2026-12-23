@@ -19,6 +19,35 @@ public sealed partial class DocxWindowedDocument
         public bool HasListItem { get; private set; }
         public bool IsRightToLeft(string? styleId) => document._styles.ResolveParagraphStyle(styleId).IsRightToLeft;
         private int? _move;
+        private string? _listStyle;
+        private bool _hasListStyle;
+        /// <summary>The style <see cref="ListStyleFor"/> added to the document's, for the edit's undo step.</summary>
+        public XElement? AddedListStyle { get; private set; }
+
+        /// <summary>
+        /// Word gives "List Paragraph" to the paragraphs of the default style a list is put on, and takes it off with the list (measured,
+        /// scripts/word-indent-probe.ps1 -Part numbers and more); a document without the style gets Word's. LibreOffice leaves the style alone.
+        /// </summary>
+        public string? ListStyleFor(string? styleId)
+        {
+            if (styleId is not null && styleId != document._styles.DefaultParagraphStyleId) return null;
+            if (_hasListStyle) return _listStyle;
+            _hasListStyle = true;
+            if (document._styles.ParagraphStyleIdByName(ListParagraph) is null && (document._parts.PartNames.Styles is not { } part || !document._parts.HasPart(part))) return null;
+            XNamespace w = DocxStyleCascade.W;
+            var definition = new XElement(w + "style", new XAttribute(XNamespace.Xmlns + "w", w.NamespaceName), new XAttribute(w + "type", "paragraph"), new XAttribute(w + "styleId", "ListParagraph"),
+                new XElement(w + "name", new XAttribute(w + "val", ListParagraph)),
+                document._styles.DefaultParagraphStyleId is { } basedOn ? new XElement(w + "basedOn", new XAttribute(w + "val", basedOn)) : null,
+                new XElement(w + "uiPriority", new XAttribute(w + "val", 34)), new XElement(w + "qFormat"),
+                new XElement(w + "pPr", new XElement(w + "ind", new XAttribute(w + "left", 720)), new XElement(w + "contextualSpacing")));
+            (_listStyle, AddedListStyle) = document.ResolveParagraphStyleLocked(ListParagraph, definition.ToString(SaveOptions.DisableFormatting), freeId: true);
+            if (AddedListStyle is not null) document._styles.AddStyle(AddedListStyle);
+            return _listStyle;
+        }
+
+        public bool IsListStyle(string styleId) => styleId != document._styles.DefaultParagraphStyleId && document._styles.ParagraphStyleIdByName(ListParagraph) == styleId;
+        private const string ListParagraph = "List Paragraph";
+
         /// <summary>
         /// Several list items, one of them at the last level that way: none moves (LibreOffice sw/source/core/doc/docnum.cxx SwDoc::NumUpDown:
         /// "Only promote or demote if all selected paragraphs are promotable resp. demotable"). Word moves the others (measured,
@@ -200,7 +229,18 @@ public sealed partial class DocxWindowedDocument
         // nothing in the range can hold a list: refused before one is made (a definition no journal record brings back)
         if (format.List is not null && !HasParagraphLocked(blockIndex, edit.EndBlock)) throw new DocxEditRefusedException("A list is not made in table cells yet.");
         int listNumId = format.List is { } list && list != "none" ? FormatListNumIdLocked(list, blockIndex) : 0;
-        return ParagraphFormatContext.Stepped(this, listNumId, context => SetParagraphFormatLocked(live, blockIndex, edit, context));
+        ParagraphFormatContext? last = null;
+        try
+        {
+            DocxEditOutcome outcome = ParagraphFormatContext.Stepped(this, listNumId, context => SetParagraphFormatLocked(live, blockIndex, edit, last = context));
+            if (last?.AddedListStyle is { } added) _addedStyles.Add(added);
+            return outcome;
+        }
+        catch
+        {
+            if (last?.AddedListStyle is { } added) _styles.RemoveStyle((string)added.Attribute(DocxStyleCascade.W + "styleId")!);
+            throw;
+        }
     }
 
     private DocxEditOutcome SetParagraphFormatLocked(DocxLiveBody live, int blockIndex, DocxParagraphSetFormat edit, ParagraphFormatContext context)

@@ -78,6 +78,89 @@ internal static class DocxListNumberingTest
         RunStyleChecks();
         RunRefusals();
         RunJournalChecks();
+        RunListParagraphChecks();
+        RunMixedRangeChecks();
+        File.WriteAllLines(Path.Combine(Path.GetDirectoryName(_expectedFolder)!, "list-numbers-expected.txt"), Expected);
+    }
+
+    /// <summary>For scripts/word-list-check.ps1: each saved file and the number of each paragraph outside a table ("-": none).</summary>
+    private static readonly List<string> Expected = [];
+    private static string _expectedFolder = "";
+    private static void ExpectInWord(string path, IEnumerable<string> labels)
+    {
+        _expectedFolder = path;
+        Expected.Add(Path.GetFileName(path) + "|" + string.Join("|", labels.Select(label => label.Length == 0 ? "-" : label)));
+    }
+
+    private static string Properties(DocxWindowedDocument document, int block) =>
+        Regex.Match(document.BlockXml(block), "<w:pPr>(.*?)</w:pPr>").Groups[1].Value.Replace("w:", "").Replace("\"", "");
+
+    /// <summary>
+    /// The style List Paragraph: given with a list to paragraphs of the default style, taken off with it (Word, scripts/word-indent-probe.ps1
+    /// -Part more and numbers). Each paragraph's text names the indents Word must show (scripts/word-indent-check.ps1).
+    /// </summary>
+    private static void RunListParagraphChecks()
+    {
+        const string Level = "left 720 right 0 first -360";
+        static string P(string pPr, string text) => $"<w:p>{(pPr.Length == 0 ? "" : $"<w:pPr>{pPr}</w:pPr>")}<w:r><w:t>{text}</w:t></w:r></w:p>";
+        // the document's own style, East Asian Word's: units the level does not turn off
+        const string Own = "<w:style w:type=\"paragraph\" w:styleId=\"a3\"><w:name w:val=\"List Paragraph\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:ind w:left=\"720\" w:firstLineChars=\"200\" w:firstLine=\"420\"/><w:contextualSpacing/></w:pPr></w:style>";
+        string body = P("", Level) + P("<w:pStyle w:val=\"Normal\"/>", Level) + P("<w:pStyle w:val=\"X\"/>", Level) + P("<w:ind w:left=\"1000\"/>", "left 1360 right 0 first -360") + "<w:p/>";
+        foreach ((string name, string styles, string id, string units) in new[] { ("list-paragraph-v1.docx", Styles, "ListParagraph", ""), ("list-paragraph-own-v1.docx", Styles + Own, "a3", "<ind firstLineChars=0/>") })
+        {
+            string path = DocxFormatEditTest.WritePackage(name, styles + "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"X\"><w:name w:val=\"X\"/></w:style>", body, Numbering());
+            string made;
+            using (DocxWindowedDocument document = Open(path))
+            {
+                string All() => string.Join(" ", Enumerable.Range(0, 4).Select(document.BlockXml));
+                string before = All();
+                document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(3, new DocxParagraphFormat { List = "number:decimal:%1." }));
+                string num = "<numPr><ilvl val=0/><numId val=42/></numPr>", style = $"<pStyle val={id}/>";
+                made = All();
+                TestReport.Check(Properties(document, 0) == style + num + units && Properties(document, 1) == style + num + units && Properties(document, 2) == "<pStyle val=X/>" + num
+                                 && Properties(document, 3).StartsWith(style + num + "<ind left=1360", StringComparison.Ordinal), $"{name}: the default style's paragraphs get it, another's do not: {string.Join(" ; ", Enumerable.Range(0, 4).Select(block => Properties(document, block)))}");
+                document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(3, new DocxParagraphFormat { List = "bullet:•" }));
+                TestReport.Check(Properties(document, 0).StartsWith(style, StringComparison.Ordinal), "another list: it stays");
+                document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(3, new DocxParagraphFormat { List = "none" }));
+                TestReport.Check(string.Join(" ; ", Enumerable.Range(0, 4).Select(block => Properties(document, block))) == " ;  ; <pStyle val=X/> ; <ind left=1000/>", "the list taken off, the style with it: " + string.Join(" ; ", Enumerable.Range(0, 4).Select(block => Properties(document, block))));
+                document.Undo();
+                document.Undo();
+                TestReport.Check(All() == made, "undone twice");
+                document.Undo();
+                TestReport.Check(All() == before && document.QuickStyles().Any(quick => quick.Name == "List Paragraph") == false, "undone: no style List Paragraph left behind");
+                document.Redo();
+                TestReport.Check(All() == made && document.ParagraphLooks(0).IndentStart == 720, "redone");
+                ExpectInWord(path, Enumerable.Range(0, 4).Select(block => Label(document, block)));
+                document.SaveEdits();
+            }
+            using DocxWindowedDocument reopened = Open(path);
+            TestReport.Check(Properties(reopened, 0).StartsWith($"<pStyle val={id}/>", StringComparison.Ordinal) && Label(reopened, 3) == "4.", "saved and reopened");
+        }
+    }
+
+    /// <summary>Increase / Decrease Indent over list items and plain paragraphs together: Word moves every indent, and no level (scripts/word-indent-probe.ps1 -Part numbers).</summary>
+    private static void RunMixedRangeChecks()
+    {
+        static string P(string spec)
+        {
+            string[] parts = spec.Split('/');
+            string list = parts[0].Length == 0 ? "" : $"<w:numPr><w:ilvl w:val=\"{parts[0]}\"/><w:numId w:val=\"4\"/></w:numPr>", indent = parts[1].Length == 0 ? "" : $"<w:ind w:left=\"{parts[1]}\"/>";
+            return $"<w:p><w:pPr>{list}{indent}</w:pPr><w:r><w:t>a</w:t></w:r></w:p>";
+        }
+        // level/left of each paragraph; the steps; Word's starts
+        foreach ((string body, int steps, string wanted) in new[]
+        {
+            ("0/ /1000", 1, "1080 1360"), ("/1000 0/", 1, "1440 1160"), ("1/ /1000 /300", 1, "1800 1360 660"), ("0/1000 /1000", 1, "1080 1080"), ("0/ /1000", -1, "360 640"), ("1/ /1000 /300", -1, "1080 640 0"), ("/1000 0/", -1, "720 440"),
+        })
+        {
+            string[] specs = body.Split(' ');
+            using DocxWindowedDocument document = Open(Write(string.Concat(specs.Select(P)) + "<w:p/>"));
+            document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(specs.Length - 1, new DocxParagraphFormat { IndentSteps = steps }));
+            string got = string.Join(" ", Enumerable.Range(0, specs.Length).Select(block => document.ParagraphLooks(block).IndentStart));
+            bool levels = Enumerable.Range(0, specs.Length).All(block => specs[block][0] == '/' || document.ParagraphLooks(block).ListLevel == specs[block][0] - '0');
+            document.Undo();
+            TestReport.Check(got == wanted && levels && !document.CanUndo, $"[{body}] {steps}: {got} (Word: {wanted}), levels kept, one undo step");
+        }
     }
 
     private static void RunWordCases()
@@ -116,6 +199,7 @@ internal static class DocxListNumberingTest
                 document.SaveEdits();
             }
             using DocxWindowedDocument reopened = Open(path);
+            ExpectInWord(path, Enumerable.Range(0, blocks).Where(block => !reopened.BlockXml(block).StartsWith("<w:tbl", StringComparison.Ordinal)).Select(block => Label(reopened, block)));
             TestReport.Check(Lists(reopened, blocks) == saved, "saved and reopened: " + Lists(reopened, blocks));
         }
     }

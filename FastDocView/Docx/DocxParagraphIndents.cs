@@ -207,8 +207,12 @@ internal sealed class DocxParagraphIndents
     /// level's own w:left when the number happens to land on the level's place, the level's w:hanging for a text at the margin.
     /// </summary>
     /// <param name="level">The w:ind of the level the paragraph gets, over the style's (the inherited).</param>
-    public Dictionary<string, string?> ListOnChanges(XElement? level)
+    /// <param name="listStyle">The w:ind of the layers of the style the item gets with the list: only their units count, which are turned
+    /// off (an East Asian Word's List Paragraph has w:firstLineChars="200"). The style goes with the list again, so the text's place is told by the one it has now.</param>
+    public Dictionary<string, string?> ListOnChanges(XElement? level, IReadOnlyList<XElement> listStyle)
     {
+        var under = new DocxParagraphIndents();
+        foreach (XElement style in listStyle) under.WithUnitsOf(style);
         Attributes ofLevel = Attributes.Of(level);
         var changes = new Dictionary<string, string?>(StringComparer.Ordinal) { ["left"] = null, ["start"] = null, ["firstLine"] = null, ["hanging"] = null };
         int hanging = -(ofLevel.First ?? 0), left = TextStart + hanging;
@@ -217,8 +221,8 @@ internal sealed class DocxParagraphIndents
         bool isOfLevel = TextStart == 0 || (isOfStyles && left == ofLevel.Left && !IsOn(ofLevel.LeftChars));
         if (!isOfLevel) changes["left"] = Number(left);
         else if (!isOfStyles) Marker(changes, ofLevel);
-        TurnOff(changes, "startChars", "leftChars", isOfLevel ? ofLevel.LeftChars is null && (_leftUnits || _held.LeftChars == 0) : _leftUnits || _held.LeftChars == 0 || IsOn(ofLevel.LeftChars));
-        TurnOff(changes, "firstLineChars", "hangingChars", ofLevel.FirstChars is null && (_firstUnits || _held.FirstChars == 0));
+        TurnOff(changes, "startChars", "leftChars", isOfLevel ? ofLevel.LeftChars is null && (_leftUnits || under._leftUnits || _held.LeftChars == 0) : _leftUnits || _held.LeftChars == 0 || IsOn(ofLevel.LeftChars));
+        TurnOff(changes, "firstLineChars", "hangingChars", ofLevel.FirstChars is null && (_firstUnits || under._firstUnits || _held.FirstChars == 0));
         return changes;
     }
 
@@ -231,7 +235,17 @@ internal sealed class DocxParagraphIndents
     /// <param name="level">The w:ind of the item's level.</param>
     public Dictionary<string, string?>? ListOffChanges(IReadOnlyList<XElement> styles, XElement? level)
     {
-        if (_held.Left is null && _held.First is null && !IsOn(_held.LeftChars) && !IsOn(_held.FirstChars)) return null;
+        if (_held.Left is null && _held.First is null && !IsOn(_held.LeftChars) && !IsOn(_held.FirstChars))
+        {
+            if (_held.LeftChars is null && _held.FirstChars is null) return null;
+            // units turned off for the list's own style, with none under them any more
+            var under = new DocxParagraphIndents();
+            foreach (XElement style in styles) under.WithUnitsOf(style);
+            var off = new Dictionary<string, string?>(StringComparer.Ordinal);
+            TurnOff(off, "startChars", "leftChars", under._leftUnits && _held.LeftChars is not null);
+            TurnOff(off, "firstLineChars", "hangingChars", under._firstUnits && _held.FirstChars is not null);
+            return off;
+        }
         Attributes ofLevel = Attributes.Of(level);
         bool isAtMargin = IsAtMargin(ofLevel);
         DocxParagraphIndents left = Of(null, "", styles, _characterUnit, _firstLineUnit);
