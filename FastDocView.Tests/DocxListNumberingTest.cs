@@ -27,12 +27,14 @@ internal static class DocxListNumberingTest
         + "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"LN\"><w:name w:val=\"LN\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:numPr><w:numId w:val=\"4\"/></w:numPr></w:pPr></w:style>"
         + "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"LI\"><w:name w:val=\"LI\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:numPr><w:numId w:val=\"4\"/></w:numPr><w:ind w:left=\"2500\"/></w:pPr></w:style>";
 
-    /// <summary>"4", "4.1" (list.level), "-" plain, "LN" a style that names list 4, "[ 4 4 ]" one row's cells.</summary>
+    /// <summary>"4", "4.1" (list.level), "-" plain, "T" plain with an item of list 4 in its text box, "E" the same with an empty w:pPr, "LN" a style that names list 4, "[ 4 4 ]" one row's cells.</summary>
     private static string Body(string spec)
     {
         static string P(string item)
         {
             if (item == "-") return "<w:p><w:r><w:t>plain</w:t></w:r></w:p>";
+            if (item == "T") return $"<w:p><w:r><w:pict xmlns:v=\"urn:schemas-microsoft-com:vml\"><v:shape style=\"width:100pt;height:40pt\"><v:textbox><w:txbxContent>{P("4")}</w:txbxContent></v:textbox></v:shape></w:pict></w:r><w:r><w:t>plain</w:t></w:r></w:p>";
+            if (item == "E") return "<w:p><w:pPr/>" + P("T").Substring("<w:p>".Length);
             if (item[0] == 'L') return $"<w:p><w:pPr><w:pStyle w:val=\"{item}\"/></w:pPr><w:r><w:t>item</w:t></w:r></w:p>";
             string[] parts = item.Split('.');
             return $"<w:p><w:pPr><w:numPr><w:ilvl w:val=\"{(parts.Length > 1 ? parts[1] : "0")}\"/><w:numId w:val=\"{parts[0]}\"/></w:numPr></w:pPr><w:r><w:t>item</w:t></w:r></w:p>";
@@ -77,6 +79,8 @@ internal static class DocxListNumberingTest
         RunUndoSaveChecks();
         RunStyleChecks();
         RunRefusals();
+        RunTextBoxChecks();
+        RunDefaultStyleChecks();
         RunJournalChecks();
         RunListParagraphChecks();
         RunMixedRangeChecks();
@@ -215,16 +219,20 @@ internal static class DocxListNumberingTest
         const int Count = 50_000;
         string Item(int list, int i) => $"<w:p w14:paraId=\"{0x10000000 + i * 7:X8}\" w14:textId=\"77777777\"><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"{list}\"/></w:numPr></w:pPr><w:r><w:t>item number {i} with a line of text in it</w:t></w:r></w:p>".Replace("w14:", "w:");
         string Plain(int i) => $"<w:p><w:r><w:t>paragraph number {i} with a line of text in it</w:t></w:r></w:p>";
-        foreach ((string name, Func<int, string> paragraph, int at, string list) in new (string, Func<int, string>, int, string)[]
+        foreach ((string name, Func<int, string> paragraph, int at, string list, int bound) in new (string, Func<int, string>, int, string, int)[]
         {
-            ("restart, 25,000 followers", i => i % 2 == 0 ? Item(4, i) : Plain(i), 0, "restart"),
-            ("restart, one item, 25,000 of another list", i => i == 0 ? Item(5, i) : i % 2 == 0 ? Item(4, i) : Plain(i), 0, "restart"),
-            ("restart, one item, no other list", i => i == 0 ? Item(5, i) : Plain(i), 0, "restart"),
-            ("continue, 25,000 followers", i => i == 0 ? Item(4, i) : i % 2 == 0 ? Item(5, i) : Plain(i), 2, "previous"),
-            ("continue, the only list, from the end", i => i % 2 == 0 && i >= Count - 4 ? Item(41, i) : Plain(i), Count - 2, "previous"),
+            ("restart, 25,000 followers", i => i % 2 == 0 ? Item(4, i) : Plain(i), 0, "restart", 1500),
+            ("restart, one item, 25,000 of another list", i => i == 0 ? Item(5, i) : i % 2 == 0 ? Item(4, i) : Plain(i), 0, "restart", 300),
+            ("restart, one item, no other list", i => i == 0 ? Item(5, i) : Plain(i), 0, "restart", 300),
+            ("continue, 25,000 followers", i => i == 0 ? Item(4, i) : i % 2 == 0 ? Item(5, i) : Plain(i), 2, "previous", 1500),
+            ("continue, the only list, from the end", i => i % 2 == 0 && i >= Count - 4 ? Item(41, i) : Plain(i), Count - 2, "previous", 300),
+            ("the default style's list, restart, 49,999 followers", Plain, 0, "restart", 3000),
         })
         {
-            using DocxWindowedDocument document = Open(Write(string.Concat(Enumerable.Range(0, Count).Select(paragraph)), "list-speed-v1.docx"));
+            using DocxWindowedDocument document = Open(DocxFormatEditTest.WritePackage("list-speed-v1.docx", name.StartsWith("the default", StringComparison.Ordinal) ? DefaultStyleList : Styles,
+                string.Concat(Enumerable.Range(0, Count).Select(paragraph)), Numbering()));
+            var edits = new List<double>();
+            var undos = new List<double>();
             string times = "";
             for (int round = 0; round < 6; round++)
             {
@@ -232,12 +240,16 @@ internal static class DocxListNumberingTest
                 long allocated = GC.GetAllocatedBytesForCurrentThread();
                 double edit = Time(() => Set(document, at, at, list));
                 allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+                edits.Add(edit);
                 if (!document.CanUndo) { times += $" {edit:0.0} (no change, {allocated >> 20} MB)"; continue; }
                 double undo = Time(() => document.Undo()), redo = Time(() => document.Redo()), shown = Time(() => document.RenderBlocks(at, 40));
                 document.Undo();
+                undos.Add(Math.Max(undo, redo));
                 times += $" {edit:0.0}/{undo:0.0}/{redo:0.0}/{shown:0.0} ({allocated >> 20} MB)";
             }
-            Console.WriteLine($"   {name}: ms edit/undo/redo/40 paragraphs drawn, six rounds:{times}");
+            // the middle round, far above what is measured: a step that grows with the square of the document, or reads it whole again, passes it
+            static double Middle(List<double> rounds) => rounds.Count == 0 ? 0 : rounds.OrderBy(time => time).ElementAt(rounds.Count / 2);
+            TestReport.Check(Middle(edits) < bound && Middle(undos) < 500, $"{name}: edit {Middle(edits):0.0} ms, under {bound}; undo / redo {Middle(undos):0.0} ms, under 500; six rounds of edit/undo/redo/40 paragraphs drawn:{times}");
         }
     }
 
@@ -310,6 +322,50 @@ internal static class DocxListNumberingTest
         TestReport.Check(string.Join(" ", places.Select(document.BlockXml)) == before && Shown() == "1.number 2.number 3.number 4.number", "undone: the styles' list again");
         document.Redo();
         document.SaveEdits();
+    }
+
+    /// <summary>A plain paragraph whose text box holds an item: the paragraph is no item, before one of the same properties and after it.</summary>
+    private static void RunTextBoxChecks()
+    {
+        foreach ((string body, int first, int last, string list, string wanted) in new[]
+        {
+            ("4 T E 4", 0, 0, "restart", "42 plain plain 42"), ("T 4 4", 0, 1, "restart", "plain 42 42"), ("E 4 T 4", 0, 1, "restart", "plain 42 plain 42"), ("4 T 41 E 41", 2, 2, "previous", "4 plain 4 plain 4"),
+        })
+        {
+            int blocks = body.Split(' ').Length;
+            using DocxWindowedDocument document = Open(Write(Body(body)));
+            string Got() => string.Join(" ", Enumerable.Range(0, blocks).Select(document.BlockXml).Select(xml => xml.Contains("w:txbxContent")
+                ? Regex.Matches(xml, "w:numId ").Count == 1 && xml.Contains("<w:numId w:val=\"4\"/>") ? "plain" : "changed" : Regex.Match(xml, "<w:numId w:val=\"(\\d+)\"").Groups[1].Value));
+            Set(document, first, last, list);
+            string got = Got();
+            TestReport.Check(got == wanted, $"[{body}] {first}-{last}:{list}: an item in a text box is not its paragraph's: {got}");
+        }
+    }
+
+    private static readonly string DefaultStyleList = Styles.Replace("<w:name w:val=\"Normal\"/></w:style>", "<w:name w:val=\"Normal\"/><w:pPr><w:numPr><w:numId w:val=\"4\"/></w:numPr></w:pPr></w:style>");
+
+    /// <summary>The default paragraph style names the list: a paragraph that names no style is an item too (Word: scripts/word-list-check.ps1).</summary>
+    private static void RunDefaultStyleChecks()
+    {
+        string styles = DefaultStyleList
+            + "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"Off\"><w:name w:val=\"Off\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:numPr><w:numId w:val=\"0\"/></w:numPr></w:pPr></w:style>";
+        string path = DocxFormatEditTest.WritePackage("list-default-style-v1.docx", styles, Body("- - LOff - - 4").Replace("<w:p/>", "<w:p><w:pPr><w:pStyle w:val=\"Off\"/></w:pPr></w:p>").Replace("\"LOff\"", "\"Off\""), Numbering());
+        string Labels(DocxWindowedDocument document) => string.Join(" ", Enumerable.Range(0, 6).Select(block => Label(document, block) is { Length: > 0 } label ? label : "-"));
+        using (DocxWindowedDocument document = Open(path))
+        {
+            string before = Labels(document);
+            TestReport.Check(before == "1. 2. - 3. 4. 5." && document.ParagraphLooks(1).ListKind == "number" && document.ParagraphLooks(2).ListKind is null, "a list of the default style is every plain paragraph's: " + before);
+            Set(document, 1, 1, "restart");
+            string restarted = Labels(document);
+            TestReport.Check(restarted == "1. 1. - 2. 3. 4.", "restarted there, the ones after it too: " + restarted);
+            document.Undo();
+            TestReport.Check(Labels(document) == before, "undone");
+            document.Redo();
+            document.SaveEdits();
+        }
+        using DocxWindowedDocument reopened = Open(path);
+        TestReport.Check(Labels(reopened) == "1. 1. - 2. 3. 4.", "saved and reopened");
+        ExpectInWord(path, Enumerable.Range(0, 6).Select(block => Label(reopened, block)));
     }
 
     private static void RunRefusals()

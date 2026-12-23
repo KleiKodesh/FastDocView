@@ -79,6 +79,8 @@ internal sealed class DocxBodyBlockScanner
     private string? _currentStyleId;
     private int _currentNumId = -1;
     private int _currentLevel;
+    /// <summary>The body paragraph read has not been counted as a list item yet: its w:pPr is to come, or it has none.</summary>
+    private bool _isParagraphUncounted;
 
     // the w:sectPr being read: a body-level paragraph's pPr child (ends the section at that paragraph)
     // or the body's last child (ends the last section); -1 outside one
@@ -505,6 +507,7 @@ internal sealed class DocxBodyBlockScanner
             if (_tag == KnownTag.AlternativeChoice) _closedChoiceDepth = _depth;
             if (_tag == KnownTag.Body && _bodyDepth >= 0) { CloseHeading(); BodyEndOffset = _tagStartOffset; _bodyDepth = -1; }
             else if (_tag == KnownTag.ParagraphProperties && _bodyDepth >= 0 && _depth == _bodyDepth + 1) OnParagraphPropertiesClosed();
+            else if (_isParagraphUncounted && _depth == _bodyDepth) OnParagraphPropertiesClosed();
             else if (_tag == KnownTag.SectionProperties && _sectionDepth >= 0 && _depth == _sectionDepth) OnSectionPropertiesClosed();
             if (_tag == KnownTag.ParagraphProperties && _depth == _openParagraphPropertiesDepth) _openParagraphPropertiesDepth = -1;
             if (_tag == KnownTag.Table && _bodyDepth >= 0 && _openTables > 0) _openTables--;
@@ -520,6 +523,10 @@ internal sealed class DocxBodyBlockScanner
             if (_isCapturingAttributes && _tag == KnownTag.BookmarkStart) OnCapturedAttributes();
         }
         else if (_isCapturingAttributes) OnCapturedAttributes();
+        // no w:pPr, or an empty one: an item all the same when the default style names a list. Counted before its content is read, as a
+        // text box in it names lists of its own.
+        if (_isParagraphUncounted && (_depth == _bodyDepth ? isSelfClosing : _depth == _bodyDepth + 1 && (_tag != KnownTag.ParagraphProperties || isSelfClosing)))
+            OnParagraphPropertiesClosed();
 
         // A document with several w:body elements (Apache POI's MultipleBodyBug.docx; POI's
         // TestXWPFWordExtractor.testMultipleBodyBug reads all of them): every body's children are
@@ -592,6 +599,7 @@ internal sealed class DocxBodyBlockScanner
         _currentStyleId = null;
         _currentNumId = -1;
         _currentLevel = 0;
+        _isParagraphUncounted = _tag == KnownTag.Paragraph;
         BlockStarted?.Invoke(BlockStartOffsets.Count - 1, _tagStartOffset);
     }
 
@@ -990,6 +998,7 @@ internal sealed class DocxBodyBlockScanner
 
     private void OnParagraphPropertiesClosed()
     {
+        _isParagraphUncounted = false;
         if (_listLabeller is null || BlockListLabelIds.Count == 0) return;
 #if !NETFRAMEWORK
         long allocatedBefore = MeasuresAllocationForTest ? GC.GetAllocatedBytesForCurrentThread() : 0;

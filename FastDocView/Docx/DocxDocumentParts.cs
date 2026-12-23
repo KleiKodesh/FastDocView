@@ -417,7 +417,7 @@ public sealed class DocxDocumentParts
         public int[]? Count(string? styleId, ref int numId, ref int level)
         {
             if (Counter is not { } counter) return null;
-            if (numId < 0 && styleId is not null)
+            if (numId < 0)      // no style named: the default one
                 (numId, level) = _styles.NumberingOf(styleId);
             return counter.Count(numId, level);
         }
