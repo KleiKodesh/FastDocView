@@ -72,7 +72,8 @@ jobs:
         run: |
           $path, $arguments = $env:SCRIPT -split ' '
           $named = @{}; for ($i = 0; $i + 1 -lt $arguments.Count; $i += 2) { $named[$arguments[$i].TrimStart('-')] = $arguments[$i + 1] }
-          & "./$path" @named
+          & "./$path" @named *>&1 | Tee-Object -FilePath word-probe.log
+          & ./scripts/word-probe-made.ps1 word-probe.log
 
       - name: Licence state
         if: ${{ !inputs.script }}
