@@ -882,7 +882,7 @@ export class PagedLayout {
       // first block with a footnote (noteBoundedPass); the whole pass when that layout does not decide the same pages
       const laying = performance.now()
       const bounded = isFirstTry ? this.noteBoundedPass(geometry, start, blocks.filter(block => block.index >= start.block), end, previousHtml) : null
-      const pass = bounded?.pass ?? this.measurer.measure(geometry, sections, start, items, isEnd, undefined, previousHtml)
+      const pass = bounded?.pass ?? this.measurer.measure(geometry, sections, start, items, isEnd, undefined, previousHtml, one => this.beginsItsPass(one, geometry, items))
       this.passTook(performance.now() - laying, pass.starts.length)
       if (pass.starts.length >= 2) {
         const held = pass.starts[pass.starts.length - 1]!.block - start.block
@@ -976,7 +976,7 @@ export class PagedLayout {
       bound += 3
     }
     if (bound >= end || !this.isFlowEnd(items, bound)) return null
-    const pass = this.measurer.measure(geometry, this.sections, start, items.filter(item => item.index < bound), false, undefined, previousHtml)
+    const pass = this.measurer.measure(geometry, this.sections, start, items.filter(item => item.index < bound), false, undefined, previousHtml, one => this.beginsItsPass(one, geometry, items))
     this.counted(pass, MeasuredKind.Pass)
     const pageCount = pass.starts.length - 1
     let cut = this.isPageOfItsOwn(pass, start, geometry) ? Math.min(1, pageCount) : pageCount
