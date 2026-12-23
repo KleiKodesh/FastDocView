@@ -103,6 +103,12 @@ try {
   Case 'captions' 'counters' { param($d, $s) $s.TypeText('H'); $d.Paragraphs.Item(1).Style = 'Heading 1'; $s.TypeParagraph()
     foreach ($code in 'SEQ A', 'SEQ A \n', 'SEQ A \c', 'SEQ A \r 7', 'SEQ A', 'SEQ A \h', 'SEQ A \* hebrew1', 'SEQ A \r 0', 'SEQ a', 'SEQ B \c', 'SEQ A \s 1', 'SEQ A \r 3 \c', 'SEQ "A B"', 'SEQ A_B', 'SEQ', 'SEQ A Mark', 'SEQ A \* MERGEFORMAT') {
       $f = $d.Fields.Add($s.Range, -1, $code, $false); [void]$f.Update(); [void]$s.EndKey(6); "[$code] -> '$($f.Result.Text)'"; $s.TypeText(' ') } }
+  # SEQ with a bookmark after the name: the bookmark there (on the second A, before and after the asking field), and one that is not; does it move A on?
+  Case 'names' 'counter-at-bookmark' { param($d, $s) foreach ($n in 1..3) { [void]$d.Fields.Add($s.Range, -1, 'SEQ A', $false); [void]$s.EndKey(6); $s.TypeText(' ') }
+    [void]$d.Bookmarks.Add('Mark', $d.Fields.Item(2).Result)
+    foreach ($code in 'SEQ A Mark', 'SEQ A', 'SEQ B Mark', 'SEQ B', 'SEQ A Late', 'SEQ A Nowhere', 'SEQ A', 'SEQ A') { [void]$d.Fields.Add($s.Range, -1, $code, $false); [void]$s.EndKey(6); $s.TypeText(' ') }
+    [void]$d.Bookmarks.Add('Late', $d.Fields.Item($d.Fields.Count).Result); [void]$d.Fields.Update()
+    "$($d.Fields.Count) fields: " + (($d.Fields | ForEach-Object { "$($_.Code.Text)->$($_.Result.Text)" }) -join ' # ') }
   # counter names: which name Word reads from each way of writing it (a name met before goes on counting), and what Word itself writes for such a label
   Case 'names' 'counter-names' { param($d, $s) $g = [char]0x05F4; $open = [char]0x201C; $close = [char]0x201D
     foreach ($code in 'SEQ "My Label"', 'SEQ My_Label', 'SEQ "My Label" \* ARABIC', "SEQ ${open}My Label${close}", 'SEQ My', "SEQ A${g}B", "SEQ `"A${g}B`"", 'SEQ "A\"B"', 'SEQ "A\"B"', 'SEQ "A\\B"', 'SEQ "A\\B"', 'SEQ "AB"', 'SEQ "A"', 'SEQ "A=B"', 'SEQ A=B') {
