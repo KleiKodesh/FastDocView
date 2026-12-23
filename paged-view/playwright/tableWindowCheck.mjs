@@ -130,7 +130,7 @@ else {
   // (text after the table: the layout ends in it, and has let the table go)
   const jumpsIn = async (url, html) => {
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
-    try { await page.goto(url); await page.waitForFunction(() => window.__pagedBlocksTest); return await page.evaluate(([html, limit]) => window.__pagedBlocksTest.jumps([html, ...Array(100).fill('<p>after</p>')], 9, limit), [html, limit]) }
+    try { await page.goto(url); await page.waitForFunction(() => window.__pagedBlocksTest); return await page.evaluate(([html, limit]) => window.__pagedBlocksTest.jumps([html, ...Array(2000).fill('<p>after</p>')], 9, limit), [html, limit]) }
     finally { await page.close() }
   }
   const middleOf = times => times ? [...times].sort((a, b) => a - b)[times.length >> 1] : Infinity, told = times => times ? `${middleOf(times)} ms (${times.join(' ')})` : `not laid out in ${limit / 1000} s`

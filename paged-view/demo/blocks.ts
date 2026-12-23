@@ -53,7 +53,7 @@ async function layOut(blocks: string[], wordCompatibilityMode: number | null, pa
   return result
 }
 
-/** How long each of `count` jumps over the finished layout of `blocks` takes, from the call to the page drawn (ms); null: not laid out in time. */
+/** How long each of `count` jumps over the pages of the first block takes, the layout of `blocks` finished, from the call to the page drawn (ms); null: not laid out in time. */
 async function jumps(blocks: string[], count: number, milliseconds: number): Promise<number[] | null> {
   const host = document.getElementById('pages')!
   let view: PagedView | null = null
@@ -70,9 +70,11 @@ async function jumps(blocks: string[], count: number, milliseconds: number): Pro
   if (view.state().isComplete) {
     const { pages } = layout.regions[0]!.run!
     await new Promise(resolve => setTimeout(resolve, 500))
+    let tableEnd = 0
+    while (tableEnd < pages.length && pages.startAt(tableEnd).block === 0) tableEnd++
     // (far from the pages in view and from one another)
     for (let i = 0; i < count; i++) {
-      const page = 2 + Math.floor((pages.length - 4) * ((i * 0.38 + 0.5) % 1)), { block, offset } = pages.startAt(page), from = performance.now()
+      const page = 2 + Math.floor((tableEnd - 4) * ((i * 0.38 + 0.5) % 1)), { block, offset } = pages.startAt(page), from = performance.now()
       await view.goToPage(page + 1)
       while (!host.querySelector(`.paged-page[data-block="${block}"][data-offset="${offset}"]:not(.paged-page-loading)`) && performance.now() - from < 20_000) await pause()
       times.push(Math.round(performance.now() - from))
