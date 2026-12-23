@@ -259,13 +259,24 @@ export class PagedLayout {
     return pageGeometry(sections[sectionIndexAt(sections, block)]!)
   }
 
-  /** True when every region is a run: the whole document is measured (page numbers and the page count are exact). */
-  get isComplete(): boolean { return this.regions.every(region => region.kind === 'run') && this.source.isIndexComplete() }
+  /**
+   * True when the whole document is measured, to its end (page numbers and the page count are exact). A run that has not met the pages after an
+   * edit yet, no gap between them, is not: its next pass takes some of those pages away.
+   */
+  get isComplete(): boolean { return this.regions.every(region => region.kind === 'run' && region.run.next === null) && this.source.isIndexComplete() }
 
   /** The footnote body minimum of the source (see PagedDocumentSource.footnoteBodyMinimum). */
   private get footnoteBodyMinimum() { return this.source.footnoteBodyMinimum ?? 0.2 }
 
   // ── planning: measure (async), then return the change to apply (sync) ──────────────────────────────────────
+
+  /** `pass`, or given up when an edit took its blocks away while they were read: no error, it is measured again after the edit. */
+  private async unlessOvertaken<T>(epoch: number, pass: Promise<T>): Promise<T | typeof INTERRUPTED> {
+    try { return await pass } catch (error) {
+      if (epoch !== this.editEpoch && isSupersededFetchError(error)) return INTERRUPTED
+      throw error
+    }
+  }
 
   /** Measures the pass after run `run`; the change appends it and joins the run after it where page starts meet. */
   async planExtend(run: PagedRun): Promise<PagedChange | null> {
@@ -274,7 +285,7 @@ export class PagedLayout {
     const epoch = this.editEpoch
     const inputs = this.inputCount()
     // decided when the blocks come: a jump asked meanwhile, or a gap scrolled into view, keeps the pass
-    const pass = await this.measurePass(start, false, () => this.isBackground() && this.inputCount() !== inputs)
+    const pass = await this.unlessOvertaken(epoch, this.measurePass(start, false, () => this.isBackground() && this.inputCount() !== inputs))
     // input came while its blocks were read (SwLayAction::CheckIdleEnd -> IsInterrupt): nothing measured; the loop asks again
     if (pass === INTERRUPTED) return () => true
     if (!pass) return null
@@ -537,7 +548,8 @@ export class PagedLayout {
     if (previous?.kind === 'run' && previous.run.next && previous.run.next.offset > 0 && restart === gap.first) restart = Math.min(gap.end - 1, gap.first + 1)
     if (restart < gap.first || restart >= gap.end) return null
     const epoch = this.editEpoch
-    const pass = await this.measurePass(blockStart(restart))
+    const pass = await this.unlessOvertaken(epoch, this.measurePass(blockStart(restart)))
+    if (pass === INTERRUPTED) return () => true
     if (!pass) return null
     return () => {
       if (epoch !== this.editEpoch) return true                                    // measured before an edit: measured again after it
