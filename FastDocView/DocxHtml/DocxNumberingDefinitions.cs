@@ -282,6 +282,9 @@ public sealed class DocxNumberingDefinitions
     /// <summary>The w:num elements <see cref="Add"/> brought, by w:numId.</summary>
     private readonly Dictionary<int, XElement> _added = new();
 
+    /// <summary>The list came with <see cref="Add"/>, not with the file.</summary>
+    public bool IsAdded(int numId) => _added.ContainsKey(numId);
+
     /// <summary>A w:num as the document has it (the last of its id, which counts), for a copy; null for none.</summary>
     public XElement? NumOf(int numId)
     {

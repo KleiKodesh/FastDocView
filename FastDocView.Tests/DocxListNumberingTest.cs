@@ -5,8 +5,8 @@ using FastDocView.Docx;
 namespace FastDocView.Tests;
 
 /// <summary>
-/// Restart at 1, set the number, continue the previous list. The expected lists and numbers are Word's own (scripts/word-indent-probe.ps1
-/// -Part numbers); scripts/word-list-check.ps1 asks Word for the numbers of the files saved here.
+/// Restart, set the number, continue the previous list. What a command changes is LibreOffice's (NOTES "Numbering anew"), which items a restart takes along Word's
+/// (scripts/word-indent-probe.ps1 -Part numbers); scripts/word-list-check.ps1 asks Word for the numbers of the files saved here.
 /// </summary>
 internal static class DocxListNumberingTest
 {
@@ -32,6 +32,7 @@ internal static class DocxListNumberingTest
     {
         static string P(string item)
         {
+            if (item == "0") return "<w:p><w:pPr/></w:p>";
             if (item == "-") return "<w:p><w:r><w:t>plain</w:t></w:r></w:p>";
             if (item == "T") return $"<w:p><w:r><w:pict xmlns:v=\"urn:schemas-microsoft-com:vml\"><v:shape style=\"width:100pt;height:40pt\"><v:textbox><w:txbxContent>{P("4")}</w:txbxContent></v:textbox></v:shape></w:pict></w:r><w:r><w:t>plain</w:t></w:r></w:p>";
             if (item == "E") return "<w:p><w:pPr/>" + P("T").Substring("<w:p>".Length);
@@ -84,6 +85,9 @@ internal static class DocxListNumberingTest
         RunJournalChecks();
         RunListParagraphChecks();
         RunMixedRangeChecks();
+        RunButtonChecks();
+        RunChapterChecks();
+        RunEmptyLabelChecks();
         File.WriteAllLines(Path.Combine(Path.GetDirectoryName(_expectedFolder)!, "list-numbers-expected.txt"), Expected);
     }
 
@@ -99,50 +103,32 @@ internal static class DocxListNumberingTest
     private static string Properties(DocxWindowedDocument document, int block) =>
         Regex.Match(document.BlockXml(block), "<w:pPr>(.*?)</w:pPr>").Groups[1].Value.Replace("w:", "").Replace("\"", "");
 
-    /// <summary>
-    /// The style List Paragraph: given with a list to paragraphs of the default style, taken off with it (Word, scripts/word-indent-probe.ps1
-    /// -Part more and numbers). Each paragraph's text names the indents Word must show (scripts/word-indent-check.ps1).
-    /// </summary>
+    /// <summary>A list on or off leaves the paragraph style alone (LibreOffice; Word gives "List Paragraph"). Each paragraph's text names the indents Word must show (scripts/word-indent-check.ps1).</summary>
     private static void RunListParagraphChecks()
     {
         const string Level = "left 720 right 0 first -360";
         static string P(string pPr, string text) => $"<w:p>{(pPr.Length == 0 ? "" : $"<w:pPr>{pPr}</w:pPr>")}<w:r><w:t>{text}</w:t></w:r></w:p>";
-        // the document's own style, East Asian Word's: units the level does not turn off
-        const string Own = "<w:style w:type=\"paragraph\" w:styleId=\"a3\"><w:name w:val=\"List Paragraph\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:ind w:left=\"720\" w:firstLineChars=\"200\" w:firstLine=\"420\"/><w:contextualSpacing/></w:pPr></w:style>";
-        string body = P("", Level) + P("<w:pStyle w:val=\"Normal\"/>", Level) + P("<w:pStyle w:val=\"X\"/>", Level) + P("<w:ind w:left=\"1000\"/>", "left 1360 right 0 first -360") + "<w:p/>";
-        foreach ((string name, string styles, string id, string units) in new[] { ("list-paragraph-v1.docx", Styles, "ListParagraph", ""), ("list-paragraph-own-v1.docx", Styles + Own, "a3", "<ind hangingChars=0/>") })
+        string body = P("", Level) + P("<w:pStyle w:val=\"Normal\"/>", Level) + P("<w:pStyle w:val=\"X\"/>", Level) + P("<w:ind w:left=\"1000\"/>", "left 1000 right 0 first -360") + "<w:p/>";
+        string path = DocxFormatEditTest.WritePackage("list-paragraph-v1.docx", Styles + "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"X\"><w:name w:val=\"X\"/><w:pPr><w:ind w:left=\"300\"/></w:pPr></w:style>", body, Numbering());
+        using (DocxWindowedDocument document = Open(path))
         {
-            string path = DocxFormatEditTest.WritePackage(name, styles + "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"X\"><w:name w:val=\"X\"/></w:style>", body, Numbering());
-            string made;
-            using (DocxWindowedDocument document = Open(path))
-            {
-                string All() => string.Join(" ", Enumerable.Range(0, 4).Select(document.BlockXml));
-                string before = All();
-                document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(3, new DocxParagraphFormat { List = "number:decimal:%1." }));
-                string num = "<numPr><ilvl val=0/><numId val=42/></numPr>", style = $"<pStyle val={id}/>";
-                made = All();
-                TestReport.Check(Properties(document, 0) == style + num + units && Properties(document, 1) == style + num + units && Properties(document, 2) == "<pStyle val=X/>" + num
-                                 && Properties(document, 3).StartsWith(style + num + "<ind left=1360", StringComparison.Ordinal), $"{name}: the default style's paragraphs get it, another's do not: {string.Join(" ; ", Enumerable.Range(0, 4).Select(block => Properties(document, block)))}");
-                document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(3, new DocxParagraphFormat { List = "bullet:•" }));
-                TestReport.Check(Properties(document, 0).StartsWith(style, StringComparison.Ordinal), "another list: it stays");
-                document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(3, new DocxParagraphFormat { List = "none" }));
-                TestReport.Check(string.Join(" ; ", Enumerable.Range(0, 4).Select(block => Properties(document, block))) == " ;  ; <pStyle val=X/> ; <ind left=1000/>", "the list taken off, the style with it: " + string.Join(" ; ", Enumerable.Range(0, 4).Select(block => Properties(document, block))));
-                document.Undo();
-                document.Undo();
-                TestReport.Check(All() == made, "undone twice");
-                document.Undo();
-                TestReport.Check(All() == before && document.QuickStyles().Any(quick => quick.Name == "List Paragraph") == false, "undone: no style List Paragraph left behind");
-                document.Redo();
-                TestReport.Check(All() == made && document.ParagraphLooks(0).IndentStart == 720, "redone");
-                ExpectInWord(path, Enumerable.Range(0, 4).Select(block => Label(document, block)));
-                document.SaveEdits();
-            }
-            using DocxWindowedDocument reopened = Open(path);
-            TestReport.Check(Properties(reopened, 0).StartsWith($"<pStyle val={id}/>", StringComparison.Ordinal) && Label(reopened, 3) == "4.", "saved and reopened");
+            string All() => string.Join(" ; ", Enumerable.Range(0, 4).Select(block => Properties(document, block)));
+            string before = All();
+            Set(document, 0, 3, "number:decimal:%1.");
+            const string Num = "<numPr><ilvl val=0/><numId val=42/></numPr>";
+            string made = All();
+            TestReport.Check(made == $"{Num} ; <pStyle val=Normal/>{Num} ; <pStyle val=X/>{Num} ; {Num}<ind left=1000/>", "the list put on, no style: " + made);
+            Set(document, 0, 3, "none");
+            TestReport.Check(All() == before, "taken off: " + All());
+            document.Undo();
+            ExpectInWord(path, Enumerable.Range(0, 4).Select(block => Label(document, block)));
+            document.SaveEdits();
         }
+        using DocxWindowedDocument reopened = Open(path);
+        TestReport.Check(Label(reopened, 3) == "4." && !reopened.QuickStyles().Any(quick => quick.Name == "List Paragraph"), "saved and reopened");
     }
 
-    /// <summary>Increase / Decrease Indent over list items and plain paragraphs together: Word moves every indent, and no level (scripts/word-indent-probe.ps1 -Part numbers).</summary>
+    /// <summary>Increase / Decrease Indent over list items and plain paragraphs together: the caret's paragraph says whether the items change level or every indent moves (LibreOffice textsh1.cxx SID_INC_INDENT).</summary>
     private static void RunMixedRangeChecks()
     {
         static string P(string spec)
@@ -151,35 +137,93 @@ internal static class DocxListNumberingTest
             string list = parts[0].Length == 0 ? "" : $"<w:numPr><w:ilvl w:val=\"{parts[0]}\"/><w:numId w:val=\"4\"/></w:numPr>", indent = parts[1].Length == 0 ? "" : $"<w:ind w:left=\"{parts[1]}\"/>";
             return $"<w:p><w:pPr>{list}{indent}</w:pPr><w:r><w:t>a</w:t></w:r></w:p>";
         }
-        // level/left of each paragraph; the steps; Word's starts
-        foreach ((string body, int steps, string wanted) in new[]
+        // level/left of each paragraph; the steps; the caret at the start; the places drawn and the levels
+        foreach ((string body, int steps, bool atStart, string wanted) in new[]
         {
-            ("0/ /1000", 1, "1080 1360"), ("/1000 0/", 1, "1440 1160"), ("1/ /1000 /300", 1, "1800 1360 660"), ("0/1000 /1000", 1, "1080 1080"), ("0/ /1000", -1, "360 640"), ("1/ /1000 /300", -1, "1360 920 220"), ("/1000 0/", -1, "720 440"),
+            ("0/ /1000", 1, false, "0/72 /72"), ("0/ /1000", 1, true, "1/72 /50"), ("/1000 0/", 1, false, "/50 1/72"), ("/1000 0/", 1, true, "/72 0/72"),
+            ("1/ /1000 /300", -1, false, "1/36 /0 /0"), ("1/ /1000 /300", -1, true, "0/36 /50 /15"), ("0/ /1000", -1, true, "0/36 /50"), ("0/1000 /1000", -1, false, "0/0 /0"), ("1/ 0/ /300", -1, true, "1/72 0/36 /15"),
         })
         {
             string[] specs = body.Split(' ');
             using DocxWindowedDocument document = Open(Write(string.Concat(specs.Select(P)) + "<w:p/>"));
-            document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(specs.Length - 1, new DocxParagraphFormat { IndentSteps = steps }));
-            string got = string.Join(" ", Enumerable.Range(0, specs.Length).Select(block => document.ParagraphLooks(block).IndentStart));
-            bool levels = Enumerable.Range(0, specs.Length).All(block => specs[block][0] == '/' || document.ParagraphLooks(block).ListLevel == specs[block][0] - '0');
-            document.Undo();
-            TestReport.Check(got == wanted && levels && !document.CanUndo, $"[{body}] {steps}: {got} (Word: {wanted}), levels kept, one undo step");
+            string All() => string.Join(" ", Enumerable.Range(0, specs.Length).Select(document.BlockXml));
+            string before = All();
+            document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(specs.Length - 1, new DocxParagraphFormat { IndentSteps = steps, CaretAtStart = atStart }));
+            string got = string.Join(" ", Enumerable.Range(0, specs.Length).Select(block => $"{(document.ParagraphLooks(block) is { ListKind: not null } item ? item.ListLevel.ToString() : "")}/{(Regex.Match(document.RenderBlocks(block, 1)[0].Html, "margin-inline-start:([0-9.]+)pt").Groups[1].Value is { Length: > 0 } left ? left : "0")}"));
+            bool changed = document.CanUndo;
+            if (changed) document.Undo();
+            TestReport.Check(got == wanted && changed == (steps > 0 || body is not ("0/ /1000" or "1/ 0/ /300")) && !document.CanUndo && All() == before, $"[{body}] {steps}, caret at the {(atStart ? "start" : "end")}: {got} (wanted {wanted}), one undo step");
+        }
+    }
+
+    /// <summary>Which list the Bullets / Numbering buttons go on with (LibreOffice wrtsh1.cxx SwWrtShell::NumOrBulletOn): the one just above the caret's paragraph, empty paragraphs passed over.</summary>
+    private static void RunButtonChecks()
+    {
+        const string Numbers = "continue:number:decimal:%1.", Bullets = "continue:bullet:•";
+        foreach ((string body, int first, int last, bool atStart, string list, string wanted) in new[]
+        {
+            ("4 -", 1, 1, false, Numbers, "1.4 2.4"), ("4 0 0 -", 3, 3, false, Numbers, "1.4 - - 2.4"), ("4 - -", 2, 2, false, Numbers, "1.4 - 1.42"), ("4 - -", 1, 2, true, Numbers, "1.4 2.4 3.4"), ("4 - -", 1, 2, false, Numbers, "1.4 1.42 2.42"),
+            ("6 -", 1, 1, false, Numbers, "•6 1.42"), ("6 -", 1, 1, false, Bullets, "•6 •6"), ("4 -", 1, 1, false, Bullets, "1.4 •42"), ("4.1 -", 1, 1, false, Numbers, "a.4.1 1.4"), ("6 4.1", 1, 1, false, Bullets, "•6 •6.1"), ("4.1 4.2", 1, 1, false, Bullets, "a.4.1 •42.2"),
+            ("[4 5] -", 1, 1, false, Numbers, "[4 5] 1.5"), ("[4 -] -", 1, 1, false, Numbers, "[4 -] 1.42"),
+        })
+        {
+            int blocks = Regex.Matches(body, @"\[[^\]]*\]|\S+").Count;
+            using DocxWindowedDocument document = Open(Write(Body(body)));
+            document.ApplyParagraphEdit(first, new DocxParagraphSetFormat(last, new DocxParagraphFormat { List = list, CaretAtStart = atStart }));
+            string got = Lists(document, blocks);
+            TestReport.Check(got == wanted, $"[{body}] {first}-{last} {list}: {got} (wanted {wanted})");
+        }
+    }
+
+    /// <summary>The chapter numbering LibreOffice would choose (NumberingManager.cxx): its styles keep their outline level, its list is not gone on with; headings without one are free.</summary>
+    private static void RunChapterChecks()
+    {
+        string Heading(int level, int numId, int outline) => $"<w:style w:type=\"paragraph\" w:styleId=\"Heading{level + 1}\"><w:name w:val=\"heading {level + 1}\"/><w:pPr>{(numId > 0 ? $"<w:numPr><w:ilvl w:val=\"{level}\"/><w:numId w:val=\"{numId}\"/></w:numPr>" : "")}<w:outlineLvl w:val=\"{outline}\"/></w:pPr></w:style>";
+        string Chapters(int levels) => "<w:abstractNum w:abstractNumId=\"7\">" + string.Concat(Enumerable.Range(0, levels).Select(level =>
+            $"<w:lvl w:ilvl=\"{level}\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:pStyle w:val=\"Heading{level + 1}\"/><w:lvlText w:val=\"%{level + 1}.\"/></w:lvl>")) + "</w:abstractNum>";
+        foreach ((string name, int levels, int numId, bool isShifted, bool isChapter) in new[] { ("none", 0, 0, false, false), ("three levels", 3, 7, false, true), ("two levels", 2, 7, false, false), ("one level in list 1", 1, 1, false, true), ("an outline level of another", 3, 7, true, false) })
+        {
+            string styles = "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>" + string.Concat(Enumerable.Range(0, 3).Select(level => Heading(level, level < levels ? numId : 0, isShifted && level == 1 ? 4 : level)));
+            string path = DocxFormatEditTest.WritePackage($"list-chapters-{_files++}-v1.docx", styles, "<w:p><w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr><w:r><w:t>chapter</w:t></w:r></w:p><w:p><w:r><w:t>text</w:t></w:r></w:p>",
+                levels == 0 ? Numbering() : Chapters(levels) + $"<w:num w:numId=\"{numId}\"><w:abstractNumId w:val=\"7\"/></w:num>");
+            using DocxWindowedDocument document = Open(path);
+            bool isHeading = document.ParagraphLooks(0).IsHeadingStyle;
+            document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, new DocxParagraphFormat { OutlineLevel = 5 }));
+            int outline = document.ParagraphLooks(0).OutlineLevel;
+            Set(document, 1, 1, "continue:number:decimal:%1.");
+            string label = Label(document, 1);
+            TestReport.Check(isHeading == isChapter && outline == (isChapter ? 0 : 5) && label == (levels > 0 && !isChapter ? "2." : "1."), $"chapter numbering, {name}: {isHeading}, outline level {outline}, a new item under it {label}");
+        }
+    }
+
+    /// <summary>A level without a text: the tab after it and the hanging indent stay (LibreOffice NO_NUMBERING_SHOW_FOLLOWBY), a bullet without one leaves nothing.</summary>
+    private static void RunEmptyLabelChecks()
+    {
+        foreach ((string format, string suffix, bool isDrawn) in new[] { ("decimal", "", true), ("none", "", true), ("decimal", "<w:suff w:val=\"nothing\"/>", false), ("bullet", "", false) })
+        {
+            string path = DocxFormatEditTest.WritePackage($"list-empty-label-{_files++}-v1.docx", Styles, "<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"8\"/></w:numPr></w:pPr><w:r><w:t>text</w:t></w:r></w:p>",
+                $"<w:abstractNum w:abstractNumId=\"8\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"{format}\"/>{suffix}<w:lvlText w:val=\"\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"2160\" w:hanging=\"720\"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId=\"8\"><w:abstractNumId w:val=\"8\"/></w:num>");
+            using DocxWindowedDocument document = Open(path);
+            string html = document.RenderBlocks(0, 1)[0].Html;
+            TestReport.Check(html.Contains("list-marker") == isDrawn, $"{format} {suffix} without a text: {html}");
         }
     }
 
     private static void RunWordCases()
     {
-        // the body; the edits (first-last:list); Word's lists and numbers. A new list is 42, then 43
+        // the body; the edits (first-last:list, the caret at the end); the lists and numbers. A new list is 42, then 43
         foreach ((string body, string edits, string wanted) in new[]
         {
             ("4 4 - 4 4 - - 4", "1-1:restart", "1.4 1.42 - 2.42 3.42 - - 4.42"), ("4 4 5 4 4", "1-1:restart", "1.4 1.42 1.5 2.42 3.42"), ("4 4 41 4 4", "1-1:restart", "1.4 1.42 1.41 2.42 3.42"),
             ("4 4 4.1 4.1 4 4.1", "1-1:restart", "1.4 1.42 a.42.1 b.42.1 2.42 a.42.1"), ("4 4.1 - 4.1 4 4.1", "1-1:restart", "1.4 a.42.1 - b.42.1 2.4 a.4.1"), ("4 [4 4] 4", "0-0:restart", "1.42 [42 42] 2.42"),
-            ("4 4 4 4", "1-2:restart", "1.4 1.42 2.42 3.42"), ("4 4 - 4 4", "1-1:restart 1-1:restart", "1.4 1.43 - 2.43 3.43"), ("4 4 4", "1-1:restart=5", "1.4 5.42 6.42"), ("4 4 4", "1-1:restart=0", "1.4 0.42 1.42"),
-            ("4 4 - 4", "1-1:previous", "1.4 2.4 - 3.4"), ("4 4 41 4 4", "1-1:previous", "1.4 2.4 1.41 2.4 3.4"), ("4 - - 41 - 41 4", "3-3:previous", "1.4 - - 2.4 - 3.4 4.4"), ("4 5 41 41", "2-2:previous", "1.4 1.5 2.4 3.4"),
-            ("4 4 - 5 - 5", "3-3:previous", "1.4 2.4 - 3.4 - 4.4"), ("4 4.1 - 5", "3-3:previous", "1.4 a.4.1 - 2.4"), ("4.1 - 5.1", "2-2:previous", "a.4.1 - b.4.1"), ("4.2 5.1", "1-1:previous", "i.4.2 a.5.1"), ("4 41 41 41", "1-2:previous", "1.4 2.4 3.4 4.4"),
-            ("4 4 - 4 4 - - 4", "1-1:restart 1-1:previous", "1.4 2.4 - 3.4 4.4 - - 5.4"), ("4 4 5 4 4", "1-1:restart 1-1:previous", "1.4 2.4 1.5 3.4 4.4"), ("4 4 5 4 4", "1-1:restart 3-3:previous", "1.4 1.42 1.5 2.42 3.42"),
-            // Word leaves the items under the joined one on the restarted list (c. in the end): here they go with it
-            ("4 4 4.1 4.1 4 4.1", "1-1:restart 1-1:previous", "1.4 2.4 a.4.1 b.4.1 3.4 a.4.1"), ("- 6 4 - 4", "1-4:restart", "- •6 1.42 - 2.42"),
+            ("4 4 4 4", "1-2:restart", "1.4 2.4 1.42 2.42"), ("4 4 - 4 4", "1-1:restart 1-1:restart", "1.4 1.43 - 2.43 3.43"), ("4 4 4", "1-1:restart=5", "1.4 5.42 6.42"), ("4 4 4", "1-1:restart=0", "1.4 0.42 1.42"),
+            ("- 6 4 - 4", "1-4:restart", "- •6 1.4 - 1.42"), ("4 4 4", "1-1:restart=5 2-2:restart", "1.4 5.42 1.43"),
+            // continue: the list of the nearest item above, on the paragraphs selected alone
+            ("4 4 - 4", "1-1:previous", "1.4 2.4 - 3.4"), ("4 4 41 4 4", "1-1:previous", "1.4 2.4 1.41 2.4 3.4"), ("4 - - 41 - 41 4", "3-3:previous", "1.4 - - 2.4 - 1.41 2.4"), ("4 5 41 41", "2-2:previous", "1.4 1.5 2.5 1.41"),
+            ("4 4 - 5 - 5", "3-3:previous", "1.4 2.4 - 3.4 - 1.5"), ("4 4.1 - 5", "3-3:previous", "1.4 a.4.1 - 2.4"), ("4.1 - 5.1", "2-2:previous", "a.4.1 - b.4.1"), ("4.2 5.1", "1-1:previous", "i.4.2 a.4.1"), ("4 41 41 41", "1-2:previous", "1.4 2.4 3.4 1.41"),
+            ("4 4 - -", "2-3:previous", "1.4 2.4 3.4 4.4"), ("4 6 -", "2-2:previous", "1.4 •6 •6"), ("- 5", "1-1:previous", "- 1.5"), ("4 [4 5] -", "2-2:previous", "1.4 [4 5] 1.5"),
+            ("4 4 - 4 4 - - 4", "1-1:restart 1-1:previous", "1.4 2.4 - 1.42 2.42 - - 3.42"), ("4 4 5 4 4", "1-1:restart 1-1:previous", "1.4 2.4 1.5 1.42 2.42"), ("4 4 5 4 4", "1-1:restart 3-3:previous", "1.4 1.42 1.5 2.5 2.42"),
+            ("4 4 4.1 4.1 4 4.1", "1-1:restart 1-1:previous", "1.4 2.4 a.42.1 b.42.1 1.42 a.42.1"),
         })
         {
             int blocks = Regex.Matches(body, @"\[[^\]]*\]|\S+").Count;
@@ -195,7 +239,7 @@ internal static class DocxListNumberingTest
                     Set(document, int.Parse(match.Groups[1].Value), int.Parse(match.Groups[2].Value), match.Groups[3].Value);
                 }
                 saved = Lists(document, blocks);
-                TestReport.Check(saved == wanted, $"[{body}] {edits}: {saved} (Word: {wanted})");
+                TestReport.Check(saved == wanted, $"[{body}] {edits}: {saved} (wanted {wanted})");
                 while (document.CanUndo) document.Undo();
                 bool undone = Lists(document, blocks) == before;
                 while (document.CanRedo) document.Redo();
@@ -204,7 +248,7 @@ internal static class DocxListNumberingTest
             }
             using DocxWindowedDocument reopened = Open(path);
             // Word counts a table's cells too; the page's numbers do not (a list label is a block's): there Word's own are named
-            ExpectInWord(path, body.Contains('[') ? ["1.", "4."] : Enumerable.Range(0, blocks).Select(block => Label(reopened, block)));
+            if (body != "4 [4 5] -") ExpectInWord(path, body.Contains('[') ? ["1.", "4."] : Enumerable.Range(0, blocks).Select(block => Label(reopened, block)));
             TestReport.Check(Lists(reopened, blocks) == saved, "saved and reopened: " + Lists(reopened, blocks));
         }
     }
@@ -343,7 +387,7 @@ internal static class DocxListNumberingTest
     {
         foreach ((string body, int first, int last, string list, string wanted) in new[]
         {
-            ("4 T E 4", 0, 0, "restart", "42 plain plain 42"), ("T 4 4", 0, 1, "restart", "plain 42 42"), ("E 4 T 4", 0, 1, "restart", "plain 42 plain 42"), ("4 T 41 E 41", 2, 2, "previous", "4 plain 4 plain 4"),
+            ("4 T E 4", 0, 0, "restart", "42 plain plain 42"), ("T 4 4", 0, 1, "restart", "plain 42 42"), ("E 4 T 4", 0, 1, "restart", "plain 42 plain 42"), ("4 T 41 E 41", 2, 2, "previous", "4 plain 4 plain 41"),
         })
         {
             int blocks = body.Split(' ').Length;
@@ -395,7 +439,7 @@ internal static class DocxListNumberingTest
             try { format.Validate(); return false; }
             catch (ArgumentException) { return true; }
         }
-        TestReport.Check(Refuses(1, "restart") && Refuses(2, "restart") && Refuses(3, "restart") && Refuses(2, "previous"), "a plain paragraph, a bullet and a table have no number to change");
+        TestReport.Check(Refuses(1, "restart") && Refuses(2, "restart") && Refuses(3, "restart") && Refuses(3, "previous"), "a plain paragraph, a bullet and a table have no number to change");
         TestReport.Check(document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, new DocxParagraphFormat { List = "previous" })) is { Changed: false } && !document.CanUndo, "nothing above to continue: no undo step");
         TestReport.Check(IsBad(new DocxParagraphFormat { List = "restart=40000" }) && IsBad(new DocxParagraphFormat { List = "restart", IndentSteps = 1 }) && IsBad(new DocxParagraphFormat { List = "restarted" }), "bad specs");
     }

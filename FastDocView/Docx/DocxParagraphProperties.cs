@@ -452,11 +452,9 @@ internal static class DocxParagraphPropertyXml
             else
             {
                 if (!isList) current = 0;
+                Dictionary<string, string?> changes = ListIndentChanges(xml, prefix, styleId, context, context.ListNumId, current, list.StartsWith(DocxParagraphLists.ContinuePrefix, StringComparison.Ordinal));
                 xml = isList && numId > 0 ? WithDirectNumId(xml, prefix, context.ListNumId) : SetChild(xml, "numPr", NumPr(prefix, context.ListNumId, current));
-                string? held = Child(xml, "ind");
-                Dictionary<string, string?> changes = DocxParagraphIndents.ListOnChanges(held, prefix, context.StyleIndents(styleId).Concat(context.IndentsElsewhere),
-                    context.LevelIndent(styleId, context.ListNumId, current), list.StartsWith(DocxParagraphLists.ContinuePrefix, StringComparison.Ordinal));
-                if (changes.Count > 0) xml = SetChild(xml, "ind", WithAttributes(held, prefix, "ind", changes));
+                if (changes.Count > 0) xml = SetChild(xml, "ind", WithAttributes(Child(xml, "ind"), prefix, "ind", changes));
             }
         }
         if (format.IndentSteps != 0)
@@ -466,7 +464,15 @@ internal static class DocxParagraphPropertyXml
             int newLevel = Math.Min(8, Math.Max(0, current + format.IndentSteps));
             DocxIndentStepKind kind = context.IndentStepOf(isList, isList && newLevel != current);
             if (kind == DocxIndentStepKind.Level)
-                xml = numId > 0 ? SetChild(xml, "numPr", NumPr(prefix, listNumId, newLevel)) : WithNumId(xml, listNumId, newLevel, context);
+            {
+                if (numId > 0)
+                {
+                    Dictionary<string, string?> changes = ListIndentChanges(xml, prefix, styleId, context, numId, newLevel, resets: false);
+                    xml = SetChild(xml, "numPr", NumPr(prefix, listNumId, newLevel));
+                    if (changes.Count > 0) xml = SetChild(xml, "ind", WithAttributes(Child(xml, "ind"), prefix, "ind", changes));
+                }
+                else xml = WithNumId(xml, listNumId, newLevel, context);
+            }
             else if (kind == DocxIndentStepKind.Indent)
             {
                 DocxParagraphIndents indents = IndentsOf(xml, prefix, styleId, context);
@@ -552,6 +558,9 @@ internal static class DocxParagraphPropertyXml
 
     private static string NumPr(string prefix, int numId, int level)
         => $"<{prefix}numPr><{prefix}ilvl {prefix}val=\"{Number(level)}\"/><{prefix}numId {prefix}val=\"{Number(numId)}\"/></{prefix}numPr>";
+
+    private static Dictionary<string, string?> ListIndentChanges(string xml, string prefix, string? styleId, IDocxParagraphFormatContext context, int numId, int level, bool resets) =>
+        IndentsOf(xml, prefix, styleId, context).ListOnChanges(context.StyleIndents(styleId).Concat(context.IndentsElsewhere), context.LevelIndent(styleId, numId, level), resets);
 
     /// <summary>The paragraph's own w:numId changed, the rest of its w:numPr as it is.</summary>
     private static string WithDirectNumId(string xml, string prefix, int numId)

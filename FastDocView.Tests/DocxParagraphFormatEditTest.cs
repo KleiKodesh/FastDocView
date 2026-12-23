@@ -44,7 +44,7 @@ public static class DocxParagraphFormatEditTest
         indented = DocxParagraphPropertyXml.Apply(DocxParagraphPropertyXml.Apply(indented, new DocxParagraphFormat { IndentSteps = 1 }, context), new DocxParagraphFormat { IndentSteps = -1 }, context);
         TestReport.Check(indented.Contains("<w:ind w:left=\"720\"/>"), "Increase then Decrease: back one stop");
         string odd = DocxParagraphPropertyXml.Apply($"<w:p {W}><w:pPr><w:ind w:start=\"1000\" w:firstLine=\"100\"/></w:pPr></w:p>", new DocxParagraphFormat { IndentSteps = -1 }, context);
-        TestReport.Check(odd.Contains("<w:ind w:firstLine=\"100\" w:left=\"720\"/>"), "Decrease from 1000: the stop below (720), w:start written as w:left: " + odd);
+        TestReport.Check(odd.Contains("<w:ind w:firstLine=\"100\" w:left=\"0\"/>"), "Decrease from 1000: one less than the stop below (0), w:start written as w:left: " + odd);
         string listed = $"<w:p {W}><w:pPr><w:numPr><w:ilvl w:val=\"1\"/><w:numId w:val=\"3\"/></w:numPr></w:pPr></w:p>";
         TestReport.Check(DocxParagraphPropertyXml.Apply(listed, new DocxParagraphFormat { IndentSteps = 1 }, context).Contains("<w:ilvl w:val=\"2\"/><w:numId w:val=\"3\"/>"),
                          "Increase Indent on a list item: one level down");
@@ -72,12 +72,10 @@ public static class DocxParagraphFormatEditTest
         public int CharacterUnit(string? styleId) => 240;
         public (bool IsList, int NumId, int Level) ListOf(string? styleId, int numId, int level) => numId > 0 ? (true, numId, Math.Max(0, level)) : (false, 0, 0);
         public int ListNumId => 7;
-        public string? ListStyleFor(string? styleId) => null;
-        public bool IsListStyle(string styleId) => false;
+        public int DefaultTabStop => 720;
         public DocxInheritedProperty Inherited(string? styleId, string property, int numId = -1, int level = -1) => new([], []);
         public bool IsHeadingStyle(string? styleId) => false;
         public DocxIndentStepKind IndentStepOf(bool isListItem, bool canMove) => !isListItem ? DocxIndentStepKind.Indent : canMove ? DocxIndentStepKind.Level : DocxIndentStepKind.None;
-        public int IndentMove(DocxParagraphIndents first, int steps) => DocxParagraphIndents.Step(first.Position, steps > 0, 720, []);
     }
 
     /// <summary>
@@ -93,6 +91,8 @@ public static class DocxParagraphFormatEditTest
         DocxParagraphFormat First(int value) => new() { FirstLine = value };
         DocxParagraphFormat Steps(int value) => new() { IndentSteps = value };
         var numbered = new DocxParagraphFormat { List = "number:decimal:%1." };
+        var button = new DocxParagraphFormat { List = "continue:number:decimal:%1." };
+        var bullets = new DocxParagraphFormat { List = "continue:bullet:\u2022" };
         // style (rtl: a right-to-left paragraph), own w:ind, the edit, the w:ind written, then left / right / first line wanted in twips
         DocxParagraphFormat all = new() { IndentStart = 2000, IndentEnd = 1000, FirstLine = 300 };
         CheckIndents("indent-chars-v1.docx", "", null,
@@ -112,14 +112,19 @@ public static class DocxParagraphFormatEditTest
             ("SH", "", First(600), "firstLine=600 firstLineChars=0", 480, 0, 600), ("SH", "", Start(2000), "left=2000 hanging=480 hangingChars=0", 2000, 0, -480),
             ("", "leftChars=300 left=720", Steps(1), "left=1440", 1440, 0, 0), ("", "leftChars=300 left=720", Steps(-1), "left=0", 0, 0, 0), ("SL", "", Steps(1), "left=1440 leftChars=0", 1440, 0, 0),
             ("SL", "", Steps(-1), "left=0 leftChars=0", 0, 0, 0), ("SP", "", Steps(-1), "left=0", 0, 0, 0), ("", "", Steps(-1), "", 0, 0, 0),
-            ("", "leftChars=300", Steps(1), "left=1440", 1440, 0, 0), ("", "left=1000", Steps(1), "left=1440", 1440, 0, 0), ("", "left=1000", Steps(-1), "left=720", 720, 0, 0),
-            ("", "left=1000 hanging=400", Steps(1), "left=1120 hanging=400", 1120, 0, -400), ("", "left=1000 hanging=400", Steps(-1), "left=400 hanging=400", 400, 0, -400),
-            ("", "left=480 hangingChars=200 hanging=480", Steps(1), "left=1200 hanging=480", 1200, 0, -480), ("rtl", "left=1000", Steps(1), "left=1440", 1440, 0, 0), ("", "left=-300", Steps(1), "left=720", 720, 0, 0),
-            // a list put on: the number where the text began
-            ("", "leftChars=300 left=720 firstLineChars=200 firstLine=480", numbered, "left=1560", 1560, 0, -360), ("SL", "", numbered, "left=1080 leftChars=0", 1080, 0, -360), ("SF", "", numbered, "left=840 hangingChars=0", 840, 0, -360),
-            ("", "leftChars=300 left=720", numbered, "left=1080", 1080, 0, -360), ("", "left=1000 firstLine=400", numbered, "left=1760", 1760, 0, -360), ("", "left=1000 hanging=400", numbered, "left=960", 960, 0, -360),
-            ("", "left=360", numbered, "left=720", 720, 0, -360), ("", "", numbered, "", 720, 0, -360), ("", "left=480 hangingChars=200 hanging=480", numbered, "", 720, 0, -360), ("SM", "", numbered, "left=1560", 1560, 720, -360),
-            ("SL", "leftChars=0 left=100", numbered, "left=460 leftChars=0", 460, 0, -360), ("SL", "leftChars=0 left=0", numbered, "leftChars=0 hanging=360", 720, 0, -360), ("SP", "left=0", numbered, "hanging=360", 720, 0, -360),
+            ("", "leftChars=300", Steps(1), "left=1440", 1440, 0, 0), ("", "left=1000", Steps(1), "left=1440", 1440, 0, 0), ("", "left=1000", Steps(-1), "left=0", 0, 0, 0),
+            ("", "left=1000 hanging=400", Steps(1), "left=1440 hanging=400", 1440, 0, -400), ("", "left=1000 hanging=400", Steps(-1), "left=0 hanging=400", 0, 0, -400),
+            ("", "left=480 hangingChars=200 hanging=480", Steps(1), "left=720 hanging=480", 720, 0, -480), ("rtl", "left=1000", Steps(1), "left=1440", 1440, 0, 0), ("", "left=-300", Steps(1), "left=720", 720, 0, 0),
+            // a list from a library: an indent of the paragraph's own stays, a style's gives way to the level's
+            ("", "leftChars=300 left=720 firstLineChars=200 firstLine=480", numbered, "left=720 firstLineChars=200 firstLine=480", 720, 0, 480), ("SL", "", numbered, "leftChars=0", 720, 0, -360), ("SF", "", numbered, "hangingChars=0", 720, 0, -360),
+            ("", "leftChars=300 left=720", numbered, "left=720", 720, 0, -360), ("", "left=1000 firstLine=400", numbered, "left=1000 firstLine=400", 1000, 0, 400), ("", "left=1000 hanging=400", numbered, "left=1000 hanging=400", 1000, 0, -400),
+            ("", "left=360", numbered, "left=360", 360, 0, -360), ("", "", numbered, "", 720, 0, -360), ("", "left=480 hangingChars=200 hanging=480", numbered, "left=480 hangingChars=200 hanging=480", 480, 0, -480), ("SM", "", numbered, "", 720, 720, -360),
+            ("SL", "leftChars=0 left=100", numbered, "leftChars=0 left=100", 100, 0, -360), ("SL", "leftChars=0 left=0", numbered, "leftChars=0 left=0", 0, 0, -360), ("SP", "left=0", numbered, "left=0", 0, 0, -360),
+            // the buttons: no indent of its own is left, a new list's levels are moved by where the text began; the next one goes on with that list, empty paragraphs between
+            ("", "", End(10), "right=10", 0, 10, 0), ("", "left=1000 right=300 firstLine=400", button, "", 2120, 0, -360), ("", "left=2000", button, "", 2120, 0, -360),
+            ("", "", End(10), "right=10", 0, 10, 0), ("SL", "", button, "leftChars=0", 1440, 0, -360), ("", "", End(10), "right=10", 0, 10, 0), ("SM", "", button, "", 1920, 720, -360),
+            ("", "", End(10), "right=10", 0, 10, 0), ("SF", "", button, "hangingChars=0", 1200, 0, -360), ("", "left=500", bullets, "", 1220, 0, -360), ("", "leftChars=300 left=720", button, "", 1440, 0, -360),
+            ("", "", button, "", 1440, 0, -360),
             // units over another layer's twips: those twips count no more
             ("SM", "hangingChars=200", Start(2000), "left=2000 hanging=480", 2000, 720, -480), ("SM", "leftChars=500", First(-600), "left=1200 hanging=600", 1200, 720, -600),
             ("SM", "hangingChars=200", First(600), "left=480 firstLine=600", 480, 720, 600), ("SM", "leftChars=500 hangingChars=200", Start(2000), "left=2000 hanging=480", 2000, 720, -480),
@@ -132,7 +137,7 @@ public static class DocxParagraphFormatEditTest
         CheckIndents("indent-chars-default-v1.docx", "leftChars=300 left=720", null,
         [
             ("", "", Start(2000), "left=2000 leftChars=0", 2000, 0, 0), ("", "leftChars=0 left=100", Start(2000), "left=2000 leftChars=0", 2000, 0, 0), ("SM", "", Start(2000), "left=2000 leftChars=0", 2000, 720, 480),
-            ("", "leftChars=0 left=100", First(-600), "left=100 leftChars=0 hanging=600", 100, 0, -600), ("", "", Steps(1), "left=1440 leftChars=0", 1440, 0, 0), ("", "", numbered, "left=1080 leftChars=0", 1080, 0, -360),
+            ("", "leftChars=0 left=100", First(-600), "left=100 leftChars=0 hanging=600", 100, 0, -600), ("", "", Steps(1), "left=1440 leftChars=0", 1440, 0, 0), ("", "", numbered, "leftChars=0", 720, 0, -360),
         ]);
         foreach (string style in new[] { "TL", "TR" })
             CheckIndents($"indent-chars-table-{style}-v1.docx", "", style,
@@ -146,9 +151,10 @@ public static class DocxParagraphFormatEditTest
         System.Xml.Linq.XElement Element(string attributes) => System.Xml.Linq.XElement.Parse(Ind(attributes).Replace("<w:ind", $"<w:ind {W}"));
         System.Xml.Linq.XElement level = Element("leftChars=300 left=1080 hanging=360"), ofStyle = Element("leftChars=200 left=480 firstLineChars=200");
         string Text(Dictionary<string, string?> changes) => string.Join(" ", changes.Where(c => c.Value is not null).Select(c => $"{c.Key}={c.Value}"));
-        string direct = Text(DocxParagraphIndents.Of(null, "w:", [level], 240, 240).Changes(2000, null, null)), put = Text(DocxParagraphIndents.Of(null, "w:", [ofStyle], 240, 240).ListOnChanges(level, []));
+        string direct = Text(DocxParagraphIndents.Of(null, "w:", [level], 240, 240).Changes(2000, null, null)), put = Text(DocxParagraphIndents.Of(null, "w:", [ofStyle], 240, 240).ListOnChanges([ofStyle], level, false));
+        string kept = Text(DocxParagraphIndents.Of("<w:ind w:left=\"2000\"/>", "w:", [], 240, 240).ListOnChanges([], level, false));
         TestReport.Check(direct == "left=2000 leftChars=0", "over a list level in character units: " + direct);
-        TestReport.Check(put == "left=1320 leftChars=0 hangingChars=0", "a list in character units put on: its number where the text began: " + put);
+        TestReport.Check(put == "hangingChars=0" && kept == "leftChars=0", $"a list in character units put on: its own units stay, those of the style's first line go: {put}; over an indent of the paragraph's own they are turned off: {kept}");
     }
 
     /// <summary>
@@ -297,8 +303,8 @@ public static class DocxParagraphFormatEditTest
     }
 
     /// <summary>
-    /// Increase / Decrease Indent beside other paragraphs and over several (the numbers are Word's, scripts/word-indent-probe.ps1 -Part more),
-    /// and a list put on and taken off again.
+    /// Increase / Decrease Indent over several paragraphs: each moves by itself (LibreOffice docfmt.cxx SwDoc::MoveLeftMargin), and a list put on and
+    /// taken off again.
     /// </summary>
     private static void RunIndentStepChecks()
     {
@@ -313,17 +319,17 @@ public static class DocxParagraphFormatEditTest
         }
         foreach ((string[] held, int first, int last, int steps, int[] wanted) in new (string[], int, int, int, int[])[]
         {
-            (["left=0", "left=1000"], 0, 1, 1, [720, 1720]), (["left=1000", "left=0"], 0, 1, 1, [1440, 440]), (["left=1000", "left=1100"], 0, 1, 1, [1100, 1200]), (["left=720", "left=1440", "left=2000"], 0, 2, 1, [1440, 2160, 2720]),
-            (["left=1100", "left=1000", "left=1000"], 1, 2, 1, [1100, 1100, 1100]), (["left=1000", "left=1000", "left=1100"], 0, 1, 1, [1440, 1440, 1100]), (["left=1000 hanging=400", "left=300"], 0, 1, 1, [1120, 420]),
-            (["left=0", "left=1000"], 0, 1, -1, [0, 1000]), (["left=1000", "left=0"], 0, 1, -1, [720, 0]), (["left=720", "left=1440", "left=2000"], 0, 2, -1, [0, 720, 1280]),
-            (["left=900", "left=1000", "left=1000"], 1, 2, -1, [900, 900, 900]), (["left=1000 hanging=400", "left=300"], 0, 1, -1, [700, 0]),
-            (["left=1200 firstLine=100", "left=1000"], 1, 1, 1, [1200, 1200]),
+            (["left=0", "left=1000"], 0, 1, 1, [720, 1440]), (["left=1000", "left=0"], 0, 1, 1, [1440, 720]), (["left=1000", "left=1100"], 0, 1, 1, [1440, 1440]), (["left=720", "left=1440", "left=2000"], 0, 2, 1, [1440, 2160, 2160]),
+            (["left=1100", "left=1000", "left=1000"], 1, 2, 1, [1100, 1440, 1440]), (["left=1000", "left=1000", "left=1100"], 0, 1, 1, [1440, 1440, 1100]), (["left=1000 hanging=400", "left=300"], 0, 1, 1, [1440, 720]),
+            (["left=0", "left=1000"], 0, 1, -1, [0, 0]), (["left=1000", "left=0"], 0, 1, -1, [0, 0]), (["left=720", "left=1440", "left=2000"], 0, 2, -1, [0, 720, 720]),
+            (["left=900", "left=1000", "left=1000"], 1, 2, -1, [900, 0, 0]), (["left=1000 hanging=400", "left=300"], 0, 1, -1, [0, 0]), (["left=2000"], 0, 0, 2, [2880]), (["left=-300"], 0, 0, -1, [0]),
+            (["left=1200 firstLine=100", "left=1000"], 1, 1, 1, [1200, 1440]),
         })
         {
             using DocxWindowedDocument document = Open(string.Concat(held.Select(P)));
             document.ApplyParagraphEdit(first, new DocxParagraphSetFormat(last, new DocxParagraphFormat { IndentSteps = steps }, 0, 4));
             int[] got = Enumerable.Range(0, held.Length).Select(i => document.ParagraphLooks(i).IndentStart).ToArray();
-            TestReport.Check(got.SequenceEqual(wanted), $"{string.Join(" ; ", held)}: {steps} on {first}-{last} -> {string.Join(" ", got)} (Word: {string.Join(" ", wanted)})");
+            TestReport.Check(got.SequenceEqual(wanted), $"{string.Join(" ; ", held)}: {steps} on {first}-{last} -> {string.Join(" ", got)} (wanted {string.Join(" ", wanted)})");
         }
         string Cell(params string[] held) => "<w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/></w:tcPr>" + string.Concat(held.Select(P)) + "</w:tc>";
         using (DocxWindowedDocument document = Open("<w:tbl><w:tblPr><w:tblW w:w=\"8000\" w:type=\"dxa\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"4000\"/><w:gridCol w:w=\"4000\"/></w:tblGrid><w:tr>" + Cell("left=500") + Cell("left=600", "left=0") + "</w:tr></w:tbl><w:p/>"))
@@ -332,28 +338,30 @@ public static class DocxParagraphFormatEditTest
             document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, new DocxParagraphFormat { IndentSteps = 1 }, 10, 10));
             document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, new DocxParagraphFormat { IndentSteps = 1 }, 0, 0));
             string got = string.Join(" ", new[] { 0, 5, 10 }.Select(offset => document.ParagraphLooks(0, offset).IndentStart));
-            TestReport.Check(got == "720 600 600", "in a cell the paragraph beside counts, the next cell's does not: " + got + " (Word: 600 for the second of a cell)");
+            TestReport.Check(got == "720 600 720", "in cells each paragraph by itself: " + got);
         }
-        // a list on and off again over a style with an indent of its own, or where the number lands on the level's own place (Word gives the same places)
+        // the Numbering button on and off again: the paragraph's own indents go with the list and do not come back but by undo (SwDoc::SetNumRule, DelNumRules)
         string named = string.Concat(new[] { ("LP", "left=720"), ("SL", "leftChars=300 left=720"), ("SF", "left=720 firstLine=480"), ("S3", "left=360") }.Select(style =>
             $"<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"{style.Item1}\"><w:name w:val=\"{style.Item1}\"/><w:pPr>{Ind(style.Item2)}</w:pPr></w:style>"));
-        foreach ((string style, string held, string on, string off) in new[]
+        foreach ((string style, string held, string on, int place, int off) in new[]
         {
-            ("", "left=360", "left=720", "left=360"), ("", "", "", ""), ("", "left=0", "", ""), ("LP", "left=0", "hanging=360", "left=0"), ("LP", "left=360", "left=720", "left=360"), ("LP", "", "left=1080", "left=720"), ("SL", "leftChars=0 left=0", "leftChars=0 hanging=360", "leftChars=0 left=0"),
-            ("SL", "leftChars=0 left=360", "leftChars=0 left=720", "leftChars=0 left=360"), ("SF", "left=0 firstLine=0", "hanging=360", "firstLine=0 left=0"), ("SF", "left=360 firstLine=0", "left=720", "left=360 firstLine=0"), ("S3", "", "", ""),
+            ("", "left=360", "", 1080, 0), ("", "", "", 720, 0), ("", "left=1000 hanging=400 right=300", "", 1320, 0), ("LP", "left=0", "", 720, 720), ("LP", "left=360", "", 1080, 720), ("LP", "", "", 1440, 720),
+            ("SL", "leftChars=0 left=360", "leftChars=0", 1080, 720), ("SF", "left=0 firstLine=0", "", 720, 720), ("S3", "", "", 1080, 360),
         })
         {
             string file = DocxFormatEditTest.WritePackage($"indent-steps-{files++}-v1.docx", named, $"<w:p><w:pPr>{(style.Length == 0 ? "" : $"<w:pStyle w:val=\"{style}\"/>")}{Ind(held)}</w:pPr><w:r><w:t>text</w:t></w:r></w:p><w:p/>");
             using DocxWindowedDocument document = DocxWindowedDocument.Open(file, policy);
             document.ScanAhead(int.MaxValue);
             string Held() => string.Join(" ", System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Match(document.BlockXml(0), "<w:ind[^>]*/>").Value, "<w:ind |/>|w:|\"", "").Split([' '], StringSplitOptions.RemoveEmptyEntries).OrderBy(a => a, StringComparer.Ordinal));
-            string Sorted(string attributes) => string.Join(" ", attributes.Split([' '], StringSplitOptions.RemoveEmptyEntries).OrderBy(a => a, StringComparer.Ordinal));
             var steps = new List<string> { document.BlockXml(0) };
-            document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, new DocxParagraphFormat { List = "number:decimal:%1." }));
+            document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, new DocxParagraphFormat { List = "continue:number:decimal:%1." }));
             string gotOn = Held();
+            int stands = document.ParagraphLooks(0).IndentStart;
+            string shown = document.RenderBlocks(0, 1)[0].Html;
             steps.Add(document.BlockXml(0));
             document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, new DocxParagraphFormat { List = "none" }));
-            TestReport.Check(gotOn == Sorted(on) && Held() == Sorted(off), $"[{style}] {held}: a list on: {gotOn}, off again: {Held()} (wanted {on}, {off})");
+            TestReport.Check(gotOn == on && shown.Contains($"margin-inline-start:{(place / 20.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}pt") && Held() == on && document.ParagraphLooks(0).IndentStart == off,
+                             $"[{style}] {held}: a list on: {gotOn} (looks {stands}, drawn at {place / 20.0}), off again: {Held()} {document.ParagraphLooks(0).IndentStart} (wanted {on}, {off}): {shown}");
             steps.Add(document.BlockXml(0));
             document.Undo();
             bool undone = document.BlockXml(0) == steps[1];
@@ -362,12 +370,12 @@ public static class DocxParagraphFormatEditTest
             document.Redo(); document.Redo();
             TestReport.Check(undone && document.BlockXml(0) == steps[2], "taking the list off undone, then putting it on, then both redone: each step's bytes");
         }
-        foreach ((string held, string wanted) in new[] { ("left=1000", "left=1000"), ("left=1000 firstLine=400", "left=1400"), ("left=1000 hanging=400", "left=600"), ("left=1000 right=500", "left=1000 right=500") })
+        foreach (string held in new[] { "left=1000", "left=1000 firstLine=400", "left=1000 hanging=400", "left=1000 right=500" })
         {
             using DocxWindowedDocument document = Open(P(held) + "<w:p/>");
             foreach (string list in new[] { "bullet:\u2022", "number:decimal:%1.", "none" }) document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, new DocxParagraphFormat { List = list }, 0, 4));
             string got = System.Text.RegularExpressions.Regex.Match(document.BlockXml(0), "<w:pPr>.*?</w:pPr>").Value;
-            TestReport.Check(got == System.Text.RegularExpressions.Regex.Match(P(wanted), "<w:pPr>.*?</w:pPr>").Value, $"{held}: bullets, numbers, then no list: the text back where it began: {got}");
+            TestReport.Check(got == System.Text.RegularExpressions.Regex.Match(P(held), "<w:pPr>.*?</w:pPr>").Value, $"{held}: bullets and numbers from the libraries, then no list: the indents stay: {got}");
         }
     }
 
@@ -395,7 +403,7 @@ public static class DocxParagraphFormatEditTest
             List(1, "continue:number:hebrew1:%1.");
             TestReport.Check(document.ParagraphLooks(1) is { ListFormat: "lowerLetter" } && Html(1).Contains("b)"), "the Numbering button under a list of the file joins it, whatever its format: " + Html(1));
             List(3, "continue:number:decimal:%1.");
-            TestReport.Check(document.ParagraphLooks(3) is { ListFormat: "decimal", StyleId: "ListParagraph" } && Html(3).Contains("1."), "after a plain paragraph it starts a new list: " + Html(3));
+            TestReport.Check(document.ParagraphLooks(3) is { ListFormat: "decimal", StyleId: null or "Normal" } && Html(3).Contains("1."), "after a plain paragraph it starts a new list: " + Html(3));
             List(4, "number:decimal:%1.");
             TestReport.Check(Html(4).Contains("2."), "a library pick joins a list of its own format above: " + Html(4));
             List(5, "number:hebrew1:%1.");
@@ -555,8 +563,8 @@ public static class DocxParagraphFormatEditTest
     }
 
     /// <summary>
-    /// An item that changes its level gives up its own w:ind for the new level's (Word: left=2000 at level 1 is 2160 at level 2), and a list
-    /// taken off after level changes still finds a text that began at the margin.
+    /// An item that changes its level keeps its own w:ind, and so does one whose list is taken off (LibreOffice docnum.cxx SwDoc::NumUpDown, DelNumRules; Word gives an
+    /// item the new level's place).
     /// </summary>
     private static void RunLevelIndentChecks()
     {
@@ -566,15 +574,15 @@ public static class DocxParagraphFormatEditTest
         // style, own w:ind, the list, level steps; the w:ind after the list, after the steps (left and first line shown), after the list is off
         (string Style, string Held, string List, int[] Steps, string On, string Moved, int Left, int First, string Off)[] cases =
         [
-            ("", "left=360", "number:decimal:%1.", [1], "left=720", "", 1440, -360, ""),
-            ("", "left=2000 right=300", "number:decimal:%1.", [1, 1], "left=2360 right=300", "right=300", 2160, -180, "right=300"),
-            ("", "left=2000", "number:decimal:%1.", [1, -1], "left=2360", "", 720, -360, ""),
-            ("", "left=2000", "number:decimal:%1.", [-1], "left=2360", "left=2360", 2360, -360, "left=2000"),
-            ("SP", "left=0", "number:decimal:%1.", [1, 1], "hanging=360", "hanging=180", 2160, -180, "left=0"),
-            ("SP", "left=0", "multilevel:decimal", [1], "hanging=360", "hanging=432", 792, -432, "left=0"),
-            ("SP", "left=0", "multilevel:decimal", [1, 1, 1, -1], "hanging=360", "hanging=504", 1224, -504, "left=0"),
-            ("SL", "leftChars=0 left=100", "number:decimal:%1.", [1], "left=460 leftChars=0", "leftChars=0", 1440, -360, "leftChars=0"),
-            ("SF", "", "number:decimal:%1.", [1], "left=840 hangingChars=0", "hangingChars=0", 1440, -360, "hangingChars=0"),
+            ("", "left=360", "number:decimal:%1.", [1], "left=360", "left=360", 360, -360, "left=360"),
+            ("", "left=2000 right=300", "number:decimal:%1.", [1, 1], "left=2000 right=300", "left=2000 right=300", 2000, -180, "left=2000 right=300"),
+            ("", "left=2000", "number:decimal:%1.", [1, -1], "left=2000", "left=2000", 2000, -360, "left=2000"),
+            ("", "", "number:decimal:%1.", [-1], "", "", 720, -360, ""),
+            ("SP", "left=0", "number:decimal:%1.", [1, 1], "left=0", "left=0", 0, -180, "left=0"),
+            ("SP", "", "multilevel:decimal", [1], "", "", 792, -432, ""),
+            ("SP", "left=0", "multilevel:decimal", [1, 1, 1, -1], "left=0", "left=0", 0, -504, "left=0"),
+            ("SL", "leftChars=0 left=100", "number:decimal:%1.", [1], "left=100 leftChars=0", "left=100 leftChars=0", 100, -360, "left=100 leftChars=0"),
+            ("SF", "", "number:decimal:%1.", [1], "hangingChars=0", "hangingChars=0", 1440, -360, "hangingChars=0"),
         ];
         string path = DocxFormatEditTest.WritePackage("paragraph-level-indents-v1.docx", styles, string.Concat(cases.Select((c, i) =>
             $"<w:p><w:pPr>{(c.Style.Length > 0 ? $"<w:pStyle w:val=\"{c.Style}\"/>" : "")}{Ind(c.Held)}</w:pPr><w:r><w:t>left {c.Left} right {(c.Held.Contains("right") ? 300 : 0)} first {c.First}</w:t></w:r></w:p><w:p/>")));
@@ -608,8 +616,8 @@ public static class DocxParagraphFormatEditTest
         // style, own w:ind, level, steps; the w:ind written and the place shown
         (string Style, string Held, int Level, int Steps, string Moved, int Left, int First)[] cases =
         [
-            ("Normal", "leftChars=0 left=2000", 0, 1, "", 1360, -360), ("Normal", "leftChars=0 left=2000", 1, 1, "", 2160, -180), ("Normal", "left=2000", 2, -1, "", 1360, -360),
-            ("SL", "leftChars=0 left=2000", 0, 1, "", 1360, -360), ("SL", "leftChars=0 left=2000", 1, 1, "leftChars=0", 2160, -180), ("Normal", "", 0, 1, "", 1360, -360),
+            ("Normal", "leftChars=0 left=2000", 0, 1, "leftChars=0 left=2000", 2000, -360), ("Normal", "leftChars=0 left=2000", 1, 1, "leftChars=0 left=2000", 2000, -180), ("Normal", "left=2000", 2, -1, "left=2000 leftChars=0", 2000, -360),
+            ("SL", "leftChars=0 left=2000", 0, 1, "leftChars=0 left=2000", 2000, -360), ("SL", "leftChars=0", 1, 1, "leftChars=0", 2160, -180), ("Normal", "", 0, 1, "", 1360, -360),
         ];
         string path = DocxFormatEditTest.WritePackage("paragraph-level-units-v1.docx",
             "<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val=\"20\"/><w:szCs w:val=\"20\"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>"

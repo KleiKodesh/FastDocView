@@ -189,25 +189,29 @@ internal sealed class DocxParagraphIndents
     }
 
     /// <summary>
-    /// What a list put on changes of the paragraph's own w:ind. The Bullets / Numbering button (<paramref name="resets"/>) takes it away, the end
+    /// What a new list or level changes of the paragraph's own w:ind. The Bullets / Numbering button (<paramref name="resets"/>) takes it away, the end
     /// indent with it (LibreOffice sw/source/core/doc/docnum.cxx SwDoc::SetNumRule, SetNumRuleMode::ResetIndentAttrs: RES_MARGIN_FIRSTLINE,
-    /// RES_MARGIN_TEXTLEFT, RES_MARGIN_RIGHT), so that the level's shows; a pick from a library leaves it. In both, character units of the styles,
-    /// which Word would let win over the level's twips, are turned off where the paragraph names no indent of its own.
+    /// RES_MARGIN_TEXTLEFT, RES_MARGIN_RIGHT), so that the level's shows; a pick from a library and a level change (SwDoc::NumUpDown) leave it. What
+    /// Word needs to show the same: an indent of its own that stays is in twips with the units under it turned off (Word adds the level's hanging to a start indent in
+    /// character units); where it names none, the units of the styles, which would win over the level's twips, are turned off.
     /// </summary>
     /// <param name="styles">The w:ind of the layers under the list's, a table style's other parts too.</param>
     /// <param name="level">The w:ind of the level the paragraph gets.</param>
-    public static Dictionary<string, string?> ListOnChanges(string? held, string prefix, IEnumerable<XElement> styles, XElement? level, bool resets)
+    public Dictionary<string, string?> ListOnChanges(IEnumerable<XElement> styles, XElement? level, bool resets)
     {
-        var changes = new Dictionary<string, string?>(StringComparer.Ordinal);
-        Attributes own = resets ? default : Attributes.Of(held, prefix), ofLevel = Attributes.Of(level);
-        if (resets && held is not null)
-            foreach (string name in new[] { "left", "start", "right", "end", "firstLine", "hanging", "leftChars", "startChars", "rightChars", "endChars", "firstLineChars", "hangingChars" }) changes[name] = null;
+        Attributes own = resets ? default : _held, ofLevel = Attributes.Of(level);
         var under = new DocxParagraphIndents();
         foreach (XElement style in styles) under.WithUnitsOf(style);
-        if (under._leftUnits && own.Left is null && own.LeftChars is null && ofLevel.LeftChars is null) changes["leftChars"] = "0";
-        if (under._firstUnits && own.First is null && own.FirstChars is null && ofLevel.FirstChars is null) changes["hangingChars"] = "0";
+        Dictionary<string, string?> changes = IsOn(own.LeftChars) ? Changes(Start, null, null) : new(StringComparer.Ordinal);
+        if (resets) foreach (string name in Names) changes[name] = null;
+        if (NeedsZero(under._leftUnits, own.Left, own.LeftChars, ofLevel.LeftChars)) changes["leftChars"] = "0";
+        if (!IsOn(own.FirstChars) && NeedsZero(under._firstUnits, own.First, own.FirstChars, ofLevel.FirstChars)) changes["hangingChars"] = "0";
         return changes;
+
+        static bool NeedsZero(bool isUnder, int? twips, int? characters, int? ofLevel) => characters != 0
+            && (twips is not null || IsOn(characters) ? isUnder || IsOn(ofLevel) : isUnder && ofLevel is null);
     }
+    private static readonly string[] Names = ["left", "start", "right", "end", "firstLine", "hanging", "leftChars", "startChars", "rightChars", "endChars", "firstLineChars", "hangingChars"];
 
     /// <summary>Character units gone: turned off with a 0 when a layer under the paragraph has some, or when it held a 0 already.</summary>
     private static void TurnOff(Dictionary<string, string?> changes, string other, string name, bool needsZero)

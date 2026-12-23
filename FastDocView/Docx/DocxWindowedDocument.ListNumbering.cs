@@ -169,8 +169,9 @@ public sealed partial class DocxWindowedDocument
         if (_blocks.BlockKindOf(caret) != WordDocumentBlockKind.Paragraph || scan.ItemOf(scan.Xml(caret).TrimStart()) is not { IsBullet: false } item)
             throw new DocxEditRefusedException("No numbered list item is selected.");
         DocxNumberingDefinitions numbering = _parts.Numbering;
-        // the level's own start (sw/source/core/txtnode/ndtxt.cxx SwTextNode::GetActualListStartValue)
-        int numId = RestartedNumIdLocked(item, startAt ?? numbering.StartOverrideOf(item.NumId, item.Level)
+        // the level's own start (sw/source/core/txtnode/ndtxt.cxx SwTextNode::GetActualListStartValue): a w:startOverride of the file is the level's there, one a restart here
+        // wrote is the value of the item restarted
+        int numId = RestartedNumIdLocked(item, startAt ?? (numbering.IsAdded(item.NumId) ? null : numbering.StartOverrideOf(item.NumId, item.Level))
             ?? (numbering.AbstractIdOf(item.NumId) is { } abstractId ? numbering.LevelOf(item.NumId, abstractId, item.Level)?.Start : null) ?? 1);
         bool changed = GiveNumLocked(live, scan, caret, item, numId, out int[]? changedBlocks);
         return new DocxEditOutcome(changed) { HasListItem = true, ChangedBlocks = changedBlocks };
