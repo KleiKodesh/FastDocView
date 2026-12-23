@@ -12,20 +12,24 @@ namespace FastDocView.Docx;
 public sealed record DocxParagraphInsertNote(int Offset, WordDocumentNoteKind Kind = WordDocumentNoteKind.Footnote) : DocxParagraphEdit;
 
 /// <summary>
-/// Word's "Footnote and Endnote" dialog applied to the whole document: every section's w:footnotePr / w:endnotePr (CT_FtnProps /
-/// CT_EdnProps, ECMA-376 Part 1 §17.11.11 numFmt, §17.11.20 numStart, §17.11.19 numRestart, §17.11.21 pos) becomes these
-/// values and settings.xml gets the first section's, one undo step. The block given with it is not used (the edit is the
-/// document's). <paramref name="Position"/>: a footnote's pageBottom / beneathText, an endnote's sectEnd / docEnd (settings.xml's
-/// only: Word ignores a section's); <paramref name="Format"/>: an ST_NumberFormat name.
+/// Word's "Footnote and Endnote" dialog, "Apply changes to" the whole document or, with <see cref="Sections"/>, some sections: their
+/// w:footnotePr / w:endnotePr (CT_FtnProps / CT_EdnProps, ECMA-376 Part 1 §17.11.11 numFmt, §17.11.20 numStart, §17.11.19 numRestart, §17.11.21
+/// pos) become these values, the others stay; settings.xml gets the first section's when it is among them. One undo step. The block given with it
+/// is not used. <paramref name="Position"/>: a footnote's pageBottom / beneathText, an endnote's sectEnd / docEnd (settings.xml's
+/// only, so always the whole document's: Word ignores a section's); <paramref name="Format"/>: an ST_NumberFormat name.
 /// </summary>
 public sealed record DocxSetNoteProperties(WordDocumentNoteKind Kind, string Position, string Format, int Start, WordDocumentNoteRestart Restart) : DocxParagraphEdit
 {
+    /// <summary>Only the sections holding a block from First to Last (a selection: every section it touches; a caret: its own); null: the whole document.</summary>
+    public (int First, int Last)? Sections { get; init; }
+
     /// <summary>The position Word uses when a section names none (footnotes at the page's bottom, endnotes at the document's end).</summary>
     public static string DefaultPosition(WordDocumentNoteKind kind) => kind == WordDocumentNoteKind.Footnote ? "pageBottom" : "docEnd";
 
     /// <summary>Values Word can set: the positions of the kind (ST_FtnPos / ST_EdnPos), a start from 0 to 16383 (scripts/word-note-sections.ps1: 16384 is refused).</summary>
     public void ThrowIfInvalid()
     {
+        if (Sections is { } blocks && (blocks.First < 0 || blocks.Last < blocks.First)) throw new DocxEditRefusedException("The sections are named by blocks from first to last.");
         bool position = Kind == WordDocumentNoteKind.Footnote ? Position is "pageBottom" or "beneathText" : Position is "sectEnd" or "docEnd";
         if (!position) throw new DocxEditRefusedException($"A {Kind} cannot be placed at '{Position}'.");
         if (Start < 0 || Start > 16383) throw new DocxEditRefusedException("A note's start number is from 0 to 16383.");

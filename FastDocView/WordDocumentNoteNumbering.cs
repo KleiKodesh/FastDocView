@@ -11,7 +11,8 @@ public enum WordDocumentNoteRestart : byte { Continuous = 0, EachSection = 1, Ea
 /// <list type="bullet">
 /// <item>continuous: start + the notes of that kind before it in the whole document (a later section's start is an offset,
 ///   not a reset: start 10 after four footnotes prints 14);</item>
-/// <item>each section: start + the notes of that kind before it in the same section;</item>
+/// <item>each section: start + the notes of that kind before it in the same section. Word refuses a start other than 1 there and cannot write one;
+///   with a file of another program Word 2019 counted from it (as here), Word 2024 counts from 1 (scripts/word-note-sections.ps1);</item>
 /// <item>each page: page-bound - a flow view has no pages, so it counts like each section (a section starts a page). LibreOffice
 ///   numbers per page in its layout (sw docftn.cxx, FTNNUM_PAGE); we cannot, and say so in docs/UNSUPPORTED-FEATURES.md.</item>
 /// </list>
@@ -64,6 +65,12 @@ public sealed class WordDocumentNoteNumbering
 
     /// <summary>Each section's footnote rule, in section order (empty: one section with the defaults).</summary>
     public IReadOnlyList<WordDocumentNoteNumberRule> FootnoteRules => _footnotes;
+
+    public int SectionCount => _firstBlocks.Count;
+    public int FirstBlockOf(int section) => _firstBlocks[section];
+    public WordDocumentNoteNumberRule RuleOf(WordDocumentNoteKind kind, int section) => (kind == WordDocumentNoteKind.Footnote ? _footnotes : _endnotes)[section];
+    /// <summary>As many sections with the same rules (their first blocks are not compared).</summary>
+    internal bool HasSameRules(WordDocumentNoteNumbering other) => _footnotes.SequenceEqual(other._footnotes) && _endnotes.SequenceEqual(other._endnotes);
 
     /// <summary>The section holding <paramref name="blockIndex"/>: its first block and its rule for <paramref name="kind"/>.</summary>
     public (int firstBlock, WordDocumentNoteNumberRule rule) SectionOf(WordDocumentNoteKind kind, int blockIndex)

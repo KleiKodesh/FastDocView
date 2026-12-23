@@ -846,6 +846,7 @@ public sealed partial class DocxEditJournal : IDisposable
                         case DocxSetNoteProperties noteProperties:
                             writer.Write(ParagraphSetNoteProperties); writer.Write((byte)noteProperties.Kind); writer.Write(noteProperties.Position);
                             writer.Write(noteProperties.Format); writer.Write(noteProperties.Start); writer.Write((byte)noteProperties.Restart);
+                            writer.Write(noteProperties.Sections?.First ?? -1); writer.Write(noteProperties.Sections?.Last ?? -1);
                             break;
                         case DocxParagraphSetNoteText noteText:
                             writer.Write(ParagraphSetNoteText); writer.Write(noteText.Ordinal);
@@ -1055,7 +1056,8 @@ public sealed partial class DocxEditJournal : IDisposable
         int start = reader.ReadInt32();
         byte restart = reader.ReadByte();
         if (kind > 1 || restart > 2) throw new InvalidDataException("Bad note properties record.");
-        return new DocxSetNoteProperties((WordDocumentNoteKind)kind, position, format, start, (WordDocumentNoteRestart)restart);
+        int first = reader.ReadInt32(), last = reader.ReadInt32();      // -1: the whole document
+        return new DocxSetNoteProperties((WordDocumentNoteKind)kind, position, format, start, (WordDocumentNoteRestart)restart) { Sections = first < 0 ? null : (first, last) };
     }
 
     private static DocxParagraphEditNote ReadEditNote(BinaryReader reader)

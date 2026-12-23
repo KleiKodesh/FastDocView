@@ -103,6 +103,7 @@ public static class DocxNoteEditTest
         RunTypingBeforeReferenceCheck();
         RunEndnotes();
         RunAsWordWrites();
+        RunSectionsAsWordWrites();
         RunEditInPlace();
         DocxNoteFieldsTest.Run();
         RunNotebook(WordIndexMode.Sidecar);
@@ -555,13 +556,89 @@ public static class DocxNoteEditTest
         }
 
         static string[] Same(string xml, int count) => Enumerable.Repeat(xml, count).ToArray();
-        static (string[] Sections, string Settings) NoteElements(string path)
+    }
+
+    /// <summary>
+    /// The dialog for some sections (a selection: every section it touches) against what real Word wrote for the same change of the same file
+    /// (scripts/word-note-sections.ps1, run 51421557817: the case's number there), and what is told to be drawn again: only blocks whose own note
+    /// numbers differ, by the edit, its undo and its redo; the same after a journal replay.
+    /// </summary>
+    public static void RunSectionsAsWordWrites()
+    {
+        TestReport.Step("Docx note properties of some sections: written as Word writes them, only the blocks with other numbers told");
+        const string FootnoteList = "<w:footnote w:id=\"-1\"/><w:footnote w:id=\"0\"/>", EndnoteList = "<w:endnote w:id=\"-1\"/><w:endnote w:id=\"0\"/>";
+        const string BareFoot = "<w:footnotePr>" + FootnoteList + "</w:footnotePr>", BareEnd = "<w:endnotePr>" + EndnoteList + "</w:endnotePr>";
+        const string Hebrew = "<w:footnotePr><w:numFmt w:val=\"hebrew1\"/></w:footnotePr>";
+        const WordDocumentNoteRestart On = WordDocumentNoteRestart.Continuous;
+        (int Case, int First, int Last, DocxSetNoteProperties Edit, string Sections, string Settings)[] cases =
+        [
+            (2, 2, 2, new(WordDocumentNoteKind.Footnote, "pageBottom", "hebrew1", 1, On), $" | {Hebrew} |  | ", BareFoot + BareEnd),
+            (3, 2, 2, new(WordDocumentNoteKind.Footnote, "pageBottom", "decimal", 5, On), " | <w:footnotePr><w:numStart w:val=\"5\"/></w:footnotePr> |  | ", BareFoot + BareEnd),
+            (7, 2, 2, new(WordDocumentNoteKind.Footnote, "beneathText", "hebrew1", 5, WordDocumentNoteRestart.EachSection),
+                " | <w:footnotePr><w:pos w:val=\"beneathText\"/><w:numFmt w:val=\"hebrew1\"/><w:numRestart w:val=\"eachSect\"/></w:footnotePr> |  | ", BareFoot + BareEnd),
+            (12, 1, 2, new(WordDocumentNoteKind.Footnote, "pageBottom", "hebrew1", 1, On), $"{Hebrew} | {Hebrew} |  | ", "<w:footnotePr><w:numFmt w:val=\"hebrew1\"/>" + FootnoteList + "</w:footnotePr>" + BareEnd),
+            (17, 2, 2, new(WordDocumentNoteKind.Footnote, "beneathText", "decimal", 1, On), " | <w:footnotePr><w:pos w:val=\"beneathText\"/></w:footnotePr> |  | ", BareFoot + BareEnd),
+            (18, 4, 4, new(WordDocumentNoteKind.Footnote, "pageBottom", "hebrew1", 1, On), $" |  |  | {Hebrew}", BareFoot + BareEnd),
+            (19, 2, 3, new(WordDocumentNoteKind.Footnote, "pageBottom", "hebrew1", 1, On), $" | {Hebrew} | {Hebrew} | ", BareFoot + BareEnd),
+            (24, 2, 2, new(WordDocumentNoteKind.Endnote, "docEnd", "decimal", 1, On), " | <w:endnotePr><w:numFmt w:val=\"decimal\"/></w:endnotePr> |  | ", BareFoot + BareEnd),
+            (25, 2, 2, new(WordDocumentNoteKind.Endnote, "sectEnd", "lowerRoman", 1, On), " |  |  | ", BareFoot + "<w:endnotePr><w:pos w:val=\"sectEnd\"/>" + EndnoteList + "</w:endnotePr>"),
+        ];
+        string folder = Path.Combine(TestReport.OutputDirectory, "note-edit"), source = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "word-notes", "note-sections-v1.docx"));
+        Directory.CreateDirectory(folder);
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        foreach ((int number, int firstSection, int lastSection, DocxSetNoteProperties values, string sections, string settings) in cases)
         {
-            using ZipArchive zip = ZipFile.OpenRead(path);
-            string Of(string part) { using var reader = new StreamReader(zip.GetEntry(part)!.Open()); return reader.ReadToEnd(); }
-            string In(string xml) => string.Concat(System.Text.RegularExpressions.Regex.Matches(xml, "<w:(foot|end)notePr[ >].*?</w:\\1notePr>").Select(m => m.Value)).Replace(" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"", "").Replace(" />", "/>");
-            return (System.Text.RegularExpressions.Regex.Matches(Of("word/document.xml"), "<w:sectPr[ >].*?</w:sectPr>").Select(m => In(m.Value)).ToArray(), In(Of("word/settings.xml")));
+            string name = $"Word's case {number}", path = Path.Combine(folder, $"sections-as-word-{number}-v1.docx"), journals = Path.Combine(folder, $"sections-journals-{number}");
+            if (Directory.Exists(journals)) Directory.Delete(journals, true);
+            File.Copy(source, path, true);
+            string after;
+            using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+            {
+                document.ScanAhead(int.MaxValue);
+                document.AttachJournal(journals);
+                int[] ends = Enumerable.Range(0, document.BlockCount).Where(block => document.BlockXml(block).Contains("<w:sectPr")).ToArray();
+                // from the last block of the first section to the first block of the last one: a selection that only touches them
+                DocxSetNoteProperties edit = values with { Sections = (ends[firstSection - 1], lastSection == firstSection || lastSection == 1 ? ends[lastSection - 1] : ends[lastSection - 2] + 1) };
+                string[] LabelsNow() => Labels(document).Split(',');
+                int[] Differing(string[] one, string[] other) => one.Zip(other, (a, b) => a == b ? -1 : int.Parse(a.Substring(0, a.IndexOf(':')))).Where(block => block >= 0).Distinct().ToArray();
+                static int[]? Blocks(int[]? pairs) => pairs is null ? null : Enumerable.Range(0, pairs.Length / 2).SelectMany(i => Enumerable.Range(pairs[2 * i], pairs[2 * i + 1] - pairs[2 * i] + 1)).ToArray();
+                string[] before = LabelsNow();
+                DocxNoteProperties others = document.NoteProperties(values.Kind, firstSection == 4 ? 0 : ends[3]);
+                int version = document.NoteVersion, rescans = DocxWindowedDocument.WholeRescansForTest;
+                int[]? told = Blocks(document.ApplyParagraphEdit(0, edit).ChangedBlocks);
+                string[] now = LabelsNow();
+                after = string.Join(",", now);
+                int[] wanted = Differing(before, now);
+                TestReport.Check(told is not null && told.SequenceEqual(wanted), $"{name}: told to draw the {wanted.Length} blocks whose note numbers differ (told {(told is null ? "all" : string.Join(" ", told))}, differ {string.Join(" ", wanted)})");
+                TestReport.Check(document.NoteVersion > version && document.NoteProperties(values.Kind, ends[firstSection - 1]) == new DocxNoteProperties(values.Position, values.Format, values.Restart == On ? values.Start : 1, values.Restart),
+                                 $"{name}: the section reads back what was set, the notes are listed again");
+                TestReport.Check(document.NoteProperties(values.Kind, firstSection == 4 ? 0 : ends[3]) == (values.Kind == WordDocumentNoteKind.Endnote ? others with { Position = values.Position } : others), $"{name}: another section's values stay");
+                document.Undo(out int[]? undone);
+                TestReport.Check(LabelsNow().SequenceEqual(before) && Blocks(undone) is { } back && back.SequenceEqual(wanted), $"{name}: undone in one step, the same blocks told");
+                document.Redo(out int[]? redone);
+                TestReport.Check(LabelsNow().SequenceEqual(now) && Blocks(redone) is { } again && again.SequenceEqual(wanted), $"{name}: redone, the same blocks told");
+                TestReport.Check(document.LiveIndexMatchesFreshScan(out string problem) && DocxWindowedDocument.WholeRescansForTest == rescans, $"{name}: the index equals a fresh scan's, made locally: {problem}");
+            }
+            using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))        // the journal's
+            {
+                document.ScanAhead(int.MaxValue);
+                document.AttachJournal(journals);
+                TestReport.Check(Labels(document) == after, $"{name}: the same after the journal's replay");
+                document.SaveEdits();
+            }
+            (string[] sectionsNow, string settingsNow) = NoteElements(path);
+            TestReport.Check(string.Join(" | ", sectionsNow) == sections && settingsNow == settings, $"{name}: saved as Word saves it (Word: {sections} || {settings}; ours: {string.Join(" | ", sectionsNow)} || {settingsNow})");
         }
+    }
+
+    /// <summary>The w:footnotePr / w:endnotePr of each w:sectPr of a saved file, and settings.xml's.</summary>
+    private static (string[] Sections, string Settings) NoteElements(string path)
+    {
+        using ZipArchive zip = ZipFile.OpenRead(path);
+        string Of(string part) { using var reader = new StreamReader(zip.GetEntry(part)!.Open()); return reader.ReadToEnd(); }
+        static string In(string xml) => string.Concat(System.Text.RegularExpressions.Regex.Matches(xml, "<w:(foot|end)notePr[ >].*?</w:\\1notePr>").Cast<System.Text.RegularExpressions.Match>().Select(m => m.Value))
+            .Replace(" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"", "").Replace(" />", "/>");
+        return (System.Text.RegularExpressions.Regex.Matches(Of("word/document.xml"), "<w:sectPr[ >].*?</w:sectPr>").Cast<System.Text.RegularExpressions.Match>().Select(m => In(m.Value)).ToArray(), In(Of("word/settings.xml")));
     }
 
     /// <summary>The note labels of a fresh index of the document's current body.</summary>

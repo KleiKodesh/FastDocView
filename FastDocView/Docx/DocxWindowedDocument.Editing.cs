@@ -1085,11 +1085,12 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
-    /// Word's "Footnote and Endnote" dialog, "Apply changes to: Whole document": every block ending a section (its w:sectPr) that has other values
-    /// gets the kind's new ones, and settings.xml the first section's, which is what Word keeps there; an endnote's place is settings.xml's alone
-    /// (scripts/word-note-sections.ps1; LibreOffice reads it there too, writerfilter SettingsTable.cxx LN_CT_EdnProps_pos). One undo step. The index
-    /// follows locally: only the sections' note rules change (<see cref="TryIndexSpliceLocked"/> carries each section's record with its new
-    /// rules), the notes' numbers are counted from them when drawn.
+    /// Word's "Footnote and Endnote" dialog (<see cref="DocxSetNoteProperties"/>): each block ending one of the sections it applies to (its w:sectPr)
+    /// that has other values gets the kind's new ones, and settings.xml the first section's when that is among them, which is what Word keeps
+    /// there; an endnote's place is settings.xml's alone (scripts/word-note-sections.ps1; LibreOffice reads it there too, writerfilter
+    /// SettingsTable.cxx LN_CT_EdnProps_pos). One undo step. The index follows locally: only the sections' note rules change
+    /// (<see cref="TryIndexSpliceLocked"/> carries each section's record with its new rules), the notes' numbers are counted from them when drawn;
+    /// the blocks to draw again are those whose own numbers differ (<see cref="BlocksWithOtherNoteLabels"/>).
     /// </summary>
     private DocxEditOutcome SetNotePropertiesLocked(DocxSetNoteProperties properties)
     {
@@ -1098,9 +1099,12 @@ public sealed partial class DocxWindowedDocument
         DocxLiveBody live = LiveForEditLocked();
         int[] sectionEnds = _index!.SectionLastBlocks.ToArray();
         if (sectionEnds.Length == 0) throw new DocxEditRefusedException("The document has no section properties to hold its note settings.");
+        (int firstSection, int lastSection) = properties.Sections is { } blocks
+            ? (SectionHolding(sectionEnds, blocks.First), SectionHolding(sectionEnds, blocks.Last)) : (0, sectionEnds.Length - 1);
         var splices = new List<(int First, int Last, string Xml)>();
-        foreach (int block in sectionEnds)
+        for (int section = firstSection; section <= lastSection; section++)
         {
+            int block = sectionEnds[section];
             string current = CurrentBlockXmlLocked(block);
             string edited = DocxNoteEditor.WithNoteProperties(current, properties)
                             ?? throw new DocxEditRefusedException($"Block {block} ends a section but holds no section properties.");
@@ -1108,18 +1112,57 @@ public sealed partial class DocxWindowedDocument
         }
         var parts = new DocxStepParts();
         string setting = DocxNoteEditor.ElementName(properties.Kind);
-        string? had = SettingLocked(setting), has = DocxNoteEditor.WithSettingsNoteProperties(had, properties);
-        if (has != had) parts.SetSetting(setting, has);
-        bool changed = StepLocked(live, sectionEnds[0], splices, parts);
-        if (changed) NoteContentChangedLocked();
-        return new DocxEditOutcome(changed);
+        if (firstSection == 0 || properties.Kind == WordDocumentNoteKind.Endnote)
+        {
+            string? had = SettingLocked(setting);
+            DocxNoteProperties held = DocxNoteEditor.SettingsNotePropertiesOf(had, properties.Kind);
+            string? has = DocxNoteEditor.WithSettingsNoteProperties(had, firstSection == 0 ? properties
+                : properties with { Format = held.Format, Start = held.Start, Restart = held.Restart });        // only the endnotes' place
+            if (has != had) parts.SetSetting(setting, has);
+        }
+        WordDocumentNoteNumbering before = NoteNumbering();
+        if (!StepLocked(live, sectionEnds[firstSection], splices, parts)) return new DocxEditOutcome(false);
+        NoteContentChangedLocked();
+        return new DocxEditOutcome(true) { ChangedBlocks = BlocksWithOtherNoteLabels(before, NoteNumbering()) };
+    }
+
+    /// <summary>The section (its place in the document) holding a block, by the sections' last blocks.</summary>
+    private static int SectionHolding(int[] sectionEnds, int block)
+    {
+        int found = Array.BinarySearch(sectionEnds, block);
+        return Math.Min(found < 0 ? ~found : found, sectionEnds.Length - 1);
     }
 
     /// <summary>
-    /// A note kind's properties as Word's "Footnote and Endnote" dialog shows them for the whole document: the last section's, an endnote's place
-    /// from settings.xml.
+    /// The blocks whose notes are numbered or written otherwise by <paramref name="after"/> than by <paramref name="before"/> (the same sections, other
+    /// rules), as [first, last] pairs; none: an empty array; null past <see cref="DocxEditOutcome.MaxChangedBlockRanges"/> pairs. LibreOffice sets a note
+    /// again only when its number differs too (sw/source/core/layout/ftnfrm.cxx SwPageFrame::UpdateFootnoteNum). In proportion to the notes of
+    /// the sections whose rule changed: no other section's numbers move (Word counts by the document, <see cref="WordDocumentNoteNumberRule"/>).
     /// </summary>
-    public DocxNoteProperties NoteProperties(WordDocumentNoteKind kind)
+    private int[]? BlocksWithOtherNoteLabels(WordDocumentNoteNumbering before, WordDocumentNoteNumbering after)
+    {
+        if (before.SectionCount != after.SectionCount) return null;
+        var changed = new List<int>();
+        for (int section = 0; section < after.SectionCount; section++)
+        {
+            bool footnotes = before.RuleOf(WordDocumentNoteKind.Footnote, section) != after.RuleOf(WordDocumentNoteKind.Footnote, section);
+            bool endnotes = before.RuleOf(WordDocumentNoteKind.Endnote, section) != after.RuleOf(WordDocumentNoteKind.Endnote, section);
+            if (!footnotes && !endnotes) continue;
+            int first = after.FirstBlockOf(section), last = section + 1 < after.SectionCount ? after.FirstBlockOf(section + 1) - 1 : _blocks.BlockCount - 1;
+            foreach (DocxNoteReference reference in _blocks.NoteReferencesInBlocks(first, last))
+            {
+                if (!(reference.Kind == WordDocumentNoteKind.Footnote ? footnotes : endnotes) || changed.Count > 0 && changed[changed.Count - 1] == reference.BlockIndex) continue;
+                if (before.Label(reference.Kind, reference.Number, reference.BlockIndex, NotesBefore) != after.Label(reference.Kind, reference.Number, reference.BlockIndex, NotesBefore)) changed.Add(reference.BlockIndex);
+            }
+        }
+        return changed.Count == 0 ? [] : ChangedRangesOf(changed.ToArray());
+    }
+
+    /// <summary>
+    /// A note kind's properties as Word's "Footnote and Endnote" dialog shows them: those of the section holding <paramref name="blockIndex"/> (the last
+    /// section's without one), an endnote's place from settings.xml.
+    /// </summary>
+    public DocxNoteProperties NoteProperties(WordDocumentNoteKind kind, int? blockIndex = null)
     {
         lock (_readLock)
         {
@@ -1128,7 +1171,8 @@ public sealed partial class DocxWindowedDocument
             {
                 if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
                 int[] sectionEnds = _index.SectionLastBlocks;
-                DocxNoteProperties properties = (sectionEnds.Length == 0 ? null : DocxNoteEditor.NotePropertiesOf(CurrentBlockXmlLocked(sectionEnds[sectionEnds.Length - 1]), kind))
+                int section = blockIndex is { } block ? SectionHolding(sectionEnds, block) : sectionEnds.Length - 1;
+                DocxNoteProperties properties = (sectionEnds.Length == 0 ? null : DocxNoteEditor.NotePropertiesOf(CurrentBlockXmlLocked(sectionEnds[section]), kind))
                                                 ?? DocxNoteEditor.SettingsNotePropertiesOf(null, kind);
                 if (kind == WordDocumentNoteKind.Footnote) return properties;
                 string? setting = null;
@@ -1138,6 +1182,21 @@ public sealed partial class DocxWindowedDocument
             }
             finally { _releasableFile?.Release(); }
         }
+    }
+
+    /// <summary>The numbering before an undo or redo of a step that may change the sections' note rules (the "Footnote and Endnote" dialog); null: another step.</summary>
+    private WordDocumentNoteNumbering? NoteNumberingBeforeStepLocked(bool undo) =>
+        _live is { } live && (undo ? live.NextUndoStep : live.NextRedoStep).Any(change => change.Step.Kind == DocxEditStepKind.Note) ? NoteNumbering() : null;
+
+    /// <summary>
+    /// The blocks an undone or redone step changed (<paramref name="changedBlocks"/>), and when it changed note rules (<paramref name="before"/> other than
+    /// now) those whose notes have other numbers instead: the paragraphs holding the w:sectPr look the same.
+    /// </summary>
+    private int[]? WithOtherNoteLabelsLocked(WordDocumentNoteNumbering? before, int[]? changedBlocks)
+    {
+        if (before is null || _index is null || NoteNumbering() is not { } now || ReferenceEquals(before, now) || before.HasSameRules(now)) return changedBlocks;
+        NoteContentChangedLocked();
+        return BlocksWithOtherNoteLabels(before, now);
     }
 
     /// <summary>The note reference <paramref name="ordinal"/> of a block, as the index knows them (body order, both kinds).</summary>
@@ -2908,8 +2967,9 @@ public sealed partial class DocxWindowedDocument
             StartStages();
             try
             {
+                WordDocumentNoteNumbering? numbering = NoteNumberingBeforeStepLocked(undo: true);
                 int? block = UndoLocked();
-                changedBlocks = _undoRedoChangedBlocks;
+                changedBlocks = WithOtherNoteLabelsLocked(numbering, _undoRedoChangedBlocks);
                 Stage("undo");
                 if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalUndo()), () => RedoLocked());
                 Stage("journal");
@@ -2934,8 +2994,9 @@ public sealed partial class DocxWindowedDocument
             StartStages();
             try
             {
+                WordDocumentNoteNumbering? numbering = NoteNumberingBeforeStepLocked(undo: false);
                 int? block = RedoLocked();
-                changedBlocks = _undoRedoChangedBlocks;
+                changedBlocks = WithOtherNoteLabelsLocked(numbering, _undoRedoChangedBlocks);
                 Stage("redo");
                 if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalRedo()), () => UndoLocked());
                 Stage("journal");
