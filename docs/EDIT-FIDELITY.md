@@ -64,7 +64,7 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 - Enter at the end of a paragraph whose style has a `w:next`: that style, the direct properties and the look kept, an outline paragraph's own list not (the same function);
   Word drops all but the style (`enter-end-heading`, `enter-next-style`, `enter-next-bidi`, `edge-enter-empty-heading`).
 - Enter and tracked changes (`edge-enter-*`): the second half's mark stays inserted or deleted, the new one is not; the change of the paragraph's
-  properties (`w:pPrChange`) ends in both halves; a mark's `w:rPrChange` stays with the second half, not with a next style.
+  properties (`w:pPrChange`) ends in both halves; a mark's `w:rPrChange` stays with the second half, with its look.
 - Joined, or a range replaced from the paragraph's start: the last paragraph's properties when nothing is left of the first and something of the last (`join-empty-*`,
   `delete-from-start-*`), with the first's page break before; else the first's (`paste-from-middle-into`). LibreOffice: `sw/source/core/doc/docedt.cxx sw_GetJoinFlags`,
   `sw_JoinText`. Word takes the last one's when the range goes up to its end, too.

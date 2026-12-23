@@ -44,8 +44,8 @@ internal sealed class DocxStylePut(string? styleId, bool hasList, string? defaul
         }
         List<(int Run, int Properties)> runs = RunsOf(tags);
         if (IsOneLook(xml, tags, runs))
-            foreach ((_, int properties) in runs)
-                if (properties >= 0) Replace(properties, WithoutLook(xml, tags, properties));
+            foreach ((int run, int properties) in runs)
+                if (properties >= 0) Replace(properties, WithoutLook(xml, tags, properties, IsNoteMark(tags, run)));
         return DocxParagraphFormatter.SetStyle(made.Append(xml, copied, xml.Length - copied).ToString(), styleId);
     }
 
@@ -72,13 +72,17 @@ internal sealed class DocxStylePut(string? styleId, bool hasList, string? defaul
         foreach ((int run, int properties) in runs)
         {
             if (!HasLength(tags, run)) continue;
+            bool isNote = IsNoteMark(tags, run);
             string own = properties < 0 || tags[properties].Kind == DocxEditXmlTagKind.Empty ? ""
-                : string.Concat(DocxEditXmlTags.ChildrenOf(tags, properties).Where(child => !IsNoLook(tags[child].LocalName)).Select(child => Whole(xml, tags, child)).OrderBy(one => one, StringComparer.Ordinal));
+                : string.Concat(DocxEditXmlTags.ChildrenOf(tags, properties).Where(child => !IsNoLook(tags[child].LocalName) && !(isNote && tags[child].LocalName == "vertAlign")).Select(child => Whole(xml, tags, child)).OrderBy(one => one, StringComparer.Ordinal));
             if (look is not null && look != own) return false;
             look = own;
         }
         return true;
     }
+
+    /// <summary>A note's mark in the text: that it is raised is of the mark, no attribute of the text (LibreOffice draws it so whatever the text's look: the notes' own character style, sw/source/core/text/txtftn.cxx SwFootnoteSave).</summary>
+    private static bool IsNoteMark(List<DocxEditXmlTag> tags, int run) => DocxEditXmlTags.ChildrenOf(tags, run).Any(child => tags[child].LocalName is "footnoteReference" or "endnoteReference");
 
     /// <summary>Whether the run is any character to LibreOffice: text, a tab, a break, a note's mark, a picture; not a field's marks and code.</summary>
     private static bool HasLength(List<DocxEditXmlTag> tags, int run)
@@ -117,12 +121,12 @@ internal sealed class DocxStylePut(string? styleId, bool hasList, string? defaul
     private static string Whole(string xml, List<DocxEditXmlTag> tags, int tag) => xml.Substring(tags[tag].Start, tags[DocxEditXmlTags.CloseOf(tags, tag)].End - tags[tag].Start);
 
     /// <summary>The w:rPr tags[<paramref name="properties"/>] without its direct look; "" when nothing is left. A mark that separates two styles in one line (w:specVanish) stays hidden.</summary>
-    private static string WithoutLook(string xml, List<DocxEditXmlTag> tags, int properties)
+    private static string WithoutLook(string xml, List<DocxEditXmlTag> tags, int properties, bool isNote = false)
     {
         if (tags[properties].Kind == DocxEditXmlTagKind.Empty) return "";
         List<int> children = DocxEditXmlTags.ChildrenOf(tags, properties);
         bool isSeparator = children.Any(child => tags[child].LocalName == "specVanish");
-        string kept = string.Concat(children.Where(child => IsNoLook(tags[child].LocalName) || isSeparator && tags[child].LocalName == "vanish").Select(child => Whole(xml, tags, child)));
+        string kept = string.Concat(children.Where(child => IsNoLook(tags[child].LocalName) || isNote && tags[child].LocalName == "vertAlign" || isSeparator && tags[child].LocalName == "vanish").Select(child => Whole(xml, tags, child)));
         return kept.Length == 0 ? "" : $"<{tags[properties].Name}>{kept}</{tags[properties].Name}>";
     }
 }

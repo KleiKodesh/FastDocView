@@ -43,19 +43,107 @@
   "all-clear-marks-word": [
     "5 lines, A44D1F2EC8388B09, pages 1 / 1"
   ],
+  "all-grow-cells": [
+    "22 lines, 6509A8247A0A4291, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>before cells</t></r></p>",
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>before cells</t></r></p>",
+    "word/document.xml Word:      <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>celltwo first</t></r></p>",
+    "word/document.xml Word:      <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>celltwo second</t></r></p>",
+    "word/document.xml ours:      <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>celltwo first</t></r></p>",
+    "word/document.xml ours:      <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>celltwo second</t></r></p>",
+    "word/document.xml Word:      <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>other cell words</t></r></p>",
+    "word/document.xml ours:      <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>other cell words</t></r></p>",
+    "word/document.xml Word:      <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>lower cell words</t></r></p>",
+    "word/document.xml ours:      <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>lower cell words</t></r></p>",
+    "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>between cells</t></r></p>",
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>between cells</t></r></p>",
+    "word/document.xml Word:      <p><pPr><rPr><sz val=\"32\" /><szCs val=\"36\" /></rPr></pPr><r><rPr><sz val=\"32\" /><szCs val=\"36\" /></rPr><t>sized cell words</t></r></p>",
+    "word/document.xml ours:      <p><pPr><rPr><sz val=\"32\" /></rPr></pPr><r><rPr><sz val=\"32\" /></rPr><t>sized cell words</t></r></p>",
+    "word/document.xml Word:      <p><pPr><rPr><sz val=\"32\" /><szCs val=\"36\" /></rPr></pPr><r><rPr><sz val=\"20\" /><szCs val=\"36\" /></rPr><t>small sized words</t></r></p>",
+    "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>drag start words</t></r></p>",
+    "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>final words here</t></r></p>",
+    "word/document.xml Word:   <p><pPr><jc val=\"right\" /><rPr><color val=\"C00000\" /><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr></p>",
+    "word/document.xml ours:      <p><pPr><rPr><sz val=\"32\" /></rPr></pPr><r><rPr><sz val=\"22\" /><szCs val=\"22\" /></rPr><t>small sized words</t></r></p>",
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>drag start words</t></r></p>",
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>final words here</t></r></p>",
+    "word/document.xml ours:   <p><pPr><jc val=\"right\" /><rPr><color val=\"C00000\" /><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr></p>"
+  ],
+  "all-grow-cells-word": [
+    "22 lines, 6509A8247A0A4291, pages 1 / 1"
+  ],
   "all-grow-edges": [
-    "8 lines, 954769CD5B4EB5AB, pages 1 / 1",
+    "34 lines, B0B148ADCCFA5BF5, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><jc val=\"center\" /><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><pPrChange author=\"Reader\" date=\"2026-01-02T03:04:00Z\"><pPr /></pPrChange></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>changed plain words</t></r></p>",
+    "word/document.xml Word:   <p><pPr><rPr><ins author=\"Reader\" date=\"2026-01-02T03:04:00Z\" /><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>inserted plain words</t></r></p>",
+    "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>see linktail </t></r><hyperlink anchor=\"here\"><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>target words</t></r></hyperlink></p>",
+    "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><hyperlink anchor=\"here\"><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>first target</t></r></hyperlink><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t> linkhead rest</t></r></p>",
+    "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>linkmid </t></r><hyperlink anchor=\"here\"><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>middle target</t></r></hyperlink><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t> linkmidend</t></r></p>",
     "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>see instail </t></r><ins author=\"Reader\" date=\"2026-01-02T03:04:00Z\"><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>added</t></r></ins></p>",
     "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>see sdttail </t></r><sdt><sdtPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><id val=\"445577\" /><text /></sdtPr><sdtEndPr /><sdtContent><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>held</t></r></sdtContent></sdt></p>",
     "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>notetail</t></r><r><rPr><rStyle val=\"FootnoteReference\" /><sz val=\"24\" /><szCs val=\"24\" /></rPr><footnoteReference id=\"1\" /></r></p>",
-    "word/document.xml ours:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>see instail </t></r><ins author=\"Reader\" date=\"2026-01-02T03:04:00Z\"><r><t>added</t></r></ins></p>",
-    "word/document.xml ours:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>see sdttail </t></r><sdt><sdtPr><id val=\"445577\" /><text /></sdtPr><sdtEndPr /><sdtContent><r><t>held</t></r></sdtContent></sdt></p>",
-    "word/document.xml ours:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>notetail</t></r><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r></p>",
+    "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>before lone marks</t></r></p>",
     "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /><vertAlign val=\"superscript\" /></rPr><footnoteReference id=\"2\" /></r></p>",
-    "word/document.xml ours:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><vertAlign val=\"superscript\" /></rPr><footnoteReference id=\"2\" /></r></p>"
+    "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>after lone marks</t></r></p>",
+    "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>before empty heading</t></r></p>",
+    "word/document.xml ours:   <p><pPr><jc val=\"center\" /><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><pPrChange author=\"Reader\" date=\"2026-01-02T03:04:00Z\"><pPr /></pPrChange></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>changed plain words</t></r></p>",
+    "word/document.xml ours:   <p><pPr><rPr><ins author=\"Reader\" date=\"2026-01-02T03:04:00Z\" /><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>inserted plain words</t></r></p>",
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>see linktail </t></r><hyperlink anchor=\"here\"><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>target words</t></r></hyperlink></p>",
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><hyperlink anchor=\"here\"><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>first target</t></r></hyperlink><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t> linkhead rest</t></r></p>",
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>linkmid </t></r><hyperlink anchor=\"here\"><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>middle target</t></r></hyperlink><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t> linkmidend</t></r></p>",
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>see instail </t></r><ins author=\"Reader\" date=\"2026-01-02T03:04:00Z\"><r><t>added</t></r></ins></p>",
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>see sdttail </t></r><sdt><sdtPr><id val=\"445577\" /><text /></sdtPr><sdtEndPr /><sdtContent><r><t>held</t></r></sdtContent></sdt></p>",
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>notetail</t></r><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r></p>",
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>before lone marks</t></r></p>",
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><vertAlign val=\"superscript\" /></rPr><footnoteReference id=\"2\" /></r></p>",
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>after lone marks</t></r></p>",
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>before empty heading</t></r></p>",
+    "word/document.xml Word:      <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>cellplain</t></r></p>",
+    "word/document.xml ours:      <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>cellplain</t></r></p>",
+    "word/document.xml Word:      <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>celllink </t></r><hyperlink anchor=\"here\"><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>cell target</t></r></hyperlink></p>",
+    "word/document.xml ours:      <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>celllink </t></r><hyperlink anchor=\"here\"><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>cell target</t></r></hyperlink></p>",
+    "word/document.xml Word:      <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>cellgrow</t></r></p>",
+    "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>last words of edges</t></r></p>",
+    "word/document.xml Word:   <p><pPr><jc val=\"right\" /><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr></p>",
+    "word/document.xml ours:      <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>cellgrow</t></r></p>",
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>last words of edges</t></r></p>",
+    "word/document.xml ours:   <p><pPr><jc val=\"right\" /><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr></p>"
   ],
   "all-grow-edges-word": [
-    "8 lines, 954769CD5B4EB5AB, pages 1 / 1"
+    "34 lines, B0B148ADCCFA5BF5, pages 1 / 1"
+  ],
+  "all-grow-marks": [
+    "28 lines, 219CEC606A431440, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><rPr><b /><bCs /><color val=\"1F4E79\" /><sz val=\"44\" /><szCs val=\"44\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>unlike its mark</t></r></p>",
+    "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>plain line one</t></r></p>",
+    "word/document.xml Word:   <p><pPr><spacing before=\"200\" /><jc val=\"center\" /><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>centered first words</t></r></p>",
+    "word/document.xml Word:   <p><pPr><ind left=\"720\" /><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>indented second words</t></r></p>",
+    "word/document.xml Word:   <p><pPr><jc val=\"right\" /><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr></p>",
+    "word/document.xml Word:   <p><pPr><ind left=\"360\" /><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr></p>",
+    "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>after two empties</t></r></p>",
+    "word/document.xml ours:   <p><pPr><rPr><b /><bCs /><color val=\"1F4E79\" /><sz val=\"44\" /><szCs val=\"44\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>unlike its mark</t></r></p>",
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>plain line one</t></r></p>",
+    "word/document.xml ours:   <p><pPr><spacing before=\"200\" /><jc val=\"center\" /><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>centered first words</t></r></p>",
+    "word/document.xml ours:   <p><pPr><ind left=\"720\" /><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>indented second words</t></r></p>",
+    "word/document.xml ours:   <p><pPr><jc val=\"right\" /><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr></p>",
+    "word/document.xml ours:   <p><pPr><ind left=\"360\" /><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr></p>",
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>after two empties</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"BodyA\" /><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>body styled words</t></r></p>",
+    "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><color val=\"C00000\" /><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>red start</t></r><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t> then plain</t></r></p>",
+    "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>plain then </t></r><r><rPr><color val=\"C00000\" /><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>red end</t></r></p>",
+    "word/document.xml Word:   <p><pPr><shd val=\"clear\" color=\"auto\" fill=\"DDEEFF\" /><jc val=\"center\" /><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><b /><bCs /><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>mostly bold words </t></r><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>few</t></r></p>",
+    "word/document.xml Word:   <p><pPr><bidi /><ind left=\"500\" /><jc val=\"center\" /><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"32\" /><szCs val=\"24\" /><rtl /></rPr><t>גדול מאוד</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"ListParagraph\" /><numPr><ilvl val=\"1\" /><numId val=\"1\" /></numPr><ind left=\"2000\" /><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>list alone</t></r></p>",
+    "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>last of marks</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"BodyA\" /><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>body styled words</t></r></p>",
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><color val=\"C00000\" /><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>red start</t></r><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t> then plain</t></r></p>",
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>plain then </t></r><r><rPr><color val=\"C00000\" /><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>red end</t></r></p>",
+    "word/document.xml ours:   <p><pPr><shd val=\"clear\" color=\"auto\" fill=\"DDEEFF\" /><jc val=\"center\" /><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><b /><bCs /><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>mostly bold words </t></r><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>few</t></r></p>",
+    "word/document.xml ours:   <p><pPr><bidi /><ind left=\"500\" /><jc val=\"center\" /><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /><rtl /></rPr><t>גדול מאוד</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"ListParagraph\" /><numPr><ilvl val=\"1\" /><numId val=\"1\" /></numPr><ind left=\"2000\" /><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>list alone</t></r></p>",
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>last of marks</t></r></p>"
+  ],
+  "all-grow-marks-word": [
+    "28 lines, 219CEC606A431440, pages 1 / 1"
   ],
   "all-size-edges": [
     "8 lines, B74DDAF45C647F6F, pages 1 / 1",
@@ -71,13 +159,26 @@
   "all-size-edges-word": [
     "8 lines, B74DDAF45C647F6F, pages 1 / 1"
   ],
+  "all-style-edges": [
+    "2 lines, DF92D18484AA27DE, pages 2 / 2",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /><rPr><color val=\"C00000\" /><rPrChange author=\"Reader\" date=\"2026-01-02T03:04:00Z\" /></rPr></pPr><r><rPr><color val=\"C00000\" /></rPr><t>recolored heading</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>recolored heading</t></r></p>"
+  ],
+  "all-style-edges-word": [
+    "2 lines, DF92D18484AA27DE, pages 2 / 2"
+  ],
   "all-style-marks": [
-    "2 lines, 94D10BED060B0929, pages 1 / 1",
+    "7 lines, 6EC2EC2221C2B87A, pages 1 / 1",
+    "lists ours: list alone: <lvl ilvl=\"1\"><start val=\"1\" /><numFmt val=\"lowerLetter\" /><lvlText val=\"%2.\" /><lvlJc val=\"left\" /><pPr><ind left=\"1440\" hanging=\"360\" /></pPr></lvl>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /><rPr><b /><bCs /><color val=\"1F4E79\" /><sz val=\"40\" /><szCs val=\"40\" /></rPr></pPr><r><t>unlike its mark</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>unlike its mark</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><sz val=\"28\" /><rtl /></rPr><t>גדול מאוד</t></r></p>",
-    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><bidi /></pPr><r><rPr><sz val=\"28\" /><rtl /></rPr><t>גדול מאוד</t></r></p>"
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>list alone</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><bidi /></pPr><r><rPr><rtl /></rPr><t>גדול מאוד</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><numPr><ilvl val=\"1\" /><numId val=\"1\" /></numPr></pPr><r><t>list alone</t></r></p>"
   ],
   "all-style-marks-word": [
-    "2 lines, 94D10BED060B0929, pages 1 / 1"
+    "7 lines, 6EC2EC2221C2B87A, pages 1 / 1"
   ],
   "bold-over-tracked": [
     "2 lines, 967A0EFC0A726750, pages 2 / 2",
@@ -145,6 +246,28 @@
   "cell-bold-to-body-word": [
     "4 lines, 39444E59852E2D99, pages 1 / 1"
   ],
+  "cell-grow-styles": [
+    "6 lines, 55E21D924C5DF908, pages 1 / 1",
+    "word/document.xml Word:      <p><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>lower cell words</t></r></p>",
+    "word/document.xml ours:      <p><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>lower cell words</t></r></p>",
+    "word/document.xml Word:      <p><r><rPr><sz val=\"32\" /><szCs val=\"36\" /></rPr><t>sized cell words</t></r></p>",
+    "word/document.xml ours:      <p><r><rPr><sz val=\"32\" /></rPr><t>sized cell words</t></r></p>",
+    "word/document.xml Word:      <p><r><rPr><sz val=\"20\" /><szCs val=\"36\" /></rPr><t>small sized words</t></r></p>",
+    "word/document.xml ours:      <p><r><rPr><sz val=\"22\" /><szCs val=\"22\" /></rPr><t>small sized words</t></r></p>"
+  ],
+  "cell-grow-styles-word": [
+    "6 lines, 55E21D924C5DF908, pages 1 / 1"
+  ],
+  "cell-grow-two": [
+    "4 lines, C0DFF035FC809F12, pages 1 / 1",
+    "word/document.xml Word:      <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>celltwo first</t></r></p>",
+    "word/document.xml Word:      <p><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>celltwo second</t></r></p>",
+    "word/document.xml ours:      <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>celltwo first</t></r></p>",
+    "word/document.xml ours:      <p><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>celltwo second</t></r></p>"
+  ],
+  "cell-grow-two-word": [
+    "4 lines, C0DFF035FC809F12, pages 1 / 1"
+  ],
   "clear-all": [
     "2 lines, E93B67BD0D54DA22, pages 2 / 2",
     "word/document.xml Word:   <p><r><t>keeps look styled strong glow tail</t></r></p>",
@@ -175,7 +298,7 @@
     "word/styles.xml ours:  <style type=\"character\" default=\"1\" styleId=\"DefaultParagraphFont\"><name val=\"Default Paragraph Font\" /><uiPriority val=\"1\" /><semiHidden /><unhideWhenUsed /></style>"
   ],
   "clear-looks-all": [
-    "16 lines, 8008FAD58F3F6BAF, pages 5 / 4 or 18 lines, 9650ABD87662404F, pages 5 / 4",
+    "16 lines, 8008FAD58F3F6BAF, pages 5 / 4",
     "word/document.xml Word:   <p><r><t>strongall</t></r><r><rPr><rStyle val=\"Strong\" /></rPr><t> abcd abcd abcd abcd abcd abcd abcd abcd abcd abcdz</t></r></p>",
     "word/document.xml Word:   <p><r><t>strongpart</t></r><r><rPr><rStyle val=\"Strong\" /></rPr><t> abcd abcd abcd abcd abcd abcd abcd abcd abcd abcz</t></r><r><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
     "word/document.xml ours:   <p><r><rPr><rStyle val=\"Strong\" /></rPr><t>strongall abcd abcd abcd abcd abcd abcd abcd abcd abcd abcdz</t></r></p>",
@@ -194,7 +317,7 @@
     "word/document.xml ours:   <p><pPr><bidi /></pPr><r><rPr><rtl /></rPr><t>שמאליתא בעברית</t></r></p>"
   ],
   "clear-looks-all-word": [
-    "16 lines, 8008FAD58F3F6BAF, pages 5 / 4 or 18 lines, 9650ABD87662404F, pages 5 / 4"
+    "16 lines, 8008FAD58F3F6BAF, pages 5 / 4"
   ],
   "clear-looks-caret-all": [
     "2 lines, 22A813C00D053BDD, pages 4 / 4",
@@ -214,6 +337,38 @@
   ],
   "clear-one-text-word": [
     "2 lines, 22A813C00D053BDD, pages 4 / 4"
+  ],
+  "delete-from-start-to-end": [
+    "2 lines, 17D2C7D8BD4C289A, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><ind left=\"720\" /></pPr></p>",
+    "word/document.xml ours:   <p><pPr><spacing before=\"200\" /><jc val=\"center\" /></pPr></p>"
+  ],
+  "delete-from-start-to-end-word": [
+    "2 lines, 17D2C7D8BD4C289A, pages 1 / 1"
+  ],
+  "edge-enter-changed-heading": [
+    "2 lines, 1088B785C3EA7E52, pages 1 / 1",
+    "word/document.xml Word:   <p />",
+    "word/document.xml ours:   <p><pPr><jc val=\"center\" /></pPr></p>"
+  ],
+  "edge-enter-changed-heading-word": [
+    "2 lines, 1088B785C3EA7E52, pages 1 / 1"
+  ],
+  "edge-enter-recolored-heading": [
+    "2 lines, 0F1CE2E3579137B0, pages 1 / 1",
+    "word/document.xml Word:   <p />",
+    "word/document.xml ours:   <p><pPr><rPr><color val=\"C00000\" /><rPrChange author=\"Reader\" date=\"2026-01-02T03:04:00Z\" /></rPr></pPr></p>"
+  ],
+  "edge-enter-recolored-heading-word": [
+    "2 lines, 0F1CE2E3579137B0, pages 1 / 1"
+  ],
+  "edge-grow-cell": [
+    "2 lines, 2ED5B48575104224, pages 1 / 1",
+    "word/document.xml Word:      <p><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>cellgrow</t></r></p>",
+    "word/document.xml ours:      <p><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>cellgrow</t></r></p>"
+  ],
+  "edge-grow-cell-word": [
+    "2 lines, 2ED5B48575104224, pages 1 / 1"
   ],
   "edge-lone-mark-baseline": [
     "2 lines, 059D7077AB75212B, pages 1 / 1",
@@ -241,6 +396,62 @@
   "edge-lone-mark-clear-word": [
     "4 lines, 3475B5B6662773B6, pages 1 / 1"
   ],
+  "enter-end-look": [
+    "2 lines, 0A5C9D67166DB3CB, pages 3 / 3",
+    "word/document.xml Word:   <p><pPr><keepNext /><tabs><tab val=\"left\" pos=\"2880\" /></tabs><spacing before=\"120\" after=\"240\" /><ind left=\"360\" /><jc val=\"both\" /></pPr><r><rPr><lang val=\"fr-FR\" /></rPr><t> tail</t></r></p>",
+    "word/document.xml ours:   <p><pPr><tabs><tab val=\"left\" pos=\"2880\" /></tabs><spacing before=\"120\" after=\"240\" /><ind left=\"360\" /><jc val=\"both\" /></pPr><r><rPr><lang val=\"fr-FR\" /></rPr><t> tail</t></r></p>"
+  ],
+  "enter-end-look-word": [
+    "2 lines, 0A5C9D67166DB3CB, pages 3 / 3"
+  ],
+  "enter-middle": [
+    "2 lines, 91D15141524B1517, pages 3 / 3",
+    "word/document.xml Word:   <p><pPr><keepNext /><tabs><tab val=\"left\" pos=\"2880\" /></tabs><spacing before=\"120\" after=\"240\" /><ind left=\"360\" /><jc val=\"both\" /></pPr><r><t>ok </t></r><r><rPr><rStyle val=\"Strong\" /></rPr><t>styled strong</t></r><r><rPr><sz val=\"28\" /><w14:glow w14:rad=\"63500\"><w14:srgbClr w14:val=\"FF0000\" /></w14:glow></rPr><t> glow</t></r><r><rPr><lang val=\"fr-FR\" /></rPr><t> tail</t></r></p>",
+    "word/document.xml ours:   <p><pPr><tabs><tab val=\"left\" pos=\"2880\" /></tabs><spacing before=\"120\" after=\"240\" /><ind left=\"360\" /><jc val=\"both\" /></pPr><r><t>ok </t></r><r><rPr><rStyle val=\"Strong\" /></rPr><t>styled strong</t></r><r><rPr><sz val=\"28\" /><w14:glow w14:rad=\"63500\"><w14:srgbClr w14:val=\"FF0000\" /></w14:glow></rPr><t> glow</t></r><r><rPr><lang val=\"fr-FR\" /></rPr><t> tail</t></r></p>"
+  ],
+  "enter-middle-word": [
+    "2 lines, 91D15141524B1517, pages 3 / 3"
+  ],
+  "enter-next-bidi": [
+    "2 lines, C696A22F88BBE8DB, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"BodyA\" /><bidi /></pPr></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"BodyA\" /><bidi /><spacing before=\"600\" /></pPr></p>"
+  ],
+  "enter-next-bidi-word": [
+    "2 lines, C696A22F88BBE8DB, pages 1 / 1"
+  ],
+  "enter-next-colored": [
+    "2 lines, DB2ABA238F03E157, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"BodyA\" /></pPr><r><t>NEXT</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"BodyA\" /><spacing before=\"600\" /><rPr><color val=\"C00000\" /></rPr></pPr><r><rPr><color val=\"C00000\" /></rPr><t>NEXT</t></r></p>"
+  ],
+  "enter-next-colored-live": [
+    "2 lines, DB2ABA238F03E157, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"BodyA\" /></pPr><r><t>NEXT</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"BodyA\" /><spacing before=\"600\" /><rPr><color val=\"C00000\" /></rPr></pPr><r><rPr><color val=\"C00000\" /></rPr><t>NEXT</t></r></p>"
+  ],
+  "enter-next-colored-live-word": [
+    "2 lines, DB2ABA238F03E157, pages 1 / 1"
+  ],
+  "enter-next-colored-word": [
+    "2 lines, DB2ABA238F03E157, pages 1 / 1"
+  ],
+  "enter-next-style": [
+    "2 lines, 9DA9FD2AB3EAF6E9, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"BodyA\" /></pPr></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"BodyA\" /><spacing before=\"600\" /></pPr></p>"
+  ],
+  "enter-next-style-type": [
+    "2 lines, 8348D6ED739AEF97, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"BodyA\" /></pPr><r><t>NEXT</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"BodyA\" /><spacing before=\"600\" /></pPr><r><t>NEXT</t></r></p>"
+  ],
+  "enter-next-style-type-word": [
+    "2 lines, 8348D6ED739AEF97, pages 1 / 1"
+  ],
+  "enter-next-style-word": [
+    "2 lines, 9DA9FD2AB3EAF6E9, pages 1 / 1"
+  ],
   "enter-red-end-type": [
     "2 lines, 39481329B1F84517, pages 1 / 1",
     "word/document.xml Word:   <p><r><t>NEXT</t></r></p>",
@@ -257,6 +468,42 @@
   "enter-red-end-type-word": [
     "2 lines, 39481329B1F84517, pages 1 / 1"
   ],
+  "format-grow-hebrew": [
+    "2 lines, 89FEA44B19129D96, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><bidi /><ind left=\"500\" /><jc val=\"center\" /></pPr><r><rPr><sz val=\"32\" /><szCs val=\"24\" /><rtl /></rPr><t>גדול מאוד</t></r></p>",
+    "word/document.xml ours:   <p><pPr><bidi /><ind left=\"500\" /><jc val=\"center\" /></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /><rtl /></rPr><t>גדול מאוד</t></r></p>"
+  ],
+  "format-grow-hebrew-word": [
+    "2 lines, 89FEA44B19129D96, pages 1 / 1"
+  ],
+  "format-grow-marks": [
+    "4 lines, 80D26617479D3EBD, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>plain line one</t></r></p>",
+    "word/document.xml Word:   <p><pPr><spacing before=\"200\" /><jc val=\"center\" /></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>centered first</t></r><r><t> words</t></r></p>",
+    "word/document.xml ours:   <p><pPr><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>plain line one</t></r></p>",
+    "word/document.xml ours:   <p><pPr><spacing before=\"200\" /><jc val=\"center\" /></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>centered first</t></r><r><t> words</t></r></p>"
+  ],
+  "format-grow-marks-word": [
+    "4 lines, 80D26617479D3EBD, pages 1 / 1"
+  ],
+  "grow": [
+    "2 lines, E9D0A47CB24AA982, pages 2 / 2",
+    "word/document.xml Word:   <p><pPr><keepNext /><tabs><tab val=\"left\" pos=\"2880\" /></tabs><spacing before=\"120\" after=\"240\" /><ind left=\"360\" /><jc val=\"both\" /></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>keeps look </t></r><r><rPr><rStyle val=\"Strong\" /><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>styled strong</t></r><r><rPr><sz val=\"32\" /><szCs val=\"24\" /><w14:glow w14:rad=\"63500\"><w14:srgbClr w14:val=\"FF0000\" /></w14:glow></rPr><t> glow</t></r><r><rPr><sz val=\"24\" /><szCs val=\"24\" /><lang val=\"fr-FR\" /></rPr><t> tail</t></r></p>",
+    "word/document.xml ours:   <p><pPr><keepNext /><tabs><tab val=\"left\" pos=\"2880\" /></tabs><spacing before=\"120\" after=\"240\" /><ind left=\"360\" /><jc val=\"both\" /></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>keeps look </t></r><r><rPr><rStyle val=\"Strong\" /><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>styled strong</t></r><r><rPr><sz val=\"32\" /><szCs val=\"32\" /><w14:glow w14:rad=\"63500\"><w14:srgbClr w14:val=\"FF0000\" /></w14:glow></rPr><t> glow</t></r><r><rPr><sz val=\"26\" /><szCs val=\"26\" /><lang val=\"fr-FR\" /></rPr><t> tail</t></r></p>"
+  ],
+  "grow-looks": [
+    "10 lines, AB6B1A564F478553, pages 5 / 5",
+    "word/document.xml Word:   <p><r><rPr><b /><bCs /><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>share51</t></r><r><rPr><b /><bCs /></rPr><t> abcd abcd abcd abcd abcd abcd abcd abcd abz</t></r><r><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml ours:   <p><r><rPr><b /><bCs /><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>share51</t></r><r><rPr><b /><bCs /></rPr><t> abcd abcd abcd abcd abcd abcd abcd abcd abz</t></r><r><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml Word:   <p><r><rPr><sz val=\"32\" /><szCs val=\"24\" /></rPr><t>sizeonly</t></r><r><rPr><sz val=\"28\" /></rPr><t> abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd z</t></r><r><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml ours:   <p><r><rPr><sz val=\"32\" /><szCs val=\"32\" /></rPr><t>sizeonly</t></r><r><rPr><sz val=\"28\" /></rPr><t> abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd z</t></r><r><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml Word:   <p><r><rPr><rStyle val=\"Strong\" /><sz val=\"24\" /><szCs val=\"24\" /></rPr><t>strongall</t></r><r><rPr><rStyle val=\"Strong\" /></rPr><t> abcd abcd abcd abcd abcd abcd abcd abcd abcd abcdz</t></r></p>",
+    "word/document.xml ours:   <p><r><rPr><rStyle val=\"Strong\" /><sz val=\"26\" /><szCs val=\"26\" /></rPr><t>strongall</t></r><r><rPr><rStyle val=\"Strong\" /></rPr><t> abcd abcd abcd abcd abcd abcd abcd abcd abcd abcdz</t></r></p>",
+    "word/document.xml Word:   <p><pPr><bidi /></pPr><r><rPr><b /><bCs /><sz val=\"24\" /><szCs val=\"36\" /><rtl /></rPr><t>עבריתא</t></r><r><rPr><b /><bCs /><szCs val=\"32\" /><rtl /></rPr><t> מודגש כאן</t></r></p>",
+    "word/document.xml ours:   <p><pPr><bidi /></pPr><r><rPr><b /><bCs /><sz val=\"36\" /><szCs val=\"36\" /><rtl /></rPr><t>עבריתא</t></r><r><rPr><b /><bCs /><szCs val=\"32\" /><rtl /></rPr><t> מודגש כאן</t></r></p>",
+    "word/document.xml Word:   <p><pPr><bidi /><ind left=\"500\" /><jc val=\"center\" /><rPr><rtl /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /><rtl /></rPr><t>סדורבית</t></r><r><rPr><rtl /></rPr><t> בעברית</t></r></p>",
+    "word/document.xml ours:   <p><pPr><bidi /><ind left=\"500\" /><jc val=\"center\" /><rPr><rtl /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /><rtl /></rPr><t>סדורבית</t></r><r><rPr><rtl /></rPr><t> בעברית</t></r></p>"
+  ],
   "grow-looks-heading": [
     "2 lines, 5DD0A2965D03A94D, pages 5 / 5",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /><rPr><rtl /></rPr></pPr><r><rPr><sz val=\"36\" /><szCs val=\"36\" /><rtl /></rPr><t>סדורבית</t></r><r><rPr><rtl /></rPr><t> בעברית</t></r></p>",
@@ -264,6 +511,20 @@
   ],
   "grow-looks-heading-word": [
     "2 lines, 5DD0A2965D03A94D, pages 5 / 5"
+  ],
+  "grow-looks-word": [
+    "10 lines, AB6B1A564F478553, pages 5 / 5"
+  ],
+  "grow-word": [
+    "2 lines, E9D0A47CB24AA982, pages 2 / 2"
+  ],
+  "join-empty-empty": [
+    "2 lines, 8FAC791019BB72C1, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><ind left=\"360\" /></pPr></p>",
+    "word/document.xml ours:   <p><pPr><jc val=\"right\" /></pPr></p>"
+  ],
+  "join-empty-empty-word": [
+    "2 lines, 8FAC791019BB72C1, pages 1 / 1"
   ],
   "link-bold-from": [
     "2 lines, 09B79A6683315F13, pages 1 / 1",
@@ -328,6 +589,14 @@
   ],
   "link-style-half-word": [
     "2 lines, 1D10A3BBC87FB12A, pages 1 / 1"
+  ],
+  "link-style-heavy": [
+    "2 lines, B9E7E5039162FDAD, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>heavylink </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /><b /><bCs /></rPr><t>strong target</t></r></hyperlink><r><t> strong rest</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>heavylink </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>strong target</t></r></hyperlink><r><t> strong rest</t></r></p>"
+  ],
+  "link-style-heavy-word": [
+    "2 lines, B9E7E5039162FDAD, pages 1 / 1"
   ],
   "link-style-into": [
     "2 lines, 06A2DB2317995334, pages 1 / 1",
@@ -471,37 +740,200 @@
   "replace-all-word": [
     "2 lines, 53F87B1273D2800D, pages 2 / 2"
   ],
+  "select-end-align": [
+    "2 lines, 9820CE6794AE2472, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><ind left=\"720\" /></pPr><r><t>indented second words</t></r></p>",
+    "word/document.xml ours:   <p><pPr><ind left=\"720\" /><jc val=\"right\" /></pPr><r><t>indented second words</t></r></p>"
+  ],
+  "select-end-align-word": [
+    "2 lines, 9820CE6794AE2472, pages 1 / 1"
+  ],
+  "select-end-cell-align": [
+    "2 lines, 5AF820919185C4BF, pages 1 / 1",
+    "word/document.xml Word:      <p><r><t>celltwo second</t></r></p>",
+    "word/document.xml ours:      <p><pPr><jc val=\"center\" /></pPr><r><t>celltwo second</t></r></p>"
+  ],
+  "select-end-cell-align-word": [
+    "2 lines, 5AF820919185C4BF, pages 1 / 1"
+  ],
+  "select-end-cell-indent": [
+    "2 lines, 971F8D7221F45A8E, pages 1 / 1",
+    "word/document.xml Word:      <p><r><t>celltwo second</t></r></p>",
+    "word/document.xml ours:      <p><pPr><ind left=\"700\" /></pPr><r><t>celltwo second</t></r></p>"
+  ],
+  "select-end-cell-indent-word": [
+    "2 lines, 971F8D7221F45A8E, pages 1 / 1"
+  ],
+  "select-end-cell-style": [
+    "2 lines, 0E0D780266B263EC, pages 1 / 1",
+    "word/document.xml Word:      <p><r><t>celltwo second</t></r></p>",
+    "word/document.xml ours:      <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>celltwo second</t></r></p>"
+  ],
+  "select-end-cell-style-word": [
+    "2 lines, 0E0D780266B263EC, pages 1 / 1"
+  ],
+  "select-end-create-style": [
+    "2 lines, 1A45920B1424EBF7, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><jc val=\"center\" /></pPr><r><rPr><b /><bCs /><sz val=\"40\" /><szCs val=\"40\" /></rPr><t>strong centred words</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Madehere\" /><jc val=\"center\" /></pPr><r><rPr><b /><bCs /><sz val=\"40\" /><szCs val=\"40\" /></rPr><t>strong centred words</t></r></p>"
+  ],
   "select-end-create-style-cell": [
-    "2 lines, D2DC08DACC48988D, pages 1 / 1",
+    "4 lines, DDE77BA6248149DE, pages 1 / 1",
+    "word/document.xml Word:      <p><pPr><jc val=\"center\" /></pPr><r><rPr><b /><bCs /><sz val=\"40\" /><szCs val=\"40\" /></rPr><t>cellstrong words</t></r></p>",
+    "word/document.xml ours:      <p><pPr><pStyle val=\"Madehere\" /><jc val=\"center\" /></pPr><r><rPr><b /><bCs /><sz val=\"40\" /><szCs val=\"40\" /></rPr><t>cellstrong words</t></r></p>",
     "word/styles.xml Word:  <style type=\"paragraph\" customStyle=\"1\" styleId=\"Madehere\"><name val=\"Made here\" /><basedOn val=\"Normal\" /><qFormat /><pPr><spacing after=\"0\" line=\"240\" lineRule=\"auto\" /></pPr></style>",
     "word/styles.xml ours:  <style type=\"paragraph\" customStyle=\"1\" styleId=\"Madehere\"><name val=\"Made here\" /><basedOn val=\"Normal\" /><qFormat /></style>"
   ],
   "select-end-create-style-cell-word": [
-    "2 lines, D2DC08DACC48988D, pages 1 / 1"
+    "4 lines, DDE77BA6248149DE, pages 1 / 1"
+  ],
+  "select-end-create-style-text": [
+    "2 lines, AA23C9F2EB557811, pages 1 / 1",
+    "word/document.xml Word:   <p><r><t>between the two</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Madehere\" /></pPr><r><t>between the two</t></r></p>"
+  ],
+  "select-end-create-style-text-word": [
+    "2 lines, AA23C9F2EB557811, pages 1 / 1"
+  ],
+  "select-end-create-style-word": [
+    "2 lines, 1A45920B1424EBF7, pages 1 / 1"
   ],
   "select-end-list": [
-    "2 lines, 31C378A8760A762F, pages 1 / 1",
+    "4 lines, 9C293430F519F883, pages 1 / 1",
     "word/document.xml Word:   <p><pPr><pStyle val=\"ListParagraph\" /><numPr><ilvl val=\"0\" /><numId val=\"2\" /></numPr><spacing before=\"200\" /><jc val=\"center\" /></pPr><r><t>centered first words</t></r></p>",
-    "word/document.xml ours:   <p><pPr><numPr><ilvl val=\"0\" /><numId val=\"2\" /></numPr><spacing before=\"200\" /><jc val=\"center\" /></pPr><r><t>centered first words</t></r></p>"
+    "word/document.xml Word:   <p><pPr><ind left=\"720\" /></pPr><r><t>indented second words</t></r></p>",
+    "word/document.xml ours:   <p><pPr><numPr><ilvl val=\"0\" /><numId val=\"2\" /></numPr><spacing before=\"200\" /><jc val=\"center\" /></pPr><r><t>centered first words</t></r></p>",
+    "word/document.xml ours:   <p><pPr><numPr><ilvl val=\"0\" /><numId val=\"2\" /></numPr><ind left=\"1080\" /></pPr><r><t>indented second words</t></r></p>"
   ],
   "select-end-list-off": [
-    "2 lines, B821420EC9495351, pages 1 / 1",
+    "5 lines, 55B801D8F5538BDE, pages 1 / 1",
+    "lists Word: list alone: <lvl ilvl=\"1\"><start val=\"1\" /><numFmt val=\"lowerLetter\" /><lvlText val=\"%2.\" /><lvlJc val=\"left\" /><pPr><ind left=\"1440\" hanging=\"360\" /></pPr></lvl>",
     "word/document.xml Word:   <p><pPr><bidi /><jc val=\"center\" /></pPr><r><rPr><sz val=\"28\" /><rtl /></rPr><t>גדול מאוד</t></r></p>",
-    "word/document.xml ours:   <p><pPr><bidi /><ind left=\"500\" /><jc val=\"center\" /></pPr><r><rPr><sz val=\"28\" /><rtl /></rPr><t>גדול מאוד</t></r></p>"
+    "word/document.xml Word:   <p><pPr><pStyle val=\"ListParagraph\" /><numPr><ilvl val=\"1\" /><numId val=\"1\" /></numPr><ind left=\"2000\" /></pPr><r><t>list alone</t></r></p>",
+    "word/document.xml ours:   <p><pPr><bidi /><ind left=\"500\" /><jc val=\"center\" /></pPr><r><rPr><sz val=\"28\" /><rtl /></rPr><t>גדול מאוד</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"ListParagraph\" /><ind left=\"1640\" /></pPr><r><t>list alone</t></r></p>"
   ],
   "select-end-list-off-word": [
-    "2 lines, B821420EC9495351, pages 1 / 1"
+    "5 lines, 55B801D8F5538BDE, pages 1 / 1"
   ],
   "select-end-list-word": [
-    "2 lines, 31C378A8760A762F, pages 1 / 1"
+    "4 lines, 9C293430F519F883, pages 1 / 1"
+  ],
+  "select-end-spacing": [
+    "2 lines, E07337D1CEA4F8E6, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><ind left=\"720\" /></pPr><r><t>indented second words</t></r></p>",
+    "word/document.xml ours:   <p><pPr><spacing before=\"100\" after=\"100\" /><ind left=\"720\" /></pPr><r><t>indented second words</t></r></p>"
+  ],
+  "select-end-spacing-word": [
+    "2 lines, E07337D1CEA4F8E6, pages 1 / 1"
+  ],
+  "select-end-style": [
+    "2 lines, 6F3DD9CFEA516E77, pages 1 / 1",
+    "word/document.xml Word:   <p><r><t>plain then </t></r><r><rPr><color val=\"C00000\" /></rPr><t>red end</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>plain then </t></r><r><rPr><color val=\"C00000\" /></rPr><t>red end</t></r></p>"
+  ],
+  "select-end-style-three": [
+    "2 lines, 60A6ABBCE6EF66F0, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><shd val=\"clear\" color=\"auto\" fill=\"DDEEFF\" /><jc val=\"center\" /></pPr><r><rPr><b /><bCs /></rPr><t>mostly bold words </t></r><r><t>few</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>mostly bold words </t></r><r><t>few</t></r></p>"
+  ],
+  "select-end-style-three-word": [
+    "2 lines, 60A6ABBCE6EF66F0, pages 1 / 1"
+  ],
+  "select-end-style-word": [
+    "2 lines, 6F3DD9CFEA516E77, pages 1 / 1"
+  ],
+  "style-bold-again": [
+    "2 lines, 028BC1DC5F850CAA, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>heavyoffpart words here few</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>heavyoffpart words here </t></r><r><rPr><b val=\"0\" /><bCs val=\"0\" /></rPr><t>few</t></r></p>"
+  ],
+  "style-bold-again-word": [
+    "2 lines, 028BC1DC5F850CAA, pages 1 / 1"
+  ],
+  "style-bold-to-heading": [
+    "2 lines, D84496D81AE20FE3, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>heavypart some bold words</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>heavypart </t></r><r><rPr><b /><bCs /></rPr><t>some bold words</t></r></p>"
+  ],
+  "style-bold-to-normal": [
+    "2 lines, 54CD90E7F8EAB3CC, pages 1 / 1",
+    "word/document.xml Word:   <p><r><t>heavypart some bold words</t></r></p>",
+    "word/document.xml ours:   <p><r><t>heavypart </t></r><r><rPr><b /><bCs /></rPr><t>some bold words</t></r></p>"
   ],
   "style-count-kinds": [
-    "2 lines, A518F493454A9494, pages 5 / 5",
+    "12 lines, E9F092E310C97825, pages 5 / 6",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>capsall abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd azmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><w val=\"150\" /></rPr><t>smallcaps abcd abcd abcd abcd abcd abcd abcd abcd abcd abcdz</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>outlined abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd zmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><bdr val=\"single\" sz=\"4\" space=\"0\" color=\"auto\" /></rPr><t>embossed abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd z</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>latinfont abcd abcd abcd abcd abcd abcd abcd abcd abcd abcdzmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><rtl /></rPr><t>שיןקטנה בעברית בעברית בעברית בעברית בעברית בעברית מעט</t></r></p>",
-    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><bidi /></pPr><r><rPr><rtl /></rPr><t>שיןקטנה בעברית בעברית בעברית בעברית בעברית בעברית מעט</t></r></p>"
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><caps /></rPr><t>capsall abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd az</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><smallCaps /><w val=\"150\" /><kern val=\"28\" /><position val=\"6\" /></rPr><t>smallcaps abcd abcd abcd abcd abcd abcd abcd abcd abcd abcdz</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><dstrike /><outline /><shadow /></rPr><t>outlined abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd z</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><emboss /><bdr val=\"single\" sz=\"4\" space=\"0\" color=\"auto\" /><em val=\"dot\" /></rPr><t>embossed abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd z</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><rFonts ascii=\"Courier New\" hAnsi=\"Courier New\" /></rPr><t>latinfont abcd abcd abcd abcd abcd abcd abcd abcd abcd abcdz</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><bidi /></pPr><r><rPr><bCs /><rtl /></rPr><t>שיןקטנה בעברית בעברית בעברית בעברית בעברית בעברית</t></r><r><rPr><rtl /></rPr><t> מעט</t></r></p>"
   ],
   "style-count-kinds-word": [
-    "2 lines, A518F493454A9494, pages 5 / 5"
+    "12 lines, E9F092E310C97825, pages 5 / 6"
+  ],
+  "style-count-runs": [
+    "18 lines, 1A29A24EF7510A3D, pages 6 / 6",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><rStyle val=\"Strong\" /><color val=\"C00000\" /></rPr><t>strongrest abcd abcd abcd abcd abcd abcz</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><rStyle val=\"Strong\" /><color val=\"C00000\" /></rPr><t>strongmost abcd abcd abcd abcd abcd abcd abcd abcd abcd abcz</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>markhalf abcd abcd abcd abcd abcd abcd abcd abcd zmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /><rPr><color val=\"1F4E79\" /><sz val=\"40\" /><szCs val=\"40\" /></rPr></pPr><r><t>markmost abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd zmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><rStyle val=\"Strong\" /></rPr><t>strongrest abcd abcd abcd abcd abcd abcz</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><rStyle val=\"Strong\" /></rPr><t>strongmost abcd abcd abcd abcd abcd abcd abcd abcd abcd abcz</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>markhalf abcd abcd abcd abcd abcd abcd abcd abcd z</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>markmost abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd z</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>insbold abcd abcd abcd abcd abcd abcd az</t></r><ins author=\"Reader\" date=\"2026-01-02T03:04:00Z\"><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></ins></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>delbold abcd abcd abcd abcd abcd abcd az</t></r><del author=\"Reader\" date=\"2026-01-02T03:04:00Z\"><r><delText>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</delText></r></del></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>sdtbold abcd abcd abcd abcd abcd abcd az</t></r><sdt><sdtPr><id val=\"445588\" /></sdtPr><sdtEndPr /><sdtContent><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></sdtContent></sdt></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>codebold z</t><fldChar fldCharType=\"begin\" /><instrText xml:space=\"preserve\"> PAGE </instrText><fldChar fldCharType=\"separate\" /><t>1</t><fldChar fldCharType=\"end\" /><t> plaintail</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>insbold abcd abcd abcd abcd abcd abcd az</t></r><ins author=\"Reader\" date=\"2026-01-02T03:04:00Z\"><r><rPr><b /><bCs /></rPr><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></ins></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>delbold abcd abcd abcd abcd abcd abcd az</t></r><del author=\"Reader\" date=\"2026-01-02T03:04:00Z\"><r><rPr><b /><bCs /></rPr><delText>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</delText></r></del></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>sdtbold abcd abcd abcd abcd abcd abcd az</t></r><sdt><sdtPr><id val=\"445588\" /></sdtPr><sdtEndPr /><sdtContent><r><rPr><b /><bCs /></rPr><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></sdtContent></sdt></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>codebold z</t><fldChar fldCharType=\"begin\" /><instrText xml:space=\"preserve\"> PAGE </instrText><fldChar fldCharType=\"separate\" /><t>1</t><fldChar fldCharType=\"end\" /></r><r><t> plaintail</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>tabbed</t><tab /><tab /><tab /><tab /><tab /><tab /><t>nnnnnnnn</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>tabbed</t><tab /><tab /><tab /><tab /><tab /><tab /></r><r><t>nnnnnnnn</t></r></p>"
+  ],
+  "style-count-runs-word": [
+    "18 lines, 1A29A24EF7510A3D, pages 6 / 6"
+  ],
+  "style-count-tie": [
+    "4 lines, FFE7DAD7FF460D0D, pages 5 / 5",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>tiebold abcd abcd abcd abcd abcd abcd abcd abcd abzmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>tieplain abcd abcd abcd abcd abcd abcd abcd abcd zmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>tiebold abcd abcd abcd abcd abcd abcd abcd abcd abz</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>tieplain abcd abcd abcd abcd abcd abcd abcd abcd z</t></r><r><rPr><b /><bCs /></rPr><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>"
+  ],
+  "style-count-tie-word": [
+    "4 lines, FFE7DAD7FF460D0D, pages 5 / 5"
+  ],
+  "style-count-values": [
+    "16 lines, 4C52668F06C213F2, pages 6 / 6",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>quarrelc abcd abcd abcd abcd abcd abcd z</t></r><r><rPr><color val=\"C00000\" /></rPr><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r><r><t>nnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>quarreld abcd abcd zmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r><r><rPr><color val=\"0070C0\" /></rPr><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><color val=\"C00000\" /></rPr><t>quarrele abcd abcd abcd abcd z</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>quarrelf abcd abcd abcd z</t></r><r><rPr><color val=\"0070C0\" /></rPr><t>mmmmmmmmmmmmmmmmmmmmmmmmm</t></r><r><t>nnnnnnnnnnnnnnnnnnnnnnnnnooooooooooooooooooooooooo</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><color val=\"C00000\" /></rPr><t>quarrelg abcd abcd abcd abcd abcd abcd abcd z</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>quarrelh abcd abcd abcd abcd abcd abcd abcd abcd abcd z</t></r><r><rPr><color val=\"0070C0\" /></rPr><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><color val=\"0070C0\" /></rPr><t>quarrelc abcd abcd abcd abcd abcd abcd z</t></r><r><rPr><color val=\"C00000\" /></rPr><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r><r><t>nnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>quarreld abcd abcd z</t></r><r><rPr><color val=\"C00000\" /></rPr><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r><r><rPr><color val=\"0070C0\" /></rPr><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><color val=\"C00000\" /></rPr><t>quarrele abcd abcd abcd abcd z</t></r><r><rPr><color val=\"0070C0\" /></rPr><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r><r><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><color val=\"C00000\" /></rPr><t>quarrelf abcd abcd abcd z</t></r><r><rPr><color val=\"0070C0\" /></rPr><t>mmmmmmmmmmmmmmmmmmmmmmmmm</t></r><r><rPr><color val=\"C00000\" /></rPr><t>nnnnnnnnnnnnnnnnnnnnnnnnn</t></r><r><t>ooooooooooooooooooooooooo</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><color val=\"C00000\" /></rPr><t>quarrelg abcd abcd abcd abcd abcd abcd abcd z</t></r><r><rPr><color val=\"0070C0\" /></rPr><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><color val=\"C00000\" /></rPr><t>quarrelh abcd abcd abcd abcd abcd abcd abcd abcd abcd z</t></r><r><rPr><color val=\"0070C0\" /></rPr><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>quarrelj abcd abcd abcd abcd abcd abcd abcd abcd abz</t></r><r><rPr><color val=\"0070C0\" /></rPr><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>threesizes abcd abcd abcd abcd abczmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r><r><rPr><sz val=\"36\" /><szCs val=\"36\" /></rPr><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><color val=\"C00000\" /></rPr><t>quarrelj abcd abcd abcd abcd abcd abcd abcd abcd abz</t></r><r><rPr><color val=\"0070C0\" /></rPr><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><sz val=\"28\" /><szCs val=\"28\" /></rPr><t>threesizes abcd abcd abcd abcd abcz</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r><r><rPr><sz val=\"36\" /><szCs val=\"36\" /></rPr><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>"
+  ],
+  "style-count-values-word": [
+    "16 lines, 4C52668F06C213F2, pages 6 / 6"
   ],
   "style-hebrew-props": [
     "2 lines, 3A34FA6CAED859FA, pages 1 / 1",
@@ -512,40 +944,154 @@
     "2 lines, 3A34FA6CAED859FA, pages 1 / 1"
   ],
   "style-looks": [
-    "6 lines, F0503E8FC78EBC20, pages 6 / 6",
+    "40 lines, A5F4901FBA2BBF64, pages 6 / 6",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>share51 abcd abcd abcd abcd abcd abcd abcd abcd abznnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>share51 abcd abcd abcd abcd abcd abcd abcd abcd abz</t></r><r><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>fewruns abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd aznn</t></r><r><rPr><i /></rPr><t>nn</t></r><r><t>nn</t></r><r><rPr><u val=\"single\" /></rPr><t>nn</t></r><r><t>nn</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>twocolors abcd abcd abcd abcd abcd abcdz</t></r><r><rPr><color val=\"0070C0\" /></rPr><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r><r><t>nnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>crossing abcd abcd zmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmnnnnnnnnnnnnnnnnnnnnoooooooooooooooooooo</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><color val=\"C00000\" /></rPr><t>partred abcd abcd abcd abcd az</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>sizeonly abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd znnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>spaced                              nnnnnnnnnn</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>fewruns abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd az</t></r><r><t>nn</t></r><r><rPr><i /></rPr><t>nn</t></r><r><t>nn</t></r><r><rPr><u val=\"single\" /></rPr><t>nn</t></r><r><t>nn</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><color val=\"C00000\" /></rPr><t>twocolors abcd abcd abcd abcd abcd abcdz</t></r><r><rPr><color val=\"0070C0\" /></rPr><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r><r><t>nnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>crossing abcd abcd z</t></r><r><rPr><b /><bCs /><i /><iCs /></rPr><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r><r><rPr><i /><iCs /></rPr><t>nnnnnnnnnnnnnnnnnnnn</t></r><r><t>oooooooooooooooooooo</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /><color val=\"C00000\" /></rPr><t>partred abcd abcd abcd abcd az</t></r><r><rPr><b /><bCs /></rPr><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r><r><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><sz val=\"28\" /></rPr><t>sizeonly abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd z</t></r><r><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>spaced</t></r><r><rPr><b /><bCs /></rPr><t>                              </t></r><r><t>nnnnnnnnnn</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><rStyle val=\"Strong\" /><color val=\"C00000\" /></rPr><t>strongred abcd abcd abcd abcd abcd abcd abcd abcd abcd abcdz</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><highlight val=\"yellow\" /></rPr><t>emphasized abcd abcd abcd abcd abcd abcd abcd abcd abcd abcz</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><shd val=\"clear\" color=\"auto\" fill=\"FFFF00\" /><vertAlign val=\"superscript\" /><w14:glow w14:rad=\"63500\"><w14:srgbClr w14:val=\"FF0000\" /></w14:glow></rPr><t>effects abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd az</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><rStyle val=\"Strong\" /></rPr><t>strongred abcd abcd abcd abcd abcd abcd abcd abcd abcd abcdz</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>emphasized abcd abcd abcd abcd abcd abcd abcd abcd abcd abcz</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>effects abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd az</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><lang val=\"fr-FR\" /></rPr><t>french abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd abz</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>french abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd abz</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><rtl /></rPr><t>עבריתא מודגש כאן</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><bidi /></pPr><r><rPr><rtl /></rPr><t>עבריתא מודגש כאן</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>notedbold abcd abcd abcd abcd abcd abcdz</t></r><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>notedraw abcd abcd abcd abcd abcd abcd z</t></r><r><rPr><vertAlign val=\"superscript\" /></rPr><footnoteReference id=\"2\" /></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>notedbold abcd abcd abcd abcd abcd abcdz</t></r><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>notedraw abcd abcd abcd abcd abcd abcd z</t></r><r><rPr><b /><bCs /><vertAlign val=\"superscript\" /></rPr><footnoteReference id=\"2\" /></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /><rPr><b /><bCs /><color val=\"1F4E79\" /><sz val=\"40\" /><szCs val=\"40\" /></rPr></pPr><r><t>markonly words</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /><rPr><b /><bCs /><color val=\"1F4E79\" /><sz val=\"40\" /><szCs val=\"40\" /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>markpart</t></r><r><t> words and more</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>layout words</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>framed words</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /><rPr><rtl /></rPr></pPr><r><rPr><rtl /></rPr><t>סדורבית בעברית</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><rtl /></rPr><t>שמאליתא בעברית</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>markonly words</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>markpart</t></r><r><t> words and more</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><pageBreakBefore /></pPr><r><t>layout words</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><framePr w=\"2000\" hSpace=\"180\" wrap=\"around\" vAnchor=\"text\" hAnchor=\"margin\" y=\"1\" /></pPr><r><t>framed words</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><bidi /><rPr><rtl /></rPr></pPr><r><rPr><rtl /></rPr><t>סדורבית בעברית</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><bidi /></pPr><r><rPr><rtl /></rPr><t>שמאליתא בעברית</t></r></p>"
   ],
+  "style-looks-again": [
+    "2 lines, 911EDCBDCE5EF5E8, pages 5 / 5",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>share51 abcd abcd abcd abcd abcd abcd abcd abcd abznnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>share51 abcd abcd abcd abcd abcd abcd abcd abcd abz</t></r><r><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>"
+  ],
+  "style-looks-again-word": [
+    "2 lines, 911EDCBDCE5EF5E8, pages 5 / 5"
+  ],
   "style-looks-normal": [
-    "2 lines, 22A813C00D053BDD, pages 4 / 4",
+    "10 lines, 9A4C3B534CA40483, pages 4 / 5",
+    "word/document.xml Word:   <p><r><t>share51 abcd abcd abcd abcd abcd abcd abcd abcd abznnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml ours:   <p><r><rPr><b /><bCs /></rPr><t>share51 abcd abcd abcd abcd abcd abcd abcd abcd abz</t></r><r><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml Word:   <p><r><rPr><color val=\"C00000\" /></rPr><t>partred abcd abcd abcd abcd az</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml ours:   <p><r><rPr><b /><bCs /><color val=\"C00000\" /></rPr><t>partred abcd abcd abcd abcd az</t></r><r><rPr><b /><bCs /></rPr><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r><r><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
+    "word/document.xml Word:   <p><pPr><rPr><b /><bCs /><color val=\"1F4E79\" /><sz val=\"40\" /><szCs val=\"40\" /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>markpart</t></r><r><t> words and more</t></r></p>",
+    "word/document.xml Word:   <p><r><t>layout words</t></r></p>",
+    "word/document.xml ours:   <p><r><rPr><b /><bCs /></rPr><t>markpart</t></r><r><t> words and more</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pageBreakBefore /></pPr><r><t>layout words</t></r></p>",
     "word/document.xml Word:   <p><pPr><rPr><rtl /></rPr></pPr><r><rPr><rtl /></rPr><t>סדורבית בעברית</t></r></p>",
     "word/document.xml ours:   <p><pPr><bidi /><rPr><rtl /></rPr></pPr><r><rPr><rtl /></rPr><t>סדורבית בעברית</t></r></p>"
   ],
   "style-looks-normal-word": [
-    "2 lines, 22A813C00D053BDD, pages 4 / 4"
+    "10 lines, 9A4C3B534CA40483, pages 4 / 5"
   ],
   "style-looks-word": [
-    "6 lines, F0503E8FC78EBC20, pages 6 / 6"
+    "40 lines, A5F4901FBA2BBF64, pages 6 / 6"
+  ],
+  "style-mostly-bold": [
+    "2 lines, 0E11E68EA7F690E1, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>mostly bold words few</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>mostly bold words </t></r><r><t>few</t></r></p>"
+  ],
+  "style-mostly-bold-word": [
+    "2 lines, 0E11E68EA7F690E1, pages 1 / 1"
+  ],
+  "style-over-list": [
+    "3 lines, 0908C7289043FCE5, pages 1 / 1",
+    "lists ours: list alone: <lvl ilvl=\"1\"><start val=\"1\" /><numFmt val=\"lowerLetter\" /><lvlText val=\"%2.\" /><lvlJc val=\"left\" /><pPr><ind left=\"1440\" hanging=\"360\" /></pPr></lvl>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>list alone</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><numPr><ilvl val=\"1\" /><numId val=\"1\" /></numPr></pPr><r><t>list alone</t></r></p>"
+  ],
+  "style-over-list-same": [
+    "3 lines, 128FB064EA1703E8, pages 1 / 1",
+    "lists ours: list alone: <lvl ilvl=\"1\"><start val=\"1\" /><numFmt val=\"lowerLetter\" /><lvlText val=\"%2.\" /><lvlJc val=\"left\" /><pPr><ind left=\"1440\" hanging=\"360\" /></pPr></lvl>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"ListParagraph\" /></pPr><r><t>list alone</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"ListParagraph\" /><numPr><ilvl val=\"1\" /><numId val=\"1\" /></numPr></pPr><r><t>list alone</t></r></p>"
+  ],
+  "style-over-list-same-word": [
+    "3 lines, 128FB064EA1703E8, pages 1 / 1"
+  ],
+  "style-over-list-word": [
+    "3 lines, 0908C7289043FCE5, pages 1 / 1"
+  ],
+  "style-over-marked": [
+    "2 lines, 297EC01BF56B961D, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /><rPr><b /><bCs /><color val=\"1F4E79\" /><sz val=\"40\" /><szCs val=\"40\" /></rPr></pPr><r><t>unlike its mark</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>unlike its mark</t></r></p>"
+  ],
+  "style-over-marked-word": [
+    "2 lines, 297EC01BF56B961D, pages 1 / 1"
   ],
   "style-select-one-part": [
-    "2 lines, B9EED2233139947A, pages 5 / 5",
+    "2 lines, FEB0FFB82C9B4C74, pages 5 / 5",
     "word/document.xml Word:   <p><pPr><jc val=\"center\" /></pPr><r><rPr><b /><bCs /></rPr><t>on</t></r><r><rPr><color val=\"2E74B5\" /><sz val=\"32\" /><szCs val=\"32\" /></rPr><t>ep</t></r><r><rPr><b /><bCs /></rPr><t>art abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd az</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
-    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>onepart abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd azmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>"
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>onepart abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd az</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>"
   ],
   "style-select-one-part-word": [
-    "2 lines, B9EED2233139947A, pages 5 / 5"
+    "2 lines, FEB0FFB82C9B4C74, pages 5 / 5"
+  ],
+  "style-select-one-text": [
+    "4 lines, 6A8BC4A002054E2A, pages 4 / 5",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /><rPr><b /><bCs /><color val=\"1F4E79\" /><sz val=\"40\" /><szCs val=\"40\" /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>markpart</t></r><r><t> words and more</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>layout words</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>markpart</t></r><r><t> words and more</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><pageBreakBefore /></pPr><r><t>layout words</t></r></p>"
+  ],
+  "style-select-one-text-word": [
+    "4 lines, 6A8BC4A002054E2A, pages 4 / 5"
   ],
   "style-select-one-whole": [
-    "2 lines, CA0BE76D7039BA2B, pages 5 / 5",
+    "4 lines, 1DB6B9CF1FAC207A, pages 5 / 5",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>onewhole abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd zmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
-    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><bidi /></pPr><r><t>onewhole abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd zmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>"
+    "word/document.xml Word:   <p><pPr><jc val=\"center\" /></pPr><r><rPr><b /><bCs /></rPr><t>onepart abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd az</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><bidi /></pPr><r><rPr><b /><bCs /></rPr><t>onewhole abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd z</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>onepart abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd az</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>"
   ],
   "style-select-one-whole-word": [
-    "2 lines, CA0BE76D7039BA2B, pages 5 / 5"
+    "4 lines, 1DB6B9CF1FAC207A, pages 5 / 5"
+  ],
+  "style-select-two": [
+    "4 lines, 2F7E6F193387B50F, pages 5 / 5",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>twolines mmmnnnnnnn</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>othertwo plain words bold</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>twolines </t></r><r><t>mmm</t></r><r><rPr><b /><bCs /></rPr><t>nnnnnnn</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>othertwo plain words</t></r><r><rPr><b /><bCs /></rPr><t> bold</t></r></p>"
+  ],
+  "style-select-two-majority": [
+    "2 lines, 0A4E29AAE1DFD573, pages 5 / 5",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><w val=\"150\" /></rPr><t>smallcaps abcd abcd abcd abcd abcd abcd abcd abcd abcd abcdz</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><smallCaps /><w val=\"150\" /><kern val=\"28\" /><position val=\"6\" /></rPr><t>smallcaps abcd abcd abcd abcd abcd abcd abcd abcd abcd abcdz</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>"
+  ],
+  "style-select-two-majority-word": [
+    "2 lines, 0A4E29AAE1DFD573, pages 5 / 5"
+  ],
+  "style-select-two-word": [
+    "4 lines, 2F7E6F193387B50F, pages 5 / 5"
   ],
   "table-column-after": [
     "16 lines, 386D1E8208F3CCA2, pages 2 / 2",
@@ -662,5 +1208,13 @@
   ],
   "type-after-note-word": [
     "2 lines, A959DA10A8EA7262, pages 2 / 2"
+  ],
+  "type-from-start-to-end": [
+    "2 lines, C17DBD7B7464C771, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><ind left=\"720\" /></pPr><r><t>NEXT</t></r></p>",
+    "word/document.xml ours:   <p><pPr><spacing before=\"200\" /><jc val=\"center\" /></pPr><r><t>NEXT</t></r></p>"
+  ],
+  "type-from-start-to-end-word": [
+    "2 lines, C17DBD7B7464C771, pages 1 / 1"
   ]
 }

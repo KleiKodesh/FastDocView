@@ -251,6 +251,7 @@ public static class WordEditFidelity
         string openFile = Path.Combine(folder, "open-differences.json");
         var held = new SortedDictionary<string, string[]>(File.Exists(openFile) ? JsonSerializer.Deserialize<Dictionary<string, string[]>>(File.ReadAllText(openFile))! : [], StringComparer.Ordinal);
         var openNow = new HashSet<string>(StringComparer.Ordinal);
+        var isDifferent = new HashSet<string>(StringComparer.Ordinal);
         foreach (string variant in new[] { "", "-word" })
             foreach (JsonElement testCase in cases.RootElement.EnumerateArray())
             {
@@ -264,6 +265,9 @@ public static class WordEditFidelity
                 // "open": a known difference, with its reason; one that is gone must be taken off the list, so it is guarded from then on
                 if (testCase.TryGetProperty("open", out JsonElement open))
                 {
+                    if (differences.Count > 0) isDifferent.Add(name);
+                    // Word's own save of the source may not hold what makes the difference (a look its style gives already)
+                    else if (variant.Length > 0 && isDifferent.Contains(name) && (record || !held.ContainsKey(name + variant))) { known++; continue; }
                     openNow.Add(name + variant);
                     string pages = Path.Combine(output, "case" + variant, name + ".pages.txt");
                     string found = $"{differences.Count} lines, {Hash(differences)}, pages {(File.Exists(pages) ? File.ReadAllText(pages).Trim() : "unknown")}";

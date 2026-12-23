@@ -153,6 +153,8 @@ public static class DocxParagraphMarkTest
         Is(Put(P(R("abcd", "<w:rPr><w:rStyle w:val=\"C\"/><w:b/></w:rPr>") + R("ef", "<w:rPr><w:b/></w:rPr>"))), P(R("abcd", "<w:rPr><w:rStyle w:val=\"C\"/></w:rPr>") + R("ef"), Styled), "a character style stays, the look on it goes");
         Is(Put(P(R("abcd", "<w:rPr><w:b/><w:highlight w:val=\"yellow\"/><w:rtl/><w:lang w:val=\"en-US\"/></w:rPr>"))), P(R("abcd", "<w:rPr><w:rtl/></w:rPr>"), Styled), "highlight and language go, the run's direction stays");
         Is(Put(P(R("ab", Bold) + "<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteReference w:id=\"2\"/></w:r>")).Contains("<w:b/>") ? "kept" : "gone", "kept", "a note's mark that is not bold is a part too");
+        const string Raised = "<w:r><w:rPr>{0}<w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"2\"/></w:r>";
+        Is(Put(P(R("ab", Bold) + string.Format(Raised, "<w:b/><w:bCs/>"))), P(R("ab") + string.Format(Raised, ""), Styled), "a note's mark stays raised, and is no other look for that");
         Is(Put(P(R("ab") + $"<w:ins w:id=\"1\">{R("cdef", Bold)}</w:ins>")), P(R("ab") + $"<w:ins w:id=\"1\">{R("cdef", Bold)}</w:ins>", Styled), "tracked insertions are its text too");
         Is(Put(P($"<w:r>{Bold}</w:r>", "<w:rPr><w:ins w:id=\"1\"/><w:b/></w:rPr>")), P("<w:r></w:r>", Styled + "<w:rPr><w:ins w:id=\"1\"/></w:rPr>"), "an empty line's look goes, that its mark is inserted stays");
         Is(new DocxStylePut("H", false, "N") is var put ? put.Apply(P(R("abcd", Bold))) + put.Apply(P(R("x", Bold) + R("long plain"))) + put.Apply(P(R("efgh", Bold))) : "", P(R("abcd"), Styled) + P(R("x", Bold) + R("long plain"), Styled) + P(R("efgh"), Styled), "each paragraph by itself");

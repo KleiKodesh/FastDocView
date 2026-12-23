@@ -5991,7 +5991,7 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
 What a command does is LibreOffice's (its source); what the file then means is Word's, checked by making each edit in real Word and comparing files:
 `docs/EDIT-FIDELITY.md`. Code: `DocxParagraphMark.cs` (the mark's
 look), `DocxParagraphEditor.Split` / `JoinContents`, `DocxWindowedDocument.NextStyle.cs`. A mark's revisions (w:ins, w:del, w:rPrChange) are not its
-look: kept by a format, not copied to the new mark at Enter; the second half keeps w:ins / w:del, in the next style too (its w:rPrChange goes then).
+look: kept by a format, not copied to the new mark at Enter; the second half keeps w:ins / w:del, in the next style too, as its look does.
 A tracked change of the paragraph's properties (w:pPrChange) ends at Enter, in both halves.
 
 | | LibreOffice, and ours | Word (measured) |
