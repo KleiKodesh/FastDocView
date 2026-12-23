@@ -93,10 +93,10 @@ try {
   Case 'captions' 'caption-table-below' { param($d, $s) $t = $d.Tables.Add($s.Range, 2, 2); $t.Select(); $word.Selection.InsertCaption('Table', ' t', '', 1, 0) }
   Case 'captions' 'caption-own-label' { param($d, $s) $l = $word.CaptionLabels.Add("$([char]0x05D0)$([char]0x05D9)$([char]0x05D5)$([char]0x05E8)"); $l.NumberStyle = 45; $s.TypeText('one'); $s.InsertCaption($l.Name, ' t', '', 1, 0); $l.NumberStyle = 0; $s.InsertCaption($l.Name, ' u', '', 1, 0) }
   Case 'captions' 'caption-own-label-spaces' { param($d, $s) $l = $word.CaptionLabels.Add('My Label'); $s.TypeText('one'); $s.InsertCaption('My Label', ' t', '', 1, 0); $l.Delete() }
-  Case 'captions' 'caption-number-styles' { param($d, $s) $l = $word.CaptionLabels.Item('Figure'); foreach ($n in 0, 1, 2, 3, 4, 45, 47) { try { $l.NumberStyle = $n; $s.InsertCaption('Figure', " style $n", '', 1, 0) } catch { "style $n : $($_.Exception.Message)" } }; $l.NumberStyle = 0 }
+  Case 'captions' 'caption-number-styles' { param($d, $s) $l = $word.CaptionLabels.Item('Figure'); foreach ($n in 0, 1, 2, 3, 4, 45, 47) { try { $l.NumberStyle = $n; "style $n read back: $($word.CaptionLabels.Item('Figure').NumberStyle)"; $s.InsertCaption('Figure', " style $n", '', 1, 0) } catch { "style $n : $($_.Exception.Message)" } }; $l.NumberStyle = 0 }
   Case 'captions' 'caption-no-label' { param($d, $s) $s.TypeText('one'); $s.InsertCaption('Figure', ' t', '', 1, 1) }
   Case 'captions' 'caption-chapter' { param($d, $s) $s.TypeText('Chapter'); $d.Paragraphs.Item(1).Style = 'Heading 1'; $lt = $word.ListGalleries.Item(3).ListTemplates.Item(5); $lt.ListLevels.Item(1).LinkedStyle = 'Heading 1'
-    $d.Paragraphs.Item(1).Range.ListFormat.ApplyListTemplate($lt); $s.TypeParagraph(); $s.TypeText('text'); $l = $word.CaptionLabels.Item('Figure'); $l.IncludeChapterNumber = $true; $l.ChapterStyleLevel = 1; $l.Separator = 0
+    $d.Paragraphs.Item(1).Range.ListFormat.ApplyListTemplate($lt); $s.TypeParagraph(); $s.TypeText('text'); $l = $word.CaptionLabels.Item('Figure'); $l.IncludeChapterNumber = $true; $l.ChapterStyleLevel = 1; $l.Separator = 0; "chapter read back: $($word.CaptionLabels.Item('Figure').IncludeChapterNumber)"
     $s.InsertCaption('Figure', ' t', '', 1, 0); $l.IncludeChapterNumber = $false }
   Case 'captions' 'caption-right-to-left' { param($d, $s) $s.RtlPara(); $s.RtlRun(); $s.TypeText('one'); $s.InsertCaption('Figure', ' t', '', 1, 0) }
   # own counters: what Update makes of each code, with a heading for \s
@@ -127,7 +127,7 @@ try {
   # ---- cross-references: Selection.InsertCrossReference(Type, Kind, Item, InsertAsHyperlink, IncludePosition, SeparateNumbers, SeparatorString)
   function Sources($d, $s) {
     $s.TypeText('First heading'); $d.Paragraphs.Item(1).Style = 'Heading 1'; $s.TypeParagraph(); $s.Style = 'Normal'
-    $s.TypeText('text with a note'); [void]$d.Footnotes.Add($s.Range, [ref]([Type]::Missing), 'foot'); [void]$s.EndKey(6); $s.TypeText(' and an endnote'); [void]$d.Endnotes.Add($s.Range, [ref]([Type]::Missing), 'end'); [void]$s.EndKey(6); $s.TypeParagraph()
+    $s.TypeText('text with a note'); $d.Footnotes.Add($s.Range).Range.Text = 'foot'; [void]$s.EndKey(6); $s.TypeText(' and an endnote'); $d.Endnotes.Add($s.Range).Range.Text = 'end'; [void]$s.EndKey(6); $s.TypeParagraph()
     $s.TypeText('item one'); $s.Range.ListFormat.ApplyNumberDefault(); $s.TypeParagraph(); $s.TypeText('item two'); $s.TypeParagraph(); $s.Range.ListFormat.RemoveNumbers(); $s.Style = 'Normal'
     $s.TypeText('marked'); $r = $d.Paragraphs.Item($d.Paragraphs.Count).Range; [void]$r.MoveEnd(1, -1); [void]$d.Bookmarks.Add('Mark', $r); [void]$s.EndKey(6)
     $s.InsertCaption('Figure', ': the title', '', 1, 0); [void]$s.EndKey(6); $s.TypeParagraph(); $s.Style = 'Normal'; $s.TypeText('refs: ')
