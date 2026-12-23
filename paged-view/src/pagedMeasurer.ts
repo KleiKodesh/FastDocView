@@ -1,8 +1,11 @@
 import type { PagedSection } from './pagedDocumentSource'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt, startsNewPage } from './pagedGeometry'
-import { applyWindow, columnsOf, windowOf, type TableColumns, type ColumnsOf, type TableWindow } from './tableWindow'
-import { blockCells, rowTextStarts, buildFlow, blockStart, endsWithBreak, headerRowsGiveWay, tablesApartFromTitles, isBreakOnly, innerWidth, placeOffset, compareStarts, type CutCell, type PageStart } from './pagedFlow'
+import { columnsOf, FOOTNOTE_REFERENCE, sliceOf, tableSource, textLength, windowOf, type KnownTables, type TableColumns, type TableSource, type TableWindow } from './tableWindow'
+import { blockCells, breaksAround, cellNumbers, rowTextStarts, buildFlow, blockStart, keepsWithNext, endsWithBreak, headerRowsGiveWay, tablesApartFromTitles, isBreakOnly, innerWidth, placeOffset, compareStarts, type CutCell, type FlowItem, type PageStart } from './pagedFlow'
+
+/** Html (characters) from which a table is taken to be longer than the pages of a pass: laid out whole first, then row by row (tableWindow.ts). */
+const LONG_TABLE = 2 ** 16
 
 /** Gap between measurer columns: any positive value works; a page is one column. */
 const COLUMN_GAP = 48
@@ -128,10 +131,9 @@ export class PagedMeasurer {
    * The table the last pass was in, laid out whole: the passes over its next pages ask the same places of it, and lay out only the rows they
    * hold (tableWindow.ts). One table, until a pass starts elsewhere or its text, width or zoom is another. `block`: the box's block it was made for.
    */
-  private table: { index: number; html: string; width: string; zoom: number; block: HTMLElement | null; clone: HTMLElement; columns: ColumnsOf } | null = null
-  /** The html of the pass's blocks, by index (the table's: whether `table` is still it). */
+  private table: WholeTable | null = null
+  /** The blocks of the pass. */
   private items: { index: number; html: string }[] = []
-
   /** What was laid out whole is not asked again (the document or its styles are others). */
   forgetTable(): void { this.table = null; this.tableProbe.textContent = '' }
 
@@ -146,44 +148,87 @@ export class PagedMeasurer {
     if (!start.repeatsHeader || !/<table[\s>]/.test(html)) return null
     this.readZoom(this.probe)
     const at = sectionIndexAt(sections, start.block), width = `${innerWidth(sections[at]!, geometry.bodyWidth, at === sections.length - 1)}px`
-    const known = this.table
-    if (known && known.index === start.block && known.html === html && known.width === width && known.zoom === this.cssZoom) {
-      const table = known.clone.querySelector('table')
-      return table && columnsOf(table, this.cssZoom, known.columns)
+    if (this.isTableOf(start.block, html, width)) {
+      const table = this.table!.clone.querySelector('table')
+      return table && columnsOf(table, this.cssZoom, this.table!.tables)
     }
     this.clearProbe()
-    this.probe.style.width = width
-    buildFlow(this.probe, [{ index: start.block, html }], sections, blockStart(start.block))
-    // (in a section of columns buildFlow puts it into the section's own box, whose columns would divide this width again: probeOf)
-    const block = this.probe.querySelector<HTMLElement>('.paged-block')!
-    if (block.parentElement?.classList.contains('paged-columns')) block.dir = block.parentElement.dir
-    this.probe.replaceChildren(block)
-    this.decorate(this.probe)
-    const table = this.probe.querySelector('table'), columns = table && columnsOf(table, this.cssZoom)
+    const table = this.wholeIn(this.probe, start.block, html, width, sections).querySelector('table'), columns = table && columnsOf(table, this.cssZoom)
     this.clearProbe()
     return columns
   }
 
+  private isTableOf(index: number, html: string, width: string): boolean {
+    const known = this.table
+    return known !== null && known.index === index && known.html === html && known.width === width && known.zoom === this.cssZoom
+  }
+
+  /** Block `index` laid out whole in `probe`, as the host draws it. */
+  private wholeIn(probe: HTMLElement, index: number, html: string, width: string, sections: PagedSection[]): HTMLElement {
+    probe.style.width = width
+    buildFlow(probe, [{ index, html }], sections, blockStart(index))
+    // (in a section of columns buildFlow puts it into the section's own box, whose columns would divide this width again: probeOf)
+    const block = probe.querySelector<HTMLElement>('.paged-block')!
+    if (block.parentElement?.classList.contains('paged-columns')) block.dir = block.parentElement.dir
+    block.classList.remove('paged-new-page', 'paged-break-before')
+    probe.replaceChildren(block)
+    this.decorate(probe)
+    return block
+  }
+
+  /** `table`: block `index`, laid out whole for every pass that starts in it. */
+  private knowTable(index: number, html: string, width: string, sections: PagedSection[]): void {
+    this.table = null
+    const clone = this.wholeIn(this.tableProbe, index, html, width, sections), height = this.rectOf(clone).height
+    this.measured[MeasuredKind.SplitProbe]! += height
+    this.measuredColumns[MeasuredKind.SplitProbe]! += height
+    this.table = new WholeTable(index, html, width, this.cssZoom, null, clone)
+  }
+
+  /** The text of `whole`, a block laid out whole. */
+  private textsOf(whole: HTMLElement): TextRun[] { return this.table?.clone === whole ? this.table.texts : textNodes(whole) }
+
+  /** The row of `block`, laid out whole, that `row` of the pass's block is. */
+  private wholeRowOf(block: HTMLElement, clone: HTMLElement, row: HTMLTableRowElement): HTMLTableRowElement | undefined {
+    const number = this.table?.clone === clone ? this.table.numbers.get(row) : undefined
+    return number !== undefined ? this.table!.allRows[number] : wholeRow(block, clone, row)
+  }
+
+  /** The element of the block laid out whole that `element` of the pass's block is: at the same place in the same row (or in the block). */
+  private twinOf(block: HTMLElement, clone: HTMLElement, element: Element): Element | undefined {
+    // (without what a window of rows puts in or changes, and the header rows' copy: tableWindow.ts sliceOf, pagedFlow.ts repeatHeaderOverCut)
+    const own = (parent: Element) => [...parent.children].filter(one => !one.matches('.paged-rows-outside, colgroup, col, .paged-repeated-header'))
+    const path: number[] = []
+    let at: Element = element, twin: Element | undefined = clone
+    for (; at !== block; at = at.parentElement!) {
+      if (at.tagName === 'TR') { twin = this.wholeRowOf(block, clone, at as HTMLTableRowElement); break }
+      path.push(own(at.parentElement!).indexOf(at))
+    }
+    for (const place of path.reverse()) twin = twin && own(twin)[place]
+    return twin
+  }
+
   /**
-   * The rows of the table laid out whole (`table`) that a pass from `start` over about `pages` pages lays out: two pages more, for what keeps together
-   * at its end. Null: all of them. Reads the clone alone, so it is asked before the flow is built or after it is laid out.
+   * The rows of the table laid out whole (`table`) that a pass from `start` over about `pages` pages lays out: a page more, for what keeps together
+   * at its end (a chain of rows that is longer than a page is cut wherever it ends). Null: all of them. Reads the clone alone, so it is asked before the flow is built or after it is laid out.
    */
   private windowFrom(start: PageStart, bodyHeight: number, pages: number): TableWindow | null {
-    const { clone, columns } = this.table!, table = clone.querySelector('table')
-    if (!table) return null
+    const whole = this.table!, { clone, tables } = whole, table = clone.querySelector('table')
+    if (!table || !whole.source) return null
     const box = clone.getBoundingClientRect(), top = box.top, zoom = this.cssZoom
-    let from = start.y0
+    let from = start.y0, firstRow = 0
     const isUnderHeader = start.repeatsHeader === true && start.y0 === 0
     if (isUnderHeader) {
       // (header rows repeated over a whole row: buildFlow leaves the rows between them and it out)
-      const starts = rowTextStarts(clone), text = start.offset < 0.5 ? 0 : start.offset, row = [...table.rows].find(one => headerRowCount(one) > 0 && starts.get(one) === text)
-      if (!row) return null
-      from = (row.getBoundingClientRect().top - top) / zoom
+      const at = whole.bodyRowAt(start.offset < 0.5 ? 0 : start.offset)
+      if (at === undefined) return null
+      firstRow = at
+      from = (whole.rows[at]!.getBoundingClientRect().top - top) / zoom
     }
-    const cells = start.cells ? blockCells(clone) : [], shown = new Set((start.cells ?? []).flatMap(({ cell }) => cells[cell] ? [cells[cell]!.parentElement as HTMLTableRowElement] : []))
-    const to = from + (pages + 2) * bodyHeight + Math.max(0, ...(start.cells ?? []).map(({ up }) => up))
+    const shown = new Set((start.cells ?? []).flatMap(({ cell }) => whole.cells[cell] ? [whole.cells[cell]!.parentElement as HTMLTableRowElement] : []))
+    const to = from + (pages + 1) * bodyHeight + Math.max(0, ...(start.cells ?? []).map(({ up }) => up))
     if (from < bodyHeight && box.height / zoom <= to) return null                                 // nothing much to leave out
-    return windowOf(table, columns, top, zoom, isUnderHeader ? null : from, to, shown)
+    return windowOf(table, tables, top, zoom, isUnderHeader ? null : from, to, shown, firstRow)
   }
 
   /**
@@ -202,28 +247,25 @@ export class PagedMeasurer {
     box.style.height = `${bodyHeight}px`
     box.style.columnWidth = `${geometry.bodyWidth}px`
     this.items = items
-    const first = items[0], isInTable = pages !== undefined && first?.index === start.block && start.offset > 0 && /^\s*<table[\s>]/.test(first.html)
-    const width = first ? `${innerWidth(sections[sectionIndexAt(sections, first.index)]!, geometry.bodyWidth, sectionIndexAt(sections, first.index) === sections.length - 1)}px` : ''
-    if (this.table && (this.table.index !== first?.index || this.table.html !== first.html || this.table.width !== width || this.table.zoom !== this.cssZoom || start.offset === 0)) this.forgetTable()
-    let window = isInTable && this.table ? this.windowFrom(start, bodyHeight, pages) : null
-    const underHeader = this.columnsUnderHeader(start, first?.index === start.block ? first.html : '', sections, geometry)
-    this.readZoom(box)
-    buildFlow(box, items, sections, start, previousHtml, undefined, underHeader)
-    const table = isInTable && box.firstElementChild?.matches('.paged-block') ? box.firstElementChild.querySelector<HTMLTableElement>('table:not(.paged-repeated-header, .paged-repeated-header *)') : null
-    if (this.table) this.table.block = table ? box.firstElementChild as HTMLElement : null
-    let isDecorated = false
-    if (table && !this.table) {
-      // the first pass in it: laid out whole, as the host draws it
-      this.decorate(box)
-      isDecorated = true
-      this.probeOf(box.firstElementChild as HTMLElement, start.block, sections, geometry)
-      window = this.windowFrom(start, bodyHeight, pages!)
+    const first = items[0], section = first && sections[sectionIndexAt(sections, first.index)]!, isInTable = first?.index === start.block && (start.offset > 0 || first.html.length > LONG_TABLE) && /^\s*<table[\s>]/.test(first.html)
+    const width = first ? `${innerWidth(section!, geometry.bodyWidth, section === sections[sections.length - 1])}px` : ''
+    if (!isInTable || !this.isTableOf(first.index, first.html, width)) this.forgetTable()
+    if (isInTable && !this.table) this.knowTable(first.index, first.html, width, sections)
+    const window = isInTable && pages !== undefined && section!.columnCount <= 1 ? this.windowFrom(start, bodyHeight, pages) : null
+    let flow: FlowItem[] = items, hasRowsBelow = false
+    if (window) {
+      const { source, numbers, around } = this.table!, slice = sliceOf(source!, window, start.repeatsHeader === true && start.y0 === 0, numbers)
+      hasRowsBelow = slice.querySelector('.paged-row-below') !== null
+      const item = { ...first!, slice: { table: slice, keepsNext: this.table!.keepsNext(section!.wordCompatibilityMode), ...around } }
+      // (what follows rows left out below is no part of this flow)
+      flow = hasRowsBelow ? [item] : [item, ...items.slice(1)]
     }
-    // (what follows rows left out below is no part of this flow)
-    const below = table && window ? applyWindow(table, window) : []
-    if (below.length > 0) while (box.firstElementChild!.nextElementSibling) box.firstElementChild!.nextElementSibling.remove()
-    // (what the host draws in the rows is not drawn for the ones left out)
-    if (!isDecorated) this.decorate(box)
+    const underHeader = window ? null : this.columnsUnderHeader(start, first?.index === start.block ? first.html : '', sections, geometry)
+    this.readZoom(box)
+    buildFlow(box, flow, sections, start, previousHtml, undefined, underHeader)
+    if (this.table) this.table.block = box.querySelector<HTMLElement>(`.paged-block[data-block="${start.block}"]`)
+    const below = hasRowsBelow ? [...box.querySelectorAll('.paged-row-below')] : []
+    this.decorate(box)
     const wordMode = sections[sectionIndexAt(sections, start.block)]?.wordCompatibilityMode
     // up to Word 2010 the repeated header rows and the row under them stand on one page even past its bottom margin
     if (start.repeatsHeader && givenHeight === undefined && !headerRowsGiveWay(wordMode)) {
@@ -317,8 +359,11 @@ export class PagedMeasurer {
     // footnote references, per page, with their line
     const footnotes = new Map<number, MeasuredNoteReference[]>()
     for (const block of blocks) {
-      const references = block.querySelectorAll<HTMLElement>('.note-reference[data-note-kind="footnote"]:not(.paged-repeated-header *)')
-      references.forEach((reference, ordinal) => {
+      const references = block.querySelectorAll<HTMLElement>(`${FOOTNOTE_REFERENCE}:not(.paged-repeated-header *), .paged-rows-outside`)
+      let next = 0
+      references.forEach(reference => {
+        if (reference.dataset.outsideNotes !== undefined) { next += Number(reference.dataset.outsideNotes); return }
+        const ordinal = next++
         if (endsEarly && (endsEarly.contains(reference) || (endsEarly.compareDocumentPosition(reference) & Node.DOCUMENT_POSITION_FOLLOWING))) return
         const rect = this.rectOf(reference)
         if (rect.width === 0 && rect.height === 0) return
@@ -663,7 +708,7 @@ export class PagedMeasurer {
       const rowStart = repeatsHeader ? textRange(texts, repeatsHeader)?.[0] : undefined
       const known = rowStart === offset ? 0 : rows.length === 0 ? this.paragraphY0(block, column, pitch, boxLeft, fragmentRect, lineOffset) : null
       const y0 = known !== null && !this.verifyY0 ? known
-        : this.probeTop(block, index, sections, geometry, probe => this.characterRect(textNodes(probe), offset), lineOffset)
+        : this.probeTop(block, index, sections, geometry, probe => this.characterRect(this.textsOf(probe), offset), lineOffset)
       if (known !== null && this.verifyY0) { this.y0Checks[0]!++; if (y0 === null || (rowStart !== offset && Math.abs(y0 - known) > 1e-6)) this.y0Checks[1]!++ }
       if (y0 !== null) best = { block: index, offset, y0 }
     }
@@ -683,10 +728,7 @@ export class PagedMeasurer {
     for (let leaf = 0; leaf < leaves.length; leaf++) {
       const rect = this.rectOf(leaves[leaf]!)
       if (rect.height === 0 || !inColumn(rect)) continue
-      const y0 = this.probeTop(block, index, sections, geometry, probe => {
-        const probeLeaves = [...probe.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header, .paged-rows-outside, colgroup'))
-        return (probeLeaves[leaf] ? this.rectOf(probeLeaves[leaf]!) : null)
-      }, rect.top - boxTop)
+      const y0 = this.probeTop(block, index, sections, geometry, probe => { const twin = this.twinOf(block, probe, leaves[leaf]!); return twin ? this.rectOf(twin) : null }, rect.top - boxTop)
       const above = textAbove ?? texts.filter(run => leaves[leaf]!.compareDocumentPosition(run.node) & Node.DOCUMENT_POSITION_PRECEDING).at(-1)?.end ?? 0
       return { block: index, offset: placeOffset(above, y0 ?? 0), y0: y0 ?? 0, ...withCells(cells) }
     }
@@ -759,21 +801,25 @@ export class PagedMeasurer {
     }
     const rests = cells.map(cell => restOf(cell))
     // the same places in the block laid out whole, the cells' contents at their tops
-    const whole = this.probeOf(block, index, sections, geometry), wholeTop = this.rectOf(whole).top, wholeTexts = textNodes(whole)
-    const numbers = new Map(blockCells(block).map((cell, i) => [cell, i])), wholeCells = blockCells(whole)
-    const twinOf = (element: Element, cell: HTMLTableCellElement) => {
-      // (without what a window of rows puts in or changes: tableWindow.ts applyWindow)
-      const own = (root: Element) => [...root.querySelectorAll('*')].filter(one => !one.closest('.paged-rows-outside, colgroup, col'))
-      return own(wholeCells[numbers.get(cell)!]!)[own(cell).indexOf(element)]!
+    const whole = this.probeOf(block, index, sections, geometry), wholeTop = this.rectOf(whole).top, wholeTexts = this.textsOf(whole)
+    const numbers = cellNumbers(block), wholeCells = this.table?.clone === whole ? this.table.cells : blockCells(whole)
+    // (they stay so while the next pages are cut in them too: another place each time would lay the table out again for every page)
+    const asked = new Set<HTMLElement>()
+    const view = block.ownerDocument.defaultView!
+    const toTop = (list: Rest[]) => {
+      for (const { cell, inner } of list) {
+        const one = wholeCells[numbers.get(cell)!]!
+        asked.add(one)
+        if (view.getComputedStyle(one).verticalAlign !== 'top') { this.aligned.set(one, one.style.verticalAlign); one.style.verticalAlign = 'top' }
+        if (inner) toTop(inner)
+      }
     }
-    // (as they were again afterwards: the next pages ask the same clone)
-    const aligned: [HTMLElement, string][] = []
-    const toTop = (list: Rest[]) => { for (const { cell, inner } of list) { const { style } = wholeCells[numbers.get(cell)!]!; aligned.push([wholeCells[numbers.get(cell)!]!, style.verticalAlign]); style.verticalAlign = 'top'; if (inner) toTop(inner) } }
     toTop(rests)
+    this.unalign(asked)
     /** Where a cell goes on, px below the whole block's top; null: nowhere. */
     const placeOf = (rest: Rest): number | null => {
       if (rest.inner) { const places = rest.inner.map(placeOf).filter(place => place !== null); return places.length > 0 ? Math.min(...places) : null }
-      const rect = rest.text !== undefined ? this.characterRect(wholeTexts, rest.text) : rest.element ? this.rectOf(twinOf(rest.element, rest.cell)) : null
+      const rect = rest.text !== undefined ? this.characterRect(wholeTexts, rest.text) : rest.element ? this.rectOf(this.twinOf(block, whole, rest.element)!) : null
       const place = rect && rect.top - wholeTop - rest.lineOffset + (rest.shownHeight ?? 0)
       if (place !== null && rest.textBefore !== undefined) offset = Math.min(offset ?? Infinity, placeOffset(rest.textBefore, place))
       return place
@@ -808,8 +854,14 @@ export class PagedMeasurer {
     const places = rests.map(placeOf).filter(place => place !== null)
     const y0 = places.length > 0 ? Math.max(0, Math.min(...places)) : null
     if (y0 !== null) { collect(rests, y0); holdRows(cutRow); if (found.length === 0) found.push({ cell: numbers.get(cells[0]!)!, up: 0 }) }
-    for (const [cell, value] of aligned) cell.style.verticalAlign = value
     return { y0, offset, textAbove: Math.max(0, ...cells.map(cell => textRange(texts, cell)?.[1] ?? 0)), cells: found.sort((a, b) => a.cell - b.cell), hasMergedCells }
+  }
+
+  /** The cells of the block laid out whole whose contents stand at their tops for cutRowStart, and their own alignment. */
+  private readonly aligned = new Map<HTMLElement, string>()
+  /** ...as they were again, but for `kept`. */
+  private unalign(kept?: Set<HTMLElement>): void {
+    for (const [cell, value] of this.aligned) if (!kept?.has(cell)) { cell.style.verticalAlign = value; this.aligned.delete(cell) }
   }
 
   /** A row Word does not split while it fits on a page: w:cantSplit and repeated header rows in every mode, one that keeps with the next from mode 15 on. */
@@ -871,6 +923,7 @@ export class PagedMeasurer {
   /** The place in the whole block of the row whose text starts at `offset`. */
   private rowPlace(block: HTMLElement, index: number, offset: number, sections: PagedSection[], geometry: PageGeometry): number | null {
     return this.probeTop(block, index, sections, geometry, probe => {
+      if (this.table?.clone === probe) { const row = this.table.rowAt(offset); return row ? this.rectOf(row) : null }
       const texts = textNodes(probe)
       const row = [...probe.querySelectorAll<HTMLTableRowElement>('tr')].find(one => textRange(texts, one)?.[0] === offset)
       return row ? this.rectOf(row) : null
@@ -897,7 +950,7 @@ export class PagedMeasurer {
 
   /** The height left of `row` below `y0` of the whole block (its probe laid out; as in the pass otherwise). */
   private rowRest(block: HTMLElement, row: HTMLTableRowElement, y0: number): number {
-    const clone = this.wholeOf(block), whole = clone && wholeRow(block, clone, row)
+    const clone = this.wholeOf(block), whole = clone && this.wholeRowOf(block, clone, row)
     return whole ? this.rectOf(whole).bottom - this.rectOf(clone).top - y0 : this.heightOf(row)
   }
 
@@ -909,7 +962,7 @@ export class PagedMeasurer {
   /** The height of a row, one that is not in the layout (tableWindow.ts) too. */
   private wholeHeightOf(row: HTMLTableRowElement): number {
     const block = row.classList.contains('paged-row-outside') ? row.closest<HTMLElement>('.paged-block') : null, clone = block && this.wholeOf(block)
-    const whole = clone && wholeRow(block, clone, row)
+    const whole = clone && this.wholeRowOf(block, clone, row)
     return whole ? this.rectOf(whole).height : this.heightOf(row)
   }
 
@@ -927,11 +980,11 @@ export class PagedMeasurer {
     if (this.staysWhole(row, wordMode) && (rest === null || headerRowsGiveWay(wordMode))) return headers + whole
     const texts = textNodes(row)
     // (a first line in a nested table's row that is left out has no box in the pass: tableWindow.ts)
-    const isOutside = texts[0]?.node.parentElement?.closest('.paged-row-outside') != null, block = isOutside ? row.closest<HTMLElement>('.paged-block') : null
-    const clone = block && this.wholeOf(block), twin = clone && wholeRow(block, clone, row)
-    const first = texts.length > 0 ? this.characterRect(twin ? textNodes(twin) : texts, 0) : null
+    const isOutside = texts[0]?.node.parentElement?.closest('.paged-row-outside, .paged-rows-outside') != null, block = isOutside ? row.closest<HTMLElement>('.paged-block') : null
+    const clone = block && this.wholeOf(block), twin = clone && this.wholeRowOf(block, clone, row)
+    const shown = twin ? textNodes(twin) : texts, first = shown.length > 0 ? this.characterRect(shown, 0) : null
     if (!first) return headers + whole
-    const lineHeight = parseFloat(row.ownerDocument.defaultView!.getComputedStyle(texts[0]!.node.parentElement!).lineHeight) || first.height
+    const lineHeight = parseFloat(row.ownerDocument.defaultView!.getComputedStyle(shown[0]!.node.parentElement!).lineHeight) || first.height
     return headers + Math.min(whole, Math.max(lineHeight, first.height))
   }
 
@@ -1061,6 +1114,7 @@ export class PagedMeasurer {
    */
   private probeTop(block: HTMLElement, index: number, sections: PagedSection[], geometry: PageGeometry,
                    find: (probe: HTMLElement) => DOMRect | null, lineOffset: number): number | null {
+    this.unalign()
     const clone = this.probeOf(block, index, sections, geometry), rect = find(clone), top = this.rectOf(clone).top
     return rect === null ? null : Math.max(0, rect.top - lineOffset - top)
   }
@@ -1068,11 +1122,16 @@ export class PagedMeasurer {
   /** `block` laid out whole in the probe (probeTop). */
   private probeOf(block: HTMLElement, index: number, sections: PagedSection[], geometry: PageGeometry): HTMLElement {
     let clone = this.wholeOf(block)
-    const isTable = block.firstElementChild?.tagName === 'TABLE' || block.querySelector(':scope > .paged-cut-rest > div > table') !== null
     const width = `${innerWidth(sections[sectionIndexAt(sections, index)]!, geometry.bodyWidth, sectionIndexAt(sections, index) === sections.length - 1)}px`
-    if (!clone && isTable && this.table && this.table.index === index && this.table.width === width) { this.table.block = block; clone = this.table.clone }
+    const item = !clone && block.querySelector(':scope > table, :scope > .paged-cut-rest > div > table') && this.items.find(one => one.index === index)
+    if (item) {
+      // a table: the next pass starts in it
+      if (!this.isTableOf(index, item.html, width)) this.knowTable(index, item.html, width, sections)
+      this.table!.block = block
+      clone = this.table!.clone
+    }
     if (!clone) {
-      const probe = isTable ? this.tableProbe : this.probe
+      const probe = this.probe
       probe.style.width = width
       clone = block.cloneNode(true) as HTMLElement
       clone.style.marginTop = ''
@@ -1083,14 +1142,10 @@ export class PagedMeasurer {
       for (const row of clone.querySelectorAll('.paged-row-shown-before')) row.classList.remove('paged-row-shown-before')
       // (nor the part of its cells shown on the page before)
       for (const part of clone.querySelectorAll('.paged-cut-cell, .paged-row-held')) part.classList.remove('paged-cut-cell', 'paged-row-held')
-      // (nor the rows of a table out of this pass's layout; its columns are the whole table's: tableWindow.ts applyWindow)
-      for (const row of clone.querySelectorAll('.paged-rows-outside')) row.remove()
-      for (const row of clone.querySelectorAll('.paged-row-outside')) row.classList.remove('paged-row-outside', 'paged-row-below')
       clone.classList.remove('paged-new-page', 'paged-break-before')
       if (block.parentElement?.classList.contains('paged-columns')) clone.dir = block.parentElement.dir
       probe.replaceChildren(clone)
-      if (isTable) this.table = { index, html: this.items.find(item => item.index === index)?.html ?? '', width, zoom: this.cssZoom, block, clone, columns: new Map() }
-      else this.probed = { block, clone }
+      this.probed = { block, clone }
       const height = this.rectOf(clone).height
       this.measured[MeasuredKind.SplitProbe]! += height
       this.measuredColumns[MeasuredKind.SplitProbe]! += height
@@ -1136,6 +1191,39 @@ export class PagedMeasurer {
     }
     return null
   }
+}
+
+/** A table laid out whole, and what the passes that start in it ask of it, each read once: a pass costs what its own rows do. */
+class WholeTable {
+  constructor(readonly index: number, readonly html: string, readonly width: string, readonly zoom: number, /** The box's block it stands for now. */ public block: HTMLElement | null, readonly clone: HTMLElement) {}
+  readonly tables: KnownTables = new Map()
+  /** The number (allRows) of the rows of the slices. */
+  readonly numbers = new WeakMap<HTMLTableRowElement, number>()
+  private readonly read = new Map<string, unknown>()
+  private once<T>(name: string, make: () => T): T { if (!this.read.has(name)) this.read.set(name, make()); return this.read.get(name) as T }
+  /** Every row of the block, those of tables in its cells too; `rows`: of its own table. */
+  get allRows(): HTMLTableRowElement[] { return this.once('allRows', () => [...this.clone.querySelectorAll('tr')]) }
+  get rows(): HTMLTableRowElement[] { return this.once('rows', () => [...this.clone.querySelector('table')!.rows]) }
+  get cells(): HTMLTableCellElement[] { return this.once('cells', () => blockCells(this.clone)) }
+  get texts(): TextRun[] { return this.once('texts', () => textNodes(this.clone)) }
+  private get starts() { return this.once('starts', () => rowTextStarts(this.clone)) }
+  /** The first row whose text starts at `offset`. */
+  rowAt(offset: number): HTMLTableRowElement | undefined {
+    return this.once('rowAt', () => { const rows = new Map<number, HTMLTableRowElement>(); for (const row of this.allRows) { const at = this.starts.get(row); if (at !== undefined && !rows.has(at)) rows.set(at, row) } return rows }).get(offset)
+  }
+  /** The place in `rows` of the first one after the header rows whose text starts at `offset`. */
+  bodyRowAt(offset: number): number | undefined {
+    return this.once('bodyRowAt', () => {
+      const rows = new Map<number, number>()
+      let isHeader = true
+      this.rows.forEach((row, i) => { isHeader &&= row.hasAttribute('data-header-row'); const at = this.starts.get(row); if (!isHeader && at !== undefined && !rows.has(at)) rows.set(at, i) })
+      return rows
+    }).get(offset)
+  }
+  private get parts() { return this.once('parts', () => breaksAround(this.html)) }
+  get around() { return { before: this.parts.before, after: this.parts.after } }
+  keepsNext(wordMode?: number | null): boolean { return this.once(`keepsNext ${wordMode}`, () => keepsWithNext(this.parts.html, wordMode)) }
+  get source(): TableSource | null { return this.once('source', () => { const block = this.clone.ownerDocument.createElement('div'); block.innerHTML = this.parts.html; return tableSource(block) }) }
 }
 
 /** The row of the block laid out whole that `row` of the pass's block is. */
@@ -1216,8 +1304,9 @@ export function textNodes(root: HTMLElement): TextRun[] {
     const parent = node.parentElement
     if (parent && (parent.tagName === 'STYLE' || parent.tagName === 'SCRIPT')) continue
     if (hasCopies && parent?.closest('.paged-repeated-header')) continue          // header rows repeated over a cut row: not the block's text
-    runs.push({ node, start: offset, end: offset + node.data.length })
-    offset += node.data.length
+    const length = textLength(node)
+    runs.push({ node, start: offset, end: offset + length })
+    offset += length
   }
   return runs
 }

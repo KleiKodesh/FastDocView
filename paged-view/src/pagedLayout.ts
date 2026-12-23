@@ -944,8 +944,15 @@ export class PagedLayout {
    */
   private beginsItsPass(start: PageStart, geometry: PageGeometry, items: { index: number; html: string }[]): boolean {
     return start.repeatsHeader === true || start.beginsPass === true || this.measuringGeometry(start).key !== geometry.key
-      || (start.offset > 0 && /<tr[^>]*\sdata-row-keep(?=[\s>=/])/.test(items.find(item => item.index === start.block)?.html ?? ''))
+      || (start.offset > 0 && this.hasKeepingRow(items.find(item => item.index === start.block)?.html ?? ''))
   }
+
+  /** Whether a row of the table keeps with the next: asked for every page in it, read once. */
+  private hasKeepingRow(html: string): boolean {
+    if (this.keepingRow.html !== html) this.keepingRow = { html, isThere: /<tr[^>]*\sdata-row-keep(?=[\s>=/])/.test(html) }
+    return this.keepingRow.isThere
+  }
+  private keepingRow = { html: '', isThere: false }
 
   /** The pages a pass from `start` is for (PagedMeasurer.measure): one where each is likely to begin its own. */
   private pagesOfPass(start: PageStart, geometry: PageGeometry, items: { index: number; html: string }[]): number {

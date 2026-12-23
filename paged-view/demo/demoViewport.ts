@@ -39,7 +39,8 @@ export function createDemoViewport(scrollBox: HTMLElement, view: () => PagedView
     const arrangement = pages.arrangement()
     isHorizontal = arrangement.axis === 'horizontal'
     isRightToLeft = arrangement.isRightToLeft
-    scrollBox.dir = isRightToLeft ? 'rtl' : 'ltr'
+    // (written again, the same direction has the style of every page read again)
+    if (scrollBox.dir !== (isRightToLeft ? 'rtl' : 'ltr')) scrollBox.dir = isRightToLeft ? 'rtl' : 'ltr'
     scrollBox.style.scrollSnapType = arrangement.snap ? 'y proximity' : ''
     content.style.display = isHorizontal ? 'flex' : 'block'
     content.style.width = isHorizontal ? 'max-content' : ''
