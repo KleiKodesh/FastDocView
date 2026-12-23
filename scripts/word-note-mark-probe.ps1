@@ -15,7 +15,7 @@ foreach ($how in 'command', 'key') {
     foreach ($case in @(@('behind', 'Backspace', 4), @('before', 'Backspace', 3), @('before', 'Delete', 3), @('behind', 'Delete', 4))) {
         $doc = $word.Documents.Add()
         $doc.Range().Text = 'abcdef'
-        [void]$doc.Footnotes.Add($doc.Range(3, 3), [ref][Type]::Missing, 'note')
+        $doc.Footnotes.Add($doc.Range(3, 3)).Range.Text = 'note'
         $word.Selection.SetRange($case[2], $case[2])
         "$how, caret $($case[0]) the mark, $($case[1]): $(State $doc)"
         foreach ($press in 1, 2) {

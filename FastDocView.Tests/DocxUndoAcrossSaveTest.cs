@@ -19,6 +19,7 @@ public static class DocxUndoAcrossSaveTest
         RunMemory();
         RunUntouched();
         RunSaveAs();
+        RunTypingOverSave();
         RunAutosaveCost();
     }
 
@@ -388,6 +389,50 @@ public static class DocxUndoAcrossSaveTest
         TestReport.Check(Median(carry.Skip(saves - 40)) < Median(save.Skip(saves - 40)) / 4, "the history is a small part of a save, after thousands of steps too");
         while (last.CanUndo) last.Undo();
         TestReport.Check(last.ParagraphText(0) == "paragraph 0 of the text" && last.ParagraphText(7919) == "paragraph 7919 of the text", "and undone back past the first save");
+    }
+
+    /// <summary>
+    /// Typing that goes on after a save is a step of its own, so one undo comes back to the saved text; a file replaced by another program with
+    /// nothing unsaved is noticed before an edit or undo, a held body's too (notebook-live 51299519336: undo took both runs back, over an older file).
+    /// </summary>
+    private static void RunTypingOverSave()
+    {
+        foreach (bool big in new[] { true, false })
+        {
+            string path = DocxFormatEditTest.WritePackage("undo-typing-over-save-v1.docx", "", Paragraphs(3000));
+            string journals = Fresh("undo-typing-over-save-journals");
+            var policy = new WordIndexPolicy { ForcedMode = big ? WordIndexMode.Sidecar : WordIndexMode.InMemory, IndexesOnDemand = big, CacheDirectory = Fresh("undo-typing-over-save-index") };
+            DocxEditHistory? history;
+            using (DocxWindowedDocument document = Opened(path, policy, journals, null))
+            {
+                document.ApplyParagraphEdit(5, new DocxParagraphReplaceText(0, 0, "a"));
+                document.ApplyParagraphEdit(5, new DocxParagraphReplaceText(1, 0, "b", ContinuesUndoStep: true));
+                document.SaveEdits();
+                history = document.TakeEditHistory();
+            }
+            byte[] older = File.ReadAllBytes(path);
+            using (DocxWindowedDocument document = Opened(path, policy, journals, history))
+            {
+                document.ApplyParagraphEdit(5, new DocxParagraphReplaceText(2, 0, "c", ContinuesUndoStep: true));
+                document.ApplyParagraphEdit(5, new DocxParagraphReplaceText(3, 0, "d", ContinuesUndoStep: true));
+                document.Undo();
+                TestReport.Check(document.ParagraphText(5) == "abparagraph 5 of the text" && !document.HasEdits, $"{(big ? "big" : "held")}: typing after a save undone at once, back to the saved text");
+                document.Undo();
+                TestReport.Check(document.ParagraphText(5) == "paragraph 5 of the text", $"{(big ? "big" : "held")}: the typing before the save is one step still");
+                document.Redo();
+                document.ThrowIfChangedOutsideUnedited();       // nothing changed: no exception
+                document.ApplyParagraphEdit(5, new DocxParagraphReplaceText(2, 0, "cd"));
+                document.SaveEdits();
+                history = document.TakeEditHistory();
+            }
+            using (DocxWindowedDocument document = Opened(path, policy, journals, history))
+            {
+                File.WriteAllBytes(path, older);
+                bool isTold = false;
+                try { document.ThrowIfChangedOutsideUnedited(); } catch (WordDocumentSourceChangedException) { isTold = true; }
+                TestReport.Check(isTold, $"{(big ? "big" : "held")}: an older version put back is noticed before an undo");
+            }
+        }
     }
 
     /// <summary>

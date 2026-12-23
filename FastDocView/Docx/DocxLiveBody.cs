@@ -371,7 +371,8 @@ internal sealed partial class DocxLiveBody
     {
         _nextId++;
         _joinedStep = null;
-        if (continuesStep && _redo.Count == 0 && NextUndo is { } last
+        // never into the step the file was saved at: an undo comes back to the saved text, as in VS Code (textFileEditorModel.ts doSave: pushStackElement)
+        if (continuesStep && _redo.Count == 0 && NextUndo is { } last && last.Id != _savedId
             && last.Joinable && splice.Joinable && last.CaretBlock == splice.CaretBlock && last.Start == splice.Start && last.Inserted.Length == splice.Removed.Length)
         {
             _joinedStep = _undo.Pop();

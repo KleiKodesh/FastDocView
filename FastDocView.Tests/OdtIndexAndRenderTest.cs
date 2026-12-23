@@ -13,6 +13,7 @@ public static class OdtIndexAndRenderTest
 {
     public static void Run(int count)
     {
+        RunStartValueLimits();
         string directory = TestReport.OutputDirectory;
         string packagePath = Path.Combine(directory, $"synthetic-{count}-v2.odt");
         string flatPath = Path.Combine(directory, $"synthetic-{count}-v2.fodt");
@@ -46,6 +47,34 @@ public static class OdtIndexAndRenderTest
             TestReport.Check(reopened.Decision.HasCachedIndex, "cached index used");
             Verify(reopened, count, what + " reopened");
         }
+    }
+
+    /// <summary>
+    /// Start values past 16 bits, which made labels of millions of letters: a level's is brought into 16 bits, an item's not taken, a
+    /// heading's cut to 16 bits; inside them a letter repeats with no limit, as in LibreOffice (<see cref="OdtListStyle.LevelStartOf"/>).
+    /// </summary>
+    public static void RunStartValueLimits()
+    {
+        const string Office = "urn:oasis:names:tc:opendocument:xmlns:office:1.0", Text = "urn:oasis:names:tc:opendocument:xmlns:text:1.0", Style = "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
+        string Level(string name, string start) => $"<text:list-style style:name=\"{name}\"><text:list-level-style-number text:level=\"1\" style:num-format=\"a\" style:num-letter-sync=\"true\" text:start-value=\"{start}\"/></text:list-style>";
+        string Item(string style, string start) => $"<text:list text:style-name=\"{style}\"><text:list-item{(start.Length > 0 ? $" text:start-value=\"{start}\"" : "")}><text:p>x</text:p></text:list-item></text:list>";
+        string xml = $"""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <office:document xmlns:office="{Office}" xmlns:text="{Text}" xmlns:style="{Style}" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">
+            <office:styles><text:outline-style style:name="Outline"><text:outline-level-style text:level="1" style:num-format="1" text:start-value="3"/></text:outline-style></office:styles>
+            <office:automatic-styles>{Level("Huge", "2000000000")}{Level("Below", "-5")}{Level("One", "1")}</office:automatic-styles>
+            <office:body><office:text>{Item("Huge", "")}{Item("Below", "")}{Item("One", "32767")}{Item("One", "32768")}{Item("One", "2000000000")}<text:h text:outline-level="1" text:restart-numbering="true" text:start-value="70000">h</text:h><text:h text:outline-level="1" text:restart-numbering="true" text:start-value="40000">h</text:h></office:text></office:body></office:document>
+            """;
+        string path = Path.Combine(TestReport.OutputDirectory, "odt-start-value-limits-v1.fodt");
+        File.WriteAllText(path, xml);
+        var policy = new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-odt-start-value-limits") };
+        using var document = (OdtWindowedDocument)WordWindowedDocumentOpener.Open(path, policy);
+        while (!document.IsIndexComplete) document.ScanAhead(1000);
+        string most = new((char)('a' + 32766 % 26), 32766 / 26 + 1);
+        string Told(string? label) => label is null ? "none" : label.Length > 20 ? $"{label.Length} x {label[0]}" : label;
+        string got = string.Join(" | ", Enumerable.Range(0, document.BlockCount).Select(block => Told(document.ListLabelOf(block)?.Trim())));
+        string want = string.Join(" | ", Told(most), "a", Told(most), "a", "a", "4464", "3");
+        TestReport.Check(got == want, $".fodt: start values past 16 bits as LibreOffice reads them (got [{got}], want [{want}])");
     }
 
     private static void Verify(OdtWindowedDocument document, int count, string what)

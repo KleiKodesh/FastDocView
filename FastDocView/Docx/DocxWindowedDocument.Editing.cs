@@ -1911,6 +1911,23 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
+    /// Throws when the file was written by another program since it was opened and nothing here is unsaved: the host opens it again
+    /// before an edit or undo (VS Code textFileEditorModelManager.ts <c>onDidFilesChange</c>: a model that is not dirty is resolved again). A held body
+    /// reads nothing from the file, so it would not notice: an undo then showed one text while the file held another.
+    /// With unsaved edits the save asks. A file that is gone is not a change: the held text is all there is.
+    /// </summary>
+    public void ThrowIfChangedOutsideUnedited()
+    {
+        lock (_readLock)
+        {
+            if (HasEdits || (_openedIndex ?? _index) is not { } opened) return;
+            var file = new FileInfo(FilePath);
+            if (file.Exists && (file.Length != opened.SourceFileLength || file.LastWriteTimeUtc.Ticks != opened.SourceLastWriteTicksUtc))
+                throw new WordDocumentSourceChangedException(FilePath);
+        }
+    }
+
+    /// <summary>
     /// The rescue for a big document whose file changed outside while edited: the text of the blocks the edits wrote (the
     /// pieces of the edited body that are not the file's) goes into a plain new .docx <paramref name="copyPath"/>
     /// (paragraphs, tabs, breaks, right-to-left kept; formatting not). Only the edits are read - nothing from the file.

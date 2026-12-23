@@ -6210,3 +6210,34 @@ Ours differs because the document is not held in memory: a step names bytes, and
 - Cost: no step's bytes are read but text newly gone. `DocxUndoAcrossSaveTest` prints it: 20 edits and a save, 200 times, on 50,000 paragraphs.
 - The journal logs an undo past the save as a body change, as before (`UndoRedoRecord`).
 Check: `--undo-across-save` (also in `--editing`); the note, style and format history tests run over a big and a held body.
+
+### Save As, and an older version put back (2026-12-23)
+
+| | VS Code | LibreOffice | Ours |
+| --- | --- | --- | --- |
+| Save As | textFileService.ts `doSaveAsTextFile`: the target is a model of its own and gets the text (`modelService.updateModel`); undo is not taken along | objstor.cxx `SfxObjectShell::DoSaveCompleted`: `pMedium = pNewMed`, another file under the same document, so undo goes on | as LibreOffice: `CopyEditHistory` makes the new file's history, back past earlier saves too; the document it was made from keeps its own edits and steps (another window may go on in it) |
+| An older version restored | localHistoryCommands.ts `restore`: asks, `revert({ soft })`, `cloneFile` over the file, `revert({ force })`; the text comes in through modelService.ts `updateModel` as one edit between two `pushStackElement`: one undo step | versdlg.cxx `SfxVersionDialog::Open_Impl`: a version opens as a document of its own; viewfrm.cxx `SID_RELOAD`: a new `SfxObjectShell`, undo gone | no restore command of its own; a file replaced outside is opened again and undo does not reach over it, as LibreOffice's reload |
+
+A step here changes document.xml alone, while a replaced file may have other styles, notes, lists and pictures: a body from before it would name
+parts the file does not have. A history is also refused to a copy opened before the file was written over (`AdoptHistory`: the stamp the copy was
+opened with, not only the file's now).
+
+A held body reads nothing from the file, so an undo after an older version was put back showed one text while the file held another (notebook-live
+51299519336). `ThrowIfChangedOutsideUnedited` tells the host before an edit or undo when nothing is unsaved (VS Code textFileEditorModelManager.ts
+`onDidFilesChange`: a model that is not dirty is resolved again); the page is not redrawn before the user does something, as nothing watches the file.
+Typing that goes on after a save no longer joins the step the file was saved at (textFileEditorModel.ts `doSave`: `pushStackElement`).
+
+### No empty runs left by deleted paragraphs (2026-12-23)
+
+8,000 deleted paragraphs left 8,000 `<w:r></w:r>` (88 KB) in the paragraph they were joined to. `DocxParagraphEditor.ReplaceRange` now drops the runs it
+emptied; a paragraph with no other run keeps one, whose formatting the next typed text gets. LibreOffice writes a run for each stretch of text between
+attribute changes, so an empty one only in an empty paragraph (wrtw8nds.cxx `MSWordExportBase::OutputTextNode`, `bSingleEmptyRun`). A deletion inside one
+paragraph by a key (`ReplaceText`) keeps its emptied runs as before.
+
+## Start values in .odt lists (2026-12-23; ODT index format 32)
+
+text:start-value="2000000000" made a label of 77 million letters. LibreOffice has no limit on a label (defaultnumberingprovider.cxx `lcl_formatChars1`,
+`toRoman`; numitem.cxx `SvxNumberType::GetNumStr`), unlike Word, whose lists have measured ones; it bounds the start value to 16 bits instead:
+a level's is brought into 0..32,767, below 0 is 1 (xmlnumi.cxx); an item's outside it is not taken (XMLTextListItemContext.cxx); a heading's is cut to 16 bits
+(txtparai.cxx), below 0 no start (unoobj.cxx `lcl_SetNodeNumStart`); a note configuration's is brought into 0..32,767 (XMLFootnoteConfigurationImportContext.cxx).
+Ours takes the same values. Check: `--odt-start-values`.
