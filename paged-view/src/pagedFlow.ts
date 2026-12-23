@@ -41,6 +41,9 @@ export const LEAF_OFFSET_BASE = 1_000_000_000
  * leaves' LEAF_OFFSET_BASE, far above any text offset). Offsets from here on are not text offsets. */
 export const SPLIT_OFFSET_BASE = LEAF_OFFSET_BASE - 500_000_000
 
+/** A character with a box of its own: no space, tab or combining mark (as the measurer reads a line's first and last letter). */
+const LETTER = /[^\s\p{M}]/u
+
 export const sameStart = (a: PageStart, b: PageStart) => a.block === b.block && a.offset === b.offset
 export const compareStarts = (a: PageStart, b: PageStart) => a.block !== b.block ? a.block - b.block : a.offset - b.offset
 export const blockStart = (block: number): PageStart => ({ block, offset: 0, y0: 0 })
@@ -73,11 +76,6 @@ export const PAGED_FLOW_CSS = `
 .paged-block .paged-break-done { break-before: auto; }
 /* a break after the whole paragraph (.odt fo:break-after): the next block starts the page (buildFlow), the mark draws nothing */
 .paged-block > .paged-break-after.paged-break-after { display: none; }
-/* the line of a paragraph's mark holds one character without a width. At a page's first point it lies on the edge of the
-   measurer's column, and a column's place is rounded to 1/64 px there: a hair to the left of it, the line counted to the page
-   before (A4: 649.7 px wide text), the page had no first character and was named by the break before it, which then broke the
-   page again: the text after it was on no page. The room at its sides keeps the character inside its column */
-.paged-mark-line { padding: 0 1px; }
 .paged-break-only::before { content: ''; display: block; height: 1px; margin-bottom: -1px; }
 /* none of a break-only paragraph goes past its break: LibreOffice's Word import moves the break to the next paragraph's start
    (DomainMapper.cxx: deferBreak(PAGE_BREAK) :4340, kept past the paragraph's end :4147-4154, BreakType_PAGE_BEFORE on the next
@@ -370,17 +368,21 @@ function inlineParagraph(parent: HTMLElement, open: HTMLElement | null, classes:
 }
 
 /**
- * Hides the block's content before text offset `offset` (a page starting inside its paragraph), in place: whole nodes before it
- * hidden, the text node holding it split there. Nothing moves, so every text offset and element of the block stays.
+ * Marks the page / column breaks of `block` before the first letter at or after text offset `offset` (UTF-16 units) as done.
+ * That letter is the first on the page: the measurer names a start by the offset right after the last letter of the page
+ * before (pagedMeasurer splitStart: spaces, tabs and combining marks have no box of their own), so between the two there may be
+ * blanks and points, the break after them ("abc " and a break) and more blanks.
  */
-/** Marks the page / column breaks of `block` at or before text offset `offset` (text before them, UTF-16 units) as done. */
 function markBreaksDone(block: HTMLElement, offset: number): void {
   const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
   let seen = 0
-  for (let node = walker.nextNode(); node && seen <= offset; node = walker.nextNode()) {
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (node.nodeType === Node.TEXT_NODE) {
       const parent = node.parentElement
-      if (!parent || (parent.tagName !== 'STYLE' && parent.tagName !== 'SCRIPT' && !parent.closest('.paged-repeated-header'))) seen += (node as Text).data.length
+      if (parent && (parent.tagName === 'STYLE' || parent.tagName === 'SCRIPT' || parent.closest('.paged-repeated-header'))) continue
+      const text = (node as Text).data
+      if (seen + text.length > offset && LETTER.test(text.slice(Math.max(0, offset - seen)))) return
+      seen += text.length
     } else if ((node as Element).matches('.page-break, .column-break')) (node as Element).classList.add('paged-break-done')
   }
 }
@@ -391,6 +393,10 @@ function markBreaksDoneBefore(block: HTMLElement, leaf: number): void {
   for (const element of leaves.slice(0, leaf + 1)) if (element.matches('.page-break, .column-break')) element.classList.add('paged-break-done')
 }
 
+/**
+ * Hides the block's content before text offset `offset` (a page starting inside its paragraph), in place: whole nodes before it
+ * hidden, the text node holding it split there. Nothing moves, so every text offset and element of the block stays.
+ */
 function hideTextBefore(block: HTMLElement, offset: number): void {
   const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
   let seen = 0
@@ -444,32 +450,45 @@ function endsWithBreak(root: Element | null): boolean {
 }
 
 /**
- * A page that ends at a break is told from the next by the text before the break: its start is the offset of its first
- * letter (pagedMeasurer splitStart). Where a page of the paragraph holds no letter - a picture and a break, two breaks in a
- * row (Word prints an empty page between them: word-pdf.yml of test-data/paged-breaks/break-end-two-v1.docx) - two pages had
- * one start: the first lost its picture, the second was laid out from the paragraph's top again, without end, and the text
- * after it was on no page. Such a break gets a mark line's character before it, on the page it ends. A break with nothing at
- * all before it in the paragraph needs none: its page is the block before's (a paragraph of breaks alone has its line there).
+ * A page that starts after a break is named by its first letter (pagedMeasurer splitStart). Where something else stands before
+ * the first letter - a picture, a line break, another break (Word prints an empty page between two: word-pdf.yml of
+ * test-data/paged-breaks/break-end-two-v1.docx) - or there is no letter, the page was named by a later line, or by the break
+ * itself: it lost its picture, repeated a note of the page before, or was laid out from the wrong place, without end. Such a page
+ * gets a mark line's character at its start, on the line that is there. So does the paragraph's part before its first break,
+ * which would else have the start of the page after it; with nothing at all there it needs none: its page is the block
+ * before's (a paragraph of breaks alone has its line there).
  */
 function markBreaksWithoutText(root: Element): void {
   const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
-  const bare: Element[] = []
-  let hasText = false
+  const marks: { at: Element; isAfter: boolean }[] = []
+  /** The break the part begins after; null: the paragraph's first part. */
+  let opening: Element | null = null
+  let hasText = false                                                       // a letter of the part was met
+  let isMarked = false
   let hasContent = !/[^\s\u200B]/u.test(root.textContent ?? '') && !root.querySelector('img, svg, canvas, object, table')
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node.nodeType === Node.TEXT_NODE) { if (/[^\s\p{M}]/u.test((node as Text).data)) hasText = true; continue }
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (LETTER.test((node as Text).data)) hasText = true
+      else if ((node as Text).data !== '') hasContent = true                 // a tab or a space alone: a line of the page too
+      continue
+    }
     const element = node as Element
-    if (element.matches('img, svg, canvas, object, table, br')) hasContent = true
-    if (!element.matches('.page-break, .column-break')) continue
-    if (element.closest('td, th, .text-box')) continue
-    if (!hasText && hasContent) bare.push(element)
-    hasText = false
-    hasContent = true                                                        // after a break: a page of the paragraph's own
+    const isBreak = element.matches('.page-break, .column-break') && !element.closest('td, th, .text-box')
+    if (!isBreak) {
+      if (!element.matches('img, svg, canvas, object, table, br')) continue
+      hasContent = true
+      if (opening && !hasText && !isMarked) { marks.push({ at: opening, isAfter: true }); isMarked = true }
+      continue
+    }
+    if (!hasText && !isMarked && (opening || hasContent)) marks.push({ at: element, isAfter: false })
+    opening = element
+    hasText = isMarked = false
   }
-  for (const element of bare) {
+  for (const { at, isAfter } of marks) {
     const line = markLine(root)
     line.classList.add('paged-mark-before')
-    element.before(line)
+    if (isAfter) at.after(line)
+    else at.before(line)
   }
 }
 
