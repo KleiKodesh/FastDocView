@@ -6138,7 +6138,7 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
     | Enter on either side | the link whole in one paragraph (`ndtxt.cxx` CutImpl) | the same | the same |
     | Delete right before it, Backspace right after it | one character of its text; its field is one character | Delete takes the whole link; Backspace selects it (a key typed then takes its place) | the link whole, at once: it is one piece here, as a field is in LibreOffice |
 
-    A drawn place inside such a link is no place of the text: refused, told. LibreOffice and Word type there; ours has no such field in the body yet. So is composing with an input method right beside one.
+    A drawn place inside such a link is no place of the text: refused, told. LibreOffice and Word type there; ours has no such field in the body yet. Text composed with an input method goes to the caret's side as typed text does.
   - VS Code's text a line shows but does not hold (injected text) has one model place for both sides, told apart only in the view (`modelLineProjectionData.ts` translateToInputOffset,
     translateToOutputPosition with PositionAffinity), so what is typed there has no side; here the file has two places.
   - The page converts the caret's drawn place at each edit (app `notebookNestedPlaces.ts`), so a key there goes through the service and the paragraph is drawn again, unlike a key in any other paragraph (its speed: not measured).
