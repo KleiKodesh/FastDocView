@@ -5992,6 +5992,8 @@ Word's rules, measured by making each edit in real Word and comparing files: `do
 look), `DocxParagraphEditor.Split` / `JoinContents`, `DocxWindowedDocument.NextStyle.cs`. A mark's revisions (w:ins, w:del, w:rPrChange) are not its
 look: kept by a format, not copied to the new mark at Enter; the second half keeps w:ins / w:del, in the next style too (its w:rPrChange goes then).
 A tracked change of the paragraph's properties (w:pPrChange) ends at Enter, in both halves.
+Joined paragraphs keep the last one's w:ins / w:del / move mark (`DocxParagraphMark.WithRevisionsOf`), the first one's own is of the mark that went; a new
+row, column or split cell repeats a paragraph's look, never its revisions (`WithoutRevisions`): nobody made that change.
 
 | | Word (measured) | LibreOffice | Ours |
 |---|---|---|---|

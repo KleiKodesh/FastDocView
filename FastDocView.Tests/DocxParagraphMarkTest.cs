@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using FastDocView.Docx;
+using FastDocView.DocxHtml;
 
 namespace FastDocView.Tests;
 
@@ -73,6 +74,7 @@ public static class DocxParagraphMarkTest
         TestReport.Check(over.Contains("<w:jc ") && !over.Contains("<w:ind ") && DocxParagraphEditor.Text(over) == "oXwo", "one from inside it keeps the first one's: " + over);
 
         RunRevisionChecks();
+        RunProtectionChecks();
         RunDocumentChecks();
         RunCellsAndSizesChecks();
         RunStyleChecks();
@@ -109,6 +111,23 @@ public static class DocxParagraphMarkTest
             DocxTableText held = DocxTableText.Read(table);
             string more = DocxTableEditor.InsertRowBelow(held, held.Paragraphs[0].Cell.Row.Table, 0).Xml;
             TestReport.Check(Regex.Matches(more, "w:author").Count == 1, "a new row claims no other author's change");
+        }
+    }
+
+    /// <summary>settings.xml's w:trackRevisions and w:documentProtection, as an editor is told them.</summary>
+    private static void RunProtectionChecks()
+    {
+        static string Locked(string edit, string enforced = " w:enforcement=\"1\"") => $"<w:documentProtection w:edit=\"{edit}\"{enforced}/>";
+        foreach ((string settings, bool tracks, DocxEditProtection allowed) in new[]
+                 {
+                     ("", false, DocxEditProtection.None), ("<w:trackRevisions/>", true, DocxEditProtection.None), ("<w:trackRevisions w:val=\"0\"/>", false, DocxEditProtection.None),
+                     ("<w:trackRevisions/>" + Locked("trackedChanges"), true, DocxEditProtection.TrackedChangesOnly), (Locked("trackedChanges"), false, DocxEditProtection.TrackedChangesOnly),
+                     (Locked("trackedChanges", ""), false, DocxEditProtection.None), (Locked("readOnly", " w:enforcement=\"0\""), false, DocxEditProtection.None),
+                     (Locked("readOnly"), false, DocxEditProtection.ReadOnly), (Locked("comments"), false, DocxEditProtection.CommentsOnly), (Locked("forms"), false, DocxEditProtection.FormsOnly), (Locked("none"), false, DocxEditProtection.None),
+                 })
+        {
+            var read = new DocxCompatibilitySettings(System.Xml.Linq.XDocument.Parse($"<w:settings {W}>{settings}</w:settings>"));
+            TestReport.Check(read.IsTrackingChanges == tracks && read.EditProtection == allowed, $"tracking {tracks}, protection {allowed}: \"{settings}\"");
         }
     }
 

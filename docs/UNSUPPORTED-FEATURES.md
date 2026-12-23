@@ -135,6 +135,7 @@ ignored-by-design set is printed with reasons); `--corpus ../test-data` checks t
 
 | Feature | Formats | Reason | Status |
 |---|---|---|---|
+| Editing with changes tracked (w:trackRevisions), and a document its owner locked (enforced w:documentProtection) | docx | An edit writes no w:ins / w:del yet. `DocxWindowedDocument.IsTrackingChanges` / `EditProtection` tell an editor: it says the edits are not marked, and shows a locked file read only | planned |
 | Show markup / original view toggle for tracked changes | docx, doc, rtf, odt | Only Word's final view is shown, as it prints; markup does not print | won't do (not printed) |
 | Comments | docx, doc, rtf, odt | Comments do not print (references skipped) | won't do (not printed) |
 | Equations: a host without font files falls back to tables for Cambria Math and DejaVu Math TeX Gyre; heights of single-line equations read ~0.85 of Word's PDF by the measuring method; matrix rows sit 0.99 x Word's pitch (1.166 em for Word's 1.18 in Cambria Math, 1.194 for DejaVu's 1.2: the library's line height and pixel rounding) | docx, doc, rtf | Ink is read from the browser's text metrics, not Word's own layout | deferred |
