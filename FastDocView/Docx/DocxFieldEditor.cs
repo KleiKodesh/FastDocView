@@ -24,15 +24,18 @@ public sealed record DocxInsertCaption(int Offset, bool Above, string Label, str
                                        bool NumberFirst = false, string NumberSeparator = "", bool OfParagraph = false) : DocxParagraphEdit
 {
     /// <summary>The caption's SEQ code; null: no number.</summary>
-    internal string? Code => Label.Length == 0 ? null : $"SEQ {Label} \\* {NumberFormat}";
+    internal string? Code => Label.Length == 0 ? null : $"SEQ {CounterName} \\* {NumberFormat}";
+
+    /// <summary>The label as Word names its counter: "_" for each space (Word 16.0, run 51444830166: "My Label" -> SEQ My_Label).</summary>
+    private string CounterName => Label.Replace(' ', '_');
 
     /// <summary>
-    /// A label Word and LibreOffice both read as one word. LibreOffice refuses more (SwCalc::IsValidVarName, tdf#47427: letters, digits,
-    /// "_" and "."); how Word writes a label with a space or a quote is being measured (scripts/word-fields-probe.ps1), refused until then.
+    /// Refused: a label Word itself does not take as a caption label (a quote, "\"; run 51444830166), and what the code could not hold as one word.
+    /// LibreOffice allows letters, digits, "_" and "." (SwCalc::IsValidVarName, tdf#47427); a label is data, so Word's rule stands.
     /// </summary>
     public void ThrowIfInvalid()
     {
-        if (Label.Length > 0 && DocxFieldWriter.Argument(Label) != Label) throw new DocxEditRefusedException("A caption's label is one word, without quotes, \"\\\" or \"=\".");
+        if (Label.Length > 0 && (Label.Trim() != Label || DocxFieldWriter.Argument(CounterName) != CounterName)) throw new DocxEditRefusedException("A caption's label holds no quotes, \"\\\" or \"=\".");
         if (Label.Length > 0 && WordFieldFormat.NumberFormat(1, NumberFormat) is null) throw new DocxEditRefusedException($"\"{NumberFormat}\" is not a number format of a field.");
         if (Label.Length == 0 && Title.Length == 0) throw new DocxEditRefusedException("A caption without a label and a title is empty.");
         if ((Label + Title + Separator + NumberSeparator).IndexOfAny(['\r', '\n']) >= 0) throw new DocxEditRefusedException("A caption is one paragraph.");

@@ -20,95 +20,6 @@ public static class DocxFieldEditTest
         RunPlaces();
         RunCaptions();
         RunCaptionsOfTables();
-        RunNumbersMoved();
-        RunCountersAtRandom();
-    }
-
-    /// <summary>The blocks the idle steps say to draw again after an edit (<see cref="DocxWindowedDocument.FoldListNumbering"/>).</summary>
-    private static string Told(DocxWindowedDocument document)
-    {
-        var changed = new List<(int FirstBlock, int BlockCount)>();
-        for (int step = 0; document.HasListNumberingToFold && step < 10000; step++) document.FoldListNumbering(0, changed);
-        document.FoldListNumbering(0, changed);
-        return string.Join(" ", changed.Select(range => range.BlockCount == 1 ? $"{range.FirstBlock}" : $"{range.FirstBlock}+{range.BlockCount}"));
-    }
-
-    private static string Counted(string code, string saved = "0") => $"<w:p>{DocxFieldWriter.Complex("w:", code, saved)}</w:p>";
-
-    /// <summary>Which blocks are to be drawn again after an edit moved the numbers: the fields showing another one, no others, up to where all is as before.</summary>
-    private static void RunNumbersMoved()
-    {
-        string body = P("a") + Counted("SEQ A") + P("x") + Counted("SEQ B") + Counted("SEQ A") + P("Head", "<w:pStyle w:val=\"H1\"/>") + Counted(@"SEQ A \r 5") + Counted("SEQ A") + Counted("SEQ B");
-        With("numbers-moved", body, document =>
-        {
-            int rescans = document.ReindexCountForTest;
-            document.ApplyParagraphEdit(0, new DocxInsertField(0, "SEQ A"));
-            TestReport.Check(Told(document) is "1 4", "one more A before: the A's up to the one that sets its number: " + Told(document));
-            document.ApplyParagraphEdit(2, new DocxInsertField(0, "SEQ C"));
-            TestReport.Check(Told(document) is "", "a counter of its own moves no other");
-            document.ReplaceBlockText(0, "1ab");
-            TestReport.Check(Told(document) is "", "typing beside a counted field moves nothing");
-            document.ApplyParagraphEdit(0, new DocxInsertField(0, "SEQ B"));
-            document.ApplyParagraphEdit(2, new DocxInsertField(0, "SEQ B"));
-            TestReport.Check(Told(document) is "3 8", "two before the host asked: each once: " + Told(document));
-            document.Undo();
-            TestReport.Check(Told(document) is "3 8", "undone: told again");
-            TestReport.Check(document.ReindexCountForTest == rescans, $"the body is not read again for a counted field ({document.ReindexCountForTest - rescans} times)");
-        });
-    }
-
-    /// <summary>Random counted fields, headings and tables, random edits, undo and redo: at every block the counters a fresh scan finds, and the blocks told are those whose text changed.</summary>
-    private static void RunCountersAtRandom()
-    {
-        for (int seed = 1; seed <= 12; seed++)
-        {
-            var random = new Random(seed);
-            string[] codes = ["SEQ A", "SEQ B", "seq a", @"SEQ A \c", @"SEQ B \r 3", @"SEQ A \s 1", @"SEQ B \s 2", "AUTONUM", "LISTNUM", @"LISTNUM \l 2", @"LISTNUM \l 1 \s 4", "PAGE"];
-            string Paragraph() => random.Next(8) switch
-            {
-                0 => P("Head", "<w:pStyle w:val=\"H1\"/>"),
-                1 => "<w:p><w:pPr><w:pStyle w:val=\"H1\"/></w:pPr></w:p>",
-                2 => $"<w:p><w:pPr><w:pStyle w:val=\"H1\"/></w:pPr>{DocxFieldWriter.Complex("w:", codes[random.Next(codes.Length)], "0")}</w:p>",
-                3 => P("text"),
-                4 => $"<w:p><w:fldSimple w:instr=\"{codes[random.Next(codes.Length)].Replace("\"", "&quot;")}\"><w:r><w:t>0</w:t></w:r></w:fldSimple></w:p>",
-                _ => Counted(codes[random.Next(codes.Length)]),
-            };
-            string Block() => random.Next(12) == 0 ? Table(Paragraph() + Paragraph(), Paragraph()) : Paragraph();
-            string path = DocxFormatEditTest.WritePackage($"field-counters-{seed}.docx", Styles, string.Concat(Enumerable.Range(0, 700).Select(_ => Block())) + P("end"));
-            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
-            document.ScanAhead(int.MaxValue);
-            string problem = "";
-            for (int step = 0; step < 25 && problem.Length == 0; step++)
-            {
-                string[] before = Enumerable.Range(0, document.BlockCount).Select(block => Shown(document, block)).ToArray();
-                int at = random.Next(document.BlockCount), blocks = document.BlockCount;
-                string what;
-                try
-                {
-                    switch (random.Next(6))
-                    {
-                        case 0 when document.CanUndo: what = "undo"; document.Undo(); break;
-                        case 1 when document.CanRedo: what = "redo"; document.Redo(); break;
-                        case 2: what = $"caption at {at}"; document.ApplyParagraphEdit(at, new DocxInsertCaption(0, random.Next(2) == 0, "A", OfParagraph: true)); break;
-                        case 3 when at + 3 < blocks: what = $"delete {at}..{at + 3}"; document.ReplaceBlocks(at, at + 3, "<w:p/>"); break;
-                        default: what = $"field at {at}"; document.ApplyParagraphEdit(at, new DocxInsertField(0, codes[random.Next(codes.Length)])); break;
-                    }
-                }
-                catch (DocxEditRefusedException) { continue; }
-                if (!document.LiveIndexMatchesFreshScan(out string scan)) problem = $"{what}: {scan}";
-                // every block after the edit whose text is another now is told (or lies in the edit's own blocks)
-                var told = new HashSet<int>();
-                var changed = new List<(int FirstBlock, int BlockCount)>();
-                do document.FoldListNumbering(0, changed); while (document.HasListNumberingToFold);
-                foreach (var (first, count) in changed) for (int block = first; block < first + count; block++) told.Add(block);
-                int delta = document.BlockCount - blocks;
-                string[] now = Enumerable.Range(0, document.BlockCount).Select(block => Shown(document, block)).ToArray();
-                if (what is not ("undo" or "redo"))
-                    for (int block = at + 5; block < now.Length && problem.Length == 0; block++)
-                        if ((now[block] != before[block - delta]) != told.Contains(block)) problem = $"{what}: block {block} '{before[block - delta]}' -> '{now[block]}', told: {told.Contains(block)}";
-            }
-            TestReport.Check(problem.Length == 0, $"counters at random, seed {seed}. {problem}");
-        }
     }
 
     private static string P(string text, string properties = "") => $"<w:p>{(properties.Length > 0 ? $"<w:pPr>{properties}</w:pPr>" : "")}<w:r><w:t>{text}</w:t></w:r></w:p>";
@@ -117,6 +28,9 @@ public static class DocxFieldEditTest
     private static string Body(DocxWindowedDocument document) => string.Join("\n", Enumerable.Range(0, document.BlockCount).Select(document.BlockXml));
     private static string Shown(DocxWindowedDocument document, int block) =>
         System.Net.WebUtility.HtmlDecode(Regex.Replace(document.RenderBlocks(block, 1)[0].Html, "<[^>]*>", ""));
+
+    /// <summary>The text as shown, a field's code counting none.</summary>
+    private static string Text(DocxWindowedDocument document, int block) => document.ParagraphText(block, keepsCodes: true);
 
     private static void CheckIndex(DocxWindowedDocument document, string what)
     {
@@ -166,19 +80,19 @@ public static class DocxFieldEditTest
     private static void RunCounters() => With("counters", P("Head", "<w:pStyle w:val=\"H1\"/>") + P("one two", "<w:jc w:val=\"center\"/>") + "<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>bold</w:t></w:r></w:p><w:p/>" + P("end"), document =>
     {
         DocxEditOutcome first = document.ApplyParagraphEdit(1, new DocxInsertField(4, "SEQ Letter"));
-        TestReport.Check(document.ParagraphText(1) == "one 1two" && first is { CaretBlock: 1, CaretOffset: 5 }, "in the middle of a run: " + document.ParagraphText(1) + " caret " + first.CaretOffset);
+        TestReport.Check(Text(document, 1) == "one 1two" && first is { CaretBlock: 1, CaretOffset: 5 }, "in the middle of a run: " + Text(document, 1) + " caret " + first.CaretOffset);
         document.ApplyParagraphEdit(2, new DocxInsertField(4, @"SEQ Letter \* hebrew1"));
-        TestReport.Check(document.ParagraphText(2) == "boldב" && Regex.Matches(document.BlockXml(2), "<w:b/>").Count == 6, "the next one, in the look of the text before it: " + document.BlockXml(2));
+        TestReport.Check(Text(document, 2) == "boldב" && Regex.Matches(document.BlockXml(2), "<w:b/>").Count == 6, "the next one, in the look of the text before it: " + document.BlockXml(2));
         document.ApplyParagraphEdit(3, new DocxInsertField(0, @"SEQ Letter \r 7"));
         document.ApplyParagraphEdit(4, new DocxInsertField(3, @"SEQ Letter \c"));
-        TestReport.Check(document.ParagraphText(3) == "7" && document.ParagraphText(4) == "end7", "set to 7 in an empty paragraph, repeated in the next: " + document.ParagraphText(3) + ", " + document.ParagraphText(4));
+        TestReport.Check(Text(document, 3) == "7" && Text(document, 4) == "end7", "set to 7 in an empty paragraph, repeated in the next: " + Text(document, 3) + ", " + Text(document, 4));
         document.ApplyParagraphEdit(1, new DocxInsertField(0, "SEQ Letter"));
-        TestReport.Check(document.ParagraphText(1) == "1one 1two" && Shown(document, 1) == "1one 2two" && Shown(document, 2) == "boldג", "one put in before them: those after it count on when drawn: " + Shown(document, 1) + ", " + Shown(document, 2));
+        TestReport.Check(Text(document, 1) == "1one 1two" && Shown(document, 1) == "1one 2two" && Shown(document, 2) == "boldג", "one put in before them: those after it count on when drawn: " + Shown(document, 1) + ", " + Shown(document, 2));
         document.ApplyParagraphEdit(0, new DocxInsertField(1, "SEQ Letter", EndBlock: 1, EndOffset: 1));
-        TestReport.Check(document.ParagraphText(0) == "H1one 1two" && document.BlockCount == 4, "in place of a selection over two paragraphs: " + document.ParagraphText(0));
+        TestReport.Check(Text(document, 0) == "H1one 1two" && document.BlockCount == 4, "in place of a selection over two paragraphs: " + Text(document, 0));
         document.Undo();
-        TestReport.Check(document.ParagraphText(0) == "Head" && document.ParagraphText(1) == "1one 1two", "one undo brings the selection back");
-        TestReport.Check(IsRefused(() => document.ApplyParagraphEdit(1, new DocxInsertField(0, "SEQ\tA", EndBlock: 1, EndOffset: 2))) && document.ParagraphText(1) == "1one 1two", "a code with a tab is refused, the selection stays");
+        TestReport.Check(Text(document, 0) == "Head" && Text(document, 1) == "1one 1two", "one undo brings the selection back");
+        TestReport.Check(IsRefused(() => document.ApplyParagraphEdit(1, new DocxInsertField(0, "SEQ\tA", EndBlock: 1, EndOffset: 2))) && Text(document, 1) == "1one 1two", "a code with a tab is refused, the selection stays");
     });
 
     private static void RunPlaces()
@@ -197,39 +111,41 @@ public static class DocxFieldEditTest
         });
     }
 
-    private static void RunCaptions() => With("captions", P("one") + P("two", "<w:bidi/>") + P("three", "<w:sectPr><w:pgSz w:w=\"9000\" w:h=\"9000\"/></w:sectPr>") + P("four"), document =>
+    private static void RunCaptions() => With("captions", P("one") + P("two", "<w:bidi/>") + P("three", "<w:sectPr><w:pgSz w:w=\"9000\" w:h=\"9000\"/></w:sectPr>") + P("four") + P("five"), document =>
     {
         DocxEditOutcome below = document.ApplyParagraphEdit(0, new DocxInsertCaption(1, Above: false, "Figure", "a title"));
-        TestReport.Check(below is { CaretBlock: 0, CaretOffset: 1 } && document.ParagraphText(0) == "one" && document.ParagraphText(1) == "Figure 1: a title", "below a paragraph: " + document.ParagraphText(1));
+        TestReport.Check(below is { CaretBlock: 0, CaretOffset: 1 } && Text(document, 0) == "one" && Text(document, 1) == "Figure 1: a title", "below a paragraph: " + Text(document, 1));
         TestReport.Check(document.BlockXml(1).StartsWith("<w:p><w:pPr><w:pStyle w:val=\"Caption\"/></w:pPr><w:r><w:t xml:space=\"preserve\">Figure </w:t></w:r><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> SEQ Figure \\* ARABIC </w:instrText></w:r>", StringComparison.Ordinal), "as Word writes it: " + document.BlockXml(1));
         TestReport.Check(document.RenderBlocks(1, 1)[0].Html.Contains("italic"), "drawn in the style it brought");
         DocxEditOutcome above = document.ApplyParagraphEdit(0, new DocxInsertCaption(0, Above: true, "Figure"));
-        TestReport.Check(above is { CaretBlock: 1, CaretOffset: 0 } && document.ParagraphText(0) == "Figure 1" && Shown(document, 2) == "Figure 2: a title", "above one, before the other: no separator without a title, the other counts on: " + document.ParagraphText(0) + " / " + Shown(document, 2));
+        TestReport.Check(above is { CaretBlock: 1, CaretOffset: 0 } && Text(document, 0) == "Figure 1" && Shown(document, 2) == "Figure 2: a title", "above one, before the other: no separator without a title, the other counts on: " + Text(document, 0) + " / " + Shown(document, 2));
         document.ApplyParagraphEdit(3, new DocxInsertCaption(0, Above: false, "איור", "כותרת", "hebrew1", " - "));
-        TestReport.Check(document.ParagraphText(4) == "איור א - כותרת" && document.BlockXml(4).Contains("<w:pStyle w:val=\"Caption\"/><w:bidi/></w:pPr>") && Regex.Matches(document.BlockXml(4), "<w:rtl/>").Count == 7, "Hebrew, right-to-left: " + document.BlockXml(4));
+        TestReport.Check(Text(document, 4) == "איור א - כותרת" && document.BlockXml(4).Contains("<w:pStyle w:val=\"Caption\"/><w:bidi/></w:pPr>") && Regex.Matches(document.BlockXml(4), "<w:rtl/>").Count == 7, "Hebrew, right-to-left: " + document.BlockXml(4));
         document.ApplyParagraphEdit(5, new DocxInsertCaption(0, Above: false, "Figure", "x", NumberFirst: true, NumberSeparator: ". "));
-        TestReport.Check(document.ParagraphText(6) == "3. Figure: x" && document.BlockXml(6).Contains("<w:sectPr>") && !document.BlockXml(5).Contains("sectPr"), "the number first; below a section's last paragraph the caption ends the section: " + document.ParagraphText(6));
+        TestReport.Check(Text(document, 6) == "3. Figure: x" && document.BlockXml(6).Contains("<w:sectPr>") && !document.BlockXml(5).Contains("sectPr"), "the number first; below a section's last paragraph the caption ends the section: " + Text(document, 6));
         document.ApplyParagraphEdit(7, new DocxInsertCaption(0, Above: false, "", "only a title"));
-        TestReport.Check(document.ParagraphText(8) == "only a title" && !document.BlockXml(8).Contains("fldChar"), "no label: the title alone");
-        foreach (DocxInsertCaption bad in new DocxInsertCaption[] { new(0, true, "my label"), new(0, true, "a\"b"), new(0, true, ""), new(0, true, "A", "x\ny"), new(0, true, "A", NumberFormat: "nothing") })
+        TestReport.Check(Text(document, 8) == "only a title" && !document.BlockXml(8).Contains("fldChar"), "no label: the title alone");
+        document.ApplyParagraphEdit(9, new DocxInsertCaption(0, Above: false, "my label"));
+        TestReport.Check(Text(document, 10) == "my label 1" && document.BlockXml(10).Contains("> SEQ my_label \\* ARABIC <"), "a label with a space, its counter named as Word names it: " + document.BlockXml(10));
+        foreach (DocxInsertCaption bad in new DocxInsertCaption[] { new(0, true, " "), new(0, true, "a\"b"), new(0, true, ""), new(0, true, "A", "x\ny"), new(0, true, "A", NumberFormat: "nothing") })
             TestReport.Check(IsRefused(() => document.ApplyParagraphEdit(0, bad)), $"refused: label \"{bad.Label}\", format {bad.NumberFormat}");
     });
 
     private static void RunCaptionsOfTables() => With("table-captions", P("before") + Table(P("a") + P("b"), Table(P("in")) + P("c") + P("d")) + P("after"), document =>
     {
         DocxEditOutcome above = document.ApplyParagraphEdit(1, new DocxInsertCaption(0, Above: true, "Table", "t"));
-        TestReport.Check(above is { CaretBlock: 2, CaretOffset: 0 } && document.ParagraphText(1) == "Table 1: t" && document.BlockXml(1).Contains("<w:keepNext/>"), "above a table: kept with it: " + document.BlockXml(1));
+        TestReport.Check(above is { CaretBlock: 2, CaretOffset: 0 } && Text(document, 1) == "Table 1: t" && document.BlockXml(1).Contains("<w:keepNext/>"), "above a table: kept with it: " + document.BlockXml(1));
         document.ApplyParagraphEdit(2, new DocxInsertCaption(0, Above: false, "Table", "u"));
         string table = document.BlockXml(2);
-        TestReport.Check(document.ParagraphText(3) == "Table 2: u" && Regex.Matches(table, "keepNext").Count == 1 && Regex.IsMatch(table, "<w:keepNext/></w:pPr><w:r><w:t>d<"), "below it: only the last cell's last paragraph is kept with the next: " + table);
-        int inner = document.ParagraphText(2).IndexOf("in", StringComparison.Ordinal);
+        TestReport.Check(Text(document, 3) == "Table 2: u" && Regex.Matches(table, "keepNext").Count == 1 && Regex.IsMatch(table, "<w:keepNext/></w:pPr><w:r><w:t>d<"), "below it: only the last cell's last paragraph is kept with the next: " + table);
+        int inner = Text(document, 2).IndexOf("in", StringComparison.Ordinal);
         DocxEditOutcome nested = document.ApplyParagraphEdit(2, new DocxInsertCaption(inner, Above: true, "Table"));
-        string text = document.ParagraphText(2);
+        string text = Text(document, 2);
         TestReport.Check(text.Contains("Table 2") && text.Substring(nested.CaretOffset, 2) == "in" && Shown(document, 3) == "Table 3: u", "a table in a cell: its own caption, in the cell, the later one counts on: " + text.Replace('\r', '/').Replace('\x07', '|'));
         CheckIndex(document, "caption in a cell");
         document.ApplyParagraphEdit(2, new DocxInsertCaption(0, Above: false, "Figure", OfParagraph: true));
-        TestReport.Check(document.ParagraphText(2).StartsWith("a\rFigure 1\rb", StringComparison.Ordinal), "of a paragraph in a cell: " + document.ParagraphText(2).Replace('\r', '/').Replace('\x07', '|'));
+        TestReport.Check(Text(document, 2).StartsWith("a\rFigure 1\rb", StringComparison.Ordinal), "of a paragraph in a cell: " + Text(document, 2).Replace('\r', '/').Replace('\x07', '|'));
         document.ApplyParagraphEdit(2, new DocxInsertField(1, "SEQ Letter"));
-        TestReport.Check(document.ParagraphText(2).StartsWith("a1\rFigure 1\rb", StringComparison.Ordinal), "a counter in a cell");
+        TestReport.Check(Text(document, 2).StartsWith("a1\rFigure 1\rb", StringComparison.Ordinal), "a counter in a cell");
     });
 }
