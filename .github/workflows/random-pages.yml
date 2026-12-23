@@ -8,7 +8,7 @@ on:
     inputs:
       count:
         description: Documents of each kind
-        default: '40'
+        default: '100'
       seed:
         description: First seed, or 'new' (random-known.json is of seed 7000 on)
         default: '7000'
@@ -41,7 +41,7 @@ jobs:
         env:
           PAGED_VIEW_BROWSER: chrome
           RANDOM_PAGES_FOLDER: ${{ runner.temp }}
-        run: node playwright/randomPagesCheck.mjs "${{ matrix.kinds }}" "${{ inputs.count || '40' }}" "${{ inputs.seed || '7000' }}"
+        run: node playwright/randomPagesCheck.mjs "${{ matrix.kinds }}" "${{ inputs.count || '100' }}" "${{ inputs.seed || '7000' }}"
       - name: Failing documents
         if: failure()
         uses: actions/upload-artifact@v4
