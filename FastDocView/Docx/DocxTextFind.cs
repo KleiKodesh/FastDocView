@@ -1,0 +1,224 @@
+using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
+
+namespace FastDocView.Docx;
+
+/// <summary>What the notebook's find looks for, matched line by line in a block's text: a plain text (<see cref="DocxPlainFind"/>) or an expression (<see cref="DocxExpressionFind"/>).</summary>
+public abstract class DocxTextFind
+{
+    private const char SoftHyphen = '\u00AD';
+
+    /// <summary>The length of every match (but one with soft hyphens in it); -1: each has its own.</summary>
+    internal abstract int Length { get; }
+
+    /// <summary>The soft hyphens of a text count: what is looked for names one.</summary>
+    private protected abstract bool NamesSoftHyphen { get; }
+
+    /// <summary>
+    /// The matches inside [<paramref name="from"/>, <paramref name="to"/>) of a block's text, in order, none overlapping; a match across a
+    /// note's mark is passed over (<see cref="DocxParagraphFind.SpansMark"/>).
+    /// </summary>
+    /// <param name="seesLines">What stands before <paramref name="from"/> and past <paramref name="to"/> on their lines is seen (VS Code's findNextMatch);
+    /// else that part of the text is all there is (its _findMatchesInLine, on the line's substring).</param>
+    /// <param name="replace">Each match's new text is made too, unless it is one for all.</param>
+    /// <remarks>
+    /// A soft hyphen is passed over unless it is asked for, and goes with the match it is inside (LibreOffice findtxt.cxx lcl_CleanStr, DoSearch's aFltArr). A comment's
+    /// anchor, passed over there too, has no text here to begin with.
+    /// </remarks>
+    internal DocxBlockMatches Matches(ReadOnlySpan<char> text, int[]? marks, int from, int to, bool seesLines, DocxReplaceText? replace)
+    {
+        if (text.IndexOf(SoftHyphen) < 0 || NamesSoftHyphen) return MatchesIn(text, marks, from, to, seesLines, replace);
+        to = Math.Min(to, text.Length);
+        // the text without them, and where each of its characters stands
+        var clean = new char[text.Length];
+        var places = new int[text.Length + 1];
+        var cleanPlaces = new int[text.Length + 1];
+        int length = 0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            cleanPlaces[i] = length;
+            if (text[i] == SoftHyphen) continue;
+            clean[length] = text[i];
+            places[length++] = i;
+        }
+        cleanPlaces[text.Length] = length;
+        places[length] = text.Length;
+        if (from > to) return default;
+        DocxBlockMatches found = MatchesIn(clean.AsSpan(0, length), marks is null ? null : Array.ConvertAll(marks, mark => cleanPlaces[mark]), cleanPlaces[from], cleanPlaces[to], seesLines, replace);
+        if (found.Count == 0) return default;
+        var starts = new List<int>(found.Count);
+        var lengths = new List<int>(found.Count);
+        for (int i = 0; i < found.Count; i++)
+        {
+            int start = found.Starts![i], matched = found.Lengths?[i] ?? Length;
+            starts.Add(places[start]);
+            lengths.Add(matched == 0 ? 0 : places[start + matched - 1] + 1 - places[start]);
+        }
+        return new DocxBlockMatches(starts, lengths, found.Texts);
+    }
+
+    private protected abstract DocxBlockMatches MatchesIn(ReadOnlySpan<char> text, int[]? marks, int from, int to, bool seesLines, DocxReplaceText? replace);
+
+    /// <summary>textModelSearch.ts isValidMatch with the default word separators: [<paramref name="start"/>, <paramref name="end"/>) of the line [<paramref name="from"/>, <paramref name="to"/>).</summary>
+    private protected static bool IsWholeWord(ReadOnlySpan<char> text, int start, int end, int from, int to) =>
+        (start == from || IsSeparator(text[start - 1]) || (end > start && IsSeparator(text[start])))
+        && (end == to || IsSeparator(text[end]) || (end > start && IsSeparator(text[end - 1])));
+
+    private static bool IsSeparator(char c) => c is ' ' or '\t' or '\n' or '\r' or '\x07' || (c < 0x80 && "`~!@#$%^&*()-=+[{]}\\|;:'\",.<>/?".IndexOf(c) >= 0);
+}
+
+/// <summary>The matches of one block: where each starts, how long it is (null: all as long as the find's <see cref="DocxTextFind.Length"/>), what it becomes (null: the one text of the replace).</summary>
+internal readonly record struct DocxBlockMatches(List<int>? Starts, List<int>? Lengths = null, List<string>? Texts = null)
+{
+    public int Count => Starts?.Count ?? 0;
+}
+
+/// <summary>
+/// An expression looked for line by line, as VS Code finds one (textModelSearch.ts Searcher.next), on .NET's own engine
+/// (<see cref="DocxScriptExpression"/>). A paragraph's own line break ends a line, as a line's end does there: an expression with a line end in
+/// it is the page's. One that takes too long is given up, with nothing changed (<see cref="DocxEditRefusal.FindTooSlow"/>), as LibreOffice's
+/// search has a limit (i18npool textsearch.cxx TextSearch::RESrchPrepare, setTimeLimit).
+/// </summary>
+public sealed class DocxExpressionFind : DocxTextFind
+{
+    /// <summary>One search from one place may take this long.</summary>
+    private static readonly TimeSpan MatchLimit = TimeSpan.FromSeconds(2);
+
+    private readonly string _expression, _pairsExpression;
+    private readonly bool _wholeWord, _matchesEmptyParagraph;
+    // a Regex keeps one runner: each worker takes one of its own, and puts it back
+    private readonly ConcurrentBag<Regex> _free = [], _freeForPairs = [];
+
+    /// <exception cref="DocxEditRefusedException"><see cref="DocxEditRefusal.FindNotRead"/>: the page searches this one itself.</exception>
+    public DocxExpressionFind(string source, bool matchCase, bool wholeWord)
+    {
+        if (source.Length == 0 || source.IndexOfAny(['\n', '\r', '\x07']) >= 0 || HasLineEnd(source)) throw new DocxEditRefusedException("An expression with a line end is not read here.", DocxEditRefusal.FindNotRead);
+        try
+        {
+            _expression = DocxScriptExpression.Translate(source, !matchCase, readsPairs: false);
+            _pairsExpression = DocxScriptExpression.Translate(source, !matchCase, readsPairs: true);
+            _free.Add(Made(_expression));
+            _freeForPairs.Add(Made(_pairsExpression));
+        }
+        catch (Exception exception) when (exception is NotSupportedException or ArgumentException) { throw new DocxEditRefusedException(exception.Message, DocxEditRefusal.FindNotRead); }
+        _wholeWord = wholeWord;
+        _matchesEmptyParagraph = source is "^" or "$" or "^$" or "$^";
+        NamesSoftHyphen = source.IndexOf('\u00AD') >= 0 || new[] { "\\xAD", "\\u00AD", "\\u{AD}", "\\u{00AD}" }.Any(name => source.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0);
+    }
+
+    internal override int Length => -1;
+    private protected override bool NamesSoftHyphen { get; }
+
+    private static Regex Made(string expression) => new(expression, RegexOptions.CultureInvariant, MatchLimit);
+
+    /// <summary>isMultilineRegexSource, but for \W: one that takes a line end only by the way stays inside its line, as \s and [^a] do there.</summary>
+    private static bool HasLineEnd(string source)
+    {
+        for (int i = 0; i + 1 < source.Length; i++)
+            if (source[i] == '\\' && source[++i] is 'n' or 'r') return true;
+        return false;
+    }
+
+    private protected override DocxBlockMatches MatchesIn(ReadOnlySpan<char> text, int[]? marks, int from, int to, bool seesLines, DocxReplaceText? replace)
+    {
+        to = Math.Min(to, text.Length);
+        if (from > to) return default;
+#if NETFRAMEWORK
+        bool hasPairs = false;
+        foreach (char c in text) if (char.IsSurrogate(c)) { hasPairs = true; break; }
+#else
+        bool hasPairs = text.IndexOfAnyInRange('\uD800', '\uDFFF') >= 0;
+#endif
+        ConcurrentBag<Regex> free = hasPairs ? _freeForPairs : _free;
+        if (!free.TryTake(out Regex? regex)) regex = Made(hasPairs ? _pairsExpression : _expression);
+        var found = new Found(marks, replace is { Fixed: null } ? replace : null);
+        try
+        {
+            int at = from;
+            if (seesLines) while (at > 0 && !IsLineEnd(text[at - 1])) at--;      // the line's start
+            while (at <= to)
+            {
+                int end = at;
+                while (end < text.Length && !IsLineEnd(text[end])) end++;
+                // an empty paragraph is found by its own expressions only (LibreOffice findtxt.cxx DoSearch): not by \s* or a|
+                if (!_matchesEmptyParagraph && at == end && (at == 0 || text[at - 1] is '\r' or '\x07') && (end == text.Length || text[end] is '\r' or '\x07')) { at++; continue; }
+                if (!seesLines) end = Math.Min(end, to);
+                if (!InLine(regex, text.Slice(at, end - at), at, Math.Max(from, at), to, hasPairs, ref found)) break;
+                at = end + 1;
+            }
+        }
+        catch (RegexMatchTimeoutException) { throw TooSlow(); }
+        free.Add(regex);
+        return new DocxBlockMatches(found.Starts, found.Lengths, found.Texts);
+    }
+
+    internal static DocxEditRefusedException TooSlow() => new("The expression takes too long.", DocxEditRefusal.FindTooSlow);
+
+    private static bool IsLineEnd(char c) => c is '\n' or '\r' or '\x07';
+
+    private struct Found(int[]? marks, DocxReplaceText? replace)
+    {
+        public readonly DocxReplaceText? Replace = replace;
+        public List<int>? Starts, Lengths;
+        public List<string>? Texts;
+
+        public void Add(int start, int length, string? text)
+        {
+            (Starts ??= []).Add(start);
+            (Lengths ??= []).Add(length);
+            if (text is not null) (Texts ??= []).Add(text);
+        }
+
+        public readonly bool Spans(int start, int length) => DocxParagraphFind.SpansMark(marks, start, length);
+    }
+
+    /// <summary>
+    /// Searcher.next over one line that starts at <paramref name="lineStart"/> of the text, from <paramref name="from"/> on: it ends with a match that reaches
+    /// the line's end, and an empty match just found moves on by one character. False: a match goes on past <paramref name="to"/>, nothing after it counts.
+    /// </summary>
+    private bool InLine(Regex regex, ReadOnlySpan<char> line, int lineStart, int from, int to, bool hasPairs, ref Found found)
+    {
+#if !NETFRAMEWORK
+        if (!hasPairs && found.Replace is null)
+        {
+            // no string made: most paragraphs hold no match, and the places are all that is asked
+            foreach (ValueMatch match in regex.EnumerateMatches(line, from - lineStart))
+            {
+                int start = lineStart + match.Index, end = start + match.Length;
+                if (end > to) return false;
+                if ((!_wholeWord || IsWholeWord(line, match.Index, match.Index + match.Length, 0, line.Length)) && !found.Spans(start, match.Length)) found.Add(start, match.Length, null);
+                if (match.Index + match.Length == line.Length) break;
+            }
+            return true;
+        }
+        if (!hasPairs && !regex.IsMatch(line, from - lineStart)) return true;
+#endif
+        string text = line.ToString();
+        int lastStart = -1, lastLength = 0;
+        for (int at = from - lineStart; at <= text.Length && lastStart + lastLength != text.Length;)
+        {
+            Match match = regex.Match(text, at);
+            if (!match.Success) break;
+            int start = match.Index, length = match.Length;
+            at = start + length;
+            if (length == 0 && hasPairs && start > 0 && start < text.Length && char.IsSurrogatePair(text[start - 1], text[start])) { at = start + 1; continue; }      // no place inside a pair
+            if (start == lastStart && length == lastLength)
+            {
+                at += start + 1 < text.Length && char.IsSurrogatePair(text[start], text[start + 1]) ? 2 : 1;
+                continue;
+            }
+            (lastStart, lastLength) = (start, length);
+            if (lineStart + start + length > to) return false;
+            if ((_wholeWord && !IsWholeWord(text.AsSpan(), start, start + length, 0, text.Length)) || found.Spans(lineStart + start, length)) continue;
+            string? made = null;
+            if (found.Replace is not null)
+            {
+                var groups = new string?[match.Groups.Count];
+                for (int i = 0; i < groups.Length; i++) groups[i] = match.Groups[i].Success ? match.Groups[i].Value : null;
+                made = found.Replace.For(groups);
+            }
+            found.Add(lineStart + start, length, made);
+        }
+        return true;
+    }
+}

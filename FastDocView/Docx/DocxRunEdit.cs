@@ -47,6 +47,10 @@ public enum DocxEditRefusal
     TooManyColumns,
     /// <summary>A new list in a document whose list definitions (numbering.xml) are too damaged to take one, or in the Strict namespace.</summary>
     Lists,
+    /// <summary>A find or Replace All whose expression takes too long: given up, nothing changed.</summary>
+    FindTooSlow,
+    /// <summary>An expression .NET cannot be made to read as the page does (<see cref="DocxExpressionFind"/>): the page searches it itself.</summary>
+    FindNotRead,
 }
 
 /// <summary>An edit the editor does not make, because the place holds structure it does not model yet (fields, tracked changes, ...).</summary>

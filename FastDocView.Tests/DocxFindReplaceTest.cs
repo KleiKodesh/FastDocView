@@ -25,6 +25,7 @@ public static class DocxFindReplaceTest
         RunReplaceOverListsChecks();
         RunLineBreakInTextChecks();
         RunPlainFindChecks();
+        DocxExpressionFindTest.Run();
         RunReplaceInBytesChecks();
         RunReadAheadChecks();
         RunStepEndChecks();
@@ -777,7 +778,7 @@ public static class DocxFindReplaceTest
         TestReport.Check(blocks.All(xml => xml.Contains("<w:br/>") && !xml.Contains('\u2028')), $"a line break put in five paragraphs is a w:br in each: {blocks.FirstOrDefault(xml => !xml.Contains("<w:br/>"))}");
     }
 
-    private static void WritePackage(string path, string body, string? numbering = null)
+    internal static void WritePackage(string path, string body, string? numbering = null)
     {
         File.Delete(path);
         using System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create);

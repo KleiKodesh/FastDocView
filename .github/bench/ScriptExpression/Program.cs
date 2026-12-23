@@ -63,12 +63,15 @@ static string Shown(string text) => string.Concat(text.Select(c => c < 0x80 || c
 {
     var results = new SortedDictionary<string, (int Same, int Different, int Refused)>();
     var shown = new Dictionary<string, int>();
+    using StreamWriter? hereToo = args.Length > 1 ? new StreamWriter(args[1]) : null;      // for the page's own route: words-compare.mjs
     foreach (string line in File.ReadLines(Path.Combine(folder, "words.txt")))
     {
         string[] fields = line.Split('\t').Select(Unquoted).ToArray();
         string kind = fields[0], source = fields[1], text = fields[3];
         results.TryGetValue(kind, out (int Same, int Different, int Refused) result);
         string? icu = Icu.Matches(source, text);
+        try { hereToo?.WriteLine(line + "\t" + string.Join(";", Matches(source, false, text, hasGroups: false)) + "\t" + icu); }
+        catch (NotSupportedException) { }
         try
         {
             string got = string.Join(";", Matches(source, false, text, hasGroups: false));
@@ -89,6 +92,7 @@ static string Shown(string text) => string.Concat(text.Select(c => c < 0x80 || c
 }
 
 // ── speed ──
+if (args.Length > 1) return failures == 0 ? 0 : 1;      // the results only, no timing
 string[] texts = File.ReadAllLines(Path.Combine(folder, "texts.txt"));
 foreach (string source in File.ReadAllLines(Path.Combine(folder, "speed.txt")).Select(Unquoted))
 {
@@ -148,6 +152,8 @@ internal static class Icu
         int error = 0;
         IntPtr regex = IsWindows ? uregex_open(pattern, pattern.Length, UnicodeWords, IntPtr.Zero, ref error) : uregex_open_74(pattern, pattern.Length, UnicodeWords, IntPtr.Zero, ref error);
         if (error > 0) return null;
+        // LibreOffice's own limit (textsearch.cxx TextSearch::RESrchPrepare: 23*1000 steps); past it nothing is compared
+        if (IsWindows) uregex_setTimeLimit(regex, 23 * 1000, ref error); else uregex_setTimeLimit_74(regex, 23 * 1000, ref error);
         IntPtr held = Marshal.StringToHGlobalUni(text);
         var found = new List<string>();
         try
@@ -170,6 +176,8 @@ internal static class Icu
 
     [DllImport("icu.dll", CharSet = CharSet.Unicode)] private static extern IntPtr uregex_open(string pattern, int length, uint flags, IntPtr parseError, ref int error);
     [DllImport("icu.dll")] private static extern void uregex_setText(IntPtr regex, IntPtr text, int length, ref int error);
+    [DllImport("icu.dll")] private static extern void uregex_setTimeLimit(IntPtr regex, int limit, ref int error);
+    [DllImport("libicui18n.so.74")] private static extern void uregex_setTimeLimit_74(IntPtr regex, int limit, ref int error);
     [DllImport("icu.dll")] private static extern sbyte uregex_findNext(IntPtr regex, ref int error);
     [DllImport("icu.dll")] private static extern int uregex_start(IntPtr regex, int group, ref int error);
     [DllImport("icu.dll")] private static extern int uregex_end(IntPtr regex, int group, ref int error);

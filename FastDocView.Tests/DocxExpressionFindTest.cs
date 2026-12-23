@@ -1,0 +1,164 @@
+using FastDocView.Docx;
+
+namespace FastDocView.Tests;
+
+/// <summary>
+/// The notebook's find by an expression, and what a match becomes ($1, \u, preserve case): VS Code's results (its own code was run for them:
+/// textModelSearch.ts, replacePattern.ts, search.ts), but for the words, the soft hyphens and the empty paragraphs, which are LibreOffice's; and
+/// Replace All in one step makes the bytes the same changes make when listed first, its undo and the journal's replay too.
+/// </summary>
+internal static class DocxExpressionFindTest
+{
+    private static string Found(string source, string text, bool matchCase = true, bool wholeWord = false, int[]? marks = null, int from = 0, int to = int.MaxValue, bool seesLines = false)
+    {
+        DocxBlockMatches found = new DocxExpressionFind(source, matchCase, wholeWord).Matches(text.AsSpan(), marks, from, to, seesLines, null);
+        return string.Join(" ", Enumerable.Range(0, found.Count).Select(i => $"{found.Starts![i]},{found.Lengths![i]}"));
+    }
+
+    private static string Replaced(DocxTextFind find, DocxReplaceText with, string text)
+    {
+        DocxBlockMatches found = find.Matches(text.AsSpan(), null, 0, int.MaxValue, false, with);
+        for (int i = found.Count - 1; i >= 0; i--)
+            text = text.Substring(0, found.Starts![i]) + (found.Texts?[i] ?? with.Fixed) + text.Substring(found.Starts[i] + (found.Lengths?[i] ?? find.Length));
+        return text;
+    }
+
+    public static void Run()
+    {
+        TestReport.Step("Docx find / replace by an expression");
+        foreach ((string source, string with, string text, string expected) in new[]
+        {
+            (@"(\w+) (\w+)", "$2 $1", "one two", "two one"), ("(a)(b)", "$12", "ab", "a2"), ("(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)", "$10", "abcdefghij", "j"), ("a", "[$1]", "xa", "x[$1]"),
+            ("a", "[$&]", "a", "[a]"), ("a", "[$0]", "a", "[a]"), ("a", "$$1", "a", "$1"), ("(?<n>a)", "$<n>", "a", "$<n>"), ("(a)|(b)", "[$1$2]", "ab", "[a][b]"),
+            (@"(\w+)", @"\u\L$1", "ABC", "Abc"), (@"(\w+)", @"\u\u$1", "abc", "ABc"), (@"(\w+)", @"\U$1\E-$1", "ab", @"AB\E-ab"), (@"(\w+) (\w+)", @"\U$1 $2", "ab cd", "AB cd"),
+            ("(.+)", @"\U$1", "stra\u00DFe", "STRASSE"), ("a", @"x\ty", "a", "x\ty"), ("a", @"\\n", "a", @"\n"), ("x*", "-", "axb", "-a--b-"), ("(?<=a)a", "b", "aaa", "abb"),
+        })
+        {
+            string made = Replaced(new DocxExpressionFind(source, true, false), new DocxReplaceText(with, true, false), text);
+            TestReport.Check(made == expected, $"/{source}/ -> {with} on '{text}': '{made}'");
+        }
+        foreach ((string query, string with, string text, string expected) in new[]
+        {
+            ("word", "other", "word Word WORD wORD", "other Other OTHER other"), ("foo-bar", "new-thing", "Foo-Bar FOO-BAR Foo-bar", "New-Thing NEW-THING New-thing"),
+            ("foo-bar", "newthing", "Foo-Bar", "Newthing"), ("\u05D0\u05D1", "abc", "\u05D0\u05D1", "ABC"), ("12", "abc", "12", "ABC"),
+        })
+        {
+            var kept = new DocxReplaceText(with, false, true);
+            string plain = Replaced(new DocxPlainFind(query, false, false), kept, text), expression = Replaced(new DocxExpressionFind(query, false, false), new DocxReplaceText(with, true, true), text);
+            TestReport.Check(plain == expected && expression == expected, $"'{query}' -> '{with}', its case kept: '{plain}', by an expression '{expression}'");
+        }
+
+        // the words: a Hebrew abbreviation is one (LibreOffice's), its quote ASCII's or gershayim
+        TestReport.Check(Found(@"\b\u05E2\b", "\u05E2\"\u05D0 \u05E2 \u05E2\u05F4\u05D0") == "4,1", "a letter of an abbreviation is no word");
+        TestReport.Check(Found(@"\b\w+\b", "\u05E9\u05B7\u05C1\u05D1\u05EA ab") == "0,5 6,2", "a vowel point belongs to its word");
+        TestReport.Check(Found(@"\u05E8'\b", "\u05E8' x") == "0,2" && Found(@"\b\u05E8\b", "\u05E8' x") == "", "a geresh ends its word");
+        // the lines, an empty paragraph, a soft hyphen, a note's mark, a part of a paragraph
+        TestReport.Check(Found("^", "a\nb") == "0,0 2,0" && Found("$", "a\u0007b") == "1,0 3,0" && Found(@"\s+", "a \n b") == "1,1 3,1", "line by line");
+        TestReport.Check(Found("x*", "") == "" && Found("^$", "") == "0,0" && Found("^", "") == "0,0" && Found("$", "") == "0,0" && Found("^$", "a\u0007\u0007b") == "2,0" && Found("x*", "\u0007") == "", "an empty paragraph: by ^, $ and ^$ only");
+        TestReport.Check(Found("ab", "a\u00ADb ab") == "0,3 4,2" && Found("b", "a\u00ADb") == "2,1" && Found(@"a\xADb", "a\u00ADb ab") == "0,3" && Found(@"\bab\b", "a\u00ADb") == "0,3", "a soft hyphen is passed over unless asked for");
+        DocxBlockMatches soft = new DocxPlainFind("ab", true, true).Matches("ab xab a\u00ADb".AsSpan(), null, 0, int.MaxValue, false, null);
+        TestReport.Check(soft.Starts!.SequenceEqual([0, 7]) && soft.Lengths!.SequenceEqual([2, 3]) && new DocxPlainFind("\u00AD", true, false).Matches("a\u00ADb".AsSpan(), null, 0, int.MaxValue, false, null).Starts!.SequenceEqual([1]), "by a plain text too");
+        TestReport.Check(Found("ab", "abab", marks: [1, 1]) == "2,2" && Found("a.*b", "ab ab", marks: [2, 2]) == "", "a match over a note's mark is none");
+        TestReport.Check(Found("^b", "ab", from: 1) == "1,1" && Found("^b", "ab", from: 1, seesLines: true) == "" && Found("a$", "ab", to: 1) == "0,1" && Found("a$", "ab", to: 1, seesLines: true) == "", "a part of a line, alone or in its line");
+        TestReport.Check(Found("ab", "ab abc", wholeWord: true) == "0,2" && Found("K", "k\u212A", matchCase: false) == "0,1 1,1", "whole words; the case aside");
+
+        static DocxEditRefusal? Refusal(Action work) { try { work(); return null; } catch (DocxEditRefusedException refused) { return refused.Reason; } }
+        TestReport.Check(new[] { @"\p{L}", @"a\nb", "(a*)*", "\u03C3" }.All(source => Refusal(() => new DocxExpressionFind(source, source != "\u03C3", false)) == DocxEditRefusal.FindNotRead), "what is left to the page is told");
+
+        string folder = Path.Combine(TestReport.OutputDirectory, "replace-expression");
+        Directory.CreateDirectory(folder);
+        RunEndlessCheck(Path.Combine(folder, "endless.docx"), Path.Combine(folder, "endless-journals"), Refusal);
+        RunCorpusChecks(folder);
+    }
+
+    /// <summary>An expression with no end: given up, and nothing is changed, journaled or to undo.</summary>
+    private static void RunEndlessCheck(string path, string journals, Func<Action, DocxEditRefusal?> refusal)
+    {
+        DocxFindReplaceTest.WritePackage(path, string.Concat(new[] { "aab", new string('a', 60) + "!", "aab" }.Select(text => $"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>")));
+        if (Directory.Exists(journals)) Directory.Delete(journals, true);
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        document.ScanAhead(int.MaxValue);
+        document.AttachJournal(journals);
+        // a reference keeps .NET from cutting the search short
+        var find = new DocxExpressionFind(@"(a+)+b\1?$", true, false);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        DocxEditRefusal? replaced = refusal(() => document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 2, int.MaxValue, find, new DocxReplaceText("X", true, false))));
+        DocxEditRefusal? found = refusal(() => document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, 50));
+        TestReport.Check(replaced == DocxEditRefusal.FindTooSlow && found == DocxEditRefusal.FindTooSlow && watch.Elapsed.TotalSeconds < 30, $"an endless expression is given up ({replaced}, {found}, {watch.Elapsed.TotalSeconds:0.0} s)");
+        TestReport.Check(document.FindTexts(0, 3).Texts[0] == "aab" && !document.Undo(), "nothing was changed by it");
+        TestReport.Check(document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 2, int.MaxValue, new DocxExpressionFind("a+b", true, false), new DocxReplaceText("X", true, false))).Replaced == 2, "the document is edited on after it");
+    }
+
+    private static void RunCorpusChecks(string folder)
+    {
+        string data = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data");
+        if (!Directory.Exists(data)) { Console.WriteLine("   Expressions: no test-data folder, not compared"); return; }
+        string copy = Path.Combine(folder, "corpus.docx"), journals = Path.Combine(folder, "journals");
+        (string Source, string With, bool IsExpression, bool PreservesCase)[] kinds =
+            [(@"(\w)(\w+)", @"\U$1-$2", true, false), (@"\b[a-z\u05D0-\u05EA]", "<$&>", true, false), (@"\s+|\d", "_", true, false), ("^|$", "|", true, false), ("e", "xyz", false, true), (@"(\w+) (\w+)", "$2 $1", true, false)];
+        int files = 0, matches = 0, different = 0, refused = 0;
+        string firstDifference = "";
+        static string[] Blocks(DocxWindowedDocument of) => Enumerable.Range(0, of.BlockCount).Select(of.BlockXml).ToArray();
+        foreach (string file in Directory.EnumerateFiles(data, "*.docx", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal).ToList())
+        {
+            if (new FileInfo(file).Length > 300_000) continue;
+            (string source, string withText, bool isExpression, bool preservesCase) = kinds[files % kinds.Length];
+            DocxTextFind find = isExpression ? new DocxExpressionFind(source, true, false) : new DocxPlainFind(source, false, false);
+            var with = new DocxReplaceText(withText, isExpression, preservesCase);
+            var policy = new WordIndexPolicy { ForcedMode = files % 2 == 0 ? WordIndexMode.Sidecar : WordIndexMode.InMemory };
+            bool isListedDone = false;
+            try
+            {
+                File.Copy(file, copy, true);
+                if (Directory.Exists(journals)) Directory.Delete(journals, true);
+                string expected;
+                string[] before;
+                DocxTextChange[] changes;
+                using (DocxWindowedDocument listed = DocxWindowedDocument.Open(copy, policy))
+                {
+                    listed.ScanAhead(int.MaxValue);
+                    if (listed.BlockCount is < 3 or > 3000) continue;
+                    DocxFindTexts texts = listed.FindTexts(0, int.MaxValue);
+                    changes = texts.Texts.SelectMany((text, block) =>
+                    {
+                        if (text is null) return [];
+                        DocxBlockMatches found = find.Matches(text.AsSpan(), texts.Marks[block], 0, int.MaxValue, false, with);
+                        return Enumerable.Range(0, found.Count).Select(i => new DocxTextChange(block, found.Starts![i], block, found.Starts[i] + (found.Lengths?[i] ?? find.Length), found.Texts?[i] ?? with.Fixed!));
+                    }).ToArray();
+                    if (changes.Length == 0) continue;
+                    var stepped = new List<string>();
+                    for (int from = 0; from >= 0;)
+                    {
+                        DocxPlainMatches step = listed.FindPlain(find, from, 0, int.MaxValue, int.MaxValue, 3, 0, with);
+                        for (int i = 0; i < step.Places.Length / 2; i++) stepped.Add($"{step.Places[2 * i]}:{step.Places[2 * i + 1]}+{step.Lengths?[i] ?? find.Length}={step.Texts?[i] ?? with.Fixed}");
+                        from = step.NextBlock;
+                    }
+                    if (!stepped.SequenceEqual(changes.Select(change => $"{change.Block}:{change.Offset}+{change.EndOffset - change.Offset}={change.Text}")) && different++ == 0) firstDifference = $"{Path.GetFileName(file)}: found otherwise in steps";
+                    before = Blocks(listed);
+                    listed.ApplyParagraphEdit(changes[0].Block, new DocxParagraphReplaceEach(changes[changes.Length - 1].EndBlock, changes));
+                    expected = string.Join("|", Blocks(listed));
+                    isListedDone = true;
+                }
+                using (DocxWindowedDocument document = DocxWindowedDocument.Open(copy, policy))
+                {
+                    document.ScanAhead(int.MaxValue);
+                    document.AttachJournal(journals);
+                    DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, find, with));
+                    bool isSame = outcome.Replaced == changes.Length && string.Join("|", Blocks(document)) == expected;
+                    if (outcome.HasNoMatchLeft) isSame &= document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, 1, int.MaxValue).Places.Length == 0;
+                    if (outcome.Changed) { document.Undo(); isSame &= Blocks(document).SequenceEqual(before); document.Redo(); isSame &= string.Join("|", Blocks(document)) == expected; }
+                    if (!isSame && different++ == 0) firstDifference = $"{Path.GetFileName(file)}: /{source}/ replaced otherwise ({outcome.Replaced} for {changes.Length})";
+                }
+                using (DocxWindowedDocument replayed = DocxWindowedDocument.Open(copy, policy))
+                {
+                    replayed.ScanAhead(int.MaxValue);
+                    if (replayed.AttachJournal(journals) == DocxEditJournalState.Recoverable && string.Join("|", Blocks(replayed)) != expected && different++ == 0) firstDifference = $"{Path.GetFileName(file)}: the journal replays otherwise";
+                }
+                matches += changes.Length;
+            }
+            catch (Exception e) when (e is DocxEditRefusedException or InvalidDataException or NotSupportedException or System.Xml.XmlException) { if (isListedDone && refused++ == 0) firstDifference += $" {Path.GetFileName(file)}: {e.Message}"; }
+            finally { files++; }
+        }
+        TestReport.Check(different == 0 && refused == 0 && matches > 0, $"Replace All by an expression in one step as by its listed changes: {files} files, {matches} matches, {different} different, {refused} refused in one step only. {firstDifference}");
+    }
+}

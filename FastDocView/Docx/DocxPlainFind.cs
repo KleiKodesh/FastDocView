@@ -3,9 +3,9 @@ namespace FastDocView.Docx;
 /// <summary>
 /// A plain text looked for line by line, as VS Code finds one that is no regular expression (textModelSearch.ts: indexOf when the
 /// letter case is settled, else an expression with the flags "iu"; isValidMatch for whole words). Only for a text both read alike:
-/// <see cref="Reads"/>. The page keeps its own for everything else (useVsCodeFind.ts).
+/// <see cref="Reads"/>. An expression: <see cref="DocxExpressionFind"/>. The page keeps its own for everything else (useVsCodeFind.ts).
 /// </summary>
-public sealed class DocxPlainFind
+public sealed class DocxPlainFind : DocxTextFind
 {
     private readonly string _query;
     private readonly bool _foldsCase, _wholeWord;
@@ -32,6 +32,18 @@ public sealed class DocxPlainFind
         return true;
     }
 
+    internal override int Length => _query.Length;
+    private protected override bool NamesSoftHyphen => _query.IndexOf('\u00AD') >= 0;
+
+    private protected override DocxBlockMatches MatchesIn(ReadOnlySpan<char> text, int[]? marks, int from, int to, bool seesLines, DocxReplaceText? replace)
+    {
+        List<int>? starts = StartsIn(text, marks, from, to, seesLines);
+        if (starts is null || replace is not { Fixed: null }) return new DocxBlockMatches(starts);
+        var texts = new List<string>(starts.Count);
+        foreach (int start in starts) texts.Add(replace.For([text.Slice(start, _query.Length).ToString()]));
+        return new DocxBlockMatches(starts, null, texts);
+    }
+
     private static bool IsAsciiLetter(char c) => (uint)((c | 0x20) - 'a') < 26;
 
     /// <summary>What a letter matches with the flags "iu" (ECMA-262 Canonicalize, simple case folding): k also the Kelvin sign, s also the long s.</summary>
@@ -49,12 +61,12 @@ public sealed class DocxPlainFind
     public List<int>? StartsIn(string text, int[]? marks, int from, int to) => StartsIn(text.AsSpan(), marks, from, to);
 
     /// <inheritdoc cref="StartsIn(string, int[], int, int)"/>
-    internal List<int>? StartsIn(ReadOnlySpan<char> text, int[]? marks, int from, int to)
+    internal List<int>? StartsIn(ReadOnlySpan<char> text, int[]? marks, int from, int to, bool seesLines = false)
     {
         List<int>? starts = null;
         to = Math.Min(to, text.Length);
         for (int at = Next(text, from, to); at >= 0; at = Next(text, at + _query.Length, to))
-            if ((!_wholeWord || IsWholeWord(text, at, from, to)) && !DocxParagraphFind.SpansMark(marks, at, _query.Length)) (starts ??= []).Add(at);
+            if ((!_wholeWord || IsWholeWord(text, at, at + _query.Length, seesLines ? 0 : from, seesLines ? text.Length : to)) && !DocxParagraphFind.SpansMark(marks, at, _query.Length)) (starts ??= []).Add(at);
         return starts;
     }
 
@@ -77,23 +89,28 @@ public sealed class DocxPlainFind
         }
         return -1;
     }
-
-    /// <summary>textModelSearch.ts isValidMatch, with the default word separators; the ends of the line and of the part searched part words too.</summary>
-    private bool IsWholeWord(ReadOnlySpan<char> text, int start, int from, int to)
-    {
-        int end = start + _query.Length;
-        return (start == from || IsSeparator(text[start - 1]) || IsSeparator(text[start])) && (end == to || IsSeparator(text[end]) || IsSeparator(text[end - 1]));
-    }
-
-    private static bool IsSeparator(char c) => c is ' ' or '\t' or '\n' or '\r' or '\x07' || (c < 0x80 && "`~!@#$%^&*()-=+[{]}\\|;:'\",.<>/?".IndexOf(c) >= 0);
 }
 
 /// <summary>The matches of one bounded step: block and start for each, ascending. <see cref="NextBlock"/>: where the next step goes on; -1 at the end.</summary>
-public sealed record DocxPlainMatches(int[] Places, int NextBlock);
+public sealed record DocxPlainMatches(int[] Places, int NextBlock)
+{
+    /// <summary>Each match's length; null: all as long as the plain text looked for (none has a soft hyphen in it).</summary>
+    public int[]? Lengths { get; init; }
+    /// <summary>What each match becomes, when it was asked and is made from the match.</summary>
+    public string[]? Texts { get; init; }
+}
 
 /// <summary>
-/// Replace All of a plain text in one step (VS Code findModel.ts _largeReplaceAll: past the matches it lists, the search and the edit
+/// Replace All in one step (VS Code findModel.ts _largeReplaceAll: past the matches it lists, the search and the edit
 /// are one): every match from the edit's block and <paramref name="Offset"/> to <paramref name="EndOffset"/> of
-/// <paramref name="EndBlock"/> becomes <paramref name="Text"/>. Journaled as the changes it made.
+/// <paramref name="EndBlock"/> becomes its text of <paramref name="With"/>. Journaled as the changes it made.
 /// </summary>
-public sealed record DocxParagraphReplacePlain(int Offset, int EndBlock, int EndOffset, DocxPlainFind Find, int Length, string Text) : DocxParagraphEdit;
+public sealed record DocxParagraphReplacePlain(int Offset, int EndBlock, int EndOffset, DocxTextFind Find, DocxReplaceText With) : DocxParagraphEdit
+{
+    /// <summary>A plain text of <paramref name="length"/> characters replaced with one text.</summary>
+    public DocxParagraphReplacePlain(int offset, int endBlock, int endOffset, DocxPlainFind find, int length, string text)
+        : this(offset, endBlock, endOffset, find, new DocxReplaceText(text, isExpression: false, preservesCase: false))
+    {
+        if (length != find.Length) throw new ArgumentException("The length is not the text's.", nameof(length));
+    }
+}
