@@ -121,7 +121,7 @@
     "text": "NEXT"
    }
   ],
-  "open": "text typed right after a note's mark goes before it"
+  "open": "gap: text typed right after a note's mark goes before it"
  },
  {
   "name": "type-in-comment",
@@ -232,7 +232,7 @@
     "at": "keeps lo|ok"
    }
   ],
-  "open": "LibreOffice's Enter (ndtxt.cxx MakeNewTextNode): the second half has not the paragraph's own page break before, keep with next and keep lines"
+  "open": "LibreOffice's rule: Enter (ndtxt.cxx MakeNewTextNode): the second half has not the paragraph's own page break before, keep with next and keep lines"
  },
  {
   "name": "enter-middle-heading",
@@ -279,7 +279,7 @@
     "at": " glow| tail"
    }
   ],
-  "open": "LibreOffice's Enter (ndtxt.cxx MakeNewTextNode): the second half has not the paragraph's own page break before, keep with next and keep lines"
+  "open": "LibreOffice's rule: Enter (ndtxt.cxx MakeNewTextNode): the second half has not the paragraph's own page break before, keep with next and keep lines"
  },
  {
   "name": "enter-end-bold",
@@ -568,7 +568,7 @@
     }
    }
   ],
-  "open": "runs in a tracked insertion, a content control and notes' marks are not formatted"
+  "open": "gap: runs in a tracked insertion, a content control and notes' marks are not formatted"
  },
  {
   "name": "color-over-field",
@@ -614,7 +614,7 @@
   "accept": [
    "styleId=\"DefaultParagraphFont\""
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) keeps a character style, the language, the writing direction and the list, and takes the highlight; Word the reverse; gap: Clear All takes the paragraph's style, which LibreOffice keeps, and the properties of a paragraph taken in part"
  },
  {
   "name": "clear-all",
@@ -626,7 +626,7 @@
     "to": " tail|"
    }
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) keeps a character style, the language, the writing direction and the list, and takes the highlight; Word the reverse; gap: Clear All takes the paragraph's style, which LibreOffice keeps, and the properties of a paragraph taken in part"
  },
  {
   "name": "case-upper",
@@ -655,7 +655,7 @@
     }
    }
   ],
-  "open": "LibreOffice's grow (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself"
+  "open": "LibreOffice's rule: Grow Font (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself"
  },
  {
   "name": "align-center",
@@ -771,7 +771,7 @@
     }
    }
   ],
-  "open": "the List Paragraph style is not put on a new list's items nor taken off"
+  "open": "gap: the List Paragraph style is not put on a new list's items nor taken off"
  },
  {
   "name": "list-new-number",
@@ -789,7 +789,7 @@
   "accept": [
    "styleId=\"ListParagraph\""
   ],
-  "open": "the List Paragraph style is not put on a new list's items nor taken off"
+  "open": "gap: the List Paragraph style is not put on a new list's items nor taken off"
  },
  {
   "name": "list-new-bullet",
@@ -808,7 +808,7 @@
    "styleId=\"ListParagraph\"",
    "^lists .*<numFmt val=\"bullet\" /><lvlText val=\"(•|)\" />"
   ],
-  "open": "the List Paragraph style is not put on a new list's items nor taken off"
+  "open": "gap: the List Paragraph style is not put on a new list's items nor taken off"
  },
  {
   "name": "list-new-minimal",
@@ -826,7 +826,7 @@
   "accept": [
    "styleId=\"ListParagraph\""
   ],
-  "open": "the List Paragraph style is not put on a new list's items nor taken off"
+  "open": "gap: the List Paragraph style is not put on a new list's items nor taken off"
  },
  {
   "name": "style-heading",
@@ -942,7 +942,7 @@
     "text": "terms"
    }
   ],
-  "open": "a text wholly inside a tracked insertion is not found"
+  "open": "gap: a text wholly inside a tracked insertion is not found"
  },
  {
   "name": "replace-over-look",
@@ -966,7 +966,7 @@
     "text": "a new note"
    }
   ],
-  "open": "the notes' own styles are not used, the new part's separators have no spacing of their own"
+  "open": "gap: the notes' own styles are not used, the new part's separators have no spacing of their own"
  },
  {
   "name": "note-new-minimal",
@@ -979,7 +979,7 @@
     "text": "a new note"
    }
   ],
-  "open": "the notes' own styles are not used, the new part's separators have no spacing of their own"
+  "open": "gap: the notes' own styles are not used, the new part's separators have no spacing of their own"
  },
  {
   "name": "note-end-new",
@@ -992,7 +992,7 @@
     "text": "a new end note"
    }
   ],
-  "open": "the notes' own styles are not used, the new part's separators have no spacing of their own"
+  "open": "gap: the notes' own styles are not used, the new part's separators have no spacing of their own"
  },
  {
   "name": "note-deleted",
@@ -1026,7 +1026,7 @@
     "columns": 3
    }
   ],
-  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
+  "open": "gap: a new table's widths, indent and base style; a column's width; a row below in a merged cell"
  },
  {
   "name": "table-new-minimal",
@@ -1039,7 +1039,7 @@
     "columns": 2
    }
   ],
-  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
+  "open": "gap: a new table's widths, indent and base style; a column's width; a row below in a merged cell"
  },
  {
   "name": "table-row-below",
@@ -1073,7 +1073,7 @@
     "command": "InsertColumnsAfter"
    }
   ],
-  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
+  "open": "gap: a new table's widths, indent and base style; a column's width; a row below in a merged cell"
  },
  {
   "name": "table-column-before",
@@ -1085,7 +1085,7 @@
     "command": "InsertColumnsBefore"
    }
   ],
-  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
+  "open": "gap: a new table's widths, indent and base style; a column's width; a row below in a merged cell"
  },
  {
   "name": "table-row-delete",
@@ -1142,7 +1142,7 @@
     "command": "InsertRowsBelow"
    }
   ],
-  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
+  "open": "gap: a new table's widths, indent and base style; a column's width; a row below in a merged cell"
  },
  {
   "name": "undo-all",
@@ -1328,7 +1328,7 @@
     "at": "titled words here|"
    }
   ],
-  "open": "LibreOffice's Enter before another style (ndtxt.cxx MakeNewTextNode): the paragraph's own properties and look go on; Word drops them"
+  "open": "LibreOffice's rule: an Enter before another style (ndtxt.cxx MakeNewTextNode): the paragraph's own properties and look go on; Word drops them"
  },
  {
   "name": "enter-next-style-type",
@@ -1345,7 +1345,7 @@
     "down": 1
    }
   ],
-  "open": "LibreOffice's Enter before another style (ndtxt.cxx MakeNewTextNode): the paragraph's own properties and look go on; Word drops them"
+  "open": "LibreOffice's rule: an Enter before another style (ndtxt.cxx MakeNewTextNode): the paragraph's own properties and look go on; Word drops them"
  },
  {
   "name": "enter-next-style-middle",
@@ -1387,7 +1387,7 @@
     "down": 1
    }
   ],
-  "open": "LibreOffice's join (docedt.cxx sw_GetJoinFlags): the first paragraph's properties stay when nothing is left of the last either; Word takes the last one's"
+  "open": "LibreOffice's rule: a join (docedt.cxx sw_GetJoinFlags): the first paragraph's properties stay when nothing is left of the last either; Word takes the last one's"
  },
  {
   "name": "join-empty-next-props",
@@ -1441,7 +1441,7 @@
     "to": "indented second words|"
    }
   ],
-  "open": "LibreOffice's join (docedt.cxx sw_GetJoinFlags): the first paragraph's properties stay when nothing is left of the last either; Word takes the last one's"
+  "open": "LibreOffice's rule: a join (docedt.cxx sw_GetJoinFlags): the first paragraph's properties stay when nothing is left of the last either; Word takes the last one's"
  },
  {
   "name": "delete-from-middle-into",
@@ -1488,7 +1488,7 @@
     "to": "indented second words|"
    }
   ],
-  "open": "LibreOffice's join (docedt.cxx sw_GetJoinFlags): the first paragraph's properties stay when nothing is left of the last either; Word takes the last one's"
+  "open": "LibreOffice's rule: a join (docedt.cxx sw_GetJoinFlags): the first paragraph's properties stay when nothing is left of the last either; Word takes the last one's"
  },
  {
   "name": "paste-from-start-into",
@@ -1591,7 +1591,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-hebrew-props",
@@ -1603,7 +1603,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
+  "open": "LibreOffice's rule: a style keeps the writing direction (docfmt.cxx lcl_RstAttr); Word takes it away"
  },
  {
   "name": "style-over-list",
@@ -1615,7 +1615,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-over-list-same",
@@ -1627,7 +1627,7 @@
     "style": "List Paragraph"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-part-red",
@@ -1650,7 +1650,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-over-two",
@@ -1727,7 +1727,7 @@
     }
    }
   ],
-  "open": "LibreOffice's grow (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself"
+  "open": "LibreOffice's rule: Grow Font (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself"
  },
  {
   "name": "format-grow-hebrew",
@@ -1742,7 +1742,7 @@
     }
    }
   ],
-  "open": "LibreOffice's grow (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself"
+  "open": "LibreOffice's rule: Grow Font (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself"
  },
  {
   "name": "format-font-marks",
@@ -1791,7 +1791,7 @@
     "at": "titled words here|"
    }
   ],
-  "open": "LibreOffice's Enter before another style (ndtxt.cxx MakeNewTextNode): the paragraph's own properties and look go on; Word drops them"
+  "open": "LibreOffice's rule: an Enter before another style (ndtxt.cxx MakeNewTextNode): the paragraph's own properties and look go on; Word drops them"
  },
  {
   "name": "enter-next-colored",
@@ -1816,7 +1816,7 @@
     "down": 1
    }
   ],
-  "open": "LibreOffice's Enter before another style (ndtxt.cxx MakeNewTextNode): the paragraph's own properties and look go on; Word drops them"
+  "open": "LibreOffice's rule: an Enter before another style (ndtxt.cxx MakeNewTextNode): the paragraph's own properties and look go on; Word drops them"
  },
  {
   "name": "enter-next-cell-title",
@@ -1900,7 +1900,7 @@
     "down": 1
    }
   ],
-  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+  "open": "gap: typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
  },
  {
   "name": "enter-red-end-type-live",
@@ -1918,7 +1918,7 @@
     "live": true
    }
   ],
-  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+  "open": "gap: typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
  },
  {
   "name": "enter-marked-end-type-live",
@@ -1961,7 +1961,7 @@
     "live": true
    }
   ],
-  "open": "LibreOffice's Enter before another style (ndtxt.cxx MakeNewTextNode): the paragraph's own properties and look go on; Word drops them"
+  "open": "LibreOffice's rule: an Enter before another style (ndtxt.cxx MakeNewTextNode): the paragraph's own properties and look go on; Word drops them"
  },
  {
   "name": "style-looks",
@@ -2118,7 +2118,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-looks-links",
@@ -2214,7 +2214,7 @@
     "style": "Normal"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-looks-again",
@@ -2251,7 +2251,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "clear-looks",
@@ -2362,7 +2362,7 @@
     }
    }
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) keeps a character style, the language, the writing direction and the list, and takes the highlight; Word the reverse; gap: Clear All takes the paragraph's style, which LibreOffice keeps, and the properties of a paragraph taken in part"
  },
  {
   "name": "clear-looks-all",
@@ -2454,7 +2454,7 @@
     "to": "שמאליתא|"
    }
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) keeps a character style, the language, the writing direction and the list, and takes the highlight; Word the reverse; gap: Clear All takes the paragraph's style, which LibreOffice keeps, and the properties of a paragraph taken in part"
  },
  {
   "name": "clear-looks-caret-all",
@@ -2473,7 +2473,7 @@
     "at": "סדו|רבית"
    }
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) keeps a character style, the language, the writing direction and the list, and takes the highlight; Word the reverse; gap: Clear All takes the paragraph's style, which LibreOffice keeps, and the properties of a paragraph taken in part"
  },
  {
   "name": "grow-looks",
@@ -2520,7 +2520,7 @@
     }
    }
   ],
-  "open": "LibreOffice's grow (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself"
+  "open": "LibreOffice's rule: Grow Font (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself"
  },
  {
   "name": "grow-looks-heading",
@@ -2553,7 +2553,7 @@
     }
    }
   ],
-  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
+  "open": "LibreOffice's rule: a style keeps the writing direction (docfmt.cxx lcl_RstAttr); Word takes it away"
  },
  {
   "name": "caret-bold-enter-type",
@@ -2578,7 +2578,7 @@
     "down": 1
    }
   ],
-  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+  "open": "gap: typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
  },
  {
   "name": "caret-bold-middle-enter-type",
@@ -2628,7 +2628,7 @@
     "down": 1
    }
   ],
-  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+  "open": "gap: typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
  },
  {
   "name": "caret-bold-enter-type-live",
@@ -2655,7 +2655,7 @@
     "live": true
    }
   ],
-  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+  "open": "gap: typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
  },
  {
   "name": "caret-bold-middle-enter-type-live",
@@ -2709,7 +2709,7 @@
     "live": true
    }
   ],
-  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+  "open": "gap: typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
  },
  {
   "name": "edge-enter-inserted-heading",
@@ -2760,7 +2760,7 @@
     "at": "changed heading|"
    }
   ],
-  "open": "LibreOffice's Enter before another style (ndtxt.cxx MakeNewTextNode): the paragraph's own properties and look go on; Word drops them"
+  "open": "LibreOffice's rule: an Enter before another style (ndtxt.cxx MakeNewTextNode): the paragraph's own properties and look go on; Word drops them"
  },
  {
   "name": "edge-enter-changed-heading-middle",
@@ -2781,7 +2781,7 @@
     "at": "recolored heading|"
    }
   ],
-  "open": "LibreOffice's Enter before another style (ndtxt.cxx MakeNewTextNode): the paragraph's own properties and look go on; Word drops them"
+  "open": "LibreOffice's rule: an Enter before another style (ndtxt.cxx MakeNewTextNode): the paragraph's own properties and look go on; Word drops them"
  },
  {
   "name": "edge-enter-recolored-heading-middle",
@@ -2980,7 +2980,7 @@
     }
    }
   ],
-  "open": "LibreOffice's grow (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself"
+  "open": "LibreOffice's rule: Grow Font (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself"
  },
  {
   "name": "edge-lone-mark-clear",
@@ -2995,7 +2995,7 @@
     }
    }
   ],
-  "open": "a note's mark keeps its own look; Word formats it as text"
+  "open": "gap: a note's mark keeps its own look; Word formats it as text"
  },
  {
   "name": "edge-lone-mark-baseline",
@@ -3010,7 +3010,7 @@
     }
    }
   ],
-  "open": "a note's mark keeps its own look; Word formats it as text"
+  "open": "gap: a note's mark keeps its own look; Word formats it as text"
  },
  {
   "name": "edge-lone-mark-bold",
@@ -3025,7 +3025,7 @@
     }
    }
   ],
-  "open": "a note's mark keeps its own look; Word formats it as text"
+  "open": "gap: a note's mark keeps its own look; Word formats it as text"
  },
  {
   "name": "all-bold-edges",
@@ -3039,7 +3039,7 @@
     "all": true
    }
   ],
-  "open": "runs in a tracked insertion, a content control and notes' marks are not formatted"
+  "open": "gap: runs in a tracked insertion, a content control and notes' marks are not formatted"
  },
  {
   "name": "all-size-edges",
@@ -3053,7 +3053,7 @@
     "all": true
    }
   ],
-  "open": "runs in a tracked insertion, a content control and notes' marks are not formatted"
+  "open": "gap: runs in a tracked insertion, a content control and notes' marks are not formatted"
  },
  {
   "name": "all-grow-edges",
@@ -3067,7 +3067,7 @@
     "all": true
    }
   ],
-  "open": "LibreOffice's grow (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself; runs in a tracked insertion, a content control and notes' marks are not formatted"
+  "open": "LibreOffice's rule: Grow Font (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself; gap: runs in a tracked insertion, a content control and notes' marks are not formatted"
  },
  {
   "name": "all-clear-edges",
@@ -3078,7 +3078,7 @@
     "all": true
    }
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) keeps a character style, the language, the writing direction and the list, and takes the highlight; Word the reverse; gap: Clear All takes the paragraph's style, which LibreOffice keeps, and the properties of a paragraph taken in part"
  },
  {
   "name": "all-style-edges",
@@ -3090,7 +3090,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "all-bold-marks",
@@ -3130,7 +3130,7 @@
     "all": true
    }
   ],
-  "open": "LibreOffice's grow (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself"
+  "open": "LibreOffice's rule: Grow Font (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself"
  },
  {
   "name": "all-clear-marks",
@@ -3141,7 +3141,7 @@
     "all": true
    }
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) keeps a character style, the language, the writing direction and the list, and takes the highlight; Word the reverse; gap: Clear All takes the paragraph's style, which LibreOffice keeps, and the properties of a paragraph taken in part"
  },
  {
   "name": "all-style-marks",
@@ -3153,7 +3153,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "to-end-bold-marks",
@@ -3281,7 +3281,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-count-runs",
@@ -3343,7 +3343,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-count-kinds",
@@ -3380,7 +3380,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-count-tie",
@@ -3397,7 +3397,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-select-two",
@@ -3410,7 +3410,7 @@
     "to": "othertwo pl|ain"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-select-two-majority",
@@ -3423,7 +3423,7 @@
     "to": "outl|ined"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-select-one-whole",
@@ -3436,7 +3436,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-bold-to-normal",
@@ -3483,7 +3483,7 @@
     "style": "Normal"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-bold-to-heading",
@@ -3530,7 +3530,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-bold-again",
@@ -3577,7 +3577,7 @@
     "style": "Heavy A"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-to-bold",
@@ -3650,7 +3650,7 @@
     }
    }
   ],
-  "open": "LibreOffice takes a paragraph the selection only comes to the start of too (docfmt.cxx SetTextFormatColl); Word leaves it"
+  "open": "LibreOffice's rule: a paragraph the selection only comes to the start of is taken too (docfmt.cxx SetTextFormatColl); Word leaves it"
  },
  {
   "name": "select-end-spacing",
@@ -3666,7 +3666,7 @@
     }
    }
   ],
-  "open": "LibreOffice takes a paragraph the selection only comes to the start of too (docfmt.cxx SetTextFormatColl); Word leaves it"
+  "open": "LibreOffice's rule: a paragraph the selection only comes to the start of is taken too (docfmt.cxx SetTextFormatColl); Word leaves it"
  },
  {
   "name": "select-end-list",
@@ -3681,7 +3681,7 @@
     }
    }
   ],
-  "open": "LibreOffice takes a paragraph the selection only comes to the start of too (docfmt.cxx SetTextFormatColl); Word leaves it; the List Paragraph style is not put on a new list's items nor taken off",
+  "open": "LibreOffice's rule: a paragraph the selection only comes to the start of is taken too (docfmt.cxx SetTextFormatColl); Word leaves it; gap: the List Paragraph style is not put on a new list's items nor taken off",
   "accept": [
    "styleId=\"ListParagraph\"",
    "^lists .*<numFmt val=\"bullet\" /><lvlText val=\"(•|)\" />"
@@ -3700,7 +3700,7 @@
     }
    }
   ],
-  "open": "LibreOffice takes a paragraph the selection only comes to the start of too (docfmt.cxx SetTextFormatColl); Word leaves it; taking a list off takes the paragraph's own indent away too in Word (lists: the home-tab work)"
+  "open": "LibreOffice's rule: a paragraph the selection only comes to the start of is taken too (docfmt.cxx SetTextFormatColl); Word leaves it; gap: taking a list off takes the paragraph's own indent away too in Word (lists: the home-tab work)"
  },
  {
   "name": "select-end-clear",
@@ -3724,7 +3724,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "LibreOffice takes a paragraph the selection only comes to the start of too (docfmt.cxx SetTextFormatColl); Word leaves it"
+  "open": "LibreOffice's rule: a paragraph the selection only comes to the start of is taken too (docfmt.cxx SetTextFormatColl); Word leaves it"
  },
  {
   "name": "select-end-style-three",
@@ -3737,7 +3737,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "LibreOffice takes a paragraph the selection only comes to the start of too (docfmt.cxx SetTextFormatColl); Word leaves it"
+  "open": "LibreOffice's rule: a paragraph the selection only comes to the start of is taken too (docfmt.cxx SetTextFormatColl); Word leaves it"
  },
  {
   "name": "select-end-empty",
@@ -3764,7 +3764,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "LibreOffice takes a paragraph the selection only comes to the start of too (docfmt.cxx SetTextFormatColl); Word leaves it"
+  "open": "LibreOffice's rule: a paragraph the selection only comes to the start of is taken too (docfmt.cxx SetTextFormatColl); Word leaves it"
  },
  {
   "name": "select-end-cell-align",
@@ -3779,7 +3779,7 @@
     }
    }
   ],
-  "open": "LibreOffice takes a paragraph the selection only comes to the start of too (docfmt.cxx SetTextFormatColl); Word leaves it"
+  "open": "LibreOffice's rule: a paragraph the selection only comes to the start of is taken too (docfmt.cxx SetTextFormatColl); Word leaves it"
  },
  {
   "name": "select-end-cell-indent",
@@ -3794,7 +3794,7 @@
     }
    }
   ],
-  "open": "LibreOffice takes a paragraph the selection only comes to the start of too (docfmt.cxx SetTextFormatColl); Word leaves it"
+  "open": "LibreOffice's rule: a paragraph the selection only comes to the start of is taken too (docfmt.cxx SetTextFormatColl); Word leaves it"
  },
  {
   "name": "select-end-empty-cell-mid-clear",
@@ -3862,7 +3862,7 @@
     "style": "Made here"
    }
   ],
-  "open": "LibreOffice takes a paragraph the selection only comes to the start of too (docfmt.cxx SetTextFormatColl); Word leaves it"
+  "open": "LibreOffice's rule: a paragraph the selection only comes to the start of is taken too (docfmt.cxx SetTextFormatColl); Word leaves it"
  },
  {
   "name": "select-end-create-style-text",
@@ -3875,7 +3875,7 @@
     "style": "Made here"
    }
   ],
-  "open": "LibreOffice takes a paragraph the selection only comes to the start of too (docfmt.cxx SetTextFormatColl); Word leaves it"
+  "open": "LibreOffice's rule: a paragraph the selection only comes to the start of is taken too (docfmt.cxx SetTextFormatColl); Word leaves it"
  },
  {
   "name": "select-end-create-style-cell",
@@ -3889,7 +3889,7 @@
     "style": "Made here"
    }
   ],
-  "open": "LibreOffice takes a paragraph the selection only comes to the start of too (docfmt.cxx SetTextFormatColl); Word leaves it; a style made from a cell's text takes what the table's style gives its paragraphs too in Word; ours takes the paragraph's own look, so it can be used outside the table"
+  "open": "LibreOffice's rule: a paragraph the selection only comes to the start of is taken too (docfmt.cxx SetTextFormatColl); Word leaves it; gap: a style made from a cell's text takes what the table's style gives its paragraphs too in Word; ours takes the paragraph's own look, so it can be used outside the table"
  },
  {
   "name": "style-select-one-part",
@@ -3902,7 +3902,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has; on a part of one paragraph Word puts the style's character twin or its look; ours is put on the paragraph"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has; LibreOffice's rule: a paragraph style goes on the whole paragraph (docfmt.cxx SwDoc::SetTextFormatColl), but for its inline heading, not done; Word puts the style's character twin or its look on the part"
  },
  {
   "name": "style-select-one-text",
@@ -3921,7 +3921,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "clear-one-text",
@@ -3943,7 +3943,7 @@
     "to": "markpart words and more|"
    }
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) keeps a character style, the language, the writing direction and the list, and takes the highlight; Word the reverse; gap: Clear All takes the paragraph's style, which LibreOffice keeps, and the properties of a paragraph taken in part"
  },
  {
   "name": "note-new-old",
@@ -3956,7 +3956,7 @@
     "text": "a note beside old ones"
    }
   ],
-  "open": "the notes' own styles are not used, the new part's separators have no spacing of their own"
+  "open": "gap: the notes' own styles are not used, the new part's separators have no spacing of their own"
  },
  {
   "name": "cell-bold-two",
@@ -3999,7 +3999,7 @@
     }
    }
   ],
-  "open": "LibreOffice's grow (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself"
+  "open": "LibreOffice's rule: Grow Font (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself"
  },
  {
   "name": "cell-bold-second",
@@ -4028,7 +4028,7 @@
     }
    }
   ],
-  "open": "a selection over cells is of whole cells in Word, one from outside the table of whole rows; the page's stays where it was drawn"
+  "open": "gap: a selection over cells is of whole cells in Word, one from outside the table of whole rows; the page's stays where it was drawn"
  },
  {
   "name": "cell-bold-from-body",
@@ -4043,7 +4043,7 @@
     }
    }
   ],
-  "open": "a selection over cells is of whole cells in Word, one from outside the table of whole rows; the page's stays where it was drawn"
+  "open": "gap: a selection over cells is of whole cells in Word, one from outside the table of whole rows; the page's stays where it was drawn"
  },
  {
   "name": "cell-bold-to-body",
@@ -4058,7 +4058,7 @@
     }
    }
   ],
-  "open": "a selection over cells is of whole cells in Word, one from outside the table of whole rows; the page's stays where it was drawn"
+  "open": "gap: a selection over cells is of whole cells in Word, one from outside the table of whole rows; the page's stays where it was drawn"
  },
  {
   "name": "cell-grow-styles",
@@ -4097,7 +4097,7 @@
     }
    }
   ],
-  "open": "LibreOffice's grow (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself"
+  "open": "LibreOffice's rule: Grow Font (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself"
  },
  {
   "name": "drag-size-to-text-end",
@@ -4194,7 +4194,7 @@
     "all": true
    }
   ],
-  "open": "LibreOffice's grow (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself"
+  "open": "LibreOffice's rule: Grow Font (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself"
  },
  {
   "name": "to-end-size-cells",
@@ -4348,7 +4348,7 @@
     }
    }
   ],
-  "open": "a selection that crosses a link's edge is of the whole link in Word; the page's stays where it was drawn"
+  "open": "LibreOffice's rule: what is selected is formatted, a link is an attribute of its text (txtatr2.cxx SwTextAttrNesting); Word takes all of a link the selection's edge is in"
  },
  {
   "name": "link-clear-half",
@@ -4360,7 +4360,7 @@
     "to": "first half| second"
    }
   ],
-  "open": "a selection that crosses a link's edge is of the whole link in Word; the page's stays where it was drawn"
+  "open": "LibreOffice's rule: what is selected is formatted, a link is an attribute of its text (txtatr2.cxx SwTextAttrNesting); Word takes all of a link the selection's edge is in"
  },
  {
   "name": "link-bold-into",
@@ -4375,7 +4375,7 @@
     }
    }
   ],
-  "open": "a selection that crosses a link's edge is of the whole link in Word; the page's stays where it was drawn"
+  "open": "LibreOffice's rule: what is selected is formatted, a link is an attribute of its text (txtatr2.cxx SwTextAttrNesting); Word takes all of a link the selection's edge is in"
  },
  {
   "name": "link-clear-into",
@@ -4426,7 +4426,7 @@
     }
    }
   ],
-  "open": "a selection that crosses a link's edge is of the whole link in Word; the page's stays where it was drawn"
+  "open": "LibreOffice's rule: what is selected is formatted, a link is an attribute of its text (txtatr2.cxx SwTextAttrNesting); Word takes all of a link the selection's edge is in"
  },
  {
   "name": "link-clear-from",
@@ -4543,7 +4543,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "on a part of one paragraph Word puts the style's character twin or its look; ours is put on the paragraph"
+  "open": "LibreOffice's rule: a paragraph style goes on the whole paragraph (docfmt.cxx SwDoc::SetTextFormatColl), but for its inline heading, not done; Word puts the style's character twin or its look on the part"
  },
  {
   "name": "link-style-upto",
@@ -4556,7 +4556,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "on a part of one paragraph Word puts the style's character twin or its look; ours is put on the paragraph"
+  "open": "LibreOffice's rule: a paragraph style goes on the whole paragraph (docfmt.cxx SwDoc::SetTextFormatColl), but for its inline heading, not done; Word puts the style's character twin or its look on the part"
  },
  {
   "name": "link-style-head",
@@ -4593,7 +4593,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "LibreOffice's rule for a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "link-style-half",
@@ -4606,7 +4606,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "on a part of one paragraph Word puts the style's character twin or its look; ours is put on the paragraph"
+  "open": "LibreOffice's rule: a paragraph style goes on the whole paragraph (docfmt.cxx SwDoc::SetTextFormatColl), but for its inline heading, not done; Word puts the style's character twin or its look on the part"
  },
  {
   "name": "link-color-mid",
@@ -4635,7 +4635,7 @@
     }
    }
   ],
-  "open": "a selection that crosses a link's edge is of the whole link in Word; the page's stays where it was drawn"
+  "open": "LibreOffice's rule: what is selected is formatted, a link is an attribute of its text (txtatr2.cxx SwTextAttrNesting); Word takes all of a link the selection's edge is in"
  },
  {
   "name": "link-style-caret",
@@ -4675,7 +4675,7 @@
     "bold": true
    }
   ],
-  "open": "a selection that crosses a link's edge is of the whole link in Word; the page's stays where it was drawn",
+  "open": "LibreOffice's rule: what is selected is formatted, a link is an attribute of its text (txtatr2.cxx SwTextAttrNesting); Word takes all of a link the selection's edge is in",
   "accept": [
    "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ]
@@ -4694,7 +4694,7 @@
   "accept": [
    "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) keeps a character style, the language, the writing direction and the list, and takes the highlight; Word the reverse; gap: Clear All takes the paragraph's style, which LibreOffice keeps, and the properties of a paragraph taken in part"
  },
  {
   "name": "link-note-clear-part",
@@ -4708,7 +4708,7 @@
     "clearAll": true
    }
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties",
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) keeps a character style, the language, the writing direction and the list, and takes the highlight; Word the reverse; gap: Clear All takes the paragraph's style, which LibreOffice keeps, and the properties of a paragraph taken in part",
   "accept": [
    "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ]
