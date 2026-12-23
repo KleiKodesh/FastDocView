@@ -56,10 +56,10 @@ internal sealed class DocxIncrementalIndexBuilder : IDocxBlockTable
         _totalBytes = BodyEntry.UncompressedSize + (footnotes?.UncompressedSize ?? 0) + (endnotes?.UncompressedSize ?? 0);
         _bodyCursor = new DocxEntryInflationCursor(package, BodyEntry, checkpointSpanBytes, snapToSparseBoundaries: true);
         DocxDocumentParts.DocxListLabeller labeller = parts.CreateListLabeller();
-        _scanner = new DocxBodyBlockScanner(labeller.Resolve, parts.Styles.HeadingLevelOf, parts.Compatibility, parts.HeaderFooterPartOf);
+        _scanner = new DocxBodyBlockScanner(labeller, parts.Styles.HeadingLevelOf, parts.Compatibility, parts.HeaderFooterPartOf);
         _anchors = new DocxIndexAnchorRecorder(_scanner, labeller);
         _package = package;
-        _createSectionScanner = () => new DocxBodyBlockScanner(parts.CreateListLabeller().Resolve, parts.Styles.HeadingLevelOf, parts.Compatibility, parts.HeaderFooterPartOf);
+        _createSectionScanner = () => new DocxBodyBlockScanner(parts.CreateListLabeller(), parts.Styles.HeadingLevelOf, parts.Compatibility, parts.HeaderFooterPartOf);
         _footnotes = footnotes is null ? null : new DocxIncrementalNotesPart(package, footnotes, checkpointSpanBytes);
         _endnotes = endnotes is null ? null : new DocxIncrementalNotesPart(package, endnotes, checkpointSpanBytes);
     }

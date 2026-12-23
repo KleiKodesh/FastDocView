@@ -735,6 +735,8 @@ export class PagedLayout {
         if (page.next === null && limit < end) page = this.footnoteFixpoint(geometry, start, blocks, isEnd)
         const sectionCut = this.continuousSectionAfterNotes(start, page)
         if (sectionCut !== null) return this.cutAtSection(geometry, start, blocks, sectionCut, end)
+        // (the next try goes past the bounds of the first one: with them it would read the same blocks again, without end)
+        isFirstTry = false
         if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }
         return { pages: [page.page], next: page.next ?? nextAfterAll, end }
       }

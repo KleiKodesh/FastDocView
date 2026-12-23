@@ -158,9 +158,14 @@ public sealed class DocxListCounter
     /// entry). The same string as <c>string.Join("\u0001", ContextOf(numId, level))</c>.
     /// </summary>
     public string ContextStringOf(int numId, int level, string label)
+        => numId > 0 && _definitions.AbstractIdOf(numId) is { } abstractId && _countersByAbstractId.TryGetValue(abstractId, out int[]? counters)
+           ? ContextStringOf(numId, level, label, counters) : "";
+
+    /// <summary>The same for a paragraph whose counters were kept (<see cref="Count"/>).</summary>
+    public string ContextStringOf(int numId, int level, string label, int[] counters)
     {
-        if (numId <= 0 || _definitions.AbstractIdOf(numId) is not { } abstractId || !_countersByAbstractId.TryGetValue(abstractId, out int[]? counters)) return "";
-        level = Math.Max(0, Math.Min(MaxLevels - 1, level));
+        if (_definitions.AbstractIdOf(numId) is not { } abstractId) return "";
+        level = LevelInRange(level);
         DocxNumberingDefinitions.LevelDefinition?[] levels = _definitions.LevelsOf(numId, abstractId);
         Span<int> included = stackalloc int[MaxLevels];
         int count = 0, covered = 0;
@@ -184,9 +189,26 @@ public sealed class DocxListCounter
     }
 
     public (string label, DocxNumberingDefinitions.LevelDefinition? definition)? NextWithDefinition(int numId, int level)
+        => Count(numId, level) is { } counters ? LabelOf(numId, level, counters) : null;
+
+    /// <summary>The label a list paragraph has at these counters, and its level's definition.</summary>
+    public (string label, DocxNumberingDefinitions.LevelDefinition? definition) LabelOf(int numId, int level, int[] counters)
+    {
+        if (_definitions.AbstractIdOf(numId) is not { } abstractId) throw new ArgumentOutOfRangeException(nameof(numId), numId, "Not a list.");
+        level = LevelInRange(level);
+        return (_definitions.FormatLabel(numId, abstractId, level, counters), _definitions.LevelsOf(numId, abstractId)[level]);
+    }
+
+    private static int LevelInRange(int level) => Math.Max(0, Math.Min(MaxLevels - 1, level));
+
+    /// <summary>
+    /// Counts this paragraph and returns its list's counters (null when numId is not a list) without making the label: the array
+    /// is the counter's own, valid until the next call. With numId and level it is all a label is made of (<see cref="LabelOf"/>).
+    /// </summary>
+    public int[]? Count(int numId, int level)
     {
         if (numId <= 0 || _definitions.AbstractIdOf(numId) is not { } abstractId) return null;
-        level = Math.Max(0, Math.Min(MaxLevels - 1, level));
+        level = LevelInRange(level);
         DocxNumberingDefinitions.LevelDefinition?[] levels = _definitions.LevelsOf(numId, abstractId);
         if (!_countersByAbstractId.TryGetValue(abstractId, out int[]? counters))
         {
@@ -205,6 +227,6 @@ public sealed class DocxListCounter
             bool restarts = restart is null || (restart > 0 && level <= restart.Value - 1);
             if (restarts) counters[deeper] = (deeperDefinition?.Start ?? 1) - 1;
         }
-        return (_definitions.FormatLabel(numId, abstractId, level, counters), levels[level]);
+        return counters;
     }
 }

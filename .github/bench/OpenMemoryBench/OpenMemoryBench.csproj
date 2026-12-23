@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The first open of a big .docx while its index is built: what the build holds, and its times, at any commit (open-memory.yml).
+       AssemblyName FastDocView.Tests: FastDocView's InternalsVisibleTo reaches the index builder. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>FastDocView.Tests</AssemblyName>
+    <RootNamespace>OpenMemoryBench</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TieredPGO>true</TieredPGO>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\FastDocView\FastDocView.csproj" />
+    <Compile Include="..\..\..\FastDocView.Tests\SyntheticDocxGenerator.cs" />
+  </ItemGroup>
+</Project>

@@ -42,9 +42,9 @@ public sealed class DocxNumberingDefinitions
     private readonly Dictionary<int, string> _numStyleLinkByAbstractId = new();
     private readonly Func<string, int>? _numIdOfStyle;
 
-    // Lazy source (numbering.xml cut into its top-level elements): a num / abstractNum is parsed on first use. Null once
-    // every definition is in the tables — the part was given parsed, or parsed whole after a fragment failed to parse.
-    private DocxNumberingPartSlices? _slices;
+    // Lazy source (numbering.xml cut into its top-level elements): a num / abstractNum is parsed on first use. Null when
+    // every definition is in the tables — the part was given parsed, or could not be cut and was parsed whole.
+    private readonly DocxNumberingPartSlices? _slices;
     private readonly HashSet<int> _loadedNums = new();
     private readonly HashSet<int> _loadedAbstractNums = new();
 
@@ -58,8 +58,8 @@ public sealed class DocxNumberingDefinitions
 
     /// <summary>
     /// From the part's bytes: only the lists a window uses are parsed (<see cref="DocxNumberingPartSlices"/>), so a big
-    /// document's first window does not pay for a megabyte of numbering it never shows. A part the slicer cannot follow,
-    /// or a fragment that does not parse, falls back to the whole-part parse (keeping what precedes the first error).
+    /// document's first window does not pay for a megabyte of numbering it never shows. A part the slicer cannot follow
+    /// falls back to the whole-part parse (keeping what precedes the first error); a malformed element costs only itself (<see cref="ParseSlice"/>).
     /// </summary>
     public DocxNumberingDefinitions(byte[]? numberingPart, Func<string, int>? numIdOfStyle = null)
     {
@@ -115,49 +115,29 @@ public sealed class DocxNumberingDefinitions
     private void EnsureNum(int numId)
     {
         if (_slices is null || !_loadedNums.Add(numId) || !_slices.NumsById.TryGetValue(numId, out List<DocxNumberingPartSlices.Slice>? slices)) return;
-        foreach (DocxNumberingPartSlices.Slice slice in slices)
-        {
-            if (ParseSlice(slice) is not { } num) return;       // fell back to the whole part: everything is loaded now
-            ReadNum(num);
-        }
+        foreach (DocxNumberingPartSlices.Slice slice in slices) ReadNum(ParseSlice(_slices, slice));
     }
 
     private void EnsureAbstractNum(int abstractId)
     {
         if (_slices is null || !_loadedAbstractNums.Add(abstractId) || !_slices.AbstractNumsById.TryGetValue(abstractId, out List<DocxNumberingPartSlices.Slice>? slices)) return;
-        foreach (DocxNumberingPartSlices.Slice slice in slices)
-        {
-            if (ParseSlice(slice) is not { } abstractNum) return;
-            ReadAbstractNum(abstractNum);
-        }
+        foreach (DocxNumberingPartSlices.Slice slice in slices) ReadAbstractNum(ParseSlice(_slices, slice));
     }
 
-    /// <summary>One top-level element parsed in the root's namespace context; null after a parse failure, which switched to the whole-part tables.</summary>
-    private XElement? ParseSlice(DocxNumberingPartSlices.Slice slice)
+    /// <summary>
+    /// One top-level element parsed in the root's namespace context. A malformed one keeps what precedes its first error, as a
+    /// malformed body block and style do, and the others are read as they are: a definition, once handed out, never goes away
+    /// (a scan keeps a list's number and asks for its label later) and does not depend on which list was asked for first.
+    /// </summary>
+    private static XElement ParseSlice(DocxNumberingPartSlices slices, DocxNumberingPartSlices.Slice slice)
     {
-        DocxNumberingPartSlices slices = _slices!;
-        try
-        {
-            byte[] closeTag = "</w:numbering>"u8.ToArray();
-            using var wrapped = new MemoryStream(slices.RootOpenTag.Length + slice.Length + closeTag.Length);
-            wrapped.Write(slices.RootOpenTag, 0, slices.RootOpenTag.Length);
-            wrapped.Write(slices.Bytes, slice.Start, slice.Length);
-            wrapped.Write(closeTag, 0, closeTag.Length);
-            wrapped.Position = 0;
-            return WordDocumentXml.ReadFirstChildElement(wrapped, LoadOptions.None, tolerateUndeclaredPrefixes: false, "numbering.xml");
-        }
-        catch (Exception exception) when (exception is InvalidDataException or System.Xml.XmlException)
-        {
-            _slices = null;
-            _abstractIdByNumId.Clear();
-            _startOverridesByNumId.Clear();
-            _overrideLevels.Clear();
-            _levels.Clear();
-            _numStyleLinkByAbstractId.Clear();
-            _levelsByList.Clear();
-            ReadWholeBytes(slices.Bytes);
-            return null;
-        }
+        byte[] closeTag = "</w:numbering>"u8.ToArray();
+        using var wrapped = new MemoryStream(slices.RootOpenTag.Length + slice.Length + closeTag.Length);
+        wrapped.Write(slices.RootOpenTag, 0, slices.RootOpenTag.Length);
+        wrapped.Write(slices.Bytes, slice.Start, slice.Length);
+        wrapped.Write(closeTag, 0, closeTag.Length);
+        wrapped.Position = 0;
+        return WordDocumentXml.ReadFirstChildElement(wrapped, LoadOptions.None, tolerateUndeclaredPrefixes: false, "numbering.xml", keepContentBeforeFirstError: true);
     }
 
     private static LevelDefinition ReadLevel(XElement level, int levelIndex)

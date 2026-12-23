@@ -72,7 +72,7 @@ public sealed partial class DocxEditJournal : IDisposable
     /// Another version's journal is never replayed, nor deleted unsaid (<see cref="DocxEditJournalState.ChangedOutside"/>). The header's layout
     /// stays as it is, so any version's can be told.
     /// </summary>
-    private const ushort FormatVersion = 2;
+    private const ushort FormatVersion = 3;
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 

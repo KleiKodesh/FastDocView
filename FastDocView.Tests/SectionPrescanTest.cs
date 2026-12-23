@@ -22,7 +22,7 @@ internal static class SectionPrescanTest
                 var parts = new DocxDocumentParts(package);
                 ZipEntryLocation entry = DocxRandomAccessIndexBuilder.LocateDocumentEntry(package, parts.PartNames);
                 DocxSingleSectionPrescan? prescan = DocxSingleSectionPrescan.Run(package, entry,
-                    () => new DocxBodyBlockScanner(parts.CreateListLabeller().Resolve, parts.Styles.HeadingLevelOf, parts.Compatibility, parts.HeaderFooterPartOf));
+                    () => new DocxBodyBlockScanner(parts.CreateListLabeller(), parts.Styles.HeadingLevelOf, parts.Compatibility, parts.HeaderFooterPartOf));
                 var info = new FileInfo(path);
                 DocxRandomAccessIndex index = DocxRandomAccessIndexBuilder.Build(package, parts, info.Length, info.LastWriteTimeUtc.Ticks);
                 if (prescan is null) continue;

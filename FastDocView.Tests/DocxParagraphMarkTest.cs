@@ -167,6 +167,10 @@ public static class DocxParagraphMarkTest
         string xml = document.BlockXml(3);
         TestReport.Check(Regex.Matches(xml, "\"right\"").Count == 1 && xml.IndexOf("\"right\"", StringComparison.Ordinal) < xml.IndexOf("aa", StringComparison.Ordinal), "in a cell the next paragraph, only come to, is left");
         document.Undo();
+        document.ApplyParagraphEdit(3, new DocxParagraphSetFormat(3, new DocxParagraphFormat { IndentStart = 700 }, 0, 3));
+        xml = document.BlockXml(3);
+        TestReport.Check(Regex.Matches(xml, "<w:ind ").Count == 1 && xml.IndexOf("<w:ind ", StringComparison.Ordinal) < xml.IndexOf("aa", StringComparison.Ordinal), "an indent the same: " + xml);
+        document.Undo();
         RunEmptyCellAndNewStyleChecks();
     }
 

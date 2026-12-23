@@ -56,6 +56,7 @@ on:
       - 'FastDocView.SchemaCheck/**'
       - 'scripts/word-edit-fidelity.ps1'
       - 'test-data/word-edit-fidelity/**'
+      - 'scripts/word-indent-check.ps1'
       - '.github/workflows/docx-package-save.yml'
 
 # a newer push of the branch takes the place of the one still running; a run asked for by hand is left alone
@@ -240,6 +241,10 @@ jobs:
               'Word: PASS (paragraph-format-v2.docx opened without repair, lists, sort, border and spacing as saved)'
             } finally { $doc.Close(0) }
           } finally { $word.Quit(0) }
+
+      - name: Word gives the indents set over character units (leftChars, hangingChars..., direct and inherited)
+        shell: pwsh
+        run: ./scripts/word-indent-check.ps1
 
       - name: Word opens the notebook with an inserted table (right-to-left, a row added, text typed and formatted in its cells)
         timeout-minutes: 10

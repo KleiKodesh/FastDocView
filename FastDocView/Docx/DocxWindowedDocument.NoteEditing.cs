@@ -57,8 +57,14 @@ public sealed partial class DocxWindowedDocument
                 if (paragraphFormat.Format.List is not null || paragraphFormat.Format.DeleteTextStart > 0) throw new DocxEditRefusedException("A list is not made in a note yet.");
                 var context = new ParagraphFormatContext(this, 0);
                 int last = paragraphFormat.EndBlock > step.Paragraph && paragraphFormat.EndOffset == 0 ? paragraphFormat.EndBlock - 1 : paragraphFormat.EndBlock;      // as TakenTo
+                List<(int start, int end)> spans = DocxNoteEditor.ParagraphSpans(noteXml);
+                string? Paragraph(int i) => i >= 0 && i < spans.Count ? noteXml.Substring(spans[i].start, spans[i].end - spans[i].start) : null;
                 return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, last,
-                    paragraphs => paragraphs.Select(paragraph => DocxParagraphPropertyXml.Apply(paragraph, paragraphFormat.Format, context)).ToList());
+                    paragraphs => paragraphs.Select((paragraph, i) =>
+                    {
+                        context.Around = () => (Paragraph(step.Paragraph + i - 1), Paragraph(step.Paragraph + i + 1));
+                        return DocxParagraphPropertyXml.Apply(paragraph, paragraphFormat.Format, context);
+                    }).ToList());
             }
             default: throw new DocxEditRefusedException($"A note does not take {step.Edit.GetType().Name}.");
         }

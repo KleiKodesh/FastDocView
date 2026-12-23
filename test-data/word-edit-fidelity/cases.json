@@ -3745,6 +3745,20 @@
   ]
  },
  {
+  "name": "select-end-cell-indent",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|celltwo first",
+    "to": "|celltwo second",
+    "paragraph": {
+     "start": 700
+    }
+   }
+  ]
+ },
+ {
   "name": "select-end-empty-cell-mid-clear",
   "source": "ends",
   "ops": [
