@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       modes:
-        description: 'Harness runs after the build, split at ";" (e.g. "--editing; --find-replace"); empty: only the build'
+        description: 'Harness runs after the build, split as in Harness modes: at ";", else a word starting with -- begins a run (e.g. "--editing --find-replace"); empty: only the build'
         default: ''
 
 concurrency:
@@ -31,15 +31,26 @@ jobs:
         env:
           MODES: ${{ inputs.modes }}
         run: |
+          set -f        # words are split, never globbed
           failed=0
-          IFS=';' read -ra runs <<< "$MODES"
-          for run in "${runs[@]}"; do
-            read -ra words <<< "$run"
-            [ ${#words[@]} -eq 0 ] && continue
-            echo "===== ${words[*]}"
-            dotnet FastDocView.Tests.dll "${words[@]}" 2>&1 | tee mode.log
+          groups=()
+          if [[ $MODES == *";"* ]]; then
+            # ";" splits the runs: each keeps every word, flags such as --skip-synthetic included
+            IFS=';' read -ra parts <<< "$MODES"
+            for part in "${parts[@]}"; do part="${part#"${part%%[![:space:]]*}"}"; part="${part%"${part##*[![:space:]]}"}"; [[ -n $part ]] && groups+=("$part"); done
+          else
+            # a word starting with -- begins a run; the words after it (a list file, a folder) are its arguments
+            current=""
+            for word in $MODES; do
+              if [[ $word == --* && -n $current ]]; then groups+=("$current"); current="$word"; else current="${current:+$current }$word"; fi
+            done
+            [[ -n $current ]] && groups+=("$current")
+          fi
+          for mode in "${groups[@]}"; do
+            echo "===== $mode"
+            dotnet FastDocView.Tests.dll $mode 2>&1 | tee mode.log
             status=${PIPESTATUS[0]}
             # as Harness modes: a mode that does not print ALL PASSED has failed
-            if [ "$status" -ne 0 ] || ! grep -q 'ALL PASSED' mode.log; then echo "::error::${words[*]} failed (exit code $status)"; failed=1; fi
+            if [ "$status" -ne 0 ] || ! grep -q 'ALL PASSED' mode.log; then echo "::error::$mode failed (exit code $status)"; failed=1; fi
           done
           exit $failed
