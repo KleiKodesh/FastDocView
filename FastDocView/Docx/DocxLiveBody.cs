@@ -298,7 +298,16 @@ internal sealed partial class DocxLiveBody
     /// journal logs it as the body change it made.
     /// </summary>
     public long JournalFromId { get; private set; }
-    public void MarkJournalStart() => JournalFromId = _nextId;
+    public void MarkJournalStart()
+    {
+        JournalFromId = _nextId;
+        // its ids given out and undone, and what no read of the file tells
+        HeldAtJournalStart = _parts.Where(part => part.Value.InFile is null || part.Value.TextForElements is not null).Select(part => (part.Key, part.Value)).ToArray();
+    }
+
+    /// <summary>The held parts the journal has to hold before its first record; empty once written.</summary>
+    public (DocxPartKey Key, HeldPart Part)[] HeldAtJournalStart { get; private set; } = [];
+    public void MarkHeldJournaled() => HeldAtJournalStart = [];
     public bool CanUndo => _undo.Count > 0;
     public bool CanRedo => _redo.Count > 0;
 
@@ -383,7 +392,7 @@ internal sealed partial class DocxLiveBody
         bool joins = continuesStep && !_joinsNothing && _openStep == 0;
         (_joinedNothingBefore, _joinsNothing) = (_joinsNothing, false);
         if (_openStep != 0) splice = splice with { Group = _openStep };
-        if (joins && _redo.Count == 0 && NextUndo is { Group: 0, Parts: null } last
+        if (joins && TopId >= JournalFromId && _redo.Count == 0 && NextUndo is { Group: 0, Parts: null } last
             && last.Joinable && splice.Joinable && last.CaretBlock == splice.CaretBlock && last.Start == splice.Start && last.Inserted.Length == splice.Removed.Length)
         {
             _joinedStep = _undo.Pop();

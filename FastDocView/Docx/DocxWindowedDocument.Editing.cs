@@ -236,6 +236,12 @@ public sealed partial class DocxWindowedDocument
                     case DocxEditJournalPartsChange change:
                         ReplayPartsChangeLocked(LiveLocked() ?? throw new InvalidDataException("A change of parts of a document whose body is not held."), change);
                         break;
+                    case DocxEditJournalPartsHeld held:
+                    {
+                        DocxLiveBody holder = LiveLocked() ?? throw new InvalidDataException("Held parts of a document whose body is not held.");
+                        foreach ((DocxPartKey key, DocxLiveBody.HeldPart heldPart) in held.Parts) holder.Hold(key, heldPart);
+                        break;
+                    }
                     case DocxEditJournalSettingOutsideUndo setting: SetSettingOutsideUndoAloneLocked(setting.Name, setting.Xml); break;
                     case DocxEditJournalStep step:
                         liveBefore = LiveLocked() ?? throw new InvalidDataException("A step of a document whose body is not held.");
@@ -1886,7 +1892,7 @@ public sealed partial class DocxWindowedDocument
                         ReplaceLiveBlockLocked(_live, block, BodyBlockXmlLocked(block), xml, continuesUndoStep: false);
                     }
                     // journaled as every change is (all or nothing): a failed write takes the migration back below
-                    if (_journal is not null && !_replaying) _journal.AppendChange([new DocxEditJournalOverlaysTaken()]);
+                    if (_journal is not null && !_replaying) { _journal.AppendChange(WithHeldAtStart([new DocxEditJournalOverlaysTaken()])); _live.MarkHeldJournaled(); }
                 }
                 catch
                 {
@@ -2960,9 +2966,9 @@ public sealed partial class DocxWindowedDocument
 
     private static IEnumerable<DocxEditJournalRecord> RecordsOf(DocxLiveBody.AppliedChange change)
     {
-        if (change.Parts is { } set)
+        if (change.Parts is { } partsSet)
         {
-            yield return new DocxEditJournalPartsChange(set, change.CaretBlock);
+            yield return new DocxEditJournalPartsChange(partsSet, change.CaretBlock);
             yield break;
         }
         // the change's bytes read from its pieces a part at a time (windowed): one record per part, none over the part size
@@ -3060,12 +3066,13 @@ public sealed partial class DocxWindowedDocument
     private void JournalOrTakeBack(IEnumerable<DocxEditJournalRecord> records, Action takeBack)
     {
         if (_journal is null) return;
-        try { _journal.AppendChange(records); }
+        try { _journal.AppendChange(WithHeldAtStart(records)); }
         catch
         {
             takeBack();
             throw;
         }
+        _live?.MarkHeldJournaled();
     }
 
     /// <summary>

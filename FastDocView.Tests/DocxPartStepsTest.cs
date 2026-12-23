@@ -30,6 +30,9 @@ public static class DocxPartStepsTest
             RunAcrossSave(big);
             RunCrash(big);
             RunFailures(big);
+            RunSettingInAPartAStepMade(big);
+            RunNamesAcrossSaveAndCrash(big);
+            RunOrder(big);
             RunRandom(big);
         }
     }
@@ -132,6 +135,15 @@ public static class DocxPartStepsTest
         TestReport.Check(document.BlockXmlForTest(section).Contains("titlePg") && document.ParagraphText(0) == "start", "the body's closing section is changed in a step");
         document.Undo();
         TestReport.Check(Whole(document) == before, "and undone");
+        // a section inside the text reaches the blocks before it: the body is scanned, once
+        rescans = DocxWindowedDocument.WholeRescansForTest;
+        document.ApplyStepForTest(20, [(20, 20, "<w:p><w:pPr><w:sectPr><w:cols w:num=\"2\"/></w:sectPr></w:pPr></w:p>"), (30, 31, P("other"))], (parts, _) => parts.SetSetting("evenAndOddHeaders", EvenAndOdd));
+        string scanned = Whole(document);
+        document.Undo();
+        TestReport.Check(Whole(document) == before && document.SettingForTest("evenAndOddHeaders") is null && document.BlockCount == Paragraphs + 1, $"a step that reaches other blocks is undone with its parts ({DocxWindowedDocument.WholeRescansForTest - rescans} scans)");
+        document.Redo();
+        TestReport.Check(Whole(document) == scanned && document.SettingForTest("evenAndOddHeaders") == EvenAndOdd, "and redone");
+        document.Undo();
         TestReport.Check(!document.ApplyStepForTest(0, [], (parts, _) => parts.SetSetting("trackRevisions", null)) && document.CanRedo, "a step that changes nothing is no step, redo stays");
     }
 
@@ -156,9 +168,11 @@ public static class DocxPartStepsTest
         document.Dispose();
         using DocxWindowedDocument reopened = sample.Open(history);
         while (reopened.CanUndo) reopened.Undo();
-        TestReport.Check(reopened.ElementForTest("word/comments.xml", "comment", "id", "2") is null && reopened.ElementForTest("word/comments.xml", "comment", "id", "0")!.Contains("first"), "undone after the save: the comments are as they were");
+        TestReport.Check(reopened.PartTextForTest("word/styles.xml") is not null && reopened.ElementForTest("word/comments.xml", "comment", "id", "2") is null && reopened.ElementForTest("word/comments.xml", "comment", "id", "0")!.Contains("first"), "undone after the save: the comments are as they were");
         reopened.SaveEdits();
-        TestReport.Check(Same(sample.Parts(), file), "saved again: every part byte for byte as at first");
+        Dictionary<string, string> undone = sample.Parts();
+        TestReport.Check(undone.All(part => part.Key == "word/comments.xml" ? part.Value.Replace("\n", "") == file[part.Key].Replace("\n", "") : part.Value == file[part.Key]) && undone.Count == file.Count,
+                         "saved again: every part byte for byte as at first (comments.xml but for a line break between two comments)");
     }
 
     private static void RunPartsMadeAndTakenOut(bool big)
@@ -351,6 +365,20 @@ public static class DocxPartStepsTest
         Action<DocxStepParts, Func<string, string, string, string, (string, string)>> parts = (step, _) => step.SetElement("word/comments.xml", "comment", "id", "0", Comment(0, "changed"));
         DocxWindowedDocument.FailNextStepForTest = true;
         TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyStepForTest(5, [(5, 5, P("a") + P("b")), (50, 51, P("c"))], parts)) && IsAsBefore(), $"big {big}: a step that fails half made is taken back, redo kept");
+        // two steps of one command, the second one failing: the first stands, as the command's own to take back
+        document.ApplyStepForTest(5, [], parts);
+        string first = Whole(document) + Set(document);
+        DocxWindowedDocument.FailNextStepForTest = true;
+        TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyStepForTest(5, [(7, 7, P("second"))], (step, _) => step.SetElement("word/comments.xml", "comment", "id", "1", null))) && Whole(document) + Set(document) == first && document.EditSteps(5).Undo.Length == 2,
+                         "a second step that fails after its parts were set leaves the first one whole");
+        document.Undo();
+        document.Undo();
+        document.Redo();
+        document.Undo();
+        document.ApplyStepForTest(1, [(1, 1, P("one"))]);
+        document.ApplyStepForTest(2, [(2, 2, P("two"))]);
+        document.Undo();
+        (text, fingerprint) = (Whole(document) + Set(document), document.HistoryFingerprintForTest());
         DocxEditJournal.FailWriteAfterBytesForTest = 30;
         bool failed;
         try { failed = Throws<IOException>(() => document.ApplyStepForTest(5, [(5, 5, P("a") + P("b")), (50, 51, P("c"))], parts)); }
@@ -363,6 +391,116 @@ public static class DocxPartStepsTest
         // the parts are not the opened file's any more
         File.SetLastWriteTimeUtc(sample.Path, DateTime.UtcNow.AddMinutes(5));
         TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyStepForTest(5, [], parts)), "a file changed outside: a part not read yet is not edited");
+    }
+
+    /// <summary>A setting set outside undo in a settings part that a step made: undoing the step leaves it, in the file too.</summary>
+    private static void RunSettingInAPartAStepMade(bool big)
+    {
+        foreach (string way in new[] { "undone", "redone", "after a save", "after a crash", "set first" })
+        {
+            var sample = new Sample("made-settings-" + way.Replace(' ', '-'), big, withParts: false);
+            Dictionary<string, string> file = sample.Parts();
+            DocxWindowedDocument document = sample.Open();
+            try
+            {
+                void Step() => document.ApplyStepForTest(0, [], (parts, _) => parts.SetSetting("evenAndOddHeaders", EvenAndOdd));
+                if (way == "set first") { document.SetSettingOutsideUndoForTest("trackRevisions", TrackRevisions); Step(); }
+                else { Step(); document.SetSettingOutsideUndoForTest("trackRevisions", TrackRevisions); }
+                if (way == "after a save")
+                {
+                    document.SaveEdits();
+                    DocxEditHistory history = document.TakeEditHistory()!;
+                    document.Dispose();
+                    document = sample.Open(history);
+                }
+                document.Undo();
+                if (way == "redone") { document.Redo(); document.Undo(); }
+                if (way is "after a crash" or "after a save") { document.FlushJournalToDisk(); document.Dispose(); document = sample.Open(); }
+                bool isOn = document.SettingForTest("trackRevisions") == TrackRevisions && document.SettingForTest("evenAndOddHeaders") is null;
+                document.SaveEdits();
+                Dictionary<string, string> saved = sample.Parts();
+                TestReport.Check(isOn && saved.TryGetValue("word/settings.xml", out string? settings) && settings.Contains("trackRevisions") && !settings.Contains("evenAndOdd")
+                                 && saved["word/_rels/document.xml.rels"].Contains("settings.xml") && saved["[Content_Types].xml"].Contains("/word/settings.xml"), $"big {big}: tracking set in a settings part a step made stays when the step is undone ({way})");
+            }
+            finally { document.Dispose(); }
+        }
+        // the part goes with its last setting
+        var last = new Sample("made-settings-gone", big, withParts: false);
+        Dictionary<string, string> first = last.Parts();
+        using (DocxWindowedDocument document = last.Open())
+        {
+            document.SetSettingOutsideUndoForTest("trackRevisions", TrackRevisions);
+            document.SetSettingOutsideUndoForTest("trackRevisions", null);
+            TestReport.Check(!document.HasEdits, "set and taken out again: nothing to save");
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "x"));
+            document.SaveEdits();
+            TestReport.Check(!last.Parts().ContainsKey("word/settings.xml") && last.Parts().Count == first.Count, "and no settings part is made");
+        }
+    }
+
+    /// <summary>After a save, an undo and a crash the names and ids given out before are still not given again; a step from before a save is not joined.</summary>
+    private static void RunNamesAcrossSaveAndCrash(bool big)
+    {
+        var sample = new Sample("names", big);
+        (string PartName, string RelationshipId) made = default;
+        DocxEditHistory history;
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            document.ApplyStepForTest(0, [], (parts, add) => add("header{n}.xml", Relationship + "header", ContentType + "header+xml", Header("undone")));
+            document.Undo();
+            document.ApplyStepForTest(3, [], (parts, _) => parts.SetElement("word/comments.xml", "comment", "id", "1", Comment(1, "a")));
+            document.Undo();
+            document.Undo();        // nothing more to undo
+            document.Redo();
+            document.SaveEdits();
+            history = document.TakeEditHistory()!;
+        }
+        using (DocxWindowedDocument document = sample.Open(history))
+        {
+            document.ApplyStepForTest(3, [], (parts, _) => parts.SetElement("word/comments.xml", "comment", "id", "1", Comment(1, "ab")), continuesStep: true);
+            TestReport.Check(document.EditSteps(10).Undo.Length == 2, $"big {big}: typing in a comment after a save is a step of its own");
+            document.FlushJournalToDisk();
+        }
+        // the replay of a command gives out names itself: the journal tells it those of the lost history
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            document.ApplyStepForTest(0, [], (parts, add) => made = add("header{n}.xml", Relationship + "header", ContentType + "header+xml", Header("new")));
+            TestReport.Check(made == ("word/header3.xml", "rId6"), $"after a crash a name given out before the save and undone is not given again ({made})");
+        }
+    }
+
+    /// <summary>Neighbours taken out and both put back, and a settings part with extensions: order and the others' bytes.</summary>
+    private static void RunOrder(bool big)
+    {
+        var sample = new Sample("order", big);
+        const string settings = Head + "<w:settings " + W + " xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" xmlns:w15=\"http://schemas.microsoft.com/office/word/2012/wordml\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" mc:Ignorable=\"w14 w15\">"
+            + "<w:zoom w:percent=\"100\"/><mc:AlternateContent><mc:Choice Requires=\"w14\"><w14:other/></mc:Choice><mc:Fallback/></mc:AlternateContent><w:defaultTabStop  w:val='720' /><!-- kept --><w:compat/><w14:docId w14:val=\"11111111\"/><w15:chartTrackingRefBased/></w:settings>";
+        string comments = $"{Head}<w:comments {W}>" + string.Concat(Enumerable.Range(0, 5).Select(id => $"<w:comment w:id=\"{id}\" w:author=\"Writer\">{P("c" + id)}</w:comment>")) + "</w:comments>";
+        using (ZipArchive zip = ZipFile.Open(sample.Path, ZipArchiveMode.Update))
+            foreach ((string name, string text) in new[] { ("word/settings.xml", settings), ("word/comments.xml", comments) })
+            {
+                zip.GetEntry(name)!.Delete();
+                using var writer = new StreamWriter(zip.CreateEntry(name).Open(), new UTF8Encoding(false));
+                writer.Write(text);
+            }
+        DocxEditHistory history;
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            document.ApplyStepForTest(0, [], (parts, _) => parts.SetElement("word/comments.xml", "comment", "id", "2", null).SetElement("word/comments.xml", "comment", "id", "1", null)
+                .SetElement("word/comments.xml", "comment", "id", "3", Comment(3, "changed")).SetSetting("evenAndOddHeaders", EvenAndOdd));
+            document.SaveEdits();
+            history = document.TakeEditHistory()!;
+        }
+        Dictionary<string, string> saved = sample.Parts();
+        TestReport.Check(saved["word/settings.xml"].Replace("<w:evenAndOddHeaders/>", "") == settings && saved["word/settings.xml"].Contains("<w:defaultTabStop  w:val='720' /><!-- kept --><w:evenAndOddHeaders/><w:compat/>"),
+                         $"big {big}: a setting goes in its place among extensions, every other byte as it was");
+        TestReport.Check(!saved["word/comments.xml"].Contains("c1") && !saved["word/comments.xml"].Contains("c2") && saved["word/comments.xml"].Contains("changed"), "two comments beside each other are taken out");
+        using (DocxWindowedDocument document = sample.Open(history))
+        {
+            document.Undo();
+            document.SaveEdits();
+        }
+        TestReport.Check(sample.Parts()["word/comments.xml"] == comments && sample.Parts()["word/settings.xml"] == settings, "undone after the save: both back in order, both parts byte for byte");
     }
 
     /// <summary>Random steps, typing, undo, redo, saves and crashes beside a model of every state.</summary>

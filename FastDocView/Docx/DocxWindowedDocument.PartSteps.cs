@@ -196,7 +196,7 @@ public sealed partial class DocxWindowedDocument
         PartsChangedLocked(set);
         return () =>
         {
-            foreach (Action takeBack in takeBacks.Reverse()) takeBack();
+            for (int i = takeBacks.Length - 1; i >= 0; i--) takeBacks[i]();
             PartsChangedLocked(set);
         };
     }
@@ -214,12 +214,12 @@ public sealed partial class DocxWindowedDocument
     {
         if (parts is null || parts.IsEmpty) return [];
         List<DocxStepParts.Request> requests = [.. parts.Requests];
-        if (parts.Settings.Any(setting => setting.Xml is not null) && !HasPartNowLocked(live, SettingsPartName))
+        if (parts.Settings.Any(setting => setting.Xml is not null) && !HasPartNowLocked(live, SettingsPartName) && !live.Parts.ContainsKey(new DocxPartKey(SettingsPartName)))
         {
             bool isNamed = _parts.PartNames.Settings is not null;
-            DocxPartRegistration registration = live.Parts.TryGetValue(new DocxPartKey(SettingsPartName), out DocxLiveBody.HeldPart? undone) && undone.Registration is { } known ? known
-                : new DocxPartRegistration(isNamed ? "" : FreeRelationshipIdLocked(parts), SettingsRelationshipType, "settings.xml", SettingsContentType, OwnsRelationship: !isNamed);
-            requests.Add(new DocxStepParts.Request(new DocxPartKey(SettingsPartName), EmptySettings, registration));
+            DocxPartRegistration registration = new(isNamed ? "" : FreeRelationshipIdLocked(parts), SettingsRelationshipType, "settings.xml", SettingsContentType, OwnsRelationship: !isNamed);
+            // the part is there as long as a setting is: made and undone with the last of them, whether that is a step's or set outside undo
+            live.Hold(new DocxPartKey(SettingsPartName), new DocxLiveBody.HeldPart(null, null, registration, TextForElements: EmptySettings));
         }
         foreach ((string name, string? xml) in parts.Settings) requests.Add(new DocxStepParts.Request(new DocxPartKey(SettingsPartName, name), xml));
 
@@ -255,6 +255,7 @@ public sealed partial class DocxWindowedDocument
     private void ThrowUnlessElementsAreSet(DocxLiveBody live, Dictionary<DocxPartKey, (string? Text, DocxPartRegistration? Registration)> after, string partName)
     {
         var whole = new DocxPartKey(partName);
+        if (live.Parts.TryGetValue(whole, out DocxLiveBody.HeldPart? follows) && follows.TextForElements is not null) return;
         if (!(after.TryGetValue(whole, out var made) ? made.Text is not null : HasPartNowLocked(live, partName)))
             throw new DocxEditRefusedException($"The part {partName} is gone: it is not edited.");
         if (live.Parts.TryGetValue(whole, out DocxLiveBody.HeldPart? text) && text.Registration is null)
@@ -280,7 +281,7 @@ public sealed partial class DocxWindowedDocument
         string part = request.Key.PartName;
         bool Is(string? other) => string.Equals(part, other, StringComparison.OrdinalIgnoreCase);
         if (Is(names.Document) || Is(names.Styles) || Is(names.Numbering) || Is(names.Footnotes) || Is(names.Endnotes) || Is(ContentTypesPartName)
-            || Is(DocxPackagePartNames.RelationshipsPartName(names.Document)) || Is(SettingsPartName) && !request.Key.IsElement && request.Registration is null)
+            || Is(DocxPackagePartNames.RelationshipsPartName(names.Document)) || Is(SettingsPartName) && !request.Key.IsElement)
             throw new InvalidOperationException($"The part {part} is not set as a part of a step.");
         if (request.Text is not { } text) return;
         XElement root;
@@ -364,6 +365,13 @@ public sealed partial class DocxWindowedDocument
     }
 
     // ---- Undo, redo and replay ----
+
+    /// <summary>
+    /// What this history held when the journal began that the file does not tell: parts and ids given out and undone, a part that follows its elements,
+    /// elements the save left out. Written before the journal's first record (null: none, or written), so that a replay gives out the same names and ids.
+    /// </summary>
+    private IEnumerable<DocxEditJournalRecord> WithHeldAtStart(IEnumerable<DocxEditJournalRecord> records) =>
+        _live is { HeldAtJournalStart: { Length: > 0 } held } ? records.Prepend(new DocxEditJournalPartsHeld(held)) : records;
 
     /// <summary>The next step undone or redone, all its changes; a failure on the way leaves the document as it was.</summary>
     private int? UndoOrRedoStepLocked(DocxLiveBody live, bool undo)
@@ -521,7 +529,7 @@ public sealed partial class DocxWindowedDocument
             var step = new DocxStepParts();
             parts?.Invoke(step, (fileName, type, contentType, text) => AddPartLocked(step, fileName, type, contentType, text));
             if (!StepLocked(live, caretBlock, splices, step, continuesStep)) return false;
-            List<DocxLiveBody.AppliedChange> made = live.NextUndoStep.Reverse()
+            List<DocxLiveBody.AppliedChange> made = Enumerable.Reverse(live.NextUndoStep)
                 .Select(change => new DocxLiveBody.AppliedChange(change.Start, change.Removed.Length, change.Inserted, change.CaretBlock, change.Id, change.Note, change.Styles, change.Parts)).ToList();
             JournalOrTakeBack(RecordsOf(made), TakeBackLastLocked);
             return true;
