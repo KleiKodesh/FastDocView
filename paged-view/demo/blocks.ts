@@ -5,7 +5,7 @@ import { createDemoViewport } from './demoViewport'
 // A paragraph with data-line="<n>" is one line the check follows.
 const STYLES = 'p { margin: 0; font: 16px/20px Arial; } td { padding: 0; border: 0; vertical-align: top; } table { border-collapse: collapse; border-spacing: 0; }'
 
-export interface BlocksResult { isComplete: boolean; error: string; starts: { block: number; offset: number; y0: number; repeatsHeader?: boolean; breaksAnywhere?: boolean }[]; missing: string[]; problems: string[]; /** Per drawn page, the widths of the first row it shows of its first block's table. */ columns: string[]; milliseconds: number }
+export interface BlocksResult { isComplete: boolean; error: string; starts: { block: number; offset: number; y0: number; repeatsHeader?: boolean; breaksAnywhere?: boolean }[]; missing: string[]; problems: string[]; /** Per drawn page, the widths of the first row it shows of its first block's table. */ columns: string[]; milliseconds: number; /** ...until the pages in view and near it are drawn too. */ drawnAfter: number }
 
 /** The page starts of `blocks`; with `isDrawn` every page is shown too: the lines on none of them, and pages that do not end where the next begins. */
 async function layOut(blocks: string[], wordCompatibilityMode: number | null, pagesPerPass?: number, isDrawn = false, milliseconds = 20_000): Promise<BlocksResult> {
@@ -17,6 +17,9 @@ async function layOut(blocks: string[], wordCompatibilityMode: number | null, pa
     sections: [{ ...DEFAULT_SECTION, wordCompatibilityMode }], anchors: [], weights: Int32Array.from(blocks, html => Math.max(1, html.replace(/<[^>]*>/g, '').length)),
     renderBlocks: async (first: number, count: number) => blocks.slice(first, first + count).map((html, i) => ({ index: first + i, html })),
   } as unknown as PagedDocumentSource
+  let changedAt = 0
+  const drawing = new MutationObserver(() => { changedAt = performance.now() })
+  drawing.observe(host, { childList: true, subtree: true })
   view = new PagedView(host, source, { viewport, pagesPerPass })
   const { layout } = view as unknown as { layout: { regions: { run?: { pages: { length: number; startAt(i: number): BlocksResult['starts'][number] } } }[] } }
   const startsNow = () => layout.regions.flatMap(({ run }) => run ? Array.from({ length: run.pages.length }, (_, i) => run.pages.startAt(i)) : [])
@@ -24,7 +27,10 @@ async function layOut(blocks: string[], wordCompatibilityMode: number | null, pa
   const began = performance.now()
   for (; !view.state().isComplete && performance.now() - began < milliseconds && startsNow().length < 1200 && !view.state().lastError;) await new Promise(resolve => setTimeout(resolve, 5))
   const { isComplete, lastError } = view.state(), starts = startsNow()
-  const result: BlocksResult = { isComplete, error: lastError ? String(lastError) : '', starts, missing: [], problems: [], columns: [], milliseconds: Math.round(performance.now() - began) }
+  const result: BlocksResult = { isComplete, error: lastError ? String(lastError) : '', starts, missing: [], problems: [], columns: [], milliseconds: Math.round(performance.now() - began), drawnAfter: 0 }
+  if (!isDrawn) for (const quietSince = performance.now(); performance.now() - Math.max(quietSince, changedAt) < 150;) await new Promise(resolve => setTimeout(resolve, 5))
+  drawing.disconnect()
+  result.drawnAfter = Math.max(result.milliseconds, Math.round(changedAt - began))
   if (isDrawn && isComplete) {
     const seen = new Set<string>()
     for (let i = 0; i < starts.length; i++) {
