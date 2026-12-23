@@ -216,7 +216,7 @@ internal sealed class DocxParagraphIndents
         bool isOfStyles = TextStart == styles.TextStart;
         bool isOfLevel = TextStart == 0 || (isOfStyles && left == ofLevel.Left && !IsOn(ofLevel.LeftChars));
         if (!isOfLevel) changes["left"] = Number(left);
-        else if (!isOfStyles && hanging != 0) changes[hanging > 0 ? "hanging" : "firstLine"] = Number(Math.Abs(hanging));
+        else if (!isOfStyles) Marker(changes, ofLevel);
         TurnOff(changes, "startChars", "leftChars", isOfLevel ? ofLevel.LeftChars is null && (_leftUnits || _held.LeftChars == 0) : _leftUnits || _held.LeftChars == 0 || IsOn(ofLevel.LeftChars));
         TurnOff(changes, "firstLineChars", "hangingChars", ofLevel.FirstChars is null && (_firstUnits || _held.FirstChars == 0));
         return changes;
@@ -233,13 +233,42 @@ internal sealed class DocxParagraphIndents
     {
         if (_held.Left is null && _held.First is null && !IsOn(_held.LeftChars) && !IsOn(_held.FirstChars)) return null;
         Attributes ofLevel = Attributes.Of(level);
-        bool isAtMargin = _held.Left is null && !IsOn(_held.LeftChars) && !IsOn(_held.FirstChars) && _held.First == ofLevel.First && Start == ofLevel.Left;
+        bool isAtMargin = IsAtMargin(ofLevel);
         DocxParagraphIndents left = Of(null, "", styles, _characterUnit, _firstLineUnit);
         left._held = _held;
         Dictionary<string, string?> changes = left.Changes(isAtMargin ? 0 : TextStart, null, 0);
         if (left.First is null or 0) changes["firstLine"] = null;
         return changes;
     }
+
+    /// <summary>
+    /// An item that changes its level: its own start and first line indents go and the new level's show (Word: left=2000 at level 1 is 2160
+    /// at level 2; LibreOffice keeps them, sw/source/core/doc/docnum.cxx SwDoc::NumUpDown sets the level alone). The text a list put on at
+    /// the margin still names its level's w:hanging, now the new one's, for <see cref="ListOffChanges"/>. Null: it has none of its own.
+    /// </summary>
+    /// <param name="styles">The w:ind of the layers under the list's, a table style's other parts too: their units stay turned off.</param>
+    public Dictionary<string, string?>? LevelChanges(IEnumerable<XElement> styles, XElement? from, XElement? to)
+    {
+        if (_held.Left is null && _held.First is null && _held.LeftChars is null && _held.FirstChars is null) return null;
+        Attributes ofLevel = Attributes.Of(to);
+        var under = new DocxParagraphIndents();
+        foreach (XElement style in styles) under.WithUnitsOf(style);
+        var changes = new Dictionary<string, string?>(StringComparer.Ordinal) { ["left"] = null, ["start"] = null, ["firstLine"] = null, ["hanging"] = null };
+        if (IsAtMargin(Attributes.Of(from))) Marker(changes, ofLevel);
+        TurnOff(changes, "startChars", "leftChars", ofLevel.LeftChars is null && under._leftUnits);
+        TurnOff(changes, "firstLineChars", "hangingChars", ofLevel.FirstChars is null && under._firstUnits);
+        return changes;
+    }
+
+    /// <summary>What <see cref="ListOnChanges"/> leaves on an item whose text began at the margin: the level's own first line, nothing else.</summary>
+    private static void Marker(Dictionary<string, string?> changes, in Attributes level)
+    {
+        int first = level.First ?? 0;
+        changes[first < 0 ? "hanging" : "firstLine"] = Number(Math.Abs(first));
+    }
+
+    private bool IsAtMargin(in Attributes level) =>
+        _held.Left is null && !IsOn(_held.LeftChars) && !IsOn(_held.FirstChars) && _held.First is { } first && first == (level.First ?? 0) && Start == level.Left;
 
     /// <summary>Character units gone: turned off with a 0 when a layer under the paragraph has some, or when it held a 0 already.</summary>
     private static void TurnOff(Dictionary<string, string?> changes, string other, string name, bool needsZero)

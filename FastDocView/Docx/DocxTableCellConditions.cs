@@ -15,6 +15,7 @@ internal sealed class DocxTableCellConditions
     private readonly DocxTableText _text;
     private readonly DocxTableText.Table _table;
     private readonly int _look, _rowBand, _columnBand;
+    private Dictionary<DocxTableText.Row, DocxTableConditions>? _rows;
 
     /// <summary>The table's style, null for none (a nested table has no part of the outer one's: Word, scripts/word-indent-probe.ps1 -Part cells).</summary>
     public string? StyleId { get; }
@@ -34,11 +35,20 @@ internal sealed class DocxTableCellConditions
         _columnBand = Math.Max(1, DocxStyleCascade.TwipsAttribute(Last("tblStyleColBandSize"), "val") ?? 1);
     }
 
+    /// <summary>The row's: every row of the table worked out once, on the first question.</summary>
     public DocxTableConditions Of(DocxTableText.Row row)
     {
-        XElement? header = Properties(_text, row.PropertiesStart, row.PropertiesEnd)?.Element(W + "tblHeader");
-        return DocxTableConditionOrder.OfRow(_table.Rows.IndexOf(row), _table.Rows.Count, header is not null && DocxStyleCascade.IsOn(header.Attribute(W + "val")), _look, _rowBand);
+        if (_rows is null)
+        {
+            _rows = new Dictionary<DocxTableText.Row, DocxTableConditions>(_table.Rows.Count);
+            for (int i = 0; i < _table.Rows.Count; i++) _rows[_table.Rows[i]] = DocxTableConditionOrder.OfRow(i, _table.Rows.Count, IsHeader(_table.Rows[i]), _look, _rowBand);
+        }
+        return _rows[row];
     }
+
+    private bool IsHeader(DocxTableText.Row row) =>
+        row.PropertiesStart >= 0 && _text.Xml.IndexOf("tblHeader", row.PropertiesStart, row.PropertiesEnd - row.PropertiesStart, StringComparison.Ordinal) >= 0
+        && Properties(_text, row.PropertiesStart, row.PropertiesEnd)?.Element(W + "tblHeader") is { } header && DocxStyleCascade.IsOn(header.Attribute(W + "val"));
 
     /// <summary>The cell's: its row's, its column's and the corner's. Cells are counted, a w:gridBefore / w:gridAfter gap as one.</summary>
     public DocxTableConditions Of(DocxTableText.Cell cell)
@@ -75,63 +85,118 @@ internal sealed class DocxTableCellConditions
     /// </summary>
     private const DocxTableConditions RowParts = DocxTableConditions.FirstRow | DocxTableConditions.LastRow | DocxTableConditions.Band1Horizontal | DocxTableConditions.Band2Horizontal;
 
-    /// <summary>
-    /// The table block with w:cnfStyle (ECMA-376 Part 1 §17.4.7 / §17.4.8) written on the rows and cells whose table style part indents in
-    /// character units. Word works out for itself which part a cell gets, but reads a paragraph's w:leftChars="0" as turning the part's
-    /// units off only when the row, the cell or the paragraph names the part (measured: any one of the three is enough), so a row or
-    /// cell an edit makes, or brings to the first place, needs it. Word writes it too, on w:trPr. Other tables are given back as they are.
-    /// LibreOffice only keeps the element (DomainMapper.cxx LN_CT_TrPrBase_cnfStyle: a grab bag).
-    /// </summary>
-    public static string WithMarks(string tableXml, DocxStyleCascade styles)
-    {
-        if (tableXml.IndexOf("tblStyle", StringComparison.Ordinal) < 0) return tableXml;
-        DocxTableText text = DocxTableText.Read(tableXml, keepsCodes: true);
-        var changes = new List<(int Start, int End, string Xml)>();
-        foreach (DocxTableText.Table table in text.Tables.Prepend(text.Root))
-        {
-            var conditions = new DocxTableCellConditions(text, table, styles);
-            DocxTableConditions inUnits = PartsInUnits(conditions.StyleId, styles);
-            if (inUnits == DocxTableConditions.None) continue;
-            foreach (DocxTableText.Row row in table.Rows)
-            {
-                DocxTableConditions ofRow = conditions.Of(row);
-                if ((ofRow & inUnits) != 0) Mark(row.PropertiesStart, row.PropertiesEnd, "trPr", RowPropertiesPlace(text, row), ofRow);
-                foreach (DocxTableText.Cell cell in row.Cells)
-                {
-                    DocxTableConditions ofCell = conditions.Of(cell) & ~RowParts;
-                    if ((ofCell & inUnits) != 0) Mark(cell.PropertiesStart, cell.PropertiesEnd, "tcPr", cell.OpenEnd, ofCell);
-                }
-            }
-        }
-        if (changes.Count == 0) return tableXml;
-        // a nested table's changes lie inside the outer one's rows: no two overlap, but they come out of order
-        changes.Sort((a, b) => a.Start.CompareTo(b.Start));
-        return DocxTableEditor.Splice(tableXml, changes);
+    // w:cnfStyle (ECMA-376 Part 1 §17.4.7 / §17.4.8) goes on the rows and cells whose table style part indents in character units. Word works
+    // out for itself which part a cell gets, but reads a paragraph's w:leftChars="0" as turning the part's units off only when the row, the
+    // cell or the paragraph names the part (measured: any one of the three is enough), so a row or cell whose indents an edit writes, or that
+    // an edit makes or brings to another part, needs it. Word writes it too, on w:trPr. Other tables stay as they are.
+    // LibreOffice only keeps the element (DomainMapper.cxx LN_CT_TrPrBase_cnfStyle: a grab bag).
 
-        void Mark(int start, int end, string properties, int place, DocxTableConditions parts)
+    /// <summary>The parts of the table's style that indent in character units: none for nearly every table.</summary>
+    private DocxTableConditions InUnits { get; init; }
+
+    /// <summary>The marks <paramref name="cells"/> (their paragraphs' w:ind written by an edit) need, as changes to the block's XML.</summary>
+    public static List<(int Start, int End, string Xml)> MarksOf(DocxTableText text, IEnumerable<DocxTableText.Cell> cells, DocxStyleCascade styles)
+    {
+        var changes = new List<(int Start, int End, string Xml)>();
+        foreach (IGrouping<DocxTableText.Table, DocxTableText.Cell> table in cells.GroupBy(cell => cell.Row.Table))
         {
-            string p = text.Prefix, element = $"<{p}cnfStyle {p}val=\"{Convert.ToString((int)parts, 2).PadLeft(12, '0')}\"/>";
-            string held = start < 0 ? "" : tableXml.Substring(start, end - start);
-            string marked;
-            if (held.Length > 0)
+            DocxTableConditions inUnits = PartsInUnits(StyleOf(text, table.Key), styles);
+            if (inUnits == DocxTableConditions.None) continue;
+            var conditions = new DocxTableCellConditions(text, table.Key, styles) { InUnits = inUnits };
+            foreach (IGrouping<DocxTableText.Row, DocxTableText.Cell> row in table.GroupBy(cell => cell.Row))
             {
-                List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(held);
-                if (tags[0].Kind == DocxEditXmlTagKind.Open)
-                    foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
-                        if (tags[child].LocalName == "cnfStyle" && DocxTableText.ValueOf(held, tags[child], "val") == Convert.ToString((int)parts, 2).PadLeft(12, '0')) return;
-                held = DocxTableEditor.WithoutChildren(held, "cnfStyle");
-                tags = DocxEditXmlTags.Read(held);
-                // the first child of both (CT_TcPr's sequence; CT_TrPr takes any order)
-                marked = tags[0].Kind == DocxEditXmlTagKind.Empty ? $"<{p}{properties}>{element}</{p}{properties}>" : held.Insert(tags[0].End, element);
+                conditions.Mark(changes, row.Key, needed: true);
+                foreach (DocxTableText.Cell cell in row) conditions.Mark(changes, cell, needed: true);
             }
-            else
-            {
-                (start, end) = (place, place);
-                marked = $"<{p}{properties}>{element}</{p}{properties}>";
-            }
-            changes.Add((start, end, marked));
         }
+        return changes;
     }
+
+    /// <summary>
+    /// <paramref name="edited"/> - the block after a command on <paramref name="table"/>'s rows, columns or cells - with the marks of the rows
+    /// it made, changed or brought to another part put right: written where a paragraph turns units off, taken away where they name a part
+    /// the row or cell no longer has.
+    /// </summary>
+    public static string WithMarks(DocxTableText before, DocxTableText.Table table, string edited, DocxStyleCascade styles)
+    {
+        DocxTableConditions inUnits = PartsInUnits(StyleOf(before, table), styles);
+        if (inUnits == DocxTableConditions.None) return edited;
+        DocxTableText after = DocxTableText.Read(edited, keepsCodes: true);
+        // the edit lies inside the table: it still starts where it did
+        if (after.Tables.Prepend(after.Root).FirstOrDefault(held => held.Start == table.Start) is not { } made) return edited;
+        DocxTableCellConditions was = new(before, table, styles), now = new(after, made, styles) { InUnits = inUnits };
+        bool IsSame(int old, int row) => string.CompareOrdinal(before.Xml, table.Rows[old].Start, edited, made.Rows[row].Start,
+            Math.Max(table.Rows[old].End - table.Rows[old].Start, made.Rows[row].End - made.Rows[row].Start)) == 0
+            && table.Rows[old].End - table.Rows[old].Start == made.Rows[row].End - made.Rows[row].Start;
+        int above = 0, below = 0, common = Math.Min(table.Rows.Count, made.Rows.Count);
+        while (above < common && IsSame(above, above)) above++;
+        while (below < common - above && IsSame(table.Rows.Count - 1 - below, made.Rows.Count - 1 - below)) below++;
+        var changes = new List<(int Start, int End, string Xml)>();
+        for (int i = 0; i < made.Rows.Count; i++)
+        {
+            DocxTableText.Row row = made.Rows[i];
+            int old = i < above ? i : i >= made.Rows.Count - below ? i - made.Rows.Count + table.Rows.Count : -1;
+            if (old >= 0 && was.Of(table.Rows[old]) == now.Of(row)) continue;
+            now.Mark(changes, row, TurnsUnitsOff(edited, row.Start, row.End));
+            foreach (DocxTableText.Cell cell in row.Cells) now.Mark(changes, cell, TurnsUnitsOff(edited, cell.Start, cell.End));
+        }
+        changes.Sort((a, b) => a.Start.CompareTo(b.Start));
+        return DocxTableEditor.Splice(edited, changes);
+    }
+
+    private static bool TurnsUnitsOff(string xml, int start, int end) => xml.IndexOf("Chars=\"0\"", start, end - start, StringComparison.Ordinal) >= 0;
+
+    private void Mark(List<(int Start, int End, string Xml)> changes, DocxTableText.Row row, bool needed) =>
+        Mark(changes, row.PropertiesStart, row.PropertiesEnd, "trPr", () => RowPropertiesPlace(_text, row), Of(row), needed);
+
+    private void Mark(List<(int Start, int End, string Xml)> changes, DocxTableText.Cell cell, bool needed) =>
+        Mark(changes, cell.PropertiesStart, cell.PropertiesEnd, "tcPr", () => cell.OpenEnd, Of(cell) & ~RowParts, needed);
+
+    private void Mark(List<(int Start, int End, string Xml)> changes, int start, int end, string properties, Func<int> place, DocxTableConditions parts, bool needed)
+    {
+        needed &= (parts & InUnits) != 0;
+        string p = _text.Prefix, value = Convert.ToString((int)parts, 2).PadLeft(12, '0'), element = $"<{p}cnfStyle {p}val=\"{value}\"/>";
+        if (start < 0)
+        {
+            if (needed) changes.Add((place(), place(), $"<{p}{properties}>{element}</{p}{properties}>"));
+            return;
+        }
+        string held = _text.Xml.Substring(start, end - start);
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(held);
+        List<int> children = tags[0].Kind == DocxEditXmlTagKind.Open ? DocxEditXmlTags.ChildrenOf(tags, 0) : [];
+        List<int> marks = children.Where(child => tags[child].LocalName == "cnfStyle").ToList();
+        // one that names the parts, or none and none needed, stays as it is
+        if (marks.Count == 0 ? !needed : marks.Count == 1 && NamesParts(held, tags[marks[0]], parts, properties == "trPr" ? RowParts : ~RowParts)) return;
+        if (!needed && marks.Count == children.Count) { changes.Add((start, end, "")); return; }
+        if (marks.Count > 0) held = DocxTableEditor.WithoutChildren(held, "cnfStyle");
+        // the first child of both (CT_TcPr's sequence; CT_TrPr takes any order)
+        if (needed) held = tags[0].Kind == DocxEditXmlTagKind.Empty ? $"<{p}{properties}>{element}</{p}{properties}>" : held.Insert(tags[0].End, element);
+        changes.Add((start, end, held));
+    }
+
+    /// <summary>
+    /// Whether a w:cnfStyle names these parts, of those a row or a cell's column has (<paramref name="among"/>): by w:val's twelve bits, or by the attributes Word 2010
+    /// and later write beside or instead of it (§17.3.1.8). A cell's may name its row's part as well.
+    /// </summary>
+    private static bool NamesParts(string xml, DocxEditXmlTag mark, DocxTableConditions parts, DocxTableConditions among)
+    {
+        const DocxTableConditions Corners = DocxTableConditions.NorthWestCell | DocxTableConditions.NorthEastCell | DocxTableConditions.SouthWestCell | DocxTableConditions.SouthEastCell;
+        var named = DocxTableConditions.None;
+        if (DocxTableText.ValueOf(xml, mark, "val") is { Length: 12 } bits && bits.All(bit => bit is '0' or '1')) named = (DocxTableConditions)Convert.ToInt32(bits, 2);
+        else
+            foreach ((string name, DocxTableConditions part) in PartNames)
+                if (DocxTableText.ValueOf(xml, mark, name) is "1" or "true" or "on") named |= part;
+        return ((named ^ parts) & among & ~Corners) == 0;
+    }
+
+    private static readonly (string Name, DocxTableConditions Part)[] PartNames =
+    [
+        ("firstRow", DocxTableConditions.FirstRow), ("lastRow", DocxTableConditions.LastRow), ("firstColumn", DocxTableConditions.FirstColumn), ("lastColumn", DocxTableConditions.LastColumn),
+        ("oddVBand", DocxTableConditions.Band1Vertical), ("evenVBand", DocxTableConditions.Band2Vertical), ("oddHBand", DocxTableConditions.Band1Horizontal), ("evenHBand", DocxTableConditions.Band2Horizontal),
+    ];
+
+    private static string? StyleOf(DocxTableText text, DocxTableText.Table table) =>
+        (string?)Properties(text, table.PropertiesStart, table.PropertiesEnd)?.Element(W + "tblStyle")?.Attribute(W + "val");
 
     /// <summary>Where a row without w:trPr takes one: after its w:tblPrEx (CT_Row).</summary>
     private static int RowPropertiesPlace(DocxTableText text, DocxTableText.Row row)

@@ -14,7 +14,7 @@ namespace FastDocView.Docx;
 /// <item><see cref="RightToLeft"/>: <c>w:bidi</c> (§17.3.1.6).</item>
 /// <item><see cref="IndentStart"/>, <see cref="IndentEnd"/>, <see cref="FirstLine"/> (negative = hanging): <c>w:ind</c> (§17.3.1.12),
 /// written as w:left / w:right / w:firstLine / w:hanging (transitional names); character units that would win over them go (<see cref="DocxParagraphIndents"/>).</item>
-/// <item><see cref="IndentSteps"/>: Increase (+) / Decrease (-) Indent: a list item changes level, any other paragraph moves its
+/// <item><see cref="IndentSteps"/>: Increase (+) / Decrease (-) Indent: a list item changes level (its own start and first line indents go: the new level's show), any other paragraph moves its
 /// start indent to the next / previous default tab stop or the nearer indent of a paragraph beside it, a range by what its first
 /// one moves (<see cref="DocxParagraphIndents.Step"/>). With <see cref="ListItemsOnly"/>
 /// (Tab / Shift+Tab over a selection) only the list items change.</item>
@@ -316,7 +316,13 @@ internal static class DocxParagraphPropertyXml
             {
                 int moved = Math.Min(8, Math.Max(0, current + format.IndentSteps));
                 // at the first / last level already: nothing to write (without ListItemsOnly written as ever: older journals replay the same)
-                if (moved != current || !format.ListItemsOnly) xml = SetChild(xml, "numPr", NumPr(prefix, listNumId, moved));
+                if (moved != current || !format.ListItemsOnly)
+                {
+                    Dictionary<string, string?>? changes = moved == current ? null : IndentsOf(xml, prefix, styleId, context)
+                        .LevelChanges(context.StyleIndents(styleId).Concat(context.IndentsElsewhere), context.LevelIndent(styleId, numId, level), context.LevelIndent(styleId, listNumId, moved));
+                    xml = SetChild(xml, "numPr", NumPr(prefix, listNumId, moved));
+                    if (changes is not null) xml = SetChild(xml, "ind", WithAttributes(Child(xml, "ind"), prefix, "ind", changes));
+                }
             }
             else if (!format.ListItemsOnly)
             {

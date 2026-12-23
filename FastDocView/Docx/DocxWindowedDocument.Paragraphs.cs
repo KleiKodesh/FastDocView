@@ -38,6 +38,7 @@ public sealed partial class DocxWindowedDocument
         public IReadOnlyList<XElement> IndentsElsewhere { get; private set; } = [];
         private DocxTableText.Table? _table;
         private DocxTableCellConditions? _conditions;
+        private bool _hasIndentedParts;
         private DocxTableText.Cell? _cell;
         /// <summary>
         /// The table style of the cell the next paragraph is in and the style's parts that apply there ("" in the body): their w:ind is under
@@ -53,8 +54,11 @@ public sealed partial class DocxWindowedDocument
             {
                 _table = cell?.Row.Table;
                 _conditions = cell is null ? null : new DocxTableCellConditions(text!, cell.Row.Table, document._styles);
+                _hasIndentedParts = _conditions?.StyleId is { } tableStyle
+                    && document._styles.ChainOf(tableStyle).Any(held => held.Style.Elements(DocxStyleCascade.W + "tblStylePr").Any(part => IndentOf(part) is not null));
             }
-            DocxTableConditions conditions = _conditions?.StyleId is null ? DocxTableConditions.None : _conditions.Of(cell!);
+            // a style whose parts indent nothing (Table Grid): every cell is alike
+            DocxTableConditions conditions = _hasIndentedParts ? _conditions!.Of(cell!) : DocxTableConditions.None;
             string style = _conditions?.StyleId is { } id ? id + "\u0001" + ((int)conditions).ToString(CultureInfo.InvariantCulture) + "\u0001" : "";
             if (style == TableStyle) return;
             TableStyle = style;
@@ -155,6 +159,7 @@ public sealed partial class DocxWindowedDocument
         var shapes = new Dictionary<string, string>(StringComparer.Ordinal);
         int tables = 0;
         bool inTable = false;
+        bool setsIndents = format.IndentStart is not null || format.IndentEnd is not null || format.FirstLine is not null || format.IndentSteps != 0;
         string? BodyParagraph(int block) => block >= 0 && block < _blocks.BlockCount && _blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph ? CurrentBlockXmlLocked(block).TrimStart() : null;
         string Formatted(int block, string held)
         {
@@ -178,21 +183,21 @@ public sealed partial class DocxWindowedDocument
         bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, Formatted, countTable: () => tables++,
             editTable: format.List is not null || format.ListItemsOnly ? null : (block, xml) =>
             {
-                int offset = block == blockIndex ? edit.Offset : 0;
                 DocxTableText text = DocxTableText.Read(xml, keepsCodes: true);
-                int at = offset == 0 ? 0 : text.ParagraphAt(offset);
-                context.Around = () => AroundInCell(text, at);
+                var indented = new HashSet<DocxTableText.Cell>();
                 inTable = true;
                 try
                 {
-                    string edited = DocxTableEditor.EditParagraphs(xml, offset, block == edit.EndBlock ? edit.EndOffset : int.MaxValue, (paragraph, _, _, _) =>
+                    return DocxTableEditor.EditParagraphs(text, block == blockIndex ? edit.Offset : 0, block == edit.EndBlock ? edit.EndOffset : int.MaxValue, (at, paragraph) =>
                     {
-                        context.InCell(text, text.Paragraphs[at].Cell);
+                        if (!setsIndents) return Formatted(block, paragraph);
+                        DocxTableText.Cell cell = text.Paragraphs[at].Cell;
+                        context.InCell(text, cell);
+                        context.Around = () => AroundInCell(text, at);
                         string made = Formatted(block, paragraph);
-                        at++;
+                        if (!ReferenceEquals(made, paragraph) && DocxParagraphPropertyXml.Child(made, "ind") != DocxParagraphPropertyXml.Child(paragraph, "ind")) indented.Add(cell);
                         return made;
-                    });
-                    return string.Equals(edited, xml, StringComparison.Ordinal) ? xml : DocxTableCellConditions.WithMarks(edited, _styles);
+                    }, more: () => DocxTableCellConditions.MarksOf(text, indented, _styles));
                 }
                 finally
                 {

@@ -373,15 +373,18 @@ so the host lists the notes of the visible blocks without a second round trip.
   text whose own size (not its style's) differs.
   Table style parts (`DocxTableCellConditions`): an edit works from the parts the cell itself gets, by the renderer's rules
   (`DocxTableConditionOrder.OfRow` / `OfCell`); of the other cells' parts only the units count, turned off in case a row moves there. A
-  nested table has none of the outer one's (Word). After a paragraph or table edit `WithMarks` names the part on w:trPr / w:tcPr of
-  the cells whose part indents in units, as the table editor's new rows and cells have no w:cnfStyle of their own; no other table
-  gets one. Word drops a w:leftChars="0" in a row that is not the first, so there a deleted first row brings the units back; ours keep the 0.
+  nested table has none of the outer one's (Word). The part is named (w:cnfStyle on w:trPr / w:tcPr) only on the rows and
+  cells whose w:ind an indent edit changed (`MarksOf`) and on those a table command made, changed or brought to another part when a
+  paragraph there turns units off (`WithMarks`), and only when the style's part indents in units; a mark naming a part the row or cell
+  no longer has is taken away there. A paragraph's own w:cnfStyle is left. Word drops a w:leftChars="0" in a row that is not the first, so there a deleted first row brings the units back; ours keep the 0.
   A style's list level among its styles: `IndentsUnderStyleList`. The drawing (DocxStyleCascade.ApplyNumberingLevel) still lets a w:ind of a
   style UNDER the naming one win; Word does not. Not handled: a style with numId 0 over a list style also takes the indents
   under it away in Word (left 0).
   Speed (run 51194428573, scripts/indent-speed-compare.ps1): 50,000 paragraphs with a w14:paraId each, all selected: start indent, Increase
   and Numbering 49-146 ms; at 14eca8bc 149-424 ms on the same runner. Paragraphs that differ in their start tag alone share one formatting.
-- Increase / Decrease Indent: a list item moves a level. Another paragraph's start indent (its first line's place when that hangs) moves to
+- Increase / Decrease Indent: a list item moves a level and gives up its own start and first line indents (`LevelChanges`; Word, run
+  51200964936: left=2000 at level 1 is 2160 at level 2, no w:ind; LibreOffice's SwDoc::NumUpDown sets the level alone and keeps them),
+  except the w:hanging that says the text began at the margin, which becomes the new level's. Another paragraph's start indent (its first line's place when that hangs) moves to
   the next / previous multiple of w:defaultTabStop, or to a nearer start indent or first line of the paragraph just before or after it
   in the same body, cell or note; never below 0. A range moves by what its first plain paragraph moves. Measured (runs above): COM
   Indent / Outdent, the IncreaseIndent / DecreaseIndent commands and the ribbon's buttons (ExecuteMso) agree in every case but one

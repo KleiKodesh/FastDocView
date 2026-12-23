@@ -119,6 +119,31 @@ internal static partial class DocxTableEditor
         return Splice(tableXml, replacements);
     }
 
+    /// <summary>
+    /// The same over a table already read (keepsCodes), each paragraph with its place in <see cref="DocxTableText.Paragraphs"/>;
+    /// <paramref name="more"/>: changes outside the paragraphs, asked for after the last one.
+    /// </summary>
+    public static string EditParagraphs(DocxTableText table, int offset, int endOffset, Func<int, string, string> edit, Func<List<(int Start, int End, string Xml)>> more)
+    {
+        if (table.Paragraphs.Count == 0) return table.Xml;
+        bool isWhole = offset == 0 && endOffset == int.MaxValue;
+        int first = isWhole ? 0 : table.ParagraphAt(offset);
+        int last = isWhole || endOffset == int.MaxValue ? table.Paragraphs.Count - 1 : table.ParagraphAt(endOffset);
+        var replacements = new List<(int start, int end, string xml)>();
+        for (int i = first; i <= last; i++)
+        {
+            string held = table.XmlOf(table.Paragraphs[i]), edited = edit(i, held);
+            if (!string.Equals(held, edited, StringComparison.Ordinal)) replacements.Add((table.Paragraphs[i].Start, table.Paragraphs[i].End, edited));
+        }
+        List<(int, int, string)> besides = more();
+        if (besides.Count > 0)
+        {
+            replacements.AddRange(besides);
+            replacements.Sort((a, b) => a.start.CompareTo(b.start));
+        }
+        return Splice(table.Xml, replacements);
+    }
+
     /// <summary>Replacements in order, not overlapping; the same string for none.</summary>
     internal static string Splice(string xml, List<(int start, int end, string xml)> replacements)
     {
