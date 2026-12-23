@@ -5965,7 +5965,7 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
   heading 1) is from memory, not found in a source. The default paragraph style (and "Normal" when no style has the name)
   removes `w:pStyle`. A missing w:type counts as paragraph (ECMA-376 §17.7.4.17, from memory).
 - No-op edits make no undo step and no journal record; format / style splices never join typing (`DocxLiveBody` Joinable).
-  Runs inside hyperlinks / content controls are left and counted (`DocxEditOutcome.UnformattedRuns`); refusals carry
+  Runs inside content controls / tracked insertions are left and counted (`DocxEditOutcome.UnformattedRuns`; links: "Text inside links"); refusals carry
   `DocxEditRefusal` (Field, TrackedChange, Style, Other). A range end inside a surrogate pair is refused.
 - Styles changed (`DocxWindowedDocument.Styles.cs`): each undo step holds the changed styles' whole XML before and after
   (`DocxLiveBody.StyleChange`); the cascade always has them as they stand (`StyleSetter`), the save writes the ones the history
@@ -6184,3 +6184,52 @@ sw/source/core/txtnode/ndtxt.cxx.
   own error and the others are read (`ParseSlice`). LibreOffice shows nothing to follow here: the parser's error leaves
   `OOXMLDocument::resolveFastSubStream(NUMBERING)` and `resolve` before the body is read, and `WriterFilter::filter` reports a wrong format.
   Check: `--malformed-xml`.
+
+## Text inside links (2026-12-22)
+
+A link's text is the paragraph's text: it counts in the edit offsets, takes formatting and is typed in, for `w:hyperlink` and for a
+`w:fldSimple` whose code is HYPERLINK (`DocxLinks`). A complex HYPERLINK field's result runs were counted by formats already; typing in a paragraph holding a
+complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS Code at 1789a0bd (main).
+
+| | LibreOffice | VS Code | Ours |
+|---|---|---|---|
+| What a link is | a character attribute over the text, for `w:hyperlink` and both kinds of HYPERLINK field: the import sets HyperLinkURL on the range and makes no field (`Handler.cxx` OOXMLHyperlinkHandler::writetext, `DomainMapper_Impl.cxx` PopFieldContext) | a decoration over the text (`links.ts` LinkDetector) | the element; its runs are the paragraph's (`DocxRunEditor.RunIndexes`) |
+| Formatting part of it | formatting is split against formatting only, the link stays one attribute (`thints.cxx` SwpHints::BuildPortions) | decorations lie over each other | runs split inside the one element |
+| Its character style (Hyperlink) | kept under direct formatting (`BuildPortions`: CHARFMT and AUTOFMT are two attributes) | - | `w:rStyle` kept |
+| Clear formatting | the link and character styles are not in the reset set (`textsh1.cxx` FN_FORMAT_RESET, aResetableSetRange) | - | the same. With a caret alone LibreOffice resets the whole link (`docfmt.cxx` SwDoc::ResetAttrs); ours formats a selection only |
+| Text typed at its edge | outside: DontExpand, LockExpandFlag, DontExpandStartAttr (`txtatr2.cxx` SwTextAttrNesting; `ndtxt.cxx` Update, InsertText) | outside: NeverGrowsWhenTypingAtEdges (`links.ts`; `intervalTree.ts` nodeAcceptEdit) | outside, in a run with the link's run's look less its character style (`DocxLinks.OutsideAt`) |
+| Text typed over a selection | a link that ends with the selection, or that the selection starts in, goes on over it (`wrtsh1.cxx` SwWrtShell::Insert -> `editsh.cxx` Insert2 FORCEHINTEXPAND; `ndtxt.cxx` EraseText keeps an attribute ending with the range); one that lies inside goes; before one whose first part was selected: outside | a decoration the edit covers collapses (collapseOnReplaceEdit) | LibreOffice's. Over several paragraphs a link whose whole text ends the selection goes: each paragraph's part is deleted before the text is put in (LibreOffice there: not checked) |
+| All its text deleted | the attribute goes (`ndtxt.cxx` EraseText, GCAttr) | - | the element goes, marks in it (bookmarks, comment ends) stay; one holding a picture stays |
+| Enter inside it | both paragraphs hold the link (`ndtxt.cxx` CutImpl) | - | the element is made twice, with the same attributes |
+| Find / replace | written over the old characters, whose attributes stay (`ndtxt.cxx` ReplaceText) | - | the run of the first character (Word) |
+
+- Real Word (docx-package-save.yml 51168096443, through COM): bold on part of a link splits the runs in the one `w:hyperlink` and keeps
+  `w:rStyle` Hyperlink, and so do both of its clear formatting commands; typing over a whole link stays in it; Enter inside one leaves both
+  paragraphs' text a link. Ours is the same there. It differs from LibreOffice, whose rule ours follows, at the edges: text typed after a
+  link is outside it but keeps the Hyperlink style (blue, underlined, no link); text typed right before it goes into the link without the style.
+- A link holding a field's code or a tracked deletion in a run of its own (a table of contents' entry with PAGEREF) is no text of the paragraph, as before links were: left
+  whole, byte for byte, its runs told as unformatted; the text beside it is found, replaced and typed in, in table cells too. (LibreOffice makes the
+  PAGEREF a field inside the link's text, one character of the paragraph; ours has no such field in the body yet.)
+  - Deleted with the text it stands in (`DocxLinks.LeftWhole`): strictly inside the range, or in a paragraph the range runs through. LibreOffice deletes the ends' text and the
+    paragraphs between whole (`DocumentContentOperationsManager.cxx` DeleteRangeImplImpl). It has no length here, so one exactly at the range's edge stays (note
+    references go by the same rule), unless the edge is the document's own
+    (`DocxParagraphReplaceRange.DocumentEdge`: select all, Ctrl+Shift+Home / End): a contents link that is the whole first paragraph goes with select all; a find's match over it leaves it. One holding a single end of a field is refused: the other end would stay.
+  - The page maps drawn places to the file's when the selection is made and keeps the paragraph's drawn text with it, so a row scrolled away since is still
+    mapped (app `notebookDomText.ts` alignDrawn). VS Code converts at the same moment (`oneCursor.ts` _setState, convertViewPositionToModelPosition). An offset does not
+    tell the two sides of such a link: a copy sends them beside it (`SelectionText` startsPastNested, endsPastNested).
+  - A cut writes the clipboard, then deletes, as VS Code (`clipboard.ts` registerExecCommandImpl). VS Code's delete is refused only where the whole editor is read-only; ours may be
+    for the range, so it is asked first with nothing edited (`DocxWindowedDocument.CheckDelete`: the edit's own code up to the splice).
+  - Not yet: in the page, typing in a paragraph that shows such a link, and a deletion that starts or ends in one, are refused; format and copy work. The service accepts
+    them, but text typed at the link's place always goes before it, whichever side the caret is on.
+- Runs in a tracked insertion, a content control or a smart tag, in a link too, are still not counted (`NestedRunCount`); so is another simple field's result.
+- The find's byte reader (`DocxParagraphText`) goes into `w:hyperlink` itself and past every simple field but a HYPERLINK one; that, and a link in a link that holds a code or a third link, are left to the full reader.
+- Offsets are counted differently from now on in a paragraph with a link, so `DocxEditJournal.FormatVersion` rose (3 now): another version's journal is told as edits that
+  cannot be made again (`DocxEditJournalState.ChangedOutside`: the app says the unsaved edits were dropped), never replayed at wrong places nor deleted unsaid. VS Code
+  with a backup it cannot read logs it, opens the file as it is and leaves the backup (`workingCopyBackupService.ts` resolve).
+- Typed over the character right after a link (`[LINK].` with a comma over the point): the comma is in the link, as in LibreOffice. SwWrtShell::Insert deletes the selection, then
+  inserts with FORCEHINTEXPAND (DelRight answers true for a selection over several paragraphs too), and `ndtxt.cxx` Update lengthens every attribute that ends at the place.
+  Find / replace puts it outside, as there: SwTextNode::ReplaceText writes over the characters found and lengthens only what covers them.
+- Enter in a link where only emptied runs are left on one side makes no link there (`DocxLinks.WithoutEmptied` on both halves).
+- Why the edges are LibreOffice's and not Word's: the user decided on 2026-12-22 that open questions of the editor follow LibreOffice's source; Word
+  decides how a saved file must look. Word's own behaviour there, measured, is just above.
+- Checks: `--link-edit` (in `--editing`); docx-package-save.yml: the schema, real Word against its own bold on the same words, LibreOffice.

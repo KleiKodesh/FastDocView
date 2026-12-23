@@ -142,7 +142,7 @@ public static class DocxParagraphFind
                 throw new DocxEditRefusedException("A replacement holding a line end is not made: find / replace keeps one paragraph one paragraph.");
             // as typing over the match (Word): a custom mark the match covers whole goes with its note reference - its
             // text alone replaced would leave an empty mark. A numbered reference is never strictly inside a match (SpansMark).
-            xml = DocxParagraphEditor.ReplaceTextDeletingNotes(xml, match.Index, match.Length, with);
+            xml = DocxParagraphEditor.ReplaceTextDeletingNotes(xml, match.Index, match.Length, with, keepsLinks: true);
         }
         return (xml, matches.Count);
     }

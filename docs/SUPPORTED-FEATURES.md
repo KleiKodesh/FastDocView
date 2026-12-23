@@ -479,4 +479,7 @@ Tables (NOTES.md "Editing tables"; harness `--table-edit`, in `--editing`):
 | Delete the table | `DocxTableEdit` DeleteTable | - |
 
 Runs are split at the range's ends and never merged; `w:rPr` children go in EG_RPrBase order (LibreOffice model.xml:13784).
-Not yet: big (sidecar) documents; runs inside hyperlinks / fields / content controls. Harness `--editing` (DocxFormatEditTest).
+Text inside links (`w:hyperlink`, HYPERLINK fields) is formatted as any other, whole or in part, the link staying one with its address and character style; in
+`w:hyperlink` and simple HYPERLINK fields it is typed in, split and replaced too (NOTES.md "Text inside links"; harness `--link-edit`).
+A link that holds a field's code (a table of contents' entry) is left whole: copied, and deleted with the text around it; the text beside it is formatted and copied at its place.
+Not yet: big (sidecar) documents; runs inside content controls and tracked insertions. Harness `--editing` (DocxFormatEditTest).
