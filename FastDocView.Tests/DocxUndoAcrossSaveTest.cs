@@ -13,12 +13,68 @@ public static class DocxUndoAcrossSaveTest
     {
         TestReport.Step("Undo across a save: big documents");
         RunBigPaste();
+        RunTypingGoesOn();
         RunDeletedText();
         RunRandom();
         RunRefusals();
         RunMemory();
         RunUntouched();
         RunAutosaveCost();
+    }
+
+    /// <summary>
+    /// Typing that goes on in the same place after a save is a step of its own (VS Code textFileEditorModel.ts doSave: pushStackElement): one
+    /// undo comes back to the saved text, and a journal replayed after a crash gives the text and the steps of the live document.
+    /// </summary>
+    private static void RunTypingGoesOn()
+    {
+        foreach (bool big in new[] { true, false })
+        {
+            string of = big ? "big" : "held", path = DocxFormatEditTest.WritePackage("undo-typing-goes-on-v1.docx", "", Paragraphs(3000));
+            string journals = Fresh("undo-typing-goes-on-journals");
+            var policy = new WordIndexPolicy { ForcedMode = big ? WordIndexMode.Sidecar : WordIndexMode.InMemory, IndexesOnDemand = big, CacheDirectory = Fresh("undo-typing-goes-on-index") };
+            DocxWindowedDocument Typed(DocxEditHistory? history, int at, params string[] keys)
+            {
+                DocxWindowedDocument document = Opened(path, policy, journals, history);
+                foreach (string key in keys) document.ApplyParagraphEdit(5, new DocxParagraphReplaceText(at++, 0, key, ContinuesUndoStep: true));
+                return document;
+            }
+            static DocxEditHistory? Saved(DocxWindowedDocument document)
+            {
+                document.SaveEdits();
+                DocxEditHistory? history = document.TakeEditHistory();
+                document.Dispose();
+                return history;
+            }
+            DocxEditHistory? kept = Saved(Typed(null, 0, "a", "b"));
+            string live;
+            using (DocxWindowedDocument document = Typed(kept, 2, "c", "d"))
+            {
+                TestReport.Check(document.EditSteps(10).Undo.Length == 2, $"{of}: typing after a save is a step of its own ({document.EditSteps(10).Undo.Length} steps)");
+                document.Undo();
+                live = document.ParagraphText(5);
+                TestReport.Check(live == "abparagraph 5 of the text" && !document.HasEdits, $"{of}: one undo comes back to the saved text, nothing unsaved ({live})");
+                document.FlushJournalToDisk();
+            }
+            // the document let go of without a save: its journal is what a crash leaves
+            using (DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy))
+            {
+                recovered.ScanAhead(int.MaxValue);
+                DocxEditJournalState state = recovered.AttachJournal(journals);
+                TestReport.Check(state == DocxEditJournalState.Recoverable && recovered.ParagraphText(5) == live && !recovered.CanUndo && recovered.EditSteps(10).Redo.Length == 1,
+                    $"{of}: replayed after a crash, the text and the step to redo are the live document's ({state}, {recovered.ParagraphText(5)})");
+                recovered.Redo();
+                TestReport.Check(recovered.ParagraphText(5) == "abcdparagraph 5 of the text", $"{of}: the redo after the replay types it again ({recovered.ParagraphText(5)})");
+                kept = Saved(recovered);
+            }
+            // undone past the save, then typed at that place
+            using DocxWindowedDocument again = Typed(kept, 4, "e");
+            again.Undo();
+            again.Undo();
+            again.ApplyParagraphEdit(5, new DocxParagraphReplaceText(2, 0, "x", ContinuesUndoStep: true));
+            live = again.ParagraphText(5);
+            TestReport.Check(live == "abxparagraph 5 of the text" && again.EditSteps(10).Undo.Length == 1, $"{of}: undone past the save, then typed: a step of its own ({live}, {again.EditSteps(10).Undo.Length})");
+        }
     }
 
     /// <summary>notebook-live 51193182698: 40,000 paragraphs pasted into a big document, saved, then Ctrl+Z, which did nothing.</summary>
