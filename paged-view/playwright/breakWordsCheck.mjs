@@ -187,7 +187,7 @@ async function lost(one, perPass, name) {
 const OPEN = {
   // a word drawn on the page before too, at the foot of a long paragraph with a picture
   win32: { 1151: 'on more than one page: W022', 2125: 'on more than one page: W016' },
-  linux: { 1062: 'on more than one page: W007', 6047: 'on more than one page: W018' },
+  linux: { 1062: 'on more than one page: W006', 6047: 'on more than one page: W018' },
 }[process.platform] ?? {}
 let failures = 0
 try {
