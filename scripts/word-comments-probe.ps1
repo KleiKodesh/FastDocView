@@ -3,10 +3,11 @@
 #                  range, in a table cell): every part that holds them, whole, and the styles they use
 #   -Part edits  : each edit made by Word on that file: the body's marks and the comments left
 #   -Part broken : files with marks taken away or moved: does Word open them, which comments does it show, what does it write back
-#   -Part answers: answers to answers and answers without their root, as LibreOffice links them: does Word read, keep and delete them so;
-#                  then the harness's own files (--comment-edit, workflow input harness) opened in Word
+#   -Part answers: answers to answers and answers without their root, as LibreOffice links them: does Word read, keep and delete them so
+#   -Part edges  : typing over bold words with and without a comment, what is left of a comment whose text is deleted; then the
+#                  harness's own files (--comment-edit, workflow input harness) opened in Word
 #   -Part all    : the first three. Files go to probe-out (the run's artifact).
-param([ValidateSet('source', 'edits', 'broken', 'answers', 'all')][string]$Part = 'all')
+param([ValidateSet('source', 'edits', 'broken', 'answers', 'edges', 'all')][string]$Part = 'all')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $out = Join-Path $PWD 'probe-out'; New-Item -ItemType Directory -Force $out | Out-Null
@@ -14,6 +15,7 @@ tzutil /s 'Israel Standard Time'      # so a local time and a UTC time differ in
 $source = Join-Path $out 'comments-source.docx'
 $mark = [string][char]5               # a comment's hidden mark in Word's text
 
+$script:asked = 0; $script:notMade = @()
 function Read-Part([string]$file, [string]$name) {
   $zip = [IO.Compression.ZipFile]::OpenRead($file)
   try {
@@ -78,7 +80,7 @@ if ($Part -in 'source', 'all' -or -not (Test-Path $source)) {
   } finally { $word.Quit(0) }
 }
 
-if ($Part -in 'edits', 'all') {
+if ($Part -in 'edits', 'edges', 'all') {
   # the caret at a text's start, at its end before the hidden marks, or past them
   function Caret($s, $doc, $text, $where) {
     $r = Range-Of $doc $text
@@ -162,6 +164,13 @@ if ($Part -in 'edits', 'all') {
     'a comment over two cells'            = { $t = $doc.Tables.Item(1); $s.SetRange($t.Cell(2, 1).Range.Start, $t.Cell(2, 2).Range.End); $null = $doc.Comments.Add($s.Range, 'two cells') }
     'a comment in a footnote'             = { $n = $doc.Footnotes.Add((Range-Of $doc 'romeo')); $n.Range.Text = 'note words'; $null = $doc.Comments.Add($n.Range, 'in a note') }
   }
+  if ($Part -eq 'edges') {
+    $all = $cases; $cases = [ordered]@{}
+    $cases['type over a bold word, no comment'] = { (Range-Of $doc 'foxtrot').Font.Bold = 1; Pick $s $doc 'foxtrot' 'foxtrot'; $s.TypeText('X') }
+    $cases['type over a bold commented word'] = { (Range-Of $doc 'bravo').Font.Bold = 1; Pick $s $doc 'bravo' 'bravo'; $s.TypeText('X') }
+    $cases['type over a bold commented word at the paragraph start'] = { (Range-Of $doc 'echo').Font.Bold = 1; Pick $s $doc 'echo' 'echo'; $s.TypeText('X') }
+    foreach ($name in 'delete bravo', 'delete alpha to charlie', 'delete the text of oscar', 'delete the line of oscar', 'delete a cell''s row', 'cut the first line, paste') { $cases[$name] = $all[$name] }
+  }
   $before = @((Short-Body (Read-Part $source 'word/document.xml')) -split "`n")
   $word = New-Word
   try {
@@ -170,16 +179,17 @@ if ($Part -in 'edits', 'all') {
       $n++
       $file = Join-Path $out ('edit-{0:00}.docx' -f $n)
       Copy-Item $source $file -Force
-      "===== EDIT $n $name"
+      "===== EDIT $n $name"; "CASE $name"; $script:asked++; $wrong = $null
       $doc = $word.Documents.Open($file, $false, $false, $false)
       try {
         $s = $word.Selection
-        try { . $cases[$name] } catch { "   FAILED: $($_.Exception.Message)" }
+        try { . $cases[$name] } catch { $wrong = $_.Exception.Message }
         Show-Comments $doc
         $doc.Save()
       } finally { $doc.Close(0) }
       (((Short-Body (Read-Part $file 'word/document.xml')) -split "`n") | Where-Object { $_ -notin $before }) -join "`n"
-      if ($name -match 'answer|resolve|again|edit a|caret|copy|cut|first comment|footnote') {
+      if ($wrong) { "CASE $name FAILED: $wrong"; $script:notMade += $name } else { "CASE $name made" }
+      if ($Part -eq 'edges' -or $name -match 'answer|resolve|again|edit a|caret|copy|cut|first comment|footnote') {
         foreach ($p in 'comments', 'commentsExtended', 'commentsIds', 'commentsExtensible') { "  -- $p"; [string](Read-Part $file "word/$p.xml") -replace '(?s)^.*?<(w:comments|w15:commentsEx|w16cid:commentsIds|w16cex:commentsExtensible)( [^>]*)?>', '' }
       }
       if ($name -match 'footnote') { '  -- footnotes'; Read-Part $file 'word/footnotes.xml' }
@@ -247,18 +257,21 @@ if ($Part -in 'broken', 'answers', 'all') {
   } finally { $word.Quit(0) }
 }
 
-if ($Part -eq 'answers') {
+if ($Part -eq 'edges') {
   $made = @(Get-ChildItem -Path $PWD -Recurse -Filter 'edge-*.docx' | Sort-Object Name)
   "===== OURS: $($made.Count) files of the harness"
+  if (-not $made) { throw 'No files of the harness: run with the harness mode --comment-edit' }
   $word = New-Word
   try {
     foreach ($file in $made) {
-      "===== $($file.Name)"
+      "===== $($file.Name)"; "CASE $($file.Name)"; $script:asked++
       ((Short-Body (Read-Part $file.FullName 'word/document.xml')) -split "`n" | Where-Object { $_ -match 'X|one<|two<' }) -join "`n"
       try {
         $doc = $word.Documents.Open($file.FullName, $false, $true, $false)
         try { Show-Comments $doc } finally { $doc.Close(0) }
-      } catch { "   WORD REFUSES IT: $($_.Exception.Message)" }
+        "CASE $($file.Name) made"
+      } catch { "CASE $($file.Name) FAILED: Word refuses it: $($_.Exception.Message)"; $script:notMade += $file.Name }
     }
   } finally { $word.Quit(0) }
 }
+if ($script:asked) { "CASES made $($script:asked - $script:notMade.Count) of $($script:asked)" }

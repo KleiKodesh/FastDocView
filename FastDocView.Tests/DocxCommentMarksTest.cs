@@ -138,8 +138,28 @@ public static class DocxCommentMarksTest
                 string[] expected = redone ? Short(Part(Path.Combine(folder, $"edge-{number:00}.docx"), "word/document.xml")!) : before;
                 TestReport.Check(Short(Part(path, "word/document.xml")!).SequenceEqual(expected), $"{name}: {(redone ? "undone and redone, the edited body" : "undone, the body as it was")}");
             }
+            // the same with a save after each step: the history goes on in the copy opened on the saved file, as the host does it
+            File.Copy(made, path, true);
+            DocxEditHistory? history = null;
+            foreach (string step in new[] { "edited", "undone", "redone" })
+            {
+                using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+                document.ScanAhead(int.MaxValue);
+                if (history is not null) document.AdoptEditHistory(history);
+                bool done = true;
+                if (step == "edited") foreach (DocxParagraphEdit edit in edits) document.ApplyParagraphEdit(block, edit);
+                else foreach (DocxParagraphEdit _ in edits) done &= (step == "undone" ? document.Undo() : document.Redo()) is not null;
+                document.SaveEdits();
+                history = document.TakeEditHistory();
+                string[] expected = step == "undone" ? before : Short(Part(Path.Combine(folder, $"edge-{number:00}.docx"), "word/document.xml")!);
+                TestReport.Check(done && history is not null && Short(Part(path, "word/document.xml")!).SequenceEqual(expected), $"{name}: {step} and saved, undo going on over the save");
+            }
+            history?.Dispose();
         }
-        Same(Shown(DocxParagraphEditor.ReplaceText(P(Start(1) + Bold("one") + End(1) + Run(" two")), 0, 3, "X")), "<{b}X>[S1]<{b}>[E1]R1< two>", "typed over a bold commented word at the paragraph's start: still bold (the emptied run stays in the comment)");
+        Same(Shown(DocxParagraphEditor.ReplaceText(P(Start(1) + Bold("one") + End(1) + Run(" two")), 0, 3, "X")), "<{b}X>[S1]<{b}>[E1]R1< two>", "typed over a bold commented word at the paragraph's start: still bold");
+        // The emptied run between the marks: deleting leaves an emptied run in its place (DocxRunEditor), with a comment or without, as the next line
+        // shows. Untidy only: Word leaves none, and the same otherwise - the text before the marks, the comment there on no text (run 51419015314, "type over bravo").
+        Same(Shown(DocxParagraphEditor.ReplaceText(P(Run("a ") + Bold("one") + Run(" two")), 2, 3, "X")), "<a X><{b}>< two>", "typed over a bold word without a comment: the emptied run stays too");
         Same(Shown(DocxParagraphEditor.ReplaceText(P(Run("one ") + Start(1) + Bold("two") + End(1)), 7, 0, "X")), "<one >[S1]<{b}two>[E1]R1<{b}X>", "typed after a bold commented word: bold");
         Same(Shown(DocxParagraphEditor.ReplaceText(P(Run("one") + Reference(1)), 3, 0, "X")), "<one>R1<X>", "a comment without a range: typed after it");
         Same(Shown(DocxParagraphEditor.ReplaceText(P(Reference(1) + Run("one")), 0, 0, "X")), "<X>R1<one>", "the same at the paragraph's start: before it");
