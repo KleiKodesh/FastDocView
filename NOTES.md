@@ -6161,7 +6161,7 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
   - an edit, a block fetch, a second flush: the original is kept; the second flush waits for the first, then finds it there;
   - a save, a discard, an undo of all edits: nothing is kept; a save deletes what it finds, what comes later deletes itself (`Generation`);
   - a discard and a new edit, flushed: the original, kept by the second flush, which waits for the first (`OriginalGateOf`);
-  - a close: nothing, as before; the next opening replays the journal and its flush keeps it (a close, an opening and its flush: kept);
+  - a close with unsaved edits: the original, as the journal stays too; when the next opening saves or gives them up meanwhile, the journal is gone and nothing is kept;
   - the file changed outside: nothing, unless the copy was whole already.
 - What still waits for the disk under the lock: the file work of a save, a discard and a close themselves; a first read of a part of the package
   (styles, headers) and the stamp of a big document's file. A disk that does not answer for the document's own file holds those up as before.

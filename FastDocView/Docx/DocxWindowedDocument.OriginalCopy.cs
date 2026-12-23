@@ -42,7 +42,7 @@ public sealed partial class DocxWindowedDocument
         string journalPath = wanted.Journal.JournalPath, kept = DocxEditJournal.OriginalPathFor(journalPath, wanted.LastWriteTicksUtc), partial = kept + ".part";
         lock (OriginalGateOf(journalPath))
         {
-            if (!IsStillWanted(wanted)) return default;         // saved, given up or closed while another copy was under way
+            if (!IsStillWanted(wanted)) return default;         // saved or given up while another copy was under way
             BeforeOriginalStepForTest?.Invoke("look");
             bool isThere = File.Exists(kept) && new FileInfo(kept).Length == wanted.Length;
             if (!isThere) DocxEditJournal.DeleteOriginals(journalPath);
@@ -80,14 +80,17 @@ public sealed partial class DocxWindowedDocument
     {
         lock (_readLock)
         {
-            if (_journal is not { IsClosed: false } journal || _savedOver || !HasEdits || _originalOf is not null) return null;
+            if (_journal is not { } journal || _savedOver || !HasEdits || _originalOf is not null) return null;
             DocxRandomAccessIndex opened = _openedIndex ?? _index!;
             return new OriginalToKeep(journal, journal.Generation, opened.SourceFileLength, opened.SourceLastWriteTicksUtc);
         }
     }
 
-    /// <summary>Whether the edits it was asked for are still unsaved, in the same open document (one closed and opened again keeps its own).</summary>
-    private bool IsStillWanted(OriginalToKeep wanted) => OriginalWanted() == wanted;
+    /// <summary>
+    /// Whether the edits it was asked for are still unsaved. A document closed with them leaves its journal for the next opening, which needs the
+    /// original once another program changes the file: the copy goes on. When the journal is gone from the disk, that opening saved them or gave them up.
+    /// </summary>
+    private bool IsStillWanted(OriginalToKeep wanted) => OriginalWanted() == wanted && (!wanted.Journal.IsClosed || File.Exists(wanted.Journal.JournalPath));
 
     /// <summary>One original is worked on at a time per journal; two journals that share a gate only wait for each other's copy.</summary>
     private static object OriginalGateOf(string journalPath) => OriginalGates[(uint)StringComparer.OrdinalIgnoreCase.GetHashCode(journalPath) % OriginalGates.Length];

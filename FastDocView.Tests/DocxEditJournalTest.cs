@@ -759,7 +759,7 @@ public static class DocxEditJournalTest
         string path = Path.Combine(folder, $"keep-waits-{kind}.docx"), journals = Path.Combine(folder, "journals-keep-waits-" + kind);
         string[] Files() => Directory.Exists(journals) ? Directory.GetFiles(journals, "*.original.docx*") : [];
         foreach (string step in new[] { "look", "copy", "move", "moved" })
-            foreach (string meanwhile in new[] { "edit", "save", "discard", "discard, edit, keep", "undo", "close", "close, open, keep", "second keep", "changed outside" })
+            foreach (string meanwhile in new[] { "edit", "save", "discard", "discard, edit, keep", "undo", "close", "close, open, keep", "close, open, save", "second keep", "changed outside" })
             {
                 string what = $"{kind}: {meanwhile} while keeping the original waits at \"{step}\"";
                 File.Copy(source, path, overwrite: true);
@@ -779,11 +779,12 @@ public static class DocxEditJournalTest
                     Task keeping = Task.Run(() => { document.KeepOriginal(); });
                     if (!entered.Wait(30_000)) throw new TimeoutException($"{what}: the step did not come.");
                     int expected = 1;
+                    string edited = "";
                     Task acting = Task.Run(() =>
                     {
                         switch (meanwhile)
                         {
-                            case "edit": Type(document); document.BlockXml(block); break;
+                            case "edit": Type(document); edited = document.BlockXml(block); break;
                             case "save": document.SaveEdits(); expected = 0; break;
                             case "discard": document.DiscardJournal(); expected = 0; break;
                             case "discard, edit, keep":
@@ -792,14 +793,21 @@ public static class DocxEditJournalTest
                                 later = Task.Run(() => { document.KeepOriginal(); });
                                 break;
                             case "undo": document.Undo(); expected = 0; break;
-                            case "close": document.Dispose(); expected = 0; break;
+                            case "close": edited = document.BlockXml(block); document.Dispose(); break;
                             case "close, open, keep":
                                 document.Dispose();
                                 reopened = Open(path, policy);
                                 if (reopened.AttachJournal(journals) != DocxEditJournalState.Recoverable) throw new InvalidOperationException($"{what}: the edits were not recovered.");
                                 later = Task.Run(() => { reopened.KeepOriginal(); });
                                 break;
-                            case "second keep": later = Task.Run(() => { document.KeepOriginal(); }); break;
+                            case "close, open, save":
+                                document.Dispose();
+                                reopened = Open(path, policy);
+                                reopened.AttachJournal(journals);
+                                reopened.SaveEdits();
+                                expected = 0;
+                                break;
+                            case "second keep": edited = document.BlockXml(block); later = Task.Run(() => { document.KeepOriginal(); }); break;
                             case "changed outside":
                                 File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddMinutes(1));
                                 expected = step is "move" or "moved" ? 1 : 0;      // the copy was whole and checked before
@@ -813,12 +821,12 @@ public static class DocxEditJournalTest
                     bool isIt = files.All(file => !file.EndsWith(".part") && File.ReadAllBytes(file).AsSpan().SequenceEqual(original));
                     TestReport.Check(answered && ended && files.Length == expected && isIt,
                         $"{what}: answered at once ({answered}), {expected} kept ({string.Join(", ", files.Select(Path.GetFileName))}{(isIt ? "" : ", not the file as it was")})");
-                    if (meanwhile is "edit" or "second keep") Rescued(what);
+                    if (edited.Length > 0) Rescued(what);
 
                     // what is kept brings the edits back after a crash and a change from outside
                     void Rescued(string of)
                     {
-                        string edited = document.BlockXml(block), copy = path + ".rescued.docx";
+                        string copy = path + ".rescued.docx";
                         document.Dispose();
                         File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddMinutes(1));
                         bool made = DocxWindowedDocument.RescueEdits(journals, path, rescued => rescued.SaveEditsAsCopy(copy), policy);
