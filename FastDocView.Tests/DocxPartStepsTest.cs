@@ -348,8 +348,10 @@ public static class DocxPartStepsTest
         {
             document.ScanAhead(int.MaxValue);
             document.FailNextReplayRecordForTest = true;
+            int stopped = DocxWindowedDocument.ReplayRecordsNotAppliedForTest;
             document.AttachJournal(sample.Journals);
-            TestReport.Check(document.ParagraphText(50) == "paragraph 50", "a replay that fails leaves no part of a step");
+            TestReport.Check(document.ParagraphText(50) == "paragraph 50" && DocxWindowedDocument.ReplayRecordsNotAppliedForTest == stopped + 1, "a replay that fails leaves no part of a step");
+            Interlocked.Decrement(ref DocxWindowedDocument.ReplayRecordsNotAppliedForTest);     // this one failed as asked: Program.cs counts the others
         }
     }
 
@@ -383,6 +385,9 @@ public static class DocxPartStepsTest
 
     private static long Length(string path) { using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); return file.Length; }
 
+    /// <summary>The history but for the next free id: ids are names, those of a change taken back are not given again (as with one change, TakeBackLast).</summary>
+    private static string History(DocxWindowedDocument document) => System.Text.RegularExpressions.Regex.Replace(document.HistoryFingerprintForTest(), @" next \d+", "");
+
     private static void RunFailures(bool big)
     {
         var sample = new Sample("failures", big);
@@ -390,8 +395,8 @@ public static class DocxPartStepsTest
         document.ApplyStepForTest(1, [(1, 1, P("one"))]);
         document.ApplyStepForTest(2, [(2, 2, P("two"))]);
         document.Undo();        // a redo to be kept
-        string text = Whole(document) + Set(document), fingerprint = document.HistoryFingerprintForTest();
-        bool IsAsBefore() => Whole(document) + Set(document) == text && document.HistoryFingerprintForTest() == fingerprint && document.CanRedo;
+        string text = Whole(document) + Set(document), fingerprint = History(document);
+        bool IsAsBefore() => Whole(document) + Set(document) == text && History(document) == fingerprint && document.CanRedo;
         Action<DocxStepParts, Func<string, string, string, string, (string, string)>> parts = (step, _) => step.SetElement("word/comments.xml", "comment", "id", "0", Comment(0, "changed"));
         DocxWindowedDocument.FailNextStepForTest = true;
         TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyStepForTest(5, [(5, 5, P("a") + P("b")), (50, 51, P("c"))], parts)) && IsAsBefore(), $"big {big}: a step that fails half made is taken back, redo kept");
@@ -408,7 +413,7 @@ public static class DocxPartStepsTest
         document.ApplyStepForTest(1, [(1, 1, P("one"))]);
         document.ApplyStepForTest(2, [(2, 2, P("two"))]);
         document.Undo();
-        (text, fingerprint) = (Whole(document) + Set(document), document.HistoryFingerprintForTest());
+        (text, fingerprint) = (Whole(document) + Set(document), History(document));
         DocxEditJournal.FailWriteAfterBytesForTest = 30;
         bool failed;
         try { failed = Throws<IOException>(() => document.ApplyStepForTest(5, [(5, 5, P("a") + P("b")), (50, 51, P("c"))], parts)); }
@@ -422,9 +427,9 @@ public static class DocxPartStepsTest
             foreach (bool undo in new[] { true, false })
             {
                 if (undo) document.ApplyStepForTest(5, [(5, 5, P("a") + P("b")), (50, 51, P("c"))], parts);
-                (text, fingerprint) = (Whole(document) + Set(document), document.HistoryFingerprintForTest());
+                (text, fingerprint) = (Whole(document) + Set(document), History(document));
                 DocxWindowedDocument.FailUndoAfterChangesForTest = made;
-                TestReport.Check(Throws<IOException>(() => _ = undo ? document.Undo() : document.Redo()) && Whole(document) + Set(document) == text && document.HistoryFingerprintForTest() == fingerprint, $"{(undo ? "an undo" : "a redo")} that fails after {made} changes of its step leaves all as it was");
+                TestReport.Check(Throws<IOException>(() => _ = undo ? document.Undo() : document.Redo()) && Whole(document) + Set(document) == text && History(document) == fingerprint, $"{(undo ? "an undo" : "a redo")} that fails after {made} changes of its step leaves all as it was");
                 document.Undo();
             }
         // the parts are not the opened file's any more

@@ -392,7 +392,7 @@ internal sealed partial class DocxLiveBody
         bool joins = continuesStep && !_joinsNothing && _openStep == 0;
         (_joinedNothingBefore, _joinsNothing) = (_joinsNothing, false);
         if (_openStep != 0) splice = splice with { Group = _openStep };
-        if (joins && TopId >= JournalFromId && _redo.Count == 0 && NextUndo is { Group: 0, Parts: null } last
+        if (joins && TopId != _savedId && TopId >= JournalFromId && _redo.Count == 0 && NextUndo is { Group: 0, Parts: null } last
             && last.Joinable && splice.Joinable && last.CaretBlock == splice.CaretBlock && last.Start == splice.Start && last.Inserted.Length == splice.Removed.Length)
         {
             _joinedStep = _undo.Pop();
