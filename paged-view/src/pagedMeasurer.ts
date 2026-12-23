@@ -24,6 +24,8 @@ export interface MeasuredNoteReference {
   lineTop: number
   /** The bottom of the reference's line (its run's box). */
   lineBottom: number
+  /** Where the page may end for the line to go and the lines above it to stay; asked while the pass is laid out. */
+  lineStart: () => number
 }
 
 export interface MeasuredPass {
@@ -57,6 +59,25 @@ export type MeasuredKind = typeof MeasuredKind[keyof typeof MeasuredKind]
  * page left the note no page it fits on, and its text was not shown at all (space-stories.docx, space-contextual.docx).
  */
 export const NOTE_SPACE_LIMIT = '0px'
+
+/** Whether an inline box stands in the block's fragment `fragment`: a superscript can reach out of an exact line, above its paragraph's top. */
+const holdsPart = (fragment: DOMRect, rect: DOMRect) => fragment.left <= rect.right && fragment.right >= rect.left && fragment.top < rect.bottom && fragment.bottom > rect.top
+
+/** A line of a note: px below the note's top, and its paragraph (null in a table: a row that may split has no widow and orphan control). */
+interface NoteLine { top: number; bottom: number; paragraph: HTMLElement | null }
+
+/**
+ * Whether a note may be cut above line `at`: between two paragraphs, or inside one that leaves two lines above (one where its widow control is off)
+ * and does not keep its lines (LibreOffice widorp.cxx IsBreakNowWidAndOrp; the paragraph's own orphans, 2 in Word's formats). Its rest may
+ * be one line: the part that goes on stands away from the reference, where the WidowsAndOrphans constructor turns the rules off
+ * (bResetFlags). soffice 24.2: note-cut-control-v1.docx.
+ */
+function mayCut(lines: NoteLine[], at: number): boolean {
+  const paragraph = lines[at]!.paragraph
+  if (!paragraph || lines[at - 1]!.paragraph !== paragraph) return true
+  if (paragraph.matches('[data-keep-lines], [data-keep-next]')) return false
+  return paragraph.dataset.widowControl === '0' || lines[at - 2]?.paragraph === paragraph
+}
 
 /**
  * The page measurer: a hidden box one page body high whose CSS columns are one page body wide, so each column is a page and
@@ -375,7 +396,7 @@ export class PagedMeasurer {
         // (under header rows repeated over a cut row the page's own part begins below them)
         const rest = c === 0 ? reference.closest('.paged-cut-rest') : null, top = rest ? rest.getClientRects()[0] : undefined
         if (c === 0 && lineBottom <= (top ? this.unzoomed(top).top - boxTop : 0) + 1) return
-        list.push({ block: Number(block.dataset.block), ordinal, lineTop: this.lineTop(reference, rect) - boxTop, lineBottom })
+        list.push({ block: Number(block.dataset.block), ordinal, lineTop: this.lineTop(reference, rect) - boxTop, lineBottom, lineStart: () => this.lineStart(reference, rect) - boxTop })
         footnotes.set(c, list)
       })
     }
@@ -485,6 +506,29 @@ export class PagedMeasurer {
   }
 
   /**
+   * Below the lines above an inline element's line: the top of the line's text, below the text of the line above it in its block, else
+   * below the top of the block's fragment. A line higher than an exact line height reaches out of it at the top, a superscript more.
+   */
+  private lineStart(element: HTMLElement, rect: DOMRect): number {
+    const block = element.closest('p, li, td, th, div') as HTMLElement | null, top = this.lineTop(element, rect)
+    const fragment = block && [...this.rectsOf(block)].find(f => holdsPart(f, rect))
+    if (!fragment) return top
+    const walker = element.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT), range = element.ownerDocument.createRange()
+    walker.currentNode = element
+    for (let node = walker.previousNode(); node; node = walker.previousNode()) {
+      const text = node.textContent ?? ''
+      for (let i = text.length - 1; i >= 0; i--) {
+        range.setStart(node, i); range.setEnd(node, i + 1)
+        const r = this.rectOf(range)
+        if (r.height === 0) continue
+        if (r.left > fragment.right || r.right < fragment.left) return Math.max(top, fragment.top)
+        if ((r.top + r.bottom) / 2 < top) return Math.max(top, r.bottom)
+      }
+    }
+    return Math.max(top, fragment.top)
+  }
+
+  /**
    * The bottom of the line box holding an inline element: the next line's text top in its block (a character below the element),
    * else the bottom of the block's fragment holding it, less its bottom padding and border. A run's own box is shorter than an
    * exact or multiple line.
@@ -498,7 +542,7 @@ export class PagedMeasurer {
       if (parentRect.bottom >= rect.bottom - 1 && parentRect.top <= rect.bottom && parentRect.left <= rect.right && parentRect.right >= rect.left) { rowTop = Math.min(rowTop, parentRect.top); rowBottom = Math.max(rowBottom, parentRect.bottom) }
     const middle = (rowTop + rowBottom) / 2
     // the block's fragment in the reference's column: a character outside it is in the next column
-    const fragment = [...this.rectsOf(block)].find(f => f.left <= rect.right && f.right >= rect.left && f.top <= rect.top + 1 && f.bottom >= rect.bottom - 1)
+    const fragment = [...this.rectsOf(block)].find(f => holdsPart(f, rect))
     const document = element.ownerDocument
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
     walker.currentNode = element
@@ -523,26 +567,27 @@ export class PagedMeasurer {
   private fragmentBottom(block: HTMLElement, rect: DOMRect): number {
     const style = getComputedStyle(block)
     for (const fragment of this.rectsOf(block))
-      if (fragment.top <= rect.top + 1 && fragment.bottom >= rect.bottom - 1 && fragment.left <= rect.right && fragment.right >= rect.left)
+      if (holdsPart(fragment, rect))
         return fragment.bottom - parseFloat(style.paddingBottom) - parseFloat(style.borderBottomWidth)
     return rect.bottom
   }
 
   /**
-   * The height from a note's top to the bottom of its `lines`-th line (all of it when it has fewer): the least of a note a page
+   * The height from a note's top to the first place it may be cut at (mayCut), all of it when there is none: the least of a note a page
    * takes. Word's PDF of test-data/paged-real/hon-yosef.doc page 4 leaves note 13 out whole with room for one of its 10 pt lines
    * (19 pt) and puts another body line instead; test-data/paged-notes/*-v1.docx (one-line note paragraphs) cut a note anywhere.
    */
-  noteFirstLinesHeight(html: string, width: number, count: number): number {
+  noteFirstPieceHeight(html: string, width: number): number {
     const { note, lines } = this.noteLines(html, width), height = this.rectOf(note).height
     this.measured[MeasuredKind.Note]! += height
     this.measuredColumns[MeasuredKind.Note]! += height
     this.probe.textContent = ''
-    return lines.length > count ? lines[count - 1]!.bottom : height
+    const next = lines.findIndex((_, at) => at > 0 && mayCut(lines, at))
+    return next > 0 ? lines[next - 1]!.bottom : height
   }
 
   /** A note's body laid out at `width` in the probe, and its lines of text, top to bottom, px below its top. */
-  private noteLines(html: string, width: number): { note: HTMLElement; lines: { top: number; bottom: number }[]; characters: (find: (rect: DOMRect) => boolean) => { node: Text; at: number } | null } {
+  private noteLines(html: string, width: number): { note: HTMLElement; lines: NoteLine[]; characters: (find: (rect: DOMRect) => boolean) => { node: Text; at: number } | null } {
     this.probed = null
     this.probe.style.setProperty('--paged-body-height', NOTE_SPACE_LIMIT)
     this.readZoom(this.probe)
@@ -552,7 +597,7 @@ export class PagedMeasurer {
     note.innerHTML = html
     this.probe.replaceChildren(note)
     this.decorate(note)
-    const top = this.rectOf(note).top, lines: { top: number; bottom: number }[] = [], range = this.probe.ownerDocument.createRange(), texts = textNodes(note)
+    const top = this.rectOf(note).top, lines: NoteLine[] = [], range = this.probe.ownerDocument.createRange(), texts = textNodes(note)
     for (const { node } of texts) {
       if (!node.data.trim()) continue
       range.selectNodeContents(node)
@@ -560,7 +605,10 @@ export class PagedMeasurer {
         if (rect.height === 0) continue
         // one line: boxes overlapping by more than 2 px (a superscript note mark rides its line; lines' boxes barely touch)
         const line = lines.find(one => Math.min(one.bottom, rect.bottom - top) - Math.max(one.top, rect.top - top) > 2)
-        if (!line) lines.push({ top: rect.top - top, bottom: rect.bottom - top })
+        if (!line) {
+          const paragraph = node.parentElement!.closest<HTMLElement>('td, th, p, h1, h2, h3, h4, h5, h6')
+          lines.push({ top: rect.top - top, bottom: rect.bottom - top, paragraph: paragraph && note.contains(paragraph) && !paragraph.matches('td *, th *, td, th') ? paragraph : null })
+        }
         else { line.top = Math.min(line.top, rect.top - top); line.bottom = Math.max(line.bottom, rect.bottom - top) }
       }
     }
@@ -577,13 +625,21 @@ export class PagedMeasurer {
     return { note, lines, characters }
   }
 
-  /** Where a note shown down to at most `limit` px is cut: between two of its lines (LibreOffice splits a note's text frame between lines too, SwTextFrame::SplitFrame). `limit` itself in one without text. */
-  noteCut(html: string, width: number, limit: number): number {
+  /**
+   * Where a note shown from `from` down to at most `limit` px is cut: between two of its lines (LibreOffice splits a note's text frame between lines
+   * too, SwTextFrame::SplitFrame), where its paragraphs' widow and orphan control and keep lines let it (mayCut). `goesOn`: the note began on
+   * a page before and is the first here; the paragraph at `from` is cut at any line then (widorp.cxx, the WidowsAndOrphans constructor: bResetFlags
+   * in a footnote away from its reference). `limit` itself in a note without text; `from` when nothing may stay.
+   */
+  noteCut(html: string, width: number, limit: number, from = 0, goesOn = false): number {
     const { lines } = this.noteLines(html, width)
     this.probe.textContent = ''
-    const next = lines.findIndex(line => line.bottom > limit + 0.5)
+    const free = goesOn ? lines.find(line => line.bottom > from + 0.5)?.paragraph : undefined
+    let next = lines.findIndex(line => line.bottom > limit + 0.5)
     if (next < 0) return limit
-    return next === 0 ? 0 : Math.min(limit, Math.max(lines[next - 1]!.bottom, lines[next]!.top))
+    while (next > 0 && lines[next - 1]!.bottom > from + 0.5 && lines[next]!.paragraph !== free && !mayCut(lines, next)) next--
+    if (next === 0 || lines[next - 1]!.bottom <= from + 0.5) return from
+    return Math.min(limit, Math.max(lines[next - 1]!.bottom, lines[next]!.top))
   }
 
   /** The place in a note laid out at `width` of the line that begins `shown` px below its top at `otherWidth`: a note goes on on a page of another width. */

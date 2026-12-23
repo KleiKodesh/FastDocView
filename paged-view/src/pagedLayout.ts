@@ -1166,13 +1166,13 @@ export class PagedLayout {
     // separator plus every note's lines and space after, to the bottom margin)
     const needOf = (references: MeasuredNoteReference[]) =>
       references.length === 0 && carried.length === 0 ? 0 : this.separatorHeight(geometry.bodyWidth) + carriedNeed + references.reduce((sum, r) => sum + noteHeight(r.block, r.ordinal), 0)
-    // the least of a note this page takes: its first two lines (PagedMeasurer.noteFirstLinesHeight)
+    // the least of a note this page takes: its first lines, two of a longer paragraph (PagedMeasurer.noteFirstPieceHeight)
     const firstLines = (block: number, ordinal: number) => {
       const key = `${block}:${ordinal}:${geometry.bodyWidth}`
       let height = this.noteFirstLines.get(key)
       if (height === undefined) {
         const notes = blocks.find(b => b.index === block)?.notes?.filter(note => note.kind === 'footnote') ?? []
-        height = notes[ordinal] ? this.measurer.noteFirstLinesHeight(notes[ordinal].html, geometry.bodyWidth, 2) : 0
+        height = notes[ordinal] ? this.measurer.noteFirstPieceHeight(notes[ordinal].html, geometry.bodyWidth) : 0
         if (this.noteFirstLines.size > 20000) this.noteFirstLines.clear()
         this.noteFirstLines.set(key, height)
       }
@@ -1216,6 +1216,7 @@ export class PagedLayout {
       }
       let target: number
       const lastLine = references.length > 0 ? references[references.length - 1]!.lineTop : 0
+      const lineStart = () => references[references.length - 1]!.lineStart()
       const onLine = references.filter(r => Math.abs(r.lineTop - lastLine) < 1)
       const lineBottom = Math.max(...onLine.map(r => r.lineBottom), lastLine)
       // the last reference line would not stay with all its notes
@@ -1243,8 +1244,11 @@ export class PagedLayout {
         } else if (need > full - minimum) {
           // the notes cannot fit: the last reference's line goes to the next page (not the page's first line)
           if (lastLine <= 1) break                                      // nothing to move: the notes are cut and continue
-          target = Math.max(minimum, Math.min(height, lastLine))
-        } else target = Math.max(minimum, full - need)
+          target = Math.max(minimum, Math.min(height, lineStart()))
+        }
+        // the line goes with its notes: the lines above it stay (LibreOffice moves the one line, SwTextFrame::ConnectFootnote with SwTextFormatter::
+        // NewFootnotePortion; soffice 24.2: note-cut-control-v1.docx). Making room for the notes first left the page's foot empty
+        else target = lastLine > 1 ? Math.max(minimum, Math.min(height, lineStart())) : Math.max(minimum, full - need)
       } else target = Math.max(minimum, full - need)
       if (Math.abs(target - height) < 0.5) break
       const earlier = tried.get(Math.round(target))
@@ -1276,7 +1280,7 @@ export class PagedLayout {
       // clipped, here it is cut where the page ends and goes on)
       const mustShow = carried.length > 0 && notes.length === 0
       const isEnough = mustShow || room >= (note.from === 0 ? Math.max(12, firstLines(note.block, note.ordinal)) : 12)
-      const between = isEnough ? Math.max(0, this.measurer.noteCut(html, geometry.bodyWidth, note.from + room) - note.from) : 0
+      const between = isEnough ? Math.max(0, this.measurer.noteCut(html, geometry.bodyWidth, note.from + room, note.from, mustShow) - note.from) : 0
       const shown = mustShow && between === 0 ? Math.min(note.height, Math.max(12, room)) : between
       if (shown > 0) notes.push({ block: note.block, ordinal: note.ordinal, from: note.from, to: note.from + shown })
       carry.push({ block: note.block, ordinal: note.ordinal, shown: note.from + shown })

@@ -41,3 +41,21 @@ build('fill-on-a-v1.docx', {5: [1], 20: [2, 3]}, [(1, 4), (2, 10), (3, 3)])
 build('fill-on-b-v1.docx', {5: [1], 20: [2, 3]}, [(1, 4), (2, 15), (3, 3)])
 build('fill-on-c-v1.docx', {5: [1], 24: [2, 3]}, [(1, 4), (2, 10), (3, 3)])
 build('two-refs-two-lines-v1.docx', {19: [1], 20: [2]}, [(1, 4), (2, 20)])
+# Where a note's paragraph is cut (LibreOffice widorp.cxx: two lines on each side with widow control, any line without it, no line with keep
+# lines). Body lines of 12 pt, the reference on line 53 - r, so that r = 1 to 7 lines of the note fit; a case a page:
+#   A: one paragraph of 6 lines; B: the same without widow control; C: with keep lines; D: a paragraph of one line, one of 5.
+def cut_case(name, r, n, control, paragraphs):
+    exact = '<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="exact"/>'
+    lines = [f'<w:p><w:pPr>{"<w:pageBreakBefore/>" if i == 1 else ""}{exact}</w:pPr>' + text(f'{name}{r} line {i} ', 20) + (ref(n) if i == 53 - r else '') + '</w:p>' for i in range(1, 55)]
+    notes, at = '', 0
+    for p, count in enumerate(paragraphs):
+        runs = '<w:r><w:br/></w:r>'.join(text(f'{name}{r} note {at + i + 1}', 20) for i in range(count)); at += count
+        notes += f'<w:p><w:pPr>{control}{exact}</w:pPr>' + (f'<w:r><w:rPr>{FONT}<w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/></w:r>' if p == 0 else '') + runs + '</w:p>'
+    return ''.join(lines), f'<w:footnote w:id="{n}">{notes}</w:footnote>'
+cases = [cut_case(name, r, 7 * k + r, control, paragraphs) for k, (name, control, paragraphs) in enumerate(
+    [('A', '<w:widowControl/>', [6]), ('B', '<w:widowControl w:val="0"/>', [6]), ('C', '<w:keepLines/>', [6]), ('D', '<w:widowControl/>', [1, 5])]) for r in range(1, 8)]
+with zipfile.ZipFile('note-cut-control-v1.docx', 'w', zipfile.ZIP_DEFLATED) as z:
+    sect = '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1320" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>'
+    z.writestr('[Content_Types].xml', CT); z.writestr('_rels/.rels', RELS); z.writestr('word/_rels/document.xml.rels', DOC_RELS)
+    z.writestr('word/document.xml', f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {W}><w:body>{"".join(body for body, _ in cases)}{sect}</w:body></w:document>')
+    z.writestr('word/footnotes.xml', f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:footnotes {W}>{SEP}{"".join(foot for _, foot in cases)}</w:footnotes>')

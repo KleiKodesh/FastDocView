@@ -1,0 +1,30 @@
+# soffice 24.2's page of each case's body lines (docx to pdf), counted from the case's first: note-cut-control-v1.docx (make-note-room-fixture.py).
+# The reference is on line 53 - r, r the number of the case. Read by playwright/wordPagesCheck.mjs (format there).
+note-cut-control-v1.docx	A1	line1:0 line46:0 line51:0 line52:1 line53:1 line54:1
+note-cut-control-v1.docx	A2	line1:0 line46:0 line50:0 line51:0 line52:1 line54:1
+note-cut-control-v1.docx	A3	line1:0 line46:0 line49:0 line50:0 line51:1 line54:1
+note-cut-control-v1.docx	A4	line1:0 line46:0 line48:0 line49:0 line50:1 line54:1
+note-cut-control-v1.docx	A5	line1:0 line46:0 line47:0 line48:0 line49:1 line54:1
+note-cut-control-v1.docx	A6	line1:0 line46:0 line47:0 line48:1 line54:1
+note-cut-control-v1.docx	A7	line1:0 line45:0 line46:0 line47:0 line54:1
+note-cut-control-v1.docx	B1	line1:0 line46:0 line51:0 line52:0 line53:1 line54:1
+note-cut-control-v1.docx	B2	line1:0 line46:0 line50:0 line51:0 line52:1 line54:1
+note-cut-control-v1.docx	B3	line1:0 line46:0 line49:0 line50:0 line51:1 line54:1
+note-cut-control-v1.docx	B4	line1:0 line46:0 line48:0 line49:0 line50:1 line54:1
+note-cut-control-v1.docx	B5	line1:0 line46:0 line47:0 line48:0 line49:1 line54:1
+note-cut-control-v1.docx	B6	line1:0 line46:0 line47:0 line48:1 line54:1
+note-cut-control-v1.docx	B7	line1:0 line45:0 line46:0 line47:0 line54:1
+note-cut-control-v1.docx	C1	line1:0 line46:0 line51:0 line52:1 line53:1 line54:1
+note-cut-control-v1.docx	C2	line1:0 line46:0 line50:0 line51:1 line52:1 line54:1
+note-cut-control-v1.docx	C3	line1:0 line46:0 line49:0 line50:1 line51:1 line54:1
+note-cut-control-v1.docx	C4	line1:0 line46:0 line48:0 line49:1 line50:1 line54:1
+note-cut-control-v1.docx	C5	line1:0 line46:0 line47:0 line48:1 line49:1 line54:1
+note-cut-control-v1.docx	C6	line1:0 line46:0 line47:0 line48:1 line54:1
+note-cut-control-v1.docx	C7	line1:0 line45:0 line46:0 line47:0 line54:1
+note-cut-control-v1.docx	D1	line1:0 line46:0 line51:0 line52:0 line53:1 line54:1
+note-cut-control-v1.docx	D2	line1:0 line46:0 line50:0 line51:0 line52:0 line54:1	ours line1:0 line46:0 line50:0 line51:0 line52:1 line54:1	the line the cut note leaves room for stays on the page in LibreOffice; ours ends the page at the reference line of a cut note
+note-cut-control-v1.docx	D3	line1:0 line46:0 line49:0 line50:0 line51:1 line54:1
+note-cut-control-v1.docx	D4	line1:0 line46:0 line48:0 line49:0 line50:1 line54:1
+note-cut-control-v1.docx	D5	line1:0 line46:0 line47:0 line48:0 line49:1 line54:1
+note-cut-control-v1.docx	D6	line1:0 line46:0 line47:0 line48:1 line54:1
+note-cut-control-v1.docx	D7	line1:0 line45:0 line46:0 line47:0 line54:1

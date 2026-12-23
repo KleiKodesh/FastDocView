@@ -1,5 +1,6 @@
 // The page of chosen texts in our layout against Word's own (test-data/paged-tables/word-pages.txt, read from word-pdf.yml).
 //   node playwright/wordPagesCheck.mjs [<word pages file>]
+// Without a file: that one, and test-data/paged-notes/libreoffice-pages.txt (soffice's pages, where a note is cut).
 // A line of the file: <fixture beside it> TAB <case> TAB <kind><n>:<page> ... TAB [ours <kind><n>:<page> ... TAB <reason>], the pages counted from the case's
 // first text (so one wrong case does not move the ones after it). A text is the paragraph "<case> <kind> <n>" of the fixture (its first
 // line when it has several); the case (document) with the one text pages0 is the document's page count. SAME / DIFF per case; exit 1 on a DIFF. A case where ours is known to differ gives our own pages beside
@@ -14,13 +15,14 @@ import { createServer } from 'vite'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repository = path.resolve(here, '../..')
-const pagesFile = path.resolve(process.argv[2] ?? path.join(repository, 'test-data/paged-tables/word-pages.txt'))
+const wordPages = path.join(repository, 'test-data/paged-tables/word-pages.txt')
+const pagesFiles = process.argv[2] ? [path.resolve(process.argv[2])] : [wordPages, path.join(repository, 'test-data/paged-notes/libreoffice-pages.txt')]
 const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188'
-const cases = fs.readFileSync(pagesFile, 'utf8').split(/\r?\n/).filter(line => line && !line.startsWith('#')).map(line => {
-  const [file, name, pages, pinned, reason] = line.split('\t')
+const cases = pagesFiles.flatMap(pagesFile => fs.readFileSync(pagesFile, 'utf8').split(/\r?\n/).filter(line => line && !line.startsWith('#')).map(line => {
+  const [name0, name, pages, pinned, reason] = line.split('\t'), file = path.join(path.dirname(pagesFile), name0)
   if (pinned !== undefined && !(pinned.startsWith('ours ') && reason)) throw new Error(`${pagesFile}: ${file} ${name}: our pages (ours ...) and the reason are both needed`)
   return { file, name, pinned: pinned?.slice(5), reason, texts: pages.split(' ').map(text => { const [, kind, n, page] = /^([a-z]+)(\d+):(\d+)$/.exec(text); return { kind, n: Number(n), page: Number(page) } }) }
-})
+}))
 
 const isUp = () => new Promise(resolve => {
   const request = http.get(`${devUrl}/api/memory`, response => { response.resume(); resolve(response.statusCode === 200) })
@@ -44,7 +46,7 @@ try {
   {
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
     await page.goto(vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`)
-    await page.evaluate(f => window.__pagedViewTest.open(f), path.join(path.dirname(pagesFile), 'break-mark-v2.docx'))
+    await page.evaluate(f => window.__pagedViewTest.open(f), path.join(path.dirname(wordPages), 'break-mark-v2.docx'))
     await page.waitForFunction(() => window.__pagedViewTest.state()?.isComplete, null, { timeout: 120_000 })
     const rules = await page.evaluate(async () => {
       const number = window.__pagedViewTest.pageStarts().length
@@ -71,7 +73,7 @@ try {
   for (const file of new Set(cases.map(one => one.file))) {
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
     await page.goto(vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`)
-    await page.evaluate(f => window.__pagedViewTest.open(f), path.join(path.dirname(pagesFile), file))
+    await page.evaluate(f => window.__pagedViewTest.open(f), file)
     await page.waitForFunction(() => { const state = window.__pagedViewTest.state(); if (state?.lastError || state?.isStalled) throw new Error(state.lastError ?? 'stalled'); return state?.isComplete }, null, { timeout: 120_000 })
     // every paragraph's place (block, text offset in it), and the page starts: a text is on the last page that starts at or before it
     const places = await page.evaluate(async () => {
@@ -93,6 +95,9 @@ try {
           const isBefore = start => start.block < index || (start.block === index && offsetOf(start) <= offset)
           const page = starts.filter(isBefore).length
           places[paragraph.textContent.trim()] ??= page
+          // without its note marks
+          const plain = paragraph.cloneNode(true); for (const mark of plain.querySelectorAll('.note-reference')) mark.remove()
+          places[plain.textContent.trim()] ??= page
           // a paragraph of several lines (w:br): its first line
           if (paragraph.querySelector('br')) { const line = document.createRange(); line.setStart(paragraph, 0); line.setEndBefore(paragraph.querySelector('br')); places[line.toString().trim()] ??= page }
         }
@@ -103,7 +108,7 @@ try {
     await page.close()
     for (const { name, texts, pinned, reason } of cases.filter(one => one.file === file)) {
       const pages = texts.map(({ kind, n }) => places[`${name} ${kind} ${n}`] ?? places[`${name} ${kind} ${n} line 0`] ?? places[`${name} ${kind}`] ?? (name === '(document)' ? places[name] : undefined))
-      if (pages.includes(undefined)) { failures++; console.log(`DIFF ${file} ${name}: a text of the list is not in the document`); continue }
+      if (pages.includes(undefined)) { failures++; console.log(`DIFF ${path.basename(file)} ${name}: a text of the list is not in the document`); continue }
       const from = name === '(document)' ? 0 : pages[0]
       const ours = texts.map((text, i) => `${text.kind}${text.n}:${pages[i] - from}`).join(' ')
       const word = texts.map(text => `${text.kind}${text.n}:${text.page}`).join(' ')
@@ -111,7 +116,7 @@ try {
       const isAsExpected = pinned === undefined ? isSame : ours === pinned && !isSame
       if (!isAsExpected) failures++
       const verdict = isAsExpected ? (isSame ? 'SAME' : 'PINNED') : 'DIFF'
-      console.log(`${verdict} ${file} ${name}: Word ${word}${isSame ? '' : `, ours ${ours}`}${pinned === undefined ? '' : isAsExpected ? ` - ${reason}` : `, listed as ours ${pinned}`}`)
+      console.log(`${verdict} ${path.basename(file)} ${name}: Word ${word}${isSame ? '' : `, ours ${ours}`}${pinned === undefined ? '' : isAsExpected ? ` - ${reason}` : `, listed as ours ${pinned}`}`)
     }
   }
 } finally {
