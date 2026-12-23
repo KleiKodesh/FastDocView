@@ -6163,6 +6163,13 @@ every page from the first one: at the end of 50,000 paragraphs an undo took 11 t
 | Several steps | each its own event (`beginDeferredEmit` / `endDeferredEmit` around one step) | `DocxBlocksChange.Add`: touching ranges and steps in place together, others apart, in order | The host asks for all the steps in one call |
 | The view | viewModelImpl.ts `onDidChangeContentOrInjectedText`: `_lines.onModelLineChanged` / `onModelLinesInserted` / `onModelLinesDeleted`; viewLayer.ts `RenderedLinesCollection`: lines above only shift, only changed ones in the window are drawn | the host's 'blocks' change, the one its own edits tell | Same |
 
+LibreOffice (read 2026-12-23, core e0111ec, sw/source/core) has no list of changed paragraphs either: docundo.cxx `UndoManager::impl_DoUndoRedo`
+puts one action round the step (`UnoActionContext`), and the step edits the nodes as an edit does - unins.cxx `SwUndoInsert::UndoImpl`
+`EraseText`, unspnd.cxx `SwUndoSplitNode::UndoImpl` `JoinNext`, unattr.cxx `SwUndoAttr::UndoImpl` the old attributes put back
+(`TmpRollback`). Each node tells its own frames (txtfrm.cxx `SwTextFrame::SwClientNotify`: `InvalidateRange` for text, `Prepare` for a
+style), so only those are laid out again. A page style's undo is wider there too (SwUndoPageDesc.cxx `UndoImpl` -> `ChgPageDesc`). Ours has no
+frame a paragraph listening for its node, so the range is told instead.
+
 What VS Code has no answer for (a line's text is its own; a block's drawing may follow from others), told with the range:
 - A note's text: no body block changed; the range is the block that refers to it.
 - `RenumbersFrom`: the lists in the blocks count otherwise (`DocxListLabelTable.CountsAs`: the list places of the old and the new blocks,
