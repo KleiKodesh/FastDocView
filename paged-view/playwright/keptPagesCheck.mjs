@@ -28,7 +28,7 @@ try {
     const plain = { firstBlockIndex: 0, textWidthTwips: 9026, columnLeftTwips: 1440, topMarginTwips: 1440, bottomMarginTwips: 1440, pageWidthTwips: 11906,
       pageHeightTwips: 16838, columnCount: 1, columnSpacingTwips: 720, hasColumnSeparator: false, start: 'NextPage', isRightToLeft: false, hasTitlePage: false,
       isColumnBalanceOff: false, headerDistanceTwips: 700, footerDistanceTwips: 700, pageNumberStart: -1 }
-    /** A windowed scroller as the app's (vue-windowed-scroller, useWindowedScrollerWindow.ts replaceRows): rows keyed by their number, the window moved by the change, up to 300 new rows taken in. */
+    /** A windowed scroller as the app's (vue-windowed-scroller, useWindowedScrollerWindow.ts replaceRows): every row keeps its element and moves with the change (`replaceRows`), the window moved by the change, up to 300 new rows taken in. */
     const windowedViewport = view => {
       const box = document.createElement('div'), content = document.createElement('div'), rows = new Map()
       box.style.cssText = 'height:800px;overflow-y:auto;position:relative'
@@ -64,6 +64,11 @@ try {
         scrollAcross() {},
         rowsChanged({ at, removed, inserted }) {
           const delta = inserted - removed
+          if (removed > 0 || inserted > 0) {
+            const moved = [...rows].filter(([index]) => index >= at)
+            for (const [index] of moved) rows.delete(index)
+            for (const [index, row] of moved) if (index >= at + removed) rows.set(index + delta, row); else { view().detachRow(row); row.remove() }
+          }
           if (removed === 0 && inserted === 0 || end <= at) { if (end - start < 2) showAround() }
           else if (start >= at + removed) { start += delta; end += delta }
           else { start = Math.min(start, at); end = Math.max(start + 1, inserted > 300 ? at + 300 : Math.max(at + inserted, end + delta)) }

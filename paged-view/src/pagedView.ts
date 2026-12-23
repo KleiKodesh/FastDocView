@@ -44,7 +44,7 @@ export interface PagedViewport {
   scrollAcross(left: number): void
   /**
    * The rows changed (rowCount / rowSizes): `change` is the one contiguous run of rows that became others (none: only sizes
-   * or drawings changed - `at` is the row count). The host lists the new rows, keeping the others in place, and draws the
+   * or drawings changed). The host lists the new rows, keeping the others with their elements (only their numbers move), and draws the
    * rows it shows again (attachRow): a row's pages may have changed with its identity kept (a wrapped row gaining a page).
    */
   rowsChanged(change: PagedRowsChange): void
@@ -1596,7 +1596,15 @@ export class PagedView {
     this.rowsZoom = zoom
     if (!this.viewport) return
     if (isNewArrangement) this.viewport.rowsReplaced(anchor ? this.rowPositionOf(anchor) : { row: 0, offset: 0 })
-    else this.viewport.rowsChanged(change)
+    else {
+      // the host keeps the elements of the rows after the change and moves only their numbers (rowsChanged): so do the ones drawn here
+      const delta = change.inserted - change.removed, changeEnd = change.at + change.removed
+      if (change.removed > 0 || change.inserted > 0) for (const [container, row] of [...this.attached]) {
+        if (row >= changeEnd) this.attached.set(container, row + delta)
+        else if (row >= change.at) this.attached.delete(container)
+      }
+      this.viewport.rowsChanged(change)
+    }
   }
 
   /** Where strip y `y` (zoom 1) is in the rows: the row holding it and the CSS px into it (the strip's top: row 0, 0). */
