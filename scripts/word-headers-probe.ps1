@@ -1,5 +1,5 @@
 # What real Word writes for headers and footers (NOTES "Editing headers and footers"): each case is made by Word itself, saved, and its
-# section properties, settings flag, header / footer parts, relationships and the Header / Footer styles are printed. Asserts nothing.
+# section properties, settings flag, header / footer parts, relationships and the Header / Footer styles are printed. Asserts nothing about them; fails when a case could not be made.
 # Run in GitHub Actions: word-automation-probe.yml, input script = scripts/word-headers-probe.ps1.
 param([string]$Only = '')
 $ErrorActionPreference = 'Stop'
@@ -26,24 +26,57 @@ function Dump([string]$file) {
 }
 function At($doc, [int]$i) { $doc.Range($doc.Paragraphs.Item($i).Range.Start, $doc.Paragraphs.Item($i).Range.Start) }
 
-$word = New-Object -ComObject Word.Application
+# A busy Word rejects calls: they are tried again for a minute (IOleMessageFilter), and each case has a Word of its own, made again up to three times.
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+[ComImport, Guid("00000016-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IOleMessageFilter {
+  [PreserveSig] int HandleInComingCall(int type, IntPtr caller, int ticks, IntPtr info);
+  [PreserveSig] int RetryRejectedCall(IntPtr callee, int ticks, int rejectType);
+  [PreserveSig] int MessagePending(IntPtr callee, int ticks, int pendingType);
+}
+public class WaitForWord : IOleMessageFilter {
+  [DllImport("ole32.dll")] static extern int CoRegisterMessageFilter(IOleMessageFilter filter, out IOleMessageFilter old);
+  public static int Register() { IOleMessageFilter old; return CoRegisterMessageFilter(new WaitForWord(), out old); }
+  public int HandleInComingCall(int type, IntPtr caller, int ticks, IntPtr info) { return 0; }
+  public int RetryRejectedCall(IntPtr callee, int ticks, int rejectType) { return ticks < 60000 ? 250 : -1; }
+  public int MessagePending(IntPtr callee, int ticks, int pendingType) { return 2; }
+}
+'@
+"message filter: $([WaitForWord]::Register()), apartment $([Threading.Thread]::CurrentThread.GetApartmentState())"
+$script:failed = @()
+$script:sel = $null; $script:word = $null; $script:wordId = 0
+function StartWord {
+  $before = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object Id)
+  $script:word = New-Object -ComObject Word.Application; $script:word.Visible = $true; $script:word.DisplayAlerts = 0; Start-Sleep 2
+  $script:wordId = Get-Process WINWORD | Where-Object Id -notin $before | Select-Object -First 1 -ExpandProperty Id
+}
+function StopWord {
+  try { $script:word.Quit(0) } catch { }
+  Start-Sleep 2
+  if ($script:wordId) { Stop-Process -Id $script:wordId -Force -ErrorAction SilentlyContinue }   # only the one this script started
+  $script:word = $null; $script:wordId = 0
+}
+$script:made = 0; $script:asked = 0
 try {
-  $word.Visible = $true; $word.DisplayAlerts = 0
-  "Word $($word.Version) build $($word.Build)"
-  function Case([string]$name, [scriptblock]$make) {
+  function Case([string]$name, [scriptblock]$make, [scriptblock]$after) {
     if ($Only -and $name -notlike $Only) { return }
     "================ CASE $name"
-    $path = Join-Path $folder "$name.docx"
-    # Word busy with something of its own refuses a call (RPC_E_CALL_REJECTED, seen in run 51417810381): the case is made again
-    foreach ($try in 1..5) {
+    $script:asked++; $path = Join-Path $folder "$name.docx"; $done = $false
+    foreach ($try in 1..3) {
       $doc = $null
       try {
-        $doc = $word.Documents.Add(); $doc.Content.Text = "one`rtwo`rthree`rfour"; $said = & $make $doc | Out-String
-        $doc.SaveAs2($path, 16); if ($said) { $said }; break
-      } catch { "CASE $name try $try FAILED: $($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)"; Start-Sleep -Seconds 5 }
-      finally { if ($doc) { foreach ($close in 1..10) { try { $doc.Close(0); break } catch { Start-Sleep -Seconds 2 } } } }
+        StartWord
+        if ($script:asked -eq 1) { "Word $($word.Version) build $($word.Build)" }
+        $doc = $word.Documents.Add(); $doc.Content.Text = "one`rtwo`rthree`rfour"; & $make $doc
+        $doc.SaveAs2($path, 16); $doc.Close(0); $doc = $null
+        if ($after) { & $after $path }
+        $done = $true
+      } catch { "CASE $name try $try FAILED: $($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)" }
+      StopWord
+      if ($done) { break }
     }
-    if (Test-Path $path) { Dump $path }
+    if ($done) { $script:made++; Dump $path } else { $script:failed += $name }
   }
   # Headers / Footers: 1 primary, 2 first page, 3 even pages. SeekView: 9 the page's header, 10 its footer, 0 the text.
   Case 'typed-in-the-view' { param($d) $view = $word.ActiveWindow.View; $view.Type = 3; $view.SeekView = 9; $word.Selection.TypeText('typed'); $view.SeekView = 0 }
@@ -69,9 +102,8 @@ try {
   # section 2 without a header, after each kind of break (2 next page, 3 continuous, 4 even page, 5 odd page): what the file holds, and read again
   foreach ($kind in 2, 3, 4, 5) {
     Case "second-without-header-$kind" { param($d) (At $d 3).InsertBreak($kind); $d.Sections.Item(1).Headers.Item(1).Range.Text = 'main'
-      $h = $d.Sections.Item(2).Headers.Item(1); $h.LinkToPrevious = $false; $h.Range.Text = '' }
-    $path = Join-Path $folder "second-without-header-$kind.docx"
-    if (Test-Path $path) { $again = $word.Documents.Open($path, $false, $true); $h = $again.Sections.Item(2).Headers.Item(1); "read again: linked $($h.LinkToPrevious), text '$($h.Range.Text)'"; $again.Close(0) }
+      $h = $d.Sections.Item(2).Headers.Item(1); $h.LinkToPrevious = $false; $h.Range.Text = '' } {
+      param($path) $again = $word.Documents.Open($path, $false, $true); $h = $again.Sections.Item(2).Headers.Item(1); "read again: linked $($h.LinkToPrevious), text '$($h.Range.Text)'"; $again.Close(0) }
   }
   Case 'page-break-in-header' { param($d) $h = $d.Sections.Item(1).Headers.Item(1).Range; $h.Text = "main`rmore"; $r = $h.Paragraphs.Item(2).Range; $r.Collapse(1)
     try { $r.InsertBreak(7); 'InsertBreak: done' } catch { "InsertBreak: $($_.Exception.Message)" }
@@ -87,4 +119,6 @@ try {
     $word.Selection.InsertDateTime('HH:mm', $false); $view.SeekView = 0 }
   Case 'page-number-gallery' { param($d) $word.Templates.LoadBuildingBlocks()
     foreach ($t in $word.Templates) { if ($t.Name -like 'Built-In*') { $t.BuildingBlockEntries.Item('Plain Number 2').Insert($d.Sections.Item(1).Footers.Item(1).Range, $true) | Out-Null; 'put in'; break } } }
-} finally { $word.Quit(0) }
+} finally { StopWord }
+"CASES made $($script:made) of $($script:asked)"
+if ($script:failed.Count -or $script:made -eq 0) { "FAILED: $($script:failed -join ', ')"; exit 1 }
