@@ -92,7 +92,7 @@ public static class DocxUndoAcrossSaveTest
                     $"{of}: replayed after a crash, the text and the step to redo are the live document's ({state}, {recovered.ParagraphText(5)})");
                 recovered.Redo();
                 TestReport.Check(recovered.ParagraphText(5) == "abcdparagraph 5 of the text", $"{of}: the redo after the replay types it again ({recovered.ParagraphText(5)})");
-                kept = Saved(recovered);
+                Saved(recovered)?.Dispose();      // its history file is held open: Windows would not delete the folder for the next round
             }
             // a save that fails (the file changed outside, put back after) is no save: typing goes on in the same step
             using (DocxWindowedDocument unsaved = Typed(null, 4, "e", "f"))
