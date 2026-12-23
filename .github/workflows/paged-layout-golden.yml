@@ -97,6 +97,11 @@ jobs:
           # the check side: every y0 found without the probe checked, and passes of another size (page starts must not move)
           if [ "${{ matrix.side }}" = verify ]; then args+=(--verify-y0 --pages-per-pass 3); fi
           if [ "${{ matrix.side }}" = tiny ]; then args+=(--pages-per-pass 1); fi
+          # letters on no page / on two (test-data/paged-golden/letters.txt: what is known; more than that fails)
+          if [ "${{ matrix.side }}" = base ]; then args+=(--letters "$RUNNER_TEMP/letters.txt")
+          elif [ "${{ matrix.side }}" = head ] && [ -f ../test-data/paged-golden/letters.txt ]; then args+=(--check-letters ../test-data/paged-golden/letters.txt)
+          elif [ "${{ matrix.side }}" = head ]; then args+=(--letters "$RUNNER_TEMP/letters.txt")
+          fi
           warmup="${{ inputs.warmup }}"; [ -z "$warmup" ] || [ "$warmup" = true ] && warmup=each
           if [ "$warmup" != false ]; then args+=(--warmup "$warmup"); fi
           node playwright/layoutGolden.mjs "${args[@]}"

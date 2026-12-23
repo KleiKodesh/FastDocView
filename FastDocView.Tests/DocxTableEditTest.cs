@@ -82,7 +82,7 @@ public static class DocxTableEditTest
             int[] grid = table.Element(W + "tblGrid")!.Elements().Select(c => (int)c.Attribute(W + "w")!).ToArray();
             TestReport.Check(table.Elements().Select(e => e.Name.LocalName).SequenceEqual(["tblPr", "tblGrid", "tr", "tr"])
                              && table.Element(W + "tblPr")!.Elements().Select(e => e.Name.LocalName).SequenceEqual(["tblStyle", "bidiVisual", "tblW", "tblLook"])
-                             && grid.Length == 3 && grid.Sum() == 9360, "w:tblPr in CT_TblPrBase order, right-to-left as the paragraph, columns over the text width: " + string.Join("+", grid));
+                             && grid.Length == 3 && grid.Sum() == 9360 + 2 * 108, "w:tblPr in CT_TblPrBase order, right-to-left as the paragraph, columns over the text width and, before Word 2013's layout, the cells' margins: " + string.Join("+", grid));
             string html = document.RenderBlocks(1, 1)[0].Html;
             TestReport.Check(html.Contains("dir=\"rtl\"") && Regex.Matches(html, "<td").Count == 6 && html.Contains("border"), "drawn at once: six cells with lines, right-to-left: " + html.Substring(0, Math.Min(300, html.Length)));
             CheckIndex(document, "insert table");
@@ -142,6 +142,12 @@ public static class DocxTableEditTest
             using (System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.OpenRead(path))
             using (var reader = new StreamReader(zip.GetEntry("word/styles.xml")!.Open()))
                 TestReport.Check(Regex.Matches(reader.ReadToEnd(), "w:val=\"Table Grid\"").Count == 1, "one Table Grid style written");
+            using (System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.OpenRead(path))
+            using (var reader = new StreamReader(zip.GetEntry("word/styles.xml")!.Open()))
+            {
+                string styles = reader.ReadToEnd();
+                TestReport.Check(Regex.Matches(styles, "w:val=\"Normal Table\"").Count == 1 && Regex.IsMatch(styles, "<w:basedOn w:val=\"TableNormal\" ?/>"), "with the Normal Table it is based on, which the document lacked");
+            }
             saved.ApplyParagraphEdit(3, new DocxInsertTable(0, 1, 1));
             TestReport.Check(!Body(saved).Contains("TableGrid1"), "a second table uses the style the file has");
         }
@@ -231,7 +237,7 @@ public static class DocxTableEditTest
         document.Undo();
         TestReport.Check(Body(document) == original, "undone to the same bytes");
         document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 2, 4, new DocxRunFormat(Italic: true)));
-        TestReport.Check(Regex.Matches(document.BlockXml(1), "<w:i/>").Count == 6 && !Regex.IsMatch(document.BlockXml(1), "<w:i/>[^/]*/></w:rPr><w:t>(hidden|gone)"), "a format over text and table formats the drawn cells: " + Regex.Matches(document.BlockXml(1), "<w:i/>").Count);
+        TestReport.Check(Regex.Matches(document.BlockXml(1), "<w:i/>").Count == 13 && !Regex.IsMatch(document.BlockXml(1), "<w:i/>[^/]*/></w:rPr><w:t>(hidden|gone)"), "a format over text and table formats the drawn cells, their 6 runs and 7 marks: " + Regex.Matches(document.BlockXml(1), "<w:i/>").Count);
         document.Undo();
         TestReport.Check(Body(document) == original, "undone");
     }
@@ -262,7 +268,7 @@ public static class DocxTableEditTest
         Check(0, 5, 1, 5, [""], ["start", "mid"], "a whole table covered from the text before it");
     }
 
-    /// <summary>What a cell may hold that its text does not count (a link, a note's reference), row exceptions, a list style.</summary>
+    /// <summary>What a cell may hold that its text does not count (a note's reference) and a link, row exceptions, a list style.</summary>
     private static void RunCellContents()
     {
         static string Cell(string content) => $"<w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/></w:tcPr>{content}</w:tc>";
@@ -275,20 +281,20 @@ public static class DocxTableEditTest
         using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
         document.ScanAhead(int.MaxValue);
         string original = Body(document);
-        TestReport.Check(document.ParagraphText(0) == "see \x07\x07" + "b", "a link's text is not in the cell's text");
-        TestReport.Check(document.SelectionText(0, 0, 0, 5) == "see link", "copy of a part of a table keeps the link's text: " + document.SelectionText(0, 0, 0, 5).Replace('\n', '/'));
+        TestReport.Check(document.ParagraphText(0) == "see link\x07\x07" + "b", "a link's text is in the cell's text");
+        TestReport.Check(document.SelectionText(0, 0, 0, 9) == "see link", "copy of a part of a table keeps the link's text: " + document.SelectionText(0, 0, 0, 9).Replace('\n', '/'));
         TestReport.Check(document.SelectionText(0, 2, 0, 40).Contains('b') && document.SelectionText(0, 30, 0, 40) == "", "places past the table's text are its end");
-        document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(4, 0, 7, [""]));
-        TestReport.Check(document.ParagraphText(0) == "see \x07\x07" && !document.BlockXml(0).Contains("w:id=\"3\"") && document.BlockXml(0).Contains("w:id=\"2\""), "deleting over cells takes the note of a cell it runs through, not the one at its very end (as in the body): " + document.BlockXml(0));
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(8, 0, 11, [""]));
+        TestReport.Check(document.ParagraphText(0) == "see link\x07\x07" && !document.BlockXml(0).Contains("w:id=\"3\"") && document.BlockXml(0).Contains("w:id=\"2\""), "deleting over cells takes the note of a cell it runs through, not the one at its very end (as in the body): " + document.BlockXml(0));
         document.Undo();
         TestReport.Check(Body(document) == original, "undone");
-        document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, 0, 5, [""]));
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, 0, 9, [""]));
         TestReport.Check(document.BlockXml(0).Contains("w:id=\"2\"") && document.BlockXml(0).Contains("w:id=\"3\""), "a range that ends before a cell's text leaves its note");
         document.Undo();
-        document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(7, 1, 2, [""]));
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(11, 1, 2, [""]));
         TestReport.Check(!document.BlockXml(1).Contains("footnoteReference") && document.ParagraphText(1) == "ter", "from a table into the text after it: the reference at that text's start goes too: " + document.BlockXml(1));
         document.Undo();
-        document.ApplyParagraphEdit(0, new DocxTableEdit(7, 7, DocxTableCommand.InsertRowBelow));
+        document.ApplyParagraphEdit(0, new DocxTableEdit(11, 11, DocxTableCommand.InsertRowBelow));
         XElement[] rows = Table(document, 0).Elements(W + "tr").ToArray();
         TestReport.Check(rows.Length == 2 && rows[1].Elements().Take(2).Select(e => e.Name.LocalName).SequenceEqual(["tblPrEx", "trPr"]), "a new row keeps the row's own table properties, before w:trPr");
         document.Undo();
@@ -330,9 +336,9 @@ public static class DocxTableEditTest
             Check(DocxTableCommand.InsertRowsAbove, 8, 8, "a|b|c/||/d|e|f/g|h|i", 6, true, "a row above the caret's");
             Check(DocxTableCommand.InsertRowsBelow, 8, 8, "a|b|c/d|e|f/||/g|h|i", 12, true, "a row below");
             Check(DocxTableCommand.InsertRowsBelow, 2, 8, "a|b|c/d|e|f/||/||/g|h|i", 12, true, "two rows selected: two rows below");
-            Check(DocxTableCommand.InsertColumnsBefore, 8, 8, "a||b|c/d||e|f/g||h|i", 9, true, "a column before the caret's");
-            Check(DocxTableCommand.InsertColumnsAfter, 10, 10, "a|b|c|/d|e|f|/g|h|i|", 13, true, "a column after the last");
-            Check(DocxTableCommand.InsertColumnsBefore, 0, 8, "||a|b|c/||d|e|f/||g|h|i", 0, true, "two columns selected: two before");
+            Check(DocxTableCommand.InsertColumnsBefore, 8, 8, "a||b|c/d||e|f/g||h|i", 9, false, "a column before the caret's");
+            Check(DocxTableCommand.InsertColumnsAfter, 10, 10, "a|b|c|/d|e|f|/g|h|i|", 13, false, "a column after the last");
+            Check(DocxTableCommand.InsertColumnsBefore, 0, 8, "||a|b|c/||d|e|f/||g|h|i", 0, false, "two columns selected: two before");
             Check(DocxTableCommand.DeleteRows, 8, 8, "a|b|c/g|h|i", 8, true, "the caret's row deleted");
             Check(DocxTableCommand.DeleteRows, 8, 12, "a|b|c", 0, true, "the last two rows deleted");
             Check(DocxTableCommand.DeleteColumns, 8, 8, "a|c/d|f/g|i", 6, false, "the caret's column deleted");

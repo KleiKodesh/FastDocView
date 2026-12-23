@@ -5971,7 +5971,7 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
   heading 1) is from memory, not found in a source. The default paragraph style (and "Normal" when no style has the name)
   removes `w:pStyle`. A missing w:type counts as paragraph (ECMA-376 §17.7.4.17, from memory).
 - No-op edits make no undo step and no journal record; format / style splices never join typing (`DocxLiveBody` Joinable).
-  Runs inside hyperlinks / content controls are left and counted (`DocxEditOutcome.UnformattedRuns`); refusals carry
+  Runs inside content controls / tracked insertions are left and counted (`DocxEditOutcome.UnformattedRuns`; links: "Text inside links"); refusals carry
   `DocxEditRefusal` (Field, TrackedChange, Style, Other). A range end inside a surrogate pair is refused.
 - Styles changed (`DocxWindowedDocument.Styles.cs`): each undo step holds the changed styles' whole XML before and after
   (`DocxLiveBody.StyleChange`); the cascade always has them as they stand (`StyleSetter`), the save writes the ones the history
@@ -5985,6 +5985,25 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
   `w:style`; `DocxStyleCascade.AddStyle` makes it known at once (resolved-style caches cleared); the save puts the styles the
   file's styles part still lacks before its end tag (other bytes kept), read from the file at save time so an overwrite keeps
   Word's newer styles; the overwrite reference check counts them as defined. The added style is on the edit's undo step and goes with it.
+
+## Editing: paragraph marks and properties (2026-12-22)
+
+Word's rules, measured by making each edit in real Word and comparing files: `docs/EDIT-FIDELITY.md`. Code: `DocxParagraphMark.cs` (the mark's
+look), `DocxParagraphEditor.Split` / `JoinContents`, `DocxWindowedDocument.NextStyle.cs`. A mark's revisions (w:ins, w:del, w:rPrChange) are not its
+look: kept by a format, not copied to the new mark at Enter; the second half keeps w:ins / w:del, in the next style too (its w:rPrChange goes then).
+A tracked change of the paragraph's properties (w:pPrChange) ends at Enter, in both halves.
+
+| | Word (measured) | LibreOffice | Ours |
+|---|---|---|---|
+| Enter at a heading's end | the style's w:next, direct properties gone | next style; direct ones kept but page break, page style, keep with next, no split, an outline paragraph's numbering (ndtxt.cxx MakeNewTextNode, called with bNext false) | Word's; the writing direction stays |
+| A style over direct formatting | paragraph properties go; of the text's, what most of the first paragraph has | numbering, breaks, direction kept; the characters' only where it covers the whole paragraph (docfmt.cxx lcl_RstAttr, edfcol.cxx SetTextFormatColl) | Word's, the direction kept (`DocxStylePut.cs`) |
+| Grow Font | each script's size from its own effective one, on the size list | from the shown size, 2 pt more, one size for every script (txtattr.cxx FN_GROW_FONT_SIZE) | Word's (`DocxWindowedDocument.FontSizes.cs`) |
+| Range from a paragraph's start into another | the last one's properties | the same (docedt.cxx sw_GetJoinFlags), but the first's when the range ends at the last one's end | Word's |
+| Whole paragraphs, the range ending at the start of the last | that one is left | it is taken (docfmt.cxx SwDoc::SetTextFormatColl) | Word's (`DocxWindowedDocument.TakenTo`) |
+
+Paragraphs of one look are edited once, whatever their w14:paraId (`DocxParagraphShapeMemo`: the start tag is no part of the shape). 50,000 paragraphs with paraIds,
+all selected, ms before (bf84d47a) and after, median of 5 in one run (51214289772, `scripts/style-speed-compare.ps1`): style 351 / 249, bold 333 / 191, clear 185 / 61;
+with direct formatting 281 / 171, 266 / 176, 296 / 126.
 
 ## Editing tables (2026-12-15)
 
@@ -6002,13 +6021,14 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
   side are one table to Word).
 - Tab: LibreOffice GoNextCell, a row appended from the last cell (edtwin.cxx:2798-2806, trvltbl.cxx:39-98), not over a selection of
   several cells; Shift+Tab GoPrevCell (trvltbl.cxx:101).
-- Rows and columns (`DocxTableEditor.Structure.cs`; LibreOffice core f269e6c1, sw/source/core/table/swnewtable.cxx): new columns keep
-  the table's width, every column giving in proportion (NewInsertCol, 655); a cell over the place of a new column grows, a new cell is
-  like the one beside it, its merge down too; a new row under a merged cell goes under that cell's last row (lcl_LineIndex, 1391); a
+- Rows and columns (`DocxTableEditor.Structure.cs`; LibreOffice core f269e6c1, sw/source/core/table/swnewtable.cxx): new columns leave
+  the others' widths and the table grows, as measured in Word (docs/EDIT-FIDELITY.md "Tables"; NewInsertCol, 655, keeps the table's width, as ours
+  does where it is a share of the page); a cell over the place of a new column grows, a new cell is
+  like the one beside it, its merge down too; a new row under a merged cell is in the merge, as in Word (lcl_LineIndex, 1391: under that cell's last row); a
   selection of several cells reaches a merged end's last row, one merged cell alone is its first row (CreateSelection, 1708); when the
   row a merge starts in is deleted, the next row's cell starts it, with its own content (PrepareDelBoxes, 1588). As many rows / columns
   as are selected are put in. Deleting columns leaves the others' widths (our choice, not checked in Word). Only the new or changed
-  rows, cell properties, the grid and `w:tblW` are written. A width of `auto`, `nil`, or a table's share of the page (`pct`) stays; a
+  rows, cell properties, the grid and `w:tblW` are written. A width of `auto` (but a table's that gets a column: twips then, as Word), `nil`, or a table's share of the page (`pct`) stays; a
   cell's `pct` width becomes twips.
 - Merge (`DocxTableEditor.Merging.cs`; same source file): the first cell keeps its properties with the right and bottom lines of the last,
   the texts follow in order, an empty cell gives nothing (PrepareMerge, 829-1003); a row left with only cells continued from above goes
@@ -6263,6 +6283,93 @@ sw/source/core/txtnode/ndtxt.cxx.
   (`DocxEditRefusal.Lists`), never the save.
   Check: `--malformed-xml`.
 
+## Text inside links (2026-12-22)
+
+A link's text is the paragraph's text: it counts in the edit offsets, takes formatting and is typed in, for `w:hyperlink` and for a
+`w:fldSimple` whose code is HYPERLINK (`DocxLinks`). A complex HYPERLINK field's result runs were counted by formats already; typing in a paragraph holding a
+complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS Code at 1789a0bd (main).
+
+| | LibreOffice | VS Code | Ours |
+|---|---|---|---|
+| What a link is | a character attribute over the text, for `w:hyperlink` and both kinds of HYPERLINK field: the import sets HyperLinkURL on the range and makes no field (`Handler.cxx` OOXMLHyperlinkHandler::writetext, `DomainMapper_Impl.cxx` PopFieldContext) | a decoration over the text (`links.ts` LinkDetector) | the element; its runs are the paragraph's (`DocxRunEditor.RunIndexes`) |
+| Formatting part of it | formatting is split against formatting only, the link stays one attribute (`thints.cxx` SwpHints::BuildPortions) | decorations lie over each other | runs split inside the one element |
+| Its character style (Hyperlink) | kept under direct formatting (`BuildPortions`: CHARFMT and AUTOFMT are two attributes) | - | `w:rStyle` kept |
+| Clear formatting | the link and character styles are not in the reset set (`textsh1.cxx` FN_FORMAT_RESET, aResetableSetRange) | - | the link and its style the same; another character style goes, as in Word (docs/EDIT-FIDELITY.md, "Clearing"). With a caret alone LibreOffice resets the whole link (`docfmt.cxx` SwDoc::ResetAttrs); ours formats a selection only |
+| Text typed at its edge | outside: DontExpand, LockExpandFlag, DontExpandStartAttr (`txtatr2.cxx` SwTextAttrNesting; `ndtxt.cxx` Update, InsertText) | outside: NeverGrowsWhenTypingAtEdges (`links.ts`; `intervalTree.ts` nodeAcceptEdit) | outside, in a run with the link's run's look less its character style (`DocxLinks.OutsideAt`) |
+| Text typed over a selection | a link that ends with the selection, or that the selection starts in, goes on over it (`wrtsh1.cxx` SwWrtShell::Insert -> `editsh.cxx` Insert2 FORCEHINTEXPAND; `ndtxt.cxx` EraseText keeps an attribute ending with the range); one that lies inside goes; before one whose first part was selected: outside | a decoration the edit covers collapses (collapseOnReplaceEdit) | LibreOffice's. Over several paragraphs a link whose whole text ends the selection goes: each paragraph's part is deleted before the text is put in (LibreOffice there: not checked) |
+| All its text deleted | the attribute goes (`ndtxt.cxx` EraseText, GCAttr) | - | the element goes, marks in it (bookmarks, comment ends) stay; one holding a picture stays |
+| Enter inside it | both paragraphs hold the link (`ndtxt.cxx` CutImpl) | - | the element is made twice, with the same attributes |
+| Find / replace | written over the old characters, whose attributes stay (`ndtxt.cxx` ReplaceText) | - | the run of the first character (Word) |
+
+- Real Word (docx-package-save.yml 51168096443, through COM): bold on part of a link splits the runs in the one `w:hyperlink` and keeps
+  `w:rStyle` Hyperlink, and so do both of its clear formatting commands; typing over a whole link stays in it; Enter inside one leaves both
+  paragraphs' text a link. Ours is the same there. It differs from LibreOffice, whose rule ours follows, at the edges: text typed after a
+  link is outside it but keeps the Hyperlink style (blue, underlined, no link); text typed right before it goes into the link without the style.
+- A link holding a field's code or a tracked deletion in a run of its own (a table of contents' entry with PAGEREF) is no text of the paragraph, as before links were: left
+  whole, byte for byte, its runs told as unformatted; the text beside it is found, replaced and typed in, in table cells too. (LibreOffice makes the
+  PAGEREF a field inside the link's text, one character of the paragraph; ours has no such field in the body yet.)
+  - Deleted with the text it stands in (`DocxLinks.LeftWhole`): strictly inside the range, or in a paragraph the range runs through. LibreOffice deletes the ends' text and the
+    paragraphs between whole (`DocumentContentOperationsManager.cxx` DeleteRangeImplImpl). It has no length here, so one exactly at the range's edge stays (note
+    references go by the same rule), unless the edge is the document's own
+    (`DocxParagraphReplaceRange.DocumentEdge`: select all, Ctrl+Shift+Home / End): a contents link that is the whole first paragraph goes with select all; a find's match over it leaves it. One holding a single end of a field is refused: the other end would stay.
+  - The page maps drawn places to the file's when the selection is made and keeps the paragraph's drawn text with it, so a row scrolled away since is still
+    mapped (app `notebookDomText.ts` alignDrawn). VS Code converts at the same moment (`oneCursor.ts` _setState, convertViewPositionToModelPosition). An offset does not
+    tell the two sides of such a link: a copy sends them beside it (`SelectionText` startsPastNested, endsPastNested).
+  - A cut writes the clipboard, then deletes, as VS Code (`clipboard.ts` registerExecCommandImpl). VS Code's delete is refused only where the whole editor is read-only; ours may be
+    for the range, so it is asked first with nothing edited (`DocxWindowedDocument.CheckDelete`: the edit's own code up to the splice).
+  - Not yet: in the page, typing in a paragraph that shows such a link, and a deletion that starts or ends in one, are refused; format and copy work. The service accepts
+    them, but text typed at the link's place always goes before it, whichever side the caret is on.
+- Runs in a tracked insertion, a content control or a smart tag, in a link too, are still not counted (`NestedRunCount`); so is another simple field's result.
+- The find's byte reader (`DocxParagraphText`) goes into `w:hyperlink` itself and past every simple field but a HYPERLINK one; that, and a link in a link that holds a code or a third link, are left to the full reader.
+- Offsets are counted differently from now on in a paragraph with a link, so `DocxEditJournal.FormatVersion` rose (3 now): another version's journal is told as edits that
+  cannot be made again (`DocxEditJournalState.ChangedOutside`: the app says the unsaved edits were dropped), never replayed at wrong places nor deleted unsaid. VS Code
+  with a backup it cannot read logs it, opens the file as it is and leaves the backup (`workingCopyBackupService.ts` resolve).
+- Typed over the character right after a link (`[LINK].` with a comma over the point): the comma is in the link, as in LibreOffice. SwWrtShell::Insert deletes the selection, then
+  inserts with FORCEHINTEXPAND (DelRight answers true for a selection over several paragraphs too), and `ndtxt.cxx` Update lengthens every attribute that ends at the place.
+  Find / replace puts it outside, as there: SwTextNode::ReplaceText writes over the characters found and lengthens only what covers them.
+- Enter in a link where only emptied runs are left on one side makes no link there (`DocxLinks.WithoutEmptied` on both halves).
+- Why the edges are LibreOffice's and not Word's: the user decided on 2026-12-22 that open questions of the editor follow LibreOffice's source; Word
+  decides how a saved file must look. Word's own behaviour there, measured, is just above.
+- Checks: `--link-edit` (in `--editing`); docx-package-save.yml: the schema, real Word against its own bold on the same words, LibreOffice.
+
+## Fields in an edited note (2026-12-23)
+
+A note's paragraphs that hold fields are edited; before, the whole paragraph was refused. `DocxNoteFields` takes each field out of the paragraph's XML before the edit, puts a stand
+in its place, and puts the field back after it, byte for byte (its code, `w:fldLock`, `w:dirty`, `w:fldData`); the body's own paragraph editors make the edit. Which stand a field
+gets is decided from its XML alone, so a journal replayed later makes the same edit. LibreOffice read at 519be9d0. (VS Code has no fields.)
+
+| | LibreOffice | Ours |
+|---|---|---|
+| PAGE, REF, DATE, SEQ, IF, ... | a text field, one character of the paragraph (CH_TXTATR_BREAKWORD): `DomainMapper_Impl.cxx` lcl_GetFieldConversion, PopFieldContext | one character, U+FFFC (`FieldCharacter`), in an element of its own on the page (`field-object`) |
+| Typed beside it, deleted | text goes in at the character's side; the character is deleted as any other | the same; the run is split, the field between |
+| HYPERLINK | an attribute over the text, no field (PopFieldContext) | "Text inside links": outside at its edges, a link in each paragraph after Enter |
+| A field it does not know (ADDIN, ...) and FORMTEXT | a field mark over the text, ODF_UNHANDLED with the code as a parameter (`DomainMapper_Impl.cxx` CloseFieldCommand, createFieldmark) | a range of text: typed in, formatted; its code stays |
+| Its edges | the field mark's start and end are characters, so the caret has a place on both sides of each | one place at each edge: typed there (Enter and a paste too), the text is outside the field, as at a link; where the field runs over several paragraphs too, though such an end is only a mark between runs (`DocxNoteFields.PlaceBesideEnds`) |
+| Enter in such a field | the paragraph is split, the field mark stays one over both | the same: its begin in the first paragraph, its end in the last. A `w:fldSimple` cannot be in two paragraphs: it is written as `w:fldChar` then, as LibreOffice writes every field mark (`docxattributeoutput.cxx` StartField_Impl, CmdField_Impl, CmdEndField_Impl) |
+| Enter in such a field inside a link | the link is an attribute on each paragraph's text (`ndtxt.cxx` CutImpl), the field mark stays one | a link made of a field stays one field over both paragraphs too, as the field in it. Closed and begun again it would cross the inner field, and Word pairs an end with the last field begun. A `w:hyperlink` is an element of its paragraph: made in each |
+| All its text deleted | the field mark stays, empty: its two ends are characters of their own | it goes, and what else was in it (an index entry, a tracked deletion) stays: without length it could not be told from the text beside it. A field in it that is one character counts as its text |
+| A field deleted that holds a bookmark's, comment's or permission's start or end | - (not compared) | the mark stays, as when a link goes, so that its other end is not left alone; a bookmark both ends of which are in the field goes with it |
+| A deletion over one end of it | goes around the end, which stays (`DocumentContentOperationsManager.cxx` sw::CalcBreaks, lcl_DoWithBreaks) | the same; over both ends the field goes |
+| A format over it | on every run of the field (`docxattributeoutput.cxx` DoWriteFieldRunProperties) | on the code's and the ends' runs too |
+| XE, TC, SET, ... (nothing shown) | - (its shape there was not compared) | no length; deleted with a range it is strictly inside of |
+
+- `lcl_GetFieldConversion` has ADDRESSBLOCK, ADVANCE, FILESIZE, INFO, MERGESEQ, SECTION, SECTIONPAGES, SKIPIF and USERADDRESS commented out, and NOTEREF not at all: field marks there, whose text is typed in.
+  Ours differs for SECTION, SECTIONPAGES and NOTEREF (their number is computed and drawn in place of the saved text) and ADVANCE (drawn from its code): one character. The others are ranges of text, as there.
+- Real Word (docx-package-save.yml 51270680646, through COM: InsertParagraphAfter) writes a paragraph's end put into a field in a link the same way: one HYPERLINK and one ADDIN or FORMTEXT over the paragraphs, the inner end first.
+- A field in which no text is saved is one character, unless it shows nothing (XE); one holding only such a field is a range around that character.
+- Refused still, and the paragraph locked in the page: a paragraph where a field ends that began in a paragraph before and is one character in LibreOffice (an IF over two paragraphs), or
+  whose code itself runs over a paragraph's end. The note's other paragraphs are edited. LibreOffice has such a field as one character in one paragraph; ours keeps the file's paragraphs.
+- Text typed over a selection that holds one end of a field goes where the selection starts.
+- The page (app `notebookDomText.ts` lockedText, `useFastDocViewNoteField.ts` isAtEdge): a key right beside a field, or at a link's edge, is made by the service and the note drawn from the file; any other
+  key in the paragraph is drawn by the browser, as before.
+- Offsets are counted differently from now on: a simple field that is not a link (`w:fldSimple` PAGE) had no length in an edited note, now it is one character. So
+  `DocxEditJournal.FormatVersion` has to rise with this. What was edited before is written as before: every place of plain, `w:hyperlink` and simple HYPERLINK paragraphs, replaced and
+  formatted, gives the same XML as the paragraph editors alone (`DocxNoteFieldsTest.RunAsBefore`).
+- The body's paragraphs are not changed by this: one holding a field's code is refused as before.
+- Not yet: typing beside a link that holds a field (its side is not told).
+- Checks: `--note-edit` (DocxNoteFieldsTest). Its random check (`RunRandom`) makes about 36,000 edits of 6,000 notes with fields in fields, and compares after each the text the edits count and the fields each letter is
+  in, every end paired with its own begin. docx-package-save.yml: Word opens a note with a field split by Enter, alone and inside a link, finds each field with its text in both paragraphs, and keeps it in its own save.
+
 ## Undo across a save, for big documents (2026-12-23)
 
 Before: a document read from its file (the sidecar mode, over 8 MB of document.xml) dropped its undo history at each save, because its
@@ -6288,3 +6395,24 @@ Ours differs because the document is not held in memory: a step names bytes, and
 - Cost: no step's bytes are read but text newly gone. `DocxUndoAcrossSaveTest` prints it: 20 edits and a save, 200 times, on 50,000 paragraphs.
 - The journal logs an undo past the save as a body change, as before (`UndoRedoRecord`).
 Check: `--undo-across-save` (also in `--editing`); the note, style and format history tests run over a big and a held body.
+
+## Pages view: which page a piece of text counts to, and what starts a page after a break (2026-12-23; PAGED_LAYOUT_VERSION 41)
+
+- The measurer lays the pages of a pass out as columns and reads a piece's page from its place across. The columns stood 48 px apart, so a line
+  that hung some 20 px or more to the left of its text counted to the page before; after a break, that page was named by the break before
+  the line, broke again, and the text was on no page. They stand 44 inches apart now, half for each side: 22 inches is Word's widest paper and
+  largest indent. Every reading goes through `PagedMeasurer.columnAt`. The drawn page (`pagedView.ts` buildPage) keeps its gap of two papers: only an
+  indent of nearly two papers (some 1,500 px on A4) would show on the page before (not changed).
+- A page after a break is named by the offset after the last letter before it, so blanks, tabs and points stand between that offset and the break
+  (`markBreaksDone` goes on to the next letter). A page that begins with a picture, a line break or nothing gets a mark's line at its
+  start (`markBreaksWithoutText`), else it was named by a later line, or by the break itself.
+- A note's reference is a page's only when it stands on it: its line's bottom is read from the next line's text, which stands lower beside a picture.
+- An empty page has no entry of its own in a pass, so the notes are kept by the page's place in the list, not by its column: a note on the page after
+  an empty one was on no page. A justified paragraph's line break is no `<br>` (`DocxBlockHtmlRenderer` after-justified-lines): it counts as one here.
+- The first letter after a line cut inside a word has two boxes in Chromium, the hyphen at the line's end first: its own is the last (`characterRect`).
+  ob_is.doc lost that letter, and with the wide gap a line's place was read from the hyphen. A box that reaches into the next column is the first one's.
+- `layoutGolden.mjs --letters` counts each document's letters on no page and on two (first 60 pages); `test-data/paged-golden/letters.txt` holds what is
+  known, and more than that fails. Still open, as on the commit before: forcepoint-3.rtf (858), forcepoint75-1.rtf (38), forcepoint-swfootnoteframe-1.rtf (11).
+- Checks: `playwright/breakWordsCheck.mjs` (random paragraphs and known cases, both pass sizes, zooms and screen scales) and `breakEndCheck.mjs`;
+  `break-words.yml` runs the first, and lays out 50,000 paragraphs beside the baseline: the same page starts (2273 pages), the whole
+  layout 6.6-6.8 s on both sides, the measuring part 2-5 % longer (some 0.2 ms a pass), the page's memory the same (run 51297720928).

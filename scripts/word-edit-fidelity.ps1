@@ -1,0 +1,178 @@
+# Real Word's half of the edit fidelity audit (docs/EDIT-FIDELITY.md; docx-package-save.yml, job edit-fidelity).
+#   -Step sources : test-data/word-edit-fidelity/<name>-v1.docx opened and saved by Word as <name>-v1-word.docx (what Word writes)
+#   -Step edits   : each case of cases.json made by Word on its source (<out>\case*\<case>.word.docx), and the service's file of the
+#                   same case opened and saved by Word (<case>.ours-word.docx). DisplayAlerts 0: a file Word would repair makes Open throw.
+param([Parameter(Mandatory)][ValidateSet('sources', 'edits')][string]$Step, [Parameter(Mandatory)][string]$Folder, [string]$Out, [string]$Only = '')
+$ErrorActionPreference = 'Stop'
+$Folder = (Resolve-Path $Folder).Path
+$failed = 0
+
+function New-Word {
+  $word = New-Object -ComObject Word.Application
+  $word.Visible = $false; $word.DisplayAlerts = 0; $word.ScreenUpdating = $false
+  $o = $word.Options
+  $o.ReplaceSelection = $true; $o.SmartCutPaste = $false; $o.AutoWordSelection = $false; $o.SmartParaSelection = $false
+  $o.CheckSpellingAsYouType = $false; $o.CheckGrammarAsYouType = $false; $o.TabIndentKey = $false
+  foreach ($name in 'AutoFormatAsYouTypeApplyBulletedLists', 'AutoFormatAsYouTypeApplyNumberedLists', 'AutoFormatAsYouTypeApplyHeadings', 'AutoFormatAsYouTypeApplyBorders', 'AutoFormatAsYouTypeReplaceQuotes',
+    'AutoFormatAsYouTypeReplaceHyperlinks', 'AutoFormatAsYouTypeReplaceOrdinals', 'AutoFormatAsYouTypeReplaceFractions', 'AutoFormatAsYouTypeReplaceSymbols', 'AutoFormatAsYouTypeDefineStyles', 'AutoFormatAsYouTypeFormatListItemBeginning') {
+    try { $o.$name = $false } catch { "option ${name}: $($_.Exception.Message)" | Out-Host }
+  }
+  $c = $word.AutoCorrect
+  $c.CorrectSentenceCaps = $false; $c.CorrectInitialCaps = $false; $c.CorrectDays = $false; $c.ReplaceText = $false; $c.CorrectKeyboardSetting = $false; $c.CorrectTableCells = $false
+  $word
+}
+
+# the place of a marker "te|xt" (unique in the document), or the start of the paragraph `down` paragraphs further
+function Get-Place($doc, [string]$marker, [int]$down) {
+  $bar = $marker.IndexOf('|'); $text = $marker.Remove($bar, 1)
+  $range = $doc.Content
+  $find = $range.Find; $find.ClearFormatting(); $find.MatchWildcards = $false; $find.MatchCase = $true; $find.Forward = $true; $find.Wrap = 0
+  if (-not $find.Execute($text)) { throw "'$text' is not found by Word" }
+  if ($down -eq 0) {
+    if ($bar -eq 0) { return $range.Start }
+    if ($bar -eq $text.Length) { return $range.End }
+    return $range.Characters.Item($bar).End
+  }
+  $range.Paragraphs.Item(1).Next($down).Range.Start
+}
+
+function Color([string]$hex) { [Convert]::ToInt32($hex.Substring(4, 2) + $hex.Substring(2, 2) + $hex.Substring(0, 2), 16) }   # wdColor: BGR
+$highlights = @{ yellow = 7 }
+
+function Invoke-Op($word, $doc, $op) {
+  $s = $word.Selection
+  if ($op.at -and -not $op.live) {      # live: typing goes on where the edit before left the caret
+    $from = Get-Place $doc $op.at ([int]$op.down)
+    $to = if ($op.to) { Get-Place $doc $op.to ([int]$op.toDown) } else { $from }
+    $doc.Range($from, $to).Select(); $s = $word.Selection
+  }
+  if ($op.all) { $s.WholeStory() }                          # Ctrl+A
+  if ($op.toEnd) { $null = $s.EndKey(6, 1) }                # Ctrl+Shift+End
+  if ($op.op -in 'type', 'enter' -and $null -ne $op.format.bold) { $s.Font.Bold = [int]$op.format.bold; $s.Font.BoldBi = [int]$op.format.bold }
+  switch ($op.op) {
+    'type'   { $s.TypeText($op.text) }      # with a look: pressed at the caret first
+    # typed over, then the letter taken: Word's delete over COM (Selection.Delete, TypeBackspace) leaves two paragraphs apart when the range
+    # starts inside the first, its typing and pasting over the same range join them
+    'delete' { $s.TypeText('x'); $word.Selection.TypeBackspace() }
+    'enter'  { $s.TypeParagraph() }
+    'join'   { $p = $s.Paragraphs.Item(1).Range; $doc.Range($p.End - 1, $p.End - 1).Select(); $null = $word.Selection.Delete(1, 1) }
+    'paste'  { Set-Clipboard -Value ($op.lines -join "`r`n"); $s.PasteSpecial($false, $false, 0, $false, 2) }      # wdPasteText
+    'format' {
+      $f = $op.format; $font = $s.Font
+      if ($f.clear) { $font.Reset() }
+      if ($null -ne $f.bold) { $font.Bold = [int]$f.bold; $font.BoldBi = [int]$f.bold }
+      if ($null -ne $f.italic) { $font.Italic = [int]$f.italic; $font.ItalicBi = [int]$f.italic }
+      if ($null -ne $f.underline) { $font.Underline = [int]$f.underline }
+      if ($null -ne $f.strike) { $font.StrikeThrough = [int]$f.strike }
+      if ($f.color) { $font.Color = Color $f.color }
+      if ($f.highlight) { $s.Range.HighlightColorIndex = $highlights[$f.highlight] }
+      if ($f.size) { $font.Size = $f.size / 2; $font.SizeBi = $f.size / 2 }
+      if ($f.font) { $font.Name = $f.font; $font.NameAscii = $f.font; $font.NameOther = $f.font; $font.NameBi = $f.font
+        try { $font.NameFarEast = $f.font } catch { } }        # refused where Word has no East Asian support
+      if ($f.vert -eq 'superscript') { $font.Superscript = 1 }
+      if ($f.vert -eq 'baseline') { $font.Superscript = 0; $font.Subscript = 0 }
+      if ($f.case -eq 'upper') { $s.Range.Case = 1 }
+      if ($f.grow -gt 0) { for ($i = 0; $i -lt $f.grow; $i++) { $font.Grow() } }
+    }
+    'clearAll' { $s.ClearFormatting() }
+    'paragraph' {
+      $f = $op.paragraph; $format = $s.ParagraphFormat
+      if ($null -ne $f.rtl) { $format.ReadingOrder = if ($f.rtl) { 0 } else { 1 } }
+      if ($f.align) { $format.Alignment = @{ left = 0; center = 1; right = 2; both = 3 }[$f.align] }
+      if ($null -ne $f.start) { $format.LeftIndent = $f.start / 20 }
+      if ($null -ne $f.end) { $format.RightIndent = $f.end / 20 }
+      if ($null -ne $f.first) { $format.FirstLineIndent = $f.first / 20 }
+      if ($null -ne $f.before) { $format.SpaceBefore = $f.before / 20 }
+      if ($null -ne $f.after) { $format.SpaceAfter = $f.after / 20 }
+      if ($null -ne $f.line) {
+        if ($f.rule -eq 'exact') { $format.LineSpacingRule = 4; $format.LineSpacing = $f.line / 20 }
+        else { $format.LineSpacingRule = 5; $format.LineSpacing = $f.line / 20 }      # wdLineSpaceMultiple: points of 12 to a line
+      }
+      if ($f.shading) { $format.Shading.BackgroundPatternColor = Color $f.shading }
+      if ($f.borders) { foreach ($side in -1, -3, -2, -4) { $b = $format.Borders.Item($side); $b.LineStyle = 1; $b.LineWidth = 4; $b.Color = -16777216 }; $all = $format.Borders; $all.DistanceFromTop = 1; $all.DistanceFromLeft = 1; $all.DistanceFromBottom = 1; $all.DistanceFromRight = 1 }
+      if ($f.steps) { for ($i = 0; $i -lt $f.steps; $i++) { $s.Range.ListFormat.ListIndent() } }
+      if ($f.list -eq 'none') { $s.Range.ListFormat.RemoveNumbers() }
+      elseif ($f.list -like 'number*') { $s.Range.ListFormat.ApplyNumberDefault() }
+      elseif ($f.list -like 'bullet*') { $s.Range.ListFormat.ApplyBulletDefault() }
+    }
+    'style' { $s.Style = $op.style }
+    'createStyle' { $new = $doc.Styles.Add($op.style, 5); $new.QuickStyle = $true; $s.Style = $op.style }      # wdStyleTypeParagraphOnly, with the selection's look, in the gallery as the button puts it
+    'replaceAll' {
+      $find = $doc.Content.Find; $find.ClearFormatting(); $find.Replacement.ClearFormatting()
+      $null = $find.Execute($op.find, $true, $false, $false, $false, $false, $true, 0, $false, $op.text, 2)
+    }
+    'replaceOne' {      # the first match after the place, as the Replace button does
+      $find = $s.Find; $find.ClearFormatting(); $find.Replacement.ClearFormatting()
+      if (-not $find.Execute($op.find, $true, $false, $false, $false, $false, $true, 0, $false, $op.text, 1)) { throw "'$($op.find)' is not found by Word" }
+    }
+    'renameStyle' { $doc.Styles.Item($op.style).NameLocal = $op.text }
+    'deleteStyle' { $doc.Styles.Item($op.style).Delete() }
+    'noteType' {      # typed in the first note, before the words `before` (none: at its end), `length` letters replaced
+      $n = $doc.Footnotes.Item(1).Range
+      if ($op.before) { if (-not $n.Find.Execute($op.before)) { throw "'$($op.before)' is not in the note" }; $n.SetRange($n.Start, $n.Start + [int]$op.length) } else { $n.SetRange($n.End, $n.End) }
+      $n.Select(); if ($op.lines) { for ($i = 0; $i -lt $op.lines.Count; $i++) { if ($i) { $word.Selection.TypeParagraph() }; if ($op.lines[$i]) { $word.Selection.TypeText($op.lines[$i]) } } }
+    }
+    'note' { if ($op.kind -eq 'endnote') { $null = $doc.Endnotes.Add($s.Range, [Type]::Missing, $op.text) } else { $null = $doc.Footnotes.Add($s.Range, [Type]::Missing, $op.text) } }
+    'noteFormat' {      # the first note, from the words `first` (none: after its mark) to the words `last`
+      $first = $doc.Footnotes.Item(1).Range; $last = $doc.Footnotes.Item(1).Range
+      if (-not $op.first) { $first = $first.Paragraphs.Item(1).Range; $first.SetRange($first.Start + 1, $first.Start + 1) }
+      foreach ($pair in @($first, $op.first), @($last, $op.last)) { if ($pair[1] -and -not $pair[0].Find.Execute($pair[1])) { throw "'$($pair[1])' is not in the note" } }
+      $first.SetRange($first.Start, $last.End); $first.Select(); $s = $word.Selection
+      if ($op.clearAll) { $s.ClearFormatting() }
+      if ($op.bold) { $s.Font.Bold = 1; $s.Font.BoldBi = 1 }
+      if ($op.align) { $s.ParagraphFormat.Alignment = @{ left = 0; center = 1; right = 2 }[$op.align] }
+    }
+    'deleteNote' { $doc.Range($from, $from + 1).Delete() | Out-Null }
+    'sort' { $s.Sort($false, 1, 0, 0) }
+    'table' { $null = $doc.Tables.Add($s.Range, $op.rows, $op.columns, 1, 0) }                   # wdWord9TableBehavior, wdAutoFitFixed
+    'splitCell' { $s.Cells.Split($op.rows, $op.columns, $false) }
+    'tableEdit' {
+      switch ($op.command) {
+        'InsertRowsBelow' { $s.InsertRowsBelow() } 'InsertRowsAbove' { $s.InsertRowsAbove() }
+        'InsertColumnsAfter' { $s.InsertColumnsRight() } 'InsertColumnsBefore' { $s.InsertColumns() }
+        'DeleteRows' { $s.Rows.Delete() } 'DeleteColumns' { $s.Columns.Delete() } 'DeleteTable' { $s.Tables.Item(1).Delete() }
+        'MergeCells' { $s.Cells.Merge() }
+        default { throw "Unknown command $($op.command)" }
+      }
+    }
+    default { throw "Unknown op $($op.op)" }
+  }
+}
+
+$word = New-Word
+try {
+  if ($Step -eq 'sources') {
+    foreach ($file in Get-ChildItem $Folder -Filter '*-v1.docx') {
+      $doc = $word.Documents.Open($file.FullName, $false, $true, $false)
+      try { $doc.SaveAs2(($file.FullName -replace '-v1\.docx$', '-v1-word.docx'), 12); "Word saved $($file.BaseName): $($doc.Paragraphs.Count) paragraphs, $($doc.ComputeStatistics(2)) pages" } finally { $doc.Close(0) }
+    }
+    return
+  }
+  $Out = (Resolve-Path $Out).Path
+  $cases = Get-Content (Join-Path $Folder 'cases.json') -Raw -Encoding utf8 | ConvertFrom-Json
+  foreach ($variant in '', '-word') {
+    foreach ($case in $cases) {
+      if ($Only -and $case.name -notmatch $Only) { continue }
+      $source = Join-Path $Folder "$($case.source)-v1$variant.docx"
+      $base = Join-Path $Out "case$variant\$($case.name)"
+      $pages = @()
+      try {
+        $doc = $word.Documents.Open($source, $false, $true, $false)
+        try {
+          if (-not $case.undo) { foreach ($op in $case.ops) { Invoke-Op $word $doc $op } }
+          $doc.Repaginate(); $pages += $doc.ComputeStatistics(2)
+          $doc.SaveAs2("$base.word.docx", 12)
+        } finally { $doc.Close(0) }
+      } catch { $failed++; "FAIL $($case.name)${variant}: Word's own edit: $($_.Exception.Message) $($_.InvocationInfo.ScriptLineNumber)" }
+      try {
+        $doc = $word.Documents.Open("$base.ours.docx", $false, $true, $false)
+        try { $doc.Repaginate(); $pages += $doc.ComputeStatistics(2); $doc.SaveAs2("$base.ours-word.docx", 12) } finally { $doc.Close(0) }
+      } catch { $failed++; "FAIL $($case.name)${variant}: Word opening ours: $($_.Exception.Message)" }
+      Set-Content "$base.pages.txt" ($pages -join ' / ')      # an open case's are held to open-differences.json (--edit-fidelity-compare)
+      if ($pages.Count -eq 2 -and $pages[0] -ne $pages[1] -and $case.open) { "open $($case.name)${variant}: $($pages[1]) pages, Word's own edit $($pages[0])" }
+      elseif ($pages.Count -eq 2 -and $pages[0] -ne $pages[1]) { $failed++; "FAIL $($case.name)${variant}: $($pages[1]) pages, Word's own edit $($pages[0])" }
+      else { "ok   $($case.name)${variant}: opened without repair, pages $($pages -join ' / ')" }
+    }
+  }
+} finally { $word.Quit(0) }
+if ($failed) { "$failed failures"; exit 1 }

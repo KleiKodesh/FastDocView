@@ -1,0 +1,85 @@
+# Pages view: every word of random paragraphs around page / column breaks is on exactly one page (paged-view/playwright/
+# breakWordsCheck.mjs), at the normal pass size and at one page per pass, at other zooms and screen scales too; and the layout of
+# a 50,000 paragraph document beside the baseline commit's, by turns on one machine (times and the renderer's memory in the log).
+name: Pages view words around breaks
+
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Baseline commit of the speed job (default master)
+        default: ''
+  push:
+    branches: ['wip/**']
+    paths: ['paged-view/src/**', 'paged-view/playwright/breakWordsCheck.mjs', '.github/workflows/break-words.yml']
+
+jobs:
+  words:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { documents: 170, seed: 1001, options: '' }
+          - { documents: 170, seed: 2001, options: '' }
+          - { documents: 170, seed: 3001, options: '' }
+          - { documents: 60, seed: 4001, options: '--css-zoom 1.25' }
+          - { documents: 60, seed: 5001, options: '--css-zoom 0.8 --scale 1.5' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Build and install
+        shell: bash
+        run: |
+          dotnet build FastDocView.DevServer -c Release -nologo -v q
+          cd paged-view && npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@1.49.1 && npx playwright install chromium
+      - name: Every word on one page
+        shell: bash
+        run: cd paged-view && node playwright/breakWordsCheck.mjs --documents ${{ matrix.documents }} --seed ${{ matrix.seed }} ${{ matrix.options }}
+
+  speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive, fetch-depth: 0 }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Build and install, this commit and the baseline
+        run: |
+          base="${{ inputs.base }}"
+          git worktree add ../base "${base:-origin/master}"
+          git -C ../base submodule update --init --recursive
+          for tree in "$PWD" "$PWD/../base"; do
+            dotnet build "$tree/FastDocView.DevServer" -c Release -nologo -v q
+            (cd "$tree/paged-view" && npm ci --no-audit --no-fund)
+          done
+          cd paged-view && npm i --no-save --no-audit --no-fund playwright@1.49.1 && npx playwright install --with-deps chromium
+      - name: 50,000 paragraphs, by turns
+        run: |
+          cd paged-view
+          python3 - <<'END'
+          import zipfile
+          W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+          text = 'the quick brown fox jumps over the lazy dog and goes on to the next line of the page. '
+          body = ''.join(f'<w:p><w:r><w:t xml:space="preserve">{i} {text * (1 + i % 4)}</w:t></w:r></w:p>' for i in range(50000))
+          with zipfile.ZipFile('large.docx', 'w', zipfile.ZIP_DEFLATED) as z:
+              z.writestr('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+              z.writestr('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+              z.writestr('word/document.xml', f'<w:document {W}><w:body>{body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>')
+          END
+          echo "$PWD/large.docx" > large.txt
+          for round in 1 2 3 4; do
+            for side in base head; do
+              tree=..; [ $side = base ] && tree=../../base
+              echo "$side, round $round: $(PAGED_GOLDEN_MEMORY=1 node playwright/layoutGolden.mjs large.txt --shard 0/1 --tree "$tree" --record "$side.txt" | grep -E '^(STATS|MEMORY)' | tr '\n' ' ')"
+            done
+          done
+          cmp base.txt head.txt && echo "the same page starts"
