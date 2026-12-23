@@ -21,8 +21,8 @@ function Dump([string]$file, [string]$styles = 'Caption|FootnoteReference|Endnot
   '---- body'; $body -replace '(?=<w:p[ >])', "`n"
   '---- styles'; ([regex]::Matches((Read-Part $file 'word/styles.xml'), "<w:style [^>]*w:styleId=`"($styles)`".*?</w:style>", 'Singleline') | ForEach-Object { $_.Value }) -join "`n"
 }
-# Each case gets a Word of its own, not shown (a shown one without a licence puts up a window and rejects every call), ended after 90 s: the case
-# that blocks is named, with the windows Word had open. A busy Word rejects calls: they are tried again for 20 s (IOleMessageFilter).
+# A busy Word rejects calls: they are tried again for 20 s (IOleMessageFilter). Each case has a Word of its own, made again up to three times (as
+# word-headers-probe.ps1), not shown, and ended after 90 s: a call that never comes back ends too. A failed try prints the windows Word had open.
 Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
 [ComImport, Guid("00000016-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -53,25 +53,37 @@ public static class WordWindows {
 }
 '@
 "message filter: $([WaitForWord]::Register()), apartment $([Threading.Thread]::CurrentThread.GetApartmentState())"
-function Stop-Word { if ($script:guard) { Stop-Process -Id $script:guard.Id -Force -ErrorAction SilentlyContinue; $script:guard = $null }; try { $script:word.Quit(0) } catch { }; $script:word = $null; Get-Process WINWORD -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500 }
-function Start-Word([int]$seconds = 90) {
+$script:failed = @(); $script:made = 0; $script:asked = 0
+$script:word = $null; $script:wordId = 0; $script:guard = $null
+function StartWord([int]$seconds = 90) {
+  $before = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object Id)
   $script:word = New-Object -ComObject Word.Application; $script:word.Visible = $false; $script:word.DisplayAlerts = 0
-  $id = (Get-Process WINWORD | Select-Object -First 1).Id
-  $script:guard = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "Start-Sleep $seconds; Stop-Process -Id $id -Force"
+  $script:wordId = Get-Process WINWORD | Where-Object Id -notin $before | Select-Object -First 1 -ExpandProperty Id
+  $script:guard = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "Start-Sleep $seconds; Stop-Process -Id $($script:wordId) -Force"
 }
-function Restart-Word { "windows: $(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object { [WordWindows]::Of($_.Id) })"; Stop-Word; Start-Word }
-Start-Word
+function StopWord {
+  if ($script:guard) { Stop-Process -Id $script:guard.Id -Force -ErrorAction SilentlyContinue; $script:guard = $null }
+  try { $script:word.Quit(0) } catch { }
+  Start-Sleep 1
+  if ($script:wordId) { Stop-Process -Id $script:wordId -Force -ErrorAction SilentlyContinue }   # only the one this script started
+  $script:word = $null; $script:wordId = 0
+}
 try {
-  "Word $($word.Version) build $($word.Build), system culture $((Get-Culture).Name), time zone $((Get-TimeZone).Id)"
   function Case([string]$part, [string]$name, [scriptblock]$make) {
     if ($script:Part -and $part -notmatch "^($script:Part)$") { return }
     "================ CASE $name"
-    $path = Join-Path $folder "$name.docx"
-    $doc = $null
-    Stop-Word; Start-Word
-    try { $doc = $word.Documents.Add(); & $make $doc $word.Selection; $doc.SaveAs2($path, 16); $doc.Close(0) }
-    catch { "CASE $name FAILED: $($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)"; Restart-Word }
-    if (Test-Path $path) { Dump $path }
+    $script:asked++; $path = Join-Path $folder "$name.docx"; $done = $false
+    foreach ($try in 1..3) {
+      try {
+        StartWord
+        if ($script:asked -eq 1) { "Word $($word.Version) build $($word.Build), system culture $((Get-Culture).Name), time zone $((Get-TimeZone).Id)" }
+        $doc = $word.Documents.Add(); & $make $doc $word.Selection
+        $doc.SaveAs2($path, 16); $doc.Close(0); $done = $true
+      } catch { "CASE $name try $try FAILED: $($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber) windows: $([WordWindows]::Of($script:wordId))" }
+      StopWord
+      if ($done) { break }
+    }
+    if ($done) { "CASE $name made"; $script:made++; Dump $path } else { $script:failed += $name }
   }
   # ---- captions: Selection.InsertCaption(Label, Title, TitleAutoText, Position 0 above / 1 below, ExcludeLabel)
   Case 'captions' 'caption-in-text' { param($d, $s) $s.TypeText('one'); $s.TypeParagraph(); $s.TypeText('two'); $s.InsertCaption('Figure', ': a title', '', 1, 0); $s.TypeText('|caret') }
@@ -145,8 +157,9 @@ try {
       $f = $d.Fields.Add($s.Range, -1, $code, $false); [void]$f.Update(); [void]$s.EndKey(6); "[$code] -> '$($f.Result.Text)'"; $s.TypeText(' ') } }
   if (-not $Part -or 'dates' -match "^($Part)$") {
     # what Word shows for a date in the Hebrew calendar: the file's creation date set to each day, its CREATEDATE fields updated
-    '================ HEBREW DATES'
-    Stop-Word; Start-Word 900
+    '================ CASE hebrew-dates'
+    $script:asked++; $missing = 0
+    StartWord 900
     $base = Join-Path $folder 'hebrew-dates.docx'
     $doc = $word.Documents.Add()
     $codes = 'CREATEDATE \h \@ "d MMMM yyyy"', 'CREATEDATE \h', 'CREATEDATE \h \@ "dddd, d MMMM yyyy"', 'CREATEDATE \h \@ "dd/MM/yy"', 'CREATEDATE \h \@ "d M y"', 'CREATEDATE \h \@ "ddd dd MMM yyyy HH:mm"', 'CREATEDATE \h \@ "yyyy"', 'CREATEDATE \h \@ "MMMM"', 'CREATEDATE \@ "dddd, d MMMM yyyy"'
@@ -163,8 +176,11 @@ try {
       $file = Join-Path $folder 'hebrew-dates-one.docx'; Copy-Item $base $file -Force
       $utc = [DateTime]::Parse($date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
       Write-Part $file 'docProps/core.xml' ([regex]::Replace((Read-Part $file 'docProps/core.xml'), '(<dcterms:created[^>]*>)[^<]*', "`${1}$utc"))
-      try { $doc = $word.Documents.Open($file, $false, $false, $false); [void]$doc.Fields.Update(); $shown = @($doc.Fields | ForEach-Object { $_.Result.Text }); "DATE $date => $($shown -join ' # ')"; $doc.Close(0) } catch { "DATE $date FAILED: $($_.Exception.Message)"; Restart-Word }
+      try { $doc = $word.Documents.Open($file, $false, $false, $false); [void]$doc.Fields.Update(); $shown = @($doc.Fields | ForEach-Object { $_.Result.Text }); "DATE $date => $($shown -join ' # ')"; $doc.Close(0) } catch { "DATE $date not made: $($_.Exception.Message)"; $missing++; StopWord; StartWord 900 }
     }
     '---- saved fields'; $doc = $word.Documents.Open($base, $false, $false, $false); try { [void]$doc.Fields.Update(); $doc.Save() } finally { $doc.Close(0) }; Dump $base
+    if ($missing) { "CASE hebrew-dates FAILED: $missing dates not made"; $script:failed += 'hebrew-dates' } else { 'CASE hebrew-dates made'; $script:made++ }
   }
-} finally { Stop-Word }
+} finally { StopWord }
+"CASES made $($script:made) of $($script:asked)"
+if ($script:failed.Count -or $script:made -eq 0) { "FAILED: $($script:failed -join ', ')"; exit 1 }
