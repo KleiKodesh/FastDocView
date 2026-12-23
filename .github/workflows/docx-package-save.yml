@@ -189,6 +189,33 @@ jobs:
             }
           } finally { $word.Quit(0) }
 
+      - name: Word finds each field's own end where a field in a link is split by Enter
+        shell: pwsh
+        run: |
+          # acd | efghb: the link's text is cdefgh and the inner field's cdef, over two paragraphs (DocxNoteFieldsTest.RunNested)
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            foreach ($number in 1..6) {
+              $doc = $word.Documents.Open((Resolve-Path "TestOutput\note-edit\note-field-nested-$number.docx").Path, $false, $false, $false)
+              $again = Join-Path (Resolve-Path 'TestOutput\note-edit').Path "note-field-nested-$number-by-word.docx"
+              try {
+                $note = $doc.Footnotes.Item(1).Range
+                $found = @(); foreach ($field in $note.Fields) { $found += "$(($field.Code.Text.Trim() -split ' ')[0]):$($field.Result.Text -replace "`r", '|' -replace '[\x13\x15]|\x14', '')" }
+                "Word: note-field-nested-${number}: $($note.Paragraphs.Count) paragraphs, $($found -join '; '); text '$($note.Text -replace "`r", ' | ')'"
+                if ($note.Paragraphs.Count -ne 2 -or $found.Count -ne 2) { throw "Word: note-field-nested-${number}: $($note.Paragraphs.Count) paragraphs, $($found.Count) fields, expected 2 and 2" }
+                if ($found[0] -notmatch '(cd\|efgh)$' -or $found[1] -notmatch '^(ADDIN|FORMTEXT):cd\|ef$') { throw "Word: note-field-nested-${number}: $($found -join '; ')" }
+                # what Word itself writes for Enter in such a field: between e and f
+                if ($note.Find.Execute('ef')) { $note.SetRange($note.Start + 1, $note.Start + 1); $note.InsertParagraphAfter() }
+                $doc.SaveAs2($again, 16)
+              } finally { $doc.Close(0) }
+              $zip = [System.IO.Compression.ZipFile]::OpenRead($again)
+              try { $reader = New-Object System.IO.StreamReader($zip.GetEntry('word/footnotes.xml').Open()); $xml = $reader.ReadToEnd(); $reader.Dispose() } finally { $zip.Dispose() }
+              "Word's own Enter in it: $($xml.Substring($xml.LastIndexOf('<w:footnote ')) -replace ' (w:rsid\w*|w14:\w+)="[^"]*"', '')"
+            }
+            'Word: PASS (each end is its own field''s)'
+          } finally { $word.Quit(0) }
+
       - name: Word opens the notebook with new endnotes and Hebrew footnote numbering
         shell: pwsh
         run: |
