@@ -84,6 +84,11 @@ try {
     $d.TrackRevisions = $true; $f = $d.Fields.Item(2); $f.Select(); [void]$word.Selection.Delete(); $d.TrackRevisions = $false
     foreach ($view in $true, $false) { $word.ActiveWindow.View.ShowRevisionsAndComments = $view; [void]$d.Fields.Update(); "changes shown ${view}: " + (($d.Fields | ForEach-Object { "$($_.Code.Text)->$($_.Result.Text)" }) -join ' # ') }
     $d.Revisions.AcceptAll(); [void]$d.Fields.Update(); 'accepted: ' + (($d.Fields | ForEach-Object { "$($_.Code.Text)->$($_.Result.Text)" }) -join ' # ') }
+  # three captions, the second one's paragraph deleted while changes are tracked, updated and saved with the changes shown / not shown: the number Word stores for the third
+  foreach ($shown in $true, $false) { Case 'names' "deleted-caption-shown-$shown" { param($d, $s) foreach ($n in 1..3) { $s.InsertCaption('Figure', " title $n", '', 1, 0); $s.EndKey(6) | Out-Null; $s.TypeParagraph() }
+    $d.TrackRevisions = $true; $p = $d.Paragraphs | Where-Object { $_.Range.Text -match 'title 2' } | Select-Object -First 1; [void]$p.Range.Delete(); $d.TrackRevisions = $false
+    $word.ActiveWindow.View.ShowRevisionsAndComments = $shown; $word.ActiveWindow.View.RevisionsView = 0; [void]$d.Fields.Update()
+    "changes shown ${shown}: " + (($d.Fields | ForEach-Object { "$($_.Code.Text)->$($_.Result.Text)" }) -join ' # ') } }
   # keepNext on a table with a caption below it, and a caption for a picture
   Case 'names' 'caption-of-picture' { param($d, $s) Add-Type -AssemblyName System.Drawing; $file = Join-Path $folder 'dot.png'; $b = New-Object Drawing.Bitmap 20, 20; $b.Save($file); $b.Dispose()
     $s.TypeText('one'); $s.TypeParagraph(); $p = $d.InlineShapes.AddPicture($file, $false, $true, $s.Range); $p.Select(); $word.Selection.InsertCaption('Figure', ' t', '', 1, 0) }
