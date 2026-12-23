@@ -2332,7 +2332,7 @@ One engine in `Fields/` for .docx, .doc and .rtf; each format only finds the fie
 
 | Format | Begin / separator / end | Flags | Open fields at a block start |
 |---|---|---|---|
-| .docx | w:fldChar begin / separate / end (any run, any paragraph), w:fldSimple w:instr | w:dirty, w:fldLock; w:ffData form state | open-field stacks + a `C` counters entry per block (index format 14) |
+| .docx | w:fldChar begin / separate / end (any run, any paragraph), w:fldSimple w:instr | w:dirty, w:fldLock; w:ffData form state | open-field stacks, and the counters worked out from the counted-field records (index format 34, "Counted fields" below) |
 | .doc | 0x13 / 0x14 / 0x15 in the text | PlcFld per story (FibRgFcLcb97 16 / 17 / 18 / 48 / 57 / 59, ww8scan.cxx WW8Fib read order): fResultDirty 0x04, fLocked 0x10, fPrivateResult 0x20 (POI FLDAbstractType.java:34-41; LibreOffice ww8par5.cxx:1628); FFData at the code's 0x01 data location + 68 (PICF, ww8graf2.cxx:442-457; ww8par3.cxx:2127-2240) | rebuilt per block from PlcFld (`DocBinaryFields.OpenAt`: parent chain, code re-read); counters computed once on first need |
 | .rtf | {\field ... {\*\fldinst} {\fldrslt}} | \fldlock, \fldpriv (\flddirty is a formatting mark in RTF 1.5 "Fields", not a recalculation); {\*\formfield} \fftype \ffres \ffdefres {\*\ffl} {\*\ffdeftext} (RTF 1.5 "Form Fields"; LibreOffice rtfdispatchvalue.cxx:1426-1455) | anchor heads carry the open fields + counters, span rescans track them per block (index format 7) |
 
@@ -2396,6 +2396,20 @@ One engine in `Fields/` for .docx, .doc and .rtf; each format only finds the fie
 - RTF REF without a result reads from {\*\bkmkstart} to {\*\bkmkend} (on into later blocks when the bookmark spans them).
 - **Paged view TODO**: PAGE / NUMPAGES / SECTION / SECTIONPAGES / PAGEREF placeholders get their numbers when the paged
   view lays out pages.
+- Counted fields (2026-12-23, index format 34): the index keeps one record per SEQ / AUTONUM / LISTNUM field and per heading (an empty one too:
+  it starts SEQ \s over), what it does to the counters (`WordFieldCount`), in body order beside the note and bookmark records
+  (DocxBlockRecordTree). Before, every block after the first SEQ held the counters as text in its open-field entry, so each edit of a heading or
+  a field paragraph anywhere after one caption read the whole body again.
+
+  | | VS Code (textModelTokens.ts, tokenizer states) | LibreOffice (DocumentFieldsManager.cxx) | Ours (DocxCounterStates) |
+  |---|---|---|---|
+  | What is kept | the end state of every line (`TokenizationStateStore`) | the sorted list of all number fields, each with its value | a record per counted field; the counters every 256 of them |
+  | State at a place | the line's | the value in the field | from the last kept state on, at most 256 records; after an edit not counted on yet, the records since it |
+  | After an edit | lines after are invalid until an end state equals the old one | `UpdateExpFields`: every field again | the counters after the changed blocks compared with the old: the same = done, the kept states shifted; else as below |
+  | The rest | `DefaultBackgroundTokenizer`, when idle, until a state is as before | the idle job (DocumentTimerManager.cxx `DoIdleJobs`), all fields | `CountOnLocked` in `FoldListNumbering`'s idle steps: only blocks whose number changed are told, up to where the counters are as before |
+
+  Harness `--field-counters`: a letter in a heading, a caption and a reference far below one caption reads the body 0 times; 10,000 captions on
+  50,000 paragraphs; random fields, headings, tables, edits, undo and redo against a fresh scan at every block.
 - Harness: `--fields` (seconds; also in `--fidelity`): WordFieldsFidelityTest (switches, formulas, counters, .docx render
   + both search readers), WordFieldsOtherFormatsTest (test-data/word-fields/fields-v1.doc / .rtf saved by Word 16 with
   make-fields-fixtures.ps1, and hand-written RTF: no \fldrslt, \fldlock, \fldpriv, \formfield, counters across index

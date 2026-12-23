@@ -84,20 +84,7 @@ public static class WordFieldEvaluator
 
     /// <summary>Advances the counters for a counted field; returns the value it shows (null when it is not counted).</summary>
     public static int? Count(WordFieldInstruction instruction, WordFieldSequenceCounters counters)
-    {
-        switch (instruction.Name)
-        {
-            case "SEQ": return counters.Advance(instruction);
-            case "AUTONUM": case "AUTONUMLGL": case "AUTONUMOUT": return counters.AdvanceAutoNumber();
-            case "LISTNUM":
-            {
-                int level = instruction.SwitchArgument("\\l") is { Length: > 0 } l && int.TryParse(l, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) ? Math.Max(1, Math.Min(9, parsed)) : 1;
-                int? start = instruction.SwitchArgument("\\s") is { Length: > 0 } s && int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out int st) ? st : null;
-                return counters.AdvanceListNumber(level, start);
-            }
-            default: return null;
-        }
-    }
+        => WordFieldCount.Of(instruction) is { } count ? counters.Apply(count) : null;
 
     /// <summary>
     /// The page placeholder: "#" in a dotted frame, not searched, titled with the field; a PAGEREF \h still links to its

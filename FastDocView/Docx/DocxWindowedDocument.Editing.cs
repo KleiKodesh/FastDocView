@@ -248,18 +248,18 @@ public sealed partial class DocxWindowedDocument
     /// on until one is as before) for about <paramref name="milliseconds"/>, at least one span: VS Code's background tokenizer
     /// (textModelTokens.ts <c>DefaultBackgroundTokenizer._backgroundTokenizeWithDeadline</c> / <c>_backgroundTokenizeForAtLeast1ms</c>).
     /// The host calls it when idle, in short steps, and draws again the visible blocks in <paramref name="changedBlocks"/>
-    /// (VS Code <c>onDidChangeTokens</c>): blocks whose list labels the fold changed. Blocks drawn before the fold reached them
+    /// (VS Code <c>onDidChangeTokens</c>): blocks whose list labels the fold changed, or whose counted fields show another number. Blocks drawn before the fold reached them
     /// were drawn from a guessed state (VS Code <c>tokenizeHeuristically</c>); where the guess was wrong they are in these
     /// ranges. Returns whether states remain to fold.
     /// </summary>
     public bool FoldListNumbering(double milliseconds = 1, List<(int FirstBlock, int BlockCount)>? changedBlocks = null)
     {
         lock (_readLock)
-            return _index is not null && _blocks is DocxCompactBlockTable table && table.FoldListStatesFor(milliseconds, changedBlocks);
+            return _index is not null && _blocks is DocxCompactBlockTable table && (CountOnLocked(milliseconds, table) | table.FoldListStatesFor(milliseconds, changedBlocks));
     }
 
     /// <summary>Whether list numbering waits to be folded again (<see cref="FoldListNumbering"/>; VS Code <c>allStatesValid</c>, negated).</summary>
-    public bool HasListNumberingToFold { get { lock (_readLock) return _index?.FirstInvalidListAnchor(int.MaxValue) is not null; } }
+    public bool HasListNumberingToFold { get { lock (_readLock) return _index?.Records?.NumbersToTell is not null || _index?.FirstInvalidListAnchor(int.MaxValue) is not null; } }
 
     /// <summary>The block's XML as it stands (edited or as in the file), for the editor to address its runs.</summary>
     public string BlockXml(int blockIndex)
@@ -1603,6 +1603,7 @@ public sealed partial class DocxWindowedDocument
             if (!scanned.BookmarkNames.SequenceEqual(_index.BookmarkNames) || !scanned.BookmarkBlocks.SequenceEqual(_index.BookmarkBlocks)
                 || scanned.BookmarkNames.Any(name => scanned.BlockOfBookmark(name) != _index.BlockOfBookmark(name)))
             { problem = $"bookmarks {string.Join(",", _index.BookmarkBlocks)}, a fresh scan {string.Join(",", scanned.BookmarkBlocks)}"; return false; }
+            if (!scanned.CountBlocks.SequenceEqual(_index.CountBlocks) || !scanned.Counts.SequenceEqual(_index.Counts)) { problem = "counted fields differ from a fresh scan's"; return false; }
             if (!scanned.IndexEntries.SequenceEqual(_index.IndexEntries)) { problem = "index entries differ from a fresh scan's"; return false; }
             if (!scanned.SectionLastBlocks.SequenceEqual(_index.SectionLastBlocks)
                 || !scanned.SectionFootnoteRules.SequenceEqual(_index.SectionFootnoteRules) || !scanned.SectionEndnoteRules.SequenceEqual(_index.SectionEndnoteRules))
@@ -1964,7 +1965,7 @@ public sealed partial class DocxWindowedDocument
         int oldTextLength = _blocks.BlockTextLengthOf(blockIndex);
         // a field code's text or a section break: the splice path decides (counters, layouts); the fast path keeps the
         // block's bookmarks and index entries from its own scan
-        if (!SameShapeExceptRunTexts(current, edited) || old.OpenFieldsAt(blockIndex) is not null
+        if (!SameShapeExceptRunTexts(current, edited) || old.OpenFieldStackAt(blockIndex) is not null
             || (current.Contains("sectPr", StringComparison.Ordinal) && !SameSectionProperties(current, edited)) || HoldsFieldMarkup(Encoding.UTF8.GetBytes(current)) || HoldsFieldMarkup(Encoding.UTF8.GetBytes(edited)))
         {
             SpliceBlocksLocked(live, blockIndex, blockIndex, edited, continuesStep: continuesUndoStep);
@@ -1998,7 +1999,8 @@ public sealed partial class DocxWindowedDocument
                 alone.PageAnchors.Where(p => p.BlockIndex == 0),
                 alone.NoteReferences.Where(n => n.BlockIndex == 0).Select(n => new DocxBlockRecordTree.NoteRecord(0, n.Kind, n.NoteId, n.Number > 0)), [],
                 alone.BookmarkNames.Select(name => (0, name)), alone.IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (0, e.code)),
-                records.SectionAt(blockIndex) is { } section ? [section with { Record = 0 }] : null));
+                records.SectionAt(blockIndex) is { } section ? [section with { Record = 0 }] : null,
+                Counts: alone.CountBlocks.Zip(alone.Counts, (block, count) => (block, count))));
             UseLiveIndexLocked(shifted.WithRecords(records), shiftedReader, (blockIndex, 1, 1));
             return;
         }
@@ -2346,15 +2348,15 @@ public sealed partial class DocxWindowedDocument
         if (_stylesChanging || !index.HasBlockRecords || last >= _blocks.BlockCount) return false;
         long start = _blocks.BlockStartOffset(first), end = _blocks.BlockEndOffset(last);
         DocxPieceRun blocks = live.Slice(start, end);      // piece references, read in chunks by the checks below
-        // Fields open where the blocks start (a field over paragraphs, or SEQ counters carried on): the edit is local when
-        // the same fields are open at every block of the range and after it, and the blocks hold no field markup and no
-        // heading (a heading resets SEQ \s counters) - the range lies inside the fields' block range, which grows or shrinks
+        // Fields open where the blocks start (a field over paragraphs): the edit is local when
+        // the same fields are open at every block of the range and after it, and the blocks hold no field
+        // markup - the range lies inside the fields' block range, which grows or shrinks
         // with it and the new blocks start inside it too (VS Code intervalTree.ts nodeAcceptEdit: an edit strictly inside a
         // range moves only its end). O(range · log n).
-        openFields = _blocks.OpenFieldsAt(first);
+        openFields = index.OpenFieldStackAt(first);
         for (int block = first + 1; block <= last + 1; block++)
         {
-            string? at = block < _blocks.BlockCount ? _blocks.OpenFieldsAt(block) : null;
+            string? at = block < _blocks.BlockCount ? index.OpenFieldStackAt(block) : null;
             if (!string.Equals(at, openFields, StringComparison.Ordinal)) return false;
         }
         // the blocks' own scan (as the new blocks get): no field reaching past them
@@ -2369,7 +2371,7 @@ public sealed partial class DocxWindowedDocument
             section = (sectPr, carried, first + scanner.SectionLastBlocks[0]);
         }
         else if (sectionCount > 0) return false;
-        if (openFields is not null && (HoldsFieldMarkup(blocks) || scanner.Headings.Count > 0)) return false;
+        if (openFields is not null && HoldsFieldMarkup(blocks)) return false;
         listItems = HoldsListItems(scanner) || blocks.Contains("numPr"u8);
         return true;
     }
@@ -2402,8 +2404,7 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// Whether scanned blocks hold a field whose effect reaches past them: one open over a block
-    /// boundary or at their end, or one counted (SEQ, AUTONUM, LISTNUM: later blocks' counters change). Bookmarks and index
-    /// entries do not: the records carry them with their blocks.
+    /// boundary or at their end. Bookmarks, index entries and counted fields do not: the records carry them with their blocks.
     /// </summary>
     private static bool ReachesOtherBlocks(DocxBodyBlockScanner scanner) =>
         scanner.BlockOpenFieldIds.Any(id => id >= 0) || scanner.LeavesFieldState;
@@ -2496,7 +2497,7 @@ public sealed partial class DocxWindowedDocument
             sectionMoved = first + lastBlock != old.Block || !same;
         }
         else if (newSections > 0) return null;
-        if (openFields is not null && (HoldsFieldMarkup(inserted) || scanner.Headings.Count > 0)) return null;
+        if (openFields is not null && HoldsFieldMarkup(inserted)) return null;
         bool listItems = oldListItems || HoldsListItems(scanner) || inserted.Contains("numPr"u8);
         DocxRandomAccessIndex? index = RefuseNextIndexSpliceForTest ? null
             : _index!.WithBlocksReplaced(first, removed, oldEnd, inserted.Length - (oldEnd - start), scanner, listItems, openFields, carried);

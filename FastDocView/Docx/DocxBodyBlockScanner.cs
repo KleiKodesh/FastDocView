@@ -712,7 +712,7 @@ internal sealed class DocxBodyBlockScanner
             if (_deletedContentDepth > 0) return;
             foreach ((_, bool isSeparated, _) in _openFields) if (!isSeparated) return;
             var parsed = Fields.WordFieldInstruction.Parse(System.Net.WebUtility.HtmlDecode(AttributeValue(attributes, "w:instr=") ?? ""));
-            if (Fields.WordFieldEvaluator.IsCounted(parsed.Name)) Fields.WordFieldEvaluator.Count(parsed, _fieldCounters);
+            if (Fields.WordFieldCount.Of(parsed) is { } simple) AddCount(simple);
             return;
         }
         if (_tag == KnownTag.FieldCharacter)
@@ -923,22 +923,38 @@ internal sealed class DocxBodyBlockScanner
     /// this block needs it), interned: a table of contents field open over thousands of blocks is one string.
     /// </summary>
     /// <summary>
-    /// SEQ / AUTONUM / LISTNUM counters as they stand: every counted field advances them where it is (its result cached or
-    /// not), so a window that starts later computes a result-less one right (Fields/WordFieldStack, NOTES.md "Fields").
+    /// The counted fields (SEQ, AUTONUM, LISTNUM; their results cached or not) and the headings (they start SEQ \s over; an empty one too), in
+    /// order: the block each is in, and what it does. A field counts where its code ends, a block's heading after the fields in it.
     /// </summary>
-    private readonly Fields.WordFieldSequenceCounters _fieldCounters = new();
+    public List<int> CountBlocks { get; } = new();
+    public List<Fields.WordFieldCount> Counts { get; } = new();
+    private readonly Dictionary<Fields.WordFieldCount, Fields.WordFieldCount> _distinctCounts = new();
+
+    private void AddCount(Fields.WordFieldCount count)
+    {
+        if (_distinctCounts.TryGetValue(count, out Fields.WordFieldCount? known)) count = known; else _distinctCounts[count] = count;
+        CountBlocks.Add(Math.Max(0, BlockStartOffsets.Count - 1));
+        Counts.Add(count);
+    }
+
+    private DocxCounterStates? _counterStates;
+
+    /// <summary>The counters and the open fields where a block starts (one started already), as the index gives them.</summary>
+    internal string? OpenFieldsAt(int block)
+        => DocxCounterStates.Joined((_counterStates ??= new DocxCounterStates(new DocxCountList(CountBlocks, Counts))).TextAt(block),
+                                    BlockOpenFieldIds[block] is var id and >= 0 ? OpenFieldStacks[id] : null);
 
     private void CountField(MemoryStream instruction)
     {
         for (int i = 0; i < _openFields.Count - 1; i++) if (!_openFields[i].isSeparated) return;   // inside another field's code: part of that code
         string code = System.Net.WebUtility.HtmlDecode(Encoding.UTF8.GetString(instruction.GetBuffer(), 0, (int)instruction.Length));
         var parsed = Fields.WordFieldInstruction.Parse(code);
-        if (Fields.WordFieldEvaluator.IsCounted(parsed.Name)) Fields.WordFieldEvaluator.Count(parsed, _fieldCounters);
+        if (Fields.WordFieldCount.Of(parsed) is { } count) AddCount(count);
         if (parsed.Name is "XE" or "TA") IndexEntries.Add(Math.Max(0, BlockStartOffsets.Count - 1).ToString(System.Globalization.CultureInfo.InvariantCulture) + "\u0001" + code);
     }
 
-    /// <summary>Whether a field is still open where the scan ends, or a counted field (SEQ, AUTONUM, LISTNUM) advanced the counters: blocks after these see it.</summary>
-    public bool LeavesFieldState => _openFields.Count > 0 || !_fieldCounters.IsEmpty;
+    /// <summary>Whether a field is still open where the scan ends: blocks after these see it.</summary>
+    public bool LeavesFieldState => _openFields.Count > 0;
 
     /// <summary>XE / TA field codes and their blocks ("block U+0001 code"): an INDEX / TOA Word saved without a result is built from them.</summary>
     public List<string> IndexEntries { get; } = new();
@@ -951,9 +967,8 @@ internal sealed class DocxBodyBlockScanner
 
     private int OpenFieldStackId()
     {
-        if (_openFields.Count == 0 && _fieldCounters.IsEmpty) return -1;
+        if (_openFields.Count == 0) return -1;
         var stack = new StringBuilder();
-        if (!_fieldCounters.IsEmpty) stack.Append(Fields.WordFieldStack.CountersEntryPrefix).Append(_fieldCounters.Serialize());
         foreach ((MemoryStream instruction, bool isSeparated, char state) in _openFields)
         {
             if (stack.Length > 0) stack.Append('\u0001');
@@ -972,7 +987,7 @@ internal sealed class DocxBodyBlockScanner
 
     private void CloseHeading()
     {
-        if (_currentHeadingLevel > 0) _fieldCounters.Heading(_currentHeadingLevel);
+        if (_currentHeadingLevel > 0) AddCount(Fields.WordFieldCount.OfHeading(_currentHeadingLevel));
         if (_currentHeadingLevel > 0 && BlockStartOffsets.Count > 0)
         {
             string text = System.Net.WebUtility.HtmlDecode(Encoding.UTF8.GetString(_headingText.GetBuffer(), 0, (int)_headingText.Length)).Trim();
