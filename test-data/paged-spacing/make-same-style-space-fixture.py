@@ -6,10 +6,10 @@ NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xml
 HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
 REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
 TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.'
-def p(text, style=None, on=None, before=0, after=0, box=False, extra='', section=''):
+def p(text, style=None, on=None, before=0, after=0, box=False, extra='', section='', auto=''):
     contextual = '' if on is None else '<w:contextualSpacing/>' if on else '<w:contextualSpacing w:val="0"/>'
     border = '<w:pBdr>' + ''.join(f'<w:{s} w:val="single" w:sz="8" w:space="1" w:color="auto"/>' for s in ('top', 'left', 'bottom', 'right')) + '</w:pBdr>' if box else ''
-    return (f'<w:p><w:pPr>{f"<w:pStyle w:val=\"{style}\"/>" if style else ""}{extra}{border}<w:spacing w:before="{before}" w:after="{after}"/>{contextual}{section}</w:pPr>'
+    return (f'<w:p><w:pPr>{f"<w:pStyle w:val=\"{style}\"/>" if style else ""}{extra}{border}<w:spacing w:before="{before}" w:after="{after}"{auto}/>{contextual}{section}</w:pPr>'
             f'<w:r><w:t>{text}</w:t></w:r></w:p>')
 def a(text, style='Same', on=None, **k): return p(text, style, on, after=600, **k)
 def b(text, style='Same', on=None, **k): return p(text, style, on, before=400, **k)
@@ -41,12 +41,34 @@ body = sep.join([
     a('section one', on=True, section=f'<w:sectPr><w:type w:val="continuous"/>{PAGE}</w:sectPr>') + b('section two', on=True),
     a('page one', on=True) + b('page two', on=True, extra='<w:pageBreakBefore/>'),
 ]) + p('end')
+# what the first two files left open: a space before larger than the space after, automatic spacing, an unknown style, a content control,
+# and tables, in the compatibility modes of Word 2013, 2010 and 2007 (the row's end mark is a paragraph of the default style)
+def table(style, other):
+    return ('<w:tbl><w:tblPr><w:tblW w:w="8000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>'
+            + ''.join('<w:tr>' + ''.join(cell(c) for c in row) + '</w:tr>' for row in (
+                (p(f'{style} cell one', style, True, 400, 600), p(f'{style} cell two', style, True, 400, 600)),
+                (p(f'{style} row two, one', style, True, 400, 600), p(f'{style} row two, two', style)),
+                (p(f'{style} row three, two paragraphs', style, True, 400, 600) + p(f'{style} the second', style, True, 400, 600), p(f'{style} row three, two', other)))) + '</w:tbl>')
+AUTO_AFTER, AUTO_BEFORE = ' w:afterAutospacing="1"', ' w:beforeAutospacing="1"'
+more = sep.join([
+    '',
+    a('first larger one', on=True) + p('first larger two', 'Same', before=800),
+    a('second larger one') + p('second larger two', 'Same', True, before=800),
+    a('none larger one') + p('none larger two', 'Same', before=800),
+    a('auto first one', on=True, auto=AUTO_AFTER) + p('auto first two', 'Same', before=800),
+    a('auto both one', on=True, auto=AUTO_AFTER) + b('auto both two', on=True, auto=AUTO_BEFORE),
+    a('auto none one', auto=AUTO_AFTER) + b('auto none two', auto=AUTO_BEFORE),
+    a('unknown style one', 'Missing', True) + b('unknown style two', None, True),
+    '<w:sdt><w:sdtPr/><w:sdtContent>' + a('control one', on=True) + '</w:sdtContent></w:sdt>' + b('control two', on=True),
+    a('table one, before', on=True, extra='<w:pageBreakBefore/>') + table('Same', 'Other') + b('table one, after', on=True),
+    a('table two, before', 'Normal', True) + table('Normal', 'Other') + b('table two, after', 'Normal', True),
+]) + p('end')
 STYLES = (f'<w:styles {NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="24"/></w:rPr></w:rPrDefault></w:docDefaults>'
           '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'
           + ''.join(f'<w:style w:type="paragraph" w:customStyle="1" w:styleId="{n}"><w:name w:val="{n}"/><w:basedOn w:val="Normal"/>{e}</w:style>'
                     for n, e in (('Same', ''), ('Other', ''), ('Contextual', '<w:pPr><w:contextualSpacing/></w:pPr>'))) + '</w:styles>')
-def save(name, sums):
-    settings = f'<w:settings {NS}><w:compat>{"<w:doNotUseHTMLParagraphAutoSpacing/>" if sums else ""}<w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>'
+def save(name, sums, body=body, mode=15):
+    settings = f'<w:settings {NS}><w:compat>{"<w:doNotUseHTMLParagraphAutoSpacing/>" if sums else ""}<w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="{mode}"/></w:compat></w:settings>'
     parts = [('document.xml', 'document.main+xml', f'<w:document {NS}><w:body>{body}<w:sectPr><w:type w:val="continuous"/>{PAGE}</w:sectPr></w:body></w:document>'),
              ('styles.xml', 'styles+xml', STYLES), ('settings.xml', 'settings+xml', settings)]
     with zipfile.ZipFile(name, 'w') as z:
@@ -58,3 +80,4 @@ def save(name, sums):
         for n, _, text in parts: add('word/' + n, text)
 save('same-style-space-v1.docx', False)
 save('same-style-space-sum-v1.docx', True)
+for mode in (15, 14, 12): save(f'same-style-space-more-{mode}-v1.docx', False, more, mode)
