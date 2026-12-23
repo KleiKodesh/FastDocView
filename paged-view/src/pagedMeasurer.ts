@@ -40,6 +40,12 @@ export const MeasuredKind = { Pass: 0, Fixpoint: 1, LastLineGap: 2, SectionCut: 
 export type MeasuredKind = typeof MeasuredKind[keyof typeof MeasuredKind]
 
 /**
+ * A space past Word's limits in a footnote (WordParagraphFormatting.SpaceCss) takes no room, measured and drawn alike: one as high as the
+ * page left the note no page it fits on, and its text was not shown at all (space-stories.docx, space-contextual.docx).
+ */
+export const NOTE_SPACE_LIMIT = '0px'
+
+/**
  * The page measurer: a hidden box one page body high whose CSS columns are one page body wide, so each column is a page and
  * Chromium decides every break (orphans, widows, avoid, row splits). Blocks of a pass are added, laid out once, and the
  * page starts are read from their rects; a block cut by a page gets its text offset by binary search with one Range and
@@ -326,6 +332,7 @@ export class PagedMeasurer {
    */
   noteFirstLinesHeight(html: string, width: number, lines: number): number {
     this.probed = null
+    this.probe.style.setProperty('--paged-body-height', NOTE_SPACE_LIMIT)
     this.readZoom(this.probe)
     this.probe.style.width = `${width}px`
     const note = this.probe.ownerDocument.createElement('div')
@@ -359,16 +366,16 @@ export class PagedMeasurer {
 
   /** The height of a header / footer story laid out at `width`: objects its text runs through take no room (.paged-story). */
   storyHeight(html: string, width: number, pageHeight: number): number {
-    this.probe.style.setProperty('--paged-body-height', `${pageHeight / 2}px`)
-    const height = this.noteHeight(html, width, 'paged-note paged-story word-document')
+    const height = this.noteHeight(html, width, 'paged-note paged-story word-document', `${pageHeight / 2}px`)
     // a space past Word's limits (WordParagraphFormatting.SpaceCss): the story is half the page high at most, Word starts the body half a
     // page below the header's distance then (space-stories.docx: 432 pt = 36 + 396)
     return html.includes('--paged-body-height') ? Math.min(height, pageHeight / 2) : height
   }
 
   /** The height of a note body laid out at `width` (margins included). */
-  noteHeight(html: string, width: number, className = 'paged-note word-document'): number {
+  noteHeight(html: string, width: number, className = 'paged-note word-document', spaceLimit = NOTE_SPACE_LIMIT): number {
     this.probed = null
+    this.probe.style.setProperty('--paged-body-height', spaceLimit)
     this.readZoom(this.probe)
     this.probe.style.width = `${width}px`
     const note = this.probe.ownerDocument.createElement('div')

@@ -6112,7 +6112,8 @@ Measured in Word (word-pdf run 51148139134, `test-data/paged-spacing/space-limit
 Ours is Word's (`WordParagraphFormatting.WordSpace`, `WordRtfSpace`). The .rtf limits, measured one by one (`space-bounds.rtf`, run 51175039723): 31681
 and -31681 count, 31682 and -31682 up to 31999 do not, and `\sa200\sa40000` is 0, not 10 pt. A .doc saved by Word from the .docx keeps the 16 bits and
 Word reads 65535 as none there too (`space-limits.doc`, runs 51179024748 and 51180688910). LibreOffice reads the .docx space before without a
-limit (`LN_CT_Spacing_before`). An .odt is not touched.
+limit (`LN_CT_Spacing_before`). An .odt has no such limits (its lengths are not 16 bits): the space is as stated, and only what a page shows of it is
+capped like the others' (`SpaceCss`, below).
 
 In a table cell, a header and a note (run 51175039723, `space-cells.docx`, `.rtf`, `space-stories.docx`) the numbers are the same: `w:after="-200"` is
 3266.8 pt in a cell too. What Word does with it: the page ends there, no empty pages follow; a header's
@@ -6126,7 +6127,19 @@ empty ones here), so in the pages view a space past 31681 twips is at most a pag
 | cell, before -200 or 40000 | a page of its own, the paragraph and the next one below the paper's edge, not seen | the paragraph starts the next page |
 | pages of `space-cells.docx` | 13 | 7 (every line seen; Word's lost lines are not copied) |
 | header, after -200 | body from 432 pt | body from 432 pt |
-| note, last paragraph after -200 | the note's space runs into the next page: 2 pages | the note takes a page: 3 pages (not solved; no real document known) |
+| note, last paragraph after -200 | the note's space runs into the next page: 2 pages | the space takes no room in a note (`NOTE_SPACE_LIMIT`): 1 page, every note shown (as high as the page it left the note no page it fits on, and notes 2 and 3 were not shown at all) |
+
+Contextual spacing, a box and a note (`space-contextual.docx`, Word run 51273857139; spaces of 2000 pt):
+
+| | Word | ours |
+|---|---|---|
+| three paragraphs of one style, contextual spacing | together, the paragraph after them on a new page | the same: the space is taken back as `calc(-1 * min(...))`; between two blocks neither is laid out (`buildFlow`), as the space would end the page before the negative one, on the next, could take it back |
+| two bordered paragraphs, the space between them | the second on a new page | the same: past the limits it is a margin, not the box's padding, inside which a browser ends no page |
+| contextual spacing in a cell | the second paragraph on a new page, the third below the paper's edge, not seen | the first two together, the third on the next page |
+| a note with it between its two paragraphs | the paragraph after the reference on a new page | the note whole, the paragraph on the same page |
+
+Not new, seen here: contextual spacing takes back the paragraph's own space after, not the one of the paragraph before it (they are the same unless one
+is set on the paragraph itself), and does nothing between paragraphs without a named style (Word takes them all as Normal).
 
 A saved reading position in an .odt with a title over a table of contents (its title is a block now) opens one block early, once for each title
 before it. Saved page starts are not used across the change (`PAGED_LAYOUT_VERSION` 40), and `IndexFormatVersion()` lets the app put the index's

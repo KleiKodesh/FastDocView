@@ -1,7 +1,7 @@
 import { mergeDirtyRanges, nextIdleRange, isOrderedPairs, takeDirty, type DirtyRange } from './pagedDirtyRanges'
 import type { PagedBorderSide, PagedDocumentSource, PagedSection } from './pagedDocumentSource'
 import { PagedBlockCache, isSupersededFetchError } from './pagedBlockCache'
-import { PagedMeasurer, textNodes } from './pagedMeasurer'
+import { NOTE_SPACE_LIMIT, PagedMeasurer, textNodes } from './pagedMeasurer'
 import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type PagedChange, type PagedPageNote, type PagedRun } from './pagedLayout'
 import { sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
@@ -2445,6 +2445,7 @@ export class PagedView {
     const area = this.document.createElement('div')
     area.className = 'paged-page-notes'
     area.dir = this.source.isRightToLeft ? 'rtl' : 'ltr'
+    area.style.setProperty('--paged-body-height', NOTE_SPACE_LIMIT)     // as measured (PagedMeasurer.noteHeight)
     Object.assign(area.style, {
       left: `${geometry.bodyLeft}px`, width: `${geometry.bodyWidth}px`,
       bottom: `${geometry.pageHeight - geometry.bodyTop - geometry.bodyHeight}px`, maxHeight: `${Math.max(0, geometry.bodyHeight - textHeight)}px`,

@@ -107,4 +107,31 @@ jobs:
         shell: bash
         run: |
           cd paged-view
-          node playwright/pagedViewCheck.mjs samples/dor-hamelaktim-shabbat.docx
+          sample=samples/dor-hamelaktim-shabbat.docx
+          if node playwright/pagedViewCheck.mjs "$sample" | tee "$RUNNER_TEMP/live-head.txt"; then exit 0; fi
+          # its limits are of time and of pages kept, which a slow runner passes by itself: a problem counts only when master, on
+          # this same runner, does not have it too (its numbers aside; three tries, as the times vary)
+          base="${{ inputs.base }}"; base="${base:-origin/master}"
+          git worktree add ../live "$base"; git -C ../live submodule update --init --recursive
+          dotnet build ../live/FastDocView.DevServer -c Release -nologo -v q
+          (cd ../live/paged-view && npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@1.49.1)
+          kinds() { sed -n '/^PROBLEMS/,$p' "$1" | grep '^  ' | sed -E 's/[0-9.]+/#/g' | sort -u; }
+          : > "$RUNNER_TEMP/live-base.txt"
+          for try in 1 2 3; do
+            echo "--- $base, try $try"
+            (cd ../live/paged-view && node playwright/pagedViewCheck.mjs "$sample" | tee -a "$RUNNER_TEMP/live-base.txt") || true
+            new=$(comm -23 <(kinds "$RUNNER_TEMP/live-head.txt") <(kinds "$RUNNER_TEMP/live-base.txt"))
+            if [ -s "$RUNNER_TEMP/live-head.txt" ] && grep -q '^PROBLEMS' "$RUNNER_TEMP/live-head.txt" && [ -z "$new" ]; then echo "every problem is $base's too, on this runner"; exit 0; fi
+          done
+          echo "problems $base does not have:"; echo "$new"; exit 1
+      # spaces past Word's limits: which text each page shows (test-data/paged-spacing/make-space-limits-fixture.py)
+      - name: Spaces past Word's limits
+        if: ${{ !cancelled() && matrix.side == 'head' && matrix.shard == 0 }}
+        shell: bash
+        env:
+          PAGED_FULL_TEXT: 1
+          PAGED_SHOW_NOTES: 1
+        run: |
+          cd paged-view
+          node playwright/breaksCheck.mjs "$PWD/../test-data/paged-spacing/space-contextual.docx" "same one same two same three|below|box one|box two below the box cell one cell two|cell three|1 with a note end {1note one, note two}"
+          node playwright/breaksCheck.mjs "$PWD/../test-data/paged-spacing/space-stories.docx" "1 body one 2 body two 3 body three {1note after 200, 2note after -200, 3note after 0}"

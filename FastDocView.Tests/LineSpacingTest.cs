@@ -35,6 +35,15 @@ public static class LineSpacingTest
             }
             TestReport.Check(blocks.Count == 34 && wrong.Count == 0, $"{file}: spaces around Word's limits as in Word {string.Join("; ", wrong)}");
         }
+        // contextual spacing takes back exactly the space it stands against, and the space inside a box is capped too (space-contextual.docx)
+        using (IWordWindowedDocument document = WordWindowedDocumentOpener.Open(Path.Combine(samples, "space-contextual.docx")))
+        {
+            const string space = "min(2000pt,var(--paged-body-height,2000pt))";
+            string[] html = document.RenderBlocks(0, 6).Select(block => block.Html).ToArray();
+            TestReport.Check(html[0].Contains($"margin-bottom:{space};") && html[1].Contains($"margin-top:calc(-1 * {space});") && html[4].Contains($"margin-bottom:{space};") && html[4].Contains("padding:4pt 4pt 0pt;"),
+                "space-contextual.docx: a space past Word's limits is capped alike where it stands, is taken back and ends the page inside a box");
+        }
+        TestReport.Check(WordDocumentIndexing.TextVersionOf("a.ODT") == WordDocumentIndexing.TextVersion && WordDocumentIndexing.TextVersionOf("a.docx") == 0, "text version: only the OpenDocument files changed");
         // Word's limits in an .rtf, 31681 both ways (space-bounds.rtf, one value a paragraph): past them the space is 0, also over a \\sa200 before it
         using (IWordWindowedDocument document = WordWindowedDocumentOpener.Open(Path.Combine(samples, "space-bounds.rtf")))
         {
