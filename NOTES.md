@@ -6321,5 +6321,10 @@ What VS Code has no answer for (a line's text is its own; a block's drawing may 
   before it (ECMA-376 17.6.17) - page size, columns, header references, how notes count - so no range from the step on is enough. The
   header and footer parts themselves are not edited yet; such an edit will be `IsWhole` too.
 - A style the step itself made, or a rename: no other block; the step's own range.
+Still short of Monaco, to be closed (Pages view, end of 50,000 paragraphs, app run 51418912312; every figure in the app's docs/COMMAND-SPEED.md):
+- Undo and redo take 31 to 58 ms from the key to the paint, Monaco 10 to 17 in the same run. What is left is the host's second round trip (it asks for
+  the told blocks again) and its page layout; VS Code's event finds the lines in the same process.
+- In the middle of the document an Enter, its undo and its redo still cost the pages after them: 345 to 2,926 ms (run 51406632619).
+- Not measured: undo of a footnote or endnote in the Pages view; the start of the Pages view and the continuous view since this change.
 Check: `--undo-range` (also in `--editing`): random edits of every kind undone and redone, one to five steps at once, over saves (held and over
 the file); every block outside what was told is drawn before and after and must be the same.
