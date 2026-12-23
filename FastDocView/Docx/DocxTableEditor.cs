@@ -91,7 +91,8 @@ internal static partial class DocxTableEditor
     /// Every paragraph the range touches through <paramref name="edit"/> (its XML, the covered part of its text, whether all of it);
     /// the same string when nothing changed. A field's code and a tracked deletion count no text and stop nothing here (it is
     /// <paramref name="edit"/> that refuses them); a paragraph the range goes on past is edited to int.MaxValue (its mark too), as
-    /// each is over the whole table, and the last one when the range takes all of it and comes from another cell (whole cells are then selected).
+    /// each is over the whole table, and the last one when the range takes all of it and comes from another cell (whole cells are then selected) - an empty one only on to the
+    /// table's end (int.MaxValue): a range that merely comes to its start, as a triple click in the cell before gives, leaves it.
     /// </summary>
     /// <param name="wholeParagraphs">An edit of whole paragraphs: one the range only comes to the start of is not taken (<see cref="DocxWindowedDocument.TakenTo"/>).</param>
     public static string EditParagraphs(string tableXml, int offset, int endOffset, Func<string, int, int, bool, string> edit, bool wholeParagraphs = false)
@@ -118,15 +119,42 @@ internal static partial class DocxTableEditor
             DocxTableText.Paragraph paragraph = table.Paragraphs[i];
             int from = i == first ? offset - paragraph.TextStart : 0, to = i == last ? endOffset - paragraph.TextStart : paragraph.TextLength;
             bool isWhole = from == 0 && to == paragraph.TextLength;
-            if (i < last || isWhole && paragraph.Cell != table.Paragraphs[first].Cell) to = int.MaxValue;
+            if (i < last || isWhole && (to > 0 || toEnd) && paragraph.Cell != table.Paragraphs[first].Cell) to = int.MaxValue;
             string held = table.XmlOf(paragraph), edited = edit(held, from, to, isWhole);
             if (!string.Equals(held, edited, StringComparison.Ordinal)) replacements.Add((paragraph.Start, paragraph.End, edited));
         }
         return Splice(tableXml, replacements);
     }
 
+    /// <summary>
+    /// The same for an edit of whole paragraphs over a table already read (keepsCodes): one the range only comes to the start of is not taken. Each paragraph with its place in <see cref="DocxTableText.Paragraphs"/>;
+    /// <paramref name="more"/>: changes outside the paragraphs, asked for after the last one.
+    /// </summary>
+    public static string EditParagraphs(DocxTableText table, int offset, int endOffset, Func<int, string, string> edit, Func<List<(int Start, int End, string Xml)>> more)
+    {
+        if (table.Paragraphs.Count == 0) return table.Xml;
+        bool isWhole = offset == 0 && endOffset == int.MaxValue;
+        int first = isWhole ? 0 : table.ParagraphAt(offset);
+        int last = isWhole || endOffset == int.MaxValue ? table.Paragraphs.Count - 1 : table.ParagraphAt(endOffset);
+        if (last > first && endOffset == table.Paragraphs[last].TextStart) last--;
+        var replacements = new List<(int start, int end, string xml)>();
+        for (int i = first; i <= last; i++)
+        {
+            string held = table.XmlOf(table.Paragraphs[i]), edited = edit(i, held);
+            if (!string.Equals(held, edited, StringComparison.Ordinal)) replacements.Add((table.Paragraphs[i].Start, table.Paragraphs[i].End, edited));
+        }
+        List<(int, int, string)> besides = more();
+        if (besides.Count > 0)
+        {
+            replacements.AddRange(besides);
+            // what goes in at a place comes before what is replaced from there (a cell's first w:tcPr, its first paragraph)
+            replacements.Sort((a, b) => a.start != b.start ? a.start.CompareTo(b.start) : a.end.CompareTo(b.end));
+        }
+        return Splice(table.Xml, replacements);
+    }
+
     /// <summary>Replacements in order, not overlapping; the same string for none.</summary>
-    private static string Splice(string xml, List<(int start, int end, string xml)> replacements)
+    internal static string Splice(string xml, List<(int start, int end, string xml)> replacements)
     {
         if (replacements.Count == 0) return xml;
         var result = new StringBuilder(xml.Length + 256);
@@ -366,7 +394,7 @@ internal static partial class DocxTableEditor
     }
 
     /// <summary>The element without its direct children of these local names.</summary>
-    private static string WithoutChildren(string xml, params string[] localNames)
+    internal static string WithoutChildren(string xml, params string[] localNames)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) return xml;

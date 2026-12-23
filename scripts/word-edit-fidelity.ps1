@@ -43,7 +43,7 @@ function Invoke-Op($word, $doc, $op) {
   $s = $word.Selection
   if ($op.at -and -not $op.live) {      # live: typing goes on where the edit before left the caret
     $from = Get-Place $doc $op.at ([int]$op.down)
-    $to = if ($op.to) { Get-Place $doc $op.to 0 } else { $from }
+    $to = if ($op.to) { Get-Place $doc $op.to ([int]$op.toDown) } else { $from }
     $doc.Range($from, $to).Select(); $s = $word.Selection
   }
   if ($op.all) { $s.WholeStory() }                          # Ctrl+A
@@ -95,6 +95,7 @@ function Invoke-Op($word, $doc, $op) {
       elseif ($f.list -like 'bullet*') { $s.Range.ListFormat.ApplyBulletDefault() }
     }
     'style' { $s.Style = $op.style }
+    'createStyle' { $new = $doc.Styles.Add($op.style, 5); $new.QuickStyle = $true; $s.Style = $op.style }      # wdStyleTypeParagraphOnly, with the selection's look, in the gallery as the button puts it
     'replaceAll' {
       $find = $doc.Content.Find; $find.ClearFormatting(); $find.Replacement.ClearFormatting()
       $null = $find.Execute($op.find, $true, $false, $false, $false, $false, $true, 0, $false, $op.text, 2)

@@ -8,6 +8,7 @@ marks-v1.docx     : what a paragraph's mark and its properties do at Enter, a jo
                     different properties one after another, a style with a next one.
 edges-v1.docx     : tracked marks and properties, content the edit offsets do not count at a paragraph's edges, an empty heading, an empty last paragraph.
 bold-v1.docx      : a bold style, on and off text that is bold or not.
+ends-v1.docx      : what a selection only comes to the start of: a bold centred line, an empty centred cell, a cell of two paragraphs.
 cells-v1.docx     : a cell of two paragraphs, a table style with a size, text ending above an empty last line.
 looks-v1.docx     : a paragraph per direct look a style, a clearing or a size step meets (how much of the text it covers, links, notes, fields).
 The -word files beside them are the same saved by Word 16 (the workflow's first step makes them again and uses its own).
@@ -293,6 +294,20 @@ def cells_body():
     ])
 
 
+def ends_body():
+    def held(*paragraphs): return f'<w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>{"".join(paragraphs)}</w:tc>'
+    table = SIMPLE_TABLE[:SIMPLE_TABLE.index('<w:tr>')]
+    center, look = '<w:jc w:val="center"/>', B + '<w:sz w:val="40"/><w:szCs w:val="40"/>'
+    return ''.join([
+        p(r('before the empty line')), p(''), p(r('strong centred words', look), center), p(r('between the two')),
+        f'{table}<w:tr>{held(p(r("cellone aa")))}{held(p("", center))}</w:tr><w:tr>{held(p(r("cellthree bb")))}{held(p("", center))}</w:tr></w:tbl>',
+        p(r('after the first table')),
+        f'{table}<w:tr>{held(p(""), p(r("cellstrong words", look), center))}{held(p(r("cellplain words")))}</w:tr></w:tbl>',
+        p(r('last of ends')),
+        f'<w:sectPr>{PAGE}</w:sectPr>',
+    ])
+
+
 def levels():
     out = ''
     for level in range(9):
@@ -351,6 +366,11 @@ package('edges-v1.docx', f'<w:document {NS}><w:body>{edges_body()}</w:body></w:d
 _para[0] = 0x60000000
 package('cells-v1.docx', f'<w:document {NS}><w:body>{cells_body()}</w:body></w:document>', {
     'word/styles.xml': (STYLES.replace('</w:styles>', '<w:style w:type="table" w:customStyle="1" w:styleId="SizedTable"><w:name w:val="Sized Table"/><w:basedOn w:val="TableNormal"/><w:uiPriority w:val="99"/><w:rPr><w:sz w:val="28"/><w:szCs w:val="32"/></w:rPr></w:style></w:styles>'), CT + 'styles+xml', 'styles', 'rId1'),
+    'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
+})
+_para[0] = 0x71000000
+package('ends-v1.docx', f'<w:document {NS}><w:body>{ends_body()}</w:body></w:document>', {
+    'word/styles.xml': (STYLES, CT + 'styles+xml', 'styles', 'rId1'),
     'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
 })
 _para[0] = 0x70000000

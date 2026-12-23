@@ -39,14 +39,18 @@ public static class DocxParagraphMarkTest
         string link = "<w:hyperlink w:anchor=\"a\">" + R("link") + "</w:hyperlink>", added = $"<w:ins w:id=\"1\">{R("added")}</w:ins>", held = $"<w:sdt><w:sdtContent>{R("held")}</w:sdtContent></w:sdt>";
         foreach ((string content, bool taken, string what) in new[]
                  {
-                     (R("ab"), true, "text alone"), (R("a") + link + R("b"), true, "a link inside the text"), (R("ab") + "<w:bookmarkEnd w:id=\"1\"/>", true, "a marker after the text"),
+                     (R("ab"), true, "text alone"), (R("a") + link + R("b"), false, "a link's first letters"), (R("ab") + "<w:bookmarkEnd w:id=\"1\"/>", true, "a marker after the text"),
                      (R("ab") + link, false, "a link after the text"), (link + R("ab"), false, "a link before the text"), (R("ab") + added, false, "a tracked insertion after the text"),
                      (R("ab") + held, false, "a content control after the text"), (R("ab") + NoteMark, false, "a note's mark after the text"),
                  })
             TestReport.Check(DocxParagraphMark.IsTakenBy(P(content), 0, 2, bold) == taken, $"the mark is {(taken ? "" : "not ")}taken by a range over {what}");
+        // a link's text is the paragraph's: all of it is all, wherever the link stands
+        foreach (string content in new[] { R("a") + link + R("b"), R("ab") + link, link + R("ab"), link })
+            TestReport.Check(DocxParagraphMark.IsTakenBy(P(content), 0, DocxParagraphEditor.Text(P(content)).Length, bold) && !DocxParagraphMark.IsTakenBy(P(content), 1, DocxParagraphEditor.Text(P(content)).Length, bold),
+                             "all of a text with a link takes the mark: " + content);
         string cell = $"<w:tbl {W}><w:tr><w:tc>{P(R("ab"))}</w:tc><w:tc>{P(R("cd") + link)}</w:tc></w:tr></w:tbl>";
         int Taken(DocxRunFormat format, int from, int to) { int marks = 0; DocxTableEditor.EditParagraphs(cell, from, to, (xml, start, end, _) => { if (end == int.MaxValue || DocxParagraphMark.IsTakenBy(xml, start, end, format)) marks++; return xml; }); return marks; }
-        TestReport.Check(Taken(bold, 0, 2) == 1 && Taken(new DocxRunFormat { GrowSteps = 1 }, 0, 2) == 0 && Taken(bold, 3, 5) == 0 && Taken(bold, 0, 5) == 2, "a cell's mark: all its text alone, not Grow Font, not before a link; whole cells");
+        TestReport.Check(Taken(bold, 0, 2) == 1 && Taken(new DocxRunFormat { GrowSteps = 1 }, 0, 2) == 0 && Taken(bold, 3, 5) == 0 && Taken(bold, 0, 5) == 1 && Taken(bold, 3, DocxTableText.Read(cell).Text.Length) == 1 && Taken(bold, 0, DocxTableText.Read(cell).Text.Length) == 2, "a cell's mark: all its text alone, not Grow Font, not up to a link; whole cells");
 
         const string Changed = "<w:pPrChange w:id=\"3\"><w:pPr/></w:pPrChange>";
         split = Enter(P(R("ab"), "<w:jc w:val=\"center\"/>" + Changed), 1);
@@ -166,6 +170,45 @@ public static class DocxParagraphMarkTest
         document.ApplyParagraphEdit(3, new DocxParagraphSetFormat(3, right, 0, 3));
         string xml = document.BlockXml(3);
         TestReport.Check(Regex.Matches(xml, "\"right\"").Count == 1 && xml.IndexOf("\"right\"", StringComparison.Ordinal) < xml.IndexOf("aa", StringComparison.Ordinal), "in a cell the next paragraph, only come to, is left");
+        document.Undo();
+        document.ApplyParagraphEdit(3, new DocxParagraphSetFormat(3, new DocxParagraphFormat { IndentStart = 700 }, 0, 3));
+        xml = document.BlockXml(3);
+        TestReport.Check(Regex.Matches(xml, "<w:ind ").Count == 1 && xml.IndexOf("<w:ind ", StringComparison.Ordinal) < xml.IndexOf("aa", StringComparison.Ordinal), "an indent the same: " + xml);
+        document.Undo();
+        RunEmptyCellAndNewStyleChecks();
+    }
+
+    private static void RunEmptyCellAndNewStyleChecks()
+    {
+        const string Center = "<w:jc w:val=\"center\"/>";
+        string cell(string xml) => $"<w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/></w:tcPr>{xml}</w:tc>";
+        string table(string cells) => $"<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"4000\"/><w:gridCol w:w=\"4000\"/></w:tblGrid><w:tr>{cells}</w:tr></w:tbl>";
+        string path = DocxFormatEditTest.WritePackage("selection-end-cells-v1.docx", "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>",
+            table(cell(P(R("aa"))) + cell(P("", Center))) + P("") + P(R("strong", Bold), Center) + table(cell(P("") + P(R("strong", Bold), Center)) + cell(P(R("cc")))) + P(R("last")));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path);
+        document.ScanAhead(int.MaxValue);
+        string EmptyCell() => document.BlockXml(0).Substring(document.BlockXml(0).LastIndexOf("<w:tc>", StringComparison.Ordinal));
+        string before = EmptyCell();
+        document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 0, 3, new DocxRunFormat(Clear: true), ResetParagraphs: true));
+        TestReport.Check(EmptyCell() == before, "clearing a cell's line to the start of an empty cell leaves that one: " + EmptyCell());
+        document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 0, 3, new DocxRunFormat(Bold: true)));
+        TestReport.Check(EmptyCell() == before && document.BlockXml(0).Contains("<w:b/>"), "bold the same: " + EmptyCell());
+        document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 0, int.MaxValue, new DocxRunFormat(Bold: true)));
+        TestReport.Check(EmptyCell() != before, "to the table's end it is taken");
+        string Made(int block, DocxParagraphEdit edit, string name)
+        {
+            document.ApplyParagraphEdit(block, edit);
+            Match id = Regex.Match(document.BlockXml(block), "<w:pStyle w:val=\"([^\"]+)\"");
+            return id.Success ? document.StyleDefinitionForTest(id.Groups[1].Value) ?? "" : "no style " + name;
+        }
+        string body = Made(1, new DocxParagraphCreateStyle(2, "Of a line", 0, 0), "Of a line");
+        TestReport.Check(body.Contains("Of a line") && !body.Contains("<w:b ") && !body.Contains("w:jc"), "a style made from an empty line has nothing of the next one: " + body);
+        string inCell = Made(3, new DocxParagraphCreateStyle(3, "Of a cell", 0, 1), "Of a cell");
+        TestReport.Check(inCell.Contains("Of a cell") && !inCell.Contains("<w:b ") && !inCell.Contains("w:jc"), "in a cell too: " + inCell);
+        document.Undo();
+        document.ApplyParagraphEdit(1, new DocxParagraphUpdateStyle(1, "Of a line", 0, 0));
+        string updated = Made(3, new DocxParagraphUpdateStyle(3, "Of a line", 0, 1), "Of a line");
+        TestReport.Check(updated.Contains("Of a line") && !updated.Contains("<w:b ") && !updated.Contains("w:jc"), "and a style updated there: " + updated);
     }
 
     /// <summary>Two paragraphs in a cell, and Word's Grow Font from the size each run shows (docs/EDIT-FIDELITY.md); a heading's Enter replayed from the journal.</summary>

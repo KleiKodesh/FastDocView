@@ -948,6 +948,8 @@ public sealed partial class DocxWindowedDocument
             case DocxParagraphCreateStyle create:
             {
                 create.Format?.Validate();
+                (int createEnd, int createEndOffset) = TakenTo(blockIndex, create.EndBlock, create.EndOffset);
+                create = create with { EndBlock = createEnd, EndOffset = createEndOffset };
                 string definition = NewStyleLocked(blockIndex, create);
                 (string? newId, XElement? made) = ResolveParagraphStyleLocked(create.StyleName, definition);
                 return PutStyleLocked(live, blockIndex, create.EndBlock, create.Offset, create.EndOffset, newId, made,
@@ -1284,7 +1286,7 @@ public sealed partial class DocxWindowedDocument
         return DocxStyleFromText.Definition(xml, offset, atCaret, name, id, _styles.DefaultParagraphStyleId, held => _styles.StyleTypeOf(held) == "paragraph", create.Format);
     }
 
-    /// <summary>The range's paragraphs, those in its tables too, each with where the range starts in it; read as they are asked for.</summary>
+    /// <summary>The paragraphs a range of whole ones (<see cref="TakenTo"/>) takes, those in its tables too, each with where the range starts in it; read as they are asked for.</summary>
     private IEnumerable<(string Xml, int From)> ParagraphsFromLocked(int blockIndex, int endBlock, int offset, int endOffset)
     {
         for (int block = blockIndex; block <= Math.Min(endBlock, _blocks.BlockCount - 1); block++)
@@ -1294,7 +1296,8 @@ public sealed partial class DocxWindowedDocument
             if (!IsTableLocked(block)) continue;
             DocxTableText table = DocxTableText.Read(CurrentBlockXmlLocked(block).TrimStart());
             if (table.Paragraphs.Count == 0 && block != blockIndex) continue;
-            int first = table.ParagraphAt(from), last = block == endBlock && endOffset < table.Text.Length ? table.ParagraphAt(endOffset) : table.Paragraphs.Count - 1;
+            int first = table.ParagraphAt(from), last = block == endBlock && endOffset != int.MaxValue ? table.ParagraphAt(Math.Min(endOffset, table.Text.Length)) : table.Paragraphs.Count - 1;
+            if (last > first && block == endBlock && endOffset == table.Paragraphs[last].TextStart) last--;      // only come to (TakenTo)
             for (int i = first; i <= last; i++) yield return (table.XmlOf(table.Paragraphs[i]), i == first ? from - table.Paragraphs[i].TextStart : 0);
         }
     }

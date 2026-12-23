@@ -91,6 +91,7 @@ for (int i = 0; i < args.Length; i++)
         case "--edit-fidelity": WordEditFidelity.Run(args[i + 1], args[i + 2], i + 3 < args.Length ? args[i + 3] : null); return TestReport.FailureCount == 0 ? 0 : 1;   // <cases folder> <out> [case regex]: the audit's edits by the service (docs/EDIT-FIDELITY.md)
         case "--edit-fidelity-compare": WordEditFidelity.Compare(args[i + 1], args[i + 2], args.Skip(i + 3).FirstOrDefault(arg => arg != "--record"), args.Contains("--record")); return TestReport.FailureCount == 0 ? 0 : 1;   // the same folders after scripts/word-edit-fidelity.ps1: Word's edits against ours; --record: the "open" ones' differences written down
         case "--edit-fidelity-print": WordEditFidelity.Print(args[i + 1]); return 0;
+        case "--paragraph-format": DocxParagraphFormatEditTest.Run(); skipSynthetic = true; break;   // only Home > Paragraph's edits (seconds)
         case "--word-conflict": DocxOverwriteTest.RunWithWord(args[++i]); skipSynthetic = true; break;   // edit, wait while real Word saves the file (GitHub Actions), then keep this version
         case "--index-cache": WordDocumentIndexCacheTest.Run(); skipSynthetic = true; break;   // sidecar cache LRU: eviction, caps, stale / orphan cleanup, concurrency (seconds)
         case "--connector-route": OdtConnectorRouteTest.Run(); OdtConnectedShapesTest.Run(); skipSynthetic = true; break;   // only the connector routing checks (seconds)

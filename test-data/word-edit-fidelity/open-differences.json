@@ -415,6 +415,14 @@
   "replace-all-word": [
     "2 lines, 53F87B1273D2800D, pages 2 / 2"
   ],
+  "select-end-create-style-cell": [
+    "2 lines, D2DC08DACC48988D, pages 1 / 1",
+    "word/styles.xml Word:  <style type=\"paragraph\" customStyle=\"1\" styleId=\"Madehere\"><name val=\"Made here\" /><basedOn val=\"Normal\" /><qFormat /><pPr><spacing after=\"0\" line=\"240\" lineRule=\"auto\" /></pPr></style>",
+    "word/styles.xml ours:  <style type=\"paragraph\" customStyle=\"1\" styleId=\"Madehere\"><name val=\"Made here\" /><basedOn val=\"Normal\" /><qFormat /></style>"
+  ],
+  "select-end-create-style-cell-word": [
+    "2 lines, D2DC08DACC48988D, pages 1 / 1"
+  ],
   "select-end-list": [
     "2 lines, 31C378A8760A762F, pages 1 / 1",
     "word/document.xml Word:   <p><pPr><pStyle val=\"ListParagraph\" /><numPr><ilvl val=\"0\" /><numId val=\"2\" /></numPr><spacing before=\"200\" /><jc val=\"center\" /></pPr><r><t>centered first words</t></r></p>",

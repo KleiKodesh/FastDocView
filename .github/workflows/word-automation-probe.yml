@@ -4,6 +4,13 @@ name: Word automation probe (unactivated Office)
 
 on:
   workflow_dispatch:
+    inputs:
+      script:
+        description: 'Only this script instead of the probe, with Word installed (e.g. scripts/word-home-probe.ps1 -Part lists)'
+        default: ''
+      harness:
+        description: 'Harness mode run before the script, whose files it reads (e.g. --paragraph-format for scripts/word-indent-check.ps1)'
+        default: ''
   push:
     branches: [ci/word-probe]  # push to this branch to run without dispatch
 
@@ -13,8 +20,25 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: ${{ inputs.harness && 'recursive' || 'false' }}
+
+      - uses: actions/setup-dotnet@v4
+        if: ${{ inputs.harness }}
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: The harness mode asked for
+        if: ${{ inputs.harness }}
+        shell: pwsh
+        env:
+          HARNESS: ${{ inputs.harness }}
+        run: |
+          dotnet run -c Release --project FastDocView.Tests -- $env:HARNESS
+          if ($LASTEXITCODE -ne 0) { throw "harness failed: $LASTEXITCODE" }
 
       - name: Install Word with the Office Deployment Tool (no activation)
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -40,7 +64,18 @@ jobs:
           "Install took: $([int]$sw.Elapsed.TotalSeconds) s"
           Get-ChildItem 'C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE' -ErrorAction SilentlyContinue | ForEach-Object { "WINWORD: $($_.VersionInfo.FileVersion)" }
 
+      - name: The script asked for
+        if: ${{ !cancelled() && inputs.script }}   # after a failing harness too: Word on the same files
+        shell: pwsh
+        env:
+          SCRIPT: ${{ inputs.script }}
+        run: |
+          $path, $arguments = $env:SCRIPT -split ' '
+          $named = @{}; for ($i = 0; $i + 1 -lt $arguments.Count; $i += 2) { $named[$arguments[$i].TrimStart('-')] = $arguments[$i + 1] }
+          & "./$path" @named
+
       - name: Licence state
+        if: ${{ !inputs.script }}
         shell: pwsh
         continue-on-error: true
         run: |
@@ -48,6 +83,7 @@ jobs:
           if (Test-Path $ospp) { cscript //nologo $ospp /dstatus } else { 'OSPP.VBS not found' }
 
       - name: Word COM automation - create, open existing, save, export PDF
+        if: ${{ !inputs.script }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'

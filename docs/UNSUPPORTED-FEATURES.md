@@ -27,6 +27,7 @@ ignored-by-design set is printed with reasons); `--corpus ../test-data` checks t
 | Keep with next, keep lines, widow / orphan control, page break before | docx, doc, rtf, odt | Pagination: belongs to the paged view. .docx: read now (style cascade applied) and written as data-keep-next / data-keep-lines / data-widow-control / data-page-break-before for the paged view being built on branch paged-view; the flow view ignores them. RTF already passes them as `data-*` attributes, SUPPORTED-FEATURES.md P1. .doc: read and written as data attributes (data-keep-next, data-keep-lines, data-widow-control, data-page-break-before) for the paged view, which is in progress on branch paged-view | planned (paged view) |
 | Frames (framePr) other than drop caps: absolute position, wrap | docx, doc, rtf | Frames flow as paragraphs; positioning is page-bound | planned (paged view) |
 | Hebrew hyphenation | all | Chromium has no Hebrew hyphenation dictionary | won't do |
+| Indents in character units (w:leftChars, w:rightChars, w:firstLineChars, w:hangingChars) where the twips beside them are missing or differ | docx | The twips are drawn; Word draws the units, and writes both alike. Editing an indent writes twips and turns the units off (NOTES.md "Character-unit indents") | planned |
 | Line numbering, snap to grid, document grid | docx, doc, rtf, odt | Page-bound / East-Asian layout | planned (paged view) |
 
 ## Lists

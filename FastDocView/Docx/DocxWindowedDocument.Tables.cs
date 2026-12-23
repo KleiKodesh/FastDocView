@@ -200,7 +200,7 @@ public sealed partial class DocxWindowedDocument
                 return DeleteTableLocked(live, blockIndex, table, inner);
             case DocxTableCommand.InsertRowBelow:
                 (string edited, int caret) = DocxTableEditor.InsertRowBelow(table, inner, DocxTableEditor.RowOf(table, inner, edit.EndOffset));
-                SpliceBlocksLocked(live, blockIndex, blockIndex, edited);
+                SpliceBlocksLocked(live, blockIndex, blockIndex, DocxTableCellConditions.WithMarks(table, inner, edited, _styles));
                 return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = caret };
         }
         DocxTableEditor.CellRange range = DocxTableEditor.RangeOf(table, edit.Offset, edit.EndOffset);
@@ -216,7 +216,7 @@ public sealed partial class DocxWindowedDocument
             _ => throw new ArgumentException($"Unknown table command {edit.Command}."),
         };
         if (made is null) return DeleteTableLocked(live, blockIndex, table, range.Table);
-        SpliceBlocksLocked(live, blockIndex, blockIndex, made.Value.Xml);
+        SpliceBlocksLocked(live, blockIndex, blockIndex, DocxTableCellConditions.WithMarks(table, range.Table, made.Value.Xml, _styles));
         return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = made.Value.CaretOffset };
     }
 
@@ -226,9 +226,10 @@ public sealed partial class DocxWindowedDocument
         if (split.Rows < 1 || split.Rows > DocxInsertTable.MaxRows || split.Columns < 1 || split.Columns > DocxInsertTable.MaxColumns)
             throw new ArgumentException($"A split into {split.Rows} x {split.Columns} cells is outside 1..{DocxInsertTable.MaxRows} rows, 1..{DocxInsertTable.MaxColumns} columns.");
         DocxTableText table = DocxTableText.Read(CurrentBlockXmlLocked(blockIndex));
-        (string Xml, int CaretOffset)? made = DocxTableEditor.SplitCells(table, DocxTableEditor.RangeOf(table, split.Offset, split.EndOffset), split.Rows, split.Columns);
+        DocxTableEditor.CellRange range = DocxTableEditor.RangeOf(table, split.Offset, split.EndOffset);
+        (string Xml, int CaretOffset)? made = DocxTableEditor.SplitCells(table, range, split.Rows, split.Columns);
         if (made is null) return new DocxEditOutcome(false);
-        SpliceBlocksLocked(live, blockIndex, blockIndex, made.Value.Xml);
+        SpliceBlocksLocked(live, blockIndex, blockIndex, DocxTableCellConditions.WithMarks(table, range.Table, made.Value.Xml, _styles));
         return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = made.Value.CaretOffset };
     }
 
