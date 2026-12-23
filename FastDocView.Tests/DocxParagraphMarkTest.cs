@@ -166,6 +166,41 @@ public static class DocxParagraphMarkTest
         document.ApplyParagraphEdit(3, new DocxParagraphSetFormat(3, right, 0, 3));
         string xml = document.BlockXml(3);
         TestReport.Check(Regex.Matches(xml, "\"right\"").Count == 1 && xml.IndexOf("\"right\"", StringComparison.Ordinal) < xml.IndexOf("aa", StringComparison.Ordinal), "in a cell the next paragraph, only come to, is left");
+        document.Undo();
+        RunEmptyCellAndNewStyleChecks();
+    }
+
+    private static void RunEmptyCellAndNewStyleChecks()
+    {
+        const string Center = "<w:jc w:val=\"center\"/>";
+        string cell(string xml) => $"<w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/></w:tcPr>{xml}</w:tc>";
+        string table(string cells) => $"<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"4000\"/><w:gridCol w:w=\"4000\"/></w:tblGrid><w:tr>{cells}</w:tr></w:tbl>";
+        string path = DocxFormatEditTest.WritePackage("selection-end-cells-v1.docx", "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>",
+            table(cell(P(R("aa"))) + cell(P("", Center))) + P("") + P(R("strong", Bold), Center) + table(cell(P("") + P(R("strong", Bold), Center)) + cell(P(R("cc")))) + P(R("last")));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path);
+        document.ScanAhead(int.MaxValue);
+        string EmptyCell() => document.BlockXml(0).Substring(document.BlockXml(0).LastIndexOf("<w:tc>", StringComparison.Ordinal));
+        string before = EmptyCell();
+        document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 0, 3, new DocxRunFormat(Clear: true), ResetParagraphs: true));
+        TestReport.Check(EmptyCell() == before, "clearing a cell's line to the start of an empty cell leaves that one: " + EmptyCell());
+        document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 0, 3, new DocxRunFormat(Bold: true)));
+        TestReport.Check(EmptyCell() == before && document.BlockXml(0).Contains("<w:b/>"), "bold the same: " + EmptyCell());
+        document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 0, int.MaxValue, new DocxRunFormat(Bold: true)));
+        TestReport.Check(EmptyCell() != before, "to the table's end it is taken");
+        string Made(int block, DocxParagraphEdit edit, string name)
+        {
+            document.ApplyParagraphEdit(block, edit);
+            Match id = Regex.Match(document.BlockXml(block), "<w:pStyle w:val=\"([^\"]+)\"");
+            return id.Success ? document.StyleDefinitionForTest(id.Groups[1].Value) ?? "" : "no style " + name;
+        }
+        string body = Made(1, new DocxParagraphCreateStyle(2, "Of a line", 0, 0), "Of a line");
+        TestReport.Check(body.Contains("Of a line") && !body.Contains("<w:b ") && !body.Contains("w:jc"), "a style made from an empty line has nothing of the next one: " + body);
+        string inCell = Made(3, new DocxParagraphCreateStyle(3, "Of a cell", 0, 1), "Of a cell");
+        TestReport.Check(inCell.Contains("Of a cell") && !inCell.Contains("<w:b ") && !inCell.Contains("w:jc"), "in a cell too: " + inCell);
+        document.Undo();
+        document.ApplyParagraphEdit(1, new DocxParagraphUpdateStyle(1, "Of a line", 0, 0));
+        string updated = Made(3, new DocxParagraphUpdateStyle(3, "Of a line", 0, 1), "Of a line");
+        TestReport.Check(updated.Contains("Of a line") && !updated.Contains("<w:b ") && !updated.Contains("w:jc"), "and a style updated there: " + updated);
     }
 
     /// <summary>Two paragraphs in a cell, and Word's Grow Font from the size each run shows (docs/EDIT-FIDELITY.md); a heading's Enter replayed from the journal.</summary>

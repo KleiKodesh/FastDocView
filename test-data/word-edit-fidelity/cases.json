@@ -3745,6 +3745,98 @@
   ]
  },
  {
+  "name": "select-end-empty-cell-mid-clear",
+  "source": "ends",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|cellone aa",
+    "to": "cellone| aa",
+    "toDown": 1
+   }
+  ]
+ },
+ {
+  "name": "select-end-empty-cell-mid-bold",
+  "source": "ends",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|cellone aa",
+    "to": "cellone| aa",
+    "toDown": 1,
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "select-end-empty-cell-last-clear",
+  "source": "ends",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|cellthree bb",
+    "to": "cellthree| bb",
+    "toDown": 1
+   }
+  ]
+ },
+ {
+  "name": "select-end-empty-cell-last-bold",
+  "source": "ends",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|cellthree bb",
+    "to": "cellthree| bb",
+    "toDown": 1,
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "select-end-create-style",
+  "source": "ends",
+  "ops": [
+   {
+    "op": "createStyle",
+    "at": "before the| empty line",
+    "down": 1,
+    "to": "|strong centred words",
+    "style": "Made here"
+   }
+  ]
+ },
+ {
+  "name": "select-end-create-style-text",
+  "source": "ends",
+  "ops": [
+   {
+    "op": "createStyle",
+    "at": "|strong centred words",
+    "to": "|between the two",
+    "style": "Made here"
+   }
+  ]
+ },
+ {
+  "name": "select-end-create-style-cell",
+  "source": "ends",
+  "ops": [
+   {
+    "op": "createStyle",
+    "at": "after the| first table",
+    "down": 1,
+    "to": "|cellstrong words",
+    "style": "Made here"
+   }
+  ]
+ },
+ {
   "name": "style-select-one-part",
   "source": "looks",
   "ops": [

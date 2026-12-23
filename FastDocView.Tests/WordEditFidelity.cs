@@ -73,7 +73,7 @@ public static class WordEditFidelity
         string Text(string name) => op.GetProperty(name).GetString()!;
         (int block, int offset) = op.TryGetProperty("at", out JsonElement at)
             ? Place(document, at.GetString()!, op.TryGetProperty("down", out JsonElement down) ? down.GetInt32() : 0) : (0, 0);
-        (int endBlock, int endOffset) = op.TryGetProperty("to", out JsonElement to) ? Place(document, to.GetString()!, 0) : (block, offset);
+        (int endBlock, int endOffset) = op.TryGetProperty("to", out JsonElement to) ? Place(document, to.GetString()!, op.TryGetProperty("toDown", out JsonElement toDown) ? toDown.GetInt32() : 0) : (block, offset);
         bool toEnd = op.TryGetProperty("all", out _) || op.TryGetProperty("toEnd", out _);
         if (toEnd) (endBlock, endOffset) = DocumentEnd(document);
         int NoteOrdinal() => Regex.Matches(document.BlockXml(block).Substring(0, document.BlockXml(block).IndexOf(Text("at").Split('|')[0], StringComparison.Ordinal)), "noteReference ").Count;
@@ -104,6 +104,7 @@ public static class WordEditFidelity
             case "clearAll": document.ApplyParagraphEdit(block, new DocxParagraphFormatRange(offset, endBlock, endOffset, new DocxRunFormat(Clear: true), ResetParagraphs: true, ToDocumentEnd: toEnd)); break;
             case "paragraph": document.ApplyParagraphEdit(block, new DocxParagraphSetFormat(endBlock, ParagraphFormat(op.GetProperty("paragraph")), offset, toEnd ? int.MaxValue : endOffset)); break;
             case "style": document.ApplyParagraphEdit(block, new DocxParagraphSetStyle(endBlock, Text("style"), Offset: offset, EndOffset: toEnd ? int.MaxValue : endOffset)); break;
+            case "createStyle": document.ApplyParagraphEdit(block, new DocxParagraphCreateStyle(endBlock, Text("style"), offset, toEnd ? int.MaxValue : endOffset)); break;
             case "sort": document.ApplyParagraphEdit(block, new DocxParagraphSort(endBlock)); break;
             case "table": document.ApplyParagraphEdit(block, new DocxInsertTable(offset, op.GetProperty("rows").GetInt32(), op.GetProperty("columns").GetInt32())); break;
             case "tableEdit": document.ApplyParagraphEdit(block, new DocxTableEdit(offset, endOffset, Enum.Parse<DocxTableCommand>(Text("command")))); break;
