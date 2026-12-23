@@ -21,6 +21,7 @@ public static class ListNumberFormatsFidelityTest
         TestReport.Step("List number formats: every Word number style against Word 16's own labels (.docx, .doc, .rtf)");
         string folder = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "word-lists");
         RunWords(folder);
+        RunLimits(folder);
         RunOdt(Path.Combine(folder, "..", "odt-lists"), "list-formats-v1");
         RunOdt(Path.Combine(folder, "..", "odt-lists"), "list-languages-v1");
         foreach (string part in new[] { "a", "b" })
@@ -106,6 +107,32 @@ public static class ListNumberFormatsFidelityTest
                 if (FastDocView.Odt.OdtListStyle.FormatNumber(value, odf) != FastDocView.DocxHtml.DocxNumberingDefinitions.FormatNumber(value, word)) odtWrong++;
         }
         TestReport.Check(odtWrong == 0, $"odt: LibreOffice's kana / Hangul / 001 num-format names draw Word's labels ({odtWrong} wrong)");
+    }
+
+    /// <summary>
+    /// Large start values, where Word starts its letters again: list-label-limits-v1.expected.txt holds what Word 16.0.17932 showed for a .docx
+    /// list with that w:start (scripts/word-list-label-limits-probe.ps1): format, value, the label's length, its first four and its last
+    /// character in hex.
+    /// </summary>
+    private static void RunLimits(string folder)
+    {
+        int total = 0, wrong = 0;
+        var mismatches = new StringBuilder();
+        static string Hex(string text) => string.Join(" ", text.Select(c => ((int)c).ToString("X4", CultureInfo.InvariantCulture)));
+        foreach (string line in File.ReadAllLines(Path.Combine(folder, "list-label-limits-v1.expected.txt")))
+        {
+            string[] fields = line.Split('\t');
+            if (fields.Length != 5) continue;
+            string format = Unescape(fields[0]);
+            string label = FastDocView.DocxHtml.DocxNumberingDefinitions.FormatNumber(int.Parse(fields[1], CultureInfo.InvariantCulture), format);
+            if (format == "hebrew2") label = "\u200F" + label;             // Word's ListString starts with an invisible right-to-left mark
+            string actual = $"{label.Length}\t{Hex(label.Substring(0, Math.Min(4, label.Length)))}\t{Hex(label.Substring(label.Length - 1))}";
+            total++;
+            if (actual == string.Join("\t", fields.Skip(2))) continue;
+            wrong++;
+            if (mismatches.Length < 3000) mismatches.Append(" [").Append(fields[0]).Append(' ').Append(fields[1]).Append(": word ").Append(string.Join(" | ", fields.Skip(2))).Append(" got ").Append(actual).Append(']');
+        }
+        TestReport.Check(total == 351 && wrong == 0, $"labels at starts from 520 to 2,147,483,647: {total - wrong}/{total} as Word's" + mismatches);
     }
 
     /// <summary>
