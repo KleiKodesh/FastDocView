@@ -120,8 +120,8 @@ public static class DocxParagraphMarkTest
         void Is(string made, string expected, string what) => TestReport.Check(made == expected, "a style: " + what + (made == expected ? "" : $": {made}"));
         const string Styled = "<w:pStyle w:val=\"H\"/>", Blue = "<w:rPr><w:color w:val=\"0000FF\"/></w:rPr>";
         Is(Put(P(R("ab"), "<w:pStyle w:val=\"X\"/><w:keepNext/><w:numPr><w:numId w:val=\"1\"/></w:numPr><w:bidi/><w:jc w:val=\"center\"/><w:sectPr/>")), P(R("ab"), Styled + "<w:bidi/><w:sectPr/>"), "the direct paragraph properties go, the writing direction and the section stay");
-        Is(Put(P(R("abc", Bold) + R("de"))), P(R("abc", Bold) + R("de"), Styled), "bold on half of the paragraph with its mark stays");
-        Is(Put(P(R("abcd", Bold) + R("de"))), P(R("abcd") + R("de"), Styled), "on most of it goes");
+        Is(Put(P(R("abc", Bold) + R("def"))), P(R("abc", Bold) + R("def"), Styled), "bold on less than half of the paragraph with its mark stays");
+        Is(Put(P(R("abc", Bold) + R("de"))), P(R("abc") + R("de"), Styled), "on half of it goes");
         Is(Put(P(R("abcd", Red) + R("efgh", Blue) + R("i"))), P(R("abcd") + R("efgh", Blue) + R("i"), Styled), "of two colours as long the first goes");
         Is(Put(P(R("abc", Red) + R("efg", Blue) + R("ijkl"))), P(R("abc", Red) + R("efg", Blue) + R("ijkl"), Styled), "neither, when more has none");
         Is(Put(P(R("abcd", Bold)), P(R("x", Bold) + R("long plain"), Bold)), P(R("abcd"), Styled) + P(R("x") + R("long plain"), Styled), "the first paragraph decides for all, their marks too");

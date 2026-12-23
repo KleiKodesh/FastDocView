@@ -18,7 +18,7 @@ twice from the same file, by the service and by real Word (COM), lets Word save 
   as a replace too, which must give the same document; a note's text is typed into it.
 - `"open"` in a case: a known difference with its reason, listed below. What it is, is held in `open-differences.json` (a hash of its lines, their number, the pages of
   Word's own edit / ours): any change, better or worse, fails the run with the lines, until the file (or the mark) is corrected. To write it again from a run's
-  artifact, unpacked: `--edit-fidelity-compare test-data/word-edit-fidelity <out> [cases] --record`, after reading the new lines.
+  artifact, unpacked (an "A or B" is kept by hand: Word is not the same in every run): `--edit-fidelity-compare test-data/word-edit-fidelity <out> [cases] --record`, after reading the new lines.
 - Lists are compared by the level each paragraph has, not by the definitions: over COM Word makes a one-level one, ours is the nine-level one its buttons make.
 - `"accept"` in a case: a difference that is no fault, a regular expression over its line, with the reason below.
 
@@ -72,8 +72,8 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 
 - The direct paragraph properties go, numbering, frame and borders too. Word also drops the writing direction; ours keeps it on purpose, as LibreOffice
   (`docfmt.cxx lcl_RstAttr`, tdf#151857).
-- Each character property on its own: the value most characters of the first selected paragraph have goes, from every selected paragraph, when more have it than have
-  none (`style-count-values`, `style-looks`). Of two values as long, the one that comes first in the text. The mark counts as one character, a field's code and marks, a tracked
+- Each character property on its own: the value most characters of the first selected paragraph have goes, from every selected paragraph, when no fewer have it than have
+  none (`style-count-tie`, `style-count-values`, `style-looks`). Of two values as long, the one that comes first in the text. The mark counts as one character, a field's code and marks, a tracked
   change's and a content control's text too; a link counts its field code, plain (`style-count-runs`; the code's length for an outside address is not counted: not measured).
 - What the new style gives itself goes as well (`threesizes`, `boldoff`).
 - Kept: text with a character style whole, highlight, shading, a border, superscript, text width, text effects, language (`style-looks`, `style-count-kinds`).
@@ -92,7 +92,7 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 - `size-font`, `format-font-marks`: ours names the East Asian font too; the runner's Word has no East Asian support and refuses it.
 - `list-new-bullet`: ours writes the bullet character U+2022, Word the Symbol font's; both draw a round bullet.
 
-## Open (the cases marked "open"; full run 51197501878)
+## Open (the cases marked "open"; full runs 51201347420 and 51202452789)
 
 - `enter-red-end-type*`, `caret-bold-*`: Bold chosen at the caret at a paragraph's end and typed: Word puts it on the paragraph's mark too, so Enter goes on bold.
   A coloured run ends the paragraph and its mark is plain: Word types plain on the next line. Ours takes the last run's look in both.
@@ -103,7 +103,8 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 - `type-after-note`: text typed right after a note's mark goes before it: the edit's offset cannot say which side (the page's change too).
 - `style-select-one-part`: a part of one paragraph selected: Word puts the style's look on that part alone, ours the style on the paragraph.
 - `style-select-one-whole`: a selection that ends at the next paragraph's start leaves that paragraph in Word; the page sends it as the range's end.
-- `clear-*`, `all-clear-*`: Word takes a character style and the language too, and keeps the highlight, which ours removes; clearing all of a paragraph's part leaves its paragraph properties, clearing
+- `clear-*`, `all-clear-*`: Word takes a character style and the language too, and keeps the highlight, which ours removes (Font.Reset always; ClearFormatting kept it in one run of
+  six, `clear-looks-all`: held as either); clearing all of a paragraph's part leaves its paragraph properties, clearing
   whole paragraphs takes the writing direction and the numbering too.
 - `list-new-*`, `list-off`: Word puts List Paragraph on a new list's items and takes it off with the list.
 - `note-new*`, `note-end-new`: ours writes a superscript mark and 10 pt text; Word uses its footnote styles, whose spacing moved a page (3 against 2). The

@@ -226,7 +226,7 @@ public static class WordEditFidelity
     /// left out, runs of one look joined, numbering compared by the level each paragraph has. A difference a case names in "accept" (a regular expression over the line) is not one.
     /// </summary>
     /// <remarks>
-    /// An "open" case is held to open-differences.json: the hash of its differences and the pages (Word's own edit / ours). Another
+    /// An "open" case is held to open-differences.json: the hash of its differences and the pages (Word's own edit / ours); "A or B" where Word itself does not do the same in every run. Another
     /// difference, for the better or the worse, fails with its lines; <paramref name="record"/> writes the ones of this run instead.
     /// </remarks>
     public static void Compare(string folder, string output, string? only = null, bool record = false)
@@ -255,7 +255,7 @@ public static class WordEditFidelity
                     string found = $"{differences.Count} lines, {Hash(differences)}, pages {(File.Exists(pages) ? File.ReadAllText(pages).Trim() : "unknown")}";
                     if (differences.Count == 0) TestReport.Check(false, $"{name}{variant}: is as Word's own edit now: take its \"open\" off cases.json");
                     else if (record) held[name + variant] = found;
-                    else if (held.TryGetValue(name + variant, out string? expected) && expected == found)
+                    else if (held.TryGetValue(name + variant, out string? expected) && expected.Split(" or ").Contains(found))
                     {
                         known++;
                         Console.WriteLine($"   open  {name}{variant}: {open.GetString()}");

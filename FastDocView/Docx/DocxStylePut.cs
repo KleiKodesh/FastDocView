@@ -51,7 +51,7 @@ internal sealed class DocxStylePut(string? styleId, Func<string?, string, string
         return runs;
     }
 
-    /// <summary>The value of each property the most characters have, when it is not what they have without direct formatting. The mark is a character, a field's marks and code too.</summary>
+    /// <summary>The value of each property the most characters have, when no fewer have it than have none of their own. The mark is a character, a field's marks and code too.</summary>
     private Dictionary<string, string> MostOf(string xml)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
@@ -84,7 +84,7 @@ internal sealed class DocxStylePut(string? styleId, Func<string?, string, string
         {
             string? plain = styleValue(before, name);
             int others = total - values.Sum(value => value.length) + values.Where(value => value.value == plain).Sum(value => value.length);
-            (string value, int length) longest = ("", others);
+            (string value, int length) longest = ("", others - 1);     // as many as have none is enough (style-count-tie)
             foreach ((string value, int length) held in values) if (held.value != plain && held.length > longest.length) longest = held;
             if (longest.value.Length > 0) most[name] = longest.value;
         }
