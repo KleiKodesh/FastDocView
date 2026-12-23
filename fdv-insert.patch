@@ -1,0 +1,344 @@
+# branch land base e3275310e83d08247c7339c21afe5f3c6fbb94ee
+diff --git a/.github/workflows/break-words.yml b/.github/workflows/break-words.yml
+index 9280b645..4d7cbdde 100644
+--- a/.github/workflows/break-words.yml
++++ b/.github/workflows/break-words.yml
+@@ -1,6 +1,7 @@
+ # Pages view: every word of random paragraphs around page / column breaks is on exactly one page (paged-view/playwright/
+ # breakWordsCheck.mjs), at the normal pass size and at one page per pass, at other zooms and screen scales too; and the layout of
+ # a 50,000 paragraph document beside the baseline commit's, by turns on one machine (times and the renderer's memory in the log).
++# And break-end-*.docx / .doc / .rtf / .odt on the pages Word prints them on (breakEndCheck.mjs).
+ name: Pages view words around breaks
+ 
+ on:
+@@ -9,9 +10,14 @@ on:
+       base:
+         description: Baseline commit of the speed job (default master)
+         default: ''
+-  push:
+-    branches: ['wip/**']
+-    paths: ['paged-view/src/**', 'paged-view/playwright/breakWordsCheck.mjs', '.github/workflows/break-words.yml']
++  # by hand for every commit meant to land; each night on master (not on Shabbat)
++  schedule:
++    - cron: '17 1 * * 0-5'
++
++env:
++  # the Chromium of the other workflows (131), and a current one, as readers' WebView2 (its version is not set by the app)
++  PLAYWRIGHT: 1.49.1
++  PLAYWRIGHT_CURRENT: 1.66.1
+ 
+ jobs:
+   words:
+@@ -21,7 +27,8 @@ jobs:
+       fail-fast: false
+       matrix:
+         include:
+-          - { documents: 170, seed: 1001, options: '' }
++          - { documents: 170, seed: 1001, options: '', breaks: true }
++          - { documents: 170, seed: 1001, options: '', breaks: true, chromium: current }
+           - { documents: 170, seed: 2001, options: '' }
+           - { documents: 170, seed: 3001, options: '' }
+           - { documents: 60, seed: 4001, options: '--css-zoom 1.25' }
+@@ -37,7 +44,15 @@ jobs:
+         shell: bash
+         run: |
+           dotnet build FastDocView.DevServer -c Release -nologo -v q
+-          cd paged-view && npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@1.49.1 && npx playwright install chromium
++          cd paged-view && npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@${{ matrix.chromium == 'current' && env.PLAYWRIGHT_CURRENT || env.PLAYWRIGHT }} && npx playwright install chromium
++      - name: The pages Word prints
++        if: ${{ matrix.breaks }}
++        shell: bash
++        run: cd paged-view && node playwright/breakEndCheck.mjs
++      - name: A break taken out of its run changes nothing else (the current Chromium only, 131 is wrong without)
++        if: ${{ matrix.chromium == 'current' }}
++        shell: bash
++        run: cd paged-view && node playwright/breakLiftCheck.mjs
+       - name: Every word on one page
+         shell: bash
+         run: cd paged-view && node playwright/breakWordsCheck.mjs --documents ${{ matrix.documents }} --seed ${{ matrix.seed }} ${{ matrix.options }}
+@@ -61,7 +76,7 @@ jobs:
+             dotnet build "$tree/FastDocView.DevServer" -c Release -nologo -v q
+             (cd "$tree/paged-view" && npm ci --no-audit --no-fund)
+           done
+-          cd paged-view && npm i --no-save --no-audit --no-fund playwright@1.49.1 && npx playwright install --with-deps chromium
++          cd paged-view && npm i --no-save --no-audit --no-fund playwright@${{ env.PLAYWRIGHT }} && npx playwright install --with-deps chromium
+       - name: 50,000 paragraphs, by turns
+         run: |
+           cd paged-view
+diff --git a/NOTES.md b/NOTES.md
+index b822065f..554f7422 100644
+--- a/NOTES.md
++++ b/NOTES.md
+@@ -6351,10 +6351,26 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
+ - A note's reference is a page's only when it stands on it: its line's bottom is read from the next line's text, which stands lower beside a picture.
+ - An empty page has no entry of its own in a pass, so the notes are kept by the page's place in the list, not by its column: a note on the page after
+   an empty one was on no page. A justified paragraph's line break is no `<br>` (`DocxBlockHtmlRenderer` after-justified-lines): it counts as one here.
++- A break stands beside its run's span on the page, never inside it (`liftBreak`): Chromium 131 breaks before the line the outermost inline
++  element begins on, or nowhere, when the break is inside one, which is where every .docx run puts it; 159 breaks at the break either way. In
++  131 `breakEndCheck.mjs` was wrong on 13 of 16 .docx files; the runners use 131 (Playwright 1.49.1), readers whatever WebView2 has updated to
++  (the app sets no version). The lift moves no letter in 159 (`breakLiftCheck.mjs`: 56 paragraphs with borders, links, justified, distributed,
++  first-line indents), but for a space that begins the text after a break in a right-to-left paragraph: it stands at the line's start now.
++- A break, then a run of blanks alone, ends its paragraph too (`endsWithBreak`).
+ - The first letter after a line cut inside a word has two boxes in Chromium, the hyphen at the line's end first: its own is the last (`characterRect`).
+   ob_is.doc lost that letter, and with the wide gap a line's place was read from the hyphen. A box that reaches into the next column is the first one's.
+ - `layoutGolden.mjs --letters` counts each document's letters on no page and on two (first 60 pages); `test-data/paged-golden/letters.txt` holds what is
+   known, and more than that fails. Still open, as on the commit before: forcepoint-3.rtf (858), forcepoint75-1.rtf (38), forcepoint-swfootnoteframe-1.rtf (11).
++
++| | LibreOffice | Ours | Difference |
++|---|---|---|---|
++| What breaks | an attribute of the paragraph, before or after it (`flowfrm.cxx` `SwFlowFrame::IsPageBreak`) | the mark in the text, `break-before: column` | the same pages; the paragraph stays one here, as in the file |
++| Import | the break is kept for the next text (`DomainMapper.cxx` case 0x0c -> `DomainMapper_Impl::deferBreak`), one flag for page and one for column; the page's wins | each mark breaks | two breaks in a paragraph leave an empty page here, as real Word prints them (run 51216408329): how many the file has is data. LibreOffice's import keeps one; its layout has the empty page when two paragraphs hold one each |
++| In a table | ignored (`deferBreak`: `nTableDepth`; `IsPageBreak`: `IsInTab`) | ignored | none |
++| In a note | a page break is dropped on import (`DomainMapper.cxx`: `IsInFootOrEndnote`) | not checked | - |
++| Column break, one column | a page break where the document asks for it (`TREAT_SINGLE_COLUMN_BREAK_AS_PAGE_BREAK`), else nothing (`IsColBreak`: no column frame) | a page break; nothing in .odt | none |
++| Page break, several columns | the next page | the next column only | open |
++
+ - Checks: `playwright/breakWordsCheck.mjs` (random paragraphs and known cases, both pass sizes, zooms and screen scales) and `breakEndCheck.mjs`;
+   `break-words.yml` runs the first, and lays out 50,000 paragraphs beside the baseline: the same page starts (2273 pages), the whole
+   layout 6.6-6.8 s on both sides, the measuring part 2-5 % longer (some 0.2 ms a pass), the page's memory the same (run 51297720928).
+diff --git a/paged-view/playwright/breakEndCheck.mjs b/paged-view/playwright/breakEndCheck.mjs
+index eade3dda..fa8d5449 100644
+--- a/paged-view/playwright/breakEndCheck.mjs
++++ b/paged-view/playwright/breakEndCheck.mjs
+@@ -25,6 +25,7 @@ const WORD = {
+   one: 'L01 L02|L03 L04', alone: 'L01|L02 L03', two: 'L01 L02||L03 L04||L05||L06', cell: 'L01 L02 L03 L04 L05 L06|L07',
+   column: 'L01 L02|L03 L04', columns: 'L01 L02|L03 L04', unstyled: 'L01 L02|L03 L04|L05', 'picture-first': '|L01 L02|L03', picture: 'L01|L02|L03 L04|L05', 'table-after': 'L01|L02 L03 L04', long: null, middle: 'L01|L02|L03',
+   space: 'L01|L02|L03 L04|L05 L06', nikud: 'L01|L02 L03|L04 L05', tab: 'L01|L02|L03 L04', indent: 'L01|L02 L03|L04 L05',
++  blanks: 'L01|L02', 'rtl-space': 'L01|L02 L03',
+ }
+ // an .odt column break where the page has one column: nothing (LibreOffice SwFlowFrame::IsColBreak, and its own PDF)
+ const EXCEPTIONS = { 'break-end-column-v1.odt': 'L01 L02 L03 L04', 'break-end-space-v1.odt': 'L01|L02|L03 L04 L05 L06' }
+@@ -99,6 +100,18 @@ try {
+       alone.push(drawn[at]?.lines ?? '')
+     }
+     const name = /^break-end-(.*)-v1/.exec(file)[1]
++    // right to left, the space that begins the text after the break stands at the line's start, its right end (as after a break with
++    // no run around it), not left of the word
++    let space = null
++    if (name === 'rtl-space') {
++      await page.evaluate(() => window.__pagedViewTest.goToPage(2)); await page.waitForTimeout(250)
++      space = await page.evaluate(() => { for (const body of document.querySelectorAll('.paged-page-body')) {
++        const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), range = document.createRange(), clip = body.getBoundingClientRect()
++        for (let node = walker.nextNode(); node; node = walker.nextNode()) { const at = node.data.indexOf('L02'); if (at < 0) continue
++          range.setStart(node, at); range.setEnd(node, at + 3); const box = range.getBoundingClientRect()
++          if (box.left > clip.left - 1 && box.right < clip.right + 1 && box.top > clip.top - 1 && box.top < clip.bottom) return clip.right - box.right }
++      } return null })
++    }
+     const want = EXCEPTIONS[file] ?? WORD[name]
+     const all = pages.join(' ').split(' ').filter(Boolean), once = new Set(all)
+     const last = Math.max(...(want ?? 'L04').match(/\d\d/g).map(Number))
+@@ -109,6 +122,7 @@ try {
+       state?.isComplete !== true && `not laid out to its end (${state?.estimatedTotalPages} pages)`,
+       want != null && pages.join('|') !== want && `want ${want}`,
+       alone.join('|') !== pages.join('|') && `gone to one by one: ${alone.join('|')}`, errors.length > 0 && errors[0],
++      name === 'rtl-space' && !(space > 2 && space < 10) && `the space before L02 is not at the line's start: ${space} px`,
+     ].filter(Boolean)
+     if (problems.length > 0) failures++
+     console.log(`${problems.length > 0 ? 'FAIL' : 'ok  '} ${file}: ${pages.join('|')}${problems.map(problem => `\n       ${problem}`).join('')}`)
+diff --git a/paged-view/playwright/breakLiftCheck.mjs b/paged-view/playwright/breakLiftCheck.mjs
+new file mode 100644
+index 00000000..4d6b37e9
+--- /dev/null
++++ b/paged-view/playwright/breakLiftCheck.mjs
+@@ -0,0 +1,71 @@
++// A page break inside a run is taken out of the run's element (pagedFlow.ts liftBreak, for Chromium 131). In a current Chromium both
++// break at the same place, so the lift must move nothing: every letter of test-data/paged-breaks/break-in-run-v1.docx is read with it and
++// without it. One difference is wanted: right to left, a space that begins the text after the break stands at the line's start.
++//   node playwright/breakLiftCheck.mjs        (PAGED_CHROMIUM: another browser; not 131, which is wrong without the lift)
++import { chromium } from 'playwright'
++import { createServer } from 'vite'
++import { spawn } from 'node:child_process'
++import path from 'node:path'
++import { fileURLToPath } from 'node:url'
++
++const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
++const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188'
++const isUp = () => fetch(`${devUrl}/api/memory`).then(response => response.ok, () => false)
++const devServer = await isUp() ? null : spawn(path.join(repository, 'FastDocView.DevServer/bin/Release/net10.0/FastDocView.DevServer' + (process.platform === 'win32' ? '.exe' : '')), [], { cwd: path.join(repository, 'FastDocView.DevServer'), stdio: 'ignore' })
++for (let i = 0; i < 100 && !(await isUp()); i++) await new Promise(r => setTimeout(r, 200))
++const vite = await createServer({ configFile: path.join(repository, 'paged-view/demo/vite.config.ts'), logLevel: 'error' })
++await vite.listen()
++const browser = await chromium.launch(process.env.PAGED_CHROMIUM ? { executablePath: process.env.PAGED_CHROMIUM } : {})
++
++/** The letters seen on the drawn pages: each page's start -> [letter, left, top] from its body's corner, and whether its line is right to left. */
++const letters = () => Object.fromEntries([...document.querySelectorAll('.paged-page')].filter(page => page.querySelector('.paged-page-body')).map(page => {
++  const body = page.querySelector('.paged-page-body'), corner = body.getBoundingClientRect(), range = document.createRange(), seen = []
++  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
++  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
++    const isRtl = getComputedStyle(node.parentElement.closest('p') ?? body).direction === 'rtl'
++    for (let i = 0; i < node.data.length; i++) {
++      if (!/[^\s\u200B]/.test(node.data[i])) continue
++      range.setStart(node, i); range.setEnd(node, i + 1)
++      const box = range.getBoundingClientRect()
++      if (box.width > 0 && box.right > corner.left && box.left < corner.right && box.bottom > corner.top && box.top < corner.bottom) seen.push([node.data[i], box.left - corner.left, box.top - corner.top, isRtl])
++    }
++  }
++  return [`${page.dataset.block}:${page.dataset.offset}`, seen]
++}))
++
++let failures = 0
++const fail = text => { failures++; console.log(`FAIL ${text}`) }
++try {
++  const read = async isLifted => {
++    const page = await browser.newPage({ viewport: { width: 1000, height: 1300 } })
++    let removed = 0
++    if (!isLifted) await page.route('**/pagedFlow.ts*', async route => {
++      const response = await route.fetch(), code = (await response.text()).replace(/^\s*liftBreak\(mark, root\);?$/m, () => { removed++; return '' })
++      await route.fulfill({ response, body: code })
++    })
++    await page.goto(vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`)
++    await page.evaluate(file => window.__pagedViewTest.open(file), path.join(repository, 'test-data/paged-breaks/break-in-run-v1.docx'))
++    for (let i = 0; i < 150 && !(await page.evaluate(() => window.__pagedViewTest.state()?.isComplete)); i++) await page.waitForTimeout(100)
++    if (!isLifted && removed !== 1) fail('liftBreak is not called where this check looks for it')
++    const pages = {}, count = await page.evaluate(() => window.__pagedViewTest.pageStarts().length)
++    for (let n = 1; n <= count; n++) { await page.evaluate(k => window.__pagedViewTest.goToPage(k), n); await page.waitForTimeout(200); Object.assign(pages, await page.evaluate(letters)) }
++    await page.close()
++    return pages
++  }
++  const before = await read(false), after = await read(true)
++  let count = 0
++  for (const start of new Set([...Object.keys(before), ...Object.keys(after)])) {
++    const a = before[start], b = after[start]
++    if (!a || !b) { fail(`page ${start} only ${a ? 'without' : 'with'} the lift`); continue }
++    if (a.map(one => one[0]).join('') !== b.map(one => one[0]).join('')) { fail(`page ${start}: other letters`); continue }
++    count += a.length
++    // (a space at 14 pt is 4.7 px)
++    const moved = a.findIndex(([, left, top, isRtl], i) => Math.abs(top - b[i][2]) > 0.2 || Math.abs(left - b[i][1]) > (isRtl ? 5 : 0.2))
++    if (moved >= 0) fail(`page ${start}: "${a[moved][0]}" at ${a[moved].slice(1, 3)} without the lift, ${b[moved].slice(1, 3)} with it`)
++  }
++  if (Object.keys(after).length !== 57) fail(`${Object.keys(after).length} pages, not 57`)
++  console.log(failures === 0 ? `ALL PASSED (${count} letters on ${Object.keys(after).length} pages)` : `${failures} FAILED`)
++} finally {
++  await browser.close(); await vite.close(); devServer?.kill()
++}
++process.exitCode = failures === 0 ? 0 : 1
+diff --git a/paged-view/playwright/breakWordsCheck.mjs b/paged-view/playwright/breakWordsCheck.mjs
+index 635c403b..3f22f611 100644
+--- a/paged-view/playwright/breakWordsCheck.mjs
++++ b/paged-view/playwright/breakWordsCheck.mjs
+@@ -1,7 +1,7 @@
+ // Every word on exactly one page, whatever stands around a page or column break: documents of random paragraphs (words, blanks,
+ // tabs, nikud, pictures, footnotes, line breaks, one to three breaks, indents to both sides, columns, A4 and Letter), each laid
+ // out at the normal pass size and at one page per pass.
+-//   node playwright/breakWordsCheck.mjs [--tree <repository>] [--documents <n>] [--seed <n>] [--keep <folder>] [--css-zoom <n>] [--scale <n>]
++//   node playwright/breakWordsCheck.mjs [--tree <repository>] [--documents <n>] [--seed <n> | --seeds <n,n,...>] [--keep <folder>] [--css-zoom <n>] [--scale <n>]
+ // A failure is made smaller first: the fewest paragraphs of the document that still lose a word, printed as what they hold.
+ // Before the random ones, the documents that once lost a word or stand for a case of their own (KNOWN).
+ // --css-zoom: the zoom of the window around the view; --scale: the screen's.
+@@ -19,7 +19,8 @@ const argv = process.argv.slice(2)
+ const option = (name, otherwise) => { const at = argv.indexOf(name); return at < 0 ? otherwise : argv[at + 1] }
+ const here = path.dirname(fileURLToPath(import.meta.url))
+ const tree = path.resolve(option('--tree', path.resolve(here, '../..')))
+-const documents = Number(option('--documents', 24)), firstSeed = Number(option('--seed', 1))
++const firstSeed = Number(option('--seed', 1)), documentsWanted = Number(option('--documents', 24))
++const seeds = option('--seeds')?.split(',').map(Number) ?? Array.from({ length: documentsWanted }, (_, i) => firstSeed + i), documents = seeds.length
+ const cssZoom = Number(option('--css-zoom', 1)), deviceScaleFactor = Number(option('--scale', 1))
+ const folder = path.resolve(option('--keep', path.join(here, 'break-words-files')))
+ fs.mkdirSync(folder, { recursive: true })
+@@ -59,6 +60,8 @@ function randomDocument(seed) {
+ const of = (...lines) => ({ isA4: true, columns: 1, paragraphs: lines.map(line => ({ indent: 0, first: 0, isRtl: false, jc: '', ...(Array.isArray(line) ? { items: line } : line) })) })
+ /** A table as wide as the paper and more, hanging into both margins. */
+ const wideTable = (first, last) => `<w:tbl><w:tblPr><w:tblW w:w="11600" w:type="dxa"/><w:tblInd w:w="-1300" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="5800"/><w:gridCol w:w="5800"/></w:tblGrid><w:tr>${[first, last].map(word => `<w:tc><w:tcPr><w:tcW w:w="5800" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>${word}</w:t></w:r></w:p></w:tc>`).join('')}</w:tr></w:tbl>`
++/** A table that begins 1,700 px left of its text, as a right-to-left one wider than the paper does: `rows` rows, a word of each in the text. */
++const farTable = rows => `<w:tbl><w:tblPr><w:tblW w:w="30000" w:type="dxa"/><w:tblInd w:w="-25500" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="25500"/><w:gridCol w:w="4500"/></w:tblGrid>${Array.from({ length: rows }, (_, i) => `<w:tr><w:tc><w:tcPr><w:tcW w:w="25500" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>far</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:bidi/></w:pPr><w:r><w:t>W${String(i + 1).padStart(3, '0')}</w:t></w:r></w:p><w:p/></w:tc></w:tr>`).join('')}</w:tbl>`
+ /** A text box over the margin at one side (`x`: EMU from the text's left edge). */
+ const textBox = (word, x) => `<w:r><w:drawing><wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="2" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>${x}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="800000" cy="400000"/><wp:wrapNone/><wp:docPr id="9" name="Box"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="800000" cy="400000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:t>${word}</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`
+ /** Name: the document; `off`: its words that stand off the paper, looked for on no page. */
+@@ -73,6 +76,8 @@ const KNOWN = {
+   'a table wider than the text': of(['W001', '{page}'], { items: ['W002', 'W003'], raw: wideTable('W002', 'W003') }, ['W004', '{page}', 'W005'], { items: ['W006', 'W007'], raw: wideTable('W006', 'W007') }, ['W008']),
+   'text boxes over both margins': of(['W001', '{page}'], { items: ['W002', 'W003'], inside: textBox('W002', -850000) }, ['W004', '{page}'], { items: ['W005', 'W006'], inside: textBox('W005', 5700000) }, ['W007']),
+   'right to left, into both margins': of({ items: ['W001', '{page}', 'W002'], isRtl: true, indent: -1200 }, { items: ['W003', '{page}', 'W004'], isRtl: true, first: -1200 }, ['W005']),
++  'a table 1,700 px into the left, over five pages': of({ items: Array.from({ length: 160 }, (_, i) => `W${String(i + 1).padStart(3, '0')}`), raw: farTable(160) }, ['W161', '{page}', 'W162']),
++  'right to left, a word that cannot break, wider than the paper': of({ items: ['W001 ', '{page}', `W002${'\u05D0'.repeat(300)} W003`], isRtl: true }, ['W004', '{page}', 'W005']),
+   'off the paper': { ...of(['W001', '{page}'], { items: ['W002', '{page}', 'W003'], indent: -3000 }, ['W004']), off: ['W002', 'W003'] },
+   'more than a paper off': { ...of(['W001', '{page}'], { items: ['W002', '{page}', 'W003'], indent: -20000 }, ['W004']), off: ['W002', 'W003'] },
+ }
+@@ -195,7 +200,7 @@ try {
+     const problem = await lost(one, perPass, name.replace(/\W+/g, '-'))
+     if (problem) { failures++; console.log(`FAIL ${name}${perPass ? ', a page a pass' : ''}: ${problem}`) }
+   }
+-  for (let seed = firstSeed; seed < firstSeed + documents; seed++) {
++  for (const seed of seeds) {
+     for (const perPass of [0, 1]) {
+       let one = randomDocument(seed), problem = await lost(one, perPass, `seed-${seed}`)
+       if (!problem) { if (OPEN[seed]) console.log(`seed ${seed} passes now: off the list of open ones`); continue }
+@@ -217,6 +222,6 @@ try {
+ } finally {
+   await browser.close(); await vite.close(); devServer?.kill()
+ }
+-console.log(failures === 0 ? `ALL PASSED (${Object.keys(KNOWN).length} known documents and ${documents} random ones from seed ${firstSeed}, each laid out twice)` : `${failures} layouts of ${documents + Object.keys(KNOWN).length} documents FAILED`)
++console.log(failures === 0 ? `ALL PASSED (${Object.keys(KNOWN).length} known documents and ${documents} random ones from seed ${seeds[0] ?? firstSeed}, each laid out twice)` : `${failures} layouts of ${documents + Object.keys(KNOWN).length} documents FAILED`)
+ if (!argv.includes('--keep') && failures === 0) fs.rmSync(folder, { recursive: true, force: true })
+ process.exit(failures === 0 ? 0 : 1)
+diff --git a/paged-view/src/pagedFlow.ts b/paged-view/src/pagedFlow.ts
+index 19aeecdc..bc7c001d 100644
+--- a/paged-view/src/pagedFlow.ts
++++ b/paged-view/src/pagedFlow.ts
+@@ -170,6 +170,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html:
+     // column; after the break, or with no such element, the next block starts the next column); it shows nothing, so it moves
+     // after the break and keeps its id (hon-yosef-libreoffice.docx: the cover page's break paragraph)
+     for (const mark of block.querySelectorAll('.page-break, .column-break')) {
++      liftBreak(mark, root)
+       const moved: Node[] = []
+       for (let before = mark.previousSibling; before && isEmptyInline(before); before = before.previousSibling) moved.unshift(before)
+       mark.after(...moved)                                                  // in their order
+@@ -450,13 +451,43 @@ function spacePoints(value: string, pagePoints: number): number | null {
+   return Math.min(Number(match[3]), pagePoints) * (match[2] ? -1 : 1)
+ }
+ 
++/**
++ * Takes a break out of the inline elements around it (its run's span), up to the paragraph's own box: Chromium 131 breaks before
++ * the line the outermost inline element begins on, not at a break inside it (tested: "<span>W1</span><span>{break}</span>W2" stays
++ * on one page, and after a box in the same paragraph W1 goes over with W2; with the break beside the spans both are right).
++ * Chromium 159 breaks at the break either way. What follows the break inside the element goes on in a copy of it.
++ */
++function liftBreak(mark: Element, root: Element | null): void {
++  if (mark.closest('td, th')) return                                        // breaks nothing there (PAGED_FLOW_CSS)
++  for (let parent = mark.parentElement; parent && parent !== root && parent.matches('span, a, ins, del, sub, sup, b, i, u, s'); parent = mark.parentElement) {
++    if (!root?.contains(parent) || parent.matches('.justified-lines, .after-justified-lines, .text-box, [data-field]')) return
++    if (mark.nextSibling) {
++      const rest = parent.cloneNode(false) as Element
++      rest.removeAttribute('id')
++      while (mark.nextSibling) rest.append(mark.nextSibling)
++      // still one run: its border and the space of it stand at its two ends, not at the cut, as where an element breaks inside
++      if (/border|padding|margin/.test(parent.getAttribute('style') ?? '')) {
++        parent.setAttribute('style', `${parent.getAttribute('style')};border-inline-end:0;padding-inline-end:0;margin-inline-end:0`)
++        rest.setAttribute('style', `${rest.getAttribute('style')};border-inline-start:0;padding-inline-start:0;margin-inline-start:0`)
++      }
++      parent.after(rest)
++    }
++    parent.after(mark)
++    if (!parent.hasChildNodes() && !parent.id) parent.remove()
++  }
++}
++
+ /** A block whose paragraph ends with a page / column break (its last content, empty inline elements after it skipped; not in a table cell): the next block starts a column. */
+ function endsWithBreak(root: Element | null): boolean {
+   if (!root || root.tagName === 'TABLE') return false
+   let node: Node | null = root.lastChild
+   while (node) {
+     if (node instanceof Element && node.matches('.page-break, .column-break')) return !node.closest('td, th')
+-    if (isEmptyInline(node) || (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim())) { node = node.previousSibling; continue }
++    if (isEmptyInline(node) || (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim())) {
++      while (!node.previousSibling && node.parentNode && node.parentNode !== root) node = node.parentNode   // a run of blanks alone: what stands before the run
++      node = node.previousSibling
++      continue
++    }
+     if (node instanceof Element && node.lastChild) { node = node.lastChild; continue }              // inside a run's inline wrapper
+     return false
+   }
+@@ -473,6 +504,14 @@ function endsWithBreak(root: Element | null): boolean {
+  * before's (a paragraph of breaks alone has its line there).
+  */
+ function markBreaksWithoutText(root: Element): void {
++  // a justified paragraph's lines before its last line break stand in a box of their own (DocxBlockHtmlRenderer justified-lines):
++  // empty where the paragraph begins with that line break, and of no height, so a break after it had nothing above it
++  if (root.querySelector('.page-break, .column-break')) for (const lines of root.querySelectorAll('.justified-lines')) {
++    if ((lines.textContent ?? '') !== '' || lines.querySelector('img, svg, canvas, object, table, br, .page-break, .column-break')) continue
++    const line = markLine(root)
++    line.classList.add('paged-mark-before')
++    lines.append(line)
++  }
+   const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+   const marks: { at: Element; isAfter: boolean }[] = []
+   /** The break the part begins after; null: the paragraph's first part. */

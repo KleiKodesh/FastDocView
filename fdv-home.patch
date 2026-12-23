@@ -1,0 +1,1453 @@
+# branch same-style-land base b9696a26e2e213ab54502f0e2a63ab6ddc409f92
+diff --git a/FastDocView.Tests/SameStyleSpaceTest.cs b/FastDocView.Tests/SameStyleSpaceTest.cs
+index bac82f6a..4556aac3 100644
+--- a/FastDocView.Tests/SameStyleSpaceTest.cs
++++ b/FastDocView.Tests/SameStyleSpaceTest.cs
+@@ -4,62 +4,61 @@ using FastDocView;
+ namespace FastDocView.Tests;
+ 
+ /// <summary>
+-/// "Don't add space between paragraphs of the same style" on both of two paragraphs, on one, over a table's cells, in a box and in a story, for
+-/// every format: the space our HTML leaves against the one Word leaves (test-data/paged-spacing/make-same-style-space-fixture.py; Word's
+-/// numbers: word-pdf.yml with paragraphInfo, the difference between two lines' tops less the line's height).
++/// "Don't add space between paragraphs of the same style" on both of two paragraphs, on one, over a table's cells, in a box, and the space at
++/// the top of a page, for every format: LibreOffice's rule (sw/source/core/layout/flowfrm.cxx SwFlowFrame::CalcUpperSpace,
++/// CalcAddLowerSpaceAsLastInTableCell, lcl_PartiallyCollapseUpper; frmtool.cxx GetSpacingValuesOfFrame). The pairs also as LibreOffice
++/// 24.2.7 lays the .docx and .odt out; what its later source adds (cells, a page's top) is by reading. Fixtures:
++/// test-data/paged-spacing/make-same-style-space-fixture.py.
+ /// </summary>
+ internal static class SameStyleSpaceTest
+ {
+-    // pair -> what Word leaves where the larger space counts, and where the sum does
++    // pair (30 pt after, 20 pt before) -> what is left where the larger space counts, and where the sum does
+     private static readonly (string pair, int larger, int sum)[] Pairs =
+-    [
+-        ("both", 0, 0), ("first", 0, 20), ("second", 30, 30), ("none", 30, 50), ("first, none before,", 0, 0), ("no style", 0, 0), ("default style", 0, 0),
+-        ("two styles", 30, 50), ("from style", 0, 0), ("from style, first off,", 30, 30), ("box both", 0, 0), ("box first", 0, 20), ("box second", 30, 30), ("box none", 30, 50),
+-        ("section", 0, 0),
+-    ];
+-
+-    // .doc: Word's own save keeps the cells' spaces (word-pdf.yml with saveAs doc); a box's paragraphs are boxes of their own to us, not compared
+-    private static readonly (string text, int before, int after)[] DocTable =
+-        [("before the table", 0, 0), ("cell one", 20, 30), ("cell two", 20, 30), ("row two, one", 20, 30), ("row three, another style", 20, 30), ("after the table", 20, 0)];
+-
+-    // .odt: LibreOffice's rule (sw/source/core/layout/flowfrm.cxx SwFlowFrame::CalcUpperSpace, CalcAddLowerSpaceAsLastInTableCell; frmtool.cxx
+-    // GetSpacingValuesOfFrame); the pairs also as LibreOffice 24.2.7 lays the files out. Its "section" keeps the space (30 / 50), ours does not: NOTES.md
+-    private static readonly (string pair, int larger, int sum)[] OdtPairs =
+     [
+         ("both", 0, 0), ("first", 20, 20), ("second", 30, 50), ("none", 30, 50), ("first, none before,", 0, 0), ("no style", 0, 0), ("default style", 0, 0),
+         ("two styles", 30, 50), ("from style", 0, 0), ("from style, first off,", 30, 50),
+     ];
+-    private static readonly (string text, int before, int after)[] OdtTable =
+-        [("before the table", 0, 30), ("cell one", 0, 0), ("cell two", 0, 0), ("row two, one", 0, 0), ("row three, another style", 20, 0), ("after the table", 20, 0)];
+ 
+-    private static readonly (string pair, int larger, int sum)[] MorePairs =
+-    [
+-        ("first larger", 10, 0), ("second larger", 30, 0), ("none larger", 40, 0), ("auto first", 26, 0), ("auto both", 0, 0), ("auto none", 14, 0), ("unknown style", 0, 0), ("control", 0, 0),
+-    ];
++    // a continuous section is a section of LibreOffice's own; an .odt's text:section edges are not in the index (NOTES.md)
++    private static readonly (string pair, int larger, int sum)[] WordPairs =
++        [.. Pairs, ("box both", 0, 0), ("box first", 20, 20), ("box second", 30, 50), ("box none", 30, 50), ("section", 30, 50)];
+ 
+-    // paragraph -> its space before and after beside a cell's edge, as Word lays the table out
+     private static readonly (string text, int before, int after)[] Table =
++        [("before the table", 0, 30), ("cell one", 0, 0), ("cell two", 0, 0), ("row two, one", 0, 0), ("row three, another style", 20, 0), ("after the table", 20, 0)];
++
++    private static readonly (string pair, int larger, int sum)[] MorePairs =
+     [
+-        ("before the table", 0, 0), ("cell one", 0, 0), ("cell two", 0, 30), ("row two, one", 20, 0), ("row three, another style", 20, 0), ("after the table", 20, 0),
++        ("first larger", 40, 0), ("second larger", 30, 0), ("none larger", 40, 0), ("auto first", 40, 0), ("auto both", 0, 0), ("auto none", 14, 0), ("unknown style", 0, 0), ("control", 0, 0),
+     ];
+ 
+     private static readonly (string text, int before, int after)[] MoreTables =
++        [.. new[] { "Same", "Normal" }.SelectMany(style => new (string, int, int)[]
++        {
++            (style == "Same" ? "table one, before" : "table two, before", 0, 30), ($"{style} cell one", 0, 0), ($"{style} cell two", 0, 0), ($"{style} row two, one", 0, 0),
++            ($"{style} row three, two paragraphs", 0, 0), ($"{style} the second", 0, 30), (style == "Same" ? "table one, after" : "table two, after", 20, 0),
++        })];
++
++    // the first paragraph of a page (40 pt before, 30 pt after the one above it): the pages view takes a drawn space above off itself
++    private static (string text, int before, int after)[] PageTops(int mode) =>
+     [
+-        ("table one, before", 0, 0), ("Same cell one", 0, 0), ("Same cell two", 0, 30), ("Same row two, one", 20, 0), ("Same row three, two paragraphs", 20, 0), ("Same the second", 0, 30), ("table one, after", 20, 0),
+-        ("table two, before", 0, 0), ("Normal cell one", 0, 0), ("Normal cell two", 0, 0), ("Normal row two, one", 0, 0), ("Normal row three, two paragraphs", 0, 0), ("Normal the second", 0, 30), ("table two, after", 0, 0),
++        ("text start", 20, 0), ("break first two", mode == 15 ? 0 : 10, 0), ("break second two", 0, 0), ("break other two", mode == 15 ? 0 : 40, 0),
++        ("page section two", 40, 0), ("go on two", 0, 0), ("go on three", 20, 0),
+     ];
+ 
+     public static void Run()
+     {
+         string samples = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-spacing");
+-        Check(Path.Combine(samples, "same-style-space-v1.docx"), Pairs, Table, isSum: false);
+-        Check(Path.Combine(samples, "same-style-space-sum-v1.docx"), Pairs, Table, isSum: true);
++        Check(Path.Combine(samples, "same-style-space-v1.docx"), WordPairs, [.. Table, ("page two", 0, 0)], isSum: false);
++        Check(Path.Combine(samples, "same-style-space-sum-v1.docx"), WordPairs, [.. Table, ("page two", 0, 0)], isSum: true);
+         foreach (int mode in new[] { 15, 14, 12 }) Check(Path.Combine(samples, $"same-style-space-more-{mode}-v1.docx"), MorePairs, MoreTables, isSum: false);
+-        Check(Path.Combine(samples, "same-style-space-word-v1.rtf"), Pairs, Table, isSum: false);
+-        Check(Path.Combine(samples, "same-style-space-word-sum-v1.rtf"), Pairs, Table, isSum: true);
+-        Check(Path.Combine(samples, "same-style-space-word-v1.doc"), Pairs.Where(pair => !pair.pair.StartsWith("box")).ToArray(), DocTable, isSum: false);
+-        Check(Path.Combine(samples, "same-style-space-v1.odt"), OdtPairs, OdtTable, isSum: false);
+-        Check(Path.Combine(samples, "same-style-space-sum-v1.odt"), OdtPairs, OdtTable, isSum: true);
++        foreach (int mode in new[] { 15, 14 }) Check(Path.Combine(samples, $"same-style-space-page-{mode}-v1.docx"), [], PageTops(mode), isSum: false);
++        Check(Path.Combine(samples, "same-style-space-word-v1.rtf"), WordPairs, [.. Table, ("page two", 0, 0)], isSum: false);
++        Check(Path.Combine(samples, "same-style-space-word-sum-v1.rtf"), WordPairs, [.. Table, ("page two", 20, 0)], isSum: true);
++        // .doc: a box's paragraphs are boxes of their own to us, not compared
++        Check(Path.Combine(samples, "same-style-space-word-v1.doc"), WordPairs.Where(pair => !pair.pair.StartsWith("box")).ToArray(), [.. Table, ("page two", 0, 0)], isSum: false);
++        Check(Path.Combine(samples, "same-style-space-word-more-v1.doc"), MorePairs, MoreTables, isSum: false);
++        Check(Path.Combine(samples, "same-style-space-v1.odt"), Pairs, [.. Table, ("page two", 20, 0)], isSum: false);
++        Check(Path.Combine(samples, "same-style-space-sum-v1.odt"), Pairs, [.. Table, ("page two", 20, 0)], isSum: true);
+     }
+ 
+     private static void Check(string path, (string pair, int larger, int sum)[] pairs, (string text, int before, int after)[] table, bool isSum)
+@@ -75,11 +74,11 @@ internal static class SameStyleSpaceTest
+             double after = SpaceOf(html, pair + " one").after, before = SpaceOf(html, pair + " two").before;
+             double gap = isSum || pair.StartsWith("box") ?          // a box: padding, which never merges
+ after + before : Math.Max(after, before);
+-            if (Math.Abs(gap - (isSum ? sum : larger)) > 0.6) wrong.Add($"{pair}: {after} + {before}, Word {(isSum ? sum : larger)}");
++            if (!(Math.Abs(gap - (isSum ? sum : larger)) <= 0.6)) wrong.Add($"{pair}: {after} + {before}, LibreOffice {(isSum ? sum : larger)}");
+         }
+         foreach ((string text, int before, int after) in table)
+-            if (SpaceOf(html, text) is var space && (Math.Abs(space.before - before) > 0.6 || Math.Abs(space.after - after) > 0.6)) wrong.Add($"{text}: {space.before} / {space.after}, Word {before} / {after}");
+-        TestReport.Check(wrong.Count == 0, $"{Path.GetFileName(path)}: the space between paragraphs of one style as in {(path.EndsWith(".odt") ? "LibreOffice" : "Word")} {string.Join("; ", wrong)}");
++            if (SpaceOf(html, text) is var space && !(Math.Abs(space.before - before) <= 0.6 && Math.Abs(space.after - after) <= 0.6)) wrong.Add($"{text}: {space.before} / {space.after}, LibreOffice {before} / {after}");
++        TestReport.Check(wrong.Count == 0, $"{Path.GetFileName(path)}: the space between paragraphs of one style as in LibreOffice {string.Join("; ", wrong)}");
+         TestReport.Check(html == whole, $"{Path.GetFileName(path)}: the same HTML block by block and in one window");
+     }
+ 
+diff --git a/FastDocView/DocBinary/DocBinaryParagraphHtmlRenderer.cs b/FastDocView/DocBinary/DocBinaryParagraphHtmlRenderer.cs
+index 7b964eec..c473ea7d 100644
+--- a/FastDocView/DocBinary/DocBinaryParagraphHtmlRenderer.cs
++++ b/FastDocView/DocBinary/DocBinaryParagraphHtmlRenderer.cs
+@@ -246,7 +246,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
+ 
+     /// <summary>The paragraph's pagination attributes (<see cref="DocBinaryParagraphPagination"/>): style chain, list level, PAPX, Prm -
+     /// the order <see cref="ResolveParagraph"/> applies them in.</summary>
+-    private string? PaginationAttributes(int cpStart, int cpEnd, int styleIndex, WordParagraphFormatting formatting)
++    private DocBinaryParagraphPagination ParagraphPagination(int cpStart, int cpEnd, int styleIndex, WordParagraphFormatting formatting)
+     {
+         DocBinaryParagraphPagination flags = _styles.ResolveParagraphPagination(styleIndex);
+         if (Lists.LevelOfParagraph(formatting.NumberingId, formatting.NumberingLevel) is { ParagraphGrpprl.Length: > 0 } level)
+@@ -257,7 +257,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
+             flags = DocBinaryParagraphPaginationSprms.Apply(flags, grpprl, start, length);
+         }
+         if (PrmGrpprlOfParagraph(cpStart, cpEnd) is { } prm) flags = DocBinaryParagraphPaginationSprms.Apply(flags, prm, 0, prm.Length);
+-        return DocBinaryParagraphPaginationSprms.Attributes(flags);
++        return flags;
+     }
+ 
+     /// <summary>A row's pagination attributes for its &lt;tr&gt; (docs/paged-view/PAGINATION-CONTRACT.md §3); null when none. A header row
+@@ -383,12 +383,12 @@ public sealed class DocBinaryParagraphHtmlRenderer
+     /// <param name="listLabel">The paragraph's list label from the index (counted at index time), shown before the text.</param>
+     /// <param name="dropCapParagraph">The drop-cap frame paragraph before this one (Word keeps the initial in a paragraph of its own), drawn at its start.</param>
+     public string Render(int cpStart, int cpEnd, Func<(int start, int end)?>? before = null, Func<(int start, int end)?>? after = null, string? noteLabel = null, string? listLabel = null,
+-                         (int cpStart, int cpEnd)? dropCapParagraph = null)
++                         (int cpStart, int cpEnd)? dropCapParagraph = null, bool startsSectionPage = false)
+     {
+         var html = new StringBuilder(512);
+         DocBinaryFieldReader? outer = _fields;
+         if (_textBoxDepth == 0) _fields = NewFieldReader(cpStart, restore: true);
+-        AppendParagraph(html, cpStart, cpEnd, before, after, noteLabel, listLabel, dropCapParagraph);
++        AppendParagraph(html, cpStart, cpEnd, before, after, noteLabel, listLabel, dropCapParagraph, startsSectionPage ? WordSpaceAbove.PageTopOverPrevious : WordSpaceAbove.Paragraph);
+         if (_textBoxDepth == 0) _fields = outer;
+         return html.ToString();
+     }
+@@ -396,11 +396,20 @@ public sealed class DocBinaryParagraphHtmlRenderer
+     /// <summary>Two paragraphs stand the larger of their spaces apart (<see cref="IWordDocumentWithParagraphSpacing"/>).</summary>
+     public bool UsesLargerParagraphSpacing { get; set; }
+ 
+-    private void DropSameStyleSpace(WordParagraphFormatting formatting, Func<(int start, int end)?>? before, Func<(int start, int end)?>? after)
++    private void DropSameStyleSpace(WordParagraphFormatting formatting, Func<(int start, int end)?>? before, Func<(int start, int end)?>? after, WordSpaceAbove above)
+     {
+         WordParagraphFormatting? Resolved(Func<(int start, int end)?>? of) => of?.Invoke() is { } range ? ResolveParagraph(range.start, range.end).formatting : null;
+-        formatting.DropSameStyleSpace(formatting.SpaceBeforeTwips != 0 && (formatting.IsContextualSpacing || UsesLargerParagraphSpacing) ? Resolved(before) : null,
+-                                      formatting.SpaceAfterTwips != 0 && formatting.IsContextualSpacing ? Resolved(after) : null, UsesLargerParagraphSpacing);
++        formatting.DropSameStyleSpace(formatting.NeedsPreviousForSpace(UsesLargerParagraphSpacing, above) ? Resolved(before) : null,
++                                      formatting.SpaceAfterTwips != 0 && formatting.IsContextualSpacing ? Resolved(after) : null, UsesLargerParagraphSpacing, above);
++    }
++
++    /// <summary>The last paragraph of [cpStart, cpEnd); a row's is in its last cell, before the row's end mark.</summary>
++    public (int start, int end) LastParagraphOf(int cpStart, int cpEnd, bool isRow)
++    {
++        ReadOnlySpan<char> text = _pieces.ReadText(cpStart, cpEnd).AsSpan();
++        int end = isRow && text.Length > 1 ? text.Length - 1 : text.Length;
++        int mark = text.Slice(0, end - 1).LastIndexOfAny('\r', CellOrRowMark);
++        return (cpStart + mark + 1, cpStart + end);
+     }
+ 
+     /// <summary>The first paragraph of [cpStart, cpEnd), a table row's too.</summary>
+@@ -411,10 +420,13 @@ public sealed class DocBinaryParagraphHtmlRenderer
+     }
+ 
+     private void AppendParagraph(StringBuilder html, int cpStart, int cpEnd, Func<(int start, int end)?>? before, Func<(int start, int end)?>? after, string? noteLabel, string? listLabel = null,
+-                                    (int cpStart, int cpEnd)? dropCapParagraph = null)
++                                    (int cpStart, int cpEnd)? dropCapParagraph = null, WordSpaceAbove above = WordSpaceAbove.Paragraph)
+     {
+         (WordParagraphFormatting formatting, int styleIndex) = ResolveParagraph(cpStart, cpEnd);
+-        DropSameStyleSpace(formatting, before, after);
++        // Word's .doc is never of compatibility mode 15 (ww8par.cxx sets TAB_OVER_MARGIN): a page's top takes the space over what is above it
++        DocBinaryParagraphPagination pageFlow = IsBodyAt(cpStart) ? ParagraphPagination(cpStart, cpEnd, styleIndex, formatting) : DocBinaryParagraphPagination.None;
++        if (above == WordSpaceAbove.Paragraph && (pageFlow & DocBinaryParagraphPagination.PageBreakBefore) != 0) above = WordSpaceAbove.PageTopOverPrevious;
++        DropSameStyleSpace(formatting, before, after, above);
+         formatting.IsHyphenated = IsAutoHyphenation && !formatting.IsAutoHyphenationSuppressed;
+         formatting.DefaultTabStopTwips = DefaultTabStopTwips;
+         int headingLevel = _styles.HeadingLevelOf(styleIndex);
+@@ -422,7 +434,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
+ 
+         bool outerRightToLeft = _isParagraphRightToLeft;
+         string? attributes = formatting.ParagraphAttributes;
+-        if (IsBodyAt(cpStart) && PaginationAttributes(cpStart, cpEnd, styleIndex, formatting) is { } pagination)
++        if (DocBinaryParagraphPaginationSprms.Attributes(pageFlow) is { } pagination)
+             attributes = attributes is null ? pagination : attributes + " " + pagination;
+         int tagStart = html.Length;
+         WordParagraphLineBoxes? outerLineBoxes = _lineBoxes;           // a paragraph inside this one (a text box) keeps its own
+@@ -577,13 +589,14 @@ public sealed class DocBinaryParagraphHtmlRenderer
+     /// their bottom line; <paramref name="isFirstRow"/> / <paramref name="isLastRow"/> pick the table's outer or inside
+     /// horizontal border (LibreOffice ww8par2.cxx:2226-2246).
+     /// </summary>
+-    public string RenderRow(int cpStart, int cpEnd, ulong cellsMergedBelow = 0, bool isFirstRow = true, bool isLastRow = true)
++    public string RenderRow(int cpStart, int cpEnd, ulong cellsMergedBelow = 0, bool isFirstRow = true, bool isLastRow = true,
++                            Func<(int start, int end)?>? before = null, Func<(int start, int end)?>? after = null)
+     {
+         DocBinaryFieldReader? outer = _fields;
+         if (_textBoxDepth == 0) _fields = NewFieldReader(cpStart, restore: true);
+         bool outerInRow = _isInRow;
+         _isInRow = true;
+-        try { return RenderRowWithFields(cpStart, cpEnd, cellsMergedBelow, isFirstRow, isLastRow); }
++        try { return RenderRowWithFields(cpStart, cpEnd, cellsMergedBelow, isFirstRow, isLastRow, before, after); }
+         finally { if (_textBoxDepth == 0) _fields = outer; _isInRow = outerInRow; }
+     }
+ 
+@@ -596,10 +609,9 @@ public sealed class DocBinaryParagraphHtmlRenderer
+         public readonly StringBuilder Cell = new();
+         public readonly List<string> Cells = new();
+         public readonly List<NestedRow> Rows = new();
+-        public (int start, int end)? Previous;           // the paragraph before in the same cell
+     }
+ 
+-    private string RenderRowWithFields(int cpStart, int cpEnd, ulong cellsMergedBelow, bool isFirstRow, bool isLastRow)
++    private string RenderRowWithFields(int cpStart, int cpEnd, ulong cellsMergedBelow, bool isFirstRow, bool isLastRow, Func<(int start, int end)?>? before, Func<(int start, int end)?>? after)
+     {
+         string text = _pieces.ReadText(cpStart, cpEnd);
+         var paragraphs = new List<(int start, int end, char mark)>();
+@@ -620,6 +632,27 @@ public sealed class DocBinaryParagraphHtmlRenderer
+         // a nested cell ends at sprmPFInnerTableCell, a nested row at sprmPFInnerTtp (which also ends its cell); an outer cell at
+         // its cell mark. A nested table is complete when a paragraph of a shallower depth follows.
+         var depths = new List<TableDepth> { new() };
++
++        // the paragraph beside one in the row's text (a nested row's end mark is none), and whether it counts there for "the same style"
++        var places = new (int depth, bool endsCell, bool isInnerRowEnd)[contentCount];
++        for (int i = 0; i < contentCount; i++)
++        {
++            TableParagraphInfo info = ReadTableInfo(paragraphs[i].start, paragraphs[i].end);
++            int depth = info.IsInTable || paragraphs[i].mark == CellOrRowMark ? info.Depth : 1;
++            places[i] = (depth, depth > 1 ? info.IsInnerCellEnd : paragraphs[i].mark == CellOrRowMark, depth > 1 && info.IsInnerRowEnd);
++        }
++        int? ParagraphFrom(int i, int step)
++        {
++            for (i += step; i >= 0 && i < contentCount; i += step) if (!places[i].isInnerRowEnd) return i;
++            return null;
++        }
++        (bool isCounted, bool isOverCellEdge) BesideInRow(int i, int step)
++        {
++            if (ParagraphFrom(i, step) is not { } other) return (true, true);
++            (int first, int second) = step > 0 ? (i, other) : (other, i);
++            (bool isBeforeSecond, bool isAfterFirst, bool isOverCellEdge) = WordParagraphFormatting.CellNeighbours(places[first].depth, places[first].endsCell, places[second].depth);
++            return (step > 0 ? isAfterFirst : isBeforeSecond, isOverCellEdge);
++        }
+         TableDepth DepthOf(int depth) { while (depths.Count < depth) depths.Add(new TableDepth()); return depths[depth - 1]; }
+         void FlushDeeperThan(int depth)
+         {
+@@ -633,7 +666,6 @@ public sealed class DocBinaryParagraphHtmlRenderer
+                 table.Rows.Clear();
+                 TableDepth holder = depths[level - 2];
+                 holder.Cell.Append(nested);
+-                holder.Previous = null;
+             }
+         }
+         for (int i = 0; i < contentCount; i++)          // the last paragraph is the row-end mark itself
+@@ -645,9 +677,11 @@ public sealed class DocBinaryParagraphHtmlRenderer
+             TableDepth table = DepthOf(depth);
+             if (depth > 1 && info.IsInnerRowEnd) { CloseNestedRow(table, info); continue; }
+             bool endsCell = depth > 1 ? info.IsInnerCellEnd : mark == CellOrRowMark;
+-            (int start, int end)? previous = table.Previous, next = !endsCell && i + 1 < contentCount ? (paragraphs[i + 1].start, paragraphs[i + 1].end) : null;
+-            AppendParagraph(table.Cell, start, end, () => previous, () => next, null);
+-            table.Previous = endsCell ? null : (start, end);
++            int at = i;
++            (bool isCounted, bool isAtCellStart) = BesideInRow(at, -1);
++            AppendParagraph(table.Cell, start, end, !isCounted ? null : () => ParagraphFrom(at, -1) is { } above ? (paragraphs[above].start, paragraphs[above].end) : before?.Invoke(),
++                            !BesideInRow(at, 1).isCounted ? null : () => ParagraphFrom(at, 1) is { } below ? (paragraphs[below].start, paragraphs[below].end) : after?.Invoke(), null,
++                            above: isAtCellStart ? WordSpaceAbove.CellEdge : WordSpaceAbove.Paragraph);
+             if (endsCell) { table.Cells.Add(table.Cell.ToString()); table.Cell.Clear(); }
+         }
+         FlushDeeperThan(1);
+@@ -1234,6 +1268,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
+         string text = _pieces.ReadText(range.start, range.end);
+         int paragraphStart = range.start;
+         (int start, int end)? previous = null;
++        bool isAfterRow = false;
+         int? rowStart = null;                     // a table row of the story: its paragraphs up to the row-end mark, drawn as the body draws rows
+         for (int i = 0; i < text.Length; i++)
+         {
+@@ -1245,19 +1280,27 @@ public sealed class DocBinaryParagraphHtmlRenderer
+                 if (table.IsInTable)
+                 {
+                     rowStart ??= paragraphStart;
+-                    if (table.IsRowEnd) { html.Append(RenderRow(rowStart.Value, end)); rowStart = null; previous = null; }
++                    if (table.IsRowEnd) { AppendRow(rowStart.Value, end); rowStart = null; }
+                 }
+                 else
+                 {
+-                    if (rowStart is { } open) { html.Append(RenderRow(open, paragraphStart)); rowStart = null; }
+-                    (int start, int end)? above = previous;
+-                    AppendParagraph(html, paragraphStart, end, () => above, () => end < range.end ? FirstParagraphOf(end, range.end) : null, null);
+-                    previous = (paragraphStart, end);
++                    if (rowStart is { } open) { AppendRow(open, paragraphStart); rowStart = null; }
++                    (int start, int end)? above = isAfterRow ? null : previous;
++                    AppendParagraph(html, paragraphStart, end, () => above, () => Next(end) is { } next && !ReadTableInfo(next.start, next.end).IsInTable ? next : null, null);
++                    (previous, isAfterRow) = ((paragraphStart, end), false);
+                 }
+             }
+             paragraphStart = end;
+         }
+-        if (rowStart is { } last) html.Append(RenderRow(last, range.end));
++        if (rowStart is { } last) AppendRow(last, range.end);
++
++        (int start, int end)? Next(int end) => end < range.end ? FirstParagraphOf(end, range.end) : null;
++        void AppendRow(int start, int end)
++        {
++            (int start, int end)? above = previous;
++            html.Append(RenderRow(start, end, before: () => above, after: () => Next(end)));
++            (previous, isAfterRow) = (LastParagraphOf(start, end, isRow: true), true);
++        }
+     }
+ 
+     /// <summary>The Data stream's pictures (inline 0x01 pictures); none for a document without a Data stream.</summary>
+diff --git a/FastDocView/DocBinary/DocBinaryWindowedDocument.cs b/FastDocView/DocBinary/DocBinaryWindowedDocument.cs
+index 58549800..a73fb398 100644
+--- a/FastDocView/DocBinary/DocBinaryWindowedDocument.cs
++++ b/FastDocView/DocBinary/DocBinaryWindowedDocument.cs
+@@ -879,10 +879,11 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
+             IReadOnlyList<WordDocumentNoteHtml> notes;
+             if (kind == WordDocumentBlockKind.TableRow)
+             {
++                int row = blockIndex;
+                 // the table's outer top / bottom border on its first / last row (the block kinds around it, from the index)
+                 bool isFirstRow = blockIndex == 0 || _table.BlockKindOf(blockIndex - 1) != WordDocumentBlockKind.TableRow;
+                 bool isLastRow = blockIndex + 1 >= known || _table.BlockKindOf(blockIndex + 1) != WordDocumentBlockKind.TableRow;
+-                html = _renderer.RenderRow(start, end, _index.CellsMergedBelow(blockIndex), isFirstRow, isLastRow);
++                html = _renderer.RenderRow(start, end, _index.CellsMergedBelow(blockIndex), isFirstRow, isLastRow, () => ParagraphBefore(row, isInRow: true), () => ParagraphAfter(row, isInRow: true));
+                 notes = RenderNotesIn(start, end);
+             }
+             else if (IsDropCapJoiningNext(blockIndex)) { html = ""; notes = []; }      // drawn, with its notes, by the next paragraph
+@@ -891,7 +892,8 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
+                 int block = blockIndex;
+                 (int start, int end)? dropCap = IsDropCapJoiningNext(blockIndex - 1)
+                     ? (_table.BlockStartCp(blockIndex - 1), _table.BlockEndCp(blockIndex - 1)) : null;
+-                html = _renderer.Render(start, end, () => ParagraphBefore(block), () => ParagraphAfter(block), listLabel: _table.ListLabelOf(blockIndex), dropCapParagraph: dropCap);
++                html = _renderer.Render(start, end, () => ParagraphBefore(block, isInRow: false), () => ParagraphAfter(block, isInRow: false), listLabel: _table.ListLabelOf(blockIndex), dropCapParagraph: dropCap,
++                                         startsSectionPage: block > 0 && SectionStartAt(block) is { } sectionStart && sectionStart != WordDocumentSectionStart.Continuous);
+                 notes = dropCap is { } initial ? [.. RenderNotesIn(initial.start, initial.end), .. RenderNotesIn(start, end)] : RenderNotesIn(start, end);
+             }
+             // the last known block of a partial index: the block after it (a following row's merged cells, the table's end) is not known yet
+@@ -902,16 +904,24 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
+         return result;
+     }
+ 
+-    /// <summary>The paragraph before a block, a table row's end mark too, and the one after it, a row's first one: null at the text's ends.</summary>
+-    private (int start, int end)? ParagraphBefore(int blockIndex)
++    /// <summary>How the section starts whose first block this is; null inside a section.</summary>
++    private WordDocumentSectionStart? SectionStartAt(int blockIndex)
++        => Array.BinarySearch(_index.SectionFirstBlocks, blockIndex) is >= 0 and int section ? section < _index.SectionLayouts.Length ? _index.SectionLayouts[section].Start : WordDocumentSectionStart.Unknown : null;
++
++    /// <summary>
++    /// The paragraph before a block and the one after it, for "the same style" (WordParagraphFormatting.DropSameStyleSpace): null at the
++    /// text's ends, beside a table unless the block is a row itself, and over a continuous section's edge.
++    /// </summary>
++    private (int start, int end)? ParagraphBefore(int blockIndex, bool isInRow)
+     {
+-        if (blockIndex == 0) return null;
+-        int start = _table.BlockStartCp(blockIndex - 1), end = _table.BlockEndCp(blockIndex - 1);
+-        return _table.BlockKindOf(blockIndex - 1) == WordDocumentBlockKind.TableRow ? (end - 1, end) : (start, end);
++        if (blockIndex == 0 || SectionStartAt(blockIndex) == WordDocumentSectionStart.Continuous) return null;
++        bool isRow = _table.BlockKindOf(blockIndex - 1) == WordDocumentBlockKind.TableRow;
++        return isRow && !isInRow ? null : _renderer.LastParagraphOf(_table.BlockStartCp(blockIndex - 1), _table.BlockEndCp(blockIndex - 1), isRow);
+     }
+ 
+-    private (int start, int end)? ParagraphAfter(int blockIndex)
+-        => blockIndex + 1 < (_builder?.KnownBlockCount ?? _index!.BlockCount) ? _renderer.FirstParagraphOf(_table.BlockStartCp(blockIndex + 1), _table.BlockEndCp(blockIndex + 1)) : null;
++    private (int start, int end)? ParagraphAfter(int blockIndex, bool isInRow)
++        => blockIndex + 1 < (_builder?.KnownBlockCount ?? _index!.BlockCount) && SectionStartAt(blockIndex + 1) != WordDocumentSectionStart.Continuous
++           && (isInRow || _table.BlockKindOf(blockIndex + 1) != WordDocumentBlockKind.TableRow) ? _renderer.FirstParagraphOf(_table.BlockStartCp(blockIndex + 1), _table.BlockEndCp(blockIndex + 1)) : null;
+ 
+     /// <summary>
+     /// A drop-cap frame paragraph followed by an ordinary paragraph: Word keeps the initial in a paragraph of its own, drawn
+diff --git a/FastDocView/Docx/DocxWindowedDocument.cs b/FastDocView/Docx/DocxWindowedDocument.cs
+index ffcaa628..d1ca6c3f 100644
+--- a/FastDocView/Docx/DocxWindowedDocument.cs
++++ b/FastDocView/Docx/DocxWindowedDocument.cs
+@@ -368,17 +368,24 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
+                 foreach ((int index, XElement read) in _blockReader.ReadBlocks(blockIndex, 1)) elements[index] = element = read;
+             return element;
+         }
+-        // the nearest paragraph in the text on each side: a table before ends with its last row's end mark, so only one after is read
+-        XElement? ParagraphBefore(int blockIndex)
++        int TextBlockFrom(int blockIndex, int step)
+         {
+-            while (blockIndex >= 0 && _blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Other) blockIndex--;
+-            if (blockIndex < 0) return null;
+-            return _blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Table ? DocxBlockHtmlRenderer.RowEndMark : ElementAt(blockIndex) is { } block ? DocxBlockHtmlRenderer.LastParagraphOf(block) : null;
++            while (blockIndex >= 0 && blockIndex < _blocks.BlockCount && _blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Other) blockIndex += step;
++            return blockIndex;
+         }
+-        XElement? ParagraphAfter(int blockIndex)
++        // the nearest paragraph in the text; a table's only for a cell beside its edge
++        XElement? ParagraphBeside(int blockIndex, int step, bool entersTables)
+         {
+-            while (blockIndex < _blocks.BlockCount && _blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Other) blockIndex++;
+-            return blockIndex < _blocks.BlockCount && ElementAt(blockIndex) is { } block ? DocxBlockHtmlRenderer.FirstParagraphOf(block) : null;
++            blockIndex = TextBlockFrom(blockIndex, step);
++            if (blockIndex < 0 || blockIndex >= _blocks.BlockCount || !entersTables && _blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Table) return null;
++            return DocxBlockHtmlRenderer.EdgeParagraphOf(ElementAt(blockIndex), isFirst: step > 0, entersTables);
++        }
++        // a w:sectPr stands before the block: does its section go on on the page (one merged into the section before does)
++        bool StartsContinuousSection(int blockIndex)
++        {
++            if (_builder is { } builder && (builder.KnownSectionLastBlocks.Count == 0 || blockIndex > builder.KnownSectionLastBlocks[builder.KnownSectionLastBlocks.Count - 1])) _renderer.UsedUnknownNextBlock = true;
++            WordDocumentSection section = Sections.LastOrDefault(section => section.FirstBlockIndex <= blockIndex);
++            return section.FirstBlockIndex <= TextBlockFrom(blockIndex - 1, -1) || section.Start == WordDocumentSectionStart.Continuous;
+         }
+         for (int blockIndex = firstBlockIndex; blockIndex < firstBlockIndex + count && elements.TryGetValue(blockIndex, out XElement? element); blockIndex++)
+         {
+@@ -388,7 +395,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
+                 ? Enumerable.Range(groupStart, blockIndex - groupStart).Select(index => elements[index]).ToArray() : null;
+             int drawn = blockIndex;
+             var neighbours = new DocxBlockNeighbours(ParagraphAt(groupStart - 1), ParagraphAt(blockIndex + 1), mergedBefore, IsFirstInContainer: groupStart == 0,
+-                ParagraphBefore: () => ParagraphBefore(groupStart - 1), ParagraphAfter: () => ParagraphAfter(drawn + 1), IsNextUnknown: _builder is not null && drawn + 1 >= _blocks.BlockCount);
++                ParagraphBefore: enters => ParagraphBeside(groupStart - 1, -1, enters), ParagraphAfter: enters => ParagraphBeside(drawn + 1, 1, enters), IsNextUnknown: _builder is not null && drawn + 1 >= _blocks.BlockCount);
+             _renderer.UsedUnknownNextBlock = false;
+             if (_renderer.FieldContext is { } fieldContext) { fieldContext.CurrentBlock = blockIndex; fieldContext.UsedIncompleteIndex = false; }
+             _usedUnknownNoteSection = false;
+@@ -396,8 +403,9 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
+             _renderer.ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(Sections, blockIndex);
+             string html;
+             _drawingBlock = blockIndex;
++            _renderer.StartsContinuousSection = isAfter => StartsContinuousSection(isAfter ? TextBlockFrom(drawn + 1, 1) : groupStart);
+             try { html = _renderer.Render(element, _blocks.ListLabelOf(blockIndex), neighbours with { OpenFields = _blocks.OpenFieldsAt(groupStart) }); }
+-            finally { _drawingBlock = -1; }
++            finally { _drawingBlock = -1; _renderer.StartsContinuousSection = null; }
+             IReadOnlyList<WordDocumentNoteHtml> notes = RenderNotesOf(blockIndex);
+             result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), Html.WordParagraphFloats.Hoist(html), notes, _renderer.FieldContext?.UsedIncompleteIndex == true || _usedUnknownNoteSection || _renderer.UsedUnknownNextBlock));
+         }
+@@ -971,8 +979,8 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
+                 XElement[]? mergedBefore = groupStart < index && block.Name == w + "p" ? blocks.Skip(groupStart).Take(index - groupStart).ToArray() : null;
+                 int drawn = index;
+                 var neighbours = new DocxBlockNeighbours(ParagraphAt(groupStart - 1), ParagraphAt(index + 1), mergedBefore, IsFirstInContainer: groupStart == 0,
+-                    ParagraphBefore: () => blocks.Take(groupStart).LastOrDefault(DocxBlockHtmlRenderer.IsTextBlock) is { } above ? DocxBlockHtmlRenderer.LastParagraphOf(above) : null,
+-                    ParagraphAfter: () => blocks.Skip(drawn + 1).FirstOrDefault(DocxBlockHtmlRenderer.IsTextBlock) is { } below ? DocxBlockHtmlRenderer.FirstParagraphOf(below) : null);
++                    ParagraphBefore: enters => DocxBlockHtmlRenderer.EdgeParagraphOf(blocks.Take(groupStart).LastOrDefault(DocxBlockHtmlRenderer.IsTextBlock), isFirst: false, enters),
++                    ParagraphAfter: enters => DocxBlockHtmlRenderer.EdgeParagraphOf(blocks.Skip(drawn + 1).FirstOrDefault(DocxBlockHtmlRenderer.IsTextBlock), isFirst: true, enters));
+                 html.Append(WordParagraphFloats.Hoist(renderer.Render(block, label, neighbours)));
+             }
+             return (html.ToString(), context?.UsedIncompleteIndex == true);
+diff --git a/FastDocView/DocxHtml/DocxBlockHtmlRenderer.cs b/FastDocView/DocxHtml/DocxBlockHtmlRenderer.cs
+index f00e1cdb..b02128e7 100644
+--- a/FastDocView/DocxHtml/DocxBlockHtmlRenderer.cs
++++ b/FastDocView/DocxHtml/DocxBlockHtmlRenderer.cs
+@@ -161,7 +161,7 @@ public sealed class DocxBlockHtmlRenderer
+     /// <param name="isAutoSpacingContainer">A table cell or a text box: Word drops the automatic spacing before its first and after its last paragraph.</param>
+     /// <param name="before">The paragraph before the first and <paramref name="after"/> the one after the last, for <see cref="DropSameStyleSpace"/>.</param>
+     private IEnumerable<RenderStep> RenderBlocks(IEnumerable<XElement> blocks, StringBuilder html, bool isAutoSpacingContainer = false,
+-                                                 Func<XElement?>? before = null, Func<XElement?>? after = null)
++                                                 Func<bool, XElement?>? before = null, Func<bool, XElement?>? after = null, bool isCell = false)
+     {
+         List<XElement> siblings = blocks.ToList();
+         var merged = new List<XElement>();
+@@ -178,8 +178,9 @@ public sealed class DocxBlockHtmlRenderer
+             _blockNeighbours = new DocxBlockNeighbours(previous, next, merged.Count > 0 ? merged.ToArray() : null,
+                                                        IsFirstInContainer: isAutoSpacingContainer && firstOfGroup == 0,
+                                                        IsLastInContainer: isAutoSpacingContainer && i == siblings.Count - 1,
+-                                                       ParagraphBefore: () => siblings.Take(firstOfGroup).LastOrDefault(IsTextBlock) is { } above ? LastParagraphOf(above) : before?.Invoke(),
+-                                                       ParagraphAfter: () => siblings.Skip(last + 1).FirstOrDefault(IsTextBlock) is { } below ? FirstParagraphOf(below) : after?.Invoke());
++                                                       ParagraphBefore: enters => siblings.Take(firstOfGroup).LastOrDefault(IsTextBlock) is { } above ? EdgeParagraphOf(above, isFirst: false, enters) : before?.Invoke(enters || isCell),
++                                                       ParagraphAfter: enters => siblings.Skip(last + 1).FirstOrDefault(IsTextBlock) is { } below ? EdgeParagraphOf(below, isFirst: true, enters) : after?.Invoke(enters || isCell),
++                                                       IsAtCellStart: siblings.Take(firstOfGroup).Any(IsTextBlock) ? false : isCell || outer.IsAtCellStart);
+             merged.Clear();
+             yield return new(RenderBlock(block, html));
+             _blockNeighbours = outer;
+@@ -214,49 +215,68 @@ public sealed class DocxBlockHtmlRenderer
+ 
+     internal static bool IsTextBlock(XElement block) => block.Name == W + "p" || block.Name == W + "tbl" || block.Name == W + "sdt";
+ 
+-    /// <summary>A table row's end mark: a paragraph of the default style, the last one of its row (measured: same-style-space-v1.docx).</summary>
+-    public static readonly XElement RowEndMark = new(W + "p");
+-
+-    /// <summary>The last paragraph of a body block, a table's being its last row's end mark; <see cref="FirstParagraphOf"/> the first.</summary>
+-    public static XElement? LastParagraphOf(XElement block)
++    /// <summary>The first or last paragraph of a body block; a table's only when <paramref name="entersTables"/> (over a cell's edge).</summary>
++    public static XElement? EdgeParagraphOf(XElement? block, bool isFirst, bool entersTables)
+     {
+-        while (block.Name == W + "sdt")
++        while (block is not null && block.Name != W + "p")
+         {
+-            if (block.Element(W + "sdtContent")?.Elements().LastOrDefault(IsTextBlock) is not { } inner) return null;
+-            block = inner;
+-        }
+-        return block.Name == W + "tbl" ? RowEndMark : block.Name == W + "p" ? block : null;
+-    }
+-
+-    public static XElement? FirstParagraphOf(XElement block)
+-    {
+-        while (block.Name != W + "p")
+-        {
+-            XElement? holder = block.Name == W + "sdt" ? block.Element(W + "sdtContent") : block.Name == W + "tbl" ? block.Elements(W + "tr").Elements(W + "tc").FirstOrDefault() : null;
+-            if (holder?.Elements().FirstOrDefault(IsTextBlock) is not { } inner) return null;
+-            block = inner;
++            XElement? holder = block.Name == W + "sdt" ? block.Element(W + "sdtContent") : block;
++            if (block.Name == W + "tbl")
++            {
++                if (!entersTables) return null;
++                XElement? row = isFirst ? block.Elements(W + "tr").FirstOrDefault() : block.Elements(W + "tr").LastOrDefault();
++                holder = isFirst ? row?.Elements(W + "tc").FirstOrDefault() : row?.Elements(W + "tc").LastOrDefault();
++            }
++            block = isFirst ? holder?.Elements().FirstOrDefault(IsTextBlock) : holder?.Elements().LastOrDefault(IsTextBlock);
+         }
+         return block;
+     }
+ 
+-    /// <summary><see cref="WordParagraphFormatting.DropSameStyleSpace"/> with the paragraphs around, looked up only where they can count.</summary>
+-    private void DropSameStyleSpace(WordParagraphFormatting formatting, DocxBlockNeighbours neighbours)
++    /// <summary>
++    /// Set for a block of the body: whether the section edge above it (false) or below it (true) starts a continuous section. Asked only
++    /// where the paragraph before the edge holds its w:sectPr. Null in notes, headers and footers.
++    /// </summary>
++    public Func<bool, bool>? StartsContinuousSection { get; set; }
++
++    private static bool EndsSection(XElement paragraph) => paragraph.Element(W + "pPr")?.Element(W + "sectPr") is not null;
++
++    /// <summary>
++    /// <see cref="WordParagraphFormatting.DropSameStyleSpace"/> with the paragraphs around, looked up only where they can count. LibreOffice
++    /// makes a continuous section a section of its own (writerfilter PropertyMap.cxx SectionPropertyMap::CloseSectionGroup), over whose
++    /// edge two paragraphs never have "the same style"; any other section starts with a new page style.
++    /// </summary>
++    private void DropSameStyleSpace(XElement paragraph, WordParagraphFormatting formatting, DocxBlockNeighbours neighbours, bool startsPage)
+     {
++        if (formatting.SpaceBeforeTwips == 0 && !(formatting.IsContextualSpacing && formatting.SpaceAfterTwips != 0)) return;
+         bool usesLarger = !_styles.Compatibility.DoesNotUseHtmlParagraphAutoSpacing;
+-        WordParagraphFormatting? before = formatting.SpaceBeforeTwips != 0 && (formatting.IsContextualSpacing || usesLarger) ? Resolved(neighbours.ParagraphBefore?.Invoke()) : null;
++        WordSpaceAbove place = neighbours.IsAtCellStart ? WordSpaceAbove.CellEdge : WordSpaceAbove.Paragraph;
++        XElement? above = null;
++        if (formatting.SpaceBeforeTwips != 0 && (startsPage || formatting.IsContextualSpacing || usesLarger && StartsContinuousSection is not null)) above = neighbours.ParagraphBefore?.Invoke(false);
++        if (StartsContinuousSection is { } startsContinuous)
++        {
++            if (above is not null && EndsSection(above))
++            {
++                if (startsContinuous(false)) above = null;
++                else if (place == WordSpaceAbove.Paragraph) place = WordSpaceAbove.PageTopOverPrevious;
++            }
++            // no space before at a page break, but on the first page (compatibility mode 15 on, calcmove.cxx SwFrame::IsCollapseUpper)
++            if (startsPage && place == WordSpaceAbove.Paragraph && neighbours.ParagraphBefore?.Invoke(true) is not null)
++                place = _styles.Compatibility.CompatibilityMode > 14 && _styles.Compatibility.HasCompatibilityMode ? WordSpaceAbove.PageTopWithout : WordSpaceAbove.PageTopOverPrevious;
++        }
++        WordParagraphFormatting? before = formatting.NeedsPreviousForSpace(usesLarger, place) ? Resolved(above) : null;
+         WordParagraphFormatting? after = null;
+-        if (formatting.IsContextualSpacing && formatting.SpaceAfterTwips != 0)
++        if (formatting.IsContextualSpacing && formatting.SpaceAfterTwips != 0 && !(EndsSection(paragraph) && StartsContinuousSection?.Invoke(true) == true))
+         {
+-            after = Resolved(neighbours.ParagraphAfter?.Invoke());
++            after = Resolved(neighbours.ParagraphAfter?.Invoke(false));
+             UsedUnknownNextBlock |= neighbours.IsNextUnknown;
+         }
+-        formatting.DropSameStyleSpace(before, after, usesLarger);
++        formatting.DropSameStyleSpace(before, after, usesLarger, place);
+ 
+-        WordParagraphFormatting? Resolved(XElement? paragraph)
++        WordParagraphFormatting? Resolved(XElement? other)
+         {
+-            if (paragraph is null) return null;
+-            string? styleId = (string?)paragraph.Element(W + "pPr")?.Element(W + "pStyle")?.Attribute(W + "val");
+-            return _styles.StyleKeyOf(styleId) != formatting.StyleKey ? null : ResolvedWithAutoSpacing(paragraph);
++            if (other is null) return null;
++            string? styleId = (string?)other.Element(W + "pPr")?.Element(W + "pStyle")?.Attribute(W + "val");
++            return _styles.StyleKeyOf(styleId) != formatting.StyleKey ? null : ResolvedWithAutoSpacing(other);
+         }
+     }
+ 
+@@ -348,7 +368,8 @@ public sealed class DocxBlockHtmlRenderer
+         DocxBlockNeighbours neighbours = _blockNeighbours;
+         _blockNeighbours = default;                                  // nested blocks (text boxes) start fresh
+         ResolveAutoSpacing(formatting, neighbours);
+-        DropSameStyleSpace(formatting, neighbours);
++        DocxParagraphPagination pageFlow = _textBoxDepth == 0 ? _styles.ResolvePagination(styleId, pPr, _tableStyleId, _tableConditions, levelProperties) : DocxParagraphPagination.None;
++        DropSameStyleSpace(paragraph, formatting, neighbours, startsPage: _cellDepth == 0 && (pageFlow & DocxParagraphPagination.PageBreakBefore) != 0);
+         // Compatibility mode 15+: a paragraph that starts with a page / column break has no space before (LibreOffice
+         // DomainMapper.cxx: deferred break on the first run → top margin 0 when GetWordCompatibilityMode() > 14).
+         if (_styles.Compatibility.CompatibilityMode > 14 && _styles.Compatibility.HasCompatibilityMode && StartsWithPageOrColumnBreak(paragraph))
+@@ -392,7 +413,7 @@ public sealed class DocxBlockHtmlRenderer
+         // keep-with-next, keep-lines, widow control, page break before: data for the paged view (docs/paged-view/PAGINATION-CONTRACT.md
+         // §3); a text box paragraph is not in the page flow
+         string? attributes = formatting.ParagraphAttributes;
+-        if (_textBoxDepth == 0 && DocxStyleCascade.PaginationAttributes(_styles.ResolvePagination(styleId, pPr, _tableStyleId, _tableConditions, levelProperties)) is { } pagination)
++        if (_textBoxDepth == 0 && DocxStyleCascade.PaginationAttributes(pageFlow) is { } pagination)
+             attributes = attributes is null ? pagination : attributes + " " + pagination;
+         int tagStart = html.Length;
+         double outerLineEm = _paragraphLineEm;                     // a paragraph inside this one (a text box) keeps its own
+@@ -1671,8 +1692,8 @@ public sealed class DocxBlockHtmlRenderer
+ 
+     private IEnumerable<RenderStep> RenderTable(XElement table, StringBuilder html)
+     {
+-        // "the same style" reaches from cell to cell, with the row's end mark between two rows (same-style-space-more-*.docx: in every compatibility mode)
+-        Func<XElement?>? beforeTable = _blockNeighbours.ParagraphBefore;
++        // "the same style" reaches from cell to cell and out of the table (WordParagraphFormatting.CellNeighbours)
++        Func<bool, XElement?>? beforeTable = _blockNeighbours.ParagraphBefore, afterTable = _blockNeighbours.ParagraphAfter;
+         XElement? tblPr = table.Element(W + "tblPr");
+         string? tableStyleId = (string?)tblPr?.Element(W + "tblStyle")?.Attribute(W + "val");
+         // The table style's tblPr first, the table's own tblPr last: the later one wins per property.
+@@ -1756,9 +1777,11 @@ public sealed class DocxBlockHtmlRenderer
+                 if (FieldContext is not null) FieldContext.Table = new DocxFieldTable(rows, rowIndex, cells.IndexOf(cell));
+                 _cellDepth++;
+                 int row = rowIndex, at = cells.IndexOf(cell);
++                XElement? cellBefore = at > 0 ? cells[at - 1] : rows.Take(row).Reverse().Select(other => other.Elements(W + "tc").LastOrDefault()).FirstOrDefault(other => other is not null);
++                XElement? cellAfter = at + 1 < cells.Count ? cells[at + 1] : rows.Skip(row + 1).Select(other => other.Elements(W + "tc").FirstOrDefault()).FirstOrDefault(other => other is not null);
+                 yield return new(RenderBlocks(cell.Elements(), html, isAutoSpacingContainer: true,
+-                    before: at > 0 ? () => cells[at - 1].Elements().LastOrDefault(IsTextBlock) is { } above ? LastParagraphOf(above) : null : row > 0 ? () => RowEndMark : beforeTable,
+-                    after: () => at + 1 == cells.Count ? RowEndMark : cells[at + 1].Elements().FirstOrDefault(IsTextBlock) is { } below ? FirstParagraphOf(below) : null));
++                    before: enters => cellBefore is null ? beforeTable?.Invoke(enters) : EdgeParagraphOf(cellBefore.Elements().LastOrDefault(IsTextBlock), isFirst: false, enters),
++                    after: enters => cellAfter is null ? afterTable?.Invoke(enters) : EdgeParagraphOf(cellAfter.Elements().FirstOrDefault(IsTextBlock), isFirst: true, enters), isCell: true));
+                 _cellDepth--;
+                 if (FieldContext is not null) FieldContext.Table = outerTable;
+                 if (isClipped) html.Append("</div>");
+@@ -1907,8 +1930,9 @@ public sealed class DocxBlockHtmlRenderer
+ /// paragraphs before it whose deleted marks join them to it. A body block gets them from the window reader (one adjacent
+ /// block each side, plus the chain of joined paragraphs); blocks inside a cell or a text box from their siblings.
+ /// </summary>
+-/// <param name="ParagraphBefore">The paragraph before in the text, in a table or a content control too (<see cref="DocxBlockHtmlRenderer.LastParagraphOf"/>), asked when it counts.</param>
++/// <param name="ParagraphBefore">The paragraph before in the text, in a content control too, in a table when asked for with true (<see cref="DocxBlockHtmlRenderer.EdgeParagraphOf"/>); asked when it counts.</param>
++/// <param name="IsAtCellStart">The first paragraph of a table cell.</param>
+ /// <param name="IsNextUnknown">The block after is not scanned yet.</param>
+ public readonly record struct DocxBlockNeighbours(XElement? Previous, XElement? Next, XElement[]? MergedBefore,
+                                                   bool IsFirstInContainer = false, bool IsLastInContainer = false, string? OpenFields = null,
+-                                                  Func<XElement?>? ParagraphBefore = null, Func<XElement?>? ParagraphAfter = null, bool IsNextUnknown = false);
++                                                  Func<bool, XElement?>? ParagraphBefore = null, Func<bool, XElement?>? ParagraphAfter = null, bool IsNextUnknown = false, bool IsAtCellStart = false);
+diff --git a/FastDocView/Html/WordParagraphFormatting.cs b/FastDocView/Html/WordParagraphFormatting.cs
+index c2a5efb8..66233fc3 100644
+--- a/FastDocView/Html/WordParagraphFormatting.cs
++++ b/FastDocView/Html/WordParagraphFormatting.cs
+@@ -187,23 +187,45 @@ public sealed class WordParagraphFormatting
+     }
+ 
+     /// <summary>
+-    /// "Don't add space between paragraphs of the same style" (measured in Word, test-data/paged-spacing/same-style-space-*.docx, NOTES.md):
+-    /// a paragraph that has it drops its own space towards a neighbour of its style, whatever the neighbour has. Where Word takes the larger
+-    /// of two spaces, the space before counts only for what exceeds the previous paragraph's space after, the dropped one too.
+-    /// (LibreOffice drops the same ones, sw/source/core/layout/flowfrm.cxx SwFlowFrame::CalcUpperSpace, bHalfContextualSpacing and
+-    /// bHalfContextualSpacingPrev, but takes the larger of what is left.)
++    /// "Don't add space between paragraphs of the same style", and the space above a paragraph that starts a page, as LibreOffice lays them
++    /// out (sw/source/core/layout/flowfrm.cxx SwFlowFrame::CalcUpperSpace, CalcAddLowerSpaceAsLastInTableCell; frmtool.cxx
++    /// GetSpacingValuesOfFrame). A paragraph that has it drops its space after before one of its style; its space before, after one of its
++    /// style, where the larger of the spaces counts or the paragraph before has it too - or where it starts a table cell.
+     /// </summary>
+-    /// <param name="previous">The paragraph before in the text, null for none; <paramref name="next"/> the one after.</param>
+-    public void DropSameStyleSpace(WordParagraphFormatting? previous, WordParagraphFormatting? next, bool usesLargerSpace)
++    /// <param name="previous">The paragraph before in the text, null for none, beside a table and over a continuous section's edge
++    /// (lcl_IdenticalStyles); <paramref name="next"/> the one after.</param>
++    internal void DropSameStyleSpace(WordParagraphFormatting? previous, WordParagraphFormatting? next, bool usesLargerSpace, WordSpaceAbove above = WordSpaceAbove.Paragraph)
+     {
+-        if (previous is not null && previous.StyleKey == StyleKey)
++        bool isSameStyle = previous is not null && previous.StyleKey == StyleKey;
++        switch (above)
+         {
+-            if (IsContextualSpacing) SpaceBeforeTwips = 0;
+-            else if (usesLargerSpace && previous.IsContextualSpacing) SpaceBeforeTwips = Math.Max(0, SpaceBeforeTwips - Math.Max(0, previous.SpaceAfterTwips));
++            case WordSpaceAbove.Paragraph when IsContextualSpacing && isSameStyle && (usesLargerSpace || previous!.IsContextualSpacing):
++            case WordSpaceAbove.CellEdge when IsContextualSpacing && isSameStyle:
++            case WordSpaceAbove.PageTopWithout:
++                SpaceBeforeTwips = 0;
++                break;
++            // lcl_PartiallyCollapseUpper: only what exceeds the space after of the paragraph before, a dropped one too (one that is
++            // drawn, the pages view takes off itself: pagedFlow.ts previousParagraph)
++            case WordSpaceAbove.PageTopOverPrevious when usesLargerSpace && isSameStyle:
++                if (IsContextualSpacing) SpaceBeforeTwips = 0;
++                else if (previous!.IsContextualSpacing) SpaceBeforeTwips = Math.Max(0, SpaceBeforeTwips - Math.Max(0, previous.SpaceAfterTwips));
++                break;
+         }
+         if (IsContextualSpacing && next is not null && next.StyleKey == StyleKey) SpaceAfterTwips = 0;
+     }
+ 
++    /// <summary>The space <see cref="DropSameStyleSpace"/> can take away above a paragraph needs the paragraph before it.</summary>
++    internal bool NeedsPreviousForSpace(bool usesLargerSpace, WordSpaceAbove above)
++        => SpaceBeforeTwips != 0 && (IsContextualSpacing ? above is not (WordSpaceAbove.PageTop or WordSpaceAbove.PageTopWithout) : usesLargerSpace && above == WordSpaceAbove.PageTopOverPrevious);
++
++    /// <summary>
++    /// Two paragraphs that follow each other in tables of these depths (0: outside), as neighbours for <see cref="DropSameStyleSpace"/>:
++    /// whether the first counts for the second's space before, the second for the first's space after, and whether a cell's edge stands
++    /// between them. Over an edge the text goes on (SwFrame::FindPrevCnt / FindNextCnt); a table beside a paragraph of its cell is no paragraph.
++    /// </summary>
++    internal static (bool isBeforeSecond, bool isAfterFirst, bool isOverCellEdge) CellNeighbours(int firstDepth, bool firstEndsCell, int secondDepth)
++        => (secondDepth > firstDepth || secondDepth == firstDepth, firstEndsCell || secondDepth <= firstDepth, firstEndsCell || secondDepth > firstDepth);
++
+     /// <summary>
+     /// Two paragraphs of one border group where the larger of the spaces counts: both spaces are padding, which never merges as margins do, so
+     /// the space before keeps what exceeds the space after above it ("box none" in same-style-space-v1.docx: Word leaves 30 pt for 30 and 20).
+@@ -357,3 +379,18 @@ public sealed class WordParagraphFormatting
+ /// (OpenDocument style:char); '\0' = the system's decimal symbol, as Word uses (<see cref="WordParagraphFormatting.SystemDecimalSymbol"/>).
+ /// </summary>
+ public readonly record struct WordTabStop(int PositionTwips, string Alignment, string Leader, char DecimalCharacter = '\0');
++
++/// <summary>What stands above a paragraph where its space before is worked out (<see cref="WordParagraphFormatting.DropSameStyleSpace"/>).</summary>
++internal enum WordSpaceAbove
++{
++    /// <summary>The paragraph before, in the same text.</summary>
++    Paragraph,
++    /// <summary>A table cell's edge: it is the cell's first paragraph.</summary>
++    CellEdge,
++    /// <summary>A forced new page, in a document without Word's page tops (.odt): the whole space stays (HasParaSpaceAtPages).</summary>
++    PageTop,
++    /// <summary>A forced new page in a Word document (flowfrm.cxx lcl_PartiallyCollapseUpper; TAB_OVER_MARGIN or TAB_OVER_SPACING).</summary>
++    PageTopOverPrevious,
++    /// <summary>A page break in a Word 2013+ document (calcmove.cxx SwFrame::IsCollapseUpper: compatibility mode 15, no new page style): none.</summary>
++    PageTopWithout,
++}
+diff --git a/FastDocView/Odt/OdtBlockHtmlRenderer.cs b/FastDocView/Odt/OdtBlockHtmlRenderer.cs
+index 22c649b0..cb2e5e38 100644
+--- a/FastDocView/Odt/OdtBlockHtmlRenderer.cs
++++ b/FastDocView/Odt/OdtBlockHtmlRenderer.cs
+@@ -177,26 +177,37 @@ public sealed partial class OdtBlockHtmlRenderer
+     /// <summary>Two paragraphs stand the larger of their spaces apart, not the sum (<see cref="IWordDocumentWithParagraphSpacing"/>).</summary>
+     public bool UsesLargerParagraphSpacing { get; set; }
+ 
+-    /// <summary>
+-    /// "Don't add space between paragraphs of the same style" as LibreOffice lays it out (sw/source/core/layout/flowfrm.cxx
+-    /// SwFlowFrame::CalcUpperSpace; frmtool.cxx GetSpacingValuesOfFrame): a paragraph that has it drops its space after before one of its
+-    /// style; its space before, after one of its style, where the larger of the spaces counts or the paragraph before has it too - or
+-    /// where it starts a table cell, whose paragraph before is the last one of the text before it.
+-    /// </summary>
+-    private WordParagraphFormatting DropSameStyleSpace(WordParagraphFormatting formatting, XElement paragraph)
++    /// <summary>settings.xml TabOverMargin / TabOverSpacing, which LibreOffice also takes for "a page's top as Word has it" (WordSpaceAbove).</summary>
++    public (bool overMargin, bool overSpacing) TabsOver { get; set; }
++
++    /// <summary><see cref="WordParagraphFormatting.DropSameStyleSpace"/> with the paragraphs around; the space at a forced new page's top (.odt: whole).</summary>
++    private WordParagraphFormatting DropSameStyleSpace(WordParagraphFormatting formatting, XElement paragraph, bool startsPage)
+     {
+-        if (!formatting.IsContextualSpacing || formatting.SpaceBeforeTwips == 0 && formatting.SpaceAfterTwips == 0) return formatting;
++        if (formatting.SpaceBeforeTwips == 0 && (formatting.SpaceAfterTwips == 0 || !formatting.IsContextualSpacing)) return formatting;
++        WordSpaceAbove place = !startsPage ? WordSpaceAbove.Paragraph : TabsOver.overMargin || TabsOver.overSpacing ? WordSpaceAbove.PageTopOverPrevious : WordSpaceAbove.PageTop;
++        if (place == WordSpaceAbove.PageTopOverPrevious && !TabsOver.overMargin && _styles.MasterPageNameOf("paragraph", (string?)paragraph.Attribute(TextNs + "style-name")) is null) place = WordSpaceAbove.PageTopWithout;
+         WordParagraphFormatting? Resolved(XElement? other) => other is null ? null : _styles.ResolveParagraph((string?)other.Attribute(TextNs + "style-name")).Formatting;
+-        WordParagraphFormatting? before = Resolved(Neighbour(paragraph, isAfter: false, out bool isOverCellEdge)), after = Resolved(Neighbour(paragraph, isAfter: true, out _));
+-        bool dropsBefore = before?.StyleKey == formatting.StyleKey && (UsesLargerParagraphSpacing || isOverCellEdge || before!.IsContextualSpacing);
+-        bool dropsAfter = after?.StyleKey == formatting.StyleKey;
+-        if (!dropsBefore && !dropsAfter) return formatting;
++        WordParagraphFormatting? before = null, after = null;
++        if (formatting.NeedsPreviousForSpace(UsesLargerParagraphSpacing, place))
++        {
++            before = Resolved(Neighbour(paragraph, isAfter: false, out bool isOverCellEdge));
++            if (isOverCellEdge) place = WordSpaceAbove.CellEdge;
++        }
++        if (formatting.IsContextualSpacing && formatting.SpaceAfterTwips != 0) after = Resolved(Neighbour(paragraph, isAfter: true, out _));
+         formatting = formatting.Clone();
+-        if (dropsBefore) formatting.SpaceBeforeTwips = 0;
+-        if (dropsAfter) formatting.SpaceAfterTwips = 0;
++        formatting.DropSameStyleSpace(before, after, UsesLargerParagraphSpacing, place);
+         return formatting;
+     }
+ 
++    /// <summary>A top-level paragraph a page starts with by itself, but the text's first one: a page break before it, or a page style.</summary>
++    private bool StartsPage(XElement paragraph, bool isTopLevel)
++    {
++        if (!isTopLevel || _textBoxDepth > 0 || CurrentBlockIndex <= 0) return false;
++        string? styleName = (string?)paragraph.Attribute(TextNs + "style-name");
++        return _styles.PaginationOf("paragraph", styleName).BreakBefore == OdtStyleCascade.OdtBreak.Page || _styles.MasterPageNameOf("paragraph", styleName) is not null
++            || _paragraphBefore?.Invoke() is { } before && _styles.PaginationOf("paragraph", (string?)before.Attribute(TextNs + "style-name")).BreakAfter == OdtStyleCascade.OdtBreak.Page;
++    }
++
+     /// <summary>
+     /// The paragraph next to one in the text, null at the end of a note or a box and beside a table; from a cell's first or last
+     /// paragraph on over the cell's edge, into the next cell or out of the table (SwFrame::FindPrevCnt / FindNextCnt).
+@@ -257,7 +268,8 @@ public sealed partial class OdtBlockHtmlRenderer
+         if (Fields?.IsParagraphHidden(paragraph) == true) return;          // text:hidden-paragraph with a true condition: not printed
+         string? styleName = (string?)paragraph.Attribute(TextNs + "style-name");
+         OdtStyleCascade.OdtParagraphStyle style = _styles.ResolveParagraph(styleName);
+-        WordParagraphFormatting formatting = DropSameStyleSpace(style.Formatting, paragraph);
++        bool startsPage = style.Formatting.SpaceBeforeTwips > 0 && StartsPage(paragraph, isTopLevel);
++        WordParagraphFormatting formatting = DropSameStyleSpace(style.Formatting, paragraph, startsPage);
+         bool isHeading = paragraph.Name == TextNs + "h";
+         int level = 1;
+         if (isHeading && int.TryParse((string?)paragraph.Attribute(TextNs + "outline-level"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed >= 1) level = parsed;
+@@ -302,6 +314,8 @@ public sealed partial class OdtBlockHtmlRenderer
+             (var own, null) => own,
+             (var own, var paged) => own + " " + paged,
+         };
++        // the pages view does not take the space after above it off this one's space before (pagedFlow.ts)
++        if (startsPage && UsesLargerParagraphSpacing && TabsOver is (false, false)) attributes = attributes is null ? "data-full-space-before" : attributes + " data-full-space-before";
+         int tagStart = html.Length;
+         double outerLineEm = _paragraphLineEm;                    // a paragraph inside this one (a text box) keeps its own
+         _paragraphLineEm = 0;
+diff --git a/FastDocView/Odt/OdtPackage.cs b/FastDocView/Odt/OdtPackage.cs
+index 3e64eb9a..21edc150 100644
+--- a/FastDocView/Odt/OdtPackage.cs
++++ b/FastDocView/Odt/OdtPackage.cs
+@@ -181,18 +181,20 @@ public static class OdtPackage
+     /// PARA_SPACE_MAX (SwXDocumentSettings.cxx:1362-1364) - true adds a paragraph's space after to the next one's space before,
+     /// false takes the larger (flowfrm.cxx:1652-1670); LibreOffice writes false / true for Word's two settings
+     /// (test-data/paged-spacing *.docx saved as .odt). Null when absent (its default depends on the user's options).
++    /// TabOverMargin and TabOverSpacing (false when absent): LibreOffice writes them for documents it imported from Word.
+     /// </summary>
+-    internal static (bool TabsRelativeToIndent, bool? AddsParagraphSpacing) ReadSettingFlags(Stream file, bool isFlat)
++    internal static (bool TabsRelativeToIndent, bool? AddsParagraphSpacing, (bool overMargin, bool overSpacing) TabsOver) ReadSettingFlags(Stream file, bool isFlat)
+     {
+         bool tabs = true;
+         bool? adds = null;
++        (bool overMargin, bool overSpacing) over = default;
+         long position = file.Position;
+         try
+         {
+             Stream? view = null;
+             if (isFlat) { file.Position = 0; view = new NonClosingStream(file); }
+             else if (ZipEntryLocator.Locate(file, SettingsEntryName) is { } entry) view = OpenEntry(file, entry);
+-            if (view is null) return (tabs, adds);
++            if (view is null) return (tabs, adds, over);
+             using (view)
+             {
+                 using XmlReader reader = WordDocumentXml.CreateReader(view, tolerateUndeclaredPrefixes: true);
+@@ -208,6 +210,8 @@ public static class OdtPackage
+                     string? name = reader.GetAttribute("name", ConfigNamespace);
+                     if (name == "TabsRelativeToIndent") { tabs = reader.ReadElementContentAsString().Trim() != "false"; isOnNext = true; }
+                     else if (name == "AddParaTableSpacing") { adds = reader.ReadElementContentAsString().Trim() == "true"; isOnNext = true; }
++                    else if (name == "TabOverMargin") { over.overMargin = reader.ReadElementContentAsString().Trim() == "true"; isOnNext = true; }
++                    else if (name == "TabOverSpacing") { over.overSpacing = reader.ReadElementContentAsString().Trim() == "true"; isOnNext = true; }
+                 }
+             }
+         }
+@@ -215,7 +219,7 @@ public static class OdtPackage
+         catch (IOException) { }
+         catch (InvalidDataException) { }
+         finally { file.Position = position; }
+-        return (tabs, adds);
++        return (tabs, adds, over);
+     }
+ 
+     private const string ConfigNamespace = "urn:oasis:names:tc:opendocument:xmlns:config:1.0";
+diff --git a/FastDocView/Odt/OdtWindowedDocument.cs b/FastDocView/Odt/OdtWindowedDocument.cs
+index 97fb5595..b3395937 100644
+--- a/FastDocView/Odt/OdtWindowedDocument.cs
++++ b/FastDocView/Odt/OdtWindowedDocument.cs
+@@ -286,6 +286,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
+             _renderer.Generator = _documentSettings.Meta.Generator;
+             _renderer.AreTabStopsRelativeToIndent = _documentSettings.AreTabStopsRelativeToIndent;
+             _renderer.UsesLargerParagraphSpacing = _documentSettings.AddsParagraphSpacing == false;
++            _renderer.TabsOver = _documentSettings.TabsOver;
+             _isRendererSet = true;
+         }
+         return _documentSettings;
+@@ -313,20 +314,22 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
+         public bool AreTabStopsRelativeToIndent { get; }
+         /// <summary>settings.xml AddParaTableSpacing (<see cref="OdtPackage.ReadSettingFlags"/>); null when absent.</summary>
+         public bool? AddsParagraphSpacing { get; }
++        public (bool overMargin, bool overSpacing) TabsOver { get; }
+ 
+-        private OdtDocumentSettings(Stream? file, bool isFlat, bool isRead, OdtDocumentMeta meta, bool areTabStopsRelativeToIndent, bool? addsParagraphSpacing)
++        private OdtDocumentSettings(Stream? file, bool isFlat, bool isRead, OdtDocumentMeta meta, bool areTabStopsRelativeToIndent, bool? addsParagraphSpacing, (bool overMargin, bool overSpacing) tabsOver)
+         {
+             _file = file; _isFlat = isFlat; IsRead = isRead; Meta = meta; AreTabStopsRelativeToIndent = areTabStopsRelativeToIndent;
+             AddsParagraphSpacing = addsParagraphSpacing;
++            TabsOver = tabsOver;
+         }
+ 
+         public static OdtDocumentSettings Now(Stream file, bool isFlat)
+         {
+-            (bool tabs, bool? adds) = OdtPackage.ReadSettingFlags(file, isFlat);
+-            return new(null, isFlat, true, OdtPackage.ReadMeta(file, isFlat), tabs, adds);
++            (bool tabs, bool? adds, (bool, bool) over) = OdtPackage.ReadSettingFlags(file, isFlat);
++            return new(null, isFlat, true, OdtPackage.ReadMeta(file, isFlat), tabs, adds, over);
+         }
+ 
+-        public static OdtDocumentSettings Later(Stream file, bool isFlat) => new(file, isFlat, false, OdtDocumentMeta.Empty, true, null);
++        public static OdtDocumentSettings Later(Stream file, bool isFlat) => new(file, isFlat, false, OdtDocumentMeta.Empty, true, null, default);
+ 
+         public OdtDocumentSettings Read() => IsRead ? this : Now(_file!, _isFlat);
+     }
+diff --git a/FastDocView/Rtf/RtfBlockHtmlRenderer.cs b/FastDocView/Rtf/RtfBlockHtmlRenderer.cs
+index b7516c36..60ca8b8b 100644
+--- a/FastDocView/Rtf/RtfBlockHtmlRenderer.cs
++++ b/FastDocView/Rtf/RtfBlockHtmlRenderer.cs
+@@ -99,11 +99,13 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
+ 
+     public (string html, IReadOnlyList<WordDocumentNoteHtml> notes) Render(Stream file, RtfRandomAccessIndex index, RtfCompactBlockTable table, int blockIndex)
+     {
+-        (int spaceAfter, bool isSameStyle, bool isContextual)? above = index.SpaceToNext(blockIndex - 1), below = index.SpaceToNext(blockIndex);
++        bool isRow = table.BlockKindOf(blockIndex) == WordDocumentBlockKind.TableRow;
++        RtfSpaceToNext? above = index.SpaceToNext(blockIndex - 1), below = index.SpaceToNext(blockIndex);
+         _usesLargerSpace = index.UsesLargerParagraphSpacing;
+-        _styleAbove = above is { isSameStyle: true } same ? (same.spaceAfter, same.isContextual) : null;
+-        _isStyleBelow = below is { isSameStyle: true };
+-        _boxSpaceAbove = above is { } space && !(space.isSameStyle && space.isContextual) ? space.spaceAfter : 0;
++        // beside a table a paragraph has no neighbour, a row's cells have (WordParagraphFormatting.CellNeighbours)
++        _styleAbove = above is { IsSameStyle: true } same && (isRow || table.BlockKindOf(blockIndex - 1) != WordDocumentBlockKind.TableRow) ? same : null;
++        _isStyleBelow = below is { IsSameStyle: true } && (isRow || table.BlockKindOf(blockIndex + 1) != WordDocumentBlockKind.TableRow);
++        _boxSpaceAbove = above is { } space && !(space.IsSameStyle && space.IsContextual) ? space.SpaceAfter : 0;
+         (WordParagraphFormatting format, string html)? incoming = IncomingDropCap;
+         return WithSameStyleSpace(() =>
+         {
+@@ -113,11 +115,11 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
+     }
+ 
+     // "the same style" (WordParagraphFormatting.DropSameStyleSpace): a body paragraph's neighbours are in the index; the paragraphs of a
+-    // row, a note, a box or a story are noted as they are drawn, and drawn a second time when one of them has \contextualspace
++    // row, a note, a box or a story are noted as they are drawn (an empty cell's too), and drawn a second time when one of them has \contextualspace
+     private bool _usesLargerSpace, _isStyleBelow, _isStory;
+-    private (int spaceAfter, bool isContextual)? _styleAbove;
++    private RtfSpaceToNext? _styleAbove;
+     private int _boxSpaceAbove;
+-    private readonly List<(Flow flow, WordParagraphFormatting formatting)> _drawnParagraphs = new();
++    private readonly List<(Flow flow, WordParagraphFormatting formatting, int depth, bool endsCell)> _drawnParagraphs = new();
+     private List<(int before, int after)>? _spacePlan;
+ 
+     private T WithSameStyleSpace<T>(Func<T> render, bool isStory)
+@@ -126,7 +128,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
+         _spacePlan = null;
+         _drawnParagraphs.Clear();
+         T drawn = render();
+-        if (_drawnParagraphs.Any(paragraph => paragraph.formatting.IsContextualSpacing) || _drawnParagraphs.Count > 0 && _styleAbove is { isContextual: true })
++        if (_drawnParagraphs.Any(paragraph => paragraph.formatting.IsContextualSpacing))
+         {
+             _spacePlan = PlanSpaces();
+             _drawnParagraphs.Clear();
+@@ -142,34 +144,52 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
+         var plan = new List<(int before, int after)>(_drawnParagraphs.Count);
+         for (int i = 0; i < _drawnParagraphs.Count; i++)
+         {
+-            (Flow flow, WordParagraphFormatting formatting) = _drawnParagraphs[i];
+-            WordParagraphFormatting? Beside(int step)
++            (Flow flow, WordParagraphFormatting formatting, int depth, bool endsCell) = _drawnParagraphs[i];
++            int Beside(int step)
+             {
+-                for (int at = i + step; at >= 0 && at < _drawnParagraphs.Count; at += step) if (_drawnParagraphs[at].flow == flow) return _drawnParagraphs[at].formatting;
+-                if (_isStory || flow != _bodyFlow) return null;
+-                if (step > 0) return _isStyleBelow ? formatting : null;
+-                return _styleAbove is { } above ? new WordParagraphFormatting { StyleKey = formatting.StyleKey, SpaceAfterTwips = above.spaceAfter, IsContextualSpacing = above.isContextual } : null;
++                for (int at = i + step; at >= 0 && at < _drawnParagraphs.Count; at += step) if (_drawnParagraphs[at].flow == flow) return at;
++                return -1;
+             }
++            bool isAtBlockEdge = !_isStory && flow == _bodyFlow;
++            WordParagraphFormatting? above = null, below = null;
++            WordSpaceAbove place = depth > 0 ? WordSpaceAbove.CellEdge : WordSpaceAbove.Paragraph;
++            if (Beside(-1) is >= 0 and int previous)
++            {
++                (bool isBeforeSecond, _, bool isOverCellEdge) = WordParagraphFormatting.CellNeighbours(_drawnParagraphs[previous].depth, _drawnParagraphs[previous].endsCell, depth);
++                if (isBeforeSecond) above = _drawnParagraphs[previous].formatting;
++                if (!isOverCellEdge) place = WordSpaceAbove.Paragraph;
++            }
++            else if (isAtBlockEdge) above = StyleAbove(formatting);
++            if (Beside(1) is >= 0 and int next) below = WordParagraphFormatting.CellNeighbours(depth, endsCell, _drawnParagraphs[next].depth).isAfterFirst ? _drawnParagraphs[next].formatting : null;
++            else if (isAtBlockEdge && _isStyleBelow) below = formatting;
+             WordParagraphFormatting own = formatting.Clone();
+-            own.DropSameStyleSpace(Beside(-1), Beside(1), _usesLargerSpace);
++            own.DropSameStyleSpace(above, below, _usesLargerSpace, place);
+             plan.Add((own.SpaceBeforeTwips, own.SpaceAfterTwips));
+         }
+         return plan;
+     }
+ 
+-    /// <summary>A row ended in what is drawn: its end mark, a paragraph of the default style.</summary>
+-    private void NoteRowEndMark() => _drawnParagraphs.Add((_flow, new WordParagraphFormatting { StyleKey = "0" }));
++    /// <summary>The paragraph above a body block, when it has the block's style.</summary>
++    private WordParagraphFormatting? StyleAbove(WordParagraphFormatting formatting)
++        => _styleAbove is { } above ? new WordParagraphFormatting { StyleKey = formatting.StyleKey, SpaceAfterTwips = above.SpaceAfter, IsContextualSpacing = above.IsContextual } : null;
++
++    /// <summary>A cell ends: its last paragraph is the one just drawn, or an empty one that is not drawn.</summary>
++    private void NoteCellEnd(in RtfGroupState state, int depth, bool isDrawn)
++    {
++        if (!isDrawn) _drawnParagraphs.Add((_flow, ParagraphFormatting(state), depth, true));
++        else if (_drawnParagraphs.Count > 0) _drawnParagraphs[_drawnParagraphs.Count - 1] = _drawnParagraphs[_drawnParagraphs.Count - 1] with { endsCell = true };
++    }
+ 
+-    private void DropSameStyleSpace(WordParagraphFormatting formatting, bool isTopLevel)
++    private void DropSameStyleSpace(WordParagraphFormatting formatting, bool isTopLevel, int depth, bool startsPage)
+     {
+         if (isTopLevel && !_isStory)
+         {
+-            formatting.DropSameStyleSpace(_styleAbove is { } above ? new WordParagraphFormatting { StyleKey = formatting.StyleKey, SpaceAfterTwips = above.spaceAfter, IsContextualSpacing = above.isContextual } : null,
+-                                          _isStyleBelow ? formatting : null, _usesLargerSpace);
++            formatting.DropSameStyleSpace(StyleAbove(formatting), _isStyleBelow ? formatting : null, _usesLargerSpace,
++                                          startsPage || _styleAbove is { StartsPage: true } ? WordSpaceAbove.PageTopOverPrevious : WordSpaceAbove.Paragraph);
+             return;
+         }
+         if (_spacePlan is { } plan && _drawnParagraphs.Count < plan.Count) (formatting.SpaceBeforeTwips, formatting.SpaceAfterTwips) = plan[_drawnParagraphs.Count];
+-        _drawnParagraphs.Add((_flow, formatting.Clone()));
++        _drawnParagraphs.Add((_flow, formatting.Clone(), depth, false));
+     }
+ 
+     private (string html, IReadOnlyList<WordDocumentNoteHtml> notes) RenderOnce(Stream file, RtfRandomAccessIndex index, RtfCompactBlockTable table, int blockIndex)
+@@ -515,7 +535,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
+             return;
+         }
+         WordParagraphFormatting formatting = ParagraphFormatting(state);
+-        DropSameStyleSpace(formatting, isTopLevel);
++        DropSameStyleSpace(formatting, isTopLevel, isInTable ? Math.Max(1, (int)state.NestingLevel) : 0, startsPage: state.Has(RtfStateFlags.PageBreakBefore));
+         int outline = isTopLevel ? (state.OutlineLevel is >= 0 and <= 8 ? state.OutlineLevel : state.OutlineLevel == 9 ? -1 : _tables.OutlineLevelOfStyle(state.Style)) : -1;
+         string tag = _flow.IsTextBox ? "span" : outline is >= 0 and <= 5 ? "h" + (outline + 1) : "p";
+         if (isTopLevel && formatting.BorderGroupKey is not null)
+@@ -1211,13 +1231,15 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
+         if (_flow != _bodyFlow && !_flow.IsTextBox) return;               // tables inside notes: text only; a text box draws its own
+         FlushRun();
+         int level = isNested ? Math.Max(2, (int)state.NestingLevel) : 1;
+-        if (_flow.HasInline)
++        bool isDrawn = _flow.HasInline;
++        if (isDrawn)
+         {
+             var inCell = state;
+             inCell.Set(RtfStateFlags.InTable, true);
+             inCell.NestingLevel = (byte)level;
+             EmitParagraph(inCell, isSectionEnd: false);
+         }
++        NoteCellEnd(state, level, isDrawn);
+         FlushNestedTablesAbove(level);
+         TableLevel table = CellOf(level);
+         table.Cells.Add(table.Cell.ToString());
+@@ -1235,8 +1257,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
+             inCell.Set(RtfStateFlags.InTable, true);
+             inCell.NestingLevel = (byte)level;
+             EmitParagraph(inCell, isSectionEnd: false);
++            NoteCellEnd(state, level, isDrawn: true);
+         }
+-        NoteRowEndMark();
+         CloseRow(level);
+     }
+ 
+diff --git a/FastDocView/Rtf/RtfRandomAccessIndex.cs b/FastDocView/Rtf/RtfRandomAccessIndex.cs
+index 0b17e003..a7659067 100644
+--- a/FastDocView/Rtf/RtfRandomAccessIndex.cs
++++ b/FastDocView/Rtf/RtfRandomAccessIndex.cs
+@@ -127,14 +127,16 @@ public sealed class RtfRandomAccessIndex
+     /// <summary>
+     /// Blocks whose last paragraph has the style of the next block's first one, where one of the two has \contextualspace ("the same style":
+     /// <see cref="Html.WordParagraphFormatting.DropSameStyleSpace"/>), or that share a border group and both have a space there
+-    /// (<see cref="Html.WordParagraphFormatting.KeepLargerSpaceInBox"/>); for each the last paragraph's space after * 4, + 2 for one style, + 1 when it has \contextualspace.
++    /// (<see cref="Html.WordParagraphFormatting.KeepLargerSpaceInBox"/>); for each the last paragraph's space after * 8, + 4 when a section on a new page starts between them, + 2 for one style, + 1 when it has \contextualspace.
++    /// A row's last paragraph is its last cell's; over a continuous section's edge there is no "same style".
+     /// </summary>
+     public int[] SameStyleBlocks { get; init; } = [];
+     public int[] SameStyleSpaces { get; init; } = [];
+ 
+-    /// <summary>The space after the last paragraph of a block in <see cref="SameStyleBlocks"/> whether the next one has its style, and whether it has \contextualspace; null for another block.</summary>
+-    public (int spaceAfter, bool isSameStyle, bool isContextual)? SpaceToNext(int blockIndex)
+-        => blockIndex >= 0 && Array.BinarySearch(SameStyleBlocks, blockIndex) is >= 0 and int at ? (SameStyleSpaces[at] >> 2, (SameStyleSpaces[at] & 2) != 0, (SameStyleSpaces[at] & 1) != 0) : null;
++    /// <summary>What stands between a block in <see cref="SameStyleBlocks"/> and the next one; null for another block.</summary>
++    internal RtfSpaceToNext? SpaceToNext(int blockIndex)
++        => blockIndex >= 0 && Array.BinarySearch(SameStyleBlocks, blockIndex) is >= 0 and int at
++            ? new(SameStyleSpaces[at] >> 3, (SameStyleSpaces[at] & 2) != 0, (SameStyleSpaces[at] & 1) != 0, (SameStyleSpaces[at] & 4) != 0) : null;
+ 
+     public bool IsBorderJoinedToNext(int blockIndex) => blockIndex >= 0 && Array.BinarySearch(BorderJoinedBlocks, blockIndex) >= 0;
+     /// <summary>The blocks holding notes, with what a span rescan would find for them (a notes page renders them without one).</summary>
+@@ -384,3 +386,6 @@ public sealed class RtfRandomAccessIndex
+         }
+     }
+ }
++
++/// <summary>A block's last paragraph as the next block's first one sees it (<see cref="RtfRandomAccessIndex.SpaceToNext"/>).</summary>
++internal readonly record struct RtfSpaceToNext(int SpaceAfter, bool IsSameStyle, bool IsContextual, bool StartsPage);
+diff --git a/FastDocView/Rtf/RtfRandomAccessIndexBuilder.cs b/FastDocView/Rtf/RtfRandomAccessIndexBuilder.cs
+index fe3d67d6..58855ead 100644
+--- a/FastDocView/Rtf/RtfRandomAccessIndexBuilder.cs
++++ b/FastDocView/Rtf/RtfRandomAccessIndexBuilder.cs
+@@ -958,28 +958,32 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
+             if (text.Length > 0) _headings.Add(new WordDocumentHeading(_starts.Count, outline + 1, text));
+         }
+         NoteBorderGroup(state);
+-        _lastParagraph = (_starts.Count, state.Style, (state.Keep & RtfParagraphKeep.ContextualSpacing) != 0, Math.Max(0, Html.WordParagraphFormatting.WordRtfSpace(state.SpaceAfter)));
++        NoteLastParagraph(state);
+         // the counted label is stored even beside Word's flat {\listtext}: Word re-counts from the list table when it opens the file
+         // and prints that, not the saved copy (list-overrides-v1.rtf: the saved "2.1.1." prints 2.1.4); the renderer draws it instead
+         EndBlock(_parser.Position, listLabel: label, listLevel: hasListParagraph ? state.ListLevel : -1);
+         if (isSectionEnd) { EndSection(); _lastBorderKey = null; }      // a section break ends a border group
+     }
+ 
+-    // the last paragraph of the block before (a row's: its end mark, of the default style) and the pairs of one style (index pass)
++    // the last paragraph of the block before (a row's: its last cell's) and the pairs of one style (index pass)
+     private (int block, int style, bool isContextual, int spaceAfter) _lastParagraph = (-1, 0, false, 0);
+     private int _firstParagraphBlock = -1;
+     private readonly List<(int block, int space)> _sameStyleBlocks = new();
+ 
++    private void NoteLastParagraph(in RtfGroupState state)
++        => _lastParagraph = (_starts.Count, state.Style, (state.Keep & RtfParagraphKeep.ContextualSpacing) != 0, Math.Max(0, Html.WordParagraphFormatting.WordRtfSpace(state.SpaceAfter)));
++
+     private void NoteFirstParagraph(in RtfGroupState state)
+     {
+         int blockIndex = _starts.Count;
+         if (_firstParagraphBlock == blockIndex || _parser.IsInTextBox) return;
+         _firstParagraphBlock = blockIndex;
+         if (_lastParagraph.block != blockIndex - 1 || _lastParagraph.block < 0) return;
+-        bool isSameStyle = _lastParagraph.style == state.Style;
++        bool startsSection = _sectionLastBlocks.Count > 0 && _sectionLastBlocks[_sectionLastBlocks.Count - 1] == blockIndex - 1;
++        bool isSameStyle = _lastParagraph.style == state.Style && !(startsSection && _sectionStart == WordDocumentSectionStart.Continuous);
+         if (isSameStyle && (_lastParagraph.isContextual || (state.Keep & RtfParagraphKeep.ContextualSpacing) != 0)
+             || _lastParagraph.spaceAfter > 0 && state.SpaceBefore > 0 && _lastBorderKey is not null && _lastBorderKeyBlock == blockIndex - 1 && BorderGroupKey(state) == _lastBorderKey)
+-            _sameStyleBlocks.Add((blockIndex - 1, _lastParagraph.spaceAfter * 4 + (isSameStyle ? 2 : 0) + (_lastParagraph.isContextual ? 1 : 0)));
++            _sameStyleBlocks.Add((blockIndex - 1, _lastParagraph.spaceAfter * 8 + (startsSection ? 4 : 0) + (isSameStyle ? 2 : 0) + (_lastParagraph.isContextual ? 1 : 0)));
+     }
+ 
+     // border groups (index pass): the border key of the last paragraph block and that block
+@@ -1051,6 +1055,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
+         _noteText?.Separator(_parser);
+         if (_parser.IsInFootnote) return;
+         NoteFirstParagraph(state);
++        if (!_parser.IsInTextBox) NoteLastParagraph(state);
+         _hasContent = true;
+         _isRow = true;
+         if (!isNested) _rowCells++;
+@@ -1066,7 +1071,6 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
+         _hasContent = true;
+         _isRow = true;
+         if (!_isSpanScan && !_parser.IsInTextBox) NoteCellsMergedDown();
+-        _lastParagraph = (_starts.Count, 0, false, 0);
+         EndBlock(_parser.Position);
+         if (!_isSpanScan && !_parser.IsInTextBox) _previousRowCells = _parser.Cells.ToArray();
+         if (_isSectionEndPending) { _isSectionEndPending = false; EndSection(); }
+diff --git a/NOTES.md b/NOTES.md
+index 5cbad48b..d44b269e 100644
+--- a/NOTES.md
++++ b/NOTES.md
+@@ -6293,33 +6293,34 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
+ `w:contextualSpacing`, `\contextualspace`, sprmPFContextualSpacing, `style:contextual-spacing` (and `loext:`). Before: the second paragraph took back its
+ OWN space after with a negative margin, so a pair with it on one side only was wrong, and paragraphs without a named style never matched.
+ 
+-Word, measured (word-pdf.yml paragraphInfo; `test-data/paged-spacing/same-style-space-*`, before 20 pt, after 30 pt; runs 51292058871, 51292063386,
+-51410396290; Word's .doc and .rtf saves opened again: 51413789608, the same tops):
++One rule for .docx, .doc, .rtf and .odt, LibreOffice's (coordinator, 2026-12-23: layout follows LibreOffice's code also where Word shows another result);
++`WordParagraphFormatting.DropSameStyleSpace` with `WordSpaceAbove`. The first 30 pt after, the second 20 pt before:
+ 
+-| on | larger space counts | sum counts (`doNotUseHTMLParagraphAutoSpacing`) |
++| on | larger space counts: ours = LibreOffice (Word) | sum counts (`doNotUseHTMLParagraphAutoSpacing`) |
+ |---|---|---|
+-| both | 0 | 0 |
+-| first | 0 | 20 |
+-| second | 30 | 30 |
+-| none | 30 | 50 |
+-
+-- A paragraph drops its own space towards a neighbour of its style, whatever the neighbour has. Where the larger counts, the second's space before
+-  counts only for what exceeds the first's space after, the dropped one too (before 40, after 30 dropped: 10).
+-- No style, and a style the document does not have, is the default style. Boxes, a continuous section, a new page, a content control change nothing.
+-- .docx tables: the next cell's first paragraph is the neighbour, and a row's end mark, a paragraph of the default style, stands between two rows; the
+-  paragraph after a table stands after such a mark. The same in compatibility modes 15, 14 and 12. In Word's .doc save the cells keep their spaces; the
+-  paragraph before the table still drops its own.
+-- One box around two paragraphs: their spaces are padding, which does not merge, so the larger-space rule is applied there too (`KeepLargerSpaceInBox`).
++| both | 0 (0) | 0 (0) |
++| first | 20 (0) | 20 (20) |
++| second | 30 (30) | 50 (30) |
++| none | 30 (30) | 50 (50) |
+ 
+-| | LibreOffice | ours |
++| | LibreOffice (master, read; sw/source/core/layout) | ours |
+ |---|---|---|
+-| second paragraph of a pair | `SwFlowFrame::CalcUpperSpace` (flowfrm.cxx): max(what is left of both) - first only: 20; sum, second only: 50 (its FIXME) | .docx / .doc / .rtf: Word. .odt: LibreOffice's (`OdtBlockHtmlRenderer.DropSameStyleSpace`) |
+-| first's space after | `GetSpacingValuesOfFrame` (frmtool.cxx): 0 when the styles are the same | the same |
+-| over a cell's edge | `CalcUpperSpace` (IsInTab), `CalcAddLowerSpaceAsLastInTableCell`: `FindPrevCnt` / `FindNextCnt`; 24.2.7 does not do it yet | the same in .odt; Word's row end marks in the others |
+-| same style | `lcl_IdenticalStyles`: the common style (an automatic one's parent) | the same (`OdtStyleCascade.CommonStyleOf`; the index keeps the automatic ones apart, .odt index 33) |
++| second of a pair | flowfrm.cxx `SwFlowFrame::CalcUpperSpace`: the larger of what is left; sum: its space goes only when both have it (its own FIXME) | the same |
++| first's space after | frmtool.cxx `GetSpacingValuesOfFrame`: 0 before one of its style | the same |
++| same style | flowfrm.cxx `lcl_IdenticalStyles`: the common style, in one section | the same; .odt: `OdtStyleCascade.CommonStyleOf`, but an .odt's text:section edge is not in the index and is not seen |
++| over a cell's edge | `CalcUpperSpace` (IsInTab), `CalcAddLowerSpaceAsLastInTableCell`: `FindPrevCnt` / `FindNextCnt`, from cell to cell, row to row and out of the table; beside a table in one text no neighbour | the same (`CellNeighbours`) |
++| a continuous section (.docx, .doc, .rtf) | a section of its own (writerfilter PropertyMap.cxx `CloseSectionGroup`): the spaces stay | the same |
++| a page starts by a break or a section | `lcl_PartiallyCollapseUpper`: only what exceeds the space after above it, 0 for one style; with the sum all of it | the same: the renderer for a dropped space above, pagedFlow.ts for a drawn one |
++| ... in compatibility mode 15 after a page break, not on the first page | calcmove.cxx `SwFrame::IsCollapseUpper`: 0 | the same |
++| ... in an .odt without TabOverMargin / TabOverSpacing | the whole space (`HasParaSpaceAtPages`) | the same (`data-full-space-before`) |
++
++- LibreOffice 24.2.7's own PDF of the .docx fixtures has every pair of the first table. Its cells and page tops are older than the source read
++  (each cell keeps its spaces, "page two" its 20 pt): those rows are by reading only.
++- Word differs (word-pdf.yml paragraphInfo, runs 51292058871, 51292063386, 51410396290; its .doc and .rtf saves 51413789608, 51413793693, 51413798237):
++  the numbers in brackets; a row's end mark, a paragraph of the default style, stands between two rows; the paragraph before a table drops
++  its space; a continuous section changes nothing; a .doc file's cells keep every space.
++- One box around two paragraphs: their spaces are padding, which does not merge, so the larger-space rule is applied there too (`KeepLargerSpaceInBox`).
+ 
+-Different from LibreOffice, .odt: a text:section's edge and a forced new page do not keep the space (LibreOffice keeps it, Word does not); sections are not
+-in the index block by block.
+ .rtf: a block's neighbours are other blocks, so the index keeps the pairs (`SameStyleBlocks`, `SameStyleSpaces`, .rtf index 36); a row, note, box or
+ story is drawn twice when one of its paragraphs has it (its neighbours are known only once it is read). .docx and .doc read the neighbour when it counts.
+ Not compared with Word: notes, headers and text boxes. .doc draws each bordered paragraph as a box of its own (Word joins them), as before.
+diff --git a/docs/paged-view/PAGINATION-CONTRACT.md b/docs/paged-view/PAGINATION-CONTRACT.md
+index db58f3aa..7a7342ff 100644
+--- a/docs/paged-view/PAGINATION-CONTRACT.md
++++ b/docs/paged-view/PAGINATION-CONTRACT.md
+@@ -39,6 +39,7 @@ Block-level elements (`p`, heading elements, `table`, `tr`) may carry these attr
+ | `data-keep-lines` | `w:keepLines`, sprmPFKeep, `\keep`, `fo:keep-together="always"` | `break-inside: avoid` |
+ | `data-widow-control="0"` | widow control off: `w:widowControl w:val=0`, sprmPFWidowControl 0, no `\widctlpar` (RTF's default is off), `fo:widows`/`fo:orphans` = 0 | `orphans: 1; widows: 1` (on is the CSS default, 2) |
+ | `data-page-break-before` | `w:pageBreakBefore`, sprmPFPageBreakBefore, `\pagebb`, `fo:break-before="page"` | `break-before: column` |
++| `data-full-space-before` | .odt: a paragraph a forced page starts with, where the larger space counts (LibreOffice `HasParaSpaceAtPages`) | the space after the paragraph before is not taken off its space before |
+ | `data-cant-split` (on `tr`) | `w:cantSplit`, sprmTFCantSplit, `\trkeep`, `style:may-break-between-rows`/`fo:keep-together` on rows | `break-inside: avoid` |
+ | `data-header-row` (on `tr`) | `w:tblHeader`, sprmTTableHeader, `\trhdr`, `table:table-header-rows` | repeated by the paginator |
+ 
+diff --git a/paged-view/src/pagedFlow.ts b/paged-view/src/pagedFlow.ts
+index 8e7e7f5e..1ca103c8 100644
+--- a/paged-view/src/pagedFlow.ts
++++ b/paged-view/src/pagedFlow.ts
+@@ -175,7 +175,8 @@ export function buildFlow(container: HTMLElement, items: { index: number; html:
+     // Each block is its own formatting context (.paged-block flow-root), so CSS adds the spacings; where Word takes the larger,
+     // the second paragraph's space before keeps only what exceeds the first's space after
+     const isParagraph = root instanceof HTMLElement && /^(P|H[1-6])$/.test(root.tagName) && !root.hasAttribute('data-paged-inline')
+-    if (isParagraph && previousParagraph && section.usesLargerParagraphSpacing) {
++    // (not where a forced new page keeps it whole: an .odt, HasParaSpaceAtPages of flowfrm.cxx)
++    if (isParagraph && previousParagraph && section.usesLargerParagraphSpacing && !root.hasAttribute('data-full-space-before')) {
+       const before = pointsOf(root.style.marginTop)
+       if (before != null && before > 0 && previousParagraph.afterPt > 0) root.style.marginTop = `${Math.max(0, before - previousParagraph.afterPt)}pt`
+     }
+diff --git a/test-data/paged-spacing/make-same-style-space-fixture.py b/test-data/paged-spacing/make-same-style-space-fixture.py
+index 801b2ceb..8ccf3e59 100644
+--- a/test-data/paged-spacing/make-same-style-space-fixture.py
++++ b/test-data/paged-spacing/make-same-style-space-fixture.py
+@@ -63,6 +63,17 @@ more = sep.join([
+     a('table one, before', on=True, extra='<w:pageBreakBefore/>') + table('Same', 'Other') + b('table one, after', on=True),
+     a('table two, before', 'Normal', True) + table('Normal', 'Other') + b('table two, after', 'Normal', True),
+ ]) + p('end')
++# the first paragraph of a page: after a page break and after a section on a new page, and over a continuous section's edge
++BREAK = '<w:pageBreakBefore/>'
++def section(kind): return f'<w:sectPr><w:type w:val="{kind}"/>{PAGE}</w:sectPr>'
++pages = sep.join([
++    b('text start', on=True, extra=BREAK),
++    a('break first one', on=True) + p('break first two', 'Same', before=800, extra=BREAK),
++    a('break second one') + p('break second two', 'Same', True, before=800, extra=BREAK),
++    a('break other one') + p('break other two', 'Other', before=800, extra=BREAK),
++    a('page section one', on=True) + p('page section ends', 'Same', True, after=600, section=section('continuous')) + p('page section two', 'Same', before=800),
++    a('go on one', on=True, section=section('nextPage')) + b('go on two', on=True, section=section('continuous')) + p('go on three', 'Same', True, before=400),
++]) + p('end')
+ STYLES = (f'<w:styles {NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="24"/></w:rPr></w:rPrDefault></w:docDefaults>'
+           '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'
+           + ''.join(f'<w:style w:type="paragraph" w:customStyle="1" w:styleId="{n}"><w:name w:val="{n}"/><w:basedOn w:val="Normal"/>{e}</w:style>'
+@@ -81,3 +92,4 @@ def save(name, sums, body=body, mode=15):
+ save('same-style-space-v1.docx', False)
+ save('same-style-space-sum-v1.docx', True)
+ for mode in (15, 14, 12): save(f'same-style-space-more-{mode}-v1.docx', False, more, mode)
++for mode in (15, 14): save(f'same-style-space-page-{mode}-v1.docx', False, pages, mode)
+diff --git a/test-data/paged-spacing/same-style-space-page-14-v1.docx b/test-data/paged-spacing/same-style-space-page-14-v1.docx
+new file mode 100644
+index 0000000000000000000000000000000000000000..a353bfa30f938cbb076fa207feb4b7e4fe2c671f
+GIT binary patch
+literal 2365
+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
+NxXFM%cO<@k{R`Hv(lh`7
+
+literal 0
+HcmV?d00001
+
+diff --git a/test-data/paged-spacing/same-style-space-page-15-v1.docx b/test-data/paged-spacing/same-style-space-page-15-v1.docx
+new file mode 100644
+index 0000000000000000000000000000000000000000..14cb13058856a6243b95e110d7a62d8361bf8016
+GIT binary patch
+literal 2365
+zcmaJ@4LFl)A0IQK`5M}oBu7b`uZWnBVu?fSR6bLZk!kWZA+j}!<D(Ec<tt>;NKtZ#
+zHiwg1gx1<j?1*%j@2`@N_o?&tD%bnI&vQM`eLeSe{r=bU``y3$|GRMxU@=7y2($rs
+zwt6M!xUob<K%gp75J&--IcgJphU9mK<b5PM#4r4qZd4HQVP=EVANq=yyj!O|x5+>^
+z6y4ffm&(AY3EE8U(Xm%w5(s^2Ws;k5MH^G+$)EAR_o?P7#W>=r!GkUy_7{#Pay~X?
+z1oO)VT%}G<>Tm`3Gk(hKtr#6cWMDha1r9P)C$cmwZi08(U<<Q#H6`+{l)K5#VrFmO
+zrH|PDEl{?An@6-oEK@cM(J4=DnhH!|o|yx2#!g4m5)hSL3=g-M{<x#s*DmhTx}v7y
+zc+17uF5;}up*S`7FuhMcnS@^+TMwKH;gwoi2f83<JBIL|V%n8EIwNe~X<I#PRWyPP
+z!6R$UwPjMhj}54+>2&uWe$kjSoM9@l0zN@lvBo`>eY7Hm`$4kYWs{LgKq_rOwvE8(
+z9p*<2*VFy-PJ4-wY1W5|3+UKBf~R-_?v?I_a@0<VdoYvA0JWc+OCD)~!TX`9wPf<O
+z(RqUZ*)ln;Q;;M3B~vR%fz_UjQmdeO#z|{>$k}URXvLzS5yST1rhit|+TvkMRMe*p
+z%H|y~&1AaoaW-}qheK&z;_VjCQGo;e>fWhI0;30?50f)<5gCO$uX4{Iw%Z@j3cf^K
+z3>`pa_(5-EQW7^N(<2+&(37<Hba*cOM^^pg1$7Mon|y$kDlkR{hvD`9p@t9kjR*of
+z@x=^ZX;!AUOEv4uC3tTWzNO8pYaDD$61a?j6G)%q+hut!LOv45w3byf@6erT*B@H(
+zIS~5PE<RF<;~^uOKh-WUgXApM^-$G0ce_d=Z=bNHo_8q-W#^&UvKO!?_Z;dpOw7;1
+zpL=j)*Otyw=h2ead3Yhd^Zgx6*8YNE{E|N-PunSt8WqS<AJG=*5&LW7neiqjDVO0I
+zno~x!#bVBV8`sHhj{%C;WxW-ZD=!F~3DF5w88xrn(?aA&($<Irf(3vuNg4!_|3><I
+zx^LZroZsm~S5PiZTXbFtXvs2?`Qu2lTW^;s4<fv=NVi`dc*~37nM}c-w#w=c&J#{O
+zjb7qjd36__vk;`vd%<}39c*3!Rs)pnbDX|Qo*cKjWUO#uYk3&&CKZcjCb2%X$_@WE
+zr?W!}vG;nE9d<vv)hD1@%9G%958QehGU5u$t%pjmqst7yzKAD5&Gw4<iIo-E?#vGc
+z`tFJm;#RI==1G@qVQ)^{sW)tfIU0EP#0=}2^t|2lfT)fb!0<FrZapejG{b`3HEQFd
+z1Xw{V?W%Ikpnz?vV31aau|aPXeXsnfQh6seX2h>%63IncZYRNS@Hg;n51vi)N|+B_
+zJ>2WqkU;`lLR3I(I+y>vKYzyjoI`nekS~tigJUSvn3RQPzA)a#dzK__?ggnm;!nBw
+z><Nt*tdgwM<;w<@i#8^TJrOp&RE~1~`)001SUquA7{VJ~ZMe+D*iHFw7yL!wSy1_0
+z&pB>x_Vb|uy{f6vY0|FiW*?Kuh3&L18^%MnaGQ{8HMg~17v-6&4fAQJMeZo5a8(ay
+zEqrdd4$-hMU=<WRTihEH>9%j^J(zFipIkU()ojpbY>*5NuA8^X&4I<sTE&&DhHmbk
+zni*3yTqx}92qNy3u3|O3G#wmfrPL)>-C2c7zS-h9L;lev_pB}^9R^%-9t;A>esf7U
+zDVpdP{<S|I;yX3(m0QmC@Au0<_^RwQfWf>O8{!ys`P~QSujT7Np7f2?B9w}oCfOF@
+zro%5tw3<d&o{WY4X{oaoDmBowd!<HvYU7zrZjtB`5KYWadXtdS;=l09xGV%`=Rq{d
+zdIX`{gqRL%2D115G}_tX<=1#guBd;Sv)CPtO5ag^x>f7ll+GJ<X=K0>Ie_S5e<2*D
+zlD2(TQ%xyhkI3t8`B7oE>x=tTTgb>w@;q1-w}`Hg%z9{=o?d+dS^f^|K&*k&x7G*F
+zEHXQ<L!FUPS0ET1B)69&Zz(r35w_Ig=y^;iEde(fVf?{~r(+tc^-{>iHszD$Xl`|`
+zcPSGZU_K)A*Kv%}>OMUcDc7n7Y9Va2Ek+}qO5mEPqut)ap3`w9RvF_ZIh?puIOTI^
+zp2v6&dqTITcWyz`62p<fKA!3;MqWO7?_6xxvc!-2pRasA_ZraM7g&S;?9y;Q5{Yo;
+z)YlbA!!<g!=tJYO+b{?Bi5A@%(@9E`jH0C1zp=AdZEZp=%zyk~zuBF;w6OfURcu*6
+zhr1~dUrhw&iFu=ov8sZZcXQ*)&=l6yl&nz7#$Bp^#*HEN&nBh8@Z%hjO&Q%DtT^Ui
+zT@lqI((v^lmVfR6>UH^%>9&ea#W5ScC2!FB67t}(taN+$<VWk3EPa;kAp^56=;MUu
+zkli1&m9%2!nv{)C=N#+S<Qv6aL<~;bDp2n_?OqB^r&hHXIh3U5ehkh+353N>WAZ{S
+z|JbYXRb?^==O7}g2>#zm4G8k}q5!J=*W6xTV0~`=0|$X9B8EVT?^0|%aD6na0VRP`
+z!~YA4^_AB5+qFt7-zt6Ieb>X+Z^SjYCgk5gvbHVPgV(!g4SY-d8~8g<;T#~qGzcUP
+N++;wX+Y(>C{sr@r)4Biv
+
+literal 0
+HcmV?d00001
+
+diff --git a/test-data/paged-spacing/same-style-space-word-more-v1.doc b/test-data/paged-spacing/same-style-space-word-more-v1.doc
+new file mode 100644
+index 0000000000000000000000000000000000000000..77cf5be1755c8695547bd6424519c20a73ba0fc7
+GIT binary patch
+literal 29184
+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
+Fe*&9WwVeO}
+
+literal 0
+HcmV?d00001
+

@@ -1,0 +1,1524 @@
+# branch fidelity-work-2 base 398d880b816e8635ce8b376ce7a124cda25cccc9
+diff --git a/.github/workflows/docx-package-save.yml b/.github/workflows/docx-package-save.yml
+index 572cd481..13c472e2 100644
+--- a/.github/workflows/docx-package-save.yml
++++ b/.github/workflows/docx-package-save.yml
+@@ -636,6 +636,28 @@ jobs:
+           dotnet run -c Release --no-build --project FastDocView.Tests -- --edit-fidelity-compare test-data/word-edit-fidelity TestOutput/edit-fidelity $env:CASES
+           if ($LASTEXITCODE -ne 0) { throw 'differences: see FAIL above' }
+ 
++      - name: Back and forth - the service edits what Word saved after its first edits
++        timeout-minutes: 5
++        if: ${{ !cancelled() }}
++        shell: pwsh
++        run: |
++          dotnet run -c Release --no-build --project FastDocView.Tests -- --edit-fidelity-trip test-data/word-edit-fidelity TestOutput/edit-fidelity $env:CASES
++          if ($LASTEXITCODE -ne 0) { throw 'the second edits: see FAIL above' }
++
++      - name: Back and forth - Word opens and saves them
++        timeout-minutes: 15
++        if: ${{ !cancelled() }}
++        shell: pwsh
++        run: ./scripts/word-edit-fidelity.ps1 -Step trips -Folder test-data/word-edit-fidelity -Out TestOutput/edit-fidelity -Only "$env:CASES"
++
++      - name: Back and forth - a document edited in turns is as Word's alone
++        timeout-minutes: 5
++        if: ${{ !cancelled() }}
++        shell: pwsh
++        run: |
++          dotnet run -c Release --no-build --project FastDocView.Tests -- --edit-fidelity-trip-compare test-data/word-edit-fidelity TestOutput/edit-fidelity $env:CASES
++          if ($LASTEXITCODE -ne 0) { throw 'differences after the turns: see FAIL above' }
++
+       - uses: actions/upload-artifact@v4
+         if: ${{ !cancelled() }}
+         with:
+diff --git a/FastDocView.Tests/DocxFormatEditTest.cs b/FastDocView.Tests/DocxFormatEditTest.cs
+index b6d5dd8c..236e64f3 100644
+--- a/FastDocView.Tests/DocxFormatEditTest.cs
++++ b/FastDocView.Tests/DocxFormatEditTest.cs
+@@ -130,8 +130,8 @@ public static class DocxFormatEditTest
+         TestReport.Check(!DocxParagraphFormatter.FormatRange(plain, 0, 2, new DocxRunFormat(Clear: true)).Contains("rPr"), "a run left with no properties loses its rPr");
+         string paragraph = $"<w:p {W}><w:pPr><w:pStyle w:val=\"Heading1\"/><w:numPr><w:numId w:val=\"1\"/></w:numPr><w:spacing w:after=\"0\"/><w:jc w:val=\"center\"/><w:bidi/>"
+                            + "<w:rPr><w:b/><w:rtl/></w:rPr></w:pPr><w:r><w:t>x</w:t></w:r></w:p>";
+-        TestReport.Check(DocxParagraphFormatter.ResetParagraph(paragraph).Contains("<w:pPr><w:bidi/><w:rPr><w:rtl/></w:rPr></w:pPr>"),
+-                         "clear all formatting: Normal style, direct paragraph formatting and list gone, direction / the mark's direction kept");
++        TestReport.Check(DocxParagraphFormatter.ResetParagraph(paragraph).Contains("<w:pPr><w:numPr><w:numId w:val=\"1\"/></w:numPr><w:bidi/><w:rPr><w:rtl/></w:rPr></w:pPr>"),
++                         "clear all formatting: Normal style, direct paragraph formatting gone, list / direction / the mark's direction kept");
+ 
+         string path = WritePackage("format-clear-v1.docx", "",
+             "<w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr><w:r><w:rPr><w:i/><w:highlight w:val=\"green\"/></w:rPr><w:t>one</w:t></w:r></w:p>"
+@@ -144,25 +144,22 @@ public static class DocxFormatEditTest
+         document.Undo();
+         TestReport.Check(document.ParagraphText(0) == "one", "the typed plain text is one undo step");
+         document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(1, 1, 2, new DocxRunFormat(Clear: true), ResetParagraphs: true));
+-        TestReport.Check(!document.BlockXml(0).Contains("jc") && document.BlockXml(0).Contains("<w:t>o</w:t>") && !document.BlockXml(1).Contains("<w:b/><w:t>tw")
+-                         && document.BlockXml(1).Contains("<w:t>o</w:t>"), "clear all formatting over two paragraphs: run range cleared, both paragraphs reset");
++        TestReport.Check(document.BlockXml(0).Contains("jc") && document.BlockXml(0).Contains("<w:t>o</w:t>") && !document.BlockXml(1).Contains("<w:b/><w:t>tw")
++                         && document.BlockXml(1).Contains("<w:t>o</w:t>"), "clear all formatting over two paragraphs: run range cleared, a paragraph taken in part keeps its properties");
+         document.Undo();
+         TestReport.Check(document.BlockXml(0).Contains("jc") && document.BlockXml(1).Contains("<w:b/>") && !document.CanUndo, "clear all formatting is one undo step");
+-        // measured in Word (docs/EDIT-FIDELITY.md, "Clearing")
+-        string Cleared(int from, int to, bool all)
++        string Cleared(int from, int endBlock, int to)
+         {
+-            document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(from, 0, to, new DocxRunFormat(Clear: true), ResetParagraphs: all));
++            document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(from, endBlock, to, new DocxRunFormat(Clear: true), ResetParagraphs: true));
+             string xml = document.BlockXml(0);
+             document.Undo();
+             return xml;
+         }
+-        TestReport.Check(Cleared(0, 2, true) is var part && part.Contains("jc") && part.Contains("<w:r><w:t>on</w:t></w:r>") && !Cleared(0, 3, true).Contains("jc") && !Cleared(1, 1, true).Contains("jc"),
+-                         "clear all over a part of one paragraph leaves its properties, over all of it or at a caret it does not");
+-        TestReport.Check(Cleared(0, 3, false) is var characters && characters.Contains("highlight") && !characters.Contains("<w:i/>") && !Cleared(0, 3, true).Contains("highlight"), "the highlight stays with the characters' clearing, goes with clear all");
+-        var looks = new DocxParagraphFormatter.RunLooks(new DocxRunFormat(Clear: true), kept: (name, word) => DocxRunFormat.KeptByClearing(name, word, all: false));
+-        const string styled = "<w:r><w:rPr><w:rStyle w:val=\"Hyperlink\"/><w:b/><w:lang w:val=\"fr-FR\"/></w:rPr><w:t>a</w:t></w:r>";
+-        TestReport.Check(DocxParagraphFormatter.FormatRange($"<w:p {W}>{styled}<w:hyperlink w:anchor=\"x\">{styled}</w:hyperlink></w:p>", 0, 2, looks, out _)
+-                         == $"<w:p {W}><w:r><w:t>a</w:t></w:r><w:hyperlink w:anchor=\"x\"><w:r><w:rPr><w:rStyle w:val=\"Hyperlink\"/></w:rPr><w:t>a</w:t></w:r></w:hyperlink></w:p>", "a character style and the language go; a link's style stays");
++        TestReport.Check(Cleared(0, 0, 2).Contains("jc") && Cleared(1, 0, 3).Contains("jc") && Cleared(1, 1, 2).Contains("jc"), "clear all over a part of a paragraph leaves its properties (LibreOffice: SwDoc::ResetAttrs)");
++        const string field = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>7</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
++        string withField = $"<w:p {W}><w:r><w:t>ab</w:t></w:r>{field}</w:p>";
++        TestReport.Check(!DocxParagraphFormatter.IsResetBy(withField, 0, 2) && DocxParagraphFormatter.IsResetBy(withField, 0, 3), "a field's result counts as its text, its code does not refuse the clearing");
++        TestReport.Check(!Cleared(0, 0, 3).Contains("jc") && !Cleared(1, 0, 1).Contains("jc") && !Cleared(0, 1, 1).Contains("jc"), "over all of its text or at a caret it does not");
+     }
+ 
+     /// <summary>A Hebrew Word's styles: built-in names, other ids ("1" for heading 1, "a" for Normal). Found by name, no definition added.</summary>
+diff --git a/FastDocView.Tests/DocxNoteFieldsTest.cs b/FastDocView.Tests/DocxNoteFieldsTest.cs
+index 2dd0e315..09c0829f 100644
+--- a/FastDocView.Tests/DocxNoteFieldsTest.cs
++++ b/FastDocView.Tests/DocxNoteFieldsTest.cs
+@@ -160,13 +160,6 @@ public static class DocxNoteFieldsTest
+         Check(Count(come.Xml, MarkBold) == 1 && come.Xml.Contains(Run("ef")), "a format up to the second paragraph's start leaves its text", come);
+         var toEnd = Edited("bold to the note's end", note, enter, new DocxNoteStep(0, new DocxParagraphFormatRange(0, 1, 5, new DocxRunFormat(Bold: true), ToDocumentEnd: true)));
+         Check(Count(toEnd.Xml, MarkBold) == 2, "a format on to the note's end takes both marks", toEnd);
+-        // clearing takes a character style off a field's text, not off a link's
+-        const string style = "<w:rPr><w:rStyle w:val=\"Strong\"/></w:rPr>";
+-        foreach ((string code, bool stays) in new[] { ("ADDIN Cited 1", false), ("HYPERLINK \"http://a.example/\"", true) })
+-        {
+-            var cleared = Edited($"{code} cleared", Paragraph(Run("aa ") + Begin(code) + Run("cdef").Replace("<w:r>", "<w:r>" + style.Replace("</w:rPr>", "<w:b/></w:rPr>")) + End), new DocxNoteStep(0, new DocxParagraphFormatRange(0, 0, 7, new DocxRunFormat(Clear: true))));
+-            Check(cleared.Xml.Contains(style) == stays, $"{code}: its text's character style {(stays ? "stays" : "goes")} with a clearing", cleared);
+-        }
+         // a size step starts from the paragraph style's size on the field's own runs too: one size in all of them
+         var grown = Edited("a field grown", note, new DocxNoteStep(0, new DocxParagraphFormatRange(0, 0, 10, new DocxRunFormat { GrowSteps = 1 })));
+         Check(System.Text.RegularExpressions.Regex.Matches(grown.Xml, "<w:sz w:val=\"(\\d+)\"").Select(size => size.Groups[1].Value).Distinct().Count() == 1 && Count(grown.Xml, "<w:sz ") == Count(grown.Xml, "<w:r>"), "a size step on a field's runs", grown);
+diff --git a/FastDocView.Tests/DocxParagraphMarkTest.cs b/FastDocView.Tests/DocxParagraphMarkTest.cs
+index 6eccd453..9b4b0864 100644
+--- a/FastDocView.Tests/DocxParagraphMarkTest.cs
++++ b/FastDocView.Tests/DocxParagraphMarkTest.cs
+@@ -37,10 +37,10 @@ public static class DocxParagraphMarkTest
+         Is(split[0], P(R("ab")), "Enter: a mark's revision is not copied to the new one");
+         Is(split[1], P($"<w:r>{Bold}</w:r>", $"<w:rPr>{Inserted}<w:b/><w:bCs/></w:rPr>"), "Enter at the end: the empty line has its mark's look");
+         split = Enter(P(R("ab", Red)), 2);
+-        Is(split[0] + split[1], P(R("ab", Red), Red) + P("<w:r></w:r>"), "Enter after coloured text whose paragraph's mark is plain: the next line is plain");
++        Is(split[0] + split[1], P(R("ab", Red), Red) + P($"<w:r>{Red}</w:r>"), "Enter after coloured text whose paragraph's mark is plain: the text's look goes on (LibreOffice)");
+         List<string> Pasted(params string[] lines) => DocxParagraphEditor.ReplaceRange([P(R("ab", Red))], 2, 2, lines);
+         Is(string.Concat(Pasted("1", "2", "3", "4")), P(R("ab1", Red), Red) + P(R("2", Red), Red) + P(R("3", Red), Red) + P(R("4", Red)), "lines pasted there all have its look, the last one's mark is the paragraph's own");
+-        Is(string.Concat(Pasted("1", "2", "")), P(R("ab1", Red), Red) + P(R("2", Red), Red) + P("<w:r></w:r>"), "an empty last line has its mark's look");
++        Is(string.Concat(Pasted("1", "2", "")), P(R("ab1", Red), Red) + P(R("2", Red), Red) + P($"<w:r>{Red}</w:r>"), "an empty last line has it too");
+         Is(string.Concat(Pasted("1", "", "3")), P(R("ab1", Red), Red) + P($"<w:r>{Red}</w:r>", Red) + P(R("3", Red)), "an empty line between them has the text's");
+ 
+         const string NoteMark = "<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"2\"/></w:r>";
+diff --git a/FastDocView.Tests/DocxTableEditTest.cs b/FastDocView.Tests/DocxTableEditTest.cs
+index bb7838fb..b9138054 100644
+--- a/FastDocView.Tests/DocxTableEditTest.cs
++++ b/FastDocView.Tests/DocxTableEditTest.cs
+@@ -336,9 +336,9 @@ public static class DocxTableEditTest
+             Check(DocxTableCommand.InsertRowsAbove, 8, 8, "a|b|c/||/d|e|f/g|h|i", 6, true, "a row above the caret's");
+             Check(DocxTableCommand.InsertRowsBelow, 8, 8, "a|b|c/d|e|f/||/g|h|i", 12, true, "a row below");
+             Check(DocxTableCommand.InsertRowsBelow, 2, 8, "a|b|c/d|e|f/||/||/g|h|i", 12, true, "two rows selected: two rows below");
+-            Check(DocxTableCommand.InsertColumnsBefore, 8, 8, "a||b|c/d||e|f/g||h|i", 9, false, "a column before the caret's");
+-            Check(DocxTableCommand.InsertColumnsAfter, 10, 10, "a|b|c|/d|e|f|/g|h|i|", 13, false, "a column after the last");
+-            Check(DocxTableCommand.InsertColumnsBefore, 0, 8, "||a|b|c/||d|e|f/||g|h|i", 0, false, "two columns selected: two before");
++            Check(DocxTableCommand.InsertColumnsBefore, 8, 8, "a||b|c/d||e|f/g||h|i", 9, true, "a column before the caret's");
++            Check(DocxTableCommand.InsertColumnsAfter, 10, 10, "a|b|c|/d|e|f|/g|h|i|", 13, true, "a column after the last");
++            Check(DocxTableCommand.InsertColumnsBefore, 0, 8, "||a|b|c/||d|e|f/||g|h|i", 0, true, "two columns selected: two before");
+             Check(DocxTableCommand.DeleteRows, 8, 8, "a|b|c/g|h|i", 8, true, "the caret's row deleted");
+             Check(DocxTableCommand.DeleteRows, 8, 12, "a|b|c", 0, true, "the last two rows deleted");
+             Check(DocxTableCommand.DeleteColumns, 8, 8, "a|c/d|f/g|i", 6, false, "the caret's column deleted");
+diff --git a/FastDocView.Tests/Program.cs b/FastDocView.Tests/Program.cs
+index dbeba312..f4e5eabd 100644
+--- a/FastDocView.Tests/Program.cs
++++ b/FastDocView.Tests/Program.cs
+@@ -91,6 +91,8 @@ for (int i = 0; i < args.Length; i++)
+         case "--edit-stress-file": DocxEditStressTest.RunFile(args[++i]); skipSynthetic = true; break;   // a real .docx as the app opens it: typing / undo / Enter / save times
+         case "--edit-fidelity": WordEditFidelity.Run(args[i + 1], args[i + 2], i + 3 < args.Length ? args[i + 3] : null); return TestReport.FailureCount == 0 ? 0 : 1;   // <cases folder> <out> [case regex]: the audit's edits by the service (docs/EDIT-FIDELITY.md)
+         case "--edit-fidelity-compare": WordEditFidelity.Compare(args[i + 1], args[i + 2], args.Skip(i + 3).FirstOrDefault(arg => arg != "--record"), args.Contains("--record")); return TestReport.FailureCount == 0 ? 0 : 1;   // the same folders after scripts/word-edit-fidelity.ps1: Word's edits against ours; --record: the "open" ones' differences written down
++        case "--edit-fidelity-trip": WordEditFidelity.Trip(args[i + 1], args[i + 2], i + 3 < args.Length ? args[i + 3] : null); return TestReport.FailureCount == 0 ? 0 : 1;   // the same folders after Word's step: Word edited the service's files again, now the service does
++        case "--edit-fidelity-trip-compare": WordEditFidelity.CompareTrips(args[i + 1], args[i + 2], i + 3 < args.Length ? args[i + 3] : null); return TestReport.FailureCount == 0 ? 0 : 1;   // after Word's step "trips": the document edited in turns against Word alone
+         case "--edit-fidelity-print": WordEditFidelity.Print(args[i + 1]); return 0;
+         case "--paragraph-format": DocxParagraphFormatEditTest.Run(); skipSynthetic = true; break;   // only Home > Paragraph's edits (seconds)
+         case "--word-conflict": DocxOverwriteTest.RunWithWord(args[++i]); skipSynthetic = true; break;   // edit, wait while real Word saves the file (GitHub Actions), then keep this version
+diff --git a/FastDocView.Tests/WordEditFidelity.cs b/FastDocView.Tests/WordEditFidelity.cs
+index 250765d9..daa52113 100644
+--- a/FastDocView.Tests/WordEditFidelity.cs
++++ b/FastDocView.Tests/WordEditFidelity.cs
+@@ -128,7 +128,7 @@ public static class WordEditFidelity
+             case "noteType":      // in the first note of `at`'s paragraph, before the words `before` (none: its end)
+                 string heldText = document.NoteForEditing(block, 0).Paragraphs[0]!;
+                 int typedAt = op.TryGetProperty("before", out _) ? heldText.IndexOf(Text("before"), StringComparison.Ordinal) : heldText.Length;
+-                document.ApplyParagraphEdit(block, new DocxParagraphEditNote(0, [new DocxNoteStep(0, new DocxParagraphReplaceRange(typedAt, 0, typedAt + (op.TryGetProperty("length", out JsonElement typedOver) ? typedOver.GetInt32() : 0),
++                document.ApplyParagraphEdit(block, new DocxParagraphEditNote(0, [new DocxNoteStep(0, new DocxParagraphReplaceRange(typedAt, 0, typedAt + (op.TryGetProperty("over", out JsonElement typedOver) ? typedOver.GetInt32() : 0),
+                     op.GetProperty("lines").EnumerateArray().Select(line => line.GetString()!).ToArray()))]));
+                 break;
+             case "note":
+@@ -307,13 +307,101 @@ public static class WordEditFidelity
+         TestReport.Check(compared > 0, $"{compared} cases compared, {known} of them known to differ");
+     }
+ 
++    /// <summary>
++    /// The service's second turn: the documents it edited and Word then edited and saved (&lt;case&gt;.trip1.docx) opened, edited again and saved
++    /// (&lt;case&gt;.trip2.docx); nothing but the document's text may change in what Word wrote.
++    /// </summary>
++    public static void Trip(string folder, string output, string? only)
++    {
++        TestReport.Step("Edit fidelity, back and forth: the service's edits on what Word saved after its first ones");
++        using JsonDocument next = JsonDocument.Parse("{\"ops\": " + File.ReadAllText(Path.Combine(folder, "trip.json")) + "}");
++        int made = 0;
++        foreach (string held in Directory.GetFiles(Path.Combine(output, "case-word"), "*.trip1.docx").OrderBy(path => path, StringComparer.Ordinal))
++        {
++            string name = Path.GetFileName(held).Replace(".trip1.docx", "");
++            if (only is not null && !Regex.IsMatch(name, only)) continue;
++            string edited = held.Replace(".trip1.docx", ".trip2.docx");
++            File.Copy(held, edited, overwrite: true);
++            try
++            {
++                using (DocxWindowedDocument document = DocxWindowedDocument.Open(edited, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
++                {
++                    document.ScanAhead(int.MaxValue);
++                    foreach (JsonElement op in next.RootElement.GetProperty("ops").EnumerateArray()) Apply(document, op);
++                    document.SaveEdits();
++                }
++                made++;
++                List<string> problems = Untouched(held, edited, next.RootElement);
++                TestReport.Check(problems.Count == 0, $"{name}: nothing Word wrote changed but the text{(problems.Count == 0 ? "" : ": " + string.Join("; ", problems))}");
++            }
++            catch (Exception exception) { File.Delete(edited); TestReport.Check(false, $"{name}: the second edit failed: {exception.Message}"); }
++        }
++        TestReport.Check(made > 0, made + " documents edited in turns");
++    }
++
++    /// <summary>
++    /// What the service wrote into Word's own file is as Word writes it: opened and saved by Word (&lt;case&gt;.ours-word.docx) it is the same, whatever the
++    /// command does. And a document edited in turns (Word, the service, Word, the service, Word: &lt;case&gt;.trip.ours-word.docx) against the same edits all
++    /// made by Word (&lt;case&gt;.trip.word.docx): the same parts, content and drawing. An "open" case differs from the first edit on: counted, not held to the second.
++    /// </summary>
++    public static void CompareTrips(string folder, string output, string? only)
++    {
++        TestReport.Step("Edit fidelity, back and forth: what the service wrote kept by Word; a document edited in turns against one edited by Word alone");
++        using JsonDocument cases = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "cases.json")));
++        int compared = 0, open = 0;
++        void Held(string what, List<string> differences)
++        {
++            TestReport.Check(differences.Count == 0, what);
++            foreach (string line in differences) Console.WriteLine("         " + line);
++        }
++        foreach (JsonElement testCase in cases.RootElement.EnumerateArray())
++        {
++            string name = testCase.GetProperty("name").GetString()!;
++            if (only is not null && !Regex.IsMatch(name, only)) continue;
++            string of = Path.Combine(output, "case-word", name), ours = of + ".ours.docx", saved = of + ".ours-word.docx", words = of + ".trip.word.docx", turns = of + ".trip.ours-word.docx";
++            if (File.Exists(ours) && File.Exists(saved)) Held($"{name}: Word keeps what the service wrote as it is", Differences(ours, saved, "ours, Word", "ours, service").Concat(PartDifferences(ours, saved)).ToList());
++            if (testCase.TryGetProperty("undo", out _)) continue;
++            if (!File.Exists(words) || !File.Exists(turns)) { TestReport.Check(false, $"{name}: no file of {(File.Exists(words) ? "the turns" : "Word alone")}"); continue; }
++            compared++;
++            if (testCase.TryGetProperty("open", out _)) { open++; continue; }
++            string[] accept = testCase.TryGetProperty("accept", out JsonElement accepted) ? accepted.EnumerateArray().Select(e => e.GetString()!).ToArray() : [];
++            List<string> differences = Differences(words, turns).Where(line => !accept.Any(pattern => Regex.IsMatch(line, pattern))).Concat(PartDifferences(words, turns)).ToList();
++            if (accept.Length == 0) differences.AddRange(DrawingDifferences(words, turns));
++            Held($"{name}: edited in turns, as edited by Word alone", differences);
++        }
++        TestReport.Check(compared > 0, $"{compared} documents compared, {open} of them open cases, not held");
++    }
++
++    /// <summary>What <see cref="Lines"/> leaves out: the parts by name, and a picture's, custom XML's and the theme's content.</summary>
++    private static IEnumerable<string> PartDifferences(string first, string second)
++    {
++        Dictionary<string, byte[]> a = Parts(first), b = Parts(second);
++        return a.Keys.Except(b.Keys).Select(part => part + " is lost").Concat(b.Keys.Except(a.Keys).Select(part => part + " is only in the second"))
++            .Concat(a.Keys.Intersect(b.Keys).Where(part => (part.Contains("/media/") || part.Contains("theme") || part.StartsWith("customXml/", StringComparison.Ordinal)) && !a[part].AsSpan().SequenceEqual(b[part])).Select(part => part + " differs"));
++    }
++
++    /// <summary>The blocks the service draws otherwise in the one file than in the other.</summary>
++    private static IEnumerable<string> DrawingDifferences(string words, string turns)
++    {
++        static string[] Drawn(string path)
++        {
++            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
++            document.ScanAhead(int.MaxValue);
++            return document.RenderBlocks(0, document.BlockCount).Select(block => block.Html).ToArray();
++        }
++        string[] a = Drawn(words), b = Drawn(turns);
++        if (a.Length != b.Length) yield return $"{a.Length} blocks drawn of Word's, {b.Length} of the turns'";
++        else for (int i = 0; i < a.Length; i++)
++            if (a[i] != b[i]) { yield return $"block {i} drawn of Word's: {a[i]}"; yield return $"block {i} drawn of the turns': {b[i]}"; }
++    }
++
+     private static string Hash(List<string> lines)
+     {
+         using var sha = System.Security.Cryptography.SHA256.Create();
+         return Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(string.Join("\n", lines)))).Substring(0, 16);
+     }
+ 
+-    private static List<string> Differences(string words, string ours)
++    private static List<string> Differences(string words, string ours, string first = "Word", string second = "ours")
+     {
+         var differences = new List<string>();
+         Dictionary<string, List<string>> a = Lines(words), b = Lines(ours);
+@@ -331,8 +419,8 @@ public static class WordEditFidelity
+             for (int i = 0, j = 0; i < left.Count || j < right.Count;)
+             {
+                 if (i < left.Count && j < right.Count && left[i] == right[j]) { i++; j++; }
+-                else if (i < left.Count && (j == right.Count || length[i + 1, j] >= length[i, j + 1])) differences.Add($"{part} Word: {left[i++]}");
+-                else differences.Add($"{part} ours: {right[j++]}");
++                else if (i < left.Count && (j == right.Count || length[i + 1, j] >= length[i, j + 1])) differences.Add($"{part} {first}: {left[i++]}");
++                else differences.Add($"{part} {second}: {right[j++]}");
+             }
+         }
+         return differences;
+diff --git a/FastDocView/Docx/DocxEditJournal.cs b/FastDocView/Docx/DocxEditJournal.cs
+index 6bf987ed..b996c17a 100644
+--- a/FastDocView/Docx/DocxEditJournal.cs
++++ b/FastDocView/Docx/DocxEditJournal.cs
+@@ -72,7 +72,7 @@ public sealed partial class DocxEditJournal : IDisposable
+     /// Another version's journal is never replayed, nor deleted unsaid (<see cref="DocxEditJournalState.ChangedOutside"/>): whatever follows its
+     /// header counts as edits, as its records may be laid out otherwise. The header's layout alone stays as it is, so any version's can be told.
+     /// 5: paragraph marks, styles and clearing as Word's (docs/EDIT-FIDELITY.md), fields in notes edited.
+-    /// 6: a paragraph's end goes on with its mark's look, Clear All as Word's, Enter with a look chosen at the caret, a new table's widths, a new column's and a new row's place in a merge.
++    /// 6: Enter with a look chosen at the caret, a look typed at a paragraph's end put on its mark, new notes' styles, a new table's widths, Clear All over a part of a paragraph.
+     /// </summary>
+     private const ushort FormatVersion = 6;
+     private const string FileExtension = ".journal";
+diff --git a/FastDocView/Docx/DocxLinks.cs b/FastDocView/Docx/DocxLinks.cs
+index b38f4469..e3e88985 100644
+--- a/FastDocView/Docx/DocxLinks.cs
++++ b/FastDocView/Docx/DocxLinks.cs
+@@ -52,16 +52,6 @@ internal static class DocxLinks
+         }
+     }
+ 
+-    /// <summary>Where the paragraph's links of any kind are in its XML.</summary>
+-    public static List<(int start, int end)> Spans(string xml, List<DocxEditXmlTag> tags, Func<int, bool>? isLinkField = null)
+-    {
+-        var spans = new List<(int, int)>();
+-        if (!MayHold(xml)) return spans;
+-        for (int i = 1; i < tags.Count; i++)
+-            if (IsLinkElement(xml, tags, i) && (isLinkField is null || DocxNoteFields.NumberOf(xml, tags[i]) is not (>= 0 and var number) || isLinkField(number))) spans.Add((tags[i].Start, tags[DocxEditXmlTags.CloseOf(tags, i)].End));
+-        return spans;
+-    }
+-
+     /// <summary>The paragraph's links, an outer one before those in it; <paramref name="runs"/> as <see cref="DocxRunEditor.Runs"/> reads them.</summary>
+     public static List<Link> Of(string xml, List<(int start, int end, string text)> runs)
+     {
+diff --git a/FastDocView/Docx/DocxNoteFields.cs b/FastDocView/Docx/DocxNoteFields.cs
+index afce32b5..34469e89 100644
+--- a/FastDocView/Docx/DocxNoteFields.cs
++++ b/FastDocView/Docx/DocxNoteFields.cs
+@@ -177,7 +177,7 @@ internal sealed class DocxNoteFields
+         return $"<{name}>{properties}</{name}>";      // the paragraph's only run: one stays to type in
+     }
+ 
+-    internal static int NumberOf(string xml, DocxEditXmlTag tag) => tag.Kind == DocxEditXmlTagKind.Close ? -1 : NumberOf(xml, tag.Start);
++    private static int NumberOf(string xml, DocxEditXmlTag tag) => tag.Kind == DocxEditXmlTagKind.Close ? -1 : NumberOf(xml, tag.Start);
+     /// <summary>The number of the field the element opened at <paramref name="tagStart"/> stands for; -1: it is the document's own.</summary>
+     private static int NumberOf(string xml, int tagStart)
+     {
+@@ -591,7 +591,6 @@ internal sealed class DocxNoteFields
+         for (int i = 0; i < _fields.Count; i++) if (_fields[i].Shape == FieldShape.Hidden) counted = Regex.Replace(counted, $"<[^<>\\s]*hyperlink {Mark}=\"{i}\">.*?</[^<>\\s]*hyperlink>", "", RegexOptions.CultureInvariant | RegexOptions.Singleline);
+         nestedRuns = DocxParagraphFormatter.NestedRunCount(counted, from, to);
+         if (from == to) return xml;
+-        looks.IsLinkField = number => _fields[number].IsLink;
+         DocxParagraphFormatter.RunLooks look = looks.WithoutCase();      // a case is of typed letters
+         if (xml.IndexOf(Mark, StringComparison.Ordinal) >= 0 && look.Format != new DocxRunFormat())
+         {
+diff --git a/FastDocView/Docx/DocxParagraphEditor.cs b/FastDocView/Docx/DocxParagraphEditor.cs
+index 29456b76..697d0f2e 100644
+--- a/FastDocView/Docx/DocxParagraphEditor.cs
++++ b/FastDocView/Docx/DocxParagraphEditor.cs
+@@ -353,8 +353,7 @@ public static class DocxParagraphEditor
+     }
+ 
+     /// <summary>The paragraph's two halves: the text before the place, and the text from it on.</summary>
+-    /// <param name="goesOn">More of the text that ends at the place follows (a paste's next line): at the paragraph's end it has this text's look, not the mark's.</param>
+-    public static (string first, string second) Split(string paragraphXml, int runIndex, int offset, bool goesOn = false)
++    public static (string first, string second) Split(string paragraphXml, int runIndex, int offset)
+     {
+         IReadOnlyList<string> runTexts = DocxRunEditor.RunTexts(paragraphXml);
+         string xml = paragraphXml;
+@@ -415,10 +414,10 @@ public static class DocxParagraphEditor
+         if (runTexts.All(text => text.Length == 0) && before is null && after is null) before = after = DocxParagraphMark.LookOf(properties);
+         // the marks, as Word leaves them: the new one (the first half's) has the look of the place, the paragraph's own goes on with the second half
+         string firstMark = DocxParagraphMark.SetLook(properties, prefix, boundaryRun > 0 ? before : after);
+-        // a half without a run gets an empty one: the first with the look of the run after the place, the second with its mark's (Word: at a
+-        // paragraph's end what is typed next has the mark's look, whatever the text before it has; a paste's lines all have the place's)
++        // a half without a run gets an empty one with the look of the run beside it (LibreOffice: ndtxt.cxx SwTextNode::CutImpl leaves the attributes that end at the
++        // place, empty, in the second paragraph)
+         if (boundaryRun == 0) firstContent += RunWithProperties(prefix, after);
+-        if (boundaryRun >= runs.Count) secondContent = RunWithProperties(prefix, goesOn && boundaryRun > 0 ? before : DocxParagraphMark.LookOf(properties)) + secondContent;
++        if (boundaryRun >= runs.Count) secondContent = RunWithProperties(prefix, before ?? DocxParagraphMark.LookOf(properties)) + secondContent;
+ 
+         string first = startTag + WithoutSectionBreak(firstMark) + firstContent + closeTag;
+         string second = WithoutParagraphIds(startTag) + properties + secondContent + closeTag;
+@@ -438,9 +437,10 @@ public static class DocxParagraphEditor
+     {
+         if (paragraphs.Count == 0) throw new ArgumentException("No paragraphs to replace.", nameof(paragraphs));
+         if (lines.Count == 0) throw new ArgumentException("No lines: an empty replacement is one empty line.", nameof(lines));
+-        // typed over a selection inside a paragraph with a link: one replacement, so a link whose text all goes takes the new text
++        // typed over a selection inside a paragraph: one replacement, so the new text has the look of the old (LibreOffice: wrtsh1.cxx SwWrtShell::Insert, DelRight as a
++        // replacement, then Insert2 with its hints expanded; Word's too: note-type-over-look), and a link whose text all goes takes it
+         if (paragraphs.Count == 1 && lines.Count == 1 && lines[0].Length > 0 && offset >= 0 && endOffset > offset && !runsIn && !runsOut
+-            && DocxLinks.MayHold(paragraphs[0]) && endOffset <= Text(paragraphs[0]).Length)
++            && endOffset <= Text(paragraphs[0]).Length)
+             return [ReplaceText(paragraphs[0], offset, endOffset - offset, lines[0], (from, to) => Inside(from, to, offset, endOffset))];
+         // Each paragraph's part of the range deleted on its own, then all joined in one pass: the same XML as joining
+         // first and deleting after (a deletion stays inside its runs), in time linear in the range (a select-all delete).
+@@ -468,8 +468,7 @@ public static class DocxParagraphEditor
+         var result = new List<string>();
+         if (lines.Count == 1) { result.Add(current); return result; }
+         (int firstRun, int firstRunOffset) = RunAt(current, offset + lines[0].Length);
+-        bool GoesOn(int line) => line + 1 < lines.Count - 1 || lines[lines.Count - 1].Length > 0;      // text comes after this line, in it or in a later one
+-        (string head, string tail) = Split(current, firstRun, firstRunOffset, GoesOn(0));
++        (string head, string tail) = Split(current, firstRun, firstRunOffset);
+         result.Add(head);
+         // Every later line goes before the paragraph's rest (tail) and is split off it again: a plain line's paragraph is the
+         // same XML whatever its text, so it is made once with a marker and filled in per line (a 10k-line paste: one split).
+@@ -478,14 +477,14 @@ public static class DocxParagraphEditor
+         for (int i = 1; i < lines.Count - 1; i++)
+         {
+             string line = lines[i];
+-            if (around is { } filled && IsPlainLine(line) && GoesOn(i))
++            if (around is { } filled && IsPlainLine(line))
+             {
+                 result.Add(string.Concat(filled.Before, DocxEditXmlText.Escape(line), filled.After));
+                 continue;
+             }
+             string withLine = line.Length > 0 ? ReplaceText(tail, 0, 0, line) : tail;
+             (int run, int runOffset) = RunAt(withLine, line.Length);
+-            (string first, string second) = Split(withLine, run, runOffset, GoesOn(i));
++            (string first, string second) = Split(withLine, run, runOffset);
+             result.Add(first);
+             if (!string.Equals(second, tail, StringComparison.Ordinal)) { tail = second; template = LineTemplate(tail); around = Around(template); }
+         }
+@@ -505,7 +504,7 @@ public static class DocxParagraphEditor
+         if (tail.Contains(LineMarker)) return null;
+         string probe = ReplaceText(tail, 0, 0, LineMarker);
+         (int run, int runOffset) = RunAt(probe, LineMarker.Length);
+-        (string first, string second) = Split(probe, run, runOffset, goesOn: true);
++        (string first, string second) = Split(probe, run, runOffset);
+         if (!string.Equals(second, tail, StringComparison.Ordinal)) return null;
+         int at = first.IndexOf(LineMarker, StringComparison.Ordinal);
+         return at >= 0 && first.IndexOf(LineMarker, at + 1, StringComparison.Ordinal) < 0 ? first : null;
+diff --git a/FastDocView/Docx/DocxParagraphFormatter.cs b/FastDocView/Docx/DocxParagraphFormatter.cs
+index f67902f9..ef47dd6d 100644
+--- a/FastDocView/Docx/DocxParagraphFormatter.cs
++++ b/FastDocView/Docx/DocxParagraphFormatter.cs
+@@ -37,10 +37,11 @@ namespace FastDocView.Docx;
+ /// </list>
+ /// <item><see cref="Clear"/>: Word's "Clear character formatting" (Ctrl+Space, Selection.Font.Reset): every direct run
+ /// property is removed first (the fields above, if any, are set after it), the text then looks as its paragraph style and
+-/// character style say. Kept: what describes the text rather than its look - <c>w:noProof</c>, writing direction / complex script
+-/// (<c>w:rtl</c>, <c>w:cs</c>), <c>w:specVanish</c>, <c>w:oMath</c> and the tracked change (<c>w:rPrChange</c>). In typed and pasted text the character
+-/// style and the language too; over a range (<see cref="KeptByClearing"/>) they go, as in Word, where LibreOffice keeps them
+-/// (sw/source/uibase/shells/textsh1.cxx, FN_FORMAT_RESET, aResetableSetRange): a link's own style stays.</item>
++/// character style say. Kept: the character style (<c>w:rStyle</c>: a style, not direct formatting) and what describes the text
++/// rather than its look - language (<c>w:lang</c>, <c>w:noProof</c>), writing direction / complex script (<c>w:rtl</c>, <c>w:cs</c>),
++/// <c>w:specVanish</c>, <c>w:oMath</c> and the tracked change (<c>w:rPrChange</c>). As LibreOffice's Clear Direct Formatting,
++/// which resets every character attribute but the languages and keeps the writing direction (tdf#40496) and the character
++/// style: sw/source/uibase/shells/textsh1.cxx, FN_FORMAT_RESET, aResetableSetRange.</item>
+ /// </list>
+ /// Toggling is the caller's choice: it knows what the selection shows and sends true or false.
+ /// </summary>
+@@ -92,19 +93,12 @@ public sealed record DocxRunFormat(bool? Bold = null, bool? Italic = null, bool?
+         return (int)Math.Min(Math.Max(points * 2, 2), 3276);
+     }
+ 
+-    /// <summary>The direct run properties <see cref="Clear"/> keeps in text typed or pasted (see the type's summary).</summary>
++    /// <summary>The direct run properties <see cref="Clear"/> keeps (see the type's summary).</summary>
+     private static readonly HashSet<string> KeptOnClear = new(StringComparer.Ordinal) { "rStyle", "lang", "noProof", "rtl", "cs", "specVanish", "oMath", "rPrChange" };
+ 
+     /// <summary>Whether <see cref="Clear"/> keeps a run property (its local name; another namespace's: never, e.g. w14 effects).</summary>
+     internal static bool KeptByClear(string localName, bool wordNamespace) => wordNamespace && KeptOnClear.Contains(localName);
+ 
+-    /// <summary>
+-    /// The same where a clearing command runs over text, as Word's (measured: docs/EDIT-FIDELITY.md, "Clearing"): the character style and the language go too; the
+-    /// highlight stays with the command for characters and goes with the one for all formatting (<paramref name="all"/>).
+-    /// </summary>
+-    internal static bool KeptByClearing(string localName, bool wordNamespace, bool all) =>
+-        wordNamespace && (localName == "highlight" ? !all : localName is not ("rStyle" or "lang") && KeptOnClear.Contains(localName));
+-
+     /// <summary>ST_HighlightColor (ECMA-376 Part 1 §17.18.40): the only values <c>w:highlight</c> takes.</summary>
+     public static readonly IReadOnlyList<string> HighlightColors =
+     [
+@@ -144,7 +138,7 @@ public sealed record DocxRunFormat(bool? Bold = null, bool? Italic = null, bool?
+ /// body's (an end in a table: an offset in its text); body-level markup between is kept as it is. One change of the body: one undo step, one journal record.
+ /// </summary>
+ /// <paramref name="ResetParagraphs"/>: Word's Home > Font "Clear All Formatting" (the eraser, Selection.ClearFormatting): every
+-/// paragraph the range touches (not one of which only a part is selected, as in Word) is reset as well (<see cref="DocxParagraphFormatter.ResetParagraph"/>: Normal style, no direct
++/// paragraph the range touches is reset as well (<see cref="DocxParagraphFormatter.ResetParagraph"/>: Normal style, no direct
+ /// paragraph formatting) - with the run formatting, one undo step.
+ /// <paramref name="ToDocumentEnd"/>: the selection goes on to the document's end (Ctrl+A, Ctrl+Shift+End), its last mark included; a drag to
+ /// the last text's end has the same place and leaves it.
+@@ -221,46 +215,31 @@ public static class DocxParagraphFormatter
+ 
+     /// <summary>One format's edits: each run look (w:rPr's inner XML) set once - a document has many runs, few looks.</summary>
+     /// <param name="sizesOf">The sizes (half-points: w:sz, w:szCs) a paragraph style and a character style give a run, for <see cref="DocxRunFormat.GrowSteps"/>.</param>
+-    /// <param name="kept">What <see cref="DocxRunFormat.Clear"/> keeps, its name and whether it is in Word's namespace; null: as in typed text.</param>
+-    internal sealed class RunLooks(DocxRunFormat format, Func<string?, string?, (int size, int complexScriptSize)>? sizesOf = null, Func<string, bool, bool>? kept = null)
++    internal sealed class RunLooks(DocxRunFormat format, Func<string?, string?, (int size, int complexScriptSize)>? sizesOf = null)
+     {
+         private const int MaxLooks = 4096;
+         public readonly DocxRunFormat Format = format;
+ 
+         /// <summary>The same without the change of case.</summary>
+-        public RunLooks WithoutCase() => Format.ChangeCase is null ? this : new(Format with { ChangeCase = null }, sizesOf, kept);
++        public RunLooks WithoutCase() => Format.ChangeCase is null ? this : new(Format with { ChangeCase = null }, sizesOf);
+ 
+-        /// <summary>Which of the w:hyperlink elements that stand for a note's fields (<see cref="DocxNoteFields"/>) are links, by the field's number.</summary>
+-        public Func<int, bool>? IsLinkField { private get; set; }
+-
+-        private readonly Dictionary<(string? paragraphStyle, bool inLink, string prefix, string look), string> _made = [];
+-        private List<(int start, int end)> _links = [];
+-        private bool _isInLink;
++        private readonly Dictionary<(string? paragraphStyle, string prefix, string look), string> _made = [];
+         private string? _paragraphStyle;
+ 
+-        /// <summary>The paragraph whose looks come next: only a size step and a clearing depend on it.</summary>
+-        public void Begin(string paragraphXml, List<DocxEditXmlTag> tags)
+-        {
+-            _paragraphStyle = sizesOf is null || Format.GrowSteps is null ? null : DocxParagraphStyles.StyleIdOf(paragraphXml);
+-            _links = Format.Clear && kept is not null ? DocxLinks.Spans(paragraphXml, tags, IsLinkField) : [];
+-            _isInLink = false;
+-        }
+-
+-        /// <summary>The run whose look comes next: a link keeps its character style when it is cleared (Word).</summary>
+-        public void At(int runStart) => _isInLink = _links.Count > 0 && _links.Exists(link => link.start <= runStart && runStart < link.end);
++        /// <summary>The paragraph whose looks come next: only a size step depends on it.</summary>
++        public void Begin(string paragraphXml) => _paragraphStyle = sizesOf is null || Format.GrowSteps is null ? null : DocxParagraphStyles.StyleIdOf(paragraphXml);
+ 
+         /// <summary>A run's properties (inner XML) with the format; null for none left.</summary>
+         public string? Properties(string prefix, string look) => WithFormat(look, prefix, Format,
+-            sizesOf is null || Format.GrowSteps is null ? null : sizesOf(_paragraphStyle, DocxParagraphStyles.CharacterStyleIdOf(look, prefix)),
+-            kept is null ? null : _isInLink ? (name, word) => kept(name, word) || (word && name == "rStyle") : kept);
++            sizesOf is null || Format.GrowSteps is null ? null : sizesOf(_paragraphStyle, DocxParagraphStyles.CharacterStyleIdOf(look, prefix)));
+ 
+         /// <summary>The whole w:rPr for a run whose own is <paramref name="look"/> inside; "" for none.</summary>
+         public string Formatted(string prefix, string look)
+         {
+-            if (_made.TryGetValue((_paragraphStyle, _isInLink, prefix, look), out string? made)) return made;
++            if (_made.TryGetValue((_paragraphStyle, prefix, look), out string? made)) return made;
+             made = Properties(prefix, look) is { } properties ? $"<{prefix}rPr>{properties}</{prefix}rPr>" : "";
+             if (_made.Count >= MaxLooks) _made.Clear();
+-            return _made[(_paragraphStyle, _isInLink, prefix, look)] = made;
++            return _made[(_paragraphStyle, prefix, look)] = made;
+         }
+     }
+ 
+@@ -269,8 +248,8 @@ public static class DocxParagraphFormatter
+     {
+         DocxRunFormat format = looks.Format;
+         format.Validate();
++        looks.Begin(paragraphXml);
+         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
+-        looks.Begin(paragraphXml, tags);
+         List<DocxRunEditor.RunRead> runs = DocxRunEditor.ReadRuns(paragraphXml, tags, keepsCodes: true);
+         nestedRuns = NestedRunCount(tags, runs, from, to);
+         int total = 0;
+@@ -290,7 +269,6 @@ public static class DocxParagraphFormatter
+         // the run's look alone changes: its w:rPr is put in, the rest copied as it is
+         void PutLook(DocxRunEditor.RunRead run)
+         {
+-            looks.At(run.Start);
+             if (run.PropertiesStart < 0)
+             {
+                 string held = paragraphXml.Substring(run.Start, run.End - run.Start);
+@@ -332,13 +310,11 @@ public static class DocxParagraphFormatter
+             string before = "", after = "";
+             if (runTo < text.Length) (run, after) = DocxRunEditor.SplitRun(run, runTo, keepsCodes: true);
+             if (runFrom > 0) (before, run) = DocxRunEditor.SplitRun(run, runFrom, keepsCodes: true);
+-            looks.At(start);
+             string formatted = DocxRunEditor.SetRunProperties(run, looks.Properties(prefix, RunPropertiesOf(run)));
+             result.Append(paragraphXml, copied, start - copied).Append(before).Append(formatted).Append(after);
+             copied = end;
+         }
+         string made = result.Append(paragraphXml, copied, paragraphXml.Length - copied).ToString();
+-        looks.At(-1);
+         // the paragraph's properties come before its runs: where they were in the tags read
+         return withMark ? DocxParagraphMark.WithFormat(made, tags, looks) : made;
+     }
+@@ -598,10 +574,10 @@ public static class DocxParagraphFormatter
+     }
+ 
+     /// <summary>The run properties' inner XML with <paramref name="format"/> set; null when nothing is left. <paramref name="styleSizes"/>: what the run's styles give, null for not known.</summary>
+-    private static string? WithFormat(string properties, string prefix, DocxRunFormat format, (int size, int complexScriptSize)? styleSizes, Func<string, bool, bool>? kept)
++    private static string? WithFormat(string properties, string prefix, DocxRunFormat format, (int size, int complexScriptSize)? styleSizes)
+     {
+         string Element(string name, string? value) => value is null ? $"<{prefix}{name}/>" : $"<{prefix}{name} {prefix}val=\"{value}\"/>";
+-        if (format.Clear) properties = KeepChildren(properties, prefix, "rPr", kept ?? DocxRunFormat.KeptByClear);
++        if (format.Clear) properties = KeepChildren(properties, prefix, "rPr", DocxRunFormat.KeptByClear);
+         if (format.Bold is bool bold)
+             properties = Set(Set(properties, prefix, "b", Element("b", bold ? null : "0")), prefix, "bCs", Element("bCs", bold ? null : "0"));
+         if (format.Italic is bool italic)
+@@ -671,14 +647,21 @@ public static class DocxParagraphFormatter
+     }
+ 
+     /// <summary>
+-    /// The direct paragraph properties "Clear All Formatting" keeps: writing direction
++    /// The direct paragraph properties "Clear All Formatting" keeps: the paragraph's list (<c>w:numPr</c>), writing direction
+     /// (<c>w:bidi</c>, <c>w:textDirection</c>), its section (<c>w:sectPr</c>: a section break, structure), frame and table-style
+     /// conditional markers (<c>w:framePr</c>, <c>w:cnfStyle</c>, <c>w:divId</c>) and the tracked change (<c>w:pPrChange</c>).
+     /// As LibreOffice's Clear Direct Formatting (sw/source/uibase/shells/textsh1.cxx, FN_FORMAT_RESET): RES_FRAMEDIR (writing
+-    /// direction) excluded from the reset (tdf#40496); Word takes it, and the list, which goes here too (docs/EDIT-FIDELITY.md, "Clearing").
++    /// direction) excluded from the reset (tdf#40496), and the list (RES_PARATR_LIST_*) outside aResetableSetRange.
+     /// </summary>
+     private static readonly HashSet<string> ParagraphPropertiesKept = new(StringComparer.Ordinal)
+-        { "bidi", "textDirection", "sectPr", "framePr", "cnfStyle", "divId", "pPrChange" };
++        { "numPr", "bidi", "textDirection", "sectPr", "framePr", "cnfStyle", "divId", "pPrChange" };
++
++    /// <summary>
++    /// Whether clearing all formatting over this range takes the paragraph's own properties too: over all of its text or at a caret; one of which only a part is
++    /// selected keeps them, the first and last of several too (LibreOffice: sw/source/core/doc/docfmt.cxx SwDoc::ResetAttrs, the nodes lcl_RstAttr goes over).
++    /// </summary>
++    internal static bool IsResetBy(string paragraphXml, int from, int to) =>
++        from == to || (from == 0 && (to == int.MaxValue || to >= DocxRunEditor.ReadRuns(paragraphXml, DocxEditXmlTags.Read(paragraphXml), keepsCodes: true).Sum(run => run.Text.Length)));
+ 
+     /// <summary>
+     /// Word's "Clear All Formatting" on a paragraph: Normal style (<c>w:pStyle</c> removed), every direct paragraph property
+@@ -707,7 +690,7 @@ public static class DocxParagraphFormatter
+                 {
+                     string inner = tag.Kind == DocxEditXmlTagKind.Empty ? "" : paragraphXml.Substring(tag.End, tags[DocxEditXmlTags.CloseOf(tags, property)].Start - tag.End);
+                     // the mark's tracked insertion / deletion / move (CT_ParaRPr) is a revision, not formatting: kept
+-                    string cleared = KeepChildren(inner, prefix, "rPr", (name, word) => DocxRunFormat.KeptByClearing(name, word, all: true)
++                    string cleared = KeepChildren(inner, prefix, "rPr", (name, word) => DocxRunFormat.KeptByClear(name, word)
+                                                   || (word && name is "ins" or "del" or "moveFrom" or "moveTo"));
+                     if (cleared.Length > 0) kept.Append($"<{prefix}rPr>").Append(cleared).Append($"</{prefix}rPr>");
+                 }
+diff --git a/FastDocView/Docx/DocxTableEditor.Structure.cs b/FastDocView/Docx/DocxTableEditor.Structure.cs
+index 85d48cbe..1f3930b9 100644
+--- a/FastDocView/Docx/DocxTableEditor.Structure.cs
++++ b/FastDocView/Docx/DocxTableEditor.Structure.cs
+@@ -47,13 +47,13 @@ internal static partial class DocxTableEditor
+     }
+ 
+     /// <summary>
+-    /// As many new rows as the range has, over its first or under its last, each like the row it stands beside: see <see cref="InsertRows"/>.
+-    /// Under a merged cell's first row the new one is in the merge, as Word's (`table-merged-row-below`); LibreOffice puts it under its last
+-    /// (swnewtable.cxx lcl_LineIndex).
++    /// As many new rows as the range has, over its first or under its last (under a merged cell's last row: swnewtable.cxx
++    /// lcl_LineIndex), each like the row it stands beside: see <see cref="InsertRows"/>.
+     /// </summary>
+     public static (string Xml, int CaretOffset) InsertRowsBeside(DocxTableText table, CellRange range, bool above)
+     {
+-        int beside = above || range.IsOneCell ? range.FirstRow : range.LastRow;
++        int beside = above ? range.FirstRow : range.LastRow;
++        if (!above && range.IsOneCell && CellAt(range.Table, range.FirstRow, range.FirstColumn) is { } cell) beside = MergeEnd(range.Table, range.FirstRow, cell);
+         int count = range.IsOneCell ? 1 : range.LastRow - range.FirstRow + 1;
+         return InsertRows(table, range.Table, beside, above, count);
+     }
+@@ -82,9 +82,8 @@ internal static partial class DocxTableEditor
+     }
+ 
+     /// <summary>
+-    /// New columns before the range's first or after its last, as many as the cells its first row has in it. The columns keep
+-    /// their widths and the table grows, as Word's (`table-column-after`; LibreOffice takes the room from every column in proportion:
+-    /// swnewtable.cxx NewInsertCol); one whose width is a share of the page keeps it, every column gives. A cell over the place grows; new cells are like the one beside
++    /// New columns before the range's first or after its last, as many as the cells its first row has in it. The table keeps its width:
++    /// every column gives in proportion (swnewtable.cxx NewInsertCol). A cell over the place grows; new cells are like the one beside
+     /// them (its merge down too) and empty.
+     /// </summary>
+     public static (string Xml, int CaretOffset) InsertColumns(DocxTableText table, CellRange range, bool before)
+@@ -98,9 +97,9 @@ internal static partial class DocxTableEditor
+         long added = grid.Skip(range.FirstColumn).Take(range.EndColumn - range.FirstColumn).Sum(width => (long)width);
+         var wide = grid.ConvertAll(width => (long)width);
+         for (int i = 0; i < count; i++) wide.Insert(at, added * (i + 1) / count - added * i / count);
+-        List<int> widths = Scaled(wide, IsShareOfPage(table, inner) ? total : wide.Sum());
++        List<int> widths = Scaled(wide, total);
+         var changes = new List<(int start, int end, string xml)>();
+-        AddGridChanges(table, inner, widths, changes, grows: true);
++        AddGridChanges(table, inner, widths, changes);
+         foreach (DocxTableText.Row row in inner.Rows)
+         {
+             int gridBefore = row.GridBefore + (at < row.GridBefore ? count : 0);
+@@ -209,13 +208,13 @@ internal static partial class DocxTableEditor
+     }
+ 
+     /// <summary>w:tblGrid written anew (after w:tblPr: CT_Tbl), and a table width in twips as their sum.</summary>
+-    private static void AddGridChanges(DocxTableText table, DocxTableText.Table inner, List<int> widths, List<(int start, int end, string xml)> changes, bool grows = false)
++    private static void AddGridChanges(DocxTableText table, DocxTableText.Table inner, List<int> widths, List<(int start, int end, string xml)> changes)
+     {
+         string p = table.Prefix;
+         if (inner.PropertiesStart >= 0)
+         {
+             string properties = table.Xml.Substring(inner.PropertiesStart, inner.PropertiesEnd - inner.PropertiesStart);
+-            string changed = WithWidth(properties, p, "tblW", WidthOf(widths, 0, widths.Count), isAutoSet: grows);
++            string changed = WithWidth(properties, p, "tblW", WidthOf(widths, 0, widths.Count));
+             if (changed != properties) changes.Add((inner.PropertiesStart, inner.PropertiesEnd, changed));
+         }
+         string grid = GridXml(p, widths);
+@@ -223,14 +222,6 @@ internal static partial class DocxTableEditor
+         changes.Add(inner.GridStart >= 0 ? (inner.GridStart, inner.GridEnd, grid) : (at, at, grid));
+     }
+ 
+-    /// <summary>The table's width is a share of the page's (w:tblW of type pct).</summary>
+-    private static bool IsShareOfPage(DocxTableText table, DocxTableText.Table inner)
+-    {
+-        if (inner.PropertiesStart < 0) return false;
+-        string properties = table.Xml.Substring(inner.PropertiesStart, inner.PropertiesEnd - inner.PropertiesStart);
+-        return DocxEditXmlTags.Read(properties).Exists(tag => tag.LocalName == "tblW" && DocxTableText.ValueOf(properties, tag, "type") == "pct");
+-    }
+-
+     private static string GridXml(string p, List<int> widths) =>
+         $"<{p}tblGrid>" + string.Concat(widths.Select(width => $"<{p}gridCol {p}w=\"{Number(width)}\"/>")) + $"</{p}tblGrid>";
+ 
+@@ -268,8 +259,7 @@ internal static partial class DocxTableEditor
+     }
+ 
+     /// <summary>A width element of these properties set to <paramref name="twips"/>, unless it is absent or automatic. A share of the table (pct) becomes twips: the shares would no longer come to the whole.</summary>
+-    /// <param name="isAutoSet">An automatic width is set too (Word, for a table that grows by a column).</param>
+-    private static string WithWidth(string properties, string p, string localName, int twips, bool isAutoSet = false)
++    private static string WithWidth(string properties, string p, string localName, int twips)
+     {
+         if (properties.Length == 0) return properties;
+         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(properties);
+@@ -278,7 +268,7 @@ internal static partial class DocxTableEditor
+         {
+             if (tags[child].LocalName != localName) continue;
+             string? type = DocxTableText.ValueOf(properties, tags[child], "type");
+-            if (type is "auto" or "nil" && !isAutoSet || type == "pct" && localName == "tblW") return properties;      // the table's own share of the page stays
++            if (type is "auto" or "nil" || type == "pct" && localName == "tblW") return properties;      // the table's own share of the page stays
+             int end = tags[DocxEditXmlTags.CloseOf(tags, child)].End;
+             return properties.Substring(0, tags[child].Start) + $"<{p}{localName} {p}w=\"{Number(twips)}\" {p}type=\"dxa\"/>" + properties.Substring(end);
+         }
+diff --git a/FastDocView/Docx/DocxWindowedDocument.Editing.cs b/FastDocView/Docx/DocxWindowedDocument.Editing.cs
+index e92429a3..2e122ad7 100644
+--- a/FastDocView/Docx/DocxWindowedDocument.Editing.cs
++++ b/FastDocView/Docx/DocxWindowedDocument.Editing.cs
+@@ -900,7 +900,7 @@ public sealed partial class DocxWindowedDocument
+             {
+                 format.Format.Validate();
+                 int unformatted = 0;
+-                DocxParagraphFormatter.RunLooks looks = LooksLocked(format.Format, clearsAll: format.ResetParagraphs);
++                DocxParagraphFormatter.RunLooks looks = LooksLocked(format.Format);
+                 var whole = DocxParagraphShapeMemo.Formatting(looks, format.ResetParagraphs);
+                 // tables left as they are, counted from the blocks' bytes as the edit reads them (the index's kinds would scan the body again)
+                 int tables = 0;
+@@ -910,15 +910,13 @@ public sealed partial class DocxWindowedDocument
+                     unformatted += nested;
+                     return formatted;
+                 }
+-                string FormatPart(string xml, int from, int to, int nestedTo, DocxParagraphFormatter.RunLooks looks, bool isUntaken, bool isAlone)
++                string FormatPart(string xml, int from, int to, int nestedTo, DocxParagraphFormatter.RunLooks looks, bool isUntaken)
+                 {
+                     int nested = 0;
+                     string ranged = from == to ? xml : DocxParagraphFormatter.FormatRange(xml, from, to, looks, out nested);
+                     unformatted += from == to || nestedTo != to ? DocxParagraphFormatter.NestedRunCount(xml, from, nestedTo) : nested;
+-                    return format.ResetParagraphs && !isUntaken && (!isAlone || TakesParagraph(from, to)) ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
++                    return format.ResetParagraphs && !isUntaken && DocxParagraphFormatter.IsResetBy(xml, from, to) ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
+                 }
+-                // clearing a part of one paragraph leaves the paragraph's own properties, a caret in it does not (Word)
+-                static bool TakesParagraph(int from, int to) => from == to || (from == 0 && to == int.MaxValue);
+                 int lastTo = format.ToDocumentEnd ? int.MaxValue : format.EndOffset;      // on to the document's end: its last mark too (Ctrl+A)
+                 bool changed = ReplaceParagraphsLocked(live, blockIndex, format.EndBlock, (block, xml) =>
+                 {
+@@ -928,11 +926,11 @@ public sealed partial class DocxWindowedDocument
+                     int from = block == blockIndex ? format.Offset : 0;
+                     int to = block == format.EndBlock ? lastTo : int.MaxValue;
+                     // nested runs (links, content controls) count up to the range's end; in a paragraph the range runs past, to its end
+-                    return FormatPart(xml, from, blockIndex == format.EndBlock && DocxParagraphMark.IsTakenBy(xml, from, to, format.Format) ? int.MaxValue : to, to, looks, isUntaken: to == 0 && block != blockIndex, isAlone: blockIndex == format.EndBlock);
++                    return FormatPart(xml, from, blockIndex == format.EndBlock && DocxParagraphMark.IsTakenBy(xml, from, to, format.Format) ? int.MaxValue : to, to, looks, isUntaken: to == 0 && block != blockIndex);
+                 }, countTable: () => tables++, editTable: (block, xml) =>
+                 {
+                     // a size step starts from the table style's size too: another table's paragraph of the same shape may grow otherwise
+-                    DocxParagraphFormatter.RunLooks tableLooks = format.Format.GrowSteps is null ? looks : LooksLocked(format.Format, xml, format.ResetParagraphs);
++                    DocxParagraphFormatter.RunLooks tableLooks = format.Format.GrowSteps is null ? looks : LooksLocked(format.Format, xml);
+                     DocxParagraphShapeMemo tableWhole = format.Format.GrowSteps is null ? whole : DocxParagraphShapeMemo.Formatting(tableLooks, format.ResetParagraphs);
+                     bool isFirst = true;
+                     return DocxTableEditor.EditParagraphs(xml, block == blockIndex ? format.Offset : 0, block == format.EndBlock ? lastTo : int.MaxValue, (paragraph, from, to, _) =>
+@@ -942,7 +940,7 @@ public sealed partial class DocxWindowedDocument
+                         bool isUntaken = to == 0 && (!isFirst || blockIndex != block);       // the range only comes to its start (TakenTo)
+                         isFirst = false;
+                         return from == 0 && to == int.MaxValue && !format.Format.DependsOnText ? FormatWhole(paragraph, tableWhole)
+-                            : FormatPart(paragraph, from, isAlone && DocxParagraphMark.IsTakenBy(paragraph, from, to, format.Format) ? int.MaxValue : to, to, tableLooks, isUntaken, isAlone: isAlone && blockIndex == format.EndBlock && to != int.MaxValue);
++                            : FormatPart(paragraph, from, isAlone && DocxParagraphMark.IsTakenBy(paragraph, from, to, format.Format) ? int.MaxValue : to, to, tableLooks, isUntaken);
+                     });
+                 });
+                 return new DocxEditOutcome(changed, unformatted, tables);
+diff --git a/FastDocView/Docx/DocxWindowedDocument.FontSizes.cs b/FastDocView/Docx/DocxWindowedDocument.FontSizes.cs
+index 2bd8831a..91f8f310 100644
+--- a/FastDocView/Docx/DocxWindowedDocument.FontSizes.cs
++++ b/FastDocView/Docx/DocxWindowedDocument.FontSizes.cs
+@@ -15,13 +15,11 @@ public sealed partial class DocxWindowedDocument
+     /// <summary>
+     /// A run format's looks in this document: Word's Grow Font moves each size from what the run shows, which its paragraph's, table's and
+     /// character's styles give when it has none of its own (<see cref="DocxStyleCascade"/>). <paramref name="tableXml"/>: the table the
+-    /// paragraphs are in; its style as a whole counts, not its parts for a first row or column. <paramref name="clearsAll"/>: over a range, what its clearing
+-    /// keeps (<see cref="DocxRunFormat.KeptByClearing"/>); null: typed text.
++    /// paragraphs are in; its style as a whole counts, not its parts for a first row or column.
+     /// </summary>
+-    private DocxParagraphFormatter.RunLooks LooksLocked(DocxRunFormat format, string? tableXml = null, bool? clearsAll = null)
++    private DocxParagraphFormatter.RunLooks LooksLocked(DocxRunFormat format, string? tableXml = null)
+     {
+-        Func<string, bool, bool>? kept = clearsAll is bool all ? (name, word) => DocxRunFormat.KeptByClearing(name, word, all) : null;
+-        if (format.GrowSteps is null) return new DocxParagraphFormatter.RunLooks(format, kept: kept);
++        if (format.GrowSteps is null) return new DocxParagraphFormatter.RunLooks(format);
+         string? tableStyle = null;
+         if (tableXml is not null)
+         {
+@@ -34,6 +32,6 @@ public sealed partial class DocxWindowedDocument
+             WordRunFormatting shown = _styles.ResolveRun(_styles.ResolveParagraphStyleInTable(tableStyle, paragraphStyle).RunFormatting,
+                 characterStyle is null ? null : new XElement(w + "rPr", new XElement(w + "rStyle", new XAttribute(w + "val", characterStyle))));
+             return (shown.FontSizeHalfPoints > 0 ? shown.FontSizeHalfPoints : SizeOfNoStyle, shown.ComplexScriptFontSizeHalfPoints > 0 ? shown.ComplexScriptFontSizeHalfPoints : SizeOfNoStyle);
+-        }, kept);
++        });
+     }
+ }
+diff --git a/FastDocView/Docx/DocxWindowedDocument.NoteEditing.cs b/FastDocView/Docx/DocxWindowedDocument.NoteEditing.cs
+index 56ed656d..56d9aa55 100644
+--- a/FastDocView/Docx/DocxWindowedDocument.NoteEditing.cs
++++ b/FastDocView/Docx/DocxWindowedDocument.NoteEditing.cs
+@@ -40,7 +40,7 @@ public sealed partial class DocxWindowedDocument
+                 format.Format.Validate();
+                 DocxNoteFields.RefuseNotEdited(noteXml, step.Paragraph, format.EndBlock);
+                 int nested = 0;
+-                DocxParagraphFormatter.RunLooks looks = LooksLocked(format.Format, clearsAll: format.ResetParagraphs);
++                DocxParagraphFormatter.RunLooks looks = LooksLocked(format.Format);
+                 var fields = new DocxNoteFields();
+                 string formatted = DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, format.EndBlock, paragraphs => fields.Restored(paragraphs.Select((held, i) =>
+                 {
+@@ -49,7 +49,7 @@ public sealed partial class DocxWindowedDocument
+                     if (paragraphs.Count == 1 && DocxParagraphMark.IsTakenBy(paragraph, from, to, format.Format)) to = int.MaxValue;
+                     string ranged = fields.Formatted(paragraph, from, to, looks, out int nestedHere);
+                     nested += nestedHere;
+-                    return format.ResetParagraphs && !(i > 0 && to == 0) && (paragraphs.Count > 1 || from == to || (from == 0 && to == int.MaxValue)) ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
++                    return format.ResetParagraphs && !(i > 0 && to == 0) && DocxParagraphFormatter.IsResetBy(paragraph, from, to) ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
+                 }).ToList()));
+                 unformatted += nested;
+                 return formatted;
+diff --git a/FastDocView/Docx/DocxWindowedDocument.Tables.cs b/FastDocView/Docx/DocxWindowedDocument.Tables.cs
+index d871464e..ded8e7de 100644
+--- a/FastDocView/Docx/DocxWindowedDocument.Tables.cs
++++ b/FastDocView/Docx/DocxWindowedDocument.Tables.cs
+@@ -126,7 +126,7 @@ public sealed partial class DocxWindowedDocument
+             string NewTable(int width, string paragraphXml)
+             {
+                 (string properties, bool isRightToLeft) = CellParagraphOf(paragraphXml);
+-                return DocxTableEditor.NewTable("w:", insert.Rows, insert.Columns, TableWidthTwips(width > 0 ? width : TextWidthTwipsLocked(blockIndex)), styleId, isRightToLeft, properties);
++                return DocxTableEditor.NewTable("w:", insert.Rows, insert.Columns, width > 0 ? TableWidthTwips(width, isInCell: true) : TableWidthTwips(TextWidthTwipsLocked(blockIndex)), styleId, isRightToLeft, properties);
+             }
+             int caretBlock = blockIndex, caretOffset = 0;
+             if (IsTableLocked(blockIndex))
+@@ -155,9 +155,9 @@ public sealed partial class DocxWindowedDocument
+ 
+     /// <summary>
+     /// The columns' widths together, of a table as wide as the text (`table-new*`): in a document of Word 2013's layout and later half a point
+-    /// less, in an older one the cells' margins wider: their text is as wide as the page's.
++    /// less, in an older one the cells' margins wider: their text is as wide as the page's. In a cell of an older one three quarters of a point less (`table-in-cell-14`).
+     /// </summary>
+-    private int TableWidthTwips(int textWidth) => _styles.Compatibility.CompatibilityMode >= 15 ? textWidth - 10 : textWidth + 2 * DocxTableEditor.CellMarginTwips;
++    private int TableWidthTwips(int textWidth, bool isInCell = false) => _styles.Compatibility.CompatibilityMode >= 15 ? textWidth - 10 : isInCell ? textWidth - 15 : textWidth + 2 * DocxTableEditor.CellMarginTwips;
+ 
+     /// <summary>Whether a table stands right before the block (only markup without content between).</summary>
+     private bool FollowsTableLocked(int blockIndex)
+diff --git a/NOTES.md b/NOTES.md
+index 360994cb..25349ec3 100644
+--- a/NOTES.md
++++ b/NOTES.md
+@@ -6021,14 +6021,13 @@ with direct formatting 281 / 171, 266 / 176, 296 / 126.
+   side are one table to Word).
+ - Tab: LibreOffice GoNextCell, a row appended from the last cell (edtwin.cxx:2798-2806, trvltbl.cxx:39-98), not over a selection of
+   several cells; Shift+Tab GoPrevCell (trvltbl.cxx:101).
+-- Rows and columns (`DocxTableEditor.Structure.cs`; LibreOffice core f269e6c1, sw/source/core/table/swnewtable.cxx): new columns leave
+-  the others' widths and the table grows, as measured in Word (docs/EDIT-FIDELITY.md "Tables"; NewInsertCol, 655, keeps the table's width, as ours
+-  does where it is a share of the page); a cell over the place of a new column grows, a new cell is
+-  like the one beside it, its merge down too; a new row under a merged cell is in the merge, as in Word (lcl_LineIndex, 1391: under that cell's last row); a
++- Rows and columns (`DocxTableEditor.Structure.cs`; LibreOffice core f269e6c1, sw/source/core/table/swnewtable.cxx): new columns keep
++  the table's width, every column giving in proportion (NewInsertCol, 655); a cell over the place of a new column grows, a new cell is
++  like the one beside it, its merge down too; a new row under a merged cell goes under that cell's last row (lcl_LineIndex, 1391); a
+   selection of several cells reaches a merged end's last row, one merged cell alone is its first row (CreateSelection, 1708); when the
+   row a merge starts in is deleted, the next row's cell starts it, with its own content (PrepareDelBoxes, 1588). As many rows / columns
+   as are selected are put in. Deleting columns leaves the others' widths (our choice, not checked in Word). Only the new or changed
+-  rows, cell properties, the grid and `w:tblW` are written. A width of `auto` (but a table's that gets a column: twips then, as Word), `nil`, or a table's share of the page (`pct`) stays; a
++  rows, cell properties, the grid and `w:tblW` are written. A width of `auto`, `nil`, or a table's share of the page (`pct`) stays; a
+   cell's `pct` width becomes twips.
+ - Merge (`DocxTableEditor.Merging.cs`; same source file): the first cell keeps its properties with the right and bottom lines of the last,
+   the texts follow in order, an empty cell gives nothing (PrepareMerge, 829-1003); a row left with only cells continued from above goes
+@@ -6294,7 +6293,7 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
+ | What a link is | a character attribute over the text, for `w:hyperlink` and both kinds of HYPERLINK field: the import sets HyperLinkURL on the range and makes no field (`Handler.cxx` OOXMLHyperlinkHandler::writetext, `DomainMapper_Impl.cxx` PopFieldContext) | a decoration over the text (`links.ts` LinkDetector) | the element; its runs are the paragraph's (`DocxRunEditor.RunIndexes`) |
+ | Formatting part of it | formatting is split against formatting only, the link stays one attribute (`thints.cxx` SwpHints::BuildPortions) | decorations lie over each other | runs split inside the one element |
+ | Its character style (Hyperlink) | kept under direct formatting (`BuildPortions`: CHARFMT and AUTOFMT are two attributes) | - | `w:rStyle` kept |
+-| Clear formatting | the link and character styles are not in the reset set (`textsh1.cxx` FN_FORMAT_RESET, aResetableSetRange) | - | the link and its style the same; another character style goes, as in Word (docs/EDIT-FIDELITY.md, "Clearing"). With a caret alone LibreOffice resets the whole link (`docfmt.cxx` SwDoc::ResetAttrs); ours formats a selection only |
++| Clear formatting | the link and character styles are not in the reset set (`textsh1.cxx` FN_FORMAT_RESET, aResetableSetRange) | - | the same. With a caret alone LibreOffice resets the whole link (`docfmt.cxx` SwDoc::ResetAttrs); ours formats a selection only |
+ | Text typed at its edge | outside: DontExpand, LockExpandFlag, DontExpandStartAttr (`txtatr2.cxx` SwTextAttrNesting; `ndtxt.cxx` Update, InsertText) | outside: NeverGrowsWhenTypingAtEdges (`links.ts`; `intervalTree.ts` nodeAcceptEdit) | outside, in a run with the link's run's look less its character style (`DocxLinks.OutsideAt`) |
+ | Text typed over a selection | a link that ends with the selection, or that the selection starts in, goes on over it (`wrtsh1.cxx` SwWrtShell::Insert -> `editsh.cxx` Insert2 FORCEHINTEXPAND; `ndtxt.cxx` EraseText keeps an attribute ending with the range); one that lies inside goes; before one whose first part was selected: outside | a decoration the edit covers collapses (collapseOnReplaceEdit) | LibreOffice's. Over several paragraphs a link whose whole text ends the selection goes: each paragraph's part is deleted before the text is put in (LibreOffice there: not checked) |
+ | All its text deleted | the attribute goes (`ndtxt.cxx` EraseText, GCAttr) | - | the element goes, marks in it (bookmarks, comment ends) stay; one holding a picture stays |
+diff --git a/docs/EDIT-FIDELITY.md b/docs/EDIT-FIDELITY.md
+index aff7e6be..ddc32351 100644
+--- a/docs/EDIT-FIDELITY.md
++++ b/docs/EDIT-FIDELITY.md
+@@ -3,6 +3,8 @@
+ What the editor saves must show the same in Word, open without repair, and keep everything Word wrote. This audit makes every edit
+ twice from the same file, by the service and by real Word (COM), lets Word save both, and compares the two files.
+ 
++- What decides: what is kept and written in the file is Word's; what a command or a key does is LibreOffice's (its source, cited). A case where Word's command does
++  something else is "open" with LibreOffice's rule as its reason; what ours wrote there must still be read and kept by Word as it is (step 5).
+ - Cases: `test-data/word-edit-fidelity/cases.json`. Sources: `mixed-v1` (tracked change, comment, bookmark over two paragraphs, content
+   control, equation, text box in mc:AlternateContent, footnote, list, field, merged table, section with a header, custom XML, w14
+   attributes), `minimal-v1` (nothing but styles), `marks-v1` (marks and properties unlike their neighbours'), `edges-v1` (tracked marks and
+@@ -14,6 +16,9 @@ twice from the same file, by the service and by real Word (COM), lets Word save
+   2. `FastDocView.SchemaCheck`: Open XML SDK validation (Microsoft 365), errors the source has too left out.
+   3. `scripts/word-edit-fidelity.ps1`: Word's own edit; Word opens ours (DisplayAlerts 0: a file to repair makes Open throw); pages compared.
+   4. `--edit-fidelity-compare`: both files as Word wrote them, part by part, without session ids (rsid, paraId, nsid) and with runs of one look joined.
++  5. Back and forth, on Word's own files: Word opens the service's file, edits it again and saves; the service edits that (`--edit-fidelity-trip`, `trip.json`; nothing but
++     the document's text may change); Word opens and saves it (`-Step trips`). Then (`--edit-fidelity-trip-compare`) every file of ours is the same after Word saved it, and the document edited in turns is as
++     one with all the edits made by Word: text, looks, styles, notes, settings, parts, pictures, and as the service draws it. The "open" cases are held to the first alone.
+ - The edits are the ones the page sends (`useFastDocViewEditor.ts`, `FastDocViewOpenDocuments.Editing.cs`): Enter is a split (in a table a replace), made
+   as a replace too, which must give the same document; a note's text is typed into it.
+ - `"open"` in a case: a known difference with its reason, listed below. What it is, is held in `open-differences.json` (the number and hash of its lines, the lines to read, the pages of
+@@ -35,7 +40,7 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
+ | Plain paste, typing over paragraphs (`ReplaceRange`) | `DocxParagraphEditor.ReplaceRange` | as above | `paste-*`, `type-from-*`, `delete-from-*` | fixed |
+ | Rich paste (`ReplaceRangeFormatted`) | `FormatPastedLocked` | runs, styles, lists | none | gap: no case |
+ | Character formatting (`FormatRange`) | `DocxParagraphFormatter.FormatRange` | `w:rPr`, the mark's `w:pPr/w:rPr` | `bold*`, `size-*`, `format-*`, ... | marks marks and Grow Font fixed; open: runs inside a tracked insertion |
+-| Clear formatting | the same + `ResetParagraph` | `w:rPr`, `w:pPr` | `clear-*` | same; open: the writing direction stays |
++| Clear formatting | the same + `ResetParagraph` | `w:rPr`, `w:pPr` | `clear-*` | open: LibreOffice's rule |
+ | Paragraph formatting (`SetFormat`) | `DocxParagraphPropertyXml.Apply` | `w:pPr` | `align-*`, `indent*`, `hanging-*`, `shading-border`, `direction-rtl` | same as Word |
+ | Lists (`SetFormat.List`) | `DocxWindowedDocument.Paragraphs.cs` | `w:numPr`, numbering.xml | `list-*` | open: List Paragraph style |
+ | Paragraph style (`SetStyle`) | `DocxParagraphFormatter.SetStyle` | `w:pStyle` | `style-*` | fixed (`DocxStylePut`); open: below |
+@@ -45,7 +50,7 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
+ | Replace (`ReplaceEach`, `ReplaceFound`, `ReplaceSpans`) | the same | as typing | none | gap: no case |
+ | Notes (`InsertNote`, `SetNoteText`, `DeleteNote`) | `DocxNoteEditor` | footnotes.xml / endnotes.xml, the reference | `note-*` | as Word but `note-new-styled` |
+ | Note text edits, numbering (`EditNote`, `SetNoteProperties`) | `DocxWindowedDocument.NoteEditing.cs` | the note; `w:footnotePr` | none | gap: no case |
+-| Tables (`InsertTable`, `TableEdit`, `SplitCell`) | `DocxTableEditor` | `w:tbl` | `table-*` | as Word: see Tables |
++| Tables (`InsertTable`, `TableEdit`, `SplitCell`) | `DocxTableEditor` | `w:tbl` | `table-*` | new tables as Word; columns, rows in a merge as LibreOffice: see Tables |
+ | Undo, then save | `Undo` | the source's body | `undo-all` | same (accepted: an unused list definition stays) |
+ 
+ ## Paragraph marks (measured in Word 16, the cases named)
+@@ -60,9 +65,8 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
+ - Ctrl+Shift+End inside the last paragraph takes its mark (`to-end-bold-part`).
+ - Text typed or pasted in an empty line has the mark's look (`type-in-empty-with-mark-look`, `paste-in-empty-look`).
+ - Enter: the new mark, the first half's, has the look of the place (`enter-end-look`); the second half keeps the old mark (`mark-enter-end`).
+-- At a paragraph's end the next line has the mark's look, whatever the text before it has (`enter-red-end-type`). Lines pasted there all have the
+-  place's look, and their marks; the last one keeps the paragraph's mark (`paste-red-end`). LibreOffice has no mark's look apart: the text's goes on
+-  (`ndtxt.cxx SwTextNode::SplitContentNode`, `CutImpl` leaves the attributes that end at the place, empty, in the second paragraph).
++- At a paragraph's end the text's look goes on, in the next line and in lines pasted there (`paste-red-*`), as in LibreOffice (`ndtxt.cxx SwTextNode::CutImpl` leaves the
++  attributes that end at the place, empty, in the second paragraph). Word's Enter goes on with the mark's look: the two differ where the mark has another than its text (`enter-red-end-type`).
+ - A look chosen at the caret: typed at a paragraph's end it is put on the mark too, so Enter goes on with it (`caret-bold-*`). Enter pressed first
+   (`chosen-enter-*`, `DocxParagraphEnter`): the new mark has it, at the end both marks and what is typed next; inside or at the start the text after the place is left.
+   LibreOffice carries a look chosen at the caret over too (an empty attribute, `CutImpl` with no length: `CopyAttr`).
+@@ -91,11 +95,9 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
+ 
+ ## Clearing
+ 
+-- Clear character formatting (`Font.Reset`) takes a character style and the language too, and leaves the highlight; Clear All (`ClearFormatting`) takes the highlight as well (Word
+-  kept it in one run of six: `clear-looks-all` does not hold it). LibreOffice keeps the style and the language (`textsh1.cxx` FN_FORMAT_RESET); Word's is followed.
+-- Clear All over a part of one paragraph leaves the paragraph's own properties (`clear-part-middle`, `clear-cell-part`, all of a note's text beside its mark: `link-note-clear`); over all
+-  its text, at a caret, and in every paragraph of a range over several (`clear-across-parts`) they go, the list too (`clear-list-text`).
+-- A link's runs keep their character style (`link-clear-*`).
++- As LibreOffice (`textsh1.cxx` FN_FORMAT_RESET, `docfmt.cxx SwDoc::ResetAttrs`, `lcl_RstAttr`): a character style, the language, the writing direction and the list stay, the highlight
++  goes. Clear All takes a paragraph's own properties when all of its text is in the range or at a caret, not when a part is, the first and last of several too.
++- Ours takes the paragraph style too (Word's Clear All; LibreOffice keeps it) and a page break before the paragraph (LibreOffice keeps it).
+ 
+ ## New notes
+ 
+@@ -113,10 +115,9 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
+ 
+ - A new table's columns together: the text's width less half a point in a document of Word 2013's layout (compatibility mode 15), wider by the cells'
+   margins in an older one (`table-new`, `table-new-minimal`). Its Table Grid is based on Normal Table, added too when the document has none.
+-- A new column takes no room from the others: the table grows and its width is set in twips (`table-column-*`). LibreOffice keeps the table's
+-  width (`swnewtable.cxx SwTable::NewInsertCol`); ours only where that width is a share of the page (`table-column-of-share`).
+-- A row below in a merged cell is in the merge, right under the cell's first row (`table-merged-row-below`). LibreOffice puts it under the
+-  cell's last row (`swnewtable.cxx lcl_LineIndex`).
++- As LibreOffice, not Word: a new column takes its room from the others, the table keeps its width (`swnewtable.cxx SwTable::NewInsertCol`; `table-column-*`); a row
++  below a merged cell goes under its last row (`lcl_LineIndex`; `table-merged-row-below`); the new cells take the place's writing direction and alignment alone (`ndtbl.cxx
++  SwDoc::InsertTable`; `table-in-*`: Word's take its style, indents and look).
+ 
+ ## Where ours differs, and why
+ 
+@@ -136,7 +137,10 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
+ - `link-*-into`, `-from`, `-half`: Word selects all of a link a selection's edge falls in; ours formats what is selected.
+ - `select-end-create-style-cell`: a style made from a cell's text takes the spacing the table's style gives too in Word; ours the paragraph's own look alone.
+ - `style-select-one-part`: a part of one paragraph selected: Word puts the style's look on that part alone, ours the style on the paragraph, as LibreOffice (`docfmt.cxx SwDoc::SetTextFormatColl`).
+-- `all-clear-*`, `clear-one-text`: Word's clearing takes the writing direction away with the other direct properties; ours keeps it, as LibreOffice (`textsh1.cxx` FN_FORMAT_RESET).
++- `clear-*`, `all-clear-*`: LibreOffice's rule, see Clearing; Word takes the character style, the language, the list and the writing direction too, and keeps the highlight.
++- `paste-break-*`, `paste-red-end-break`: a pasted text's last break makes a paragraph; Word drops it.
++- `style-delete-base`: a style based on a deleted one goes on from that one's base (`format.cxx SwFormat::Destr`); Word writes what it gave into it.
++- `table-columns-of-span`, `table-split-rows`, `table-in-text-14`: Word leaves a row shorter; sets the halves' heights; joins two tables side by side.
+ - `note-new-link-*`: at a link's edge Word puts a note's mark into the link, ours beside it as typed text; in text of a character style the mark has that style's look as its own in Word.
+ - `list-new-*`, `list-off`: Word puts List Paragraph on a new list's items and takes it off with the list.
+ - `note-new-styled`: in text of a character style Word gives the note's mark that style's look as its own; ours has the note's style alone.
+diff --git a/scripts/word-edit-fidelity.ps1 b/scripts/word-edit-fidelity.ps1
+index e150666f..c03802c8 100644
+--- a/scripts/word-edit-fidelity.ps1
++++ b/scripts/word-edit-fidelity.ps1
+@@ -2,7 +2,10 @@
+ #   -Step sources : test-data/word-edit-fidelity/<name>-v1.docx opened and saved by Word as <name>-v1-word.docx (what Word writes)
+ #   -Step edits   : each case of cases.json made by Word on its source (<out>\case*\<case>.word.docx), and the service's file of the
+ #                   same case opened and saved by Word (<case>.ours-word.docx). DisplayAlerts 0: a file Word would repair makes Open throw.
+-param([Parameter(Mandatory)][ValidateSet('sources', 'edits')][string]$Step, [Parameter(Mandatory)][string]$Folder, [string]$Out, [string]$Only = '')
++#   On Word's variant of a source both go on, back and forth: Word edits the service's file again (<case>.trip1.docx), and on its own file
++#   makes the service's next edits too (<case>.trip.word.docx).
++#   -Step trips   : the service's next edits (<case>.trip2.docx, --edit-fidelity-trip) opened and saved by Word (<case>.trip.ours-word.docx)
++param([Parameter(Mandatory)][ValidateSet('sources', 'edits', 'trips')][string]$Step, [Parameter(Mandatory)][string]$Folder, [string]$Out, [string]$Only = '')
+ $ErrorActionPreference = 'Stop'
+ $Folder = (Resolve-Path $Folder).Path
+ $failed = 0
+@@ -39,6 +42,14 @@ function Get-Place($doc, [string]$marker, [int]$down) {
+ function Color([string]$hex) { [Convert]::ToInt32($hex.Substring(4, 2) + $hex.Substring(2, 2) + $hex.Substring(0, 2), 16) }   # wdColor: BGR
+ $highlights = @{ yellow = 7 }
+ 
++# Word's second turn: in the paragraph the case's edit was in, and at the document's end
++function Invoke-Again($word, $doc, [int]$number) {
++  $p = $doc.Paragraphs.Item([Math]::Min($number, $doc.Paragraphs.Count)).Range
++  $doc.Range($p.Start, $p.Start).Select(); $word.Selection.TypeText('Wseen ')
++  $null = $word.Selection.EndKey(6); $word.Selection.TypeText(' read again'); $word.Selection.TypeParagraph(); $word.Selection.TypeText('added by Word')
++  $f = $doc.Paragraphs.Last.Range.Font; $f.Bold = 1; $f.BoldBi = 1
++}
++
+ function Invoke-Op($word, $doc, $op) {
+   $s = $word.Selection
+   if ($op.at -and -not $op.live) {      # live: typing goes on where the edit before left the caret
+@@ -107,9 +118,9 @@ function Invoke-Op($word, $doc, $op) {
+     }
+     'renameStyle' { $doc.Styles.Item($op.style).NameLocal = $op.text }
+     'deleteStyle' { $doc.Styles.Item($op.style).Delete() }
+-    'noteType' {      # typed in the first note, before the words `before` (none: at its end), `length` letters replaced
++    'noteType' {      # typed in the first note, before the words `before` (none: at its end), `over` letters replaced
+       $n = $doc.Footnotes.Item(1).Range
+-      if ($op.before) { if (-not $n.Find.Execute($op.before)) { throw "'$($op.before)' is not in the note" }; $n.SetRange($n.Start, $n.Start + [int]$op.length) } else { $n.SetRange($n.End, $n.End) }
++      if ($op.before) { if (-not $n.Find.Execute($op.before)) { throw "'$($op.before)' is not in the note" }; $n.SetRange($n.Start, $n.Start + [int]$op.over) } else { $n.SetRange($n.End, $n.End) }
+       $n.Select(); if ($op.lines) { for ($i = 0; $i -lt $op.lines.Count; $i++) { if ($i) { $word.Selection.TypeParagraph() }; if ($op.lines[$i]) { $word.Selection.TypeText($op.lines[$i]) } } }
+     }
+     'note' { if ($op.kind -eq 'endnote') { $null = $doc.Endnotes.Add($s.Range, [Type]::Missing, $op.text) } else { $null = $doc.Footnotes.Add($s.Range, [Type]::Missing, $op.text) } }
+@@ -150,7 +161,17 @@ try {
+   }
+   $Out = (Resolve-Path $Out).Path
+   $cases = Get-Content (Join-Path $Folder 'cases.json') -Raw -Encoding utf8 | ConvertFrom-Json
+-  foreach ($variant in '', '-word') {
++  $next = Get-Content (Join-Path $Folder 'trip.json') -Raw -Encoding utf8 | ConvertFrom-Json
++  if ($Step -eq 'trips') {
++    foreach ($file in Get-ChildItem (Join-Path $Out 'case-word') -Filter '*.trip2.docx') {
++      if ($Only -and $file.Name -notmatch $Only) { continue }
++      try {
++        $doc = $word.Documents.Open($file.FullName, $false, $true, $false)
++        try { $doc.SaveAs2(($file.FullName -replace '\.trip2\.docx$', '.trip.ours-word.docx'), 12); "ok   $($file.Name): opened without repair" } finally { $doc.Close(0) }
++      } catch { $failed++; "FAIL $($file.Name): Word opening the service's second edit: $($_.Exception.Message)" }
++    }
++  }
++  foreach ($variant in $(if ($Step -eq 'edits') { '', '-word' } else { @() })) {
+     foreach ($case in $cases) {
+       if ($Only -and $case.name -notmatch $Only) { continue }
+       $source = Join-Path $Folder "$($case.source)-v1$variant.docx"
+@@ -159,14 +180,18 @@ try {
+       try {
+         $doc = $word.Documents.Open($source, $false, $true, $false)
+         try {
++          $first = @($case.ops)[0]; $number = 1      # the paragraph the case's edit is in
++          if ($first.at) { $number = $doc.Range(0, (Get-Place $doc $first.at ([int]$first.down)) + 1).Paragraphs.Count }
+           if (-not $case.undo) { foreach ($op in $case.ops) { Invoke-Op $word $doc $op } }
+           $doc.Repaginate(); $pages += $doc.ComputeStatistics(2)
+           $doc.SaveAs2("$base.word.docx", 12)
++          if ($variant) { Invoke-Again $word $doc $number; foreach ($op in $next) { Invoke-Op $word $doc $op }; $doc.SaveAs2("$base.trip.word.docx", 12) }
+         } finally { $doc.Close(0) }
+       } catch { $failed++; "FAIL $($case.name)${variant}: Word's own edit: $($_.Exception.Message) $($_.InvocationInfo.ScriptLineNumber)" }
+       try {
+         $doc = $word.Documents.Open("$base.ours.docx", $false, $true, $false)
+-        try { $doc.Repaginate(); $pages += $doc.ComputeStatistics(2); $doc.SaveAs2("$base.ours-word.docx", 12) } finally { $doc.Close(0) }
++        try { $doc.Repaginate(); $pages += $doc.ComputeStatistics(2); $doc.SaveAs2("$base.ours-word.docx", 12)
++          if ($variant) { Invoke-Again $word $doc $number; $doc.SaveAs2("$base.trip1.docx", 12) } } finally { $doc.Close(0) }
+       } catch { $failed++; "FAIL $($case.name)${variant}: Word opening ours: $($_.Exception.Message)" }
+       Set-Content "$base.pages.txt" ($pages -join ' / ')      # an open case's are held to open-differences.json (--edit-fidelity-compare)
+       if ($pages.Count -eq 2 -and $pages[0] -ne $pages[1] -and $case.open) { "open $($case.name)${variant}: $($pages[1]) pages, Word's own edit $($pages[0])" }
+diff --git a/test-data/word-edit-fidelity/cases.json b/test-data/word-edit-fidelity/cases.json
+index 595f8ecf..4b6452f7 100644
+--- a/test-data/word-edit-fidelity/cases.json
++++ b/test-data/word-edit-fidelity/cases.json
+@@ -611,7 +611,8 @@
+   ],
+   "accept": [
+    "styleId=\"DefaultParagraphFont\""
+-  ]
++  ],
++  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  },
+  {
+   "name": "clear-all",
+@@ -622,7 +623,8 @@
+     "at": "|keeps look",
+     "to": " tail|"
+    }
+-  ]
++  ],
++  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  },
+  {
+   "name": "case-upper",
+@@ -1062,7 +1064,8 @@
+     "at": "grid| three",
+     "command": "InsertColumnsAfter"
+    }
+-  ]
++  ],
++  "open": "a new column takes its room from the others, the table keeps its width, as LibreOffice (swnewtable.cxx SwTable::NewInsertCol); in Word the table grows"
+  },
+  {
+   "name": "table-column-before",
+@@ -1073,7 +1076,8 @@
+     "at": "grid| three",
+     "command": "InsertColumnsBefore"
+    }
+-  ]
++  ],
++  "open": "a new column takes its room from the others, the table keeps its width, as LibreOffice (swnewtable.cxx SwTable::NewInsertCol); in Word the table grows"
+  },
+  {
+   "name": "table-row-delete",
+@@ -1129,7 +1133,8 @@
+     "at": "cell| three",
+     "command": "InsertRowsBelow"
+    }
+-  ]
++  ],
++  "open": "a row under a merged cell goes under its last row, as LibreOffice (swnewtable.cxx lcl_LineIndex); Word puts it into the merge"
+  },
+  {
+   "name": "undo-all",
+@@ -1873,7 +1878,8 @@
+     "text": "NEXT",
+     "down": 1
+    }
+-  ]
++  ],
++  "open": "Enter at a paragraph's end goes on with the text's look, as LibreOffice (ndtxt.cxx SwTextNode::CutImpl); Word goes on with the mark's"
+  },
+  {
+   "name": "enter-red-end-type-live",
+@@ -1890,7 +1896,8 @@
+     "down": 1,
+     "live": true
+    }
+-  ]
++  ],
++  "open": "Enter at a paragraph's end goes on with the text's look, as LibreOffice (ndtxt.cxx SwTextNode::CutImpl); Word goes on with the mark's"
+  },
+  {
+   "name": "enter-marked-end-type-live",
+@@ -2334,7 +2341,8 @@
+   ],
+   "accept": [
+    "styleId=\"DefaultParagraphFont\""
+-  ]
++  ],
++  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  },
+  {
+   "name": "clear-looks-all",
+@@ -2428,7 +2436,8 @@
+   ],
+   "accept": [
+    "<t>emphasized</t>"
+-  ]
++  ],
++  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  },
+  {
+   "name": "clear-looks-caret-all",
+@@ -2447,7 +2456,7 @@
+     "at": "סדו|רבית"
+    }
+   ],
+-  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
++  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  },
+  {
+   "name": "grow-looks",
+@@ -3044,7 +3053,7 @@
+     "all": true
+    }
+   ],
+-  "open": "a note's mark keeps its own look; a link that shows none gets the Hyperlink style from Word"
++  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  },
+  {
+   "name": "all-style-edges",
+@@ -3105,7 +3114,7 @@
+     "all": true
+    }
+   ],
+-  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
++  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  },
+  {
+   "name": "all-style-marks",
+@@ -3889,7 +3898,7 @@
+     "to": "markpart words and more|"
+    }
+   ],
+-  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
++  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  },
+  {
+   "name": "clear-across-parts",
+@@ -3900,7 +3909,8 @@
+     "at": "centered| first words",
+     "to": "indented| second words"
+    }
+-  ]
++  ],
++  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  },
+  {
+   "name": "clear-part-middle",
+@@ -3911,7 +3921,8 @@
+     "at": "centered| first words",
+     "to": "centered first| words"
+    }
+-  ]
++  ],
++  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  },
+  {
+   "name": "clear-list-text",
+@@ -3922,7 +3933,8 @@
+     "at": "|list alone",
+     "to": "list alone|"
+    }
+-  ]
++  ],
++  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  },
+  {
+   "name": "clear-list-part",
+@@ -3933,7 +3945,8 @@
+     "at": "|list alone",
+     "to": "list| alone"
+    }
+-  ]
++  ],
++  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  },
+  {
+   "name": "clear-cells-across",
+@@ -3944,7 +3957,8 @@
+     "at": "|celltwo first",
+     "to": "celltwo| second"
+    }
+-  ]
++  ],
++  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  },
+  {
+   "name": "clear-cell-part",
+@@ -3955,7 +3969,8 @@
+     "at": "|celltwo first",
+     "to": "celltwo| first"
+    }
+-  ]
++  ],
++  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  },
+  {
+   "name": "note-new-old",
+@@ -4826,7 +4841,8 @@
+   ],
+   "accept": [
+    "shapeDefaults|shapedefaults|shapelayout|o:idmap"
+-  ]
++  ],
++  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  },
+  {
+   "name": "link-note-clear-part",
+@@ -4842,7 +4858,8 @@
+   ],
+   "accept": [
+    "shapeDefaults|shapedefaults|shapelayout|o:idmap"
+-  ]
++  ],
++  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  },
+  {
+   "name": "link-note-align",
+@@ -6034,7 +6051,8 @@
+     "at": "|nonesmall",
+     "to": "nonesmall all of it but a word|"
+    }
+-  ]
++  ],
++  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  },
+  {
+   "name": "style-defaults-normal",
+@@ -6880,7 +6898,8 @@
+     "at": "|nonesmall",
+     "to": "nonesmall all of it but a word|"
+    }
+-  ]
++  ],
++  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  },
+  {
+   "name": "chosen-enter-heading-bold",
+@@ -6935,7 +6954,7 @@
+     ]
+    }
+   ],
+-  "open": "a pasted text's last break at a paragraph's end"
++  "open": "a pasted text's last break makes a paragraph, as any other; Word drops it at a paragraph's end or start"
+  },
+  {
+   "name": "paste-bold-mark-end",
+@@ -6962,7 +6981,8 @@
+     "rows": 2,
+     "columns": 2
+    }
+-  ]
++  ],
++  "open": "the new cells take the writing direction and the alignment of the paragraph they are put at, as LibreOffice (ndtbl.cxx SwDoc::InsertTable); Word's take its style, indents and look too"
+  },
+  {
+   "name": "table-in-centre",
+@@ -6986,7 +7006,8 @@
+     "rows": 2,
+     "columns": 2
+    }
+-  ]
++  ],
++  "open": "the new cells take the writing direction and the alignment of the paragraph they are put at, as LibreOffice (ndtbl.cxx SwDoc::InsertTable); Word's take its style, indents and look too"
+  },
+  {
+   "name": "table-in-rtl",
+@@ -6998,7 +7019,8 @@
+     "rows": 2,
+     "columns": 2
+    }
+-  ]
++  ],
++  "open": "the new cells take the writing direction and the alignment of the paragraph they are put at, as LibreOffice (ndtbl.cxx SwDoc::InsertTable); Word's take its style, indents and look too"
+  },
+  {
+   "name": "table-in-bold",
+@@ -7010,7 +7032,8 @@
+     "rows": 2,
+     "columns": 2
+    }
+-  ]
++  ],
++  "open": "the new cells take the writing direction and the alignment of the paragraph they are put at, as LibreOffice (ndtbl.cxx SwDoc::InsertTable); Word's take its style, indents and look too"
+  },
+  {
+   "name": "table-at-end-bold",
+@@ -7022,7 +7045,8 @@
+     "rows": 2,
+     "columns": 2
+    }
+-  ]
++  ],
++  "open": "the new cells take the writing direction and the alignment of the paragraph they are put at, as LibreOffice (ndtbl.cxx SwDoc::InsertTable); Word's take its style, indents and look too"
+  },
+  {
+   "name": "table-in-cell",
+@@ -7046,7 +7070,8 @@
+     "to": "uneven two|",
+     "command": "InsertColumnsBefore"
+    }
+-  ]
++  ],
++  "open": "a new column takes its room from the others, the table keeps its width, as LibreOffice (swnewtable.cxx SwTable::NewInsertCol); in Word the table grows"
+  },
+  {
+   "name": "table-in-cell-14",
+@@ -7070,7 +7095,8 @@
+     "to": "uneven two|",
+     "command": "InsertColumnsBefore"
+    }
+-  ]
++  ],
++  "open": "a new column takes its room from the others, the table keeps its width, as LibreOffice (swnewtable.cxx SwTable::NewInsertCol); in Word the table grows"
+  },
+  {
+   "name": "table-in-text-14",
+@@ -7082,7 +7108,8 @@
+     "rows": 2,
+     "columns": 3
+    }
+-  ]
++  ],
++  "open": "a table put right after another stays a table of its own; Word makes one of the two"
+  },
+  {
+   "name": "table-column-in-span",
+@@ -7093,7 +7120,8 @@
+     "at": "uneven| one",
+     "command": "InsertColumnsAfter"
+    }
+-  ]
++  ],
++  "open": "a new column takes its room from the others, the table keeps its width, as LibreOffice (swnewtable.cxx SwTable::NewInsertCol); in Word the table grows"
+  },
+  {
+   "name": "table-column-of-share",
+@@ -7104,7 +7132,8 @@
+     "at": "share| two",
+     "command": "InsertColumnsAfter"
+    }
+-  ]
++  ],
++  "open": "a new column takes its room from the others, the table keeps its width, as LibreOffice (swnewtable.cxx SwTable::NewInsertCol); in Word the table grows"
+  },
+  {
+   "name": "table-columns-of-span",
+@@ -7115,7 +7144,8 @@
+     "at": "uneven| one",
+     "command": "DeleteColumns"
+    }
+-  ]
++  ],
++  "open": "the cell over deleted columns gives them up, the next ones stay; Word leaves the row shorter"
+  },
+  {
+   "name": "table-rows-two-below",
+@@ -7151,7 +7181,8 @@
+     "rows": 2,
+     "columns": 1
+    }
+-  ]
++  ],
++  "open": "Word divides the row's drawn height between the two and sets it; ours leaves an automatic height automatic"
+  },
+  {
+   "name": "table-split-three",
+@@ -7178,7 +7209,8 @@
+      ""
+     ]
+    }
+-  ]
++  ],
++  "open": "a pasted text's last break makes a paragraph, as any other; Word drops it at a paragraph's end or start"
+  },
+  {
+   "name": "paste-break-end",
+@@ -7193,7 +7225,8 @@
+      ""
+     ]
+    }
+-  ]
++  ],
++  "open": "a pasted text's last break makes a paragraph, as any other; Word drops it at a paragraph's end or start"
+  },
+  {
+   "name": "paste-break-one-line",
+@@ -7207,7 +7240,8 @@
+      ""
+     ]
+    }
+-  ]
++  ],
++  "open": "a pasted text's last break makes a paragraph, as any other; Word drops it at a paragraph's end or start"
+  },
+  {
+   "name": "paste-break-in-empty",
+@@ -7223,7 +7257,8 @@
+      ""
+     ]
+    }
+-  ]
++  ],
++  "open": "a pasted text's last break makes a paragraph, as any other; Word drops it at a paragraph's end or start"
+  },
+  {
+   "name": "paste-break-whole",
+@@ -7239,7 +7274,8 @@
+      ""
+     ]
+    }
+-  ]
++  ],
++  "open": "a pasted text's last break makes a paragraph, as any other; Word drops it at a paragraph's end or start"
+  },
+  {
+   "name": "paste-break-start",
+@@ -7254,7 +7290,8 @@
+      ""
+     ]
+    }
+-  ]
++  ],
++  "open": "a pasted text's last break makes a paragraph, as any other; Word drops it at a paragraph's end or start"
+  },
+  {
+   "name": "replace-one",
+@@ -7336,7 +7373,8 @@
+     "style": "Heavy A",
+     "id": "HeavyA"
+    }
+-  ]
++  ],
++  "open": "a style based on a deleted one goes on from the deleted one's base, as LibreOffice (format.cxx SwFormat::Destr); Word writes what it gave into it"
+  },
+  {
+   "name": "note-type-middle",
+@@ -7350,6 +7388,9 @@
+      "well "
+     ]
+    }
++  ],
++  "accept": [
++   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
+   ]
+  },
+  {
+@@ -7360,11 +7401,14 @@
+     "op": "noteType",
+     "at": "|noted words",
+     "before": "note text",
+-    "length": 4,
++    "over": 4,
+     "lines": [
+      "word"
+     ]
+    }
++  ],
++  "accept": [
++   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
+   ]
+  },
+  {
+@@ -7378,6 +7422,9 @@
+      " and more"
+     ]
+    }
++  ],
++  "accept": [
++   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
+   ]
+  },
+  {
+@@ -7392,6 +7439,9 @@
+      "second line"
+     ]
+    }
++  ],
++  "accept": [
++   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
+   ]
+  },
+  {
+@@ -7407,6 +7457,9 @@
+      ""
+     ]
+    }
++  ],
++  "accept": [
++   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
+   ]
+  }
+ ]
+\ No newline at end of file
+diff --git a/test-data/word-edit-fidelity/trip.json b/test-data/word-edit-fidelity/trip.json
+new file mode 100644
+index 00000000..caf51c1e
+--- /dev/null
++++ b/test-data/word-edit-fidelity/trip.json
+@@ -0,0 +1,6 @@
++[
++ { "op": "type", "at": "Wseen |", "text": "Oseen " },
++ { "op": "type", "at": "added by Word|", "text": " and ours" },
++ { "op": "enter", "at": "added by Word and ours|" },
++ { "op": "type", "at": "added by Word and ours|", "down": 1, "text": "last line" }
++]

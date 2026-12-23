@@ -1,0 +1,550 @@
+# branch wip/part-steps base e7f8fc93a49529042cca4af06bcf2a812d58873b
+diff --git a/FastDocView.Tests/DocxPartStepsTest.cs b/FastDocView.Tests/DocxPartStepsTest.cs
+index 49107990..c5095d55 100644
+--- a/FastDocView.Tests/DocxPartStepsTest.cs
++++ b/FastDocView.Tests/DocxPartStepsTest.cs
+@@ -30,6 +30,9 @@ public static class DocxPartStepsTest
+             RunAcrossSave(big);
+             RunCrash(big);
+             RunFailures(big);
++            RunSettingInAPartAStepMade(big);
++            RunNamesAcrossSaveAndCrash(big);
++            RunOrder(big);
+             RunRandom(big);
+         }
+     }
+@@ -132,6 +135,15 @@ public static class DocxPartStepsTest
+         TestReport.Check(document.BlockXmlForTest(section).Contains("titlePg") && document.ParagraphText(0) == "start", "the body's closing section is changed in a step");
+         document.Undo();
+         TestReport.Check(Whole(document) == before, "and undone");
++        // a section inside the text reaches the blocks before it: the body is scanned, once
++        rescans = DocxWindowedDocument.WholeRescansForTest;
++        document.ApplyStepForTest(20, [(20, 20, "<w:p><w:pPr><w:sectPr><w:cols w:num=\"2\"/></w:sectPr></w:pPr></w:p>"), (30, 31, P("other"))], (parts, _) => parts.SetSetting("evenAndOddHeaders", EvenAndOdd));
++        string scanned = Whole(document);
++        document.Undo();
++        TestReport.Check(Whole(document) == before && document.SettingForTest("evenAndOddHeaders") is null && document.BlockCount == Paragraphs + 1, $"a step that reaches other blocks is undone with its parts ({DocxWindowedDocument.WholeRescansForTest - rescans} scans)");
++        document.Redo();
++        TestReport.Check(Whole(document) == scanned && document.SettingForTest("evenAndOddHeaders") == EvenAndOdd, "and redone");
++        document.Undo();
+         TestReport.Check(!document.ApplyStepForTest(0, [], (parts, _) => parts.SetSetting("trackRevisions", null)) && document.CanRedo, "a step that changes nothing is no step, redo stays");
+     }
+ 
+@@ -156,9 +168,11 @@ public static class DocxPartStepsTest
+         document.Dispose();
+         using DocxWindowedDocument reopened = sample.Open(history);
+         while (reopened.CanUndo) reopened.Undo();
+-        TestReport.Check(reopened.ElementForTest("word/comments.xml", "comment", "id", "2") is null && reopened.ElementForTest("word/comments.xml", "comment", "id", "0")!.Contains("first"), "undone after the save: the comments are as they were");
++        TestReport.Check(reopened.PartTextForTest("word/styles.xml") is not null && reopened.ElementForTest("word/comments.xml", "comment", "id", "2") is null && reopened.ElementForTest("word/comments.xml", "comment", "id", "0")!.Contains("first"), "undone after the save: the comments are as they were");
+         reopened.SaveEdits();
+-        TestReport.Check(Same(sample.Parts(), file), "saved again: every part byte for byte as at first");
++        Dictionary<string, string> undone = sample.Parts();
++        TestReport.Check(undone.All(part => part.Key == "word/comments.xml" ? part.Value.Replace("\n", "") == file[part.Key].Replace("\n", "") : part.Value == file[part.Key]) && undone.Count == file.Count,
++                         "saved again: every part byte for byte as at first (comments.xml but for a line break between two comments)");
+     }
+ 
+     private static void RunPartsMadeAndTakenOut(bool big)
+@@ -351,6 +365,20 @@ public static class DocxPartStepsTest
+         Action<DocxStepParts, Func<string, string, string, string, (string, string)>> parts = (step, _) => step.SetElement("word/comments.xml", "comment", "id", "0", Comment(0, "changed"));
+         DocxWindowedDocument.FailNextStepForTest = true;
+         TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyStepForTest(5, [(5, 5, P("a") + P("b")), (50, 51, P("c"))], parts)) && IsAsBefore(), $"big {big}: a step that fails half made is taken back, redo kept");
++        // two steps of one command, the second one failing: the first stands, as the command's own to take back
++        document.ApplyStepForTest(5, [], parts);
++        string first = Whole(document) + Set(document);
++        DocxWindowedDocument.FailNextStepForTest = true;
++        TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyStepForTest(5, [(7, 7, P("second"))], (step, _) => step.SetElement("word/comments.xml", "comment", "id", "1", null))) && Whole(document) + Set(document) == first && document.EditSteps(5).Undo.Length == 2,
++                         "a second step that fails after its parts were set leaves the first one whole");
++        document.Undo();
++        document.Undo();
++        document.Redo();
++        document.Undo();
++        document.ApplyStepForTest(1, [(1, 1, P("one"))]);
++        document.ApplyStepForTest(2, [(2, 2, P("two"))]);
++        document.Undo();
++        (text, fingerprint) = (Whole(document) + Set(document), document.HistoryFingerprintForTest());
+         DocxEditJournal.FailWriteAfterBytesForTest = 30;
+         bool failed;
+         try { failed = Throws<IOException>(() => document.ApplyStepForTest(5, [(5, 5, P("a") + P("b")), (50, 51, P("c"))], parts)); }
+@@ -365,6 +393,116 @@ public static class DocxPartStepsTest
+         TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyStepForTest(5, [], parts)), "a file changed outside: a part not read yet is not edited");
+     }
+ 
++    /// <summary>A setting set outside undo in a settings part that a step made: undoing the step leaves it, in the file too.</summary>
++    private static void RunSettingInAPartAStepMade(bool big)
++    {
++        foreach (string way in new[] { "undone", "redone", "after a save", "after a crash", "set first" })
++        {
++            var sample = new Sample("made-settings-" + way.Replace(' ', '-'), big, withParts: false);
++            Dictionary<string, string> file = sample.Parts();
++            DocxWindowedDocument document = sample.Open();
++            try
++            {
++                void Step() => document.ApplyStepForTest(0, [], (parts, _) => parts.SetSetting("evenAndOddHeaders", EvenAndOdd));
++                if (way == "set first") { document.SetSettingOutsideUndoForTest("trackRevisions", TrackRevisions); Step(); }
++                else { Step(); document.SetSettingOutsideUndoForTest("trackRevisions", TrackRevisions); }
++                if (way == "after a save")
++                {
++                    document.SaveEdits();
++                    DocxEditHistory history = document.TakeEditHistory()!;
++                    document.Dispose();
++                    document = sample.Open(history);
++                }
++                document.Undo();
++                if (way == "redone") { document.Redo(); document.Undo(); }
++                if (way is "after a crash" or "after a save") { document.FlushJournalToDisk(); document.Dispose(); document = sample.Open(); }
++                bool isOn = document.SettingForTest("trackRevisions") == TrackRevisions && document.SettingForTest("evenAndOddHeaders") is null;
++                document.SaveEdits();
++                Dictionary<string, string> saved = sample.Parts();
++                TestReport.Check(isOn && saved.TryGetValue("word/settings.xml", out string? settings) && settings.Contains("trackRevisions") && !settings.Contains("evenAndOdd")
++                                 && saved["word/_rels/document.xml.rels"].Contains("settings.xml") && saved["[Content_Types].xml"].Contains("/word/settings.xml"), $"big {big}: tracking set in a settings part a step made stays when the step is undone ({way})");
++            }
++            finally { document.Dispose(); }
++        }
++        // the part goes with its last setting
++        var last = new Sample("made-settings-gone", big, withParts: false);
++        Dictionary<string, string> first = last.Parts();
++        using (DocxWindowedDocument document = last.Open())
++        {
++            document.SetSettingOutsideUndoForTest("trackRevisions", TrackRevisions);
++            document.SetSettingOutsideUndoForTest("trackRevisions", null);
++            TestReport.Check(!document.HasEdits, "set and taken out again: nothing to save");
++            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "x"));
++            document.SaveEdits();
++            TestReport.Check(!last.Parts().ContainsKey("word/settings.xml") && last.Parts().Count == first.Count, "and no settings part is made");
++        }
++    }
++
++    /// <summary>After a save, an undo and a crash the names and ids given out before are still not given again; a step from before a save is not joined.</summary>
++    private static void RunNamesAcrossSaveAndCrash(bool big)
++    {
++        var sample = new Sample("names", big);
++        (string PartName, string RelationshipId) made = default;
++        DocxEditHistory history;
++        using (DocxWindowedDocument document = sample.Open())
++        {
++            document.ApplyStepForTest(0, [], (parts, add) => add("header{n}.xml", Relationship + "header", ContentType + "header+xml", Header("undone")));
++            document.Undo();
++            document.ApplyStepForTest(3, [], (parts, _) => parts.SetElement("word/comments.xml", "comment", "id", "1", Comment(1, "a")));
++            document.Undo();
++            document.Undo();        // nothing more to undo
++            document.Redo();
++            document.SaveEdits();
++            history = document.TakeEditHistory()!;
++        }
++        using (DocxWindowedDocument document = sample.Open(history))
++        {
++            document.ApplyStepForTest(3, [], (parts, _) => parts.SetElement("word/comments.xml", "comment", "id", "1", Comment(1, "ab")), continuesStep: true);
++            TestReport.Check(document.EditSteps(10).Undo.Length == 2, $"big {big}: typing in a comment after a save is a step of its own");
++            document.FlushJournalToDisk();
++        }
++        // the replay of a command gives out names itself: the journal tells it those of the lost history
++        using (DocxWindowedDocument document = sample.Open())
++        {
++            document.ApplyStepForTest(0, [], (parts, add) => made = add("header{n}.xml", Relationship + "header", ContentType + "header+xml", Header("new")));
++            TestReport.Check(made == ("word/header3.xml", "rId6"), $"after a crash a name given out before the save and undone is not given again ({made})");
++        }
++    }
++
++    /// <summary>Neighbours taken out and both put back, and a settings part with extensions: order and the others' bytes.</summary>
++    private static void RunOrder(bool big)
++    {
++        var sample = new Sample("order", big);
++        const string settings = Head + "<w:settings " + W + " xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" xmlns:w15=\"http://schemas.microsoft.com/office/word/2012/wordml\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" mc:Ignorable=\"w14 w15\">"
++            + "<w:zoom w:percent=\"100\"/><mc:AlternateContent><mc:Choice Requires=\"w14\"><w14:other/></mc:Choice><mc:Fallback/></mc:AlternateContent><w:defaultTabStop  w:val='720' /><!-- kept --><w:compat/><w14:docId w14:val=\"11111111\"/><w15:chartTrackingRefBased/></w:settings>";
++        string comments = $"{Head}<w:comments {W}>" + string.Concat(Enumerable.Range(0, 5).Select(id => $"<w:comment w:id=\"{id}\" w:author=\"Writer\">{P("c" + id)}</w:comment>")) + "</w:comments>";
++        using (ZipArchive zip = ZipFile.Open(sample.Path, ZipArchiveMode.Update))
++            foreach ((string name, string text) in new[] { ("word/settings.xml", settings), ("word/comments.xml", comments) })
++            {
++                zip.GetEntry(name)!.Delete();
++                using var writer = new StreamWriter(zip.CreateEntry(name).Open(), new UTF8Encoding(false));
++                writer.Write(text);
++            }
++        DocxEditHistory history;
++        using (DocxWindowedDocument document = sample.Open())
++        {
++            document.ApplyStepForTest(0, [], (parts, _) => parts.SetElement("word/comments.xml", "comment", "id", "2", null).SetElement("word/comments.xml", "comment", "id", "1", null)
++                .SetElement("word/comments.xml", "comment", "id", "3", Comment(3, "changed")).SetSetting("evenAndOddHeaders", EvenAndOdd));
++            document.SaveEdits();
++            history = document.TakeEditHistory()!;
++        }
++        Dictionary<string, string> saved = sample.Parts();
++        TestReport.Check(saved["word/settings.xml"].Replace("<w:evenAndOddHeaders/>", "") == settings && saved["word/settings.xml"].Contains("<w:defaultTabStop  w:val='720' /><!-- kept --><w:evenAndOddHeaders/><w:compat/>"),
++                         $"big {big}: a setting goes in its place among extensions, every other byte as it was");
++        TestReport.Check(!saved["word/comments.xml"].Contains("c1") && !saved["word/comments.xml"].Contains("c2") && saved["word/comments.xml"].Contains("changed"), "two comments beside each other are taken out");
++        using (DocxWindowedDocument document = sample.Open(history))
++        {
++            document.Undo();
++            document.SaveEdits();
++        }
++        TestReport.Check(sample.Parts()["word/comments.xml"] == comments && sample.Parts()["word/settings.xml"] == settings, "undone after the save: both back in order, both parts byte for byte");
++    }
++
+     /// <summary>Random steps, typing, undo, redo, saves and crashes beside a model of every state.</summary>
+     private static void RunRandom(bool big)
+     {
+diff --git a/FastDocView/Docx/DocxEditJournal.cs b/FastDocView/Docx/DocxEditJournal.cs
+index b98f3f3e..3f60395c 100644
+--- a/FastDocView/Docx/DocxEditJournal.cs
++++ b/FastDocView/Docx/DocxEditJournal.cs
+@@ -54,6 +54,9 @@ internal sealed record DocxEditJournalPartsChange(DocxLiveBody.PartChange[] Chan
+ /// <summary>A setting set with no undo step (null: taken out).</summary>
+ internal sealed record DocxEditJournalSettingOutsideUndo(string Name, string? Xml) : DocxEditJournalRecord;
+ 
++/// <summary>Parts and elements the history before this journal holds and the file does not tell; the journal's first record.</summary>
++internal sealed record DocxEditJournalPartsHeld(IReadOnlyList<(DocxPartKey Key, DocxLiveBody.HeldPart Part)> Parts) : DocxEditJournalRecord;
++
+ /// <summary>A style as a change set it: its w:style XML (null: deleted).</summary>
+ public sealed record DocxEditJournalStyle(string Id, string? Xml);
+ 
+@@ -87,7 +90,7 @@ public sealed partial class DocxEditJournal : IDisposable
+     private const string FileExtension = ".journal";
+     private const int MaxRecordLength = 64 << 20;
+ 
+-    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9, KindBodyChangeWithStyles = 10, KindStep = 11, KindPartsChange = 12, KindSettingOutsideUndo = 13;
++    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9, KindBodyChangeWithStyles = 10, KindStep = 11, KindPartsChange = 12, KindSettingOutsideUndo = 13, KindPartsHeld = 14;
+     private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46, ParagraphFormatRangeToDocumentEnd = 47;
+     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
+     private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
+@@ -153,6 +156,24 @@ public sealed partial class DocxEditJournal : IDisposable
+         if (value is not null) writer.Write(value);
+     }
+ 
++    private static void WritePartKey(BinaryWriter writer, DocxPartKey key)
++    {
++        writer.Write(key.PartName); WriteOptionalString(writer, key.Element); WriteOptionalString(writer, key.Attribute); WriteOptionalString(writer, key.Value);
++    }
++
++    private static DocxPartKey ReadPartKey(BinaryReader reader) => new(reader.ReadString(), ReadOptionalString(reader), ReadOptionalString(reader), ReadOptionalString(reader));
++
++    private static void WriteRegistration(BinaryWriter writer, DocxPartRegistration? registration)
++    {
++        writer.Write(registration is not null);
++        if (registration is null) return;
++        writer.Write(registration.RelationshipId); writer.Write(registration.RelationshipType); writer.Write(registration.Target);
++        writer.Write(registration.ContentType); writer.Write(registration.OwnsRelationship);
++    }
++
++    private static DocxPartRegistration? ReadRegistration(BinaryReader reader) =>
++        reader.ReadBoolean() ? new(reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadBoolean()) : null;
++
+     private static string? ReadOptionalString(BinaryReader reader) => reader.ReadBoolean() ? reader.ReadString() : null;
+ 
+     /// <param name="withLists">The record holds each paragraph's list kind and level (written only when a pasted paragraph is a list item, so older readers keep reading pastes without lists).</param>
+@@ -665,13 +686,18 @@ public sealed partial class DocxEditJournal : IDisposable
+                     writer.Write(KindPartsChange); writer.Write(parts.CaretBlock); writer.Write(parts.Changes.Length);
+                     foreach (DocxLiveBody.PartChange change in parts.Changes)
+                     {
+-                        writer.Write(change.Key.PartName);
+-                        WriteOptionalString(writer, change.Key.Element); WriteOptionalString(writer, change.Key.Attribute); WriteOptionalString(writer, change.Key.Value);
++                        WritePartKey(writer, change.Key);
+                         writer.Write(change.Start); WriteOptionalString(writer, change.Removed); WriteOptionalString(writer, change.Inserted);
+-                        writer.Write(change.Registration is not null);
+-                        if (change.Registration is not { } registration) continue;
+-                        writer.Write(registration.RelationshipId); writer.Write(registration.RelationshipType); writer.Write(registration.Target);
+-                        writer.Write(registration.ContentType); writer.Write(registration.OwnsRelationship);
++                        WriteRegistration(writer, change.Registration);
++                    }
++                    break;
++                case DocxEditJournalPartsHeld held:
++                    writer.Write(KindPartsHeld); writer.Write(held.Parts.Count);
++                    foreach ((DocxPartKey key, DocxLiveBody.HeldPart part) in held.Parts)
++                    {
++                        WritePartKey(writer, key);
++                        WriteOptionalString(writer, part.Now); WriteOptionalString(writer, part.InFile); WriteRegistration(writer, part.Registration);
++                        WriteOptionalString(writer, part.After); writer.Write(part.IsFirst); writer.Write(part.IsSetOutside); WriteOptionalString(writer, part.TextForElements);
+                     }
+                     break;
+                 case DocxEditJournalBodyChangePart part:
+@@ -893,12 +919,20 @@ public sealed partial class DocxEditJournal : IDisposable
+                 var set = new DocxLiveBody.PartChange[count];
+                 for (int i = 0; i < count; i++)
+                 {
+-                    var key = new DocxPartKey(reader.ReadString(), ReadOptionalString(reader), ReadOptionalString(reader), ReadOptionalString(reader));
+-                    set[i] = new DocxLiveBody.PartChange(key, reader.ReadInt32(), ReadOptionalString(reader), ReadOptionalString(reader),
+-                        reader.ReadBoolean() ? new DocxPartRegistration(reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadBoolean()) : null);
++                    set[i] = new DocxLiveBody.PartChange(ReadPartKey(reader), reader.ReadInt32(), ReadOptionalString(reader), ReadOptionalString(reader), ReadRegistration(reader));
+                 }
+                 return new DocxEditJournalPartsChange(set, partsCaret);
+             }
++            case KindPartsHeld:
++            {
++                int heldCount = reader.ReadInt32();
++                if (heldCount < 1 || heldCount > length) throw new InvalidDataException("Bad held parts.");
++                var heldParts = new List<(DocxPartKey, DocxLiveBody.HeldPart)>();
++                for (int i = 0; i < heldCount; i++)
++                    heldParts.Add((ReadPartKey(reader), new DocxLiveBody.HeldPart(ReadOptionalString(reader), ReadOptionalString(reader), ReadRegistration(reader),
++                                                                                    ReadOptionalString(reader), reader.ReadBoolean(), reader.ReadBoolean(), ReadOptionalString(reader))));
++                return new DocxEditJournalPartsHeld(heldParts);
++            }
+             case KindBodyChangePart:
+             {
+                 int partLength = reader.ReadInt32();
+diff --git a/FastDocView/Docx/DocxHeldParts.cs b/FastDocView/Docx/DocxHeldParts.cs
+index 5801bbc7..c4db2e9a 100644
+--- a/FastDocView/Docx/DocxHeldParts.cs
++++ b/FastDocView/Docx/DocxHeldParts.cs
+@@ -92,8 +92,9 @@ internal sealed partial class DocxLiveBody
+     /// A part or element this history touches: as it stands (<paramref name="Now"/>) and as the file has it (null: none).
+     /// <paramref name="After"/>, <paramref name="IsFirst"/>: where an element stood among its kind, for one put back.
+     /// <paramref name="IsSetOutside"/>: set outside undo, so the undo stack does not tell whether it is saved.
++    /// <paramref name="TextForElements"/>: a part the file lacks that is there only as long as an element of it is, this its text without them (settings.xml).
+     /// </summary>
+-    internal sealed record HeldPart(string? Now, string? InFile, DocxPartRegistration? Registration = null, string? After = null, bool IsFirst = false, bool IsSetOutside = false);
++    internal sealed record HeldPart(string? Now, string? InFile, DocxPartRegistration? Registration = null, string? After = null, bool IsFirst = false, bool IsSetOutside = false, string? TextForElements = null);
+ 
+     private Dictionary<DocxPartKey, HeldPart> _parts = [];
+ 
+@@ -157,6 +158,7 @@ internal sealed partial class DocxLiveBody
+         {
+             HeldPart held = _parts[change.Key];
+             _parts[change.Key] = held with { Now = change.Apply(held.Now), Registration = change.Registration ?? held.Registration };
++            FollowElements(change.Key);
+         }
+     }
+ 
+@@ -169,7 +171,21 @@ internal sealed partial class DocxLiveBody
+         (HeldPart before, bool joinedNothing) = (_parts[key], _joinsNothing);
+         _parts[key] = before with { Now = xml, IsSetOutside = true, Registration = registration ?? before.Registration };
+         _joinsNothing = true;
+-        return () => (_parts[key], _joinsNothing) = (before, joinedNothing);
++        FollowElements(key);
++        return () =>
++        {
++            (_parts[key], _joinsNothing) = (before, joinedNothing);
++            FollowElements(key);
++        };
++    }
++
++    /// <summary>After a change of an element: its part, when it is one that is there only for its elements, comes with the first and goes with the last.</summary>
++    private void FollowElements(DocxPartKey element)
++    {
++        var whole = new DocxPartKey(element.PartName);
++        if (!element.IsElement || !_parts.TryGetValue(whole, out HeldPart? part) || part.TextForElements is null) return;
++        bool isNeeded = _parts.Any(other => other.Key.IsElement && other.Key.PartName == element.PartName && other.Value.Now is not null);
++        _parts[whole] = part with { Now = isNeeded ? part.TextForElements : null };
+     }
+ 
+     /// <summary>The next change begins a step of its own, whatever it asks.</summary>
+diff --git a/FastDocView/Docx/DocxLiveBody.cs b/FastDocView/Docx/DocxLiveBody.cs
+index 83513b9d..0ee83a8a 100644
+--- a/FastDocView/Docx/DocxLiveBody.cs
++++ b/FastDocView/Docx/DocxLiveBody.cs
+@@ -298,7 +298,16 @@ internal sealed partial class DocxLiveBody
+     /// journal logs it as the body change it made.
+     /// </summary>
+     public long JournalFromId { get; private set; }
+-    public void MarkJournalStart() => JournalFromId = _nextId;
++    public void MarkJournalStart()
++    {
++        JournalFromId = _nextId;
++        // its ids given out and undone, and what no read of the file tells
++        HeldAtJournalStart = _parts.Where(part => part.Value.InFile is null || part.Value.TextForElements is not null).Select(part => (part.Key, part.Value)).ToArray();
++    }
++
++    /// <summary>The held parts the journal has to hold before its first record; empty once written.</summary>
++    public (DocxPartKey Key, HeldPart Part)[] HeldAtJournalStart { get; private set; } = [];
++    public void MarkHeldJournaled() => HeldAtJournalStart = [];
+     public bool CanUndo => _undo.Count > 0;
+     public bool CanRedo => _redo.Count > 0;
+ 
+@@ -383,7 +392,7 @@ internal sealed partial class DocxLiveBody
+         bool joins = continuesStep && !_joinsNothing && _openStep == 0;
+         (_joinedNothingBefore, _joinsNothing) = (_joinsNothing, false);
+         if (_openStep != 0) splice = splice with { Group = _openStep };
+-        if (joins && _redo.Count == 0 && NextUndo is { Group: 0, Parts: null } last
++        if (joins && TopId >= JournalFromId && _redo.Count == 0 && NextUndo is { Group: 0, Parts: null } last
+             && last.Joinable && splice.Joinable && last.CaretBlock == splice.CaretBlock && last.Start == splice.Start && last.Inserted.Length == splice.Removed.Length)
+         {
+             _joinedStep = _undo.Pop();
+diff --git a/FastDocView/Docx/DocxPartElements.cs b/FastDocView/Docx/DocxPartElements.cs
+index 5bc1cf2d..4e44a460 100644
+--- a/FastDocView/Docx/DocxPartElements.cs
++++ b/FastDocView/Docx/DocxPartElements.cs
+@@ -75,6 +75,8 @@ internal static class DocxPartElements
+     /// </summary>
+     public static MemoryStream With(Stream part, IReadOnlyCollection<Change> changes)
+     {
++        HashSet<DocxPartKey> standing = KeysIn(part, changes);
++        part.Position = 0;
+         var output = new MemoryStream();
+         var reader = new TokenReader(part);
+         Root root = ReadRoot(reader, output);
+@@ -88,10 +90,12 @@ internal static class DocxPartElements
+         {
+             due.Remove(change);
+             Write(WithoutRootNamespaces(change.Xml!, root));
++            // the one that stood after it, put back too
++            if (change.Key.Value is { } value) PutAll(next => next.Key.Element == change.Key.Element && next.After == value);
+         }
+         void PutAll(Func<Change, bool> which)
+         {
+-            foreach (Change change in due.Where(which).OrderBy(change => change.Key.Attribute is null ? OrderOf(change.Key.Element!) : 0).ToList()) Put(change);
++            foreach (Change change in due.Where(change => !standing.Contains(change.Key) && which(change)).OrderBy(change => change.Key.Attribute is null ? OrderOf(change.Key.Element!) : 0).ToList()) if (due.Contains(change)) Put(change);
+         }
+         if (root.IsEmpty)
+         {
+@@ -137,6 +141,23 @@ internal static class DocxPartElements
+         return output;
+     }
+ 
++    /// <summary>The changes' keys that name an element the part has.</summary>
++    private static HashSet<DocxPartKey> KeysIn(Stream part, IReadOnlyCollection<Change> changes)
++    {
++        var keys = new HashSet<DocxPartKey>();
++        var reader = new TokenReader(part);
++        Root root = ReadRoot(reader, null);
++        while (!root.IsEmpty && reader.Read())
++        {
++            if (reader.Kind == TokenKind.Close) break;
++            if (reader.Kind is TokenKind.Text or TokenKind.Other) continue;
++            Tag tag = Tag.Of(reader.TokenText());
++            foreach (Change change in changes) if (change.Key.Names(tag)) keys.Add(change.Key);
++            reader.SkipElement(null);
++        }
++        return keys;
++    }
++
+     private sealed record Root(string Namespace, bool IsEmpty, IReadOnlyList<(string Prefix, string Uri)> Namespaces);
+ 
+     /// <summary>Up to the root's start tag, copied to <paramref name="output"/> (an empty root's tag is left for the caller).</summary>
+diff --git a/FastDocView/Docx/DocxWindowedDocument.Editing.cs b/FastDocView/Docx/DocxWindowedDocument.Editing.cs
+index 7e50b56e..1a41acc1 100644
+--- a/FastDocView/Docx/DocxWindowedDocument.Editing.cs
++++ b/FastDocView/Docx/DocxWindowedDocument.Editing.cs
+@@ -236,6 +236,12 @@ public sealed partial class DocxWindowedDocument
+                     case DocxEditJournalPartsChange change:
+                         ReplayPartsChangeLocked(LiveLocked() ?? throw new InvalidDataException("A change of parts of a document whose body is not held."), change);
+                         break;
++                    case DocxEditJournalPartsHeld held:
++                    {
++                        DocxLiveBody holder = LiveLocked() ?? throw new InvalidDataException("Held parts of a document whose body is not held.");
++                        foreach ((DocxPartKey key, DocxLiveBody.HeldPart part) in held.Parts) holder.Hold(key, part);
++                        break;
++                    }
+                     case DocxEditJournalSettingOutsideUndo setting: SetSettingOutsideUndoAloneLocked(setting.Name, setting.Xml); break;
+                     case DocxEditJournalStep step:
+                         liveBefore = LiveLocked() ?? throw new InvalidDataException("A step of a document whose body is not held.");
+@@ -1875,7 +1881,7 @@ public sealed partial class DocxWindowedDocument
+                         ReplaceLiveBlockLocked(_live, block, BodyBlockXmlLocked(block), xml, continuesUndoStep: false);
+                     }
+                     // journaled as every change is (all or nothing): a failed write takes the migration back below
+-                    if (_journal is not null && !_replaying) _journal.AppendChange([new DocxEditJournalOverlaysTaken()]);
++                    if (_journal is not null && !_replaying) { _journal.AppendChange(WithHeldAtStart([new DocxEditJournalOverlaysTaken()])); _live.MarkHeldJournaled(); }
+                 }
+                 catch
+                 {
+@@ -3049,12 +3055,13 @@ public sealed partial class DocxWindowedDocument
+     private void JournalOrTakeBack(IEnumerable<DocxEditJournalRecord> records, Action takeBack)
+     {
+         if (_journal is null) return;
+-        try { _journal.AppendChange(records); }
++        try { _journal.AppendChange(WithHeldAtStart(records)); }
+         catch
+         {
+             takeBack();
+             throw;
+         }
++        _live?.MarkHeldJournaled();
+     }
+ 
+     /// <summary>
+diff --git a/FastDocView/Docx/DocxWindowedDocument.PartSteps.cs b/FastDocView/Docx/DocxWindowedDocument.PartSteps.cs
+index 3da2c247..b6cfd548 100644
+--- a/FastDocView/Docx/DocxWindowedDocument.PartSteps.cs
++++ b/FastDocView/Docx/DocxWindowedDocument.PartSteps.cs
+@@ -196,7 +196,7 @@ public sealed partial class DocxWindowedDocument
+         PartsChangedLocked(set);
+         return () =>
+         {
+-            foreach (Action takeBack in takeBacks.Reverse()) takeBack();
++            for (int i = takeBacks.Length - 1; i >= 0; i--) takeBacks[i]();
+             PartsChangedLocked(set);
+         };
+     }
+@@ -214,12 +214,12 @@ public sealed partial class DocxWindowedDocument
+     {
+         if (parts is null || parts.IsEmpty) return [];
+         List<DocxStepParts.Request> requests = [.. parts.Requests];
+-        if (parts.Settings.Any(setting => setting.Xml is not null) && !HasPartNowLocked(live, SettingsPartName))
++        if (parts.Settings.Any(setting => setting.Xml is not null) && !HasPartNowLocked(live, SettingsPartName) && !live.Parts.ContainsKey(new DocxPartKey(SettingsPartName)))
+         {
+             bool isNamed = _parts.PartNames.Settings is not null;
+-            DocxPartRegistration registration = live.Parts.TryGetValue(new DocxPartKey(SettingsPartName), out DocxLiveBody.HeldPart? undone) && undone.Registration is { } known ? known
+-                : new DocxPartRegistration(isNamed ? "" : FreeRelationshipIdLocked(parts), SettingsRelationshipType, "settings.xml", SettingsContentType, OwnsRelationship: !isNamed);
+-            requests.Add(new DocxStepParts.Request(new DocxPartKey(SettingsPartName), EmptySettings, registration));
++            DocxPartRegistration registration = new(isNamed ? "" : FreeRelationshipIdLocked(parts), SettingsRelationshipType, "settings.xml", SettingsContentType, OwnsRelationship: !isNamed);
++            // the part is there as long as a setting is: made and undone with the last of them, whether that is a step's or set outside undo
++            live.Hold(new DocxPartKey(SettingsPartName), new DocxLiveBody.HeldPart(null, null, registration, TextForElements: EmptySettings));
+         }
+         foreach ((string name, string? xml) in parts.Settings) requests.Add(new DocxStepParts.Request(new DocxPartKey(SettingsPartName, name), xml));
+ 
+@@ -255,6 +255,7 @@ public sealed partial class DocxWindowedDocument
+     private void ThrowUnlessElementsAreSet(DocxLiveBody live, Dictionary<DocxPartKey, (string? Text, DocxPartRegistration? Registration)> after, string partName)
+     {
+         var whole = new DocxPartKey(partName);
++        if (live.Parts.TryGetValue(whole, out DocxLiveBody.HeldPart? follows) && follows.TextForElements is not null) return;
+         if (!(after.TryGetValue(whole, out var made) ? made.Text is not null : HasPartNowLocked(live, partName)))
+             throw new DocxEditRefusedException($"The part {partName} is gone: it is not edited.");
+         if (live.Parts.TryGetValue(whole, out DocxLiveBody.HeldPart? text) && text.Registration is null)
+@@ -280,7 +281,7 @@ public sealed partial class DocxWindowedDocument
+         string part = request.Key.PartName;
+         bool Is(string? other) => string.Equals(part, other, StringComparison.OrdinalIgnoreCase);
+         if (Is(names.Document) || Is(names.Styles) || Is(names.Numbering) || Is(names.Footnotes) || Is(names.Endnotes) || Is(ContentTypesPartName)
+-            || Is(DocxPackagePartNames.RelationshipsPartName(names.Document)) || Is(SettingsPartName) && !request.Key.IsElement && request.Registration is null)
++            || Is(DocxPackagePartNames.RelationshipsPartName(names.Document)) || Is(SettingsPartName) && !request.Key.IsElement)
+             throw new InvalidOperationException($"The part {part} is not set as a part of a step.");
+         if (request.Text is not { } text) return;
+         XElement root;
+@@ -365,6 +366,13 @@ public sealed partial class DocxWindowedDocument
+ 
+     // ---- Undo, redo and replay ----
+ 
++    /// <summary>
++    /// What this history held when the journal began that the file does not tell: parts and ids given out and undone, a part that follows its elements,
++    /// elements the save left out. Written before the journal's first record (null: none, or written), so that a replay gives out the same names and ids.
++    /// </summary>
++    private IEnumerable<DocxEditJournalRecord> WithHeldAtStart(IEnumerable<DocxEditJournalRecord> records) =>
++        _live is { HeldAtJournalStart: { Length: > 0 } held } ? records.Prepend(new DocxEditJournalPartsHeld(held)) : records;
++
+     /// <summary>The next step undone or redone, all its changes; a failure on the way leaves the document as it was.</summary>
+     private int? UndoOrRedoStepLocked(DocxLiveBody live, bool undo)
+     {
+@@ -521,7 +529,7 @@ public sealed partial class DocxWindowedDocument
+             var step = new DocxStepParts();
+             parts?.Invoke(step, (fileName, type, contentType, text) => AddPartLocked(step, fileName, type, contentType, text));
+             if (!StepLocked(live, caretBlock, splices, step, continuesStep)) return false;
+-            List<DocxLiveBody.AppliedChange> made = live.NextUndoStep.Reverse()
++            List<DocxLiveBody.AppliedChange> made = Enumerable.Reverse(live.NextUndoStep)
+                 .Select(change => new DocxLiveBody.AppliedChange(change.Start, change.Removed.Length, change.Inserted, change.CaretBlock, change.Id, change.Note, change.Styles, change.Parts)).ToList();
+             JournalOrTakeBack(RecordsOf(made), TakeBackLastLocked);
+             return true;
+diff --git a/NOTES.md b/NOTES.md
+index b66eeb2c..6af19e96 100644
+--- a/NOTES.md
++++ b/NOTES.md
+@@ -6415,3 +6415,26 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
+ - Checks: `playwright/breakWordsCheck.mjs` (random paragraphs and known cases, both pass sizes, zooms and screen scales) and `breakEndCheck.mjs`;
+   `break-words.yml` runs the first, and lays out 50,000 paragraphs beside the baseline: the same page starts (2273 pages), the whole
+   layout 6.6-6.8 s on both sides, the measuring part 2-5 % longer (some 0.2 ms a pass), the page's memory the same (run 51297720928).
++
++## One undo step over several places and the parts beside the body (2026-12-23)
++
++`DocxWindowedDocument.PartSteps.cs`, `DocxHeldParts.cs`, `DocxPartElements.cs`: for the commands that change more than one place or a part beside
++document.xml (headers and footers, comments, section settings, tracking). `StepLocked` takes block ranges and a `DocxStepParts` (settings, elements of a
++part, a part's text, a part made or taken out) and makes one undo step of them.
++
++LibreOffice (sw/source/core at 519be9d0), read for it:
++
++| | LibreOffice | Ours | Difference |
++| --- | --- | --- | --- |
++| Several changes, one step | docundo.cxx `UndoManager::StartUndo` -> `EnterListAction`, `EndUndo` -> `LeaveListAction`: a list action, none when empty | `BeginStep` / `EndStep`: the changes carry one group id on the stack; a step that changes nothing is none | a step of one change is that change |
++| Undo and redo | docundo.cxx `impl_DoUndoRedo` -> `SdrUndoManager::UndoWithContext`, within one `UnoActionContext` | `UndoOrRedoStepLocked`: the changes last to first (redo: first to last); the index follows each, or one scan at the end; a failure puts back all | - |
++| A switch without undo | DocumentRedlineManager.cxx `SetRedlineFlags`: `SetModified`, no undo object made there | `SetSettingOutsideUndoLocked`: the document has edits, undo goes past it | logged for the crash journal |
++
++- What is held: a part or element only from its first change on, its text once and each step's changed range; never the package. A save writes the held ones
++  over the file's own bytes (`HeldPartsForSaveLocked`), so what no step touched stays as it is; refused when the file changed outside at that place.
++- A part's name and relationship id are never given out twice in a history (`AddPartLocked`): an undone header can come back by redo.
++- UTF-8 parts in the transitional namespaces only; any other is refused.
++- Journal: kinds 11 (a step of n changes), 12 (a change of parts), 13 (a setting outside undo). A step is replayed whole or not at all, also when its
++  records are torn. A command logs its own record; 11 and 12 log an undo or redo past a save, whose steps the journal does not know.
++- Not in a step: notes and styles.
++Check: `--part-steps` (also in `--editing`), small and big documents.

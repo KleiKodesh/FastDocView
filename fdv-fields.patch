@@ -1,0 +1,1569 @@
+# branch wip/fields base 03c991d01c0d2117178c6239f71076b911d016d5
+diff --git a/FastDocView.Tests/DocxFieldEditTest.cs b/FastDocView.Tests/DocxFieldEditTest.cs
+new file mode 100644
+index 00000000..03a5b927
+--- /dev/null
++++ b/FastDocView.Tests/DocxFieldEditTest.cs
+@@ -0,0 +1,235 @@
++using System.Text.RegularExpressions;
++using System.Xml.Linq;
++using FastDocView.Docx;
++
++namespace FastDocView.Tests;
++
++/// <summary>
++/// Putting fields and captions in (<see cref="DocxInsertField"/>, <see cref="DocxInsertCaption"/>): the XML, the number where they stand, one undo
++/// step, the index as a fresh scan gives it, journal replay, save + reopen.
++/// </summary>
++public static class DocxFieldEditTest
++{
++    private const string Styles = "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"H1\"><w:name w:val=\"heading 1\"/><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr></w:style>";
++    private static readonly WordIndexPolicy InMemory = new() { ForcedMode = WordIndexMode.InMemory };
++
++    public static void Run()
++    {
++        TestReport.Step("Docx fields: a counter put in, captions, undo, journal, save");
++        RunCounters();
++        RunPlaces();
++        RunCaptions();
++        RunCaptionsOfTables();
++        RunNumbersMoved();
++        RunCountersAtRandom();
++    }
++
++    /// <summary>The blocks the idle steps say to draw again after an edit (<see cref="DocxWindowedDocument.FoldListNumbering"/>).</summary>
++    private static string Told(DocxWindowedDocument document)
++    {
++        var changed = new List<(int FirstBlock, int BlockCount)>();
++        for (int step = 0; document.HasListNumberingToFold && step < 10000; step++) document.FoldListNumbering(0, changed);
++        document.FoldListNumbering(0, changed);
++        return string.Join(" ", changed.Select(range => range.BlockCount == 1 ? $"{range.FirstBlock}" : $"{range.FirstBlock}+{range.BlockCount}"));
++    }
++
++    private static string Counted(string code, string saved = "0") => $"<w:p>{DocxFieldWriter.Complex("w:", code, saved)}</w:p>";
++
++    /// <summary>Which blocks are to be drawn again after an edit moved the numbers: the fields showing another one, no others, up to where all is as before.</summary>
++    private static void RunNumbersMoved()
++    {
++        string body = P("a") + Counted("SEQ A") + P("x") + Counted("SEQ B") + Counted("SEQ A") + P("Head", "<w:pStyle w:val=\"H1\"/>") + Counted(@"SEQ A \r 5") + Counted("SEQ A") + Counted("SEQ B");
++        With("numbers-moved", body, document =>
++        {
++            int rescans = document.ReindexCountForTest;
++            document.ApplyParagraphEdit(0, new DocxInsertField(0, "SEQ A"));
++            TestReport.Check(Told(document) is "1 4", "one more A before: the A's up to the one that sets its number: " + Told(document));
++            document.ApplyParagraphEdit(2, new DocxInsertField(0, "SEQ C"));
++            TestReport.Check(Told(document) is "", "a counter of its own moves no other");
++            document.ReplaceBlockText(0, "1ab");
++            TestReport.Check(Told(document) is "", "typing beside a counted field moves nothing");
++            document.ApplyParagraphEdit(0, new DocxInsertField(0, "SEQ B"));
++            document.ApplyParagraphEdit(2, new DocxInsertField(0, "SEQ B"));
++            TestReport.Check(Told(document) is "3 8", "two before the host asked: each once: " + Told(document));
++            document.Undo();
++            TestReport.Check(Told(document) is "3 8", "undone: told again");
++            TestReport.Check(document.ReindexCountForTest == rescans, $"the body is not read again for a counted field ({document.ReindexCountForTest - rescans} times)");
++        });
++    }
++
++    /// <summary>Random counted fields, headings and tables, random edits, undo and redo: at every block the counters a fresh scan finds, and the blocks told are those whose text changed.</summary>
++    private static void RunCountersAtRandom()
++    {
++        for (int seed = 1; seed <= 12; seed++)
++        {
++            var random = new Random(seed);
++            string[] codes = ["SEQ A", "SEQ B", "seq a", @"SEQ A \c", @"SEQ B \r 3", @"SEQ A \s 1", @"SEQ B \s 2", "AUTONUM", "LISTNUM", @"LISTNUM \l 2", @"LISTNUM \l 1 \s 4", "PAGE"];
++            string Paragraph() => random.Next(8) switch
++            {
++                0 => P("Head", "<w:pStyle w:val=\"H1\"/>"),
++                1 => "<w:p><w:pPr><w:pStyle w:val=\"H1\"/></w:pPr></w:p>",
++                2 => $"<w:p><w:pPr><w:pStyle w:val=\"H1\"/></w:pPr>{DocxFieldWriter.Complex("w:", codes[random.Next(codes.Length)], "0")}</w:p>",
++                3 => P("text"),
++                4 => $"<w:p><w:fldSimple w:instr=\"{codes[random.Next(codes.Length)].Replace("\"", "&quot;")}\"><w:r><w:t>0</w:t></w:r></w:fldSimple></w:p>",
++                _ => Counted(codes[random.Next(codes.Length)]),
++            };
++            string Block() => random.Next(12) == 0 ? Table(Paragraph() + Paragraph(), Paragraph()) : Paragraph();
++            string path = DocxFormatEditTest.WritePackage($"field-counters-{seed}.docx", Styles, string.Concat(Enumerable.Range(0, 700).Select(_ => Block())) + P("end"));
++            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
++            document.ScanAhead(int.MaxValue);
++            string problem = "";
++            for (int step = 0; step < 25 && problem.Length == 0; step++)
++            {
++                string[] before = Enumerable.Range(0, document.BlockCount).Select(block => Shown(document, block)).ToArray();
++                int at = random.Next(document.BlockCount), blocks = document.BlockCount;
++                string what;
++                try
++                {
++                    switch (random.Next(6))
++                    {
++                        case 0 when document.CanUndo: what = "undo"; document.Undo(); break;
++                        case 1 when document.CanRedo: what = "redo"; document.Redo(); break;
++                        case 2: what = $"caption at {at}"; document.ApplyParagraphEdit(at, new DocxInsertCaption(0, random.Next(2) == 0, "A", OfParagraph: true)); break;
++                        case 3 when at + 3 < blocks: what = $"delete {at}..{at + 3}"; document.ReplaceBlocks(at, at + 3, "<w:p/>"); break;
++                        default: what = $"field at {at}"; document.ApplyParagraphEdit(at, new DocxInsertField(0, codes[random.Next(codes.Length)])); break;
++                    }
++                }
++                catch (DocxEditRefusedException) { continue; }
++                if (!document.LiveIndexMatchesFreshScan(out string scan)) problem = $"{what}: {scan}";
++                // every block after the edit whose text is another now is told (or lies in the edit's own blocks)
++                var told = new HashSet<int>();
++                var changed = new List<(int FirstBlock, int BlockCount)>();
++                do document.FoldListNumbering(0, changed); while (document.HasListNumberingToFold);
++                foreach (var (first, count) in changed) for (int block = first; block < first + count; block++) told.Add(block);
++                int delta = document.BlockCount - blocks;
++                string[] now = Enumerable.Range(0, document.BlockCount).Select(block => Shown(document, block)).ToArray();
++                if (what is not ("undo" or "redo"))
++                    for (int block = at + 5; block < now.Length && problem.Length == 0; block++)
++                        if ((now[block] != before[block - delta]) != told.Contains(block)) problem = $"{what}: block {block} '{before[block - delta]}' -> '{now[block]}', told: {told.Contains(block)}";
++            }
++            TestReport.Check(problem.Length == 0, $"counters at random, seed {seed}. {problem}");
++        }
++    }
++
++    private static string P(string text, string properties = "") => $"<w:p>{(properties.Length > 0 ? $"<w:pPr>{properties}</w:pPr>" : "")}<w:r><w:t>{text}</w:t></w:r></w:p>";
++    private static string Cell(string content) => $"<w:tc><w:tcPr><w:tcW w:w=\"4680\" w:type=\"dxa\"/></w:tcPr>{content}</w:tc>";
++    private static string Table(params string[] cells) => $"<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"4680\"/></w:tblGrid>{string.Concat(cells.Select(cell => $"<w:tr>{Cell(cell)}</w:tr>"))}</w:tbl>";
++    private static string Body(DocxWindowedDocument document) => string.Join("\n", Enumerable.Range(0, document.BlockCount).Select(document.BlockXml));
++    private static string Shown(DocxWindowedDocument document, int block) =>
++        System.Net.WebUtility.HtmlDecode(Regex.Replace(document.RenderBlocks(block, 1)[0].Html, "<[^>]*>", ""));
++
++    private static void CheckIndex(DocxWindowedDocument document, string what)
++    {
++        bool scan = document.LiveIndexMatchesFreshScan(out string problem);
++        bool tree = document.LiveTreeMatchesIndex(out string treeProblem);
++        TestReport.Check(scan && tree, $"{what}: the index is what a fresh scan gives. {problem}{treeProblem}");
++    }
++
++    private static bool IsRefused(Action edit)
++    {
++        try { edit(); return false; }
++        catch (DocxEditRefusedException) { return true; }
++    }
++
++    /// <summary>The document edited by <paramref name="edits"/>: every edit undone and made again byte for byte, replayed from its journal, saved and opened.</summary>
++    private static void With(string name, string body, Action<DocxWindowedDocument> edits)
++    {
++        string path = DocxFormatEditTest.WritePackage($"field-edit-{name}.docx", Styles, body), journals = path + "-journals", expected;
++        if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
++        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory))
++        {
++            document.ScanAhead(int.MaxValue);
++            document.AttachJournal(journals);
++            string original = Body(document);
++            edits(document);
++            expected = Body(document);
++            CheckIndex(document, name);
++            int steps = 0;
++            while (document.CanUndo) { document.Undo(); steps++; }
++            TestReport.Check(Body(document) == original, $"{name}: {steps} undone, the body as it was");
++            CheckIndex(document, name + " undone");
++            while (document.CanRedo) document.Redo();
++            TestReport.Check(Body(document) == expected, $"{name}: made again");
++            document.FlushJournalToDisk();
++        }
++        using (DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, InMemory))
++        {
++            recovered.ScanAhead(int.MaxValue);
++            TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable && Body(recovered) == expected, $"{name}: replayed from the journal");
++            recovered.SaveEdits();
++        }
++        using DocxWindowedDocument saved = DocxWindowedDocument.Open(path, InMemory);
++        saved.ScanAhead(int.MaxValue);
++        TestReport.Check(Body(saved) == expected, $"{name}: saved and opened");
++    }
++
++    private static void RunCounters() => With("counters", P("Head", "<w:pStyle w:val=\"H1\"/>") + P("one two", "<w:jc w:val=\"center\"/>") + "<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>bold</w:t></w:r></w:p><w:p/>" + P("end"), document =>
++    {
++        DocxEditOutcome first = document.ApplyParagraphEdit(1, new DocxInsertField(4, "SEQ Letter"));
++        TestReport.Check(document.ParagraphText(1) == "one 1two" && first is { CaretBlock: 1, CaretOffset: 5 }, "in the middle of a run: " + document.ParagraphText(1) + " caret " + first.CaretOffset);
++        document.ApplyParagraphEdit(2, new DocxInsertField(4, @"SEQ Letter \* hebrew1"));
++        TestReport.Check(document.ParagraphText(2) == "boldב" && Regex.Matches(document.BlockXml(2), "<w:b/>").Count == 6, "the next one, in the look of the text before it: " + document.BlockXml(2));
++        document.ApplyParagraphEdit(3, new DocxInsertField(0, @"SEQ Letter \r 7"));
++        document.ApplyParagraphEdit(4, new DocxInsertField(3, @"SEQ Letter \c"));
++        TestReport.Check(document.ParagraphText(3) == "7" && document.ParagraphText(4) == "end7", "set to 7 in an empty paragraph, repeated in the next: " + document.ParagraphText(3) + ", " + document.ParagraphText(4));
++        document.ApplyParagraphEdit(1, new DocxInsertField(0, "SEQ Letter"));
++        TestReport.Check(document.ParagraphText(1) == "1one 1two" && Shown(document, 1) == "1one 2two" && Shown(document, 2) == "boldג", "one put in before them: those after it count on when drawn: " + Shown(document, 1) + ", " + Shown(document, 2));
++        document.ApplyParagraphEdit(0, new DocxInsertField(1, "SEQ Letter", EndBlock: 1, EndOffset: 1));
++        TestReport.Check(document.ParagraphText(0) == "H1one 1two" && document.BlockCount == 4, "in place of a selection over two paragraphs: " + document.ParagraphText(0));
++        document.Undo();
++        TestReport.Check(document.ParagraphText(0) == "Head" && document.ParagraphText(1) == "1one 1two", "one undo brings the selection back");
++        TestReport.Check(IsRefused(() => document.ApplyParagraphEdit(1, new DocxInsertField(0, "SEQ\tA", EndBlock: 1, EndOffset: 2))) && document.ParagraphText(1) == "1one 1two", "a code with a tab is refused, the selection stays");
++    });
++
++    private static void RunPlaces()
++    {
++        string field = DocxFieldWriter.Complex("w:", "SEQ A", "12");
++        With("places", $"<w:p><w:r><w:t>a</w:t></w:r>{field}<w:r><w:t>b</w:t></w:r></w:p><w:p>{field}</w:p>", document =>
++        {
++            TestReport.Check(IsRefused(() => document.ApplyParagraphEdit(0, new DocxInsertField(2, "SEQ B"))), "not inside a field's result");
++            document.ApplyParagraphEdit(0, new DocxInsertField(3, "SEQ B"));
++            document.ApplyParagraphEdit(0, new DocxInsertField(1, "SEQ C"));
++            document.ApplyParagraphEdit(1, new DocxInsertField(0, "SEQ D"));
++            document.ApplyParagraphEdit(1, new DocxInsertField(3, "SEQ E"));
++            string[] Codes(int block) => Regex.Matches(document.BlockXml(block), "begin|SEQ .|end\"").Select(match => match.Value.TrimEnd('"')).ToArray();
++            TestReport.Check(string.Join(" ", Codes(0)) == "begin SEQ C end begin SEQ A end begin SEQ B end", "at a field's edges: beside it: " + string.Join(" ", Codes(0)));
++            TestReport.Check(string.Join(" ", Codes(1)) == "begin SEQ D end begin SEQ A end begin SEQ E end", "at the edges of a paragraph that is all a field: " + string.Join(" ", Codes(1)));
++        });
++    }
++
++    private static void RunCaptions() => With("captions", P("one") + P("two", "<w:bidi/>") + P("three", "<w:sectPr><w:pgSz w:w=\"9000\" w:h=\"9000\"/></w:sectPr>") + P("four"), document =>
++    {
++        DocxEditOutcome below = document.ApplyParagraphEdit(0, new DocxInsertCaption(1, Above: false, "Figure", "a title"));
++        TestReport.Check(below is { CaretBlock: 0, CaretOffset: 1 } && document.ParagraphText(0) == "one" && document.ParagraphText(1) == "Figure 1: a title", "below a paragraph: " + document.ParagraphText(1));
++        TestReport.Check(document.BlockXml(1).StartsWith("<w:p><w:pPr><w:pStyle w:val=\"Caption\"/></w:pPr><w:r><w:t xml:space=\"preserve\">Figure </w:t></w:r><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> SEQ Figure \\* ARABIC </w:instrText></w:r>", StringComparison.Ordinal), "as Word writes it: " + document.BlockXml(1));
++        TestReport.Check(document.RenderBlocks(1, 1)[0].Html.Contains("italic"), "drawn in the style it brought");
++        DocxEditOutcome above = document.ApplyParagraphEdit(0, new DocxInsertCaption(0, Above: true, "Figure"));
++        TestReport.Check(above is { CaretBlock: 1, CaretOffset: 0 } && document.ParagraphText(0) == "Figure 1" && Shown(document, 2) == "Figure 2: a title", "above one, before the other: no separator without a title, the other counts on: " + document.ParagraphText(0) + " / " + Shown(document, 2));
++        document.ApplyParagraphEdit(3, new DocxInsertCaption(0, Above: false, "איור", "כותרת", "hebrew1", " - "));
++        TestReport.Check(document.ParagraphText(4) == "איור א - כותרת" && document.BlockXml(4).Contains("<w:pStyle w:val=\"Caption\"/><w:bidi/></w:pPr>") && Regex.Matches(document.BlockXml(4), "<w:rtl/>").Count == 7, "Hebrew, right-to-left: " + document.BlockXml(4));
++        document.ApplyParagraphEdit(5, new DocxInsertCaption(0, Above: false, "Figure", "x", NumberFirst: true, NumberSeparator: ". "));
++        TestReport.Check(document.ParagraphText(6) == "3. Figure: x" && document.BlockXml(6).Contains("<w:sectPr>") && !document.BlockXml(5).Contains("sectPr"), "the number first; below a section's last paragraph the caption ends the section: " + document.ParagraphText(6));
++        document.ApplyParagraphEdit(7, new DocxInsertCaption(0, Above: false, "", "only a title"));
++        TestReport.Check(document.ParagraphText(8) == "only a title" && !document.BlockXml(8).Contains("fldChar"), "no label: the title alone");
++        foreach (DocxInsertCaption bad in new DocxInsertCaption[] { new(0, true, "my label"), new(0, true, "a\"b"), new(0, true, ""), new(0, true, "A", "x\ny"), new(0, true, "A", NumberFormat: "nothing") })
++            TestReport.Check(IsRefused(() => document.ApplyParagraphEdit(0, bad)), $"refused: label \"{bad.Label}\", format {bad.NumberFormat}");
++    });
++
++    private static void RunCaptionsOfTables() => With("table-captions", P("before") + Table(P("a") + P("b"), Table(P("in")) + P("c") + P("d")) + P("after"), document =>
++    {
++        DocxEditOutcome above = document.ApplyParagraphEdit(1, new DocxInsertCaption(0, Above: true, "Table", "t"));
++        TestReport.Check(above is { CaretBlock: 2, CaretOffset: 0 } && document.ParagraphText(1) == "Table 1: t" && document.BlockXml(1).Contains("<w:keepNext/>"), "above a table: kept with it: " + document.BlockXml(1));
++        document.ApplyParagraphEdit(2, new DocxInsertCaption(0, Above: false, "Table", "u"));
++        string table = document.BlockXml(2);
++        TestReport.Check(document.ParagraphText(3) == "Table 2: u" && Regex.Matches(table, "keepNext").Count == 1 && Regex.IsMatch(table, "<w:keepNext/></w:pPr><w:r><w:t>d<"), "below it: only the last cell's last paragraph is kept with the next: " + table);
++        int inner = document.ParagraphText(2).IndexOf("in", StringComparison.Ordinal);
++        DocxEditOutcome nested = document.ApplyParagraphEdit(2, new DocxInsertCaption(inner, Above: true, "Table"));
++        string text = document.ParagraphText(2);
++        TestReport.Check(text.Contains("Table 2") && text.Substring(nested.CaretOffset, 2) == "in" && Shown(document, 3) == "Table 3: u", "a table in a cell: its own caption, in the cell, the later one counts on: " + text.Replace('\r', '/').Replace('\x07', '|'));
++        CheckIndex(document, "caption in a cell");
++        document.ApplyParagraphEdit(2, new DocxInsertCaption(0, Above: false, "Figure", OfParagraph: true));
++        TestReport.Check(document.ParagraphText(2).StartsWith("a\rFigure 1\rb", StringComparison.Ordinal), "of a paragraph in a cell: " + document.ParagraphText(2).Replace('\r', '/').Replace('\x07', '|'));
++        document.ApplyParagraphEdit(2, new DocxInsertField(1, "SEQ Letter"));
++        TestReport.Check(document.ParagraphText(2).StartsWith("a1\rFigure 1\rb", StringComparison.Ordinal), "a counter in a cell");
++    });
++}
+diff --git a/FastDocView.Tests/Program.cs b/FastDocView.Tests/Program.cs
+index 8521280b..2ee5ecbf 100644
+--- a/FastDocView.Tests/Program.cs
++++ b/FastDocView.Tests/Program.cs
+@@ -79,9 +79,9 @@ for (int i = 0; i < args.Length; i++)
+         case "--table-edit": DocxTableEditTest.Run(); skipSynthetic = true; break;   // tables only (seconds)
+         case "--link-edit": DocxLinkEditTest.Run(); DocxNestedPlaceTest.Run(); skipSynthetic = true; break;   // editing text inside links only (seconds)
+         case "--find-replace": DocxFindReplaceTest.Run(); skipSynthetic = true; break;   // find and replace only (seconds)
+-        case "--fields-edit": DocxFieldWriterTest.Run(); skipSynthetic = true; break;   // fields put into a text (seconds)
++        case "--fields-edit": DocxFieldWriterTest.Run(); DocxFieldEditTest.Run(); skipSynthetic = true; break;   // fields put into a text (seconds)
+         case "--note-edit": DocxNoteEditTest.Run(); skipSynthetic = true; break;   // footnote editing only (seconds)
+-        case "--editing": DocxPackageSaveTest.Run(); DocxRunEditTest.Run(); DocxEditJournalTest.Run(); DocxParagraphEditTest.Run(); DocxFormatEditTest.Run(); DocxLinkEditTest.Run(); DocxNestedPlaceTest.Run(); DocxParagraphFormatEditTest.Run(); DocxTableEditTest.Run(); DocxFindReplaceTest.Run(); DocxNoteEditTest.Run(); DocxFieldWriterTest.Run(); DocxIndexAfterSaveTest.Run(); DocxOverwriteTest.Run(); DocxUndoAcrossSaveTest.Run(); skipSynthetic = true; break;   // editing: package save (replaced document.xml, raw copy of the rest, safe swap) + run edits, undo / redo, save, reopen + edit journal (seconds)
++        case "--editing": DocxPackageSaveTest.Run(); DocxRunEditTest.Run(); DocxEditJournalTest.Run(); DocxParagraphEditTest.Run(); DocxFormatEditTest.Run(); DocxLinkEditTest.Run(); DocxNestedPlaceTest.Run(); DocxParagraphFormatEditTest.Run(); DocxTableEditTest.Run(); DocxFindReplaceTest.Run(); DocxNoteEditTest.Run(); DocxFieldWriterTest.Run(); DocxFieldEditTest.Run(); DocxIndexAfterSaveTest.Run(); DocxOverwriteTest.Run(); DocxUndoAcrossSaveTest.Run(); skipSynthetic = true; break;   // editing: package save (replaced document.xml, raw copy of the rest, safe swap) + run edits, undo / redo, save, reopen + edit journal (seconds)
+         case "--undo-across-save": DocxUndoAcrossSaveTest.Run(); skipSynthetic = true; break;   // undo / redo past saves of a big document (seconds)
+         case "--piece-tree": { var pieceTreeArgs = new List<int>(); while (i + 1 < args.Length && int.TryParse(args[i + 1], out int value)) { pieceTreeArgs.Add(value); i++; } DocxPieceTreeRandomEditTest.RunLiveBodyInserts(); DocxPieceTreeRandomEditTest.RunFailureThenAppend(); DocxPieceTreeRandomEditTest.RunRunBuilder(); DocxPieceTreeRandomEditTest.RunChunkedBlockStarts(); DocxBlockRecordTreeRandomEditTest.Run(pieceTreeArgs.Count > 0 ? pieceTreeArgs[0] : 5000, pieceTreeArgs.Count > 1 ? pieceTreeArgs[1] : 20261213); DocxPieceTreeRandomEditTest.Run(pieceTreeArgs.Count > 0 ? pieceTreeArgs[0] : 5000, pieceTreeArgs.Count > 1 ? pieceTreeArgs[1] : 20261213, pieceTreeArgs.Count > 2 ? pieceTreeArgs[2] : 400); } skipSynthetic = true; break;   // [edits] [seed] [large-insert-every]: piece tree vs a byte-array model: random inserts / deletes, metadata and invariants after each (seconds)
+         case "--list-edits": { var listArgs = new List<int>(); while (i + 1 < args.Length && int.TryParse(args[i + 1], out int value)) { listArgs.Add(value); i++; } DocxListEditStressTest.Run(listArgs.Count > 0 ? listArgs[0] : 8000, listArgs.Count > 1 ? listArgs[1] : 300, listArgs.Count > 2 ? listArgs[2] : 20261213); } skipSynthetic = true; break;   // [paragraphs] [edits] [seed]: list / note numbering through local edits, a fresh scan after each
+diff --git a/FastDocView/Docx/DocxBlockRecordTree.cs b/FastDocView/Docx/DocxBlockRecordTree.cs
+index 1f158ec7..a41c943f 100644
+--- a/FastDocView/Docx/DocxBlockRecordTree.cs
++++ b/FastDocView/Docx/DocxBlockRecordTree.cs
+@@ -17,23 +17,23 @@ namespace FastDocView.Docx;
+ /// SwFootnoteIdxs::UpdateFootnote counts on from the change), an anchor's index the anchors before it - each an O(log n)
+ /// descent (VS Code <c>getAccumulatedValue</c> / <c>nodeAt2</c>). Lists (headings, notes, anchors) are made only when asked.
+ /// </summary>
+-internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree.Piece, DocxBlockRecordTree.Metrics>
++internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree.Piece, DocxBlockRecordTree.Metrics>, IDocxCounts
+ {
+     /// <summary>A subtree's sums (VS Code <c>size_left</c> + <c>lf_left</c>).</summary>
+     /// <remarks><c>Footnotes</c> / <c>Endnotes</c> count numbered references; <c>FootnoteReferences</c> every footnote reference.</remarks>
+     internal readonly record struct Metrics(int Blocks, long Text, long Bytes, int Headings, int Pages, int Notes, int Footnotes, int Endnotes, int Anchors,
+                                             int FootnoteReferences = 0, int InvalidAnchors = 0,
+-                                            int Bookmarks = 0, int IndexEntries = 0, int Sections = 0, int OpenFields = 0)
++                                            int Bookmarks = 0, int IndexEntries = 0, int Sections = 0, int OpenFields = 0, int Counts = 0)
+         : IDocxTreeMetrics<Metrics>
+     {
+         public Metrics Plus(Metrics o) => new(Blocks + o.Blocks, Text + o.Text, Bytes + o.Bytes, Headings + o.Headings, Pages + o.Pages,
+                                               Notes + o.Notes, Footnotes + o.Footnotes, Endnotes + o.Endnotes, Anchors + o.Anchors,
+                                               FootnoteReferences + o.FootnoteReferences, InvalidAnchors + o.InvalidAnchors,
+-                                              Bookmarks + o.Bookmarks, IndexEntries + o.IndexEntries, Sections + o.Sections, OpenFields + o.OpenFields);
++                                              Bookmarks + o.Bookmarks, IndexEntries + o.IndexEntries, Sections + o.Sections, OpenFields + o.OpenFields, Counts + o.Counts);
+         public Metrics Minus(Metrics o) => new(Blocks - o.Blocks, Text - o.Text, Bytes - o.Bytes, Headings - o.Headings, Pages - o.Pages,
+                                                Notes - o.Notes, Footnotes - o.Footnotes, Endnotes - o.Endnotes, Anchors - o.Anchors,
+                                                FootnoteReferences - o.FootnoteReferences, InvalidAnchors - o.InvalidAnchors,
+-                                               Bookmarks - o.Bookmarks, IndexEntries - o.IndexEntries, Sections - o.Sections, OpenFields - o.OpenFields);
++                                               Bookmarks - o.Bookmarks, IndexEntries - o.IndexEntries, Sections - o.Sections, OpenFields - o.OpenFields, Counts - o.Counts);
+         public bool IsZero => this == default;
+         /// <summary>Numbered references of <paramref name="kind"/>.</summary>
+         public int Numbered(WordDocumentNoteKind kind) => kind == WordDocumentNoteKind.Footnote ? Footnotes : Endnotes;
+@@ -41,7 +41,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
+ 
+     /// <summary>A piece (VS Code <c>Piece</c>): records [Start, Start + Count) of one buffer, with its sums.</summary>
+     internal readonly record struct Piece(int Buffer, int Start, int Count, Metrics Sums, int FirstHeading, int FirstPage, int FirstNote, int FirstAnchor,
+-                                          int FirstBookmark = 0, int FirstIndexEntry = 0, int FirstSection = 0, int FirstOpenField = 0);
++                                          int FirstBookmark = 0, int FirstIndexEntry = 0, int FirstSection = 0, int FirstOpenField = 0, int FirstCount = 0);
+ 
+     /// <summary>
+     /// A section break's record: the block whose paragraph ends the section (<see cref="Over"/> added: the index may name a
+@@ -109,6 +109,8 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
+         public readonly List<(int Record, string Code)> IndexEntries = [];
+         public readonly List<SectionRecord> Sections = [];
+         public readonly List<(int Record, string Stack)> OpenFields = [];
++        // the counted fields and headings (DocxBodyBlockScanner.Counts): what each does to the counters, never the counters themselves
++        public readonly List<(int Record, Fields.WordFieldCount Count)> Counts = [];
+         public int Count => TextBefore.Count - 1;
+ 
+         public RecordBuffer() { }
+@@ -131,12 +133,14 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
+             IndexEntries = source.IndexEntries;
+             Sections = source.Sections;
+             OpenFields = source.OpenFields;
++            Counts = source.Counts;
+         }
+ 
+         public int BookmarksBefore(int record) => LowerBound(Bookmarks.Count, i => Bookmarks[i].Record, record);
+         public int IndexEntriesBefore(int record) => LowerBound(IndexEntries.Count, i => IndexEntries[i].Record, record);
+         public int SectionsBefore(int record) => LowerBound(Sections.Count, i => Sections[i].Record, record);
+         public int OpenFieldsBefore(int record) => LowerBound(OpenFields.Count, i => OpenFields[i].Record, record);
++        public int CountsBefore(int record) => LowerBound(Counts.Count, i => Counts[i].Record, record);
+         public string? OpenFieldsAt(int record) =>
+             LowerBound(OpenFields.Count, i => OpenFields[i].Record, record) is var at && at < OpenFields.Count && OpenFields[at].Record == record ? OpenFields[at].Stack : null;
+ 
+@@ -171,7 +175,8 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
+     internal readonly record struct NewBlocks(IReadOnlyList<int> TextLengths, IReadOnlyList<long> ByteLengths, IEnumerable<WordDocumentHeading> Headings,
+                                               IEnumerable<WordDocumentPageAnchor> Pages, IEnumerable<NoteRecord> Notes, IEnumerable<(int Block, AnchorFacts Facts)> Anchors,
+                                               IEnumerable<(int Block, string Name)>? Bookmarks = null, IEnumerable<(int Block, string Code)>? IndexEntries = null,
+-                                              IEnumerable<SectionRecord>? Sections = null, IEnumerable<(int Block, string Stack)>? OpenFields = null);
++                                              IEnumerable<SectionRecord>? Sections = null, IEnumerable<(int Block, string Stack)>? OpenFields = null,
++                                              IEnumerable<(int Block, Fields.WordFieldCount Count)>? Counts = null);
+ 
+     private readonly RecordBuffer[] _buffers = [new RecordBuffer(), new RecordBuffer()];
+ 
+@@ -228,7 +233,8 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
+                                                   IReadOnlyList<WordDocumentHeading> headings, IReadOnlyList<WordDocumentPageAnchor> pages,
+                                                   IReadOnlyList<DocxNoteReference> notes, IReadOnlyList<DocxIndexAnchor> anchors,
+                                                   IEnumerable<(int Block, string Name)>? bookmarks = null, IEnumerable<(int Block, string Code)>? indexEntries = null,
+-                                                  IEnumerable<SectionRecord>? sections = null, IEnumerable<(int Block, string Stack)>? openFields = null)
++                                                  IEnumerable<SectionRecord>? sections = null, IEnumerable<(int Block, string Stack)>? openFields = null,
++                                                  IEnumerable<(int Block, Fields.WordFieldCount Count)>? counts = null)
+     {
+         if (startOffsets.Count != textLengths.Count) throw new ArgumentException("A start offset per block.");
+         var original = new RecordBuffer();
+@@ -242,7 +248,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
+             if (anchor.FirstBlock >= count || startOffsets[anchor.FirstBlock] != anchor.Offset
+                 || (anchor.FirstBlock > 0 && startOffsets[anchor.FirstBlock - 1] != anchor.PreviousBlockOffset))
+                 throw new InvalidDataException("A span anchor is not where its block starts.");
+-        AddItems(original, count, headings, pages, notes, anchors, bookmarks, indexEntries, sections, openFields);
++        AddItems(original, count, headings, pages, notes, anchors, bookmarks, indexEntries, sections, openFields, counts);
+         return new OriginalRecords(original, origin);
+     }
+ 
+@@ -257,7 +263,8 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
+                                                            IReadOnlyList<WordDocumentHeading> headings, IReadOnlyList<WordDocumentPageAnchor> pages,
+                                                            IReadOnlyList<DocxNoteReference> notes, IReadOnlyList<DocxIndexAnchor> anchors,
+                                                            IEnumerable<(int Block, string Name)>? bookmarks, IEnumerable<(int Block, string Code)>? indexEntries,
+-                                                           IEnumerable<SectionRecord>? sections, IEnumerable<(int Block, string Stack)>? openFields)
++                                                           IEnumerable<SectionRecord>? sections, IEnumerable<(int Block, string Stack)>? openFields,
++                                 IEnumerable<(int Block, Fields.WordFieldCount Count)>? counts)
+     {
+         int count = table.BlockCount;
+         var original = new RecordBuffer
+@@ -265,14 +272,15 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
+             TextBefore = DocxRecordPrefix.OverSpans.Text(count, groupTotals, groupSize, table.BlockTextLengthOf),
+             BytesBefore = DocxRecordPrefix.OverSpans.Bytes(count, table.BlockStartOffset, bodyEndOffset, groupSize),
+         };
+-        AddItems(original, count, headings, pages, notes, anchors, bookmarks, indexEntries, sections, openFields);
++        AddItems(original, count, headings, pages, notes, anchors, bookmarks, indexEntries, sections, openFields, counts);
+         return new OriginalRecords(original, count > 0 ? table.BlockStartOffset(0) : bodyEndOffset);
+     }
+ 
+     private static void AddItems(RecordBuffer original, int count, IReadOnlyList<WordDocumentHeading> headings, IReadOnlyList<WordDocumentPageAnchor> pages,
+                                  IReadOnlyList<DocxNoteReference> notes, IReadOnlyList<DocxIndexAnchor> anchors,
+                                  IEnumerable<(int Block, string Name)>? bookmarks, IEnumerable<(int Block, string Code)>? indexEntries,
+-                                 IEnumerable<SectionRecord>? sections, IEnumerable<(int Block, string Stack)>? openFields)
++                                 IEnumerable<SectionRecord>? sections, IEnumerable<(int Block, string Stack)>? openFields,
++                                 IEnumerable<(int Block, Fields.WordFieldCount Count)>? counts)
+     {
+         original.Headings.AddRange(headings);
+         original.Pages.AddRange(pages);
+@@ -290,6 +298,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
+             if (indexEntries is not null) original.IndexEntries.AddRange(indexEntries.Select(e => (Clamp(e.Block), e.Code)).OrderBy(e => e.Item1));
+             if (sections is not null) original.Sections.AddRange(sections.Select(x => x with { Record = Clamp(x.Record), Over = x.Over + x.Record - Clamp(x.Record) }));
+             if (openFields is not null) original.OpenFields.AddRange(openFields.Where(f => f.Block < count));
++            if (counts is not null) original.Counts.AddRange(counts.Where(c => c.Block < count));
+         }
+     }
+ 
+@@ -323,12 +332,12 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
+                                b.HeadingsBefore(end) - firstHeading, b.PagesBefore(end) - firstPage, endNote - firstNote,
+                                b.FootnotesBefore[endNote] - b.FootnotesBefore[firstNote], b.EndnotesBefore[endNote] - b.EndnotesBefore[firstNote],
+                                b.AnchorsBefore(end) - firstAnchor, b.FootnoteReferencesBefore[endNote] - b.FootnoteReferencesBefore[firstNote]);
+-        int firstBookmark = b.BookmarksBefore(start), firstIndexEntry = b.IndexEntriesBefore(start), firstSection = b.SectionsBefore(start), firstOpenField = b.OpenFieldsBefore(start);
++        int firstBookmark = b.BookmarksBefore(start), firstIndexEntry = b.IndexEntriesBefore(start), firstSection = b.SectionsBefore(start), firstOpenField = b.OpenFieldsBefore(start), firstCount = b.CountsBefore(start);
+         sums = sums with { Bookmarks = b.BookmarksBefore(end) - firstBookmark, IndexEntries = b.IndexEntriesBefore(end) - firstIndexEntry, Sections = b.SectionsBefore(end) - firstSection,
+-                           OpenFields = b.OpenFieldsBefore(end) - firstOpenField };
++                           OpenFields = b.OpenFieldsBefore(end) - firstOpenField, Counts = b.CountsBefore(end) - firstCount };
+         DocxFenwickCounts invalid = _invalid[bufferIndex];
+         if (invalid.Count > 0) sums = sums with { InvalidAnchors = invalid.Prefix(firstAnchor + sums.Anchors) - invalid.Prefix(firstAnchor) };
+-        return new Piece(bufferIndex, start, count, sums, firstHeading, firstPage, firstNote, firstAnchor, firstBookmark, firstIndexEntry, firstSection, firstOpenField);
++        return new Piece(bufferIndex, start, count, sums, firstHeading, firstPage, firstNote, firstAnchor, firstBookmark, firstIndexEntry, firstSection, firstOpenField, firstCount);
+     }
+ 
+     /// <summary>VS Code <c>computeBufferMetadata</c>: the totals down the right spine.</summary>
+@@ -627,6 +636,48 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
+         return _buffers[node.Piece.Buffer].OpenFieldsAt(node.Piece.Start + remainder);
+     }
+ 
++    public int CountsBeforeBlock(int block) => CountsBefore(block).Counts;
++
++    /// <summary>The counted fields and headings from the <paramref name="first"/>-th on, with their blocks: O(log n), then a step each.</summary>
++    public IEnumerable<(int Block, Fields.WordFieldCount Count)> CountsFrom(int first)
++    {
++        if (first >= Total.Counts) yield break;
++        var (node, remainder, before) = NodeAtItem(first, static m => m.Counts);
++        int blockBase = before.Blocks;
++        for (; node != _sentinel; node = node.Next(_sentinel), remainder = 0)
++        {
++            Piece piece = node.Piece;
++            var source = _buffers[piece.Buffer].Counts;
++            for (int i = piece.FirstCount + remainder; i < piece.FirstCount + piece.Sums.Counts; i++) yield return (blockBase + source[i].Record - piece.Start, source[i].Count);
++            blockBase += piece.Count;
++        }
++    }
++
++    private DocxCounterStates? _counterStates;
++
++    /// <summary>The counters where a block starts.</summary>
++    public DocxCounterStates CounterStates => _counterStates ??= new DocxCounterStates(this);
++
++    /// <summary>
++    /// The numbers edits moved that the host was not told of yet: from the <c>From</c>-th counted field on, the counters there as they were
++    /// shown (null: not known, every field from there on counts as changed) and as they are now. Null: none.
++    /// </summary>
++    public (int From, Fields.WordFieldSequenceCounters? Shown, Fields.WordFieldSequenceCounters Now)? NumbersToTell { get; set; }
++
++    /// <summary>Counted fields [<paramref name="at"/>, at + removed) became <paramref name="added"/> others; the counters after them were <paramref name="before"/>, are <paramref name="now"/>.</summary>
++    private void MoveNumbers(int at, int removed, int added, Fields.WordFieldSequenceCounters before, Fields.WordFieldSequenceCounters now)
++    {
++        _counterStates?.ChangedFrom(at);
++        bool isMoved = !before.IsSameAs(now);
++        int after = at + added;
++        if (NumbersToTell is not { } waiting) { if (isMoved) NumbersToTell = (after, before, now); return; }
++        int from = waiting.From >= at + removed ? waiting.From + added - removed : Math.Min(waiting.From, after);
++        if (!isMoved && (waiting.From <= at || waiting.From >= at + removed)) { NumbersToTell = (from, waiting.Shown, waiting.Now); return; }
++        // two moves at once: what each field showed is not known any more
++        from = Math.Min(from, after);
++        NumbersToTell = (from, null, CounterStates.Before(from).Clone());
++    }
++
+     /// <summary>Every block where fields are open at its start, with the stack, in body order (only pieces holding any).</summary>
+     public (int Block, string Stack)[] OpenFields()
+     {
+@@ -805,12 +856,24 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
+         var newIndexEntries = blocks.IndexEntries?.ToList() ?? [];
+         var newSections = blocks.Sections?.ToList() ?? [];
+         var newOpenFields = blocks.OpenFields?.ToList() ?? [];
++        var newCounts = blocks.Counts?.ToList() ?? [];
+         bool Outside(int block) => block < 0 || block >= added;
+-        if (newBookmarks.Any(b => Outside(b.Block)) || newIndexEntries.Any(e => Outside(e.Block)) || newSections.Any(x => Outside(x.Record)) || newOpenFields.Any(f => Outside(f.Block)))
+-            throw new ArgumentException("A bookmark, index entry, section end or open field lies outside the new blocks.");
++        if (newBookmarks.Any(b => Outside(b.Block)) || newIndexEntries.Any(e => Outside(e.Block)) || newSections.Any(x => Outside(x.Record)) || newOpenFields.Any(f => Outside(f.Block))
++            || newCounts.Any(c => Outside(c.Block)))
++            throw new ArgumentException("A bookmark, index entry, section end, open field or counted field lies outside the new blocks.");
+         if (newHeadings.Any(h => Outside(h.BlockIndex)) || newPages.Any(p => Outside(p.BlockIndex)) || newNotes.Any(n => Outside(n.Record))
+             || newAnchors.Any(a => Outside(a.Block) || a.Block == 0))
+             throw new ArgumentException("A heading, page break, note or anchor lies outside the new blocks (or an anchor on the first).");
++        // the counted fields of the old and the new blocks: the numbers after them move only when both leave other counters
++        int firstCount = CountsBeforeBlock(first), oldCounts = CountsBeforeBlock(first + removed) - firstCount;
++        Fields.WordFieldSequenceCounters? countersBefore = null, countersNow = null;
++        if ((oldCounts > 0 || newCounts.Count > 0) && !CountsFrom(firstCount).Take(oldCounts).Select(c => c.Count).SequenceEqual(newCounts.Select(c => c.Count)))
++        {
++            countersBefore = CounterStates.Before(firstCount).Clone();
++            countersNow = countersBefore.Clone();
++            foreach (var (_, count) in CountsFrom(firstCount).Take(oldCounts)) countersBefore.Apply(count);
++            foreach (var (_, count) in newCounts) countersNow.Apply(count);
++        }
+         AnchorFacts? kept = removed > 0 && added > 0 ? AnchorFactsAtBlock(first)?.Copy() : null;     // a copy: the original buffer's facts are never written
+         if (kept is not null) newAnchors.Insert(0, (0, kept));
+ 
+@@ -849,6 +912,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
+             change.IndexEntries.AddRange(newIndexEntries.OrderBy(e => e.Block).Select(e => (e.Block + start, e.Code)));
+             change.Sections.AddRange(newSections.OrderBy(x => x.Record).Select(x => x with { Record = x.Record + start }));
+             change.OpenFields.AddRange(newOpenFields.OrderBy(f => f.Block).Select(f => (f.Block + start, f.Stack)));
++            change.Counts.AddRange(newCounts.Select(c => (c.Block + start, c.Count)));      // body order as given
+             foreach (var (block, facts) in newAnchors.OrderBy(a => a.Block))
+             {
+                 // an anchor whose state waits to be folded again (kept, or made so by the caller) counts as invalid
+@@ -930,6 +994,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
+             foreach (Piece piece in removedOriginal)
+                 for (int i = piece.FirstAnchor; i < piece.FirstAnchor + piece.Sums.Anchors; i++) _ownOriginalFacts.Remove(_buffers[1].Anchors[i].Record);
+         ComputeTotal();
++        if (countersNow is not null) MoveNumbers(firstCount, oldCounts, newCounts.Count, countersBefore!, countersNow);
+     }
+ 
+     /// <summary>
+diff --git a/FastDocView/Docx/DocxBodyBlockScanner.cs b/FastDocView/Docx/DocxBodyBlockScanner.cs
+index 0f8a985c..041d10e6 100644
+--- a/FastDocView/Docx/DocxBodyBlockScanner.cs
++++ b/FastDocView/Docx/DocxBodyBlockScanner.cs
+@@ -712,7 +712,7 @@ internal sealed class DocxBodyBlockScanner
+             if (_deletedContentDepth > 0) return;
+             foreach ((_, bool isSeparated, _) in _openFields) if (!isSeparated) return;
+             var parsed = Fields.WordFieldInstruction.Parse(System.Net.WebUtility.HtmlDecode(AttributeValue(attributes, "w:instr=") ?? ""));
+-            if (Fields.WordFieldEvaluator.IsCounted(parsed.Name)) Fields.WordFieldEvaluator.Count(parsed, _fieldCounters);
++            if (Fields.WordFieldCount.Of(parsed) is { } simple) AddCount(simple);
+             return;
+         }
+         if (_tag == KnownTag.FieldCharacter)
+@@ -923,22 +923,38 @@ internal sealed class DocxBodyBlockScanner
+     /// this block needs it), interned: a table of contents field open over thousands of blocks is one string.
+     /// </summary>
+     /// <summary>
+-    /// SEQ / AUTONUM / LISTNUM counters as they stand: every counted field advances them where it is (its result cached or
+-    /// not), so a window that starts later computes a result-less one right (Fields/WordFieldStack, NOTES.md "Fields").
++    /// The counted fields (SEQ, AUTONUM, LISTNUM; their results cached or not) and the headings (they start SEQ \s over; an empty one too), in
++    /// order: the block each is in, and what it does. A field counts where its code ends, a block's heading after the fields in it.
+     /// </summary>
+-    private readonly Fields.WordFieldSequenceCounters _fieldCounters = new();
++    public List<int> CountBlocks { get; } = new();
++    public List<Fields.WordFieldCount> Counts { get; } = new();
++    private readonly Dictionary<Fields.WordFieldCount, Fields.WordFieldCount> _distinctCounts = new();
++
++    private void AddCount(Fields.WordFieldCount count)
++    {
++        if (_distinctCounts.TryGetValue(count, out Fields.WordFieldCount? known)) count = known; else _distinctCounts[count] = count;
++        CountBlocks.Add(Math.Max(0, BlockStartOffsets.Count - 1));
++        Counts.Add(count);
++    }
++
++    private DocxCounterStates? _counterStates;
++
++    /// <summary>The counters and the open fields where a block starts (one started already), as the index gives them.</summary>
++    internal string? OpenFieldsAt(int block)
++        => DocxCounterStates.Joined((_counterStates ??= new DocxCounterStates(new DocxCountList(CountBlocks, Counts))).TextAt(block),
++                                    BlockOpenFieldIds[block] is var id and >= 0 ? OpenFieldStacks[id] : null);
+ 
+     private void CountField(MemoryStream instruction)
+     {
+         for (int i = 0; i < _openFields.Count - 1; i++) if (!_openFields[i].isSeparated) return;   // inside another field's code: part of that code
+         string code = System.Net.WebUtility.HtmlDecode(Encoding.UTF8.GetString(instruction.GetBuffer(), 0, (int)instruction.Length));
+         var parsed = Fields.WordFieldInstruction.Parse(code);
+-        if (Fields.WordFieldEvaluator.IsCounted(parsed.Name)) Fields.WordFieldEvaluator.Count(parsed, _fieldCounters);
++        if (Fields.WordFieldCount.Of(parsed) is { } count) AddCount(count);
+         if (parsed.Name is "XE" or "TA") IndexEntries.Add(Math.Max(0, BlockStartOffsets.Count - 1).ToString(System.Globalization.CultureInfo.InvariantCulture) + "\u0001" + code);
+     }
+ 
+-    /// <summary>Whether a field is still open where the scan ends, or a counted field (SEQ, AUTONUM, LISTNUM) advanced the counters: blocks after these see it.</summary>
+-    public bool LeavesFieldState => _openFields.Count > 0 || !_fieldCounters.IsEmpty;
++    /// <summary>Whether a field is still open where the scan ends: blocks after these see it.</summary>
++    public bool LeavesFieldState => _openFields.Count > 0;
+ 
+     /// <summary>XE / TA field codes and their blocks ("block U+0001 code"): an INDEX / TOA Word saved without a result is built from them.</summary>
+     public List<string> IndexEntries { get; } = new();
+@@ -951,9 +967,8 @@ internal sealed class DocxBodyBlockScanner
+ 
+     private int OpenFieldStackId()
+     {
+-        if (_openFields.Count == 0 && _fieldCounters.IsEmpty) return -1;
++        if (_openFields.Count == 0) return -1;
+         var stack = new StringBuilder();
+-        if (!_fieldCounters.IsEmpty) stack.Append(Fields.WordFieldStack.CountersEntryPrefix).Append(_fieldCounters.Serialize());
+         foreach ((MemoryStream instruction, bool isSeparated, char state) in _openFields)
+         {
+             if (stack.Length > 0) stack.Append('\u0001');
+@@ -972,7 +987,7 @@ internal sealed class DocxBodyBlockScanner
+ 
+     private void CloseHeading()
+     {
+-        if (_currentHeadingLevel > 0) _fieldCounters.Heading(_currentHeadingLevel);
++        if (_currentHeadingLevel > 0) AddCount(Fields.WordFieldCount.OfHeading(_currentHeadingLevel));
+         if (_currentHeadingLevel > 0 && BlockStartOffsets.Count > 0)
+         {
+             string text = System.Net.WebUtility.HtmlDecode(Encoding.UTF8.GetString(_headingText.GetBuffer(), 0, (int)_headingText.Length)).Trim();
+diff --git a/FastDocView/Docx/DocxCounterStates.cs b/FastDocView/Docx/DocxCounterStates.cs
+new file mode 100644
+index 00000000..3f286022
+--- /dev/null
++++ b/FastDocView/Docx/DocxCounterStates.cs
+@@ -0,0 +1,93 @@
++using FastDocView.Fields;
++
++namespace FastDocView.Docx;
++
++/// <summary>The counted fields and headings of a body in order (<see cref="WordFieldCount"/>), each with its block.</summary>
++internal interface IDocxCounts
++{
++    /// <summary>How many are in the blocks before <paramref name="block"/>.</summary>
++    int CountsBeforeBlock(int block);
++
++    /// <summary>Those from the <paramref name="first"/>-th on, with their blocks.</summary>
++    IEnumerable<(int Block, WordFieldCount Count)> CountsFrom(int first);
++}
++
++/// <summary>
++/// The SEQ / AUTONUM / LISTNUM counters where a block starts, worked out from the counted fields before it. LibreOffice does the same walk over
++/// the document's number fields alone (sw/source/core/doc/DocumentFieldsManager.cxx DocumentFieldsManager::UpdateExpFields over its sorted
++/// list; SwSetExpFieldType::SetSeqFormat numbers one label's), all of them at every update. Here only up to the block asked for: the
++/// counters are kept every <see cref="Span"/> fields and an edit drops the kept ones after it (VS Code's TokenizationStateStore keeps a state
++/// a line and drops those after an edit).
++/// </summary>
++internal sealed class DocxCounterStates(IDocxCounts counts)
++{
++    internal const int Span = 256;
++
++    private readonly List<WordFieldSequenceCounters> _kept = [new WordFieldSequenceCounters()];     // [i]: before field i * Span
++    private (int At, WordFieldSequenceCounters State, string Text)? _last;      // the state asked for last: a window's blocks ask for the same or the next
++
++    /// <summary>For tests: fields walked.</summary>
++    internal static long WalkedForTest;
++
++    /// <summary>The counters before the <paramref name="at"/>-th counted field; not to be changed by the caller.</summary>
++    public WordFieldSequenceCounters Before(int at) => Find(at).State;
++
++    /// <summary>The counters where <paramref name="block"/> starts, as the open-field text holds them (<see cref="WordFieldStack.CountersEntryPrefix"/>); null: nothing counted yet.</summary>
++    public string? TextAt(int block)
++    {
++        var (_, state, text) = Find(counts.CountsBeforeBlock(block));
++        return state.IsEmpty ? null : text;
++    }
++
++    private (int At, WordFieldSequenceCounters State, string Text) Find(int at)
++    {
++        if (_last is { } last && last.At == at) return last;
++        int from = Math.Min(at / Span, _kept.Count - 1) * Span;
++        WordFieldSequenceCounters state;
++        if (_last is { } near && near.At < at && near.At >= from) { from = near.At; state = near.State.Clone(); }
++        else state = _kept[from / Span].Clone();
++        if (from < at)
++            foreach (var (_, count) in counts.CountsFrom(from))
++            {
++                state.Apply(count);
++                WalkedForTest++;
++                if (++from % Span == 0 && from / Span == _kept.Count) _kept.Add(state.Clone());
++                if (from == at) break;
++            }
++        if (from != at) throw new InvalidOperationException($"The counted fields end at {from}, before {at}.");
++        var found = (at, state, WordFieldStack.CountersEntryPrefix + state.Serialize());
++        _last = found;
++        return found;
++    }
++
++    /// <summary>The counted fields from the <paramref name="first"/>-th on are others now.</summary>
++    public void ChangedFrom(int first)
++    {
++        int keep = first / Span + 1;
++        if (_kept.Count > keep) _kept.RemoveRange(keep, _kept.Count - keep);
++        if (_last is { } last && last.At > first) _last = null;
++    }
++
++    /// <summary>The counters and the open fields where a block starts as one text (<see cref="WordFieldStack.Restore"/>).</summary>
++    public static string? Joined(string? counters, string? openFields) => counters is null ? openFields : openFields is null ? counters : counters + '\u0001' + openFields;
++}
++
++/// <summary>Counted fields held as lists in body order: a scan's, or an index's.</summary>
++internal sealed class DocxCountList(IReadOnlyList<int> blocks, IReadOnlyList<WordFieldCount> fields) : IDocxCounts
++{
++    public int CountsBeforeBlock(int block)
++    {
++        int low = 0, high = blocks.Count;
++        while (low < high)
++        {
++            int middle = (low + high) >> 1;
++            if (blocks[middle] < block) low = middle + 1; else high = middle;
++        }
++        return low;
++    }
++
++    public IEnumerable<(int Block, WordFieldCount Count)> CountsFrom(int first)
++    {
++        for (int i = first; i < blocks.Count; i++) yield return (blocks[i], fields[i]);
++    }
++}
+diff --git a/FastDocView/Docx/DocxEditJournal.cs b/FastDocView/Docx/DocxEditJournal.cs
+index 97db1f14..5c6dc387 100644
+--- a/FastDocView/Docx/DocxEditJournal.cs
++++ b/FastDocView/Docx/DocxEditJournal.cs
+@@ -77,7 +77,7 @@ public sealed partial class DocxEditJournal : IDisposable
+     private const int MaxRecordLength = 64 << 20;
+ 
+     private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9, KindBodyChangeWithStyles = 10;
+-    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46;
++    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46, ParagraphInsertField = 201, ParagraphInsertCaption = 202;      // 201, 202: working numbers, the landing gives them theirs
+     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
+     private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
+     {
+@@ -771,6 +771,14 @@ public sealed partial class DocxEditJournal : IDisposable
+                         case DocxParagraphInsertNote insertNote:
+                             writer.Write(insertNote.Kind == WordDocumentNoteKind.Endnote ? ParagraphInsertEndnote : ParagraphInsertNote); writer.Write(insertNote.Offset);
+                             break;
++                        case DocxInsertField field:
++                            writer.Write(ParagraphInsertField); writer.Write(field.Offset); writer.Write(field.Code); WriteOptionalString(writer, field.Result);
++                            writer.Write(field.EndBlock); writer.Write(field.EndOffset);
++                            break;
++                        case DocxInsertCaption caption:
++                            writer.Write(ParagraphInsertCaption); writer.Write(caption.Offset); writer.Write(caption.Above); writer.Write(caption.Label); writer.Write(caption.Title);
++                            writer.Write(caption.NumberFormat); writer.Write(caption.Separator); writer.Write(caption.NumberFirst); writer.Write(caption.NumberSeparator); writer.Write(caption.OfParagraph);
++                            break;
+                         case DocxSetNoteProperties noteProperties:
+                             writer.Write(ParagraphSetNoteProperties); writer.Write((byte)noteProperties.Kind); writer.Write(noteProperties.Position);
+                             writer.Write(noteProperties.Format); writer.Write(noteProperties.Start); writer.Write((byte)noteProperties.Restart);
+@@ -910,6 +918,9 @@ public sealed partial class DocxEditJournal : IDisposable
+                     ParagraphInsertNote => new DocxParagraphInsertNote(reader.ReadInt32()),
+                     ParagraphInsertEndnote => new DocxParagraphInsertNote(reader.ReadInt32(), WordDocumentNoteKind.Endnote),
+                     ParagraphSetNoteProperties => ReadSetNoteProperties(reader),
++                    ParagraphInsertField => new DocxInsertField(reader.ReadInt32(), reader.ReadString(), reader.ReadBoolean() ? reader.ReadString() : null, reader.ReadInt32(), reader.ReadInt32()),
++                    ParagraphInsertCaption => new DocxInsertCaption(reader.ReadInt32(), reader.ReadBoolean(), reader.ReadString(), reader.ReadString(),
++                        reader.ReadString(), reader.ReadString(), reader.ReadBoolean(), reader.ReadString(), reader.ReadBoolean()),
+                     ParagraphSetFormat => new DocxParagraphSetFormat(reader.ReadInt32(), DocxParagraphFormat.Decode(reader.ReadString())),
+                     ParagraphInsertTable => new DocxInsertTable(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32()),
+                     ParagraphTableEdit => new DocxTableEdit(reader.ReadInt32(), reader.ReadInt32(), (DocxTableCommand)reader.ReadByte()),
+diff --git a/FastDocView/Docx/DocxEditStep.cs b/FastDocView/Docx/DocxEditStep.cs
+index 4ee6610b..7d9eea50 100644
+--- a/FastDocView/Docx/DocxEditStep.cs
++++ b/FastDocView/Docx/DocxEditStep.cs
+@@ -5,7 +5,7 @@ public enum DocxEditStepKind
+ {
+     /// <summary>Not known (a change replayed from the journal as bytes).</summary>
+     Other,
+-    Typing, Delete, NewParagraph, Paste, Replace, Format, Style, Paragraph, List, Sort, InsertNote, Note, DeleteNote, InsertTable, Table,
++    Typing, Delete, NewParagraph, Paste, Replace, Format, Style, Paragraph, List, Sort, InsertNote, Note, DeleteNote, InsertTable, Table, InsertField, InsertCaption,
+ }
+ 
+ /// <summary>One step of the undo or redo stack: its kind, and for typing the text typed (its first <see cref="MaxText"/> characters).</summary>
+@@ -33,6 +33,8 @@ public readonly record struct DocxEditStep(DocxEditStepKind Kind, string Text =
+         DocxParagraphSetNoteText or DocxParagraphEditNote or DocxSetNoteProperties => new(DocxEditStepKind.Note),
+         DocxInsertTable => new(DocxEditStepKind.InsertTable),
+         DocxSplitCell or DocxTableEdit => new(DocxEditStepKind.Table),
++        DocxInsertField => new(DocxEditStepKind.InsertField),
++        DocxInsertCaption => new(DocxEditStepKind.InsertCaption),
+         _ => default,
+     };
+ 
+diff --git a/FastDocView/Docx/DocxFieldEditor.cs b/FastDocView/Docx/DocxFieldEditor.cs
+new file mode 100644
+index 00000000..66f3d086
+--- /dev/null
++++ b/FastDocView/Docx/DocxFieldEditor.cs
+@@ -0,0 +1,166 @@
++using FastDocView.Fields;
++
++namespace FastDocView.Docx;
++
++/// <summary>
++/// A field put in at <paramref name="Offset"/> of the block's text, in place of the text up to <paramref name="EndOffset"/> of
++/// <paramref name="EndBlock"/> (-1: nothing is replaced), with the look of the text there: one undo step (LibreOffice: SwWrtShell::InsertField2Impl
++/// deletes the selection inside the same undo, sw/source/uibase/wrtsh/wrtsh2.cxx). <paramref name="Code"/>: the field's code ("SEQ Letter \* ARABIC").
++/// <paramref name="Result"/>: what it shows, saved with it; null for a counted field (SEQ, AUTONUM, LISTNUM): counted where it stands.
++/// </summary>
++public sealed record DocxInsertField(int Offset, string Code, string? Result = null, int EndBlock = -1, int EndOffset = 0) : DocxParagraphEdit;
++
++/// <summary>
++/// Insert > Caption: a new paragraph in the Caption style above or below the table around <paramref name="Offset"/>, or the block's paragraph
++/// (<paramref name="OfParagraph"/>: the paragraph in a cell too, for a picture there): label, space, number, then the separator and the title.
++/// LibreOffice: SwView::InsertCaption (sw/source/uibase/uiview/viewdlg2.cxx), SwFEShell::InsertLabel (core/frmedt/fews.cxx), lcl_InsertLabel
++/// (core/doc/doclay.cxx). Differences and their reasons: NOTES.md "Putting fields in".
++/// </summary>
++/// <param name="Label">The counter's name, shown before the number; "": the title alone, without number or separator (SwCaptionDialog, category "none").</param>
++/// <param name="NumberFormat">The \* format of the number ("ARABIC", "hebrew1").</param>
++/// <param name="Separator">Between the number and the title; written only with a title.</param>
++/// <param name="NumberFirst">The number before the label, <paramref name="NumberSeparator"/> between them (lcl_InsertLabel, bOrderNumberingFirst).</param>
++public sealed record DocxInsertCaption(int Offset, bool Above, string Label, string Title = "", string NumberFormat = "ARABIC", string Separator = ": ",
++                                       bool NumberFirst = false, string NumberSeparator = "", bool OfParagraph = false) : DocxParagraphEdit
++{
++    /// <summary>The caption's SEQ code; null: no number.</summary>
++    internal string? Code => Label.Length == 0 ? null : $"SEQ {Label} \\* {NumberFormat}";
++
++    /// <summary>
++    /// A label Word and LibreOffice both read as one word. LibreOffice refuses more (SwCalc::IsValidVarName, tdf#47427: letters, digits,
++    /// "_" and "."); how Word writes a label with a space or a quote is being measured (scripts/word-fields-probe.ps1), refused until then.
++    /// </summary>
++    public void ThrowIfInvalid()
++    {
++        if (Label.Length > 0 && DocxFieldWriter.Argument(Label) != Label) throw new DocxEditRefusedException("A caption's label is one word, without quotes, \"\\\" or \"=\".");
++        if (Label.Length > 0 && WordFieldFormat.NumberFormat(1, NumberFormat) is null) throw new DocxEditRefusedException($"\"{NumberFormat}\" is not a number format of a field.");
++        if (Label.Length == 0 && Title.Length == 0) throw new DocxEditRefusedException("A caption without a label and a title is empty.");
++        if ((Label + Title + Separator + NumberSeparator).IndexOfAny(['\r', '\n']) >= 0) throw new DocxEditRefusedException("A caption is one paragraph.");
++    }
++}
++
++/// <summary>The XML of putting fields into paragraphs and captions beside them: splices, every byte they do not add stays as it was.</summary>
++internal static class DocxFieldEditor
++{
++    /// <summary>
++    /// The paragraph cut where a field goes at <paramref name="offset"/> of its text: what stands before and after, the namespace prefix, and the
++    /// w:rPr of the run the place ends (at the start: the first run with text). A run is split there; at a link's edge the place is beside the
++    /// link, as typed text (<see cref="DocxLinks.OutsideAt"/>), at a field's edge beside the field. Refused inside a field's result: Word makes that text again.
++    /// </summary>
++    internal static (string Before, string After, string Prefix, string? RunProperties) Cut(string paragraphXml, int offset)
++    {
++        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
++        if (tags.Count == 0 || tags[0].LocalName != "p" || tags[0].Kind == DocxEditXmlTagKind.Close) throw new DocxEditRefusedException("Fields are put into paragraphs only.");
++        string prefix = tags[0].Prefix;
++        List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
++        int total = runs.Sum(r => r.text.Length);
++        if (offset < 0 || offset > total) throw new DocxPlaceOutsideParagraphException(nameof(offset), $"Offset {offset} is outside the paragraph's {total} characters.");
++        if (tags[0].Kind == DocxEditXmlTagKind.Empty)
++        {
++            int slash = paragraphXml.LastIndexOf('/', tags[0].End - 1);
++            return (paragraphXml.Substring(0, slash) + ">", $"</{tags[0].Name}>" + paragraphXml.Substring(tags[0].End), prefix, null);
++        }
++        string? properties = DocxStyleFromText.RunPropertiesAt(paragraphXml, offset, prefix);
++        int cut = -1, at = 0;
++        if (offset == 0 || runs.Count == 0)
++        {
++            cut = runs.Count > 0 ? runs[0].start : tags[0].End;
++            if (runs.Count == 0)
++                foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
++                    if (tags[child].LocalName == "pPr") cut = tags[DocxEditXmlTags.CloseOf(tags, child)].End;
++        }
++        else
++            foreach ((int start, int end, string text) in runs)
++            {
++                if (offset <= at + text.Length)
++                {
++                    if (offset - at < text.Length)
++                    {
++                        if (FieldAround(tags, paragraphXml, start) is not null) throw InsideField();
++                        (string first, string second) = DocxRunEditor.SplitRun(paragraphXml.Substring(start, end - start), offset - at);
++                        return (paragraphXml.Substring(0, start) + first, second + paragraphXml.Substring(end), prefix, properties);
++                    }
++                    cut = end;
++                    break;
++                }
++                at += text.Length;
++            }
++        if (cut < 0) throw new InvalidOperationException("The place was not found among the runs.");
++        if (runs.Count > 0)
++        {
++            List<DocxLinks.Link> links = DocxLinks.Of(paragraphXml, runs);
++            if (links.Count > 0 && DocxLinks.OutsideAt(links, DocxParagraphEditor.RunAt(paragraphXml, offset).runIndex, offset, typedOver: false) is >= 0 and var beside) cut = beside;
++        }
++        if (FieldAround(tags, paragraphXml, cut) is { } field)
++        {
++            if (!runs.Any(run => run.start >= cut && run.end <= field.End && run.text.Length > 0)) cut = field.End;
++            else if (!runs.Any(run => run.start >= field.Start && run.end <= cut && run.text.Length > 0)) cut = field.Start;
++            else throw InsideField();
++        }
++        return (paragraphXml.Substring(0, cut), paragraphXml.Substring(cut), prefix, properties);
++    }
++
++    private static DocxEditRefusedException InsideField() => new("The place is inside a field's result: Word writes that text again.");
++
++    /// <summary>The runs of the outermost complex field around <paramref name="position"/>, from its begin run to its end run; null: none in this paragraph.</summary>
++    private static (int Start, int End)? FieldAround(List<DocxEditXmlTag> tags, string xml, int position)
++    {
++        int depth = 0, start = 0, runStart = 0;
++        for (int i = 0; i < tags.Count; i++)
++        {
++            if (tags[i].LocalName == "r" && tags[i].Kind == DocxEditXmlTagKind.Open) runStart = i;
++            if (tags[i].LocalName != "fldChar" || tags[i].Kind == DocxEditXmlTagKind.Close) continue;
++            string tag = xml.Substring(tags[i].Start, tags[i].End - tags[i].Start);
++            if (tag.Contains("\"begin\"") || tag.Contains("'begin'"))
++            {
++                if (depth++ == 0) start = tags[runStart].Start;
++            }
++            else if ((tag.Contains("\"end\"") || tag.Contains("'end'")) && depth > 0 && --depth == 0)
++            {
++                int end = tags[DocxEditXmlTags.CloseOf(tags, runStart)].End;
++                if (position > start && position < end) return (start, end);
++            }
++        }
++        return null;
++    }
++
++    /// <summary>
++    /// A caption's paragraph. <paramref name="number"/>: what its field shows. Its runs take no direct look but w:rtl where their
++    /// text is Hebrew or Arabic; <paramref name="bidi"/>: the w:bidi element the paragraph needs, or "".
++    /// </summary>
++    internal static string CaptionParagraph(string prefix, DocxInsertCaption caption, string? styleId, bool keepsWithNext, string bidi, string number)
++    {
++        string Run(string text) => text.Length == 0 ? "" : $"<{prefix}r>{LookOf(text)}{DocxRunEditor.Pieces(prefix, DocxRunEditor.ValidText(text))}</{prefix}r>";
++        string LookOf(string text) => IsRightToLeft(text) ? $"<{prefix}rPr><{prefix}rtl/></{prefix}rPr>" : "";
++        string title = caption.Code is not null && caption.Title.Length > 0 ? caption.Separator + caption.Title : caption.Title;
++        string content = Run(title);
++        if (caption.Code is { } code)
++        {
++            string field = DocxFieldWriter.Complex(prefix, code, number, LookOf(caption.Label + number));
++            content = (caption.NumberFirst ? field + Run(caption.NumberSeparator + caption.Label) : Run(caption.Label + " ") + field) + content;
++        }
++        string style = styleId is null ? "" : $"<{prefix}pStyle {prefix}val=\"{DocxEditXmlText.EscapeAttribute(styleId)}\"/>";
++        string properties = style + (keepsWithNext ? $"<{prefix}keepNext/>" : "") + bidi;
++        return $"<{prefix}p>{(properties.Length > 0 ? $"<{prefix}pPr>{properties}</{prefix}pPr>" : "")}{content}</{prefix}p>";
++    }
++
++    /// <summary>Whether the text holds a letter of a right-to-left script.</summary>
++    private static bool IsRightToLeft(string text) => text.Any(c => c is >= '\u0590' and <= '\u08FF' or >= '\uFB1D' and <= '\uFDFF' or >= '\uFE70' and <= '\uFEFC');
++
++    /// <summary>The paragraph kept with the next one; as it was when it is already.</summary>
++    internal static string WithKeepNext(string paragraphXml)
++    {
++        string prefix = DocxParagraphPropertyXml.PrefixOf(paragraphXml);
++        return DocxParagraphPropertyXml.Child(paragraphXml, "keepNext") is { } held && DocxParagraphPropertyXml.Attribute(held, prefix + "val") is not ("0" or "false" or "off")
++            ? paragraphXml : DocxParagraphPropertyXml.SetChild(paragraphXml, "keepNext", $"<{prefix}keepNext/>");
++    }
++
++    /// <summary>Word's "caption" style as Word 16.0.17932 adds it to a new document (GitHub Actions run 51418845058), under <paramref name="id"/>.</summary>
++    internal static string CaptionStyle(string id, string? basedOn) =>
++        $"<w:style xmlns:w=\"{DocxNoteEditor.WordNamespace}\" w:type=\"paragraph\" w:styleId=\"{id}\"><w:name w:val=\"{CaptionStyleName}\"/>"
++        + (basedOn is null ? "" : $"<w:basedOn w:val=\"{DocxEditXmlText.EscapeAttribute(basedOn)}\"/><w:next w:val=\"{DocxEditXmlText.EscapeAttribute(basedOn)}\"/>")
++        + "<w:uiPriority w:val=\"35\"/><w:unhideWhenUsed/><w:qFormat/><w:pPr><w:spacing w:after=\"200\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr>"
++        + "<w:rPr><w:i/><w:iCs/><w:color w:val=\"0E2841\" w:themeColor=\"text2\"/><w:sz w:val=\"18\"/><w:szCs w:val=\"18\"/></w:rPr></w:style>";
++
++    internal const string CaptionStyleName = "caption";
++}
+diff --git a/FastDocView/Docx/DocxIncrementalIndexBuilder.cs b/FastDocView/Docx/DocxIncrementalIndexBuilder.cs
+index 0a49f88d..675471f2 100644
+--- a/FastDocView/Docx/DocxIncrementalIndexBuilder.cs
++++ b/FastDocView/Docx/DocxIncrementalIndexBuilder.cs
+@@ -212,11 +212,7 @@ internal sealed class DocxIncrementalIndexBuilder : IDocxBlockTable
+         return tableIndex >= 0 ? _scanner.StyleIdTable[tableIndex] : null;
+     }
+ 
+-    public string? OpenFieldsAt(int blockIndex)
+-    {
+-        int id = _scanner.BlockOpenFieldIds[blockIndex];
+-        return id >= 0 ? _scanner.OpenFieldStacks[id] : null;
+-    }
++    public string? OpenFieldsAt(int blockIndex) => _scanner.OpenFieldsAt(blockIndex);
+ 
+     public DocxListLabel? ListLabelOf(int blockIndex)
+     {
+diff --git a/FastDocView/Docx/DocxRandomAccessIndex.cs b/FastDocView/Docx/DocxRandomAccessIndex.cs
+index 41b11abd..03829065 100644
+--- a/FastDocView/Docx/DocxRandomAccessIndex.cs
++++ b/FastDocView/Docx/DocxRandomAccessIndex.cs
+@@ -20,7 +20,7 @@ namespace FastDocView.Docx;
+ public sealed class DocxRandomAccessIndex
+ {
+     private const string Magic = "KHWORDIDX";
+-    internal const int FormatVersion = 33;     // 33: every block's start (VS Code lineStarts); 32: the footnotes part's separator note (id, range among the notes'); 31: section page borders (w:pgBorders) in the layout table; 30: section vertical alignment (w:vAlign) in the layout flags; 29: both 28 (paged view: section page-number format, header / footer stories) and master's mc:Fallback rule; 28: per section its page number format (w:pgNumType w:fmt) and header / footer story ids (linked-to-previous resolved), the story → part table; 27: each section's whole page layout (paper size, columns, break type, direction, title page, header / footer distance, page number start) and the saved page breaks (w:lastRenderedPageBreak); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists ; master 27: fields, note references and bookmarks in an mc:Fallback after an mc:Choice are not followed (the Choice is shown); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists
++    internal const int FormatVersion = 34;     // 34: the counted fields and headings (what each does to the counters) in place of the counters at every block; 33: every block's start (VS Code lineStarts); 32: the footnotes part's separator note (id, range among the notes'); 31: section page borders (w:pgBorders) in the layout table; 30: section vertical alignment (w:vAlign) in the layout flags; 29: both 28 (paged view: section page-number format, header / footer stories) and master's mc:Fallback rule; 28: per section its page number format (w:pgNumType w:fmt) and header / footer story ids (linked-to-previous resolved), the story → part table; 27: each section's whole page layout (paper size, columns, break type, direction, title page, header / footer distance, page number start) and the saved page breaks (w:lastRenderedPageBreak); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists ; master 27: fields, note references and bookmarks in an mc:Fallback after an mc:Choice are not followed (the Choice is shown); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists
+     public const int TextLengthGroupSize = 64;
+     /// <summary>Output bytes between span anchors: a random block rescans at most this much (~1-2 ms) on top of the inflate from its checkpoint.</summary>
+     public const long AnchorSpanBytes = 256 << 10;
+@@ -89,7 +89,7 @@ public sealed class DocxRandomAccessIndex
+     // with their blocks (VS Code decorations in an IntervalTree; DocxBlockRecordTree keeps them per record, positions as
+     // block sums): the arrays are listed from them only when asked.
+     [Flags]
+-    private enum RangeItems { None = 0, OpenFields = 1, Sections = 2, Bookmarks = 4, IndexEntries = 8, All = 15 }
++    private enum RangeItems { None = 0, OpenFields = 1, Sections = 2, Bookmarks = 4, IndexEntries = 8, Counts = 16, All = 31 }
+ 
+     // the kinds still only in the records (each listed at its own first ask, from the pieces holding any)
+     private RangeItems _rangeItemsInRecords;
+@@ -134,12 +134,30 @@ public sealed class DocxRandomAccessIndex
+                 _bookmarkBlocks = bookmarks.Select(b => b.Block).ToArray();
+                 break;
+             }
++            case RangeItems.Counts:
++                _countBlocks = records.CountsFrom(0).Select(c => c.Block).ToArray();
++                _counts = records.CountsFrom(0).Select(c => c.Count).ToArray();
++                break;
+             case RangeItems.IndexEntries:
+                 _indexEntries = records.IndexEntries().Select(e => e.Block.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\u0001" + e.Code).ToArray();
+                 break;
+         }
+     }
+ 
++    /// <summary>The counted fields and headings (DocxBodyBlockScanner.Counts) and their blocks: the counters at a block come from them.</summary>
++    public int[] CountBlocks { get { ListRangeItems(RangeItems.Counts); return _countBlocks; } }
++    private int[] _countBlocks = [];
++    public Fields.WordFieldCount[] Counts { get { ListRangeItems(RangeItems.Counts); return _counts; } }
++    private Fields.WordFieldCount[] _counts = [];
++    private DocxCounterStates? _counterStates;
++
++    internal DocxRandomAccessIndex WithCounts(int[] blocks, Fields.WordFieldCount[] counts)
++    {
++        _countBlocks = blocks;
++        _counts = counts;
++        return this;
++    }
++
+     /// <summary>XE / TA field codes with their blocks ("block U+0001 code", DocxBodyBlockScanner.IndexEntries).</summary>
+     public string[] IndexEntries { get { ListRangeItems(RangeItems.IndexEntries); return _indexEntries; } private set => _indexEntries = value; }
+     private string[] _indexEntries = [];
+@@ -171,6 +189,7 @@ public sealed class DocxRandomAccessIndex
+             _sectionLayouts = records is not null ? [] : SectionLayouts, _sectionFootnoteRules = records is not null ? [] : SectionFootnoteRules,
+             _sectionEndnoteRules = records is not null ? [] : SectionEndnoteRules, _bookmarkNames = records is not null ? [] : BookmarkNames,
+             _bookmarkBlocks = records is not null ? [] : BookmarkBlocks, _indexEntries = records is not null ? [] : IndexEntries,
++            _countBlocks = records is not null ? [] : CountBlocks, _counts = records is not null ? [] : Counts,
+         };
+     }
+ 
+@@ -192,7 +211,7 @@ public sealed class DocxRandomAccessIndex
+                   IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (e.block, e.code)),
+                   SectionLastBlocks.Select((last, i) => new DocxBlockRecordTree.SectionRecord(last, 0, i < SectionLayouts.Length ? SectionLayouts[i] : default,
+                       i < SectionFootnoteRules.Length ? SectionFootnoteRules[i] : default, i < SectionEndnoteRules.Length ? SectionEndnoteRules[i] : default)),
+-                  OpenFieldBlocks.Select((block, i) => (block, OpenFieldStacks[OpenFieldIds[i]]))) : null;
++                  OpenFieldBlocks.Select((block, i) => (block, OpenFieldStacks[OpenFieldIds[i]])), CountBlocks.Zip(Counts, (block, count) => (block, count))) : null;
+         return this;
+     }
+ 
+@@ -213,7 +232,7 @@ public sealed class DocxRandomAccessIndex
+             IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (e.block, e.code)),
+             SectionLastBlocks.Select((last, i) => new DocxBlockRecordTree.SectionRecord(last, 0, i < SectionLayouts.Length ? SectionLayouts[i] : default,
+                 i < SectionFootnoteRules.Length ? SectionFootnoteRules[i] : default, i < SectionEndnoteRules.Length ? SectionEndnoteRules[i] : default)),
+-            OpenFieldBlocks.Select((block, i) => (block, OpenFieldStacks[OpenFieldIds[i]])));
++            OpenFieldBlocks.Select((block, i) => (block, OpenFieldStacks[OpenFieldIds[i]])), CountBlocks.Zip(Counts, (block, count) => (block, count)));
+         return true;
+     }
+ 
+@@ -415,7 +434,8 @@ public sealed class DocxRandomAccessIndex
+             inserted.BookmarkNames.Select((name, i) => (Math.Min(inserted.BookmarkBlocks[i], added - 1), name)),
+             inserted.IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (Math.Min(e.block, added - 1), e.code)),
+             carriedSection is { } section ? [section] : null,
+-            openFieldsInside is null ? null : Enumerable.Range(0, added).Select(block => (block, openFieldsInside))));
++            openFieldsInside is null ? null : Enumerable.Range(0, added).Select(block => (block, openFieldsInside)),
++            inserted.CountBlocks.Zip(inserted.Counts, (block, count) => (block, count))));
+         RecordsReplaceTicks += System.Diagnostics.Stopwatch.GetTimestamp() - replaceBegan;
+         if (afterFacts is not null) records.SetAnchorFacts(after!.Value.Block + delta, afterFacts);
+         if (refold)
+@@ -526,8 +546,17 @@ public sealed class DocxRandomAccessIndex
+         return this;
+     }
+ 
+-    /// <summary>The fields open where a block starts (see DocxBodyBlockScanner.OpenFieldStacks), or null.</summary>
++    /// <summary>The counters (<see cref="DocxCounterStates"/>) and the fields open where a block starts, as one text (<see cref="Fields.WordFieldStack.Restore"/>), or null.</summary>
+     public string? OpenFieldsAt(int blockIndex)
++        => DocxCounterStates.Joined(CounterStates.TextAt(blockIndex), OpenFieldStackAt(blockIndex));
++
++    private DocxCounterStates CounterStates => _records is not null ? FreshRecords!.CounterStates : _counterStates ??= new DocxCounterStates(new DocxCountList(_countBlocks, _counts));
++
++    /// <summary>The counters alone where a block starts, serialized; null: nothing counted before it.</summary>
++    internal string? CountersAt(int blockIndex) => CounterStates.TextAt(blockIndex)?.Substring(1);
++
++    /// <summary>The fields open where a block starts (see DocxBodyBlockScanner.OpenFieldStacks), or null.</summary>
++    public string? OpenFieldStackAt(int blockIndex)
+     {
+         if (_records is not null) return FreshRecords!.OpenFieldsAt(blockIndex);
+         int position = Array.BinarySearch(OpenFieldBlocks, blockIndex);
+@@ -735,6 +764,13 @@ public sealed class DocxRandomAccessIndex
+         IndexBinaryArrays.WriteDeltaVarints(writer, OpenFieldBlocks);
+         IndexBinaryArrays.WriteVarints(writer, OpenFieldIds);
+         Section($"open fields ({OpenFieldBlocks.Length} blocks)");
++        Fields.WordFieldCount[] distinctCounts = Counts.Distinct().ToArray();
++        var countIds = new Dictionary<Fields.WordFieldCount, int>();
++        foreach (Fields.WordFieldCount count in distinctCounts) countIds[count] = countIds.Count;
++        IndexBinaryArrays.WriteCompressedStrings(writer, distinctCounts.Select(count => count.Serialize()).ToArray());
++        IndexBinaryArrays.WriteDeltaVarints(writer, CountBlocks);
++        IndexBinaryArrays.WriteVarints(writer, Counts.Select(count => countIds[count]).ToArray());
++        Section($"counted fields and headings ({Counts.Length})");
+         IndexBinaryArrays.WriteDeltaVarints(writer, SectionLastBlocks);
+         // layouts: a few distinct ones over many sections -> a table of layouts + one id per section
+         var layoutTable = new List<WordDocumentSection>();
+@@ -823,6 +859,11 @@ public sealed class DocxRandomAccessIndex
+         int[] openFieldIds = IndexBinaryArrays.ReadVarints(reader);
+         if (openFieldIds.Length != openFieldBlocks.Length || openFieldIds.Any(id => id >= openFieldStacks.Length) || openFieldBlocks.Any(block => block >= blockCount))
+             throw new InvalidDataException("Word index: open-field table does not match the blocks.");
++        Fields.WordFieldCount[] distinctCounts = IndexBinaryArrays.ReadCompressedStrings(reader).Select(Fields.WordFieldCount.Parse).ToArray();
++        int[] countBlocks = IndexBinaryArrays.ReadDeltaVarintsInt32(reader);
++        int[] countIds = IndexBinaryArrays.ReadVarints(reader);
++        if (countIds.Length != countBlocks.Length || countIds.Any(id => (uint)id >= (uint)distinctCounts.Length) || countBlocks.Any(block => (uint)block >= (uint)blockCount))
++            throw new InvalidDataException("Word index: the counted fields do not match the blocks.");
+         int[] sectionLastBlocks = IndexBinaryArrays.ReadDeltaVarintsInt32(reader);
+         string[] pageNumberFormats = IndexBinaryArrays.ReadCompressedStrings(reader);
+         int[] layoutFields = IndexBinaryArrays.ReadVarints(reader);
+@@ -873,6 +914,7 @@ public sealed class DocxRandomAccessIndex
+             .WithPageAnchors(pageAnchors)
+             .WithBookmarks(bookmarkNames, bookmarkBlocks)
+             .WithIndexEntries(indexEntries)
++            .WithCounts(countBlocks, countIds.Select(id => distinctCounts[id]).ToArray())
+             .WithBlockStarts(blockStarts);
+     }
+ 
+diff --git a/FastDocView/Docx/DocxRandomAccessIndexBuilder.cs b/FastDocView/Docx/DocxRandomAccessIndexBuilder.cs
+index fbd67b5d..d30d5085 100644
+--- a/FastDocView/Docx/DocxRandomAccessIndexBuilder.cs
++++ b/FastDocView/Docx/DocxRandomAccessIndexBuilder.cs
+@@ -160,6 +160,7 @@ public static class DocxRandomAccessIndexBuilder
+                                         .WithPageAnchors(scanner.PageAnchors.ToArray())
+                                         .WithBookmarks(scanner.BookmarkNames.ToArray(), scanner.BookmarkBlocks.ToArray())
+                                         .WithIndexEntries(scanner.IndexEntries.ToArray())
++                                        .WithCounts(scanner.CountBlocks.ToArray(), scanner.Counts.ToArray())
+                                         .WithBlockStarts(new DocxChunkedBlockStarts(scanner.BlockStartOffsets.ToArray()));
+     }
+ }
+diff --git a/FastDocView/Docx/DocxStyleFromText.cs b/FastDocView/Docx/DocxStyleFromText.cs
+index d23b5d4d..921b13be 100644
+--- a/FastDocView/Docx/DocxStyleFromText.cs
++++ b/FastDocView/Docx/DocxStyleFromText.cs
+@@ -138,6 +138,10 @@ internal static class DocxStyleFromText
+         return (last ?? empty) is { } run ? paragraphXml.Substring(run.Start, run.End - run.Start) : null;
+     }
+ 
++    /// <summary>The whole w:rPr of the text a caret at <paramref name="offset"/> continues; null when that text has none.</summary>
++    internal static string? RunPropertiesAt(string paragraphXml, int offset, string prefix) =>
++        RunAt(paragraphXml, offset, atCaret: true) is { } run ? PropertiesText(run, DocxEditXmlTags.Read(run), 0, prefix) : null;
++
+     /// <summary>The tag index of the owner's <paramref name="name"/> child ("pPr", "rPr"); null when it has none.</summary>
+     private static int? PropertiesOf(List<DocxEditXmlTag> tags, int owner, string name, string prefix)
+     {
+diff --git a/FastDocView/Docx/DocxWindowedDocument.Editing.cs b/FastDocView/Docx/DocxWindowedDocument.Editing.cs
+index 47c4b610..66cd20ac 100644
+--- a/FastDocView/Docx/DocxWindowedDocument.Editing.cs
++++ b/FastDocView/Docx/DocxWindowedDocument.Editing.cs
+@@ -248,18 +248,18 @@ public sealed partial class DocxWindowedDocument
+     /// on until one is as before) for about <paramref name="milliseconds"/>, at least one span: VS Code's background tokenizer
+     /// (textModelTokens.ts <c>DefaultBackgroundTokenizer._backgroundTokenizeWithDeadline</c> / <c>_backgroundTokenizeForAtLeast1ms</c>).
+     /// The host calls it when idle, in short steps, and draws again the visible blocks in <paramref name="changedBlocks"/>
+-    /// (VS Code <c>onDidChangeTokens</c>): blocks whose list labels the fold changed. Blocks drawn before the fold reached them
++    /// (VS Code <c>onDidChangeTokens</c>): blocks whose list labels the fold changed, or whose counted fields show another number. Blocks drawn before the fold reached them
+     /// were drawn from a guessed state (VS Code <c>tokenizeHeuristically</c>); where the guess was wrong they are in these
+     /// ranges. Returns whether states remain to fold.
+     /// </summary>
+     public bool FoldListNumbering(double milliseconds = 1, List<(int FirstBlock, int BlockCount)>? changedBlocks = null)
+     {
+         lock (_readLock)
+-            return _index is not null && _blocks is DocxCompactBlockTable table && table.FoldListStatesFor(milliseconds, changedBlocks);
++            return _index is not null && _blocks is DocxCompactBlockTable table && (CountOnLocked(milliseconds, table) | table.FoldListStatesFor(milliseconds, changedBlocks));
+     }
+ 
+     /// <summary>Whether list numbering waits to be folded again (<see cref="FoldListNumbering"/>; VS Code <c>allStatesValid</c>, negated).</summary>
+-    public bool HasListNumberingToFold { get { lock (_readLock) return _index?.FirstInvalidListAnchor(int.MaxValue) is not null; } }
++    public bool HasListNumberingToFold { get { lock (_readLock) return _index?.Records?.NumbersToTell is not null || _index?.FirstInvalidListAnchor(int.MaxValue) is not null; } }
+ 
+     /// <summary>The block's XML as it stands (edited or as in the file), for the editor to address its runs.</summary>
+     public string BlockXml(int blockIndex)
+@@ -856,6 +856,8 @@ public sealed partial class DocxWindowedDocument
+             case DocxInsertTable insertTable: return InsertTableLocked(live, blockIndex, insertTable);
+             case DocxTableEdit tableEdit: return EditTableLocked(live, blockIndex, tableEdit);
+             case DocxSplitCell split: return SplitCellLocked(live, blockIndex, split);
++            case DocxInsertField field: return InsertFieldLocked(live, blockIndex, field);
++            case DocxInsertCaption caption: return InsertCaptionLocked(live, blockIndex, caption);
+             case DocxParagraphReplaceText inTable when IsTableLocked(blockIndex): return ReplaceTextInTableLocked(live, blockIndex, inTable);
+             case DocxParagraphSplit split:
+                 (string first, string second) = DocxParagraphEditor.Split(CurrentBlockXmlLocked(blockIndex), split.RunIndex, split.Offset);
+@@ -1635,6 +1637,7 @@ public sealed partial class DocxWindowedDocument
+             if (!scanned.BookmarkNames.SequenceEqual(_index.BookmarkNames) || !scanned.BookmarkBlocks.SequenceEqual(_index.BookmarkBlocks)
+                 || scanned.BookmarkNames.Any(name => scanned.BlockOfBookmark(name) != _index.BlockOfBookmark(name)))
+             { problem = $"bookmarks {string.Join(",", _index.BookmarkBlocks)}, a fresh scan {string.Join(",", scanned.BookmarkBlocks)}"; return false; }
++            if (!scanned.CountBlocks.SequenceEqual(_index.CountBlocks) || !scanned.Counts.SequenceEqual(_index.Counts)) { problem = "counted fields differ from a fresh scan's"; return false; }
+             if (!scanned.IndexEntries.SequenceEqual(_index.IndexEntries)) { problem = "index entries differ from a fresh scan's"; return false; }
+             if (!scanned.SectionLastBlocks.SequenceEqual(_index.SectionLastBlocks)
+                 || !scanned.SectionFootnoteRules.SequenceEqual(_index.SectionFootnoteRules) || !scanned.SectionEndnoteRules.SequenceEqual(_index.SectionEndnoteRules))
+@@ -1996,7 +1999,7 @@ public sealed partial class DocxWindowedDocument
+         int oldTextLength = _blocks.BlockTextLengthOf(blockIndex);
+         // a field code's text or a section break: the splice path decides (counters, layouts); the fast path keeps the
+         // block's bookmarks and index entries from its own scan
+-        if (!SameShapeExceptRunTexts(current, edited) || old.OpenFieldsAt(blockIndex) is not null
++        if (!SameShapeExceptRunTexts(current, edited) || old.OpenFieldStackAt(blockIndex) is not null
+             || (current.Contains("sectPr", StringComparison.Ordinal) && !SameSectionProperties(current, edited)) || HoldsFieldMarkup(Encoding.UTF8.GetBytes(current)) || HoldsFieldMarkup(Encoding.UTF8.GetBytes(edited)))
+         {
+             SpliceBlocksLocked(live, blockIndex, blockIndex, edited, continuesStep: continuesUndoStep);
+@@ -2030,7 +2033,8 @@ public sealed partial class DocxWindowedDocument
+                 alone.PageAnchors.Where(p => p.BlockIndex == 0),
+                 alone.NoteReferences.Where(n => n.BlockIndex == 0).Select(n => new DocxBlockRecordTree.NoteRecord(0, n.Kind, n.NoteId, n.Number > 0)), [],
+                 alone.BookmarkNames.Select(name => (0, name)), alone.IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (0, e.code)),
+-                records.SectionAt(blockIndex) is { } section ? [section with { Record = 0 }] : null));
++                records.SectionAt(blockIndex) is { } section ? [section with { Record = 0 }] : null,
++                Counts: alone.CountBlocks.Zip(alone.Counts, (block, count) => (block, count))));
+             UseLiveIndexLocked(shifted.WithRecords(records), shiftedReader, (blockIndex, 1, 1));
+             return;
+         }
+@@ -2378,15 +2382,15 @@ public sealed partial class DocxWindowedDocument
+         if (_stylesChanging || !index.HasBlockRecords || last >= _blocks.BlockCount) return false;
+         long start = _blocks.BlockStartOffset(first), end = _blocks.BlockEndOffset(last);
+         DocxPieceRun blocks = live.Slice(start, end);      // piece references, read in chunks by the checks below
+-        // Fields open where the blocks start (a field over paragraphs, or SEQ counters carried on): the edit is local when
+-        // the same fields are open at every block of the range and after it, and the blocks hold no field markup and no
+-        // heading (a heading resets SEQ \s counters) - the range lies inside the fields' block range, which grows or shrinks
++        // Fields open where the blocks start (a field over paragraphs): the edit is local when
++        // the same fields are open at every block of the range and after it, and the blocks hold no field
++        // markup - the range lies inside the fields' block range, which grows or shrinks
+         // with it and the new blocks start inside it too (VS Code intervalTree.ts nodeAcceptEdit: an edit strictly inside a
+         // range moves only its end). O(range · log n).
+-        openFields = _blocks.OpenFieldsAt(first);
++        openFields = index.OpenFieldStackAt(first);
+         for (int block = first + 1; block <= last + 1; block++)
+         {
+-            string? at = block < _blocks.BlockCount ? _blocks.OpenFieldsAt(block) : null;
++            string? at = block < _blocks.BlockCount ? index.OpenFieldStackAt(block) : null;
+             if (!string.Equals(at, openFields, StringComparison.Ordinal)) return false;
+         }
+         // the blocks' own scan (as the new blocks get): no field reaching past them
+@@ -2401,7 +2405,7 @@ public sealed partial class DocxWindowedDocument
+             section = (sectPr, carried, first + scanner.SectionLastBlocks[0]);
+         }
+         else if (sectionCount > 0) return false;
+-        if (openFields is not null && (HoldsFieldMarkup(blocks) || scanner.Headings.Count > 0)) return false;
++        if (openFields is not null && HoldsFieldMarkup(blocks)) return false;
+         listItems = HoldsListItems(scanner) || blocks.Contains("numPr"u8);
+         return true;
+     }
+@@ -2434,8 +2438,7 @@ public sealed partial class DocxWindowedDocument
+ 
+     /// <summary>
+     /// Whether scanned blocks hold a field whose effect reaches past them: one open over a block
+-    /// boundary or at their end, or one counted (SEQ, AUTONUM, LISTNUM: later blocks' counters change). Bookmarks and index
+-    /// entries do not: the records carry them with their blocks.
++    /// boundary or at their end. Bookmarks, index entries and counted fields do not: the records carry them with their blocks.
+     /// </summary>
+     private static bool ReachesOtherBlocks(DocxBodyBlockScanner scanner) =>
+         scanner.BlockOpenFieldIds.Any(id => id >= 0) || scanner.LeavesFieldState;
+@@ -2528,7 +2531,7 @@ public sealed partial class DocxWindowedDocument
+             sectionMoved = first + lastBlock != old.Block || !same;
+         }
+         else if (newSections > 0) return null;
+-        if (openFields is not null && (HoldsFieldMarkup(inserted) || scanner.Headings.Count > 0)) return null;
++        if (openFields is not null && HoldsFieldMarkup(inserted)) return null;
+         bool listItems = oldListItems || HoldsListItems(scanner) || inserted.Contains("numPr"u8);
+         DocxRandomAccessIndex? index = RefuseNextIndexSpliceForTest ? null
+             : _index!.WithBlocksReplaced(first, removed, oldEnd, inserted.Length - (oldEnd - start), scanner, listItems, openFields, carried);
+diff --git a/FastDocView/Docx/DocxWindowedDocument.Fields.cs b/FastDocView/Docx/DocxWindowedDocument.Fields.cs
+new file mode 100644
+index 00000000..ae95a145
+--- /dev/null
++++ b/FastDocView/Docx/DocxWindowedDocument.Fields.cs
+@@ -0,0 +1,165 @@
++using System.Text;
++using System.Xml.Linq;
++using FastDocView.DocxHtml;
++using FastDocView.Fields;
++
++namespace FastDocView.Docx;
++
++/// <summary>Putting fields and captions in (<see cref="DocxInsertField"/>, <see cref="DocxInsertCaption"/>): one splice of the blocks they touch, one undo step.</summary>
++public sealed partial class DocxWindowedDocument
++{
++    private DocxEditOutcome InsertFieldLocked(DocxLiveBody live, int blockIndex, DocxInsertField insert)
++    {
++        WordFieldInstruction instruction = WordFieldInstruction.Parse(insert.Code);
++        if (insert.Result is null && !WordFieldEvaluator.IsCounted(instruction.Name)) throw new ArgumentException($"A {instruction.Name} field is not counted: its result is given with it.", nameof(insert));
++        // refused before the selection goes
++        try { DocxFieldWriter.Complex("w:", insert.Code, insert.Result ?? ""); }
++        catch (ArgumentException exception) { throw new DocxEditRefusedException(exception.Message); }
++        bool replaces = insert.EndBlock >= 0 && (insert.EndBlock != blockIndex || insert.EndOffset != insert.Offset);
++        if (replaces) ReplaceRangeLocked(live, blockIndex, insert.Offset, insert.EndBlock, insert.EndOffset, [""], null);
++        try
++        {
++            string current = CurrentBlockXmlLocked(blockIndex);
++            string result = insert.Result ?? "";
++            string In(string paragraphXml, int offset, string before)
++            {
++                if (DocxNestedPlace.IsSided(offset)) return DocxNestedPlaces.At(paragraphXml, offset, 0, (xml, at) => [In(xml, at, before)])[0];
++                (string first, string second, string prefix, string? look) = DocxFieldEditor.Cut(paragraphXml, offset);
++                if (insert.Result is null) result = CountedResultLocked(blockIndex, before + first, instruction);
++                return first + DocxFieldWriter.Complex(prefix, insert.Code, result, look) + second;
++            }
++            string edited;
++            if (IsTableLocked(blockIndex))
++            {
++                DocxTableText table = DocxTableText.Read(current);
++                DocxTableText.Paragraph paragraph = table.Paragraphs[table.ParagraphAt(insert.Offset)];
++                string before = current.Substring(0, paragraph.Start);
++                edited = before + In(table.XmlOf(paragraph), insert.Offset - paragraph.TextStart, before) + current.Substring(paragraph.End);
++            }
++            else edited = In(current, insert.Offset, "");
++            SpliceBlocksLocked(live, blockIndex, blockIndex, edited, continuesStep: replaces, joinable: false);
++            return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = DocxNestedPlace.OffsetOf(insert.Offset) + result.Length };
++        }
++        catch when (replaces)
++        {
++            UndoOrRedoLocked(live, live.NextUndo, undo: true, live.Undo);      // the selection comes back
++            throw;
++        }
++    }
++
++    /// <summary>
++    /// What a counted field shows where <paramref name="xmlBefore"/> (the block's XML up to it) ends: the counters as the block starts (the
++    /// index's), moved on by the fields and headings in that XML as the index pass reads them, then by the field itself.
++    /// </summary>
++    private string CountedResultLocked(int blockIndex, string xmlBefore, WordFieldInstruction instruction)
++    {
++        var scanner = new DocxBodyBlockScanner(_parts.CreateListLabeller(), _parts.Styles.HeadingLevelOf, _parts.Compatibility, _parts.HeaderFooterPartOf);
++        scanner.SeedAtBodyLevel(0);
++        byte[] bytes = Encoding.UTF8.GetBytes(xmlBefore);
++        scanner.Feed(bytes, bytes.Length);
++        WordFieldSequenceCounters counters = WordFieldSequenceCounters.Deserialize(_index!.CountersAt(blockIndex));
++        foreach (WordFieldCount count in scanner.Counts) counters.Apply(count);
++        return WordFieldEvaluator.Compute(instruction, new WordFieldContext(), WordFieldEvaluator.Count(instruction, counters)).Text ?? "";
++    }
++
++    /// <summary>
++    /// Counts on from the last edit for about <paramref name="milliseconds"/> and adds the blocks whose counted fields show another number now to
++    /// the ranges the host draws again, those next to the edit first; ends where the counters are as they were. LibreOffice updates its
++    /// number fields when idle too (sw/source/core/layout/layact.cxx SwLayIdle, DocumentFieldsManager::UpdateExpFields). Returns whether more remain.
++    /// </summary>
++    private bool CountOnLocked(double milliseconds, DocxCompactBlockTable table)
++    {
++        if (_index?.Records is not { NumbersToTell: { } waiting } records) return false;
++        var (from, shown, now) = waiting;
++        long began = System.Diagnostics.Stopwatch.GetTimestamp();
++        var changed = new List<(int, int)>();
++        int last = -1, done = 0;
++        bool isAlike = false;
++        foreach (var (block, count) in records.CountsFrom(from))
++        {
++            if (done > 0 && done % 64 == 0 && (System.Diagnostics.Stopwatch.GetTimestamp() - began) * 1000.0 / System.Diagnostics.Stopwatch.Frequency > milliseconds) break;
++            done++;
++            int number = now.Apply(count);
++            bool isSame = shown is not null && shown.Apply(count) == number;
++            if (!isSame && count.Kind != WordFieldCount.CountKind.Heading && block != last) changed.Add((last = block, 1));
++            if (isSame && shown!.IsSameAs(now)) { isAlike = true; break; }
++        }
++        table.AddPendingChanged(changed);
++        from += done;
++        records.NumbersToTell = isAlike || from >= records.Total.Counts ? null : (from, shown, now);
++        return records.NumbersToTell is not null;
++    }
++
++    private DocxEditOutcome InsertCaptionLocked(DocxLiveBody live, int blockIndex, DocxInsertCaption insert)
++    {
++        insert.ThrowIfInvalid();
++        string? found = _styles.ParagraphStyleIdByName(DocxFieldEditor.CaptionStyleName);
++        string freeId = "Caption";
++        for (int number = 1; found is null && _styles.StyleTypeOf(freeId) is not null; number++) freeId = "Caption" + number;
++        (string? styleId, XElement? added) = ResolveParagraphStyleLocked(DocxFieldEditor.CaptionStyleName, found is null ? DocxFieldEditor.CaptionStyle(freeId, _styles.DefaultParagraphStyleId) : null);
++        if (added is not null) _styles.AddStyle(added);        // known while the caption is drawn and indexed
++        try
++        {
++            string current = CurrentBlockXmlLocked(blockIndex);
++            int caretBlock = blockIndex, caretOffset = insert.Offset;
++            string CaptionBeside(string paragraphXml, string before, bool keepsWithNext)
++            {
++                string prefix = DocxParagraphPropertyXml.PrefixOf(paragraphXml);
++                bool isRightToLeft = CellParagraphOf(paragraphXml).IsRightToLeft;
++                string bidi = isRightToLeft == _styles.ResolveParagraphStyle(styleId).IsRightToLeft ? "" : isRightToLeft ? $"<{prefix}bidi/>" : $"<{prefix}bidi {prefix}val=\"0\"/>";
++                string number = insert.Code is { } code ? CountedResultLocked(blockIndex, before, WordFieldInstruction.Parse(code)) : "";
++                return DocxFieldEditor.CaptionParagraph(prefix, insert, styleId, keepsWithNext, bidi, number);
++            }
++            string edited;
++            if (IsTableLocked(blockIndex))
++            {
++                DocxTableText text = DocxTableText.Read(current);
++                DocxTableText.Paragraph paragraph = text.Paragraphs[text.ParagraphAt(insert.Offset)];
++                DocxTableText.Table table = paragraph.Cell.Row.Table;      // the innermost one (SwContentFrame::FindTabFrame)
++                int start = insert.OfParagraph ? paragraph.Start : table.Start, end = insert.OfParagraph ? paragraph.End : table.End;
++                bool isInCell = insert.OfParagraph || table.Parent is not null;
++                if (!insert.Above && !insert.OfParagraph && LastParagraphOf(text, table) is { } last)
++                {
++                    // Word keeps the table with a caption below it by its last cell's last paragraph alone
++                    string kept = DocxFieldEditor.WithKeepNext(text.XmlOf(last));
++                    end += kept.Length - (last.End - last.Start);
++                    current = current.Substring(0, last.Start) + kept + current.Substring(last.End);
++                }
++                int place = insert.Above ? start : end;
++                string caption = CaptionBeside(text.XmlOf(paragraph), current.Substring(0, place), keepsWithNext: insert.Above && !insert.OfParagraph);
++                edited = current.Insert(place, caption);
++                if (insert.Above)
++                {
++                    if (isInCell) caretOffset += DocxParagraphEditor.Text(caption).Length + 1;
++                    else caretBlock++;
++                }
++            }
++            else
++            {
++                current = current.TrimStart();
++                // a paragraph that ends a section: the caption below it ends the section in its place
++                string? section = insert.Above ? null : DocxParagraphPropertyXml.Child(current, "sectPr");
++                if (section is not null) current = DocxParagraphPropertyXml.SetChild(current, "sectPr", null);
++                string caption = CaptionBeside(current, insert.Above ? "" : current, keepsWithNext: false);
++                if (section is not null) caption = DocxParagraphPropertyXml.SetChild(caption, "sectPr", section);
++                edited = insert.Above ? caption + current : current + caption;
++                if (insert.Above) caretBlock++;
++            }
++            SpliceBlocksLocked(live, blockIndex, blockIndex, edited, joinable: false);
++            if (added is not null) _addedStyles.Add(added);
++            return new DocxEditOutcome(true) { CaretBlock = caretBlock, CaretOffset = caretOffset };
++        }
++        catch
++        {
++            if (added is not null) _styles.RemoveStyle((string)added.Attribute(DocxStyleCascade.W + "styleId")!);
++            throw;
++        }
++    }
++
++    /// <summary>The last paragraph of the table's last cell (its own, not a nested table's); null: none is drawn there.</summary>
++    private static DocxTableText.Paragraph? LastParagraphOf(DocxTableText text, DocxTableText.Table table)
++    {
++        for (int i = text.Paragraphs.Count - 1; i >= 0; i--) if (ReferenceEquals(text.Paragraphs[i].Cell.Row.Table, table)) return text.Paragraphs[i];
++        return null;
++    }
++}
+diff --git a/FastDocView/Docx/DocxWindowedDocument.FindReplace.cs b/FastDocView/Docx/DocxWindowedDocument.FindReplace.cs
+index c69a37de..b765a8c9 100644
+--- a/FastDocView/Docx/DocxWindowedDocument.FindReplace.cs
++++ b/FastDocView/Docx/DocxWindowedDocument.FindReplace.cs
+@@ -722,6 +722,7 @@ public sealed partial class DocxWindowedDocument
+                    && !ReachesOtherBlocks(a) && !ReachesOtherBlocks(b) && StyleOf(a) == StyleOf(b) && Equals(LabelOf(a), LabelOf(b)) && a.LastListPlace == b.LastListPlace
+                    && a.SectionLastBlocks.Count == 0 && b.SectionLastBlocks.Count == 0
+                    && a.NoteReferences.SequenceEqual(b.NoteReferences) && a.BookmarkNames.SequenceEqual(b.BookmarkNames) && a.IndexEntries.SequenceEqual(b.IndexEntries)
++                   && a.Counts.SequenceEqual(b.Counts)
+                    && a.PageAnchors.Count == b.PageAnchors.Count;
+         }
+ 
+diff --git a/FastDocView/Docx/DocxWindowedDocument.IndexAfterSave.cs b/FastDocView/Docx/DocxWindowedDocument.IndexAfterSave.cs
+index 56b701a5..1d534e35 100644
+--- a/FastDocView/Docx/DocxWindowedDocument.IndexAfterSave.cs
++++ b/FastDocView/Docx/DocxWindowedDocument.IndexAfterSave.cs
+@@ -33,7 +33,7 @@ public sealed partial class DocxWindowedDocument
+     /// <summary>Builds the saved file's index from <paramref name="old"/> and the edited blocks, and saves it as the sidecar.</summary>
+     private void SaveRebasedIndexLocked(DocxRandomAccessIndex old, List<EditedBlockShape> edited, (long Length, long LastWriteTicksUtc) saved)
+     {
+-        if (_sidecarIndexPath is null || edited.Any(block => old.OpenFieldsAt(block.BlockIndex) is not null)) return;
++        if (_sidecarIndexPath is null || edited.Any(block => old.OpenFieldStackAt(block.BlockIndex) is not null)) return;
+         using FileStream package = WordDocumentFileStream.OpenShared(FilePath);
+         ZipEntryLocation body = ZipEntryLocator.Locate(package, old.DocumentEntry.Name)
+                                 ?? throw new InvalidDataException($"The saved package has no {old.DocumentEntry.Name}.");
+diff --git a/FastDocView/Docx/DocxWindowedDocument.Tables.cs b/FastDocView/Docx/DocxWindowedDocument.Tables.cs
+index eca6a81c..cad166ee 100644
+--- a/FastDocView/Docx/DocxWindowedDocument.Tables.cs
++++ b/FastDocView/Docx/DocxWindowedDocument.Tables.cs
+@@ -18,7 +18,8 @@ public sealed partial class DocxWindowedDocument
+     /// <summary>The edits that take a place in a table as well as in a paragraph.</summary>
+     private static bool TakesTables(DocxParagraphEdit edit) =>
+         edit is DocxParagraphReplaceText or DocxParagraphReplaceEach or DocxParagraphReplaceRange or DocxParagraphReplaceRangeFormatted or DocxParagraphFormatRange
+-            or DocxParagraphSetStyle or DocxParagraphCreateStyle or DocxParagraphUpdateStyle or DocxParagraphSetFormat or DocxInsertTable or DocxTableEdit or DocxSplitCell;
++            or DocxParagraphSetStyle or DocxParagraphCreateStyle or DocxParagraphUpdateStyle or DocxParagraphSetFormat or DocxInsertTable or DocxTableEdit or DocxSplitCell
++            or DocxInsertField or DocxInsertCaption;
+ 
+     private void ThrowUnlessParagraphOrTable(int blockIndex)
+     {
+diff --git a/FastDocView/Fields/WordFieldContext.cs b/FastDocView/Fields/WordFieldContext.cs
+index 8704e583..5ae40334 100644
+--- a/FastDocView/Fields/WordFieldContext.cs
++++ b/FastDocView/Fields/WordFieldContext.cs
+@@ -136,18 +136,28 @@ public sealed class WordFieldSequenceCounters
+         return clone;
+     }
+ 
+-    /// <summary>The next value of a SEQ field, the counter advanced.</summary>
+-    public int Advance(WordFieldInstruction instruction)
++    /// <summary>A counted field or a heading: what the field shows (a heading: 0), the counters moved on.</summary>
++    public int Apply(WordFieldCount count)
+     {
+-        string identifier = instruction.Arguments.Count > 0 ? instruction.Arguments[0] : "";
+-        _values.TryGetValue(identifier, out int value);
+-        if (instruction.SwitchArgument("\\s") is { Length: > 0 } level && int.TryParse(level, out int resetLevel)) _resetLevels[identifier] = resetLevel;
+-        if (instruction.SwitchArgument("\\r") is { Length: > 0 } reset && int.TryParse(reset, NumberStyles.Integer, CultureInfo.InvariantCulture, out int resetTo)) value = resetTo;
+-        else if (!instruction.Has("\\c")) value++;
+-        _values[identifier] = value;
++        switch (count.Kind)
++        {
++            case WordFieldCount.CountKind.Heading: Heading(count.Level!.Value); return 0;
++            case WordFieldCount.CountKind.AutoNumber: return AdvanceAutoNumber();
++            case WordFieldCount.CountKind.ListNumber: return AdvanceListNumber(count.Level!.Value, count.Value);
++        }
++        _values.TryGetValue(count.Name, out int value);
++        if (count.Level is { } resetLevel) _resetLevels[count.Name] = resetLevel;
++        value = count.Value ?? (count.Repeats ? value : value + 1);
++        _values[count.Name] = value;
+         return value;
+     }
+ 
++    /// <summary>Whether both count on alike.</summary>
++    public bool IsSameAs(WordFieldSequenceCounters other)
++        => _values.Count == other._values.Count && _resetLevels.Count == other._resetLevels.Count
++           && _values.All(pair => other._values.TryGetValue(pair.Key, out int value) && value == pair.Value)
++           && _resetLevels.All(pair => other._resetLevels.TryGetValue(pair.Key, out int level) && level == pair.Value);
++
+     private const string AutoNumberKey = "\u0002AUTONUM";
+     private const string ListNumberKey = "\u0002LISTNUM";
+ 
+@@ -184,9 +194,9 @@ public sealed class WordFieldSequenceCounters
+             if (level <= pair.Value) _values[pair.Key] = 0;
+     }
+ 
+-    /// <summary>The state as one string (index storage): identifier=value(:level) joined by U+0003.</summary>
++    /// <summary>The state as one string (index storage): identifier=value(:level) joined by U+0003, by name (the order they came in says nothing).</summary>
+     public string Serialize()
+-        => string.Join("\u0003", _values.Select(pair => pair.Key + "=" + pair.Value.ToString(CultureInfo.InvariantCulture)
++        => string.Join("\u0003", _values.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Key + "=" + pair.Value.ToString(CultureInfo.InvariantCulture)
+                                                      + (_resetLevels.TryGetValue(pair.Key, out int level) ? ":" + level.ToString(CultureInfo.InvariantCulture) : "")));
+ 
+     public static WordFieldSequenceCounters Deserialize(string? serialized)
+diff --git a/FastDocView/Fields/WordFieldCount.cs b/FastDocView/Fields/WordFieldCount.cs
+new file mode 100644
+index 00000000..5dea7552
+--- /dev/null
++++ b/FastDocView/Fields/WordFieldCount.cs
+@@ -0,0 +1,58 @@
++using System.Globalization;
++
++namespace FastDocView.Fields;
++
++/// <summary>
++/// What one counted field (SEQ, AUTONUM, LISTNUM) or one heading does to the counters (<see cref="WordFieldSequenceCounters"/>): all an index
++/// keeps of it. Equal ones are one object (a scan interns them): ten thousand captions of one label are one.
++/// </summary>
++public sealed record WordFieldCount
++{
++    public enum CountKind { Heading, Sequence, AutoNumber, ListNumber }
++
++    public CountKind Kind { get; init; }
++    /// <summary>A SEQ's identifier, as written.</summary>
++    public string Name { get; init; } = "";
++    /// <summary>The heading's level, LISTNUM's level, or the heading level that starts a SEQ over (\s; null: none).</summary>
++    public int? Level { get; init; }
++    /// <summary>The number set (SEQ \r, LISTNUM \s); null: the next one.</summary>
++    public int? Value { get; init; }
++    /// <summary>SEQ \c: the number before again.</summary>
++    public bool Repeats { get; init; }
++
++    public static WordFieldCount OfHeading(int level) => new() { Kind = CountKind.Heading, Level = level };
++
++    /// <summary>What a field does to the counters; null: it does not count.</summary>
++    public static WordFieldCount? Of(WordFieldInstruction instruction)
++    {
++        switch (instruction.Name)
++        {
++            case "SEQ":
++                int? set = NumberOf(instruction, "\\r");
++                return new()
++                {
++                    Kind = CountKind.Sequence, Name = instruction.Arguments.Count > 0 ? instruction.Arguments[0] : "", Level = NumberOf(instruction, "\\s"),
++                    Value = set, Repeats = set is null && instruction.Has("\\c"),
++                };
++            case "AUTONUM": case "AUTONUMLGL": case "AUTONUMOUT": return new() { Kind = CountKind.AutoNumber };
++            case "LISTNUM": return new() { Kind = CountKind.ListNumber, Level = Math.Max(1, Math.Min(9, NumberOf(instruction, "\\l") ?? 1)), Value = NumberOf(instruction, "\\s") };
++            default: return null;
++        }
++    }
++
++    private static int? NumberOf(WordFieldInstruction instruction, string name)
++        => instruction.SwitchArgument(name) is { Length: > 0 } text && int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number) ? number : null;
++
++    /// <summary>For the index file: the kind's letter, then name, level, value (r: \c), apart by U+0003.</summary>
++    public string Serialize()
++        => string.Join("\u0003", "HSAL"[(int)Kind] + Name, Level?.ToString(CultureInfo.InvariantCulture) ?? "", Repeats ? "r" : Value?.ToString(CultureInfo.InvariantCulture) ?? "");
++
++    public static WordFieldCount Parse(string text)
++    {
++        string[] parts = text.Split('\u0003');
++        int kind = text.Length > 0 ? "HSAL".IndexOf(text[0]) : -1;
++        if (kind < 0 || parts.Length != 3) throw new InvalidDataException("Word index: a counter record could not be read.");
++        static int? Number(string part) => part.Length == 0 || part == "r" ? null : int.Parse(part, NumberStyles.Integer, CultureInfo.InvariantCulture);
++        return new() { Kind = (CountKind)kind, Name = parts[0].Substring(1), Level = Number(parts[1]), Value = Number(parts[2]), Repeats = parts[2] == "r" };
++    }
++}
+diff --git a/FastDocView/Fields/WordFieldEvaluator.cs b/FastDocView/Fields/WordFieldEvaluator.cs
+index 82d5160f..c834e6d9 100644
+--- a/FastDocView/Fields/WordFieldEvaluator.cs
++++ b/FastDocView/Fields/WordFieldEvaluator.cs
+@@ -84,20 +84,7 @@ public static class WordFieldEvaluator
+ 
+     /// <summary>Advances the counters for a counted field; returns the value it shows (null when it is not counted).</summary>
+     public static int? Count(WordFieldInstruction instruction, WordFieldSequenceCounters counters)
+-    {
+-        switch (instruction.Name)
+-        {
+-            case "SEQ": return counters.Advance(instruction);
+-            case "AUTONUM": case "AUTONUMLGL": case "AUTONUMOUT": return counters.AdvanceAutoNumber();
+-            case "LISTNUM":
+-            {
+-                int level = instruction.SwitchArgument("\\l") is { Length: > 0 } l && int.TryParse(l, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) ? Math.Max(1, Math.Min(9, parsed)) : 1;
+-                int? start = instruction.SwitchArgument("\\s") is { Length: > 0 } s && int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out int st) ? st : null;
+-                return counters.AdvanceListNumber(level, start);
+-            }
+-            default: return null;
+-        }
+-    }
++        => WordFieldCount.Of(instruction) is { } count ? counters.Apply(count) : null;
+ 
+     /// <summary>
+     /// The page placeholder: "#" in a dotted frame, not searched, titled with the field; a PAGEREF \h still links to its
+diff --git a/FastDocView/WordDocumentQuickSearch.cs b/FastDocView/WordDocumentQuickSearch.cs
+index ad14c4c9..f5298f0a 100644
+--- a/FastDocView/WordDocumentQuickSearch.cs
++++ b/FastDocView/WordDocumentQuickSearch.cs
+@@ -392,8 +392,7 @@ public static class WordDocumentQuickSearch
+         string? OpenFieldsAt(int block)
+         {
+             if (block >= indexScanner!.BlockOpenFieldIds.Count) throw new NeedsIndexException("field state: index scanner behind the read");
+-            int id = indexScanner.BlockOpenFieldIds[block];
+-            return id < 0 ? null : indexScanner.OpenFieldStacks[id];
++            return indexScanner.OpenFieldsAt(block);
+         }
+         byte[] buffer = new byte[DocxEntryInflation.ChunkSize * 2];
+         int length = 0;          // bytes held

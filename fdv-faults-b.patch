@@ -1,0 +1,959 @@
+# branch layout-rebased-4 base 883fa717ea0e42e339c6a413880b8b96c0979260
+diff --git a/FastDocView/DocBinary/DocBinaryParagraphHtmlRenderer.cs b/FastDocView/DocBinary/DocBinaryParagraphHtmlRenderer.cs
+index 95b1f617..e09cbcb3 100644
+--- a/FastDocView/DocBinary/DocBinaryParagraphHtmlRenderer.cs
++++ b/FastDocView/DocBinary/DocBinaryParagraphHtmlRenderer.cs
+@@ -254,6 +254,12 @@ public sealed class DocBinaryParagraphHtmlRenderer
+         DocBinaryParagraphPagination flags = _styles.ResolveParagraphPagination(styleIndex);
+         if (Lists.LevelOfParagraph(formatting.NumberingId, formatting.NumberingLevel) is { ParagraphGrpprl.Length: > 0 } level)
+             flags = DocBinaryParagraphPaginationSprms.Apply(flags, level.ParagraphGrpprl, 0, level.ParagraphGrpprl.Length);
++        return OwnPaginationOf(flags, cpStart, cpEnd);
++    }
++
++    /// <summary>What the paragraph itself (PAPX, Prm) makes of <paramref name="flags"/>.</summary>
++    private DocBinaryParagraphPagination OwnPaginationOf(DocBinaryParagraphPagination flags, int cpStart, int cpEnd)
++    {
+         if (ParagraphRunOf(cpStart, cpEnd) is { GrpprlLength: > 2 } papx)
+         {
+             (byte[] grpprl, int start, int length) = _pages.ExpandHugePapx(papx.Page, papx.GrpprlStart + 2, papx.GrpprlLength - 2);
+@@ -264,9 +270,10 @@ public sealed class DocBinaryParagraphHtmlRenderer
+     }
+ 
+     /// <summary>A row's pagination attributes for its &lt;tr&gt; (docs/paged-view/PAGINATION-CONTRACT.md §3); null when none. A header row
+-    /// counts only in the table's leading run of header rows ([MS-DOC] 2.6.3 sprmTTableHeader) - the paginator repeats that run.</summary>
++    /// counts only in the table's leading run of header rows ([MS-DOC] 2.6.3 sprmTTableHeader) - the paginator repeats that run. A row of a fixed
++    /// height is not split either (LibreOffice tabfrm.cxx SwRowFrame::IsRowSplitAllowed).</summary>
+     private static string? RowPaginationAttributes(in TableParagraphInfo row)
+-        => (row.IsCantSplit, row.IsHeaderRow) switch
++        => (row.IsCantSplit || row.RowHeightTwips < 0, row.IsHeaderRow) switch
+         {
+             (true, true) => "data-cant-split data-header-row",
+             (true, false) => "data-cant-split",
+@@ -644,12 +651,13 @@ public sealed class DocBinaryParagraphHtmlRenderer
+         int rowOpenAt = html.Length;
+         WordTableRowHeight.AppendRowOpen(html, rowInfo.RowHeightTwips);
+         if (RowPaginationAttributes(rowInfo) is { } rowAttributes) html.Insert(rowOpenAt + "<tr".Length, " " + rowAttributes);
+-        // the row keeps with the next one when its first paragraph does, in a nested table or a cell merged into the one above too (§3)
+-        if (_textBoxDepth == 0 && contentCount > 0)
++        // the row keeps with the next one when its first paragraph does, in a cell merged into the one above too, not in a nested table (§3)
++        if (_textBoxDepth == 0 && contentCount > 0 && ReadTableInfo(paragraphs[0].Item1, paragraphs[0].Item2) is not { IsInTable: true, Depth: > 1 })
+         {
+             (int firstStart, int firstEnd, _) = paragraphs[0];
+             (WordParagraphFormatting formatting, int styleIndex) = ResolveParagraph(firstStart, firstEnd);
+-            if ((PaginationOf(firstStart, firstEnd, styleIndex, formatting) & DocBinaryParagraphPagination.KeepWithNext) != 0) html.Insert(rowOpenAt + "<tr".Length, " data-row-keep");
++            if ((PaginationOf(firstStart, firstEnd, styleIndex, formatting) & DocBinaryParagraphPagination.KeepWithNext) != 0)
++                html.Insert(rowOpenAt + "<tr".Length, (OwnPaginationOf(DocBinaryParagraphPagination.None, firstStart, firstEnd) & DocBinaryParagraphPagination.KeepWithNext) != 0 ? " data-row-keep" : " data-row-keep=\"style\"");
+         }
+         AppendRowCells(html, rowInfo, row.Cells, null, cellsMergedBelow, isFirstRow, isLastRow);
+         html.Append("</tr></table>");
+diff --git a/FastDocView/DocBinary/DocBinaryWindowedDocument.cs b/FastDocView/DocBinary/DocBinaryWindowedDocument.cs
+index 97c4fc12..4fa12e5d 100644
+--- a/FastDocView/DocBinary/DocBinaryWindowedDocument.cs
++++ b/FastDocView/DocBinary/DocBinaryWindowedDocument.cs
+@@ -109,7 +109,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
+     /// <summary>The page layout per section: the layouts the index pass read from the Sepx records, at the blocks the sections start in.</summary>
+     public IReadOnlyList<WordDocumentSection> Sections
+     {
+-        get { lock (_readLock) return _sections ??= DocBinarySectionTable.Sections(_index.SectionFirstBlocks, _index.SectionLayouts, _notes.Numbering.FootnoteRules); }
++        get { lock (_readLock) return _sections ??= WordDocumentSection.WithColumnsFilledBeforePages(DocBinarySectionTable.Sections(_index.SectionFirstBlocks, _index.SectionLayouts, _notes.Numbering.FootnoteRules)); }
+     }
+     private IReadOnlyList<WordDocumentSection>? _sections;
+ 
+diff --git a/FastDocView/Docx/DocxWindowedDocument.cs b/FastDocView/Docx/DocxWindowedDocument.cs
+index 0aae6d2c..e99c4653 100644
+--- a/FastDocView/Docx/DocxWindowedDocument.cs
++++ b/FastDocView/Docx/DocxWindowedDocument.cs
+@@ -785,11 +785,11 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
+     {
+         get
+         {
+-            if (_index is { } index) return _sections ??= WordDocumentPageSetup.FromSectionEnds(index.SectionLastBlocks, index.SectionLayouts, index.SectionFootnoteRules);
++            if (_index is { } index) return _sections ??= WordDocumentSection.WithColumnsFilledBeforePages(WordDocumentPageSetup.FromSectionEnds(index.SectionLastBlocks, index.SectionLayouts, index.SectionFootnoteRules));
+             lock (_readLock)
+             {
+-                if (_builder is not { } builder) return _sections ??= WordDocumentPageSetup.FromSectionEnds(_index!.SectionLastBlocks, _index.SectionLayouts, _index.SectionFootnoteRules);
+-                return WordDocumentPageSetup.FromSectionEnds(builder.KnownSectionLastBlocks.ToArray(), builder.KnownSectionLayouts.ToArray(), builder.KnownSectionFootnoteRules.ToArray());
++                if (_builder is not { } builder) return _sections ??= WordDocumentSection.WithColumnsFilledBeforePages(WordDocumentPageSetup.FromSectionEnds(_index!.SectionLastBlocks, _index.SectionLayouts, _index.SectionFootnoteRules));
++                return WordDocumentSection.WithColumnsFilledBeforePages(WordDocumentPageSetup.FromSectionEnds(builder.KnownSectionLastBlocks.ToArray(), builder.KnownSectionLayouts.ToArray(), builder.KnownSectionFootnoteRules.ToArray()));
+             }
+         }
+     }
+@@ -851,7 +851,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
+     public int WordCompatibilityMode => _parts.Compatibility.CompatibilityMode;
+ 
+     /// <inheritdoc/>
+-    public bool HasMarkLineAfterPageBreak => _parts.Compatibility.SplitsPageBreakAndParagraphMark && WordCompatibilityMode < 15;
++    public bool HasMarkLineAfterPageBreak => _parts.Compatibility.SplitsPageBreakAndParagraphMark;
+ 
+     /// <summary>No w:doNotUseHTMLParagraphAutoSpacing (<see cref="IWordDocumentWithParagraphSpacing"/>).</summary>
+     public bool UsesLargerParagraphSpacing => !_parts.Compatibility.DoesNotUseHtmlParagraphAutoSpacing;
+diff --git a/FastDocView/DocxHtml/DocxBlockHtmlRenderer.cs b/FastDocView/DocxHtml/DocxBlockHtmlRenderer.cs
+index 4f329767..274a26f1 100644
+--- a/FastDocView/DocxHtml/DocxBlockHtmlRenderer.cs
++++ b/FastDocView/DocxHtml/DocxBlockHtmlRenderer.cs
+@@ -31,7 +31,9 @@ public sealed class DocxBlockHtmlRenderer
+     private string? _currentNoteLabel;    // inside a note body: the label its w:footnoteRef/w:endnoteRef shows
+     private WordDocumentNoteKind _currentNoteKind;
+     private string? _tableStyleId;        // inside a table: its style, layered under paragraph styles
+-    private bool? _rowKeeps;                         // the outermost table's row being drawn: whether its first paragraph so far keeps with the next (null: none yet)
++    /// <summary>ByStyle: the paragraph's style keeps it, not the paragraph itself (the table does not keep as one then: pagedFlow.ts keepsAsOne).</summary>
++    private enum RowKeep : byte { No, Yes, ByStyle }
++    private RowKeep? _rowKeeps;                      // the outermost table's row being drawn: whether its first paragraph keeps with the next (null: none yet)
+     private DocxTableConditions _tableConditions;   // inside a table cell: the table style's conditional parts that apply to it
+     private int _textBoxDepth;
+ 
+@@ -332,7 +334,7 @@ public sealed class DocxBlockHtmlRenderer
+         if (_textBoxDepth == 0)
+         {
+             DocxParagraphPagination flags = _styles.ResolvePagination(styleId, pPr, _tableStyleId, _tableConditions, levelProperties);
+-            _rowKeeps ??= (flags & DocxParagraphPagination.KeepNext) != 0;
++            _rowKeeps ??= (flags & DocxParagraphPagination.KeepNext) == 0 ? RowKeep.No : _styles.IsKeepOfStyle(styleId, pPr, _tableStyleId, _tableConditions) ? RowKeep.ByStyle : RowKeep.Yes;
+             if (DocxStyleCascade.PaginationAttributes(flags) is { } pagination) attributes = attributes is null ? pagination : attributes + " " + pagination;
+         }
+         int tagStart = html.Length;
+@@ -1639,6 +1641,8 @@ public sealed class DocxBlockHtmlRenderer
+         string? outerTableStyle = _tableStyleId;
+         DocxTableConditions outerConditions = _tableConditions;
+         _tableStyleId = tableStyleId;
++        // a table first in the cell: no text frame there, the row does not keep (tabfrm.cxx SwRowFrame::ShouldRowKeepWithNext)
++        if (_cellDepth > 0 && _textBoxDepth == 0) _rowKeeps ??= RowKeep.No;
+         int look = DocxTableConditionOrder.LookBits(Last("tblLook"));
+         // LibreOffice (DomainMapperTableHandler): a look bit whose conditional part the style lacks is dropped (it changes band counting)
+         foreach ((int bit, DocxTableConditions condition) in new[] { (0x020, DocxTableConditions.FirstRow), (0x040, DocxTableConditions.LastRow),
+@@ -1660,13 +1664,15 @@ public sealed class DocxBlockHtmlRenderer
+             int? rowHeight = DocxStyleCascade.TwipsAttribute(trPr?.Element(W + "trHeight"), "val");
+             bool isExactHeight = rowHeight is > 0 && (string?)trPr?.Element(W + "trHeight")?.Attribute(W + "hRule") == "exact";
+             // a row of a table in the text keeps with the next one when its first paragraph does (data-row-keep, PAGINATION-CONTRACT.md §3)
+-            bool isPagedRow = _textBoxDepth == 0 && _cellDepth == 0, isFirstCell = isPagedRow, isKept = false;
++            bool isPagedRow = _textBoxDepth == 0 && _cellDepth == 0, isFirstCell = isPagedRow;
++            RowKeep keep = RowKeep.No;
+             html.Append("<tr");
+             int rowAttributesAt = html.Length;
+             if (rowHeight is > 0) html.Append(" style=\"height:").Append(WordParagraphFormatting.TwipsToPt(rowHeight.Value)).Append("pt\"");
+             // pagination data for the paged view (PAGINATION-CONTRACT.md §3): w:cantSplit (17.4.6, LibreOffice
+             // TablePropertiesHandler.cxx:149-155 IsSplitAllowed = !cantSplit) and the repeated header rows
+-            if (_textBoxDepth == 0 && trPr?.Element(W + "cantSplit") is { } cantSplit && DocxStyleCascade.IsOn(cantSplit.Attribute(W + "val"))) html.Append(" data-cant-split");
++            // a row of a fixed height is not split either (tabfrm.cxx SwRowFrame::IsRowSplitAllowed)
++            if (_textBoxDepth == 0 && (isExactHeight || (trPr?.Element(W + "cantSplit") is { } cantSplit && DocxStyleCascade.IsOn(cantSplit.Attribute(W + "val"))))) html.Append(" data-cant-split");
+             if (rowIndex < headerRowEnd) html.Append(" data-header-row");
+             html.Append('>');
+             // w:gridBefore / w:gridAfter: grid columns the row leaves empty before its first / after its last cell.
+@@ -1690,8 +1696,12 @@ public sealed class DocxBlockHtmlRenderer
+                 {
+                     // not drawn, but its own paragraph is the row's first one in Word (the MergedKeeps / MergedPlain cases of word-pages.txt)
+                     if (isFirstCell && cell.Descendants(W + "p").FirstOrDefault() is { } hidden)
+-                        isKept = (_styles.ResolvePagination((string?)hidden.Element(W + "pPr")?.Element(W + "pStyle")?.Attribute(W + "val"), hidden.Element(W + "pPr"), tableStyleId, conditions)
+-                                  & DocxParagraphPagination.KeepNext) != 0;
++                    {
++                        XElement? hiddenProperties = hidden.Element(W + "pPr");
++                        string? hiddenStyle = (string?)hiddenProperties?.Element(W + "pStyle")?.Attribute(W + "val");
++                        keep = (_styles.ResolvePagination(hiddenStyle, hiddenProperties, tableStyleId, conditions) & DocxParagraphPagination.KeepNext) == 0 ? RowKeep.No
++                             : _styles.IsKeepOfStyle(hiddenStyle, hiddenProperties, tableStyleId, conditions) ? RowKeep.ByStyle : RowKeep.Yes;
++                    }
+                     isFirstCell = false;
+                     column += span;
+                     continue;
+@@ -1719,7 +1729,7 @@ public sealed class DocxBlockHtmlRenderer
+                 _cellDepth++;
+                 yield return new(RenderBlocks(cell.Elements(), html, isAutoSpacingContainer: true));
+                 _cellDepth--;
+-                if (isFirstCell) { isKept = _rowKeeps == true; isFirstCell = false; }
++                if (isFirstCell) { keep = _rowKeeps ?? RowKeep.No; isFirstCell = false; }
+                 if (FieldContext is not null) FieldContext.Table = outerTable;
+                 if (isClipped) html.Append("</div>");
+                 _previousStyleKey = previous;
+@@ -1728,7 +1738,7 @@ public sealed class DocxBlockHtmlRenderer
+             }
+             int gridAfter = GridSkip(trPr, "gridAfter");
+             if (gridAfter > 0) AppendGridGap(html, gridAfter, trPr?.Element(W + "wAfter"));
+-            if (isKept) html.Insert(rowAttributesAt, " data-row-keep");
++            if (keep != RowKeep.No) html.Insert(rowAttributesAt, keep == RowKeep.ByStyle ? " data-row-keep=\"style\"" : " data-row-keep");
+             html.Append("</tr>");
+         }
+         html.Append("</table>");
+diff --git a/FastDocView/DocxHtml/DocxCompatibilitySettings.cs b/FastDocView/DocxHtml/DocxCompatibilitySettings.cs
+index 67e7017e..3b28d97f 100644
+--- a/FastDocView/DocxHtml/DocxCompatibilitySettings.cs
++++ b/FastDocView/DocxHtml/DocxCompatibilitySettings.cs
+@@ -37,7 +37,7 @@ public sealed class DocxCompatibilitySettings
+     /// <summary>w:compat w:noColumnBalance: text columns are not balanced at a section's end (LibreOffice SettingsTable.cxx:418-419, applied to every section in PropertyMap.cxx:903).</summary>
+     public bool IsColumnBalanceOff { get; }
+ 
+-    /// <summary>w:splitPgBreakAndParaMark: the mark of a paragraph that ends with a page break stands on the next page, on a line of its own (SettingsTable.cxx:335-336; Word reads it below mode 15 only).</summary>
++    /// <summary>w:splitPgBreakAndParaMark: the mark of a paragraph that ends with a page break stands on the next page, on a line of its own (SettingsTable.cxx:335-336, asked in every mode; Word reads it below mode 15 only).</summary>
+     public bool SplitsPageBreakAndParagraphMark { get; }
+ 
+     /// <summary>Every w:compat child and compatSetting name present (for the formatting audit).</summary>
+diff --git a/FastDocView/DocxHtml/DocxStyleCascade.cs b/FastDocView/DocxHtml/DocxStyleCascade.cs
+index 31234d29..85ea4cdf 100644
+--- a/FastDocView/DocxHtml/DocxStyleCascade.cs
++++ b/FastDocView/DocxHtml/DocxStyleCascade.cs
+@@ -341,6 +341,18 @@ public sealed class DocxStyleCascade
+         return ApplyPagination(ApplyPagination(flags, numberingParagraphProperties), directParagraphProperties);
+     }
+ 
++    /// <summary>
++    /// Whether a paragraph that keeps with the next one (<see cref="ResolvePagination"/>) does so by its style or the document defaults, not by itself:
++    /// LibreOffice's GetKeep(bInParents=false). What a table style says is set on the paragraph itself by the import
++    /// (DomainMapperTableHandler.cxx ApplyParagraphPropertiesFromTableStyle), unless the paragraph's own style says something.
++    /// </summary>
++    public bool IsKeepOfStyle(string? styleId, XElement? directParagraphProperties, string? tableStyleId, DocxTableConditions tableConditions)
++    {
++        if (directParagraphProperties?.Element(W + "keepNext") is not null) return false;
++        if (StyleChain(ParagraphStyleOrDefault(styleId)).Any(style => style.Element(W + "pPr")?.Element(W + "keepNext") is not null)) return true;
++        return tableStyleId is null || !TableStyleTextLayers(tableStyleId, tableConditions).Any(layer => layer.Item1?.Element(W + "keepNext") is not null);
++    }
++
+     /// <summary>
+     /// The paragraph style a w:pStyle value names, else the default one ("" = none): Word gives a paragraph naming a style that does
+     /// not exist, or of another type, the default paragraph style, in a table's cell too (word-pdf.yml paragraphInfo, run 50972111652:
+diff --git a/FastDocView/Odt/OdtBlockHtmlRenderer.cs b/FastDocView/Odt/OdtBlockHtmlRenderer.cs
+index 91c61100..6982ac10 100644
+--- a/FastDocView/Odt/OdtBlockHtmlRenderer.cs
++++ b/FastDocView/Odt/OdtBlockHtmlRenderer.cs
+@@ -69,6 +69,9 @@ public sealed partial class OdtBlockHtmlRenderer
+     /// <summary>settings.xml TabsRelativeToIndent (<see cref="OdtPackage.ReadTabsRelativeToIndent"/>): stops count from the start indent.</summary>
+     public bool AreTabStopsRelativeToIndent { get; set; } = true;
+ 
++    /// <summary>settings.xml TableRowKeep (<see cref="OdtPackage.ReadSettingFlags"/>): a table row keeps with the next when its first paragraph does.</summary>
++    public bool DoTableRowsKeep { get; set; }
++
+     /// <summary>Computes the fields LibreOffice recomputes when it prints (<see cref="OdtFieldComputer"/>); null: every field shows its saved text.</summary>
+     internal OdtFieldComputer? Fields { get; set; }
+ 
+@@ -1049,13 +1052,14 @@ public sealed partial class OdtBlockHtmlRenderer
+     // ── tables ────────────────────────────────────────────────────────────────────────
+ 
+     /// <summary>Whether the first paragraph drawn since the row of a table in the text began keeps with the next (null: none yet): the row
+-    /// does then, as Word reads it (data-row-keep, docs/paged-view/PAGINATION-CONTRACT.md §3).</summary>
++    /// does then where the document says so (<see cref="DoTableRowsKeep"/>; data-row-keep, docs/paged-view/PAGINATION-CONTRACT.md §3).</summary>
+     private bool? _rowKeeps;
+ 
+     private void RenderTable(XElement table, StringBuilder html, bool isTopLevel)
+     {
+         string? tableStyleName = (string?)table.Attribute(TableNs + "style-name");
+         (string tableCss, bool? isRightToLeft) = _styles.TableCss(tableStyleName);
++        if (!isTopLevel && _textBoxDepth == 0) _rowKeeps ??= false;                     // a table first in the cell: the row does not keep (ShouldRowKeepWithNext)
+         OdtStyleCascade.OdtBlockPagination? pagination = isTopLevel && _textBoxDepth == 0 ? _styles.PaginationOf("table", tableStyleName) : null;
+         WordHtmlText.AppendOpenTag(html, "table", tableCss, null, isRightToLeft, pagination is { } tablePagination ? OpenPagination(html, tablePagination, "table", tableStyleName) : null);
+         var widths = new List<string?>();
+@@ -1072,11 +1076,11 @@ public sealed partial class OdtBlockHtmlRenderer
+             int rowHeight = _styles.RowHeightTwips(rowStyleName);
+             int rowOpen = html.Length;
+             WordTableRowHeight.AppendRowOpen(html, rowHeight);
+-            // the paged view's row data: a row that may not split (fo:keep-together always) and the rows of table:table-header-rows
++            // the paged view's row data: a row that may not split (fo:keep-together always, a fixed height: tabfrm.cxx SwRowFrame::IsRowSplitAllowed) and the rows of table:table-header-rows
+             // (ODF 1.3 part 3 9.1.7: repeated on every page the table runs onto)
+-            string rowAttributes = (_styles.IsRowKeptTogether(rowStyleName) ? " data-cant-split" : "") + (isHeaderRow ? " data-header-row" : "");
++            string rowAttributes = (_styles.IsRowKeptTogether(rowStyleName) || rowHeight < 0 ? " data-cant-split" : "") + (isHeaderRow ? " data-header-row" : "");
+             if (rowAttributes.Length > 0) html.Insert(rowOpen + 3, rowAttributes);
+-            bool isFirstCell = isTopLevel && _textBoxDepth == 0;
++            bool isFirstCell = isTopLevel && _textBoxDepth == 0 && DoTableRowsKeep;
+             foreach (XElement cell in row.Elements())
+             {
+                 if (cell.Name == TableNs + "covered-table-cell")             // part of a span: not drawn
+diff --git a/FastDocView/Odt/OdtPackage.cs b/FastDocView/Odt/OdtPackage.cs
+index 74ec360f..cddf0532 100644
+--- a/FastDocView/Odt/OdtPackage.cs
++++ b/FastDocView/Odt/OdtPackage.cs
+@@ -181,18 +181,21 @@ public static class OdtPackage
+     /// PARA_SPACE_MAX (SwXDocumentSettings.cxx:1362-1364) - true adds a paragraph's space after to the next one's space before,
+     /// false takes the larger (flowfrm.cxx:1652-1670); LibreOffice writes false / true for Word's two settings
+     /// (test-data/paged-spacing *.docx saved as .odt). Null when absent (its default depends on the user's options).
++    /// TableRowKeep (TABLE_ROW_KEEP, SwXDocumentSettings.cxx:756-759): absent = false (DocumentSettingManager.cxx:75), as Word leaves it out of its .odt; LibreOffice
++    /// writes true for documents it imported from Word.
+     /// </summary>
+-    internal static (bool TabsRelativeToIndent, bool? AddsParagraphSpacing) ReadSettingFlags(Stream file, bool isFlat)
++    internal static (bool TabsRelativeToIndent, bool? AddsParagraphSpacing, bool DoTableRowsKeep) ReadSettingFlags(Stream file, bool isFlat)
+     {
+         bool tabs = true;
+         bool? adds = null;
++        bool rowsKeep = false;
+         long position = file.Position;
+         try
+         {
+             Stream? view = null;
+             if (isFlat) { file.Position = 0; view = new NonClosingStream(file); }
+             else if (ZipEntryLocator.Locate(file, SettingsEntryName) is { } entry) view = OpenEntry(file, entry);
+-            if (view is null) return (tabs, adds);
++            if (view is null) return (tabs, adds, rowsKeep);
+             using (view)
+             {
+                 using XmlReader reader = WordDocumentXml.CreateReader(view, tolerateUndeclaredPrefixes: true);
+@@ -208,6 +211,7 @@ public static class OdtPackage
+                     string? name = reader.GetAttribute("name", ConfigNamespace);
+                     if (name == "TabsRelativeToIndent") { tabs = reader.ReadElementContentAsString().Trim() != "false"; isOnNext = true; }
+                     else if (name == "AddParaTableSpacing") { adds = reader.ReadElementContentAsString().Trim() == "true"; isOnNext = true; }
++                    else if (name == "TableRowKeep") { rowsKeep = reader.ReadElementContentAsString().Trim() == "true"; isOnNext = true; }
+                 }
+             }
+         }
+@@ -215,7 +219,7 @@ public static class OdtPackage
+         catch (IOException) { }
+         catch (InvalidDataException) { }
+         finally { file.Position = position; }
+-        return (tabs, adds);
++        return (tabs, adds, rowsKeep);
+     }
+ 
+     private const string ConfigNamespace = "urn:oasis:names:tc:opendocument:xmlns:config:1.0";
+diff --git a/FastDocView/Odt/OdtWindowedDocument.cs b/FastDocView/Odt/OdtWindowedDocument.cs
+index b2dfc68f..5fcd77df 100644
+--- a/FastDocView/Odt/OdtWindowedDocument.cs
++++ b/FastDocView/Odt/OdtWindowedDocument.cs
+@@ -291,6 +291,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
+         {
+             _renderer.Generator = _documentSettings.Meta.Generator;
+             _renderer.AreTabStopsRelativeToIndent = _documentSettings.AreTabStopsRelativeToIndent;
++            _renderer.DoTableRowsKeep = _documentSettings.DoTableRowsKeep;
+             _isRendererSet = true;
+         }
+         return _documentSettings;
+@@ -318,20 +319,23 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
+         public bool AreTabStopsRelativeToIndent { get; }
+         /// <summary>settings.xml AddParaTableSpacing (<see cref="OdtPackage.ReadSettingFlags"/>); null when absent.</summary>
+         public bool? AddsParagraphSpacing { get; }
++        /// <summary>settings.xml TableRowKeep; false when absent.</summary>
++        public bool DoTableRowsKeep { get; }
+ 
+-        private OdtDocumentSettings(Stream? file, bool isFlat, bool isRead, OdtDocumentMeta meta, bool areTabStopsRelativeToIndent, bool? addsParagraphSpacing)
++        private OdtDocumentSettings(Stream? file, bool isFlat, bool isRead, OdtDocumentMeta meta, bool areTabStopsRelativeToIndent, bool? addsParagraphSpacing, bool doTableRowsKeep)
+         {
+             _file = file; _isFlat = isFlat; IsRead = isRead; Meta = meta; AreTabStopsRelativeToIndent = areTabStopsRelativeToIndent;
+             AddsParagraphSpacing = addsParagraphSpacing;
++            DoTableRowsKeep = doTableRowsKeep;
+         }
+ 
+         public static OdtDocumentSettings Now(Stream file, bool isFlat)
+         {
+-            (bool tabs, bool? adds) = OdtPackage.ReadSettingFlags(file, isFlat);
+-            return new(null, isFlat, true, OdtPackage.ReadMeta(file, isFlat), tabs, adds);
++            (bool tabs, bool? adds, bool rowsKeep) = OdtPackage.ReadSettingFlags(file, isFlat);
++            return new(null, isFlat, true, OdtPackage.ReadMeta(file, isFlat), tabs, adds, rowsKeep);
+         }
+ 
+-        public static OdtDocumentSettings Later(Stream file, bool isFlat) => new(file, isFlat, false, OdtDocumentMeta.Empty, true, null);
++        public static OdtDocumentSettings Later(Stream file, bool isFlat) => new(file, isFlat, false, OdtDocumentMeta.Empty, true, null, false);
+ 
+         public OdtDocumentSettings Read() => IsRead ? this : Now(_file!, _isFlat);
+     }
+@@ -1167,6 +1171,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
+         renderer.RootOpenTag ??= _blocks.RootOpenTag;
+         renderer.Generator = settings.Meta.Generator;
+         renderer.AreTabStopsRelativeToIndent = settings.AreTabStopsRelativeToIndent;
++        renderer.DoTableRowsKeep = settings.DoTableRowsKeep;
+         // the story spans the text width of a page that shows it
+         WordDocumentSection section = Sections.FirstOrDefault(candidate => IsStoryOf(candidate.Headers, id));
+         renderer.ColumnWidthPt = (section.TextWidthTwips > 0 ? section.TextWidthTwips : WordDocumentPageSetup.DefaultTextWidthTwips) / 20.0;
+diff --git a/FastDocView/Rtf/RtfBlockHtmlRenderer.cs b/FastDocView/Rtf/RtfBlockHtmlRenderer.cs
+index e8bc6a4f..b4d3508e 100644
+--- a/FastDocView/Rtf/RtfBlockHtmlRenderer.cs
++++ b/FastDocView/Rtf/RtfBlockHtmlRenderer.cs
+@@ -424,7 +424,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
+     {
+         bool isInTable = (_flow == _bodyFlow || _flow.IsTextBox) && (state.IsInTable || _flow.Tables.Count > 0 && _flow.Tables[0].Cells.Count > 0);
+         bool isTopLevel = _flow == _bodyFlow && !isInTable;
+-        if (isInTable && _flow == _bodyFlow) _rowKeeps ??= (state.Keep & RtfParagraphKeep.KeepWithNext) != 0;
++        if (isInTable && _flow == _bodyFlow) _rowKeeps ??= state.NestingLevel <= 1 && (state.Keep & RtfParagraphKeep.KeepWithNext) != 0;
+         if (IsNotesOnly && isTopLevel)
+         {
+             // only the notes are wanted: the body paragraph is dropped with the same state changes as below (a note's HTML is
+@@ -1137,7 +1137,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
+             inCell.NestingLevel = (byte)level;
+             EmitParagraph(inCell, isSectionEnd: false);
+         }
+-        else if (_flow == _bodyFlow) _rowKeeps ??= (state.Keep & RtfParagraphKeep.KeepWithNext) != 0;     // an empty cell (one merged into the one above too): its paragraph counts
++        else if (_flow == _bodyFlow) _rowKeeps ??= level == 1 && (state.Keep & RtfParagraphKeep.KeepWithNext) != 0;     // an empty cell (one merged into the one above too): its paragraph counts
+         FlushNestedTablesAbove(level);
+         TableLevel table = CellOf(level);
+         table.Cells.Add(table.Cell.ToString());
+@@ -1222,7 +1222,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
+         WordTableRowHeight.AppendRowOpen(html, _parser.RowHeightTwips);
+         // \trkeep / \trhdr (the paged view's row attributes, PAGINATION-CONTRACT.md §3), right after "<tr"
+         if ((_parser.RowPagination & RtfRowPagination.HeaderRow) != 0) html.Insert(rowOpen + 3, " data-header-row");
+-        if ((_parser.RowPagination & RtfRowPagination.CantSplit) != 0) html.Insert(rowOpen + 3, " data-cant-split");
++        // (a row of a fixed height is not split either: tabfrm.cxx SwRowFrame::IsRowSplitAllowed)
++        if ((_parser.RowPagination & RtfRowPagination.CantSplit) != 0 || _parser.RowHeightTwips < 0) html.Insert(rowOpen + 3, " data-cant-split");
+         if (_flow == _bodyFlow)
+         {
+             if (_rowKeeps == true) html.Insert(rowOpen + 3, " data-row-keep");
+diff --git a/FastDocView/Rtf/RtfWindowedDocument.cs b/FastDocView/Rtf/RtfWindowedDocument.cs
+index 6ca29f2d..abef120a 100644
+--- a/FastDocView/Rtf/RtfWindowedDocument.cs
++++ b/FastDocView/Rtf/RtfWindowedDocument.cs
+@@ -94,7 +94,7 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
+     private int? KnownBookmark(string name) { lock (_readLock) return _index.Bookmarks.BlockOf(name); }
+ 
+     /// <summary>The sections from the index: text width (\paperw / \margl / \margr / \gutter and their per-section forms), margins and the paged view's layout (<see cref="RtfRandomAccessIndex.Sections"/>).</summary>
+-    public IReadOnlyList<WordDocumentSection> Sections { get { lock (_readLock) return _sections ??= _index.Sections(); } }
++    public IReadOnlyList<WordDocumentSection> Sections { get { lock (_readLock) return _sections ??= WordDocumentSection.WithColumnsFilledBeforePages(_index.Sections()); } }
+     private IReadOnlyList<WordDocumentSection>? _sections;
+     public bool IsIndexComplete { get { lock (_readLock) return _builder is null; } }
+     public int KnownBlockCount { get { lock (_readLock) return _builder?.KnownBlockCount ?? _indexField.BlockCount; } }
+diff --git a/FastDocView/WordDocumentSection.cs b/FastDocView/WordDocumentSection.cs
+index 90b7afe8..90207342 100644
+--- a/FastDocView/WordDocumentSection.cs
++++ b/FastDocView/WordDocumentSection.cs
+@@ -49,7 +49,7 @@ public readonly record struct WordDocumentPageBorders(WordDocumentPageBorderSide
+ /// <param name="Start">How the section starts after the previous one (Word's section break type).</param>
+ /// <param name="IsRightToLeft">Right-to-left section: columns run from the right (.docx w:bidi in sectPr, RTF \rtlsect, .doc sprmSFBiDi).</param>
+ /// <param name="HasTitlePage">The first page uses its own header / footer (.docx w:titlePg, RTF \titlepg, .doc sprmSFTitlePage).</param>
+-/// <param name="IsColumnBalanceOff">Columns are not balanced at the section's end (.docx w:noColumnBalance).</param>
++/// <param name="IsColumnBalanceOff">Columns are not balanced at the section's end (.docx w:noColumnBalance, <see cref="WithColumnsFilledBeforePages"/>).</param>
+ /// <param name="HeaderDistanceTwips">Paper top to the header (twips); -1 = not known.</param>
+ /// <param name="FooterDistanceTwips">Paper bottom to the footer (twips); -1 = not known.</param>
+ /// <param name="PageNumberStart">The page number the section restarts at; -1 = continues from the previous section.</param>
+@@ -78,6 +78,25 @@ public readonly record struct WordDocumentSection(int FirstBlockIndex, int TextW
+            && PageNumberFormat == other.PageNumberFormat && Headers == other.Headers && VerticalAlignment == other.VerticalAlignment && PageBorders == other.PageBorders
+            && other.Start is WordDocumentSectionStart.Continuous or WordDocumentSectionStart.Unknown && other.PageNumberStart < 0;
+ 
++    /// <summary>
++    /// A Word document's sections with the columns before a section that starts a new page unbalanced, as LibreOffice reads the file: .docx and .rtf
++    /// writerfilter PropertyMap.cxx SectionPropertyMap::CloseSectionGroup (:1936-1938, "these BreakTypes are effectively page-breaks: don't evenly
++    /// distribute text in columns before a page break"), .doc ww8par.cxx wwSectionManager::InsertSegments (:4567-4577). An .odt section says it itself
++    /// (text:dont-balance-text-columns).
++    /// </summary>
++    internal static IReadOnlyList<WordDocumentSection> WithColumnsFilledBeforePages(IReadOnlyList<WordDocumentSection> sections)
++    {
++        WordDocumentSection[]? result = null;
++        for (int i = 0; i + 1 < sections.Count; i++)
++        {
++            if (sections[i].ColumnCount <= 1 || sections[i].IsColumnBalanceOff
++                || sections[i + 1].Start is WordDocumentSectionStart.Continuous or WordDocumentSectionStart.NextColumn) continue;
++            result ??= [.. sections];
++            result[i] = sections[i] with { IsColumnBalanceOff = true };
++        }
++        return result ?? sections;
++    }
++
+     /// <summary>The same section starting at another block.</summary>
+     public WordDocumentSection At(int firstBlockIndex) => this with { FirstBlockIndex = firstBlockIndex };
+ }
+@@ -141,8 +160,8 @@ public interface IWordDocumentWithCompatibilityMode
+ 
+     /// <summary>
+     /// The mark of a paragraph that ends with a page break has a line of its own on the page after the break (else what follows starts at
+-    /// that page's top): up to mode 14 (11, 12, 14 and none asked) where settings.xml has w:splitPgBreakAndParaMark, always in .doc (whatever the
+-    /// Dop's fSplitPgBreakAndParaMark), in .rtf without \spltpgpar, never from mode 15 on. Word's pages of test-data/paged-tables/break-mark-*, break-runs-* and
++    /// that page's top): where settings.xml has w:splitPgBreakAndParaMark, always in .doc (whatever the
++    /// Dop's fSplitPgBreakAndParaMark), in .rtf without \spltpgpar. (Word itself does not from mode 15 on; LibreOffice asks no mode, and it is followed.) Word's pages of test-data/paged-tables/break-mark-*, break-runs-* and
+     /// break-ends-* (NOTES.md, the mark after a page break); LibreOffice: DomainMapper.cxx:4796-4825, GetSplitPgBreakAndParaMark.
+     /// </summary>
+     bool HasMarkLineAfterPageBreak { get; }
+diff --git a/paged-view/src/pagedDocumentSource.ts b/paged-view/src/pagedDocumentSource.ts
+index 47b43740..708a4dec 100644
+--- a/paged-view/src/pagedDocumentSource.ts
++++ b/paged-view/src/pagedDocumentSource.ts
+@@ -42,14 +42,13 @@ export interface PagedSection {
+    */
+   usesLargerParagraphSpacing?: boolean
+   /**
+-   * The Word version the document is laid out for (a document setting repeated on every section: 11, 12, 14, 15): from 15 on Word
+-   * starts a kept table that does not fit on a page with its title on the page after the title, and does not ask the repeated
+-   * header row whether it keeps (pagedFlow.ts keepsWithNext, pagedMeasurer.ts). Absent: neither.
++   * The Word version the document is laid out for (a document setting repeated on every section: 11, 12, 14, 15). The layout asks
++   * nothing of it: LibreOffice lays tables out alike in every mode (pagedFlow.ts markRowKeeps, tablesApartFromTitles).
+    */
+   wordCompatibilityMode?: number | null
+   /**
+    * The mark of a paragraph that ends with a page break has a line of its own after it (a document setting repeated on every section:
+-   * .doc, .rtf without \spltpgpar, and .docx below mode 15 with w:splitPgBreakAndParaMark). Absent: what follows starts at the page's top, as Word has it.
++   * .doc, .rtf without \spltpgpar, and .docx with w:splitPgBreakAndParaMark). Absent: what follows starts at the page's top, as Word has it.
+    */
+   hasMarkLineAfterPageBreak?: boolean
+   /** Where the text sits between the margins (.docx w:vAlign): 'Top' (absent), 'Center', 'Bottom', 'Justified' (drawn at the top). */
+diff --git a/paged-view/src/pagedFlow.ts b/paged-view/src/pagedFlow.ts
+index 50c0e8ff..1086eabf 100644
+--- a/paged-view/src/pagedFlow.ts
++++ b/paged-view/src/pagedFlow.ts
+@@ -40,7 +40,7 @@ export interface PageStart {
+   /**
+    * The page before ends right before this start, though it has room for more: a row that is not split while it fits on a page
+    * or the first of a run of rows that keep (offset > 0), the text after a table whose last page goes without its repeated header rows
+-   * (PagedMeasurer.measure), or a table that does not fit on a page with the paragraphs keeping with it (Word 2013 and later, tablesApartFromTitles). Stored with the page start, so a shown page ends where the measured
++   * (PagedMeasurer.measure), or a table that does not fit on a page with the paragraphs keeping with it (tablesApartFromTitles). Stored with the page start, so a shown page ends where the measured
+    * one did (pagedView buildPage), as VS Code's view draws the line breaks its model stored and wraps nothing again
+    * (viewModelLines.ts ViewModelLinesFromProjectedModel.getViewLinesData).
+    */
+@@ -144,19 +144,22 @@ export const PAGED_FLOW_CSS = `${TABLE_WINDOW_CSS}
+ .paged-block [data-keep-next], .paged-keep-next { break-after: avoid; break-inside: avoid; }
+ /* keep-with-next is ignored for a paragraph in a table cell (LibreOffice flowfrm.cxx SwFlowFrame::IsKeep: "For compatibility reasons,
+    the keep attribute is ignored for frames inside table cells"); a row's first one keeps the ROW with the next instead (data-row-keep,
+-   buildFlow: paged-row-keep, tabfrm.cxx SwRowFrame::ShouldRowKeepWithNext; SwTabFrame::Split moves the cut back over rows that keep, :1361-1395) */
+-.paged-block td [data-keep-next], .paged-block th [data-keep-next] { break-after: auto; }
+-.paged-block td [data-keep-next]:not([data-keep-lines]), .paged-block th [data-keep-next]:not([data-keep-lines]) { break-inside: auto; }
++   buildFlow: paged-row-keep, tabfrm.cxx SwRowFrame::ShouldRowKeepWithNext; SwTabFrame::Split moves the cut back over rows that keep, :1361-1395).
++   Keeping lines together and widow control end there too: a row that may be split is split at any line (widorp.cxx
++   WidowsAndOrphans::WidowsAndOrphans, :365-377, bResetFlags); one that may not stays whole by its own rule below */
++.paged-block :is(td, th), .paged-block :is(td, th) * { orphans: 1; widows: 1; }
++.paged-block :is(td, th) :is([data-keep-next], [data-keep-lines]) { break-after: auto; break-inside: auto; }
+ .paged-block tr.paged-row-keep { break-after: avoid; }
+ .paged-own-page { break-before: column; }
+ /* the part of a drawn page above the start of the next one (endPageAt) */
+ .paged-stays { break-after: avoid !important; break-inside: avoid !important; }
+ .paged-breaks-anywhere * { break-after: auto !important; break-inside: auto !important; orphans: 1 !important; widows: 1 !important; }
+-.paged-block [data-keep-lines], .paged-keep-lines { break-inside: avoid; }
++.paged-block [data-keep-lines]:not(td *, th *), .paged-keep-lines { break-inside: avoid; }
+ /* an empty paragraph: one line, never split (buildFlow) */
+ .paged-block .paged-empty-line { break-inside: avoid; }
+ .paged-block [data-widow-control="0"] { orphans: 1; widows: 1; }
+-/* a row that keeps is not split either while it fits on a page, nor is a repeated header row (cases KeptRow*, HeaderPageText of word-pages.txt) */
++/* a row that may not split (data-cant-split: a row of a fixed height too, tabfrm.cxx SwRowFrame::IsRowSplitAllowed), one that keeps with
++   the next (SwTabFrame::Split, bTableRowKeep) and a repeated header row stay whole while they fit on a page */
+ .paged-block tr[data-cant-split], .paged-block tr[data-header-row], .paged-block tr.paged-row-whole { break-inside: avoid; }
+ /* the row the page before cut goes on here and fills the page: kept whole it went on to the next page from under its header rows */
+ .paged-block tr.paged-row-cut { break-inside: auto; }
+@@ -183,41 +186,29 @@ export const PAGED_FLOW_CSS = `${TABLE_WINDOW_CSS}
+ `
+ 
+ /** The text width a block inside a section's columns lays out at. */
+-export function innerWidth(section: PagedSection, bodyWidth: number, isLastSection: boolean): number {
+-  const columns = sectionColumns(section, isLastSection)
++export function innerWidth(section: PagedSection, bodyWidth: number): number {
++  const columns = sectionColumns(section)
+   return columns.count <= 1 ? bodyWidth : (bodyWidth - columns.gap * (columns.count - 1)) / columns.count
+ }
+ 
+-/** Word 2013 and later (compatibility mode 15) lay out a kept table by rules of their own: keepsWithNext, tablesApartFromTitles. */
+-const WORD_2013 = 15
+-
+-/** From mode 15 on a repeated header row is not asked whether it keeps with the next: it does. Before, it is asked as any row. */
+-const headerRowsAlwaysKeep = (wordMode?: number | null) => wordMode != null && wordMode >= WORD_2013
+-
+-/** From mode 15 on repeated header rows are left out of a page whose first row does not fit under them (PagedMeasurer.keepsHeader). */
+-export const headerRowsGiveWay = headerRowsAlwaysKeep
+-
+ /** A block that runs on in the paragraph of the block before (buildFlow, inline blocks). */
+ export const isInlineBlock = (html: string) => /^\s*<[^>]*\sdata-paged-inline(?=[\s>=/])/.test(html)
+ 
+ /** A block whose root element keeps with the next one (w:keepNext: DocxStyleCascade writes data-keep-next). */
+ const KEEP_NEXT = /^\s*<[^>]*\sdata-keep-next(?=[\s>=/])/
+ 
++/** The most rows a table can have to keep as one (tabfrm.cxx SwTabFrame::MakeAll bLargeTable: "arbitrary value, virtually guaranteed to be larger than one page"). */
++const MOST_KEPT_ROWS = 64
++
+ /**
+  * A block keeps with the next one: a paragraph with w:keepNext (its root element carries data-keep-next), or a table every row of
+- * which keeps - Word's rule, read from Word itself (test-data/paged-tables/word-pages.txt, word-pdf.yml): a row keeps with the next
+- * when its FIRST paragraph keeps, set on the paragraph or coming from its style, the table style or the defaults - the first cell's
+- * first paragraph, also one in a nested table there, empty, or in a cell merged into the one above - in a table of any length. The
+- * renderers write that as data-row-keep on the <tr>. A repeated header row (w:tblHeader: data-header-row) is asked like the others up
+- * to Word 2010 (compatibility modes 11, 12, 14) and always keeps from Word 2013 on (mode 15). LibreOffice emulates the table keep (sw
+- * tabfrm.cxx SwTabFrame::MakeAll :2462-2467 bEmulateTableKeep, AreAllRowsKeepWithNext :2241-2253, SwRowFrame::ShouldRowKeepWithNext
+- * :5951-5962) but asks only for a keep set on the paragraph itself (bCheckParents=false), wants a text frame first in the cell, never
+- * asks a repeated header row and takes at most 64 rows; Word does none of that, so nor does this. buildFlow gives such a table the
+- * keep class: break-after: avoid keeps it with the next block, break-inside: avoid moves it whole to the next page, where one taller
+- * than the page splits (LibreOffice: CheckMoveFwd with bEmulateTableKeep :2554-2557, bEmulateTableKeepSplitAllowed :3063-3066).
+- * Side by side: NOTES.md, keep-with-next chains and tables.
++ * which keeps. A row keeps when the first paragraph of its first cell does (data-row-keep, from the renderers): tabfrm.cxx
++ * SwRowFrame::ShouldRowKeepWithNext (:5951-5962), AreAllRowsKeepWithNext (:2241-2253). The repeated header rows are not asked
++ * (GetFirstNonHeadlineRow): they always keep with the row under them (markRowKeeps). buildFlow gives such a table the keep class:
++ * break-after: avoid keeps it with the next block, break-inside: avoid moves it whole to the next page. Whether one that does not fit
++ * there splits under its title or leaves it alone: tablesApartFromTitles. Side by side: NOTES.md, keep-with-next chains and tables.
+  */
+-export function keepsWithNext(html: string, wordMode?: number | null): boolean {
++export function keepsWithNext(html: string): boolean {
+   if (KEEP_NEXT.test(html)) return true
+   if (!/^\s*<table(?=[\s>])/.test(html)) return false
+   const tag = /<(\/?)(table|tr)\b([^>]*)>/gi
+@@ -225,25 +216,40 @@ export function keepsWithNext(html: string, wordMode?: number | null): boolean {
+   for (let match = tag.exec(html); match; match = tag.exec(html)) {
+     if (match[2]!.toLowerCase() === 'table') { depth += match[1] === '/' ? -1 : 1; continue }
+     if (depth !== 1 || match[1] === '/') continue                         // a nested table's rows never count
+-    if (headerRowsAlwaysKeep(wordMode) && /\sdata-header-row(?=[\s>=/]|$)/.test(match[3]!)) continue
++    if (/\sdata-header-row(?=[\s>=/]|$)/.test(match[3]!)) continue
+     if (!/\sdata-row-keep(?=[\s>=/]|$)/.test(match[3]!)) return false
+     askedRows++
+   }
+   return askedRows > 0
+ }
++
++/** Whether every row of a table keeps the table as one: LibreOffice's bEmulateTableKeep (tabfrm.cxx SwTabFrame::MakeAll :2462-2467), only with the keep set on the paragraphs themselves (bCheckParents=false), not by their style. */
++function keepsAsOne(rows: HTMLTableRowElement[]): boolean {
++  return rows.length <= MOST_KEPT_ROWS && rows.every(row => row.hasAttribute('data-header-row') || (row.hasAttribute('data-row-keep') && row.getAttribute('data-row-keep') !== 'style'))
++}
++
++/** Whether the row may be split (tabfrm.cxx SwRowFrame::IsRowSplitAllowed). */
++export const maySplit = (row: HTMLTableRowElement) => !row.hasAttribute('data-cant-split') && !row.hasAttribute('data-header-row')
++
+ /**
+- * Marks the rows of a table (not of tables nested in it) that keep with the next row (data-row-keep; a repeated header row always from
+- * Word 2013 on: keepsWithNext). LibreOffice: tabfrm.cxx SwRowFrame::ShouldRowKeepWithNext, :5951-5962. Their break-after: avoid makes
++ * Marks the rows of a table (not of tables nested in it) that keep with the next row: those with data-row-keep, and the repeated header
++ * rows with the row under them (SwTabFrame::Split leaves no page with those alone: nRowCount == nRepeat). Their break-after: avoid makes
+  * the layout cut the table before them where it can, as SwTabFrame::Split moves the cut back over rows that keep (tabfrm.cxx:1361-1395,
+- * down to the repeated rows) - Chromium's avoid is soft, so a run of keeping rows taller than the page still splits, as LibreOffice's
+- * second try does (bEffectiveTableRowKeep, :3236-3246).
++ * down to the repeated rows). Chromium's avoid is soft, so a run of keeping rows taller than the page still splits: LibreOffice drops the
++ * row keep in its first try where every row keeps and the table cannot move, and takes it back in the second (bEffectiveTableRowKeep, :3236-3246).
++ * The last row keeps with the text after the table, when that is of the same section and begins no page itself (MakeAll :2938-2985;
++ * flowfrm.cxx SwFlowFrame::IsKeep :303-345): its break-after passes up to the table.
+  */
+-function markRowKeeps(table: HTMLTableElement, wordMode?: number | null): void {
+-  // the last row too: it keeps with the text after the table (its break-after passes up to the table; the table then breaks before
+-  // that row), in every format and mode (Word: cases LastKeeps, LastTwoKeep of word-pages.txt; LibreOffice's row keep acts between rows only)
++export function markRowKeeps(table: HTMLTableElement): void {
++  let isAtStart = true
+   for (const row of table.rows) {
+-    if (row.hasAttribute('data-row-keep')) row.classList.add('paged-row-keep', 'paged-row-whole')
+-    else if (headerRowsAlwaysKeep(wordMode) && row.hasAttribute('data-header-row')) row.classList.add('paged-row-keep')
++    const keeps = row.hasAttribute('data-row-keep'), isHeader = row.hasAttribute('data-header-row')
++    if (keeps) row.classList.add('paged-row-whole')
++    // a keeping row that may split and has a cell merged down is not taken along to the next page: that cell can be cut under it (Split
++    // :1366-1385) - but the first rows of a table are what it needs to stand on the page at all (nMinNumOfLines, :3176-3196)
++    const isLetGo = !isAtStart && maySplit(row) && [...row.cells].some(cell => cell.rowSpan !== 1)
++    if (isHeader || (keeps && !isLetGo)) row.classList.add('paged-row-keep')
++    if (!isHeader && !keeps) isAtStart = false
+   }
+ }
+ 
+@@ -252,21 +258,21 @@ export interface TitledTable {
+   /** The first of the paragraphs keeping with each other and with the table. */
+   first: HTMLElement
+   table: HTMLElement
+-  /** The last row the table's first row is kept with. */
++  /** The last row that must stand on the page with the table's first one, `isWhole`: all of it (else its first line). */
+   lastRow: HTMLTableRowElement
++  isWhole: boolean
+ }
+ 
+ /**
+- * The tables of a flow (buildFlow's `container`) that Word 2013 and later put on the page after their title when both do not fit on
+- * one page: the title goes to a page of its own (it stays where it is at a page's top) and the table starts the next one, though the
+- * table fits a page alone. What must fit is the paragraphs keeping with the table and the rows its first row is kept with - all of a
+- * table every row of which keeps, the rows down to the first that does not keep otherwise. Read from Word: word-pages.txt, cases
+- * Title* of table-keep-rules-mode-15-v2.docx beside modes 11, 12, 14 and none, where the table starts under the title and splits, as
+- * in LibreOffice (tabfrm.cxx SwTabFrame::MakeAll bEmulateTableKeep; its test tdf91083_tableKeep2). The measurer decides which do
+- * not fit (PagedMeasurer.measure) and gives the table's page start `endsPageBefore`. Not in a section of columns (UNSUPPORTED-FEATURES.md).
++ * The tables of a flow (buildFlow's `container`) that go to the page after their title when both do not fit on one page: the title goes
++ * to a page of its own (it stays where it is at a page's top) and the table starts the next one. What must fit is the paragraphs keeping
++ * with the table, its header rows, the rows from the first one down that keep, and the row after them (its first line where it may be split):
++ * tabfrm.cxx SwTabFrame::MakeAll, nMinNumOfLines (:3176-3204) and Split, which cannot leave a table without a row (:1408-1417); the table
++ * then moves on (MoveFwd). Not a table that keeps as one: it starts under its title and splits (bEmulateTableKeepSplitAllowed, :3063-3075,
++ * and its test tdf91083_tableKeep2). Read from soffice in every compatibility mode (cases Title* of word-pages.txt). The measurer decides which
++ * do not fit (PagedMeasurer.measure) and gives the table's page start `endsPageBefore`. Not in a section of columns (UNSUPPORTED-FEATURES.md).
+  */
+-export function tablesApartFromTitles(container: HTMLElement, wordMode?: number | null): TitledTable[] {
+-  if (wordMode == null || wordMode < WORD_2013) return []
++export function tablesApartFromTitles(container: HTMLElement): TitledTable[] {
+   const found: TitledTable[] = []
+   const breaksInside = (block: HTMLElement) => block.querySelector('.page-break, .column-break') !== null
+   const breaksBefore = (block: HTMLElement) => block.matches('.paged-new-page, .paged-break-before') || block.firstElementChild?.hasAttribute('data-page-break-before') === true
+@@ -282,10 +288,12 @@ export function tablesApartFromTitles(container: HTMLElement, wordMode?: number
+     if (!first) continue
+     // up the paragraphs that keep; one with a page break in it is on two pages itself, the title is what follows its break
+     for (let before = keeperOf(first); before && !breaksInside(first); before = keeperOf(first)) first = before
+-    const rows = (table as HTMLTableElement).rows
++    const rows = [...(table as HTMLTableElement).rows]
++    if (rows.length === 0 || keepsAsOne(rows)) continue
+     let last = 0
+-    while (last < rows.length - 1 && rows[last]!.classList.contains('paged-row-keep')) last++
+-    if (last > 0) found.push({ first, table: block, lastRow: rows[last]! })
++    while (last < rows.length - 1 && (rows[last]!.hasAttribute('data-row-keep') || rows[last]!.hasAttribute('data-header-row'))) last++
++    const lastRow = rows[last]!, isWhole = !maySplit(lastRow) || lastRow.hasAttribute('data-row-keep')
++    if (last > 0 || isWhole) found.push({ first, table: block, lastRow, isWhole })
+   }
+   return found
+ }
+@@ -352,9 +360,9 @@ export function buildFlow(container: HTMLElement, items: FlowItem[], sections: P
+     breakDue = breakAfter
+     const root = block.firstElementChild
+     if (root) {
+-      if (root.hasAttribute('data-keep-next') || (root.tagName === 'TABLE' && (slice ? slice.keepsNext : keepsWithNext(html, section.wordCompatibilityMode)))) block.classList.add('paged-keep-next')
++      if (root.hasAttribute('data-keep-next') || (root.tagName === 'TABLE' && (slice ? slice.keepsNext : keepsWithNext(html)))) block.classList.add('paged-keep-next')
+       if (root.hasAttribute('data-keep-lines')) block.classList.add('paged-keep-lines')
+-      if (root instanceof (document.defaultView ?? globalThis).HTMLTableElement) markRowKeeps(root, section.wordCompatibilityMode)
++      if (root instanceof (document.defaultView ?? globalThis).HTMLTableElement && !slice) markRowKeeps(root)
+       if (root.hasAttribute('data-page-break-before') && item.index !== start.block) block.classList.add(previousEndsAtBreak ? 'paged-page-begun' : 'paged-break-before')
+     }
+     // a paragraph holding only a break: Word keeps its line before the break on the page (a page break right at a page's top
+diff --git a/paged-view/src/pagedGeometry.ts b/paged-view/src/pagedGeometry.ts
+index 0a44a49f..7a70f3dd 100644
+--- a/paged-view/src/pagedGeometry.ts
++++ b/paged-view/src/pagedGeometry.ts
+@@ -50,10 +50,10 @@ export function pageGeometry(section: PagedSection): PageGeometry {
+ }
+ 
+ /**
+- * A section's columns. Balanced as Word balances a continuous section (LibreOffice dmapper PropertyMap.cxx:901-904): not with
+- * w:noColumnBalance, and not in the document's last section.
++ * A section's columns. Balanced at the section's end as in LibreOffice (dmapper PropertyMap.cxx:901-904), unless the document says otherwise
++ * (isColumnBalanceOff: w:noColumnBalance, a section before one that starts a new page) or it is the document's last section.
+  */
+-export function sectionColumns(section: PagedSection, isLastSection: boolean): SectionColumns {
++export function sectionColumns(section: PagedSection, isLastSection = false): SectionColumns {
+   return {
+     count: Math.max(1, section.columnCount),
+     gap: px(section.columnSpacingTwips >= 0 ? section.columnSpacingTwips : DEFAULT_COLUMN_SPACING_TWIPS),
+diff --git a/paged-view/src/pagedLayout.ts b/paged-view/src/pagedLayout.ts
+index 9d452704..98e2367c 100644
+--- a/paged-view/src/pagedLayout.ts
++++ b/paged-view/src/pagedLayout.ts
+@@ -1039,7 +1039,7 @@ export class PagedLayout {
+     const sections = this.sections
+     const section = sectionIndexAt(sections, end)
+     if (section !== sectionIndexAt(sections, end - 1)) return true
+-    return sectionColumns(sections[section]!, section === sections.length - 1).count <= 1
++    return sectionColumns(sections[section]!).count <= 1
+   }
+ 
+   /**
+diff --git a/paged-view/src/pagedMeasurer.ts b/paged-view/src/pagedMeasurer.ts
+index d88c6946..fe5cd2ae 100644
+--- a/paged-view/src/pagedMeasurer.ts
++++ b/paged-view/src/pagedMeasurer.ts
+@@ -2,7 +2,7 @@ import type { PagedSection } from './pagedDocumentSource'
+ import type { PageGeometry } from './pagedGeometry'
+ import { sectionIndexAt, startsNewPage } from './pagedGeometry'
+ import { columnsOf, FOOTNOTE_REFERENCE, NO_COLUMNS, sliceOf, tableSource, textLength, windowOf, type KnownTables, type TableColumns, type TableSource, type TableWindow } from './tableWindow'
+-import { blockCells, breaksAround, cellNumbers, rowTextStarts, buildFlow, blockStart, keepsWithNext, endsWithBreak, headerRowsGiveWay, tablesApartFromTitles, isBreakOnly, innerWidth, placeOffset, compareStarts, type CutCell, type FlowItem, type PageStart } from './pagedFlow'
++import { blockCells, breaksAround, cellNumbers, rowTextStarts, buildFlow, blockStart, keepsWithNext, endsWithBreak, maySplit, tablesApartFromTitles, isBreakOnly, innerWidth, placeOffset, compareStarts, type CutCell, type FlowItem, type PageStart } from './pagedFlow'
+ 
+ /** Html (characters) from which a table is taken to be longer than the pages of a pass: laid out whole first, then row by row (tableWindow.ts). */
+ const LONG_TABLE = 2 ** 16
+@@ -153,7 +153,7 @@ export class PagedMeasurer {
+   columnsUnderHeader(start: PageStart, html: string, sections: PagedSection[], geometry: PageGeometry): TableColumns | null {
+     if (!start.repeatsHeader || !/<table[\s>]/.test(html)) return null
+     this.readZoom(this.probe)
+-    const at = sectionIndexAt(sections, start.block), width = `${innerWidth(sections[at]!, geometry.bodyWidth, at === sections.length - 1)}px`
++    const at = sectionIndexAt(sections, start.block), width = `${innerWidth(sections[at]!, geometry.bodyWidth)}px`
+     if (this.isTableOf(start.block, html, width)) {
+       const table = this.table!.clone.querySelector('table')
+       return table && (columnsOf(table, this.cssZoom, this.table!.tables) ?? NO_COLUMNS)
+@@ -261,7 +261,7 @@ export class PagedMeasurer {
+     for (const part of [box, this.probe, this.tableProbe]) part.style.setProperty('--paged-body-height', `${geometry.bodyHeight}px`)
+     this.items = items
+     const first = items[0], section = first && sections[sectionIndexAt(sections, first.index)]!, isInTable = first?.index === start.block && (start.offset > 0 || first.html.length > LONG_TABLE) && /^\s*<table[\s>]/.test(first.html)
+-    const width = first ? `${innerWidth(section!, geometry.bodyWidth, section === sections[sections.length - 1])}px` : ''
++    const width = first ? `${innerWidth(section!, geometry.bodyWidth)}px` : ''
+     if (!isInTable || !this.isTableOf(first.index, first.html, width)) this.forgetTable()
+     if (isInTable && !this.table) this.knowTable(first.index, first.html, width, sections)
+     const window = isInTable && pages !== undefined && section!.columnCount <= 1 ? this.windowFrom(start, bodyHeight, pages) : null
+@@ -269,7 +269,7 @@ export class PagedMeasurer {
+     if (window) {
+       const { source, numbers, around } = this.table!, slice = sliceOf(source!, window, start.repeatsHeader === true && start.y0 === 0, numbers)
+       hasRowsBelow = slice.querySelector('.paged-row-below') !== null
+-      const item = { ...first!, slice: { table: slice, keepsNext: this.table!.keepsNext(section!.wordCompatibilityMode), ...around } }
++      const item = { ...first!, slice: { table: slice, keepsNext: this.table!.keepsNext, ...around } }
+       // (what follows rows left out below is no part of this flow)
+       flow = hasRowsBelow ? [item] : [item, ...items.slice(1)]
+     }
+@@ -281,30 +281,17 @@ export class PagedMeasurer {
+     if (this.table) this.table.block = box.querySelector<HTMLElement>(`.paged-block[data-block="${start.block}"]`)
+     const below = hasRowsBelow ? [...box.querySelectorAll('.paged-row-below')] : []
+     this.decorate(box)
+-    const wordMode = sections[sectionIndexAt(sections, start.block)]?.wordCompatibilityMode
+-    // up to Word 2010 the repeated header rows and the row under them stand on one page even past its bottom margin
+-    if (start.repeatsHeader && givenHeight === undefined && !headerRowsGiveWay(wordMode)) {
+-      const table = box.querySelector('.paged-block table:not(.paged-repeated-header, .paged-repeated-header *)')
+-      const row = table && [...(table as HTMLTableElement).rows].find(row => !row.classList.contains('paged-row-shown-before') && headerRowCount(row) > 0
+-        && (start.y0 <= 0 || this.rectOf(row).bottom - this.rectOf(box.querySelector('.paged-cut-rest') ?? table).top > 0.5))
+-      const needed = row ? this.heightUnderHeader(row, start.y0 > 0 ? Number.POSITIVE_INFINITY : null, wordMode) : 0
+-      if (needed > bodyHeight + 0.5 && geometry.bodyTop + needed <= geometry.pageHeight) {
+-        bodyHeight = Math.ceil(needed)
+-        box.style.height = `${bodyHeight}px`
+-      }
+-    }
+-
+     const boxLeft = this.rectOf(box).left
+     const boxTop = this.rectOf(box).top
+     const pitch = geometry.bodyWidth + COLUMN_GAP
+     const columnOf = (rect: DOMRect) => Math.max(0, columnAt(rect, boxLeft, pitch))
+ 
+-    // a table that does not fit on a page with its title starts the page after it (Word 2013 and later): each is decided on the
++    // a table that does not fit on a page with its title starts the page after it: each is decided on the
+     // layout with the ones before it in place, by the blocks and the page's height alone, so any pass holding them decides the same
+     const ownPages = new Set<HTMLElement>()
+-    for (const { first, table, lastRow } of tablesApartFromTitles(box, sections[0]?.wordCompatibilityMode)) {
++    for (const { first, table, lastRow, isWhole } of tablesApartFromTitles(box)) {
+       const shown = (element: HTMLElement) => [...this.rectsOf(element)].filter(rect => rect.width > 0 || rect.height > 0)
+-      const title = shown(first).at(-1), end = shown(lastRow).at(-1)
++      const title = shown(first).at(-1), end = shown(lastRow).at(isWhole ? -1 : 0)
+       if (!title || !end || columnOf(title) === columnOf(end)) continue
+       // the title too: with its table gone it would go back under the text before it. Where a break put it at the top it stays there
+       // (a second break would leave an empty page)
+@@ -360,7 +347,7 @@ export class PagedMeasurer {
+       // a kept break-only block starts its first page only; the pages after its break start at the next block with content
+       if (breakOnly) { column = Math.max(column, first + 1); continue }
+       while (column <= last) {
+-        const row = start.breaksAnywhere ? null : this.rowToMoveWhole(block, column, columnOf, geometry, sections, index)
++        const row = start.breaksAnywhere ? null : this.rowToMoveWhole(block, column, columnOf, geometry)
+         const next = row && this.rowStart(row, block, index, sections, geometry)
+         if (next && compareStarts(next, starts[starts.length - 1]!) > 0) { starts.push({ ...next, endsPageBefore: true }); endsEarly = row; break }
+         starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, index === start.block ? start.y0 : 0))
+@@ -368,8 +355,6 @@ export class PagedMeasurer {
+         if (starts.length > bound || beginsItsPass?.(starts[starts.length - 1]!)) { isOver = true; break }
+       }
+       if (endsEarly || isOver) break
+-      const after = this.blockAfterHeaderless(block, starts[starts.length - 1]!, column - 1, columnOf, sections)
+-      if (after !== null) { starts.push({ ...blockStart(after), endsPageBefore: true }); endsEarly = block.nextElementSibling; break }
+     }
+     if (endsEarly || isOver) { column = starts.length; isLastItemTheEnd = false }
+     // footnote references, per page, with their line
+@@ -706,7 +691,7 @@ export class PagedMeasurer {
+         // when it is drawn, so the start itself says that page ends here (an edit of that text lays the page before out again too)
+         if (isRowBelow && row.classList.contains('paged-row-keep') && !row.previousElementSibling?.classList.contains('paged-row-keep')) keptRun = row
+         // a whole row after the table's leading header rows: the page repeats them on top (buildFlow), unless they leave no room for it
+-        if (isWhole && headerRowCount(row) > 0) { if (this.keepsHeader(row, null, sections, index, geometry)) repeatsHeader = row }
++        if (isWhole && headerRowCount(row) > 0) { if (this.keepsHeader(row, null, geometry)) repeatsHeader = row }
+       }
+     } else if (total > 0) ranges.push([0, total])
+     // an inline block (buildFlow): the page starts its paragraph again at the letter - no y0 (text hidden at the block's start
+@@ -737,7 +722,7 @@ export class PagedMeasurer {
+     }
+     // a page starting inside a cut row (or a merged cell running on) after the table's header rows: they are repeated on top
+     // of it too (LibreOffice tabfrm.cxx:1470); buildFlow clips the block's part above y0 under them
+-    if (best && !repeatsHeader && cutRow && headerRowCount(cutRow) > 0 && best.y0 > 0 && this.keepsHeader(cutRow, this.rowRest(block, cutRow, best.y0), sections, index, geometry)) return { ...best, offset: insideOffset(best.offset, best.y0), repeatsHeader: true, ...(keptRun ? { endsPageBefore: true } : {}), ...withCells(cells) }
++    if (best && !repeatsHeader && cutRow && headerRowCount(cutRow) > 0 && best.y0 > 0 && this.keepsHeader(cutRow, this.rowRest(block, cutRow, best.y0), geometry)) return { ...best, offset: insideOffset(best.offset, best.y0), repeatsHeader: true, ...(keptRun ? { endsPageBefore: true } : {}), ...withCells(cells) }
+     if (best && repeatsHeader) {
+       const range = textRange(texts, repeatsHeader)
+       if (range && best.offset === range[0]) return { block: index, offset: insideOffset(best.offset, 0), y0: 0, repeatsHeader: true, ...(keptRun ? { endsPageBefore: true } : {}) }
+@@ -904,9 +889,9 @@ export class PagedMeasurer {
+     for (const [cell, value] of this.aligned) if (!kept?.has(cell)) { cell.style.verticalAlign = value; this.aligned.delete(cell) }
+   }
+ 
+-  /** A row Word does not split while it fits on a page: w:cantSplit and repeated header rows in every mode, one that keeps with the next from mode 15 on. */
+-  private staysWhole(row: HTMLTableRowElement, wordMode?: number | null): boolean {
+-    return row.hasAttribute('data-cant-split') || row.hasAttribute('data-header-row') || (headerRowsGiveWay(wordMode) && row.classList.contains('paged-row-whole'))
++  /** A row that is not split while it fits on a page: one that may not be, a repeated header row, one that keeps with the next (pagedFlow.ts CSS). */
++  private staysWhole(row: HTMLTableRowElement): boolean {
++    return !maySplit(row) || row.classList.contains('paged-row-whole')
+   }
+ 
+   /**
+@@ -915,10 +900,9 @@ export class PagedMeasurer {
+    * Word breaks the chain above it (cases HeaderWhole, HeadersKeep, KeptRowInChain of word-pages.txt). A merged cell running into the
+    * row: left to Chromium (not read from Word).
+    */
+-  private rowToMoveWhole(block: HTMLElement, column: number, columnOf: (rect: DOMRect) => number, geometry: PageGeometry, sections: PagedSection[], index: number): HTMLTableRowElement | null {
++  private rowToMoveWhole(block: HTMLElement, column: number, columnOf: (rect: DOMRect) => number, geometry: PageGeometry): HTMLTableRowElement | null {
+     const table = block.querySelector<HTMLTableElement>('table:not(.paged-repeated-header, .paged-repeated-header *)')
+     if (!table || block.parentElement?.classList.contains('paged-columns')) return null
+-    const wordMode = sections[sectionIndexAt(sections, index)]?.wordCompatibilityMode
+     const pieces = (row: HTMLTableRowElement) => [...this.rectsOf(row)].filter(rect => rect.height > 0)
+     let hasRowAbove = false
+     for (const row of table.rows) {
+@@ -926,7 +910,7 @@ export class PagedMeasurer {
+       if (rects.length === 0) continue
+       const first = columnOf(rects[0]!), last = columnOf(rects[rects.length - 1]!)
+       if (last < column) { hasRowAbove = last === column - 1; continue }
+-      if (first !== column - 1 || !hasRowAbove || !this.staysWhole(row, wordMode) || spanningCells(row).length > 0) return null
++      if (first !== column - 1 || !hasRowAbove || !this.staysWhole(row) || spanningCells(row).length > 0) return null
+       return rects.reduce((sum, rect) => sum + rect.height, 0) <= geometry.bodyHeight + 0.5 ? row : null
+     }
+     return null
+@@ -955,7 +939,7 @@ export class PagedMeasurer {
+   private rowStart(row: HTMLTableRowElement, block: HTMLElement, index: number, sections: PagedSection[], geometry: PageGeometry): PageStart | null {
+     const range = textRange(textNodes(block), row)
+     if (!range) return null
+-    if (headerRowCount(row) > 0 && this.keepsHeader(row, null, sections, index, geometry)) return { block: index, offset: insideOffset(range[0], 0), y0: 0, repeatsHeader: true }
++    if (headerRowCount(row) > 0 && this.keepsHeader(row, null, geometry)) return { block: index, offset: insideOffset(range[0], 0), y0: 0, repeatsHeader: true }
+     const y0 = this.rowPlace(block, index, range[0], sections, geometry)
+     return y0 === null ? null : { block: index, offset: insideOffset(range[0], y0), y0 }
+   }
+@@ -970,24 +954,6 @@ export class PagedMeasurer {
+     }, 0)
+   }
+ 
+-  /**
+-   * The block after a table whose last page (`column`, from `start`) goes without the repeated header rows: from mode 15 on Word starts
+-   * the next page with it, as if they stood there (cases HeaderPage, HeaderWhole, HeaderKeptRow, HeaderTallerLong of word-pages.txt), but not
+-   * from a page that starts inside them (HeaderTaller). Null when that block starts a later page anyway.
+-   */
+-  private blockAfterHeaderless(block: HTMLElement, start: PageStart, column: number, columnOf: (rect: DOMRect) => number, sections: PagedSection[]): number | null {
+-    const index = Number(block.dataset.block)
+-    if (start.block !== index || start.offset === 0 || start.repeatsHeader || start.breaksAnywhere || !headerRowsGiveWay(sections[sectionIndexAt(sections, index)]?.wordCompatibilityMode)) return null
+-    const after = block.nextElementSibling as HTMLElement | null
+-    const table = block.querySelector<HTMLTableElement>('table:not(.paged-repeated-header, .paged-repeated-header *)')
+-    if (!table || !after?.dataset.block || !table.rows[0]?.hasAttribute('data-header-row')) return null
+-    const at = [...this.rectsOf(after)].find(rect => rect.width > 0 || rect.height > 0)
+-    if (!at || columnOf(at) !== column) return null
+-    const headers = [...table.rows].filter(row => headerRowCount(row) === 0)
+-    const range = textRange(textNodes(block), headers[headers.length - 1]!)
+-    return !range || start.offset >= range[1] ? Number(after.dataset.block) : null
+-  }
+-
+   /** The height left of `row` below `y0` of the whole block (its probe laid out; as in the pass otherwise). */
+   private rowRest(block: HTMLElement, row: HTMLTableRowElement, y0: number): number {
+     const clone = this.wholeOf(block), whole = clone && this.wholeRowOf(block, clone, row)
+@@ -1012,12 +978,11 @@ export class PagedMeasurer {
+    * The height of the header rows of `row`'s table and of the least of `row` that stands under them: all of a row that stays whole
+    * (`rest`: what the page before left of it), the first line of another. Read from the pass's own layout.
+    */
+-  private heightUnderHeader(row: HTMLTableRowElement, rest: number | null, wordMode?: number | null): number {
++  private heightUnderHeader(row: HTMLTableRowElement, rest: number | null): number {
+     const table = row.closest('table')!
+     const headers = [...table.rows].filter(one => one.closest('table') === table).slice(0, headerRowCount(row)).reduce((sum, one) => sum + this.wholeHeightOf(one), 0)
+     const whole = rest ?? this.heightOf(row)
+-    // (one cut although it stays whole: up to Word 2010 Word lost what the paper did not hold; here it goes on under the header rows)
+-    if (this.staysWhole(row, wordMode) && (rest === null || headerRowsGiveWay(wordMode))) return headers + whole
++    if (this.staysWhole(row)) return headers + whole
+     const texts = textNodes(row)
+     // (a first line in a nested table's row that is left out has no box in the pass: tableWindow.ts)
+     const isOutside = texts[0]?.node.parentElement?.closest('.paged-row-outside, .paged-rows-outside') != null, block = isOutside ? row.closest<HTMLElement>('.paged-block') : null
+@@ -1029,15 +994,12 @@ export class PagedMeasurer {
+   }
+ 
+   /**
+-   * Whether a page that starts at `row` (inside it, `rest` of it left) repeats the table's header rows. Word leaves them out on a page where the
+-   * row does not fit under them, and only there: LibreOffice SwTabFrame::Split bOmitHeadline (tabfrm.cxx:1171-1470). Up to Word 2010
+-   * (modes 11, 12, 14, none) it draws both, past the page's bottom margin (measure), even off the paper: what would be lost there goes
+-   * without the header rows here too. Read from Word: cases Header* of word-pages.txt, table-keep-tall-headers-*.docx.
++   * Whether a page that starts at `row` (inside it, `rest` of it left) repeats the table's header rows. They are left out on a page where the
++   * row does not fit under them, and only there: LibreOffice SwTabFrame::Split bOmitHeadline and bFollowOmitsHeadline, RowFitsUnderHeadline
++   * (tabfrm.cxx:1267-1330, 1429-1431). (24.2 has none of it: it gives up the header rows for good, or cuts the row off at the page's end.)
+    */
+-  private keepsHeader(row: HTMLTableRowElement, rest: number | null, sections: PagedSection[], index: number, geometry: PageGeometry): boolean {
+-    const wordMode = sections[sectionIndexAt(sections, index)]?.wordCompatibilityMode
+-    const room = headerRowsGiveWay(wordMode) ? geometry.bodyHeight : geometry.pageHeight - geometry.bodyTop
+-    return this.heightUnderHeader(row, rest, wordMode) <= room + 0.5
++  private keepsHeader(row: HTMLTableRowElement, rest: number | null, geometry: PageGeometry): boolean {
++    return this.heightUnderHeader(row, rest) <= geometry.bodyHeight + 0.5
+   }
+ 
+   /**
+@@ -1162,7 +1124,7 @@ export class PagedMeasurer {
+   /** `block` laid out whole in the probe (probeTop). */
+   private probeOf(block: HTMLElement, index: number, sections: PagedSection[], geometry: PageGeometry): HTMLElement {
+     let clone = this.wholeOf(block)
+-    const width = `${innerWidth(sections[sectionIndexAt(sections, index)]!, geometry.bodyWidth, sectionIndexAt(sections, index) === sections.length - 1)}px`
++    const width = `${innerWidth(sections[sectionIndexAt(sections, index)]!, geometry.bodyWidth)}px`
+     const item = !clone && block.querySelector(':scope > table, :scope > .paged-cut-rest > div > table') && this.items.find(one => one.index === index)
+     if (item) {
+       // a table: the next pass starts in it
+@@ -1271,7 +1233,7 @@ class WholeTable {
+   }
+   private get parts() { return this.once('parts', () => breaksAround(this.html)) }
+   get around() { return { before: this.parts.before, after: this.parts.after } }
+-  keepsNext(wordMode?: number | null): boolean { return this.once(`keepsNext ${wordMode}`, () => keepsWithNext(this.parts.html, wordMode)) }
++  get keepsNext(): boolean { return this.once('keepsNext', () => keepsWithNext(this.parts.html)) }
+   get source(): TableSource | null { return this.once('source', () => { const block = this.clone.ownerDocument.createElement('div'); block.innerHTML = this.parts.html; return tableSource(block) }) }
+ }
+ 
+diff --git a/paged-view/src/tableWindow.ts b/paged-view/src/tableWindow.ts
+index 6fa332bb..ba98ae4a 100644
+--- a/paged-view/src/tableWindow.ts
++++ b/paged-view/src/tableWindow.ts
+@@ -1,3 +1,5 @@
++import { markRowKeeps } from './pagedFlow'
++
+ /**
+  * The rows of a long table that a page can hold, laid out without the others (PagedMeasurer.measure).
+  *
+@@ -168,6 +170,7 @@ export function tableSource(block: HTMLElement): TableSource | null {
+     }
+   }
+   walk(block)
++  markRowKeeps(table as HTMLTableElement)                           // by all of its rows: a slice holds some of them
+   return { table: table as HTMLTableElement, counts, rowNumbers, rows: new Map() }
+ }
+ 
+@@ -207,7 +210,7 @@ export function sliceOf(source: TableSource, window: TableWindow, isUnderHeader:
+       const row = document.createElement('tr'), cell = document.createElement('td'), start = source.counts.get(rows[from]!)!, last = source.counts.get(rows[past - 1]!)!
+       row.className = 'paged-rows-outside'
+       // (it keeps with the row under it as the last of them does: a break above the page's own rows would leave the page empty, pagedFlow keepRowsShownBefore)
+-      if (isTop && rows[past - 1]!.hasAttribute('data-row-keep')) row.classList.add('paged-row-keep')
++      if (isTop && rows[past - 1]!.classList.contains('paged-row-keep')) row.classList.add('paged-row-keep')
+       row.dataset.outsideText = String(last.text[1] - start.text[0])
+       row.dataset.outsideCells = String(last.cells[1] - start.cells[0])
+       row.dataset.outsideNotes = String(last.notes[1] - start.notes[0])
