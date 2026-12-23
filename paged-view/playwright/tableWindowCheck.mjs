@@ -41,15 +41,15 @@ if (isProfile) for (const [name, make] of Object.entries(KINDS)) {
   await page.goto(own); await page.waitForFunction(() => window.__pagedBlocksTest)
   await session.send('Profiler.enable'); await session.send('Profiler.setSamplingInterval', { interval: 500 }); await session.send('Profiler.start')
   const result = await page.evaluate(html => window.__pagedBlocksTest.layOut([html], 15, undefined, false, 60_000), make(2000))
-  const { profile } = await session.send('Profiler.stop'), nodes = new Map(profile.nodes.map(node => [node.id, node])), parents = new Map(), own = new Map(), all = new Map()
+  const { profile } = await session.send('Profiler.stop'), nodes = new Map(profile.nodes.map(node => [node.id, node])), parents = new Map(), self = new Map(), all = new Map()
   for (const node of profile.nodes) for (const child of node.children ?? []) parents.set(child, node.id)
   profile.samples.forEach((id, i) => {
     const time = profile.timeDeltas[i] / 1000, called = new Set(), nameOf = at => nodes.get(at).callFrame.functionName || `(line ${nodes.get(at).callFrame.lineNumber + 1})`
-    own.set(nameOf(id), (own.get(nameOf(id)) ?? 0) + time)
+    self.set(nameOf(id), (self.get(nameOf(id)) ?? 0) + time)
     for (let at = id; at; at = parents.get(at)) if (!called.has(nameOf(at))) { called.add(nameOf(at)); all.set(nameOf(at), (all.get(nameOf(at)) ?? 0) + time) }
   })
   const top = times => [...times].filter(([of]) => of !== '(idle)' && of !== '(root)').sort((a, b) => b[1] - a[1]).slice(0, 14).map(([of, time]) => `${of} ${Math.round(time)}`).join(', ')
-  console.log(`${name}: ${result.milliseconds} ms, ${result.starts.length} pages\n    own: ${top(own)}\n    with calls: ${top(all)}`)
+  console.log(`${name}: ${result.milliseconds} ms, ${result.starts.length} pages\n    own: ${top(self)}\n    with calls: ${top(all)}`)
   await page.close()
 }
 else if (!timed) for (const [name, make] of Object.entries(KINDS)) for (const mode of [15, 14]) {
