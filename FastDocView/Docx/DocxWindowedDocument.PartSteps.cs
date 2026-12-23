@@ -50,29 +50,61 @@ public sealed partial class DocxWindowedDocument
     private DocxLiveBody.HeldPart HeldOrReadLocked(DocxPartKey key) =>
         _live is { } live && live.Parts.TryGetValue(key, out DocxLiveBody.HeldPart? held) ? held : ReadHeldPartLocked(key);
 
+    /// <summary>Each part or element as it stands, those not held yet read with one read a part.</summary>
+    private Dictionary<DocxPartKey, DocxLiveBody.HeldPart> HeldOrReadAllLocked(IEnumerable<DocxPartKey> keys)
+    {
+        var result = new Dictionary<DocxPartKey, DocxLiveBody.HeldPart>();
+        var unread = new List<DocxPartKey>();
+        foreach (DocxPartKey key in keys)
+            if (_live is { } live && live.Parts.TryGetValue(key, out DocxLiveBody.HeldPart? held)) result[key] = held;
+            else unread.Add(key);
+        foreach (IGrouping<string, DocxPartKey> part in unread.GroupBy(key => key.PartName))
+            foreach (KeyValuePair<DocxPartKey, DocxLiveBody.HeldPart> one in ReadHeldPartsLocked(part.Key, part.ToList())) result[one.Key] = one.Value;
+        return result;
+    }
+
     private List<KeyValuePair<DocxPartKey, DocxLiveBody.HeldPart>> ElementsHeldOf(string partName) =>
         _live is not { } live ? [] : live.Parts.Where(part => part.Key.IsElement && part.Key.PartName == partName).ToList();
 
     private static DocxPartElements.Change ChangeOf(DocxPartKey key, DocxLiveBody.HeldPart held, string? xml) => new(key, xml, held.After, held.IsFirst);
 
     /// <summary>A part or element as the file has it: from the very file that was opened (another one's would not fit the steps).</summary>
-    private DocxLiveBody.HeldPart ReadHeldPartLocked(DocxPartKey key)
+    private DocxLiveBody.HeldPart ReadHeldPartLocked(DocxPartKey key) => ReadHeldPartsLocked(key.PartName, [key])[key];
+
+    /// <summary>
+    /// The part itself, or elements of it, as the file has them: one read of the part for all of them. A part with an index of its elements
+    /// (comments) reads them by it here.
+    /// </summary>
+    private Dictionary<DocxPartKey, DocxLiveBody.HeldPart> ReadHeldPartsLocked(string partName, IReadOnlyCollection<DocxPartKey> keys)
     {
         ThrowIfNotTheFileOpened();
+        PartReadsForTest++;
         using FileStream source = WordDocumentFileStream.OpenShared(Path.GetFullPath(FilePath));
         using var zip = new ZipArchive(source, ZipArchiveMode.Read);
-        ZipArchiveEntry? entry = zip.Entries.FirstOrDefault(one => string.Equals(one.FullName, key.PartName, StringComparison.OrdinalIgnoreCase));
-        if (entry is null) return new DocxLiveBody.HeldPart(null, null);
-        using Stream part = entry.Open();
-        if (!key.IsElement)
+        ZipArchiveEntry? entry = zip.Entries.FirstOrDefault(one => string.Equals(one.FullName, partName, StringComparison.OrdinalIgnoreCase));
+        if (entry is null) return keys.Distinct().ToDictionary(key => key, _ => new DocxLiveBody.HeldPart(null, null));
+        var held = new Dictionary<DocxPartKey, DocxLiveBody.HeldPart>(keys.Count);
+        foreach (DocxPartKey whole in keys.Where(key => !key.IsElement))
         {
-            string text = TextOfPart(part, key.PartName);
-            return new DocxLiveBody.HeldPart(text, text);
+            using Stream text = entry.Open();
+            string now = TextOfPart(text, partName);
+            held[whole] = new DocxLiveBody.HeldPart(now, now);
         }
-        DocxPartElements.Found found = DocxPartElements.Find(part, key);
+        List<DocxPartKey> elements = [.. keys.Where(key => key.IsElement)];
+        if (elements.Count == 0) return held;
+        using Stream part = entry.Open();
+        foreach (KeyValuePair<DocxPartKey, DocxPartElements.Found> one in DocxPartElements.FindAll(part, elements)) held[one.Key] = HeldOf(partName, one.Value);
+        return held;
+    }
+
+    /// <summary>For tests: how often a part was read from the file for a step.</summary>
+    internal static int PartReadsForTest;
+
+    private static DocxLiveBody.HeldPart HeldOf(string partName, DocxPartElements.Found found)
+    {
         // ISO/IEC 29500 Strict: other namespaces than what the edits write
         if (found.RootNamespace.StartsWith("http://purl.oclc.org/", StringComparison.Ordinal))
-            throw new DocxEditRefusedException($"The part {key.PartName} is in the Strict namespaces: it is not edited.");
+            throw new DocxEditRefusedException($"The part {partName} is in the Strict namespaces: it is not edited.");
         return new DocxLiveBody.HeldPart(found.Xml, found.Xml, null, found.After, found.IsFirst);
     }
 
@@ -174,6 +206,8 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>For tests: the next step over several places fails after its changes were made.</summary>
     internal static bool FailNextStepForTest;
+    /// <summary>For tests: the undo or redo of a step fails once this many of its changes are made (-1: none).</summary>
+    internal static int FailUndoAfterChangesForTest = -1;
 
     /// <summary>
     /// A setting set with no undo step (LibreOffice: the tracking switch, DocumentRedlineManager::SetRedlineFlags), logged for the crash journal: undo
@@ -233,6 +267,7 @@ public sealed partial class DocxWindowedDocument
             var relationships = new DocxPartKey(DocxPackagePartNames.RelationshipsPartName(request.Key.PartName));
             if (HeldOrReadLocked(relationships).Now is not null) after[relationships] = (null, null);
         }
+        Dictionary<DocxPartKey, DocxLiveBody.HeldPart> read = HeldOrReadAllLocked(after.Keys);
         var changes = new List<DocxLiveBody.PartChange>();
         var held = new List<(DocxPartKey Key, DocxLiveBody.HeldPart Part)>();
         foreach (KeyValuePair<DocxPartKey, (string? Text, DocxPartRegistration? Registration)> one in after)
@@ -240,7 +275,7 @@ public sealed partial class DocxWindowedDocument
             DocxPartKey key = one.Key;
             string? text = one.Value.Text;
             DocxPartRegistration? registration = one.Value.Registration;
-            DocxLiveBody.HeldPart part = HeldOrReadLocked(key);
+            DocxLiveBody.HeldPart part = read[key];
             if (text == part.Now) continue;
             if (key.IsElement) ThrowUnlessElementsAreSet(live, after, key.PartName);
             else registration = RegistrationFor(live, key.PartName, part, text, registration);
@@ -379,13 +414,13 @@ public sealed partial class DocxWindowedDocument
         _applied.Clear();
         int? Apply()
         {
+            if (_applied.Count == FailUndoAfterChangesForTest) { FailUndoAfterChangesForTest = -1; throw new IOException("Test: the step's undo fails."); }
             int? block = undo ? live.Undo() : live.Redo();
             if (block is not null) _applied.Add(live.LastApplied);
             return block;
         }
         DocxLiveBody.Splice[] step = undo ? live.NextUndoStep : live.NextRedoStep;
         if (step.Length <= 1) return UndoOrRedoLocked(live, undo ? live.NextUndo : live.NextRedo, undo, Apply);
-        DocxLiveBody.State before = live.Snapshot();
         var changedBlocks = new List<(int First, int Last)>();
         bool areBlocksKnown = true;
         try
@@ -411,7 +446,8 @@ public sealed partial class DocxWindowedDocument
         }
         catch
         {
-            live.Restore(before);
+            // the changes made of it taken back (each that failed is as before it): in proportion to the step, not to the document
+            live.TakeBackHalfStep(_applied.Count, undo);
             _applied.Clear();
             NoteContentChangedLocked();
             PartsChangedLocked(null);
@@ -428,9 +464,10 @@ public sealed partial class DocxWindowedDocument
     private void ReplayPartsChangeLocked(DocxLiveBody live, DocxEditJournalPartsChange change)
     {
         var held = new List<(DocxPartKey Key, DocxLiveBody.HeldPart Part)>();
+        Dictionary<DocxPartKey, DocxLiveBody.HeldPart> read = HeldOrReadAllLocked(change.Changes.Select(one => one.Key));
         foreach (DocxLiveBody.PartChange one in change.Changes)
         {
-            DocxLiveBody.HeldPart part = HeldOrReadLocked(one.Key);
+            DocxLiveBody.HeldPart part = read[one.Key];
             bool isRange = !one.Key.IsElement && one.Removed is not null && one.Inserted is not null;
             if (isRange ? part.Now is not { } text || one.Start < 0 || one.Start + one.Removed!.Length > text.Length || string.CompareOrdinal(text, one.Start, one.Removed, 0, one.Removed.Length) != 0
                         : part.Now != one.Removed)
@@ -531,7 +568,7 @@ public sealed partial class DocxWindowedDocument
             if (!StepLocked(live, caretBlock, splices, step, continuesStep)) return false;
             List<DocxLiveBody.AppliedChange> made = Enumerable.Reverse(live.NextUndoStep)
                 .Select(change => new DocxLiveBody.AppliedChange(change.Start, change.Removed.Length, change.Inserted, change.CaretBlock, change.Id, change.Note, change.Styles, change.Parts)).ToList();
-            JournalOrTakeBack(RecordsOf(made), TakeBackLastLocked);
+            JournalOrTakeBack(RecordsOf(made, DocxEditJournalStepKind.Made), TakeBackLastLocked);
             return true;
         }
     }

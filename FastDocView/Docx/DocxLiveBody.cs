@@ -302,7 +302,7 @@ internal sealed partial class DocxLiveBody
     {
         JournalFromId = _nextId;
         // its ids given out and undone, and what no read of the file tells
-        HeldAtJournalStart = _parts.Where(part => part.Value.InFile is null || part.Value.TextForElements is not null).Select(part => (part.Key, part.Value)).ToArray();
+        HeldAtJournalStart = _parts.Where(part => part.Value.InFile is null || _parts.TryGetValue(new DocxPartKey(part.Key.PartName), out HeldPart? whole) && whole.TextForElements is not null).Select(part => (part.Key, part.Value)).ToArray();
     }
 
     /// <summary>The held parts the journal has to hold before its first record; empty once written.</summary>
@@ -407,6 +407,9 @@ internal sealed partial class DocxLiveBody
         else _clearedRedo = null;
     }
 
+    /// <summary>Drops the redo stack: its steps do not fit the body (a journal's replay ended among changes from before the journal).</summary>
+    public void DropRedo() => (_redo, _clearedRedo) = (new Stack<Splice>(), null);
+
     /// <summary>The redo stack as it was before the last change, after that change was taken back (O(1)).</summary>
     public void RestoreClearedRedo()
     {
@@ -452,7 +455,7 @@ internal sealed partial class DocxLiveBody
         // drops the resource's undo / redo stacks (_onError -> removeElements)
         Splice splice = _undo.Pop();
         _redo.Push(splice);
-        DoOrDropHistory(splice.Inverted);
+        DoOrDropHistory(splice.Inverted, (_undo, _redo));
         LastApplied = new AppliedChange(splice.Start, splice.Inserted.Length, splice.Removed, splice.CaretBlock, splice.Id, splice.Note?.Inverted, splice.InvertedStyles, splice.InvertedParts);
         return splice.CaretBlock;
     }
@@ -483,7 +486,7 @@ internal sealed partial class DocxLiveBody
         // VS Code (undoRedoService.ts _redo): moveForward, then redo; an error drops the stacks
         Splice splice = _redo.Pop();
         _undo.Push(splice);
-        DoOrDropHistory(splice);
+        DoOrDropHistory(splice, (_redo, _undo));
         LastApplied = new AppliedChange(splice.Start, splice.Removed.Length, splice.Inserted, splice.CaretBlock, splice.Id, splice.Note, splice.Styles, splice.Parts);
         return splice.CaretBlock;
     }
@@ -520,13 +523,17 @@ internal sealed partial class DocxLiveBody
     /// The body is as before the change (<see cref="DocxPieceTree.Replace"/> puts back the pieces it touched when it fails
     /// halfway), so the index and the notes still describe it.
     /// </summary>
-    private void DoOrDropHistory(Splice splice)
+    private void DoOrDropHistory(Splice splice, (Stack<Splice> From, Stack<Splice> To) stacks)
     {
         try { Do(splice); }
         catch
         {
-            _undo.Clear();
-            _redo.Clear();
+            if (splice.Group != 0) stacks.From.Push(stacks.To.Pop());       // the step's other changes are taken back next (TakeBackHalfStep)
+            else
+            {
+                _undo.Clear();
+                _redo.Clear();
+            }
             throw;
         }
     }

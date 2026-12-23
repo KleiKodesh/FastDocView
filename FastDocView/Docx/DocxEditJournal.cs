@@ -46,7 +46,10 @@ public sealed record DocxEditJournalBodyChangePart(byte[] Bytes) : DocxEditJourn
 
 /// <summary>A step of several changes: the next <paramref name="Changes"/> changes (each a <see cref="DocxEditJournalBodyChange"/> with its parts,
 /// or a <see cref="DocxEditJournalPartsChange"/>) are one undo step, replayed whole or not at all.</summary>
-internal sealed record DocxEditJournalStep(int Changes) : DocxEditJournalRecord;
+internal sealed record DocxEditJournalStep(int Changes, DocxEditJournalStepKind Kind) : DocxEditJournalRecord;
+
+/// <summary>What a <see cref="DocxEditJournalStep"/> was: a step made (it clears redo), or the undo / redo of one from before the journal.</summary>
+internal enum DocxEditJournalStepKind : byte { Made, Undone, Redone }
 
 /// <summary>Parts and elements outside the body as an undo or redo set them.</summary>
 internal sealed record DocxEditJournalPartsChange(DocxLiveBody.PartChange[] Changes, int CaretBlock) : DocxEditJournalRecord;
@@ -678,7 +681,7 @@ public sealed partial class DocxEditJournal : IDisposable
                 case DocxEditJournalUndo: writer.Write(KindUndo); break;
                 case DocxEditJournalRedo: writer.Write(KindRedo); break;
                 case DocxEditJournalOverlaysTaken: writer.Write(KindOverlaysTaken); break;
-                case DocxEditJournalStep step: writer.Write(KindStep); writer.Write(step.Changes); break;
+                case DocxEditJournalStep step: writer.Write(KindStep); writer.Write(step.Changes); writer.Write((byte)step.Kind); break;
                 case DocxEditJournalSettingOutsideUndo setting:
                     writer.Write(KindSettingOutsideUndo); writer.Write(setting.Name); WriteOptionalString(writer, setting.Xml);
                     break;
@@ -910,7 +913,7 @@ public sealed partial class DocxEditJournal : IDisposable
             case KindRedo: return new DocxEditJournalRedo();
             case KindOverlaysTaken: return new DocxEditJournalOverlaysTaken();
             case KindStep:
-                return reader.ReadInt32() is > 1 and var changes ? new DocxEditJournalStep(changes) : throw new InvalidDataException("Bad step.");
+                return reader.ReadInt32() is > 0 and var changes && reader.ReadByte() is <= (byte)DocxEditJournalStepKind.Redone and var stepKind ? new DocxEditJournalStep(changes, (DocxEditJournalStepKind)stepKind) : throw new InvalidDataException("Bad step.");
             case KindSettingOutsideUndo: return new DocxEditJournalSettingOutsideUndo(reader.ReadString(), ReadOptionalString(reader));
             case KindPartsChange:
             {

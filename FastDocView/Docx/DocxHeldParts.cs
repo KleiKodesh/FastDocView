@@ -8,7 +8,6 @@ namespace FastDocView.Docx;
 internal readonly record struct DocxPartKey(string PartName, string? Element = null, string? Attribute = null, string? Value = null)
 {
     public bool IsElement => Element is not null;
-    public bool Names(DocxPartElements.Tag tag) => tag.LocalName == Element && (Attribute is null || tag.Attribute(Attribute) == Value);
 }
 
 /// <summary>How a part belongs to the document: its relationship from the main part (<paramref name="OwnsRelationship"/> false: one the file had, its
@@ -144,10 +143,9 @@ internal sealed partial class DocxLiveBody
         for (int i = 0; i < joined.Length; i++)
         {
             PartChange change = changes[i];
-            int at = Array.FindIndex(last.Parts, one => one.Key == change.Key);
-            if (at < 0) return null;
+            if (last.Parts[i].Key != change.Key) return null;       // the same command names them in the same order
             string? now = _parts[change.Key].Now;
-            joined[i] = PartChange.Between(change.Key, last.Parts[at].Inverted.Apply(now), change.Apply(now), change.Registration ?? last.Parts[at].Registration);
+            joined[i] = PartChange.Between(change.Key, last.Parts[i].Inverted.Apply(now), change.Apply(now), change.Registration ?? last.Parts[i].Registration);
         }
         return joined;
     }
@@ -254,6 +252,18 @@ internal sealed partial class DocxLiveBody
         while (step != 0 && _undo.Count > 0 && _undo.Peek().Group == step);
     }
 
+    /// <summary>An undo (or redo) of a step failed after <paramref name="made"/> of its changes: they are taken back; when that fails too the history is dropped.</summary>
+    public void TakeBackHalfStep(int made, bool undo)
+    {
+        try { for (; made > 0; made--) _ = undo ? Redo() : Undo(); }
+        catch
+        {
+            _undo.Clear();
+            _redo.Clear();
+            throw;
+        }
+    }
+
     /// <summary>The changes of the step on top of a stack, the next one first, their pieces as the stack holds them.</summary>
     private static Splice[] TopStep(Stack<Splice> steps)
     {
@@ -284,7 +294,7 @@ internal sealed partial class DocxLiveBody
         if (any) yield return named;
     }
 
-    /// <summary>For tests: the parts as they stand.</summary>
+    /// <summary>For tests: the parts that are not as the file has them (one only looked at is as good as not held).</summary>
     private string PartsFingerprint() =>
-        string.Join(";", _parts.OrderBy(part => part.Key.ToString(), StringComparer.Ordinal).Select(part => $"{part.Key.PartName}/{part.Key.Element}/{part.Key.Value}={part.Value.Now}"));
+        string.Join(";", _parts.Where(part => part.Value.Now != part.Value.InFile).OrderBy(part => part.Key.ToString(), StringComparer.Ordinal).Select(part => $"{part.Key.PartName}/{part.Key.Element}/{part.Key.Value}={part.Value.Now}"));
 }

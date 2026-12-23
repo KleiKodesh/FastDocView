@@ -137,12 +137,18 @@ public sealed partial class DocxWindowedDocument
         // a big document's run edits replay as block overlays, as they were made; its OverlaysTaken record takes them into the
         // edited body where the session did (inside the try below: a record that fails ends the replay, the document still opens)
         _replaying = true;
+        _stepsUndoneBeforeJournal = 0;
         try { ReplayRecordsLocked(journal); }
         finally { _replaying = false; }
+        // steps from before the journal were undone and not redone when the program ended: they are lost, and the redo steps after them do not fit
+        if (_stepsUndoneBeforeJournal != 0) _live?.DropRedo();
     }
 
     /// <summary>A replay runs: the edits it makes are already in the journal (nothing is appended).</summary>
     private bool _replaying;
+
+    /// <summary>While replaying: how many steps from before the journal are undone, below the redo steps the journal holds.</summary>
+    private int _stepsUndoneBeforeJournal;
 
     private void ReplayRecordsLocked(DocxEditJournal journal)
     {
@@ -153,6 +159,7 @@ public sealed partial class DocxWindowedDocument
         DocxLiveBody.State? stateBefore = null;
         byte[]? fileBody = null;
         int changesDue = 0;                              // changes to come of a step of several (DocxEditJournalStep)
+        DocxEditJournalStepKind stepKind = default;
         int read = 0, applied = 0;                       // records read from the journal (one at a time), and the first ones that applied
         // the journal cut after the records that applied (a change's parts with it), so it matches the edits held
         using IEnumerator<DocxEditJournalRecord> reader = journal.FoundRecords.GetEnumerator();
@@ -247,10 +254,16 @@ public sealed partial class DocxWindowedDocument
                         liveBefore = LiveLocked() ?? throw new InvalidDataException("A step of a document whose body is not held.");
                         stateBefore = liveBefore.Snapshot();
                         liveBefore.BeginStep();
-                        changesDue = step.Changes;
+                        if (step.Kind == DocxEditJournalStepKind.Made) liveBefore.DropRedo();
+                        (changesDue, stepKind) = (step.Changes, step.Kind);
                         continue;
                 }
-                if (changesDue > 0 && --changesDue == 0) _live!.EndStep();
+                if (changesDue > 0 && --changesDue == 0)
+                {
+                    _live!.EndStep();
+                    _stepsUndoneBeforeJournal += stepKind switch { DocxEditJournalStepKind.Undone => 1, DocxEditJournalStepKind.Redone => -1, _ => 0 };
+                }
+                if (_live is null or { CanRedo: false }) _stepsUndoneBeforeJournal = 0;       // nothing to redo over them
                 if (changesDue == 0) applied = read;
                 inParts = null;
                 partsRun = null;
@@ -2942,13 +2955,13 @@ public sealed partial class DocxWindowedDocument
     private IEnumerable<DocxEditJournalRecord> UndoRedoRecord(DocxEditJournalRecord record)
     {
         if (_live is not { } live || _applied.Count == 0 || _applied.All(change => change.Id >= live.JournalFromId)) return [record];
-        return RecordsOf(_applied);
+        return RecordsOf(_applied, record is DocxEditJournalUndo ? DocxEditJournalStepKind.Undone : DocxEditJournalStepKind.Redone);
     }
 
-    /// <summary>A step as the changes it made, in their order: its head record when there are several, then each one's.</summary>
-    private static IEnumerable<DocxEditJournalRecord> RecordsOf(IReadOnlyList<DocxLiveBody.AppliedChange> step)
+    /// <summary>A step as the changes it made, in their order: its head record, then each one's.</summary>
+    private static IEnumerable<DocxEditJournalRecord> RecordsOf(IReadOnlyList<DocxLiveBody.AppliedChange> step, DocxEditJournalStepKind kind)
     {
-        if (step.Count > 1) yield return new DocxEditJournalStep(step.Count);
+        yield return new DocxEditJournalStep(step.Count, kind);
         foreach (DocxLiveBody.AppliedChange change in step)
             foreach (DocxEditJournalRecord record in RecordsOf(change)) yield return record;
     }

@@ -41,109 +41,199 @@ internal static class DocxPartElements
     ];
 
     /// <summary>A setting's number in the order; one not in it (an extension's) comes after them all.</summary>
-    private static int OrderOf(string setting) => Array.IndexOf(SettingsOrder, setting) is >= 0 and var at ? at : SettingsOrder.Length;
+    private static int OrderOf(string setting) => SettingsPlaces.TryGetValue(setting, out int at) ? at : SettingsOrder.Length;
+
+    private static readonly Dictionary<string, int> SettingsPlaces = SettingsOrder.Select((name, at) => (name, at)).ToDictionary(one => one.name, one => one.at, StringComparer.Ordinal);
+
+    /// <summary>The element of <paramref name="key"/> (<see cref="FindAll"/>).</summary>
+    public static Found Find(Stream part, DocxPartKey key) => FindAll(part, [key])[key];
 
     /// <summary>
-    /// The element of <paramref name="key"/> read from <paramref name="part"/>, which is read no further; only that element is held. Its XML stands
-    /// alone: the namespaces it takes from the root are declared on it.
+    /// The elements of <paramref name="keys"/>, in one read of <paramref name="part"/> up to the last of them; only they are held. An element's XML
+    /// stands alone: the namespaces it takes from the root are declared on it. Each element read costs a lookup, however many are asked for.
     /// </summary>
-    public static Found Find(Stream part, DocxPartKey key)
+    public static Dictionary<DocxPartKey, Found> FindAll(Stream part, IReadOnlyCollection<DocxPartKey> keys)
     {
         var reader = new TokenReader(part);
         Root root = ReadRoot(reader, null);
-        string? after = null;
+        var lookup = new KeyLookup(keys);
+        var found = new Dictionary<DocxPartKey, Found>(lookup.Count);
+        var after = new Dictionary<(string Element, string Attribute), string?>();
         bool isFirst = true;
-        for (int depth = 1; !root.IsEmpty && reader.Read();)
+        while (!root.IsEmpty && found.Count < lookup.Count && reader.Read())
         {
+            if (reader.Kind == TokenKind.Close) break;
             if (reader.Kind is TokenKind.Text or TokenKind.Other) continue;
-            if (reader.Kind == TokenKind.Close) { if (--depth == 0) break; continue; }
-            if (depth == 1)
+            Tag tag = Tag.Of(reader.TokenText());
+            bool isRead = false;
+            if (lookup.KeyOf(tag) is { } key && !found.ContainsKey(key))
             {
-                Tag tag = Tag.Of(reader.TokenText());
-                if (key.Names(tag)) return new Found(Standalone(ReadElement(reader), root), after, isFirst, root.Namespace);
-                isFirst = false;
-                if (tag.LocalName == key.Element) after = tag.Attribute(key.Attribute);
+                string? before = key.Attribute is { } attribute && after.TryGetValue((tag.LocalName, attribute), out string? last) ? last : null;
+                found[key] = new Found(Standalone(ReadElement(reader), root), before, isFirst, root.Namespace);
+                isRead = true;
             }
-            if (reader.Kind == TokenKind.Open) depth++;
+            foreach (string? attribute in lookup.AttributesOf(tag.LocalName)) if (attribute is not null) after[(tag.LocalName, attribute)] = tag.Attribute(attribute);
+            if (!isRead) reader.SkipElement(null);
+            isFirst = false;
         }
-        return new Found(null, null, false, root.Namespace);
+        foreach (DocxPartKey key in keys) if (!found.ContainsKey(key)) found[key] = new Found(null, null, false, root.Namespace);
+        return found;
+    }
+
+    /// <summary>For tests: the elements compared by the last <see cref="With"/>: lookups made and changes looked at.</summary>
+    [ThreadStatic] internal static long ComparisonsForTest;
+
+    /// <summary>The key an element answers to, of those asked for: by its name and key attribute, not by going over them.</summary>
+    private sealed class KeyLookup
+    {
+        private readonly Dictionary<(string Element, string? Attribute, string? Value), DocxPartKey> _keys = [];
+        private readonly Dictionary<string, List<string?>> _attributes = new(StringComparer.Ordinal);
+
+        public KeyLookup(IEnumerable<DocxPartKey> keys)
+        {
+            foreach (DocxPartKey key in keys)
+            {
+                _keys[(key.Element!, key.Attribute, key.Value)] = key;
+                if (!_attributes.TryGetValue(key.Element!, out List<string?>? attributes)) _attributes[key.Element!] = attributes = [];
+                if (!attributes.Contains(key.Attribute)) attributes.Add(key.Attribute);     // one a part, in practice
+            }
+        }
+
+        public int Count => _keys.Count;
+        public IReadOnlyList<string?> AttributesOf(string element) => _attributes.TryGetValue(element, out List<string?>? attributes) ? attributes : [];
+
+        public DocxPartKey? KeyOf(Tag tag)
+        {
+            foreach (string? attribute in AttributesOf(tag.LocalName))
+            {
+                ComparisonsForTest++;
+                if (_keys.TryGetValue((tag.LocalName, attribute, attribute is null ? null : tag.Attribute(attribute)), out DocxPartKey key)) return key;
+            }
+            return null;
+        }
     }
 
     /// <summary>
-    /// <paramref name="part"/> written again with <paramref name="changes"/>: read once in pieces, the changed elements put in where they stood
-    /// (a new one after the one it names, a setting where the order puts it, else last), every other byte copied.
+    /// <paramref name="part"/> written again with <paramref name="changes"/>: the changed elements put in where they stood (a new one after the one it
+    /// names, a setting where the order puts it, else last), every other byte copied. Two reads of the part, a lookup an element.
     /// </summary>
     public static MemoryStream With(Stream part, IReadOnlyCollection<Change> changes)
     {
-        HashSet<DocxPartKey> standing = KeysIn(part, changes);
+        ComparisonsForTest = 0;
+        var lookup = new KeyLookup(changes.Select(change => change.Key));
+        HashSet<DocxPartKey> standing = KeysIn(part, lookup, out int lastOfOrder);
         part.Position = 0;
         var output = new MemoryStream();
         var reader = new TokenReader(part);
         Root root = ReadRoot(reader, output);
-        List<Change> due = [.. changes.Where(change => change.Xml is not null)];
+
+        var byKey = new Dictionary<DocxPartKey, Change>();
+        var absent = new HashSet<DocxPartKey>();        // to put in, not in the part now
+        var following = new Dictionary<(string Element, string After), List<Change>>();
+        var firsts = new List<Change>();
+        var settings = new List<Change>();
+        foreach (Change change in changes)
+        {
+            byKey[change.Key] = change;
+            if (change.Xml is null || standing.Contains(change.Key)) continue;
+            absent.Add(change.Key);
+            if (change.Key.Attribute is null) settings.Add(change);
+            else if (change.After is { } after)
+            {
+                if (!following.TryGetValue((change.Key.Element!, after), out List<Change>? next)) following[(change.Key.Element!, after)] = next = [];
+                next.Add(change);
+            }
+            else if (change.IsFirst) firsts.Add(change);
+        }
+        settings = [.. settings.OrderBy(change => OrderOf(change.Key.Element!))];
+        int nextSetting = 0;
+
         void Write(string text)
         {
             byte[] bytes = Encoding.UTF8.GetBytes(text);
             output.Write(bytes, 0, bytes.Length);
         }
-        void Put(Change change)
+        // what is absent of these, each with the ones that stood after it, after those again
+        void Put(IEnumerable<Change> those)
         {
-            due.Remove(change);
-            Write(WithoutRootNamespaces(change.Xml!, root));
-            // the one that stood after it, put back too
-            if (change.Key.Value is { } value) PutAll(next => next.Key.Element == change.Key.Element && next.After == value);
+            var pending = new Stack<Change>(those.Reverse());
+            while (pending.Count > 0)
+            {
+                Change change = pending.Pop();
+                ComparisonsForTest++;
+                if (!absent.Remove(change.Key)) continue;
+                Write(WithoutRootNamespaces(change.Xml!, root));
+                foreach (Change next in Enumerable.Reverse(After(change.Key.Element!, change.Key.Value))) pending.Push(next);
+            }
         }
-        void PutAll(Func<Change, bool> which)
+        List<Change> After(string element, string? value) => value is not null && following.TryGetValue((element, value), out List<Change>? next) ? next : [];
+        void PutSettingsBefore(int order)
         {
-            foreach (Change change in due.Where(change => !standing.Contains(change.Key) && which(change)).OrderBy(change => change.Key.Attribute is null ? OrderOf(change.Key.Element!) : 0).ToList()) if (due.Contains(change)) Put(change);
+            for (; nextSetting < settings.Count && OrderOf(settings[nextSetting].Key.Element!) < order; nextSetting++) Put([settings[nextSetting]]);
         }
+        void PutRest()
+        {
+            Put(firsts);
+            PutSettingsBefore(int.MaxValue);
+            if (absent.Count > 0) Put(changes);
+        }
+
         if (root.IsEmpty)
         {
             // <w:comments .../>: opened for what goes in
-            if (due.Count == 0) reader.CopyTo(output);
+            if (absent.Count == 0) reader.CopyTo(output);
             else
             {
                 string tag = reader.TokenText();
                 Write(tag.Substring(0, tag.Length - 2).TrimEnd() + ">");
-                PutAll(_ => true);
+                PutRest();
                 Write($"</{Tag.Of(tag).Name}>");
             }
             while (reader.Read()) reader.CopyTo(output);
             output.Position = 0;
             return output;
         }
+        var written = new HashSet<DocxPartKey>();
         bool any = false;
+        int at = 0;
         while (reader.Read())
         {
             if (reader.Kind is TokenKind.Text or TokenKind.Other) { reader.CopyTo(output); continue; }
             if (reader.Kind == TokenKind.Close)       // the root's: the elements' own ends are read with them
             {
-                PutAll(_ => true);
+                PutRest();
                 reader.CopyTo(output);
                 break;
             }
             Tag tag = Tag.Of(reader.TokenText());
-            if (!any) PutAll(change => change.IsFirst && !change.Key.Names(tag));
+            if (!any) Put(firsts);
             any = true;
-            // settings before the first one that comes after them
-            PutAll(change => change.Key.Attribute is null && !change.Key.Names(tag) && OrderOf(change.Key.Element!) < OrderOf(tag.LocalName));
-            if (changes.Any(change => change.Key.Names(tag)))
+            if (nextSetting < settings.Count)
             {
-                Change changed = changes.First(change => change.Key.Names(tag));
+                // an extension's element among the settings says nothing of the order; those after the last setting come after every one
+                if (OrderOf(tag.LocalName) is var order && order < SettingsOrder.Length) PutSettingsBefore(order);
+                else if (at > lastOfOrder) PutSettingsBefore(int.MaxValue);
+            }
+            at++;
+            if (lookup.KeyOf(tag) is { } key)
+            {
                 reader.SkipElement(null);
-                if (due.Contains(changed)) Put(changed);      // a second one of the same key goes with the first
+                if (byKey[key].Xml is { } xml && written.Add(key)) Write(WithoutRootNamespaces(xml, root));      // a second one of the same key goes with the first
             }
             else reader.SkipElement(output);
-            PutAll(change => change.After is { } after && change.Key.Element == tag.LocalName && tag.Attribute(change.Key.Attribute) == after);
+            if (following.Count > 0)
+                foreach (string? attribute in lookup.AttributesOf(tag.LocalName)) if (attribute is not null) Put(After(tag.LocalName, tag.Attribute(attribute)));
         }
         while (reader.Read()) reader.CopyTo(output);
         output.Position = 0;
         return output;
     }
 
-    /// <summary>The changes' keys that name an element the part has.</summary>
-    private static HashSet<DocxPartKey> KeysIn(Stream part, IReadOnlyCollection<Change> changes)
+    /// <summary>The keys asked for that name an element the part has; and the number of its last element that <see cref="SettingsOrder"/> knows (-1: none).</summary>
+    private static HashSet<DocxPartKey> KeysIn(Stream part, KeyLookup lookup, out int lastOfOrder)
     {
+        lastOfOrder = -1;
+        int at = 0;
         var keys = new HashSet<DocxPartKey>();
         var reader = new TokenReader(part);
         Root root = ReadRoot(reader, null);
@@ -152,7 +242,9 @@ internal static class DocxPartElements
             if (reader.Kind == TokenKind.Close) break;
             if (reader.Kind is TokenKind.Text or TokenKind.Other) continue;
             Tag tag = Tag.Of(reader.TokenText());
-            foreach (Change change in changes) if (change.Key.Names(tag)) keys.Add(change.Key);
+            if (lookup.KeyOf(tag) is { } key) keys.Add(key);
+            if (SettingsPlaces.ContainsKey(tag.LocalName)) lastOfOrder = at;
+            at++;
             reader.SkipElement(null);
         }
         return keys;
