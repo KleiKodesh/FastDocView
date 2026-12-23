@@ -160,8 +160,9 @@ try {
     function Tell([string]$title, $doc) { "$title -> " + ((@($doc.Paragraphs) | Where-Object { $_.Range.Text -like 'r*' } | ForEach-Object { $_.Range.Text.Trim([char]13, [char]7) + ' ' + [math]::Round($_.Format.LeftIndent * 20) }) -join '; ') }
     $given = 'TestOutput\package-save\indent-chars-rows-v1.docx'
     if (Test-Path $given) {
-      # the check's own file, with only some of its tables, or read in another order
-      function Without([int[]]$kept, [string]$replace = '', [string]$with = '') {
+      # the check's own file (harness = --paragraph-format), whole and with some of its tables: a last row that is the first on its page gives
+      # its part's indents only from the second question on, or after Repaginate
+      function Without([int[]]$kept) {
         $file = Join-Path $folder "given-$($script:opened++).docx"; Copy-Item $given $file -Force
         $zip = [IO.Compression.ZipFile]::Open($file, 'Update'); $entry = $zip.GetEntry('word/document.xml')
         $reader = New-Object IO.StreamReader($entry.Open()); $xml = $reader.ReadToEnd(); $reader.Dispose()
@@ -170,15 +171,13 @@ try {
           if ($tag.Value -eq '<w:tbl>') { if ($depth++ -eq 0) { $start = $tag.Index } }
           elseif (--$depth -eq 0) { if ($kept -notcontains $index++) { $null = $out.Append($xml.Substring($at, $start - $at)); $at = $tag.Index + 8 } }
         }
-        $null = $out.Append($xml.Substring($at)); $xml = $out.ToString(); if ($replace) { $xml = $xml.Replace($replace, $with) }
+        $null = $out.Append($xml.Substring($at)); $xml = $out.ToString()
         $entry.Delete(); $stream = $zip.CreateEntry('word/document.xml').Open(); $bytes = [Text.Encoding]::UTF8.GetBytes($xml); $stream.Write($bytes, 0, $bytes.Length); $stream.Dispose(); $zip.Dispose()
         $word.Documents.Open($file, $false, $true, $false)
       }
       function Lefts($doc) { (@($doc.Paragraphs) | ForEach-Object { if ($_.Range.Text -match 'left (-?\d+) ') { $n = [int]$Matches[1]; $g = [math]::Round($_.Format.LeftIndent * 20); if ($n -eq $g) { "$n" } else { "$n(IS $g, page $($_.Range.Information(3)))" } } }) -join ' ' }
-      foreach ($kept in (0..7), (0..7), (0..6), (1..7), (2..7), (3..7), (4..7), (5..7), (6, 7), (, 6), (0, 6), (1, 6), (2, 6), (3, 6), (4, 6), (5, 6)) { $doc = Without $kept; "tables $($kept -join ','): $(Lefts $doc)"; "   once more: $(Lefts $doc)"; $doc.Close(0) }
-      $doc = Without (0..7) '<w:p/>' ''; "no paragraphs between: $(Lefts $doc)"; $doc.Close(0)
-      $doc = Without (0..7) '<w:r></w:r>' ''; "no empty runs: $(Lefts $doc)"; $doc.Close(0)
-      $doc = Without (0..7); $doc.Repaginate(); "laid out first: $(Lefts $doc)"; "table 7's last row: $($doc.Tables.Item(7).Rows.Count) rows"; $doc.Close(0)
+      foreach ($kept in (0..7), (1..7), (, 6)) { $doc = Without $kept; "tables $($kept -join ','): $(Lefts $doc)"; "   once more: $(Lefts $doc)"; $doc.Close(0) }
+      $doc = Without (0..7); $doc.Repaginate(); "laid out first: $(Lefts $doc)"; $doc.Close(0)
       return
     }
     # the check's own table, and the same with one thing changed at a time
@@ -209,7 +208,6 @@ try {
         Tell "bands, $ind, size [$size]" $doc; $doc.Close(0)
       }
     }
-    if ($true) { return }
     foreach ($style in 'TB', 'TT', 'TL') {
       foreach ($rows in '. ./. ./. .', '. ./v ./^ ./. .', 'v ./^ ./. .', '. ./. v/. ^/. .', '. ./v v/^ ^/. .', '. ./v ./^ .', '. ./v ./^ ./. ./. .', 'F. ./v ./^ ./. .', '. ./. ./. ./. .') {
         $doc = Open $made '' (Merged $style '0660' $rows); Tell "$style 0660 $rows" $doc
