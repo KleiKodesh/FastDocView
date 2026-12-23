@@ -58,7 +58,7 @@ internal static class DocxNestedPlaces
                 if (DocxLinks.IsLink(xml, tags, child)) { Add(child); continue; }
                 if (tags[child].Prefix != tags[0].Prefix || tags[child].LocalName is not ("hyperlink" or "fldSimple") || (tags[child].Kind != DocxEditXmlTagKind.Open && tags[child].LocalName == "hyperlink")) continue;
                 int start = tags[child].Start, close = DocxEditXmlTags.CloseOf(tags, child);
-                if (DocxLinks.IsLinkElement(xml, tags, child) ? !DocxNoteFields.HasResult(tags, child, close, xml) : !DocxNoteFields.IsShown(xml, tags, child)) continue;
+                if (DocxLinks.IsLinkElement(xml, tags, child) ? !DocxTextFields.HasResult(tags, child, close, xml) : !DocxTextFields.IsShown(xml, tags, child)) continue;
                 found.Add((start, tags[close].End, runs.Where(run => run.end <= start).Sum(run => run.text.Length)));
             }
         }

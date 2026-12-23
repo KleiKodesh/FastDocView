@@ -33,14 +33,14 @@ public sealed partial class DocxWindowedDocument
         {
             case DocxParagraphReplaceRange range:
                 if (range.Lines.Length == 0) throw new ArgumentException("No lines: an empty replacement is one empty line.", nameof(step));      // as its journal record is read
-                DocxNoteFields.RefuseNotEdited(noteXml, step.Paragraph, range.EndBlock);
-                return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, range.EndBlock, paragraphs => DocxNoteFields.WithRange(paragraphs, range.Offset, range.EndOffset, range.Lines));
+                DocxTextFields.RefuseNotEdited(noteXml, DocxNoteEditor.ParagraphSpans(noteXml), step.Paragraph, range.EndBlock);
+                return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, range.EndBlock, paragraphs => DocxTextFields.WithRange(paragraphs, range.Offset, range.EndOffset, range.Lines, DocxNoteEditor.ReplaceRange));
             case DocxParagraphFormatRange format:
             {
                 format.Format.Validate();
-                DocxNoteFields.RefuseNotEdited(noteXml, step.Paragraph, format.EndBlock);
+                DocxTextFields.RefuseNotEdited(noteXml, DocxNoteEditor.ParagraphSpans(noteXml), step.Paragraph, format.EndBlock);
                 int nested = 0;
-                var fields = new DocxNoteFields();
+                var fields = new DocxTextFields();
                 string formatted = DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, format.EndBlock, paragraphs => fields.Restored(paragraphs.Select((paragraph, i) =>
                 {
                     int from = i == 0 ? format.Offset : 0, to = i == paragraphs.Count - 1 ? format.EndOffset : int.MaxValue;
@@ -85,7 +85,7 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary><see cref="RenderNote"/>'s HTML, a field that is one character of the note's text in an element of its own.</summary>
     private string NoteHtmlForEditingLocked(DocxNoteReference reference, string xml) =>
-        DocxNoteFields.WithDrawnFields(xml, noteXml => ReferenceEquals(noteXml, xml) ? RenderNote(reference).Html
+        DocxTextFields.WithDrawnFields(xml, DocxNoteEditor.ParagraphSpans(xml), noteXml => ReferenceEquals(noteXml, xml) ? RenderNote(reference).Html
             : _renderer.RenderNote(XElement.Parse(noteXml), reference.Kind, NoteLabel(reference)));
 
     /// <summary>The resolved look of paragraph <paramref name="paragraph"/> of that note (<see cref="ParagraphLooks(int, int)"/> of a body paragraph).</summary>

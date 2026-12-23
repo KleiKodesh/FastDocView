@@ -366,17 +366,17 @@ public static class DocxNoteEditor
 
     /// <summary>
     /// The texts of the note's own paragraphs, as the offsets of <see cref="DocxParagraphEditNote"/> count them (the space after the mark too);
-    /// a field that is one character is <see cref="DocxNoteFields.FieldCharacter"/>;
+    /// a field that is one character is <see cref="DocxTextFields.FieldCharacter"/>;
     /// null for one the editor does not model (an end of a field over several paragraphs that is no range of text, a tracked deletion): only that paragraph is not edited.
     /// </summary>
     public static string?[] ParagraphTexts(string noteXml)
     {
         List<(int start, int end)> spans = ParagraphSpans(noteXml);
-        HashSet<int> refused = DocxNoteFields.NotEditedIn(noteXml, spans);
+        HashSet<int> refused = DocxTextFields.NotEditedIn(noteXml, spans);
         return spans.Select((span, i) =>
         {
             if (refused.Contains(i)) return null;
-            try { return DocxNoteFields.TextOf(noteXml.Substring(span.start, span.end - span.start)); }
+            try { return DocxTextFields.TextOf(noteXml.Substring(span.start, span.end - span.start)); }
             catch (DocxEditRefusedException) { return null; }
         }).ToArray();
     }
