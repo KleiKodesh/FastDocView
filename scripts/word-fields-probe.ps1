@@ -21,17 +21,36 @@ function Dump([string]$file, [string]$styles = 'Caption|FootnoteReference|Endnot
   '---- body'; $body -replace '(?=<w:p[ >])', "`n"
   '---- styles'; ([regex]::Matches((Read-Part $file 'word/styles.xml'), "<w:style [^>]*w:styleId=`"($styles)`".*?</w:style>", 'Singleline') | ForEach-Object { $_.Value }) -join "`n"
 }
-$word = New-Object -ComObject Word.Application
+# A busy Word rejects calls: they are tried again for a minute (IOleMessageFilter), then the case fails and the next one gets a new Word.
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+[ComImport, Guid("00000016-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IOleMessageFilter {
+  [PreserveSig] int HandleInComingCall(int type, IntPtr caller, int ticks, IntPtr info);
+  [PreserveSig] int RetryRejectedCall(IntPtr callee, int ticks, int rejectType);
+  [PreserveSig] int MessagePending(IntPtr callee, int ticks, int pendingType);
+}
+public class WaitForWord : IOleMessageFilter {
+  [DllImport("ole32.dll")] static extern int CoRegisterMessageFilter(IOleMessageFilter filter, out IOleMessageFilter old);
+  public static int Register() { IOleMessageFilter old; return CoRegisterMessageFilter(new WaitForWord(), out old); }
+  public int HandleInComingCall(int type, IntPtr caller, int ticks, IntPtr info) { return 0; }
+  public int RetryRejectedCall(IntPtr callee, int ticks, int rejectType) { return ticks < 60000 ? 250 : -1; }
+  public int MessagePending(IntPtr callee, int ticks, int pendingType) { return 2; }
+}
+'@
+"message filter: $([WaitForWord]::Register()), apartment $([Threading.Thread]::CurrentThread.GetApartmentState())"
+function Start-Word { $script:word = New-Object -ComObject Word.Application; $script:word.Visible = $true; $script:word.DisplayAlerts = 0 }
+function Restart-Word { "windows: $((Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object MainWindowTitle) -join ' | ')"; Get-Process WINWORD -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2; Start-Word }
+Start-Word
 try {
-  $word.Visible = $true; $word.DisplayAlerts = 0
   "Word $($word.Version) build $($word.Build), system culture $((Get-Culture).Name), time zone $((Get-TimeZone).Id)"
   function Case([string]$part, [string]$name, [scriptblock]$make) {
     if ($script:Part -and $part -notmatch "^($script:Part)$") { return }
     "================ CASE $name"
     $path = Join-Path $folder "$name.docx"
-    $doc = $word.Documents.Add()
-    try { & $make $doc $word.Selection; $doc.SaveAs2($path, 16) }
-    catch { "CASE $name FAILED: $($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)" } finally { $doc.Close(0) }
+    $doc = $null
+    try { $doc = $word.Documents.Add(); & $make $doc $word.Selection; $doc.SaveAs2($path, 16); $doc.Close(0) }
+    catch { "CASE $name FAILED: $($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)"; Restart-Word }
     if (Test-Path $path) { Dump $path }
   }
   # ---- captions: Selection.InsertCaption(Label, Title, TitleAutoText, Position 0 above / 1 below, ExcludeLabel)
@@ -118,8 +137,7 @@ try {
       $file = Join-Path $folder 'hebrew-dates-one.docx'; Copy-Item $base $file -Force
       $utc = [DateTime]::Parse($date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
       Write-Part $file 'docProps/core.xml' ([regex]::Replace((Read-Part $file 'docProps/core.xml'), '(<dcterms:created[^>]*>)[^<]*', "`${1}$utc"))
-      $doc = $word.Documents.Open($file, $false, $false, $false)
-      try { [void]$doc.Fields.Update(); $shown = @($doc.Fields | ForEach-Object { $_.Result.Text }); "DATE $date => $($shown -join ' # ')" } catch { "DATE $date FAILED: $($_.Exception.Message)" } finally { $doc.Close(0) }
+      try { $doc = $word.Documents.Open($file, $false, $false, $false); [void]$doc.Fields.Update(); $shown = @($doc.Fields | ForEach-Object { $_.Result.Text }); "DATE $date => $($shown -join ' # ')"; $doc.Close(0) } catch { "DATE $date FAILED: $($_.Exception.Message)"; Restart-Word }
     }
     '---- saved fields'; $doc = $word.Documents.Open($base, $false, $false, $false); try { [void]$doc.Fields.Update(); $doc.Save() } finally { $doc.Close(0) }; Dump $base
   }
