@@ -180,7 +180,7 @@ public sealed class WordFieldStack
     public string? ActiveLink
     {
         get => ActiveLinkField?.LinkTag;
-        set { if (ActiveLinkField is { } field) field.LinkTag = value; }
+        set { if (ActiveLinkField is { } link) link.LinkTag = value; }
     }
 
     private Field? ActiveLinkField
