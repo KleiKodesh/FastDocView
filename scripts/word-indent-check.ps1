@@ -10,6 +10,8 @@ try {
   foreach ($file in $Files.Keys | Sort-Object) {
     $doc = $word.Documents.Open((Resolve-Path (Join-Path $Folder $file)).Path, $false, $true, $false)
     try {
+      # laid out first: asked before, Word gives 0 for a table's last row that starts a page, and the part's indent when asked again
+      $doc.Repaginate()
       $wrong = 0; $checked = 0
       foreach ($p in $doc.Paragraphs) {
         if ($p.Range.Text -notmatch 'left (-?\d+) right (-?\d+) first (-?\d+)') { continue }
