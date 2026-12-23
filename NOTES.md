@@ -6532,3 +6532,4 @@ Only what the layout did not have yet is taken from the first version (branch wi
 | gaps | - (every frame exists) | a gap keeps only what no region before it covers; before, every Replace All added one over the whole document |
 | no block at all | an empty text has a paragraph, so a page | one empty page (`planEmpty`) |
 | columns that end at a heading across them, which starts the next page | - | balanced on the drawn page too, as in the measurer's flow, which holds the heading (`buildFlow` `nextHtml`, columnsCheck.mjs) |
+| an edit that adds or removes blocks while a page not laid out yet carries a note on | - | `movedStart`: the run's `next` is renumbered with the notes it carries; before, the note of another block was laid out there |

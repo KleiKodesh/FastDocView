@@ -83,6 +83,10 @@ export const FOOTNOTE_SEPARATOR_HEIGHT = 18
 /** Footnote layout passes per page before the best consistent one is taken. */
 const MAX_FOOTNOTE_PASSES = 6
 
+/** `start` with every block number in it taken through `move`, the notes going on there too (as PagedPageList.pagesAfter). */
+const movedStart = (start: PageStart | null, move: (block: number) => number): PageStart | null =>
+  start && { ...start, block: move(start.block), ...(start.carry ? { carry: start.carry.map(note => ({ ...note, block: move(note.block) })) } : {}) }
+
 /**
  * The page index of a paged view: measured runs and unmeasured gaps, in block order, covering the document. Only what is
  * near the viewport is ever measured; nothing walks the whole document. The layout holds positions (page starts), never
@@ -491,7 +495,7 @@ export class PagedLayout {
           if (after.length > 0) {
             const hole = { first: cut.start.block, end: after.blockAt(0) }
             if (hole.first < hole.end) regions.push({ kind: 'gap', gap: hole })
-            regions.push({ kind: 'run', run: { pages: after, next: oldNext && { ...oldNext, block: move(oldNext.block) } } })
+            regions.push({ kind: 'run', run: { pages: after, next: movedStart(oldNext, move) } })
           } else if (oldNext !== null && cut.start.block < moveEnd(endOf(oldNext))) {
             regions.push({ kind: 'gap', gap: { first: cut.start.block, end: moveEnd(endOf(oldNext)) } })
           }
@@ -500,7 +504,7 @@ export class PagedLayout {
         const runEnd = run.next === null ? Number.MAX_SAFE_INTEGER : endOf(run.next)
         if (runEnd <= first) { regions.push(region); continue }                        // wholly before the edit
         if (run.pages.length === 0 || run.pages.blockAt(0) > oldLast) {               // wholly after it: renumbered
-          regions.push({ kind: 'run', run: { pages: run.pages.pagesAfter(-1, move), next: run.next && { ...run.next, block: move(run.next.block) } } })
+          regions.push({ kind: 'run', run: { pages: run.pages.pagesAfter(-1, move), next: movedStart(run.next, move) } })
           continue
         }
         // a run starting inside the edited blocks: its pages after them stay, what it covered of them becomes a gap
@@ -508,7 +512,7 @@ export class PagedLayout {
         const gapFirst = moveFirst(run.pages.blockAt(0))
         const gapEnd = after.length > 0 ? after.blockAt(0) : run.next === null ? this.blockCount : moveEnd(runEnd)
         if (gapFirst < gapEnd) regions.push({ kind: 'gap', gap: { first: gapFirst, end: gapEnd } })
-        if (after.length > 0) regions.push({ kind: 'run', run: { pages: after, next: run.next && { ...run.next, block: move(run.next.block) } } })
+        if (after.length > 0) regions.push({ kind: 'run', run: { pages: after, next: movedStart(run.next, move) } })
       }
       // a gap that began inside the edited blocks starts at the edit's first block now: it keeps only what no region before it covers
       // (without this every Replace All added one more gap over the whole document, and its estimated pages)

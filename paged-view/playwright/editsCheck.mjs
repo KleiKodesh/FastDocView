@@ -28,7 +28,9 @@ try {
     const section = { firstBlockIndex: 0, textWidthTwips: 9000, columnLeftTwips: 1440, topMarginTwips: 1440, bottomMarginTwips: 1440, pageWidthTwips: 11906,
       pageHeightTwips: 8000, columnCount: 1, columnSpacingTwips: 720, hasColumnSeparator: false, start: 'NextPage', isRightToLeft: false, hasTitlePage: false,
       isColumnBalanceOff: false, headerDistanceTwips: 700, footerDistanceTwips: 700, pageNumberStart: -1 }
-    const html = block => `<p style="margin:0 0 8px;font:16px/20px Arial;orphans:2;widows:2"${block.breaks ? ' data-page-break-before' : ''}>${'lorem ipsum '.repeat(block.words)}</p>`
+    // `note`: a footnote of that many lines
+    const note = (block, i) => ({ kind: 'footnote', number: i + 1, html: `<p style="margin:0;font:16px/20px Arial">${Array.from({ length: block.note }, (_, n) => `line ${n}`).join('<br>')}</p>` })
+    const html = (block, i) => `<p style="margin:0 0 8px;font:16px/20px Arial;orphans:2;widows:2"${block.breaks ? ' data-page-break-before' : ''}>${'lorem ipsum '.repeat(block.words)}${block.note ? `<sup class="note-reference" data-note-kind="footnote">${i + 1}</sup>` : ''}</p>`
     window.openText = async (blocks, pagesPerPass) => {
       let viewport
       const text = { blocks: blocks.slice() }, trips = []
@@ -40,7 +42,7 @@ try {
           trips.push(trip)
           await new Promise(resolve => setTimeout(resolve, 5))
           trip.answered = performance.now()
-          return text.blocks.slice(first, first + count).map((block, i) => ({ index: first + i, html: html(block) }))
+          return text.blocks.slice(first, first + count).map((block, i) => ({ index: first + i, html: html(block, first + i), ...(block.note ? { notes: [note(block, first + i)] } : {}) }))
         } }
       const view = new PagedView(host, documentSource, { viewport: viewport = createDemoViewport(host, () => view), pagesPerPass })
       await view.ready
@@ -60,19 +62,19 @@ try {
           return () => this.edit(first, added.length, old, inPlace)
         } }
     }
-    window.settled = async view => {
+    window.settled = async (view, limit = 40) => {
       for (let quiet = 0, k = 0; quiet < 3; k++) {
-        if (k > 4000) throw new Error('not settled: ' + JSON.stringify(view.state()))
+        if (k > limit * 100) throw new Error('not settled: ' + JSON.stringify(view.state()))
         await new Promise(resolve => setTimeout(resolve, 10))
         quiet = view.pageInfo().isExact && view.editsPending === 0 ? quiet + 1 : 0
       }
-      return view.layout.regions.flatMap(region => Array.from({ length: region.run.pages.length }, (_, i) => `${region.run.pages.blockAt(i)}:${region.run.pages.offsetAt(i)}`))
+      return view.layout.regions.flatMap(region => Array.from({ length: region.run.pages.length }, (_, i) => `${region.run.pages.blockAt(i)}:${region.run.pages.offsetAt(i)}` + (region.run.pages.carryAt(i) ?? []).map(one => ` note ${one.block} from ${Math.round(one.shown)}`).join('')))
     }
     // the settled pages against a fresh layout of the same text: null when equal
-    window.compare = async doc => {
-      const now = await settled(doc.view), blocks = doc.text.blocks
+    window.compare = async (doc, limit) => {
+      const now = await settled(doc.view, limit), blocks = doc.text.blocks
       doc.dispose()
-      const fresh = await openText(blocks), wanted = await settled(fresh.view)
+      const fresh = await openText(blocks), wanted = await settled(fresh.view, limit)
       fresh.dispose()
       const at = now.findIndex((start, i) => start !== wanted[i])
       return at < 0 && now.length === wanted.length ? null : { pages: [now.length, wanted.length], page: at + 1, now: now.slice(Math.max(0, at - 1), at + 3), fresh: wanted.slice(Math.max(0, at - 1), at + 3) }
@@ -147,12 +149,57 @@ try {
     return isOne(empty) && isOne(emptied) && filled.total > 5 && !wrong ? null : { empty, filled, emptied, wrong }
   }))
 
+  // Footnotes that go on from page to page to the document's end: a note among the first 300 blocks gets longer, and no page after it carries what
+  // it carried before. The passes go on past the changed blocks to the end, and stop there (a page may be laid out again where a step begins)
+  report('a note carried on that never is as before: laid out to the end, once', await page.evaluate(async () => {
+    const doc = await openText(Array.from({ length: 900 }, (_, i) => ({ words: 40, note: i % 2 === 0 && i < 860 ? 10 : 0 })))
+    const before = new Set((await settled(doc.view, 120)).filter(start => start.includes('note')))
+    const measured = [], { measurer } = doc.view, measure = measurer.measure
+    measurer.measure = function (...given) { measured.push(given[2].block); return measure.apply(measurer, given) }
+    doc.edit(0, 300, doc.text.blocks.slice(0, 300).map((block, i) => i === 100 ? { ...block, note: 13 } : { ...block }), true)
+    const after = await settled(doc.view, 120)
+    delete measurer.measure
+    const carried = after.filter(start => start.includes('note') && parseInt(start) > 300), same = carried.filter(start => before.has(start)).length
+    const wrong = await compare(doc, 120)
+    return wrong || carried.length < 20 || same > 0 || measured.length > after.length * 5 ? { wrong, pages: after.length, carried: carried.length, same, passes: measured.length } : null
+  }))
+
+  // Blocks deleted near the start while the layout goes on further down, where a note goes on to the next page: that note is another block by its
+  // number now (PagedLayout.planBlocksChanged: the run's `next` and its carry are renumbered together)
+  report('blocks deleted while the page laid out next carries a note on: as a fresh layout', await page.evaluate(async () => {
+    const doc = await openText(Array.from({ length: 1500 }, (_, i) => ({ words: 30 + i * 7 % 23, note: i % 5 === 0 ? 30 : 0 })))
+    let next = null
+    await new Promise(resolve => {
+      const { layout } = doc.view, plan = layout.planExtend
+      layout.planExtend = async function (run) {
+        const change = await plan.call(layout, run)
+        return change && (() => {
+          const changed = change()
+          if (!next && run.next?.block > 200 && run.next.carry?.length > 0) { next = structuredClone(run.next); delete layout.planExtend; queueMicrotask(resolve) }
+          return changed
+        })
+      }
+      setTimeout(resolve, 60000)
+    })
+    doc.edit(100, 27, [{ words: 5 }])
+    const wrong = await compare(doc, 120)
+    return !next || wrong ? { next, wrong } : null
+  }))
+
+  // A carried note that changed itself, to the same place on its next page
+  report('a note going on that changed itself: as a fresh layout', await page.evaluate(async () => {
+    const doc = await openText(Array.from({ length: 900 }, (_, i) => ({ words: 12 + i * 7 % 23, note: i % 50 === 20 ? 40 : 0 })))
+    await settled(doc.view)
+    doc.edit(0, 900, doc.text.blocks.map(block => block.note ? { ...block, note: 44 } : { ...block }), true)
+    return compare(doc)
+  }))
+
   let wrongRounds = 0
   for (let seed = firstSeed; seed < firstSeed + rounds; seed++) {
     const { wrong, log } = await page.evaluate(async seed => {
       let state = seed * 2654435761 >>> 0
       const random = n => { state = (Math.imul(state ^ state >>> 15, 0x2c1b3c6d) + 0x9e3779b9) >>> 0; return Math.floor(state / 2 ** 32 * n) }
-      const block = () => ({ words: random(9) === 0 ? 0 : random(60) + (random(20) === 0 ? 700 : 0), breaks: random(60) === 0 })
+      const block = () => ({ words: random(9) === 0 ? 0 : random(60) + (random(20) === 0 ? 700 : 0), breaks: random(60) === 0, note: hasNotes && random(12) === 0 ? 1 + random(40) : 0 }), hasNotes = seed % 2 === 0
       const doc = await openText(Array.from({ length: 900 + random(900) }, block))
       if (random(3) > 0) await settled(doc.view)
       const log = [], undo = []
