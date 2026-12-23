@@ -6287,6 +6287,7 @@ layact.cxx FormatContent beyond its first 60 lines. Not checked: Word's own marg
 | Step | LibreOffice / VS Code | Ours | Difference and why |
 |---|---|---|---|
 | Orientation | PageOrientationControl::ExecuteOrientationChange: swaps width/height, keeps margins; if body < MINBODY the larger margin of the pair shrinks, one undo context | Word's rule (measured with real Word, run 49487831388): the margins turn with the paper (to landscape T=old L, R=old T, B=old R, L=old B; back the inverse), header / footer / gutter stay; then fitted as LibreOffice (MinBody 57) | Word wins for .docx: LibreOffice keeps the margins, Word turns them |
+| A selection over several sections | The page style of the page the cursor is on only: SwView::ExecTabWin -> SwFEShell::GetCurPageDesc (fedesc.cxx: GetCurrFrame's page), ChgPageDesc | The section of the selection's first block | The same but for the end asked: LibreOffice takes the cursor's end of the selection. Word's "Selected sections" needs one undo step over several splices (above) |
 | Margin presets | PageMarginUtils.hxx: 720/1080/1136/1440/2880 twips presets, mirrored | Normal/Narrow/Moderate/Wide (Word's names) | No mirrored preset yet |
 | Undo | SwDoc::ChgPageDesc appends one SwUndoPageDesc | one DocxLiveBody splice of the w:sectPr block, kind PageSetup | Same: one step. Word applies to "this section"; LO to the page style (all pages using it) |
 | Frames told | UpdateAttr_ RES_FRM_SIZE: every page frame of the style takes the new size at once, InvalidatePrt + InvalidateNextPos | sectionsChanged: PagedLayout.repaper gives every page of the section its new paper at once; blocks dirty + `reflowing` | Same. Our page is a page start; its start stays (like a not yet formatted LO frame's content) until laid out |
@@ -6515,6 +6516,31 @@ bf84d47a too). Behind the last block it begins no page, as no frame follows ther
 |---|---|---|
 | Where the rest goes | The next page, whatever section it is of; with none, a page is inserted (SwFrame::GetNextFootnoteLeaf, ftnfrm.cxx:734-815, called with MAKEPAGE_INSERT by SwContentFrame::MoveFootnoteCntFwd, :2893-2929) | The next page start carries it (`PageStart.carry`); on the document's last page a start past the end of the last block, below its bottom: a page with the rest of the note only (`PagedLayout.afterNotes`). On master the rest was on no page |
 | Before a section with its own paper | The same: the next page | The section's first page carries it, the place found again at the new width by its first character (`PagedMeasurer.notePlaceAt`): the line there can repeat a few words, LibreOffice begins the follow at that character |
+| A first piece higher than the page's room for notes (a picture, a row, a tall line) | Not broken before a page's first footnote's first line while the body is empty (SwTextFrameBreak::IsBreakNow, widorp.cxx): it stays and is clipped | A page that goes on with a note always takes a piece of it, cut where the page ends if it holds no line to cut at; `measurePass` throws where such a page shows none (pages without end before) |
 | The cut | Between two lines, with widow and orphan control | Between two lines (`PagedMeasurer.noteCut`); no widow or orphan control in notes |
 
 Checked: randomPagesCheck notes, 60 documents (every footnote word whole on exactly one page). Not read from Word: the last page's rest, and the section with another paper.
+noteEditCheck.mjs: a picture, a row, a line and text over a picture, 900 and 2,000 px high, with 0, 30 and 42 lines before the reference.
+
+## Paged view: long tables laid out in slices (2026-12-23, branch pages-layout-rebased; PAGED_LAYOUT_VERSION 43)
+
+A pass over a long table is given its own rows only (`tableWindow.ts sliceOf`, `PagedMeasurer.measure`); before, every pass laid the whole table out, so twice the
+rows took four times as long, and a table with header rows never ended.
+
+| | LibreOffice | Ours | Difference and why |
+|---|---|---|---|
+| A page's rows | SwTabFrame::Split (tabfrm.cxx:1171): the rows from the cut on move to a follow table on the next page | A copy of the table with the pass's rows; one empty row stands for those above and one for those below, as high as they are and saying how much text, how many cells and notes they hold | Offsets and heights stay the whole table's, so a page start means the same in every pass |
+| Rows laid out for a page | lcl_InnerCalcLayout (tabfrm.cxx:1996): down to the page's bottom | The rows of the pass's pages by their known heights | - |
+| Column widths | The table's own, kept by every follow | Read once from the table laid out whole (`columnEdges`), set on each slice | A browser would work them out from the slice's cells alone |
+| A cut row | The rest of each cell in the follow's first row | The page starts in each cell at that cell's own line (`CutCell`, `CutCell.isCut`), also after a cut inside a table in the cell | - |
+| Work between frames | SwLayIdle / SwLayAction::CheckInput: stops when input waits | Passes for 25 ms, then a frame; a key or wheel turn that waits (`isInputPending`) ends the task after the pass under way | Where a browser has no isInputPending: at most 25 ms and a pass |
+
+- What stays whole: the table is laid out once in the probe for its heights and column widths, one long task (8,000 rows: tableWindowCheck.mjs --time tells the
+  longest frames beside master, whose every pass was such a task).
+- Speed, FastDocView run 51300274949 (medians of five rounds, one job, ours / master 7d3c1309, ms): rows that keep 2,000 414 / 442, 4,000 884 / 1,351; merged cells
+  663 / 853, 1,456 / 2,741; nested 613 / 621, 1,368 / 1,866; header rows 716 / 27,356, 1,856 / not done in 120 s; plain 412 / 491, 858 / 1,384.
+- One document is slower than master, by an exception named in the check: nested-7002 (tables in the cells of tables), 413 / 309 ms, 57 pages against 65. Every word is on one
+  page here; master has 534 words on no page and 30 on two. Each page is a pass of its own there, its cells cut at different places. Word gives it 47 pages with
+  1,032 of its 3,585 words on none (run 51295750356), LibreOffice 58 pages.
+- Checks: tableWindowCheck.mjs (every line on a page, equal columns from page to page; `--time <other paged-view>`), randomPagesCheck.mjs on branch wip/random-check-4 (what is still wrong
+  is in random-known.json, with its cause).
