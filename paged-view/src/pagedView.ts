@@ -1,7 +1,7 @@
 import { mergeDirtyRanges, nextIdleRange, isOrderedPairs, takeDirty, type DirtyRange } from './pagedDirtyRanges'
 import type { PagedBorderSide, PagedDocumentSource, PagedSection } from './pagedDocumentSource'
 import { PagedBlockCache, isSupersededFetchError } from './pagedBlockCache'
-import { PagedMeasurer, textNodes } from './pagedMeasurer'
+import { NOTE_SPACE_LIMIT, PagedMeasurer, textNodes } from './pagedMeasurer'
 import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type PagedChange, type PagedPageNote, type PagedRun } from './pagedLayout'
 import { sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
@@ -108,7 +108,7 @@ export interface PagedViewOptions {
 }
 
 /** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
-export const PAGED_LAYOUT_VERSION = 35   // 35: a page that starts in a cut table row goes on in each cell from that cell's own line, one inside a table with rows that keep or a merged cell cut is laid out from its own start; a page start without text is a fraction between text offsets, in order; 34: a page break between two paragraphs of a section of columns starts a page, not the next column; 33: the mark after a page break has a line of its own only where Word gives it one (hasMarkLineAfterPageBreak), a section after it starts on that page; no dashed rule above a paragraph with a page break before; 32: every page starts after the one before it; repeated header rows give way as in Word (from mode 15 on a page its first row does not fit under, before it where nothing would fit), header rows and rows that keep are not split while they fit on a page, the last row of a table keeps with the text after it; a box without width at a column's edge counts in its own column; 31: from compatibility mode 15 a kept table that does not fit on a page with its title starts the page after it, repeated header rows always keep; before it they are asked; tables of .doc, .rtf and .odt keep too; 30: tables whose rows keep with the next move whole, rows that keep stay together, as Word (29: branch wip/replace-speed); 28: measured without the host's CSS zoom; 27: an object a header's / footer's text runs through (a page background) takes no room in it; 26: a page starting inside a table cut by the page before is laid out on its own, as it is drawn; 25: an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break; 24: a page starting inside its block after a break of that block is not broken again by it; 23: a page start inside a block without text counts the block's pieces before it by the columns' own rule (their middle); 22: no block is laid out before its section is final (.docx while the index builds); 21: a page start inside a block without text where the page begins is named by its distance below the block top (the same whichever pass measures it); 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
+export const PAGED_LAYOUT_VERSION = 43   // 43 (36 to 39, 41 and 42 are other branches'): a page that goes on with a footnote always shows a piece of it, a long table is laid out in slices with the whole table's columns, a rest of a table row starts at each cell's own line; 40: an .odt's index titles are blocks, spaces past Word's limits as Word has them; 35: a page that starts in a cut table row goes on in each cell from that cell's own line, one inside a table with rows that keep or a merged cell cut is laid out from its own start; a page start without text is a fraction between text offsets, in order; 34: a page break between two paragraphs of a section of columns starts a page, not the next column; 33: the mark after a page break has a line of its own only where Word gives it one (hasMarkLineAfterPageBreak), a section after it starts on that page; no dashed rule above a paragraph with a page break before; 32: every page starts after the one before it; repeated header rows give way as in Word (from mode 15 on a page its first row does not fit under, before it where nothing would fit), header rows and rows that keep are not split while they fit on a page, the last row of a table keeps with the text after it; a box without width at a column's edge counts in its own column; 31: from compatibility mode 15 a kept table that does not fit on a page with its title starts the page after it, repeated header rows always keep; before it they are asked; tables of .doc, .rtf and .odt keep too; 30: tables whose rows keep with the next move whole, rows that keep stay together, as Word (29: branch wip/replace-speed); 28: measured without the host's CSS zoom; 27: an object a header's / footer's text runs through (a page background) takes no room in it; 26: a page starting inside a table cut by the page before is laid out on its own, as it is drawn; 25: an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break; 24: a page starting inside its block after a break of that block is not broken again by it; 23: a page start inside a block without text counts the block's pieces before it by the columns' own rule (their middle); 22: no block is laid out before its section is final (.docx while the index builds); 21: a page start inside a block without text where the page begins is named by its distance below the block top (the same whichever pass measures it); 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
 
 /** A view's pages and its reading position, to open the same document again exactly where the reader was. */
 export interface PagedViewSnapshot {
@@ -1109,6 +1109,12 @@ export class PagedView {
     this.stopInputWatch = () => { for (const type of ['keydown', 'pointerdown', 'wheel'] as const) view.removeEventListener(type, onInput, options) }
   }
 
+  /** Input the browser holds for this window that its events have not told yet (Chromium's isInputPending; without it the frame budget alone counts). */
+  private isInputWaiting(): boolean {
+    const { scheduling } = (this.document.defaultView?.navigator ?? {}) as { scheduling?: { isInputPending?(options: { includeContinuous: boolean }): boolean } }
+    return scheduling?.isInputPending?.({ includeContinuous: true }) ?? false
+  }
+
   /** Ends the background layout's wait for quiet input at once (the view is disposed). */
   private endPumpWait: (() => void) | null = null
 
@@ -1425,7 +1431,8 @@ export class PagedView {
         // 50722509684); a hidden window, which runs no animation callbacks, goes on too (afterNextFrame's fallback)
         // (short passes, one page of a long table each: as many as fit before the frame, in one task - a timer between them would wait 4 ms each time.
         // LibreOffice's SwLayIdle goes on from page to page until input waits, layact.cxx SwLayAction::InternalAction / CheckInput)
-        if (performance.now() - frameBegan >= PUMP_FRAME_BUDGET_MS) { await this.afterNextFrame(); frameBegan = performance.now() }
+        // Input that waits ends the task at once (CheckInput: Application::AnyInput): its event comes, and the quiet time above begins
+        if (performance.now() - frameBegan >= PUMP_FRAME_BUDGET_MS || this.isInputWaiting()) { await this.afterNextFrame(); frameBegan = performance.now() }
         if (this.isDisposed) return
       }
     } finally {
@@ -2551,6 +2558,8 @@ export class PagedView {
       // ends, sideways content wider than the text (a wide table) runs into the margin as in Word
       columnWidth: `${geometry.bodyWidth}px`, columnGap: `${Math.ceil(geometry.pageWidth * 2)}px`,
     })
+    element.style.setProperty('--paged-body-height', `${geometry.pageHeight / 2}px`)      // its header and footer (storyHeight)
+    body.style.setProperty('--paged-body-height', `${geometry.bodyHeight}px`)
     element.append(body)
     element.dataset.block = String(page.start.block)
     element.dataset.offset = String(page.start.offset)
@@ -3104,7 +3113,7 @@ export class PagedView {
     }
     make(stories.header, 'paged-page-header', { top: `${placement.headerTop}px` }, () => placement.headerTop)
     make(stories.footer, 'paged-page-footer', { bottom: `${placement.footerBottom}px` },
-      () => geometry.pageHeight - placement.footerBottom - this.layout.headers.height(stories.footer, geometry.bodyWidth))
+      () => geometry.pageHeight - placement.footerBottom - this.layout.headers.height(stories.footer, geometry.bodyWidth, geometry.pageHeight))
     if (!stories.header && !stories.footer) {
       // a page without a header or footer: the page number under the body, as the view's own marker
       const marker = this.document.createElement('div')
@@ -3168,6 +3177,7 @@ export class PagedView {
     const area = this.document.createElement('div')
     area.className = 'paged-page-notes'
     area.dir = this.source.isRightToLeft ? 'rtl' : 'ltr'
+    area.style.setProperty('--paged-body-height', NOTE_SPACE_LIMIT)     // as measured (PagedMeasurer.noteHeight)
     Object.assign(area.style, {
       left: `${geometry.bodyLeft}px`, width: `${geometry.bodyWidth}px`,
       bottom: `${geometry.pageHeight - geometry.bodyTop - geometry.bodyHeight}px`, maxHeight: `${Math.max(0, geometry.bodyHeight - textHeight)}px`,

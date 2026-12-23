@@ -100,14 +100,14 @@ export class PagedHeaderFooters {
     return { header: ids.headerDefault, footer: ids.footerDefault }
   }
 
-  /** A story's height at `width` (CSS px), measured once. */
-  height(id: number, width: number): number {
+  /** A story's height at `width` on paper `pageHeight` high (CSS px), measured once. */
+  height(id: number, width: number, pageHeight: number): number {
     if (id <= 0) return 0
-    const key = `${id}:${width}`
+    const key = `${id}:${width}:${pageHeight}`
     let height = this.heights.get(key)
     if (height === undefined) {
       const html = this.storyHtml(id)
-      height = html ? this.measurer.storyHeight(html, width) : 0
+      height = html ? this.measurer.storyHeight(html, width, pageHeight) : 0
       this.heights.set(key, height)
     }
     return height
@@ -125,8 +125,8 @@ export class PagedHeaderFooters {
     let header = 0, footer = 0
     for (const kind of kinds) {
       const ids = this.stories(section, kind)
-      header = Math.max(header, this.height(ids.header, width))
-      footer = Math.max(footer, this.height(ids.footer, width))
+      header = Math.max(header, this.height(ids.header, width, base.pageHeight))
+      footer = Math.max(footer, this.height(ids.footer, width, base.pageHeight))
     }
     const headerDistance = (section.headerDistanceTwips >= 0 ? section.headerDistanceTwips : DEFAULT_HEADER_DISTANCE_TWIPS) * PIXELS_PER_TWIP
     const footerDistance = (section.footerDistanceTwips >= 0 ? section.footerDistanceTwips : DEFAULT_HEADER_DISTANCE_TWIPS) * PIXELS_PER_TWIP
