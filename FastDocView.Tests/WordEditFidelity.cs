@@ -307,13 +307,101 @@ public static class WordEditFidelity
         TestReport.Check(compared > 0, $"{compared} cases compared, {known} of them known to differ");
     }
 
+    /// <summary>
+    /// The service's second turn: the documents it edited and Word then edited and saved (&lt;case&gt;.trip1.docx) opened, edited again and saved
+    /// (&lt;case&gt;.trip2.docx); nothing but the document's text may change in what Word wrote.
+    /// </summary>
+    public static void Trip(string folder, string output, string? only)
+    {
+        TestReport.Step("Edit fidelity, back and forth: the service's edits on what Word saved after its first ones");
+        using JsonDocument next = JsonDocument.Parse("{\"ops\": " + File.ReadAllText(Path.Combine(folder, "trip.json")) + "}");
+        int made = 0;
+        foreach (string held in Directory.GetFiles(Path.Combine(output, "case-word"), "*.trip1.docx").OrderBy(path => path, StringComparer.Ordinal))
+        {
+            string name = Path.GetFileName(held).Replace(".trip1.docx", "");
+            if (only is not null && !Regex.IsMatch(name, only)) continue;
+            string edited = held.Replace(".trip1.docx", ".trip2.docx");
+            File.Copy(held, edited, overwrite: true);
+            try
+            {
+                using (DocxWindowedDocument document = DocxWindowedDocument.Open(edited, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+                {
+                    document.ScanAhead(int.MaxValue);
+                    foreach (JsonElement op in next.RootElement.GetProperty("ops").EnumerateArray()) Apply(document, op);
+                    document.SaveEdits();
+                }
+                made++;
+                List<string> problems = Untouched(held, edited, next.RootElement);
+                TestReport.Check(problems.Count == 0, $"{name}: nothing Word wrote changed but the text{(problems.Count == 0 ? "" : ": " + string.Join("; ", problems))}");
+            }
+            catch (Exception exception) { File.Delete(edited); TestReport.Check(false, $"{name}: the second edit failed: {exception.Message}"); }
+        }
+        TestReport.Check(made > 0, made + " documents edited in turns");
+    }
+
+    /// <summary>
+    /// What the service wrote into Word's own file is as Word writes it: opened and saved by Word (&lt;case&gt;.ours-word.docx) it is the same, whatever the
+    /// command does. And a document edited in turns (Word, the service, Word, the service, Word: &lt;case&gt;.trip.ours-word.docx) against the same edits all
+    /// made by Word (&lt;case&gt;.trip.word.docx): the same parts, content and drawing. An "open" case differs from the first edit on: counted, not held to the second.
+    /// </summary>
+    public static void CompareTrips(string folder, string output, string? only)
+    {
+        TestReport.Step("Edit fidelity, back and forth: what the service wrote kept by Word; a document edited in turns against one edited by Word alone");
+        using JsonDocument cases = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "cases.json")));
+        int compared = 0, open = 0;
+        void Held(string what, List<string> differences)
+        {
+            TestReport.Check(differences.Count == 0, what);
+            foreach (string line in differences) Console.WriteLine("         " + line);
+        }
+        foreach (JsonElement testCase in cases.RootElement.EnumerateArray())
+        {
+            string name = testCase.GetProperty("name").GetString()!;
+            if (only is not null && !Regex.IsMatch(name, only)) continue;
+            string of = Path.Combine(output, "case-word", name), ours = of + ".ours.docx", saved = of + ".ours-word.docx", words = of + ".trip.word.docx", turns = of + ".trip.ours-word.docx";
+            if (File.Exists(ours) && File.Exists(saved)) Held($"{name}: Word keeps what the service wrote as it is", Differences(ours, saved, "ours, Word", "ours, service").Concat(PartDifferences(ours, saved)).ToList());
+            if (testCase.TryGetProperty("undo", out _)) continue;
+            if (!File.Exists(words) || !File.Exists(turns)) { TestReport.Check(false, $"{name}: no file of {(File.Exists(words) ? "the turns" : "Word alone")}"); continue; }
+            compared++;
+            if (testCase.TryGetProperty("open", out _)) { open++; continue; }
+            string[] accept = testCase.TryGetProperty("accept", out JsonElement accepted) ? accepted.EnumerateArray().Select(e => e.GetString()!).ToArray() : [];
+            List<string> differences = Differences(words, turns).Where(line => !accept.Any(pattern => Regex.IsMatch(line, pattern))).Concat(PartDifferences(words, turns)).ToList();
+            if (accept.Length == 0) differences.AddRange(DrawingDifferences(words, turns));
+            Held($"{name}: edited in turns, as edited by Word alone", differences);
+        }
+        TestReport.Check(compared > 0, $"{compared} documents compared, {open} of them open cases, not held");
+    }
+
+    /// <summary>What <see cref="Lines"/> leaves out: the parts by name, and a picture's, custom XML's and the theme's content.</summary>
+    private static IEnumerable<string> PartDifferences(string first, string second)
+    {
+        Dictionary<string, byte[]> a = Parts(first), b = Parts(second);
+        return a.Keys.Except(b.Keys).Select(part => part + " is lost").Concat(b.Keys.Except(a.Keys).Select(part => part + " is only in the second"))
+            .Concat(a.Keys.Intersect(b.Keys).Where(part => (part.Contains("/media/") || part.Contains("theme") || part.StartsWith("customXml/", StringComparison.Ordinal)) && !a[part].AsSpan().SequenceEqual(b[part])).Select(part => part + " differs"));
+    }
+
+    /// <summary>The blocks the service draws otherwise in the one file than in the other.</summary>
+    private static IEnumerable<string> DrawingDifferences(string words, string turns)
+    {
+        static string[] Drawn(string path)
+        {
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+            document.ScanAhead(int.MaxValue);
+            return document.RenderBlocks(0, document.BlockCount).Select(block => block.Html).ToArray();
+        }
+        string[] a = Drawn(words), b = Drawn(turns);
+        if (a.Length != b.Length) yield return $"{a.Length} blocks drawn of Word's, {b.Length} of the turns'";
+        else for (int i = 0; i < a.Length; i++)
+            if (a[i] != b[i]) { yield return $"block {i} drawn of Word's: {a[i]}"; yield return $"block {i} drawn of the turns': {b[i]}"; }
+    }
+
     private static string Hash(List<string> lines)
     {
         using var sha = System.Security.Cryptography.SHA256.Create();
         return Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(string.Join("\n", lines)))).Substring(0, 16);
     }
 
-    private static List<string> Differences(string words, string ours)
+    private static List<string> Differences(string words, string ours, string first = "Word", string second = "ours")
     {
         var differences = new List<string>();
         Dictionary<string, List<string>> a = Lines(words), b = Lines(ours);
@@ -331,8 +419,8 @@ public static class WordEditFidelity
             for (int i = 0, j = 0; i < left.Count || j < right.Count;)
             {
                 if (i < left.Count && j < right.Count && left[i] == right[j]) { i++; j++; }
-                else if (i < left.Count && (j == right.Count || length[i + 1, j] >= length[i, j + 1])) differences.Add($"{part} Word: {left[i++]}");
-                else differences.Add($"{part} ours: {right[j++]}");
+                else if (i < left.Count && (j == right.Count || length[i + 1, j] >= length[i, j + 1])) differences.Add($"{part} {first}: {left[i++]}");
+                else differences.Add($"{part} {second}: {right[j++]}");
             }
         }
         return differences;

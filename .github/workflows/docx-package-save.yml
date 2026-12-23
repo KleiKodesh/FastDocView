@@ -636,6 +636,28 @@ jobs:
           dotnet run -c Release --no-build --project FastDocView.Tests -- --edit-fidelity-compare test-data/word-edit-fidelity TestOutput/edit-fidelity $env:CASES
           if ($LASTEXITCODE -ne 0) { throw 'differences: see FAIL above' }
 
+      - name: Back and forth - the service edits what Word saved after its first edits
+        timeout-minutes: 5
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          dotnet run -c Release --no-build --project FastDocView.Tests -- --edit-fidelity-trip test-data/word-edit-fidelity TestOutput/edit-fidelity $env:CASES
+          if ($LASTEXITCODE -ne 0) { throw 'the second edits: see FAIL above' }
+
+      - name: Back and forth - Word opens and saves them
+        timeout-minutes: 15
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/word-edit-fidelity.ps1 -Step trips -Folder test-data/word-edit-fidelity -Out TestOutput/edit-fidelity -Only "$env:CASES"
+
+      - name: Back and forth - a document edited in turns is as Word's alone
+        timeout-minutes: 5
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          dotnet run -c Release --no-build --project FastDocView.Tests -- --edit-fidelity-trip-compare test-data/word-edit-fidelity TestOutput/edit-fidelity $env:CASES
+          if ($LASTEXITCODE -ne 0) { throw 'differences after the turns: see FAIL above' }
+
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

@@ -2,7 +2,10 @@
 #   -Step sources : test-data/word-edit-fidelity/<name>-v1.docx opened and saved by Word as <name>-v1-word.docx (what Word writes)
 #   -Step edits   : each case of cases.json made by Word on its source (<out>\case*\<case>.word.docx), and the service's file of the
 #                   same case opened and saved by Word (<case>.ours-word.docx). DisplayAlerts 0: a file Word would repair makes Open throw.
-param([Parameter(Mandatory)][ValidateSet('sources', 'edits')][string]$Step, [Parameter(Mandatory)][string]$Folder, [string]$Out, [string]$Only = '')
+#   On Word's variant of a source both go on, back and forth: Word edits the service's file again (<case>.trip1.docx), and on its own file
+#   makes the service's next edits too (<case>.trip.word.docx).
+#   -Step trips   : the service's next edits (<case>.trip2.docx, --edit-fidelity-trip) opened and saved by Word (<case>.trip.ours-word.docx)
+param([Parameter(Mandatory)][ValidateSet('sources', 'edits', 'trips')][string]$Step, [Parameter(Mandatory)][string]$Folder, [string]$Out, [string]$Only = '')
 $ErrorActionPreference = 'Stop'
 $Folder = (Resolve-Path $Folder).Path
 $failed = 0
@@ -38,6 +41,14 @@ function Get-Place($doc, [string]$marker, [int]$down) {
 
 function Color([string]$hex) { [Convert]::ToInt32($hex.Substring(4, 2) + $hex.Substring(2, 2) + $hex.Substring(0, 2), 16) }   # wdColor: BGR
 $highlights = @{ yellow = 7 }
+
+# Word's second turn: in the paragraph the case's edit was in, and at the document's end
+function Invoke-Again($word, $doc, [int]$number) {
+  $p = $doc.Paragraphs.Item([Math]::Min($number, $doc.Paragraphs.Count)).Range
+  $doc.Range($p.Start, $p.Start).Select(); $word.Selection.TypeText('Wseen ')
+  $null = $word.Selection.EndKey(6); $word.Selection.TypeText(' read again'); $word.Selection.TypeParagraph(); $word.Selection.TypeText('added by Word')
+  $f = $doc.Paragraphs.Last.Range.Font; $f.Bold = 1; $f.BoldBi = 1
+}
 
 function Invoke-Op($word, $doc, $op) {
   $s = $word.Selection
@@ -150,7 +161,17 @@ try {
   }
   $Out = (Resolve-Path $Out).Path
   $cases = Get-Content (Join-Path $Folder 'cases.json') -Raw -Encoding utf8 | ConvertFrom-Json
-  foreach ($variant in '', '-word') {
+  $next = Get-Content (Join-Path $Folder 'trip.json') -Raw -Encoding utf8 | ConvertFrom-Json
+  if ($Step -eq 'trips') {
+    foreach ($file in Get-ChildItem (Join-Path $Out 'case-word') -Filter '*.trip2.docx') {
+      if ($Only -and $file.Name -notmatch $Only) { continue }
+      try {
+        $doc = $word.Documents.Open($file.FullName, $false, $true, $false)
+        try { $doc.SaveAs2(($file.FullName -replace '\.trip2\.docx$', '.trip.ours-word.docx'), 12); "ok   $($file.Name): opened without repair" } finally { $doc.Close(0) }
+      } catch { $failed++; "FAIL $($file.Name): Word opening the service's second edit: $($_.Exception.Message)" }
+    }
+  }
+  foreach ($variant in $(if ($Step -eq 'edits') { '', '-word' } else { @() })) {
     foreach ($case in $cases) {
       if ($Only -and $case.name -notmatch $Only) { continue }
       $source = Join-Path $Folder "$($case.source)-v1$variant.docx"
@@ -159,14 +180,18 @@ try {
       try {
         $doc = $word.Documents.Open($source, $false, $true, $false)
         try {
+          $first = @($case.ops)[0]; $number = 1      # the paragraph the case's edit is in
+          if ($first.at) { $number = $doc.Range(0, (Get-Place $doc $first.at ([int]$first.down)) + 1).Paragraphs.Count }
           if (-not $case.undo) { foreach ($op in $case.ops) { Invoke-Op $word $doc $op } }
           $doc.Repaginate(); $pages += $doc.ComputeStatistics(2)
           $doc.SaveAs2("$base.word.docx", 12)
+          if ($variant) { Invoke-Again $word $doc $number; foreach ($op in $next) { Invoke-Op $word $doc $op }; $doc.SaveAs2("$base.trip.word.docx", 12) }
         } finally { $doc.Close(0) }
       } catch { $failed++; "FAIL $($case.name)${variant}: Word's own edit: $($_.Exception.Message) $($_.InvocationInfo.ScriptLineNumber)" }
       try {
         $doc = $word.Documents.Open("$base.ours.docx", $false, $true, $false)
-        try { $doc.Repaginate(); $pages += $doc.ComputeStatistics(2); $doc.SaveAs2("$base.ours-word.docx", 12) } finally { $doc.Close(0) }
+        try { $doc.Repaginate(); $pages += $doc.ComputeStatistics(2); $doc.SaveAs2("$base.ours-word.docx", 12)
+          if ($variant) { Invoke-Again $word $doc $number; $doc.SaveAs2("$base.trip1.docx", 12) } } finally { $doc.Close(0) }
       } catch { $failed++; "FAIL $($case.name)${variant}: Word opening ours: $($_.Exception.Message)" }
       Set-Content "$base.pages.txt" ($pages -join ' / ')      # an open case's are held to open-differences.json (--edit-fidelity-compare)
       if ($pages.Count -eq 2 -and $pages[0] -ne $pages[1] -and $case.open) { "open $($case.name)${variant}: $($pages[1]) pages, Word's own edit $($pages[0])" }
