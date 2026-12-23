@@ -15,8 +15,8 @@ $script:id = 100
 function Run($text, $rPr = '') { "<w:r>$(if ($rPr) { "<w:rPr>$rPr</w:rPr>" })<w:t xml:space=`"preserve`">$text</w:t></w:r>" }
 function Para($content, $pPr = '') { "<w:p>$(if ($pPr) { "<w:pPr>$pPr</w:pPr>" })$content</w:p>" }
 function Mark($kind, $who, $content = '') { $script:id++; if ($content) { "<w:$kind w:id=`"$($script:id)`" $who>$content</w:$kind>" } else { "<w:$kind w:id=`"$($script:id)`" $who/>" } }
-function Ins($who, $text) { Mark 'ins' $who (Run $text) }
-function Del($who, $text) { Mark 'del' $who ((Run $text) -replace 'w:t\b', 'w:delText') }
+function Add-Ins($who, $text) { Mark 'ins' $who (Run $text) }
+function Add-Del($who, $text) { Mark 'del' $who ((Run $text) -replace 'w:t\b', 'w:delText') }
 function Cell($content) { "<w:tc><w:tcPr><w:tcW w:w=`"2000`" w:type=`"dxa`"/></w:tcPr>$content</w:tc>" }
 function Row($cells, $trPr = '') { "<w:tr>$(if ($trPr) { "<w:trPr>$trPr</w:trPr>" })$cells</w:tr>" }
 function Table($rows) { "<w:tbl><w:tblPr><w:tblW w:w=`"0`" w:type=`"auto`"/></w:tblPr><w:tblGrid><w:gridCol w:w=`"2000`"/><w:gridCol w:w=`"2000`"/></w:tblGrid>$rows</w:tbl>" }
@@ -24,11 +24,11 @@ function Of($text) { Cell (Para (Run $text)) }
 
 $plain = (Para (Run 'one two three')) + (Para ((Run 'four ') + (Run 'five' '<w:b/>') + (Run ' six'))) + (Para (Run 'seven eight') '<w:jc w:val="center"/>') + (Para (Run 'nine ten')) `
   + (Table ((Row ((Of 'c11') + (Of 'c12'))) + (Row ((Of 'c21') + (Of 'c22'))))) + (Para (Run 'last words'))
-$marks = (Para ((Run 'aa ') + (Ins $ByA 'bbbb') + (Run ' cc'))) + (Para ((Run 'dd ') + (Del $ByA 'eeee') + (Run ' ff'))) + (Para ((Run 'gg ') + (Ins $ByB 'hhhh') + (Run ' ii'))) + (Para ((Run 'jj ') + (Del $ByB 'kkkk') + (Run ' ll'))) `
+$marks = (Para ((Run 'aa ') + (Add-Ins $ByA 'bbbb') + (Run ' cc'))) + (Para ((Run 'dd ') + (Add-Del $ByA 'eeee') + (Run ' ff'))) + (Para ((Run 'gg ') + (Add-Ins $ByB 'hhhh') + (Run ' ii'))) + (Para ((Run 'jj ') + (Add-Del $ByB 'kkkk') + (Run ' ll'))) `
   + (Para (Run 'mark ins A') "<w:rPr>$(Mark 'ins' $ByA)</w:rPr>") + (Para (Run 'mark del A') "<w:rPr>$(Mark 'del' $ByA)</w:rPr>") + (Para (Run 'mark ins B') "<w:rPr>$(Mark 'ins' $ByB)</w:rPr>") + (Para (Run 'mark del B') "<w:rPr>$(Mark 'del' $ByB)</w:rPr>") `
   + (Para ((Run 'look ') + (Run 'boldA' "<w:b/>$(Mark 'rPrChange' $ByA '<w:rPr/>')") + (Run ' end'))) + (Para ((Run 'mine ') + (Run 'boldB' "<w:b/>$(Mark 'rPrChange' $ByB '<w:rPr/>')") + (Run ' end'))) `
   + (Para (Run 'centred A') "<w:jc w:val=`"center`"/>$(Mark 'pPrChange' $ByA '<w:pPr/>')") + (Para (Run 'centred B') "<w:jc w:val=`"center`"/>$(Mark 'pPrChange' $ByB '<w:pPr/>')") `
-  + (Table ((Row ((Of 'r11') + (Of 'r12'))) + (Row ((Cell (Para (Ins $ByA 'rowinsA'))) + (Of 'r22')) (Mark 'ins' $ByA)) + (Row ((Of 'rowdelA') + (Of 'r32')) (Mark 'del' $ByA)))) + (Para (Run 'finish here'))
+  + (Table ((Row ((Of 'r11') + (Of 'r12'))) + (Row ((Cell (Para (Add-Ins $ByA 'rowinsA'))) + (Of 'r22')) (Mark 'ins' $ByA)) + (Row ((Of 'rowdelA') + (Of 'r32')) (Mark 'del' $ByA)))) + (Para (Run 'finish here'))
 $sources = @{ plain = $plain; marks = $marks }
 
 function Write-Source($name, $body) {
