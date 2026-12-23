@@ -16,7 +16,7 @@ twice from the same file, by the service and by real Word (COM), lets Word save 
   4. `--edit-fidelity-compare`: both files as Word wrote them, part by part, without session ids (rsid, paraId, nsid) and with runs of one look joined.
 - The edits are the ones the page sends (`useFastDocViewEditor.ts`, `FastDocViewOpenDocuments.Editing.cs`): Enter is a split (in a table a replace), made
   as a replace too, which must give the same document; a note's text is typed into it.
-- `"open"` in a case: a known difference with its reason, listed below. What it is, is held in `open-differences.json` (a hash of its lines, their number, the pages of
+- `"open"` in a case: a known difference with its reason, listed below. What it is, is held in `open-differences.json` (the number and hash of its lines, the lines to read, the pages of
   Word's own edit / ours): any change, better or worse, fails the run with the lines, until the file (or the mark) is corrected. To write it again from a run's
   artifact, unpacked (an "A or B" is kept by hand: Word is not the same in every run): `--edit-fidelity-compare test-data/word-edit-fidelity <out> [cases] --record`, after reading the new lines.
 - Lists are compared by the level each paragraph has, not by the definitions: over COM Word makes a one-level one, ours is the nine-level one its buttons make.

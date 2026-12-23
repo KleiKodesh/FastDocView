@@ -133,7 +133,7 @@ public static class DocxParagraphMarkTest
         Is(Put(P(R("ab", "<w:rPr><w:sz w:val=\"32\"/></w:rPr>") + R("long plain"))), P(R("ab") + R("long plain"), Styled), "what the style gives itself goes");
         Is(Put(P(R("abcd", "<w:rPr><w:rFonts w:ascii=\"A\" w:cs=\"B\"/></w:rPr>") + R("abc", "<w:rPr><w:rFonts w:ascii=\"C\" w:cs=\"B\"/></w:rPr>"))), P(R("abcd") + R("abc", "<w:rPr><w:rFonts w:ascii=\"C\"/></w:rPr>"), Styled), "each face of a font on its own");
         Is(Put(P(R("ab") + $"<w:ins w:id=\"1\">{R("cdef", Bold)}</w:ins>")), P(R("ab") + $"<w:ins w:id=\"1\">{R("cdef")}</w:ins>", Styled), "tracked insertions counted and cleaned");
-        Is(new DocxStylePut("N", (style, name) => name == "b" && style == "HB" ? "1" : "0").Apply(P(R("ab") + R("cd", Bold), "<w:pStyle w:val=\"HB\"/>")), P(R("ab") + R("cd"), "<w:pStyle w:val=\"N\"/>"), "bold said again in a bold style goes with it");
+        Is(new DocxStylePut("N", (style, name) => name is "b" or "bCs" && style == "HB" ? "1" : "0").Apply(P(R("ab") + R("cd", Bold), "<w:pStyle w:val=\"HB\"/>")), P(R("ab") + R("cd"), "<w:pStyle w:val=\"N\"/>"), "bold said again in a bold style goes with it");
     }
 
     /// <summary>An edit of whole paragraphs leaves the one its range only comes to the start of (a browser's triple click), and takes an empty last one when told the end is the document's.</summary>
