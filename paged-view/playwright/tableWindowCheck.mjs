@@ -1,8 +1,13 @@
 // A long table is laid out page by page, only the rows a page can hold in the layout (src/tableWindow.ts): every line on one page, and the same columns
 // on every page - under repeated header rows too, whose pages leave rows out.
 //   node playwright/tableWindowCheck.mjs [--time <another paged-view folder> | --profile]
-// --time: how long both sources take to lay out the long tables, in turn in the same browser (the other one gets this one's demo/blocks files). Fails
-// where this one is slower than the other by more than a tenth where the other ends, or takes more than three times as long for twice the rows.
+// --time: both sources in turn in the same browser, five rounds (the other one gets this one's demo/blocks files):
+//   - tables of 2,000 and 4,000 rows, and one document of nested tables: fails where this one does not end, where the other ends and this one's median is above
+//     the other's slowest round or every round is slower than the other's (the nested document has an exception, with its limit and reason below),
+//     and where twice the rows take more than three times as long;
+//   - keys and wheel turns while 8,000 rows are laid out: fails where one waits longer than the other's longest wait or frame, or a frame is longer than the
+//     other's longest (50 ms are always allowed);
+//   - jumps over a finished table with repeated header rows: fails where the median is above a table's without them or the other's (50 ms are always allowed).
 // --profile: where the time of a table of 2,000 rows goes, by function (its own time, and with what it calls).
 import { chromium } from 'playwright'
 import { fileURLToPath } from 'node:url'
@@ -57,6 +62,8 @@ else if (!timed) for (const [name, make] of Object.entries(KINDS)) for (const mo
   const result = await layOut(own, ['<p>before</p>', make(300), '<p>after</p>'], mode, true, 60_000), columns = [...new Set(result.columns)]
   const problems = [...(result.isComplete ? [] : [`not laid out ${result.error}`]), ...(result.missing.length ? [`${result.missing.length} lines on no page: ${result.missing.slice(0, 5)}`] : []), ...result.problems.slice(0, 2),
     // (a merged cell's row has a cell more than the rows beside it)
+    // (a page drawn without them lays the whole table out again)
+    ...(result.starts.some(start => start.repeatsHeader && !start.columns) ? ['a page under repeated header rows without its columns'] : []),
     ...(name !== 'merged' && columns.length > 1 ? [`columns differ from page to page: ${columns.slice(0, 4).join(', ')}`] : [])]
   say(problems.length === 0, `${name}, mode ${mode}: ${result.starts.length} pages${problems.map(one => `\n    ${one}`).join('')}`)
 }
@@ -120,6 +127,18 @@ else {
   await feel(own)
   const ours = await feel(own), others = await feel(other)
   say(ours.wait <= Math.max(50, others.wait, others.frame) && ours.frame <= Math.max(50, others.frame), `input while 8,000 rows are laid out: ${ours.text}; the other: ${others.text}`)
+  // (text after the table: the layout ends in it, and has let the table go)
+  const jumpsIn = async (url, html) => {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
+    try { await page.goto(url); await page.waitForFunction(() => window.__pagedBlocksTest); return await page.evaluate(([html, limit]) => window.__pagedBlocksTest.jumps([html, ...Array(100).fill('<p>after</p>')], 9, limit), [html, limit]) }
+    finally { await page.close() }
+  }
+  const middleOf = times => times ? [...times].sort((a, b) => a - b)[times.length >> 1] : Infinity, told = times => times ? `${middleOf(times)} ms (${times.join(' ')})` : `not laid out in ${limit / 1000} s`
+  for (const count of [2000, 4000]) {
+    const mine = await jumpsIn(own, KINDS.headers(count)), theirs = await jumpsIn(other, KINDS.headers(count)), plain = await jumpsIn(own, KINDS.plain(count))
+    say(middleOf(mine) <= Math.max(50, middleOf(plain)) && (!theirs || middleOf(mine) <= Math.max(50, middleOf(theirs))),
+      `a jump in a finished table of ${count} rows under repeated header rows: ${told(mine)}; the other ${told(theirs)}; a table without them ${told(plain)}`)
+  }
   const { blocks, mode } = JSON.parse(fs.readFileSync(path.join(here, '../test-data/paged-tables/nested-7002.json'), 'utf8'))
   await compare('nested tables (the random check\'s document nested 7002)', blocks, mode, {
     // Word is no measure of the page count here: it gives nested-7002-v1.docx 47 pages, with 1,032 of the 3,585 words on none (word-pdf.yml 51295750356);

@@ -1,5 +1,6 @@
 import type { PageGeometry } from './pagedGeometry'
 import type { CutCell, NoteCarry, PageStart } from './pagedFlow'
+import { sameColumns, type TableColumns } from './tableWindow'
 
 /**
  * A footnote shown on a page: the block holding its reference, which footnote of that block it is, and the part shown
@@ -20,7 +21,7 @@ const NO_NOTES: readonly PagedPageNote[] = Object.freeze([])
  * The measured pages of a run, held as columns of typed arrays (no object per page): block (Int32), offset (Float64:
  * a place without text is a fraction, pagedFlow placeOffset), y0 (Float64), geometry (Uint16 into a small table of
  * distinct geometries) and flags (Uint8) - 23 bytes a page. What few pages have sits in side tables by page: continued
- * footnotes, the cells of a cut row, empty pages before, the page's notes, and a text height that differs from its geometry's body height.
+ * footnotes, the cells of a cut row, a table's columns, empty pages before, the page's notes, and a text height that differs from its geometry's body height.
  * Logical index i is physical index first + i: dropping leading pages moves `first`, nothing is copied.
  */
 export class PagedPageList {
@@ -34,6 +35,7 @@ export class PagedPageList {
   private readonly geometries: PageGeometry[] = []
   private carries = new Map<number, NoteCarry[]>()
   private cells = new Map<number, CutCell[]>()
+  private columns = new Map<number, TableColumns>()
   private blanksBefore = new Map<number, number>()
   private notes = new Map<number, PagedPageNote[]>()
   private ownBodyHeights = new Map<number, number>()
@@ -68,6 +70,8 @@ export class PagedPageList {
     if (carry) start.carry = carry
     const cells = this.cellsAt(i)
     if (cells) start.cells = cells
+    const columns = this.columns.get(this.first + i)
+    if (columns) start.columns = columns
     const blanks = this.blanksBefore.get(this.first + i)
     if (blanks) start.blanksBefore = blanks
     return start
@@ -109,6 +113,7 @@ export class PagedPageList {
     const physical = this.first++
     this.carries.delete(physical)
     this.cells.delete(physical)
+    this.columns.delete(physical)
     this.blanksBefore.delete(physical)
     this.notes.delete(physical)
     this.ownBodyHeights.delete(physical)
@@ -122,6 +127,7 @@ export class PagedPageList {
     for (let physical = end; physical < this.end; physical++) {
       this.carries.delete(physical)
       this.cells.delete(physical)
+      this.columns.delete(physical)
       this.blanksBefore.delete(physical)
       this.notes.delete(physical)
       this.ownBodyHeights.delete(physical)
@@ -152,6 +158,7 @@ export class PagedPageList {
     const physical = this.first + i
     this.carries.delete(physical)
     this.cells.delete(physical)
+    this.columns.delete(physical)
     this.blanksBefore.delete(physical)
     this.writeStart(physical, start)
   }
@@ -168,6 +175,7 @@ export class PagedPageList {
     this.flags[physical] = (start.repeatsHeader ? REPEATS_HEADER : 0) | (start.endsPageBefore ? ENDS_PAGE_BEFORE : 0) | (start.breaksAnywhere ? BREAKS_ANYWHERE : 0)
     if (start.carry?.length) this.carries.set(physical, start.carry)
     if (start.cells?.length) this.cells.set(physical, start.cells)
+    if (start.columns) { const before = this.columns.get(physical - 1); this.columns.set(physical, sameColumns(before, start.columns) ? before! : start.columns) }
     if (start.blanksBefore) this.blanksBefore.set(physical, start.blanksBefore)
   }
 
@@ -203,6 +211,7 @@ export class PagedPageList {
       const rekey = <T>(table: Map<number, T>) => { const moved = new Map<number, T>(); for (const [key, value] of table) moved.set(key - shift, value); return moved }
       this.carries = rekey(this.carries)
       this.cells = rekey(this.cells)
+      this.columns = rekey(this.columns)
       this.blanksBefore = rekey(this.blanksBefore)
       this.notes = rekey(this.notes)
       this.ownBodyHeights = rekey(this.ownBodyHeights)

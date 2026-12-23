@@ -757,8 +757,9 @@ export class PagedLayout {
 
   /**
    * One measuring pass (layOutPass), every page start of it and the next one after the one before it: a page that holds nothing would
-   * begin again without end. LibreOffice guards the same place (SwTabFrame::Split's bKeepNextRow stops at the repeated rows,
-   * tabfrm.cxx:1361-1395; MakeAll tries again without the row keep, :3236-3246). A pass that does not go on from its page k ends
+   * begin again without end. LibreOffice guards the same place (SwTabFrame::Split: the cut goes back over rows that keep to the
+   * repeated rows at most, "loop prevention", tabfrm.cxx:1361-1395; a first row that cannot move on stays and is cut off there,
+   * bKeepNextRow :1278-1350). The steps below are our own. A pass that does not go on from its page k ends
    * before it; one that does not go on from its first page lays that page out again without the repeated header rows, then breaking
    * wherever it is full, and at last cuts the block at the page's height - each start stored as laid out, so it is drawn the same, and
    * nothing is skipped: the next page starts where this one's content ends.
@@ -1283,6 +1284,6 @@ export class PagedLayout {
     }
     let next = chosen.pass.starts.length > 1 ? chosen.pass.starts[1]! : null
     if (carry.length > 0) next = next ? { ...next, carry } : null
-    return { page: { start, geometry, bodyHeight: chosen.height, lastLineGap: chosen.lastLineGap, notes }, next, carry }
+    return { page: { start: chosen.pass.starts[0]!, geometry, bodyHeight: chosen.height, lastLineGap: chosen.lastLineGap, notes }, next, carry }
   }
 }

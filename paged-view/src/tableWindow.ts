@@ -69,6 +69,11 @@ function known(table: HTMLTableElement, tables: KnownTables): KnownTable {
 /** The widths (px) of a table's columns and its own. */
 export interface TableColumns { columns: number[]; width: number }
 
+/** For a table whose columns do not depend on its rows, or are no plain grid (columnsOf gives null). */
+export const NO_COLUMNS: TableColumns = { columns: [], width: 0 }
+
+export const sameColumns = (a?: TableColumns, b?: TableColumns) => a === b || (a !== undefined && b !== undefined && a.width === b.width && a.columns.length === b.columns.length && a.columns.every((width, i) => width === b.columns[i]))
+
 /** Which rows of a table a pass is given, [first, end), and what stands for the others; the same for tables in its cells. */
 export interface TableWindow {
   first: number

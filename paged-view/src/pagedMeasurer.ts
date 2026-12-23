@@ -1,7 +1,7 @@
 import type { PagedSection } from './pagedDocumentSource'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt, startsNewPage } from './pagedGeometry'
-import { columnsOf, FOOTNOTE_REFERENCE, sliceOf, tableSource, textLength, windowOf, type KnownTables, type TableColumns, type TableSource, type TableWindow } from './tableWindow'
+import { columnsOf, FOOTNOTE_REFERENCE, NO_COLUMNS, sliceOf, tableSource, textLength, windowOf, type KnownTables, type TableColumns, type TableSource, type TableWindow } from './tableWindow'
 import { blockCells, breaksAround, cellNumbers, rowTextStarts, buildFlow, blockStart, keepsWithNext, endsWithBreak, headerRowsGiveWay, tablesApartFromTitles, isBreakOnly, innerWidth, placeOffset, compareStarts, type CutCell, type FlowItem, type PageStart } from './pagedFlow'
 
 /** Html (characters) from which a table is taken to be longer than the pages of a pass: laid out whole first, then row by row (tableWindow.ts). */
@@ -148,7 +148,7 @@ export class PagedMeasurer {
 
   /**
    * The columns of the table a page from `start` goes on with under repeated header rows, as in the whole table (buildFlow `columns`): the pass and the
-   * page drawn from it ask the same. Null: another start, or columns that do not depend on the rows.
+   * page drawn from it ask the same. Null: another start; NO_COLUMNS: they do not depend on the rows, or are no plain grid.
    */
   columnsUnderHeader(start: PageStart, html: string, sections: PagedSection[], geometry: PageGeometry): TableColumns | null {
     if (!start.repeatsHeader || !/<table[\s>]/.test(html)) return null
@@ -156,11 +156,11 @@ export class PagedMeasurer {
     const at = sectionIndexAt(sections, start.block), width = `${innerWidth(sections[at]!, geometry.bodyWidth, at === sections.length - 1)}px`
     if (this.isTableOf(start.block, html, width)) {
       const table = this.table!.clone.querySelector('table')
-      return table && columnsOf(table, this.cssZoom, this.table!.tables)
+      return table && (columnsOf(table, this.cssZoom, this.table!.tables) ?? NO_COLUMNS)
     }
     this.clearProbe()
     this.probe.style.setProperty('--paged-body-height', `${geometry.bodyHeight}px`)
-    const table = this.wholeIn(this.probe, start.block, html, width, sections).querySelector('table'), columns = table && columnsOf(table, this.cssZoom)
+    const table = this.wholeIn(this.probe, start.block, html, width, sections).querySelector('table'), columns = table && (columnsOf(table, this.cssZoom) ?? NO_COLUMNS)
     this.clearProbe()
     return columns
   }
@@ -273,9 +273,11 @@ export class PagedMeasurer {
       // (what follows rows left out below is no part of this flow)
       flow = hasRowsBelow ? [item] : [item, ...items.slice(1)]
     }
-    const underHeader = window ? null : this.columnsUnderHeader(start, first?.index === start.block ? first.html : '', sections, geometry)
+    // (with the start from here on: the page is drawn with them)
+    const { columns: _, ...asked } = start, columns = this.columnsUnderHeader(start, first?.index === start.block ? first.html : '', sections, geometry)
+    start = columns ? { ...asked, columns } : asked
     this.readZoom(box)
-    buildFlow(box, flow, sections, start, previousHtml, undefined, underHeader)
+    buildFlow(box, flow, sections, start, previousHtml, undefined, window ? null : columns)
     if (this.table) this.table.block = box.querySelector<HTMLElement>(`.paged-block[data-block="${start.block}"]`)
     const below = hasRowsBelow ? [...box.querySelectorAll('.paged-row-below')] : []
     this.decorate(box)
@@ -760,6 +762,14 @@ export class PagedMeasurer {
     // page's place in the block by its distance below the block's top (the part shown on pages before this pass, hiddenAbove,
     // counted too) - never by the pass's columns, so the same page gets the same start whichever pass measures it, and later
     // pages of the block get larger offsets (compareStarts orders them)
+    // (in a row whose cells all end on the page before, its height alone goes on: at its place in the block laid out whole, as a nested
+    // table's row in cutRowStart. This page may stand under repeated header rows, and the rows between are not in its layout)
+    const row = cutRow
+    if (row) {
+      const shown = [...this.rectsOf(row)].reduce((sum, rect) => inColumn(rect) ? sum : sum + rect.height, 0)
+      const y0 = this.probeTop(block, index, sections, geometry, probe => { const whole = this.wholeRowOf(block, probe, row); return whole ? this.rectOf(whole) : null }, -shown)
+      if (y0 !== null) return { block: index, offset: placeOffset(textAbove ?? total, y0), y0, ...withCells(cells) }
+    }
     let y0 = 0
     for (const rect of this.rectsOf(block)) if (!inColumn(rect)) y0 += rect.height
     return { block: index, offset: placeOffset(textAbove ?? total, hiddenAbove + y0), y0, ...withCells(cells) }

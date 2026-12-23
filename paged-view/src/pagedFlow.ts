@@ -22,6 +22,12 @@ export interface PageStart {
    * in the row's follow line; never empty for such a row (one cell with nothing to move up stands for it: endPageAt) (tabfrm.cxx SwTabFrame::Split, lcl_InsertNewFollowFlowLine :1522; lcl_RecalcSplitLine :714 cuts each).
    */
   cells?: CutCell[]
+  /**
+   * The columns of the table a page goes on with under repeated header rows, as the whole table has them (NO_COLUMNS: there is nothing to set).
+   * The page is drawn without the rows between, and they are not laid out again to draw it: LibreOffice's follow table takes its columns
+   * from the table's format too (tabfrm.cxx SwTabFrame(SwTabFrame&), one SwTableFormat for master and follow). One object for the pages of a table.
+   */
+  columns?: TableColumns
   /** Set by the measurer only, never stored: a pass does not go on over this page, the page is laid out from its own start (PagedLayout.beginsItsPass). */
   beginsPass?: boolean
   /** Footnotes continued from the previous page (shown first at this page's foot): the first was cut `shown` px into it. */
@@ -41,7 +47,7 @@ export interface PageStart {
   endsPageBefore?: boolean
   /**
    * The page breaks where it is full, whatever asks to stay together: laid out as asked it held nothing (PagedLayout.measurePass,
-   * SwTabFrame::MakeAll's tries without the row keep, tabfrm.cxx:3236-3246). Stored: the shown page is drawn the same way.
+   * a guard of our own: LibreOffice lets such a row be cut off at the page's bottom, tabfrm.cxx SwTabFrame::Split :1278-1350). Stored: the shown page is drawn the same way.
    */
   breaksAnywhere?: boolean
 }
@@ -411,7 +417,7 @@ export function buildFlow(container: HTMLElement, items: FlowItem[], sections: P
     isPageDue = previousEndsAtBreak && section.columnCount > 1 && !root!.hasAttribute('data-paged-inline')
     if (isPageDue) { const breaks = root!.querySelectorAll('.page-break'); breaks[breaks.length - 1]!.classList.add('paged-break-done') }
     if (isPageBreakInColumns) { columnsWrapper?.classList.add('paged-columns-unbalanced'); columnsWrapper = null }   // full columns above it, as above a page's end
-    if (columns && item.index === start.block && start.repeatsHeader && root instanceof (document.defaultView ?? globalThis).HTMLTableElement) setColumns(root, columns)
+    if (columns?.columns.length && item.index === start.block && start.repeatsHeader && root instanceof (document.defaultView ?? globalThis).HTMLTableElement) setColumns(root, columns)
     const inlineClasses = root?.getAttribute('data-paged-inline') ?? null
     const isInline = inlineClasses != null
     if (isInline) {
