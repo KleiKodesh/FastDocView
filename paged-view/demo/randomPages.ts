@@ -277,15 +277,15 @@ async function checkDocument(kind: Kind, seed: number, only?: Doc): Promise<{ pr
     .reduce((sum, html) => sum + (html.match(/w\d+/g)?.length ?? 0) + 2 * (html.match(/<p|<div|page-break|column-break/g)?.length ?? 0), 0)
   const host = window.document.getElementById('pages')!
   host.style.height = '400000px'                                                     // every page is near the window: all drawn at once
-  const layOut = async (pagesPerPass?: number, isDrawn = false) => {
+  const layOut = async (pagesPerPass: number, isDrawn = false, most = mostPages) => {
     let view: PagedView | null = null
     const viewport = createDemoViewport(host, () => view)
     view = new PagedView(host, sourceOf(document), { viewport, pagesPerPass })
-    const began = performance.now(), name = pagesPerPass ? `in passes of ${pagesPerPass}` : 'laid out'
-    while (!view.state().isComplete && performance.now() - began < 400_000 && startsOf(view).length <= mostPages) await pause(3)
+    const began = performance.now(), name = `in passes of ${pagesPerPass}`
+    while (!view.state().isComplete && performance.now() - began < 400_000 && startsOf(view).length <= most) await pause(3)
     const starts = startsOf(view), pages = pagesOf(view)
-    if (!view.state().isComplete && !view.state().lastError) (starts.length > mostPages ? problems : timedOut)
-      .push(`${name}: ${starts.length > mostPages ? 'without end' : 'not done in 400 s'} (${starts.length} pages: ${starts.slice(-4).map(nameOf).join(' ')})`)
+    if (!view.state().isComplete && !view.state().lastError) (starts.length > most ? problems : timedOut)
+      .push(`${name}: ${starts.length > most ? most < mostPages ? `more than the ${most} pages in passes of 1` : 'without end' : 'not done in 400 s'} (${starts.length} pages: ${starts.slice(-4).map(nameOf).join(' ')})`)
     if (view.state().lastError) problems.push(`${name}: ${String(view.state().lastError)}`)
     for (let i = 1; i < starts.length; i++) if (!isBefore(starts[i - 1]!, starts[i]!)) { problems.push(`${name}: a page starts at or before the one before it: ${nameOf(starts[i - 1]!)} ${nameOf(starts[i]!)}`); break }
     if (isDrawn && view.state().isComplete) {
@@ -307,8 +307,13 @@ async function checkDocument(kind: Kind, seed: number, only?: Doc): Promise<{ pr
     return isComplete ? pages : null
   }
   // (given sizes: without one the view fits its passes to the time they take, another size every run)
-  const pages = await layOut(3, true)
-  for (const size of [1, 2, 4, 6, 9, 20]) {
+  // (one page at a time first: how many pages there are. A document that goes on past them in passes of 3 is wrong, not slow: mixed 7004,
+  // 323 pages and going on after 400 s, 87 in all)
+  const single = await layOut(1)
+  const pages = await layOut(3, true, single?.length)
+  const singly = single && pages ? difference(pages, single) : ''
+  if (singly) problems.push(`other pages in passes of 1: ${singly}`)
+  for (const size of [2, 4, 6, 9, 20]) {
     if (!pages) break
     const inPasses = await layOut(size), other = inPasses ? difference(pages, inPasses) : ''
     if (other) problems.push(`other pages in passes of ${size}: ${other}`)
@@ -319,8 +324,11 @@ async function checkDocument(kind: Kind, seed: number, only?: Doc): Promise<{ pr
 const PAPERS: Partial<PagedSection>[] = [LETTER, { textWidthTwips: 10800, columnLeftTwips: 720 }, { textWidthTwips: 6480, columnLeftTwips: 2880 }, { topMarginTwips: 720, bottomMarginTwips: 720 },
   { topMarginTwips: 1440, bottomMarginTwips: 1440 }, { pageWidthTwips: 15840, pageHeightTwips: 12240, textWidthTwips: 12960 }, { pageWidthTwips: 12240, pageHeightTwips: 15840, textWidthTwips: 9360 }, { columnCount: 2 }, { columnCount: 1 }]
 
-/** Edits, undo, paper changes and jumps one after the other, some while the last is still laid out; then the pages of a fresh layout. */
-async function checkSequence(seed: number, hasPaperChanges = true): Promise<{ problems: string[]; timedOut: string[]; pages: number; steps: string[] }> {
+/**
+ * Edits, undo, paper changes and jumps one after the other, some while the last is still laid out; then the pages of a fresh layout.
+ * `passes`: the pages of every pass, as on a slow computer (else the view fits them to the time they take, or 1 to 3 in a third of the seeds).
+ */
+async function checkSequence(seed: number, hasPaperChanges = true, passes?: number): Promise<{ problems: string[]; timedOut: string[]; pages: number; steps: string[] }> {
   const random = new Random(seed), kind = (['tables', 'merged', 'headers', 'nested', 'breaks', 'breaks-mark-line', 'tables', 'notes'] as const)[random.below(8)]!
   // (tables in tables: a page is a pass over the whole table, so fewer of them)
   const document = randomDocument(random, kind, kind === 'nested' ? 26 + random.below(20) : 40 + random.below(160)), problems: string[] = [], timedOut: string[] = [], steps: string[] = [kind]
@@ -344,7 +352,8 @@ async function checkSequence(seed: number, hasPaperChanges = true): Promise<{ pr
   }
   let view: PagedView | null = null
   const viewport = createDemoViewport(host, () => view)
-  view = new PagedView(host, sourceOf(document, () => slow === 0 ? 0 : random.below(slow)), { viewport, pagesPerPass: random.oneIn(3) ? 1 + random.below(3) : undefined })
+  const drawnPasses = random.oneIn(3) ? 1 + random.below(3) : undefined
+  view = new PagedView(host, sourceOf(document, () => slow === 0 ? 0 : random.below(slow)), { viewport, pagesPerPass: passes ?? drawnPasses })
   const shown = view
   /** At rest; 'stuck' (nothing moved in the last 20 s) is wrong, 'busy' at the time limit is not known. */
   const mustSettle = async (view: PagedView, what: string) => {

@@ -3,7 +3,7 @@
 // What is still being laid out at the time limit is counted on its own, TIME-OUT: not wrong, and not right either (exit code 2 when nothing is
 // wrong). A failure listed in random-known.json is counted as KNOWN; one that is right now, or wrong in another way, fails the
 // check, and so does every other failure, also when the base has it too: the list holds what this tree is known to do wrong.
-//   node playwright/randomPagesCheck.mjs <kind,... | all | sequences | written> <count of each> [<first seed> | new] [<pages at once>]
+//   node playwright/randomPagesCheck.mjs <kind,... | all | sequences | sequences-small-passes | written> <count of each> [<first seed> | new] [<pages at once>]
 // RANDOM_PAGES_RESULTS: a file each document's result is written to. RANDOM_PAGES_BESIDE: such a file of another tree (random-pages.yml's base):
 // only its documents that are not right are laid out here, nothing is judged, and the two trees' results are printed side by side.
 // The first seed is printed; with it the same documents come again. A document that fails is made smaller block by block and printed, and with
@@ -81,7 +81,7 @@ async function smaller(slot, kind, seed, document, until) {
   }
   return blocks
 }
-const knownOf = (kind, name) => known[kind === 'sequences' && !hasPaperChanges ? 'sequences without paper changes' : kind]?.[name]
+const knownOf = (kind, name) => known[kind.startsWith('sequences') && !hasPaperChanges ? `${kind} without paper changes` : kind]?.[name]
 let failures = 0, late = 0
 if (isFile) {
   const { problems, starts } = await run({ page: null }, 'checkDocument', 'tables', 1, JSON.parse(fs.readFileSync(kindsText, 'utf8')))
@@ -89,14 +89,14 @@ if (isFile) {
   failures = problems.length
 }
 for (const kind of kinds) {
-  const isSequence = kind === 'sequences', isWritten = kind === 'written', began = Date.now(), total = isWritten ? 2 * WRITTEN.length : count
+  const isSmall = kind === 'sequences-small-passes', isSequence = kind === 'sequences' || isSmall, isWritten = kind === 'written', began = Date.now(), total = isWritten ? 2 * WRITTEN.length : count
   let next = 0, wrong = 0, asKnown = 0, timedOut = 0, pages = 0
   await Promise.all(Array.from({ length: Number(workersText) }, async () => {
     const slot = { page: null }
     while (next < total) {
       const place = next++, seed = isWritten ? 0 : first + place, mode = place % 2 ? 11 : 15, name = isWritten ? `${WRITTEN[place >> 1]} mode ${mode}` : `${seed}`
       if (beside && !(beside[kind]?.[name]?.state !== 'right')) continue
-      const result = await run(slot, ...isWritten ? ['checkWritten', WRITTEN[place >> 1], mode] : isSequence ? ['checkSequence', seed * 7919 + 13, hasPaperChanges] : ['checkDocument', kind, seed * 7919 + 13])
+      const result = await run(slot, ...isWritten ? ['checkWritten', WRITTEN[place >> 1], mode] : isSequence ? ['checkSequence', seed * 7919 + 13, hasPaperChanges, isSmall ? (place % 2 ? 3 : 1) : undefined] : ['checkDocument', kind, seed * 7919 + 13])
       const { problems } = result, expected = knownOf(kind, name)?.problem
       pages += result.pages;
       (results[kind] ??= {})[name] = { state: problems.length > 0 ? 'wrong' : result.timedOut.length > 0 ? 'timed out' : 'right', first: problems[0] ?? result.timedOut[0] ?? '' }

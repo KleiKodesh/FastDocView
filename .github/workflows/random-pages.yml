@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kinds: ['written,tables,merged', headers, nested, mixed, 'mixed +20', 'breaks,breaks-mark-line', columns, 'doc,rtf,odt', notes, cell-notes, 'pictures,first-page', sequences]
+        kinds: ['written,tables,merged', headers, nested, mixed, 'mixed +20', 'breaks,breaks-mark-line', columns, 'doc,rtf,odt', notes, cell-notes, 'pictures,first-page', sequences, sequences-small-passes]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

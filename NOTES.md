@@ -6354,6 +6354,8 @@ with a fresh layout.
 - Four results: right, wrong, known (the exact first problem and its cause, or "not proved", are in `random-known.json`) and timed out (still being laid out at the limit: neither
   right nor wrong, exit code 2). A known document that is right now, or wrong in another way, fails the check, and so does one that
   is not on the list, also when the base has it wrong too.
+- `sequences-small-passes`: the edits with every pass 1 page (even seeds) or 3 pages (odd ones), as on a slow computer. The documents are laid out in
+  passes of 1 first: more pages than that in passes of 3 is wrong, not a time-out.
 - "Without end" is said only of a layout with more pages than the document has words, paragraphs and breaks to fill.
 - Input `base`: the documents that are not right are laid out with that commit too, and listed as new here, wrong on both, or not comparable
   (paper changes are left out of the edits then).
