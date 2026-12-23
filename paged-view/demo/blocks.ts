@@ -3,7 +3,7 @@ import { createDemoViewport } from './demoViewport'
 
 // The Pages view over blocks a check writes itself (playwright/tableKeepCheck.mjs), without a document: 43 lines of 20 px a page.
 // A paragraph with data-line="<n>" is one line the check follows.
-const STYLES = 'p { margin: 0; font: 16px/20px Arial; } td { padding: 0; border: 0; } table { border-collapse: collapse; border-spacing: 0; }'
+const STYLES = 'p { margin: 0; font: 16px/20px Arial; } td { padding: 0; border: 0; vertical-align: top; } table { border-collapse: collapse; border-spacing: 0; }'
 
 export interface BlocksResult { isComplete: boolean; error: string; starts: { block: number; offset: number; y0: number; repeatsHeader?: boolean; breaksAnywhere?: boolean }[]; missing: string[]; problems: string[]; /** Per drawn page, the widths of the first row it shows of its first block's table. */ columns: string[]; milliseconds: number }
 

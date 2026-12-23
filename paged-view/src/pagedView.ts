@@ -154,6 +154,8 @@ const FRAME_WAIT_MAX_MS = 100
  * long frame (LibreOffice's SwLayIdle stops between frames when input waits; a step here cannot stop inside, so it is kept short).
  */
 const IDLE_STEP_BUDGET_MS = 25
+/** How long (ms) the pump measures passes before it lets a frame through: half a frame, so that one pass more still ends in it. */
+const PUMP_FRAME_BUDGET_MS = 8
 /** Without requestIdleCallback: the delay before an idle step (ms). */
 const IDLE_STEP_FALLBACK_DELAY = 50
 
@@ -1378,6 +1380,7 @@ export class PagedView {
     if (this.isPumping || this.isDisposed) return
     this.isPumping = true
     this.watchInput()
+    let frameBegan = performance.now()
     try {
       for (;;) {
         // input just now: the next pass waits until input has been quiet IDLE_QUIET_MS, as the idle steps do (SwLayIdle stops at
@@ -1417,7 +1420,10 @@ export class PagedView {
         // the next pass in a task after the frame, never inside its animation callback: there the pass's reads and the frame's own
         // layout of what apply wrote made one frame (46 ms pass in a FrameRequestCallback beside a 45 ms task, 96 ms frame, run
         // 50722509684); a hidden window, which runs no animation callbacks, goes on too (afterNextFrame's fallback)
-        await this.afterNextFrame()
+        // (short passes, one page of a long table each: as many as a step may take before a frame, input looked for between them - LibreOffice's
+        // SwLayIdle goes on from page to page until input waits, layact.cxx SwLayAction::InternalAction / CheckInput)
+        if (performance.now() - frameBegan < PUMP_FRAME_BUDGET_MS) { await new Promise<void>(resolve => { (view ?? globalThis).setTimeout(resolve) }) }
+        else { await this.afterNextFrame(); frameBegan = performance.now() }
         if (this.isDisposed) return
       }
     } finally {
