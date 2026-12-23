@@ -9,11 +9,12 @@ marks-v1.docx     : what a paragraph's mark and its properties do at Enter, a jo
 edges-v1.docx     : tracked marks and properties, content the edit offsets do not count at a paragraph's edges, an empty heading, an empty last paragraph.
 bold-v1.docx      : a bold style, on and off text that is bold or not.
 ends-v1.docx      : what a selection only comes to the start of: a bold centred line, an empty centred cell, a cell of two paragraphs.
+based-v1.docx     : styles bold, italic and in capitals, one through the style it is based on; defaults-v1.docx: the same with bold as the document's default.
 cells-v1.docx     : a cell of two paragraphs, a table style with a size, text ending above an empty last line.
 looks-v1.docx     : a paragraph per direct look a style, a clearing or a size step meets (how much of the text it covers, links, notes, fields).
 The -word files beside them are the same saved by Word 16 (the workflow's first step makes them again and uses its own).
 """
-import os, zipfile, sys
+import os, re, zipfile, sys
 
 NS = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
       'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
@@ -294,6 +295,15 @@ def bold_body():
     ])
 
 
+def based_body():      # a paragraph per look a style gives through another one, or the document's defaults
+    rows = []
+    for tag, style in (('deep', 'DeepA'), ('slant', 'SlantA'), ('none', None)):
+        for name, look in (('plain', ''), ('bold', '<w:b/><w:bCs/>'), ('off', '<w:b w:val="0"/><w:bCs w:val="0"/>'), ('italic', '<w:i/><w:iCs/>'),
+                           ('upright', '<w:i w:val="0"/><w:iCs w:val="0"/>'), ('caps', '<w:caps/>'), ('nocaps', '<w:caps w:val="0"/>'), ('sized', size(30)), ('small', size(20))):
+            rows.append(p(r(tag + name + ' ') + r('all of it but a word', look) if look else r(tag + name + ' words'), f'<w:pStyle w:val="{style}"/>' if style else ''))
+    return ''.join(rows) + p(r('last of based')) + f'<w:sectPr>{PAGE}</w:sectPr>'
+
+
 def cells_body():
     def held(*paragraphs, width=4500): return f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/></w:tcPr>{"".join(paragraphs)}</w:tc>'
     table = SIMPLE_TABLE[:SIMPLE_TABLE.index('<w:tr>')]
@@ -400,6 +410,17 @@ package('bold-v1.docx', f'<w:document {NS}><w:body>{bold_body()}</w:body></w:doc
     'word/styles.xml': (STYLES.replace('</w:styles>', '<w:style w:type="paragraph" w:customStyle="1" w:styleId="HeavyA"><w:name w:val="Heavy A"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:b/><w:bCs/><w:sz w:val="30"/><w:szCs w:val="30"/></w:rPr></w:style></w:styles>'), CT + 'styles+xml', 'styles', 'rId1'),
     'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
 })
+BASED = ('<w:style w:type="paragraph" w:customStyle="1" w:styleId="HeavyA"><w:name w:val="Heavy A"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:b/><w:bCs/><w:sz w:val="30"/><w:szCs w:val="30"/></w:rPr></w:style>'
+         '<w:style w:type="paragraph" w:customStyle="1" w:styleId="DeepA"><w:name w:val="Deep A"/><w:basedOn w:val="HeavyA"/><w:qFormat/><w:rPr><w:color w:val="7030A0"/></w:rPr></w:style>'
+         '<w:style w:type="paragraph" w:customStyle="1" w:styleId="SlantA"><w:name w:val="Slant A"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:i/><w:iCs/><w:caps/></w:rPr></w:style></w:styles>')
+for number, name in enumerate(('based-v1.docx', 'defaults-v1.docx')):
+    _para[0] = 0x73000000 + number * 0x1000000
+    styles = STYLES.replace('</w:styles>', BASED)
+    if number: styles = re.sub(r'(<w:rPrDefault><w:rPr>(?:<w:rFonts[^>]*/>)?)', r'\1<w:b/><w:bCs/>', styles, count=1)
+    package(name, f'<w:document {NS}><w:body>{based_body()}</w:body></w:document>', {
+        'word/styles.xml': (styles, CT + 'styles+xml', 'styles', 'rId1'),
+        'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
+    })
 _para[0] = 0x40000000
 package('looks-v1.docx', f'<w:document {NS}><w:body>{looks_body()}</w:body></w:document>', {
     'word/styles.xml': (STYLES.replace('</w:styles>', '<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style></w:styles>'), CT + 'styles+xml', 'styles', 'rId1'),

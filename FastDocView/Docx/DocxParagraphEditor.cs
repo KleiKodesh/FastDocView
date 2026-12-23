@@ -408,9 +408,10 @@ public static class DocxParagraphEditor
         if (runTexts.All(text => text.Length == 0) && before is null && after is null) before = after = DocxParagraphMark.LookOf(properties);
         // the marks, as Word leaves them: the new one (the first half's) has the look of the place, the paragraph's own goes on with the second half
         string firstMark = DocxParagraphMark.SetLook(properties, prefix, boundaryRun > 0 ? before : after);
-        // a half without a run gets an empty one with the look of the run beside it
+        // a half without a run gets an empty one: the first with the look of the run after the place, the second with its mark's (Word: at a
+        // paragraph's end what is typed next has the mark's look, whatever the text before it has)
         if (boundaryRun == 0) firstContent += RunWithProperties(prefix, after);
-        if (boundaryRun >= runs.Count) secondContent = RunWithProperties(prefix, before ?? DocxParagraphMark.LookOf(properties)) + secondContent;
+        if (boundaryRun >= runs.Count) secondContent = RunWithProperties(prefix, DocxParagraphMark.LookOf(properties)) + secondContent;
 
         string first = startTag + WithoutSectionBreak(firstMark) + firstContent + closeTag;
         string second = WithoutParagraphIds(startTag) + properties + secondContent + closeTag;

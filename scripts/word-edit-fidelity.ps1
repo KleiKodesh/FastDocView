@@ -48,8 +48,9 @@ function Invoke-Op($word, $doc, $op) {
   }
   if ($op.all) { $s.WholeStory() }                          # Ctrl+A
   if ($op.toEnd) { $null = $s.EndKey(6, 1) }                # Ctrl+Shift+End
+  if ($op.op -in 'type', 'enter' -and $null -ne $op.format.bold) { $s.Font.Bold = [int]$op.format.bold; $s.Font.BoldBi = [int]$op.format.bold }
   switch ($op.op) {
-    'type'   { if ($op.format.bold) { $s.Font.Bold = 1; $s.Font.BoldBi = 1 }; $s.TypeText($op.text) }      # with a look: pressed at the caret first
+    'type'   { $s.TypeText($op.text) }      # with a look: pressed at the caret first
     # typed over, then the letter taken: Word's delete over COM (Selection.Delete, TypeBackspace) leaves two paragraphs apart when the range
     # starts inside the first, its typing and pasting over the same range join them
     'delete' { $s.TypeText('x'); $word.Selection.TypeBackspace() }

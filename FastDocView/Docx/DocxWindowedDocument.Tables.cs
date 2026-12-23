@@ -74,7 +74,11 @@ public sealed partial class DocxWindowedDocument
     private string WithTypedText(string paragraphXml, DocxParagraphReplaceText replace, string? tableXml = null)
     {
         string typed = DocxParagraphEditor.ReplaceTextDeletingNotes(paragraphXml, replace.Offset, replace.Length, replace.Text);
-        return TypedFormatOf(replace) is { } format ? DocxParagraphFormatter.FormatRange(typed, replace.Offset, replace.Offset + replace.Text.Length, LooksLocked(format, tableXml), out _) : typed;
+        if (TypedFormatOf(replace) is not { } format) return typed;
+        // with a look chosen at the caret at the paragraph's end, the mark has it too (Word): Enter goes on with it
+        int end = replace.Offset + replace.Text.Length;
+        bool isAtEnd = replace.Length == 0 && end == DocxParagraphEditor.Text(typed).Length;
+        return DocxParagraphFormatter.FormatRange(typed, replace.Offset, isAtEnd ? int.MaxValue : end, LooksLocked(format, tableXml), out _);
     }
 
     /// <summary>Typing in a cell; over several cells each is emptied and the text goes into the first.</summary>

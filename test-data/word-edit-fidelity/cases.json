@@ -4869,5 +4869,2028 @@
   "accept": [
    "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ]
+ },
+ {
+  "name": "chosen-enter-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "plain line one|",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "plain line one|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-end-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "plain line one|",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "plain line one|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-middle",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "plain line| one",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "plain line|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-middle-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "plain line| one",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "plain line|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-start",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "|plain line one",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "|plain line one",
+    "text": "NEXT"
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-start-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "|plain line one",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "|plain line one",
+    "text": "NEXT",
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-empty",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "indented second words|",
+    "down": 1,
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "indented second words|",
+    "text": "NEXT",
+    "down": 2
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-empty-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "indented second words|",
+    "down": 1,
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "indented second words|",
+    "text": "NEXT",
+    "down": 2,
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-heading",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "titled words|",
+    "format": {
+     "bold": false
+    }
+   },
+   {
+    "op": "type",
+    "at": "titled words|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-heading-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "titled words|",
+    "format": {
+     "bold": false
+    }
+   },
+   {
+    "op": "type",
+    "at": "titled words|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "chosen-off-enter",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "plain line one|",
+    "text": "BOLD",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "plain line oneBOLD|",
+    "text": " off",
+    "format": {
+     "bold": false
+    }
+   },
+   {
+    "op": "enter",
+    "at": "plain line oneBOLD off|"
+   },
+   {
+    "op": "type",
+    "at": "plain line oneBOLD off|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "chosen-off-enter-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "plain line one|",
+    "text": "BOLD",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "plain line oneBOLD|",
+    "text": " off",
+    "format": {
+     "bold": false
+    },
+    "live": true
+   },
+   {
+    "op": "enter",
+    "at": "plain line oneBOLD off|",
+    "live": true
+   },
+   {
+    "op": "type",
+    "at": "plain line oneBOLD off|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-cell",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "grid one|",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "grid one|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-cell-live",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "grid one|",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "grid one|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "paste-red-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "red end|",
+    "lines": [
+     "one",
+     "two",
+     "three"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-red-middle",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "red |end",
+    "lines": [
+     "one",
+     "two",
+     "three"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "style-based-normal",
+  "source": "based",
+  "ops": [
+   {
+    "op": "style",
+    "at": "dee|pplain",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|pbold",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|poff",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|pitalic",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|pupright",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|pcaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|pnocaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|psized",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|psmall",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntplain",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntbold",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntoff",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntitalic",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntupright",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntcaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntnocaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsized",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsmall",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|eplain",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|ebold",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|eoff",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|eitalic",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|eupright",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|ecaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|enocaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|esized",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|esmall",
+    "style": "Normal"
+   }
+  ]
+ },
+ {
+  "name": "style-based-heading",
+  "source": "based",
+  "ops": [
+   {
+    "op": "style",
+    "at": "dee|pplain",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|pbold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|poff",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|pitalic",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|pupright",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|pcaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|pnocaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|psized",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|psmall",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntplain",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntbold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntoff",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntitalic",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntupright",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntcaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntnocaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsized",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsmall",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|eplain",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|ebold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|eoff",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|eitalic",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|eupright",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|ecaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|enocaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|esized",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|esmall",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-based-heavy",
+  "source": "based",
+  "ops": [
+   {
+    "op": "style",
+    "at": "dee|pplain",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pbold",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|poff",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pitalic",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pupright",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pcaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pnocaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psized",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psmall",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntplain",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntbold",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntoff",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntitalic",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntupright",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntcaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntnocaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsized",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsmall",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|eplain",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|ebold",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|eoff",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|eitalic",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|eupright",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|ecaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|enocaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|esized",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|esmall",
+    "style": "Heavy A"
+   }
+  ]
+ },
+ {
+  "name": "style-based-deep",
+  "source": "based",
+  "ops": [
+   {
+    "op": "style",
+    "at": "dee|pplain",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pbold",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|poff",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pitalic",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pupright",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pcaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pnocaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psized",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psmall",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntplain",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntbold",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntoff",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntitalic",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntupright",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntcaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntnocaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsized",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsmall",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|eplain",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|ebold",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|eoff",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|eitalic",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|eupright",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|ecaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|enocaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|esized",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|esmall",
+    "style": "Deep A"
+   }
+  ]
+ },
+ {
+  "name": "style-based-slant",
+  "source": "based",
+  "ops": [
+   {
+    "op": "style",
+    "at": "dee|pplain",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pbold",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|poff",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pitalic",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pupright",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pcaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pnocaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psized",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psmall",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntplain",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntbold",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntoff",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntitalic",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntupright",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntcaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntnocaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsized",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsmall",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|eplain",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|ebold",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|eoff",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|eitalic",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|eupright",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|ecaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|enocaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|esized",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|esmall",
+    "style": "Slant A"
+   }
+  ]
+ },
+ {
+  "name": "clear-based",
+  "source": "based",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|deepplain",
+    "to": "deepplain words|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepbold",
+    "to": "deepbold all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepoff",
+    "to": "deepoff all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepitalic",
+    "to": "deepitalic all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepupright",
+    "to": "deepupright all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepcaps",
+    "to": "deepcaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepnocaps",
+    "to": "deepnocaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepsized",
+    "to": "deepsized all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepsmall",
+    "to": "deepsmall all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantplain",
+    "to": "slantplain words|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantbold",
+    "to": "slantbold all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantoff",
+    "to": "slantoff all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantitalic",
+    "to": "slantitalic all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantupright",
+    "to": "slantupright all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantcaps",
+    "to": "slantcaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantnocaps",
+    "to": "slantnocaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantsized",
+    "to": "slantsized all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantsmall",
+    "to": "slantsmall all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|noneplain",
+    "to": "noneplain words|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|nonebold",
+    "to": "nonebold all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|noneoff",
+    "to": "noneoff all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|noneitalic",
+    "to": "noneitalic all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|noneupright",
+    "to": "noneupright all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|nonecaps",
+    "to": "nonecaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|nonenocaps",
+    "to": "nonenocaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|nonesized",
+    "to": "nonesized all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|nonesmall",
+    "to": "nonesmall all of it but a word|"
+   }
+  ]
+ },
+ {
+  "name": "style-defaults-normal",
+  "source": "defaults",
+  "ops": [
+   {
+    "op": "style",
+    "at": "dee|pplain",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|pbold",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|poff",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|pitalic",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|pupright",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|pcaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|pnocaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|psized",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|psmall",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntplain",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntbold",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntoff",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntitalic",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntupright",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntcaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntnocaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsized",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsmall",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|eplain",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|ebold",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|eoff",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|eitalic",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|eupright",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|ecaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|enocaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|esized",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|esmall",
+    "style": "Normal"
+   }
+  ]
+ },
+ {
+  "name": "style-defaults-heading",
+  "source": "defaults",
+  "ops": [
+   {
+    "op": "style",
+    "at": "dee|pplain",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|pbold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|poff",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|pitalic",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|pupright",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|pcaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|pnocaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|psized",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|psmall",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntplain",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntbold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntoff",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntitalic",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntupright",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntcaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntnocaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsized",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsmall",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|eplain",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|ebold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|eoff",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|eitalic",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|eupright",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|ecaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|enocaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|esized",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|esmall",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-defaults-heavy",
+  "source": "defaults",
+  "ops": [
+   {
+    "op": "style",
+    "at": "dee|pplain",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pbold",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|poff",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pitalic",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pupright",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pcaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pnocaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psized",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psmall",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntplain",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntbold",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntoff",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntitalic",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntupright",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntcaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntnocaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsized",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsmall",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|eplain",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|ebold",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|eoff",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|eitalic",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|eupright",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|ecaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|enocaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|esized",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|esmall",
+    "style": "Heavy A"
+   }
+  ]
+ },
+ {
+  "name": "style-defaults-deep",
+  "source": "defaults",
+  "ops": [
+   {
+    "op": "style",
+    "at": "dee|pplain",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pbold",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|poff",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pitalic",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pupright",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pcaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pnocaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psized",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psmall",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntplain",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntbold",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntoff",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntitalic",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntupright",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntcaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntnocaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsized",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsmall",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|eplain",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|ebold",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|eoff",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|eitalic",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|eupright",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|ecaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|enocaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|esized",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|esmall",
+    "style": "Deep A"
+   }
+  ]
+ },
+ {
+  "name": "style-defaults-slant",
+  "source": "defaults",
+  "ops": [
+   {
+    "op": "style",
+    "at": "dee|pplain",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pbold",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|poff",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pitalic",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pupright",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pcaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pnocaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psized",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psmall",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntplain",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntbold",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntoff",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntitalic",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntupright",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntcaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntnocaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsized",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsmall",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|eplain",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|ebold",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|eoff",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|eitalic",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|eupright",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|ecaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|enocaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|esized",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|esmall",
+    "style": "Slant A"
+   }
+  ]
+ },
+ {
+  "name": "clear-defaults",
+  "source": "defaults",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|deepplain",
+    "to": "deepplain words|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepbold",
+    "to": "deepbold all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepoff",
+    "to": "deepoff all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepitalic",
+    "to": "deepitalic all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepupright",
+    "to": "deepupright all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepcaps",
+    "to": "deepcaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepnocaps",
+    "to": "deepnocaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepsized",
+    "to": "deepsized all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepsmall",
+    "to": "deepsmall all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantplain",
+    "to": "slantplain words|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantbold",
+    "to": "slantbold all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantoff",
+    "to": "slantoff all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantitalic",
+    "to": "slantitalic all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantupright",
+    "to": "slantupright all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantcaps",
+    "to": "slantcaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantnocaps",
+    "to": "slantnocaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantsized",
+    "to": "slantsized all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantsmall",
+    "to": "slantsmall all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|noneplain",
+    "to": "noneplain words|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|nonebold",
+    "to": "nonebold all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|noneoff",
+    "to": "noneoff all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|noneitalic",
+    "to": "noneitalic all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|noneupright",
+    "to": "noneupright all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|nonecaps",
+    "to": "nonecaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|nonenocaps",
+    "to": "nonenocaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|nonesized",
+    "to": "nonesized all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|nonesmall",
+    "to": "nonesmall all of it but a word|"
+   }
+  ]
  }
 ]
