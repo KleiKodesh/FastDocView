@@ -772,13 +772,12 @@ export class PagedLayout {
       if (pass === null || pass === INTERRUPTED) return pass
       const follows = (k: number) => {
         const next = k + 1 < pass.pages.length ? pass.pages[k + 1]!.start : pass.next
-        // every page gets on, or there would be pages without end: the next one starts later, and a page that goes on with a note shows a part of it
-        // (the pages after the document's last one hold nothing else)
-        if (next?.carry && pass.pages[k]!.start.carry && pass.pages[k]!.notes.length === 0) throw new Error(`page at ${pass.pages[k]!.start.block}:${pass.pages[k]!.start.offset} shows nothing of its footnote`)
         return next === null || compareStarts(next, pass.pages[k]!.start) > 0
       }
       let stuck = 0
       while (stuck < pass.pages.length && follows(stuck)) stuck++
+      const bare = pass.pages.findIndex((page, k) => k < stuck && page.notes.length === 0 && page.start.carry && (pass.pages[k + 1]?.start ?? pass.next)?.carry)
+      if (bare >= 0) return this.withPieceOfNote(pass, bare)
       if (stuck === pass.pages.length) return pass
       if (stuck > 0) return { ...pass, pages: pass.pages.slice(0, stuck), next: pass.pages[stuck]!.start }
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings) console.debug('[paged] a page without progress', from)
@@ -791,6 +790,18 @@ export class PagedLayout {
           ? { block: from.block, offset: placeOffset(from.offset > 0 && isTextOffset(from.offset) ? from.offset + 1 : textBeforeStart(from.offset), y0), y0 } : from.block + 1 < this.blockCount ? blockStart(from.block + 1) : null }
       }
     }
+  }
+
+  /**
+   * Page `at` of `pass` goes on with a footnote and shows none of it, which footnoteFixpoint never gives: the same rest would go on to page after
+   * page without end (those after the document's last one hold nothing else). Told in the console, and a piece as high as the page's room is
+   * shown, so the reader has every page and the layout ends.
+   */
+  private withPieceOfNote(pass: PassResult, at: number): PassResult {
+    const page = pass.pages[at]!, next = (pass.pages[at + 1]?.start ?? pass.next)!, [note, ...rest] = page.start.carry!
+    console.error('PagedLayout: a page shows nothing of the footnote it goes on with; it takes a piece of it', { block: page.start.block, offset: page.start.offset, note })
+    const to = note!.shown + Math.max(12, page.geometry.bodyHeight - page.bodyHeight - this.separatorHeight(page.geometry.bodyWidth))
+    return { ...pass, pages: [...pass.pages.slice(0, at), { ...page, notes: [{ block: note!.block, ordinal: note!.ordinal, from: note!.shown, to }] }], next: { ...next, carry: [{ ...note!, shown: to }, ...rest] } }
   }
 
   /**
@@ -1255,7 +1266,7 @@ export class PagedLayout {
     ]
     for (const note of all) {
       if (carry.length > 0) { carry.push({ block: note.block, ordinal: note.ordinal, shown: note.from }); continue }
-      if (note.height <= room + 0.5) { notes.push({ block: note.block, ordinal: note.ordinal, from: note.from }); room -= note.height; continue }
+      if (note.height <= Math.max(0, room) + 0.5) { notes.push({ block: note.block, ordinal: note.ordinal, from: note.from }); room -= note.height; continue }
       // cut: the part that fits stays (at least a line's worth, else all of it moves on)
       // (between two lines: a line cut in two stood half on each page)
       const html = blocks.find(b => b.index === note.block)?.notes?.filter(one => one.kind === 'footnote')[note.ordinal]?.html ?? ''
