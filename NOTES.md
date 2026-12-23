@@ -2411,6 +2411,7 @@ One engine in `Fields/` for .docx, .doc and .rtf; each format only finds the fie
 
   LibreOffice does: an edit marks the fields dirty (DocumentFieldsManager.cxx `DocumentFieldsManager::SetFieldsDirty`: looks at the changed nodes only),
   the values are counted when idle (DocumentTimerManager.cxx `DocumentTimerManager::DoIdleJobs`, case IdleJob::Fields -> `UpdateExpFields`).
+  SEQ without a name has no counter (Word 16: "Error! No sequence specified.", probe run 51444830166, case counters).
   Not settled: SEQ with a bookmark after the name counts here as one without. Word 16 (probe run 51444830166, case counters) gave an error for a bookmark
   that does not exist, and did not count it; one that exists was not measured. LibreOffice reads "name bookmark" as one name of its own
   (DomainMapper_Impl.cxx `CloseFieldCommand`, case FIELD_SEQ).

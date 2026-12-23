@@ -30,10 +30,12 @@ public sealed record WordFieldCount
         switch (instruction.Name)
         {
             case "SEQ":
+                // no name, no counter: Word 16 shows "Error! No sequence specified." (word-automation-probe run 51444830166, case counters)
+                if (instruction.Arguments.Count == 0) return null;
                 int? set = NumberOf(instruction, "\\r");
                 return new()
                 {
-                    Kind = CountKind.Sequence, Name = instruction.Arguments.Count > 0 ? instruction.Arguments[0] : "", Level = NumberOf(instruction, "\\s"),
+                    Kind = CountKind.Sequence, Name = instruction.Arguments[0], Level = NumberOf(instruction, "\\s"),
                     Value = set, Repeats = set is null && instruction.Has("\\c"), IsHidden = instruction.Has("\\h"),
                 };
             case "AUTONUM": case "AUTONUMLGL": case "AUTONUMOUT": return new() { Kind = CountKind.AutoNumber };
