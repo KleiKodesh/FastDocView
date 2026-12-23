@@ -6329,7 +6329,7 @@ What VS Code has no answer for (a line's text is its own; a block's drawing may 
 Known gaps, the same after an ordinary edit:
 - An ordinary edit does not tell the blocks beside it yet (the host counts its range itself); it will come with the edit's reply.
 - REF, NOTEREF and STYLEREF without a stored result are worked out when drawn; one outside the told range that names a changed paragraph keeps its old text until
-  drawn again. LibreOffice does: works all reference fields out again when idle (`SwDocUpdateField`, not read here); Word on F9 or printing.
+  drawn again. LibreOffice does: works all reference fields out again when idle (DocumentTimerManager.cxx `DoIdleJobs`, IdleJob::Fields -> `UpdateRefFields`).
 Still short of Monaco, to be closed (Pages view, end of 50,000 paragraphs, app run 51418912312; every figure in the app's docs/COMMAND-SPEED.md):
 - Undo and redo take 31 to 58 ms from the key to the paint, Monaco 10 to 17 in the same run. What is left is the host's second round trip (it asks for
   the told blocks again) and its page layout; VS Code's event finds the lines in the same process.
