@@ -962,8 +962,7 @@
     "kind": "footnote",
     "text": "a new note"
    }
-  ],
-  "open": "the notes' own styles are not used, the new part's separators have no spacing of their own"
+  ]
  },
  {
   "name": "note-new-minimal",
@@ -975,8 +974,7 @@
     "kind": "footnote",
     "text": "a new note"
    }
-  ],
-  "open": "the notes' own styles are not used, the new part's separators have no spacing of their own"
+  ]
  },
  {
   "name": "note-end-new",
@@ -988,8 +986,7 @@
     "kind": "endnote",
     "text": "a new end note"
    }
-  ],
-  "open": "the notes' own styles are not used, the new part's separators have no spacing of their own"
+  ]
  },
  {
   "name": "note-deleted",
@@ -3473,8 +3470,43 @@
     "kind": "footnote",
     "text": "a note beside old ones"
    }
-  ],
-  "open": "the notes' own styles are not used, the new part's separators have no spacing of their own"
+  ]
+ },
+ {
+  "name": "note-new-bold",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "note",
+    "at": "notedb|old",
+    "kind": "footnote",
+    "text": "a note here"
+   }
+  ]
+ },
+ {
+  "name": "note-new-hebrew",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "note",
+    "at": "סדורבית| בעברית",
+    "kind": "footnote",
+    "text": "הערה חדשה"
+   }
+  ]
+ },
+ {
+  "name": "note-end-new-hebrew",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "note",
+    "at": "סדורבית בעברית|",
+    "kind": "endnote",
+    "text": "הערה חדשה"
+   }
+  ]
  },
  {
   "name": "cell-bold-two",

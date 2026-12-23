@@ -980,8 +980,9 @@ public sealed partial class DocxWindowedDocument
                 WordDocumentNoteKind kind = insert.Kind;
                 int noteId = NextNoteIdLocked(kind);
                 string paragraph = CurrentBlockXmlLocked(blockIndex);
-                string edited = DocxNoteEditor.InsertReference(paragraph, insert.Offset, kind, noteId);
-                string note = DocxNoteEditor.NoteXml(kind, noteId, [""]);
+                DocxNoteStyles styles = NoteStylesLocked(kind, make: true);
+                string edited = DocxNoteEditor.InsertReference(paragraph, insert.Offset, kind, noteId, styles.Reference);
+                string note = DocxNoteEditor.NoteXml(kind, noteId, [""], styles);
                 SpliceBlocksLocked(live, blockIndex, blockIndex, edited, joinable: false, note: (kind, noteId, note));
                 ReadOnlySpan<DocxNoteReference> inBlock = _blocks.NoteReferencesInBlocks(blockIndex, blockIndex);
                 int ordinal = -1;
@@ -993,7 +994,7 @@ public sealed partial class DocxWindowedDocument
                 DocxNoteReference reference = NoteReferenceLocked(blockIndex, text.Ordinal);
                 if (text.ExpectedNoteId >= 0 && reference.NoteId != text.ExpectedNoteId)
                     throw new DocxEditRefusedException("The note moved since its editor opened: its text is not saved there.");
-                string note = DocxNoteEditor.NoteXml(reference.Kind, reference.NoteId, text.Lines);
+                string note = DocxNoteEditor.NoteXml(reference.Kind, reference.NoteId, text.Lines, NoteStylesLocked(reference.Kind, make: false));
                 if (live.Notes.TryGetValue((reference.Kind, reference.NoteId), out string? held) && held == note) return new DocxEditOutcome(false);
                 if (!live.Notes.ContainsKey((reference.Kind, reference.NoteId))
                     && NoteLinesLocked(reference).SequenceEqual(text.Lines.Length == 0 ? [""] : text.Lines, StringComparer.Ordinal))
@@ -1278,8 +1279,7 @@ public sealed partial class DocxWindowedDocument
             throw new ArgumentException($"The definition is not a w:style of type paragraph named \"{name}\" with an id.", nameof(definition));
         if (freeId)
         {
-            string wanted = id!;
-            for (int number = 2; _styles.StyleTypeOf(id!) is not null || _live?.Styles.ContainsKey(id!) == true; number++) id = wanted + "n" + number.ToString(CultureInfo.InvariantCulture);
+            id = FreeStyleIdLocked(id!);
             style.SetAttributeValue(w + "styleId", id);
         }
         if (_styles.StyleTypeOf(id!) is { } taken)
