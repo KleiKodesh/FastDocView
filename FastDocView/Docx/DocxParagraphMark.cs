@@ -12,7 +12,7 @@ internal static class DocxParagraphMark
     /// <summary>A mark's revisions (CT_ParaRPr): not its look. The first four come before the look, the change after it.</summary>
     internal static bool IsRevision(string localName) => localName is "ins" or "del" or "moveFrom" or "moveTo" or "rPrChange";
 
-    /// <summary>Whether a range inside one paragraph takes its mark too: when it is all of the paragraph, as in Word; Word's Grow Font leaves it.</summary>
+    /// <summary>Whether a range inside one paragraph takes its mark too: when it is all of the paragraph, as in Word, whose Grow Font leaves it.</summary>
     public static bool IsTakenBy(string paragraphXml, int from, int to, DocxRunFormat format) =>
         format.GrowSteps is null && from == 0 && to > 0 && to != int.MaxValue && IsAllUpTo(paragraphXml, to);
 

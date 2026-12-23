@@ -13,7 +13,7 @@ public sealed partial class DocxWindowedDocument
     private static readonly Regex TableStyleValue = new(@"<(?:[\w.-]+:)?tblStyle\s[^>]*?val\s*=\s*([""'])(.*?)\1", RegexOptions.CultureInvariant);
 
     /// <summary>
-    /// A run format's looks in this document: Word's Grow Font moves each size from what the run shows, which its paragraph's, table's and
+    /// A run format's looks in this document: Grow Font moves the size a run shows, which its paragraph's, table's and
     /// character's styles give when it has none of its own (<see cref="DocxStyleCascade"/>). <paramref name="tableXml"/>: the table the
     /// paragraphs are in; its style as a whole counts, not its parts for a first row or column.
     /// </summary>

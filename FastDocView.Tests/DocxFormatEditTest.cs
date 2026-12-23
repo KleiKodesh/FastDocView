@@ -52,10 +52,10 @@ public static class DocxFormatEditTest
         TestReport.Check(DocxParagraphFormatter.FormatRange(hebrew, 0, 4, new DocxRunFormat { GrowSteps = 1, GrowBaseHalfPoints = 22 }).Contains("<w:sz w:val=\"36\"/><w:szCs w:val=\"36\"/>"),
                          "grow font on a right-to-left run reads w:szCs: 16 pt to 18 pt");
         string both = $"<w:p {W}><w:r><w:rPr><w:sz w:val=\"20\"/><w:szCs w:val=\"32\"/></w:rPr><w:t>ab</w:t></w:r></w:p>";
-        TestReport.Check(DocxParagraphFormatter.FormatRange(both, 0, 2, new DocxRunFormat { GrowSteps = -1 }).Contains("<w:sz w:val=\"18\"/><w:szCs w:val=\"28\"/>"),
-                         "shrink font moves w:sz and w:szCs each from its own size");
-        TestReport.Check(DocxRunFormat.GrowHalfPoints(22, -1) == 20 && DocxRunFormat.GrowHalfPoints(144, 1) == 160 && DocxRunFormat.GrowHalfPoints(16, -1) == 14
-                         && DocxRunFormat.GrowHalfPoints(25, 1) == 28 && DocxRunFormat.GrowHalfPoints(2, -1) == 2, "Word's grow / shrink steps");
+        TestReport.Check(DocxParagraphFormatter.FormatRange(both, 0, 2, new DocxRunFormat { GrowSteps = -1 }).Contains("<w:sz w:val=\"16\"/><w:szCs w:val=\"16\"/>"),
+                         "shrink font: the size shown (w:sz of Latin text) less 2 pt, on both sizes");
+        TestReport.Check(DocxRunFormat.GrowHalfPoints(22, -1) == 18 && DocxRunFormat.GrowHalfPoints(144, 1) == 148 && DocxRunFormat.GrowHalfPoints(16, -1) == 12
+                         && DocxRunFormat.GrowHalfPoints(25, 1) == 29 && DocxRunFormat.GrowHalfPoints(2, -1) == 4, "LibreOffice's grow / shrink steps: 2 pt, never under 2 pt");
         string plain = $"<w:p {W}><w:r><w:t>the cat. a dog</w:t></w:r></w:p>";
         TestReport.Check(DocxParagraphFormatter.FormatRange(plain, 4, 14, new DocxRunFormat(Bold: true) { ChangeCase = "upper" }).Contains("<w:t xml:space=\"preserve\">the </w:t></w:r><w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t>CAT. A DOG</w:t>")
                          || DocxParagraphFormatter.FormatRange(plain, 4, 14, new DocxRunFormat(Bold: true) { ChangeCase = "upper" }).Contains(">CAT. A DOG</w:t>"), "change case changes only the range's text");
@@ -86,7 +86,7 @@ public static class DocxFormatEditTest
             recovered.ScanAhead(int.MaxValue);
             TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable, "the font group's journal is found");
             string xml = recovered.BlockXml(0);
-            TestReport.Check(recovered.ParagraphText(0) == "One two" && xml.Contains("<w:sz w:val=\"18\"/>") && xml.Contains("\"wave\"") && xml.Contains("\"subscript\"")
+            TestReport.Check(recovered.ParagraphText(0) == "One two" && xml.Contains("<w:sz w:val=\"16\"/>") && xml.Contains("\"wave\"") && xml.Contains("\"subscript\"")
                              && xml.Contains("w:cs=\"Arial\""), "the new kinds replay from the journal: " + xml);
         }
     }
@@ -128,10 +128,10 @@ public static class DocxFormatEditTest
                          "clear character formatting removes direct run properties in the range, keeps the character style, direction and language");
         string plain = $"<w:p {W}><w:r><w:rPr><w:b/></w:rPr><w:t>ab</w:t></w:r></w:p>";
         TestReport.Check(!DocxParagraphFormatter.FormatRange(plain, 0, 2, new DocxRunFormat(Clear: true)).Contains("rPr"), "a run left with no properties loses its rPr");
-        string paragraph = $"<w:p {W}><w:pPr><w:pStyle w:val=\"Heading1\"/><w:numPr><w:numId w:val=\"1\"/></w:numPr><w:spacing w:after=\"0\"/><w:jc w:val=\"center\"/><w:bidi/>"
+        string paragraph = $"<w:p {W}><w:pPr><w:pStyle w:val=\"Heading1\"/><w:keepNext/><w:pageBreakBefore/><w:numPr><w:numId w:val=\"1\"/></w:numPr><w:spacing w:after=\"0\"/><w:jc w:val=\"center\"/><w:bidi/>"
                            + "<w:rPr><w:b/><w:rtl/></w:rPr></w:pPr><w:r><w:t>x</w:t></w:r></w:p>";
-        TestReport.Check(DocxParagraphFormatter.ResetParagraph(paragraph).Contains("<w:pPr><w:numPr><w:numId w:val=\"1\"/></w:numPr><w:bidi/><w:rPr><w:rtl/></w:rPr></w:pPr>"),
-                         "clear all formatting: Normal style, direct paragraph formatting gone, list / direction / the mark's direction kept");
+        TestReport.Check(DocxParagraphFormatter.ResetParagraph(paragraph).Contains("<w:pPr><w:pStyle w:val=\"Heading1\"/><w:pageBreakBefore/><w:numPr><w:numId w:val=\"1\"/></w:numPr><w:bidi/><w:rPr><w:rtl/></w:rPr></w:pPr>"),
+                         "clear all formatting: direct paragraph formatting gone, the style / page break / list / direction / the mark's direction kept");
 
         string path = WritePackage("format-clear-v1.docx", "",
             "<w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr><w:r><w:rPr><w:i/><w:highlight w:val=\"green\"/></w:rPr><w:t>one</w:t></w:r></w:p>"

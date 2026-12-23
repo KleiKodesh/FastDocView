@@ -70,34 +70,32 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 - A look chosen at the caret: typed at a paragraph's end it is put on the mark too, so Enter goes on with it (`caret-bold-*`). Enter pressed first
   (`chosen-enter-*`, `DocxParagraphEnter`): the new mark has it, at the end both marks and what is typed next; inside or at the start the text after the place is left.
   LibreOffice carries a look chosen at the caret over too (an empty attribute, `CutImpl` with no length: `CopyAttr`).
-- Enter at the end of a paragraph whose style has a `w:next`: that style, no direct properties but the
-  writing direction (`enter-end-heading`, `enter-next-style`, `enter-next-bidi`); an empty heading too (`edge-enter-empty-heading`).
+- Enter: the second half has not the first's own page break before, keep with next and keep lines (LibreOffice: `ndtxt.cxx SwTextNode::MakeNewTextNode`; Word keeps them).
+- Enter at the end of a paragraph whose style has a `w:next`: that style, the direct properties and the look kept, an outline paragraph's own list not (the same function);
+  Word drops all but the style (`enter-end-heading`, `enter-next-style`, `enter-next-bidi`, `edge-enter-empty-heading`).
 - Enter and tracked changes (`edge-enter-*`): the second half's mark stays inserted or deleted, the new one is not; the change of the paragraph's
-  properties (`w:pPrChange`) ends in both halves; a mark's `w:rPrChange` stays with the second half, not with a next style.
-- Joined, or a range replaced from the paragraph's start: the last paragraph's properties when nothing is left of the first (`join-empty-*`,
-  `delete-from-start-*`), else the first's (`paste-from-middle-into`). LibreOffice: `sw/source/core/doc/docedt.cxx sw_GetJoinFlags`, which
-  differs in one case, a range up to the last paragraph's end (it keeps the first's); Word's is followed.
+  properties (`w:pPrChange`) ends in both halves; a mark's `w:rPrChange` stays with the second half, with its look.
+- Joined, or a range replaced from the paragraph's start: the last paragraph's properties when nothing is left of the first and something of the last (`join-empty-*`,
+  `delete-from-start-*`), with the first's page break before; else the first's (`paste-from-middle-into`). LibreOffice: `sw/source/core/doc/docedt.cxx sw_GetJoinFlags`,
+  `sw_JoinText`. Word takes the last one's when the range goes up to its end, too.
 
 ## Paragraph styles (put on over direct formatting)
 
-- The direct paragraph properties go, numbering, frame and borders too. Word also drops the writing direction; ours keeps it on purpose, as LibreOffice
-  (`docfmt.cxx lcl_RstAttr`, tdf#151857).
-- Each character property on its own: the value most characters of the first selected paragraph have goes, from every selected paragraph, when no fewer have it than have
-  none (`style-count-tie`, `style-count-values`, `style-looks`). Of two values as long, the one that comes first in the text. The mark counts as one character, a field's code and marks, a tracked
-  change's and a content control's text too; a link counts its field code, plain (`style-count-runs`; the code's length for an outside address is not counted: not measured).
-- What the new style gives itself goes as well (`threesizes`, `boldoff`), and what the old one gave: Word does not even read a direct value that says what the paragraph's
-  style says, so bold text in a bold style is plain in Normal (`style-bold-to-normal`; Word's own files hold no such value). A bold or the like turned off goes always (`style-bold-again`), but where the document's defaults are bold: there it stays, however much text has it (`style-defaults-*`; italic is taken to be the same, the other toggles are not compared).
-- A selection that ends at a paragraph's start does not take that paragraph (`select-end-*`; a browser's triple click gives one): so with every edit of whole paragraphs, in a
-  cell too (`TakenTo`). An empty cell too, by a format of characters as well (`select-end-empty-cell-*`); a style made or updated takes no look from it (`select-end-create-style*`). LibreOffice does take it (`docfmt.cxx SwDoc::SetTextFormatColl`). The document's end is given as an end of int.MaxValue.
-- Kept: text with a character style whole, highlight, shading, a border, superscript, text width, text effects, language (`style-looks`, `style-count-kinds`).
-- LibreOffice takes away only a look that covers the whole paragraph (`edfcol.cxx SwEditShell::SetTextFormatColl`: `RstTextAttrs` with bExactRange), the rest when asked to
-  (`docfmt.cxx lcl_SetTextFormatColl`); Word's is followed.
+LibreOffice's rules (the user's decision: what a command does is LibreOffice's); Word's are measured and kept as open differences (`style-*`).
+
+- The direct paragraph properties go but the numbering, a page break before and the writing direction (`docfmt.cxx lcl_RstAttr`); the numbering goes when the new style, or one it is based on,
+  names a list and the style changes (`docst.cxx SwDocShell::ApplyStyles`, bResetListAttrs). A frame and the section's end are not the paragraph's look and stay.
+- Each paragraph by itself: a direct character look that all of its text has goes, highlight and language too; a part's look and a character style stay (`txtedt.cxx SwTextNode::RstTextAttr`,
+  exact range). Word decides by what most characters of the first selected paragraph have.
+- A selection that ends at a paragraph's start takes that paragraph too, with every command on whole paragraphs, in a cell too (`docfmt.cxx SwDoc::SetTextFormatColl`; `select-end-*`). Word leaves it.
+  A style made or updated from the selection takes no look from it (`select-end-create-style*`).
+- Not done: Ctrl + click (all character formatting reset), an inline heading for a part of a paragraph (`docst.cxx MakeInlineHeading`).
 
 ## Clearing
 
 - As LibreOffice (`textsh1.cxx` FN_FORMAT_RESET, `docfmt.cxx SwDoc::ResetAttrs`, `lcl_RstAttr`): a character style, the language, the writing direction and the list stay, the highlight
   goes. Clear All takes a paragraph's own properties when all of its text is in the range or at a caret, not when a part is, the first and last of several too.
-- Ours takes the paragraph style too (Word's Clear All; LibreOffice keeps it) and a page break before the paragraph (LibreOffice keeps it).
+- The paragraph style and a page break before the paragraph stay, as in LibreOffice; Word's Clear All takes both.
 
 ## New notes
 
@@ -107,9 +105,9 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 
 ## Font sizes (Grow / Shrink Font)
 
-- Each size, left-to-right (`w:sz`) and right-to-left (`w:szCs`), grows from its own effective one: the run's, else its character, paragraph and table style's, else the
-  document's defaults (`grow-looks-heading`: 16 pt to 18; `cell-grow-styles`). A table style's part for a first row or column is not counted.
-  LibreOffice too starts from the shown size, but adds 2 pt and gives one size to every script (`sw/source/uibase/shells/txtattr.cxx`, FN_GROW_FONT_SIZE).
+- 2 pt more or less than the shown size of the text's script (`w:szCs` for Hebrew and Arabic, `w:sz` else): the run's, else its character, paragraph and table style's, else the document's
+  defaults; the one new size is written for every script (`sw/source/uibase/shells/txtattr.cxx`, FN_GROW_FONT_SIZE), from 2 to 1000 pt. A table style's part for a first row or column is not
+  counted. Word: each script's size from its own, on its size list (`grow-*`).
 
 ## Tables
 

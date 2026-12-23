@@ -5988,18 +5988,26 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
 
 ## Editing: paragraph marks and properties (2026-12-22)
 
-Word's rules, measured by making each edit in real Word and comparing files: `docs/EDIT-FIDELITY.md`. Code: `DocxParagraphMark.cs` (the mark's
+What a command does is LibreOffice's (its source); what the file then means is Word's, checked by making each edit in real Word and comparing files:
+`docs/EDIT-FIDELITY.md`. Code: `DocxParagraphMark.cs` (the mark's
 look), `DocxParagraphEditor.Split` / `JoinContents`, `DocxWindowedDocument.NextStyle.cs`. A mark's revisions (w:ins, w:del, w:rPrChange) are not its
-look: kept by a format, not copied to the new mark at Enter; the second half keeps w:ins / w:del, in the next style too (its w:rPrChange goes then).
+look: kept by a format, not copied to the new mark at Enter; the second half keeps w:ins / w:del, in the next style too, as its look does.
 A tracked change of the paragraph's properties (w:pPrChange) ends at Enter, in both halves.
 
-| | Word (measured) | LibreOffice | Ours |
-|---|---|---|---|
-| Enter at a heading's end | the style's w:next, direct properties gone | next style; direct ones kept but page break, page style, keep with next, no split, an outline paragraph's numbering (ndtxt.cxx MakeNewTextNode, called with bNext false) | Word's; the writing direction stays |
-| A style over direct formatting | paragraph properties go; of the text's, what most of the first paragraph has | numbering, breaks, direction kept; the characters' only where it covers the whole paragraph (docfmt.cxx lcl_RstAttr, edfcol.cxx SetTextFormatColl) | Word's, the direction kept (`DocxStylePut.cs`) |
-| Grow Font | each script's size from its own effective one, on the size list | from the shown size, 2 pt more, one size for every script (txtattr.cxx FN_GROW_FONT_SIZE) | Word's (`DocxWindowedDocument.FontSizes.cs`) |
-| Range from a paragraph's start into another | the last one's properties | the same (docedt.cxx sw_GetJoinFlags), but the first's when the range ends at the last one's end | Word's |
-| Whole paragraphs, the range ending at the start of the last | that one is left | it is taken (docfmt.cxx SwDoc::SetTextFormatColl) | Word's (`DocxWindowedDocument.TakenTo`) |
+| | LibreOffice, and ours | Word (measured) |
+|---|---|---|
+| Enter | the second half has the first's properties but page break before, keep with next, no split (`ndtxt.cxx` SwTextNode::MakeNewTextNode) | the second half keeps them |
+| Enter at a heading's end | the next style; direct properties and the look stay, an outline paragraph's own list goes (MakeNewTextNode, ChgFormatColl) (`DocxWindowedDocument.NextStyle.cs`) | the next style, all direct ones gone |
+| A style over direct formatting | paragraph by paragraph: numbering, a page break before and the direction stay (`docfmt.cxx` lcl_RstAttr), the numbering goes when the style names another list (`docst.cxx` ApplyStyles, bResetListAttrs); of the text's look only what spans exactly the whole paragraph goes, a character style stays (`txtedt.cxx` RstTextAttr) (`DocxStylePut.cs`) | paragraph properties go; of the text's, what most of the first paragraph has |
+| Grow Font | from the shown size of the text's script, 2 pt more, one size for every script (`txtattr.cxx` FN_GROW_FONT_SIZE) (`DocxWindowedDocument.FontSizes.cs`) | each script's size from its own, on the size list |
+| Range from a paragraph's start into another | the last one's properties (`docedt.cxx` sw_GetJoinFlags), the first's page break before (sw_JoinText); the first's when the range ends at the last one's end | the last one's always |
+| Whole paragraphs, the range ending at the start of the last | that one is taken too (`docfmt.cxx` SwDoc::SetTextFormatColl, ForEach to end + 1) | it is left |
+
+Not as LibreOffice, and why:
+- Grow Font over several sizes: there each stretch of one attribute grows, its script read at the stretch's start, and a paragraph without an attribute set of its own is passed over
+  (SwEditShell::GetItemOfScript over the ring). How text is cut into attribute sets is the state of its own model, which a .docx does not tell; ours takes each run by its own script.
+- Not done: Ctrl + click on a style (all character formatting reset too), and a paragraph style put on a part of a paragraph as an inline heading (`docst.cxx` MakeInlineHeading); ours puts it on the paragraph.
+- A recorded Enter, join, style or size step writes other bytes than before: `DocxEditJournal.FormatVersion` has to rise with this.
 
 Paragraphs of one look are edited once, whatever their w14:paraId (`DocxParagraphShapeMemo`: the start tag is no part of the shape). 50,000 paragraphs with paraIds,
 all selected, ms before (bf84d47a) and after, median of 5 in one run (51214289772, `scripts/style-speed-compare.ps1`): style 351 / 249, bold 333 / 191, clear 185 / 61;
@@ -6346,16 +6354,16 @@ gets is decided from its XML alone, so a journal replayed later makes the same e
 | Its edges | the field mark's start and end are characters, so the caret has a place on both sides of each | one place at each edge: typed there (Enter and a paste too), the text is outside the field, as at a link; where the field runs over several paragraphs too, though such an end is only a mark between runs (`DocxNoteFields.PlaceBesideEnds`) |
 | Enter in such a field | the paragraph is split, the field mark stays one over both | the same: its begin in the first paragraph, its end in the last. A `w:fldSimple` cannot be in two paragraphs: it is written as `w:fldChar` then, as LibreOffice writes every field mark (`docxattributeoutput.cxx` StartField_Impl, CmdField_Impl, CmdEndField_Impl) |
 | Enter in such a field inside a link | the link is an attribute on each paragraph's text (`ndtxt.cxx` CutImpl), the field mark stays one | a link made of a field stays one field over both paragraphs too, as the field in it. Closed and begun again it would cross the inner field, and Word pairs an end with the last field begun. A `w:hyperlink` is an element of its paragraph: made in each |
-| All its text deleted | the field mark stays, empty: its two ends are characters of their own | it goes, and what else was in it (an index entry, a tracked deletion) stays: without length it could not be told from the text beside it. A field in it that is one character counts as its text |
+| All its text deleted | the field mark stays, empty: a deletion goes around its characters (CalcBreaks) unless it runs past both ends; the caret is still in it | the same (`KeepEmptied`), with what else was in it (an index entry, a tracked deletion). Empty it has no length: the page draws a deleted letter itself and counts on in its own text, so a character it does not know of would shift every place after it. So the next key goes beside it, not in it. A field in it that is one character counts as its text. A link goes with its text |
 | A field deleted that holds a bookmark's, comment's or permission's start or end | - (not compared) | the mark stays, as when a link goes, so that its other end is not left alone; a bookmark both ends of which are in the field goes with it |
 | A deletion over one end of it | goes around the end, which stays (`DocumentContentOperationsManager.cxx` sw::CalcBreaks, lcl_DoWithBreaks) | the same; over both ends the field goes |
 | A format over it | on every run of the field (`docxattributeoutput.cxx` DoWriteFieldRunProperties) | on the code's and the ends' runs too |
-| XE, TC, SET, ... (nothing shown) | - (its shape there was not compared) | no length; deleted with a range it is strictly inside of |
+| XE, TC, SET, ... (nothing shown) | XE and TC are an index mark, one character when no text is marked (`unoidx.cxx` SwXDocumentIndexMark, `atrtox.cxx`): Backspace beside it takes it alone | not yet as there: no length; deleted with a range it is strictly inside of. SET not compared |
 
 - `lcl_GetFieldConversion` has ADDRESSBLOCK, ADVANCE, FILESIZE, INFO, MERGESEQ, SECTION, SECTIONPAGES, SKIPIF and USERADDRESS commented out, and NOTEREF not at all: field marks there, whose text is typed in.
   Ours differs for SECTION, SECTIONPAGES and NOTEREF (their number is computed and drawn in place of the saved text) and ADVANCE (drawn from its code): one character. The others are ranges of text, as there.
 - Real Word (docx-package-save.yml 51270680646, through COM: InsertParagraphAfter) writes a paragraph's end put into a field in a link the same way: one HYPERLINK and one ADDIN or FORMTEXT over the paragraphs, the inner end first.
-- A field in which no text is saved is one character, unless it shows nothing (XE); one holding only such a field is a range around that character.
+- A field in which no text is saved is one character, unless it shows nothing (XE) or is a field mark (ADDIN, FORMTEXT: no length); one holding only such a character is a range around it.
 - Refused still, and the paragraph locked in the page: a paragraph where a field ends that began in a paragraph before and is one character in LibreOffice (an IF over two paragraphs), or
   whose code itself runs over a paragraph's end. The note's other paragraphs are edited. LibreOffice has such a field as one character in one paragraph; ours keeps the file's paragraphs.
 - Text typed over a selection that holds one end of a field goes where the selection starts.
@@ -6393,6 +6401,9 @@ Ours differs because the document is not held in memory: a step names bytes, and
 - A save with nothing edited since the last one hands the waiting history on as it is.
 - Cost: no step's bytes are read but text newly gone. `DocxUndoAcrossSaveTest` prints it: 20 edits and a save, 200 times, on 50,000 paragraphs.
 - The journal logs an undo past the save as a body change, as before (`UndoRedoRecord`).
+- Typing that goes on in the same place after a save is a step of its own (`DocxLiveBody.Pushed`): VS Code's `doSave` closes the element (editStack.ts
+  `canAppend` is then false). LibreOffice's `SwUndoInsert::CanGrouping` (unins.cxx) does not ask about a save. Joined, a replay after a crash undid less than the
+  live document had: its journal knows only the typing after the save. Note and style steps never join.
 Check: `--undo-across-save` (also in `--editing`); the note, style and format history tests run over a big and a held body.
 
 ## Pages view: which page a piece of text counts to, and what starts a page after a break (2026-12-23; PAGED_LAYOUT_VERSION 41)

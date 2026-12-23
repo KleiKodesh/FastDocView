@@ -156,12 +156,6 @@ public sealed partial class DocxWindowedDocument
     {
         DocxParagraphFormat format = edit.Format;
         format.Validate();
-        // (Tab over list items: the page has worked out which it takes, and gives an end of 0 with the last of them)
-        if (!format.ListItemsOnly)
-        {
-            (int lastBlock, int endOffset) = TakenTo(blockIndex, edit.EndBlock, edit.EndOffset);
-            edit = edit with { EndBlock = lastBlock, EndOffset = endOffset };
-        }
         // a marker the paragraph does not hold is refused before a list is made for it
         if (format.DeleteTextStart > 0) DocxParagraphEditor.ReplaceText(CurrentBlockXmlLocked(blockIndex).TrimStart(), 0, format.DeleteTextStart, "");
         // nothing in the range can hold a list: refused before one is made (a definition no journal record brings back)

@@ -937,7 +937,7 @@ public sealed partial class DocxWindowedDocument
                     {
                         // one paragraph's text alone takes its mark; the last of several leaves it (the first of several has to == int.MaxValue)
                         bool isAlone = isFirst || blockIndex != format.EndBlock;
-                        bool isUntaken = to == 0 && (!isFirst || blockIndex != block);       // the range only comes to its start (TakenTo)
+                        bool isUntaken = to == 0 && (!isFirst || blockIndex != block);       // the range only comes to its start
                         isFirst = false;
                         return from == 0 && to == int.MaxValue && !format.Format.DependsOnText ? FormatWhole(paragraph, tableWhole)
                             : FormatPart(paragraph, from, isAlone && DocxParagraphMark.IsTakenBy(paragraph, from, to, format.Format) ? int.MaxValue : to, to, tableLooks, isUntaken);
@@ -948,15 +948,17 @@ public sealed partial class DocxWindowedDocument
             case DocxParagraphSetStyle style:
             {
                 (string? styleId, XElement? added) = ResolveParagraphStyleLocked(style.StyleName, style.StyleDefinition);
-                var values = new Dictionary<(string?, string), string?>();
-                var put = new DocxStylePut(styleId, (of, name) => values.TryGetValue((of, name), out string? value) ? value : values[(of, name)] = DocxStylePut.ValueIn(_styles, of, name), name => DocxStylePut.IsOnByDefault(_styles, name));
+                XElement? definition = added;
+                bool NamesList(XElement of) => of.Element(DocxStyleCascade.W + "pPr")?.Element(DocxStyleCascade.W + "numPr")?.Element(DocxStyleCascade.W + "numId") is not null;
+                // (a style just made is not among the document's yet: what it is based on is)
+                bool hasList = definition is not null && NamesList(definition)
+                    || _styles.ChainOf(definition is null ? styleId ?? _styles.DefaultParagraphStyleId : (string?)definition.Element(DocxStyleCascade.W + "basedOn")?.Attribute(DocxStyleCascade.W + "val")).Any(layer => NamesList(layer.Style));
+                var put = new DocxStylePut(styleId, hasList, _styles.DefaultParagraphStyleId);
                 return PutStyleLocked(live, blockIndex, style.EndBlock, style.Offset, style.EndOffset, styleId, added, (xml, _) => put.Apply(xml));
             }
             case DocxParagraphCreateStyle create:
             {
                 create.Format?.Validate();
-                (int createEnd, int createEndOffset) = TakenTo(blockIndex, create.EndBlock, create.EndOffset);
-                create = create with { EndBlock = createEnd, EndOffset = createEndOffset };
                 string definition = NewStyleLocked(blockIndex, create);
                 (string? newId, XElement? made) = ResolveParagraphStyleLocked(create.StyleName, definition);
                 return PutStyleLocked(live, blockIndex, create.EndBlock, create.Offset, create.EndOffset, newId, made,
@@ -1236,25 +1238,12 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
-    /// The range an edit of whole paragraphs (a style, an alignment, a list) takes: one that only comes to a paragraph's start leaves that
-    /// paragraph alone, as Word (docs/EDIT-FIDELITY.md, "select-end-*"); a browser's triple click selects a paragraph so. An end of
-    /// int.MaxValue takes the last one whole, an empty one too: what a selection to the document's end (Ctrl+A) is given as.
-    /// </summary>
-    internal (int LastBlock, int EndOffset) TakenTo(int firstBlock, int lastBlock, int endOffset)
-    {
-        if (lastBlock <= firstBlock || endOffset != 0) return (lastBlock, endOffset);
-        // bookmarks and the like between the blocks are not the range's last either
-        do lastBlock--; while (lastBlock > firstBlock && _blocks.BlockKindOf(lastBlock) is not (WordDocumentBlockKind.Paragraph or WordDocumentBlockKind.Table));
-        return (lastBlock, int.MaxValue);
-    }
-
-    /// <summary>
-    /// <paramref name="edit"/> (a paragraph's XML, whether it is in a table) on the paragraphs of the range, with the style
+    /// <paramref name="edit"/> (a paragraph's XML, whether it is in a table) on the paragraphs the range touches, the last one also when it only comes to its start
+    /// (LibreOffice, docfmt.cxx SwDoc::SetTextFormatColl: the nodes from the first to the last), with the style
     /// <paramref name="added"/> (null: the document has it) known meanwhile and kept when anything changed.
     /// </summary>
     private DocxEditOutcome PutStyleLocked(DocxLiveBody live, int blockIndex, int lastBlock, int offset, int endOffset, string? styleId, XElement? added, Func<string, bool, string> edit)
     {
-        (lastBlock, endOffset) = TakenTo(blockIndex, lastBlock, endOffset);
         if (added is not null) _styles.AddStyle(added);        // known while the paragraphs are drawn and indexed
         bool changed;
         int tables = 0;
@@ -1262,7 +1251,7 @@ public sealed partial class DocxWindowedDocument
         {
             changed = ReplaceParagraphsLocked(live, blockIndex, lastBlock, (_, xml) => edit(xml, false), countTable: () => tables++,
                 editTable: (block, xml) => DocxTableEditor.EditParagraphs(xml, block == blockIndex ? offset : 0, block == lastBlock ? endOffset : int.MaxValue,
-                    (paragraph, _, _, _) => edit(paragraph, true), wholeParagraphs: true));
+                    (paragraph, _, _, _) => edit(paragraph, true)));
         }
         catch
         {
@@ -1294,18 +1283,19 @@ public sealed partial class DocxWindowedDocument
         return DocxStyleFromText.Definition(xml, offset, atCaret, name, id, _styles.DefaultParagraphStyleId, held => _styles.StyleTypeOf(held) == "paragraph", create.Format);
     }
 
-    /// <summary>The paragraphs a range of whole ones (<see cref="TakenTo"/>) takes, those in its tables too, each with where the range starts in it; read as they are asked for.</summary>
+    /// <summary>The paragraphs whose look a range has (not one it only comes to the start of), those in its tables too, each with where the range starts in it; read as they are asked for.</summary>
     private IEnumerable<(string Xml, int From)> ParagraphsFromLocked(int blockIndex, int endBlock, int offset, int endOffset)
     {
         for (int block = blockIndex; block <= Math.Min(endBlock, _blocks.BlockCount - 1); block++)
         {
+            if (block > blockIndex && block == endBlock && endOffset == 0) yield break;
             int from = block == blockIndex ? offset : 0;
             if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph) yield return (CurrentBlockXmlLocked(block).TrimStart(), from);
             if (!IsTableLocked(block)) continue;
             DocxTableText table = DocxTableText.Read(CurrentBlockXmlLocked(block).TrimStart());
             if (table.Paragraphs.Count == 0 && block != blockIndex) continue;
             int first = table.ParagraphAt(from), last = block == endBlock && endOffset != int.MaxValue ? table.ParagraphAt(Math.Min(endOffset, table.Text.Length)) : table.Paragraphs.Count - 1;
-            if (last > first && block == endBlock && endOffset == table.Paragraphs[last].TextStart) last--;      // only come to (TakenTo)
+            if (last > first && block == endBlock && endOffset == table.Paragraphs[last].TextStart) last--;
             for (int i = first; i <= last; i++) yield return (table.XmlOf(table.Paragraphs[i]), i == first ? from - table.Paragraphs[i].TextStart : 0);
         }
     }
