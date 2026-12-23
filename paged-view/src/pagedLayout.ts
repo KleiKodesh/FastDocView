@@ -877,7 +877,7 @@ export class PagedLayout {
         // (the next try goes past the bounds of the first one: with them it would read the same blocks again, without end)
         isFirstTry = false
         if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }
-        return { pages: [page.page], next: page.next ?? nextAfterAll, end }
+        return { pages: [page.page], next: this.afterNotes(geometry, start, page, nextAfterAll, blocks), end }
       }
       const previousHtml = blocks.find(block => block.index === start.block - 1)?.html
       // a pass that meets a footnote reference is cut at the first page holding one: laid out first only to a page past the
@@ -922,7 +922,7 @@ export class PagedLayout {
         const sectionCut = this.continuousSectionAfterNotes(start, page)
         if (sectionCut !== null) return this.cutAtSection(geometry, start, blocks, sectionCut, end)
         if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }
-        return { pages: [page.page], next: page.next ?? nextAfterAll, end }
+        return { pages: [page.page], next: this.afterNotes(geometry, start, page, nextAfterAll, blocks), end }
       }
       if (firstNotePage !== undefined) cut = firstNotePage
       // the note page the next pass starts at, and its next page's start here: the next pass's bounded layout ends there
@@ -1000,6 +1000,26 @@ export class PagedLayout {
     const section = sectionIndexAt(sections, end)
     if (section !== sectionIndexAt(sections, end - 1)) return true
     return sectionColumns(sections[section]!, section === sections.length - 1).count <= 1
+  }
+
+  /**
+   * The start after a page with footnotes. A note cut on the last page before a section's own paper goes on on that section's first page, one cut on the
+   * document's last page on a page of its own, with nothing but the rest of the note: LibreOffice takes the next page, whatever section it is of, and
+   * inserts one where there is none (SwFrame::GetNextFootnoteLeaf, ftnfrm.cxx:734-815, called by SwContentFrame::MoveFootnoteCntFwd, :2929). That page starts
+   * past the end of the last block, below its bottom, so nothing of the text is on it; a further one a page lower.
+   */
+  private afterNotes(geometry: PageGeometry, start: PageStart, page: { next: PageStart | null; carry: NoteCarry[] }, nextAfterAll: PageStart | null,
+                     blocks: { index: number; notes?: { kind: string; html: string }[] }[]): PageStart | null {
+    if (page.next || page.carry.length === 0) return page.next ?? nextAfterAll
+    if (nextAfterAll) {
+      const width = this.measuringGeometry(nextAfterAll).bodyWidth
+      const htmlOf = (note: NoteCarry) => blocks.find(block => block.index === note.block)?.notes?.filter(one => one.kind === 'footnote')[note.ordinal]?.html ?? ''
+      return { ...nextAfterAll, carry: width === geometry.bodyWidth ? page.carry
+        : page.carry.map(note => note.shown > 0 ? { ...note, shown: this.measurer.notePlaceAt(htmlOf(note), geometry.bodyWidth, note.shown, width) } : note) }
+    }
+    const block = this.blockCount - 1, { text, height } = this.measurer.endOfBlock(block, this.sections, geometry)
+    const y0 = start.block === block && start.y0 >= height ? start.y0 + geometry.bodyHeight : Math.ceil(height) + 1
+    return { block, offset: placeOffset(text, y0), y0, carry: page.carry }
   }
 
   /**

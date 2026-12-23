@@ -445,6 +445,29 @@ export class PagedMeasurer {
     return next === 0 ? 0 : Math.min(limit, Math.max(lines[next - 1]!.bottom, lines[next]!.top))
   }
 
+  /** The place in a note laid out at `width` of the line that begins `shown` px below its top at `otherWidth`: a note goes on on a page of another width. */
+  notePlaceAt(html: string, otherWidth: number, shown: number, width: number): number {
+    const before = this.noteLines(html, otherWidth), top = this.rectOf(before.note).top
+    const character = before.characters(rect => (rect.top + rect.bottom) / 2 - top > shown)
+    const index = character === null ? -1 : textNodes(before.note).findIndex(run => run.node === character.node), at = character?.at ?? 0
+    const after = this.noteLines(html, width)
+    let place = shown
+    if (index >= 0) {
+      const { node } = textNodes(after.note)[index]!, range = this.probe.ownerDocument.createRange()
+      range.setStart(node, at); range.setEnd(node, at + 1)
+      const rect = this.rectOf(range), noteTop = this.rectOf(after.note).top, middle = (rect.top + rect.bottom) / 2 - noteTop
+      place = after.lines.find(line => line.top <= middle && line.bottom >= middle)?.top ?? rect.top - noteTop
+    }
+    this.probe.textContent = ''
+    return place
+  }
+
+  /** The characters and the height of block `index` of the flow measured last. */
+  endOfBlock(index: number, sections: PagedSection[], geometry: PageGeometry): { text: number; height: number } {
+    const block = this.box.querySelector<HTMLElement>(`.paged-block[data-block="${index}"]`)
+    return { text: block ? textNodes(block).at(-1)?.end ?? 0 : 0, height: this.blockHeight(index, sections, geometry) }
+  }
+
   /** The height of a header / footer story laid out at `width`: objects its text runs through take no room (.paged-story). */
   storyHeight(html: string, width: number): number { return this.noteHeight(html, width, 'paged-note paged-story word-document') }
 
