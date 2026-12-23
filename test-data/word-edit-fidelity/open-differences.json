@@ -33,15 +33,12 @@
     "13 lines, 51A89E31B4AFD8E4, pages 1 / 1"
   ],
   "all-clear-marks": [
-    "5 lines, A44D1F2EC8388B09, pages 1 / 1",
-    "lists ours: list alone: <lvl ilvl=\"1\"><start val=\"1\" /><numFmt val=\"lowerLetter\" /><lvlText val=\"%2.\" /><lvlJc val=\"left\" /><pPr><ind left=\"1440\" hanging=\"360\" /></pPr></lvl>",
+    "2 lines, 94D00E39D11E8437, pages 1 / 1",
     "word/document.xml Word:   <p><r><rPr><rtl /></rPr><t>גדול מאוד</t></r></p>",
-    "word/document.xml Word:   <p><r><t>list alone</t></r></p>",
-    "word/document.xml ours:   <p><pPr><bidi /></pPr><r><rPr><rtl /></rPr><t>גדול מאוד</t></r></p>",
-    "word/document.xml ours:   <p><pPr><numPr><ilvl val=\"1\" /><numId val=\"1\" /></numPr></pPr><r><t>list alone</t></r></p>"
+    "word/document.xml ours:   <p><pPr><bidi /></pPr><r><rPr><rtl /></rPr><t>גדול מאוד</t></r></p>"
   ],
   "all-clear-marks-word": [
-    "5 lines, A44D1F2EC8388B09, pages 1 / 1"
+    "2 lines, 94D00E39D11E8437, pages 1 / 1"
   ],
   "all-grow-edges": [
     "8 lines, 954769CD5B4EB5AB, pages 1 / 1",
@@ -145,57 +142,6 @@
   "cell-bold-to-body-word": [
     "4 lines, 39444E59852E2D99, pages 1 / 1"
   ],
-  "clear-all": [
-    "2 lines, E93B67BD0D54DA22, pages 2 / 2",
-    "word/document.xml Word:   <p><r><t>keeps look styled strong glow tail</t></r></p>",
-    "word/document.xml ours:   <p><r><t>keeps look </t></r><r><rPr><rStyle val=\"Strong\" /></rPr><t>styled strong</t></r><r><t> glow</t></r><r><rPr><lang val=\"fr-FR\" /></rPr><t> tail</t></r></p>"
-  ],
-  "clear-all-word": [
-    "2 lines, E93B67BD0D54DA22, pages 2 / 2"
-  ],
-  "clear-look": [
-    "2 lines, D04462C7D3EA1363, pages 2 / 2",
-    "word/document.xml Word:   <p><pPr><keepNext /><tabs><tab val=\"left\" pos=\"2880\" /></tabs><spacing before=\"120\" after=\"240\" /><ind left=\"360\" /><jc val=\"both\" /></pPr><r><t>keeps look styled strong glow tail</t></r></p>",
-    "word/document.xml ours:   <p><pPr><keepNext /><tabs><tab val=\"left\" pos=\"2880\" /></tabs><spacing before=\"120\" after=\"240\" /><ind left=\"360\" /><jc val=\"both\" /></pPr><r><t>keeps look </t></r><r><rPr><rStyle val=\"Strong\" /></rPr><t>styled strong</t></r><r><t> glow</t></r><r><rPr><lang val=\"fr-FR\" /></rPr><t> tail</t></r></p>"
-  ],
-  "clear-look-word": [
-    "2 lines, D04462C7D3EA1363, pages 2 / 2"
-  ],
-  "clear-looks": [
-    "10 lines, 12B0FC221D36AAA0, pages 5 / 5",
-    "word/document.xml Word:   <p><r><t>strongall</t></r><r><rPr><rStyle val=\"Strong\" /></rPr><t> abcd abcd abcd abcd abcd abcd abcd abcd abcd abcdz</t></r></p>",
-    "word/document.xml Word:   <p><r><t>strongpart</t></r><r><rPr><rStyle val=\"Strong\" /></rPr><t> abcd abcd abcd abcd abcd abcd abcd abcd abcd abcz</t></r><r><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
-    "word/document.xml ours:   <p><r><rPr><rStyle val=\"Strong\" /></rPr><t>strongall abcd abcd abcd abcd abcd abcd abcd abcd abcd abcdz</t></r></p>",
-    "word/document.xml ours:   <p><r><rPr><rStyle val=\"Strong\" /></rPr><t>strongpart abcd abcd abcd abcd abcd abcd abcd abcd abcd abcz</t></r><r><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
-    "word/document.xml Word:   <p><r><rPr><highlight val=\"yellow\" /></rPr><t>emphasized</t></r><r><rPr><b /><bCs /><i /><iCs /><color val=\"C00000\" /><highlight val=\"yellow\" /><u val=\"single\" /></rPr><t> abcd abcd abcd abcd abcd abcd abcd abcd abcd abcz</t></r></p>",
-    "word/document.xml ours:   <p><r><t>emphasized</t></r><r><rPr><b /><bCs /><i /><iCs /><color val=\"C00000\" /><highlight val=\"yellow\" /><u val=\"single\" /></rPr><t> abcd abcd abcd abcd abcd abcd abcd abcd abcd abcz</t></r></p>",
-    "word/document.xml Word:   <p><r><t>french</t></r><r><rPr><lang val=\"fr-FR\" /></rPr><t> abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd abz</t></r></p>",
-    "word/document.xml ours:   <p><r><rPr><lang val=\"fr-FR\" /></rPr><t>french abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd abz</t></r></p>",
-    "word/styles.xml Word:  <style type=\"character\" default=\"1\" styleId=\"DefaultParagraphFont\"><name val=\"Default Paragraph Font\" /><uiPriority val=\"1\" /><unhideWhenUsed /></style>",
-    "word/styles.xml ours:  <style type=\"character\" default=\"1\" styleId=\"DefaultParagraphFont\"><name val=\"Default Paragraph Font\" /><uiPriority val=\"1\" /><semiHidden /><unhideWhenUsed /></style>"
-  ],
-  "clear-looks-all": [
-    "16 lines, 8008FAD58F3F6BAF, pages 5 / 4 or 18 lines, 9650ABD87662404F, pages 5 / 4",
-    "word/document.xml Word:   <p><r><t>strongall</t></r><r><rPr><rStyle val=\"Strong\" /></rPr><t> abcd abcd abcd abcd abcd abcd abcd abcd abcd abcdz</t></r></p>",
-    "word/document.xml Word:   <p><r><t>strongpart</t></r><r><rPr><rStyle val=\"Strong\" /></rPr><t> abcd abcd abcd abcd abcd abcd abcd abcd abcd abcz</t></r><r><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
-    "word/document.xml ours:   <p><r><rPr><rStyle val=\"Strong\" /></rPr><t>strongall abcd abcd abcd abcd abcd abcd abcd abcd abcd abcdz</t></r></p>",
-    "word/document.xml ours:   <p><r><rPr><rStyle val=\"Strong\" /></rPr><t>strongpart abcd abcd abcd abcd abcd abcd abcd abcd abcd abcz</t></r><r><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
-    "word/document.xml Word:   <p><r><t>french</t></r><r><rPr><lang val=\"fr-FR\" /></rPr><t> abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd abz</t></r></p>",
-    "word/document.xml ours:   <p><r><rPr><lang val=\"fr-FR\" /></rPr><t>french abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd abz</t></r></p>",
-    "word/document.xml Word:   <p><pPr><rPr><b /><bCs /><color val=\"1F4E79\" /><sz val=\"40\" /><szCs val=\"40\" /></rPr></pPr><r><t>markpart words and more</t></r></p>",
-    "word/document.xml Word:   <p><pPr><keepNext /><keepLines /><pageBreakBefore /><widowControl val=\"0\" /><suppressLineNumbers /><pBdr><bottom val=\"single\" sz=\"4\" space=\"1\" color=\"auto\" /></pBdr><shd val=\"clear\" color=\"auto\" fill=\"DDEEFF\" /><tabs><tab val=\"left\" pos=\"2880\" /></tabs><suppressAutoHyphens /><spacing before=\"100\" line=\"360\" lineRule=\"auto\" /><ind left=\"700\" right=\"300\" /><contextualSpacing /><jc val=\"center\" /><outlineLvl val=\"4\" /></pPr><r><t>layout words</t></r></p>",
-    "word/document.xml Word:   <p><pPr><framePr w=\"2000\" hSpace=\"180\" wrap=\"around\" vAnchor=\"text\" hAnchor=\"margin\" y=\"1\" /><jc val=\"center\" /></pPr><r><t>framed words</t></r></p>",
-    "word/document.xml Word:   <p><pPr><bidi /><ind left=\"500\" /><jc val=\"center\" /><rPr><rtl /></rPr></pPr><r><rPr><rtl /></rPr><t>סדורבית בעברית</t></r></p>",
-    "word/document.xml Word:   <p><pPr><bidi /><jc val=\"right\" /></pPr><r><rPr><rtl /></rPr><t>שמאליתא בעברית</t></r></p>",
-    "word/document.xml ours:   <p><r><t>markpart words and more</t></r></p>",
-    "word/document.xml ours:   <p><r><t>layout words</t></r></p>",
-    "word/document.xml ours:   <p><pPr><framePr w=\"2000\" hSpace=\"180\" wrap=\"around\" vAnchor=\"text\" hAnchor=\"margin\" y=\"1\" /></pPr><r><t>framed words</t></r></p>",
-    "word/document.xml ours:   <p><pPr><bidi /><rPr><rtl /></rPr></pPr><r><rPr><rtl /></rPr><t>סדורבית בעברית</t></r></p>",
-    "word/document.xml ours:   <p><pPr><bidi /></pPr><r><rPr><rtl /></rPr><t>שמאליתא בעברית</t></r></p>"
-  ],
-  "clear-looks-all-word": [
-    "16 lines, 8008FAD58F3F6BAF, pages 5 / 4 or 18 lines, 9650ABD87662404F, pages 5 / 4"
-  ],
   "clear-looks-caret-all": [
     "2 lines, 22A813C00D053BDD, pages 4 / 4",
     "word/document.xml Word:   <p><pPr><rPr><rtl /></rPr></pPr><r><rPr><rtl /></rPr><t>סדורבית בעברית</t></r></p>",
@@ -203,9 +149,6 @@
   ],
   "clear-looks-caret-all-word": [
     "2 lines, 22A813C00D053BDD, pages 4 / 4"
-  ],
-  "clear-looks-word": [
-    "10 lines, 12B0FC221D36AAA0, pages 5 / 5"
   ],
   "clear-one-text": [
     "2 lines, 22A813C00D053BDD, pages 4 / 4",
@@ -305,22 +248,6 @@
   "link-note-bold-part-word": [
     "2 lines, 24B976EB9E1AC216, pages 1 / 1"
   ],
-  "link-note-clear": [
-    "2 lines, 2A66A4B4775CC3C0, pages 1 / 1",
-    "word/footnotes.xml Word:   <p><pPr><pStyle val=\"FootnoteText\" /></pPr><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteRef /></r><r><t> the held note beside </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>its target</t></r></hyperlink><r><t> closing</t></r></p>",
-    "word/footnotes.xml ours:   <p><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteRef /></r><r><t> the held note beside </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>its target</t></r></hyperlink><r><t> closing</t></r></p>"
-  ],
-  "link-note-clear-part": [
-    "2 lines, FEBAB766D5312B44, pages 1 / 1",
-    "word/footnotes.xml Word:   <p><pPr><pStyle val=\"FootnoteText\" /></pPr><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteRef /></r><r><t> the held </t></r><r><rPr><i /><iCs /></rPr><t>note</t></r><r><t> beside </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>its target</t></r></hyperlink><r><t> closing</t></r></p>",
-    "word/footnotes.xml ours:   <p><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteRef /></r><r><t> the held </t></r><r><rPr><i /><iCs /></rPr><t>note</t></r><r><t> beside </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>its target</t></r></hyperlink><r><t> closing</t></r></p>"
-  ],
-  "link-note-clear-part-word": [
-    "2 lines, FEBAB766D5312B44, pages 1 / 1"
-  ],
-  "link-note-clear-word": [
-    "2 lines, 2A66A4B4775CC3C0, pages 1 / 1"
-  ],
   "link-style-half": [
     "2 lines, 1D10A3BBC87FB12A, pages 1 / 1",
     "word/document.xml Word:   <p><r><rPr><color val=\"2E74B5\" /><sz val=\"32\" /><szCs val=\"32\" /></rPr><t>splitlink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /><color val=\"2E74B5\" /><sz val=\"32\" /><szCs val=\"32\" /></rPr><t>first half</t></r><r><rPr><rStyle val=\"Hyperlink\" /><i /><iCs /><color val=\"2E74B5\" /><sz val=\"32\" /><szCs val=\"32\" /></rPr><t> second half</t></r></hyperlink><r><t> done</t></r></p>",
@@ -395,70 +322,37 @@
   "list-off-word": [
     "2 lines, CE210A40526D1361, pages 2 / 2"
   ],
-  "note-end-new": [
-    "11 lines, 33EFE1C688C82101, pages 2 / 2",
-    "word/document.xml Word:   <p><r><t>plain alpha </t></r><r><rPr><b /><bCs /></rPr><t>bravo</t></r><r><t> charlie</t></r><r><rPr><rStyle val=\"EndnoteReference\" /></rPr><endnoteReference id=\"1\" /></r><r><t> delta</t></r></p>",
-    "word/document.xml ours:   <p><r><t>plain alpha </t></r><r><rPr><b /><bCs /></rPr><t>bravo</t></r><r><t> charlie</t></r><r><rPr><vertAlign val=\"superscript\" /></rPr><endnoteReference id=\"1\" /></r><r><t> delta</t></r></p>",
-    "word/endnotes.xml Word:   <p><pPr><spacing after=\"0\" line=\"240\" lineRule=\"auto\" /></pPr><r><separator /></r></p>",
-    "word/endnotes.xml ours:   <p><r><separator /></r></p>",
-    "word/endnotes.xml Word:   <p><pPr><spacing after=\"0\" line=\"240\" lineRule=\"auto\" /></pPr><r><continuationSeparator /></r></p>",
-    "word/endnotes.xml ours:   <p><r><continuationSeparator /></r></p>",
-    "word/endnotes.xml Word:   <p><pPr><pStyle val=\"EndnoteText\" /></pPr><r><rPr><rStyle val=\"EndnoteReference\" /></rPr><endnoteRef /></r><r><t> a new end note</t></r></p>",
-    "word/endnotes.xml ours:   <p><r><rPr><vertAlign val=\"superscript\" /></rPr><endnoteRef /></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t> a new end note</t></r></p>",
-    "word/styles.xml Word:  <style type=\"paragraph\" styleId=\"EndnoteText\"><name val=\"endnote text\" /><basedOn val=\"Normal\" /><link val=\"EndnoteTextChar\" /><uiPriority val=\"99\" /><semiHidden /><unhideWhenUsed /><pPr><spacing after=\"0\" line=\"240\" lineRule=\"auto\" /></pPr><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr></style>",
-    "word/styles.xml Word:  <style type=\"character\" customStyle=\"1\" styleId=\"EndnoteTextChar\"><name val=\"Endnote Text Char\" /><basedOn val=\"DefaultParagraphFont\" /><link val=\"EndnoteText\" /><uiPriority val=\"99\" /><semiHidden /><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr></style>",
-    "word/styles.xml Word:  <style type=\"character\" styleId=\"EndnoteReference\"><name val=\"endnote reference\" /><basedOn val=\"DefaultParagraphFont\" /><uiPriority val=\"99\" /><semiHidden /><unhideWhenUsed /><rPr><vertAlign val=\"superscript\" /></rPr></style>"
+  "note-new-link-head": [
+    "2 lines, 64225725E28C65BA, pages 1 / 1",
+    "word/document.xml Word:   <p><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>the leading target</t></r></hyperlink><r><t> headlink after</t></r></p>",
+    "word/document.xml ours:   <p><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>the leading target</t></r></hyperlink><r><t> headlink after</t></r></p>"
   ],
-  "note-end-new-word": [
-    "7 lines, 40ED00E381BDA8A0, pages 2 / 2",
-    "word/document.xml Word:   <p><r><t>plain alpha </t></r><r><rPr><b /><bCs /></rPr><t>bravo</t></r><r><t> charlie</t></r><r><rPr><rStyle val=\"EndnoteReference\" /></rPr><endnoteReference id=\"1\" /></r><r><t> delta</t></r></p>",
-    "word/document.xml ours:   <p><r><t>plain alpha </t></r><r><rPr><b /><bCs /></rPr><t>bravo</t></r><r><t> charlie</t></r><r><rPr><vertAlign val=\"superscript\" /></rPr><endnoteReference id=\"1\" /></r><r><t> delta</t></r></p>",
-    "word/endnotes.xml Word:   <p><pPr><pStyle val=\"EndnoteText\" /></pPr><r><rPr><rStyle val=\"EndnoteReference\" /></rPr><endnoteRef /></r><r><t> a new end note</t></r></p>",
-    "word/endnotes.xml ours:   <p><r><rPr><vertAlign val=\"superscript\" /></rPr><endnoteRef /></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t> a new end note</t></r></p>",
-    "word/styles.xml Word:  <style type=\"paragraph\" styleId=\"EndnoteText\"><name val=\"endnote text\" /><basedOn val=\"Normal\" /><link val=\"EndnoteTextChar\" /><uiPriority val=\"99\" /><semiHidden /><unhideWhenUsed /><pPr><spacing after=\"0\" line=\"240\" lineRule=\"auto\" /></pPr><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr></style>",
-    "word/styles.xml Word:  <style type=\"character\" customStyle=\"1\" styleId=\"EndnoteTextChar\"><name val=\"Endnote Text Char\" /><basedOn val=\"DefaultParagraphFont\" /><link val=\"EndnoteText\" /><uiPriority val=\"99\" /><semiHidden /><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr></style>",
-    "word/styles.xml Word:  <style type=\"character\" styleId=\"EndnoteReference\"><name val=\"endnote reference\" /><basedOn val=\"DefaultParagraphFont\" /><uiPriority val=\"99\" /><semiHidden /><unhideWhenUsed /><rPr><vertAlign val=\"superscript\" /></rPr></style>"
+  "note-new-link-head-word": [
+    "2 lines, 64225725E28C65BA, pages 1 / 1"
   ],
-  "note-new": [
-    "4 lines, 86EEE05E3C391971, pages 2 / 3",
-    "word/document.xml Word:   <p><r><t>plain alpha </t></r><r><rPr><b /><bCs /></rPr><t>bravo</t></r><r><t> charlie</t></r><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r><r><t> delta</t></r></p>",
-    "word/document.xml ours:   <p><r><t>plain alpha </t></r><r><rPr><b /><bCs /></rPr><t>bravo</t></r><r><t> charlie</t></r><r><rPr><vertAlign val=\"superscript\" /></rPr><footnoteReference id=\"1\" /></r><r><t> delta</t></r></p>",
-    "word/footnotes.xml Word:   <p><pPr><pStyle val=\"FootnoteText\" /></pPr><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteRef /></r><r><t> a new note</t></r></p>",
-    "word/footnotes.xml ours:   <p><r><rPr><vertAlign val=\"superscript\" /></rPr><footnoteRef /></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t> a new note</t></r></p>"
+  "note-new-link-heavy": [
+    "2 lines, BCF797F895F323D1, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><jc val=\"center\" /></pPr><r><rPr><b /><bCs /></rPr><t>heavylink </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /><b /><bCs /></rPr><t>strong target</t></r><r><rPr><rStyle val=\"FootnoteReference\" /><b /><bCs /><color val=\"0563C1\" /><u val=\"single\" /></rPr><footnoteReference id=\"1\" /></r></hyperlink><r><rPr><b /><bCs /></rPr><t> strong rest</t></r></p>",
+    "word/document.xml ours:   <p><pPr><jc val=\"center\" /></pPr><r><rPr><b /><bCs /></rPr><t>heavylink </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /><b /><bCs /></rPr><t>strong target</t></r></hyperlink><r><rPr><rStyle val=\"FootnoteReference\" /><b /><bCs /></rPr><footnoteReference id=\"1\" /></r><r><rPr><b /><bCs /></rPr><t> strong rest</t></r></p>"
   ],
-  "note-new-minimal": [
-    "7 lines, EBC61ABE1DA4CC56, pages 1 / 1",
-    "word/document.xml Word:   <p><r><t>middle words</t></r><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r><r><t> here</t></r></p>",
-    "word/document.xml ours:   <p><r><t>middle words</t></r><r><rPr><vertAlign val=\"superscript\" /></rPr><footnoteReference id=\"1\" /></r><r><t> here</t></r></p>",
-    "word/footnotes.xml Word:   <p><pPr><pStyle val=\"FootnoteText\" /></pPr><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteRef /></r><r><t> a new note</t></r></p>",
-    "word/footnotes.xml ours:   <p><r><rPr><vertAlign val=\"superscript\" /></rPr><footnoteRef /></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t> a new note</t></r></p>",
-    "word/styles.xml Word:  <style type=\"paragraph\" styleId=\"FootnoteText\"><name val=\"footnote text\" /><basedOn val=\"Normal\" /><link val=\"FootnoteTextChar\" /><uiPriority val=\"99\" /><semiHidden /><unhideWhenUsed /><pPr><spacing after=\"0\" line=\"240\" lineRule=\"auto\" /></pPr><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr></style>",
-    "word/styles.xml Word:  <style type=\"character\" customStyle=\"1\" styleId=\"FootnoteTextChar\"><name val=\"Footnote Text Char\" /><basedOn val=\"DefaultParagraphFont\" /><link val=\"FootnoteText\" /><uiPriority val=\"99\" /><semiHidden /><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr></style>",
-    "word/styles.xml Word:  <style type=\"character\" styleId=\"FootnoteReference\"><name val=\"footnote reference\" /><basedOn val=\"DefaultParagraphFont\" /><uiPriority val=\"99\" /><semiHidden /><unhideWhenUsed /><rPr><vertAlign val=\"superscript\" /></rPr></style>"
+  "note-new-link-heavy-word": [
+    "2 lines, BCF797F895F323D1, pages 1 / 1"
   ],
-  "note-new-minimal-word": [
-    "11 lines, 1B47CE427096235C, pages 1 / 1",
-    "word/document.xml Word:   <p><r><t>middle words</t></r><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r><r><t> here</t></r></p>",
-    "word/document.xml ours:   <p><r><t>middle words</t></r><r><rPr><vertAlign val=\"superscript\" /></rPr><footnoteReference id=\"1\" /></r><r><t> here</t></r></p>",
-    "word/footnotes.xml Word:   <p><pPr><spacing after=\"0\" line=\"240\" lineRule=\"auto\" /></pPr><r><separator /></r></p>",
-    "word/footnotes.xml ours:   <p><r><separator /></r></p>",
-    "word/footnotes.xml Word:   <p><pPr><spacing after=\"0\" line=\"240\" lineRule=\"auto\" /></pPr><r><continuationSeparator /></r></p>",
-    "word/footnotes.xml ours:   <p><r><continuationSeparator /></r></p>",
-    "word/footnotes.xml Word:   <p><pPr><pStyle val=\"FootnoteText\" /></pPr><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteRef /></r><r><t> a new note</t></r></p>",
-    "word/footnotes.xml ours:   <p><r><rPr><vertAlign val=\"superscript\" /></rPr><footnoteRef /></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t> a new note</t></r></p>",
-    "word/styles.xml Word:  <style type=\"paragraph\" styleId=\"FootnoteText\"><name val=\"footnote text\" /><basedOn val=\"Normal\" /><link val=\"FootnoteTextChar\" /><uiPriority val=\"99\" /><semiHidden /><unhideWhenUsed /><pPr><spacing after=\"0\" line=\"240\" lineRule=\"auto\" /></pPr><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr></style>",
-    "word/styles.xml Word:  <style type=\"character\" customStyle=\"1\" styleId=\"FootnoteTextChar\"><name val=\"Footnote Text Char\" /><basedOn val=\"DefaultParagraphFont\" /><link val=\"FootnoteText\" /><uiPriority val=\"99\" /><semiHidden /><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr></style>",
-    "word/styles.xml Word:  <style type=\"character\" styleId=\"FootnoteReference\"><name val=\"footnote reference\" /><basedOn val=\"DefaultParagraphFont\" /><uiPriority val=\"99\" /><semiHidden /><unhideWhenUsed /><rPr><vertAlign val=\"superscript\" /></rPr></style>"
+  "note-new-link-middle": [
+    "2 lines, 9AD89709C5058727, pages 1 / 1",
+    "word/document.xml Word:   <p><r><t>midlink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>the held</t></r><r><rPr><rStyle val=\"FootnoteReference\" /><color val=\"0563C1\" /><u val=\"single\" /></rPr><footnoteReference id=\"1\" /></r><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t> target</t></r></hyperlink><r><t> and after</t></r></p>",
+    "word/document.xml ours:   <p><r><t>midlink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>the held</t></r><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t> target</t></r></hyperlink><r><t> and after</t></r></p>"
   ],
-  "note-new-old": [
-    "4 lines, 918E0CC8F92BB5E3, pages 5 / 5",
-    "word/document.xml Word:   <p><pPr><rPr><b /><bCs /><color val=\"1F4E79\" /><sz val=\"40\" /><szCs val=\"40\" /></rPr></pPr><r><t>markonly</t></r><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"3\" /></r><r><t> words</t></r></p>",
-    "word/document.xml ours:   <p><pPr><rPr><b /><bCs /><color val=\"1F4E79\" /><sz val=\"40\" /><szCs val=\"40\" /></rPr></pPr><r><t>markonly</t></r><r><rPr><vertAlign val=\"superscript\" /></rPr><footnoteReference id=\"3\" /></r><r><t> words</t></r></p>",
-    "word/footnotes.xml Word:   <p><pPr><pStyle val=\"FootnoteText\" /></pPr><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteRef /></r><r><t> a note beside old ones</t></r></p>",
-    "word/footnotes.xml ours:   <p><r><rPr><vertAlign val=\"superscript\" /></rPr><footnoteRef /></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t> a note beside old ones</t></r></p>"
+  "note-new-link-middle-word": [
+    "2 lines, 9AD89709C5058727, pages 1 / 1"
   ],
-  "note-new-old-word": [
-    "4 lines, 918E0CC8F92BB5E3, pages 5 / 5"
+  "note-new-link-tail": [
+    "2 lines, 5FC7106A70C45A0D, pages 1 / 1",
+    "word/document.xml Word:   <p><r><t>taillink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>the last target</t></r><r><rPr><rStyle val=\"FootnoteReference\" /><color val=\"0563C1\" /><u val=\"single\" /></rPr><footnoteReference id=\"1\" /></r></hyperlink></p>",
+    "word/document.xml ours:   <p><r><t>taillink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>the last target</t></r></hyperlink><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r></p>"
+  ],
+  "note-new-link-tail-word": [
+    "2 lines, 5FC7106A70C45A0D, pages 1 / 1"
   ],
   "note-new-styled": [
     "2 lines, 628588DF4B874466, pages 2 / 2",
@@ -467,9 +361,6 @@
   ],
   "note-new-styled-word": [
     "2 lines, 628588DF4B874466, pages 2 / 2"
-  ],
-  "note-new-word": [
-    "4 lines, 86EEE05E3C391971, pages 2 / 3"
   ],
   "replace-all": [
     "2 lines, 53F87B1273D2800D, pages 2 / 2",

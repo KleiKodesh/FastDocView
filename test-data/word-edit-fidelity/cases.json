@@ -611,8 +611,7 @@
   ],
   "accept": [
    "styleId=\"DefaultParagraphFont\""
-  ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+  ]
  },
  {
   "name": "clear-all",
@@ -623,8 +622,7 @@
     "at": "|keeps look",
     "to": " tail|"
    }
-  ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+  ]
  },
  {
   "name": "case-upper",
@@ -2341,7 +2339,9 @@
     }
    }
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+  "accept": [
+   "styleId=\"DefaultParagraphFont\""
+  ]
  },
  {
   "name": "clear-looks-all",
@@ -2433,7 +2433,9 @@
     "to": "שמאליתא|"
    }
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+  "accept": [
+   "<t>emphasized</t>"
+  ]
  },
  {
   "name": "clear-looks-caret-all",
@@ -2452,7 +2454,7 @@
     "at": "סדו|רבית"
    }
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
  },
  {
   "name": "grow-looks",
@@ -3053,7 +3055,7 @@
     "all": true
    }
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+  "open": "a note's mark keeps its own look; a link that shows none gets the Hyperlink style from Word"
  },
  {
   "name": "all-style-edges",
@@ -3114,7 +3116,7 @@
     "all": true
    }
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
  },
  {
   "name": "all-style-marks",
@@ -3898,7 +3900,7 @@
     "to": "markpart words and more|"
    }
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
  },
  {
   "name": "clear-across-parts",
@@ -4038,7 +4040,8 @@
     "kind": "footnote",
     "text": "a note by a link"
    }
-  ]
+  ],
+  "open": "at a link's edge Word puts a note's mark into the link, ours beside it as typed text (LibreOffice); in text of a character style Word gives the mark that style's look as its own"
  },
  {
   "name": "note-new-link-head",
@@ -4050,7 +4053,8 @@
     "kind": "footnote",
     "text": "a note by a link"
    }
-  ]
+  ],
+  "open": "at a link's edge Word puts a note's mark into the link, ours beside it as typed text (LibreOffice); in text of a character style Word gives the mark that style's look as its own"
  },
  {
   "name": "note-new-link-middle",
@@ -4062,7 +4066,8 @@
     "kind": "footnote",
     "text": "a note by a link"
    }
-  ]
+  ],
+  "open": "at a link's edge Word puts a note's mark into the link, ours beside it as typed text (LibreOffice); in text of a character style Word gives the mark that style's look as its own"
  },
  {
   "name": "note-new-link-heavy",
@@ -4074,7 +4079,8 @@
     "kind": "footnote",
     "text": "a note by a link"
    }
-  ]
+  ],
+  "open": "at a link's edge Word puts a note's mark into the link, ours beside it as typed text (LibreOffice); in text of a character style Word gives the mark that style's look as its own"
  },
  {
   "name": "note-new-hebrew",
@@ -4831,8 +4837,7 @@
   ],
   "accept": [
    "shapeDefaults|shapedefaults|shapelayout|o:idmap"
-  ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+  ]
  },
  {
   "name": "link-note-clear-part",
@@ -4846,7 +4851,6 @@
     "clearAll": true
    }
   ],
-  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties",
   "accept": [
    "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ]

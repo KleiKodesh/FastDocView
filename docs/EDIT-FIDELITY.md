@@ -35,7 +35,7 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 | Plain paste, typing over paragraphs (`ReplaceRange`) | `DocxParagraphEditor.ReplaceRange` | as above | `paste-*`, `type-from-*`, `delete-from-*` | fixed |
 | Rich paste (`ReplaceRangeFormatted`) | `FormatPastedLocked` | runs, styles, lists | none | gap: no case |
 | Character formatting (`FormatRange`) | `DocxParagraphFormatter.FormatRange` | `w:rPr`, the mark's `w:pPr/w:rPr` | `bold*`, `size-*`, `format-*`, ... | marks marks and Grow Font fixed; open: runs inside a tracked insertion |
-| Clear formatting | the same + `ResetParagraph` | `w:rPr`, `w:pPr` | `clear-*` | open: a character style stays |
+| Clear formatting | the same + `ResetParagraph` | `w:rPr`, `w:pPr` | `clear-*` | same; open: the writing direction stays |
 | Paragraph formatting (`SetFormat`) | `DocxParagraphPropertyXml.Apply` | `w:pPr` | `align-*`, `indent*`, `hanging-*`, `shading-border`, `direction-rtl` | same as Word |
 | Lists (`SetFormat.List`) | `DocxWindowedDocument.Paragraphs.cs` | `w:numPr`, numbering.xml | `list-*` | open: List Paragraph style |
 | Paragraph style (`SetStyle`) | `DocxParagraphFormatter.SetStyle` | `w:pStyle` | `style-*` | fixed (`DocxStylePut`); open: below |
@@ -83,6 +83,14 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 - LibreOffice takes away only a look that covers the whole paragraph (`edfcol.cxx SwEditShell::SetTextFormatColl`: `RstTextAttrs` with bExactRange), the rest when asked to
   (`docfmt.cxx lcl_SetTextFormatColl`); Word's is followed.
 
+## Clearing
+
+- Clear character formatting (`Font.Reset`) takes a character style and the language too, and leaves the highlight; Clear All (`ClearFormatting`) takes the highlight as well (Word
+  kept it in one run of six: `clear-looks-all` does not hold it). LibreOffice keeps the style and the language (`textsh1.cxx` FN_FORMAT_RESET); Word's is followed.
+- Clear All over a part of one paragraph leaves the paragraph's own properties (`clear-part-middle`, `clear-cell-part`, all of a note's text beside its mark: `link-note-clear`); over all
+  its text, at a caret, and in every paragraph of a range over several (`clear-across-parts`) they go, the list too (`clear-list-text`).
+- A link's runs keep their character style (`link-clear-*`).
+
 ## New notes
 
 - The note's text and mark have Word's note styles (footnote text, footnote reference; endnote likewise), found by their names, made as Word makes them when the document has
@@ -112,13 +120,11 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
   the table of whole rows; ours formats the text selected, as the page shows it. LibreOffice too selects whole cells (`crsrsh.cxx SwCursorShell::UpdateCursor`: the table cursor) and
   the whole table from outside (`swcrsr.cxx SwCursor::IsSelOvr`; from inside a table out it refuses). The page's selection has to show whole cells first; then the edit follows it.
 - `type-after-note`: text typed right after a note's mark goes before it: the edit's offset cannot say which side (the page's change too).
-- `link-note-clear`: all of a note's text is a part of its paragraph (the note's mark is not selected), so Word leaves the note's paragraph style; ours takes it away.
 - `link-*-into`, `-from`, `-half`: Word selects all of a link a selection's edge falls in; ours formats what is selected.
 - `select-end-create-style-cell`: a style made from a cell's text takes the spacing the table's style gives too in Word; ours the paragraph's own look alone.
 - `style-select-one-part`: a part of one paragraph selected: Word puts the style's look on that part alone, ours the style on the paragraph, as LibreOffice (`docfmt.cxx SwDoc::SetTextFormatColl`).
-- `clear-*`, `all-clear-*`: Word takes a character style and the language too, and keeps the highlight, which ours removes (Font.Reset always; ClearFormatting kept it in one run of
-  six, `clear-looks-all`: held as either); clearing all of a paragraph's part leaves its paragraph properties, clearing
-  whole paragraphs takes the writing direction and the numbering too.
+- `all-clear-*`, `clear-one-text`: Word's clearing takes the writing direction away with the other direct properties; ours keeps it, as LibreOffice (`textsh1.cxx` FN_FORMAT_RESET).
+- `note-new-link-*`: at a link's edge Word puts a note's mark into the link, ours beside it as typed text; in text of a character style the mark has that style's look as its own in Word.
 - `list-new-*`, `list-off`: Word puts List Paragraph on a new list's items and takes it off with the list.
 - `note-new-styled`: in text of a character style Word gives the note's mark that style's look as its own; ours has the note's style alone.
 - `replace-all`: Word finds a text that is wholly inside a tracked insertion too; ours does not read it.
