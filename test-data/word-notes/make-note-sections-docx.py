@@ -1,11 +1,12 @@
 # Writes the sources of the "settings per section" checks (scripts/word-note-sections.ps1 has real Word print and edit them):
-#   note-labels-v1.docx        one section per (format, start), numbering restarting in each; the last one has 420 notes in hebrew1
+#   note-labels-v1.docx        one section per (format, first number), numbering continuous; the last one has 420 notes in hebrew1
+#   note-deleted-v1.docx       notes in a tracked deletion and in a tracked insertion
 #   note-rules-v1.docx         sections that mix start, restart and bare w:sectPr, settings.xml silent
 #   note-settings-only-v1.docx three bare sections, everything in settings.xml
 #   note-place-*-v1.docx       endnotes at the section's end said in settings.xml only, in the w:sectPr only, in both
 #   note-sections-v1.docx      four sections, two notes of each kind in each: the source of the edits
 # Run: python make-note-sections-docx.py
-import os, zipfile
+import os, re, zipfile
 
 W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -68,12 +69,14 @@ class Document:
                 package.writestr(zipfile.ZipInfo(part, (2026, 1, 1, 0, 0, 0)), HEAD + text, zipfile.ZIP_DEFLATED)
 
 
-# labels: (format, start)
-LABELS = [('hebrew1', s) for s in (14, 29, 99, 199, 269, 297, 303, 343, 390, 399, 499, 783, 1000, 5784, 16381)] + [('hebrew2', s) for s in (21, 43, 390, 399, 500, 783)] \
-    + [('chicago', 1), ('lowerLetter', 25), ('upperRoman', 3999), ('arabicAbjad', 28), ('decimalZero', 9), ('numberInDash', 9), ('ordinalText', 3)]
+# labels: (format, first number wanted). Word prints start 1 for a restarting section (scripts/word-note-sections.ps1), so the sections
+# are continuous: w:numStart = the number wanted less the notes before
+LABELS = [('chicago', 1), ('ordinalText', 3), ('decimalZero', 9), ('numberInDash', 9), ('hebrew1', 14), ('hebrew2', 21), ('lowerLetter', 25), ('arabicAbjad', 28), ('upperRoman', 3999)] \
+    + [('hebrew1', s) for s in (29, 99, 199, 269, 297, 303, 343, 390, 399, 499, 783, 1000, 5784, 16381)] + [('hebrew2', s) for s in (66, 89, 390, 399, 500, 783)]
 d = Document()
-for fmt, start in LABELS:
-    d.paragraph(f'{fmt} {start}', 3, 3, section=Document.section(props('footnote', fmt=fmt, start=start, restart='eachSect') + props('endnote', fmt=fmt, start=start, restart='eachSect')))
+for index, (fmt, first) in enumerate(LABELS):
+    start = max(0, first - 3 * index)
+    d.paragraph(f'{fmt} {start + 3 * index}', 3, 3, section=Document.section(props('footnote', fmt=fmt, start=start) + props('endnote', fmt=fmt, start=start)))
 for block in range(42):
     d.paragraph(f'hebrew1 {block}', 10)
 d.write('note-labels-v1.docx', Document.section(props('footnote', fmt='hebrew1', restart='eachSect')))
@@ -109,3 +112,15 @@ for i in range(4):
     if i < 3:
         d.paragraph(f'end {i + 1}', section=Document.section())
 d.write('note-sections-v1.docx', Document.section())
+
+# tracked changes: five notes of each kind, the second deleted, the third inserted, the fourth in a deleted table row
+d = Document()
+revision = 'w:author="Reviewer" w:date="2026-01-01T00:00:00Z"'
+for i in range(5):
+    d.paragraph(f'paragraph {i + 1}', 1, 1)
+for i, name in ((1, 'del'), (2, 'ins')):
+    d.body[i] = re.sub(r'(<w:r><w:rPr>.*</w:r>)(?=</w:p>)', rf'<w:{name} w:id="{100 + i}" {revision}>\1</w:{name}>', d.body[i])
+d.body[3] = ('<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid>'
+             '<w:tr><w:tc><w:tcPr><w:tcW w:w="5000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>row</w:t></w:r></w:p></w:tc></w:tr>'
+             f'<w:tr><w:trPr><w:del w:id="110" {revision}/></w:trPr><w:tc><w:tcPr><w:tcW w:w="5000" w:type="dxa"/></w:tcPr>{d.body[3]}</w:tc></w:tr></w:tbl>')
+d.write('note-deleted-v1.docx', Document.section())

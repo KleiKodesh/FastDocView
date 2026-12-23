@@ -1,6 +1,9 @@
 # Footnote / endnote settings per section in real Word (sources: test-data/word-notes/make-note-sections-docx.py).
 #   -Part print : what Word prints (its cross-reference list holds every note's number as printed), its options per section, its PDF,
 #                 and the w:footnotePr / w:endnotePr it writes back untouched
+#   -Part more  : the labels, the two below and the edits
+#   -Part saved : note-numbering-v1 printed as opened, after a save as .doc / .rtf, and from the .doc / .rtf (each section from 2: 'a b' or 'b c')
+#   -Part deleted: numbers with a tracked deletion shown and hidden
 #   -Part edit  : note-sections-v1.docx changed by Word's own FootnoteOptions / EndnoteOptions, one change a file, and what it writes
 # Run in GitHub Actions: word-automation-probe.yml, script "scripts/word-note-sections.ps1".
 param([string]$Part = 'all')
@@ -41,8 +44,8 @@ $word.Visible = $false; $word.DisplayAlerts = 0
 "Word $($word.Version) build $($word.Build)"
 $failed = 0
 try {
-    if ($Part -in 'all', 'print') {
-        foreach ($file in Get-ChildItem $sources -Filter 'note-*-v1.docx') {
+    if ($Part -in 'all', 'more', 'print') {
+        foreach ($file in Get-ChildItem $sources -Filter $(if ($Part -eq 'more') { 'note-labels-v1.docx' } else { 'note-*-v1.docx' })) {
             "$($file.BaseName)"
             try {
                 $doc = $word.Documents.Open($file.FullName, $false, $true)
@@ -56,7 +59,31 @@ try {
             } catch { $failed++; "    FAILED: $($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)" }
         }
     }
-    if ($Part -in 'all', 'edit') {
+    if ($Part -in 'all', 'more', 'saved') {
+        foreach ($case in @('docx', $null), @('docx', 0), @('docx', 6), @('doc', $null), @('rtf', $null)) {
+            $name = "saved-from-$($case[0])-as-$(if ($null -eq $case[1]) { 'opened' } else { $case[1] })"; $name
+            try {
+                $doc = $word.Documents.Open((Join-Path $sources "note-numbering-v1.$($case[0])"), $false, $true)
+                try {
+                    if ($null -ne $case[1]) { $doc.SaveAs2((Join-Path $out "$name.$(if ($case[1]) { 'rtf' } else { 'doc' })"), $case[1]) }
+                    $doc.SaveAs2((Join-Path $out "$name.pdf"), 17); Show-Options $doc; Show-Numbers $doc
+                } finally { $doc.Close(0) }
+            } catch { $failed++; "    FAILED: $($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)" }
+        }
+    }
+    if ($Part -in 'all', 'more', 'deleted') {
+        foreach ($view in @('all', 2, 0), @('none', 0, 0), @('original', 0, 1)) {      # RevisionsFilter.Markup (all 2, none 0), .View (final 0, original 1)
+            $name = "deleted-$($view[0])"; $name
+            try {
+                $doc = $word.Documents.Open((Join-Path $sources 'note-deleted-v1.docx'), $false, $true)
+                try {
+                    $filter = $doc.ActiveWindow.View.RevisionsFilter; $filter.View = $view[2]; $filter.Markup = $view[1]
+                    $doc.Repaginate(); Show-Numbers $doc; $doc.SaveAs2((Join-Path $out "$name.pdf"), 17)
+                } finally { $doc.Close(0) }
+            } catch { $failed++; "    FAILED: $($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)" }
+        }
+    }
+    if ($Part -in 'all', 'more', 'edit') {
         $edits = [ordered]@{
             'untouched'                      = { param($d) }
             'section 2 format hebrew1'       = { param($d) $d.Sections.Item(2).Range.FootnoteOptions.NumberStyle = 45 }
@@ -65,8 +92,17 @@ try {
             'section 2 each page'            = { param($d) $d.Sections.Item(2).Range.FootnoteOptions.NumberingRule = 2 }
             'section 2 start 5 each section' = { param($d) $o = $d.Sections.Item(2).Range.FootnoteOptions; $o.NumberingRule = 1; $o.StartingNumber = 5 }
             'section 2 all four'             = { param($d) $o = $d.Sections.Item(2).Range.FootnoteOptions; $o.Location = 1; $o.NumberStyle = 45; $o.NumberingRule = 1; $o.StartingNumber = 5 }
-            'section 2 all four, then defaults' = { param($d) $o = $d.Sections.Item(2).Range.FootnoteOptions; $o.Location = 1; $o.NumberStyle = 45; $o.NumberingRule = 1; $o.StartingNumber = 5
-                                                  $o.Location = 0; $o.NumberStyle = 0; $o.StartingNumber = 1; $o.NumberingRule = 0 }
+            'section 2 three, then defaults' = { param($d) $o = $d.Sections.Item(2).Range.FootnoteOptions; $o.Location = 1; $o.NumberStyle = 45; $o.NumberingRule = 1
+                                                  $o.Location = 0; $o.NumberStyle = 0; $o.NumberingRule = 0 }
+            'section 2 start 5, then each section' = { param($d) $o = $d.Sections.Item(2).Range.FootnoteOptions; $o.StartingNumber = 5; $o.NumberingRule = 1 }
+            'section 2 start 5, each section, continuous' = { param($d) $o = $d.Sections.Item(2).Range.FootnoteOptions; $o.StartingNumber = 5; $o.NumberingRule = 1; $o.NumberingRule = 0 }
+            'section 2 from the caret'       = { param($d) $r = $d.Sections.Item(2).Range; $r.Collapse(1); $r.Select(); $d.Application.Selection.FootnoteOptions.NumberStyle = 45 }
+            'selection from section 1 into 2' = { param($d) $d.Range($d.Sections.Item(1).Range.Start + 2, $d.Sections.Item(2).Range.Start + 3).Select(); $o = $d.Application.Selection.FootnoteOptions; $o.NumberStyle = 45
+                                                  "    read over sections 2-3 (one hebrew1): style $($d.Range($d.Sections.Item(2).Range.Start, $d.Sections.Item(3).Range.End - 1).FootnoteOptions.NumberStyle)" }
+            'whole document start 5'         = { param($d) $d.Content.FootnoteOptions.StartingNumber = 5 }
+            'whole document endnotes format hebrew1' = { param($d) $d.Content.EndnoteOptions.NumberStyle = 45 }
+            'whole document hebrew1, then section 2 decimal' = { param($d) $d.Content.FootnoteOptions.NumberStyle = 45; $d.Sections.Item(2).Range.FootnoteOptions.NumberStyle = 0 }
+            'whole document hebrew1, then defaults' = { param($d) $d.Content.FootnoteOptions.NumberStyle = 45; $d.Content.FootnoteOptions.NumberStyle = 0 }
             'section 2 beneath text'         = { param($d) $d.Sections.Item(2).Range.FootnoteOptions.Location = 1 }
             'last section format hebrew1'    = { param($d) $d.Sections.Item(4).Range.FootnoteOptions.NumberStyle = 45 }
             'sections 2-3 format hebrew1'    = { param($d) $d.Range($d.Sections.Item(2).Range.Start, $d.Sections.Item(3).Range.End - 1).FootnoteOptions.NumberStyle = 45 }
