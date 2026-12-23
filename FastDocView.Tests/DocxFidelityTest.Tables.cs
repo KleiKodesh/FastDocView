@@ -6,7 +6,7 @@ public static partial class DocxFidelityTest
     private static string Row(params string[] texts) => "<w:tr>" + string.Concat(texts.Select(Cell)) + "</w:tr>";
 
     private const string BandedStyle = """
-        <w:style w:type="table" w:styleId="Grid"><w:name w:val="Grid"/><w:pPr><w:jc w:val="center"/></w:pPr><w:rPr><w:sz w:val="18"/></w:rPr>
+        <w:style w:type="table" w:styleId="Grid"><w:name w:val="Grid"/><w:pPr><w:jc w:val="center"/></w:pPr><w:rPr><w:sz w:val="18"/></w:rPr><w:tblPr><w:tblStyleRowBandSize w:val="1"/></w:tblPr>
           <w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr><w:tcPr><w:shd w:val="clear" w:fill="4472C4"/></w:tcPr></w:tblStylePr>
           <w:tblStylePr w:type="band1Horz"><w:tcPr><w:shd w:val="clear" w:fill="D9E2F3"/></w:tcPr></w:tblStylePr>
           <w:tblStylePr w:type="lastCol"><w:rPr><w:color w:val="FF0000"/></w:rPr></w:tblStylePr>

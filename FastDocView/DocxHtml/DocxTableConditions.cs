@@ -42,13 +42,13 @@ public static class DocxTableConditionOrder
     /// The row's conditional parts, as LibreOffice decides them (DomainMapperTableHandler::endTableGetCellProperties): a header
     /// row (w:tblHeader) or the first row with the first-row look → firstRow; the last row with the last-row look → lastRow;
     /// any other row is banded unless noHBand — odd bands are band1, counted after the first row when it is styled. The band
-    /// size w:tblStyleRowBandSize (§17.7.6.7) groups rows per band (LibreOffice ignores it; 1 by default).
+    /// size w:tblStyleRowBandSize (§17.7.6.7) groups rows per band; 0 or none written: no bands (<see cref="DocxStyleCascade.TableBandSize"/>).
     /// </summary>
     internal static DocxTableConditions OfRow(int rowIndex, int rowCount, bool isHeader, int look, int bandSize)
     {
         if (isHeader || (rowIndex == 0 && (look & 0x020) != 0)) return DocxTableConditions.FirstRow;
         if (rowIndex == rowCount - 1 && rowIndex > 0 && (look & 0x040) != 0) return DocxTableConditions.LastRow;
-        if ((look & 0x200) != 0) return DocxTableConditions.None;
+        if ((look & 0x200) != 0 || bandSize <= 0) return DocxTableConditions.None;
         int band = (rowIndex - ((look & 0x020) != 0 ? 1 : 0)) / bandSize;
         return band % 2 == 0 ? DocxTableConditions.Band1Horizontal : DocxTableConditions.Band2Horizontal;
     }
@@ -59,7 +59,7 @@ public static class DocxTableConditionOrder
         DocxTableConditions column = DocxTableConditions.None;
         if (cellIndex == 0 && (look & 0x080) != 0) column = DocxTableConditions.FirstColumn;
         else if (cellIndex == cellCount - 1 && cellIndex > 0 && (look & 0x100) != 0) column = DocxTableConditions.LastColumn;
-        else if ((look & 0x400) == 0)
+        else if ((look & 0x400) == 0 && bandSize > 0)
         {
             int band = (cellIndex - ((look & 0x080) != 0 ? 1 : 0)) / bandSize;
             column = band % 2 == 0 ? DocxTableConditions.Band1Vertical : DocxTableConditions.Band2Vertical;

@@ -152,9 +152,10 @@ public static class DocxParagraphFormatEditTest
     private static void RunTablePartChecks()
     {
         string Part(string type, string ind) => $"<w:tblStylePr w:type=\"{type}\"><w:pPr>{Ind(ind)}</w:pPr></w:tblStylePr>";
+        const string Bands = "<w:tblPr><w:tblStyleRowBandSize w:val=\"1\"/><w:tblStyleColBandSize w:val=\"1\"/></w:tblPr>";       // Word shows no band without a size
         string TableStyle(string id, string parts) => $"<w:style w:type=\"table\" w:customStyle=\"1\" w:styleId=\"{id}\"><w:name w:val=\"{id}\"/>{parts}</w:style>";
         string styles = "<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>"
-            + TableStyle("TB", Part("firstRow", "leftChars=300 left=720") + Part("lastRow", "left=1500")) + TableStyle("TC", Part("firstCol", "leftChars=300 left=720")) + TableStyle("TH", Part("band1Horz", "leftChars=300 left=720"));
+            + TableStyle("TB", Part("firstRow", "leftChars=300 left=720") + Part("lastRow", "left=1500")) + TableStyle("TC", Part("firstCol", "leftChars=300 left=720")) + TableStyle("TH", Bands + Part("band1Horz", "leftChars=300 left=720"));
         string P(string ind, int left, int first = 0) => $"<w:p><w:pPr>{Ind(ind)}</w:pPr><w:r><w:t>left {left} right 0 first {first}</w:t></w:r></w:p>";
         string Cell(string content) => $"<w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/></w:tcPr>{content}</w:tc>";
         string Table(string? style, string look, params string[] rows) => $"<w:tbl><w:tblPr>{(style is null ? "" : $"<w:tblStyle w:val=\"{style}\"/>")}<w:tblW w:w=\"8000\" w:type=\"dxa\"/><w:tblLook w:val=\"{look}\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"4000\"/><w:gridCol w:w=\"4000\"/></w:tblGrid>{string.Concat(rows.Select(row => $"<w:tr>{row}</w:tr>"))}</w:tbl>";
@@ -233,7 +234,7 @@ public static class DocxParagraphFormatEditTest
 
         // the page draws each cell by the same parts (DocxBlockHtmlRenderer): twelve parts, each with an indent of its own, over tables of all looks
         string[] types = DocxTableConditionOrder.Layers.Select(layer => layer.type).ToArray();
-        string parts = string.Concat(types.Select((type, i) => Part(type, $"left={100 * (i + 1)}")));
+        string parts = Bands + string.Concat(types.Select((type, i) => Part(type, $"left={100 * (i + 1)}")));
         string looks = string.Concat(new[] { "0000", "0020", "0060", "00A0", "01E0", "04A0", "0200", "0600", "07E0" }.Select(look => Table("TA", look, Enumerable.Range(0, 4).Select(_ => string.Concat(Enumerable.Repeat(Cell(P("", 0)), 4))).ToArray())
             .Replace("<w:tr>", "<w:tr><w:trPr><w:gridBefore w:val=\"1\"/></w:trPr>") + "<w:p/>"));
         string all = DocxFormatEditTest.WritePackage("indent-chars-parts-v1.docx", "<w:docDefaults/>" + TableStyle("TA", parts), looks);

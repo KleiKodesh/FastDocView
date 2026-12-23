@@ -295,6 +295,22 @@ public sealed class DocxStyleCascade
         return layers;
     }
 
+    /// <summary>
+    /// How many rows or columns a band of the table holds (w:tblStyleRowBandSize / w:tblStyleColBandSize, §17.7.6.5 / §17.7.6.7), 0 for no
+    /// bands: the table's own, else its style's through the basedOn chain. Word shows a band part only when a size is written (the default of
+    /// 1 the standard gives is not Word's), and does not count the one of the default table style, "Normal Table" (measured,
+    /// scripts/word-indent-probe.ps1 -Part bands). LibreOffice only keeps the sizes to write them back (TablePropertiesHandler.cxx:378).
+    /// </summary>
+    public int TableBandSize(string? tableStyleId, XElement? tableProperties, string name)
+    {
+        int? size = TwipsAttribute(tableProperties?.Element(W + name), "val");
+        if (size is null && tableStyleId is not null)
+            foreach (XElement style in StyleChain(tableStyleId))
+                if (style.Attribute(W + "default") is not { } isDefault || !IsOn(isDefault))
+                    size = TwipsAttribute(style.Element(W + "tblPr")?.Element(W + name), "val") ?? size;
+        return Math.Max(0, size ?? 0);
+    }
+
     /// <summary>A table style's own w:tblPr / w:tcPr children through its basedOn chain, most specific last (borders, cell margins, shading).</summary>
     public IEnumerable<XElement> TableStyleProperties(string? tableStyleId, string elementName)
     {

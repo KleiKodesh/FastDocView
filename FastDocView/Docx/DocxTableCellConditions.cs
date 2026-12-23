@@ -35,8 +35,8 @@ internal sealed class DocxTableCellConditions
         _look = DocxTableConditionOrder.LookBits(Last("tblLook"));
         foreach ((int bit, DocxTableConditions condition) in DocxTableConditionOrder.LookParts)
             if (!byLookAlone && (_look & bit) != 0 && !styles.HasTableConditionalPart(StyleId, condition)) _look &= ~bit;
-        _rowBand = Math.Max(1, DocxStyleCascade.TwipsAttribute(Last("tblStyleRowBandSize"), "val") ?? 1);
-        _columnBand = Math.Max(1, DocxStyleCascade.TwipsAttribute(Last("tblStyleColBandSize"), "val") ?? 1);
+        _rowBand = styles.TableBandSize(StyleId, own, "tblStyleRowBandSize");
+        _columnBand = styles.TableBandSize(StyleId, own, "tblStyleColBandSize");
     }
 
     /// <summary>The row's: every row of the table worked out once, on the first question.</summary>
