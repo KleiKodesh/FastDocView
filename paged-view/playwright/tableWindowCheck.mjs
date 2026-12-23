@@ -69,7 +69,7 @@ else {
     for (let i = 0; i < 3; i++) { const one = await layOut(url, blocks, mode, false, limit); if (!one.isComplete) return one; if (!least || one.milliseconds < least.milliseconds) least = one }
     return least
   }
-  const show = one => `${one.isComplete ? '' : 'NOT DONE in '}${one.milliseconds} ms, ${one.starts.length} pages${one.error && ` (${one.error})`}`
+  const show = one => `${one.isComplete ? '' : 'NOT DONE in '}${one.milliseconds} ms (its pages in view drawn: ${one.drawnAfter}), ${one.starts.length} pages${one.error && ` (${one.error})`}`
   await best(own, [KINDS.plain(100)], 15); await best(other, [KINDS.plain(100)], 15)
   const compare = async (name, blocks, mode) => {
     const mine = await best(own, blocks, mode), theirs = await best(other, blocks, mode)
