@@ -5980,6 +5980,25 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
   file's styles part still lacks before its end tag (other bytes kept), read from the file at save time so an overwrite keeps
   Word's newer styles; the overwrite reference check counts them as defined. The added style is on the edit's undo step and goes with it.
 
+## Editing: paragraph marks and properties (2026-12-22)
+
+Word's rules, measured by making each edit in real Word and comparing files: `docs/EDIT-FIDELITY.md`. Code: `DocxParagraphMark.cs` (the mark's
+look), `DocxParagraphEditor.Split` / `JoinContents`, `DocxWindowedDocument.NextStyle.cs`. A mark's revisions (w:ins, w:del, w:rPrChange) are not its
+look: kept by a format, not copied to the new mark at Enter; the second half keeps w:ins / w:del, in the next style too (its w:rPrChange goes then).
+A tracked change of the paragraph's properties (w:pPrChange) ends at Enter, in both halves.
+
+| | Word (measured) | LibreOffice | Ours |
+|---|---|---|---|
+| Enter at a heading's end | the style's w:next, direct properties gone | next style; direct ones kept but page break, page style, keep with next, no split, an outline paragraph's numbering (ndtxt.cxx MakeNewTextNode, called with bNext false) | Word's; the writing direction stays |
+| A style over direct formatting | paragraph properties go; of the text's, what most of the first paragraph has | numbering, breaks, direction kept; the characters' kept unless reset (docfmt.cxx lcl_RstAttr, lcl_SetTextFormatColl) | Word's, the direction kept (`DocxStylePut.cs`) |
+| Grow Font | each script's size from its own effective one, on the size list | from the shown size, 2 pt more, one size for every script (txtattr.cxx FN_GROW_FONT_SIZE) | Word's (`DocxWindowedDocument.FontSizes.cs`) |
+| Range from a paragraph's start into another | the last one's properties | the same (docedt.cxx sw_GetJoinFlags), but the first's when the range ends at the last one's end | Word's |
+| Whole paragraphs, the range ending at the start of the last | that one is left | it is taken (docfmt.cxx SwDoc::SetTextFormatColl) | Word's (`DocxWindowedDocument.TakenTo`) |
+
+Paragraphs of one look are edited once, whatever their w14:paraId (`DocxParagraphShapeMemo`: the start tag is no part of the shape). 50,000 paragraphs with paraIds,
+all selected, ms before (bf84d47a) and after, median of 5 in one run (51214289772, `scripts/style-speed-compare.ps1`): style 351 / 249, bold 333 / 191, clear 185 / 61;
+with direct formatting 281 / 171, 266 / 176, 296 / 126.
+
 ## Editing tables (2026-12-15)
 
 - A table block's text (`DocxTableText`) = its drawn cell paragraphs in document order, '\r' between two paragraphs of one cell and

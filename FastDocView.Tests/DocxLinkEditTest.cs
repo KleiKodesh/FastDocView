@@ -157,7 +157,7 @@ internal static class DocxLinkEditTest
 
         // a table of contents' entry: a link holding a field is left whole
         string entry = P(Link(T("Title") + "<w:r><w:tab/></w:r>" + Char("begin") + Code(" PAGEREF x \\h ") + Char("separate") + T("7") + Char("end")));
-        TestReport.Check(DocxParagraphEditor.Text(entry, keepsCodes: true) == "" && DocxParagraphFormatter.FormatRange(entry, 0, int.MaxValue, bold) == entry && DocxParagraphFormatter.NestedRunCount(entry, 0, int.MaxValue) == 7,
+        TestReport.Check(DocxParagraphEditor.Text(entry, keepsCodes: true) == "" && DocxParagraphFormatter.FormatRange(entry, 0, int.MaxValue, bold).Replace("<w:pPr><w:rPr><w:b/><w:bCs/></w:rPr></w:pPr>", "") == entry && DocxParagraphFormatter.NestedRunCount(entry, 0, int.MaxValue) == 7,
                          "a field inside a link: the link is left as it is, its runs told as unformatted");
         TestReport.Check(Refused(() => DocxParagraphEditor.ReplaceText(P(T("a") + Char("begin") + Code(" PAGE ") + Char("separate") + T("7") + Char("end")), 0, 0, "x")), "typing in a paragraph with a field's code outside a link is refused");
 
@@ -426,7 +426,7 @@ internal static class DocxLinkEditTest
             string[] All() => Enumerable.Range(0, 7).Select(document.BlockXml).ToArray();
             string[] original = All();
             DocxEditOutcome all = document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 6, 3, new DocxRunFormat(Italic: true)));
-            TestReport.Check(all is { Changed: true, UnformattedRuns: 0, SkippedTables: 0 } && Enumerable.Range(0, 7).All(b => Count(document.BlockXml(b), "<w:i/>") == Count(original[b], "<w:r>")), "select all over links of every kind: nothing left unformatted");
+            TestReport.Check(all is { Changed: true, UnformattedRuns: 0, SkippedTables: 0 } && Enumerable.Range(0, 7).All(b => Count(System.Text.RegularExpressions.Regex.Replace(document.BlockXml(b), "<w:pPr>.*?</w:pPr>", ""), "<w:i/>") == Count(original[b], "<w:r>")), "select all over links of every kind: nothing left unformatted");
             document.Undo();
             TestReport.Check(All().SequenceEqual(original) && !document.CanUndo, "one undo takes it back");
 

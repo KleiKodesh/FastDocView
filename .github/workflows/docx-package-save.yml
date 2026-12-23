@@ -11,6 +11,17 @@ name: Docx package save opens in Word and LibreOffice
 
 on:
   workflow_dispatch:
+    inputs:
+      only_fidelity:
+        description: Only the edit fidelity audit (docs/EDIT-FIDELITY.md)
+        type: boolean
+        default: false
+      fidelity_cases:
+        description: Edit fidelity cases to run (a regular expression over their names; empty = all)
+        default: ''
+      speed_against:
+        description: Only the speed of select-all styles and formats beside this commit (scripts/style-speed-compare.ps1)
+        default: ''
   push:
     branches: [master]
     paths:
@@ -37,11 +48,42 @@ on:
       - 'FastDocView.Tests/DocxRunEditTest.cs'
       - 'FastDocView/Docx/DocxOverwriteReferences.cs'
       - 'FastDocView.Tests/DocxOverwriteTest.cs'
+      - 'FastDocView/Docx/DocxWindowedDocument.*.cs'
+      - 'FastDocView/Docx/DocxCaseChange.cs'
+      - 'FastDocView/Docx/DocxPlainFind.cs'
+      - 'FastDocView/Docx/DocxPastedParagraphShapes.cs'
+      - 'FastDocView/Docx/DocxStyle*.cs'
+      - 'FastDocView/DocxHtml/DocxStyleCascade.cs'
+      - 'FastDocView.Tests/WordEditFidelity.cs'
+      - 'FastDocView.SchemaCheck/**'
+      - 'scripts/word-edit-fidelity.ps1'
+      - 'test-data/word-edit-fidelity/**'
       - 'scripts/word-indent-check.ps1'
       - '.github/workflows/docx-package-save.yml'
 
+# a newer push of the branch takes the place of the one still running; a run asked for by hand is left alone
+concurrency:
+  group: ${{ github.event_name == 'push' && format('docx-package-save-{0}', github.ref) || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
+  style-speed:
+    if: ${{ inputs.speed_against }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: 50,000 paragraphs, this commit beside the other
+        shell: pwsh
+        env:
+          BASE: ${{ inputs.speed_against }}
+        run: ./scripts/style-speed-compare.ps1 -Base $env:BASE
+
   save:
+    if: ${{ !inputs.only_fidelity && !inputs.speed_against }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -76,6 +118,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "edit stress on the 12 MB sample failed: $LASTEXITCODE" }
 
       - name: Install Word with the Office Deployment Tool (no activation)
+        timeout-minutes: 15
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force odt | Out-Null
@@ -96,9 +139,10 @@ jobs:
           </Configuration>
           '@ | Set-Content odt\config.xml
           $p = Start-Process odt\setup.exe -ArgumentList '/configure', 'odt\config.xml' -Wait -PassThru
-          "ODT exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "Office Deployment Tool: exit code $($p.ExitCode)" }
 
       - name: Word opens the saved package
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $file = (Resolve-Path 'TestOutput\package-save\save-v1.docx').Path
@@ -133,6 +177,7 @@ jobs:
           } finally { $word.Quit(0) }
 
       - name: Word opens the notebooks with new, deleted and edited footnotes
+        timeout-minutes: 10
         shell: pwsh
         run: |
           # Open throws for a package Word finds damaged (DisplayAlerts 0: no repair prompt is shown, Open fails instead)
@@ -159,6 +204,7 @@ jobs:
           } finally { $word.Quit(0) }
 
       - name: Word opens the notebook with new endnotes and Hebrew footnote numbering
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $word = New-Object -ComObject Word.Application
@@ -178,6 +224,7 @@ jobs:
           } finally { $word.Quit(0) }
 
       - name: Word opens the notebook with Home > Paragraph edits (lists in a new numbering.xml, sort, shading, border, spacing, indents)
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $word = New-Object -ComObject Word.Application
@@ -202,6 +249,7 @@ jobs:
         run: ./scripts/word-indent-check.ps1
 
       - name: Word opens the notebook with an inserted table (right-to-left, a row added, text typed and formatted in its cells)
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $word = New-Object -ComObject Word.Application
@@ -222,6 +270,7 @@ jobs:
           } finally { $word.Quit(0) }
 
       - name: Word opens the tables with rows and columns put in and taken out (plain, with merged cells, and with cells merged and split)
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $word = New-Object -ComObject Word.Application
@@ -338,6 +387,7 @@ jobs:
           } finally { $word.Quit(0) }
 
       - name: What Word's own Insert > Table writes (the source of DocxInsertTable's table properties, style and column limit)
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $word = New-Object -ComObject Word.Application
@@ -359,6 +409,7 @@ jobs:
           } finally { $word.Quit(0) }
 
       - name: Keep this version over a file Word saved meanwhile
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $folder = Join-Path $PWD 'TestOutput\word-conflict'
@@ -447,3 +498,89 @@ jobs:
           # (a space that starts a paragraph is a <text:s/>, no text)
           if (($texts -join '|') -ne 'the first link|the second link|the third link|inside|this link|cell link') { throw 'LibreOffice: the link texts of links-v1.docx differ' }
           'LibreOffice: PASS (links-v1.docx opened, every link whole)'
+
+  # Every editing operation made twice, by the service and by real Word (COM), on the same files - hand-made ones and the same saved
+  # by Word: schema valid, opened without repair, the same pages, and Word's file of ours equal to Word's own edit, part by part.
+  # On every push to master that touches the editing, and alone by hand (only_fidelity). A known difference ("open" in cases.json) is held
+  # to what test-data/word-edit-fidelity/open-differences.json says it is; any other fails the run.
+  edit-fidelity:
+    if: ${{ !inputs.speed_against && inputs.only_fidelity || github.event_name == 'push' }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CASES: ${{ inputs.fidelity_cases }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install Word with the Office Deployment Tool (no activation)
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force odt | Out-Null
+          Invoke-WebRequest https://officecdn.microsoft.com/pr/wsus/setup.exe -OutFile odt\setup.exe
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="PerpetualVL2024">
+              <Product ID="ProPlus2024Volume">
+                <Language ID="en-us" />
+                <ExcludeApp ID="Access" /><ExcludeApp ID="Excel" /><ExcludeApp ID="Lync" />
+                <ExcludeApp ID="OneDrive" /><ExcludeApp ID="OneNote" /><ExcludeApp ID="Outlook" />
+                <ExcludeApp ID="PowerPoint" /><ExcludeApp ID="Publisher" />
+              </Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Property Name="AUTOACTIVATE" Value="0" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content odt\config.xml
+          $p = Start-Process odt\setup.exe -ArgumentList '/configure', 'odt\config.xml' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Office Deployment Tool: exit code $($p.ExitCode)" }
+
+      - name: Word saves the source documents
+        timeout-minutes: 5
+        shell: pwsh
+        run: ./scripts/word-edit-fidelity.ps1 -Step sources -Folder test-data/word-edit-fidelity
+
+      - name: The service's edits; nothing else in the files changed
+        timeout-minutes: 10
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          dotnet run -c Release --project FastDocView.Tests -- --edit-fidelity test-data/word-edit-fidelity TestOutput/edit-fidelity $env:CASES
+          if ($LASTEXITCODE -ne 0) { throw 'the service: see FAIL above' }
+
+      - name: The saved files are valid (Open XML SDK)
+        timeout-minutes: 5
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          dotnet run -c Release --project FastDocView.SchemaCheck -- --against test-data/word-edit-fidelity TestOutput/edit-fidelity
+          if ($LASTEXITCODE -ne 0) { throw 'schema errors: see FAIL above' }
+
+      - name: Word makes the same edits, and opens and saves ours
+        timeout-minutes: 30
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/word-edit-fidelity.ps1 -Step edits -Folder test-data/word-edit-fidelity -Out TestOutput/edit-fidelity -Only "$env:CASES"
+
+      - name: Word's file of ours is Word's own edit
+        timeout-minutes: 5
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          dotnet run -c Release --no-build --project FastDocView.Tests -- --edit-fidelity-compare test-data/word-edit-fidelity TestOutput/edit-fidelity $env:CASES
+          if ($LASTEXITCODE -ne 0) { throw 'differences: see FAIL above' }
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: edit-fidelity
+          path: |
+            TestOutput/edit-fidelity
+            test-data/word-edit-fidelity/*-word.docx

@@ -19,6 +19,8 @@ public sealed partial class DocxWindowedDocument
 
     private static string? Value(XElement style, string name) => (string?)style.Element(DocxStyleCascade.W + name)?.Attribute(DocxStyleCascade.W + "val");
 
+    internal string? StyleDefinitionForTest(string styleId) => _styles.DefinitionOf(styleId);
+
     private void SetCascadeStyle(string id, string? xml)
     {
         if (xml is null) _styles.RemoveStyle(id);
@@ -94,6 +96,8 @@ public sealed partial class DocxWindowedDocument
     private DocxEditOutcome UpdateStyleLocked(DocxLiveBody live, int blockIndex, DocxParagraphUpdateStyle update)
     {
         update.Format?.Validate();
+        (int lastBlock, int endOffset) = TakenTo(blockIndex, update.EndBlock, update.EndOffset);
+        update = update with { EndBlock = lastBlock, EndOffset = endOffset };
         (string? found, XElement? added) = ResolveParagraphStyleLocked(update.StyleName, update.StyleDefinition);
         string id = found ?? _styles.DefaultParagraphStyleId ?? throw new DocxEditRefusedException("The document has no default paragraph style to update.", DocxEditRefusal.Style);
         string? before = _styles.DefinitionOf(id);
@@ -134,7 +138,7 @@ public sealed partial class DocxWindowedDocument
         bool changed = ChangeStylesLocked(live, blockIndex, changes, () =>
             ReplaceParagraphsLocked(live, blockIndex, update.EndBlock, (_, paragraph) => Put(paragraph, false), countTable: () => tables++,
                 editTable: (block, table) => DocxTableEditor.EditParagraphs(table, block == blockIndex ? update.Offset : 0, block == update.EndBlock ? update.EndOffset : int.MaxValue,
-                    (paragraph, _, _, _) => Put(paragraph, true))));
+                    (paragraph, _, _, _) => Put(paragraph, true), wholeParagraphs: true)));
         return new DocxEditOutcome(changed, SkippedTables: tables);
     }
 

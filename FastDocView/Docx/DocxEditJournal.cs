@@ -77,7 +77,7 @@ public sealed partial class DocxEditJournal : IDisposable
     private const int MaxRecordLength = 64 << 20;
 
     private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9, KindBodyChangeWithStyles = 10;
-    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46;
+    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46, ParagraphFormatRangeToDocumentEnd = 47;
     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
     private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
     {
@@ -102,6 +102,13 @@ public sealed partial class DocxEditJournal : IDisposable
         if (format.FontName is string font) writer.Write(font);
         if (format.ChangeCase is string changeCase) writer.Write(changeCase);
         if (format.GrowSteps is int steps) { writer.Write(steps); writer.Write(format.GrowBaseHalfPoints); }
+    }
+
+    private static DocxParagraphFormatRange ReadFormatToDocumentEnd(BinaryReader reader)
+    {
+        (int offset, int endBlock, int endOffset) = (reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32());
+        bool resets = reader.ReadBoolean();
+        return new DocxParagraphFormatRange(offset, endBlock, endOffset, ReadRunFormat(reader), resets, ToDocumentEnd: true);
     }
 
     private static DocxRunFormat ReadRunFormat(BinaryReader reader)
@@ -706,7 +713,8 @@ public sealed partial class DocxEditJournal : IDisposable
                             foreach (string line in range.Lines) writer.Write(line);
                             break;
                         case DocxParagraphFormatRange format:
-                            writer.Write(format.ResetParagraphs ? ParagraphFormatRangeResetting : ParagraphFormatRange); writer.Write(format.Offset); writer.Write(format.EndBlock); writer.Write(format.EndOffset);
+                            writer.Write(format.ToDocumentEnd ? ParagraphFormatRangeToDocumentEnd : format.ResetParagraphs ? ParagraphFormatRangeResetting : ParagraphFormatRange); writer.Write(format.Offset); writer.Write(format.EndBlock); writer.Write(format.EndOffset);
+                            if (format.ToDocumentEnd) writer.Write(format.ResetParagraphs);
                             WriteRunFormat(writer, format.Format);
                             break;
                         case DocxInsertTable insertTable:
@@ -926,6 +934,7 @@ public sealed partial class DocxEditJournal : IDisposable
                     ParagraphSetNoteText => ReadSetNoteText(reader),
                     ParagraphEditNote => ReadEditNote(reader),
                     ParagraphDeleteNote => new DocxParagraphDeleteNote(reader.ReadInt32()),
+                    ParagraphFormatRangeToDocumentEnd => ReadFormatToDocumentEnd(reader),
                     ParagraphFormatRangeResetting => new DocxParagraphFormatRange(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadRunFormat(reader), ResetParagraphs: true),
                     ParagraphReplaceTextClearingFormat => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString(), ClearFormat: true),
                     ParagraphReplaceRangeFormatted => ReadReplaceRangeFormatted(reader, withLists: false),

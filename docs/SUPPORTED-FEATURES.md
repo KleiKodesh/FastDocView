@@ -463,6 +463,7 @@ Read only when asked, from the small property part (never the body). Absent = no
 | Font size | `w:sz` + `w:szCs`, half-points 2..3277 | [MS-OI29500] §17.3.2.38, §17.18.42 |
 | Paragraph style (Normal, headings) | `w:pStyle` first in `w:pPr`; a missing style that comes with a definition is added to styles.xml by the save | §17.3.1.27 |
 | A style updated to match the selection, renamed, deleted (the last two: the user's own, w:customStyle) | `DocxParagraphUpdateStyle` / `DocxRenameStyle` / `DocxDeleteStyle`: the definition on its undo step with the body change, journal records 41-43; the save writes it over the styles part's | Word's style menu (rules from memory) |
+| Paragraph marks and properties at Enter, joins and formats, as Word | Text typed in an empty line has the mark's look; Enter gives the new mark the look of the place and, at a heading's end, the style's next one; a range from a paragraph's start leaves the last one's properties; a mark is formatted with its paragraph's text. Compared with real Word's own edits: `docs/EDIT-FIDELITY.md` |
 | Rich paste (Keep Source / Merge Formatting) | `DocxParagraphReplaceRangeFormatted`: the lines as a plain paste, then each run's format (as above) and each pasted paragraph mark's style, one change / one undo step / journal record 14 | Word's paste options (rule from memory: the last pasted paragraph keeps the destination's mark); VS Code postEditWidget.ts applyEditAndShowIfNeeded (an option switch = undo + the other edit) |
 
 Tables (NOTES.md "Editing tables"; harness `--table-edit`, in `--editing`):

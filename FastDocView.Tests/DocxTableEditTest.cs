@@ -231,7 +231,7 @@ public static class DocxTableEditTest
         document.Undo();
         TestReport.Check(Body(document) == original, "undone to the same bytes");
         document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 2, 4, new DocxRunFormat(Italic: true)));
-        TestReport.Check(Regex.Matches(document.BlockXml(1), "<w:i/>").Count == 6 && !Regex.IsMatch(document.BlockXml(1), "<w:i/>[^/]*/></w:rPr><w:t>(hidden|gone)"), "a format over text and table formats the drawn cells: " + Regex.Matches(document.BlockXml(1), "<w:i/>").Count);
+        TestReport.Check(Regex.Matches(document.BlockXml(1), "<w:i/>").Count == 13 && !Regex.IsMatch(document.BlockXml(1), "<w:i/>[^/]*/></w:rPr><w:t>(hidden|gone)"), "a format over text and table formats the drawn cells, their 6 runs and 7 marks: " + Regex.Matches(document.BlockXml(1), "<w:i/>").Count);
         document.Undo();
         TestReport.Check(Body(document) == original, "undone");
     }

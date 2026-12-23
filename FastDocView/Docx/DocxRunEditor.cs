@@ -187,15 +187,15 @@ public static class DocxRunEditor
     }
 
     /// <summary>
-    /// Typing into a paragraph without runs (an empty line): a new run after the paragraph properties, with no run
-    /// properties of its own (it takes the paragraph style's).
+    /// Typing into a paragraph without runs (an empty line): a new run after the paragraph properties, with the look of the
+    /// paragraph's mark, as Word types there (<see cref="DocxParagraphMark.LookOf"/>).
     /// </summary>
     private static string WithFirstRun(string paragraphXml, string text)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
         DocxEditXmlTag open = tags[0];
         string prefix = open.Prefix;
-        string run = $"<{prefix}r>{Pieces(prefix, ValidText(text))}</{prefix}r>";
+        string run = $"<{prefix}r>{DocxParagraphMark.LookOf(paragraphXml, tags)}{Pieces(prefix, ValidText(text))}</{prefix}r>";
         if (open.Kind == DocxEditXmlTagKind.Empty)
         {
             int slash = paragraphXml.LastIndexOf('/', open.End - 1);
