@@ -136,17 +136,27 @@ public sealed class WordFieldSequenceCounters
         return clone;
     }
 
-    /// <summary>The next value of a SEQ field, the counter advanced.</summary>
-    public int Advance(WordFieldInstruction instruction)
+    /// <summary>A counted field or a heading: what the field shows (a heading: 0), the counters moved on.</summary>
+    public int Apply(WordFieldCount count)
     {
-        string identifier = instruction.Arguments.Count > 0 ? instruction.Arguments[0] : "";
-        _values.TryGetValue(identifier, out int value);
-        if (instruction.SwitchArgument("\\s") is { Length: > 0 } level && int.TryParse(level, out int resetLevel)) _resetLevels[identifier] = resetLevel;
-        if (instruction.SwitchArgument("\\r") is { Length: > 0 } reset && int.TryParse(reset, NumberStyles.Integer, CultureInfo.InvariantCulture, out int resetTo)) value = resetTo;
-        else if (!instruction.Has("\\c")) value++;
-        _values[identifier] = value;
+        switch (count.Kind)
+        {
+            case WordFieldCount.CountKind.Heading: Heading(count.Level!.Value); return 0;
+            case WordFieldCount.CountKind.AutoNumber: return AdvanceAutoNumber();
+            case WordFieldCount.CountKind.ListNumber: return AdvanceListNumber(count.Level!.Value, count.Value);
+        }
+        _values.TryGetValue(count.Name, out int value);
+        if (count.Level is { } resetLevel) _resetLevels[count.Name] = resetLevel;
+        value = count.Value ?? (count.Repeats ? value : value + 1);
+        _values[count.Name] = value;
         return value;
     }
+
+    /// <summary>Whether both count on alike.</summary>
+    public bool IsSameAs(WordFieldSequenceCounters other)
+        => _values.Count == other._values.Count && _resetLevels.Count == other._resetLevels.Count
+           && _values.All(pair => other._values.TryGetValue(pair.Key, out int value) && value == pair.Value)
+           && _resetLevels.All(pair => other._resetLevels.TryGetValue(pair.Key, out int level) && level == pair.Value);
 
     private const string AutoNumberKey = "\u0002AUTONUM";
     private const string ListNumberKey = "\u0002LISTNUM";
@@ -184,9 +194,9 @@ public sealed class WordFieldSequenceCounters
             if (level <= pair.Value) _values[pair.Key] = 0;
     }
 
-    /// <summary>The state as one string (index storage): identifier=value(:level) joined by U+0003.</summary>
+    /// <summary>The state as one string (index storage): identifier=value(:level) joined by U+0003, by name (the order they came in says nothing).</summary>
     public string Serialize()
-        => string.Join("\u0003", _values.Select(pair => pair.Key + "=" + pair.Value.ToString(CultureInfo.InvariantCulture)
+        => string.Join("\u0003", _values.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Key + "=" + pair.Value.ToString(CultureInfo.InvariantCulture)
                                                      + (_resetLevels.TryGetValue(pair.Key, out int level) ? ":" + level.ToString(CultureInfo.InvariantCulture) : "")));
 
     public static WordFieldSequenceCounters Deserialize(string? serialized)

@@ -77,7 +77,7 @@ public sealed partial class DocxEditJournal : IDisposable
     private const int MaxRecordLength = 64 << 20;
 
     private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9, KindBodyChangeWithStyles = 10;
-    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46;
+    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46, ParagraphInsertField = 201, ParagraphInsertCaption = 202;      // 201, 202: working numbers, the landing gives them theirs
     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
     private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
     {
@@ -771,6 +771,14 @@ public sealed partial class DocxEditJournal : IDisposable
                         case DocxParagraphInsertNote insertNote:
                             writer.Write(insertNote.Kind == WordDocumentNoteKind.Endnote ? ParagraphInsertEndnote : ParagraphInsertNote); writer.Write(insertNote.Offset);
                             break;
+                        case DocxInsertField field:
+                            writer.Write(ParagraphInsertField); writer.Write(field.Offset); writer.Write(field.Code); WriteOptionalString(writer, field.Result);
+                            writer.Write(field.EndBlock); writer.Write(field.EndOffset);
+                            break;
+                        case DocxInsertCaption caption:
+                            writer.Write(ParagraphInsertCaption); writer.Write(caption.Offset); writer.Write(caption.Above); writer.Write(caption.Label); writer.Write(caption.Title);
+                            writer.Write(caption.NumberFormat); writer.Write(caption.Separator); writer.Write(caption.NumberFirst); writer.Write(caption.NumberSeparator); writer.Write(caption.OfParagraph);
+                            break;
                         case DocxSetNoteProperties noteProperties:
                             writer.Write(ParagraphSetNoteProperties); writer.Write((byte)noteProperties.Kind); writer.Write(noteProperties.Position);
                             writer.Write(noteProperties.Format); writer.Write(noteProperties.Start); writer.Write((byte)noteProperties.Restart);
@@ -910,6 +918,9 @@ public sealed partial class DocxEditJournal : IDisposable
                     ParagraphInsertNote => new DocxParagraphInsertNote(reader.ReadInt32()),
                     ParagraphInsertEndnote => new DocxParagraphInsertNote(reader.ReadInt32(), WordDocumentNoteKind.Endnote),
                     ParagraphSetNoteProperties => ReadSetNoteProperties(reader),
+                    ParagraphInsertField => new DocxInsertField(reader.ReadInt32(), reader.ReadString(), reader.ReadBoolean() ? reader.ReadString() : null, reader.ReadInt32(), reader.ReadInt32()),
+                    ParagraphInsertCaption => new DocxInsertCaption(reader.ReadInt32(), reader.ReadBoolean(), reader.ReadString(), reader.ReadString(),
+                        reader.ReadString(), reader.ReadString(), reader.ReadBoolean(), reader.ReadString(), reader.ReadBoolean()),
                     ParagraphSetFormat => new DocxParagraphSetFormat(reader.ReadInt32(), DocxParagraphFormat.Decode(reader.ReadString())),
                     ParagraphInsertTable => new DocxInsertTable(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32()),
                     ParagraphTableEdit => new DocxTableEdit(reader.ReadInt32(), reader.ReadInt32(), (DocxTableCommand)reader.ReadByte()),

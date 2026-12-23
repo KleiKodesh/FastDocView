@@ -138,6 +138,10 @@ internal static class DocxStyleFromText
         return (last ?? empty) is { } run ? paragraphXml.Substring(run.Start, run.End - run.Start) : null;
     }
 
+    /// <summary>The whole w:rPr of the text a caret at <paramref name="offset"/> continues; null when that text has none.</summary>
+    internal static string? RunPropertiesAt(string paragraphXml, int offset, string prefix) =>
+        RunAt(paragraphXml, offset, atCaret: true) is { } run ? PropertiesText(run, DocxEditXmlTags.Read(run), 0, prefix) : null;
+
     /// <summary>The tag index of the owner's <paramref name="name"/> child ("pPr", "rPr"); null when it has none.</summary>
     private static int? PropertiesOf(List<DocxEditXmlTag> tags, int owner, string name, string prefix)
     {

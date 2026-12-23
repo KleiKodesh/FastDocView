@@ -392,8 +392,7 @@ public static class WordDocumentQuickSearch
         string? OpenFieldsAt(int block)
         {
             if (block >= indexScanner!.BlockOpenFieldIds.Count) throw new NeedsIndexException("field state: index scanner behind the read");
-            int id = indexScanner.BlockOpenFieldIds[block];
-            return id < 0 ? null : indexScanner.OpenFieldStacks[id];
+            return indexScanner.OpenFieldsAt(block);
         }
         byte[] buffer = new byte[DocxEntryInflation.ChunkSize * 2];
         int length = 0;          // bytes held

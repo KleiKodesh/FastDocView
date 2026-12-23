@@ -20,7 +20,7 @@ namespace FastDocView.Docx;
 public sealed class DocxRandomAccessIndex
 {
     private const string Magic = "KHWORDIDX";
-    internal const int FormatVersion = 33;     // 33: every block's start (VS Code lineStarts); 32: the footnotes part's separator note (id, range among the notes'); 31: section page borders (w:pgBorders) in the layout table; 30: section vertical alignment (w:vAlign) in the layout flags; 29: both 28 (paged view: section page-number format, header / footer stories) and master's mc:Fallback rule; 28: per section its page number format (w:pgNumType w:fmt) and header / footer story ids (linked-to-previous resolved), the story → part table; 27: each section's whole page layout (paper size, columns, break type, direction, title page, header / footer distance, page number start) and the saved page breaks (w:lastRenderedPageBreak); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists ; master 27: fields, note references and bookmarks in an mc:Fallback after an mc:Choice are not followed (the Choice is shown); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists
+    internal const int FormatVersion = 34;     // 34: the counted fields and headings (what each does to the counters) in place of the counters at every block; 33: every block's start (VS Code lineStarts); 32: the footnotes part's separator note (id, range among the notes'); 31: section page borders (w:pgBorders) in the layout table; 30: section vertical alignment (w:vAlign) in the layout flags; 29: both 28 (paged view: section page-number format, header / footer stories) and master's mc:Fallback rule; 28: per section its page number format (w:pgNumType w:fmt) and header / footer story ids (linked-to-previous resolved), the story → part table; 27: each section's whole page layout (paper size, columns, break type, direction, title page, header / footer distance, page number start) and the saved page breaks (w:lastRenderedPageBreak); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists ; master 27: fields, note references and bookmarks in an mc:Fallback after an mc:Choice are not followed (the Choice is shown); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists
     public const int TextLengthGroupSize = 64;
     /// <summary>Output bytes between span anchors: a random block rescans at most this much (~1-2 ms) on top of the inflate from its checkpoint.</summary>
     public const long AnchorSpanBytes = 256 << 10;
@@ -89,7 +89,7 @@ public sealed class DocxRandomAccessIndex
     // with their blocks (VS Code decorations in an IntervalTree; DocxBlockRecordTree keeps them per record, positions as
     // block sums): the arrays are listed from them only when asked.
     [Flags]
-    private enum RangeItems { None = 0, OpenFields = 1, Sections = 2, Bookmarks = 4, IndexEntries = 8, All = 15 }
+    private enum RangeItems { None = 0, OpenFields = 1, Sections = 2, Bookmarks = 4, IndexEntries = 8, Counts = 16, All = 31 }
 
     // the kinds still only in the records (each listed at its own first ask, from the pieces holding any)
     private RangeItems _rangeItemsInRecords;
@@ -134,10 +134,28 @@ public sealed class DocxRandomAccessIndex
                 _bookmarkBlocks = bookmarks.Select(b => b.Block).ToArray();
                 break;
             }
+            case RangeItems.Counts:
+                _countBlocks = records.CountsFrom(0).Select(c => c.Block).ToArray();
+                _counts = records.CountsFrom(0).Select(c => c.Count).ToArray();
+                break;
             case RangeItems.IndexEntries:
                 _indexEntries = records.IndexEntries().Select(e => e.Block.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\u0001" + e.Code).ToArray();
                 break;
         }
+    }
+
+    /// <summary>The counted fields and headings (DocxBodyBlockScanner.Counts) and their blocks: the counters at a block come from them.</summary>
+    public int[] CountBlocks { get { ListRangeItems(RangeItems.Counts); return _countBlocks; } }
+    private int[] _countBlocks = [];
+    public Fields.WordFieldCount[] Counts { get { ListRangeItems(RangeItems.Counts); return _counts; } }
+    private Fields.WordFieldCount[] _counts = [];
+    private DocxCounterStates? _counterStates;
+
+    internal DocxRandomAccessIndex WithCounts(int[] blocks, Fields.WordFieldCount[] counts)
+    {
+        _countBlocks = blocks;
+        _counts = counts;
+        return this;
     }
 
     /// <summary>XE / TA field codes with their blocks ("block U+0001 code", DocxBodyBlockScanner.IndexEntries).</summary>
@@ -171,6 +189,7 @@ public sealed class DocxRandomAccessIndex
             _sectionLayouts = records is not null ? [] : SectionLayouts, _sectionFootnoteRules = records is not null ? [] : SectionFootnoteRules,
             _sectionEndnoteRules = records is not null ? [] : SectionEndnoteRules, _bookmarkNames = records is not null ? [] : BookmarkNames,
             _bookmarkBlocks = records is not null ? [] : BookmarkBlocks, _indexEntries = records is not null ? [] : IndexEntries,
+            _countBlocks = records is not null ? [] : CountBlocks, _counts = records is not null ? [] : Counts,
         };
     }
 
@@ -192,7 +211,7 @@ public sealed class DocxRandomAccessIndex
                   IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (e.block, e.code)),
                   SectionLastBlocks.Select((last, i) => new DocxBlockRecordTree.SectionRecord(last, 0, i < SectionLayouts.Length ? SectionLayouts[i] : default,
                       i < SectionFootnoteRules.Length ? SectionFootnoteRules[i] : default, i < SectionEndnoteRules.Length ? SectionEndnoteRules[i] : default)),
-                  OpenFieldBlocks.Select((block, i) => (block, OpenFieldStacks[OpenFieldIds[i]]))) : null;
+                  OpenFieldBlocks.Select((block, i) => (block, OpenFieldStacks[OpenFieldIds[i]])), CountBlocks.Zip(Counts, (block, count) => (block, count))) : null;
         return this;
     }
 
@@ -213,7 +232,7 @@ public sealed class DocxRandomAccessIndex
             IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (e.block, e.code)),
             SectionLastBlocks.Select((last, i) => new DocxBlockRecordTree.SectionRecord(last, 0, i < SectionLayouts.Length ? SectionLayouts[i] : default,
                 i < SectionFootnoteRules.Length ? SectionFootnoteRules[i] : default, i < SectionEndnoteRules.Length ? SectionEndnoteRules[i] : default)),
-            OpenFieldBlocks.Select((block, i) => (block, OpenFieldStacks[OpenFieldIds[i]])));
+            OpenFieldBlocks.Select((block, i) => (block, OpenFieldStacks[OpenFieldIds[i]])), CountBlocks.Zip(Counts, (block, count) => (block, count)));
         return true;
     }
 
@@ -415,7 +434,8 @@ public sealed class DocxRandomAccessIndex
             inserted.BookmarkNames.Select((name, i) => (Math.Min(inserted.BookmarkBlocks[i], added - 1), name)),
             inserted.IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (Math.Min(e.block, added - 1), e.code)),
             carriedSection is { } section ? [section] : null,
-            openFieldsInside is null ? null : Enumerable.Range(0, added).Select(block => (block, openFieldsInside))));
+            openFieldsInside is null ? null : Enumerable.Range(0, added).Select(block => (block, openFieldsInside)),
+            inserted.CountBlocks.Zip(inserted.Counts, (block, count) => (block, count))));
         RecordsReplaceTicks += System.Diagnostics.Stopwatch.GetTimestamp() - replaceBegan;
         if (afterFacts is not null) records.SetAnchorFacts(after!.Value.Block + delta, afterFacts);
         if (refold)
@@ -526,8 +546,17 @@ public sealed class DocxRandomAccessIndex
         return this;
     }
 
-    /// <summary>The fields open where a block starts (see DocxBodyBlockScanner.OpenFieldStacks), or null.</summary>
+    /// <summary>The counters (<see cref="DocxCounterStates"/>) and the fields open where a block starts, as one text (<see cref="Fields.WordFieldStack.Restore"/>), or null.</summary>
     public string? OpenFieldsAt(int blockIndex)
+        => DocxCounterStates.Joined(CounterStates.TextAt(blockIndex), OpenFieldStackAt(blockIndex));
+
+    private DocxCounterStates CounterStates => _records is not null ? FreshRecords!.CounterStates : _counterStates ??= new DocxCounterStates(new DocxCountList(_countBlocks, _counts));
+
+    /// <summary>The counters alone where a block starts, serialized; null: nothing counted before it.</summary>
+    internal string? CountersAt(int blockIndex) => CounterStates.TextAt(blockIndex)?.Substring(1);
+
+    /// <summary>The fields open where a block starts (see DocxBodyBlockScanner.OpenFieldStacks), or null.</summary>
+    public string? OpenFieldStackAt(int blockIndex)
     {
         if (_records is not null) return FreshRecords!.OpenFieldsAt(blockIndex);
         int position = Array.BinarySearch(OpenFieldBlocks, blockIndex);
@@ -735,6 +764,13 @@ public sealed class DocxRandomAccessIndex
         IndexBinaryArrays.WriteDeltaVarints(writer, OpenFieldBlocks);
         IndexBinaryArrays.WriteVarints(writer, OpenFieldIds);
         Section($"open fields ({OpenFieldBlocks.Length} blocks)");
+        Fields.WordFieldCount[] distinctCounts = Counts.Distinct().ToArray();
+        var countIds = new Dictionary<Fields.WordFieldCount, int>();
+        foreach (Fields.WordFieldCount count in distinctCounts) countIds[count] = countIds.Count;
+        IndexBinaryArrays.WriteCompressedStrings(writer, distinctCounts.Select(count => count.Serialize()).ToArray());
+        IndexBinaryArrays.WriteDeltaVarints(writer, CountBlocks);
+        IndexBinaryArrays.WriteVarints(writer, Counts.Select(count => countIds[count]).ToArray());
+        Section($"counted fields and headings ({Counts.Length})");
         IndexBinaryArrays.WriteDeltaVarints(writer, SectionLastBlocks);
         // layouts: a few distinct ones over many sections -> a table of layouts + one id per section
         var layoutTable = new List<WordDocumentSection>();
@@ -823,6 +859,11 @@ public sealed class DocxRandomAccessIndex
         int[] openFieldIds = IndexBinaryArrays.ReadVarints(reader);
         if (openFieldIds.Length != openFieldBlocks.Length || openFieldIds.Any(id => id >= openFieldStacks.Length) || openFieldBlocks.Any(block => block >= blockCount))
             throw new InvalidDataException("Word index: open-field table does not match the blocks.");
+        Fields.WordFieldCount[] distinctCounts = IndexBinaryArrays.ReadCompressedStrings(reader).Select(Fields.WordFieldCount.Parse).ToArray();
+        int[] countBlocks = IndexBinaryArrays.ReadDeltaVarintsInt32(reader);
+        int[] countIds = IndexBinaryArrays.ReadVarints(reader);
+        if (countIds.Length != countBlocks.Length || countIds.Any(id => (uint)id >= (uint)distinctCounts.Length) || countBlocks.Any(block => (uint)block >= (uint)blockCount))
+            throw new InvalidDataException("Word index: the counted fields do not match the blocks.");
         int[] sectionLastBlocks = IndexBinaryArrays.ReadDeltaVarintsInt32(reader);
         string[] pageNumberFormats = IndexBinaryArrays.ReadCompressedStrings(reader);
         int[] layoutFields = IndexBinaryArrays.ReadVarints(reader);
@@ -873,6 +914,7 @@ public sealed class DocxRandomAccessIndex
             .WithPageAnchors(pageAnchors)
             .WithBookmarks(bookmarkNames, bookmarkBlocks)
             .WithIndexEntries(indexEntries)
+            .WithCounts(countBlocks, countIds.Select(id => distinctCounts[id]).ToArray())
             .WithBlockStarts(blockStarts);
     }
 
