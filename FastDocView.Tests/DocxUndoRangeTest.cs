@@ -115,6 +115,8 @@ public static class DocxUndoRangeTest
                 bool undo = choice < 8;
                 int count = random.Next(3) == 0 ? 1 + random.Next(5) : 1;
                 if (undo ? !document.CanUndo : !document.CanRedo) continue;
+                if (!document.EstimatedTextLengths().SequenceEqual(Enumerable.Range(0, document.BlockCount).Select(document.EstimatedTextLength)))
+                { wrong = $"step {i}: the text lengths asked for together are not those asked for one by one"; break; }
                 string names = string.Join(", ", (undo ? document.EditSteps(count).Undo : document.EditSteps(count).Redo).Select(step => step.Kind));
                 string[] before = Drawn(document);
                 var changes = new List<DocxBlocksChange>();
