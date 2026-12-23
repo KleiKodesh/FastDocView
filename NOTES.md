@@ -6165,6 +6165,7 @@ gets is decided from its XML alone, so a journal replayed later makes the same e
 
 - `lcl_GetFieldConversion` has ADDRESSBLOCK, ADVANCE, FILESIZE, INFO, MERGESEQ, SECTION, SECTIONPAGES, SKIPIF and USERADDRESS commented out, and NOTEREF not at all: field marks there, whose text is typed in.
   Ours differs for SECTION, SECTIONPAGES and NOTEREF (their number is computed and drawn in place of the saved text) and ADVANCE (drawn from its code): one character. The others are ranges of text, as there.
+- Real Word (docx-package-save.yml 51270680646, through COM: InsertParagraphAfter) writes a paragraph's end put into a field in a link the same way: one HYPERLINK and one ADDIN or FORMTEXT over the paragraphs, the inner end first.
 - A field in which no text is saved is one character, unless it shows nothing (XE); one holding only such a field is a range around that character.
 - Refused still, and the paragraph locked in the page: a paragraph where a field ends that began in a paragraph before and is one character in LibreOffice (an IF over two paragraphs), or
   whose code itself runs over a paragraph's end. The note's other paragraphs are edited. LibreOffice has such a field as one character in one paragraph; ours keeps the file's paragraphs.
