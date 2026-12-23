@@ -51,6 +51,7 @@ internal static class DocxExpressionFindTest
         // the words: a Hebrew abbreviation is one (LibreOffice's), its quote ASCII's or gershayim
         TestReport.Check(Found(@"\b\u05E2\b", "\u05E2\"\u05D0 \u05E2 \u05E2\u05F4\u05D0") == "4,1", "a letter of an abbreviation is no word");
         TestReport.Check(Found(@"\b\w+\b", "\u05E9\u05B7\u05C1\u05D1\u05EA ab") == "0,5 6,2", "a vowel point belongs to its word");
+        TestReport.Check(Found(@"\w+", "k\u0903 \u200Ca\u200D \u0488 \u2160") == "0,2 3,3 7,1 9,1" && Found(@"\W+", "k\u0903 \u200Ca\u200D \u0488 \u2160\u200B") == "2,1 6,1 8,1 10,1", "spacing and enclosing marks, the joiners and letter numbers are of a word");
         TestReport.Check(Found(@"\u05E8'\b", "\u05E8' x") == "0,2" && Found(@"\b\u05E8\b", "\u05E8' x") == "", "a geresh ends its word");
         // the lines, an empty paragraph, a soft hyphen, a note's mark, a part of a paragraph
         TestReport.Check(Found("^", "a\nb") == "0,0 2,0" && Found("$", "a\u0007b") == "1,0 3,0" && Found(@"\s+", "a \n b") == "1,1 3,1", "line by line");

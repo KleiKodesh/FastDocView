@@ -87,8 +87,10 @@ const LINE = "אמר רבי עקיבא: שבת שלום, ושבת הגדול. ב
 const POINTED = 'בְּרֵאשִׁית הָיָה הָאוֹר. שַׁבָּת שָׁלוֹם, כָּל־הַיּוֹם; כל־היום רַשִׁ״י'
 const USUAL = ['\\b', '\\B', '\\w', '\\W', '\\w+', '\\W+', '\\bשבת\\b', '\\bש', 'ת\\b', '\\b[א-ת]+\\b', '\\b\\d+\\b', '\\b[a-z]+\\b', '\\b[א-ת\\u0591-\\u05C7]+\\b', '\\b\\w+\\b', '\\bע\\b', '\\bעמ\\b', 'ש\\w+', '(\\w+) (\\w+)',
   '\\b(ש|ה)\\w*', '[^\\w\\s]', '[\\w"]+', '\\Bש', 'ב\\B', '\\b\\S+\\b', '\\b.', '.\\b', '\\d\\b', '\\b\\d', '[א-ת]{2}\\b', '\\bא?ב', '\\w+"\\w', 'דף \\w+', '\\bכל\\b', '\\bAkiva\\b', '\\bעא\\b', '\\bע"א\\b', '\\b[א-ת]{4}\\b']
+// what is a letter of a word: spacing, enclosing and non-spacing marks, the joiners, letter numbers, circled letters
+const RARE = 'क\u0903ख a\u200cb a\u200db a\u0488b \u2160\u2161 \u24b6x a\u00adb a\u203fb'
 const words = []
-for (const text of [LINE, POINTED]) for (const source of USUAL) words.push(['usual', source, '', text].map(quoted).join('\t'))
+for (const text of [LINE, POINTED, RARE]) for (const source of USUAL) words.push(['usual', source, '', text].map(quoted).join('\t'))
 for (let i = 0; i < Number(count) / 4; i++) words.push(['usual, random text', pick(USUAL), '', textOf(14)].map(quoted).join('\t'))
 for (let i = 0; i < Number(count) / 4;) {
   const source = pattern(true)

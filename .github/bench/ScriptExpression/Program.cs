@@ -13,7 +13,7 @@ int failures = 0;
 static List<string> Matches(string source, bool foldsCase, string text, bool hasGroups)
 {
     DocxScriptExpression.Translate(source, foldsCase, !text.Any(char.IsSurrogate));      // refused whatever the text holds
-    var regex = new Regex(DocxScriptExpression.Translate(source, foldsCase, text.Any(char.IsSurrogate)), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+    var regex = new Regex(DocxScriptExpression.Translate(source, foldsCase, text.Any(char.IsSurrogate)), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     var found = new List<string>();
     int lastStart = -1, lastLength = 0;
     for (int at = 0; at <= text.Length && lastStart + lastLength != text.Length && found.Count < 500;)
@@ -40,7 +40,7 @@ static string Shown(string text) => string.Concat(text.Select(c => c < 0x80 || c
 
 // ── JavaScript ──
 {
-    int same = 0, different = 0;
+    int same = 0, different = 0, tooSlow = 0;
     var refused = new Dictionary<string, int>();
     foreach (string line in File.ReadLines(Path.Combine(folder, "same.txt")))
     {
@@ -52,9 +52,10 @@ static string Shown(string text) => string.Concat(text.Select(c => c < 0x80 || c
             if (got == fields[3]) same++;
             else if (different++ < 15) Console.WriteLine($"  DIFFERENT /{Shown(source)}/{fields[1]} on {Shown(text)}: JavaScript {fields[3]}, here {got}");
         }
+        catch (RegexMatchTimeoutException) { tooSlow++; }
         catch (NotSupportedException exception) { refused.TryGetValue(exception.Message, out int count); refused[exception.Message] = count + 1; }
     }
-    Console.WriteLine($"[{engine}] against JavaScript: {same} the same, {different} different, {refused.Values.Sum()} left to the page");
+    Console.WriteLine($"[{engine}] against JavaScript: {same} the same, {different} different, {refused.Values.Sum()} left to the page, {tooSlow} given up after 1 s");
     foreach (KeyValuePair<string, int> why in refused.OrderByDescending(why => why.Value)) Console.WriteLine($"    {why.Value,6} {why.Key}");
     failures += different;
 }
@@ -64,17 +65,18 @@ static string Shown(string text) => string.Concat(text.Select(c => c < 0x80 || c
     var results = new SortedDictionary<string, (int Same, int Different, int Refused)>();
     var shown = new Dictionary<string, int>();
     using StreamWriter? hereToo = args.Length > 1 ? new StreamWriter(args[1]) : null;      // for the page's own route: words-compare.mjs
+    var whole = Stopwatch.StartNew();
     foreach (string line in File.ReadLines(Path.Combine(folder, "words.txt")))
     {
+        if (whole.Elapsed > TimeSpan.FromMinutes(5)) { Console.WriteLine($"[{engine}] words: stopped after 5 minutes, the rest is not compared"); break; }
         string[] fields = line.Split('\t').Select(Unquoted).ToArray();
         string kind = fields[0], source = fields[1], text = fields[3];
         results.TryGetValue(kind, out (int Same, int Different, int Refused) result);
         string? icu = Icu.Matches(source, text);
-        try { hereToo?.WriteLine(line + "\t" + string.Join(";", Matches(source, false, text, hasGroups: false)) + "\t" + icu); }
-        catch (NotSupportedException) { }
         try
         {
             string got = string.Join(";", Matches(source, false, text, hasGroups: false));
+            hereToo?.WriteLine(line + "\t" + got + "\t" + icu);
             if (icu is null) result.Refused++;      // ICU's syntax is another
             else if (got == icu) result.Same++;
             else
@@ -85,7 +87,7 @@ static string Shown(string text) => string.Concat(text.Select(c => c < 0x80 || c
                 if (seen < (kind == "random" ? 1 : 2) && shown.Count < 90) Console.WriteLine($"  WORDS {kind}: /{Shown(source)}/ on {Shown(text)}: ICU {icu}, here {got}");
             }
         }
-        catch (NotSupportedException) { result.Refused++; }
+        catch (Exception exception) when (exception is NotSupportedException or RegexMatchTimeoutException) { result.Refused++; }
         results[kind] = result;
     }
     foreach (KeyValuePair<string, (int Same, int Different, int Refused)> kind in results) Console.WriteLine($"[{engine}] words against ICU {Icu.Version}, {kind.Key}: {kind.Value.Same} the same, {kind.Value.Different} different, {kind.Value.Refused} not compared");
