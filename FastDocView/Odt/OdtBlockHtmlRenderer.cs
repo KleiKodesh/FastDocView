@@ -69,6 +69,9 @@ public sealed partial class OdtBlockHtmlRenderer
     /// <summary>settings.xml TabsRelativeToIndent (<see cref="OdtPackage.ReadTabsRelativeToIndent"/>): stops count from the start indent.</summary>
     public bool AreTabStopsRelativeToIndent { get; set; } = true;
 
+    /// <summary>settings.xml TableRowKeep (<see cref="OdtPackage.ReadSettingFlags"/>): a table row keeps with the next when its first paragraph does.</summary>
+    public bool DoTableRowsKeep { get; set; }
+
     /// <summary>Computes the fields LibreOffice recomputes when it prints (<see cref="OdtFieldComputer"/>); null: every field shows its saved text.</summary>
     internal OdtFieldComputer? Fields { get; set; }
 
@@ -1049,13 +1052,14 @@ public sealed partial class OdtBlockHtmlRenderer
     // ── tables ────────────────────────────────────────────────────────────────────────
 
     /// <summary>Whether the first paragraph drawn since the row of a table in the text began keeps with the next (null: none yet): the row
-    /// does then, as Word reads it (data-row-keep, docs/paged-view/PAGINATION-CONTRACT.md §3).</summary>
+    /// does then where the document says so (<see cref="DoTableRowsKeep"/>; data-row-keep, docs/paged-view/PAGINATION-CONTRACT.md §3).</summary>
     private bool? _rowKeeps;
 
     private void RenderTable(XElement table, StringBuilder html, bool isTopLevel)
     {
         string? tableStyleName = (string?)table.Attribute(TableNs + "style-name");
         (string tableCss, bool? isRightToLeft) = _styles.TableCss(tableStyleName);
+        if (!isTopLevel && _textBoxDepth == 0) _rowKeeps ??= false;                     // a table first in the cell: the row does not keep (ShouldRowKeepWithNext)
         OdtStyleCascade.OdtBlockPagination? pagination = isTopLevel && _textBoxDepth == 0 ? _styles.PaginationOf("table", tableStyleName) : null;
         WordHtmlText.AppendOpenTag(html, "table", tableCss, null, isRightToLeft, pagination is { } tablePagination ? OpenPagination(html, tablePagination, "table", tableStyleName) : null);
         var widths = new List<string?>();
@@ -1072,11 +1076,11 @@ public sealed partial class OdtBlockHtmlRenderer
             int rowHeight = _styles.RowHeightTwips(rowStyleName);
             int rowOpen = html.Length;
             WordTableRowHeight.AppendRowOpen(html, rowHeight);
-            // the paged view's row data: a row that may not split (fo:keep-together always) and the rows of table:table-header-rows
+            // the paged view's row data: a row that may not split (fo:keep-together always, a fixed height: tabfrm.cxx SwRowFrame::IsRowSplitAllowed) and the rows of table:table-header-rows
             // (ODF 1.3 part 3 9.1.7: repeated on every page the table runs onto)
-            string rowAttributes = (_styles.IsRowKeptTogether(rowStyleName) ? " data-cant-split" : "") + (isHeaderRow ? " data-header-row" : "");
+            string rowAttributes = (_styles.IsRowKeptTogether(rowStyleName) || rowHeight < 0 ? " data-cant-split" : "") + (isHeaderRow ? " data-header-row" : "");
             if (rowAttributes.Length > 0) html.Insert(rowOpen + 3, rowAttributes);
-            bool isFirstCell = isTopLevel && _textBoxDepth == 0;
+            bool isFirstCell = isTopLevel && _textBoxDepth == 0 && DoTableRowsKeep;
             foreach (XElement cell in row.Elements())
             {
                 if (cell.Name == TableNs + "covered-table-cell")             // part of a span: not drawn

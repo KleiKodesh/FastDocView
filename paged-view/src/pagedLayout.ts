@@ -1039,7 +1039,7 @@ export class PagedLayout {
     const sections = this.sections
     const section = sectionIndexAt(sections, end)
     if (section !== sectionIndexAt(sections, end - 1)) return true
-    return sectionColumns(sections[section]!, section === sections.length - 1).count <= 1
+    return sectionColumns(sections[section]!).count <= 1
   }
 
   /**

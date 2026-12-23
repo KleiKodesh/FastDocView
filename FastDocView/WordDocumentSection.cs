@@ -49,7 +49,7 @@ public readonly record struct WordDocumentPageBorders(WordDocumentPageBorderSide
 /// <param name="Start">How the section starts after the previous one (Word's section break type).</param>
 /// <param name="IsRightToLeft">Right-to-left section: columns run from the right (.docx w:bidi in sectPr, RTF \rtlsect, .doc sprmSFBiDi).</param>
 /// <param name="HasTitlePage">The first page uses its own header / footer (.docx w:titlePg, RTF \titlepg, .doc sprmSFTitlePage).</param>
-/// <param name="IsColumnBalanceOff">Columns are not balanced at the section's end (.docx w:noColumnBalance).</param>
+/// <param name="IsColumnBalanceOff">Columns are not balanced at the section's end (.docx w:noColumnBalance, <see cref="WithColumnsFilledBeforePages"/>).</param>
 /// <param name="HeaderDistanceTwips">Paper top to the header (twips); -1 = not known.</param>
 /// <param name="FooterDistanceTwips">Paper bottom to the footer (twips); -1 = not known.</param>
 /// <param name="PageNumberStart">The page number the section restarts at; -1 = continues from the previous section.</param>
@@ -77,6 +77,25 @@ public readonly record struct WordDocumentSection(int FirstBlockIndex, int TextW
            && HeaderDistanceTwips == other.HeaderDistanceTwips && FooterDistanceTwips == other.FooterDistanceTwips
            && PageNumberFormat == other.PageNumberFormat && Headers == other.Headers && VerticalAlignment == other.VerticalAlignment && PageBorders == other.PageBorders
            && other.Start is WordDocumentSectionStart.Continuous or WordDocumentSectionStart.Unknown && other.PageNumberStart < 0;
+
+    /// <summary>
+    /// A Word document's sections with the columns before a section that starts a new page unbalanced, as LibreOffice reads the file: .docx and .rtf
+    /// writerfilter PropertyMap.cxx SectionPropertyMap::CloseSectionGroup (:1936-1938, "these BreakTypes are effectively page-breaks: don't evenly
+    /// distribute text in columns before a page break"), .doc ww8par.cxx wwSectionManager::InsertSegments (:4567-4577). An .odt section says it itself
+    /// (text:dont-balance-text-columns).
+    /// </summary>
+    internal static IReadOnlyList<WordDocumentSection> WithColumnsFilledBeforePages(IReadOnlyList<WordDocumentSection> sections)
+    {
+        WordDocumentSection[]? result = null;
+        for (int i = 0; i + 1 < sections.Count; i++)
+        {
+            if (sections[i].ColumnCount <= 1 || sections[i].IsColumnBalanceOff
+                || sections[i + 1].Start is WordDocumentSectionStart.Continuous or WordDocumentSectionStart.NextColumn) continue;
+            result ??= [.. sections];
+            result[i] = sections[i] with { IsColumnBalanceOff = true };
+        }
+        return result ?? sections;
+    }
 
     /// <summary>The same section starting at another block.</summary>
     public WordDocumentSection At(int firstBlockIndex) => this with { FirstBlockIndex = firstBlockIndex };
@@ -141,8 +160,8 @@ public interface IWordDocumentWithCompatibilityMode
 
     /// <summary>
     /// The mark of a paragraph that ends with a page break has a line of its own on the page after the break (else what follows starts at
-    /// that page's top): up to mode 14 (11, 12, 14 and none asked) where settings.xml has w:splitPgBreakAndParaMark, always in .doc (whatever the
-    /// Dop's fSplitPgBreakAndParaMark), in .rtf without \spltpgpar, never from mode 15 on. Word's pages of test-data/paged-tables/break-mark-*, break-runs-* and
+    /// that page's top): where settings.xml has w:splitPgBreakAndParaMark, always in .doc (whatever the
+    /// Dop's fSplitPgBreakAndParaMark), in .rtf without \spltpgpar. (Word itself does not from mode 15 on; LibreOffice asks no mode, and it is followed.) Word's pages of test-data/paged-tables/break-mark-*, break-runs-* and
     /// break-ends-* (NOTES.md, the mark after a page break); LibreOffice: DomainMapper.cxx:4796-4825, GetSplitPgBreakAndParaMark.
     /// </summary>
     bool HasMarkLineAfterPageBreak { get; }

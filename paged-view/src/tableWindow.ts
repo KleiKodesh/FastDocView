@@ -1,3 +1,5 @@
+import { markRowKeeps } from './pagedFlow'
+
 /**
  * The rows of a long table that a page can hold, laid out without the others (PagedMeasurer.measure).
  *
@@ -168,6 +170,7 @@ export function tableSource(block: HTMLElement): TableSource | null {
     }
   }
   walk(block)
+  markRowKeeps(table as HTMLTableElement)                           // by all of its rows: a slice holds some of them
   return { table: table as HTMLTableElement, counts, rowNumbers, rows: new Map() }
 }
 
@@ -207,7 +210,7 @@ export function sliceOf(source: TableSource, window: TableWindow, isUnderHeader:
       const row = document.createElement('tr'), cell = document.createElement('td'), start = source.counts.get(rows[from]!)!, last = source.counts.get(rows[past - 1]!)!
       row.className = 'paged-rows-outside'
       // (it keeps with the row under it as the last of them does: a break above the page's own rows would leave the page empty, pagedFlow keepRowsShownBefore)
-      if (isTop && rows[past - 1]!.hasAttribute('data-row-keep')) row.classList.add('paged-row-keep')
+      if (isTop && rows[past - 1]!.classList.contains('paged-row-keep')) row.classList.add('paged-row-keep')
       row.dataset.outsideText = String(last.text[1] - start.text[0])
       row.dataset.outsideCells = String(last.cells[1] - start.cells[0])
       row.dataset.outsideNotes = String(last.notes[1] - start.notes[0])

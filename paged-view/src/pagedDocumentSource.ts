@@ -42,14 +42,13 @@ export interface PagedSection {
    */
   usesLargerParagraphSpacing?: boolean
   /**
-   * The Word version the document is laid out for (a document setting repeated on every section: 11, 12, 14, 15): from 15 on Word
-   * starts a kept table that does not fit on a page with its title on the page after the title, and does not ask the repeated
-   * header row whether it keeps (pagedFlow.ts keepsWithNext, pagedMeasurer.ts). Absent: neither.
+   * The Word version the document is laid out for (a document setting repeated on every section: 11, 12, 14, 15). The layout asks
+   * nothing of it: LibreOffice lays tables out alike in every mode (pagedFlow.ts markRowKeeps, tablesApartFromTitles).
    */
   wordCompatibilityMode?: number | null
   /**
    * The mark of a paragraph that ends with a page break has a line of its own after it (a document setting repeated on every section:
-   * .doc, .rtf without \spltpgpar, and .docx below mode 15 with w:splitPgBreakAndParaMark). Absent: what follows starts at the page's top, as Word has it.
+   * .doc, .rtf without \spltpgpar, and .docx with w:splitPgBreakAndParaMark). Absent: what follows starts at the page's top, as Word has it.
    */
   hasMarkLineAfterPageBreak?: boolean
   /** Where the text sits between the margins (.docx w:vAlign): 'Top' (absent), 'Center', 'Bottom', 'Justified' (drawn at the top). */

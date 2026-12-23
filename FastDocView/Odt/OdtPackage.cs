@@ -181,18 +181,21 @@ public static class OdtPackage
     /// PARA_SPACE_MAX (SwXDocumentSettings.cxx:1362-1364) - true adds a paragraph's space after to the next one's space before,
     /// false takes the larger (flowfrm.cxx:1652-1670); LibreOffice writes false / true for Word's two settings
     /// (test-data/paged-spacing *.docx saved as .odt). Null when absent (its default depends on the user's options).
+    /// TableRowKeep (TABLE_ROW_KEEP, SwXDocumentSettings.cxx:756-759): absent = false (DocumentSettingManager.cxx:75), as Word leaves it out of its .odt; LibreOffice
+    /// writes true for documents it imported from Word.
     /// </summary>
-    internal static (bool TabsRelativeToIndent, bool? AddsParagraphSpacing) ReadSettingFlags(Stream file, bool isFlat)
+    internal static (bool TabsRelativeToIndent, bool? AddsParagraphSpacing, bool DoTableRowsKeep) ReadSettingFlags(Stream file, bool isFlat)
     {
         bool tabs = true;
         bool? adds = null;
+        bool rowsKeep = false;
         long position = file.Position;
         try
         {
             Stream? view = null;
             if (isFlat) { file.Position = 0; view = new NonClosingStream(file); }
             else if (ZipEntryLocator.Locate(file, SettingsEntryName) is { } entry) view = OpenEntry(file, entry);
-            if (view is null) return (tabs, adds);
+            if (view is null) return (tabs, adds, rowsKeep);
             using (view)
             {
                 using XmlReader reader = WordDocumentXml.CreateReader(view, tolerateUndeclaredPrefixes: true);
@@ -208,6 +211,7 @@ public static class OdtPackage
                     string? name = reader.GetAttribute("name", ConfigNamespace);
                     if (name == "TabsRelativeToIndent") { tabs = reader.ReadElementContentAsString().Trim() != "false"; isOnNext = true; }
                     else if (name == "AddParaTableSpacing") { adds = reader.ReadElementContentAsString().Trim() == "true"; isOnNext = true; }
+                    else if (name == "TableRowKeep") { rowsKeep = reader.ReadElementContentAsString().Trim() == "true"; isOnNext = true; }
                 }
             }
         }
@@ -215,7 +219,7 @@ public static class OdtPackage
         catch (IOException) { }
         catch (InvalidDataException) { }
         finally { file.Position = position; }
-        return (tabs, adds);
+        return (tabs, adds, rowsKeep);
     }
 
     private const string ConfigNamespace = "urn:oasis:names:tc:opendocument:xmlns:config:1.0";

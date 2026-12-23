@@ -424,7 +424,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     {
         bool isInTable = (_flow == _bodyFlow || _flow.IsTextBox) && (state.IsInTable || _flow.Tables.Count > 0 && _flow.Tables[0].Cells.Count > 0);
         bool isTopLevel = _flow == _bodyFlow && !isInTable;
-        if (isInTable && _flow == _bodyFlow) _rowKeeps ??= (state.Keep & RtfParagraphKeep.KeepWithNext) != 0;
+        if (isInTable && _flow == _bodyFlow) _rowKeeps ??= state.NestingLevel <= 1 && (state.Keep & RtfParagraphKeep.KeepWithNext) != 0;
         if (IsNotesOnly && isTopLevel)
         {
             // only the notes are wanted: the body paragraph is dropped with the same state changes as below (a note's HTML is
@@ -1137,7 +1137,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             inCell.NestingLevel = (byte)level;
             EmitParagraph(inCell, isSectionEnd: false);
         }
-        else if (_flow == _bodyFlow) _rowKeeps ??= (state.Keep & RtfParagraphKeep.KeepWithNext) != 0;     // an empty cell (one merged into the one above too): its paragraph counts
+        else if (_flow == _bodyFlow) _rowKeeps ??= level == 1 && (state.Keep & RtfParagraphKeep.KeepWithNext) != 0;     // an empty cell (one merged into the one above too): its paragraph counts
         FlushNestedTablesAbove(level);
         TableLevel table = CellOf(level);
         table.Cells.Add(table.Cell.ToString());
@@ -1222,7 +1222,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         WordTableRowHeight.AppendRowOpen(html, _parser.RowHeightTwips);
         // \trkeep / \trhdr (the paged view's row attributes, PAGINATION-CONTRACT.md §3), right after "<tr"
         if ((_parser.RowPagination & RtfRowPagination.HeaderRow) != 0) html.Insert(rowOpen + 3, " data-header-row");
-        if ((_parser.RowPagination & RtfRowPagination.CantSplit) != 0) html.Insert(rowOpen + 3, " data-cant-split");
+        // (a row of a fixed height is not split either: tabfrm.cxx SwRowFrame::IsRowSplitAllowed)
+        if ((_parser.RowPagination & RtfRowPagination.CantSplit) != 0 || _parser.RowHeightTwips < 0) html.Insert(rowOpen + 3, " data-cant-split");
         if (_flow == _bodyFlow)
         {
             if (_rowKeeps == true) html.Insert(rowOpen + 3, " data-row-keep");

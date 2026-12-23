@@ -291,6 +291,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         {
             _renderer.Generator = _documentSettings.Meta.Generator;
             _renderer.AreTabStopsRelativeToIndent = _documentSettings.AreTabStopsRelativeToIndent;
+            _renderer.DoTableRowsKeep = _documentSettings.DoTableRowsKeep;
             _isRendererSet = true;
         }
         return _documentSettings;
@@ -318,20 +319,23 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         public bool AreTabStopsRelativeToIndent { get; }
         /// <summary>settings.xml AddParaTableSpacing (<see cref="OdtPackage.ReadSettingFlags"/>); null when absent.</summary>
         public bool? AddsParagraphSpacing { get; }
+        /// <summary>settings.xml TableRowKeep; false when absent.</summary>
+        public bool DoTableRowsKeep { get; }
 
-        private OdtDocumentSettings(Stream? file, bool isFlat, bool isRead, OdtDocumentMeta meta, bool areTabStopsRelativeToIndent, bool? addsParagraphSpacing)
+        private OdtDocumentSettings(Stream? file, bool isFlat, bool isRead, OdtDocumentMeta meta, bool areTabStopsRelativeToIndent, bool? addsParagraphSpacing, bool doTableRowsKeep)
         {
             _file = file; _isFlat = isFlat; IsRead = isRead; Meta = meta; AreTabStopsRelativeToIndent = areTabStopsRelativeToIndent;
             AddsParagraphSpacing = addsParagraphSpacing;
+            DoTableRowsKeep = doTableRowsKeep;
         }
 
         public static OdtDocumentSettings Now(Stream file, bool isFlat)
         {
-            (bool tabs, bool? adds) = OdtPackage.ReadSettingFlags(file, isFlat);
-            return new(null, isFlat, true, OdtPackage.ReadMeta(file, isFlat), tabs, adds);
+            (bool tabs, bool? adds, bool rowsKeep) = OdtPackage.ReadSettingFlags(file, isFlat);
+            return new(null, isFlat, true, OdtPackage.ReadMeta(file, isFlat), tabs, adds, rowsKeep);
         }
 
-        public static OdtDocumentSettings Later(Stream file, bool isFlat) => new(file, isFlat, false, OdtDocumentMeta.Empty, true, null);
+        public static OdtDocumentSettings Later(Stream file, bool isFlat) => new(file, isFlat, false, OdtDocumentMeta.Empty, true, null, false);
 
         public OdtDocumentSettings Read() => IsRead ? this : Now(_file!, _isFlat);
     }
@@ -1167,6 +1171,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         renderer.RootOpenTag ??= _blocks.RootOpenTag;
         renderer.Generator = settings.Meta.Generator;
         renderer.AreTabStopsRelativeToIndent = settings.AreTabStopsRelativeToIndent;
+        renderer.DoTableRowsKeep = settings.DoTableRowsKeep;
         // the story spans the text width of a page that shows it
         WordDocumentSection section = Sections.FirstOrDefault(candidate => IsStoryOf(candidate.Headers, id));
         renderer.ColumnWidthPt = (section.TextWidthTwips > 0 ? section.TextWidthTwips : WordDocumentPageSetup.DefaultTextWidthTwips) / 20.0;

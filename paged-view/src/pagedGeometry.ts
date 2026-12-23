@@ -50,10 +50,10 @@ export function pageGeometry(section: PagedSection): PageGeometry {
 }
 
 /**
- * A section's columns. Balanced as Word balances a continuous section (LibreOffice dmapper PropertyMap.cxx:901-904): not with
- * w:noColumnBalance, and not in the document's last section.
+ * A section's columns. Balanced at the section's end as in LibreOffice (dmapper PropertyMap.cxx:901-904), unless the document says otherwise
+ * (isColumnBalanceOff: w:noColumnBalance, a section before one that starts a new page) or it is the document's last section.
  */
-export function sectionColumns(section: PagedSection, isLastSection: boolean): SectionColumns {
+export function sectionColumns(section: PagedSection, isLastSection = false): SectionColumns {
   return {
     count: Math.max(1, section.columnCount),
     gap: px(section.columnSpacingTwips >= 0 ? section.columnSpacingTwips : DEFAULT_COLUMN_SPACING_TWIPS),

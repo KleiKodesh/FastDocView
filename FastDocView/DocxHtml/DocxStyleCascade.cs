@@ -342,6 +342,18 @@ public sealed class DocxStyleCascade
     }
 
     /// <summary>
+    /// Whether a paragraph that keeps with the next one (<see cref="ResolvePagination"/>) does so by its style or the document defaults, not by itself:
+    /// LibreOffice's GetKeep(bInParents=false). What a table style says is set on the paragraph itself by the import
+    /// (DomainMapperTableHandler.cxx ApplyParagraphPropertiesFromTableStyle), unless the paragraph's own style says something.
+    /// </summary>
+    public bool IsKeepOfStyle(string? styleId, XElement? directParagraphProperties, string? tableStyleId, DocxTableConditions tableConditions)
+    {
+        if (directParagraphProperties?.Element(W + "keepNext") is not null) return false;
+        if (StyleChain(ParagraphStyleOrDefault(styleId)).Any(style => style.Element(W + "pPr")?.Element(W + "keepNext") is not null)) return true;
+        return tableStyleId is null || !TableStyleTextLayers(tableStyleId, tableConditions).Any(layer => layer.Item1?.Element(W + "keepNext") is not null);
+    }
+
+    /// <summary>
     /// The paragraph style a w:pStyle value names, else the default one ("" = none): Word gives a paragraph naming a style that does
     /// not exist, or of another type, the default paragraph style, in a table's cell too (word-pdf.yml paragraphInfo, run 50972111652:
     /// test-data/paged-tables/unknown-style-format-v1.docx's font, size, spacing, indents and alignment, unknown-style-keep-v1.docx's

@@ -785,11 +785,11 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     {
         get
         {
-            if (_index is { } index) return _sections ??= WordDocumentPageSetup.FromSectionEnds(index.SectionLastBlocks, index.SectionLayouts, index.SectionFootnoteRules);
+            if (_index is { } index) return _sections ??= WordDocumentSection.WithColumnsFilledBeforePages(WordDocumentPageSetup.FromSectionEnds(index.SectionLastBlocks, index.SectionLayouts, index.SectionFootnoteRules));
             lock (_readLock)
             {
-                if (_builder is not { } builder) return _sections ??= WordDocumentPageSetup.FromSectionEnds(_index!.SectionLastBlocks, _index.SectionLayouts, _index.SectionFootnoteRules);
-                return WordDocumentPageSetup.FromSectionEnds(builder.KnownSectionLastBlocks.ToArray(), builder.KnownSectionLayouts.ToArray(), builder.KnownSectionFootnoteRules.ToArray());
+                if (_builder is not { } builder) return _sections ??= WordDocumentSection.WithColumnsFilledBeforePages(WordDocumentPageSetup.FromSectionEnds(_index!.SectionLastBlocks, _index.SectionLayouts, _index.SectionFootnoteRules));
+                return WordDocumentSection.WithColumnsFilledBeforePages(WordDocumentPageSetup.FromSectionEnds(builder.KnownSectionLastBlocks.ToArray(), builder.KnownSectionLayouts.ToArray(), builder.KnownSectionFootnoteRules.ToArray()));
             }
         }
     }
@@ -851,7 +851,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     public int WordCompatibilityMode => _parts.Compatibility.CompatibilityMode;
 
     /// <inheritdoc/>
-    public bool HasMarkLineAfterPageBreak => _parts.Compatibility.SplitsPageBreakAndParagraphMark && WordCompatibilityMode < 15;
+    public bool HasMarkLineAfterPageBreak => _parts.Compatibility.SplitsPageBreakAndParagraphMark;
 
     /// <summary>No w:doNotUseHTMLParagraphAutoSpacing (<see cref="IWordDocumentWithParagraphSpacing"/>).</summary>
     public bool UsesLargerParagraphSpacing => !_parts.Compatibility.DoesNotUseHtmlParagraphAutoSpacing;

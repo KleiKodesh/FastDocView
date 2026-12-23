@@ -37,7 +37,7 @@ public sealed class DocxCompatibilitySettings
     /// <summary>w:compat w:noColumnBalance: text columns are not balanced at a section's end (LibreOffice SettingsTable.cxx:418-419, applied to every section in PropertyMap.cxx:903).</summary>
     public bool IsColumnBalanceOff { get; }
 
-    /// <summary>w:splitPgBreakAndParaMark: the mark of a paragraph that ends with a page break stands on the next page, on a line of its own (SettingsTable.cxx:335-336; Word reads it below mode 15 only).</summary>
+    /// <summary>w:splitPgBreakAndParaMark: the mark of a paragraph that ends with a page break stands on the next page, on a line of its own (SettingsTable.cxx:335-336, asked in every mode; Word reads it below mode 15 only).</summary>
     public bool SplitsPageBreakAndParagraphMark { get; }
 
     /// <summary>Every w:compat child and compatSetting name present (for the formatting audit).</summary>
