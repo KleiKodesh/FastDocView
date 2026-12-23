@@ -152,12 +152,16 @@ internal static class DocxParagraphBreaksTest
     {
         string styles = Defaults + Style("A", "<w:spacing w:after=\"400\"/>") + Style("C", "<w:spacing w:after=\"400\"/><w:contextualSpacing/>");
         (string Style, string? Switches, string Gap)[] pairs = [("A", null, "wide"), ("A", "contextualSpacing+", "narrow"), ("C", null, "narrow"), ("C", "contextualSpacing-", "wide")];
-        string path = DocxFormatEditTest.WritePackage("breaks-spacing-v1.docx", styles, string.Concat(pairs.Select(pair => P(pair.Style, "", $"gap {pair.Gap} below") + P(pair.Style, "", "second") + P("", "", "between"))));
+        string path = DocxFormatEditTest.WritePackage("breaks-spacing-v1.docx", styles, string.Concat(pairs.Select(pair => P(pair.Style, "", $"gap {pair.Gap} below") + P(pair.Style, "", "second") + P("", "", "between")))
+            + string.Concat(new[] { "first", "second" }.Select(which => P("A", "", $"gap {which} alone below") + P("A", "", "second") + P("", "", "between"))));
         using DocxWindowedDocument document = Open(path);
         for (int i = 0; i < pairs.Length; i++)
             if (pairs[i].Switches is { } switches) document.ApplyParagraphEdit(3 * i, new DocxParagraphSetFormat(3 * i + 1, new DocxParagraphFormat { Switches = switches }));
         string Second(int pair) => document.RenderBlocks(3 * pair + 1, 1)[0].Html;
         for (int i = 0; i < pairs.Length; i++) TestReport.Check(Second(i).Contains("margin-top:-20pt") == (pairs[i].Gap == "narrow"), $"pair {i} drawn {pairs[i].Gap}: {Second(i)}");
+        // on one paragraph of a pair: what Word does with it is measured, not known before
+        for (int alone = 0; alone < 2; alone++)
+            document.ApplyParagraphEdit(3 * pairs.Length + 3 * alone + alone, new DocxParagraphSetFormat(3 * pairs.Length + 3 * alone + alone, new DocxParagraphFormat { Switches = "contextualSpacing+" }));
         document.SaveEdits();
     }
 
