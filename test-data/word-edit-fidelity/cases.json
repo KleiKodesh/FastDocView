@@ -6934,7 +6934,8 @@
      ""
     ]
    }
-  ]
+  ],
+  "open": "a pasted text's last break at a paragraph's end"
  },
  {
   "name": "paste-bold-mark-end",
@@ -7161,6 +7162,250 @@
     "at": "uneven| two",
     "rows": 1,
     "columns": 3
+   }
+  ]
+ },
+ {
+  "name": "paste-break-middle",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "plain al|pha",
+    "lines": [
+     "one",
+     "two",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-break-end",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "zulu line|",
+    "lines": [
+     "one",
+     "two",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-break-one-line",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "zulu line|",
+    "lines": [
+     "one",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-break-in-empty",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "big mark words|",
+    "down": 1,
+    "lines": [
+     "one",
+     "two",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-break-whole",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "|zulu line",
+    "to": "zulu line|",
+    "lines": [
+     "one",
+     "two",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-break-start",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "|zulu line",
+    "lines": [
+     "one",
+     "two",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "replace-one",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "replaceOne",
+    "at": "|plain alpha",
+    "find": "alpha",
+    "text": "ALPHA two"
+   }
+  ]
+ },
+ {
+  "name": "replace-one-looks",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "replaceOne",
+    "at": "|plain alpha",
+    "find": "alpha bravo charlie",
+    "text": "changed"
+   }
+  ]
+ },
+ {
+  "name": "replace-one-look-end",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "replaceOne",
+    "at": "|plain alpha",
+    "find": "bravo charlie",
+    "text": "changed"
+   }
+  ]
+ },
+ {
+  "name": "replace-one-delete",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "replaceOne",
+    "at": "|plain alpha",
+    "find": "bravo",
+    "text": ""
+   }
+  ]
+ },
+ {
+  "name": "style-rename",
+  "source": "based",
+  "ops": [
+   {
+    "op": "renameStyle",
+    "style": "Heavy A",
+    "id": "HeavyA",
+    "text": "Heavy B"
+   }
+  ]
+ },
+ {
+  "name": "style-delete",
+  "source": "based",
+  "ops": [
+   {
+    "op": "deleteStyle",
+    "style": "Slant A",
+    "id": "SlantA"
+   }
+  ]
+ },
+ {
+  "name": "style-delete-base",
+  "source": "based",
+  "ops": [
+   {
+    "op": "deleteStyle",
+    "style": "Heavy A",
+    "id": "HeavyA"
+   }
+  ]
+ },
+ {
+  "name": "note-type-middle",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "noteType",
+    "at": "|noted words",
+    "before": "held",
+    "lines": [
+     "well "
+    ]
+   }
+  ]
+ },
+ {
+  "name": "note-type-over-look",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "noteType",
+    "at": "|noted words",
+    "before": "note text",
+    "length": 4,
+    "lines": [
+     "word"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "note-type-end",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "noteType",
+    "at": "|noted words",
+    "lines": [
+     " and more"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "note-enter-end",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "noteType",
+    "at": "|noted words",
+    "lines": [
+     "",
+     "second line"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "note-enter-middle",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "noteType",
+    "at": "|noted words",
+    "before": "note text",
+    "lines": [
+     "",
+     ""
+    ]
    }
   ]
  }

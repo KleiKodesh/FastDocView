@@ -101,6 +101,17 @@ function Invoke-Op($word, $doc, $op) {
       $find = $doc.Content.Find; $find.ClearFormatting(); $find.Replacement.ClearFormatting()
       $null = $find.Execute($op.find, $true, $false, $false, $false, $false, $true, 0, $false, $op.text, 2)
     }
+    'replaceOne' {      # the first match after the place, as the Replace button does
+      $find = $s.Find; $find.ClearFormatting(); $find.Replacement.ClearFormatting()
+      if (-not $find.Execute($op.find, $true, $false, $false, $false, $false, $true, 0, $false, $op.text, 1)) { throw "'$($op.find)' is not found by Word" }
+    }
+    'renameStyle' { $doc.Styles.Item($op.style).NameLocal = $op.text }
+    'deleteStyle' { $doc.Styles.Item($op.style).Delete() }
+    'noteType' {      # typed in the first note, before the words `before` (none: at its end), `length` letters replaced
+      $n = $doc.Footnotes.Item(1).Range
+      if ($op.before) { if (-not $n.Find.Execute($op.before)) { throw "'$($op.before)' is not in the note" }; $n.SetRange($n.Start, $n.Start + [int]$op.length) } else { $n.SetRange($n.End, $n.End) }
+      $n.Select(); if ($op.lines) { for ($i = 0; $i -lt $op.lines.Count; $i++) { if ($i) { $word.Selection.TypeParagraph() }; if ($op.lines[$i]) { $word.Selection.TypeText($op.lines[$i]) } } }
+    }
     'note' { if ($op.kind -eq 'endnote') { $null = $doc.Endnotes.Add($s.Range, [Type]::Missing, $op.text) } else { $null = $doc.Footnotes.Add($s.Range, [Type]::Missing, $op.text) } }
     'noteFormat' {      # the first note, from the words `first` (none: after its mark) to the words `last`
       $first = $doc.Footnotes.Item(1).Range; $last = $doc.Footnotes.Item(1).Range

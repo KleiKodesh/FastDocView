@@ -332,6 +332,15 @@
   "note-new-styled-word": [
     "2 lines, 628588DF4B874466, pages 2 / 2"
   ],
+  "paste-red-end-break": [
+    "3 lines, FD17FB2599330855, pages 1 / 1",
+    "word/document.xml Word:   <p><r><rPr><color val=\"C00000\" /></rPr><t>two</t></r></p>",
+    "word/document.xml ours:   <p><pPr><rPr><color val=\"C00000\" /></rPr></pPr><r><rPr><color val=\"C00000\" /></rPr><t>two</t></r></p>",
+    "word/document.xml ours:   <p />"
+  ],
+  "paste-red-end-break-word": [
+    "3 lines, FD17FB2599330855, pages 1 / 1"
+  ],
   "replace-all": [
     "2 lines, 53F87B1273D2800D, pages 2 / 2",
     "word/document.xml Word:   <p><r><t>tracked before </t></r><ins author=\"Reader\" date=\"2026-01-02T03:04:00Z\"><r><t>inserted </t></r></ins><r><t>terms tracked after</t></r></p>",

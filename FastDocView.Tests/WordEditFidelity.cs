@@ -118,6 +118,19 @@ public static class WordEditFidelity
             case "replaceAll":
                 document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxPlainFind(Text("find"), true, false), Text("find").Length, Text("text")));
                 break;
+            case "replaceOne":
+                string found = document.ParagraphText(block);
+                int match = found.IndexOf(Text("find"), offset, StringComparison.Ordinal);
+                document.ApplyParagraphEdit(block, new DocxParagraphReplaceEach(block, [new DocxTextChange(block, match, block, match + Text("find").Length, Text("text"))]));
+                break;
+            case "renameStyle": document.ApplyParagraphEdit(0, new DocxRenameStyle(Text("id"), Text("text"))); break;
+            case "deleteStyle": document.ApplyParagraphEdit(0, new DocxDeleteStyle(Text("id"))); break;
+            case "noteType":      // in the first note of `at`'s paragraph, before the words `before` (none: its end)
+                string heldText = document.NoteForEditing(block, 0).Paragraphs[0]!;
+                int typedAt = op.TryGetProperty("before", out _) ? heldText.IndexOf(Text("before"), StringComparison.Ordinal) : heldText.Length;
+                document.ApplyParagraphEdit(block, new DocxParagraphEditNote(0, [new DocxNoteStep(0, new DocxParagraphReplaceRange(typedAt, 0, typedAt + (op.TryGetProperty("length", out JsonElement typedOver) ? typedOver.GetInt32() : 0),
+                    op.GetProperty("lines").EnumerateArray().Select(line => line.GetString()!).ToArray()))]));
+                break;
             case "note":
                 var kind = Text("kind") == "endnote" ? WordDocumentNoteKind.Endnote : WordDocumentNoteKind.Footnote;
                 DocxEditOutcome made = document.ApplyParagraphEdit(block, new DocxParagraphInsertNote(offset, kind));
@@ -206,14 +219,14 @@ public static class WordEditFidelity
         // a list's definition stays after its undo, used by nothing (as Word keeps those no paragraph uses any more)
         if (testCase.TryGetProperty("undo", out _)) return part is "word/numbering.xml" && ops.Contains("\"list\": ");
         if (part is "word/document.xml") return ops != "[]";
-        bool notes = ops.Contains("\"note\"") || ops.Contains("noteFormat") || ops.Contains("deleteNote") || Regex.IsMatch(ops, "\"at\": \"noted "), lists = ops.Contains("\"list\": \"number") || ops.Contains("\"list\": \"bullet");
+        bool notes = ops.Contains("\"note\"") || ops.Contains("noteFormat") || ops.Contains("noteType") || ops.Contains("deleteNote") || Regex.IsMatch(ops, "\"at\": \"noted "), lists = ops.Contains("\"list\": \"number") || ops.Contains("\"list\": \"bullet");
         bool table = ops.Contains("\"op\": \"table\"");
         return part switch
         {
             "word/footnotes.xml" or "word/endnotes.xml" => notes,
             "word/settings.xml" => notes,
             "word/numbering.xml" => lists,
-            "word/styles.xml" => table || notes || lists || ops.Contains("createStyle"),
+            "word/styles.xml" => table || notes || lists || Regex.IsMatch(ops, "(create|rename|delete)Style"),
             "[Content_Types].xml" or "word/_rels/document.xml.rels" => notes || lists,
             _ => false,
         };
