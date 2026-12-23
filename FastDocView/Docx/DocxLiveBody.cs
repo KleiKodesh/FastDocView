@@ -112,6 +112,7 @@ internal sealed partial class DocxLiveBody
     public void AddStylesToLast(StyleChange[] changes)
     {
         _undo.Push(_undo.Pop() with { Styles = changes });
+        LastMade = LastMade with { Styles = changes };
         NoteStyles(changes);
     }
 
@@ -336,6 +337,7 @@ internal sealed partial class DocxLiveBody
         if (bytes.Length > 0 && (starts.Length == 0 || starts[0] != 0))
             throw new DocxEditRefusedException("The edit does not start at a block: it is not made.");
         if (note is { } changed) SeeNoteId(changed.Kind, changed.Id);
+        Changing?.Invoke(start, end - start, bytes.LongLength, caretBlock);
         DocxPieceRun inserted = DocxPieceRun.Empty;
         if (bytes.Length > 0 || end > start)
         {
@@ -362,15 +364,23 @@ internal sealed partial class DocxLiveBody
     {
         ThrowIfTooLong(_tree.Length - (end - start) + inserted.Length);
         var splice = new Splice(start, _tree.Slice(start, end), inserted, caretBlock, _nextId, Joinable: false);
+        Changing?.Invoke(start, end - start, inserted.Length, caretBlock);
         Do(splice);
         Pushed(splice, continuesStep: false, keepRedo: false, applied: true);
     }
+
+    /// <summary>Told right before an edit changes the body: where, how many bytes go and come, and its caret block (not for an undo or a redo).</summary>
+    internal Action<long, long, long, int>? Changing;
+
+    /// <summary>The last change an edit made, alone: not what it joined on the undo stack.</summary>
+    internal Splice LastMade { get; private set; }
 
     /// <summary>A change made pushed on the undo stack (joined into the last step when it continues it).</summary>
     private void Pushed(Splice splice, bool continuesStep, bool keepRedo, bool applied)
     {
         _nextId++;
         _joinedStep = null;
+        LastMade = splice;
         // never into the step the file was saved at (VS Code textFileEditorModel.ts doSave: pushStackElement, an undo comes back to the saved
         // text), nor into one from before the journal: its replay knows only the typing after it
         if (continuesStep && TopId != _savedId && TopId >= JournalFromId && _redo.Count == 0 && NextUndo is { } last

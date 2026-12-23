@@ -6328,10 +6328,17 @@ What VS Code has no answer for (a line's text is its own; a block's drawing may 
   differ, or blocks were put in or taken out: borders join, contextual and automatic spacing, a drop cap's or deleted mark's text drawn in the next paragraph.
   LibreOffice does: tells the previous and next paragraph's frame for spacing, indents, border, shadow and a style change, not for text, characters,
   alignment or tabs (wsfrm.cxx `SwContentFrame::UpdateAttr_`: InvalidateNextPrt | InvalidatePrevPrt; `UpdateAttrForFormatChange`).
-Known gaps, the same after an ordinary edit:
-- An ordinary edit does not tell the blocks beside it yet (the host counts its range itself); it will come with the edit's reply.
+An edit tells the same (`DocxEditOutcome.Change`, `ToldEditLocked`), from its own splice before it joins the typing step.
+Texts alone (Replace All, `Splice.Texts`) in a drop cap or before a deleted mark tell the paragraph that draws them too; the blocks are read for it only
+when the bytes hold a frame or a deleted mark, or a style has a drop cap (`MayDrawInNext`).
+The host's lists (lengths, headings, note references, saved page breaks) go with the change: `ListsOf` reads those of the changed blocks alone, `ListsVersion`
+counts every change of them and goes on over a save (`DocxToldChanges`). VS Code: `_increaseVersionId` in `_doApplyEdits`, a view skips a version it has
+(viewModelLines.ts `onModelLinesInserted`). Past `MaxListedBlocks` (4,096), or told whole: the host reads them whole.
+After a list item came or went every later block is told (`RenumbersFrom`). LibreOffice does: tells the later items of that list alone
+(SwNumberTree.cxx `NotifyInvalidChildren`). Ours has no such tree yet; to be closed.
+Known gap, for an edit and for its undo:
 - REF, NOTEREF and STYLEREF without a stored result are worked out when drawn; one outside the told range that names a changed paragraph keeps its old text until
-  drawn again. LibreOffice does: works all reference fields out again when idle (DocumentTimerManager.cxx `DoIdleJobs`, IdleJob::Fields -> `UpdateRefFields`).
+  drawn again. LibreOffice does: works all reference fields out again when idle, if fields update by themselves and are marked dirty (`GetNextIdleJob`, DocumentTimerManager.cxx `DoIdleJobs`, IdleJob::Fields -> `UpdateRefFields`).
 Still short of Monaco, to be closed (Pages view, end of 50,000 paragraphs, app run 51418912312; every figure in the app's docs/COMMAND-SPEED.md):
 - Undo and redo take 31 to 58 ms from the key to the paint, Monaco 10 to 17 in the same run. What is left is the host's second round trip (it asks for
   the told blocks again) and its page layout; VS Code's event finds the lines in the same process.

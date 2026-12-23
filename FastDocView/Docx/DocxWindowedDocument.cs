@@ -282,6 +282,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         if (_index is not null) return _index;
         DocxIncrementalIndexBuilder builder = _builder!;
         DocxRandomAccessIndex index = builder.Complete();
+        if (!_isListsVersionCarried) _listsVersion++;      // what was listed of the part known is out of date
         // Swap the scan's live tables for the compact table over the finished index (same offsets, recovered per span), and free the scanner.
         _index = index;
         // notes rendered over the partial index may hold fields that read it (REF / NOTEREF): render them again

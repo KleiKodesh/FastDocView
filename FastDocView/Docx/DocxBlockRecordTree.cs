@@ -523,6 +523,34 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         return result;
     }
 
+    /// <summary>The headings in blocks [<paramref name="first"/>, <paramref name="last"/>]: O(log n) each.</summary>
+    public WordDocumentHeading[] HeadingsIn(int first, int last)
+    {
+        int from = CountsBefore(first).Headings;
+        var result = new WordDocumentHeading[CountsBefore(last + 1).Headings - from];
+        for (int i = 0; i < result.Length; i++)
+        {
+            var (node, remainder, before) = NodeAtItem(from + i, static m => m.Headings);
+            WordDocumentHeading heading = _buffers[node.Piece.Buffer].Headings[node.Piece.FirstHeading + remainder];
+            result[i] = heading with { BlockIndex = before.Blocks + heading.BlockIndex - node.Piece.Start };
+        }
+        return result;
+    }
+
+    /// <summary>The saved page breaks in blocks [<paramref name="first"/>, <paramref name="last"/>], numbered as <see cref="PageAnchors"/> does: O(log n) each.</summary>
+    public WordDocumentPageAnchor[] PageAnchorsIn(int first, int last)
+    {
+        int from = CountsBefore(first).Pages;
+        var result = new WordDocumentPageAnchor[CountsBefore(last + 1).Pages - from];
+        for (int i = 0; i < result.Length; i++)
+        {
+            var (node, remainder, before) = NodeAtItem(from + i, static m => m.Pages);
+            WordDocumentPageAnchor anchor = _buffers[node.Piece.Buffer].Pages[node.Piece.FirstPage + remainder];
+            result[i] = anchor with { BlockIndex = before.Blocks + anchor.BlockIndex - node.Piece.Start, PageIndex = from + i + 1 };
+        }
+        return result;
+    }
+
     /// <summary>One block's heading text (null: none), and of each saved page break in it whether it stands before all its text.</summary>
     public (string? Heading, bool[] Pages) HeadingAndPagesAt(int block)
     {

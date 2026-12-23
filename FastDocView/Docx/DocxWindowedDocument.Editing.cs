@@ -516,7 +516,7 @@ public sealed partial class DocxWindowedDocument
                 StartStages();
                 DocxEditOutcome outcome;
                 // a place past a paragraph: told with its block (a range's paragraphs and ReplaceParagraphsLocked tell their own)
-                try { outcome = ApplyNamedEditLocked(blockIndex, edit); }
+                try { outcome = ToldEditLocked(blockIndex, () => ApplyNamedEditLocked(blockIndex, edit)); }
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(blockIndex + exception.Paragraph); }
                 Stage("edit");
                 if (outcome.Changed) JournalOrTakeBack(new DocxEditJournalParagraph(outcome.JournalBlock ?? blockIndex, outcome.JournalAs ?? edit), TakeBackLastLocked);
@@ -783,6 +783,7 @@ public sealed partial class DocxWindowedDocument
             return;
         }
         _edits.Apply(blockIndex, CurrentBlockXmlLocked(blockIndex), edit);
+        _listsVersion++;
         _blockReader.Edits = _edits;
     }
 
@@ -1727,6 +1728,7 @@ public sealed partial class DocxWindowedDocument
         DocxLiveBody live = CreateLiveBody(body, opened);
         live.Tree.ChangeLock = _readLock;
         live.StyleSetter = SetCascadeStyle;
+        live.Changing = NoteEditSplice;
         return live;
     }
 
@@ -1772,7 +1774,7 @@ public sealed partial class DocxWindowedDocument
                     if ((got = view.Read(head, read, head.Length - read)) <= 0) throw new EndOfStreamException("The document ended before its body.");
                 _documentHead = head;
             }
-            _live = new DocxLiveBody(DocxOriginalBodyBuffer.OverView(view, view.Length, table, index.BlockStarts), BlockStartsOfInserted, view.Inner);
+            _live = new DocxLiveBody(DocxOriginalBodyBuffer.OverView(view, view.Length, table, index.BlockStarts), BlockStartsOfInserted, view.Inner) { Changing = NoteEditSplice };
             _live.Tree.ChangeLock = _readLock;
             _live.StyleSetter = SetCascadeStyle;
             DocxCarriedHistory? carried = TakeCarriedLocked(_live);
@@ -2666,6 +2668,7 @@ public sealed partial class DocxWindowedDocument
     private void UseLiveIndexLocked(DocxRandomAccessIndex index, DocxBlockXmlReader reader, (int First, int Removed, int Added)? edit = null,
                                    bool carriedSectionMoved = false)
     {
+        _listsVersion++;
         bool notesMoved = _index is null || !ReferenceEquals(_index.NoteListToken, index.NoteListToken);
         // every id the body held at any time (records are append-only bounds; a fresh scan's original buffer its own maximum)
         if (_live is { } seenBy)
@@ -2899,6 +2902,7 @@ public sealed partial class DocxWindowedDocument
         {
             DocxEditHistory? history = _savedHistory;
             _savedHistory = null;
+            if (history is not null) history.ListsVersion = _listsVersion;
             return history;
         }
     }
@@ -2913,6 +2917,8 @@ public sealed partial class DocxWindowedDocument
     {
         try { AdoptHistory(history); }
         catch { history.Dispose(); throw; }
+        // the same body: what a host holds of it goes on
+        lock (_readLock) (_listsVersion, _isListsVersionCarried) = (history.ListsVersion, true);
     }
 
     private void AdoptHistory(DocxEditHistory history)
@@ -2934,6 +2940,7 @@ public sealed partial class DocxWindowedDocument
             _live = held;
             _live.Tree.ChangeLock = _readLock;     // the history moves to this document: its changes are made under this lock now
             _live.StyleSetter = SetCascadeStyle;
+            _live.Changing = NoteEditSplice;
             CaptureDefaultDirectionLocked();
         }
     }
@@ -3222,6 +3229,8 @@ public sealed class DocxEditHistory : IDisposable
     }
 
     internal DocxLiveBody? Live { get; }
+    /// <summary><see cref="DocxWindowedDocument.ListsVersion"/> of the copy that saved.</summary>
+    internal int ListsVersion { get; set; }
     internal (long Length, long LastWriteTicksUtc) SavedStamp { get; }
 
     /// <summary>The steps alone (a small document that grew over the limit of the held ones: what they need of its old body is written out as a big one's is).</summary>

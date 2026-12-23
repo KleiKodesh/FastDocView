@@ -26,11 +26,13 @@ public static class DocxUndoRangeTest
         foreach (bool big in new[] { false, true })
         {
             string where = big ? "over the file" : "held";
-            string path = WriteDocument($"undo-range-exact-{big}-v2.docx", 400);
+            string path = WriteDocument($"undo-range-exact-{big}-v3.docx", 400);
             using DocxWindowedDocument document = Opened(path, big, Fresh("undo-range-exact-journals"), null);
             void Told(string what, int block, DocxParagraphEdit edit, DocxBlocksChange undone, DocxBlocksChange redone)
             {
-                if (!document.ApplyParagraphEdit(block, edit).Changed) { TestReport.Check(false, $"{what} ({where}): nothing changed"); return; }
+                DocxEditOutcome made = document.ApplyParagraphEdit(block, edit);
+                TestReport.Check(made.Change is { } edited && edited with { ChangedBlocks = null } == redone, $"{what} ({where}): the edit itself told {made.Change}");
+                if (!made.Changed) { TestReport.Check(false, $"{what} ({where}): nothing changed"); return; }
                 document.Undo(out DocxUndoneChange? undo);
                 document.Redo(out DocxUndoneChange? redo);
                 document.Undo();
@@ -58,6 +60,7 @@ public static class DocxUndoRangeTest
             Told("its border taken off", Bordered, new DocxParagraphSetFormat(Bordered, new DocxParagraphFormat { Borders = "none" }), Beside(Bordered), Beside(Bordered));
             Told("its spacing", Bordered, new DocxParagraphSetFormat(Bordered, new DocxParagraphFormat { SpaceAfter = 240 }), Beside(Bordered), Beside(Bordered));
             Told("a drop cap's text, drawn in the paragraph after it", DropCap, new DocxParagraphReplaceText(0, 0, "x"), new(DropCap, DropCap + 1, DropCap + 1), new(DropCap, DropCap + 1, DropCap + 1));
+            Told("Replace All in a drop cap", DropCap, new DocxParagraphReplacePlain(0, DropCap, 1, new DocxPlainFind("D", false, false), 1, "E"), new(DropCap, DropCap + 1, DropCap + 1), new(DropCap, DropCap + 1, DropCap + 1));
             int last = document.BlockCount - 1;
             Told("the note properties: every section's", 0, new DocxSetNoteProperties(WordDocumentNoteKind.Footnote, "pageBottom", "upperRoman", 1, WordDocumentNoteRestart.Continuous),
                  new(0, last, last) { IsWhole = true }, new(0, last, last) { IsWhole = true });
@@ -90,7 +93,7 @@ public static class DocxUndoRangeTest
     /// </summary>
     private static void RunRandom(int seed, int steps)
     {
-        string path = WriteDocument($"undo-range-random-{seed}-v2.docx", 160);
+        string path = WriteDocument($"undo-range-random-{seed}-v3.docx", 160);
         string journals = Fresh("undo-range-random-journals");
         var random = new Random(seed);
         bool big = true;
@@ -99,6 +102,8 @@ public static class DocxUndoRangeTest
         var kinds = new SortedDictionary<string, int>();
         string? wrong = null;
         DocxWindowedDocument document = Opened(path, big, journals, null);
+        HeldLists held = new(document);
+        int wholeReads = 0;
         try
         {
             for (int i = 0; i < steps && wrong is null; i++)
@@ -108,8 +113,17 @@ public static class DocxUndoRangeTest
                 {
                     int block = random.Next(document.BlockCount), end = Math.Min(document.BlockCount - 1, block + random.Next(5));
                     DocxParagraphEdit edit = RandomEdit(random, block, end, i);
-                    try { if (document.ApplyParagraphEdit(block, edit).Changed) kinds[edit.GetType().Name] = kinds.TryGetValue(edit.GetType().Name, out int n) ? n + 1 : 1; }
+                    string[] drawn = Drawn(document);
+                    DocxEditOutcome outcome = default;
+                    var toldEdit = new DocxToldChanges(document);
+                    try { if ((outcome = document.ApplyParagraphEdit(block, edit)).Changed) kinds[edit.GetType().Name] = kinds.TryGetValue(edit.GetType().Name, out int n) ? n + 1 : 1; }
                     catch (Exception exception) when (exception is DocxEditRefusedException or ArgumentException or DocxPlaceOutsideParagraphException) { }      // that edit does not fit that block
+                    // the edit itself tells what an undo of it would
+                    string[] made = Drawn(document);
+                    if (outcome.Change is { } told ? Difference(Followed(drawn, [told]), made) is not null : outcome.Changed || !made.SequenceEqual(drawn))
+                        wrong = $"step {i}, {edit} at {block}: the edit told {outcome.Change}, changed {outcome.Changed}: {(outcome.Change is { } one ? Difference(Followed(drawn, [one]), made) : "not told")}";
+                    if (outcome.Change is { } listed) toldEdit.Add(new DocxUndoneChange([listed], []));
+                    wrong ??= held.Follow(document, toldEdit, ref wholeReads) is { } off ? $"step {i}, {edit} at {block}: {off}" : null;
                     continue;
                 }
                 if (choice == 9 && document.HasEdits)
@@ -119,7 +133,13 @@ public static class DocxUndoRangeTest
                     document.Dispose();
                     document = Opened(path, big = random.Next(3) > 0, journals, history);
                     saves++;
-                    if (history is not null) carried++;
+                    // the same body: what is held goes on, unless no history was carried
+                    if (history is not null)
+                    {
+                        carried++;
+                        wrong ??= held.Version != document.ListsVersion ? $"step {i}: the lists' version did not go over the save ({held.Version}, {document.ListsVersion})" : held.Wrong(document) is { } stale ? $"step {i}, after a save: {stale}" : null;
+                    }
+                    else held = new(document);
                     continue;
                 }
                 bool undo = choice < 8;
@@ -129,15 +149,15 @@ public static class DocxUndoRangeTest
                 { wrong = $"step {i}: the text lengths asked for together are not those asked for one by one"; break; }
                 string names = string.Join(", ", (undo ? document.EditSteps(count).Undo : document.EditSteps(count).Redo).Select(step => step.Kind));
                 string[] before = Drawn(document);
-                DocxUndoneChange? together = null;
+                var told = new DocxToldChanges(document);
                 for (int step = 0; step < count; step++)
                 {
                     int? done = undo ? document.Undo(out DocxUndoneChange? change) : document.Redo(out change);
                     if (done is null != change is null) wrong = "a step made tells no change, or none made tells one";
                     if (change is null) break;
-                    together = together?.Then(change) ?? change;
+                    told.Add(change);
                 }
-                List<DocxBlocksChange> changes = [.. together?.Blocks ?? []];
+                List<DocxBlocksChange> changes = [.. told.Changes?.Blocks ?? []];
                 string[] after = Drawn(document);
                 undos++;
                 string?[] expected = Followed(before, changes);
@@ -153,15 +173,68 @@ public static class DocxUndoRangeTest
                     if (Followed(before, changes.Select(change => change with { RenumbersFrom = null, IsWhole = false }).ToList()) is var narrow
                         && !changes.Any(change => change.IsWhole) && narrow.Length == after.Length && narrow.Zip(after).All(pair => pair.First is null || pair.First == pair.Second)) needlesslyWide++;
                 }
-                wrong ??= Difference(expected, after);
+                wrong ??= Difference(expected, after) ?? held.Follow(document, told, ref wholeReads);
                 if (wrong is not null) wrong = $"step {i}, {(undo ? "undo" : "redo")} of {names}: {wrong}; told {string.Join(" ", changes)}";
             }
         }
         finally { document.Dispose(); }
-        Console.WriteLine($"   seed {seed}: {undos} undos / redos, {wide} told as reaching past their range ({needlesslyWide} where nothing did), {needlesslyWhole} told whole where three blocks at most changed ({string.Join(", ", wholeNames.Select(name => $"{name.Key} {name.Value}"))}), {carried} of {saves} saves carried the history; edits {string.Join(", ", kinds.Select(kind => $"{kind.Key} {kind.Value}"))}");
+        Console.WriteLine($"   seed {seed}: {undos} undos / redos, {wide} told as reaching past their range ({needlesslyWide} where nothing did), {needlesslyWhole} told whole where three blocks at most changed ({string.Join(", ", wholeNames.Select(name => $"{name.Key} {name.Value}"))}), {carried} of {saves} saves carried the history; the lists read whole {wholeReads} times; edits {string.Join(", ", kinds.Select(kind => $"{kind.Key} {kind.Value}"))}");
         // told whole only where a style others are in or a section's note settings were undone too
         TestReport.Check(wholeNames.Keys.All(names => names.Split(new[] { ", " }, StringSplitOptions.None).Any(name => name is "Note" or "Other")), $"no other step is told whole for a few blocks (seed {seed})");
         TestReport.Check(wrong is null && undos > steps / 6 && carried > 5, $"every block outside the told ranges draws as before (seed {seed}) {wrong}");
+    }
+
+    /// <summary>What a host holds of the whole document, patched by what each edit tells.</summary>
+    private sealed class HeldLists
+    {
+        public int Version { get; private set; }
+        private List<int> _lengths = [];
+        private List<WordDocumentHeading> _headings = [];
+        private List<(WordDocumentNoteKind Kind, int Block)> _notes = [];
+        private List<(int Block, bool IsAtStart)> _pages = [];
+
+        public HeldLists(DocxWindowedDocument document) => Read(document);
+
+        private void Read(DocxWindowedDocument document)
+        {
+            Version = document.ListsVersion;
+            _lengths = document.EstimatedTextLengths().ToList();
+            _headings = document.Headings.ToList();
+            _notes = document.NoteReferences.Select(note => (note.Kind, note.BlockIndex)).ToList();
+            _pages = document.PageAnchors.Select(page => (page.BlockIndex, page.IsAtBlockStart)).ToList();
+        }
+
+        /// <summary>The changes put in (the lists read whole when they do not tell enough); what is wrong then, or null.</summary>
+        public string? Follow(DocxWindowedDocument document, DocxToldChanges told, ref int wholeReads)
+        {
+            (DocxUndoneChange? changes, DocxBlockLists[]?[] lists, int version) = told.Take();
+            if (told.From != Version) return $"told from version {told.From}, held {Version}";
+            if (changes is null) return version == Version ? Wrong(document) : "a new version, and nothing told";
+            if (version == Version) return Wrong(document);      // a note's text, a style's name: no list has them
+            if (lists.Length != changes.Blocks.Length) return $"{lists.Length} lists of {changes.Blocks.Length} changes";
+            if (lists.Any(one => one is null)) { wholeReads++; Read(document); return null; }
+            for (int k = 0; k < lists.Length; k++)
+            {
+                DocxBlocksChange change = changes.Blocks[k];
+                int added = change.NewLast - change.OldLast;
+                bool Goes(int block) => change.ChangedBlocks is { } pairs ? Enumerable.Range(0, pairs.Length / 2).Any(p => block >= pairs[2 * p] && block <= pairs[2 * p + 1]) : block >= change.First && block <= change.OldLast;
+                int Moved(int block) => block > change.OldLast ? block + added : block;
+                if (change.ChangedBlocks is null) { _lengths.RemoveRange(change.First, change.OldLast - change.First + 1); _lengths.InsertRange(change.First, lists[k]![0].Lengths); }
+                else foreach (DocxBlockLists part in lists[k]!) for (int i = 0; i < part.Lengths.Length; i++) _lengths[part.First + i] = part.Lengths[i];
+                _headings = _headings.Where(heading => !Goes(heading.BlockIndex)).Select(heading => heading with { BlockIndex = Moved(heading.BlockIndex) }).Concat(lists[k]!.SelectMany(part => part.Headings)).OrderBy(heading => heading.BlockIndex).ToList();
+                _notes = _notes.Where(note => !Goes(note.Block)).Select(note => (note.Kind, Moved(note.Block))).Concat(lists[k]!.SelectMany(part => part.Notes).Select(note => (note.Kind, note.BlockIndex))).OrderBy(note => note.Item2).ToList();
+                _pages = _pages.Where(page => !Goes(page.Block)).Select(page => (Moved(page.Block), page.IsAtStart)).Concat(lists[k]!.SelectMany(part => part.PageBreaks).Select(page => (page.BlockIndex, page.IsAtBlockStart))).OrderBy(page => page.Item1).ToList();
+            }
+            Version = version;
+            return Wrong(document);
+        }
+
+        /// <summary>Which held list is not the document's. A length is an estimate where a block was not read, so only their number is compared.</summary>
+        public string? Wrong(DocxWindowedDocument document) =>
+            _lengths.Count != document.BlockCount ? $"{_lengths.Count} lengths held of {document.BlockCount} blocks"
+            : !_headings.SequenceEqual(document.Headings) ? $"the headings held are not the document's: {string.Join(",", _headings.Except(document.Headings).Take(3))} for {string.Join(",", document.Headings.Except(_headings).Take(3))}"
+            : !_notes.SequenceEqual(document.NoteReferences.Select(note => (note.Kind, note.BlockIndex))) ? "the notes held are not the document's"
+            : !_pages.SequenceEqual(document.PageAnchors.Select(page => (page.BlockIndex, page.IsAtBlockStart))) ? "the page breaks held are not the document's" : null;
     }
 
     /// <summary>The drawing as a page follows it: the told blocks unknown (null), the blocks after them moved.</summary>
@@ -270,6 +343,7 @@ public static class DocxUndoRangeTest
                 0 or 1 when i % 20 is 10 or 11 => $"<w:p><w:pPr><w:pBdr><w:top w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"auto\"/><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"auto\"/></w:pBdr></w:pPr>{text}</w:p>",
                 6 when i % 20 == 16 => $"<w:p><w:pPr><w:spacing w:before=\"100\" w:beforeAutospacing=\"1\" w:after=\"100\" w:afterAutospacing=\"1\"/></w:pPr>{text}</w:p>",
                 9 or 0 when i % 20 is 19 or 0 && i != 40 => $"<w:p><w:pPr><w:pStyle w:val=\"ListParagraph\"/></w:pPr>{text}</w:p>",
+                6 => $"<w:p><w:r><w:lastRenderedPageBreak/><w:t>paragraph {i} of the text</w:t></w:r></w:p>",
                 2 => $"<w:p><w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr>{text}</w:p>",
                 3 or 4 => $"<w:p><w:pPr><w:numPr><w:ilvl w:val=\"{i % 10 - 3}\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr>{text}</w:p>",
                 5 => $"<w:p>{text}<w:r><w:footnoteReference w:id=\"{id}\"/></w:r></w:p>",

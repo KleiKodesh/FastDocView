@@ -607,6 +607,30 @@ public sealed class DocxRandomAccessIndex
     /// <summary>The list state anchor <paramref name="anchorIndex"/> had before the edits not yet folded (edited records only; null when unknown).</summary>
     internal byte[]? ListStateBeforeEdit(int anchorIndex) => _records is not null ? FreshRecords!.ListStateBeforeEdit(anchorIndex) : null;
 
+    /// <summary>The headings, note references and saved page breaks in blocks [<paramref name="first"/>, <paramref name="last"/>]; no whole list is made for them.</summary>
+    internal (WordDocumentHeading[] Headings, DocxNoteReference[] Notes, WordDocumentPageAnchor[] Pages) ItemsIn(int first, int last)
+    {
+        if (_records is not null && FreshRecords is { } records) return (records.HeadingsIn(first, last), records.NotesInBlocks(first, last), records.PageAnchorsIn(first, last));
+        return (In(Headings, heading => heading.BlockIndex), In(NoteReferences, note => note.BlockIndex), In(PageAnchors, page => page.BlockIndex));
+
+        T[] In<T>(T[] items, Func<T, int> blockOf)
+        {
+            int from = Before(first), to = Before(last + 1);
+            return items.AsSpan(from, to - from).ToArray();
+
+            int Before(int block)
+            {
+                int low = 0, high = items.Length;
+                while (low < high)
+                {
+                    int middle = (low + high) / 2;
+                    if (blockOf(items[middle]) < block) low = middle + 1; else high = middle;
+                }
+                return low;
+            }
+        }
+    }
+
     /// <summary>Whether <paramref name="block"/> is one of <see cref="Headings"/>, O(log n): the list is not made for it.</summary>
     internal bool IsHeading(int block)
     {
