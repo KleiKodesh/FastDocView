@@ -110,7 +110,7 @@ public static class DocxUndoAcrossSaveTest
                 DateTime written = File.GetLastWriteTimeUtc(path);
                 File.SetLastWriteTimeUtc(path, written.AddMinutes(1));
                 bool isRefused = false;
-                try { unsaved.SaveEdits(); } catch (WordDocumentSourceChangedException) { isRefused = true; }
+                try { unsaved.SaveEdits(); } catch (Exception refused) when (refused is WordDocumentSourceChangedException or DocxEditRefusedException) { isRefused = true; }      // the second: a big document
                 File.SetLastWriteTimeUtc(path, written);
                 unsaved.ApplyParagraphEdit(5, new DocxParagraphReplaceText(6, 0, "g", ContinuesUndoStep: true));
                 int held = unsaved.EditSteps(10).Undo.Length;
@@ -177,6 +177,13 @@ public static class DocxUndoAcrossSaveTest
     private static string Fresh(string name)
     {
         string folder = Path.Combine(TestReport.OutputDirectory, "package-save", name);
+        // Windows deletes no file that is open, Linux does: a file an earlier case left open is told on both
+        if (Directory.Exists("/proc/self/fd"))
+        {
+            string[] open = Directory.GetFiles("/proc/self/fd").Select(link => { try { return File.ResolveLinkTarget(link, false)?.FullName ?? ""; } catch (IOException) { return ""; } })
+                .Where(file => file.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.Ordinal)).ToArray();
+            TestReport.Check(open.Length == 0, $"{name}: nothing of an earlier case is open ({string.Join(", ", open.Select(Path.GetFileName))})");
+        }
         if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
         return folder;
     }
