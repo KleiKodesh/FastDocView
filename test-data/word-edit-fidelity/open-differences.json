@@ -305,6 +305,11 @@
   "link-note-bold-part-word": [
     "2 lines, 24B976EB9E1AC216, pages 1 / 1"
   ],
+  "link-note-clear": [
+    "2 lines, 2A66A4B4775CC3C0, pages 1 / 1",
+    "word/footnotes.xml Word:   <p><pPr><pStyle val=\"FootnoteText\" /></pPr><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteRef /></r><r><t> the held note beside </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>its target</t></r></hyperlink><r><t> closing</t></r></p>",
+    "word/footnotes.xml ours:   <p><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteRef /></r><r><t> the held note beside </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>its target</t></r></hyperlink><r><t> closing</t></r></p>"
+  ],
   "link-note-clear-part": [
     "2 lines, FEBAB766D5312B44, pages 1 / 1",
     "word/footnotes.xml Word:   <p><pPr><pStyle val=\"FootnoteText\" /></pPr><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteRef /></r><r><t> the held </t></r><r><rPr><i /><iCs /></rPr><t>note</t></r><r><t> beside </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>its target</t></r></hyperlink><r><t> closing</t></r></p>",
@@ -312,6 +317,9 @@
   ],
   "link-note-clear-part-word": [
     "2 lines, FEBAB766D5312B44, pages 1 / 1"
+  ],
+  "link-note-clear-word": [
+    "2 lines, 2A66A4B4775CC3C0, pages 1 / 1"
   ],
   "link-style-half": [
     "2 lines, 1D10A3BBC87FB12A, pages 1 / 1",
