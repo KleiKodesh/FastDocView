@@ -80,8 +80,9 @@ internal sealed class DocxStylePut(string? styleId, Func<string?, string, string
             else if (tags[child].LocalName == "hyperlink") total += 3 + " HYPERLINK \\l \"\" ".Length + (AttributesOf(xml, tags[child]).FirstOrDefault(held => held.name == "anchor").value?.Length ?? 0);
             else if (tags[child].LocalName == "pPr") { Count(MarkOf(tags, child), 1); hasProperties = true; }
         if (!hasProperties) total++;      // the mark, with no look of its own
-        foreach ((string name, List<(string value, int length)> values) in counts)
+        foreach (KeyValuePair<string, List<(string value, int length)>> counted in counts)
         {
+            (string name, List<(string value, int length)> values) = (counted.Key, counted.Value);
             string? plain = styleValue(before, name);
             int others = total - values.Sum(value => value.length) + values.Where(value => value.value == plain).Sum(value => value.length);
             (string value, int length) longest = ("", others - 1);     // as many as have none is enough (style-count-tie)
