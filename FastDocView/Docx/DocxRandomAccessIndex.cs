@@ -669,6 +669,17 @@ public sealed class DocxRandomAccessIndex
         return TextLengthGroupTotals[group] / members;
     }
 
+    /// <summary><see cref="EstimatedTextLength"/> of every block, group by group.</summary>
+    public void EstimatedTextLengths(int[] lengths)
+    {
+        int known = Math.Min(lengths.Length, BlockCount);
+        for (int first = 0; first < known; first += TextLengthGroupSize)
+        {
+            int length = EstimatedTextLength(first);
+            for (int block = first; block < Math.Min(known, first + TextLengthGroupSize); block++) lengths[block] = length;
+        }
+    }
+
     private int _estimatedGroup = -1, _estimatedGroupTotal;
 
     /// <summary>The note references inside blocks [first, last] — a slice of the body-ordered array.</summary>
