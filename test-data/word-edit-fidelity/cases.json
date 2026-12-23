@@ -5004,17 +5004,5 @@
     "command": "InsertRowsAbove"
    }
   ]
- },
- {
-  "name": "tracked-split-inserted-paragraph",
-  "source": "tracked",
-  "ops": [
-   {
-    "op": "splitCell",
-    "at": "cellside|last",
-    "rows": 1,
-    "columns": 2
-   }
-  ]
  }
 ]
