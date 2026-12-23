@@ -21,7 +21,8 @@ function Dump([string]$file, [string]$styles = 'Caption|FootnoteReference|Endnot
   '---- body'; $body -replace '(?=<w:p[ >])', "`n"
   '---- styles'; ([regex]::Matches((Read-Part $file 'word/styles.xml'), "<w:style [^>]*w:styleId=`"($styles)`".*?</w:style>", 'Singleline') | ForEach-Object { $_.Value }) -join "`n"
 }
-# A busy Word rejects calls: they are tried again for a minute (IOleMessageFilter), then the case fails and the next one gets a new Word.
+# Each case gets a Word of its own, not shown (a shown one without a licence puts up a window and rejects every call), ended after 90 s: the case
+# that blocks is named, with the windows Word had open. A busy Word rejects calls: they are tried again for 20 s (IOleMessageFilter).
 Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
 [ComImport, Guid("00000016-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -34,13 +35,31 @@ public class WaitForWord : IOleMessageFilter {
   [DllImport("ole32.dll")] static extern int CoRegisterMessageFilter(IOleMessageFilter filter, out IOleMessageFilter old);
   public static int Register() { IOleMessageFilter old; return CoRegisterMessageFilter(new WaitForWord(), out old); }
   public int HandleInComingCall(int type, IntPtr caller, int ticks, IntPtr info) { return 0; }
-  public int RetryRejectedCall(IntPtr callee, int ticks, int rejectType) { return ticks < 60000 ? 250 : -1; }
+  public int RetryRejectedCall(IntPtr callee, int ticks, int rejectType) { return ticks < 20000 ? 250 : -1; }
   public int MessagePending(IntPtr callee, int ticks, int pendingType) { return 2; }
+}
+public static class WordWindows {
+  delegate bool Each(IntPtr window, IntPtr data);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr data);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, System.Text.StringBuilder text, int size);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, System.Text.StringBuilder text, int size);
+  public static string Of(int process) {
+    var found = new System.Text.StringBuilder();
+    EnumWindows((window, data) => { int owner; GetWindowThreadProcessId(window, out owner); if (owner == process && IsWindowVisible(window)) { var title = new System.Text.StringBuilder(200); var kind = new System.Text.StringBuilder(200); GetWindowText(window, title, 200); GetClassName(window, kind, 200); found.Append("[" + kind + ": " + title + "] "); } return true; }, IntPtr.Zero);
+    return found.ToString();
+  }
 }
 '@
 "message filter: $([WaitForWord]::Register()), apartment $([Threading.Thread]::CurrentThread.GetApartmentState())"
-function Start-Word { $script:word = New-Object -ComObject Word.Application; $script:word.Visible = $true; $script:word.DisplayAlerts = 0 }
-function Restart-Word { "windows: $((Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object MainWindowTitle) -join ' | ')"; Get-Process WINWORD -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2; Start-Word }
+function Stop-Word { if ($script:guard) { Stop-Process -Id $script:guard.Id -Force -ErrorAction SilentlyContinue; $script:guard = $null }; try { $script:word.Quit(0) } catch { }; $script:word = $null; Get-Process WINWORD -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500 }
+function Start-Word([int]$seconds = 90) {
+  $script:word = New-Object -ComObject Word.Application; $script:word.Visible = $false; $script:word.DisplayAlerts = 0
+  $id = (Get-Process WINWORD | Select-Object -First 1).Id
+  $script:guard = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "Start-Sleep $seconds; Stop-Process -Id $id -Force"
+}
+function Restart-Word { "windows: $(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object { [WordWindows]::Of($_.Id) })"; Stop-Word; Start-Word }
 Start-Word
 try {
   "Word $($word.Version) build $($word.Build), system culture $((Get-Culture).Name), time zone $((Get-TimeZone).Id)"
@@ -49,6 +68,7 @@ try {
     "================ CASE $name"
     $path = Join-Path $folder "$name.docx"
     $doc = $null
+    Stop-Word; Start-Word
     try { $doc = $word.Documents.Add(); & $make $doc $word.Selection; $doc.SaveAs2($path, 16); $doc.Close(0) }
     catch { "CASE $name FAILED: $($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)"; Restart-Word }
     if (Test-Path $path) { Dump $path }
@@ -126,6 +146,7 @@ try {
   if (-not $Part -or 'dates' -match "^($Part)$") {
     # what Word shows for a date in the Hebrew calendar: the file's creation date set to each day, its CREATEDATE fields updated
     '================ HEBREW DATES'
+    Stop-Word; Start-Word 900
     $base = Join-Path $folder 'hebrew-dates.docx'
     $doc = $word.Documents.Add()
     $codes = 'CREATEDATE \h \@ "d MMMM yyyy"', 'CREATEDATE \h', 'CREATEDATE \h \@ "dddd, d MMMM yyyy"', 'CREATEDATE \h \@ "dd/MM/yy"', 'CREATEDATE \h \@ "d M y"', 'CREATEDATE \h \@ "ddd dd MMM yyyy HH:mm"', 'CREATEDATE \h \@ "yyyy"', 'CREATEDATE \h \@ "MMMM"', 'CREATEDATE \@ "dddd, d MMMM yyyy"'
@@ -146,4 +167,4 @@ try {
     }
     '---- saved fields'; $doc = $word.Documents.Open($base, $false, $false, $false); try { [void]$doc.Fields.Update(); $doc.Save() } finally { $doc.Close(0) }; Dump $base
   }
-} finally { $word.Quit(0) }
+} finally { Stop-Word }
