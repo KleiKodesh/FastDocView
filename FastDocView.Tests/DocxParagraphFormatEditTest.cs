@@ -18,6 +18,7 @@ public static class DocxParagraphFormatEditTest
         RunCharacterUnitIndentChecks();
         RunIndentStepChecks();
         RunDocumentChecks();
+        DocxParagraphBreaksTest.Run();
         DocxListNumberingTest.Run();
     }
 
@@ -73,6 +74,8 @@ public static class DocxParagraphFormatEditTest
         public int ListNumId => 7;
         public string? ListStyleFor(string? styleId) => null;
         public bool IsListStyle(string styleId) => false;
+        public string? InheritedValue(string? styleId, string property) => property == "outlineLvl" ? "9" : property == "widowControl" ? "1" : "0";
+        public bool IsHeadingStyle(string? styleId) => false;
         public DocxIndentStepKind IndentStepOf(bool isListItem, bool canMove) => !isListItem ? DocxIndentStepKind.Indent : canMove ? DocxIndentStepKind.Level : DocxIndentStepKind.None;
         public int IndentMove(DocxParagraphIndents first, int steps) => DocxParagraphIndents.Step(first.Position, steps > 0, 720, []);
     }

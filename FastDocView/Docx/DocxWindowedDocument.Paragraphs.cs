@@ -153,11 +153,39 @@ public sealed partial class DocxWindowedDocument
             styleId ??= document._styles.DefaultParagraphStyleId;
             if (_indents.TryGetValue(styleId ?? "", out IReadOnlyList<XElement>? held)) return held;
             var indents = new List<XElement>();
-            if (document.DefaultIndentLocked() is { } ofDocument) indents.Add(ofDocument);
+            if (document.DefaultPropertiesLocked()?.Element(DocxStyleCascade.W + "ind") is { } ofDocument) indents.Add(ofDocument);
             indents.AddRange(_tableIndents);
             indents.AddRange(document._styles.ChainOf(styleId).Select(style => IndentOf(style.Style)).OfType<XElement>());
             return _indents[styleId ?? ""] = indents;
         }
+        /// <summary>
+        /// A switch's "1" / "0" or w:outlineLvl's number from the last layer that gives it; Word's default when none does (widow control on,
+        /// ECMA-376 §17.3.1.44; body text). Null when only the cell's table style may give it: which of its parts apply is not asked, the value is written.
+        /// </summary>
+        public string? InheritedValue(string? styleId, string property) => InheritedValue(styleId, property, asksParts: false);
+        /// <param name="asksParts">Which parts of the table style the cell gets is worked out (one paragraph's look).</param>
+        public string? InheritedValue(string? styleId, string property, bool asksParts)
+        {
+            XElement? Of(XElement? properties) => properties?.Element(DocxStyleCascade.W + property);
+            XElement? held = null;
+            foreach ((string _, XElement style) in document._styles.ChainOf(styleId ?? document._styles.DefaultParagraphStyleId)) held = Of(style.Element(DocxStyleCascade.W + "pPr")) ?? held;
+            if (held is null && asksParts && _conditions?.StyleId is { } cellStyle)
+            {
+                List<(string Id, XElement Style)> chain = document._styles.ChainOf(cellStyle);
+                DocxTableConditions conditions = _conditions.Of(_cell!);
+                foreach ((string _, XElement style) in chain) held = Of(style.Element(DocxStyleCascade.W + "pPr")) ?? held;
+                foreach ((DocxTableConditions condition, string type) in DocxTableConditionOrder.Layers)
+                    if ((conditions & condition) != 0)
+                        foreach (XElement part in chain.SelectMany(style => style.Style.Elements(DocxStyleCascade.W + "tblStylePr")).Where(part => (string?)part.Attribute(DocxStyleCascade.W + "type") == type))
+                            held = Of(part.Element(DocxStyleCascade.W + "pPr")) ?? held;
+            }
+            else if (held is null && _conditions?.StyleId is { } tableStyle
+                && document._styles.ChainOf(tableStyle).Any(style => style.Style.Descendants(DocxStyleCascade.W + "pPr").Any(properties => Of(properties) is not null))) return null;
+            held ??= Of(document.DefaultPropertiesLocked());
+            if (property == "outlineLvl") return (string?)held?.Attribute(DocxStyleCascade.W + "val") ?? "9";
+            return (held is null ? property == "widowControl" : DocxStyleCascade.IsOn(held.Attribute(DocxStyleCascade.W + "val"))) ? "1" : "0";
+        }
+        public bool IsHeadingStyle(string? styleId) => document.IsHeadingStyleLocked(styleId);
         public int IndentsUnderStyleList(string? styleId)
         {
             int above = 0;
@@ -184,17 +212,17 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
-    private (bool IsRead, XElement? Indent) _defaultIndent;
+    private (bool IsRead, XElement? Properties) _defaultProperties;
 
     /// <summary>
-    /// The w:ind of styles.xml's w:docDefaults / w:pPrDefault, read on first use: a forward-only reader that stops at the first w:style
+    /// The w:pPr of styles.xml's w:docDefaults / w:pPrDefault, read on first use: a forward-only reader that stops at the first w:style
     /// (CT_Styles puts w:docDefaults first). No edit changes it.
     /// </summary>
-    private XElement? DefaultIndentLocked()
+    private XElement? DefaultPropertiesLocked()
     {
-        if (_defaultIndent.IsRead) return _defaultIndent.Indent;
+        if (_defaultProperties.IsRead) return _defaultProperties.Properties;
         XNamespace w = DocxStyleCascade.W;
-        XElement? indent = null;
+        XElement? properties = null;
         if (_parts.PartNames.Styles is { } name && _parts.ReadPartBytes(name) is { } bytes)
         {
             using var reader = System.Xml.XmlReader.Create(new MemoryStream(bytes, writable: false), new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Ignore });
@@ -205,14 +233,14 @@ public sealed partial class DocxWindowedDocument
                     if (reader.NodeType != System.Xml.XmlNodeType.Element || reader.NamespaceURI != w.NamespaceName) continue;
                     if (reader.LocalName == "style") break;
                     if (reader.LocalName != "docDefaults") continue;
-                    indent = ((XElement)XNode.ReadFrom(reader)).Element(w + "pPrDefault")?.Element(w + "pPr")?.Element(w + "ind");
+                    properties = ((XElement)XNode.ReadFrom(reader)).Element(w + "pPrDefault")?.Element(w + "pPr");
                     break;
                 }
             }
             catch (System.Xml.XmlException) { }     // a broken part: what the cascade could not read either
         }
-        _defaultIndent = (true, indent);
-        return indent;
+        _defaultProperties = (true, properties);
+        return properties;
     }
 
     /// <summary>
@@ -249,6 +277,8 @@ public sealed partial class DocxWindowedDocument
         var shapes = new Dictionary<string, string>(StringComparer.Ordinal);
         int tables = 0;
         bool inTable = false;
+        // what a cell's table style gives counts
+        bool readsTableStyle = format.Switches is not null || format.OutlineLevel is not null;
         bool setsIndents = format.IndentStart is not null || format.IndentEnd is not null || format.FirstLine is not null || format.IndentSteps != 0;
         string? BodyParagraph(int block) => block >= 0 && block < _blocks.BlockCount && _blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph ? CurrentBlockXmlLocked(block).TrimStart() : null;
         string Formatted(int block, string held)
@@ -280,9 +310,9 @@ public sealed partial class DocxWindowedDocument
                 {
                     return DocxTableEditor.EditParagraphs(text, block == blockIndex ? edit.Offset : 0, block == edit.EndBlock ? edit.EndOffset : int.MaxValue, (at, paragraph) =>
                     {
-                        if (!setsIndents) return Formatted(block, paragraph);
                         DocxTableText.Cell cell = text.Paragraphs[at].Cell;
-                        context.InCell(text, cell);
+                        if (setsIndents || readsTableStyle) context.InCell(text, cell);
+                        if (!setsIndents) return Formatted(block, paragraph);
                         context.Around = () => AroundInCell(text, at);
                         string made = Formatted(block, paragraph);
                         if (!ReferenceEquals(made, paragraph) && DocxParagraphPropertyXml.Child(made, "ind") != DocxParagraphPropertyXml.Child(paragraph, "ind")) indented.Add(cell);
@@ -302,6 +332,11 @@ public sealed partial class DocxWindowedDocument
     private static (string? Before, string? After) AroundInCell(DocxTableText table, int at) =>
         (table.Paragraphs[at].IsJoinedToPrevious ? table.XmlOf(table.Paragraphs[at - 1]) : null,
          at + 1 < table.Paragraphs.Count && table.Paragraphs[at + 1].IsJoinedToPrevious ? table.XmlOf(table.Paragraphs[at + 1]) : null);
+
+    /// <summary>One of Word's built-in headings, by its name in the file ("heading 1" to "heading 9" in every language).</summary>
+    private bool IsHeadingStyleLocked(string? styleId) => styleId is not null && _styles.ChainOf(styleId) is { Count: > 0 } chain
+        && ((string?)chain[chain.Count - 1].Style.Element(DocxStyleCascade.W + "name")?.Attribute(DocxStyleCascade.W + "val"))?.ToLowerInvariant() is { Length: 9 } name
+        && name.StartsWith("heading ", StringComparison.Ordinal) && name[8] is >= '1' and <= '9';
 
     private bool HasParagraphLocked(int first, int last)
     {
@@ -417,20 +452,24 @@ public sealed partial class DocxWindowedDocument
             {
                 ThrowUnlessParagraphOrTable(blockIndex);
                 string xml = CurrentBlockXmlLocked(blockIndex).TrimStart();
+                var context = new ParagraphFormatContext(this, 0);
                 if (IsTableLocked(blockIndex))
                 {
                     DocxTableText table = DocxTableText.Read(xml);
-                    xml = table.XmlOf(table.Paragraphs[table.ParagraphAt(Math.Min(offset, table.Text.Length))]);
+                    DocxTableText.Paragraph paragraph = table.Paragraphs[table.ParagraphAt(Math.Min(offset, table.Text.Length))];
+                    context.InCell(table, paragraph.Cell);
+                    xml = table.XmlOf(paragraph);
                 }
-                return ParagraphLooksLocked(xml);
+                return ParagraphLooksLocked(xml, context);
             }
             finally { _releasableFile?.Release(); }
         }
     }
 
     /// <summary>The resolved look of one paragraph's XML (a body, cell or note paragraph).</summary>
-    private DocxParagraphLooks ParagraphLooksLocked(string xml)
+    private DocxParagraphLooks ParagraphLooksLocked(string xml, ParagraphFormatContext? context = null)
     {
+        context ??= new ParagraphFormatContext(this, 0);
         string prefix = DocxParagraphPropertyXml.PrefixOf(xml);
         string? styleId = DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "pStyle"), prefix + "val");
         WordParagraphFormatting formatting = _styles.ResolveParagraphStyle(styleId).Clone();
@@ -470,6 +509,13 @@ public sealed partial class DocxWindowedDocument
         int line = formatting.LineSpacingTwipsOrAuto > 0 ? formatting.LineSpacingTwipsOrAuto : 240;
         return new DocxParagraphLooks(alignment, formatting.IsRightToLeft, formatting.LeftIndentTwips, formatting.RightIndentTwips,
             formatting.FirstLineIndentTwips, formatting.SpaceBeforeTwips, formatting.SpaceAfterTwips, line, lineRule, formatting.ShadingHex,
-            borders.ToArray(), isList ? (isBullet ? "bullet" : "number") : null, listFormat, listText, isList ? listLevel : 0, styleId ?? _styles.DefaultParagraphStyleId);
+            borders.ToArray(), isList ? (isBullet ? "bullet" : "number") : null, listFormat, listText, isList ? listLevel : 0, styleId ?? _styles.DefaultParagraphStyleId)
+        {
+            Switches = DocxParagraphFormat.SwitchNames.Where(name => (DocxParagraphPropertyXml.Child(xml, name) is { } own
+                ? DocxParagraphPropertyXml.Attribute(own, prefix + "val") is not ("0" or "false" or "off") : context.InheritedValue(styleId, name, asksParts: true) == "1")).ToArray(),
+            OutlineLevel = int.TryParse(DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "outlineLvl"), prefix + "val") ?? context.InheritedValue(styleId, "outlineLvl", asksParts: true),
+                NumberStyles.None, CultureInfo.InvariantCulture, out int outline) && outline <= 9 ? outline : 9,
+            IsHeadingStyle = IsHeadingStyleLocked(styleId),
+        };
     }
 }

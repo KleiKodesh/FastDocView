@@ -24,6 +24,10 @@ namespace FastDocView.Docx;
 /// <item><see cref="Shading"/>: <c>w:shd</c> clear with fill RRGGBB (§17.3.1.31); "" removes it.</item>
 /// <item><see cref="Borders"/>: <c>w:pBdr</c> (§17.3.1.24): "none", or comma-separated sides each with "+" (single 1/2 pt line)
 /// or "-" (removed): top, bottom, left, right, between.</item>
+/// <item><see cref="Switches"/>: the on / off properties of Word's Line and Page Breaks tab and "Don't add space between paragraphs of the same
+/// style", comma-separated, each with "+" or "-" (<see cref="SwitchNames"/>). One the styles already give is taken off the paragraph, another
+/// is written (off as w:val="0"), as Word writes them; LibreOffice writes each item set (docxattributeoutput.cxx FormatKeep, ParaWidows).</item>
+/// <item><see cref="OutlineLevel"/>: <c>w:outlineLvl</c> (§17.3.1.20) 0 to 8, 9 = body text; a paragraph of a heading style keeps the style's, as Word's dialog does.</item>
 /// <item><see cref="List"/>: <c>w:numPr</c> (§17.3.1.19): "none", "bullet:&lt;char&gt;", "number:&lt;ST_NumberFormat&gt;:&lt;lvlText&gt;" ("continue:" before it: joins the number list above)
 /// or "multilevel:&lt;scheme&gt;" (<see cref="DocxParagraphLists"/>); on a numbered item "restart", "restart=N" or "previous" (<see cref="DocxParagraphLists.Renumbering"/>).</item>
 /// </list>
@@ -45,8 +49,13 @@ public sealed record DocxParagraphFormat
     public string? Shading { get; init; }
     public string? Borders { get; init; }
     public string? List { get; init; }
+    public string? Switches { get; init; }
+    public int? OutlineLevel { get; init; }
     /// <summary>This many characters at the start of the first paragraph's text deleted in the same edit (a list marker typed as text: "1. ").</summary>
     public int DeleteTextStart { get; init; }
+
+    /// <summary>What <see cref="Switches"/> can name: the elements of w:pPr (§17.3.1.15, .14, .23, .44, .35, .34, .9).</summary>
+    public static readonly string[] SwitchNames = ["keepNext", "keepLines", "pageBreakBefore", "widowControl", "suppressLineNumbers", "suppressAutoHyphens", "contextualSpacing"];
 
     private static readonly string[] Sides = ["top", "bottom", "left", "right", "between"];
 
@@ -64,6 +73,15 @@ public sealed record DocxParagraphFormat
             foreach (string side in borders.Split(','))
                 if (side.Length < 2 || side[side.Length - 1] is not ('+' or '-') || Array.IndexOf(Sides, side.Substring(0, side.Length - 1)) < 0)
                     throw new ArgumentException($"Border \"{side}\" is not a side with + or -.");
+        if (Switches is { } switches)
+        {
+            string[] set = switches.Split(',');
+            foreach (string one in set)
+                if (one.Length < 2 || one[one.Length - 1] is not ('+' or '-') || Array.IndexOf(SwitchNames, one.Substring(0, one.Length - 1)) < 0)
+                    throw new ArgumentException($"\"{one}\" is not a paragraph switch with + or -.");
+            if (set.Select(one => one.Substring(0, one.Length - 1)).Distinct().Count() != set.Length) throw new ArgumentException($"A paragraph switch is named twice in \"{switches}\".");
+        }
+        if (OutlineLevel is < 0 or > 9) throw new ArgumentException("An outline level is 0 to 9.");
         if (List is not { } list || list == "none") return;
         if (DocxParagraphLists.Renumbering(list) is null) DocxParagraphLists.Levels(list);
         else if (this != new DocxParagraphFormat { List = list }) throw new ArgumentException("A list is numbered anew in an edit of its own.");
@@ -80,7 +98,7 @@ public sealed record DocxParagraphFormat
         Add("steps", IndentSteps == 0 ? null : Number(IndentSteps));
         Add("items", ListItemsOnly ? "1" : null);
         Add("before", Number(SpaceBefore)); Add("after", Number(SpaceAfter)); Add("line", Number(Line)); Add("rule", LineRule);
-        Add("shd", Shading); Add("bdr", Borders); Add("list", List);
+        Add("shd", Shading); Add("bdr", Borders); Add("list", List); Add("set", Switches); Add("outline", Number(OutlineLevel));
         Add("cut", DeleteTextStart == 0 ? null : Number(DeleteTextStart));
         return text.ToString();
     }
@@ -101,7 +119,7 @@ public sealed record DocxParagraphFormat
             Alignment = S("jc"), RightToLeft = S("bidi") is { } bidi ? bidi == "1" : null,
             IndentStart = N("start"), IndentEnd = N("end"), FirstLine = N("first"), IndentSteps = N("steps") ?? 0, ListItemsOnly = S("items") == "1",
             SpaceBefore = N("before"), SpaceAfter = N("after"), Line = N("line"), LineRule = S("rule"),
-            Shading = S("shd"), Borders = S("bdr"), List = S("list"), DeleteTextStart = N("cut") ?? 0,
+            Shading = S("shd"), Borders = S("bdr"), List = S("list"), Switches = S("set"), OutlineLevel = N("outline"), DeleteTextStart = N("cut") ?? 0,
         };
     }
 }
@@ -122,7 +140,15 @@ public sealed record DocxParagraphSort(int EndBlock, bool Descending = false) : 
 public sealed record DocxParagraphLooks(
     string Alignment, bool RightToLeft, int IndentStart, int IndentEnd, int FirstLine, int SpaceBefore, int SpaceAfter,
     int Line, string LineRule, string? Shading, string[] Borders, string? ListKind, string? ListFormat, string? ListText, int ListLevel,
-    string? StyleId = null);
+    string? StyleId = null)
+{
+    /// <summary>The <see cref="DocxParagraphFormat.SwitchNames"/> that are on.</summary>
+    public string[] Switches { get; init; } = [];
+    /// <summary>0 to 8, 9 = body text.</summary>
+    public int OutlineLevel { get; init; } = 9;
+    /// <summary>The style is one of Word's headings: its outline level is the style's own.</summary>
+    public bool IsHeadingStyle { get; init; }
+}
 
 /// <summary>
 /// A Quick Style of Home > Styles' gallery: a paragraph style marked primary (w:qFormat, ECMA-376 Part 1 17.7.4.14) and not hidden
@@ -276,6 +302,10 @@ internal interface IDocxParagraphFormatContext
     string? ListStyleFor(string? styleId);
     /// <summary>The style is "List Paragraph": it goes with the list.</summary>
     bool IsListStyle(string styleId);
+    /// <summary>What the layers under the paragraph (document defaults, table style, styles) give <paramref name="property"/>, null when a table style's part may.</summary>
+    string? InheritedValue(string? styleId, string property);
+    /// <summary>One of Word's heading styles.</summary>
+    bool IsHeadingStyle(string? styleId);
     /// <summary>What Increase / Decrease Indent does to a paragraph of the range (<see cref="DocxIndentStepKind"/>); <paramref name="canMove"/>: a list item not at the last level that way.</summary>
     DocxIndentStepKind IndentStepOf(bool isListItem, bool canMove);
     /// <summary>How far the range's plain paragraphs move, twips: one Increase / Decrease Indent (<paramref name="steps"/> of them) of the first asked about.</summary>
@@ -313,6 +343,14 @@ internal static class DocxParagraphPropertyXml
         {
             xml = SetChild(xml, "ind", WithAttributes(Child(xml, "ind"), prefix, "ind", IndentsOf(xml, prefix, styleId, context).Changes(format.IndentStart, format.IndentEnd, format.FirstLine)));
         }
+        if (format.Switches is { } switches)
+            foreach (string one in switches.Split(','))
+            {
+                string name = one.Substring(0, one.Length - 1), value = one[one.Length - 1] == '+' ? "1" : "0";
+                xml = SetChild(xml, name, context.InheritedValue(styleId, name) == value ? null : value == "1" ? $"<{prefix}{name}/>" : $"<{prefix}{name} {prefix}val=\"0\"/>");
+            }
+        if (format.OutlineLevel is { } outline && !context.IsHeadingStyle(styleId))
+            xml = SetChild(xml, "outlineLvl", context.InheritedValue(styleId, "outlineLvl") == Number(outline) ? null : $"<{prefix}outlineLvl {prefix}val=\"{Number(outline)}\"/>");
         if (format.List is { } list)
         {
             (int numId, int level) = DirectNumbering(xml, prefix);

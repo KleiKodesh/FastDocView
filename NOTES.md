@@ -425,6 +425,15 @@ so the host lists the notes of the visible blocks without a second round trip.
      twips instead. To have Word's: in the same place (`Stepped`), before the levels.
   3. Tab at the first item's start: the level changes (edtwin.cxx KEY_TAB -> NumDown; the whole list only with Ctrl / Alt). Word
      moves the whole list 360. Shift+Tab in Word: not measured. To have Word's: as 2.
+- Line and Page Breaks, same-style spacing, outline level (2026-12-23): `Switches` ("keepNext+,widowControl-": keepNext, keepLines, pageBreakBefore,
+  widowControl, suppressLineNumbers, suppressAutoHyphens, contextualSpacing) and `OutlineLevel` (0-8, 9 = body text); journal keys "set" and
+  "outline". A value the styles give already is taken off the paragraph, another is written, off as w:val="0"; under a table style that gives the
+  property in any part it is always written. LibreOffice writes each item set (docxattributeoutput.cxx FormatKeep, ParaWidows) and
+  counts widow and orphan lines, which w:widowControl cannot hold. A paragraph of a heading style keeps the style's outline level.
+  `ParagraphLooks.Switches` / `OutlineLevel` / `IsHeadingStyle` for the dialog. Checked by DocxParagraphBreaksTest and
+  scripts/word-breaks-check.ps1; Word's object model has no contextual spacing of a paragraph, so the script measures where Word puts the lines.
+  Drawn space: a paragraph with contextualSpacing drops the space to the one BEFORE it alone (WordParagraphFormatting.ToCss); set on the first of two only,
+  the page still shows the space between them. Word's place there: not measured.
 - Sort (`DocxParagraphSort`, type 20): paragraphs only (a table or section break refuses), stable, case ignored, empty first.
   It reads the selected paragraphs whole (a sort needs every key).
 - `ParagraphLooks(block)`: style cascade + direct pPr resolved, list kind / format / level - for the ribbon and the dialog.
