@@ -60,6 +60,21 @@ try {
   Case 'comment-in-header' { param($d) $h = $d.Sections.Item(1).Headers.Item(1).Range; $h.Text = 'main'; $d.Comments.Add($h, 'a note') | Out-Null; "comments: $($d.Comments.Count)" }
   Case 'bookmark-in-copied-header' { param($d) $s = $d.Sections.Item(1); $h = $s.Headers.Item(1).Range; $h.Text = 'main'; $h.Bookmarks.Add('_Ref12345678', $h) | Out-Null
     $s.PageSetup.DifferentFirstPageHeaderFooter = -1; $s.Headers.Item(2).Range.FormattedText = $s.Headers.Item(1).Range.FormattedText }
+  # section 2 without a header, after each kind of break (2 next page, 3 continuous, 4 even page, 5 odd page): what the file holds, and read again
+  foreach ($kind in 2, 3, 4, 5) {
+    Case "second-without-header-$kind" { param($d) (At $d 3).InsertBreak($kind); $d.Sections.Item(1).Headers.Item(1).Range.Text = 'main'
+      $h = $d.Sections.Item(2).Headers.Item(1); $h.LinkToPrevious = $false; $h.Range.Text = '' }
+    $path = Join-Path $folder "second-without-header-$kind.docx"
+    if (Test-Path $path) { $again = $word.Documents.Open($path, $false, $true); $h = $again.Sections.Item(2).Headers.Item(1); "read again: linked $($h.LinkToPrevious), text '$($h.Range.Text)'"; $again.Close(0) }
+  }
+  Case 'page-break-in-header' { param($d) $h = $d.Sections.Item(1).Headers.Item(1).Range; $h.Text = "main`rmore"; $r = $h.Paragraphs.Item(2).Range; $r.Collapse(1)
+    try { $r.InsertBreak(7); 'InsertBreak: done' } catch { "InsertBreak: $($_.Exception.Message)" }
+    try { $h.Paragraphs.Item(2).PageBreakBefore = -1; 'PageBreakBefore: done' } catch { "PageBreakBefore: $($_.Exception.Message)" }
+    "pages: $($d.ComputeStatistics(2))" }
+  Case 'page-break-character-in-header' { param($d) $h = $d.Sections.Item(1).Headers.Item(1).Range; $h.Text = 'main'
+    $h.InsertXML('<pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage"><pkg:part pkg:name="/_rels/.rels" pkg:contentType="application/vnd.openxmlformats-package.relationships+xml"><pkg:xmlData><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships></pkg:xmlData></pkg:part><pkg:part pkg:name="/word/document.xml" pkg:contentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"><pkg:xmlData><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>before</w:t></w:r><w:r><w:br w:type="page"/></w:r><w:r><w:t>after</w:t></w:r></w:p></w:body></w:document></pkg:xmlData></pkg:part></pkg:package>')
+    "pages: $($d.ComputeStatistics(2))" }
+  Case 'bookmark-names' { param($d) foreach ($name in ('a' * 40), ('a' * 41), 'X Copy 1', 'X_Copy_1') { try { $d.Bookmarks.Add($name, $d.Paragraphs.Item(1).Range) | Out-Null; "$($name.Length) ${name}: taken" } catch { "$($name.Length) ${name}: $($_.Exception.Message)" } } }
   # wdFieldPage 33, wdFieldNumPages 26, wdFieldDate 31, wdFieldTime 32
   Case 'fields' { param($d) foreach ($type in 33, 26, 31, 32) { $r = $d.Sections.Item(1).Footers.Item(1).Range; $r.InsertAfter(' '); $r.Collapse(0); $d.Fields.Add($r, $type) | Out-Null } }
   Case 'date-dialog' { param($d) $view = $word.ActiveWindow.View; $view.Type = 3; $view.SeekView = 10; $word.Selection.InsertDateTime('dddd, d MMMM yyyy', $true); $word.Selection.TypeParagraph()
