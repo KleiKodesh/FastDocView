@@ -202,6 +202,8 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     // and it must not break again here (it pushed the page's text on to the next page, whose start was then the same: the
     // page repeated without end, ofz21385-1.doc)
     if (item.index === start.block && start.offset > 0 && start.offset < SPLIT_OFFSET_BASE) markBreaksDone(block, start.offset)
+    // a start with no text of its own (after a break that ends the paragraph: the empty line of its mark), named by a leaf
+    else if (item.index === start.block && start.offset >= LEAF_OFFSET_BASE) markBreaksDoneBefore(block, start.offset - LEAF_OFFSET_BASE)
 
     if (section.columnCount > 1 && root?.hasAttribute('data-column-span')) {
       // a block across all the columns (data-column-span, CSS column-span: all): the columns before it end here, balanced (their
@@ -348,6 +350,12 @@ function markBreaksDone(block: HTMLElement, offset: number): void {
       if (!parent || (parent.tagName !== 'STYLE' && parent.tagName !== 'SCRIPT' && !parent.closest('.paged-repeated-header'))) seen += (node as Text).data.length
     } else if ((node as Element).matches('.page-break, .column-break')) (node as Element).classList.add('paged-break-done')
   }
+}
+
+/** The same for a page that starts at leaf element `leaf` of the block (LEAF_OFFSET_BASE, counted as pagedMeasurer splitStart does); a break there is itself on the page after its break. */
+function markBreaksDoneBefore(block: HTMLElement, leaf: number): void {
+  const leaves = [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header'))
+  for (const element of leaves.slice(0, leaf + 1)) if (element.matches('.page-break, .column-break')) element.classList.add('paged-break-done')
 }
 
 function hideTextBefore(block: HTMLElement, offset: number): void {
