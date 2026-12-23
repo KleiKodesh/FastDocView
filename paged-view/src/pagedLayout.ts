@@ -247,7 +247,8 @@ export class PagedLayout {
   }
 
   /** True when every region is a run: the whole document is measured (page numbers and the page count are exact). */
-  get isComplete(): boolean { return this.regions.every(region => region.kind === 'run') && this.source.isIndexComplete() }
+  // no gap is not enough: after an edit the new pages can reach the old ones without meeting them, and the layout goes on
+  get isComplete(): boolean { return this.regions.every(region => region.kind === 'run' && region.run.next === null) && this.source.isIndexComplete() }
 
   /** The footnote body minimum of the source (see PagedDocumentSource.footnoteBodyMinimum). */
   private get footnoteBodyMinimum() { return this.source.footnoteBodyMinimum ?? 0.2 }
