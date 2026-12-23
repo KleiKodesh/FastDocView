@@ -7,6 +7,8 @@ namespace FastDocView.Docx;
 public abstract class DocxTextFind
 {
     private const char SoftHyphen = '\u00AD';
+    /// <summary>A numbered note's mark in the searched text: no character a document can hold.</summary>
+    private const char NoteMark = '\u0001';
 
     /// <summary>The length of every match (but one with soft hyphens in it); -1: each has its own.</summary>
     internal abstract int Length { get; }
@@ -15,46 +17,69 @@ public abstract class DocxTextFind
     private protected abstract bool NamesSoftHyphen { get; }
 
     /// <summary>
-    /// The matches inside [<paramref name="from"/>, <paramref name="to"/>) of a block's text, in order, none overlapping; a match across a
-    /// note's mark is passed over (<see cref="DocxParagraphFind.SpansMark"/>).
+    /// The matches inside [<paramref name="from"/>, <paramref name="to"/>) of a block's text, in order, none overlapping; one that takes a part
+    /// of a note's own (custom) mark is passed over (<see cref="DocxParagraphFind.SpansMark"/>).
     /// </summary>
     /// <param name="seesLines">What stands before <paramref name="from"/> and past <paramref name="to"/> on their lines is seen (VS Code's findNextMatch);
     /// else that part of the text is all there is (its _findMatchesInLine, on the line's substring).</param>
     /// <param name="replace">Each match's new text is made too, unless it is one for all.</param>
     /// <remarks>
-    /// A soft hyphen is passed over unless it is asked for, and goes with the match it is inside (LibreOffice findtxt.cxx lcl_CleanStr, DoSearch's aFltArr). A comment's
-    /// anchor, passed over there too, has no text here to begin with.
+    /// As LibreOffice (findtxt.cxx lcl_CleanStr, DoSearch's aFltArr): a soft hyphen is passed over unless it is asked for, and goes with the match it is
+    /// inside; a numbered note's mark is one character of the searched text (a footnote is no case there), so <c>.*</c> runs over it and <c>ab</c> does not match across it.
+    /// Unlike there, a match of nothing but the mark is none: it has no text here to select. A comment's anchor, passed over there too, has no text here to begin with.
     /// </remarks>
     internal DocxBlockMatches Matches(ReadOnlySpan<char> text, int[]? marks, int from, int to, bool seesLines, DocxReplaceText? replace)
     {
-        if (text.IndexOf(SoftHyphen) < 0 || NamesSoftHyphen) return MatchesIn(text, marks, from, to, seesLines, replace);
+        bool dropsHyphens = !NamesSoftHyphen && text.IndexOf(SoftHyphen) >= 0;
+        int numbered = 0;
+        for (int i = 0; marks is not null && i + 1 < marks.Length; i += 2) if (marks[i] == marks[i + 1]) numbered++;
+        if (!dropsHyphens && numbered == 0) return MatchesIn(text, marks, from, to, seesLines, replace);
         to = Math.Min(to, text.Length);
-        // the text without them, and where each of its characters stands
-        var clean = new char[text.Length];
-        var places = new int[text.Length + 1];
-        var cleanPlaces = new int[text.Length + 1];
-        int length = 0;
-        for (int i = 0; i < text.Length; i++)
-        {
-            cleanPlaces[i] = length;
-            if (text[i] == SoftHyphen) continue;
-            clean[length] = text[i];
-            places[length++] = i;
-        }
-        cleanPlaces[text.Length] = length;
-        places[length] = text.Length;
         if (from > to) return default;
-        DocxBlockMatches found = MatchesIn(clean.AsSpan(0, length), marks is null ? null : Array.ConvertAll(marks, mark => cleanPlaces[mark]), cleanPlaces[from], cleanPlaces[to], seesLines, replace);
+        // the searched text, and where each of its characters stands in the block's and ends there
+        var clean = new char[text.Length + numbered];
+        int[] places = new int[clean.Length], ends = new int[clean.Length];
+        int length = 0;
+        for (int i = 0, mark = 0; i <= text.Length; i++)
+        {
+            for (; marks is not null && mark + 1 < marks.Length && marks[mark] <= i; mark += 2)
+                if (marks[mark] == marks[mark + 1]) { clean[length] = NoteMark; places[length] = ends[length] = i; length++; }
+            if (i == text.Length || (dropsHyphens && text[i] == SoftHyphen)) continue;
+            clean[length] = text[i];
+            places[length] = i;
+            ends[length++] = i + 1;
+        }
+        // the first of them at or after a place, a mark at the place too or not
+        int FirstAt(int place, bool takesMarks)
+        {
+            int low = 0, high = length;
+            while (low < high)
+            {
+                int middle = (low + high) / 2;
+                if (places[middle] < place || (!takesMarks && places[middle] == place && ends[middle] == place)) low = middle + 1; else high = middle;
+            }
+            return low;
+        }
+        int[]? custom = marks is null || 2 * numbered == marks.Length ? null
+            : marks.Where((_, i) => marks[i | 1] != marks[i & ~1]).Select(place => FirstAt(place, takesMarks: false)).ToArray();
+        // from the start of a line the marks there are taken; from inside one, a mark at the place is behind it, as the match that ended there
+        int first = FirstAt(from, takesMarks: from == 0 || text[from - 1] is '\n' or '\r' or '\x07'), last = to == text.Length ? length : FirstAt(to, takesMarks: true);
+        DocxBlockMatches found = MatchesIn(clean.AsSpan(0, length), custom, first, last, seesLines, replace);
         if (found.Count == 0) return default;
         var starts = new List<int>(found.Count);
         var lengths = new List<int>(found.Count);
+        List<string>? texts = found.Texts is null ? null : new List<string>(found.Count);
         for (int i = 0; i < found.Count; i++)
         {
-            int start = found.Starts![i], matched = found.Lengths?[i] ?? Length;
-            starts.Add(places[start]);
-            lengths.Add(matched == 0 ? 0 : places[start + matched - 1] + 1 - places[start]);
+            int matched = found.Lengths?[i] ?? Length, start = found.Starts![i] < length ? places[found.Starts[i]] : text.Length;
+            int end = matched == 0 ? start : ends[found.Starts[i] + matched - 1];
+            // a mark alone; or the empty match just found, again on the mark's other side
+            if (end == start && (matched > 0 || (starts.Count > 0 && starts[starts.Count - 1] == start && lengths[lengths.Count - 1] == 0))) continue;
+            starts.Add(start);
+            lengths.Add(end - start);
+            texts?.Add(found.Texts![i].Replace(NoteMark.ToString(), ""));
         }
-        return new DocxBlockMatches(starts, lengths, found.Texts);
+        return new DocxBlockMatches(starts, lengths, texts);
     }
 
     private protected abstract DocxBlockMatches MatchesIn(ReadOnlySpan<char> text, int[]? marks, int from, int to, bool seesLines, DocxReplaceText? replace);

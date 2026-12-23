@@ -172,6 +172,7 @@ public sealed partial class DocxWindowedDocument
             if (watch.ElapsedMilliseconds > lastTick) throw DocxExpressionFind.TooSlow();
             bool isRead = false;
             int textLength = 0;
+            string? whole = null;      // a table's, or another paragraph's, text without a note in it
             // a plain paragraph read into the thread's own characters, no string made (VS Code searches its buffer in place)
             if (kinds[i] == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryReadChars(bytes, blocks[i].start, blocks[i].length, ref chars, out int length, pieces))
             {
@@ -183,12 +184,13 @@ public sealed partial class DocxWindowedDocument
             {
                 (string? text, int[]? marks) = FindTextOf(kinds[i], bytes, blocks[i].start, blocks[i].length);
                 if (text is not null) found[i] = find.Matches(text.AsSpan(), marks, from, to, seesLines, with);
+                if (marks is null) whole = text;
             }
             if (writer is null || found[i] is not { Count: > 0 } matches) return;
             DocxTextChange[] here = ChangesAt(block, matches, replace!);
             ReadOnlySpan<byte> before = bytes.AsSpan(blocks[i].start, blocks[i].length);
             // the new text searched here, by the worker that has it: the document is not searched again after the edit (one match is enough to know)
-            if (!run!.MayMatchAgain && (!isRead || find.Matches(TextWith(chars.AsSpan(0, textLength), here).AsSpan(), null, 0, int.MaxValue, false, null).Count > 0)) run.MayMatchAgain = true;
+            if (!run!.MayMatchAgain && ((!isRead && whole is null) || find.Matches(TextWith(isRead ? chars.AsSpan(0, textLength) : whole.AsSpan(), here).AsSpan(), null, 0, int.MaxValue, false, null).Count > 0)) run.MayMatchAgain = true;
             if (!isRead || !DocxParagraphText.TryReplaceEach(before, chars, pieces!, here, writer, out int textDelta))
             {
                 // left to the build, with the bytes read here: it does not inflate a stretch of the body for one block
@@ -406,7 +408,7 @@ public sealed partial class DocxWindowedDocument
         for (int i = 0; i < changes.Length; i++) changes[i] = new DocxTextChange(places[2 * i], places[2 * i + 1], places[2 * i], places[2 * i + 1] + (found.Lengths?[i] ?? edit.Find.Length), found.Texts?[i] ?? edit.With.Fixed!);
         // the blocks before the first match are not in the edit: made and journaled from the first one to the last
         var each = new DocxParagraphReplaceEach(changes[changes.Length - 1].EndBlock, changes);
-        return run.Splice(each) with { JournalAs = each, JournalBlock = changes[0].Block, HasNoMatchLeft = !run.MayMatchAgain };
+        return run.Splice(each) with { JournalAs = each, JournalBlock = changes[0].Block, HasNoMatchLeft = !run.MayMatchAgain && run.LeftOut == 0 };
     }
 
     private static (string? Text, int[]? Marks) FindTextOf(WordDocumentBlockKind kind, byte[] bytes, int start, int length)
@@ -529,7 +531,8 @@ public sealed partial class DocxWindowedDocument
         private readonly GcMark _gc = FineTimings ? GcMark.Now() : default;
         private int _firstBlock = firstBlock, _next = firstBlock;      // the blocks before _next are in the run
         private bool _changed;
-        private int _leftOut;
+        /// <summary>Changes not made, in content controls whose text stays as it is.</summary>
+        public int LeftOut { get; private set; }
         // the blocks really changed, [first, last] pairs (the count kept: old and new numbers are the same); null once past the bound
         private List<int>? _changedRanges = [];
         private long _readTicks, _keptTicks, _addTicks;
@@ -625,7 +628,7 @@ public sealed partial class DocxWindowedDocument
                 try
                 {
                     made = [ReplaceInTable(held[0], here, out int leftOut)];
-                    _leftOut += leftOut;
+                    LeftOut += leftOut;
                 }
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(block); }
             }
@@ -665,7 +668,7 @@ public sealed partial class DocxWindowedDocument
             int[]? changedBlocks = _changed ? _changedRanges?.ToArray() : null;
             if (_changed) document.SpliceRunLocked(live, _firstBlock, edit.EndBlock, _builder, _texts.Found());
             if (changedBlocks is not null && live.CanUndo) live.MarkLastChangedBlocks(changedBlocks);
-            return new DocxEditOutcome(_changed, Replaced: edit.Changes.Length - _leftOut) { ChangedBlocks = changedBlocks, LeftOutMatches = _leftOut };
+            return new DocxEditOutcome(_changed, Replaced: edit.Changes.Length - LeftOut) { ChangedBlocks = changedBlocks, LeftOutMatches = LeftOut };
         }
 
         private byte[] BytesOf(int block)

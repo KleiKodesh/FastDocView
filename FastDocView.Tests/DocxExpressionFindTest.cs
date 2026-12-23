@@ -59,7 +59,9 @@ internal static class DocxExpressionFindTest
         TestReport.Check(Found("ab", "a\u00ADb ab") == "0,3 4,2" && Found("b", "a\u00ADb") == "2,1" && Found(@"a\xADb", "a\u00ADb ab") == "0,3" && Found(@"\bab\b", "a\u00ADb") == "0,3", "a soft hyphen is passed over unless asked for");
         DocxBlockMatches soft = new DocxPlainFind("ab", true, true).Matches("ab xab a\u00ADb".AsSpan(), null, 0, int.MaxValue, false, null);
         TestReport.Check(soft.Starts!.SequenceEqual([0, 7]) && soft.Lengths!.SequenceEqual([2, 3]) && new DocxPlainFind("\u00AD", true, false).Matches("a\u00ADb".AsSpan(), null, 0, int.MaxValue, false, null).Starts!.SequenceEqual([1]), "by a plain text too");
-        TestReport.Check(Found("ab", "abab", marks: [1, 1]) == "2,2" && Found("a.*b", "ab ab", marks: [2, 2]) == "", "a match over a note's mark is none");
+        TestReport.Check(Found("ab", "abab", marks: [1, 1]) == "2,2" && Found("a.*b", "ab ab", marks: [2, 2]) == "0,5" && Found("a.b", "ab", marks: [1, 1]) == "0,2", "a note's mark is a character: a match runs over it");
+        TestReport.Check(Found(".", "ab", marks: [1, 1]) == "0,1 1,1" && Found("x*", "ab", marks: [1, 1]) == "0,0 1,0 2,0" && Found("^a", "a", marks: [0, 0]) == "" && Found("a*", "ab", marks: [1, 2]) == "0,1 1,0 2,0", "the mark alone is no match; a custom mark is text");
+        TestReport.Check(Found("ab", "a\u00ADb", marks: [3, 3]) == "0,3" && Found("a.b", "a\u00ADb", marks: [1, 1]) == "0,3", "a mark and a soft hyphen in one text");
         TestReport.Check(Found("^b", "ab", from: 1) == "1,1" && Found("^b", "ab", from: 1, seesLines: true) == "" && Found("a$", "ab", to: 1) == "0,1" && Found("a$", "ab", to: 1, seesLines: true) == "", "a part of a line, alone or in its line");
         TestReport.Check(Found("ab", "ab abc", wholeWord: true) == "0,2" && Found("K", "k\u212A", matchCase: false) == "0,1 1,1", "whole words; the case aside");
 
@@ -69,7 +71,46 @@ internal static class DocxExpressionFindTest
         string folder = Path.Combine(TestReport.OutputDirectory, "replace-expression");
         Directory.CreateDirectory(folder);
         RunEndlessCheck(Path.Combine(folder, "endless.docx"), Path.Combine(folder, "endless-journals"), Refusal);
+        RunNoteChecks(Path.Combine(folder, "notes.docx"), Path.Combine(folder, "notes-journals"));
         RunCorpusChecks(folder);
+    }
+
+    /// <summary>
+    /// A match over a note's mark: replaced, the note goes with it (LibreOffice ndtxt.cxx SwTextNode::ReplaceText deletes the mark's attribute), and one undo
+    /// brings mark, number and note back whole; a note at the match's edge stays.
+    /// </summary>
+    private static void RunNoteChecks(string path, string journals)
+    {
+        if (Directory.Exists(journals)) Directory.Delete(journals, true);
+        static string R(string text) => $"<w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r>";
+        static string Note(int id) => $"<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"{id}\"/></w:r>";
+        static string Body(int id, string text) => $"<w:footnote w:id=\"{id}\"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t>{text}</w:t></w:r></w:p></w:footnote>";
+        DocxNoteEditTest.WritePackage(path, $"<w:p>{R("one two")}{Note(2)}{R(" three")}</w:p><w:p>{R("one")}{Note(3)}</w:p>", Body(2, "first") + Body(3, "second"));
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        static string State(DocxWindowedDocument document) => string.Join("|", document.FindTexts(0, 10).Texts) + " " + string.Join(",", document.CurrentIndex.NoteReferences.Select(note => $"{note.BlockIndex}:{note.Number}"))
+            + " " + string.Join("|", document.CurrentIndex.NoteReferences.Select(note => string.Concat(document.NoteForEditing(note.BlockIndex, 0).Paragraphs)));
+        const string Before = "one two three|one 0:1,1:2 first|second", After = "X|X 1:1 second";
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            string[] blocks = [document.BlockXml(0), document.BlockXml(1)];
+            TestReport.Check(State(document) == Before, $"two notes: {State(document)}");
+            var find = new DocxExpressionFind("one.*[a-z]", true, false);
+            int[] places = document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, 10, int.MaxValue).Places;
+            TestReport.Check(places.SequenceEqual([0, 0]), "a match over a note's mark is found");
+            DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 1, int.MaxValue, new DocxExpressionFind("one.*", true, false), new DocxReplaceText("X", true, false)));
+            TestReport.Check(outcome.Replaced == 2 && State(document) == After, $"replaced, the note inside goes, the one at the edge stays: {State(document)}");
+            document.Undo();
+            TestReport.Check(State(document) == Before && document.BlockXml(0) == blocks[0] && document.BlockXml(1) == blocks[1], $"one undo brings the note back whole: {State(document)}");
+            document.Redo();
+            TestReport.Check(State(document) == After, "redo");
+        }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable && State(document) == After, $"the journal replays it: {State(document)}");
+        }
     }
 
     /// <summary>An expression with no end: given up, and nothing is changed, journaled or to undo.</summary>
