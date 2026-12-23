@@ -342,8 +342,68 @@ so the host lists the notes of the visible blocks without a second round trip.
   level an item stays and the others move; LibreOffice then changes none of them (#i24560#).
 - Enter on an empty list item that ends a section (w:sectPr in its w:pPr): it leaves the list and keeps the break. LibreOffice's
   KEY_RETURN rule has no exception for it; what Word does there: no source found.
-- Increase / Decrease Indent: a list item moves a level; another paragraph's start indent moves to the next / previous multiple of
-  720 twips (Word's default tab stop; Word's exact rule not checked).
+- Character-unit indents (2026-12-22): w:ind can say each indent in hundredths of a character too (leftChars / startChars, rightChars /
+  endChars, firstLineChars, hangingChars), and Word lets those win. `DocxParagraphIndents` takes them off, or turns them off with 0 when
+  a layer under the paragraph (w:pPrDefault, a table style and its parts for single rows or columns, a style, a list level) gives them,
+  whenever an edit writes twips; a 0 the paragraph held stays. Measured in Word 16 (scripts/word-home-probe.ps1, runs 51165243432,
+  51168726967; scripts/word-indent-probe.ps1, runs 51183586185, 51186409998; 12 pt text, leftChars 300 = 36 pt):
+
+  | w:ind | Word |
+  |---|---|
+  | leftChars=300 left=2000 (what our edit wrote before) | 36 pt: the edit does not show |
+  | left=2000, or leftChars=0 left=2000; the same with start / startChars, right / rightChars / endChars, in w:bidi too | 100 pt |
+  | left=2000 over leftChars=300 of a style, a list level, a table style or w:pPrDefault | 36 pt; with leftChars=0 beside it 100 pt |
+  | left=2000 hangingChars=200 (hanging=480), leftChars=0 or not | left 24 pt, hanging 24 pt: w:left is not read |
+  | leftChars=300 with hanging=360 in twips | left 54 pt: the hanging part comes on top |
+  | firstLineChars=0 or hangingChars=0 over an inherited one | both turn off both |
+  | hangingChars=0 alone over a style's hangingChars=200 hanging=480 | the style's twips: hanging 24 pt |
+  | over a style with left=720 right=720 firstLine=480: leftChars=500 / hangingChars=200 / leftChars=500 hangingChars=200 | left 60 pt / left 24 hanging 24 pt / left 84 hanging 24 pt: units take the lower layer's twips away |
+  | a list item over a style with leftChars=300 / firstLineChars=200 | the style's; with leftChars=0 / hangingChars=0 the list's own |
+  | leftChars=0 left=2000 over leftChars=300 of a table style's part for the first row | 100 pt when the row, the cell or the paragraph has w:cnfStyle (Word writes the row's); with none of them 36 pt (runs 51191133917, 51201574011) |
+  | a style that names a list (w:numPr), in a chain | its level's indents go over w:pPrDefault, the table style and the styles it is based on, under its own w:ind and those of styles based on it (runs 51201574011, 51203541392) |
+  | the unit: Normal 10, 12, 16 pt; a style or the text of another size | leftChars counts in the default paragraph style's size, firstLineChars / hangingChars in the paragraph's own |
+
+  LibreOffice's counterpart: docxattributeoutput.cxx FormatTextLeftMargin / FormatRightMargin / FormatFirstLineIndent write the 0 over a
+  style's character units; DomainMapper.cxx (LN_CT_Ind_*) + DomainMapper_Impl.cxx finishParagraph read them. Differences: ours writes the 0
+  over the other layers' units too, and moves the start indent to twips when the hanging part changes unit (LibreOffice adds the hanging
+  part to leftChars only when it is in characters; Word adds twips too).
+  The drawing still reads the twips alone (DocxStyleCascade.ApplyParagraphProperties): Word writes both, so its files look right. Where
+  another program wrote twips that differ, an edit keeps what the page shows: over left=2000 hangingChars=200 hanging=480 a new first
+  line keeps left=2000, and in Word the start moves from 24 to 100 pt. Not handled: the unit of a first line with no twips beside it in
+  text whose own size (not its style's) differs.
+  Table style parts (`DocxTableCellConditions`): an edit works from the parts the cell itself gets, by the renderer's rules
+  (`DocxTableConditionOrder.OfRow` / `OfCell`); of the other cells' parts only the units count, turned off in case a row moves there. A
+  nested table has none of the outer one's (Word). The part is named (w:cnfStyle on w:trPr / w:tcPr) only on the rows and
+  cells whose w:ind an indent edit changed (`MarksOf`) and on those a table command made, changed or brought to another part when a
+  paragraph there turns units off (`WithMarks`), and only when the style's part indents in units; a mark naming a part the row or cell
+  no longer has is taken away there. A paragraph's own w:cnfStyle is left. Word drops a w:leftChars="0" in a row that is not the first, so there a deleted first row brings the units back; ours keep the 0.
+  A style's list level among its styles: `IndentsUnderStyleList`. The drawing (DocxStyleCascade.ApplyNumberingLevel) still lets a w:ind of a
+  style UNDER the naming one win; Word does not. Not handled: a style with numId 0 over a list style also takes the indents
+  under it away in Word (left 0).
+  Speed (run 51194428573, scripts/indent-speed-compare.ps1): 50,000 paragraphs with a w14:paraId each, all selected: start indent, Increase
+  and Numbering 49-146 ms; at 14eca8bc 149-424 ms on the same runner. Paragraphs that differ in their start tag alone share one formatting.
+- Increase / Decrease Indent: a list item moves a level and gives up its own start and first line indents (`LevelChanges`; Word, run
+  51200964936: left=2000 at level 1 is 2160 at level 2, no w:ind; LibreOffice's SwDoc::NumUpDown sets the level alone and keeps them),
+  except the w:hanging that says the text began at the margin, which becomes the new level's. Another paragraph's start indent (its first line's place when that hangs) moves to
+  the next / previous multiple of w:defaultTabStop, or to a nearer start indent or first line of the paragraph just before or after it
+  in the same body, cell or note; never below 0. A range moves by what its first plain paragraph moves. Measured (runs above): COM
+  Indent / Outdent, the IncreaseIndent / DecreaseIndent commands and the ribbon's buttons (ExecuteMso) agree in every case but one
+  (over hangingChars COM changes nothing and the other two show the move, but the old w:ind is written; ours writes the move). The 1000 -> 1200 of run 51168726967 was a
+  neighbour's indent. LibreOffice: docfmt.cxx SwDoc::MoveLeftMargin, multiples of the default tab stop, each paragraph for itself; the
+  neighbours and the common step are Word's. Not measured: a range that starts with a list item, notes, a neighbour beyond a table.
+- A list put on a plain paragraph keeps its place: the number stands where the text began, the text the level's hanging after it
+  (`DocxParagraphIndents.ListOnChanges`; no direct w:left when the text began at the margin, or when that is the level's own place and
+  the styles alone begin the text there). Word:
+  COM ApplyNumberDefault / ApplyBulletDefault, and the Numbering button when it joins a list above. For a new list the button makes
+  a list definition moved by the indent instead, 18 pt further in (left=1000: number at 68 pt, not 50), and gives a range of differing
+  indents different levels; ours writes a direct indent on level one, so that the definitions stay few and taking the list off
+  gives the first line's place back, as in Word (left=1000 hanging=400 comes back as left=600: the hanging is gone there too). A text at the
+  margin over a style's indent gets the level's own w:hanging, by which taking the list off finds the margin (Word, run 51201574011:
+  a direct left=0 over List Paragraph comes back at 0). LibreOffice drops the start, end and first-line indents (docnum.cxx SwDoc::SetNumRule,
+  ResetIndentAttrs); Word and ours keep the end indent. An item that changes its
+  list keeps its indent (the button in Word; COM drops it).
+- A list taken off an item with an indent of its own: the text begins where the number stood (Word's button: left=1440 hanging=360 -> 1080).
+  An item without one goes back to its style's indent; Word gives 0 for a list its button had just made, 18 pt for one the file held.
 - Sort (`DocxParagraphSort`, type 20): paragraphs only (a table or section break refuses), stable, case ignored, empty first.
   It reads the selected paragraphs whole (a sort needs every key).
 - `ParagraphLooks(block)`: style cascade + direct pPr resolved, list kind / format / level - for the ribbon and the dialog.
@@ -2794,10 +2854,16 @@ Audit (yes / partial / no per .docx | .doc | RTF | ODT):
   Verified: test-data/odt-lists/make-list-formats.py writes one list per type with 163 start values (1..130, round numbers, to 32767),
   soffice prints it to PDF and text, and the harness (--list-formats) compares all 11,736 labels: equal. The PDF agrees with the text
   export for every one-line label except Myanmar / Tibetan, where pdftotext's extraction of the shaped glyphs differs.
-  Shared with Word where both draw the same: lowerLetter / upperLetter (repeated), roman up to 3999, ordinal, decimalZero, 001 / 0001 /
+  Shared with Word where both draw the same: lowerLetter / upperLetter (repeated), roman, ordinal, decimalZero, 001 / 0001 /
   00001, hindiNumbers, koreanDigital / koreanDigital2, kana / Hangul orders and Korean legal 1..99 now call ListNumberingTypes; the
   rest stay Word's own (Word's hebrew1 cycles after 392, hebrew2 repeats tav, circled numbers stop at 20, heavenly stems cycle,
   Russian / Thai / Arabic letters repeat, Greek uses a comma, counting formats have Word's own rules).
+  Large numbers (Word 16.0.17932 opening hand-written w:start values, run 51191559073, scripts/word-list-label-limits-probe.ps1): a letter
+  stands at most 30 times, then the format starts again (a..z after 780, Russian and Turkish 870, Thai 1230, * † ‡ § 120; the Bulgarian letters are taken to do
+  the same, not measured), hebrew2 and
+  the Arabic letters after 392 as hebrew1, roman numerals after 32,767 (4000 = MMMM): 1,000 is "lllllllll", 32,767 is "g". So no label grows with
+  the number (`DocxNumberingDefinitions.CycleOf`). LibreOffice repeats without a limit (`lcl_formatChars1`); .odt lists still do.
+  A level without w:lvlText, or with an empty one, has no label in Word, a bullet's too (same run).
 - **Symbol-font bullets** (`WordSymbolFontBullet`): Symbol is recoded with LibreOffice's Adobe Symbol table (unotools fontcvt.cxx:707
   aAdobeSymbolToAppleSymbolTab) and drawn in the text's font; Wingdings / Wingdings 2 / 3 / Webdings keep their U+F0xx code and their font, as Word
   draws them and as w:sym already did - LibreOffice's tables for those fonts (fontcvt.cxx:185-482) target OpenSymbol's private-use area (197 of 224
@@ -6093,6 +6159,73 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
   whose section's end was not read yet took the columns of the section before it (dor-hamelaktim-shabbat.docx: 7 different layouts in
   12 openings, on 558ef091 too; one in 14 after). pagedViewCheck.mjs caught it as a page showing the next one's first line (50972118697).
 
+## Spaces before and after a paragraph past Word's limits (2026-12-22)
+
+forcepoint93-1.rtf (`\sa` past 2^31) had 107,374,182 pt after a paragraph: the pages view made 20,084 empty pages of it in 40 minutes.
+Measured in Word (word-pdf run 51148139134, `test-data/paged-spacing/space-limits.docx` and `.rtf`, 17 values each before and after):
+
+| Twips in the file | Word, .docx | Word, .rtf | LibreOffice, .docx after (DomainMapper.cxx, `convertTwipToMm100_Limited`) |
+|---|---|---|---|
+| 31680, 31681 | as stated | as stated | as stated |
+| 32000, 32767 | as stated | none | as stated |
+| 32768, 40000 | as stated | none | none |
+| 65535 | none | none | none |
+| 65536, 65736 | 0, 10 pt (the low 16 bits) | none | none |
+| 2147483647 | none (low 16 bits 65535) | none | none |
+| -200, -31680 | 3266.8, 1692.8 pt (the low 16 bits, unsigned) | the same | none (a negative value is left out) |
+| -32768, -40000 | 1638.4, 1276.8 pt | none | none |
+
+Ours is Word's (`WordParagraphFormatting.WordSpace`, `WordRtfSpace`). The .rtf limits, measured one by one (`space-bounds.rtf`, run 51175039723): 31681
+and -31681 count, 31682 and -31682 up to 31999 do not, and `\sa200\sa40000` is 0, not 10 pt. A .doc saved by Word from the .docx keeps the 16 bits and
+Word reads 65535 as none there too (`space-limits.doc`, runs 51179024748 and 51180688910). LibreOffice reads the .docx space before without a
+limit (`LN_CT_Spacing_before`). An .odt has no such limits (its lengths are not 16 bits): the space is as stated, and only what a page shows of it is
+capped like the others' (`SpaceCss`, below).
+
+In a table cell, a header and a note (run 51175039723, `space-cells.docx`, `.rtf`, `space-stories.docx`) the numbers are the same: `w:after="-200"` is
+3266.8 pt in a cell too. What Word does with it: the page ends there, no empty pages follow; a header's
+text starts at 36 pt and the body at 432 pt, half the page. A browser's table row goes on through as many pages as the space is high (four
+empty ones here), so in the pages view a space past 31681 twips is at most a page's height, half the paper's in a header or footer
+(`WordParagraphFormatting.SpaceCss`, `--paged-body-height`); the scrolling view has the full space.
+
+| `space-cells`, `space-stories` | Word | ours |
+|---|---|---|
+| cell, after -200 or 40000 | the paragraph moves to a page of its own; the cell's next paragraph is below the paper's edge, not seen; the next row on a new page | the paragraph stays, the cell's next paragraph starts the next page |
+| cell, before -200 or 40000 | a page of its own, the paragraph and the next one below the paper's edge, not seen | the paragraph starts the next page |
+| pages of `space-cells.docx` | 13 | 7 (every line seen; Word's lost lines are not copied) |
+| header, after -200 | body from 432 pt | body from 432 pt |
+| note, last paragraph after -200 | the note's space runs into the next page: 2 pages | the space takes no room in a note (`NOTE_SPACE_LIMIT`): 1 page, every note shown (as high as the page it left the note no page it fits on, and notes 2 and 3 were not shown at all) |
+
+Contextual spacing, a box and a note (`space-contextual.docx`, Word run 51273857139; spaces of 2000 pt):
+
+| | Word | ours |
+|---|---|---|
+| three paragraphs of one style, contextual spacing | together, the paragraph after them on a new page | the same: the space is taken back as `calc(-1 * min(...))`; between two blocks neither is laid out (`buildFlow`), as the space would end the page before the negative one, on the next, could take it back |
+| two bordered paragraphs, the space between them | the second on a new page | the same: past the limits it is a margin, not the box's padding, inside which a browser ends no page |
+| contextual spacing in a cell | the second paragraph on a new page, the third below the paper's edge, not seen | the first two together, the third on the next page |
+| a note with it between its two paragraphs | the paragraph after the reference on a new page | the note whole, the paragraph on the same page |
+
+Not new, seen here: contextual spacing takes back the paragraph's own space after, not the one of the paragraph before it (they are the same unless one
+is set on the paragraph itself), and does nothing between paragraphs without a named style (Word takes them all as Normal).
+
+A saved reading position in an .odt with a title over a table of contents (its title is a block now) opens one block early, once for each title
+before it. Saved page starts are not used across the change (`PAGED_LAYOUT_VERSION` 40), and `IndexFormatVersion()` lets the app put the index's
+version into the name of what it saves by block number.
+
+Page starts recorded again (`test-data/paged-golden/page-starts.txt`, golden run 51180819966; head, verify and tiny agree). An index's title is one
+block more, so every later start's block number grows by one for each title before it; beyond that:
+
+| File | Pages before, now | Why |
+|---|---|---|
+| forcepoint-dtor-1.odt, page-remove-fly-table.odt, tox-update-wrong-pages.odt, ooo96040-2.odt | the same | the title takes a line of its page, so a page or two in the index end a line earlier or later |
+| tdf152307.odt | 14, 15 | the title has a page break before it (style P91, its own page style): LibreOffice has 15 too, "Inhalt" on top of page 3 |
+| tdf113284.odt | 82, 83 | the title of the index at the end has a page break before it (style P49): it starts a page, as in LibreOffice (its page 76); before, the entries went on under the bibliography. LibreOffice's 81 pages are not comparable: it sets this index in columns (6 pages), here it is one column (22), not new |
+| tdf92714_TOC_pageBreak.odt | 0, 1 | the title is its only text |
+| abi11870-2.odt | without end | not new: block 130 repeats; the recorded pages are those within the time limit |
+| forcepoint93-1.rtf | without end, 8 | the space past Word's limits |
+
+A number past 32 bits (`\sl-4294967295`) was int.MinValue and `Math.Abs` threw: the paragraph was "[this part of the document could not be read]".
+The parser's least number is now -2147483647.
+
 ## List labels during a scan (2026-12-22)
 
 `--incremental-open` failed "heap at 50 % bounded" (run 51086698071): the build of the 1,000,000-block document held 51 MB at 50 %, the limit
@@ -6121,8 +6254,13 @@ sw/source/core/txtnode/ndtxt.cxx.
 - A damaged numbering.xml. The label is made after the scan, so a definition must not go away in between: `DocxNumberingDefinitions` used
   to drop every list at the first malformed element and read the part again up to the error (the w:num elements come last, so no list was
   left; which labels were shown depended on what had been asked for before). Now a malformed w:abstractNum / w:num keeps what precedes its
-  own error and the others are read (`ParseSlice`). LibreOffice shows nothing to follow here: the parser's error leaves
+  own error and the others are read (`DocxNumberingPartSlices.Parse`), also when it lacks an end tag or has one too many: a definition is cut
+  at its own end tag, or where the next one starts. Still parsed whole, up to the first error only: a part cut short, with a quote left open,
+  or with an open element outside the definitions. LibreOffice shows nothing to follow here: the parser's error leaves
   `OOXMLDocument::resolveFastSubStream(NUMBERING)` and `resolve` before the body is read, and `WriterFilter::filter` reports a wrong format.
+  New lists in such a file (Bullets, Numbering, a paste) are put between the part's bytes, which stay as they are
+  (`DocxNumberingPartSlices.With`); the save used to throw the parser's XmlException. Where the part cannot be cut, the edit itself is refused
+  (`DocxEditRefusal.Lists`), never the save.
   Check: `--malformed-xml`.
 
 ## Undo across a save, for big documents (2026-12-23)

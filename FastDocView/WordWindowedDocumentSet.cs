@@ -219,6 +219,21 @@ public sealed class WordDocumentClosedException : IOException
 public static class WordWindowedDocumentHostExtensions
 {
     /// <summary>
+    /// The version of the block index this document is read with. What a host keeps by block number (a saved page layout, a reading
+    /// position) belongs to it: another version may count the blocks differently, so it goes into the name such data is saved under.
+    /// </summary>
+    public static int IndexFormatVersion(this IWordWindowedDocument document) => document switch
+    {
+        Docx.DocxWindowedDocument => Docx.DocxRandomAccessIndex.FormatVersion,
+        DocBinary.DocBinaryWindowedDocument => DocBinary.DocBinaryBlockIndex.FormatVersion,
+        Rtf.RtfWindowedDocument => Rtf.RtfRandomAccessIndex.FormatVersion,
+        Odt.OdtWindowedDocument => Odt.OdtRandomAccessIndex.FormatVersion,
+        Markup.ToratEmetInterleaveDocument => Markup.ToratEmetInterleaveAlignment.FormatVersion,
+        Markup.MarkupWindowedDocument => Markup.MarkupRandomAccessIndex.FormatVersion,
+        _ => throw new NotSupportedException($"{document.GetType().Name} has no index version."),
+    };
+
+    /// <summary>
     /// Extends an on-demand index by up to <paramref name="maxBlocks"/> blocks, stopping once <paramref name="timeBudget"/>
     /// is spent (checked every <paramref name="stepBlocks"/> blocks), so a host holding the document's lock never makes a
     /// screen fetch wait long. Returns <see cref="IWordWindowedDocument.KnownBlockCount"/>; the host calls again until

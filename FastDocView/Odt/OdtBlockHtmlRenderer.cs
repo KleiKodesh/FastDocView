@@ -183,7 +183,7 @@ public sealed partial class OdtBlockHtmlRenderer
         else if (block.Name == TableNs + "table") RenderTable(block, html, isTopLevel);
         else if (block.Name == TextNs + "list") RenderNestedList(block, html, 0);
         else if (block.Name.Namespace == DrawNs) RenderDrawingBlock(block, html);
-        else if (block.Name == TextNs + "section" || block.Name == TextNs + "index-body")
+        else if (block.Name == TextNs + "section" || block.Name == TextNs + "index-title" || block.Name == TextNs + "index-body")
             foreach (XElement child in block.Elements()) RenderBlock(child, html, isTopLevel: false);
         else if (block.Name.LocalName is "table-of-content" or "alphabetical-index" or "illustration-index" or "table-index" or "object-index" or "user-index" or "bibliography")
         {

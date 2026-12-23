@@ -88,6 +88,7 @@ for (int i = 0; i < args.Length; i++)
         case "--undo-range": DocxUndoRangeTest.Run(); skipSynthetic = true; break;   // the blocks an undo / redo tells it changed, against every block drawn before and after (seconds)
         case "--edit-stress": DocxEditStressTest.Run(i + 1 < args.Length && int.TryParse(args[i + 1], out int stressParagraphs) ? stressParagraphs : 50000); skipSynthetic = true; break;   // editing cost on a big held body: typing, Enter, join, undo / redo, paste, select-all bold / delete, save, journal (seconds)
         case "--edit-stress-file": DocxEditStressTest.RunFile(args[++i]); skipSynthetic = true; break;   // a real .docx as the app opens it: typing / undo / Enter / save times
+        case "--paragraph-format": DocxParagraphFormatEditTest.Run(); skipSynthetic = true; break;   // only Home > Paragraph's edits (seconds)
         case "--word-conflict": DocxOverwriteTest.RunWithWord(args[++i]); skipSynthetic = true; break;   // edit, wait while real Word saves the file (GitHub Actions), then keep this version
         case "--index-cache": WordDocumentIndexCacheTest.Run(); skipSynthetic = true; break;   // sidecar cache LRU: eviction, caps, stale / orphan cleanup, concurrency (seconds)
         case "--connector-route": OdtConnectorRouteTest.Run(); OdtConnectedShapesTest.Run(); skipSynthetic = true; break;   // only the connector routing checks (seconds)

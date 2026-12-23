@@ -29,7 +29,7 @@ public readonly record struct ToratEmetInterleaveEntry(ToratEmetInterleaveEntryK
 public sealed class ToratEmetInterleaveAlignment
 {
     private const int Magic = 0x4C455446;   // "FTEL"
-    private const int FormatVersion = 2;     // 2: a parasha heading starts a new verse context; a source unit that does not match holds the source
+    internal const int FormatVersion = 2;     // 2: a parasha heading starts a new verse context; a source unit that does not match holds the source
     private const int ContentBatch = 16;
 
     private readonly List<ToratEmetInterleaveEntry> _entries = [];
