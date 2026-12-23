@@ -27,7 +27,8 @@ internal static class DocxLinks
     /// <summary>Whether the element at tags[<paramref name="index"/>] is a link whose runs are the paragraph's text.</summary>
     public static bool IsLink(string xml, List<DocxEditXmlTag> tags, int index) => IsLinkElement(xml, tags, index) && !HoldsCode(tags, index);
 
-    private static bool IsLinkElement(string xml, List<DocxEditXmlTag> tags, int index) =>
+    /// <summary>A link's element, whatever its runs hold.</summary>
+    internal static bool IsLinkElement(string xml, List<DocxEditXmlTag> tags, int index) =>
         tags[index].Kind == DocxEditXmlTagKind.Open && tags[index].Prefix == tags[0].Prefix
         && (tags[index].LocalName == "hyperlink" || (tags[index].LocalName == "fldSimple" && HyperlinkCode.IsMatch(xml.Substring(tags[index].Start, tags[index].End - tags[index].Start))));
 
@@ -52,12 +53,12 @@ internal static class DocxLinks
     }
 
     /// <summary>Where the paragraph's links of any kind are in its XML.</summary>
-    public static List<(int start, int end)> Spans(string xml, List<DocxEditXmlTag> tags)
+    public static List<(int start, int end)> Spans(string xml, List<DocxEditXmlTag> tags, Func<int, bool>? isLinkField = null)
     {
         var spans = new List<(int, int)>();
         if (!MayHold(xml)) return spans;
         for (int i = 1; i < tags.Count; i++)
-            if (IsLinkElement(xml, tags, i)) spans.Add((tags[i].Start, tags[DocxEditXmlTags.CloseOf(tags, i)].End));
+            if (IsLinkElement(xml, tags, i) && (isLinkField is null || DocxNoteFields.NumberOf(xml, tags[i]) is not (>= 0 and var number) || isLinkField(number))) spans.Add((tags[i].Start, tags[DocxEditXmlTags.CloseOf(tags, i)].End));
         return spans;
     }
 

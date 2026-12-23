@@ -12,6 +12,7 @@ namespace FastDocView.Tests;
 /// </summary>
 public static class DocxNoteEditTest
 {
+    internal const string Separators = "<w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>";
     private const string W = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
 
     /// <summary>
@@ -102,6 +103,15 @@ public static class DocxNoteEditTest
         RunTypingBeforeReferenceCheck();
         RunEndnotes();
         RunEditInPlace();
+        DocxNoteFieldsTest.Run();
+        RunNotebook(WordIndexMode.Sidecar);
+        RunNotebook(WordIndexMode.InMemory);
+        RunMarks();
+    }
+
+    /// <summary>Notes made, changed and deleted, saved, and undone past the save: a body over the file (a big document) and one held.</summary>
+    private static void RunNotebook(WordIndexMode mode)
+    {
         string folder = Path.Combine(TestReport.OutputDirectory, "note-edit");
         Directory.CreateDirectory(folder);
         string path = Path.Combine(folder, "note-edit-v1.docx");
@@ -110,7 +120,7 @@ public static class DocxNoteEditTest
         var body = new System.Text.StringBuilder();
         for (int i = 0; i < 40; i++) body.Append($"<w:p><w:r><w:t xml:space=\"preserve\">line {i} of the notebook</w:t></w:r></w:p>");
         WritePackage(path, body.ToString());
-        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        var policy = new WordIndexPolicy { ForcedMode = mode, CacheDirectory = Path.Combine(folder, "index") };
         string Numbers(DocxWindowedDocument document) => string.Join(",", document.CurrentIndex.NoteReferences.Select(r => $"{r.BlockIndex}:{r.Number}"));
 
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
@@ -209,6 +219,10 @@ public static class DocxNoteEditTest
                              "saved after the undo: both notes in the part, the old text back");
         }
         File.Copy(path, Path.Combine(folder, "note-undone-v1.docx"), true);
+    }
+
+    private static void RunMarks()
+    {
 
         // A custom mark (w:customMarkFollows, §17.11.13): the mark is the run's text; deleting the whole mark deletes the reference.
         string custom = $"<w:p {W}><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>*</w:t></w:r><w:r><w:t>cd</w:t></w:r></w:p>";
@@ -287,9 +301,8 @@ public static class DocxNoteEditTest
         string markDoc = Path.Combine(TestReport.OutputDirectory, "note-edit", "custom-mark-replace-v1.docx");
         string markJournals = Path.Combine(TestReport.OutputDirectory, "note-edit", "custom-mark-journals");
         if (Directory.Exists(markJournals)) Directory.Delete(markJournals, true);
-        const string separators = "<w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>";
         WritePackage(markDoc, "<w:p><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"1\"/><w:t>cd</w:t></w:r><w:r><w:t>ef</w:t></w:r></w:p>",
-                     separators + "<w:footnote w:id=\"1\"><w:p><w:r><w:t>the note</w:t></w:r></w:p></w:footnote>");
+                     Separators + "<w:footnote w:id=\"1\"><w:p><w:r><w:t>the note</w:t></w:r></w:p></w:footnote>");
         int NotesIn(string file)
         {
             using ZipArchive zip = ZipFile.OpenRead(file);
@@ -310,7 +323,7 @@ public static class DocxNoteEditTest
         File.Copy(markDoc, Path.Combine(TestReport.OutputDirectory, "note-edit", "note-custom-mark-replaced-v1.docx"), true);
         // the same Replace undone, then saved: the mark and its note back (the note stays held until the save)
         WritePackage(markDoc, "<w:p><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"1\"/><w:t>cd</w:t></w:r><w:r><w:t>ef</w:t></w:r></w:p>",
-                     separators + "<w:footnote w:id=\"1\"><w:p><w:r><w:t>the note</w:t></w:r></w:p></w:footnote>");
+                     Separators + "<w:footnote w:id=\"1\"><w:p><w:r><w:t>the note</w:t></w:r></w:p></w:footnote>");
         if (Directory.Exists(markJournals)) Directory.Delete(markJournals, true);
         using (DocxWindowedDocument undone = DocxWindowedDocument.Open(markDoc, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
         {
@@ -498,7 +511,7 @@ public static class DocxNoteEditTest
         return fresh.CurrentIndex.NoteReferences.Select(r => $"{r.BlockIndex}:{r.Number}");
     }
 
-    private static void WritePackage(string path, string body, string? footnotes = null, string? sectPr = null, bool bodySectPr = true)
+    internal static void WritePackage(string path, string body, string? footnotes = null, string? sectPr = null, bool bodySectPr = true)
     {
         File.Delete(path);
         using ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Create);

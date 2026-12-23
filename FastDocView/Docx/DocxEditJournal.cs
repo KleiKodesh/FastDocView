@@ -71,8 +71,9 @@ public sealed partial class DocxEditJournal : IDisposable
     /// offsets of the body (<see cref="DocxEditJournalBodyChange"/>): with other bytes under them they would land at other places.
     /// Another version's journal is never replayed, nor deleted unsaid (<see cref="DocxEditJournalState.ChangedOutside"/>): whatever follows its
     /// header counts as edits, as its records may be laid out otherwise. The header's layout alone stays as it is, so any version's can be told.
+    /// 5: paragraph marks, styles and clearing as Word's (docs/EDIT-FIDELITY.md), fields in notes edited.
     /// </summary>
-    private const ushort FormatVersion = 3;
+    private const ushort FormatVersion = 5;
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 

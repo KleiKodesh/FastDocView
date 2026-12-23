@@ -226,6 +226,13 @@ public static class DocxParagraphFormatter
     {
         private const int MaxLooks = 4096;
         public readonly DocxRunFormat Format = format;
+
+        /// <summary>The same without the change of case.</summary>
+        public RunLooks WithoutCase() => Format.ChangeCase is null ? this : new(Format with { ChangeCase = null }, sizesOf, kept);
+
+        /// <summary>Which of the w:hyperlink elements that stand for a note's fields (<see cref="DocxNoteFields"/>) are links, by the field's number.</summary>
+        public Func<int, bool>? IsLinkField { private get; set; }
+
         private readonly Dictionary<(string? paragraphStyle, bool inLink, string prefix, string look), string> _made = [];
         private List<(int start, int end)> _links = [];
         private bool _isInLink;
@@ -235,7 +242,7 @@ public static class DocxParagraphFormatter
         public void Begin(string paragraphXml, List<DocxEditXmlTag> tags)
         {
             _paragraphStyle = sizesOf is null || Format.GrowSteps is null ? null : DocxParagraphStyles.StyleIdOf(paragraphXml);
-            _links = Format.Clear && kept is not null ? DocxLinks.Spans(paragraphXml, tags) : [];
+            _links = Format.Clear && kept is not null ? DocxLinks.Spans(paragraphXml, tags, IsLinkField) : [];
             _isInLink = false;
         }
 
