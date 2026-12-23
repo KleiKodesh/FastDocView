@@ -39,6 +39,9 @@ public sealed class DocxListLabelTable
         return id;
     }
 
+    /// <summary>Whether both tables counted the same list places in the same order (scanned alone: the lists after them then count on alike).</summary>
+    internal bool CountsAs(DocxListLabelTable other) => _records.AsSpan(0, _length).SequenceEqual(other._records.AsSpan(0, other._length));
+
     /// <summary>The label of the paragraph <see cref="Add"/> gave this id.</summary>
     public DocxListLabel this[int id]
     {

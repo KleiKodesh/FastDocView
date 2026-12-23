@@ -2746,8 +2746,8 @@ public sealed partial class DocxWindowedDocument
     private int? UndoLocked()
     {
         if (_live is null && !_edits.CanUndo && _carried is { Undo.Length: > 0 }) CarriedBodyLocked();
-        if (_live is not { } live) return _edits.Undo();
-        return UndoOrRedoLocked(live, live.NextUndo, undo: true, live.Undo);
+        if (_live is not { } live) return ToldAlone(_edits.Undo());
+        return UndoOrRedoToldLocked(live, live.NextUndo, undo: true, live.Undo);
     }
 
     /// <summary>The edited body made for the waiting history; refused (never a silent nothing) while the file is still being indexed.</summary>
@@ -2760,8 +2760,8 @@ public sealed partial class DocxWindowedDocument
     private int? RedoLocked()
     {
         if (_live is null && RedoesCarried) CarriedBodyLocked();
-        if (_live is not { } live) return _edits.Redo();
-        return UndoOrRedoLocked(live, live.NextRedo, undo: false, live.Redo);
+        if (_live is not { } live) return ToldAlone(_edits.Redo());
+        return UndoOrRedoToldLocked(live, live.NextRedo, undo: false, live.Redo);
     }
 
     /// <summary>The step being undone / redone kept the block count and changed only these blocks (set under the lock, read by its caller there).</summary>
@@ -2783,7 +2783,7 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>Takes back the last edit; returns the block to draw again, or null.</summary>
-    public int? Undo() => Undo(out _);
+    public int? Undo() => Undo(out DocxBlocksChange? _);
 
     /// <summary>
     /// <see cref="Undo()"/>, and <paramref name="changedBlocks"/>: when the step kept the block count and changed only some blocks
@@ -2792,16 +2792,25 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     public int? Undo(out int[]? changedBlocks)
     {
+        int? block = Undo(out DocxBlocksChange? change);
+        changedBlocks = change?.ChangedBlocks;
+        return block;
+    }
+
+    /// <summary><see cref="Undo()"/>, and the blocks it changed (null: none).</summary>
+    public int? Undo(out DocxBlocksChange? change)
+    {
         lock (_readLock)
         {
             ThrowIfSavedOver();
             ThrowIfBigBodyChangedOutside();
             _undoRedoChangedBlocks = null;
+            _undoRedoChange = null;
             StartStages();
             try
             {
                 int? block = UndoLocked();
-                changedBlocks = _undoRedoChangedBlocks;
+                change = _undoRedoChange;
                 Stage("undo");
                 if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalUndo()), () => RedoLocked());
                 Stage("journal");
@@ -2813,21 +2822,30 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>Makes the last undone edit again; returns the block to draw again, or null.</summary>
-    public int? Redo() => Redo(out _);
+    public int? Redo() => Redo(out DocxBlocksChange? _);
 
     /// <summary><see cref="Redo()"/>, and the blocks it changed as <see cref="Undo(out int[])"/> tells them.</summary>
     public int? Redo(out int[]? changedBlocks)
+    {
+        int? block = Redo(out DocxBlocksChange? change);
+        changedBlocks = change?.ChangedBlocks;
+        return block;
+    }
+
+    /// <summary><see cref="Redo()"/>, and the blocks it changed (null: none).</summary>
+    public int? Redo(out DocxBlocksChange? change)
     {
         lock (_readLock)
         {
             ThrowIfSavedOver();
             ThrowIfBigBodyChangedOutside();
             _undoRedoChangedBlocks = null;
+            _undoRedoChange = null;
             StartStages();
             try
             {
                 int? block = RedoLocked();
-                changedBlocks = _undoRedoChangedBlocks;
+                change = _undoRedoChange;
                 Stage("redo");
                 if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalRedo()), () => UndoLocked());
                 Stage("journal");

@@ -6150,3 +6150,28 @@ Ours differs because the document is not held in memory: a step names bytes, and
 - Cost: no step's bytes are read but text newly gone. `DocxUndoAcrossSaveTest` prints it: 20 edits and a save, 200 times, on 50,000 paragraphs.
 - The journal logs an undo past the save as a body change, as before (`UndoRedoRecord`).
 Check: `--undo-across-save` (also in `--editing`); the note, style and format history tests run over a big and a held body.
+
+## Undo and redo tell which blocks they changed (2026-12-23)
+
+Before: only an undo of a Replace All told its blocks; after any other the host read the whole document again, and the Pages view laid out
+every page from the first one: at the end of 50,000 paragraphs an undo took 11 to 13 s (the app's docs/COMMAND-SPEED.md).
+
+| Step | VS Code (read 2026-12-23, src/vs/editor) | Ours | Difference and reason |
+| --- | --- | --- | --- |
+| The step undone | textModel.ts `_applyUndo` / `_applyRedo`: the stored `TextChange`s turned round -> `_applyUndoRedoEdits` -> `_doApplyEdits`, the function an edit goes through | `DocxLiveBody.Undo` / `Redo` -> `DocxPieceTree.ReplaceWithRun` | Same: one splice |
+| What changed | `_doApplyEdits`: from the change's own range and line breaks - `ModelRawLineChanged` a line edited, `ModelRawLinesDeleted` / `ModelRawLinesInserted` for the rest | `UndoOrRedoToldLocked`: from the step's own bytes - the tree counts the blocks before them (`BlocksBefore`, O(log n)) and the blocks added -> `DocxBlocksChange` First, OldLast, NewLast | One range instead of a list of lines: a step is one splice. The number of blocks is read from the tree, so it holds whatever way the index follows, and for a step from before a save |
+| Several steps | each its own event (`beginDeferredEmit` / `endDeferredEmit` around one step) | `DocxBlocksChange.Add`: touching ranges and steps in place together, others apart, in order | The host asks for all the steps in one call |
+| The view | viewModelImpl.ts `onDidChangeContentOrInjectedText`: `_lines.onModelLineChanged` / `onModelLinesInserted` / `onModelLinesDeleted`; viewLayer.ts `RenderedLinesCollection`: lines above only shift, only changed ones in the window are drawn | the host's 'blocks' change, the one its own edits tell | Same |
+
+What VS Code has no answer for (a line's text is its own; a block's drawing may follow from others), told with the range:
+- A note's text: no body block changed; the range is the block that refers to it.
+- `RenumbersFrom`: the lists in the blocks count otherwise (`DocxListLabelTable.CountsAs`: the list places of the old and the new blocks,
+  each scanned alone), a counted footnote or endnote more or less, or other field counters after the range (`OpenFieldsAt`: SEQ). Blocks from
+  there on are read again where they are; nothing moves. Typing or bold in a list item changes none of these. A step of more than 1 MB and half
+  the body is not scanned for it: taken as renumbering.
+- `IsWhole`: a style others are in changed or was deleted; a w:sectPr came, went or changed. A section's properties hold for all the blocks
+  before it (ECMA-376 17.6.17) - page size, columns, header references, how notes count - so no range from the step on is enough. The
+  header and footer parts themselves are not edited yet; such an edit will be `IsWhole` too.
+- A style the step itself made, or a rename: no other block; the step's own range.
+Check: `--undo-range` (also in `--editing`): random edits of every kind undone and redone, one to five steps at once, over saves (held and over
+the file); every block outside what was told is drawn before and after and must be the same.
