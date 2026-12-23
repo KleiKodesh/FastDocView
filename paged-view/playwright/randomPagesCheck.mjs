@@ -26,6 +26,8 @@ const WRITTEN = [
   'p3 T{H1 K50/1 1} p3', 'p3 T{H1 K1/1 K50/1 1} p3', 'p3 T{K50/1 1} p3', 'p3 T{1 K50/50 1} p3', 'p3 T{H20 K30/1 5} p3', `p3 T{H2 ${x(12, 'KW4/3')}} p3`,
   // cells cut on one page, each at a line of its own; a table in a cell beside merged cells
   'p10 T{60/3 3/60 45/45}', 'p5 T{rs3*70/2 1 50 1/1}', 'p5 T{T{30 K20 30}/rs2*50 4 1/1}', 'p5 T{H1/1 rs2*T{H2 40/3 W20/1}/60 5}',
+  // a page under repeated header rows ends in a row of a fixed height below its text: the next page showed that text again, cut at its top
+  'T{H38 3 W3 F1/1}',
 ]
 /**
  * Kind -> seed (or written document and mode) -> { problem: the first one it is known to have, cause }. Empty when all is right.

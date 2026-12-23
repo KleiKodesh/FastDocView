@@ -6609,12 +6609,14 @@ rows took four times as long, and a table with header rows never ended.
 |---|---|---|---|
 | A page's rows | SwTabFrame::Split (tabfrm.cxx:1171): the rows from the cut on move to a follow table on the next page | A copy of the table with the pass's rows; one empty row stands for those above and one for those below, as high as they are and saying how much text, how many cells and notes they hold | Offsets and heights stay the whole table's, so a page start means the same in every pass |
 | Rows laid out for a page | lcl_InnerCalcLayout (tabfrm.cxx:1996): down to the page's bottom | The rows of the pass's pages by their known heights | - |
-| Column widths | The table's own, kept by every follow | Read once from the table laid out whole (`columnEdges`), set on each slice | A browser would work them out from the slice's cells alone |
+| Column widths | The format's: a follow table has its master's (SwTabFrame::SwTabFrame(SwTabFrame&), tabfrm.cxx:123) | Read once from the table laid out whole (`columnEdges`), set on each slice; a page under repeated header rows keeps them with its start (`PageStart.columns`, saved with the layout), so drawing it lays out its own rows only | A browser would work them out from the slice's cells alone |
+| A row whose text all stands on the page before, but not all of its height (w:trHeight) | A row of a fixed height is never split (SwRowFrame::IsRowSplitAllowed, :5928), one of a least height goes on in the follow's first row | The next page starts at what is left of it, its place taken from the whole table (`splitStart`); a row of a fixed height is split too | Not done: a row of a fixed height kept whole (not read from Word) |
 | A cut row | The rest of each cell in the follow's first row | The page starts in each cell at that cell's own line (`CutCell`, `CutCell.isCut`), also after a cut inside a table in the cell | - |
 | Work between frames | SwLayIdle / SwLayAction::CheckInput: stops when input waits | Passes for 25 ms, then a frame; a key or wheel turn that waits (`isInputPending`) ends the task after the pass under way | Where a browser has no isInputPending: at most 25 ms and a pass |
 
 - What stays whole: the table is laid out once in the probe for its heights and column widths, one long task (8,000 rows: tableWindowCheck.mjs --time tells the
   longest frames beside master, whose every pass was such a task).
+- Drawing a page still makes the whole table's HTML into elements, with header rows or without: a jump over 4,000 rows takes about as long in both (tableWindowCheck.mjs --time).
 - Speed, FastDocView run 51300274949 (medians of five rounds, one job, ours / master 7d3c1309, ms): rows that keep 2,000 414 / 442, 4,000 884 / 1,351; merged cells
   663 / 853, 1,456 / 2,741; nested 613 / 621, 1,368 / 1,866; header rows 716 / 27,356, 1,856 / not done in 120 s; plain 412 / 491, 858 / 1,384.
 - One document is slower than master, by an exception named in the check: nested-7002 (tables in the cells of tables), 413 / 309 ms, 57 pages against 65. Every word is on one

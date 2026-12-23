@@ -437,7 +437,7 @@ async function checkSequence(seed: number, hasPaperChanges = true, passes?: numb
 
 /**
  * A document written short: p3K is a paragraph of 3 lines that keeps with the next, T{H1 K2/1 W43} a table whose rows hold cells of so many
- * one-line paragraphs. Of a row: H header row, K keeps with the next, W not split; of a cell: rs2* merged over 2 rows, T{...} a table in it.
+ * one-line paragraphs. Of a row: H header row, K keeps with the next, W not split, F of exactly 72 pt (its cells clipped); of a cell: rs2* merged over 2 rows, T{...} a table in it.
  */
 export function writtenDocument(text: string, mode: number | null = 15): Doc {
   const random = new Random(1)
@@ -446,14 +446,15 @@ export function writtenDocument(text: string, mode: number | null = 15): Doc {
   const tableHtml = (depth: number): string => {
     const rows: string[] = []
     while (!take(/ *\}/y)) {
-      const marks = take(/ *([HKW]*)/y)![1]!, cells: string[] = []
+      const marks: string = take(/ *([HKWF]*)/y)![1]!, cells: string[] = []
       do {
         const span = take(/rs(\d+)\*/y)?.[1], isTable = take(/T\{/y)
         const count = isTable ? 0 : Number(take(/\d+/y)?.[0] ?? NaN)
         if (Number.isNaN(count)) throw new Error(`not a document: ${text.slice(at)}`)
-        cells.push(`<td${span ? ` rowspan="${span}"` : ''}>${isTable ? tableHtml(depth + 1) : Array.from({ length: count }, (_, i) => `<p${marks.includes('K') && i === 0 && cells.length === 0 ? ' data-keep-next' : ''}>${random.text(1)}</p>`).join('')}</td>`)
+        const [clip, end] = marks.includes('F') ? ['<div style="max-height:72pt;overflow:hidden">', '</div>'] : ['', '']
+        cells.push(`<td${span ? ` rowspan="${span}"` : ''}>${clip}${isTable ? tableHtml(depth + 1) : Array.from({ length: count }, (_, i) => `<p${marks.includes('K') && i === 0 && cells.length === 0 ? ' data-keep-next' : ''}>${random.text(1)}</p>`).join('')}${end}</td>`)
       } while (take(/\//y))
-      rows.push(`<tr${marks.includes('K') && depth === 0 ? ' data-row-keep' : ''}${marks.includes('W') ? ' data-cant-split' : ''}${marks.includes('H') ? ' data-header-row' : ''}>${cells.join('')}</tr>`)
+      rows.push(`<tr${marks.includes('K') && depth === 0 ? ' data-row-keep' : ''}${marks.includes('W') ? ' data-cant-split' : ''}${marks.includes('H') ? ' data-header-row' : ''}${marks.includes('F') ? ' style="height:72pt"' : ''}>${cells.join('')}</tr>`)
     }
     return `<table>${rows.join('')}</table>`
   }
