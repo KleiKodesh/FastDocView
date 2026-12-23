@@ -128,6 +128,25 @@ try {
     return over > 0 || wrong ? { over, most, wrong } : null
   }))
 
+  // A document without a block has one empty page, as Word shows it, also when its last block is deleted; blocks put in are laid out
+  report('no blocks: one empty page', await page.evaluate(async () => {
+    const pagesOf = doc => ({ total: doc.view.pageInfo().total, isExact: doc.view.pageInfo().isExact, drawn: document.querySelectorAll('#pages .paged-page').length })
+    const doc = await openText([])
+    for (let i = 0; i < 100 && pagesOf(doc).drawn === 0; i++) await new Promise(resolve => setTimeout(resolve, 10))
+    const empty = pagesOf(doc)
+    doc.edit(0, 0, Array.from({ length: 200 }, () => ({ words: 40 })))
+    await settled(doc.view)
+    const filled = pagesOf(doc)
+    doc.edit(0, 200, [])
+    await settled(doc.view)
+    for (let i = 0; i < 100 && pagesOf(doc).drawn !== 1; i++) await new Promise(resolve => setTimeout(resolve, 10))
+    const emptied = pagesOf(doc)
+    const back = doc.edit(0, 0, [{ words: 40 }, { words: 900 }])
+    const wrong = await compare(doc)
+    const isOne = pages => pages.total === 1 && pages.isExact && pages.drawn === 1
+    return isOne(empty) && isOne(emptied) && filled.total > 5 && !wrong ? null : { empty, filled, emptied, wrong }
+  }))
+
   let wrongRounds = 0
   for (let seed = firstSeed; seed < firstSeed + rounds; seed++) {
     const { wrong, log } = await page.evaluate(async seed => {
