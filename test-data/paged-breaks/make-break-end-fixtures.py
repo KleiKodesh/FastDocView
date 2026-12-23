@@ -2,7 +2,7 @@
 # paged-view/playwright/breakEndCheck.mjs: every line is one word, "L01", "L02", ..., that must be drawn on exactly one page.
 #   python make-break-end-fixtures.py        (writes break-end-<case>-v1.docx / .rtf / .odt beside it)
 # A4 on purpose: its text width is no whole number of 1/64 px, where Chromium places the later pages a hair to the left of
-# their computed place (pagedMeasurer.ts COLUMN_SLACK); Letter paper hides that.
+# their computed place (pagedFlow.ts .paged-mark-line); Letter paper hides that.
 # The .doc files are the .docx ones saved by Word (.github/workflows/word-pdf.yml, saveAs doc).
 import base64, os, zipfile
 here = os.path.dirname(os.path.abspath(__file__))
@@ -26,7 +26,8 @@ COLUMNS = {'columns': [['L01', COLUMN], ['L02', COLUMN], ['L03'], ['L04']]}
 UNSTYLED = {'unstyled': [['L01'], ['L02', PAGE], ['L03'], ['L04', COLUMN], ['L05']]}
 # a picture before the break, alone in the paragraph: P is a 60 px picture
 PICTURE = 'picture'
-PICTURES = {'picture': [['L01'], [PICTURE, PAGE], ['L02'], [PICTURE, PAGE, PICTURE], ['L03'], ['L04', PICTURE, PAGE], ['L05']]}
+PICTURES = {'picture-first': [[PICTURE, PAGE, 'L01'], ['L02'], [PICTURE, PAGE], ['L03']],
+            'picture': [['L01'], [PICTURE, PAGE], ['L02'], [PICTURE, PAGE, PICTURE], ['L03'], ['L04', PICTURE, PAGE], ['L05']]}
 
 def docx(name, body, columns, is_styled=True):
     run = '' if not is_styled else '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="28"/></w:rPr>'
