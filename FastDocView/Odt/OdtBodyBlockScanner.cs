@@ -1181,6 +1181,8 @@ internal sealed class OdtBodyBlockScanner
             [P("text:p")] = Name.Paragraph, [P("text:h")] = Name.Heading, [P("table:table")] = Name.Table,
             [P("text:list")] = Name.List, [P("text:list-item")] = Name.ListItem, [P("text:list-header")] = Name.ListHeader,
             [P("text:section")] = Name.Section, [P("text:section-source")] = Name.SectionSource, [P("text:index-body")] = Name.IndexBody,
+            // an index's title inside its body: a section of its own (LibreOffice xmloff txtimp.cxx CreateTextChildContext, XML_INDEX_TITLE)
+            [P("text:index-title")] = Name.Section,
             [P("text:soft-page-break")] = Name.SoftPageBreak, [P("text:tracked-changes")] = Name.TrackedChanges,
             [P("text:numbered-paragraph")] = Name.NumberedParagraph, [P("text:note")] = Name.Note,
             [P("text:note-citation")] = Name.NoteCitation, [P("text:note-body")] = Name.NoteBody,
