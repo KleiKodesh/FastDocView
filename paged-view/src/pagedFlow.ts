@@ -1,3 +1,4 @@
+import { TABLE_WINDOW_CSS, setColumns, type TableColumns } from './tableWindow'
 import type { PagedSection } from './pagedDocumentSource'
 import { sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
 
@@ -84,7 +85,7 @@ export const sameStart = (a: PageStart, b: PageStart) => a.block === b.block && 
 /** Whether two starts at the same place of a cut row show the same of every cell. */
 export const sameCells = (a: readonly CutCell[] = [], b: readonly CutCell[] = []) => a.length === b.length && a.every((one, i) => one.cell === b[i]!.cell && Math.abs(one.up - b[i]!.up) < 0.5 && Math.abs((one.rowHeight ?? 0) - (b[i]!.rowHeight ?? 0)) < 0.5)
 /** The cells of a block, those of tables nested in it too, in document order (not the ones of header rows repeated over a cut row). */
-export const blockCells = (block: HTMLElement) => [...block.querySelectorAll<HTMLTableCellElement>('td, th')].filter(cell => !cell.closest('.paged-repeated-header'))
+export const blockCells = (block: HTMLElement) => [...block.querySelectorAll<HTMLTableCellElement>('td, th')].filter(cell => !cell.closest('.paged-repeated-header, .paged-rows-outside'))
 export const compareStarts = (a: PageStart, b: PageStart) => a.block !== b.block ? a.block - b.block : a.offset - b.offset
 export const blockStart = (block: number): PageStart => ({ block, offset: 0, y0: 0 })
 
@@ -93,7 +94,7 @@ export const blockStart = (block: number): PageStart => ({ block, offset: 0, y0:
  * Chromium deciding every break (orphans / widows / avoid / row splitting - docs/paged-view/research-chromium-multicol.md).
  * A page break is `break-before: column`: Chromium ignores `break-before: page` inside multicol.
  */
-export const PAGED_FLOW_CSS = `
+export const PAGED_FLOW_CSS = `${TABLE_WINDOW_CSS}
 .paged-block { display: flow-root; }
 /* a block that runs on in its paragraph (data-paged-inline): its text flows on the line of the block before (buildFlow) */
 .paged-block.paged-inline { display: inline; }
@@ -280,9 +281,13 @@ export function tablesApartFromTitles(container: HTMLElement, wordMode?: number 
  * paragraph starts it again at its first letter (the block's text before it hidden, still in the DOM: every text offset in
  * the block stays as in the whole block): a page's first line begins at a line start anyway, and without a first-line indent
  * the lines after it break as measured.
+ *
+ * `columns`: of the table a page starts in under repeated header rows (PagedMeasurer.columnsUnderHeader). The rows between are not in the layout there,
+ * nor any but the header rows in the copy over a cut row, and the columns are the whole table's on every page: LibreOffice's follow table takes the
+ * table's width and format (SwTabFrame::Split, tabfrm.cxx: new SwTabFrame(*this)), its cells their widths from their own formats.
  */
 export function buildFlow(container: HTMLElement, items: { index: number; html: string }[], sections: PagedSection[], start: PageStart,
-                          previousHtml?: string, end?: PageStart | null): void {
+                          previousHtml?: string, end?: PageStart | null, columns: TableColumns | null = null): void {
   const document = container.ownerDocument             // the window the page is drawn in, never the global one
   container.textContent = ''
   container.classList.toggle('paged-breaks-anywhere', start.breaksAnywhere === true)
@@ -379,6 +384,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     isPageDue = previousEndsAtBreak && section.columnCount > 1 && !root!.hasAttribute('data-paged-inline')
     if (isPageDue) { const breaks = root!.querySelectorAll('.page-break'); breaks[breaks.length - 1]!.classList.add('paged-break-done') }
     if (isPageBreakInColumns) { columnsWrapper?.classList.add('paged-columns-unbalanced'); columnsWrapper = null }   // full columns above it, as above a page's end
+    if (columns && item.index === start.block && start.repeatsHeader && root instanceof (document.defaultView ?? globalThis).HTMLTableElement) setColumns(root, columns)
     const inlineClasses = root?.getAttribute('data-paged-inline') ?? null
     const isInline = inlineClasses != null
     if (isInline) {
@@ -466,7 +472,7 @@ function endPageAt(container: HTMLElement, end: PageStart): void {
   const isCut = end.offset > 0 || last.querySelector(`.paged-inline[data-block="${end.block}"]`) !== null
   for (const child of container.children) if (child !== last || !isCut) child.classList.add('paged-stays')
   if (!isCut) return
-  const block = last.matches('.paged-block') ? last : null, table = block?.querySelector<HTMLTableElement>('table:not(.paged-repeated-header)')
+  const block = last.matches('.paged-block') ? last : null, table = block?.querySelector<HTMLTableElement>('table:not(.paged-repeated-header, .paged-repeated-header *)')
   if (!block || !table || (table.parentElement !== block && !table.parentElement!.closest('.paged-cut-rest'))) return
   const starts = rowTextStarts(block), text = end.offset < 0.5 ? 0 : end.offset, rows = [...table.rows]
   const whole = end.cells && !end.endsPageBefore ? -1 : rows.findIndex(row => starts.get(row) === text)
@@ -478,7 +484,7 @@ function endPageAt(container: HTMLElement, end: PageStart): void {
 }
 
 /** The text offset where each row holding text starts, in the block's text order. */
-function rowTextStarts(block: HTMLElement): Map<HTMLTableRowElement, number> {
+export function rowTextStarts(block: HTMLElement): Map<HTMLTableRowElement, number> {
   let offset = 0
   const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
   const rowStart = new Map<HTMLTableRowElement, number>()
