@@ -219,6 +219,10 @@ public static class DocxParagraphFormatter
     {
         private const int MaxLooks = 4096;
         public readonly DocxRunFormat Format = format;
+
+        /// <summary>The same without the change of case.</summary>
+        public RunLooks WithoutCase() => Format.ChangeCase is null ? this : new(Format with { ChangeCase = null }, sizesOf);
+
         private readonly Dictionary<(string? paragraphStyle, string prefix, string look), string> _made = [];
         private string? _paragraphStyle;
 

@@ -660,7 +660,7 @@ public static class DocxParagraphEditor
     internal static string WithoutParagraphIds(string startTag)
         => Regex.Replace(startTag, @"\s+[A-Za-z0-9_]+:(paraId|textId)\s*=\s*(""[^""]*""|'[^']*')", "");
 
-    private static string? RunPropertiesOf(string run)
+    internal static string? RunPropertiesOf(string run)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(run);
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) return null;
