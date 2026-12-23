@@ -3181,6 +3181,7 @@ export class PagedView {
         const clip = this.document.createElement('div')
         clip.className = 'paged-note-part'
         clip.style.overflow = 'clip'
+        clip.style.display = 'flow-root'                             // the note's margin stays inside: it moved the box up with the lines it hides
         if (note.to !== undefined) clip.style.height = `${note.to - (note.from ?? 0)}px`
         element.style.marginTop = `${-(note.from ?? 0)}px`
         clip.appendChild(element)

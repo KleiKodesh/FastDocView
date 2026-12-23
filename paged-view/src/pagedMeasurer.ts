@@ -352,9 +352,9 @@ export class PagedMeasurer {
   private lineBottom(element: HTMLElement, rect: DOMRect): number {
     const block = element.closest('p, li, td, th, div') as HTMLElement | null
     if (!block) return rect.bottom
-    // the reference's row: the run holding it (a superscript sits above the run's middle)
+    // the reference's row: the run holding it (a superscript sits above the run's middle), not the paragraph itself, all of its lines
     let rowTop = rect.top, rowBottom = rect.bottom
-    for (const parentRect of element.parentElement ? this.rectsOf(element.parentElement) : [])
+    for (const parentRect of element.parentElement && element.parentElement !== block ? this.rectsOf(element.parentElement) : [])
       if (parentRect.bottom >= rect.bottom - 1 && parentRect.top <= rect.bottom && parentRect.left <= rect.right && parentRect.right >= rect.left) { rowTop = Math.min(rowTop, parentRect.top); rowBottom = Math.max(rowBottom, parentRect.bottom) }
     const middle = (rowTop + rowBottom) / 2
     // the block's fragment in the reference's column: a character outside it is in the next column
@@ -393,7 +393,16 @@ export class PagedMeasurer {
    * takes. Word's PDF of test-data/paged-real/hon-yosef.doc page 4 leaves note 13 out whole with room for one of its 10 pt lines
    * (19 pt) and puts another body line instead; test-data/paged-notes/*-v1.docx (one-line note paragraphs) cut a note anywhere.
    */
-  noteFirstLinesHeight(html: string, width: number, lines: number): number {
+  noteFirstLinesHeight(html: string, width: number, count: number): number {
+    const { note, lines } = this.noteLines(html, width), height = this.rectOf(note).height
+    this.measured[MeasuredKind.Note]! += height
+    this.measuredColumns[MeasuredKind.Note]! += height
+    this.probe.textContent = ''
+    return lines.length > count ? lines[count - 1]!.bottom : height
+  }
+
+  /** A note's body laid out at `width` in the probe, and its lines of text, top to bottom, px below its top. */
+  private noteLines(html: string, width: number): { note: HTMLElement; lines: { top: number; bottom: number }[]; characters: (find: (rect: DOMRect) => boolean) => { node: Text; at: number } | null } {
     this.probed = null
     this.readZoom(this.probe)
     this.probe.style.width = `${width}px`
@@ -402,28 +411,38 @@ export class PagedMeasurer {
     note.innerHTML = html
     this.probe.replaceChildren(note)
     this.decorate(note)
-    const top = this.rectOf(note).top
-    let height = this.rectOf(note).height
-    const rows: { top: number; bottom: number }[] = []
-    const range = this.probe.ownerDocument.createRange()
-    const walker = this.probe.ownerDocument.createTreeWalker(note, NodeFilter.SHOW_TEXT)
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (!node.textContent?.trim()) continue
+    const top = this.rectOf(note).top, lines: { top: number; bottom: number }[] = [], range = this.probe.ownerDocument.createRange(), texts = textNodes(note)
+    for (const { node } of texts) {
+      if (!node.data.trim()) continue
       range.selectNodeContents(node)
       for (const rect of this.rectsOf(range)) {
         if (rect.height === 0) continue
-        // one row: boxes overlapping by more than 2 px (a superscript note mark rides its line; lines' boxes barely touch)
-        const row = rows.find(r => Math.min(r.bottom, rect.bottom) - Math.max(r.top, rect.top) > 2)
-        if (!row) rows.push({ top: rect.top, bottom: rect.bottom })
-        else { row.top = Math.min(row.top, rect.top); row.bottom = Math.max(row.bottom, rect.bottom) }
+        // one line: boxes overlapping by more than 2 px (a superscript note mark rides its line; lines' boxes barely touch)
+        const line = lines.find(one => Math.min(one.bottom, rect.bottom - top) - Math.max(one.top, rect.top - top) > 2)
+        if (!line) lines.push({ top: rect.top - top, bottom: rect.bottom - top })
+        else { line.top = Math.min(line.top, rect.top - top); line.bottom = Math.max(line.bottom, rect.bottom - top) }
       }
     }
-    rows.sort((a, b) => a.top - b.top)
-    this.measured[MeasuredKind.Note]! += height
-    this.measuredColumns[MeasuredKind.Note]! += height
-    if (rows.length > lines) height = rows[lines - 1]!.bottom - top
+    lines.sort((a, b) => a.top - b.top)
+    const characters = (find: (rect: DOMRect) => boolean) => {
+      for (const { node } of texts) for (let i = 0; i < node.data.length; i++) {
+        if (/[\s\p{M}]/u.test(node.data[i]!)) continue
+        range.setStart(node, i); range.setEnd(node, i + 1)
+        const rect = this.rectOf(range)
+        if (rect.height > 0 && find(rect)) return { node, at: i }
+      }
+      return null
+    }
+    return { note, lines, characters }
+  }
+
+  /** Where a note shown down to at most `limit` px is cut: between two of its lines (LibreOffice splits a note's text frame between lines too, SwTextFrame::SplitFrame). `limit` itself in one without text. */
+  noteCut(html: string, width: number, limit: number): number {
+    const { lines } = this.noteLines(html, width)
     this.probe.textContent = ''
-    return height
+    const next = lines.findIndex(line => line.bottom > limit + 0.5)
+    if (next < 0) return limit
+    return next === 0 ? 0 : Math.min(limit, Math.max(lines[next - 1]!.bottom, lines[next]!.top))
   }
 
   /** The height of a header / footer story laid out at `width`: objects its text runs through take no room (.paged-story). */
