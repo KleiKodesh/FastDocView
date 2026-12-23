@@ -347,7 +347,7 @@ public sealed class DocxStyleCascade
     /// test-data/paged-tables/unknown-style-format-v1.docx's font, size, spacing, indents and alignment, unknown-style-keep-v1.docx's
     /// keep with next). Every layer that starts from the paragraph's style asks here.
     /// </summary>
-    private string ParagraphStyleOrDefault(string? styleId) => styleId is not null && StyleTypeOf(styleId) == "paragraph" ? styleId : _defaultParagraphStyleId ?? "";
+    internal string ParagraphStyleOrDefault(string? styleId) => styleId is not null && StyleTypeOf(styleId) == "paragraph" ? styleId : _defaultParagraphStyleId ?? "";
 
     private static DocxParagraphPagination ApplyPagination(DocxParagraphPagination flags, XElement? pPr)
     {
