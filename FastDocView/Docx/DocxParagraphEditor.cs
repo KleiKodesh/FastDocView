@@ -119,8 +119,13 @@ public static class DocxParagraphEditor
     /// strictly inside it go too (find / replace as well: only a custom mark a match covers whole can go, see DocxParagraphFind.SpansMark).
     /// </summary>
     /// <param name="keepsLinks">A link left whole (<see cref="DocxLinks.LeftWhole"/>) inside the range stays: a find match does not say its text, so a replace must not take it.</param>
-    public static string ReplaceTextDeletingNotes(string paragraphXml, int offset, int length, string text, bool keepsLinks = false) =>
-        ReplaceText(paragraphXml, offset, length, text, length > 0 ? (from, to) => Inside(from, to, offset, offset + length) : null, keepsLinks: keepsLinks);
+    public static string ReplaceTextDeletingNotes(string paragraphXml, int offset, int length, string text, bool keepsLinks = false)
+    {
+        string replaced = ReplaceText(paragraphXml, offset, length, text, length > 0 ? (from, to) => Inside(from, to, offset, offset + length) : null, keepsLinks: keepsLinks);
+        // a find's match keeps the look of its first character (LibreOffice's ReplaceText, Word); only typing over a selection has the other rule
+        return keepsLinks || length == 0 || text.Length == 0 ? replaced
+            : DocxTypedOverLook.Apply(replaced, offset, text.Length, paragraphXml, paragraphXml, offset + length, isOneParagraph: true);
+    }
 
     /// <summary>
     /// A reference over [from, to) of the text goes with a deletion of [start, end): a numbered one (no length) when strictly
@@ -419,7 +424,7 @@ public static class DocxParagraphEditor
         // typed over a selection inside a paragraph with a link: one replacement, so a link whose text all goes takes the new text
         if (paragraphs.Count == 1 && lines.Count == 1 && lines[0].Length > 0 && offset >= 0 && endOffset > offset && !runsIn && !runsOut
             && DocxLinks.MayHold(paragraphs[0]) && endOffset <= Text(paragraphs[0]).Length)
-            return [ReplaceText(paragraphs[0], offset, endOffset - offset, lines[0], (from, to) => Inside(from, to, offset, endOffset))];
+            return [ReplaceTextDeletingNotes(paragraphs[0], offset, endOffset - offset, lines[0])];
         // Each paragraph's part of the range deleted on its own, then all joined in one pass: the same XML as joining
         // first and deleting after (a deletion stays inside its runs), in time linear in the range (a select-all delete).
         int last = paragraphs.Count - 1;
@@ -427,6 +432,11 @@ public static class DocxParagraphEditor
         // (its note references and links left whole go with it: a reference has no length, so the range's edges decide - the first paragraph
         // loses those after the range's start, the last those before its end, the ones between all)
         var middle = new DocxParagraphShapeMemo(xml => (JoinedContent(ReplaceText(xml, 0, Text(xml).Length, "", (_, _) => true)), 0));
+        // typed over several paragraphs: a link whose whole text ends the selection, or its part of the first paragraph, goes on over the text (DocxTypedOverLook)
+        bool isTypedOver = lines.Count == 1 && lines[0].Length > 0 && (last > 0 || endOffset > offset) && !runsIn && !runsOut;
+        int inLinkOf = !isTypedOver || last == 0 ? -1
+            : DocxTypedOverLook.EndsWithLink(paragraphs[last], 0, endOffset) ? last
+            : offset > 0 && DocxTypedOverLook.EndsWithLink(paragraphs[0], offset, Text(paragraphs[0]).Length) ? 0 : -1;
         string Trimmed(int i)
         {
             int length = Text(paragraphs[i]).Length;
@@ -435,14 +445,15 @@ public static class DocxParagraphEditor
                 throw new DocxPlaceOutsideParagraphException(nameof(endOffset), $"Range {from}..{to} is outside paragraph {i}'s {length} characters.", paragraph: i);
             int edgeFrom = i == 0 && !runsIn ? from : int.MinValue, edgeTo = i == last && !runsOut ? to : int.MaxValue;
             Func<int, int, bool> inside = (start, end) => Inside(start, end, edgeFrom, edgeTo);
-            return from == to && last == 0 && !runsIn && !runsOut ? paragraphs[i] : ReplaceText(paragraphs[i], from, to - from, "", inside);
+            return from == to && last == 0 && !runsIn && !runsOut ? paragraphs[i] : ReplaceText(paragraphs[i], from, to - from, i == inLinkOf ? lines[0] : "", inside);
         }
         string firstTrimmed = Trimmed(0);
         var contents = new List<string>(paragraphs.Count);
         for (int i = 1; i < last; i++) contents.Add(middle.Apply(paragraphs[i]).xml);
         if (last > 0) contents.Add(JoinedContent(Trimmed(last)));
         string current = last == 0 ? firstTrimmed : JoinContents(firstTrimmed, contents);
-        if (lines[0].Length > 0) current = ReplaceText(current, offset, 0, lines[0], null, typedOver: lines.Count == 1 && (last > 0 || endOffset > offset));
+        if (lines[0].Length > 0 && inLinkOf < 0) current = ReplaceText(current, offset, 0, lines[0], null, typedOver: lines.Count == 1 && (last > 0 || endOffset > offset));
+        if (isTypedOver) current = DocxTypedOverLook.Apply(current, offset, lines[0].Length, paragraphs[0], paragraphs[last], endOffset, isOneParagraph: last == 0);
         var result = new List<string>();
         if (lines.Count == 1) { result.Add(current); return result; }
         (int firstRun, int firstRunOffset) = RunAt(current, offset + lines[0].Length);

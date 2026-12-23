@@ -46,6 +46,7 @@ internal static class DocxLinkEditTest
         TestReport.Step("Docx edits of text inside links: formats, typing, Enter, find, undo, the journal");
         RunFormats();
         RunTyping();
+        RunTypedOverLooks();
         RunSplitsAndJoins();
         RunReadsAndFind();
         RunOtherNestedRuns();
@@ -212,6 +213,52 @@ internal static class DocxLinkEditTest
         string noted = DocxNoteEditor.InsertReference(link, 6, WordDocumentNoteKind.Footnote, 5), before = DocxNoteEditor.InsertReference(first, 0, WordDocumentNoteKind.Footnote, 5), inside = DocxNoteEditor.InsertReference(link, 4, WordDocumentNoteKind.Footnote, 5);
         TestReport.Check(noted.Contains("</w:hyperlink><w:r><w:rPr><w:vertAlign") && before.IndexOf("footnoteReference", StringComparison.Ordinal) < before.IndexOf("<w:hyperlink", StringComparison.Ordinal)
                          && inside.IndexOf("footnoteReference", StringComparison.Ordinal) < inside.IndexOf("</w:hyperlink>", StringComparison.Ordinal), "a note's mark at a link's edge goes beside it, between its characters inside");
+    }
+
+    /// <summary>Typed over a selection of mixed looks: every expectation is what LibreOffice 24.2 showed for the same runs and selection (<c>.uno:InsertText</c>, 2026-12-23).</summary>
+    private static void RunTypedOverLooks()
+    {
+        const string bold = "<w:b/>", italic = "<w:i/>", big = "<w:b/><w:sz w:val=\"40\"/>", red = "<w:color w:val=\"FF0000\"/><w:sz w:val=\"20\"/>";
+        static string Runs(params (string Text, string Look)[] runs) => P(string.Concat(runs.Select(run => run.Look == "link" ? Link(T(run.Text, LinkLook)) : T(run.Text, run.Look.Length == 0 ? "" : $"<w:rPr>{run.Look}</w:rPr>"))));
+        void Look(string expected, int offset, int end, string what, params string[] paragraphs)
+        {
+            string made = string.Join("|", DocxParagraphEditor.ReplaceRange(paragraphs, offset, end, ["X"]));
+            var run = System.Text.RegularExpressions.Regex.Match(made, @"<w:r>(?:<w:rPr>((?:(?!</w:rPr>).)*)</w:rPr>)?<w:t[^>]*>X</w:t></w:r>|<w:r>(?:<w:rPr>((?:(?!</w:rPr>).)*)</w:rPr>)?<w:t[^>]*>\w*X\w*</w:t></w:r>");
+            Same((run.Groups[1].Value + run.Groups[2].Value), expected, what);
+            if (paragraphs.Length == 1) Same(DocxParagraphEditor.ReplaceTextDeletingNotes(paragraphs[0], offset, end - offset, "X"), made, what + ", in one paragraph's edit");
+        }
+        string three = Runs(("ab", ""), ("cd", bold), ("ef", italic));
+        Look(bold, 1, 3, "bold, then half of a plain run", Runs(("ab", bold), ("cd", "")));
+        Look("", 1, 3, "plain, then half of a bold run", three);
+        Look("", 1, 5, "over a bold run into an italic one", three);
+        Look(bold, 1, 4, "to the end of a bold run", three);
+        Look("", 2, 5, "from a run's edge into the third", three);
+        Look(bold, 2, 4, "a whole bold run", three);
+        string two = Runs(("ab", red), ("cd", big), ("ef", ""));
+        Look("<w:b/><w:color w:val=\"FF0000\"/><w:sz w:val=\"40\"/>", 1, 4, "both have a size: the last one's, the colour of the first", two);
+        Look(red, 1, 3, "half of the second", two);
+        Look(big, 4, 6, "the end of a run it began in", Runs(("ab", ""), ("cdef", big), ("gh", "")));
+        Look("", 1, 3, "a look that goes on in the next run was not selected to its end", Runs(("ab", ""), ("c", bold), ("d", bold), ("e", "")));
+        Look(red.Replace("<w:color", "<w:b/><w:color"), 0, 2, "at the paragraph's start, one whole run: the next one's look under it", two);
+        Look(italic, 0, 3, "at the start, into the second run: that one's", Runs(("ab", bold), ("cd", italic)));
+        Look(italic, 0, 4, "at the start, all of it: the last one's", Runs(("ab", bold), ("cd", italic)));
+        string boldOne = Runs(("abc", bold)), italicThen = Runs(("def", italic), ("zz", "")), tail = Runs(("ab", ""), ("cd", bold));
+        Look(bold, 1, 1, "over two paragraphs into an italic run", boldOne, italicThen);
+        Look(bold + italic, 1, 3, "to its end", boldOne, italicThen);
+        Look(bold, 1, 4, "past it", boldOne, italicThen);
+        Look(italic, 0, 3, "from the paragraph's start", boldOne, italicThen);
+        Look(bold, 1, 1, "the first paragraph's last run whole", tail, italicThen);
+        Look(bold, 1, 0, "up to the second paragraph's start", tail, italicThen);
+        Look(bold + italic, 1, 3, "both whole", tail, italicThen);
+        Look(bold + italic, 1, 3, "over a paragraph between", tail, Runs(("mid", big)), italicThen);
+        string Links(int offset, int end, params string[] paragraphs) => string.Join("|", DocxParagraphEditor.ReplaceRange(paragraphs, offset, end, ["X"]).Select(Shown));
+        Same(Links(1, 4, Runs(("abc", "")), Runs(("link", "link"), ("zz", ""))), "a[X_]zz", "over two paragraphs to a link's end: in the link");
+        Same(Links(1, 4, Runs(("abc", "")), Runs(("link", "link"))), "a[X_]", "a link that is the whole second paragraph");
+        Same(Links(1, 2, Runs(("abc", "")), Runs(("link", "link"), ("zz", ""))), "aX[nk_]zz", "into a link: before it");
+        Same(Links(1, 5, Runs(("abc", "")), Runs(("link", "link"), ("zz", ""))), "aXz", "past a link: it goes");
+        Same(Links(0, 4, Runs(("abc", "")), Runs(("link", "link"), ("zz", ""))), "[X_]zz", "from the paragraph's start to a link's end");
+        Same(Links(1, 1, Runs(("ab", ""), ("cd", "link")), italicThen), "a[X_]*ef*zz", "a link at the end of the first paragraph");
+        Same(Links(1, 6, Runs(("ab", bold), ("link", "link"), ("zz", ""))), "*a*[*X_*]zz", "bold, then a link: a bold link");
     }
 
     private static void RunSplitsAndJoins()
