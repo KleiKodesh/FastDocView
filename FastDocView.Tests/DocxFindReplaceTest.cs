@@ -642,6 +642,20 @@ public static class DocxFindReplaceTest
             TestReport.Check(DocxWindowedDocument.ChangedRangesOf([5, 2]) is null, "changed blocks out of order: none listed");
         }
 
+        // whether a match is left in the range is told with the edit: one the new text makes counts, also one across its edge
+        string left = Path.Combine(TestReport.OutputDirectory, "replace-each", "replace-plain-left.docx");
+        WritePackage(left, P("x ab y") + P("aabb") + P("none"));
+        foreach (string by in new[] { "X", "cd", "-ab-" })
+            using (DocxWindowedDocument document = DocxWindowedDocument.Open(left, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+            {
+                document.ScanAhead(int.MaxValue);
+                var find = new DocxPlainFind("ab", true, false);
+                DocxEditOutcome one = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 0, int.MaxValue, find, 2, by));
+                TestReport.Check(one.HasNoMatchLeft == (by != "-ab-"), $"replaced by '{by}': {(one.HasNoMatchLeft ? "no match left" : "a match may be left")}");
+                DocxEditOutcome joined = document.ApplyParagraphEdit(1, new DocxParagraphReplacePlain(0, 1, int.MaxValue, find, 2, ""));
+                TestReport.Check(!joined.HasNoMatchLeft && document.FindTexts(1, 1).Texts[0] == "ab", "a match made of what stood on both sides of the old one is told");
+            }
+
         // headings renamed: not a texts-only step (the outline changes), the block count kept - its undo and redo still list the blocks
         string headings = Path.Combine(TestReport.OutputDirectory, "replace-each", "replace-plain-headings.docx");
         WritePackage(headings, string.Concat(Enumerable.Range(0, 300).Select(i => i % 50 == 3
@@ -681,7 +695,7 @@ public static class DocxFindReplaceTest
         string folder = Path.Combine(TestReport.OutputDirectory, "replace-each");
         Directory.CreateDirectory(folder);
         string copy = Path.Combine(folder, "replace-plain-corpus.docx"), journals = Path.Combine(folder, "plain-journals");
-        int files = 0, matches = 0, different = 0, refused = 0;
+        int files = 0, matches = 0, different = 0, refused = 0, toldNoneLeft = 0;
         string firstDifference = "";
         foreach (string file in Directory.EnumerateFiles(data, "*.docx", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal).ToList())
         {
@@ -727,6 +741,11 @@ public static class DocxFindReplaceTest
                     // the range from the document's start: the blocks before the first match are no part of the edit
                     DocxEditOutcome outcome = plain.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, plain.BlockCount - 1, int.MaxValue, new DocxPlainFind(query, files % 2 == 0, files % 4 == 1), query.Length, "xyz"));
                     bool isSame = outcome.Replaced == places.Length / 2 && string.Join("|", Blocks(plain)) == expected;
+                    if (outcome.HasNoMatchLeft)
+                    {
+                        toldNoneLeft++;
+                        isSame &= plain.FindPlain(new DocxPlainFind(query, files % 2 == 0, files % 4 == 1), 0, 0, int.MaxValue, int.MaxValue, 1, int.MaxValue).Places.Length == 0;
+                    }
                     if (outcome.Changed) { plain.Undo(); isSame &= Blocks(plain).SequenceEqual(before); plain.Redo(); isSame &= string.Join("|", Blocks(plain)) == expected; }
                     if (!isSame && different++ == 0) firstDifference = $"{Path.GetFileName(file)}: '{query}' replaced otherwise ({outcome.Replaced})";
                 }
@@ -740,6 +759,7 @@ public static class DocxFindReplaceTest
             }
             catch (Exception e) when (e is DocxEditRefusedException or InvalidDataException or NotSupportedException or System.Xml.XmlException) { if (isListedDone && refused++ == 0) firstDifference += $" {Path.GetFileName(file)}: {e.Message}"; }
         }
+        TestReport.Check(toldNoneLeft > files / 2, $"no match left: told for {toldNoneLeft} of {files} documents, none of them had one");
         TestReport.Check(files > 100 && different == 0 && refused == 0, $"found and replaced in one step as when listed first: {files} documents, {matches} matches, {refused} refused only in one step, {different} different {firstDifference}");
     }
 

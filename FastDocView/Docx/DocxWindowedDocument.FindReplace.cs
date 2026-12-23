@@ -159,10 +159,12 @@ public sealed partial class DocxWindowedDocument
         {
             int block = blocks[i].blockIndex, from = block == fromBlock ? fromOffset : 0, to = block == endBlock ? endOffset : int.MaxValue;
             bool isRead = false;
+            int textLength = 0;
             // a plain paragraph read into the thread's own characters, no string made (VS Code searches its buffer in place)
             if (kinds[i] == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryReadChars(bytes, blocks[i].start, blocks[i].length, ref chars, out int length, pieces))
             {
                 isRead = length >= 0;
+                textLength = Math.Max(0, length);
                 if (length >= 0) found[i] = find.StartsIn(chars.AsSpan(0, length), null, from, to);
             }
             else
@@ -173,6 +175,8 @@ public sealed partial class DocxWindowedDocument
             if (writer is null || found[i] is not { Count: > 0 } starts) return;
             DocxTextChange[] here = ChangesAt(block, starts, replace!);
             ReadOnlySpan<byte> before = bytes.AsSpan(blocks[i].start, blocks[i].length);
+            // the new text searched here, by the worker that has it: the document is not searched again after the edit (one match is enough to know)
+            if (!run!.MayMatchAgain && (!isRead || find.StartsIn(TextWith(chars.AsSpan(0, textLength), here), null, 0, int.MaxValue) is not null)) run.MayMatchAgain = true;
             if (!isRead || !DocxParagraphText.TryReplaceEach(before, chars, pieces!, here, writer, out int textDelta))
             {
                 // left to the build, with the bytes read here: it does not inflate a stretch of the body for one block
@@ -379,7 +383,7 @@ public sealed partial class DocxWindowedDocument
         for (int i = 0; i < changes.Length; i++) changes[i] = new DocxTextChange(places[2 * i], places[2 * i + 1], places[2 * i], places[2 * i + 1] + edit.Length, edit.Text);
         // the blocks before the first match are not in the edit: made and journaled from the first one to the last
         var each = new DocxParagraphReplaceEach(changes[changes.Length - 1].EndBlock, changes);
-        return run.Splice(each) with { JournalAs = each, JournalBlock = changes[0].Block };
+        return run.Splice(each) with { JournalAs = each, JournalBlock = changes[0].Block, HasNoMatchLeft = !run.MayMatchAgain };
     }
 
     private static (string? Text, int[]? Marks) FindTextOf(WordDocumentBlockKind kind, byte[] bytes, int start, int length)
@@ -458,6 +462,21 @@ public sealed partial class DocxWindowedDocument
         return run.Splice(edit);
     }
 
+    /// <summary>A block's text with <paramref name="changes"/> (in order, all inside it) made.</summary>
+    private static string TextWith(ReadOnlySpan<char> text, DocxTextChange[] changes)
+    {
+        var made = new StringBuilder(text.Length);
+        int at = 0;
+        foreach (DocxTextChange change in changes)
+        {
+            foreach (char c in text.Slice(at, change.Offset - at)) made.Append(c);
+            made.Append(change.Text);
+            at = change.EndOffset;
+        }
+        foreach (char c in text.Slice(at)) made.Append(c);
+        return made.ToString();
+    }
+
     private static DocxTextChange[] ChangesAt(int block, List<int> starts, DocxParagraphReplacePlain replace)
     {
         var changes = new DocxTextChange[starts.Count];
@@ -473,6 +492,8 @@ public sealed partial class DocxWindowedDocument
     /// <param name="firstBlock">The run's first block; -1: the first one with a match.</param>
     private sealed class ReplaceRun(DocxWindowedDocument document, DocxLiveBody live, int firstBlock = -1)
     {
+        /// <summary>A replaced block may hold a match of the find still or again (set by the search's workers, only ever to true).</summary>
+        public volatile bool MayMatchAgain;
         private readonly DocxPieceTree _tree = live.Tree;
         private readonly long _version = live.Tree.Version;
         private readonly DocxPieceRunBuilder _builder = live.NewRunBuilder();
