@@ -1,0 +1,77 @@
+# Pages view over random documents (paged-view/playwright/randomPagesCheck.mjs): every word on exactly one page, the pages in order and the
+# same in passes of any size, and after edits the pages of a fresh layout. Fixed seeds; each part takes a few minutes. The documents need no
+# .NET and no fonts of Windows (every line has a fixed height), so it runs on Linux, in the runner's Chrome.
+name: Pages view random documents
+
+on:
+  workflow_dispatch:
+    inputs:
+      count:
+        description: 'Documents of each kind (empty = 100; nested 40, mixed 20: a page of a table in a table takes a pass over the whole table)'
+        default: ''
+      seed:
+        description: "First seed, or 'new' (empty = 7000: random-known.json is of seed 7000 on)"
+        default: ''
+      base:
+        description: A commit to lay the failing documents out with too, to see which of them only fail here (empty = none)
+        default: ''
+  push:
+    branches: [master, pages-layout-rebased, 'wip/random-check*']
+    paths: ['paged-view/**', '.github/workflows/random-pages.yml']
+
+concurrency:
+  group: random-pages-${{ github.sha }}
+  cancel-in-progress: false
+
+env:
+  # (a branch of this check compares on every push: a workflow not on the default branch cannot be started by hand)
+  BASE: ${{ inputs.base || (startsWith(github.ref_name, 'wip/random-check') && '7d3c130964e9c6d21d7a0e1e60cb9ee4a09d909e' || '') }}
+
+jobs:
+  random:
+    name: ${{ matrix.kinds }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      # kinds, count, first seed; "mixed +20" = the twenty after those of "mixed" (one job of forty is too slow)
+      PART: ${{ matrix.kinds == 'mixed +20' && 'mixed' || matrix.kinds }} ${{ inputs.count || startsWith(matrix.kinds, 'mixed') && '20' || matrix.kinds == 'nested' && '40' || '100' }} ${{ matrix.kinds == 'mixed +20' && !inputs.seed && '7020' || inputs.seed || '7000' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        kinds: ['written,tables,merged', headers, nested, mixed, 'mixed +20', 'breaks,breaks-mark-line', columns, 'doc,rtf,odt', notes, cell-notes, 'pictures,first-page', sequences, sequences-small-passes]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@1.49.1
+        working-directory: paged-view
+      - name: Random documents
+        working-directory: paged-view
+        env:
+          PAGED_VIEW_BROWSER: chrome
+          RANDOM_PAGES_FOLDER: ${{ runner.temp }}
+          RANDOM_PAGES_RESULTS: ${{ runner.temp }}/results.txt
+          # (a base without paper changes)
+          RANDOM_PAGES_NO_PAPER: ${{ env.BASE != '' && '1' || '' }}
+        run: node playwright/randomPagesCheck.mjs $PART
+      - name: The failing ones with the base's layout
+        if: ${{ !cancelled() && env.BASE != '' }}
+        env:
+          PAGED_VIEW_BROWSER: chrome
+          RANDOM_PAGES_BESIDE: ${{ runner.temp }}/results.txt
+          RANDOM_PAGES_NO_PAPER: '1'
+        run: |
+          git fetch --depth 1 origin "$BASE" && git worktree add ../base FETCH_HEAD
+          cp paged-view/demo/{blocks.html,blocks.ts,randomPages.ts} ../base/paged-view/demo/
+          cp paged-view/playwright/random* ../base/paged-view/playwright/
+          ln -s "$PWD/paged-view/node_modules" ../base/paged-view/node_modules
+          cd ../base/paged-view
+          node playwright/randomPagesCheck.mjs $PART
+      - name: Failing documents
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failing-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/*-*.json
+          if-no-files-found: ignore
