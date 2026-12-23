@@ -138,7 +138,7 @@ try {
     $made = (Defaults 24 '')
     foreach ($t in @(@('TB', @('firstRow', 'leftChars=300 left=720'), @('lastRow', 'left=1500')), @('TT', @('firstRow', 'left=720'), @('lastRow', 'left=1500')), @('TL', @('lastRow', 'left=1500')), @('TH', @('band1Horz', 'leftChars=300 left=720')))) {
       $made += "<w:style w:type=`"table`" w:customStyle=`"1`" w:styleId=`"$($t[0])`"><w:name w:val=`"$($t[0])`"/>"
-      foreach ($part in $t[1..($t.Count - 1)]) { $made += "<w:tblStylePr w:type=`"$($part[0])`"><w:pPr><w:ind $(Attributes $part[1])/></w:pPr></w:tblStylePr>" }
+      foreach ($piece in $t[1..($t.Count - 1)]) { $made += "<w:tblStylePr w:type=`"$($piece[0])`"><w:pPr><w:ind $(Attributes $piece[1])/></w:pPr></w:tblStylePr>" }
       $made += '</w:style>'
     }
     # rows: '/' between rows, ' ' between cells; v = starts a merge down, ^ = goes on with it, . = a plain cell; F = the row names the first row's part
