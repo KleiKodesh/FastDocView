@@ -82,6 +82,37 @@ internal static class DocxParagraphBreaksTest
             TestReport.Check(cases.Select((c, i) => string.Join(" ", document.ParagraphLooks(i).Switches) == c.Has && document.ParagraphLooks(i).OutlineLevel == c.Level).All(same => same), "saved and read back");
         RunSameStyleSpace();
         RunTabsAndBorders();
+        RunKeptBorderAttributes();
+    }
+
+    /// <summary>What a change of a side's line does not name stays: an art line, w:shadow, w:frame, a theme colour while the colour is the same.</summary>
+    private static void RunKeptBorderAttributes()
+    {
+        const string Top = "<w:top w:val=\"apples\" w:sz=\"10\" w:space=\"5\" w:color=\"auto\" w:shadow=\"1\"/>";
+        const string Bottom = "<w:bottom w:val=\"single\" w:sz=\"8\" w:space=\"1\" w:color=\"4472C4\" w:themeColor=\"accent1\" w:themeTint=\"99\" w:frame=\"1\"/>";
+        (string Style, string Own, string Borders, string Written)[] cases =
+        [
+            ("", Top + Bottom, "top+:::9:", Top.Replace("\"5\"", "\"9\"") + Bottom),
+            ("", Top + Bottom, "bottom+:double:12:1:4472c4", Top + Bottom.Replace("single", "double").Replace("\"8\"", "\"12\"")),
+            ("", Top + Bottom, "bottom+:single:8:1:FF0000", Top + "<w:bottom w:val=\"single\" w:sz=\"8\" w:space=\"1\" w:color=\"FF0000\" w:frame=\"1\"/>"),
+            ("", Bottom.Replace("w:bottom", "w:end"), "right+:::2:", Bottom.Replace("w:bottom", "w:right").Replace("w:space=\"1\"", "w:space=\"2\"")),
+            ("A", "", "bottom+:::3:", Bottom.Replace("w:space=\"1\"", "w:space=\"3\"")),
+            ("A", Bottom.Replace("w:space=\"1\"", "w:space=\"3\""), "bottom+:::1:", ""),
+            ("", Top, "top+", "<w:top w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"auto\"/>"),
+            ("", "", "top+:::6:", "<w:top w:val=\"single\" w:sz=\"4\" w:space=\"6\" w:color=\"auto\"/>"),
+        ];
+        string path = DocxFormatEditTest.WritePackage("breaks-borders-kept-v1.docx", Defaults + Style("A", $"<w:pBdr>{Bottom}</w:pBdr>"),
+            string.Concat(cases.Select(c => P(c.Style, c.Own.Length == 0 ? "" : $"<w:pBdr>{c.Own}</w:pBdr>", "lines"))) + "<w:p/>");
+        using DocxWindowedDocument document = Open(path);
+        for (int i = 0; i < cases.Length; i++)
+        {
+            var format = new DocxParagraphFormat { Borders = cases[i].Borders };
+            format.Validate();
+            document.ApplyParagraphEdit(i, new DocxParagraphSetFormat(i, format));
+            string written = Regex.Match(document.BlockXml(i), "<w:pBdr>(.*?)</w:pBdr>").Groups[1].Value;
+            TestReport.Check(written == cases[i].Written, $"[{cases[i].Borders}] keeps the rest of the line: {written}");
+        }
+        document.SaveEdits();
     }
 
     /// <summary>Tab stops and border lines: each paragraph's text names what it has at the end (scripts/word-breaks-check.ps1 asks Word).</summary>

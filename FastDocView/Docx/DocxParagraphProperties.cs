@@ -24,7 +24,8 @@ namespace FastDocView.Docx;
 /// "exact", "atLeast"): <c>w:spacing</c> (§17.3.1.33).</item>
 /// <item><see cref="Shading"/>: <c>w:shd</c> clear with fill RRGGBB (§17.3.1.31); "" removes it.</item>
 /// <item><see cref="Borders"/>: <c>w:pBdr</c> (§17.3.1.24): "none", or comma-separated sides (top, bottom, left, right, between) each with "+" (single 1/2 pt
-/// line), "+:style:size:space:color" (<see cref="BorderStyles"/>, eighths of a point, points from the text, RRGGBB or auto) or "-" (removed). A line the styles
+/// line), "+:style:size:space:color" (<see cref="BorderStyles"/>, eighths of a point, points from the text, RRGGBB or auto; each left empty: as the side has it,
+/// with the rest of its line, w:shadow and the like, kept) or "-" (removed). A line the styles
 /// give is taken away by a side of w:val="none", one equal to theirs is not written (LibreOffice docxattributeoutput.cxx impl_borderLine).</item>
 /// <item><see cref="Tabs"/>: <c>w:tabs</c> (§17.3.1.38): every tab stop the paragraph is to have, "position:alignment:leader" comma-separated, "" none. Only what differs
 /// from the styles is written, one of theirs that is to go as w:val="clear" (docxattributeoutput.cxx DocxAttributeOutput::ParaTabStop).</item>
@@ -84,10 +85,10 @@ public sealed record DocxParagraphFormat
         if (Borders is { } borders && borders != "none")
             foreach (string side in borders.Split(','))
             {
-                Match match = Regex.Match(side, "^([a-z]+)(?:-|\\+(?::([A-Za-z]+):([0-9]{1,2}):([0-9]{1,2}):(?:auto|[0-9A-Fa-f]{6}))?)$");
+                Match match = Regex.Match(side, "^([a-z]+)(?:-|\\+(?::([A-Za-z]*):([0-9]{0,2}):([0-9]{0,2}):(?:auto|[0-9A-Fa-f]{6})?)?)$");
                 if (!match.Success || Array.IndexOf(Sides, match.Groups[1].Value) < 0) throw new ArgumentException($"Border \"{side}\" is not a side with +, a line or -.");
-                if (match.Groups[2].Success && (Array.IndexOf(BorderStyles, match.Groups[2].Value) < 0
-                    || int.Parse(match.Groups[3].Value, CultureInfo.InvariantCulture) is < 2 or > 96 || int.Parse(match.Groups[4].Value, CultureInfo.InvariantCulture) > 31))
+                static int? Given(Group value) => value.Length == 0 ? null : int.Parse(value.Value, CultureInfo.InvariantCulture);
+                if (match.Groups[2].Length > 0 && Array.IndexOf(BorderStyles, match.Groups[2].Value) < 0 || Given(match.Groups[3]) is < 2 or > 96 || Given(match.Groups[4]) > 31)
                     throw new ArgumentException($"Border \"{side}\" is not a line Word has.");
             }
         if (Tabs is { } tabs) DocxTabStops.Parse(tabs);
@@ -521,16 +522,14 @@ internal static class DocxParagraphPropertyXml
     /// <summary>A side's line in the layers, "style:size:space:color", the last one's; null when none is drawn.</summary>
     internal static string? BorderLine(IEnumerable<System.Xml.Linq.XElement> layers, string side)
     {
-        string? line = null;
-        foreach (System.Xml.Linq.XElement borders in layers)
-        {
-            System.Xml.Linq.XElement? held = borders.Element(DocxStyleCascade.W + (side == "left" ? "start" : side == "right" ? "end" : side)) ?? borders.Element(DocxStyleCascade.W + side);
-            if (held is null) continue;
-            string Of(string name, string missing) => (string?)held.Attribute(DocxStyleCascade.W + name) ?? missing;
-            line = Of("val", "single") is "none" or "nil" ? null : $"{Of("val", "single")}:{Of("sz", "4")}:{Of("space", "0")}:{Of("color", "auto")}";
-        }
-        return line;
+        if (BorderOf(layers, side) is not { } held) return null;
+        string Of(string name, string missing) => (string?)held.Attribute(DocxStyleCascade.W + name) ?? missing;
+        return Of("val", "single") is "none" or "nil" ? null : $"{Of("val", "single")}:{Of("sz", "4")}:{Of("space", "0")}:{Of("color", "auto")}";
     }
+
+    private static System.Xml.Linq.XElement? BorderOf(IEnumerable<System.Xml.Linq.XElement> layers, string side) => layers
+        .Select(borders => borders.Element(DocxStyleCascade.W + (side == "left" ? "start" : side == "right" ? "end" : side)) ?? borders.Element(DocxStyleCascade.W + side))
+        .LastOrDefault(held => held is not null);
 
     /// <summary>A paragraph's indents as they stand, its layers under them.</summary>
     internal static DocxParagraphIndents IndentsOf(string xml, IDocxParagraphFormatContext context)
@@ -618,17 +617,49 @@ internal static class DocxParagraphPropertyXml
         foreach (string side in spec.Split(','))
         {
             string name = side.Substring(0, side.IndexOfAny(['+', '-']));
-            string? line = side[name.Length] == '-' ? null : side.Length > name.Length + 1 ? side.Substring(name.Length + 2) : "single:4:1:auto";
             // only a table style may give the side: written in any case
-            bool isUnsure = inherited.Unsure.Any(borders => BorderLine([borders], name) is not null) && !inherited.Sure.Any(borders => borders.Elements().Any(e => e.Name.LocalName == name));
-            if (!isUnsure && string.Equals(BorderLine(inherited.Sure, name), line, StringComparison.OrdinalIgnoreCase)) { sides.Remove(name); continue; }
-            string[] of = (line ?? "none:0:0:auto").Split(':');
-            sides[name] = $"<{prefix}{name} {prefix}val=\"{of[0]}\" {prefix}sz=\"{of[1]}\" {prefix}space=\"{of[2]}\" {prefix}color=\"{(of[3] == "auto" ? "auto" : of[3].ToUpperInvariant())}\"/>";
+            bool isUnsure = BorderLine(inherited.Unsure, name) is not null && BorderOf(inherited.Sure, name) is null;
+            string? beneath = isUnsure || BorderLine(inherited.Sure, name) is null ? null : BorderAttributes(BorderOf(inherited.Sure, name)!, prefix);
+            string? attributes = null;
+            if (side[name.Length] == '+')
+            {
+                string? shown = sides.TryGetValue(name, out string? own) ? own.Substring(1 + prefix.Length + name.Length) : beneath ?? (isUnsure ? BorderAttributes(BorderOf(inherited.Unsure, name)!, prefix) : null);
+                bool isLine = side.Length > name.Length + 1;
+                attributes = BorderAttributes((isLine ? side.Substring(name.Length + 2) : "single:4:1:auto").Split(':'), isLine ? shown : null, prefix);
+            }
+            if (!isUnsure && string.Equals(beneath, attributes, StringComparison.OrdinalIgnoreCase)) { sides.Remove(name); continue; }
+            sides[name] = $"<{prefix}{name}{attributes ?? $" {prefix}val=\"none\" {prefix}sz=\"0\" {prefix}space=\"0\" {prefix}color=\"auto\""}/>";
         }
         if (sides.Count == 0) return null;
         var xml = new StringBuilder($"<{prefix}pBdr>");
         foreach (string name in BorderOrder) if (sides.TryGetValue(name, out string? element)) xml.Append(element);
         return xml.Append($"</{prefix}pBdr>").ToString();
+    }
+
+    private static string BorderAttributes(System.Xml.Linq.XElement held, string prefix) => BorderAttributes(["", "", "", ""],
+        string.Concat(held.Attributes().Where(a => a.Name.Namespace == DocxStyleCascade.W).Select(a => $" {prefix}{a.Name.LocalName}=\"{DocxEditXmlText.EscapeAttribute(a.Value)}\"")), prefix);
+
+    /// <summary>
+    /// A side's attributes: <paramref name="line"/> (style, size, space, color; "": as it is) over those of the line it is laid on, whose others
+    /// stay (w:shadow, w:frame; a theme colour until another colour is given).
+    /// </summary>
+    private static string BorderAttributes(string[] line, string? held, string prefix)
+    {
+        List<(string Name, string Value)> all = held is null ? []
+            : Regex.Matches(held, "\\s([^\\s=/>]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')").Cast<Match>().Select(match => (match.Groups[1].Value, (match.Groups[2].Value + match.Groups[3].Value).Replace("\"", "&quot;"))).ToList();
+        string? Held(string name) => all.Where(attribute => attribute.Name == prefix + name).Select(attribute => attribute.Value).FirstOrDefault();
+        if (Held("val") is "none" or "nil") all.Clear();
+        string color = Held("color") ?? "auto";
+        if (line[3].Length > 0 && !string.Equals(line[3], color, StringComparison.OrdinalIgnoreCase))
+        {
+            all.RemoveAll(attribute => attribute.Name.StartsWith(prefix + "theme", StringComparison.Ordinal));
+            color = line[3] == "auto" ? "auto" : line[3].ToUpperInvariant();
+        }
+        string Or(string given, string name, string missing) => given.Length > 0 ? given : Held(name) ?? missing;
+        var made = new StringBuilder($" {prefix}val=\"{Or(line[0], "val", "single")}\" {prefix}sz=\"{Or(line[1], "sz", "4")}\" {prefix}space=\"{Or(line[2], "space", "0")}\" {prefix}color=\"{color}\"");
+        foreach ((string name, string value) in all)
+            if (name != prefix + "val" && name != prefix + "sz" && name != prefix + "space" && name != prefix + "color") made.Append(' ').Append(name).Append("=\"").Append(value).Append('"');
+        return made.ToString();
     }
 
     /// <summary>The paragraph's prefix ("w:").</summary>
