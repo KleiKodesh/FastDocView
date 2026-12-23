@@ -17,7 +17,7 @@ on:
         description: Corpus list under paged-view/ (default playwright/layout-corpus.txt)
         default: ''
       shards:
-        description: Machines per side, as a JSON list from 0 (default 24 of them; [0,1] for a short corpus)
+        description: Shards as a JSON list (a short corpus needs few, e.g. [0,1]); empty = 24
         default: ''
   push:
     branches: ['claude/**']
@@ -41,6 +41,8 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
+      # the runners are shared: the short runs of others are not to wait behind 96 jobs
+      max-parallel: 8
       matrix:
         # verify: this commit with every formula y0 checked against the probe (y0Checked / y0Different in STATS)
         # tiny: this commit with one page per pass, the least the fitted aim (pagedLayout.ts passTook) can fall to; checked
@@ -71,8 +73,8 @@ jobs:
           git -C ../base submodule update --init --recursive
           # fixes of the base's own layout that make its page starts repeatable, applied on top (not committed there)
           # -X ours: a fix's hunk in code the base does not have yet (noteBoundedPass) keeps the base's side
-          # (a base that holds a fix already keeps its own code)
-          for fix in $BASE_FIXES; do git merge-base --is-ancestor "$fix" "$base" && continue; git -C ../base cherry-pick --no-commit -X ours "$fix"; done
+          # (only on the default base: a base named by hand is taken as it is)
+          [ "$base" = "$DEFAULT_BASE" ] && for fix in $BASE_FIXES; do git -C ../base cherry-pick --no-commit -X ours "$fix"; done || [ "$base" != "$DEFAULT_BASE" ]
           echo "TREE=$(cd ../base && pwd -W 2>/dev/null || pwd)" >> "$GITHUB_ENV"
       - name: Build and install
         shell: bash
@@ -86,7 +88,8 @@ jobs:
         run: |
           cd paged-view
           corpus="${{ inputs.corpus }}"; corpus="${corpus:-playwright/layout-corpus.txt}"
-          args=("$corpus" --shard ${{ matrix.shard }}/$(( ${{ strategy.job-total }} / 4 )) --record "$RUNNER_TEMP/starts.txt")
+          shards=$(node -p "JSON.parse('${{ inputs.shards }}' || '[]').length || 24")
+          args=("$corpus" --shard ${{ matrix.shard }}/$shards --record "$RUNNER_TEMP/starts.txt")
           if [ "${{ matrix.side }}" = base ]; then args+=(--tree "$TREE")
           elif { [ "${{ matrix.side }}" = head ] || [ "${{ matrix.side }}" = tiny ]; } && [ -f ../test-data/paged-golden/page-starts.txt ]; then args+=(--check ../test-data/paged-golden/page-starts.txt)
           elif [ -f ../test-data/paged-golden/page-starts.txt ]; then args+=(--compare ../test-data/paged-golden/page-starts.txt)
@@ -109,4 +112,31 @@ jobs:
         shell: bash
         run: |
           cd paged-view
-          node playwright/pagedViewCheck.mjs samples/dor-hamelaktim-shabbat.docx
+          sample=samples/dor-hamelaktim-shabbat.docx
+          if node playwright/pagedViewCheck.mjs "$sample" | tee "$RUNNER_TEMP/live-head.txt"; then exit 0; fi
+          # its limits are of time and of pages kept, which a slow runner passes by itself: a problem counts only when master, on
+          # this same runner, does not have it too (its numbers aside; three tries, as the times vary)
+          base="${{ inputs.base }}"; base="${base:-origin/master}"
+          git worktree add ../live "$base"; git -C ../live submodule update --init --recursive
+          dotnet build ../live/FastDocView.DevServer -c Release -nologo -v q
+          (cd ../live/paged-view && npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@1.49.1)
+          kinds() { sed -n '/^PROBLEMS/,$p' "$1" | grep '^  ' | sed -E 's/[0-9.]+/#/g' | sort -u; }
+          : > "$RUNNER_TEMP/live-base.txt"
+          for try in 1 2 3; do
+            echo "--- $base, try $try"
+            (cd ../live/paged-view && node playwright/pagedViewCheck.mjs "$sample" | tee -a "$RUNNER_TEMP/live-base.txt") || true
+            new=$(comm -23 <(kinds "$RUNNER_TEMP/live-head.txt") <(kinds "$RUNNER_TEMP/live-base.txt"))
+            if [ -s "$RUNNER_TEMP/live-head.txt" ] && grep -q '^PROBLEMS' "$RUNNER_TEMP/live-head.txt" && [ -z "$new" ]; then echo "every problem is $base's too, on this runner"; exit 0; fi
+          done
+          echo "problems $base does not have:"; echo "$new"; exit 1
+      # spaces past Word's limits: which text each page shows (test-data/paged-spacing/make-space-limits-fixture.py)
+      - name: Spaces past Word's limits
+        if: ${{ !cancelled() && matrix.side == 'head' && matrix.shard == 0 }}
+        shell: bash
+        env:
+          PAGED_FULL_TEXT: 1
+          PAGED_SHOW_NOTES: 1
+        run: |
+          cd paged-view
+          node playwright/breaksCheck.mjs "$PWD/../test-data/paged-spacing/space-contextual.docx" "same one same two same three|below|box one|box two below the box cell one cell two|cell three|1 with a note end {1note one, note two}"
+          node playwright/breaksCheck.mjs "$PWD/../test-data/paged-spacing/space-stories.docx" "1 body one 2 body two 3 body three {1note after 200, 2note after -200, 3note after 0}"

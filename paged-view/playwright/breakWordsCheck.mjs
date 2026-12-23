@@ -201,6 +201,7 @@ try {
       if (!problem) { if (OPEN[seed]) console.log(`seed ${seed} passes now: off the list of open ones`); continue }
       if (OPEN[seed] === problem.split('\n')[0]) { console.log(`open: seed ${seed}${perPass ? ', a page a pass' : ''}: ${OPEN[seed]}`); continue }
       failures++
+      console.log(`seed ${seed}${perPass ? ', a page a pass' : ''}, whole: ${problem.split('\n')[0]}`)
       // smaller while it still fails: without a paragraph, then without an item
       const smaller = async cut => { const now = await lost(cut, perPass, `seed-${seed}-small`); if (!now) return false; one = cut; problem = now; return true }
       for (let i = one.paragraphs.length - 1; i >= 0; i--) if (one.paragraphs.length > 1) await smaller({ ...one, paragraphs: one.paragraphs.filter((_, k) => k !== i) })
