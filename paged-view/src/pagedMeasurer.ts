@@ -102,8 +102,12 @@ export class PagedMeasurer {
 
   /** Where the first page's part of the box begins: half a gap left of its column, so each column has as much room on both sides. */
   private columnsLeft(box: HTMLElement): number { return this.rectOf(box).left - COLUMN_GAP / 2 }
-  /** The page's column a piece stands in: by its middle, with half the gap on either side of the column its own (every reading goes through here). */
-  private columnAt(rect: DOMRect, boxLeft: number, pitch: number): number { return Math.floor((rect.left + Math.min(rect.width, pitch) / 2 - boxLeft) / pitch) }
+  /**
+   * The page's column a piece stands in: by its middle, with half the gap on either side of the column its own (every reading
+   * goes through here). A box that reaches over into the next column (a cell cut by the page) is the first one's: no more than half
+   * the gap of it counts.
+   */
+  private columnAt(rect: DOMRect, boxLeft: number, pitch: number): number { return Math.floor((rect.left + Math.min(rect.width, COLUMN_GAP / 2) / 2 - boxLeft) / pitch) }
 
   /** The pass the measuring box holds now (its flow, as laid out): measuring the same again would lay out the same. */
   private shown: MeasuredPass | null = null
@@ -139,6 +143,7 @@ export class PagedMeasurer {
     const columnOf = (rect: DOMRect) => Math.max(0, this.columnAt(rect, boxLeft, pitch))
 
     const starts: PageStart[] = [start]
+    const startColumns = [0]                                       // the column of each: empty pages stand between (blanksBefore)
     let column = 1
     const blocks = box.querySelectorAll<HTMLElement>('.paged-block')
     for (const block of blocks) {
@@ -162,13 +167,14 @@ export class PagedMeasurer {
         const start: PageStart = blockStart(index)
         if (first > column) start.blanksBefore = first - column
         starts.push(start)
+        startColumns.push(first)
         column = first + 1
       }
       // a kept break-only block starts its first page only; the pages after its break start at the next block with content
       if (breakOnly) { column = Math.max(column, first + 1); continue }
-      while (column <= last) { starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, index === start.block ? start.y0 : 0)); column++ }
+      while (column <= last) { starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, index === start.block ? start.y0 : 0)); startColumns.push(column++) }
     }
-    // footnote references, per page, with their line
+    // footnote references, per page of `starts` (by its place in the list: after an empty page it is not its column), with their line
     const footnotes = new Map<number, MeasuredNoteReference[]>()
     for (const block of blocks) {
       const references = block.querySelectorAll<HTMLElement>('.note-reference[data-note-kind="footnote"]:not(.paged-repeated-header *)')
@@ -176,14 +182,15 @@ export class PagedMeasurer {
         const rect = this.rectOf(reference)
         if (rect.width === 0 && rect.height === 0) return
         const c = columnOf(rect)
-        const list = footnotes.get(c) ?? []
+        const page = startColumns.filter(column => column <= c).length - 1
+        const list = footnotes.get(page) ?? []
         const lineBottom = this.lineBottom(reference, rect) - boxTop
         // a line above the page's top: the part of a cut block shown on the page before (its notes were placed or carried there)
         // (nor a reference that itself stands above it: its line's bottom is read from the next line's text, which stands lower
         // than that line's top beside a picture)
         if (c === 0 && (lineBottom <= 1 || rect.bottom - boxTop <= 1)) return
         list.push({ block: Number(block.dataset.block), ordinal, lineTop: this.lineTop(reference, rect) - boxTop, lineBottom })
-        footnotes.set(c, list)
+        footnotes.set(page, list)
       })
     }
     // a forced break after the last content (a page break before a new-page section, or at the document's end) leaves empty
@@ -643,7 +650,10 @@ export class PagedMeasurer {
         if (/[\s\p{M}]/u.test(data[i]!)) continue                 // spaces and combining marks (nikud) have no box of their own
         this.range.setStart(run.node, i)
         this.range.setEnd(run.node, Math.min(data.length, i + (code >= 0xd800 && code <= 0xdbff ? 2 : 1)))
-        const rect = this.rectOf(this.range)
+        // the first letter after a line cut inside a word has two boxes in Chromium, the first of them the hyphen at the line's
+        // end: the letter's own is the last (read as one box it named the page a letter late, or gave the line before's place)
+        const boxes = this.rectsOf(this.range)
+        const rect = boxes.length > 1 ? boxes[boxes.length - 1]! : this.rectOf(this.range)
         if (rect.width > 0 || rect.height > 0) return rect
       }
       if (runIndex > low + 2) break

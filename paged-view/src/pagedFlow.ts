@@ -475,7 +475,8 @@ function markBreaksWithoutText(root: Element): void {
     const element = node as Element
     const isBreak = element.matches('.page-break, .column-break') && !element.closest('td, th, .text-box')
     if (!isBreak) {
-      if (!element.matches('img, svg, canvas, object, table, br')) continue
+      // (a justified paragraph's line break is no <br>: what comes after it stands in a box of its own, DocxBlockHtmlRenderer)
+      if (!element.matches('img, svg, canvas, object, table, br, .after-justified-lines')) continue
       hasContent = true
       if (opening && !hasText && !isMarked) { marks.push({ at: opening, isAfter: true }); isMarked = true }
       continue
