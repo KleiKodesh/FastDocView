@@ -736,7 +736,7 @@ public static class DocxFormatEditTest
         }
     }
 
-    private static string StylesXml(string path)
+    internal static string StylesXml(string path)
     {
         using System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.OpenRead(path);
         using var reader = new StreamReader(zip.GetEntry("word/styles.xml")!.Open());

@@ -29,6 +29,7 @@
   <!-- ECMA-376 Part 1 presetShapeDefinitions.xml as LibreOffice ships it (oox/source/drawingml/customshapes): every preset outline. -->
   <ItemGroup>
     <EmbeddedResource Include="DocxHtml\presetShapeDefinitions.xml" LogicalName="FastDocView.presetShapeDefinitions.xml" />
+    <EmbeddedResource Include="Docx\wordBuiltInStyles.xml" LogicalName="FastDocView.wordBuiltInStyles.xml" />
     <!-- libnumbertext data (BSD / LGPL dual licence, Html/NumberText/COPYING): spelled-out list numbers as LibreOffice -->
     <EmbeddedResource Include="Html\NumberText\*.sor" LogicalName="FastDocView.NumberText.%(Filename).sor" />
   </ItemGroup>

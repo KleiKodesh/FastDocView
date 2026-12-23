@@ -96,7 +96,7 @@ public sealed partial class DocxWindowedDocument
     private DocxEditOutcome UpdateStyleLocked(DocxLiveBody live, int blockIndex, DocxParagraphUpdateStyle update)
     {
         update.Format?.Validate();
-        (string? found, XElement? added) = ResolveParagraphStyleLocked(update.StyleName, update.StyleDefinition);
+        (string? found, XElement? added) = ResolveParagraphStyleLocked(update.StyleName, update.StyleDefinition, makesBuiltIn: false);
         string id = found ?? _styles.DefaultParagraphStyleId ?? throw new DocxEditRefusedException("The document has no default paragraph style to update.", DocxEditRefusal.Style);
         string? before = _styles.DefinitionOf(id);
         XElement style = added ?? XElement.Parse(before!);

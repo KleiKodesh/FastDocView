@@ -4,8 +4,10 @@
 #   all  : every built-in style used once in one document
 #   both in: a new document of Word's own; minimal-v1.docx (no theme, no defaults, only Normal); alone also in the app's notebook (right to left, its
 #   own defaults); with English Word, then with Hebrew Word;
+#   -Ui defaults: every style in the app's notebook, whose defaults are others than Word's own: with the minimal document's it shows all that a style
+#            says itself (Word leaves out what the document's defaults say already); and the fonts Word shows for a style of theme fonts without a theme part
 #   mixed: a file of Hebrew Word in English Word, and the other way round
-param([ValidateSet('both', 'english', 'hebrew')][string]$Ui = 'both')
+param([ValidateSet('both', 'english', 'hebrew', 'defaults')][string]$Ui = 'both')
 $ErrorActionPreference = 'Stop'
 $root = $PWD.Path; $folder = Join-Path $root 'probe-out'; New-Item -ItemType Directory -Force $folder | Out-Null
 $minimal = Join-Path $root 'test-data/word-edit-fidelity/minimal-v1.docx'
@@ -139,8 +141,21 @@ function Set-Ui([string]$tag) {
   $normal = Join-Path $env:APPDATA 'Microsoft\Templates\Normal.dotm'; if (Test-Path $normal) { Remove-Item $normal }      # Word makes it again, in its language
 }
 
-if ($Ui -ne 'hebrew') { Invoke-Set 'english' }
-if ($Ui -ne 'english') {
+if ($Ui -eq 'defaults') {
+  $word = Start-Word
+  try {
+    Invoke-All $word 'english-notebook' (New-Notebook)
+    $path = New-Notebook; $xml = Read-Part $path 'word/styles.xml'
+    $xml = $xml.Replace('</w:styles>', '<w:style w:type="paragraph" w:styleId="Heading4"><w:name w:val="heading 4"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:outlineLvl w:val="3"/></w:pPr><w:rPr><w:rFonts w:asciiTheme="majorHAnsi" w:eastAsiaTheme="majorEastAsia" w:hAnsiTheme="majorHAnsi" w:cstheme="majorBidi"/><w:color w:val="112233" w:themeColor="accent1" w:themeShade="BF"/></w:rPr></w:style></w:styles>')
+    $zip = [IO.Compression.ZipFile]::Open($path, 'Update')
+    try { "parts: $($zip.Entries.FullName -join ', ')"; $zip.GetEntry('word/styles.xml').Delete(); $writer = New-Object IO.StreamWriter($zip.CreateEntry('word/styles.xml').Open(), (New-Object Text.UTF8Encoding($false))); $writer.Write($xml); $writer.Dispose() } finally { $zip.Dispose() }
+    $doc = Set-Text (Open-New $word $path); $p = $doc.Paragraphs.Item(1).Range; $p.Style = -5; $f = $p.Font
+    "theme fonts without a theme part: $($f.Name), right to left $($f.NameBi), color $($f.Color) (of the text $($doc.Paragraphs.Item(2).Range.Font.Name), $($doc.Paragraphs.Item(2).Range.Font.NameBi))"
+    $null = Save-Close $doc 'english-notebook-theme'
+  } finally { Stop-Word $word }
+}
+if ($Ui -in 'both', 'english') { Invoke-Set 'english' }
+if ($Ui -in 'both', 'hebrew') {
   $add = '<Add OfficeClientEdition="64" Channel="PerpetualVL2024"><Product ID="ProPlus2024Volume">{0}' + (-join ('Access', 'Excel', 'Lync', 'OneDrive', 'OneNote', 'Outlook', 'PowerPoint', 'Publisher' | ForEach-Object { "<ExcludeApp ID=`"$_`" />" })) + '</Product></Add>'
   Install-Office ($add -f '<Language ID="en-us" /><Language ID="he-il" />')
   Set-Ui 'he-il'

@@ -70,6 +70,7 @@ public static class DocxParagraphFormatEditTest
         public int CharacterUnit(string? styleId) => 240;
         public (bool IsList, int NumId, int Level) ListOf(string? styleId, int numId, int level) => numId > 0 ? (true, numId, Math.Max(0, level)) : (false, 0, 0);
         public int ListNumId => 7;
+        public string? StyleWithList(string? styleId, bool isListed) => styleId;
         public int IndentMove(DocxParagraphIndents first, int steps) => DocxParagraphIndents.Step(first.Position, steps > 0, 720, []);
     }
 

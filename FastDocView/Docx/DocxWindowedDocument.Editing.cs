@@ -1303,15 +1303,16 @@ public sealed partial class DocxWindowedDocument
     /// <summary>
     /// The id <see cref="DocxParagraphSetStyle"/> writes for <paramref name="name"/> (null: no w:pStyle, the default paragraph
     /// style), found by w:name; when no paragraph style has the name, the style <paramref name="definition"/> brings (not yet
-    /// added). Refused: a missing style without a definition, a definition whose id any style holds already (<paramref name="freeId"/>: it
+    /// added), without one Word's built-in style of the name (<see cref="BuiltInStyleLocked"/>). Refused: a missing style without a definition, a definition whose id any style holds already (<paramref name="freeId"/>: it
     /// gets another id - a pasted style's id comes from its name, and the one that had the name may be renamed since).
     /// </summary>
-    private (string? styleId, XElement? added) ResolveParagraphStyleLocked(string? name, string? definition, bool freeId = false)
+    private (string? styleId, XElement? added) ResolveParagraphStyleLocked(string? name, string? definition, bool freeId = false, bool makesBuiltIn = true)
     {
         if (name is null) return (null, null);
         if (_styles.ParagraphStyleIdByName(name) is { } found)
             return (found == _styles.DefaultParagraphStyleId ? null : found, null);
         if (string.Equals(name, "Normal", StringComparison.OrdinalIgnoreCase)) return (null, null);    // no style named so: the document's default
+        if (definition is null && makesBuiltIn && BuiltInStyleLocked(name) is { } builtIn) return (builtIn, null);
         if (definition is null) throw new DocxEditRefusedException($"The document has no paragraph style named \"{name}\".", DocxEditRefusal.Style);
         if (_parts.PartNames.Styles is not { } stylesPart || !_parts.HasPart(stylesPart))
             throw new DocxEditRefusedException($"The document has no styles part to add the style \"{name}\" to.", DocxEditRefusal.Style);

@@ -15,6 +15,12 @@ public sealed partial class DocxWindowedDocument
     private sealed class ParagraphFormatContext(DocxWindowedDocument document, int listNumId) : IDocxParagraphFormatContext
     {
         public int ListNumId => listNumId;
+        public string? StyleWithList(string? styleId, bool isListed)
+        {
+            bool isDefault = styleId is null || styleId == document._styles.DefaultParagraphStyleId;
+            if (isListed) return isDefault ? document.BuiltInStyleLocked("List Paragraph") ?? styleId : styleId;
+            return !isDefault && styleId == document._styles.ParagraphStyleIdByName("List Paragraph") ? null : styleId;
+        }
         /// <summary>A paragraph asked about was a list item.</summary>
         public bool HasListItem { get; private set; }
         public bool IsRightToLeft(string? styleId) => document._styles.ResolveParagraphStyle(styleId).IsRightToLeft;
