@@ -31,8 +31,13 @@ public static class WordEditFidelity
             if (at < 0) continue;
             if (down == 0) return (block, at + bar);
             for (; down > 0; down--)
-                do block++; while (!Regex.IsMatch(document.BlockXml(block), @"^\s*<w:p[\s/>]"));
-            return (block, 0);
+            {
+                at = held.IndexOfAny([DocxTableText.ParagraphMark, DocxTableText.CellMark], at) + 1;      // a table's paragraphs one by one, as Word's
+                if (at > 0) continue;
+                do block++; while (!Regex.IsMatch(document.BlockXml(block), @"^\s*<w:(p|tbl)[\s/>]"));
+                held = document.ParagraphText(block, keepsCodes: true);
+            }
+            return (block, at);
         }
         throw new InvalidOperationException($"\"{marker}\" is not in the document.");
     }
@@ -198,7 +203,7 @@ public static class WordEditFidelity
             "word/footnotes.xml" or "word/endnotes.xml" => notes,
             "word/settings.xml" => notes,
             "word/numbering.xml" => lists,
-            "word/styles.xml" => table || notes || lists,
+            "word/styles.xml" => table || notes || lists || ops.Contains("createStyle"),
             "[Content_Types].xml" or "word/_rels/document.xml.rels" => notes || lists,
             _ => false,
         };

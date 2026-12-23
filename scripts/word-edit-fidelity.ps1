@@ -95,7 +95,7 @@ function Invoke-Op($word, $doc, $op) {
       elseif ($f.list -like 'bullet*') { $s.Range.ListFormat.ApplyBulletDefault() }
     }
     'style' { $s.Style = $op.style }
-    'createStyle' { $null = $doc.Styles.Add($op.style, 5); $s.Style = $op.style }      # wdStyleTypeParagraphOnly: with the selection's look
+    'createStyle' { $new = $doc.Styles.Add($op.style, 5); $new.QuickStyle = $true; $s.Style = $op.style }      # wdStyleTypeParagraphOnly, with the selection's look, in the gallery as the button puts it
     'replaceAll' {
       $find = $doc.Content.Find; $find.ClearFormatting(); $find.Replacement.ClearFormatting()
       $null = $find.Execute($op.find, $true, $false, $false, $false, $false, $true, 0, $false, $op.text, 2)
