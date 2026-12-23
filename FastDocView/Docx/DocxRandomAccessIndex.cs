@@ -402,7 +402,19 @@ public sealed class DocxRandomAccessIndex
 
         // notes: the list moved for the host when references came or went, or blocks after them moved
         int notesBefore = records.NotesBefore(first), notesThrough = records.NotesBefore(lastOld + 1);
-        bool notesMoved = inserted.NoteReferences.Count > 0 || notesThrough > notesBefore || (delta != 0 && notesThrough < records.Total.Notes);
+        // (an edit or an undo in a paragraph with a note keeps the list when it holds the same numbered references in the same blocks;
+        // one with a mark of its own is listed again: the mark is text of the paragraph)
+        bool notesMoved = (delta != 0 && notesThrough < records.Total.Notes) || !HoldsSameNotes();
+        bool HoldsSameNotes()
+        {
+            if (inserted.NoteReferences.Count != notesThrough - notesBefore) return false;
+            for (int i = 0; i < inserted.NoteReferences.Count; i++)
+            {
+                DocxNoteReference now = inserted.NoteReferences[i], was = records.NoteAt(notesBefore + i);
+                if (first + now.BlockIndex != was.BlockIndex || now.Kind != was.Kind || now.NoteId != was.NoteId || now.Number == 0 || was.Number == 0) return false;
+            }
+            return true;
+        }
         var byteLengths = new long[added];
         for (int block = 0; block < added; block++)
             byteLengths[block] = (block + 1 < added ? inserted.BlockStartOffsets[block + 1] : oldEnd + byteDelta) - inserted.BlockStartOffsets[block];
