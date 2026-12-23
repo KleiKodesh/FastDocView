@@ -228,19 +228,32 @@ internal sealed class DocxNoteFields
     {
         var fields = new DocxNoteFields();
         List<string> stands = paragraphs.Select(fields.Without).ToList();
-        fields.KeepEmptied(stands, offset, endOffset);
-        IReadOnlyList<string> edited = fields.ReplacedBesideEnds(fields.WithoutDeleted(stands, offset, endOffset), offset, endOffset, lines);
+        bool isEmptiedFromBefore = fields.KeepEmptied(stands, offset, endOffset);
+        List<string> left = fields.WithoutDeleted(stands, offset, endOffset);
+        if (isEmptiedFromBefore && lines.Any(line => line.Length > 0))
+        {
+            // the text is typed where the selection began, before the field, not over the field's text (a link's end goes on over it: DocxLinks.OutsideAt)
+            left = [.. DocxNoteEditor.ReplaceRange(left, offset, endOffset, [""])];
+            endOffset = offset;
+        }
+        IReadOnlyList<string> edited = fields.ReplacedBesideEnds(left, offset, endOffset, lines);
         return edited.SequenceEqual(stands) ? paragraphs : fields.Restored(edited);
     }
 
-    /// <summary>Marks the ranges of <paramref name="paragraphs"/> (from <see cref="Without"/>) that stay, empty, when a deletion takes all their text: not a link, nor one the deletion runs past on both sides.</summary>
-    private void KeepEmptied(IReadOnlyList<string> paragraphs, int offset, int endOffset)
+    /// <summary>Marks the ranges of <paramref name="paragraphs"/> (from <see cref="Without"/>) that stay, empty, when a deletion takes all their text: not a link, nor one the deletion runs past on both sides. True: the deletion takes all the text of one, from a place before it.</summary>
+    private bool KeepEmptied(IReadOnlyList<string> paragraphs, int offset, int endOffset)
     {
-        if (!_fields.Any(field => field.Shape == FieldShape.Range && !field.IsLink)) return;
+        bool isEmptiedFromBefore = false;
+        if (!_fields.Any(field => field.Shape == FieldShape.Range && !field.IsLink)) return false;
         for (int i = 0; i < paragraphs.Count; i++)
             foreach (DocxLinks.Link link in DocxLinks.Of(paragraphs[i], DocxRunEditor.Runs(paragraphs[i])))
                 if (NumberOf(paragraphs[i], link.Start) is >= 0 and var number && _fields[number] is { Shape: FieldShape.Range, IsLink: false } field)
-                    field.StaysEmpty = !((i > 0 || link.TextStart > offset) && (i < paragraphs.Count - 1 || link.TextEnd < endOffset));
+                {
+                    bool isFromBefore = i > 0 || link.TextStart > offset;
+                    field.StaysEmpty = !(isFromBefore && (i < paragraphs.Count - 1 || link.TextEnd < endOffset));
+                    isEmptiedFromBefore |= field.StaysEmpty && isFromBefore && link.TextEnd == endOffset && link.TextEnd > link.TextStart;
+                }
+        return isEmptiedFromBefore;
     }
 
     // ---- Fields that run over several paragraphs ----

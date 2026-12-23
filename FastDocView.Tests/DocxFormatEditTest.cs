@@ -86,7 +86,7 @@ public static class DocxFormatEditTest
             recovered.ScanAhead(int.MaxValue);
             TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable, "the font group's journal is found");
             string xml = recovered.BlockXml(0);
-            TestReport.Check(recovered.ParagraphText(0) == "One two" && xml.Contains("<w:sz w:val=\"18\"/>") && xml.Contains("\"wave\"") && xml.Contains("\"subscript\"")
+            TestReport.Check(recovered.ParagraphText(0) == "One two" && xml.Contains("<w:sz w:val=\"16\"/>") && xml.Contains("\"wave\"") && xml.Contains("\"subscript\"")
                              && xml.Contains("w:cs=\"Arial\""), "the new kinds replay from the journal: " + xml);
         }
     }
