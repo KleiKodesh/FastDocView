@@ -11,6 +11,19 @@ public static class WordDocumentIndexing
     private const int BlocksPerBatch = 250;     // with the scan's held bytes (docx and odt: up to 1 MB) a batch is read from memory
     private const int NotesPerBatch = 200;
 
+    /// <summary>
+    /// Counts the changes of this library after which a file no longer gives the blocks and texts it gave before. A host that keeps text
+    /// or places by block number (a full-text index, a search's results) stores this number with them; with an older one stored, it
+    /// reads again the files whose <see cref="TextVersionOf"/> is larger, and only those. Unlike an index's own format version it does
+    /// not move when an index only holds more than before, which would send a host through every file for nothing.
+    /// 1: the title of a table of contents or index in an OpenDocument file is a block.
+    /// </summary>
+    public const int TextVersion = 1;
+
+    /// <summary>The last of those changes (<see cref="TextVersion"/>) for files named like this one; 0 = none.</summary>
+    public static int TextVersionOf(string filePath) =>
+        Path.GetExtension(filePath).ToLowerInvariant() is ".odt" or ".ott" or ".fodt" ? 1 : 0;
+
     /// <summary>Harness: what the last run on this thread read after its pass - provisional blocks, notes captured in the pass, notes read after it.</summary>
     [ThreadStatic] internal static (int provisionalBlocks, int capturedNotes, int notesReadAfter, long passFileBytes, long rereadFileBytes, long rereadInflatedBytes, long structureFileBytes) LastRun;
 
