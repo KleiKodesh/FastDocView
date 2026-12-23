@@ -342,8 +342,68 @@ so the host lists the notes of the visible blocks without a second round trip.
   level an item stays and the others move; LibreOffice then changes none of them (#i24560#).
 - Enter on an empty list item that ends a section (w:sectPr in its w:pPr): it leaves the list and keeps the break. LibreOffice's
   KEY_RETURN rule has no exception for it; what Word does there: no source found.
-- Increase / Decrease Indent: a list item moves a level; another paragraph's start indent moves to the next / previous multiple of
-  720 twips (Word's default tab stop; Word's exact rule not checked).
+- Character-unit indents (2026-12-22): w:ind can say each indent in hundredths of a character too (leftChars / startChars, rightChars /
+  endChars, firstLineChars, hangingChars), and Word lets those win. `DocxParagraphIndents` takes them off, or turns them off with 0 when
+  a layer under the paragraph (w:pPrDefault, a table style and its parts for single rows or columns, a style, a list level) gives them,
+  whenever an edit writes twips; a 0 the paragraph held stays. Measured in Word 16 (scripts/word-home-probe.ps1, runs 51165243432,
+  51168726967; scripts/word-indent-probe.ps1, runs 51183586185, 51186409998; 12 pt text, leftChars 300 = 36 pt):
+
+  | w:ind | Word |
+  |---|---|
+  | leftChars=300 left=2000 (what our edit wrote before) | 36 pt: the edit does not show |
+  | left=2000, or leftChars=0 left=2000; the same with start / startChars, right / rightChars / endChars, in w:bidi too | 100 pt |
+  | left=2000 over leftChars=300 of a style, a list level, a table style or w:pPrDefault | 36 pt; with leftChars=0 beside it 100 pt |
+  | left=2000 hangingChars=200 (hanging=480), leftChars=0 or not | left 24 pt, hanging 24 pt: w:left is not read |
+  | leftChars=300 with hanging=360 in twips | left 54 pt: the hanging part comes on top |
+  | firstLineChars=0 or hangingChars=0 over an inherited one | both turn off both |
+  | hangingChars=0 alone over a style's hangingChars=200 hanging=480 | the style's twips: hanging 24 pt |
+  | over a style with left=720 right=720 firstLine=480: leftChars=500 / hangingChars=200 / leftChars=500 hangingChars=200 | left 60 pt / left 24 hanging 24 pt / left 84 hanging 24 pt: units take the lower layer's twips away |
+  | a list item over a style with leftChars=300 / firstLineChars=200 | the style's; with leftChars=0 / hangingChars=0 the list's own |
+  | leftChars=0 left=2000 over leftChars=300 of a table style's part for the first row | 100 pt when the row, the cell or the paragraph has w:cnfStyle (Word writes the row's); with none of them 36 pt (runs 51191133917, 51201574011) |
+  | a style that names a list (w:numPr), in a chain | its level's indents go over w:pPrDefault, the table style and the styles it is based on, under its own w:ind and those of styles based on it (runs 51201574011, 51203541392) |
+  | the unit: Normal 10, 12, 16 pt; a style or the text of another size | leftChars counts in the default paragraph style's size, firstLineChars / hangingChars in the paragraph's own |
+
+  LibreOffice's counterpart: docxattributeoutput.cxx FormatTextLeftMargin / FormatRightMargin / FormatFirstLineIndent write the 0 over a
+  style's character units; DomainMapper.cxx (LN_CT_Ind_*) + DomainMapper_Impl.cxx finishParagraph read them. Differences: ours writes the 0
+  over the other layers' units too, and moves the start indent to twips when the hanging part changes unit (LibreOffice adds the hanging
+  part to leftChars only when it is in characters; Word adds twips too).
+  The drawing still reads the twips alone (DocxStyleCascade.ApplyParagraphProperties): Word writes both, so its files look right. Where
+  another program wrote twips that differ, an edit keeps what the page shows: over left=2000 hangingChars=200 hanging=480 a new first
+  line keeps left=2000, and in Word the start moves from 24 to 100 pt. Not handled: the unit of a first line with no twips beside it in
+  text whose own size (not its style's) differs.
+  Table style parts (`DocxTableCellConditions`): an edit works from the parts the cell itself gets, by the renderer's rules
+  (`DocxTableConditionOrder.OfRow` / `OfCell`); of the other cells' parts only the units count, turned off in case a row moves there. A
+  nested table has none of the outer one's (Word). The part is named (w:cnfStyle on w:trPr / w:tcPr) only on the rows and
+  cells whose w:ind an indent edit changed (`MarksOf`) and on those a table command made, changed or brought to another part when a
+  paragraph there turns units off (`WithMarks`), and only when the style's part indents in units; a mark naming a part the row or cell
+  no longer has is taken away there. A paragraph's own w:cnfStyle is left. Word drops a w:leftChars="0" in a row that is not the first, so there a deleted first row brings the units back; ours keep the 0.
+  A style's list level among its styles: `IndentsUnderStyleList`. The drawing (DocxStyleCascade.ApplyNumberingLevel) still lets a w:ind of a
+  style UNDER the naming one win; Word does not. Not handled: a style with numId 0 over a list style also takes the indents
+  under it away in Word (left 0).
+  Speed (run 51194428573, scripts/indent-speed-compare.ps1): 50,000 paragraphs with a w14:paraId each, all selected: start indent, Increase
+  and Numbering 49-146 ms; at 14eca8bc 149-424 ms on the same runner. Paragraphs that differ in their start tag alone share one formatting.
+- Increase / Decrease Indent: a list item moves a level and gives up its own start and first line indents (`LevelChanges`; Word, run
+  51200964936: left=2000 at level 1 is 2160 at level 2, no w:ind; LibreOffice's SwDoc::NumUpDown sets the level alone and keeps them),
+  except the w:hanging that says the text began at the margin, which becomes the new level's. Another paragraph's start indent (its first line's place when that hangs) moves to
+  the next / previous multiple of w:defaultTabStop, or to a nearer start indent or first line of the paragraph just before or after it
+  in the same body, cell or note; never below 0. A range moves by what its first plain paragraph moves. Measured (runs above): COM
+  Indent / Outdent, the IncreaseIndent / DecreaseIndent commands and the ribbon's buttons (ExecuteMso) agree in every case but one
+  (over hangingChars COM changes nothing and the other two show the move, but the old w:ind is written; ours writes the move). The 1000 -> 1200 of run 51168726967 was a
+  neighbour's indent. LibreOffice: docfmt.cxx SwDoc::MoveLeftMargin, multiples of the default tab stop, each paragraph for itself; the
+  neighbours and the common step are Word's. Not measured: a range that starts with a list item, notes, a neighbour beyond a table.
+- A list put on a plain paragraph keeps its place: the number stands where the text began, the text the level's hanging after it
+  (`DocxParagraphIndents.ListOnChanges`; no direct w:left when the text began at the margin, or when that is the level's own place and
+  the styles alone begin the text there). Word:
+  COM ApplyNumberDefault / ApplyBulletDefault, and the Numbering button when it joins a list above. For a new list the button makes
+  a list definition moved by the indent instead, 18 pt further in (left=1000: number at 68 pt, not 50), and gives a range of differing
+  indents different levels; ours writes a direct indent on level one, so that the definitions stay few and taking the list off
+  gives the first line's place back, as in Word (left=1000 hanging=400 comes back as left=600: the hanging is gone there too). A text at the
+  margin over a style's indent gets the level's own w:hanging, by which taking the list off finds the margin (Word, run 51201574011:
+  a direct left=0 over List Paragraph comes back at 0). LibreOffice drops the start, end and first-line indents (docnum.cxx SwDoc::SetNumRule,
+  ResetIndentAttrs); Word and ours keep the end indent. An item that changes its
+  list keeps its indent (the button in Word; COM drops it).
+- A list taken off an item with an indent of its own: the text begins where the number stood (Word's button: left=1440 hanging=360 -> 1080).
+  An item without one goes back to its style's indent; Word gives 0 for a list its button had just made, 18 pt for one the file held.
 - Sort (`DocxParagraphSort`, type 20): paragraphs only (a table or section break refuses), stable, case ignored, empty first.
   It reads the selected paragraphs whole (a sort needs every key).
 - `ParagraphLooks(block)`: style cascade + direct pPr resolved, list kind / format / level - for the ribbon and the dialog.
@@ -6191,3 +6251,29 @@ sw/source/core/txtnode/ndtxt.cxx.
   own error and the others are read (`ParseSlice`). LibreOffice shows nothing to follow here: the parser's error leaves
   `OOXMLDocument::resolveFastSubStream(NUMBERING)` and `resolve` before the body is read, and `WriterFilter::filter` reports a wrong format.
   Check: `--malformed-xml`.
+
+## Undo across a save, for big documents (2026-12-23)
+
+Before: a document read from its file (the sidecar mode, over 8 MB of document.xml) dropped its undo history at each save, because its
+steps are pieces of the file the save replaces (`SaveLiveLocked`), and a held one that grew past the limit was refused it
+(`AdoptEditHistory`). An autosave before Ctrl+Z made Ctrl+Z do nothing.
+
+| | VS Code | LibreOffice | Ours |
+| --- | --- | --- | --- |
+| Whose history | the model's: undoRedoService.ts holds the elements by resource; the model stays over a save | the document's: `sw::UndoManager` (docundo.cxx) | the open copy's; a save opens a new copy, which takes it over (`TakeEditHistory`, `AdoptEditHistory`) |
+| What a save does | textFileEditorModel.ts `doSave`: `pushStackElement`; `handleSaveSuccess`: `setDirty(false)` | docsh.cxx `SwDocShell::SaveCompleted`: `ResetModified`; docundo.cxx `SetUndoNoModifiedPosition` marks the saved step, `impl_DoUndoRedo` clears the modified flag there again | steps carried over (`DocxLiveBody.Carry`), `MarkSaved` marks the saved step |
+| Text a step took out | in memory: `SingleModelEditStackData.changes` (editStack.ts) | in memory: `SwUndoSaveContent::MoveToUndoNds` (undobj.cxx) moves the nodes to the undo nodes array | in the saved file when it has it; else at most 1 MB in memory, more in one file beside the edit journal |
+| Another file under it | modelService.ts `_createModelData`: a closed model's elements come back only for the same SHA-1; over 20 MB of them dropped at close | not looked at | taken over only by the file with the saved length and write time; no undo once the file changed outside |
+
+Ours differs because the document is not held in memory: a step names bytes, and each save gives them a new place.
+- The history's file: `<journal>.undo-<guid>`, one per open document, deleted on close (`FileOptions.DeleteOnClose`: a crash too on Windows);
+  what a power cut leaves is deleted when a journal is next attached in that folder, but not one in use (it is opened unshared). The
+  journal never reads it. Limit 1 GB; past it, or on a full disk, the save goes on and `TakeEditHistory` gives null: the host tells the user.
+- A held document that grew over the limit writes what its steps need of its old text out the same way when the saved copy takes the history
+  over. That can be much more than the document ever was: every text its steps took out.
+- A step waiting on the stack knows only the buffers it reads (`DocxCarriedBuffers`), never the body it came from: with a reference to that,
+  each autosave kept one more closed document in memory.
+- A save with nothing edited since the last one hands the waiting history on as it is.
+- Cost: no step's bytes are read but text newly gone. `DocxUndoAcrossSaveTest` prints it: 20 edits and a save, 200 times, on 50,000 paragraphs.
+- The journal logs an undo past the save as a body change, as before (`UndoRedoRecord`).
+Check: `--undo-across-save` (also in `--editing`); the note, style and format history tests run over a big and a held body.

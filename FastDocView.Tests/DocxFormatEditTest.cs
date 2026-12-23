@@ -15,13 +15,15 @@ public static class DocxFormatEditTest
     {
         TestReport.Step("Docx formatting edits: bold / italic / underline / color / highlight / size over a range, paragraph styles");
         RunUnitChecks();
-        RunDocumentChecks();
+        RunDocumentChecks(WordIndexMode.Sidecar);
+        RunDocumentChecks(WordIndexMode.InMemory);
         RunAddedStyleCheck();
         RunLocalizedStyleIdsCheck();
         RunPastedShapesCheck();
         RunPastedStylesCheck();
         RunCreateStyleCheck();
-        RunChangeStyleCheck();
+        RunChangeStyleCheck(WordIndexMode.Sidecar);
+        RunChangeStyleCheck(WordIndexMode.InMemory);
         RunStylesPartCheck();
         RunUndoAndScopeChecks();
         RunFieldFormatChecks();
@@ -313,7 +315,7 @@ public static class DocxFormatEditTest
     }
 
     /// <summary>A style updated to match the selection, renamed, deleted: the look, one undo step each, the journal, the saved styles part, undo past the save.</summary>
-    private static void RunChangeStyleCheck()
+    private static void RunChangeStyleCheck(WordIndexMode mode)
     {
         const string Mine = "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"m\"><w:name w:val=\"Mine\"/><w:basedOn w:val=\"a\"/><w:qFormat/><w:pPr><w:keepNext/><w:ind w:left=\"200\"/></w:pPr><w:rPr><w:b/></w:rPr></w:style>";
         string path = WritePackage("format-change-style-v1.docx",
@@ -325,7 +327,7 @@ public static class DocxFormatEditTest
             + "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"100\"/></w:tblGrid><w:tr><w:tc><w:p><w:pPr><w:pStyle w:val=\"m\"/></w:pPr><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>tail</w:t></w:r></w:p>");
         string journals = path + "-journals";
         if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
-        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        var policy = new WordIndexPolicy { ForcedMode = mode, CacheDirectory = Path.Combine(TestReport.OutputDirectory, "package-save", "format-index") };
         static DocxQuickStyle? Named(DocxWindowedDocument document, string name) => document.QuickStyles().SingleOrDefault(style => style.Name == name);
         DocxEditHistory? history;
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
@@ -534,7 +536,8 @@ public static class DocxFormatEditTest
         }
     }
 
-    internal static string WritePackage(string name, string styles, string body)
+    /// <param name="numbering">The children of w:numbering; null: the package has no such part.</param>
+    internal static string WritePackage(string name, string styles, string body, string? numbering = null)
     {
         string folder = Path.Combine(TestReport.OutputDirectory, "package-save");
         Directory.CreateDirectory(folder);
@@ -546,9 +549,12 @@ public static class DocxFormatEditTest
             using var writer = new StreamWriter(zip.CreateEntry(entry).Open(), new System.Text.UTF8Encoding(false));
             writer.Write(text);
         }
-        Entry("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/></Types>");
+        Entry("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>"
+            + (numbering is null ? "" : "<Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>") + "</Types>");
         Entry("_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
-        Entry("word/_rels/document.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/></Relationships>");
+        Entry("word/_rels/document.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>"
+            + (numbering is null ? "" : "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/>") + "</Relationships>");
+        if (numbering is not null) Entry("word/numbering.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:numbering {W}>{numbering}</w:numbering>");
         Entry("word/styles.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:styles {W}>{styles}</w:styles>");
         Entry("word/document.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document {W}><w:body>{body}<w:sectPr/></w:body></w:document>");
         return path;
@@ -583,7 +589,7 @@ public static class DocxFormatEditTest
         TestReport.Check(DocxParagraphFormatter.SetStyle($"<w:p {W}/>", "Heading3") == $"<w:p {W}><w:pPr><w:pStyle w:val=\"Heading3\"/></w:pPr></w:p>", "style on an empty paragraph");
     }
 
-    private static void RunDocumentChecks()
+    private static void RunDocumentChecks(WordIndexMode mode)
     {
         string folder = Path.Combine(TestReport.OutputDirectory, "package-save");
         Directory.CreateDirectory(folder);
@@ -610,7 +616,7 @@ public static class DocxFormatEditTest
                 + "<w:p><w:r><w:t>gamma delta</w:t></w:r></w:p>"
                 + "<w:p><w:r><w:t>title</w:t></w:r></w:p><w:sectPr/></w:body></w:document>");
         }
-        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        var policy = new WordIndexPolicy { ForcedMode = mode, CacheDirectory = Path.Combine(TestReport.OutputDirectory, "package-save", "format-index") };
         DocxEditHistory? history;
         int title;
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
