@@ -26,7 +26,7 @@ public static class DocxUndoRangeTest
         foreach (bool big in new[] { false, true })
         {
             string where = big ? "over the file" : "held";
-            string path = WriteDocument($"undo-range-exact-{big}-v1.docx", 400);
+            string path = WriteDocument($"undo-range-exact-{big}-v2.docx", 400);
             using DocxWindowedDocument document = Opened(path, big, Fresh("undo-range-exact-journals"), null);
             void Told(string what, int block, DocxParagraphEdit edit, DocxBlocksChange undone, DocxBlocksChange redone)
             {
@@ -45,11 +45,19 @@ public static class DocxUndoRangeTest
             Told("Enter in a list item", Item, new DocxParagraphSplit(0, 2), new(Item, Item + 1, Item) { RenumbersFrom = Item + 1 }, new(Item, Item, Item + 1) { RenumbersFrom = Item + 2 });
             Told("a join", Plain, new DocxParagraphJoinNext(), new(Plain, Plain, Plain + 1), new(Plain, Plain + 1, Plain));
             Told("lines pasted over paragraphs", 20, new DocxParagraphReplaceRange(1, 22, 1, ["a", "b", "c", "d", "e"]), new(20, 24, 22), new(20, 22, 24));
-            Told("a style on two paragraphs", 20, new DocxParagraphSetStyle(21, "heading 1"), new(20, 21, 21), new(20, 21, 21));
-            Told("a list made", 20, new DocxParagraphSetFormat(21, new DocxParagraphFormat { List = "number:decimal:%1." }), new(20, 21, 21) { RenumbersFrom = 22 }, new(20, 21, 21) { RenumbersFrom = 22 });
+            Told("a style on two paragraphs", 20, new DocxParagraphSetStyle(21, "heading 1"), new(19, 22, 22), new(19, 22, 22));      // the ones beside them too: borders, spacing
+            Told("a list made", 20, new DocxParagraphSetFormat(21, new DocxParagraphFormat { List = "number:decimal:%1." }), new(19, 22, 22) { RenumbersFrom = 23 }, new(19, 22, 22) { RenumbersFrom = 23 });
             Told("a footnote", Plain, new DocxParagraphInsertNote(1), One(Plain, renumbers: true), One(Plain, renumbers: true));
             Told("a table", Plain, new DocxInsertTable(3, 2, 2), new(Plain, Plain + 2, Plain), new(Plain, Plain, Plain + 2));
             Told("a note's text", Note, new DocxParagraphSetNoteText(0, ["other text"]), One(Note), One(Note));
+            Told("typing in a section's last paragraph", SectionEnd, new DocxParagraphReplaceText(0, 0, "x"), One(SectionEnd), One(SectionEnd));
+            Told("bold there", SectionEnd, new DocxParagraphFormatRange(0, SectionEnd, 4, new DocxRunFormat(Bold: true)), One(SectionEnd), One(SectionEnd));
+            DocxBlocksChange Beside(int block) => new(block - 1, block + 1, block + 1);
+            Told("typing in the second of two paragraphs in one border", Bordered, new DocxParagraphReplaceText(0, 0, "x"), One(Bordered), One(Bordered));
+            Told("centred", Bordered, new DocxParagraphSetFormat(Bordered, new DocxParagraphFormat { Alignment = "center" }), One(Bordered), One(Bordered));
+            Told("its border taken off", Bordered, new DocxParagraphSetFormat(Bordered, new DocxParagraphFormat { Borders = "none" }), Beside(Bordered), Beside(Bordered));
+            Told("its spacing", Bordered, new DocxParagraphSetFormat(Bordered, new DocxParagraphFormat { SpaceAfter = 240 }), Beside(Bordered), Beside(Bordered));
+            Told("a drop cap's text, drawn in the paragraph after it", DropCap, new DocxParagraphReplaceText(0, 0, "x"), new(DropCap, DropCap + 1, DropCap + 1), new(DropCap, DropCap + 1, DropCap + 1));
             int last = document.BlockCount - 1;
             Told("the note properties: every section's", 0, new DocxSetNoteProperties(WordDocumentNoteKind.Footnote, "pageBottom", "upperRoman", 1, WordDocumentNoteRestart.Continuous),
                  new(0, last, last) { IsWhole = true }, new(0, last, last) { IsWhole = true });
@@ -74,7 +82,7 @@ public static class DocxUndoRangeTest
         TestReport.Check(Of(new(5, 6, 5), new(200, 201, 200)) == "5-6>5 200-201>200", "far from each other: told apart, in order");
     }
 
-    private const int Plain = 40, Item = 43, Note = 45;
+    private const int Plain = 40, Item = 43, Note = 45, DropCap = 49, Bordered = 51, SectionEnd = 133;
 
     /// <summary>
     /// Random edits of every kind, undone and redone one or several steps at once, over saves (the document held or over its file): the
@@ -82,11 +90,12 @@ public static class DocxUndoRangeTest
     /// </summary>
     private static void RunRandom(int seed, int steps)
     {
-        string path = WriteDocument($"undo-range-random-{seed}-v1.docx", 160);
+        string path = WriteDocument($"undo-range-random-{seed}-v2.docx", 160);
         string journals = Fresh("undo-range-random-journals");
         var random = new Random(seed);
         bool big = true;
-        int undos = 0, wide = 0, saves = 0, carried = 0, needlesslyWide = 0;
+        int undos = 0, wide = 0, saves = 0, carried = 0, needlesslyWide = 0, needlesslyWhole = 0;
+        var wholeNames = new SortedDictionary<string, int>();
         var kinds = new SortedDictionary<string, int>();
         string? wrong = null;
         DocxWindowedDocument document = Opened(path, big, journals, null);
@@ -132,6 +141,12 @@ public static class DocxUndoRangeTest
                 string[] after = Drawn(document);
                 undos++;
                 string?[] expected = Followed(before, changes);
+                // told whole, and only a few blocks draw otherwise
+                if (changes.Any(change => change.IsWhole) && before.Length == after.Length && before.Zip(after).Count(pair => pair.First != pair.Second) is var differing and <= 3)
+                {
+                    needlesslyWhole++;
+                    wholeNames[names] = wholeNames.TryGetValue(names, out int n) ? n + 1 : 1;
+                }
                 if (changes.Any(change => change.IsWhole || change.RenumbersFrom is not null))
                 {
                     wide++;
@@ -143,7 +158,7 @@ public static class DocxUndoRangeTest
             }
         }
         finally { document.Dispose(); }
-        Console.WriteLine($"   seed {seed}: {undos} undos / redos, {wide} told as reaching past their range ({needlesslyWide} where nothing did), {carried} of {saves} saves carried the history; edits {string.Join(", ", kinds.Select(kind => $"{kind.Key} {kind.Value}"))}");
+        Console.WriteLine($"   seed {seed}: {undos} undos / redos, {wide} told as reaching past their range ({needlesslyWide} where nothing did), {needlesslyWhole} told whole where three blocks at most changed ({string.Join(", ", wholeNames.Select(name => $"{name.Key} {name.Value}"))}), {carried} of {saves} saves carried the history; edits {string.Join(", ", kinds.Select(kind => $"{kind.Key} {kind.Value}"))}");
         TestReport.Check(wrong is null && undos > steps / 6 && carried > 5, $"every block outside the told ranges draws as before (seed {seed}) {wrong}");
     }
 
@@ -177,7 +192,7 @@ public static class DocxUndoRangeTest
     private static string[] Drawn(DocxWindowedDocument document) =>
         document.RenderBlocks(0, document.BlockCount).Select(block => block.Html + string.Concat(block.Notes.Select(note => "|" + note.Html))).ToArray();
 
-    private static DocxParagraphEdit RandomEdit(Random random, int block, int end, int step) => random.Next(22) switch
+    private static DocxParagraphEdit RandomEdit(Random random, int block, int end, int step) => random.Next(26) switch
     {
         0 or 1 => new DocxParagraphReplaceText(0, 0, $"typed {step} "),
         2 or 3 => new DocxParagraphSplit(0, random.Next(4)),
@@ -195,6 +210,10 @@ public static class DocxUndoRangeTest
         18 => new DocxParagraphSort(end),
         19 => new DocxParagraphReplacePlain(0, Math.Max(block, end), 3, new DocxPlainFind("paragraph", false, false), 9, "word"),
         20 => new DocxSetNoteProperties(WordDocumentNoteKind.Footnote, "pageBottom", random.Next(2) == 0 ? "upperRoman" : "decimal", 1 + random.Next(3), WordDocumentNoteRestart.Continuous),
+        21 => new DocxParagraphSetFormat(end, new DocxParagraphFormat { Borders = random.Next(2) == 0 ? "none" : "top+,bottom+,left+,right+" }),
+        22 => new DocxParagraphSetFormat(end, new DocxParagraphFormat { SpaceAfter = 20 * random.Next(20) }),
+        23 => new DocxParagraphSetFormat(end, new DocxParagraphFormat { Alignment = random.Next(2) == 0 ? "center" : "right" }),
+        24 => new DocxParagraphSetStyle(end, "List Paragraph"),
         _ => new DocxParagraphUpdateStyle(end, "heading 1", 0, 2, null, new DocxRunFormat(Italic: random.Next(2) == 0)),
     };
 
@@ -233,7 +252,7 @@ public static class DocxUndoRangeTest
               + $"<Override PartName=\"/word/document.xml\" ContentType=\"{types}document.main+xml\"/>" + string.Concat(parts.Select(part => $"<Override PartName=\"/word/{part}.xml\" ContentType=\"{types}{part}+xml\"/>")) + "</Types>");
         Entry("_rels/.rels", $"<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"{relations}officeDocument\" Target=\"word/document.xml\"/></Relationships>");
         Entry("word/_rels/document.xml.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" + string.Concat(parts.Select((part, i) => $"<Relationship Id=\"rId{i + 1}\" Type=\"{relations}{part}\" Target=\"{part}.xml\"/>")) + "</Relationships>");
-        Entry("word/styles.xml", $"<w:styles {W}><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr><w:rPr><w:b/></w:rPr></w:style></w:styles>");
+        Entry("word/styles.xml", $"<w:styles {W}><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"ListParagraph\"><w:name w:val=\"List Paragraph\"/><w:pPr><w:spacing w:before=\"200\" w:after=\"200\"/><w:contextualSpacing/></w:pPr></w:style><w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr><w:rPr><w:b/></w:rPr></w:style></w:styles>");
         Entry("word/numbering.xml", $"<w:numbering {W}><w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1.\"/></w:lvl><w:lvl w:ilvl=\"1\"><w:start w:val=\"1\"/><w:numFmt w:val=\"lowerLetter\"/><w:lvlText w:val=\"%2)\"/></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num></w:numbering>");
         var body = new System.Text.StringBuilder($"<w:document {W}><w:body>");
         var notes = new System.Text.StringBuilder($"<w:footnotes {W}><w:footnote w:type=\"separator\" w:id=\"-1\"><w:p/></w:footnote>");
@@ -243,6 +262,12 @@ public static class DocxUndoRangeTest
             string section = i == paragraphs / 3 || i == paragraphs * 2 / 3 ? "<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr>" : "";
             body.Append(section.Length > 0 ? $"<w:p><w:pPr>{section}</w:pPr>{text}</w:p>" : (i % 10) switch
             {
+                // drawn by what is beside them: a deleted mark, a drop cap, one border round two, automatic and contextual spacing
+                _ when i % 60 == 29 => $"<w:p><w:pPr><w:rPr><w:del w:id=\"{900 + i}\" w:author=\"a\"/></w:rPr></w:pPr>{text}</w:p>",
+                _ when i % 60 == 49 => $"<w:p><w:pPr><w:framePr w:dropCap=\"drop\" w:lines=\"3\" w:wrap=\"around\" w:vAnchor=\"text\" w:hAnchor=\"text\"/></w:pPr><w:r><w:t>D</w:t></w:r></w:p>",
+                0 or 1 when i % 20 is 10 or 11 => $"<w:p><w:pPr><w:pBdr><w:top w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"auto\"/><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"auto\"/></w:pBdr></w:pPr>{text}</w:p>",
+                6 when i % 20 == 16 => $"<w:p><w:pPr><w:spacing w:before=\"100\" w:beforeAutospacing=\"1\" w:after=\"100\" w:afterAutospacing=\"1\"/></w:pPr>{text}</w:p>",
+                9 or 0 when i % 20 is 19 or 0 && i != 40 => $"<w:p><w:pPr><w:pStyle w:val=\"ListParagraph\"/></w:pPr>{text}</w:p>",
                 2 => $"<w:p><w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr>{text}</w:p>",
                 3 or 4 => $"<w:p><w:pPr><w:numPr><w:ilvl w:val=\"{i % 10 - 3}\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr>{text}</w:p>",
                 5 => $"<w:p>{text}<w:r><w:footnoteReference w:id=\"{id}\"/></w:r></w:p>",
