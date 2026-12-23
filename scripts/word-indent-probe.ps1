@@ -137,7 +137,9 @@ try {
     $made = (Defaults 24 '') + '<w:style w:type="table" w:customStyle="1" w:styleId="T3"><w:name w:val="T3"/><w:pPr><w:ind w:left="3000" w:right="300" w:firstLine="600"/></w:pPr></w:style>'
     foreach ($n in @(@('S3', 'Normal', '', 'left=3000 right=300 firstLine=600'), @('L3', 'S3', '1', ''), @('L3I', 'S3', '1', 'left=2500'), @('L3F', 'S3', '1', 'firstLine=100'), @('LN', 'Normal', '1', ''), @('D', 'LN', '', 'left=2500'), @('DF', 'LN', '', 'firstLine=100'), @('D3', 'L3', '', ''), @('D3I', 'L3', '', 'left=2500'),
         @('LI', 'Normal', '1', 'left=2500'), @('L2', 'LI', '3', ''), @('L0', 'L3', '0', ''))) {
-      $made += "<w:style w:type=`"paragraph`" w:customStyle=`"1`" w:styleId=`"$($n[0])`"><w:name w:val=`"$($n[0])`"/><w:basedOn w:val=`"$($n[1])`"/><w:pPr>$(if ($n[2]) { "<w:numPr><w:numId w:val=`"$($n[2])`"/></w:numPr>" })$(if ($n[3]) { "<w:ind $(Attributes $n[3])/>" })</w:pPr></w:style>"
+      $list = if ($n[2]) { '<w:numPr><w:numId w:val="{0}"/></w:numPr>' -f $n[2] }
+      $ind = if ($n[3]) { "<w:ind $(Attributes $n[3])/>" }
+      $made += '<w:style w:type="paragraph" w:customStyle="1" w:styleId="{0}"><w:name w:val="{0}"/><w:basedOn w:val="{1}"/><w:pPr>{2}{3}</w:pPr></w:style>' -f $n[0], $n[1], $list, $ind
     }
     foreach ($c in 'S3', 'L3', 'L3I', 'L3F', 'LN', 'D', 'DF', 'D3', 'D3I', 'LI', 'L2', 'L0') {
       foreach ($rest in '|', '||num=3', '||table=T3') { $doc = Open $made '' (Paragraph "$c$rest"); "{0,-4} {1,-10} {2,-3} -> {3}" -f $c, $rest, $doc.Paragraphs.Item(1).Range.ListFormat.ListString, (Indents $doc.Paragraphs.Item(1)); $doc.Close(0) }
