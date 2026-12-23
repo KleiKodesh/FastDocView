@@ -74,6 +74,11 @@ public static class DocxNoteEditTest
             document.Redo();
             document.ApplyParagraphEdit(1, new DocxParagraphEditNote(0, [new DocxNoteStep(1, new DocxParagraphSetFormat(1, new DocxParagraphFormat { Alignment = "center" }))]));
             TestReport.Check(document.NoteParagraphLooks(1, 0, 1).Alignment == "center" && document.NoteParagraphLooks(1, 0, 0).Alignment != "center", "a note paragraph centred");
+            // Increase Indent in a note, as in the body
+            document.ApplyParagraphEdit(1, new DocxParagraphEditNote(0, [new DocxNoteStep(0, new DocxParagraphSetFormat(1, new DocxParagraphFormat { IndentSteps = 1 }))]));
+            bool isIndented = document.NoteParagraphLooks(1, 0, 0).IndentStart == 720 && document.NoteParagraphLooks(1, 0, 1).IndentStart == 720;
+            document.Undo();
+            TestReport.Check(isIndented && document.NoteParagraphLooks(1, 0, 0).IndentStart == 0 && document.NoteParagraphLooks(1, 0, 1).Alignment == "center", "both paragraphs of a note indented, one undo step");
             // typed text with its format, one step (Bold pressed at the caret)
             document.ApplyParagraphEdit(1, new DocxParagraphEditNote(0, [Replace(0, 1, 0, 1, "Z"), new DocxNoteStep(0, new DocxParagraphFormatRange(1, 0, 2, new DocxRunFormat(Italic: true)))]));
             html = document.NoteForEditing(1, 0).Html;

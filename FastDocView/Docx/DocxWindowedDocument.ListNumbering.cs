@@ -269,11 +269,8 @@ public sealed partial class DocxWindowedDocument
         changedBlocks = null;
         if (last < 0) return false;
         SpliceRunLocked(live, first, last, builder);
-        if (changed.Count <= 2 * DocxEditOutcome.MaxChangedBlockRanges)
-        {
-            changedBlocks = changed.ToArray();
-            if (live.CanUndo) live.MarkLastChangedBlocks(changedBlocks);
-        }
+        // more ranges than an edit tells: the whole of them as one, so that the page redraws from the first (which may stand before the range)
+        changedBlocks = changed.Count <= 2 * DocxEditOutcome.MaxChangedBlockRanges ? changed.ToArray() : [first, last];
         return true;
 
         string Numbered(string paragraph, ListItem held)

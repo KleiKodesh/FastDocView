@@ -205,6 +205,42 @@ internal static class DocxListNumberingTest
         }
     }
 
+    /// <summary>
+    /// --list-speed: 50,000 paragraphs, every second one an item. The first item's restart takes the 25,000 after it along; that of a list with
+    /// one item only looks for others (the scan alone); each with its undo and redo, and the bytes the edit allocates.
+    /// </summary>
+    public static void RunSpeed()
+    {
+        TestReport.Step("List numbering: 50,000 paragraphs");
+        const int Count = 50_000;
+        string Item(int list, int i) => $"<w:p w14:paraId=\"{0x10000000 + i * 7:X8}\" w14:textId=\"77777777\"><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"{list}\"/></w:numPr></w:pPr><w:r><w:t>item number {i} with a line of text in it</w:t></w:r></w:p>".Replace("w14:", "w:");
+        string Plain(int i) => $"<w:p><w:r><w:t>paragraph number {i} with a line of text in it</w:t></w:r></w:p>";
+        foreach ((string name, Func<int, string> paragraph, int at, string list) in new (string, Func<int, string>, int, string)[]
+        {
+            ("restart, 25,000 followers", i => i % 2 == 0 ? Item(4, i) : Plain(i), 0, "restart"),
+            ("restart, one item, 25,000 of another list", i => i == 0 ? Item(5, i) : i % 2 == 0 ? Item(4, i) : Plain(i), 0, "restart"),
+            ("restart, one item, no other list", i => i == 0 ? Item(5, i) : Plain(i), 0, "restart"),
+            ("continue, 25,000 followers", i => i == 0 ? Item(4, i) : i % 2 == 0 ? Item(5, i) : Plain(i), 2, "previous"),
+            ("continue, the only list, from the end", i => i % 2 == 0 && i >= Count - 4 ? Item(41, i) : Plain(i), Count - 2, "previous"),
+        })
+        {
+            using DocxWindowedDocument document = Open(Write(string.Concat(Enumerable.Range(0, Count).Select(paragraph)), "list-speed-v1.docx"));
+            string times = "";
+            for (int round = 0; round < 6; round++)
+            {
+                double Time(Action act) { var watch = System.Diagnostics.Stopwatch.StartNew(); act(); return watch.Elapsed.TotalMilliseconds; }
+                long allocated = GC.GetAllocatedBytesForCurrentThread();
+                double edit = Time(() => Set(document, at, at, list));
+                allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+                if (!document.CanUndo) { times += $" {edit:0.0} (no change, {allocated >> 20} MB)"; continue; }
+                double undo = Time(() => document.Undo()), redo = Time(() => document.Redo()), shown = Time(() => document.RenderBlocks(at, 40));
+                document.Undo();
+                times += $" {edit:0.0}/{undo:0.0}/{redo:0.0}/{shown:0.0} ({allocated >> 20} MB)";
+            }
+            Console.WriteLine($"   {name}: ms edit/undo/redo/40 paragraphs drawn, six rounds:{times}");
+        }
+    }
+
     private static string NumberingOf(string path)
     {
         using ZipArchive zip = ZipFile.OpenRead(path);
