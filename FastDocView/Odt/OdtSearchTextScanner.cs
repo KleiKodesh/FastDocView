@@ -31,7 +31,7 @@ internal sealed class OdtSearchTextScanner
     {
         /// <summary>Above office:text (the root, office:body): no block starts here.</summary>
         Outer,
-        /// <summary>office:text, text:section, text:numbered-paragraph, text:index-body: a p / h / table here is a block.</summary>
+        /// <summary>office:text, text:section, text:index-title, text:numbered-paragraph, text:index-body: a p / h / table here is a block.</summary>
         Container,
         /// <summary>An index element (text:table-of-content...): only its text:index-body holds blocks.</summary>
         Index,
@@ -71,7 +71,7 @@ internal sealed class OdtSearchTextScanner
         void Add(string canonical, Outside kind) => names.Add((Encoding.UTF8.GetBytes(qualified(canonical)), kind));
         Add("text:p", Outside.BlockElement); Add("text:h", Outside.BlockElement); Add("table:table", Outside.BlockElement);
         Add("text:list", Outside.List); Add("text:list-item", Outside.ListItem); Add("text:list-header", Outside.ListItem);
-        Add("text:section", Outside.Container); Add("text:numbered-paragraph", Outside.Container); Add("text:index-body", Outside.IndexBody);
+        Add("text:section", Outside.Container); Add("text:index-title", Outside.Container); Add("text:numbered-paragraph", Outside.Container); Add("text:index-body", Outside.IndexBody);
         foreach (string index in OdtBodyBlockScanner.IndexElementNames) Add(index, Outside.IndexElement);
         foreach (string drawing in OdtBodyBlockScanner.BodyDrawingNames) Add(drawing, Outside.BlockElement);
         _outsideNames = names.ToArray();

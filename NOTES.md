@@ -6206,6 +6206,73 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
   whose section's end was not read yet took the columns of the section before it (dor-hamelaktim-shabbat.docx: 7 different layouts in
   12 openings, on 558ef091 too; one in 14 after). pagedViewCheck.mjs caught it as a page showing the next one's first line (50972118697).
 
+## Spaces before and after a paragraph past Word's limits (2026-12-22)
+
+forcepoint93-1.rtf (`\sa` past 2^31) had 107,374,182 pt after a paragraph: the pages view made 20,084 empty pages of it in 40 minutes.
+Measured in Word (word-pdf run 51148139134, `test-data/paged-spacing/space-limits.docx` and `.rtf`, 17 values each before and after):
+
+| Twips in the file | Word, .docx | Word, .rtf | LibreOffice, .docx after (DomainMapper.cxx, `convertTwipToMm100_Limited`) |
+|---|---|---|---|
+| 31680, 31681 | as stated | as stated | as stated |
+| 32000, 32767 | as stated | none | as stated |
+| 32768, 40000 | as stated | none | none |
+| 65535 | none | none | none |
+| 65536, 65736 | 0, 10 pt (the low 16 bits) | none | none |
+| 2147483647 | none (low 16 bits 65535) | none | none |
+| -200, -31680 | 3266.8, 1692.8 pt (the low 16 bits, unsigned) | the same | none (a negative value is left out) |
+| -32768, -40000 | 1638.4, 1276.8 pt | none | none |
+
+Ours is Word's (`WordParagraphFormatting.WordSpace`, `WordRtfSpace`). The .rtf limits, measured one by one (`space-bounds.rtf`, run 51175039723): 31681
+and -31681 count, 31682 and -31682 up to 31999 do not, and `\sa200\sa40000` is 0, not 10 pt. A .doc saved by Word from the .docx keeps the 16 bits and
+Word reads 65535 as none there too (`space-limits.doc`, runs 51179024748 and 51180688910). LibreOffice reads the .docx space before without a
+limit (`LN_CT_Spacing_before`). An .odt has no such limits (its lengths are not 16 bits): the space is as stated, and only what a page shows of it is
+capped like the others' (`SpaceCss`, below).
+
+In a table cell, a header and a note (run 51175039723, `space-cells.docx`, `.rtf`, `space-stories.docx`) the numbers are the same: `w:after="-200"` is
+3266.8 pt in a cell too. What Word does with it: the page ends there, no empty pages follow; a header's
+text starts at 36 pt and the body at 432 pt, half the page. A browser's table row goes on through as many pages as the space is high (four
+empty ones here), so in the pages view a space past 31681 twips is at most a page's height, half the paper's in a header or footer
+(`WordParagraphFormatting.SpaceCss`, `--paged-body-height`); the scrolling view has the full space.
+
+| `space-cells`, `space-stories` | Word | ours |
+|---|---|---|
+| cell, after -200 or 40000 | the paragraph moves to a page of its own; the cell's next paragraph is below the paper's edge, not seen; the next row on a new page | the paragraph stays, the cell's next paragraph starts the next page |
+| cell, before -200 or 40000 | a page of its own, the paragraph and the next one below the paper's edge, not seen | the paragraph starts the next page |
+| pages of `space-cells.docx` | 13 | 7 (every line seen; Word's lost lines are not copied) |
+| header, after -200 | body from 432 pt | body from 432 pt |
+| note, last paragraph after -200 | the note's space runs into the next page: 2 pages | the space takes no room in a note (`NOTE_SPACE_LIMIT`): 1 page, every note shown (as high as the page it left the note no page it fits on, and notes 2 and 3 were not shown at all) |
+
+Contextual spacing, a box and a note (`space-contextual.docx`, Word run 51273857139; spaces of 2000 pt):
+
+| | Word | ours |
+|---|---|---|
+| three paragraphs of one style, contextual spacing | together, the paragraph after them on a new page | the same: the space is taken back as `calc(-1 * min(...))`; between two blocks neither is laid out (`buildFlow`), as the space would end the page before the negative one, on the next, could take it back |
+| two bordered paragraphs, the space between them | the second on a new page | the same: past the limits it is a margin, not the box's padding, inside which a browser ends no page |
+| contextual spacing in a cell | the second paragraph on a new page, the third below the paper's edge, not seen | the first two together, the third on the next page |
+| a note with it between its two paragraphs | the paragraph after the reference on a new page | the note whole, the paragraph on the same page |
+
+Not new, seen here: contextual spacing takes back the paragraph's own space after, not the one of the paragraph before it (they are the same unless one
+is set on the paragraph itself), and does nothing between paragraphs without a named style (Word takes them all as Normal).
+
+A saved reading position in an .odt with a title over a table of contents (its title is a block now) opens one block early, once for each title
+before it. Saved page starts are not used across the change (`PAGED_LAYOUT_VERSION` 40), and `IndexFormatVersion()` lets the app put the index's
+version into the name of what it saves by block number.
+
+Page starts recorded again (`test-data/paged-golden/page-starts.txt`, golden run 51180819966; head, verify and tiny agree). An index's title is one
+block more, so every later start's block number grows by one for each title before it; beyond that:
+
+| File | Pages before, now | Why |
+|---|---|---|
+| forcepoint-dtor-1.odt, page-remove-fly-table.odt, tox-update-wrong-pages.odt, ooo96040-2.odt | the same | the title takes a line of its page, so a page or two in the index end a line earlier or later |
+| tdf152307.odt | 14, 15 | the title has a page break before it (style P91, its own page style): LibreOffice has 15 too, "Inhalt" on top of page 3 |
+| tdf113284.odt | 82, 83 | the title of the index at the end has a page break before it (style P49): it starts a page, as in LibreOffice (its page 76); before, the entries went on under the bibliography. LibreOffice's 81 pages are not comparable: it sets this index in columns (6 pages), here it is one column (22), not new |
+| tdf92714_TOC_pageBreak.odt | 0, 1 | the title is its only text |
+| abi11870-2.odt | without end | not new: block 130 repeats; the recorded pages are those within the time limit |
+| forcepoint93-1.rtf | without end, 8 | the space past Word's limits |
+
+A number past 32 bits (`\sl-4294967295`) was int.MinValue and `Math.Abs` threw: the paragraph was "[this part of the document could not be read]".
+The parser's least number is now -2147483647.
+
 ## List labels during a scan (2026-12-22)
 
 `--incremental-open` failed "heap at 50 % bounded" (run 51086698071): the build of the 1,000,000-block document held 51 MB at 50 %, the limit
