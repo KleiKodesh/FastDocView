@@ -17,7 +17,7 @@ jobs:
         working-directory: paged-view
     steps:
       - uses: actions/checkout@v4
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@1.49.1
       # an edit under a footnote that goes on: no pass without end
       - name: Edit under a long footnote
         run: node playwright/noteEditCheck.mjs
