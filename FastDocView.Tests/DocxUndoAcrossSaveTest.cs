@@ -41,7 +41,7 @@ public static class DocxUndoAcrossSaveTest
             bool wasHeading = document.IsHeadingBlock(17);
             document.ApplyParagraphEdit(17, new DocxParagraphReplaceText(0, 0, "typed"));      // an empty one of an outline level: a heading once it has text
             string typed = Wrong();
-            document.ApplyParagraphEdit(4, new DocxParagraphSplit(2));
+            document.ApplyParagraphEdit(4, new DocxParagraphSplit(0, 2));
             document.ApplyParagraphEdit(10, new DocxParagraphReplaceText(0, document.ParagraphText(10).Length, ""));
             string moved = Wrong();
             TestReport.Check(opened.EndsWith("wrong: ") && typed.EndsWith("wrong: ") && moved.EndsWith("wrong: "), $"{of}: IsHeadingBlock is what the list of headings says (opened {opened}; typed {typed}; moved {moved})");
