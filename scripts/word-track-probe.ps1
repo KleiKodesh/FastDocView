@@ -4,7 +4,8 @@
 #   -Part edits : typing, deleting, Enter, joins, formatting, paste, replace, tables on a document without marks
 #   -Part marks : the same edits on or beside marks of another author and of one's own
 #   -Part stories : accept / reject all over notes, headers and text boxes, the change commands' order, a deletion over a comment, the dates in another time zone
-param([ValidateSet('edits', 'marks', 'stories')][string]$Part = 'edits', [string]$Only = '')
+#   -Part commands : accept over a selection that cuts a change, the stories of two sections, neighbouring changes, a move's halves, when a join records nothing
+param([ValidateSet('edits', 'marks', 'stories', 'commands')][string]$Part = 'edits', [string]$Only = '')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $out = Join-Path $PWD "probe-out\track-$Part"; New-Item -ItemType Directory -Force $out | Out-Null
@@ -33,7 +34,14 @@ $marks = (Para ((Run 'aa ') + (Add-Ins $ByA 'bbbb') + (Run ' cc'))) + (Para ((Ru
   + (Para ((Run 'look ') + (Run 'boldA' "<w:b/>$(Mark 'rPrChange' $ByA '<w:rPr/>')") + (Run ' end'))) + (Para ((Run 'mine ') + (Run 'boldB' "<w:b/>$(Mark 'rPrChange' $ByB '<w:rPr/>')") + (Run ' end'))) `
   + (Para (Run 'centred A') "<w:jc w:val=`"center`"/>$(Mark 'pPrChange' $ByA '<w:pPr/>')") + (Para (Run 'centred B') "<w:jc w:val=`"center`"/>$(Mark 'pPrChange' $ByB '<w:pPr/>')") `
   + (Table ((Row ((Of 'r11') + (Of 'r12'))) + (Row ((Cell (Para (Add-Ins $ByA 'rowinsA'))) + (Of 'r22')) (Mark 'ins' $ByA)) + (Row ((Of 'rowdelA') + (Of 'r32')) (Mark 'del' $ByA)) + (Row ((Cell (Para (Run 'cellmarkA') "<w:rPr>$(Mark 'ins' $ByA)</w:rPr>")) + (Of 'r42'))))) + (Para (Run 'finish here'))
+# neighbours: one author twice an hour apart, two authors, an insertion beside a deletion, one insertion over a paragraph's end
+$ByBLater = $ByB -replace 'T03', 'T04'
+$near = (Para ((Run 'aa ') + (Add-Ins $ByB 'old') + (Add-Ins $ByBLater 'later') + (Run ' bb'))) + (Para ((Run 'cc ') + (Add-Ins $ByA 'fromA') + (Add-Ins $ByB 'fromB') + (Run ' dd'))) `
+  + (Para ((Run 'ee ') + (Add-Del $ByB 'gone') + (Add-Ins $ByB 'new') + (Run ' ff'))) + (Para ((Run 'gg ') + (Add-Ins $ByB 'over')) "<w:rPr>$(Mark 'ins' $ByB)</w:rPr>") + (Para ((Add-Ins $ByB 'end') + (Run ' hh'))) `
+  + (Para ((Run 'ii ') + (Mark 'ins' $ByB ((Run 'two') + (Run 'looks' '<w:b/>'))) + (Run ' jj')))
+$flat = (Para (Run 'first line')) + (Para (Run 'second line')) + (Para (Run 'third line')) + (Para (Run 'fourth line')) + (Para ((Run 'fifth ') + (Add-Ins $ByA 'fromA') + (Run ' line'))) + (Para (Run 'sixth line'))
 $sources = @{ plain = $plain; marks = $marks }
+if ($Part -eq 'commands') { $sources.near = $near; $sources.flat = $flat }
 
 function Write-Source($name, $body) {
   $path = Join-Path $out "$name.docx"
@@ -87,22 +95,35 @@ function Paste-Lines($lines) { Set-Clipboard -Value ($lines -join "`r`n"); $word
 function Select-FirstRow { $t = $doc.Tables.Item(1); $doc.Range($t.Cell(1, 1).Range.Start, $t.Cell(1, 2).Range.End).Select() }
 
 $baseline = @{}
+$script:casesAsked = 0; $script:casesNotMade = @()
+# made again in a new Word when it fails, up to three times; the lines are those word-probe-made.ps1 counts
 function Case($name, $source, [scriptblock]$edit) {
   if ($Only -and $name -notmatch $Only) { return }
   "=== $name"
-  $script:doc = $null
-  try {
-    $script:doc = $word.Documents.Open($files[$source], $false, $true, $false)
-    & $edit | ForEach-Object { "    $_" }
-    $path = Join-Path $out "$name.docx"
-    $doc.SaveAs2($path, 12)
-    $doc.Close(0); $script:doc = $null
-    $now = @(Get-Lines $path); $before = $baseline[$source]
-    $first = 0; while ($first -lt $now.Count -and $first -lt $before.Count -and $now[$first] -ceq $before[$first]) { $first++ }
-    $last = 0; while ($last -lt $now.Count - $first -and $last -lt $before.Count - $first -and $now[$now.Count - 1 - $last] -ceq $before[$before.Count - 1 - $last]) { $last++ }
-    if ($first -ge $now.Count - $last) { if ($now.Count -eq $before.Count) { '  (nothing changed)' } else { "  ($($before.Count - $now.Count) lines gone from line $($first + 1))" } }
-    else { for ($i = $first; $i -lt $now.Count - $last; $i++) { "  $($now[$i])" } }
-  } catch { "  FAILED: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; if ($doc) { try { $doc.Close(0) } catch { } } }
+  $script:casesAsked++
+  foreach ($try in 1, 2, 3) {
+    $script:doc = $null
+    try {
+      $script:doc = $word.Documents.Open($files[$source], $false, $true, $false)
+      if ($null -eq $doc) { throw 'Word gave no document' }
+      & $edit | ForEach-Object { "    $_" }
+      $path = Join-Path $out "$name.docx"
+      $doc.SaveAs2($path, 12)
+      $doc.Close(0); $script:doc = $null
+      $now = @(Get-Lines $path); $before = $baseline[$source]
+      $first = 0; while ($first -lt $now.Count -and $first -lt $before.Count -and $now[$first] -ceq $before[$first]) { $first++ }
+      $last = 0; while ($last -lt $now.Count - $first -and $last -lt $before.Count - $first -and $now[$now.Count - 1 - $last] -ceq $before[$before.Count - 1 - $last]) { $last++ }
+      if ($first -ge $now.Count - $last) { if ($now.Count -eq $before.Count) { '  (nothing changed)' } else { "  ($($before.Count - $now.Count) lines gone from line $($first + 1))" } }
+      else { for ($i = $first; $i -lt $now.Count - $last; $i++) { "  $($now[$i])" } }
+      "CASE $name made"
+      return
+    } catch {
+      "CASE $name try $try FAILED: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
+      try { $word.Quit(0) } catch { }
+      $script:word = New-Word
+    }
+  }
+  $script:casesNotMade += $name
 }
 
 $files = @{}
@@ -314,7 +335,7 @@ try {
         "$i story $($r.Range.StoryType) type $($r.Type) '$($r.Range.Text)'"
       }
     }
-    $short = { $_ -match '^===|^    |FAILED' }
+    $short = { $_ -match '^===|^    |^CASE ' }
     foreach ($do in 'none', 'accept', 'reject', 'accept-shown') {
       Case "stories-$do" plain { Fill-Stories; switch ($do) { 'accept' { $doc.AcceptAllRevisions() } 'reject' { $doc.RejectAllRevisions() } 'accept-shown' { $doc.AcceptAllRevisionsShown() } } } | Where-Object $short
       Show-Parts "stories-$do"
@@ -345,4 +366,68 @@ try {
       "  $([regex]::Match((Read-Part (Join-Path $out 'date.docx') 'word/document.xml'), '<w:ins [^>]*>').Value)"
     }
   }
+
+  if ($Part -eq 'commands') {
+    $left = { "left $($doc.Revisions.Count)" }
+    $commented = { $doc.TrackRevisions = $false; $null = $doc.Comments.Add($doc.Range($doc.Paragraphs.Item(1).Range.Start + 4, $doc.Paragraphs.Item(1).Range.Start + 7), 'said'); $doc.TrackRevisions = $true }
+    # a change cut by the selection's start, by its end, by both; a paragraph's change with part of its text selected
+    foreach ($do in 'accept', 'reject') {
+      $selected = { if ($do -eq 'accept') { $word.Selection.Range.Revisions.AcceptAll() } else { $word.Selection.Range.Revisions.RejectAll() }; & $left }
+      $whole = { if ($do -eq 'accept') { $doc.AcceptAllRevisions() } else { $doc.RejectAllRevisions() } }
+      Case "$do-del-cut-start" plain { At 1 4 7; Fwd; Span 1 7 1 13; & $selected }
+      Case "$do-del-cut-end" plain { At 1 4 7; Fwd; Span 1 0 1 7; & $selected }
+      Case "$do-del-inside" plain { At 1 4 7; Fwd; At 1 6 2; & $selected }
+      Case "$do-ins-cut-start" plain { At 1 4; Type-Text 'NEWTEXT'; Span 1 7 1 15; & $selected }
+      Case "$do-ins-inside" plain { At 1 4; Type-Text 'NEWTEXT'; At 1 6 2; & $selected }
+      Case "$do-look-cut-start" plain { At 1 4 7; $word.Selection.Font.Bold = 1; Span 1 7 1 13; & $selected }
+      Case "$do-align-part-selected" plain { At 1 4; $word.Selection.ParagraphFormat.Alignment = 1; At 1 4 3; & $selected }
+      Case "$do-align-caret" plain { At 1 4; $word.Selection.ParagraphFormat.Alignment = 1; At 1 5; & $selected }
+      Case "$do-comment-exact" plain { & $commented; At 1 4 3; Fwd; & $whole; "comments $($doc.Comments.Count)" }
+      Case "$do-comment-start" plain { & $commented; At 1 2 4; Fwd; & $whole; "comments $($doc.Comments.Count)" }
+      # one half of a move: what becomes of the other
+      Case "$do-move-one-half" plain { Span 1 0 2 0; $word.Selection.Cut(); At 4 0; $word.Selection.Paste()
+        foreach ($x in $doc.Revisions) { "revision type $($x.Type) '$($x.Range.Text)'" }
+        $one = $doc.Revisions.Item(1); if ($do -eq 'accept') { $one.Accept() } else { $one.Reject() }; & $left }
+      Case "$do-section-break" plain { At 1 5; $word.Selection.InsertBreak(2); & $whole; "sections $($doc.Sections.Count)" }
+    }
+    function Walk-From($step, $count) {
+      for ($i = 0; $i -lt $count; $i++) {
+        $x = if ($step -eq 'next') { $word.Selection.NextRevision($true) } else { $word.Selection.PreviousRevision($true) }
+        if (-not $x) { "$i nothing"; break }
+        "$i story $($x.Range.StoryType) type $($x.Type) revision '$($x.Range.Text)' selected '$($word.Selection.Text)'"
+      }
+    }
+    Case 'near-next' near { "revisions $($doc.Revisions.Count)"; $null = $word.Selection.HomeKey(6); Walk-From 'next' 16 }
+    Case 'near-previous' near { $null = $word.Selection.EndKey(6); Walk-From 'previous' 16 }
+    Case 'near-accept-first' near { $null = $word.Selection.HomeKey(6); $null = $word.Selection.NextRevision($true); "selected '$($word.Selection.Text)'"; $word.Selection.Range.Revisions.AcceptAll(); & $left }
+    # two sections, each with its own headers and footers for the first, the even and the other pages
+    function Fill-Sections {
+      $doc.TrackRevisions = $false
+      $doc.Range($doc.Paragraphs.Item(4).Range.Start, $doc.Paragraphs.Item(4).Range.Start).InsertBreak(2)
+      foreach ($n in 1, 2) {
+        $section = $doc.Sections.Item($n); $section.PageSetup.DifferentFirstPageHeaderFooter = -1; $section.PageSetup.OddAndEvenPagesHeaderFooter = -1
+        foreach ($kind in 1, 2, 3) { foreach ($h in $section.Headers.Item($kind), $section.Footers.Item($kind)) { if ($n -eq 2) { $h.LinkToPrevious = $false }; $h.Range.Text = 'words' } }
+      }
+      $doc.TrackRevisions = $true
+      foreach ($n in 1, 2) {
+        $section = $doc.Sections.Item($n)
+        foreach ($kind in 1, 2, 3) { $section.Headers.Item($kind).Range.InsertBefore("S$n-head$kind "); $section.Footers.Item($kind).Range.InsertBefore("S$n-foot$kind ") }
+        $section.Range.InsertBefore("S$n-body ")
+      }
+    }
+    Case 'sections-next' plain { Fill-Sections; $null = $word.Selection.HomeKey(6); Walk-From 'next' 18 }
+    Case 'sections-previous' plain { Fill-Sections; $null = $word.Selection.HomeKey(6); Walk-From 'previous' 18 }
+    # when a deletion over paragraphs writes an empty w:pPrChange on the last one
+    Case 'across-flat-1-2' flat { Span 1 3 2 3; Fwd }
+    Case 'across-flat-1-3' flat { Span 1 3 3 3; Fwd }
+    Case 'across-flat-1-4' flat { Span 1 3 4 3; Fwd }
+    Case 'across-flat-start' flat { Span 1 0 3 3; Fwd }
+    Case 'across-flat-to-insA' flat { Span 3 3 5 3; Fwd }
+    Case 'across-flat-over-insA' flat { Span 4 3 6 3; Fwd }
+    foreach ($pair in '5-6', '5-7', '6-7', '6-8', '7-8', '7-9', '8-9', '9-10', '10-11', '11-12') { $from, $to = [int[]]($pair -split '-'); Case "across-marks-$pair" marks { Span $from 3 $to 2; Fwd } }
+    # a match that is partly in a deletion, and one with a deletion inside it
+    Case 'replace-partly-deleted' marks { Replace-All 'dd ee' 'X' }
+    Case 'replace-around-deleted' marks { Replace-All 'dd  ff' 'X' }
+  }
+  "CASES made $($script:casesAsked - $script:casesNotMade.Count) of $($script:casesAsked)"
 } finally { $word.Quit(0) }
