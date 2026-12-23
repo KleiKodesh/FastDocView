@@ -269,6 +269,7 @@ public sealed partial class DocxWindowedDocument
         changedBlocks = null;
         if (last < 0) return false;
         SpliceRunLocked(live, first, last, builder);
+        // not marked on the undo step (MarkLastChangedBlocks): items this did not change can show other numbers too, so an undo draws what is shown again
         // more ranges than an edit tells: the whole of them as one, so that the page redraws from the first (which may stand before the range)
         changedBlocks = changed.Count <= 2 * DocxEditOutcome.MaxChangedBlockRanges ? changed.ToArray() : [first, last];
         return true;
