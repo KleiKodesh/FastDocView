@@ -1,4 +1,4 @@
-import { TABLE_WINDOW_CSS, setColumns, type TableColumns } from './tableWindow'
+import { TABLE_WINDOW_CSS, setColumns, textLength, type TableColumns } from './tableWindow'
 import type { PagedSection } from './pagedDocumentSource'
 import { sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
 
@@ -55,6 +55,8 @@ export interface CutCell {
    * what is left of that cell asks less of the row than all of it.
    */
   rowHeight?: number
+  /** Set on a cell of the row the page starts inside, where that row began on a page before (cutRowOf). */
+  isCut?: true
 }
 
 /** A footnote continued on the next page: its block, which footnote of the block, and how much of it (px) was shown before. */
@@ -83,9 +85,22 @@ export const textBeforeStart = (offset: number) => offset < 0.5 ? 0 : Math.ceil(
 
 export const sameStart = (a: PageStart, b: PageStart) => a.block === b.block && a.offset === b.offset
 /** Whether two starts at the same place of a cut row show the same of every cell. */
-export const sameCells = (a: readonly CutCell[] = [], b: readonly CutCell[] = []) => a.length === b.length && a.every((one, i) => one.cell === b[i]!.cell && Math.abs(one.up - b[i]!.up) < 0.5 && Math.abs((one.rowHeight ?? 0) - (b[i]!.rowHeight ?? 0)) < 0.5)
+export const sameCells = (a: readonly CutCell[] = [], b: readonly CutCell[] = []) => a.length === b.length && a.every((one, i) => one.cell === b[i]!.cell && one.isCut === b[i]!.isCut && Math.abs(one.up - b[i]!.up) < 0.5 && Math.abs((one.rowHeight ?? 0) - (b[i]!.rowHeight ?? 0)) < 0.5)
+/** Whether two starts at the same place go on with the same notes, from the same place in them. */
+export const sameCarry = (a: readonly NoteCarry[] = [], b: readonly NoteCarry[] = []) => a.length === b.length && a.every((one, i) => one.block === b[i]!.block && one.ordinal === b[i]!.ordinal && Math.abs(one.shown - b[i]!.shown) < 0.5)
 /** The cells of a block, those of tables nested in it too, in document order (not the ones of header rows repeated over a cut row). */
 export const blockCells = (block: HTMLElement) => [...block.querySelectorAll<HTMLTableCellElement>('td, th')].filter(cell => !cell.closest('.paged-repeated-header, .paged-rows-outside'))
+/** The number of each cell of a block that may be a slice of its rows (tableWindow.ts sliceOf). */
+export function cellNumbers(block: HTMLElement): Map<HTMLTableCellElement, number> {
+  const numbers = new Map<HTMLTableCellElement, number>()
+  let next = 0
+  for (const cell of block.querySelectorAll<HTMLTableCellElement>('td, th')) {
+    if (cell.closest('.paged-repeated-header')) continue
+    const outside = cell.parentElement!.dataset.outsideCells
+    if (outside !== undefined) next += Number(outside); else numbers.set(cell, next++)
+  }
+  return numbers
+}
 export const compareStarts = (a: PageStart, b: PageStart) => a.block !== b.block ? a.block - b.block : a.offset - b.offset
 export const blockStart = (block: number): PageStart => ({ block, offset: 0, y0: 0 })
 
@@ -269,6 +284,9 @@ export function tablesApartFromTitles(container: HTMLElement, wordMode?: number 
   return found
 }
 
+/** A block of a flow. `slice`: the rows of its table this flow is for, instead of its html (tableWindow.ts). */
+export interface FlowItem { index: number; html: string; slice?: { table: HTMLTableElement; keepsNext: boolean; before: string | null; after: string | null } }
+
 /**
  * Builds the flow of blocks [items] into `container`: one `.paged-block.word-document` per block, a section that starts a
  * new page breaks before its first block, consecutive blocks of a section with columns go into one nested multicol wrapper
@@ -286,7 +304,7 @@ export function tablesApartFromTitles(container: HTMLElement, wordMode?: number 
  * nor any but the header rows in the copy over a cut row, and the columns are the whole table's on every page: LibreOffice's follow table takes the
  * table's width and format (SwTabFrame::Split, tabfrm.cxx: new SwTabFrame(*this)), its cells their widths from their own formats.
  */
-export function buildFlow(container: HTMLElement, items: { index: number; html: string }[], sections: PagedSection[], start: PageStart,
+export function buildFlow(container: HTMLElement, items: FlowItem[], sections: PagedSection[], start: PageStart,
                           previousHtml?: string, end?: PageStart | null, columns: TableColumns | null = null): void {
   const document = container.ownerDocument             // the window the page is drawn in, never the global one
   container.textContent = ''
@@ -318,14 +336,14 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     const block = document.createElement('div')
     block.className = 'paged-block word-document'
     block.dataset.block = String(item.index)
-    const { html, before: breakBefore, after: breakAfter } = breaksAround(item.html)
-    block.innerHTML = html
+    const { slice } = item, { html, before: breakBefore, after: breakAfter } = slice ? { html: '', ...slice } : breaksAround(item.html)
+    if (slice) block.append(slice.table); else block.innerHTML = html
     if ((breakBefore || breakDue) && item.index !== start.block) block.classList.add('paged-break-before')
     if (breakDue === 'page' && section.columnCount > 1) isPageDue = true
     breakDue = breakAfter
     const root = block.firstElementChild
     if (root) {
-      if (root.hasAttribute('data-keep-next') || (root.tagName === 'TABLE' && keepsWithNext(html, section.wordCompatibilityMode))) block.classList.add('paged-keep-next')
+      if (root.hasAttribute('data-keep-next') || (root.tagName === 'TABLE' && (slice ? slice.keepsNext : keepsWithNext(html, section.wordCompatibilityMode)))) block.classList.add('paged-keep-next')
       if (root.hasAttribute('data-keep-lines')) block.classList.add('paged-keep-lines')
       if (root instanceof (document.defaultView ?? globalThis).HTMLTableElement) markRowKeeps(root, section.wordCompatibilityMode)
       if (root.hasAttribute('data-page-break-before') && item.index !== start.block) block.classList.add(previousEndsAtBreak ? 'paged-page-begun' : 'paged-break-before')
@@ -397,9 +415,9 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     else if (item.index === start.block && start.y0 > 0) block.style.marginTop = `${-start.y0}px`
     if (item.index === start.block && start.offset > 0 && !start.repeatsHeader) keepRowsShownBefore(block, start)
     if (item.index === start.block && start.cells) {
-      const cells = blockCells(block)
+      const cells = new Map([...cellNumbers(block)].map(([cell, number]) => [number, cell]))
       for (const { cell, up, rowHeight } of start.cells) {
-        const element = cells[cell], row = element?.closest('tr')
+        const element = cells.get(cell), row = element?.closest('tr')
         if (element && up > 0) { element.classList.add('paged-cut-cell'); element.style.setProperty('--paged-cut-up', `${up}px`) }
         if (row && rowHeight !== undefined) { row.classList.add('paged-row-held'); row.style.setProperty('--paged-row-height', `${rowHeight}px`) }
       }
@@ -479,7 +497,8 @@ function endPageAt(container: HTMLElement, end: PageStart): void {
   if (whole >= 0) rows[whole]!.classList.add('paged-own-page')
   // (else the last row that starts above is the one the page cuts)
   let cut = whole
-  if (whole < 0) rows.forEach((row, i) => { if ((starts.get(row) ?? Infinity) < text) cut = i })
+  if (whole < 0) cut = cutRowOf(block, rows, end)
+  if (whole < 0 && cut < 0) rows.forEach((row, i) => { if ((starts.get(row) ?? Infinity) < text) cut = i })
   for (let i = 0; i < cut; i++) rows[i]!.classList.add('paged-stays')
 }
 
@@ -493,9 +512,20 @@ export function rowTextStarts(block: HTMLElement): Map<HTMLTableRowElement, numb
     if (node.parentElement?.closest('.paged-repeated-header')) continue
     // (the rows around a nested table too, whose text begins with that table's)
     for (let row = node.parentElement?.closest('tr'); row && !rowStart.has(row) && block.contains(row); row = row.parentElement?.closest('tr')) rowStart.set(row, offset)
-    offset += node.data.length
+    offset += textLength(node)
   }
   return rowStart
+}
+
+/**
+ * The row a page starts inside, as the measurer named it (CutCell.isCut). Not by the text above the page: what is left may be of a merged cell of an
+ * earlier row, whose text stands before this row's. -1: none, the first row of the page begins on it.
+ */
+function cutRowOf(block: HTMLElement, rows: HTMLTableRowElement[], start: PageStart): number {
+  const cut = start.cells?.find(({ isCut }) => isCut)?.cell
+  if (cut === undefined) return -1
+  const numbers = cellNumbers(block)
+  return rows.findIndex(row => [...row.cells].some(cell => numbers.get(cell) === cut))
 }
 
 /**
@@ -507,10 +537,10 @@ function keepRowsShownBefore(block: HTMLElement, start: PageStart): void {
   const table = block.firstElementChild
   if (table?.tagName !== 'TABLE') return
   const rowStart = rowTextStarts(block)
-  const rows = [...(table as HTMLTableElement).rows], at = rows.findIndex(row => (rowStart.get(row) ?? 0) >= start.offset)
+  const rows = [...(table as HTMLTableElement).rows], cut = cutRowOf(block, rows, start), at = cut >= 0 ? cut + 1 : rows.findIndex(row => (rowStart.get(row) ?? 0) >= start.offset)
   const above = at < 0 ? rows : rows.slice(0, at)
   // the page starts inside the last of them: what is left of it is shown, and keeps with the next as the row itself does
-  if (at < 0 || rowStart.get(rows[at]!) !== start.offset) above.pop()?.classList.add('paged-row-cut')
+  if (cut >= 0 || at < 0 || rowStart.get(rows[at]!) !== start.offset) above.pop()?.classList.add('paged-row-cut')
   for (const row of above) row.classList.add('paged-row-keep')
 }
 
@@ -551,6 +581,7 @@ function repeatHeaderOverCut(block: HTMLElement, y0: number): void {
   const header = table.cloneNode(true) as HTMLTableElement
   const ownRows = [...header.rows].filter(r => r.closest('table') === header)
   for (let i = headers; i < ownRows.length; i++) ownRows[i]!.remove()
+  for (let i = 0; i < headers; i++) ownRows[i]!.classList.remove('paged-row-outside')
   header.classList.add('paged-repeated-header')
   // a copy: ids and anchor names stay with the original rows (bookmarks, links, lookups by id)
   for (const element of [header, ...header.querySelectorAll('[id], [name]')]) { element.removeAttribute('id'); element.removeAttribute('name') }
@@ -571,7 +602,7 @@ function repeatHeaderOverCut(block: HTMLElement, y0: number): void {
  * IsColBreak, flowfrm.cxx: this frame's break before, or the previous frame's break after). An element for the break is no place a page can start at,
  * and one behind the document's last block would begin a page with nothing on it.
  */
-function breaksAround(html: string): { html: string; before: string | null; after: string | null } {
+export function breaksAround(html: string): { html: string; before: string | null; after: string | null } {
   const before = /^\s*<span class="(page|column)-break"><\/span>(?=<(?:p|h[1-6]|div|table)\b)/.exec(html)
   const after = /(?<=<\/(?:p|h[1-6]|div|table)>)<span class="(page|column)-break"><\/span>\s*$/.exec(html)
   return before || after ? { html: html.slice(before?.[0].length ?? 0, after?.index), before: before?.[1] ?? null, after: after?.[1] ?? null } : { html, before: null, after: null }
@@ -622,7 +653,7 @@ function markBreaksDone(block: HTMLElement, offset: number): void {
   for (let node = walker.nextNode(); node && seen <= offset; node = walker.nextNode()) {
     if (node.nodeType === Node.TEXT_NODE) {
       const parent = node.parentElement
-      if (!parent || (parent.tagName !== 'STYLE' && parent.tagName !== 'SCRIPT' && !parent.closest('.paged-repeated-header'))) seen += (node as Text).data.length
+      if (!parent || (parent.tagName !== 'STYLE' && parent.tagName !== 'SCRIPT' && !parent.closest('.paged-repeated-header'))) seen += textLength(node as Text)
     } else if ((node as Element).matches('.page-break, .column-break')) (node as Element).classList.add('paged-break-done')
   }
 }
