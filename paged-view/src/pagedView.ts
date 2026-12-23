@@ -1420,10 +1420,9 @@ export class PagedView {
         // the next pass in a task after the frame, never inside its animation callback: there the pass's reads and the frame's own
         // layout of what apply wrote made one frame (46 ms pass in a FrameRequestCallback beside a 45 ms task, 96 ms frame, run
         // 50722509684); a hidden window, which runs no animation callbacks, goes on too (afterNextFrame's fallback)
-        // (short passes, one page of a long table each: as many as a step may take before a frame, input looked for between them - LibreOffice's
-        // SwLayIdle goes on from page to page until input waits, layact.cxx SwLayAction::InternalAction / CheckInput)
-        if (performance.now() - frameBegan < PUMP_FRAME_BUDGET_MS) { await new Promise<void>(resolve => { (view ?? globalThis).setTimeout(resolve) }) }
-        else { await this.afterNextFrame(); frameBegan = performance.now() }
+        // (short passes, one page of a long table each: as many as fit before the frame, in one task - a timer between them would wait 4 ms each time.
+        // LibreOffice's SwLayIdle goes on from page to page until input waits, layact.cxx SwLayAction::InternalAction / CheckInput)
+        if (performance.now() - frameBegan >= PUMP_FRAME_BUDGET_MS) { await this.afterNextFrame(); frameBegan = performance.now() }
         if (this.isDisposed) return
       }
     } finally {
