@@ -376,7 +376,8 @@ so the host lists the notes of the visible blocks without a second round trip.
   nested table has none of the outer one's (Word). The part is named (w:cnfStyle on w:trPr / w:tcPr) only on the rows and
   cells whose w:ind an indent edit changed (`MarksOf`) and on those a table command made, changed or brought to another part when a
   paragraph there turns units off (`WithMarks`), and only when the style's part indents in units; a mark naming a part the row or cell
-  no longer has is taken away there. A paragraph's own w:cnfStyle is left. Word drops a w:leftChars="0" in a row that is not the first, so there a deleted first row brings the units back; ours keep the 0.
+  no longer has is taken away there. A first row the style has no part for shows as a band: Word's mark for the first row alone does not turn
+  the band's units off (36 pt instead of 50, run 51280649844), so there the band is named (50 pt, run 51286329093). A paragraph's own w:cnfStyle is left. Word drops a w:leftChars="0" in a row that is not the first, so there a deleted first row brings the units back; ours keep the 0.
   A style's list level among its styles: `IndentsUnderStyleList`, and in the drawing `DocxStyleCascade.ApplyNumberingLevel` (2026-12-23): the
   level goes over the w:ind of the styles under the one that names the list, under that style's own and those based on it. Word, run
   51203541392 (level 720 / -360, S3 left=3000 right=300 firstLine=600 under all):
