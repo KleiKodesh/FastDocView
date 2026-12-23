@@ -10,7 +10,7 @@ namespace FastDocView.Tests;
 /// </summary>
 public static class DocxNoteFieldsTest
 {
-    private const char Object = DocxNoteFields.FieldCharacter;
+    private const char Object = DocxTextFields.FieldCharacter;
     private static readonly string Folder = Path.Combine(TestReport.OutputDirectory, "note-edit");
     private static int _files;
 
@@ -340,7 +340,7 @@ public static class DocxNoteFieldsTest
                 bool isPut = first == last && from == to && (previous >= '\u4E00' || (previous is null && first == 0)) && (following >= '\u4E00' || (following is null && first == paragraphs.Count - 1))
                     && previous != Object && following != Object;
                 IReadOnlyList<string> made;
-                try { made = DocxNoteFields.WithRange(paragraphs.GetRange(first, last - first + 1), from, to, lines); }
+                try { made = DocxTextFields.WithRange(paragraphs.GetRange(first, last - first + 1), from, to, lines, DocxNoteEditor.ReplaceRange); }
                 catch (DocxEditRefusedException) { refused++; continue; }
                 catch (Exception exception) { wrong.Add($"seed {seed}{history}: {exception.GetType().Name} {exception.Message}: {before}"); break; }
                 paragraphs = [.. paragraphs.Take(first), .. made, .. paragraphs.Skip(last + 1)];
@@ -423,12 +423,12 @@ public static class DocxNoteFieldsTest
                     foreach (string[] lines in new[] { new[] { "" }, ["X"], ["", ""], ["X", "Y"], ["X", "", "Z"] })
                     {
                         edits++;
-                        if (!Written(() => DocxNoteEditor.ReplaceRange([paragraph], from, to, lines)).SequenceEqual(Written(() => DocxNoteFields.WithRange([paragraph], from, to, lines))))
+                        if (!Written(() => DocxNoteEditor.ReplaceRange([paragraph], from, to, lines)).SequenceEqual(Written(() => DocxTextFields.WithRange([paragraph], from, to, lines, DocxNoteEditor.ReplaceRange))))
                             different.Add($"{name} {from}-{to} [{string.Join("|", lines)}]");
                     }
                     if (from == to) continue;
                     edits++;
-                    var fields = new DocxNoteFields();
+                    var fields = new DocxTextFields();
                     if (!Written(() => [DocxParagraphFormatter.FormatRange(paragraph, from, to, new DocxRunFormat(Bold: true))])
                             .SequenceEqual(Written(() => fields.Restored([fields.Formatted(fields.Without(paragraph), from, to, new DocxRunFormat(Bold: true), out _)]))))
                         different.Add($"{name} {from}-{to} bold");

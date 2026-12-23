@@ -7,7 +7,7 @@ using FastDocView.Html;
 namespace FastDocView.Docx;
 
 /// <summary>
-/// The fields of a note while it is edited. The paragraphs' editors do not model a field's code, so each field is taken out of the
+/// The fields of a text's paragraphs (a note's, the body's) while they are edited. The paragraphs' editors do not model a field's code, so each field is taken out of the
 /// paragraph's XML before the edit and put back after it, byte for byte; what stands for it meanwhile gives the edit LibreOffice's rules:
 /// <list type="bullet">
 /// <item>A field LibreOffice imports as a text field (PAGE, REF, DATE, ... : writerfilter DomainMapper_Impl.cxx lcl_GetFieldConversion) is one
@@ -21,9 +21,9 @@ namespace FastDocView.Docx;
 /// </list>
 /// Which one is decided from the field's XML alone, so a journal replayed later makes the same edit. Side by side: NOTES.md "Fields in an edited note".
 /// </summary>
-internal sealed class DocxNoteFields
+internal sealed class DocxTextFields
 {
-    /// <summary>The character a field that is one character counts as in the note's text (LibreOffice's CH_TXTATR_BREAKWORD, U+0001, is not one XML can hold; the page gets this).</summary>
+    /// <summary>The character a field that is one character counts as in the text (LibreOffice's CH_TXTATR_BREAKWORD, U+0001, is not one XML can hold; the page gets this).</summary>
     public const char FieldCharacter = '\uFFFC';
     /// <summary>The mark on what stands for a field: never in a document.</summary>
     private const string Mark = "fdvField";
@@ -189,12 +189,15 @@ internal sealed class DocxNoteFields
 
     private static string Whole(string xml, List<DocxEditXmlTag> tags, int index) => xml.Substring(tags[index].Start, tags[DocxEditXmlTags.CloseOf(tags, index)].End - tags[index].Start);
 
-    /// <summary><see cref="DocxNoteEditor.ReplaceRange"/> on paragraphs that may hold fields; the paragraphs as they are when it changes nothing.</summary>
-    public static IReadOnlyList<string> WithRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines)
+    /// <summary>The replacement of a range of paragraphs without fields, as <see cref="DocxParagraphEditor.ReplaceRange"/> makes it (a note's: <see cref="DocxNoteEditor.ReplaceRange"/>).</summary>
+    public delegate IReadOnlyList<string> RangeReplacement(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines);
+
+    /// <summary><paramref name="replace"/> on paragraphs that may hold fields; the paragraphs as they are when it changes nothing.</summary>
+    public static IReadOnlyList<string> WithRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, RangeReplacement replace)
     {
-        var fields = new DocxNoteFields();
+        var fields = new DocxTextFields();
         List<string> stands = paragraphs.Select(fields.Without).ToList();
-        IReadOnlyList<string> edited = fields.ReplacedBesideEnds(fields.WithoutDeleted(stands, offset, endOffset), offset, endOffset, lines);
+        IReadOnlyList<string> edited = fields.ReplacedBesideEnds(fields.WithoutDeleted(stands, offset, endOffset), offset, endOffset, lines, replace);
         return edited.SequenceEqual(stands) ? paragraphs : fields.Restored(edited);
     }
 
@@ -202,7 +205,7 @@ internal sealed class DocxNoteFields
 
     /// <summary>
     /// <paramref name="paragraphs"/> (from <see cref="Without"/>) as a deletion from <paramref name="offset"/> of the first to <paramref name="endOffset"/> of the last
-    /// finds them: a field both ends of which are inside it goes with it; an end alone stays (<see cref="DocxNoteFields"/>).
+    /// finds them: a field both ends of which are inside it goes with it; an end alone stays (<see cref="DocxTextFields"/>).
     /// </summary>
     public List<string> WithoutDeleted(IReadOnlyList<string> paragraphs, int offset, int endOffset)
     {
@@ -228,17 +231,17 @@ internal sealed class DocxNoteFields
     }
 
     /// <summary>
-    /// <see cref="DocxNoteEditor.ReplaceRange"/>, the text put in where one end of a field that runs over several paragraphs stands outside that field, as at the edge of one in a
+    /// <paramref name="replace"/>, the text put in where one end of a field that runs over several paragraphs stands outside that field, as at the edge of one in a
     /// single paragraph (<see cref="DocxLinks.OutsideAt"/>, which does not see such an end: it is a mark between runs, and the text would go on in the run before it).
     /// </summary>
-    private IReadOnlyList<string> ReplacedBesideEnds(List<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines)
+    private IReadOnlyList<string> ReplacedBesideEnds(List<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, RangeReplacement replace)
     {
         if ((lines.Count == 1 && lines[0].Length == 0) || PlaceBesideEnds(paragraphs[0], offset) is not (>= 0 and var place, var look))
-            return DocxNoteEditor.ReplaceRange(paragraphs, offset, endOffset, lines);
+            return replace(paragraphs, offset, endOffset, lines);
         List<string> marked = [paragraphs[0].Insert(place, DocxPlaceMarks.Run(DocxEditXmlTags.Read(paragraphs[0])[0].Prefix, look, 2)), .. paragraphs.Skip(1)];
         int end = paragraphs.Count == 1 ? endOffset + 2 : endOffset;
-        if (paragraphs.Count > 1 || endOffset > offset) marked = [.. DocxNoteEditor.ReplaceRange(marked, offset + 2, end, [""])];
-        return DocxPlaceMarks.Removed([.. DocxNoteEditor.ReplaceRange(marked, offset + 1, offset + 1, lines)], offset, lines[lines.Count - 1].Length);
+        if (paragraphs.Count > 1 || endOffset > offset) marked = [.. replace(marked, offset + 2, end, [""])];
+        return DocxPlaceMarks.Removed([.. replace(marked, offset + 1, offset + 1, lines)], offset, lines[lines.Count - 1].Length);
     }
 
     /// <summary>
@@ -265,22 +268,22 @@ internal sealed class DocxNoteFields
         return (place, beside < 0 ? null : DocxLinks.PropertiesOutside(DocxParagraphEditor.RunPropertiesOf(xml.Substring(runs[beside].start, runs[beside].end - runs[beside].start))));
     }
 
-    /// <summary>Refuses an edit of paragraphs <paramref name="first"/> to <paramref name="last"/> when one of them is in <see cref="NotEditedIn"/>.</summary>
-    public static void RefuseNotEdited(string noteXml, int first, int last)
+    /// <summary>Refuses an edit of <paramref name="paragraphs"/> <paramref name="first"/> to <paramref name="last"/> of <paramref name="xml"/> when one of them is in <see cref="NotEditedIn"/>.</summary>
+    public static void RefuseNotEdited(string xml, List<(int start, int end)> paragraphs, int first, int last)
     {
-        if (NotEditedIn(noteXml, DocxNoteEditor.ParagraphSpans(noteXml)).Any(paragraph => paragraph >= first && paragraph <= last))
+        if (NotEditedIn(xml, paragraphs).Any(paragraph => paragraph >= first && paragraph <= last))
             throw new DocxEditRefusedException("A field that begins in a paragraph before ends here.", DocxEditRefusal.Field);
     }
 
     /// <summary>
-    /// The paragraphs of a note not edited for a field that runs over several: where one ends that is not a range of text (its text is LibreOffice's one
+    /// The <paramref name="paragraphs"/> of <paramref name="xml"/> not edited for a field that runs over several: where one ends that is not a range of text (its text is LibreOffice's one
     /// character, or drawn from its code), whose code runs on from the paragraph before, or that begins nowhere. The paragraph such a field begins in is refused by its own XML.
     /// </summary>
-    public static HashSet<int> NotEditedIn(string noteXml, List<(int start, int end)> paragraphs)
+    public static HashSet<int> NotEditedIn(string xml, List<(int start, int end)> paragraphs)
     {
         var refused = new HashSet<int>();
-        if (noteXml.IndexOf("fldChar", StringComparison.Ordinal) < 0) return refused;
-        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(noteXml);
+        if (xml.IndexOf("fldChar", StringComparison.Ordinal) < 0) return refused;
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
         var open = new Stack<OpenField>();
         for (int i = 0, paragraph = 0; i < tags.Count; i++)
         {
@@ -290,14 +293,14 @@ internal sealed class DocxNoteFields
             if (tag.LocalName == "instrText")
             {
                 if (open.Count > 0 && !open.Peek().IsSeparated && tag.Kind == DocxEditXmlTagKind.Open)
-                    open.Peek().Code.Append(DocxEditXmlText.Unescape(noteXml.Substring(tag.End, tags[DocxEditXmlTags.CloseOf(tags, i)].Start - tag.End)));
+                    open.Peek().Code.Append(DocxEditXmlText.Unescape(xml.Substring(tag.End, tags[DocxEditXmlTags.CloseOf(tags, i)].Start - tag.End)));
                 continue;
             }
-            switch (AttributeOf(noteXml, tag, "fldCharType"))
+            switch (AttributeOf(xml, tag, "fldCharType"))
             {
                 case "begin":
                     if (open.Count > 0 && !open.Peek().IsSeparated) open.Peek().HasFieldInCode = true;
-                    open.Push(new OpenField { Paragraph = paragraph, IsDirty = IsOn(noteXml, tag, "dirty"), IsLocked = IsOn(noteXml, tag, "fldLock") });
+                    open.Push(new OpenField { Paragraph = paragraph, IsDirty = IsOn(xml, tag, "dirty"), IsLocked = IsOn(xml, tag, "fldLock") });
                     break;
                 case "separate" when open.Count > 0:
                     open.Peek().IsSeparated = true;
@@ -578,7 +581,7 @@ internal sealed class DocxNoteFields
     /// <summary>The paragraph's text as the edits count it, <see cref="FieldCharacter"/> for a field that is one character.</summary>
     public static string TextOf(string paragraphXml)
     {
-        string xml = new DocxNoteFields().Without(paragraphXml);
+        string xml = new DocxTextFields().Without(paragraphXml);
         return DocxParagraphEditor.Text(xml.IndexOf(Mark, StringComparison.Ordinal) < 0 ? xml
             : Regex.Replace(xml, $"<([^<>\\s]*)tab {Mark}=\"\\d+\"/>", $"<$1t>{FieldCharacter}</$1t>", RegexOptions.CultureInvariant));
     }
@@ -636,28 +639,28 @@ internal sealed class DocxNoteFields
     }
 
     /// <summary>
-    /// The note's HTML from <paramref name="render"/>, each field that is one character in an element of its own (<see cref="DrawnClass"/>), so
+    /// The HTML <paramref name="render"/> makes of <paramref name="xml"/>, whose paragraphs are <paramref name="paragraphs"/>, each field that is one character in an element of its own (<see cref="DrawnClass"/>), so
     /// that the page counts it as the edits do whatever it shows. One whose drawing is not whole elements gets none (the page does not type in that paragraph).
     /// </summary>
-    public static string WithDrawnFields(string noteXml, Func<string, string> render)
+    public static string WithDrawnFields(string xml, List<(int start, int end)> paragraphs, Func<string, string> render)
     {
-        var fields = new DocxNoteFields();
+        var fields = new DocxTextFields();
         var marked = new StringBuilder();
         int copied = 0;
-        foreach ((int start, int end) in DocxNoteEditor.ParagraphSpans(noteXml))
+        foreach ((int start, int end) in paragraphs)
         {
-            marked.Append(noteXml, copied, start - copied).Append(fields.Without(noteXml.Substring(start, end - start)));
+            marked.Append(xml, copied, start - copied).Append(fields.Without(xml.Substring(start, end - start)));
             copied = end;
         }
-        if (!fields._fields.Any(field => field.Shape == FieldShape.Character)) return render(noteXml);
-        string prefix = DocxEditXmlTags.Read(noteXml).First(tag => tag.LocalName is "footnote" or "endnote").Prefix;
+        if (!fields._fields.Any(field => field.Shape == FieldShape.Character)) return render(xml);
+        string prefix = DocxEditXmlTags.Read(xml).First(tag => tag.LocalName is "footnote" or "endnote").Prefix;
         string named = Mark;
-        while (noteXml.IndexOf(named, StringComparison.Ordinal) >= 0) named += "_";      // never a bookmark of the document
+        while (xml.IndexOf(named, StringComparison.Ordinal) >= 0) named += "_";      // never a bookmark of the document
         string Name(int number, bool isEnd) => $"{named}{(isEnd ? "End" : "Start")}{number}";
         for (int i = 0; i < fields._fields.Count; i++)
             if (fields._fields[i] is { Shape: FieldShape.Character } field)
                 field.Open = $"<{prefix}bookmarkStart {prefix}id=\"0\" {prefix}name=\"{Name(i, false)}\"/>{field.Open}<{prefix}bookmarkStart {prefix}id=\"0\" {prefix}name=\"{Name(i, true)}\"/>";
-        string html = render(fields.Restored([marked.Append(noteXml, copied, noteXml.Length - copied).ToString()])[0]);
+        string html = render(fields.Restored([marked.Append(xml, copied, xml.Length - copied).ToString()])[0]);
         for (int i = 0; i < fields._fields.Count; i++)
         {
             if (fields._fields[i].Shape != FieldShape.Character) continue;
