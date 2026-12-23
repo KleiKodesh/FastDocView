@@ -3667,7 +3667,7 @@
     }
    }
   ],
-  "open": "the List Paragraph style is not put on a new list's items nor taken off"
+  "open": "taking a list off takes the paragraph's own indent away too in Word (lists: the home-tab work)"
  },
  {
   "name": "select-end-clear",

@@ -1,7 +1,7 @@
 # Select-all styles and formats on 50,000 paragraphs, this commit beside an earlier one on the same machine, the runs taken in turn (NOTES "Editing: paragraph
 # marks and properties"). Every paragraph has a w14:paraId of its own, as Word writes them, so no two start tags are alike.
 # Run in GitHub Actions: docx-package-save.yml, input speed_against = the commit to compare with.
-param([Parameter(Mandatory)][string]$Base, [int]$Paragraphs = 50000, [int]$Rounds = 5, [int]$Rows = 5000)
+param([Parameter(Mandatory)][string]$Base, [int]$Paragraphs = 50000, [int]$Rounds = 5)
 $ErrorActionPreference = 'Stop'
 function Run([scriptblock]$command) { & $command; if ($LASTEXITCODE -ne 0) { throw "failed ($LASTEXITCODE): $command" } }
 $work = Join-Path $env:RUNNER_TEMP 'style-speed'; New-Item -ItemType Directory -Force $work | Out-Null
@@ -21,7 +21,7 @@ using System.IO.Compression;
 using System.Text;
 using FastDocView;
 using FastDocView.Docx;
-int count = int.Parse(args[0]), rows = int.Parse(args[1]);
+int count = int.Parse(args[0]);
 const string W = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\"";
 const string Styles = "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"H\"><w:name w:val=\"heading 1\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:keepNext/></w:pPr><w:rPr><w:b/><w:sz w:val=\"32\"/></w:rPr></w:style>";
 var shapes = new (string Name, string Properties, string Look)[]
@@ -45,21 +45,11 @@ foreach ((string shape, string properties, string look) in shapes)
         Part("word/_rels/document.xml.rels", $"<Relationships xmlns=\"{R}\"><Relationship Id=\"r1\" Type=\"{O}/styles\" Target=\"styles.xml\"/></Relationships>");
         Part("word/styles.xml", $"<w:styles {W}>{Styles}</w:styles>");
         var body = new StringBuilder($"<w:document {W}><w:body>");
-        bool inTable = shape.StartsWith("table");
-        if (inTable)
-        {
-            body.Append($"<w:tbl><w:tblPr><w:tblStyle w:val=\"{properties}\"/><w:tblLook w:val=\"04A0\"/></w:tblPr><w:tblGrid>{string.Concat(Enumerable.Repeat("<w:gridCol w:w=\"2000\"/>", 4))}</w:tblGrid>");
-            for (int i = 0; i < rows; i++)
-                body.Append("<w:tr><w:trPr><w:cantSplit/></w:trPr>").Append(string.Concat(Enumerable.Range(4 * i, 4).Select(cell =>
-                    $"<w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p w14:paraId=\"{0x10000000 + cell * 7:X8}\" w14:textId=\"77777777\"><w:r><w:t>cell number {cell} with a few words</w:t></w:r></w:p></w:tc>"))).Append("</w:tr>");
-            body.Append("</w:tbl><w:p/>");
-        }
-        for (int i = 0; i < count && !inTable; i++) body.Append($"<w:p w14:paraId=\"{0x10000000 + i * 7:X8}\" w14:textId=\"77777777\">{properties}<w:r>{look}<w:t>paragraph number {i} with a line of text in it</w:t></w:r></w:p>");
+        for (int i = 0; i < count; i++) body.Append($"<w:p w14:paraId=\"{0x10000000 + i * 7:X8}\" w14:textId=\"77777777\">{properties}<w:r>{look}<w:t>paragraph number {i} with a line of text in it</w:t></w:r></w:p>");
         Part("word/document.xml", body.Append("</w:body></w:document>").ToString());
     }
     foreach ((string name, Func<int, DocxParagraphEdit> edit) in edits)
     {
-        if (shape.StartsWith("table") && format.List is not null) continue;      // no lists in cells
         using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
         document.ScanAhead(int.MaxValue);
         document.ApplyParagraphEdit(0, edit(0)); document.Undo();      // compiled, the live body made
@@ -67,7 +57,7 @@ foreach ((string shape, string properties, string look) in shapes)
         long allocated = GC.GetAllocatedBytesForCurrentThread();
         var watch = Stopwatch.StartNew();
         document.ApplyParagraphEdit(0, edit(document.BlockCount - 1));
-        if (measured) Console.WriteLine($"{shape}|{name}|{watch.Elapsed.TotalMilliseconds:0.0}|{(GC.GetAllocatedBytesForCurrentThread() - allocated) >> 20}");
+        Console.WriteLine($"{shape}|{name}|{watch.Elapsed.TotalMilliseconds:0.0}|{(GC.GetAllocatedBytesForCurrentThread() - allocated) >> 20}");
     }
 }
 '@ | Set-Content (Join-Path $folder 'Program.cs')
@@ -76,7 +66,7 @@ foreach ((string shape, string properties, string look) in shapes)
 $times = @{}
 foreach ($round in 1..$Rounds) {
   foreach ($name in $(if ($round % 2) { 'base', 'head' } else { 'head', 'base' })) {
-    foreach ($line in Run { & (Join-Path $work "run-$name\bin\Release\net10.0\run-$name.exe") $Paragraphs $Rows }) {
+    foreach ($line in Run { & (Join-Path $work "run-$name\bin\Release\net10.0\run-$name.exe") $Paragraphs }) {
       $shape, $edit, $ms, $mb = $line -split '\|'
       $times["$name|$shape|$edit"] += , [double]$ms; $times["mb|$name|$shape|$edit"] = $mb
     }
