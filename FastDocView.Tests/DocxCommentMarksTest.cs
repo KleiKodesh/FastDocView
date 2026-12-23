@@ -139,7 +139,7 @@ public static class DocxCommentMarksTest
                 TestReport.Check(Short(Part(path, "word/document.xml")!).SequenceEqual(expected), $"{name}: {(redone ? "undone and redone, the edited body" : "undone, the body as it was")}");
             }
         }
-        Same(Shown(DocxParagraphEditor.ReplaceText(P(Start(1) + Bold("one") + End(1) + Run(" two")), 0, 3, "X")), "<{b}X>[S1][E1]R1< two>", "typed over a bold commented word at the paragraph's start: still bold");
+        Same(Shown(DocxParagraphEditor.ReplaceText(P(Start(1) + Bold("one") + End(1) + Run(" two")), 0, 3, "X")), "<{b}X>[S1]<{b}>[E1]R1< two>", "typed over a bold commented word at the paragraph's start: still bold (the emptied run stays in the comment)");
         Same(Shown(DocxParagraphEditor.ReplaceText(P(Run("one ") + Start(1) + Bold("two") + End(1)), 7, 0, "X")), "<one >[S1]<{b}two>[E1]R1<{b}X>", "typed after a bold commented word: bold");
         Same(Shown(DocxParagraphEditor.ReplaceText(P(Run("one") + Reference(1)), 3, 0, "X")), "<one>R1<X>", "a comment without a range: typed after it");
         Same(Shown(DocxParagraphEditor.ReplaceText(P(Reference(1) + Run("one")), 0, 0, "X")), "<X>R1<one>", "the same at the paragraph's start: before it");
