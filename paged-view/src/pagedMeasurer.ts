@@ -2,7 +2,7 @@ import type { PagedSection } from './pagedDocumentSource'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt, startsNewPage } from './pagedGeometry'
 import { columnsOf, FOOTNOTE_REFERENCE, NO_COLUMNS, sliceOf, tableSource, textLength, windowOf, type KnownTables, type TableColumns, type TableSource, type TableWindow } from './tableWindow'
-import { blockCells, breaksAround, cellNumbers, rowTextStarts, buildFlow, blockStart, keepsWithNext, endsWithBreak, maySplit, tablesApartFromTitles, isBreakOnly, innerWidth, placeOffset, compareStarts, type CutCell, type FlowItem, type PageStart } from './pagedFlow'
+import { blockCells, breaksAround, cellNumbers, rowTextStarts, buildFlow, blockStart, keepsWithNext, endsWithBreak, markRowKeeps, maySplit, tablesApartFromTitles, isBreakOnly, innerWidth, placeOffset, compareStarts, type CutCell, type FlowItem, type PageStart } from './pagedFlow'
 
 /** Html (characters) from which a table is taken to be longer than the pages of a pass: laid out whole first, then row by row (tableWindow.ts). */
 const LONG_TABLE = 2 ** 16
@@ -982,7 +982,7 @@ export class PagedMeasurer {
     const table = row.closest('table')!
     const headers = [...table.rows].filter(one => one.closest('table') === table).slice(0, headerRowCount(row)).reduce((sum, one) => sum + this.wholeHeightOf(one), 0)
     const whole = rest ?? this.heightOf(row)
-    if (this.staysWhole(row)) return headers + whole
+    if (!maySplit(row)) return headers + whole
     const texts = textNodes(row)
     // (a first line in a nested table's row that is left out has no box in the pass: tableWindow.ts)
     const isOutside = texts[0]?.node.parentElement?.closest('.paged-row-outside, .paged-rows-outside') != null, block = isOutside ? row.closest<HTMLElement>('.paged-block') : null
@@ -994,9 +994,11 @@ export class PagedMeasurer {
   }
 
   /**
-   * Whether a page that starts at `row` (inside it, `rest` of it left) repeats the table's header rows. They are left out on a page where the
-   * row does not fit under them, and only there: LibreOffice SwTabFrame::Split bOmitHeadline and bFollowOmitsHeadline, RowFitsUnderHeadline
-   * (tabfrm.cxx:1267-1330, 1429-1431). (24.2 has none of it: it gives up the header rows for good, or cuts the row off at the page's end.)
+   * Whether a page that starts at `row` (inside it, `rest` of it left) repeats the table's header rows. LibreOffice leaves them out on a
+   * page where a row that may not split does not fit under them (SwTabFrame::Split bFollowOmitsHeadline, tabfrm.cxx:1433-1435, and
+   * RowFitsUnderHeadline, :6864-6875: every row that may split keeps them, one that keeps with the next too, whatever its height), and
+   * where they leave no room for a line of a row that may: Split then fails, its second try splits no row and sets bOmitHeadline
+   * (:1315-1316) - so the page always goes on. (24.2 has none of it: it gives up the header rows for good, or cuts the row off.)
    */
   private keepsHeader(row: HTMLTableRowElement, rest: number | null, geometry: PageGeometry): boolean {
     return this.heightUnderHeader(row, rest) <= geometry.bodyHeight + 0.5
@@ -1234,7 +1236,10 @@ class WholeTable {
   private get parts() { return this.once('parts', () => breaksAround(this.html)) }
   get around() { return { before: this.parts.before, after: this.parts.after } }
   get keepsNext(): boolean { return this.once('keepsNext', () => keepsWithNext(this.parts.html)) }
-  get source(): TableSource | null { return this.once('source', () => { const block = this.clone.ownerDocument.createElement('div'); block.innerHTML = this.parts.html; return tableSource(block) }) }
+  get source(): TableSource | null { return this.once('source', () => { const block = this.clone.ownerDocument.createElement('div'); block.innerHTML = this.parts.html
+    if (block.firstElementChild?.tagName === 'TABLE') markRowKeeps(block.firstElementChild as HTMLTableElement)         // by all of its rows: a slice holds some of them
+    return tableSource(block)
+  }) }
 }
 
 /** The row of the block laid out whole that `row` of the pass's block is. */

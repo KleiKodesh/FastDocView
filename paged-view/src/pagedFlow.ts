@@ -235,15 +235,18 @@ export const maySplit = (row: HTMLTableRowElement) => !row.hasAttribute('data-ca
  * Marks the rows of a table (not of tables nested in it) that keep with the next row: those with data-row-keep, and the repeated header
  * rows with the row under them (SwTabFrame::Split leaves no page with those alone: nRowCount == nRepeat). Their break-after: avoid makes
  * the layout cut the table before them where it can, as SwTabFrame::Split moves the cut back over rows that keep (tabfrm.cxx:1361-1395,
- * down to the repeated rows). Chromium's avoid is soft, so a run of keeping rows taller than the page still splits: LibreOffice drops the
- * row keep in its first try where every row keeps and the table cannot move, and takes it back in the second (bEffectiveTableRowKeep, :3236-3246).
+ * down to the repeated rows). Chromium's avoid is soft, so a run of keeping rows taller than the page still splits.
+ * Where every row keeps, the block keeps the table on one page (keepsWithNext); one that does not fit there is split as if no row kept,
+ * at any line of a row (bAllowSplitOfRow, bEmulateTableKeepSplitAllowed: bEffectiveTableRowKeep false, :3059-3066, 3236-3246).
  * The last row keeps with the text after the table, when that is of the same section and begins no page itself (MakeAll :2938-2985;
  * flowfrm.cxx SwFlowFrame::IsKeep :303-345): its break-after passes up to the table.
  */
 export function markRowKeeps(table: HTMLTableElement): void {
+  const isHeaderRow = (row: HTMLTableRowElement) => row.hasAttribute('data-header-row'), keepsRow = (row: HTMLTableRowElement) => row.hasAttribute('data-row-keep')
+  const allKeep = [...table.rows].every(row => isHeaderRow(row) || keepsRow(row))
   let isAtStart = true
   for (const row of table.rows) {
-    const keeps = row.hasAttribute('data-row-keep'), isHeader = row.hasAttribute('data-header-row')
+    const keeps = keepsRow(row) && !allKeep, isHeader = isHeaderRow(row)
     if (keeps) row.classList.add('paged-row-whole')
     // a keeping row that may split and has a cell merged down is not taken along to the next page: that cell can be cut under it (Split
     // :1366-1385) - but the first rows of a table are what it needs to stand on the page at all (nMinNumOfLines, :3176-3196)

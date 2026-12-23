@@ -1,5 +1,3 @@
-import { markRowKeeps } from './pagedFlow'
-
 /**
  * The rows of a long table that a page can hold, laid out without the others (PagedMeasurer.measure).
  *
@@ -170,7 +168,6 @@ export function tableSource(block: HTMLElement): TableSource | null {
     }
   }
   walk(block)
-  markRowKeeps(table as HTMLTableElement)                           // by all of its rows: a slice holds some of them
   return { table: table as HTMLTableElement, counts, rowNumbers, rows: new Map() }
 }
 
