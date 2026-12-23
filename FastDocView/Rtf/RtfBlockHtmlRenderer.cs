@@ -99,6 +99,81 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
 
     public (string html, IReadOnlyList<WordDocumentNoteHtml> notes) Render(Stream file, RtfRandomAccessIndex index, RtfCompactBlockTable table, int blockIndex)
     {
+        (int spaceAfter, bool isSameStyle, bool isContextual)? above = index.SpaceToNext(blockIndex - 1), below = index.SpaceToNext(blockIndex);
+        _usesLargerSpace = index.UsesLargerParagraphSpacing;
+        _styleAbove = above is { isSameStyle: true } same ? (same.spaceAfter, same.isContextual) : null;
+        _isStyleBelow = below is { isSameStyle: true };
+        _boxSpaceAbove = above is { } space && !(space.isSameStyle && space.isContextual) ? space.spaceAfter : 0;
+        (WordParagraphFormatting format, string html)? incoming = IncomingDropCap;
+        return WithSameStyleSpace(() =>
+        {
+            IncomingDropCap = incoming;
+            return RenderOnce(file, index, table, blockIndex);
+        }, isStory: false);
+    }
+
+    // "the same style" (WordParagraphFormatting.DropSameStyleSpace): a body paragraph's neighbours are in the index; the paragraphs of a
+    // row, a note, a box or a story are noted as they are drawn, and drawn a second time when one of them has \contextualspace
+    private bool _usesLargerSpace, _isStyleBelow, _isStory;
+    private (int spaceAfter, bool isContextual)? _styleAbove;
+    private int _boxSpaceAbove;
+    private readonly List<(Flow flow, WordParagraphFormatting formatting)> _drawnParagraphs = new();
+    private List<(int before, int after)>? _spacePlan;
+
+    private T WithSameStyleSpace<T>(Func<T> render, bool isStory)
+    {
+        _isStory = isStory;
+        _spacePlan = null;
+        _drawnParagraphs.Clear();
+        T drawn = render();
+        if (_drawnParagraphs.Any(paragraph => paragraph.formatting.IsContextualSpacing) || _drawnParagraphs.Count > 0 && _styleAbove is { isContextual: true })
+        {
+            _spacePlan = PlanSpaces();
+            _drawnParagraphs.Clear();
+            drawn = render();
+            _spacePlan = null;
+        }
+        _drawnParagraphs.Clear();
+        return drawn;
+    }
+
+    private List<(int before, int after)> PlanSpaces()
+    {
+        var plan = new List<(int before, int after)>(_drawnParagraphs.Count);
+        for (int i = 0; i < _drawnParagraphs.Count; i++)
+        {
+            (Flow flow, WordParagraphFormatting formatting) = _drawnParagraphs[i];
+            WordParagraphFormatting? Beside(int step)
+            {
+                for (int at = i + step; at >= 0 && at < _drawnParagraphs.Count; at += step) if (_drawnParagraphs[at].flow == flow) return _drawnParagraphs[at].formatting;
+                if (_isStory || flow != _bodyFlow) return null;
+                if (step > 0) return _isStyleBelow ? formatting : null;
+                return _styleAbove is { } above ? new WordParagraphFormatting { StyleKey = formatting.StyleKey, SpaceAfterTwips = above.spaceAfter, IsContextualSpacing = above.isContextual } : null;
+            }
+            WordParagraphFormatting own = formatting.Clone();
+            own.DropSameStyleSpace(Beside(-1), Beside(1), _usesLargerSpace);
+            plan.Add((own.SpaceBeforeTwips, own.SpaceAfterTwips));
+        }
+        return plan;
+    }
+
+    /// <summary>A row ended in what is drawn: its end mark, a paragraph of the default style.</summary>
+    private void NoteRowEndMark() => _drawnParagraphs.Add((_flow, new WordParagraphFormatting { StyleKey = "0" }));
+
+    private void DropSameStyleSpace(WordParagraphFormatting formatting, bool isTopLevel)
+    {
+        if (isTopLevel && !_isStory)
+        {
+            formatting.DropSameStyleSpace(_styleAbove is { } above ? new WordParagraphFormatting { StyleKey = formatting.StyleKey, SpaceAfterTwips = above.spaceAfter, IsContextualSpacing = above.isContextual } : null,
+                                          _isStyleBelow ? formatting : null, _usesLargerSpace);
+            return;
+        }
+        if (_spacePlan is { } plan && _drawnParagraphs.Count < plan.Count) (formatting.SpaceBeforeTwips, formatting.SpaceAfterTwips) = plan[_drawnParagraphs.Count];
+        _drawnParagraphs.Add((_flow, formatting.Clone()));
+    }
+
+    private (string html, IReadOnlyList<WordDocumentNoteHtml> notes) RenderOnce(Stream file, RtfRandomAccessIndex index, RtfCompactBlockTable table, int blockIndex)
+    {
         PendingDropCap = null;
         _blockIndex = blockIndex;
         _pictureOrdinal = 0; _hasDrawnListTextBullet = false;
@@ -144,6 +219,12 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     /// and rows in order; PAGE / NUMPAGES / \chpgn as page placeholders. Its pictures' ids are "hf{id}:{ordinal}".
     /// </summary>
     public string RenderStory(Stream file, RtfHeaderFooterTable stories, int id)
+    {
+        _styleAbove = null; _isStyleBelow = false;
+        return WithSameStyleSpace(() => RenderStoryOnce(file, stories, id), isStory: true);
+    }
+
+    private string RenderStoryOnce(Stream file, RtfHeaderFooterTable stories, int id)
     {
         PendingDropCap = null;
         IncomingDropCap = null;
@@ -434,12 +515,14 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             return;
         }
         WordParagraphFormatting formatting = ParagraphFormatting(state);
+        DropSameStyleSpace(formatting, isTopLevel);
         int outline = isTopLevel ? (state.OutlineLevel is >= 0 and <= 8 ? state.OutlineLevel : state.OutlineLevel == 9 ? -1 : _tables.OutlineLevelOfStyle(state.Style)) : -1;
         string tag = _flow.IsTextBox ? "span" : outline is >= 0 and <= 5 ? "h" + (outline + 1) : "p";
         if (isTopLevel && formatting.BorderGroupKey is not null)
         {
             formatting.IsBorderJoinedAbove = _isBorderJoinedAbove;
             formatting.IsBorderJoinedBelow = _isBorderJoinedBelow;
+            if (_usesLargerSpace) formatting.KeepLargerSpaceInBox(_boxSpaceAbove);
         }
 
         // a link field whose result spans paragraphs: closed with each paragraph and reopened in the next
@@ -574,6 +657,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             AppendParagraphTag(previous, last.Tag, last.Formatting, last.IsTextBox);
             target.Remove(last.TagStart, last.TagLength).Insert(last.TagStart, previous.ToString());
             formatting.IsBorderJoinedAbove = true;
+            if (_usesLargerSpace) formatting.KeepLargerSpaceInBox(last.Formatting.SpaceAfterTwips);
             var current = new StringBuilder();
             AppendParagraphTag(current, tag, formatting, _flow.IsTextBox);
             html.Remove(tagStart, tagLength).Insert(tagStart, current.ToString());
@@ -646,6 +730,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             FirstLineIndentTwips = state.FirstLineIndent,
             SpaceBeforeTwips = WordParagraphFormatting.WordRtfSpace(state.SpaceBefore),
             SpaceAfterTwips = WordParagraphFormatting.WordRtfSpace(state.SpaceAfter),
+            IsContextualSpacing = (state.Keep & RtfParagraphKeep.ContextualSpacing) != 0,
+            StyleKey = state.Style.ToString(CultureInfo.InvariantCulture),
             // \cbpat fill + \cfpat pattern colour at \shading hundredths of a percent, mixed as the .docx pPr w:shd
             ShadingHex = WordShadingColor.Mix(_tables.ColorHex(state.ParagraphPatternColor), _tables.ColorHex(state.ParagraphBackgroundColor), state.ParagraphShading / 10),
             // \brdrl / \brdrr -> w:pBdr left / right (LibreOffice rtfdispatchflag.cxx:762-795), the physical sides (Word), as .docx and .doc
@@ -1150,6 +1236,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             inCell.NestingLevel = (byte)level;
             EmitParagraph(inCell, isSectionEnd: false);
         }
+        NoteRowEndMark();
         CloseRow(level);
     }
 

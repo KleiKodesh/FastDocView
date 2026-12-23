@@ -274,7 +274,7 @@ public static class OdtPackage
         if (entry is null) { styles.PageSetup = OdtPageSetup.Empty; return; }
         var pageSetup = new OdtPageSetup.Collector();
         // list styles are cut out of the bytes before the XmlReader sees them (OdtStylesListStyleFilterStream)
-        using (Stream view = new OdtStylesListStyleFilterStream(OpenEntry(zip, entry), styles.AddListStyle, styles.AddUnparsedStyle))
+        using (Stream view = new OdtStylesListStyleFilterStream(OpenEntry(zip, entry), styles.AddListStyle, (family, name, style) => styles.AddUnparsedStyle(family, name, style)))
         using (XmlReader reader = WordDocumentXml.CreateReader(view, tolerateUndeclaredPrefixes: true))
         {
             try

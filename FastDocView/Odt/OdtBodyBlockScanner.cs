@@ -1033,9 +1033,11 @@ internal sealed class OdtBodyBlockScanner
         Buffer.BlockCopy(section, 0, whole, head.Length, length);
         Buffer.BlockCopy(tail, 0, whole, head.Length + length, tail.Length);
         var listStyles = new List<(string name, OdtListStyle style)>();
+        bool isAutomatic = section.AsSpan(0, Math.Min(length, 64)).IndexOf("automatic-styles"u8) >= 0;       // its start tag's name
         try
         {
-            using var view = new OdtStylesListStyleFilterStream(new MemoryStream(whole, writable: false), (name, style) => listStyles.Add((name, style)), _styles.AddUnparsedStyle);
+            using var view = new OdtStylesListStyleFilterStream(new MemoryStream(whole, writable: false), (name, style) => listStyles.Add((name, style)),
+                                                              (family, name, style) => _styles.AddUnparsedStyle(family, name, style, isAutomatic));
             using XmlReader reader = WordDocumentXml.CreateReader(view, tolerateUndeclaredPrefixes: true, ignoreWhitespace: false);
             XElement parsed = XElement.Load(reader, LoadOptions.PreserveWhitespace).Elements().First();
             foreach ((string name, OdtListStyle style) in listStyles) _styles.AddListStyle(name, style);

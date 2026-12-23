@@ -85,7 +85,7 @@ internal enum RtfStateFlags : uint
 /// reset by \pard. Widow control is three-way: set on or off for the paragraph, or neither (the document's \widowctrl decides).
 /// </summary>
 [Flags]
-internal enum RtfParagraphKeep : byte { None = 0, KeepTogether = 1, KeepWithNext = 2, WidowControlOn = 4, WidowControlOff = 8 }
+internal enum RtfParagraphKeep : byte { None = 0, KeepTogether = 1, KeepWithNext = 2, WidowControlOn = 4, WidowControlOff = 8, ContextualSpacing = 16 }
 
 /// <summary>\trkeep / \trhdr of a row definition.</summary>
 [Flags]
@@ -183,7 +183,7 @@ internal struct RtfGroupState
     public ushort Language;                // \langN (LCID), 0 = the document default (\deflang)
     public short EastAsianFont;            // \dbch\afN (or \dbch\fN): the face East Asian characters draw in (-1 = the document's \stshfdbch)
     public RtfCharacterClass CharacterClass;   // \loch / \hich / \dbch until \rtlch / \ltrch / \plain
-    public RtfParagraphKeep Keep;          // \keep / \keepn / \widctlpar / \nowidctlpar
+    public RtfParagraphKeep Keep;          // \keep / \keepn / \widctlpar / \nowidctlpar / \contextualspace
 
     public static int Size => System.Runtime.CompilerServices.Unsafe.SizeOf<RtfGroupState>();
 

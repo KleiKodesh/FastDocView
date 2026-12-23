@@ -47,7 +47,7 @@ public sealed partial class OdtBlockHtmlRenderer
     private string? _listLabel;
     private int _listLevel;
     private string _listLayout = "";   // the label's level geometry (OdtListStyle.Level.Layout)
-    private string? _previousStyleKey;
+    private Func<XElement?>? _paragraphBefore, _paragraphAfter;       // around the block being rendered
     private List<OdtNoteReference> _blockNotes = new();
     private int _nextNote;
     private int _noteBodyDepth;
@@ -112,13 +112,13 @@ public sealed partial class OdtBlockHtmlRenderer
     /// <param name="listLevel">List depth (0-based) of a list paragraph, -1 otherwise.</param>
     /// <param name="notes">The note references of this block, in order (from the index).</param>
     public (string html, IReadOnlyList<WordDocumentNoteHtml> notes) Render(XElement block, string? listLabel, int listLevel, string listLayout,
-                                                                          ReadOnlySpan<OdtNoteReference> notes, string? previousStyleKey)
+                                                                          ReadOnlySpan<OdtNoteReference> notes, Func<XElement?>? before, Func<XElement?>? after)
     {
         var html = new StringBuilder(1024);
         _listLayout = listLayout;
         _listLabel = listLabel;
         _listLevel = listLevel;
-        _previousStyleKey = previousStyleKey;
+        (_paragraphBefore, _paragraphAfter) = (before, after);
         _blockNotes = notes.ToArray().ToList();
         _nextNote = 0;
         _isInsideLink = false;
@@ -174,8 +174,60 @@ public sealed partial class OdtBlockHtmlRenderer
         return true;
     }
 
-    /// <summary>The paragraph style key of a block (for the next block's contextual spacing) — text:style-name.</summary>
-    public static string? StyleKeyOf(XElement block) => (string?)block.Attribute(TextNs + "style-name");
+    /// <summary>Two paragraphs stand the larger of their spaces apart, not the sum (<see cref="IWordDocumentWithParagraphSpacing"/>).</summary>
+    public bool UsesLargerParagraphSpacing { get; set; }
+
+    /// <summary>
+    /// "Don't add space between paragraphs of the same style" as LibreOffice lays it out (sw/source/core/layout/flowfrm.cxx
+    /// SwFlowFrame::CalcUpperSpace; frmtool.cxx GetSpacingValuesOfFrame): a paragraph that has it drops its space after before one of its
+    /// style; its space before, after one of its style, where the larger of the spaces counts or the paragraph before has it too - or
+    /// where it starts a table cell, whose paragraph before is the last one of the text before it.
+    /// </summary>
+    private WordParagraphFormatting DropSameStyleSpace(WordParagraphFormatting formatting, XElement paragraph)
+    {
+        if (!formatting.IsContextualSpacing || formatting.SpaceBeforeTwips == 0 && formatting.SpaceAfterTwips == 0) return formatting;
+        WordParagraphFormatting? Resolved(XElement? other) => other is null ? null : _styles.ResolveParagraph((string?)other.Attribute(TextNs + "style-name")).Formatting;
+        WordParagraphFormatting? before = Resolved(Neighbour(paragraph, isAfter: false, out bool isOverCellEdge)), after = Resolved(Neighbour(paragraph, isAfter: true, out _));
+        bool dropsBefore = before?.StyleKey == formatting.StyleKey && (UsesLargerParagraphSpacing || isOverCellEdge || before!.IsContextualSpacing);
+        bool dropsAfter = after?.StyleKey == formatting.StyleKey;
+        if (!dropsBefore && !dropsAfter) return formatting;
+        formatting = formatting.Clone();
+        if (dropsBefore) formatting.SpaceBeforeTwips = 0;
+        if (dropsAfter) formatting.SpaceAfterTwips = 0;
+        return formatting;
+    }
+
+    /// <summary>
+    /// The paragraph next to one in the text, null at the end of a note or a box and beside a table; from a cell's first or last
+    /// paragraph on over the cell's edge, into the next cell or out of the table (SwFrame::FindPrevCnt / FindNextCnt).
+    /// </summary>
+    private XElement? Neighbour(XElement paragraph, bool isAfter, out bool isOverCellEdge)
+    {
+        isOverCellEdge = false;
+        for (XElement at = paragraph; ;)
+        {
+            if (ReferenceEquals(at, _currentBlock)) return (isAfter ? _paragraphAfter : _paragraphBefore)?.Invoke();
+            foreach (XElement sibling in isAfter ? at.ElementsAfterSelf() : at.ElementsBeforeSelf().Reverse())
+                if (EdgeParagraph(sibling, isFirst: isAfter, isOverCellEdge, out bool isTable) is { } found) return found;
+                else if (isTable) return null;
+            if (at.Parent is not { } parent) return null;
+            if (parent.Name == TextNs + "note-body" || parent.Name.Namespace == DrawNs) return null;
+            if (parent.Name == TableNs + "table-cell") isOverCellEdge = true;
+            at = parent;
+        }
+    }
+
+    /// <summary>The first or last paragraph of a block; a table's only when <paramref name="entersTables"/>.</summary>
+    internal static XElement? EdgeParagraph(XElement block, bool isFirst, bool entersTables, out bool isTable)
+    {
+        isTable = false;
+        if (block.Name == TextNs + "p" || block.Name == TextNs + "h") return block;
+        if (block.Name == TableNs + "table" && !entersTables) { isTable = true; return null; }
+        if (block.Name.Namespace != TextNs && block.Name.Namespace != TableNs) return null;
+        IEnumerable<XElement> paragraphs = block.Descendants().Where(e => (e.Name == TextNs + "p" || e.Name == TextNs + "h")
+            && !e.Ancestors().TakeWhile(a => a != block).Any(a => a.Name == TextNs + "note-body" || a.Name.Namespace == DrawNs));
+        return isFirst ? paragraphs.FirstOrDefault() : paragraphs.LastOrDefault();
+    }
 
     private void RenderBlock(XElement block, StringBuilder html, bool isTopLevel)
     {
@@ -205,7 +257,7 @@ public sealed partial class OdtBlockHtmlRenderer
         if (Fields?.IsParagraphHidden(paragraph) == true) return;          // text:hidden-paragraph with a true condition: not printed
         string? styleName = (string?)paragraph.Attribute(TextNs + "style-name");
         OdtStyleCascade.OdtParagraphStyle style = _styles.ResolveParagraph(styleName);
-        WordParagraphFormatting formatting = style.Formatting;
+        WordParagraphFormatting formatting = DropSameStyleSpace(style.Formatting, paragraph);
         bool isHeading = paragraph.Name == TextNs + "h";
         int level = 1;
         if (isHeading && int.TryParse((string?)paragraph.Attribute(TextNs + "outline-level"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed >= 1) level = parsed;
@@ -236,7 +288,7 @@ public sealed partial class OdtBlockHtmlRenderer
             formatting = formatting.Clone();
             formatting.IsHyphenated = true;                     // ODT has no document switch: fo:hyphenate on the paragraph style
         }
-        string css = formatting.ToCss(isTopLevel ? _previousStyleKey : null) + (_textBoxDepth > 0 ? "display:block;" : "");
+        string css = formatting.ToCss() + (_textBoxDepth > 0 ? "display:block;" : "");
         if (isTopLevel && _listLevel >= 0 && layout is null)
         {
             // list indentation: list-level positions are not read; one step of 0.25in per level plus the label
@@ -924,12 +976,12 @@ public sealed partial class OdtBlockHtmlRenderer
     private void AppendOwnParagraphs(XElement container, StringBuilder html)
     {
         // _isInsideLink is kept: a box inside a text:a is inside that <a> in the HTML too (no link inside a link)
-        string? savedLabel = _listLabel; int savedLevel = _listLevel; string? savedPrevious = _previousStyleKey; bool savedLink = _isInsideLink;
-        _listLabel = null; _listLevel = -1; _previousStyleKey = null;
+        string? savedLabel = _listLabel; int savedLevel = _listLevel; bool savedLink = _isInsideLink;
+        _listLabel = null; _listLevel = -1;
         _textBoxDepth++;
         foreach (XElement child in container.Elements()) RenderBoxBlock(child, html);
         _textBoxDepth--;
-        _listLabel = savedLabel; _listLevel = savedLevel; _previousStyleKey = savedPrevious; _isInsideLink = savedLink;
+        _listLabel = savedLabel; _listLevel = savedLevel; _isInsideLink = savedLink;
     }
 
     private double Padding(XElement element, string side)
@@ -990,8 +1042,8 @@ public sealed partial class OdtBlockHtmlRenderer
         if (!RendersNoteBodies) { _renderedNotes.Add(new WordDocumentNoteHtml(kind, number, label, "")); return; }   // the note's key only
 
         // the body, rendered on its own (draft view: notes pane), never inline
-        string? savedLabel = _listLabel; int savedLevel = _listLevel; string? savedPrevious = _previousStyleKey;
-        _listLabel = null; _listLevel = -1; _previousStyleKey = null;
+        string? savedLabel = _listLabel; int savedLevel = _listLevel;
+        _listLabel = null; _listLevel = -1;
         // the note's own provisional flag (its computed fields over the partial index); the block's is merged back after it
         bool blockUsedIncompleteIndex = Fields?.UsedIncompleteIndex == true;
         if (Fields is not null) Fields.UsedIncompleteIndex = false;
@@ -1011,7 +1063,7 @@ public sealed partial class OdtBlockHtmlRenderer
                 isFirst = false;
             }
         }
-        _listLabel = savedLabel; _listLevel = savedLevel; _previousStyleKey = savedPrevious;
+        _listLabel = savedLabel; _listLevel = savedLevel;
         bool isProvisional = Fields?.UsedIncompleteIndex == true;
         if (Fields is not null) Fields.UsedIncompleteIndex = blockUsedIncompleteIndex || isProvisional;
         _renderedNotes.Add(new WordDocumentNoteHtml(kind, number, label, body.ToString(), isProvisional));

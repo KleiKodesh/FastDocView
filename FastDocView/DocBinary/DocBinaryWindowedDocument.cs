@@ -308,6 +308,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         HeaderDrawings = new DocBinaryFloatingPictures(_tableStream, _wordDocument, _dataStream, FileInformationBlock, isHeader: true);
         HasMirrorMargins = DocBinarySectionTable.IsMirrorMargins(_tableStream, FileInformationBlock.DocumentProperties);
         UsesLargerParagraphSpacing = DocBinarySectionTable.UsesLargerParagraphSpacing(_tableStream, FileInformationBlock.DocumentProperties);
+        _renderer.UsesLargerParagraphSpacing = UsesLargerParagraphSpacing;
         _headerStories = DocBinaryHeaderStories.Read(_tableStream, FileInformationBlock);     // Plcfhdd: a few CPs per section, and the Dop's first word
 
         int[] sectionStartCps = DocBinarySectionTable.ReadStartCps(_tableStream, FileInformationBlock.SectionDescriptors, FileInformationBlock.IsWord2);
@@ -887,9 +888,10 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
             else if (IsDropCapJoiningNext(blockIndex)) { html = ""; notes = []; }      // drawn, with its notes, by the next paragraph
             else
             {
+                int block = blockIndex;
                 (int start, int end)? dropCap = IsDropCapJoiningNext(blockIndex - 1)
                     ? (_table.BlockStartCp(blockIndex - 1), _table.BlockEndCp(blockIndex - 1)) : null;
-                html = _renderer.Render(start, end, PreviousStyleKey(blockIndex), listLabel: _table.ListLabelOf(blockIndex), dropCapParagraph: dropCap);
+                html = _renderer.Render(start, end, () => ParagraphBefore(block), () => ParagraphAfter(block), listLabel: _table.ListLabelOf(blockIndex), dropCapParagraph: dropCap);
                 notes = dropCap is { } initial ? [.. RenderNotesIn(initial.start, initial.end), .. RenderNotesIn(start, end)] : RenderNotesIn(start, end);
             }
             // the last known block of a partial index: the block after it (a following row's merged cells, the table's end) is not known yet
@@ -900,12 +902,16 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         return result;
     }
 
-    /// <summary>The style of the paragraph before a block, for contextual spacing (one cached PAPX lookup).</summary>
-    private string? PreviousStyleKey(int blockIndex)
+    /// <summary>The paragraph before a block, a table row's end mark too, and the one after it, a row's first one: null at the text's ends.</summary>
+    private (int start, int end)? ParagraphBefore(int blockIndex)
     {
-        if (blockIndex == 0 || _table.BlockKindOf(blockIndex - 1) != WordDocumentBlockKind.Paragraph) return null;
-        return _renderer.ResolveParagraph(_table.BlockStartCp(blockIndex - 1), _table.BlockEndCp(blockIndex - 1)).formatting.StyleKey;
+        if (blockIndex == 0) return null;
+        int start = _table.BlockStartCp(blockIndex - 1), end = _table.BlockEndCp(blockIndex - 1);
+        return _table.BlockKindOf(blockIndex - 1) == WordDocumentBlockKind.TableRow ? (end - 1, end) : (start, end);
     }
+
+    private (int start, int end)? ParagraphAfter(int blockIndex)
+        => blockIndex + 1 < (_builder?.KnownBlockCount ?? _index!.BlockCount) ? _renderer.FirstParagraphOf(_table.BlockStartCp(blockIndex + 1), _table.BlockEndCp(blockIndex + 1)) : null;
 
     /// <summary>
     /// A drop-cap frame paragraph followed by an ordinary paragraph: Word keeps the initial in a paragraph of its own, drawn

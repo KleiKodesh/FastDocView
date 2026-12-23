@@ -6199,13 +6199,12 @@ Contextual spacing, a box and a note (`space-contextual.docx`, Word run 51273857
 
 | | Word | ours |
 |---|---|---|
-| three paragraphs of one style, contextual spacing | together, the paragraph after them on a new page | the same: the space is taken back as `calc(-1 * min(...))`; between two blocks neither is laid out (`buildFlow`), as the space would end the page before the negative one, on the next, could take it back |
+| three paragraphs of one style, contextual spacing | together, the paragraph after them on a new page | the same: neither of the two spaces is there ("No space between paragraphs of the same style" below) |
 | two bordered paragraphs, the space between them | the second on a new page | the same: past the limits it is a margin, not the box's padding, inside which a browser ends no page |
 | contextual spacing in a cell | the second paragraph on a new page, the third below the paper's edge, not seen | the first two together, the third on the next page |
 | a note with it between its two paragraphs | the paragraph after the reference on a new page | the note whole, the paragraph on the same page |
 
-Not new, seen here: contextual spacing takes back the paragraph's own space after, not the one of the paragraph before it (they are the same unless one
-is set on the paragraph itself), and does nothing between paragraphs without a named style (Word takes them all as Normal).
+(What contextual spacing took back was wrong then: "No space between paragraphs of the same style" below.)
 
 A saved reading position in an .odt with a title over a table of contents (its title is a block now) opens one block early, once for each title
 before it. Saved page starts are not used across the change (`PAGED_LAYOUT_VERSION` 40), and `IndexFormatVersion()` lets the app put the index's
@@ -6288,3 +6287,40 @@ Ours differs because the document is not held in memory: a step names bytes, and
 - Cost: no step's bytes are read but text newly gone. `DocxUndoAcrossSaveTest` prints it: 20 edits and a save, 200 times, on 50,000 paragraphs.
 - The journal logs an undo past the save as a body change, as before (`UndoRedoRecord`).
 Check: `--undo-across-save` (also in `--editing`); the note, style and format history tests run over a big and a held body.
+
+## No space between paragraphs of the same style (2026-12-23)
+
+`w:contextualSpacing`, `\contextualspace`, sprmPFContextualSpacing, `style:contextual-spacing` (and `loext:`). Before: the second paragraph took back its
+OWN space after with a negative margin, so a pair with it on one side only was wrong, and paragraphs without a named style never matched.
+
+Word, measured (word-pdf.yml paragraphInfo; `test-data/paged-spacing/same-style-space-*`, before 20 pt, after 30 pt; runs 51292058871, 51292063386,
+51410396290; Word's .doc and .rtf saves opened again: 51413789608, the same tops):
+
+| on | larger space counts | sum counts (`doNotUseHTMLParagraphAutoSpacing`) |
+|---|---|---|
+| both | 0 | 0 |
+| first | 0 | 20 |
+| second | 30 | 30 |
+| none | 30 | 50 |
+
+- A paragraph drops its own space towards a neighbour of its style, whatever the neighbour has. Where the larger counts, the second's space before
+  counts only for what exceeds the first's space after, the dropped one too (before 40, after 30 dropped: 10).
+- No style, and a style the document does not have, is the default style. Boxes, a continuous section, a new page, a content control change nothing.
+- .docx tables: the next cell's first paragraph is the neighbour, and a row's end mark, a paragraph of the default style, stands between two rows; the
+  paragraph after a table stands after such a mark. The same in compatibility modes 15, 14 and 12. In Word's .doc save the cells keep their spaces; the
+  paragraph before the table still drops its own.
+- One box around two paragraphs: their spaces are padding, which does not merge, so the larger-space rule is applied there too (`KeepLargerSpaceInBox`).
+
+| | LibreOffice | ours |
+|---|---|---|
+| second paragraph of a pair | `SwFlowFrame::CalcUpperSpace` (flowfrm.cxx): max(what is left of both) - first only: 20; sum, second only: 50 (its FIXME) | .docx / .doc / .rtf: Word. .odt: LibreOffice's (`OdtBlockHtmlRenderer.DropSameStyleSpace`) |
+| first's space after | `GetSpacingValuesOfFrame` (frmtool.cxx): 0 when the styles are the same | the same |
+| over a cell's edge | `CalcUpperSpace` (IsInTab), `CalcAddLowerSpaceAsLastInTableCell`: `FindPrevCnt` / `FindNextCnt`; 24.2.7 does not do it yet | the same in .odt; Word's row end marks in the others |
+| same style | `lcl_IdenticalStyles`: the common style (an automatic one's parent) | the same (`OdtStyleCascade.CommonStyleOf`; the index keeps the automatic ones apart, .odt index 33) |
+
+Different from LibreOffice, .odt: a text:section's edge and a forced new page do not keep the space (LibreOffice keeps it, Word does not); sections are not
+in the index block by block.
+.rtf: a block's neighbours are other blocks, so the index keeps the pairs (`SameStyleBlocks`, `SameStyleSpaces`, .rtf index 36); a row, note, box or
+story is drawn twice when one of its paragraphs has it (its neighbours are known only once it is read). .docx and .doc read the neighbour when it counts.
+Not compared with Word: notes, headers and text boxes. .doc draws each bordered paragraph as a box of its own (Word joins them), as before.
+Check: `--same-style-space`.

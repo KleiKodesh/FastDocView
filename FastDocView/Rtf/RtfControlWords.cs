@@ -46,7 +46,7 @@ internal enum RtfWord : ushort
     // ── paragraph ──
     ParagraphDefault, AlignLeft, AlignRight, AlignCenter, AlignJustify, AlignDistribute,
     LeftIndent, RightIndent, StartIndent, EndIndent, FirstLineIndent, SpaceBefore, SpaceAfter, LineSpacing, LineSpacingMultiple,
-    RightToLeftParagraph, LeftToRightParagraph, InTable, NestingLevel, PageBreakBefore, KeepTogether, KeepWithNext, WidowControl, NoWidowControl, DropCapLines, DropCapType, FrameHorizontalDistance, ParagraphHyphenation,
+    RightToLeftParagraph, LeftToRightParagraph, InTable, NestingLevel, PageBreakBefore, KeepTogether, KeepWithNext, ContextualSpacing, WidowControl, NoWidowControl, DropCapLines, DropCapType, FrameHorizontalDistance, ParagraphHyphenation,
     TabPosition, TabBar, TabRight, TabCenter, TabDecimal, TabLeaderDot, TabLeaderMiddleDot, TabLeaderHyphen, TabLeaderUnderline, TabLeaderThick, TabLeaderEqual, DefaultTab,
     // ── table row ──
     RowDefault, CellBoundary, CellShading, RightToLeftRow, LeftToRightRow, RowLeft, RowHeight, RowAlignLeft, RowAlignCenter, RowAlignRight,
@@ -197,7 +197,7 @@ internal static class RtfControlWords
         ("tldot", RtfWord.TabLeaderDot), ("tlmdot", RtfWord.TabLeaderMiddleDot), ("tlhyph", RtfWord.TabLeaderHyphen), ("tlul", RtfWord.TabLeaderUnderline),
         ("tlth", RtfWord.TabLeaderThick), ("tleq", RtfWord.TabLeaderEqual), ("deftab", RtfWord.DefaultTab),
         // pagination (LibreOffice rtfdispatchflag.cxx:513-531 KEEP / KEEPN / PAGEBB, :636-641 WIDCTLPAR / NOWIDCTLPAR, :850-860 TRKEEP / TRHDR)
-        ("keep", RtfWord.KeepTogether), ("keepn", RtfWord.KeepWithNext), ("widctlpar", RtfWord.WidowControl), ("nowidctlpar", RtfWord.NoWidowControl),
+        ("keep", RtfWord.KeepTogether), ("keepn", RtfWord.KeepWithNext), ("contextualspace", RtfWord.ContextualSpacing), ("widctlpar", RtfWord.WidowControl), ("nowidctlpar", RtfWord.NoWidowControl),
         ("trkeep", RtfWord.RowKeepTogether), ("trhdr", RtfWord.RowHeader),
         ("pagebb", RtfWord.PageBreakBefore), ("dropcapli", RtfWord.DropCapLines), ("dropcapt", RtfWord.DropCapType), ("dxfrtext", RtfWord.FrameHorizontalDistance), ("dfrmtxtx", RtfWord.FrameHorizontalDistance), ("hyphpar", RtfWord.ParagraphHyphenation), ("lang", RtfWord.Language),
         ("trowd", RtfWord.RowDefault), ("cellx", RtfWord.CellBoundary), ("clcbpat", RtfWord.CellShading), ("rtlrow", RtfWord.RightToLeftRow), ("ltrrow", RtfWord.LeftToRightRow),

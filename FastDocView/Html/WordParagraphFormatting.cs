@@ -134,7 +134,7 @@ public sealed class WordParagraphFormatting
     /// DocumentSettingId::TABS_RELATIVE_TO_INDENT, txttab.cxx NewTabPortion nTabLeft). Word measures them from the margin.
     /// </summary>
     public bool AreTabStopsRelativeToIndent;
-    public string? StyleKey;                // what "same style" means for contextual spacing
+    public string? StyleKey;                // what "same style" means for DropSameStyleSpace
     public string? BorderTopCss;            // CSS border values ("1pt solid #000"), null = none
     public string? BorderBottomCss;
     public string? BorderBetweenCss;        // w:pBdr/w:between: drawn between paragraphs of one border group
@@ -186,12 +186,36 @@ public sealed class WordParagraphFormatting
         return clone;
     }
 
-    /// <param name="previousStyleKey">The style of the paragraph before; with contextual spacing on
-    /// and the same style, the space between the two collapses as Word does.</param>
-    public string ToCss(string? previousStyleKey = null)
+    /// <summary>
+    /// "Don't add space between paragraphs of the same style" (measured in Word, test-data/paged-spacing/same-style-space-*.docx, NOTES.md):
+    /// a paragraph that has it drops its own space towards a neighbour of its style, whatever the neighbour has. Where Word takes the larger
+    /// of two spaces, the space before counts only for what exceeds the previous paragraph's space after, the dropped one too.
+    /// (LibreOffice drops the same ones, sw/source/core/layout/flowfrm.cxx SwFlowFrame::CalcUpperSpace, bHalfContextualSpacing and
+    /// bHalfContextualSpacingPrev, but takes the larger of what is left.)
+    /// </summary>
+    /// <param name="previous">The paragraph before in the text, null for none; <paramref name="next"/> the one after.</param>
+    public void DropSameStyleSpace(WordParagraphFormatting? previous, WordParagraphFormatting? next, bool usesLargerSpace)
+    {
+        if (previous is not null && previous.StyleKey == StyleKey)
+        {
+            if (IsContextualSpacing) SpaceBeforeTwips = 0;
+            else if (usesLargerSpace && previous.IsContextualSpacing) SpaceBeforeTwips = Math.Max(0, SpaceBeforeTwips - Math.Max(0, previous.SpaceAfterTwips));
+        }
+        if (IsContextualSpacing && next is not null && next.StyleKey == StyleKey) SpaceAfterTwips = 0;
+    }
+
+    /// <summary>
+    /// Two paragraphs of one border group where the larger of the spaces counts: both spaces are padding, which never merges as margins do, so
+    /// the space before keeps what exceeds the space after above it ("box none" in same-style-space-v1.docx: Word leaves 30 pt for 30 and 20).
+    /// </summary>
+    public void KeepLargerSpaceInBox(int spaceAfterAbove)
+    {
+        if (IsBorderJoinedAbove && SpaceBeforeTwips > 0 && spaceAfterAbove > 0 && !IsCapped(SpaceBeforeTwips) && !IsCapped(spaceAfterAbove)) SpaceBeforeTwips = Math.Max(0, SpaceBeforeTwips - spaceAfterAbove);
+    }
+
+    public string ToCss()
     {
         var css = new StringBuilder();
-        bool isSpacingSuppressed = IsContextualSpacing && StyleKey is not null && StyleKey == previousStyleKey;
         if (Alignment is { } alignment)
             css.Append("text-align:").Append(alignment switch
             {
@@ -205,12 +229,9 @@ public sealed class WordParagraphFormatting
         if (LeftIndentTwips != 0) css.Append(IsLeftIndentPhysical && IsRightToLeft ? "margin-inline-end:" : "margin-inline-start:").Append(TwipsToPt(LeftIndentTwips)).Append("pt;");
         if (RightIndentTwips != 0) css.Append(IsRightIndentPhysical && IsRightToLeft ? "margin-inline-start:" : "margin-inline-end:").Append(TwipsToPt(RightIndentTwips)).Append("pt;");
         if (FirstLineIndentTwips != 0) css.Append("text-indent:").Append(TwipsToPt(FirstLineIndentTwips)).Append("pt;");
-        // Contextual spacing: the previous same-style paragraph's space-after is cancelled by an
-        // equal negative top margin (sums to zero whether or not the margins collapse).
         // Inside a border group the spacing between the paragraphs is inside the box (padding), so the side borders run on. One past Word's limits
         // ends the page there (space-contextual.docx) and is a margin: a browser does not end a page inside a box's padding.
-        if (isSpacingSuppressed) { if (SpaceAfterTwips != 0) css.Append("margin-top:").Append(IsCapped(SpaceAfterTwips) ? $"calc(-1 * {SpaceCss(SpaceAfterTwips)})" : "-" + SpaceCss(SpaceAfterTwips)).Append(';'); }
-        else if (SpaceBeforeTwips != 0 && (!IsBorderJoinedAbove || IsCapped(SpaceBeforeTwips))) css.Append("margin-top:").Append(SpaceCss(SpaceBeforeTwips)).Append(';');
+        if (SpaceBeforeTwips != 0 && (!IsBorderJoinedAbove || IsCapped(SpaceBeforeTwips))) css.Append("margin-top:").Append(SpaceCss(SpaceBeforeTwips)).Append(';');
         if (SpaceAfterTwips != 0 && (!IsBorderJoinedBelow || IsCapped(SpaceAfterTwips))) css.Append("margin-bottom:").Append(SpaceCss(SpaceAfterTwips)).Append(';');
         if (ShadingHex is not null) css.Append("background-color:").Append(WordHtmlColor.Css(ShadingHex)).Append(';');
         if (FirstTabStopTwips > 0) css.Append("tab-size:").Append(TwipsToPt(FirstTabStopTwips)).Append("pt;");

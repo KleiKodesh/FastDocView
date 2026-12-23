@@ -360,9 +360,25 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         XElement? ParagraphAt(int blockIndex)
         {
             if (blockIndex < 0 || blockIndex >= _blocks.BlockCount || _blocks.BlockKindOf(blockIndex) != WordDocumentBlockKind.Paragraph) return null;
+            return ElementAt(blockIndex) is { } element && element.Name == DocxStyleCascade.W + "p" ? element : null;
+        }
+        XElement? ElementAt(int blockIndex)
+        {
             if (!elements.TryGetValue(blockIndex, out XElement? element))
                 foreach ((int index, XElement read) in _blockReader.ReadBlocks(blockIndex, 1)) elements[index] = element = read;
-            return element is not null && element.Name == DocxStyleCascade.W + "p" ? element : null;
+            return element;
+        }
+        // the nearest paragraph in the text on each side: a table before ends with its last row's end mark, so only one after is read
+        XElement? ParagraphBefore(int blockIndex)
+        {
+            while (blockIndex >= 0 && _blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Other) blockIndex--;
+            if (blockIndex < 0) return null;
+            return _blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Table ? DocxBlockHtmlRenderer.RowEndMark : ElementAt(blockIndex) is { } block ? DocxBlockHtmlRenderer.LastParagraphOf(block) : null;
+        }
+        XElement? ParagraphAfter(int blockIndex)
+        {
+            while (blockIndex < _blocks.BlockCount && _blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Other) blockIndex++;
+            return blockIndex < _blocks.BlockCount && ElementAt(blockIndex) is { } block ? DocxBlockHtmlRenderer.FirstParagraphOf(block) : null;
         }
         for (int blockIndex = firstBlockIndex; blockIndex < firstBlockIndex + count && elements.TryGetValue(blockIndex, out XElement? element); blockIndex++)
         {
@@ -370,18 +386,20 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             while (ParagraphAt(groupStart - 1) is { } joined && DocxBlockHtmlRenderer.HasDeletedParagraphMark(joined)) groupStart--;
             XElement[]? mergedBefore = groupStart < blockIndex && element.Name == DocxStyleCascade.W + "p"
                 ? Enumerable.Range(groupStart, blockIndex - groupStart).Select(index => elements[index]).ToArray() : null;
-            var neighbours = new DocxBlockNeighbours(ParagraphAt(groupStart - 1), ParagraphAt(blockIndex + 1), mergedBefore, IsFirstInContainer: groupStart == 0);
-            string? previousStyleKey = blockIndex > 0 ? _blocks.StyleIdOf(blockIndex - 1) ?? "" : null;
+            int drawn = blockIndex;
+            var neighbours = new DocxBlockNeighbours(ParagraphAt(groupStart - 1), ParagraphAt(blockIndex + 1), mergedBefore, IsFirstInContainer: groupStart == 0,
+                ParagraphBefore: () => ParagraphBefore(groupStart - 1), ParagraphAfter: () => ParagraphAfter(drawn + 1), IsNextUnknown: _builder is not null && drawn + 1 >= _blocks.BlockCount);
+            _renderer.UsedUnknownNextBlock = false;
             if (_renderer.FieldContext is { } fieldContext) { fieldContext.CurrentBlock = blockIndex; fieldContext.UsedIncompleteIndex = false; }
             _usedUnknownNoteSection = false;
             _renderer.ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(Sections, blockIndex);
             _renderer.ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(Sections, blockIndex);
             string html;
             _drawingBlock = blockIndex;
-            try { html = _renderer.Render(element, _blocks.ListLabelOf(blockIndex), previousStyleKey, neighbours with { OpenFields = _blocks.OpenFieldsAt(groupStart) }); }
+            try { html = _renderer.Render(element, _blocks.ListLabelOf(blockIndex), neighbours with { OpenFields = _blocks.OpenFieldsAt(groupStart) }); }
             finally { _drawingBlock = -1; }
             IReadOnlyList<WordDocumentNoteHtml> notes = RenderNotesOf(blockIndex);
-            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), Html.WordParagraphFloats.Hoist(html), notes, _renderer.FieldContext?.UsedIncompleteIndex == true || _usedUnknownNoteSection));
+            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), Html.WordParagraphFloats.Hoist(html), notes, _renderer.FieldContext?.UsedIncompleteIndex == true || _usedUnknownNoteSection || _renderer.UsedUnknownNextBlock));
         }
         return result;
     }
@@ -934,7 +952,6 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             XNamespace w = DocxStyleCascade.W;
             XElement? ParagraphAt(int index) => index >= 0 && index < blocks.Length && blocks[index].Name == w + "p" ? blocks[index] : null;
             var html = new System.Text.StringBuilder();
-            string? previousStyleKey = null;
             for (int index = 0; index < blocks.Length; index++)
             {
                 XElement block = blocks[index];
@@ -952,9 +969,11 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                 int groupStart = index;
                 while (ParagraphAt(groupStart - 1) is { } joined && DocxBlockHtmlRenderer.HasDeletedParagraphMark(joined)) groupStart--;
                 XElement[]? mergedBefore = groupStart < index && block.Name == w + "p" ? blocks.Skip(groupStart).Take(index - groupStart).ToArray() : null;
-                var neighbours = new DocxBlockNeighbours(ParagraphAt(groupStart - 1), ParagraphAt(index + 1), mergedBefore, IsFirstInContainer: groupStart == 0);
-                html.Append(WordParagraphFloats.Hoist(renderer.Render(block, label, previousStyleKey, neighbours)));
-                previousStyleKey = styleId ?? "";
+                int drawn = index;
+                var neighbours = new DocxBlockNeighbours(ParagraphAt(groupStart - 1), ParagraphAt(index + 1), mergedBefore, IsFirstInContainer: groupStart == 0,
+                    ParagraphBefore: () => blocks.Take(groupStart).LastOrDefault(DocxBlockHtmlRenderer.IsTextBlock) is { } above ? DocxBlockHtmlRenderer.LastParagraphOf(above) : null,
+                    ParagraphAfter: () => blocks.Skip(drawn + 1).FirstOrDefault(DocxBlockHtmlRenderer.IsTextBlock) is { } below ? DocxBlockHtmlRenderer.FirstParagraphOf(below) : null);
+                html.Append(WordParagraphFloats.Hoist(renderer.Render(block, label, neighbours)));
             }
             return (html.ToString(), context?.UsedIncompleteIndex == true);
         }

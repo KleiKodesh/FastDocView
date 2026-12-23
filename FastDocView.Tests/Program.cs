@@ -150,6 +150,7 @@ for (int i = 0; i < args.Length; i++)
         case "--torat-rules": ToratEmetDisplayRulesTest.Run(); return TestReport.FailureCount == 0 ? 0 : 1;   // Torat Emet CosmeticsType display rules: drawn, search, GetText, contents
         case "--torat-brackets": ToratEmetBracketRunsTest.Run(); return TestReport.FailureCount == 0 ? 0 : 1;   // Torat Emet bracket runs: drawn, search, GetText, contents
         case "--torat-unit": ToratEmetTest.Run(); ToratEmetPathRuleTest.Run(); ToratEmetBracketRunsTest.Run(); ToratEmetDisplayRulesTest.Run(); ToratEmetInterleaveTest.Run(null); return TestReport.FailureCount == 0 ? 0 : 1;   // every synthetic Torat Emet test (minutes)
+        case "--same-style-space": SameStyleSpaceTest.Run(); skipSynthetic = true; break;   // only "no space between paragraphs of the same style" against Word's numbers (seconds)
         case "--line-height": LineHeightTest.Run(); skipSynthetic = true; break;   // auto line spacing from the text faces' hhea line (seconds)
         case "--fidelity": fidelityOnly = true; break;                               // only the small Word-fidelity checks (seconds)
         case "--headers-doc": DocBinaryHeadersFootersTest.Run(i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[i + 1] : null); Console.WriteLine(TestReport.FailureCount == 0 ? "ALL PASSED" : $"{TestReport.FailureCount} FAILURE(S)"); return TestReport.FailureCount == 0 ? 0 : 1;   // [folder]: .doc header / footer stories per section, page number format, stories rendered (+ samples/*.doc timing); a folder: dump each .doc's headers instead
@@ -258,6 +259,7 @@ if (!skipSynthetic)
     DocBinaryListLayoutTest.Run();
     ListLabelFormatsTest.Run();
     LineSpacingTest.Run();
+    SameStyleSpaceTest.Run();
     MalformedXmlRecoveryTest.Run();
     WordXmlFormatsTest.Run();
     DocumentPropertiesTest.Run([], 0);

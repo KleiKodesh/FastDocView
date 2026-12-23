@@ -49,6 +49,8 @@ public sealed class OdtStyleCascade
         "fo:border-bottom", "fo:border-left", "fo:border-right", "fo:padding", "fo:break-before", "style:tab-stop-distance",
         // pagination (PaginationOf): read for the paged view's attributes
         "fo:break-after", "fo:keep-with-next", "fo:keep-together", "fo:widows", "fo:orphans",
+        // xmloff/source/text/txtprmap.cxx: ODF 1.3's own name and LibreOffice's before it
+        "style:contextual-spacing", "loext:contextual-spacing",
     ];
 
     /// <summary>Attributes of table, column and cell properties the table renderer maps.</summary>
@@ -127,6 +129,7 @@ public sealed class OdtStyleCascade
     public void AddSection(XElement section)
     {
         _sections.Add(section);
+        bool isAutomatic = section.Name == Office + "automatic-styles";
         _resolvedParagraphs.Clear();
         _paginations.Clear();
         _sectionLayouts.Clear();
@@ -149,6 +152,7 @@ public sealed class OdtStyleCascade
                     _styles[(family, name)] = element;
                     _unparsedStyles.Remove((family, name));
                     _cutStyleKeys.Remove((family, name));
+                    NoteAutomatic(family, name, isAutomatic);
                 }
             }
             else if (element.Name == Style + "default-style")
@@ -205,14 +209,15 @@ public sealed class OdtStyleCascade
         {
             // the styles that came cut, in a section of their own after the others (their keys are in no other section); the
             // ones still unparsed are parsed for this copy only: the whole trees are not kept (a window parses the ones it uses)
-            var rest = new XElement(Office + "styles");
+            XElement rest = new(Office + "styles"), automatic = new(Office + "automatic-styles");
             foreach ((string family, string name) key in _cutStyleKeys.OrderBy(pair => pair.Value).Select(pair => pair.Key))
             {
                 XElement? style = _styles.TryGetValue(key, out XElement? parsed) ? parsed
                                 : _unparsedStyles.TryGetValue(key, out UnparsedStyle? unparsed) ? Parse(unparsed) : null;
-                if (style is not null) rest.Add(StyleForRendering(style));
+                if (style is not null) (key.family == "paragraph" && _automaticStyles.Contains(key.name) ? automatic : rest).Add(StyleForRendering(style));
             }
             sections.Add(rest);
+            if (automatic.HasElements) sections.Add(automatic);
         }
         return sections.ToArray();
     }
@@ -269,14 +274,37 @@ public sealed class OdtStyleCascade
     internal void AddListStyle(string name, OdtListStyle style) => _listStyles[name] = style;
 
     /// <summary>A style:style cut from the part's bytes (its family and name read from the start tag); parsed when first looked up.</summary>
-    internal void AddUnparsedStyle(string family, string name, UnparsedStyle style)
+    internal void AddUnparsedStyle(string family, string name, UnparsedStyle style, bool isAutomatic = false)
     {
+        NoteAutomatic(family, name, isAutomatic);
         _unparsedStyles[(family, name)] = style;
         _cutStyleKeys[(family, name)] = _cutStyleCount++;
         _styles.Remove((family, name));
         _resolvedParagraphs.Clear();
         _paginations.Clear();
         _resolvedSpans.Clear();
+    }
+
+    /// <summary>The paragraph styles of office:automatic-styles: direct formatting over the common style that is their parent.</summary>
+    private readonly HashSet<string> _automaticStyles = new(StringComparer.Ordinal);
+
+    private void NoteAutomatic(string family, string name, bool isAutomatic)
+    {
+        if (family != "paragraph") return;
+        if (isAutomatic) _automaticStyles.Add(name);
+        else _automaticStyles.Remove(name);
+    }
+
+    /// <summary>
+    /// The common style a paragraph has, an automatic one's parent; none is "Standard" (what LibreOffice compares for "the same style":
+    /// sw/source/core/layout/flowfrm.cxx lcl_IdenticalStyles, GetTextNodeForParaProps()->GetFormatColl()).
+    /// </summary>
+    private string CommonStyleOf(string? styleName)
+    {
+        HashSet<string> automatic = _renderingSource?._automaticStyles ?? _automaticStyles;
+        for (int depth = 0; styleName is not null && depth < 32 && automatic.Contains(styleName); depth++)
+            styleName = TryGetStyle("paragraph", styleName, out XElement style) ? (string?)style.Attribute(Style + "parent-style-name") : null;
+        return styleName ?? "Standard";
     }
 
     /// <summary>The style:style of that family and name: parsed now when it was cut unparsed, filtered now in a rendering view.</summary>
@@ -350,7 +378,7 @@ public sealed class OdtStyleCascade
         WordParagraphFormatting formatting = raw.ToFormatting();
         foreach (XElement style in chain) ApplyTextProperties(formatting.RunFormatting, style.Element(Style + "text-properties"), formatting.IsRightToLeft);
         formatting.RunFormatting.IsRightToLeft = formatting.IsRightToLeft;
-        formatting.StyleKey = styleName;
+        formatting.StyleKey = CommonStyleOf(styleName);
         var resolved = new OdtParagraphStyle(formatting, listStyleName);
         _resolvedParagraphs[key] = resolved;
         return resolved;
@@ -622,6 +650,7 @@ public sealed class OdtStyleCascade
         public string? Background;
         public string? BorderTop, BorderBottom, BorderLeft, BorderRight;
         public int DropCapLines, DropCapLength, DropCapDistance;
+        public bool IsContextualSpacing;
         public WordTabStop[]? TabStops;       // style:tab-stops: a style's own list replaces the inherited one (one SvxTabStopItem)
         public int? TabStopDistance;          // style:tab-stop-distance (usually on the default style)
 
@@ -647,6 +676,7 @@ public sealed class OdtStyleCascade
             formatting.FirstLineIndentTwips = TextIndent ?? 0;
             formatting.SpaceBeforeTwips = MarginTop ?? 0;
             formatting.SpaceAfterTwips = MarginBottom ?? 0;
+            formatting.IsContextualSpacing = IsContextualSpacing;
             formatting.LineSpacingTwipsOrAuto = LineHeight;
             formatting.IsLineSpacingAuto = IsLineHeightAuto;
             formatting.IsLineSpacingExact = IsLineHeightExact;
@@ -675,6 +705,7 @@ public sealed class OdtStyleCascade
         raw.MarginRight = Twips(properties.Attribute(Fo + "margin-right")) ?? raw.MarginRight;
         raw.MarginTop = Twips(properties.Attribute(Fo + "margin-top")) ?? raw.MarginTop;
         raw.MarginBottom = Twips(properties.Attribute(Fo + "margin-bottom")) ?? raw.MarginBottom;
+        if ((string?)(properties.Attribute(Style + "contextual-spacing") ?? properties.Attribute(LoExt + "contextual-spacing")) is { } contextual) raw.IsContextualSpacing = contextual == "true";
         raw.TextIndent = Twips(properties.Attribute(Fo + "text-indent")) ?? raw.TextIndent;
         if ((string?)properties.Attribute(Fo + "line-height") is { } lineHeight)
         {

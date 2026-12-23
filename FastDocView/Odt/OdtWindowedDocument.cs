@@ -285,6 +285,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         {
             _renderer.Generator = _documentSettings.Meta.Generator;
             _renderer.AreTabStopsRelativeToIndent = _documentSettings.AreTabStopsRelativeToIndent;
+            _renderer.UsesLargerParagraphSpacing = _documentSettings.AddsParagraphSpacing == false;
             _isRendererSet = true;
         }
         return _documentSettings;
@@ -682,6 +683,17 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         }
     }
 
+    private bool _usedUnknownNextBlock;
+
+    /// <summary>A block beside the one being drawn, read when "the same style" counts there: its first or last paragraph, null for a table.</summary>
+    private XElement? EdgeParagraphOf(int blockIndex, bool isFirst)
+    {
+        _usedUnknownNextBlock |= _builder is not null && blockIndex >= _blocks.BlockCount;
+        if (blockIndex < 0 || blockIndex >= _blocks.BlockCount || _blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Table) return null;
+        foreach ((int _, XElement element) in _reader.ReadBlocks(blockIndex, 1)) return OdtBlockHtmlRenderer.EdgeParagraph(element, isFirst, entersTables: false, out _);
+        return null;
+    }
+
     private List<WordDocumentBlockHtml> RenderBlocksLocked(int firstBlockIndex, int count)
     {
         DocumentSettingsLocked();
@@ -689,6 +701,8 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         var result = new List<WordDocumentBlockHtml>(Math.Max(0, count));
         foreach ((int blockIndex, XElement element) in _reader.ReadBlocks(firstBlockIndex, count))
         {
+            int at = blockIndex;
+            _usedUnknownNextBlock = false;
             _renderer.CurrentBlockIndex = blockIndex;
             _renderer.ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(Sections, blockIndex);
             _renderer.ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(Sections, blockIndex);
@@ -702,9 +716,10 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             fields.UsedIncompleteIndex = false;
             fields.BeginBlock(blockIndex, element, _blocks.FieldStateOf(blockIndex));
             (string html, IReadOnlyList<WordDocumentNoteHtml> notes) = _renderer.Render(element, _blocks.ListLabelOf(blockIndex), _blocks.ListLevelOf(blockIndex), _blocks.ListLabelLayoutOf(blockIndex),
-                                                                                       _blocks.NoteReferencesInBlocks(blockIndex, blockIndex), null);
+                                                                                       _blocks.NoteReferencesInBlocks(blockIndex, blockIndex),
+                                                                                       () => EdgeParagraphOf(at - 1, isFirst: false), () => EdgeParagraphOf(at + 1, isFirst: true));
             fields.EndBlock();
-            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), html, notes, _renderer.LastBlockIsProvisional || fields.UsedIncompleteIndex));
+            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), html, notes, _renderer.LastBlockIsProvisional || fields.UsedIncompleteIndex || _usedUnknownNextBlock));
         }
         return result;
     }
@@ -1167,13 +1182,14 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         renderer.ColumnLeftPt = section.ColumnLeftTwips >= 0 ? section.ColumnLeftTwips / 20.0 : -1;
         renderer.CurrentBlockIndex = -1;
         var html = new System.Text.StringBuilder();
-        string? previousStyle = null;
+        renderer.UsesLargerParagraphSpacing = settings.AddsParagraphSpacing == false;
         foreach (XElement child in story.Elements())
         {
             renderer.ResetProvisional();
-            (string blockHtml, _) = renderer.Render(child, null, -1, "", ReadOnlySpan<OdtNoteReference>.Empty, previousStyle);
+            (string blockHtml, _) = renderer.Render(child, null, -1, "", ReadOnlySpan<OdtNoteReference>.Empty,
+                () => child.ElementsBeforeSelf().LastOrDefault() is { } above ? OdtBlockHtmlRenderer.EdgeParagraph(above, isFirst: false, entersTables: false, out _) : null,
+                () => child.ElementsAfterSelf().FirstOrDefault() is { } below ? OdtBlockHtmlRenderer.EdgeParagraph(below, isFirst: true, entersTables: false, out _) : null);
             html.Append(blockHtml);
-            previousStyle = OdtBlockHtmlRenderer.StyleKeyOf(child);
         }
         return html.ToString();
     }

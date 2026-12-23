@@ -1235,6 +1235,7 @@ internal sealed class RtfParser
             // KEEP -> keepLines, KEEPN -> keepNext, :636-641 WIDCTLPAR / NOWIDCTLPAR -> widowControl 1 / 0)
             case RtfWord.KeepTogether: state.Keep = isOn ? state.Keep | RtfParagraphKeep.KeepTogether : state.Keep & ~RtfParagraphKeep.KeepTogether; return;
             case RtfWord.KeepWithNext: state.Keep = isOn ? state.Keep | RtfParagraphKeep.KeepWithNext : state.Keep & ~RtfParagraphKeep.KeepWithNext; return;
+            case RtfWord.ContextualSpacing: state.Keep = isOn ? state.Keep | RtfParagraphKeep.ContextualSpacing : state.Keep & ~RtfParagraphKeep.ContextualSpacing; return;
             case RtfWord.WidowControl: case RtfWord.NoWidowControl:
                 state.Keep = (state.Keep & ~(RtfParagraphKeep.WidowControlOn | RtfParagraphKeep.WidowControlOff))
                              | (word == RtfWord.WidowControl ? RtfParagraphKeep.WidowControlOn : RtfParagraphKeep.WidowControlOff);

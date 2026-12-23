@@ -129,15 +129,13 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
   /** The previous block's paragraph and its space after (pt), for the larger-of spacing (PagedSection.usesLargerParagraphSpacing). */
   // the block before the first one (previousHtml): its space after, so the first block is spaced as when the measurer laid it
   // out after it - every flow from the same start must agree
-  let previousParagraph: { afterPt: number; element?: HTMLElement } | null = null
-  let previousEndsWithBreak = false
+  let previousParagraph: { afterPt: number } | null = null
   if (previousHtml) {
     const template = document.createElement('template')
     template.innerHTML = previousHtml
     const before = template.content.firstElementChild
     if (before instanceof HTMLElement && /^(P|H[1-6])$/.test(before.tagName) && !before.hasAttribute('data-paged-inline'))
       previousParagraph = { afterPt: Math.max(0, pointsOf(before.style.marginBottom) ?? 0) }
-    previousEndsWithBreak = endsWithBreak(before ?? null)
   }
   for (const item of items) {
     const sectionIndex = sectionIndexAt(sections, item.index)
@@ -177,24 +175,11 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     // Each block is its own formatting context (.paged-block flow-root), so CSS adds the spacings; where Word takes the larger,
     // the second paragraph's space before keeps only what exceeds the first's space after
     const isParagraph = root instanceof HTMLElement && /^(P|H[1-6])$/.test(root.tagName) && !root.hasAttribute('data-paged-inline')
-    // Contextual spacing takes back a space as high as the page: the space would end the page before the negative one could take
-    // it back on the next, so neither is laid out (Word has no space between the two at all)
-    if (isParagraph && root.style.marginTop.startsWith('calc(')) {
-      root.style.marginTop = '0pt'
-      if (previousParagraph?.element) previousParagraph.element.style.marginBottom = '0pt'
-    }
-    // A negative space before (contextual spacing: it takes back the previous paragraph's space after) has nothing to take back
-    // at the top of a page - after a page / column break in the flow, or as the page's first block: Word never draws a paragraph
-    // above the top margin (hon-yosef.doc: the heading after a page break inside its paragraph starts below it, word-pdf.yml
-    // paragraphInfo 78.75 pt; we drew it 15 pt above the margin)
-    // decided by content only (the block before ends with a forced break), so the measurer and the page always agree
-    if (isParagraph && previousEndsWithBreak && (pointsOf((root as HTMLElement).style.marginTop) ?? 0) < 0) (root as HTMLElement).style.marginTop = '0pt'
     if (isParagraph && previousParagraph && section.usesLargerParagraphSpacing) {
       const before = pointsOf(root.style.marginTop)
       if (before != null && before > 0 && previousParagraph.afterPt > 0) root.style.marginTop = `${Math.max(0, before - previousParagraph.afterPt)}pt`
     }
-    previousParagraph = isParagraph ? { afterPt: Math.max(0, pointsOf(root.style.marginBottom) ?? 0), element: root } : null
-    previousEndsWithBreak = rootEndsWithBreak
+    previousParagraph = isParagraph ? { afterPt: Math.max(0, pointsOf(root.style.marginBottom) ?? 0) } : null
     const isSectionStart = sectionIndex > 0 && section.firstBlockIndex === item.index && item.index !== start.block
     const breaksPage = isSectionStart && startsNewPage(section)
     const inlineClasses = root?.getAttribute('data-paged-inline') ?? null
@@ -394,13 +379,13 @@ function hideNodesBefore(root: Node, point: Node, includePoint: boolean): void {
 
 /**
  * An inline style length in points ("10pt"), null for anything else. A space past Word's limits, "min(2000pt,var(--paged-body-height...))",
- * is at most the page's height; contextual spacing takes it back as "calc(-1 * min(...))" (WordParagraphFormatting.SpaceCss).
+ * is at most the page's height (WordParagraphFormatting.SpaceCss).
  */
 function spacePoints(value: string, pagePoints: number): number | null {
-  const match = /^(?:(-?[\d.]+)pt|(calc\(-1 \* )?min\(([\d.]+)pt,\s*var\(--paged-body-height\b.*)$/.exec(value)
+  const match = /^(?:(-?[\d.]+)pt|min\(([\d.]+)pt,\s*var\(--paged-body-height\b.*)$/.exec(value)
   if (!match) return null
   if (match[1] !== undefined) return Number(match[1])
-  return Math.min(Number(match[3]), pagePoints) * (match[2] ? -1 : 1)
+  return Math.min(Number(match[2]), pagePoints)
 }
 
 /** A block whose paragraph ends with a page / column break (its last content, empty inline elements after it skipped; not in a table cell): the next block starts a column. */

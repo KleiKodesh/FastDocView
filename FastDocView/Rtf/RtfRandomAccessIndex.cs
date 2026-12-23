@@ -18,7 +18,7 @@ public readonly record struct RtfNoteReference(int BlockIndex, WordDocumentNoteK
 public sealed class RtfRandomAccessIndex
 {
     private const string Magic = "KHRTFIDX";
-    internal const int FormatVersion = 35;    // 35: {\*\ftnsep} kept as a story (RtfHeaderFooterKind.FootnoteSeparator); 34: \htmautsp (paragraph spacing: the larger) after \margmirror; 33: page borders (\pgbrdr*, \pgbrdropt) in the section layouts, page border targets in the snapshot; 32: \vertal* section vertical alignment in the layout flags; 31: \margmirror (mirrored margins) after the header / footer table; 30: header / footer stories (each {\header*} / {\footer*} group's byte range + parser snapshot, six story ids per section, \facingp), page number format in the section layouts; 29: section layouts for the paged view (page height, columns, \nocolbal, break type, direction, title page, header / footer distance, page number restart) and \widowctrl in the header tables; snapshot: paragraph keep / widow flags, \trkeep / \trhdr; 28: East Asian font (\dbch\af in the snapshot, \stshfdbch in the header tables); 27: note blocks (each note-holding block's byte range, kind, label, field state and parser snapshot: a notes page reads no span); 26: section top / bottom margins (+1, 0 = unknown); 25: each open group's starting tab stops in the snapshot; 24: \deftab in the header tables, tab stops in the snapshot; 23: notes inside a field code (an EQ ruby's base) are indexed; 22: border groups (paragraphs joined to the next), cell text direction, border spacing / shadow / between (snapshot); 21: counted list labels stored beside {\listtext}; 20: list style links (\liststyleid), whole levels in list overrides; 19: note labels by section (\sftn* \saftn*), document restart words; 18: {\mmathPr} math settings in the header tables; 17: row height (\trrh) in the snapshot; 16: row definitions carry merges, vertical alignment, cell + row borders (snapshot), rows merged down; 15: list level character formatting, Word 6 levels; 14: list picture bullets; 13: list level fonts; 12: drop caps, hyphenation, language (group state + header); 11: gutter placement (rtlgutter, gutterprl) in section widths; 10: group state carries borders, shading, underline colour, emphasis; 9: section column lefts; 8: XE / TA entries;     // 7: anchor heads hold the open fields + field counters (RtfFieldTracker)
+    internal const int FormatVersion = 36;    // 36: neighbours of one style with \contextualspace; 35: {\*\ftnsep} kept as a story (RtfHeaderFooterKind.FootnoteSeparator); 34: \htmautsp (paragraph spacing: the larger) after \margmirror; 33: page borders (\pgbrdr*, \pgbrdropt) in the section layouts, page border targets in the snapshot; 32: \vertal* section vertical alignment in the layout flags; 31: \margmirror (mirrored margins) after the header / footer table; 30: header / footer stories (each {\header*} / {\footer*} group's byte range + parser snapshot, six story ids per section, \facingp), page number format in the section layouts; 29: section layouts for the paged view (page height, columns, \nocolbal, break type, direction, title page, header / footer distance, page number restart) and \widowctrl in the header tables; snapshot: paragraph keep / widow flags, \trkeep / \trhdr; 28: East Asian font (\dbch\af in the snapshot, \stshfdbch in the header tables); 27: note blocks (each note-holding block's byte range, kind, label, field state and parser snapshot: a notes page reads no span); 26: section top / bottom margins (+1, 0 = unknown); 25: each open group's starting tab stops in the snapshot; 24: \deftab in the header tables, tab stops in the snapshot; 23: notes inside a field code (an EQ ruby's base) are indexed; 22: border groups (paragraphs joined to the next), cell text direction, border spacing / shadow / between (snapshot); 21: counted list labels stored beside {\listtext}; 20: list style links (\liststyleid), whole levels in list overrides; 19: note labels by section (\sftn* \saftn*), document restart words; 18: {\mmathPr} math settings in the header tables; 17: row height (\trrh) in the snapshot; 16: row definitions carry merges, vertical alignment, cell + row borders (snapshot), rows merged down; 15: list level character formatting, Word 6 levels; 14: list picture bullets; 13: list level fonts; 12: drop caps, hyphenation, language (group state + header); 11: gutter placement (rtlgutter, gutterprl) in section widths; 10: group state carries borders, shading, underline colour, emphasis; 9: section column lefts; 8: XE / TA entries;     // 7: anchor heads hold the open fields + field counters (RtfFieldTracker)
      // 4: compact block tables; 5: no per-block tables - span anchors + parser snapshot + list state, Elias-Fano lists; 6: row indent + alignment in the snapshot
     /// <summary>File bytes between span anchors: a random block rescans at most this much.</summary>
     public const long AnchorSpanBytes = 256 << 10;
@@ -124,6 +124,18 @@ public sealed class RtfRandomAccessIndex
     public int[] BorderJoinedBlocks { get; init; } = [];
 
     /// <summary>Block <paramref name="blockIndex"/> and the block after it are one border group.</summary>
+    /// <summary>
+    /// Blocks whose last paragraph has the style of the next block's first one, where one of the two has \contextualspace ("the same style":
+    /// <see cref="Html.WordParagraphFormatting.DropSameStyleSpace"/>), or that share a border group and both have a space there
+    /// (<see cref="Html.WordParagraphFormatting.KeepLargerSpaceInBox"/>); for each the last paragraph's space after * 4, + 2 for one style, + 1 when it has \contextualspace.
+    /// </summary>
+    public int[] SameStyleBlocks { get; init; } = [];
+    public int[] SameStyleSpaces { get; init; } = [];
+
+    /// <summary>The space after the last paragraph of a block in <see cref="SameStyleBlocks"/> whether the next one has its style, and whether it has \contextualspace; null for another block.</summary>
+    public (int spaceAfter, bool isSameStyle, bool isContextual)? SpaceToNext(int blockIndex)
+        => blockIndex >= 0 && Array.BinarySearch(SameStyleBlocks, blockIndex) is >= 0 and int at ? (SameStyleSpaces[at] >> 2, (SameStyleSpaces[at] & 2) != 0, (SameStyleSpaces[at] & 1) != 0) : null;
+
     public bool IsBorderJoinedToNext(int blockIndex) => blockIndex >= 0 && Array.BinarySearch(BorderJoinedBlocks, blockIndex) >= 0;
     /// <summary>The blocks holding notes, with what a span rescan would find for them (a notes page renders them without one).</summary>
     internal RtfNoteBlockTable NoteBlocks { get; init; } = RtfNoteBlockTable.Empty;
@@ -253,6 +265,9 @@ public sealed class RtfRandomAccessIndex
         Section($"rows merged down ({MergedRowBlocks.Length})");
         IndexBinaryArrays.WriteDeltaVarints(writer, BorderJoinedBlocks);
         Section($"border groups ({BorderJoinedBlocks.Length})");
+        IndexBinaryArrays.WriteDeltaVarints(writer, SameStyleBlocks);
+        IndexBinaryArrays.WriteVarints(writer, SameStyleSpaces);
+        Section($"same style ({SameStyleBlocks.Length})");
         writer.Flush();
     }
 
@@ -326,6 +341,8 @@ public sealed class RtfRandomAccessIndex
         for (int i = 0; i < mergedRowCells.Length; i++) mergedRowCells[i] = reader.ReadUInt64();
         int[] borderJoinedBlocks = IndexBinaryArrays.ReadDeltaVarintsInt32(reader);
         if (borderJoinedBlocks.Any(block => (uint)block >= (uint)blockCount)) throw new InvalidDataException("RTF index: border groups do not match the blocks.");
+        int[] sameStyleBlocks = IndexBinaryArrays.ReadDeltaVarintsInt32(reader), sameStyleSpaces = IndexBinaryArrays.ReadVarints(reader);
+        if (sameStyleBlocks.Length != sameStyleSpaces.Length || sameStyleBlocks.Any(block => (uint)block >= (uint)blockCount)) throw new InvalidDataException("RTF index: paragraphs of one style do not match the blocks.");
         return new RtfRandomAccessIndex(sourceLength, sourceTicks, tables, isRightToLeft, blockCount, lastBlockEnd, anchors, groupTotals, headings, notes)
         {
             SectionLastBlocks = sectionLastBlocks,
@@ -339,6 +356,8 @@ public sealed class RtfRandomAccessIndex
             MergedRowBlocks = mergedRowBlocks,
             MergedRowCells = mergedRowCells,
             BorderJoinedBlocks = borderJoinedBlocks,
+            SameStyleBlocks = sameStyleBlocks,
+            SameStyleSpaces = sameStyleSpaces,
             NoteBlocks = noteBlockTable,
             HeadersFooters = headersFooters,
             HasMirrorMargins = hasMirrorMargins,

@@ -311,9 +311,12 @@ public sealed class DocxStyleCascade
         if (numberingParagraphProperties is not null) ApplyNumberingLevel(formatting, styleId, numberingParagraphProperties, directParagraphProperties);
         ApplyParagraphProperties(formatting, directParagraphProperties, _theme);
         ResolveToggles(formatting.RunFormatting);
-        formatting.StyleKey = styleId ?? _defaultParagraphStyleId ?? "";
+        formatting.StyleKey = StyleKeyOf(styleId);
         return formatting;
     }
+
+    /// <summary>A paragraph's style: none and an unknown one are the default style, as Word takes them.</summary>
+    public string StyleKeyOf(string? styleId) => styleId is not null && TryGetStyle(styleId, out _) ? styleId : _defaultParagraphStyleId ?? "";
 
     /// <summary>
     /// A paragraph's pagination properties through the same layers as <see cref="ResolveParagraph"/>: document defaults, the
