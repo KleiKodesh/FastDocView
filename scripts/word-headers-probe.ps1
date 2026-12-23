@@ -57,6 +57,9 @@ try {
     $h = $d.Sections.Item(2).Headers.Item(1); $h.LinkToPrevious = $false; $h.Range.Text = 'own'; $h.LinkToPrevious = $true }
   Case 'first-on-second' { param($d) (At $d 3).InsertBreak(2); $d.Sections.Item(1).Headers.Item(1).Range.Text = 'main'; $d.Sections.Item(2).PageSetup.DifferentFirstPageHeaderFooter = -1 }
   Case 'text-deleted' { param($d) $h = $d.Sections.Item(1).Headers.Item(1); $h.Range.Text = 'main'; $h.Range.Delete() | Out-Null }
+  Case 'comment-in-header' { param($d) $h = $d.Sections.Item(1).Headers.Item(1).Range; $h.Text = 'main'; $d.Comments.Add($h, 'a note') | Out-Null; "comments: $($d.Comments.Count)" }
+  Case 'bookmark-in-copied-header' { param($d) $s = $d.Sections.Item(1); $h = $s.Headers.Item(1).Range; $h.Text = 'main'; $h.Bookmarks.Add('_Ref12345678', $h) | Out-Null
+    $s.PageSetup.DifferentFirstPageHeaderFooter = -1; $s.Headers.Item(2).Range.FormattedText = $s.Headers.Item(1).Range.FormattedText }
   # wdFieldPage 33, wdFieldNumPages 26, wdFieldDate 31, wdFieldTime 32
   Case 'fields' { param($d) foreach ($type in 33, 26, 31, 32) { $r = $d.Sections.Item(1).Footers.Item(1).Range; $r.InsertAfter(' '); $r.Collapse(0); $d.Fields.Add($r, $type) | Out-Null } }
   Case 'date-dialog' { param($d) $view = $word.ActiveWindow.View; $view.Type = 3; $view.SeekView = 10; $word.Selection.InsertDateTime('dddd, d MMMM yyyy', $true); $word.Selection.TypeParagraph()
