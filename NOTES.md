@@ -6362,10 +6362,27 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
   first-line indents), but for a space that begins the text after a break in a right-to-left paragraph: it stands at the line's start now.
   A `<ruby>` is left whole: a break inside one is still at the wrong place in 131.
 - A break, then a run of blanks alone, ends its paragraph too (`endsWithBreak`).
-- A paragraph at a page's top (the document's or a new-page section's first, after a break alone, with a page break before it) that begins
-  with a break leaves that page empty, as Word prints it: `.paged-leading-break`, a mark of no height, keeps Chromium from dropping the break.
-  Told by content only, since the measurer and the page must agree: where the paragraph comes to a page's top only because the page before is
-  exactly full, no page is left empty (Word keeps a line for the break, so it may leave one: not checked).
+- How many pages breaks make follows LibreOffice (a Word file is shown by its rules; what is saved follows Word). Its .docx import sets a flag for a break and
+  the next text takes it, so ours does the same (`joinWaitingBreaks`; `DocxBlockHtmlRenderer` writes `data-break-waits` on a .docx break): breaks with nothing
+  between them are one; a paragraph that begins with a break is moved whole, with nothing more after a paragraph that ended with one or with a page break before of its
+  own. Only a section's first paragraph is split there and leaves its page empty (`.paged-leading-break`: a mark of no height keeps Chromium from dropping
+  the break). A page that is exactly full before such a paragraph is followed by no empty page, there as here. .doc and .rtf come in through other code, where every
+  break counts, as in Word. Pages of test-data/paged-breaks (LibreOffice 24.2; Word: word-pdf.yml 51216408329, 51424429896, 51444723570):
+
+  | .docx | LibreOffice, ours | Word |
+  |---|---|---|
+  | break-end-two (two breaks at a paragraph's end; two break paragraphs in a row still leave an empty page) | 5 | 7 |
+  | break-end-two-start (two at the document's start) | 2 | 3 |
+  | break-end-two-middle (two between two words) | 2 | 3 |
+  | break-end-mixed (a page and a column break beside each other) | 4 | 7 |
+  | break-end-leading (paragraphs that begin with a break) | 4 | 6 |
+  | break-end-section-start (two at the start of a new-page section) | 3 | 4 |
+
+  A command that puts in a page break must therefore write each in a paragraph of its own (`wrtsh1.cxx` SwWrtShell::InsertPageBreak splits the paragraph), else a
+  second press shows nothing.
+- break-end-cell-v1.rtf: L07 is on page 2 here, in Word, and in LibreOffice's .doc and .docx; its .rtf reader loses that break. The first paragraph after a table still
+  counts as the table's until its end (`rtfdispatchsymbol.cxx`: RTFKeyword::PAGE ignores a break while the table buffer is on, which only RTFKeyword::PAR lets go); one
+  paragraph further down it breaks. Ours keeps the break.
 - The first letter after a line cut inside a word has two boxes in Chromium, the hyphen at the line's end first: its own is the last (`characterRect`).
   ob_is.doc lost that letter, and with the wide gap a line's place was read from the hyphen. A box that reaches into the next column is the first one's.
 - `layoutGolden.mjs --letters` counts each document's letters on no page and on two (first 60 pages); `test-data/paged-golden/letters.txt` holds what is
@@ -6374,12 +6391,13 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
 | | LibreOffice | Ours | Difference |
 |---|---|---|---|
 | What breaks | an attribute of the paragraph, before or after it (`flowfrm.cxx` `SwFlowFrame::IsPageBreak`) | the mark in the text, `break-before: column` | the same pages; the paragraph stays one here, as in the file |
-| Import | the break is kept for the next text (`DomainMapper.cxx` case 0x0c -> `DomainMapper_Impl::deferBreak`), one flag for page and one for column; the page's wins | each mark breaks | two breaks in a paragraph leave an empty page here, as real Word prints them (run 51216408329): how many the file has is data. LibreOffice's import keeps one; its layout has the empty page when two paragraphs hold one each |
+| Import | the break is kept for the next text (`DomainMapper.cxx` case 0x0c -> `DomainMapper_Impl::deferBreak`), one flag for page and one for column; the page's wins | .docx: the same (`joinWaitingBreaks`); .doc, .rtf: each mark breaks | none (LibreOffice's .doc and .rtf import counts each too) |
 | In a table | the import drops both kinds, but not from .rtf (`deferBreak`: `nTableDepth && !IsRTFImport()`); there the layout ignores the page break (`IsPageBreak`: `IsInTab`), while `IsColBreak` has no such test | both ignored, in every format (`PAGED_FLOW_CSS`: td, th) | a column break in an .rtf cell of a section with columns; what LibreOffice shows there: not checked |
-| In a note | a page break is dropped on import (`DomainMapper.cxx`: `IsInFootOrEndnote`) | not checked | - |
+| In a note, a header, a footer | nothing (`DomainMapper.cxx` lcl_text: `IsInFootOrEndnote`; lcl_utext: `GetFootnoteContext`, `IsInHeaderFooter`) | nothing (`PAGED_FLOW_CSS`: .paged-note, .paged-story); it drew the flow view's dashed rule before | none |
 | Column break, one column | a page break where the document asks for it (`TREAT_SINGLE_COLUMN_BREAK_AS_PAGE_BREAK`), else nothing (`IsColBreak`: no column frame) | a page break; nothing in .odt | none |
-| Page break, several columns | the next page | the next column only | open |
+| Page break, several columns | the next page | the next column only | open (break-end-columns-page-v1.docx; the Layout tab's branch cures it). Until then a .docx's breaks are not joined in several columns (`joinsBreaks`; to be removed with the cure) |
 
-- Checks: `playwright/breakWordsCheck.mjs` (random paragraphs and known cases, both pass sizes, zooms and screen scales) and `breakEndCheck.mjs`;
-  `break-words.yml` runs the first, and lays out 50,000 paragraphs beside the baseline: the same page starts (2273 pages), the whole
+- Checks: `playwright/breakWordsCheck.mjs` (random paragraphs and known cases, both pass sizes, zooms and screen scales) and `breakEndCheck.mjs` (each file's
+  pages beside LibreOffice's), `breakLiftCheck.mjs` (nothing lost or moved by the lift);
+  `break-words.yml` runs them, and lays out 50,000 paragraphs beside the baseline: the same page starts (2273 pages), the whole
   layout 6.6-6.8 s on both sides, the measuring part 2-5 % longer (some 0.2 ms a pass), the page's memory the same (run 51297720928).

@@ -1,7 +1,7 @@
 import type { PagedSection } from './pagedDocumentSource'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
-import { buildFlow, blockStart, isBreakOnly, innerWidth, LEAF_OFFSET_BASE, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
+import { BREAKING, buildFlow, blockStart, isBreakOnly, innerWidth, LEAF_OFFSET_BASE, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
 
 /**
  * The room between two pages' columns, px. Half of it belongs to the column on each side (columnsLeft): 22 inches, Word's widest
@@ -204,7 +204,7 @@ export class PagedMeasurer {
     // columns behind it: they are empty pages too
     // (the column of the last break, not the box's scroll width: a wide table or picture runs past its column's edge)
     let lastBreakColumn = -1
-    for (const mark of box.querySelectorAll<HTMLElement>('.page-break, .column-break')) {
+    for (const mark of box.querySelectorAll<HTMLElement>(BREAKING)) {
       if (mark.closest('td, th')) continue
       const rect = this.rectOf(mark)
       lastBreakColumn = Math.max(lastBreakColumn, columnOf(rect))

@@ -1,5 +1,5 @@
 // Page and column breaks at a paragraph's end, alone in it, two in a row, in a table cell: every line on exactly one page, and
-// on the page Word prints it on. Files: test-data/paged-breaks/break-end-* (make-break-end-fixtures.py; every line is "L01"...).
+// on the page LibreOffice has it on (its own PDF of each file; how a file is shown follows LibreOffice, NOTES.md). Files: test-data/paged-breaks/break-end-* (make-break-end-fixtures.py; every line is "L01"...).
 //   node playwright/breakEndCheck.mjs [--tree <repository>] [name filter]
 // --tree: the repository whose DevServer and paged view are run (a baseline checkout); the files are this repository's.
 // A page's lines are read twice: as the view draws them one after the other from the top, and each page gone to on its own
@@ -20,18 +20,29 @@ const tree = path.resolve(treeAt >= 0 ? argv.splice(treeAt, 2)[1] : repository)
 const filter = argv[0] ?? ''
 const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188'
 
-// what Word prints (word-pdf.yml), page by page
-const WORD = {
+// LibreOffice's pages (24.2, --convert-to pdf), and Word's the same (word-pdf.yml) but where DOCX says otherwise: its .doc and .rtf import counts every
+// break, its .docx import only those with something between them (joinWaitingBreaks)
+const PAGES = {
   one: 'L01 L02|L03 L04', alone: 'L01|L02 L03', two: 'L01 L02||L03 L04||L05||L06', cell: 'L01 L02 L03 L04 L05 L06|L07',
   column: 'L01 L02|L03 L04', columns: 'L01 L02|L03 L04', unstyled: 'L01 L02|L03 L04|L05', 'picture-first': '|L01 L02|L03', picture: 'L01|L02|L03 L04|L05', 'table-after': 'L01|L02 L03 L04', long: null, middle: 'L01|L02|L03',
   space: 'L01|L02|L03 L04|L05 L06', nikud: 'L01|L02 L03|L04 L05', tab: 'L01|L02|L03 L04', indent: 'L01|L02 L03|L04 L05',
   'two-start': '||L01 L02', 'two-middle': 'L01||L02 L03', mixed: 'L01||L02 L03||L04 L05||L06', leading: '|L01 L02||L03||L04',
   'start-one': '|L01 L02', 'section-start': 'L01|||L02 L03', field: 'L01 L02|L03 L04',
-  blanks: 'L01|L02', 'rtl-space': 'L01|L02 L03',
+  blanks: 'L01|L02', 'rtl-space': 'L01|L02 L03', 'columns-page': 'L01|L02 L03|L04',
+}
+/** .docx in LibreOffice, where it differs from Word: PAGES has Word's (7, 3, 3, 7, 6 and 4 pages). */
+const DOCX = {
+  two: 'L01 L02|L03 L04|L05||L06', 'two-start': '|L01 L02', 'two-middle': 'L01|L02 L03', mixed: 'L01|L02 L03|L04 L05|L06', leading: '|L01 L02|L03|L04',
+  'section-start': 'L01||L02 L03',
 }
 // an .odt column break where the page has one column: nothing (LibreOffice SwFlowFrame::IsColBreak, and its own PDF)
 const EXCEPTIONS = {
-  // open: a page break in a section of several columns goes to the next column only (Word: 'L01|L02 L03||L04 L05')
+  // open: a page break in a section of several columns goes to the next column only, where LibreOffice begins a page (columns-page shows it; in
+  // columns-mixed the column break beside the page break gives LibreOffice's .docx and .rtf pages by chance: no proof. Word: 'L01|L02 L03||L04 L05')
+  'break-end-columns-page-v1.docx': 'L01 L02 L03|L04',
+  // LibreOffice loses this one: after a table's last row its .rtf reader still takes the next paragraph for a table's (rtfdispatchsymbol.cxx
+  // RTFKeyword::PAGE; the buffer is let go at that paragraph's end only), so L07 stays on page 1 there. Ours keeps the break, as Word and its .doc and .docx
+  'break-end-cell-v1.rtf': 'L01 L02 L03 L04 L05 L06|L07',
   ...Object.fromEntries(['doc', 'docx', 'rtf'].map(kind => [`break-end-columns-mixed-v1.${kind}`, 'L01|L02 L03|L04 L05'])),
   'break-end-column-v1.odt': 'L01 L02 L03 L04', 'break-end-space-v1.odt': 'L01|L02|L03 L04 L05 L06' }
 
@@ -117,8 +128,8 @@ try {
           if (box.left > clip.left - 1 && box.right < clip.right + 1 && box.top > clip.top - 1 && box.top < clip.bottom) return clip.right - box.right }
       } return null })
     }
-    const want = EXCEPTIONS[file] ?? WORD[name]
-    if (want === undefined) { failures++; console.log(`FAIL ${file}: no pages of Word's to compare with (null in WORD: not compared on purpose)`); await page.close(); continue }
+    const want = EXCEPTIONS[file] ?? (file.endsWith('.docx') ? DOCX[name] : undefined) ?? PAGES[name]
+    if (want === undefined) { failures++; console.log(`FAIL ${file}: no pages to compare with (null in PAGES: not compared on purpose)`); await page.close(); continue }
     const all = pages.join(' ').split(' ').filter(Boolean), once = new Set(all)
     const last = Math.max(...(want ?? 'L04').match(/\d\d/g).map(Number))
     const missing = Array.from({ length: last }, (_, i) => `L${String(i + 1).padStart(2, '0')}`).filter(line => !once.has(line))

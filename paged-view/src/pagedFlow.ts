@@ -59,6 +59,7 @@ export const PAGED_FLOW_CSS = `
 .paged-block.paged-inline { display: inline; }
 .paged-paragraph { display: flow-root; }
 .paged-cut-hidden { display: none; }
+.paged-block .paged-break-joined.paged-break-joined { display: none; }
 .paged-block .page-break { display: block; break-before: column; height: 0; margin: 0; border: 0; padding: 0; }
 .paged-block .column-break { display: block; break-before: column; height: 0; margin: 0; border: 0; padding: 0; }
 /* no box of its own on a page. The document's stylesheet draws a break as a dashed rule with a space around it (the flow view),
@@ -66,6 +67,8 @@ export const PAGED_FLOW_CSS = `
    class twice outweighs it. With the rule's 17 px every line after a break stood lower than Word has it */
 .paged-block .page-break.page-break, .paged-block .column-break.column-break { height: 0; margin: 0; border: 0; padding: 0; }
 .paged-block hr.section-break { display: none; }
+/* a note, a header or a footer has no page to break: nothing there (DomainMapper.cxx lcl_text IsInFootOrEndnote, lcl_utext IsInHeaderFooter) */
+.paged-note .page-break.page-break, .paged-note .column-break.column-break, .paged-story .page-break.page-break, .paged-story .column-break.column-break { display: none; }
 .paged-block [data-page-break-before], .paged-new-page, .paged-break-before { break-before: column; }
 .paged-block [data-page-break-before]::before { display: none; }
 /* breaks inside a table cell do not break the page (LibreOffice SwFlowFrame::IsPageBreak: not in tables, flowfrm.cxx:1306-1307;
@@ -144,12 +147,18 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
   let previousEndsWithBreak = false
   /** The block before is a break alone: this one begins a page. */
   let previousIsBreakOnly = false
+  /** The block before ends with a page break that waits for this one's text (.docx: joinWaitingBreaks). */
+  let previousBreakWaits = false
+  // in several columns each break still moves to the next column (a page break too: open, NOTES.md), so they are left there as they were
+  const joinsBreaks = (index: number) => sections[sectionIndexAt(sections, index)]!.columnCount <= 1
+  const isFirstOfSection = (index: number) => index === 0 || sections[sectionIndexAt(sections, index)]!.firstBlockIndex === index
   /** The block before asks for a break after it (.odt fo:break-after). */
   let breaksAfterPrevious = false
   if (previousHtml) {
     const template = document.createElement('template')
     template.innerHTML = previousHtml
     const before = template.content.firstElementChild
+    if (before && joinsBreaks(items[0]!.index - 1)) previousBreakWaits = joinWaitingBreaks(before, false, isFirstOfSection(items[0]!.index - 1))
     if (before instanceof HTMLElement && /^(P|H[1-6])$/.test(before.tagName) && !before.hasAttribute('data-paged-inline'))
       previousParagraph = { afterPt: Math.max(0, pointsOf(before.style.marginBottom) ?? 0) }
     previousEndsWithBreak = endsWithBreak(before ?? null)
@@ -170,6 +179,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
       if (root.hasAttribute('data-keep-lines')) block.classList.add('paged-keep-lines')
       if (root.hasAttribute('data-page-break-before') && item.index !== start.block) block.classList.add('paged-break-before')
     }
+    previousBreakWaits = root !== null && joinsBreaks(item.index) && joinWaitingBreaks(root, previousBreakWaits, isFirstOfSection(item.index))
     // a paragraph holding only a break: Word keeps its line before the break on the page (a page break right at a page's top
     // still leaves that page empty); Chromium drops a forced break at a column's start, so the line gets a sliver of height
     // an empty inline element right before a page / column break makes Chromium drop the break (tested in the paged view's
@@ -374,7 +384,7 @@ function isEmptyParagraph(root: HTMLElement): boolean {
 export function isBreakOnly(block: HTMLElement): boolean {
   if ((block.textContent ?? '').trim().length > 0) return false
   if (block.querySelector('img, svg, canvas, object, table, hr:not(.section-break)')) return false
-  return [...block.querySelectorAll('.page-break, .column-break')].filter(b => !b.closest('td, th')).length === 1
+  return [...block.querySelectorAll(BREAKING)].filter(b => !b.closest('td, th')).length === 1
 }
 
 
@@ -490,6 +500,8 @@ function liftBreak(mark: Element, root: Element | null): void {
     if (!parent.hasChildNodes() && !parent.id) parent.remove()
   }
 }
+/** The breaks that break: not one joined to another (it stays in the page, one character of the paragraph's text to the editor). */
+export const BREAKING = '.page-break:not(.paged-break-joined), .column-break:not(.paged-break-joined)'
 /** The inline elements the renderers write around text (.docx, .doc, .rtf, .odt: grepped; a <ruby> is never cut). */
 const INLINE_ELEMENTS = 'span, a, sup'
 /** Spans that are boxes of their own: a break in one breaks at its place. */
@@ -497,13 +509,54 @@ const LINE_BOXES = '.justified-lines, .after-justified-lines, .text-box'
 /** On a break taken out of a link, and on the link's part after it: a reader of the page counts them as the one link they are. */
 export const IN_LINK_ATTRIBUTE = 'data-paged-in-link', LINK_GOES_ON_ATTRIBUTE = 'data-paged-link-goes-on'
 
+/**
+ * The breaks of a .docx paragraph as LibreOffice's import takes them (`data-break-waits`; .doc and .rtf have their own import, where every break counts, and
+ * are left as they are): a break only sets a flag, which the next text takes (writerfilter DomainMapper_Impl.cxx deferBreak), so
+ * - breaks with nothing between them are one, a page break before a column break (DomainMapper.cxx lcl_text, lcl_utext);
+ * - a paragraph that begins with a break is moved whole (IsFirstRun): nothing more where the paragraph before ended with a page break, or where it
+ *   has a page break before; a section's first paragraph is split there instead (GetIsFirstParagraphInSection), and leaves its page empty;
+ * - a page break at a paragraph's end is the next paragraph's; a column break there comes before the paragraph's mark (lcl_utext, at the paragraph's end).
+ * Word prints an empty page for each break more (NOTES.md). Returns whether the paragraph ends with a page break that waits.
+ */
+function joinWaitingBreaks(root: Element, isBreakDue: boolean, isFirstOfSection: boolean): boolean {
+  const waits = [...root.querySelectorAll('[data-break-waits]')].filter(mark => !mark.closest('td, th, .text-box'))
+  if (waits.length === 0) return false
+  const isWaiting = new Set<Node>(waits)
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  let hasContent = false                                                     // anything of the paragraph was met
+  let row: Element[] = []                                                    // the breaks since the last content
+  const join = (isAtEnd: boolean) => {
+    if (row.length === 0) return
+    const kept = row.find(mark => mark.matches('.page-break')) ?? row[0]!
+    for (const mark of row) if (mark !== kept) mark.classList.add('paged-break-joined')
+    if (!hasContent && !isFirstOfSection && (!isAtEnd || kept.matches('.column-break'))) {
+      if (isAtEnd) {                                                         // the mark's line stands after the column break
+        const line = markLine(root)
+        line.classList.add('paged-mark-before')
+        kept.after(line)
+      }
+      if (isBreakDue || root.hasAttribute('data-page-break-before')) kept.classList.add('paged-break-joined')
+    }
+  }
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (isWaiting.has(node)) row.push(node as Element)
+    else if (node.nodeType === Node.TEXT_NODE ? (node as Text).data !== '' : (node as Element).matches('img, svg, canvas, object, table, br, [data-field]')) {
+      join(false)
+      hasContent = true
+      row = []
+    }
+  }
+  join(true)
+  return row.some(mark => mark.matches('.page-break'))
+}
+
 /** A block whose paragraph ends with a page / column break (its last content, empty inline elements after it skipped; not in a table cell): the next block starts a column. */
 function endsWithBreak(root: Element | null): boolean {
   if (!root || root.tagName === 'TABLE') return false
   let node: Node | null = root.lastChild
   while (node) {
-    if (node instanceof Element && node.matches('.page-break, .column-break')) return !node.closest('td, th')
-    if (isEmptyInline(node) || (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim())) {
+    if (node instanceof Element && node.matches(BREAKING)) return !node.closest('td, th')
+    if (isEmptyInline(node) || (node instanceof Element && node.matches('.paged-break-joined')) || (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim())) {
       while (!node.previousSibling && node.parentNode && node.parentNode !== root) node = node.parentNode   // a run of blanks alone: what stands before the run
       node = node.previousSibling
       continue
@@ -546,7 +599,7 @@ function markBreaksWithoutText(root: Element, beginsPage: boolean): void {
       continue
     }
     const element = node as Element
-    const isBreak = element.matches('.page-break, .column-break') && !element.closest('td, th, .text-box')
+    const isBreak = element.matches(BREAKING) && !element.closest('td, th, .text-box')
     if (!isBreak) {
       // (a justified paragraph's line break is no <br>: what comes after it stands in a box of its own, DocxBlockHtmlRenderer)
       if (!element.matches('img, svg, canvas, object, table, br, .after-justified-lines')) continue
