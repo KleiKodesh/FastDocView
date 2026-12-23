@@ -3,7 +3,8 @@
 # Word, and the paragraphs that changed printed. The documents stay in probe-out as fixtures.
 #   -Part edits : typing, deleting, Enter, joins, formatting, paste, replace, tables on a document without marks
 #   -Part marks : the same edits on or beside marks of another author and of one's own
-param([ValidateSet('edits', 'marks')][string]$Part = 'edits', [string]$Only = '')
+#   -Part stories : accept / reject all over notes, headers and text boxes, the change commands' order, a deletion over a comment, the dates in another time zone
+param([ValidateSet('edits', 'marks', 'stories')][string]$Part = 'edits', [string]$Only = '')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $out = Join-Path $PWD "probe-out\track-$Part"; New-Item -ItemType Directory -Force $out | Out-Null
@@ -106,6 +107,7 @@ function Case($name, $source, [scriptblock]$edit) {
 
 $files = @{}
 foreach ($name in $sources.Keys) { $files[$name] = Write-Source "source-$name" $sources[$name] }
+if ($Part -eq 'stories') { tzutil /s 'Israel Standard Time'; [TimeZoneInfo]::ClearCachedData() }
 $word = New-Word
 try {
   "Word $($word.Version) build $($word.Build), user '$($word.UserName)'"
@@ -272,5 +274,75 @@ try {
     Case 'off-lookA-unbold' marks { $doc.TrackRevisions = $false; At 9 5 5; $word.Selection.Font.Bold = 0 }
     Case 'off-lookA-italic' marks { $doc.TrackRevisions = $false; At 9 5 5; $word.Selection.Font.Italic = 1 }
     Case 'off-centredA-right' marks { $doc.TrackRevisions = $false; At 11 2; $word.Selection.ParagraphFormat.Alignment = 2 }
+  }
+
+  if ($Part -eq 'stories') {
+    # the marks left in every part of a saved case
+    function Show-Parts($name) {
+      $path = Join-Path $out "$name.docx"
+      if (-not (Test-Path $path)) { return "  $name was not saved" }
+      $zip = [IO.Compression.ZipFile]::OpenRead($path); $parts = @($zip.Entries | ForEach-Object { $_.FullName } | Where-Object { $_ -match '^word/(document|footnotes|endnotes|comments|header\d|footer\d)\.xml$' }); $zip.Dispose()
+      foreach ($part in $parts | Sort-Object) {
+        $xml = Read-Part $path $part
+        $found = [regex]::Matches($xml, '<w:(ins|del|moveFrom|moveTo|rPrChange|pPrChange) ') | Group-Object Value | ForEach-Object { "$($_.Name.Trim('<', ' '))=$($_.Count)" }
+        $words = ([regex]::Matches($xml, '<w:(t|delText)( [^>]*)?>([^<]*)<') | ForEach-Object { $_.Groups[3].Value }) -join '|'
+        "  ${part}: $(if ($found) { $found -join ' ' } else { 'no marks' }) :: $words"
+      }
+    }
+    # one insertion and one deletion in the body, a footnote, an endnote, a header, a text box and a comment
+    function Fill-Stories {
+      $doc.TrackRevisions = $false
+      $note = $doc.Footnotes.Add($doc.Paragraphs.Item(1).Range.Words.Item(1), [Type]::Missing, 'foot old words'); $end = $doc.Endnotes.Add($doc.Paragraphs.Item(2).Range.Words.Item(1), [Type]::Missing, 'end old words')
+      $head = $doc.Sections.Item(1).Headers.Item(1).Range; $head.Text = 'head old words'
+      $box = $doc.Shapes.AddTextbox(1, 200, 200, 150, 60, $doc.Paragraphs.Item(4).Range); $box.TextFrame.TextRange.Text = 'box old words'
+      $comment = $doc.Comments.Add($doc.Paragraphs.Item(4).Range.Words.Item(1), 'comment old words')
+      $doc.TrackRevisions = $true
+      foreach ($range in @($doc.Paragraphs.Item(4).Range, $note.Range, $end.Range, $doc.Sections.Item(1).Headers.Item(1).Range, $box.TextFrame.TextRange, $comment.Range)) {
+        $w = $range.Duplicate; $f = $w.Find; if ($range.Text -match 'old') { if ($f.Execute('old')) { $w.Delete() | Out-Null } } else { $w.Words.Item(1).Delete() | Out-Null }
+        $range.InsertBefore('NEW ')
+      }
+      "Document.Revisions $($doc.Revisions.Count)"
+      foreach ($story in $doc.StoryRanges) { "story $($story.StoryType): $($story.Revisions.Count) revisions" }
+    }
+    # the changes `step` comes to from the body's start, or from the footnote: which stories, and whether it wraps
+    function Walk($step, $fromNote) {
+      Fill-Stories
+      if ($fromNote) { $doc.Footnotes.Item(1).Range.Select(); $word.Selection.Collapse(1) } else { $null = $word.Selection.HomeKey(6) }
+      for ($i = 0; $i -lt 14; $i++) {
+        $r = if ($step -eq 'next') { $word.Selection.NextRevision($true) } else { $word.Selection.PreviousRevision($true) }
+        if (-not $r) { "$i nothing"; break }
+        "$i story $($r.Range.StoryType) type $($r.Type) '$($r.Range.Text)'"
+      }
+    }
+    $short = { $_ -match '^===|^    |FAILED' }
+    foreach ($do in 'none', 'accept', 'reject', 'accept-shown') {
+      Case "stories-$do" plain { Fill-Stories; switch ($do) { 'accept' { $doc.AcceptAllRevisions() } 'reject' { $doc.RejectAllRevisions() } 'accept-shown' { $doc.AcceptAllRevisionsShown() } } } | Where-Object $short
+      Show-Parts "stories-$do"
+    }
+    Case 'stories-next' plain { Walk 'next' $false } | Where-Object $short
+    Case 'stories-previous' plain { Walk 'previous' $false } | Where-Object $short
+    Case 'stories-next-from-note' plain { Walk 'next' $true } | Where-Object $short
+    Case 'stories-previous-from-note' plain { Walk 'previous' $true } | Where-Object $short
+    # a tracked deletion of commented text: whole, more, its start, its end; then accepted, rejected
+    $commented = { $doc.TrackRevisions = $false; $null = $doc.Comments.Add($doc.Range($doc.Paragraphs.Item(1).Range.Start + 4, $doc.Paragraphs.Item(1).Range.Start + 7), 'said'); $doc.TrackRevisions = $true }
+    Case 'comment-none' plain { & $commented }
+    Case 'comment-delete-exact' plain { & $commented; At 1 4 3; Fwd; "comments $($doc.Comments.Count)" }
+    Case 'comment-delete-over' plain { & $commented; At 1 2 8; Fwd; "comments $($doc.Comments.Count)" }
+    Case 'comment-delete-start' plain { & $commented; At 1 2 4; Fwd; "comments $($doc.Comments.Count)" }
+    Case 'comment-delete-end' plain { & $commented; At 1 6 4; Fwd; "comments $($doc.Comments.Count)" }
+    Case 'comment-delete-accept' plain { & $commented; At 1 2 8; Fwd; $doc.AcceptAllRevisions(); "comments $($doc.Comments.Count)" }
+    Case 'comment-delete-reject' plain { & $commented; At 1 2 8; Fwd; $doc.RejectAllRevisions(); "comments $($doc.Comments.Count)" }
+    # a selection with a changed paragraph format, a deletion in it and one its end cuts, accepted once
+    $mixed = { At 1 4; $word.Selection.ParagraphFormat.Alignment = 1; At 1 4 3; Fwd; At 2 0 4; Fwd }
+    Case 'selection-none' plain { & $mixed }
+    Case 'selection-accept' plain { & $mixed; Span 1 0 2 2; $word.Selection.Range.Revisions.AcceptAll(); "left $($doc.Revisions.Count)" }
+    Case 'selection-reject' plain { & $mixed; Span 1 0 2 2; $word.Selection.Range.Revisions.RejectAll(); "left $($doc.Revisions.Count)" }
+    # a section break with tracking on, for the sections' work
+    Case 'section-break-new' plain { At 1 5; $word.Selection.InsertBreak(2) }
+    Case 'date' plain { At 1 5; Type-Text 'X' }
+    if (-not $Only) {
+      "--- date: clock UTC $((Get-Date).ToUniversalTime().ToString('o')), local $((Get-Date).ToString('o'))"
+      "  $([regex]::Match((Read-Part (Join-Path $out 'date.docx') 'word/document.xml'), '<w:ins [^>]*>').Value)"
+    }
   }
 } finally { $word.Quit(0) }
