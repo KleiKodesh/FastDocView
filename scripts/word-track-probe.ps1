@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $out = Join-Path $PWD "probe-out\track-$Part"; New-Item -ItemType Directory -Force $out | Out-Null
 
-$ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+$ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
 $ByA = 'w:author="Reviewer A" w:date="2026-01-02T03:04:00Z"'
 $ByB = 'w:author="Reviewer B" w:date="2026-01-02T03:04:00Z"'
 $script:id = 100
@@ -23,12 +23,15 @@ function Table($rows) { "<w:tbl><w:tblPr><w:tblW w:w=`"0`" w:type=`"auto`"/></w:
 function Of($text) { Cell (Para (Run $text)) }
 
 $plain = (Para (Run 'one two three')) + (Para ((Run 'four ') + (Run 'five' '<w:b/>') + (Run ' six'))) + (Para (Run 'seven eight') '<w:jc w:val="center"/>') + (Para (Run 'nine ten')) `
-  + (Table ((Row ((Of 'c11') + (Of 'c12'))) + (Row ((Of 'c21') + (Of 'c22'))))) + (Para (Run 'last words'))
+  + (Table ((Row ((Of 'c11') + (Of 'c12'))) + (Row ((Of 'c21') + (Of 'c22'))))) + (Para (Run 'last words')) `
+  + (Para ((Run 'link ') + '<w:hyperlink r:id="rId3">' + (Run 'target') + '</w:hyperlink>' + (Run ' field ') + '<w:fldSimple w:instr=" AUTHOR ">' + (Run 'simple') + '</w:fldSimple>' + (Run ' code ') `
+    + '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TITLE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>' + (Run 'result') + '<w:r><w:fldChar w:fldCharType="end"/></w:r>' + (Run ' tail'))) `
+  + (Para ((Run 'held ') + '<w:sdt><w:sdtPr><w:tag w:val="t"/></w:sdtPr><w:sdtContent>' + (Run 'control') + '</w:sdtContent></w:sdt>' + '<w:bookmarkStart w:id="1" w:name="here"/>' + (Run ' booked') + '<w:bookmarkEnd w:id="1"/>' + (Run ' done')))
 $marks = (Para ((Run 'aa ') + (Add-Ins $ByA 'bbbb') + (Run ' cc'))) + (Para ((Run 'dd ') + (Add-Del $ByA 'eeee') + (Run ' ff'))) + (Para ((Run 'gg ') + (Add-Ins $ByB 'hhhh') + (Run ' ii'))) + (Para ((Run 'jj ') + (Add-Del $ByB 'kkkk') + (Run ' ll'))) `
   + (Para (Run 'mark ins A') "<w:rPr>$(Mark 'ins' $ByA)</w:rPr>") + (Para (Run 'mark del A') "<w:rPr>$(Mark 'del' $ByA)</w:rPr>") + (Para (Run 'mark ins B') "<w:rPr>$(Mark 'ins' $ByB)</w:rPr>") + (Para (Run 'mark del B') "<w:rPr>$(Mark 'del' $ByB)</w:rPr>") `
   + (Para ((Run 'look ') + (Run 'boldA' "<w:b/>$(Mark 'rPrChange' $ByA '<w:rPr/>')") + (Run ' end'))) + (Para ((Run 'mine ') + (Run 'boldB' "<w:b/>$(Mark 'rPrChange' $ByB '<w:rPr/>')") + (Run ' end'))) `
   + (Para (Run 'centred A') "<w:jc w:val=`"center`"/>$(Mark 'pPrChange' $ByA '<w:pPr/>')") + (Para (Run 'centred B') "<w:jc w:val=`"center`"/>$(Mark 'pPrChange' $ByB '<w:pPr/>')") `
-  + (Table ((Row ((Of 'r11') + (Of 'r12'))) + (Row ((Cell (Para (Add-Ins $ByA 'rowinsA'))) + (Of 'r22')) (Mark 'ins' $ByA)) + (Row ((Of 'rowdelA') + (Of 'r32')) (Mark 'del' $ByA)))) + (Para (Run 'finish here'))
+  + (Table ((Row ((Of 'r11') + (Of 'r12'))) + (Row ((Cell (Para (Add-Ins $ByA 'rowinsA'))) + (Of 'r22')) (Mark 'ins' $ByA)) + (Row ((Of 'rowdelA') + (Of 'r32')) (Mark 'del' $ByA)) + (Row ((Cell (Para (Run 'cellmarkA') "<w:rPr>$(Mark 'ins' $ByA)</w:rPr>")) + (Of 'r42'))))) + (Para (Run 'finish here'))
 $sources = @{ plain = $plain; marks = $marks }
 
 function Write-Source($name, $body) {
@@ -37,7 +40,7 @@ function Write-Source($name, $body) {
   function Add-Part($entry, $xml) { $s = New-Object IO.StreamWriter($zip.CreateEntry($entry).Open(), (New-Object Text.UTF8Encoding $false)); $s.Write('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + $xml); $s.Dispose() }
   Add-Part '[Content_Types].xml' '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>'
   Add-Part '_rels/.rels' '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
-  Add-Part 'word/_rels/document.xml.rels' '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/></Relationships>'
+  Add-Part 'word/_rels/document.xml.rels' '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com/" TargetMode="External"/></Relationships>'
   Add-Part 'word/styles.xml' "<w:styles $ns><w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val=`"24`"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type=`"paragraph`" w:default=`"1`" w:styleId=`"Normal`"><w:name w:val=`"Normal`"/><w:qFormat/></w:style><w:style w:type=`"paragraph`" w:styleId=`"Heading1`"><w:name w:val=`"heading 1`"/><w:basedOn w:val=`"Normal`"/><w:next w:val=`"Normal`"/><w:qFormat/><w:pPr><w:keepNext/><w:outlineLvl w:val=`"0`"/></w:pPr><w:rPr><w:b/><w:sz w:val=`"32`"/></w:rPr></w:style></w:styles>"
   Add-Part 'word/settings.xml' "<w:settings $ns><w:trackRevisions/><w:compat><w:compatSetting w:name=`"compatibilityMode`" w:uri=`"http://schemas.microsoft.com/office/word`" w:val=`"15`"/></w:compat></w:settings>"
   Add-Part 'word/document.xml' "<w:document $ns><w:body>$body<w:sectPr><w:pgSz w:w=`"11906`" w:h=`"16838`"/><w:pgMar w:top=`"1440`" w:right=`"1440`" w:bottom=`"1440`" w:left=`"1440`" w:header=`"708`" w:footer=`"708`" w:gutter=`"0`"/></w:sectPr></w:body></w:document>"
@@ -183,6 +186,13 @@ try {
     Case 'table-cells-text-delete' plain { Select-FirstRow; Fwd }
     Case 'table-shading' plain { At 5 1; $word.Selection.Cells.Item(1).Shading.BackgroundPatternColor = 65535 }
     Case 'footnote-new' plain { At 1 5; $null = $doc.Footnotes.Add($word.Selection.Range, [Type]::Missing, 'note text') }
+    $last = { param($back) $doc.Paragraphs.Item($doc.Paragraphs.Count - $back).Range }
+    Case 'delete-link-and-fields' plain { (& $last 1).Select(); Fwd }
+    Case 'delete-control-and-bookmark' plain { $r = & $last 0; $doc.Range($r.Start, $r.End - 1).Select(); Fwd }
+    Case 'delete-link-text' plain { (& $last 1).Hyperlinks.Item(1).Range.Select(); Fwd }
+    Case 'type-in-link' plain { $r = (& $last 1).Hyperlinks.Item(1).Range; $r.Collapse(0); $r.Move(1, -2) | Out-Null; $r.Select(); Type-Text 'X' }
+    Case 'bold-link-and-fields' plain { (& $last 1).Select(); $word.Selection.Font.Bold = 1 }
+    Case 'field-new' plain { At 1 5; $null = $doc.Fields.Add($word.Selection.Range, -1, 'PAGE', $false) }
     Case 'margins' plain { $doc.Sections.Item(1).PageSetup.LeftMargin = 90 }
     Case 'tracking-off' plain { $doc.TrackRevisions = $false; At 1 5; Type-Text 'X' }
     if (-not $Only) {
@@ -252,6 +262,13 @@ try {
     Case 'off-markdelA-join' marks { $doc.TrackRevisions = $false; At 6 10; Fwd }
     Case 'off-markinsA-enter-middle' marks { $doc.TrackRevisions = $false; At 5 4; Enter }
     Case 'off-markinsA-join' marks { $doc.TrackRevisions = $false; At 5 10; Fwd }
+    Case 'off-markdelA-type-over-join' marks { $doc.TrackRevisions = $false; Span 6 5 7 4; Type-Text 'X' }
+    Case 'off-lead-join-markins' marks { $doc.TrackRevisions = $false; At 4 11; Fwd }
+    Case 'off-delete-into-centredA' marks { $doc.TrackRevisions = $false; Span 10 3 11 3; Type-Text 'X' }
+    Case 'off-row-below-cellmarkA' marks { $doc.TrackRevisions = $false; $doc.Tables.Item(1).Cell(4, 1).Select(); $word.Selection.InsertRowsBelow() }
+    Case 'off-column-right-cellmarkA' marks { $doc.TrackRevisions = $false; $doc.Tables.Item(1).Cell(4, 1).Select(); $word.Selection.InsertColumnsRight() }
+    Case 'off-row-below-rowinsA' marks { $doc.TrackRevisions = $false; $doc.Tables.Item(1).Cell(2, 1).Select(); $word.Selection.InsertRowsBelow() }
+    Case 'row-below-cellmarkA' marks { $doc.Tables.Item(1).Cell(4, 1).Select(); $word.Selection.InsertRowsBelow() }
     Case 'off-lookA-unbold' marks { $doc.TrackRevisions = $false; At 9 5 5; $word.Selection.Font.Bold = 0 }
     Case 'off-lookA-italic' marks { $doc.TrackRevisions = $false; At 9 5 5; $word.Selection.Font.Italic = 1 }
     Case 'off-centredA-right' marks { $doc.TrackRevisions = $false; At 11 2; $word.Selection.ParagraphFormat.Alignment = 2 }
