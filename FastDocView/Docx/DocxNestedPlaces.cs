@@ -30,8 +30,6 @@ public static class DocxNestedPlace
     public static int OffsetOf(int place) => IsSided(place) ? (-2 - place) / Sides : place;
     /// <summary>How many are before the place; null for one that does not tell.</summary>
     internal static int? NestedBefore(int place) => IsSided(place) ? (-2 - place) % Sides : null;
-    /// <summary>Whether the place is past all that stands at <paramref name="offset"/>.</summary>
-    internal static bool IsPastAllAt(int place, int offset) => place == Of(offset, PastAll);
     /// <summary>The place <paramref name="by"/> characters earlier (a table's place in its cell's paragraph), its side kept.</summary>
     internal static int Earlier(int place, int by) => IsSided(place) ? place + by * Sides : place - by;
 }
@@ -74,7 +72,7 @@ internal static class DocxNestedPlaces
         List<(int start, int end, string text)> runs = DocxRunEditor.Runs(xml);
         int total = runs.Sum(run => run.text.Length);
         if (offset < 0 || offset > total) throw new DocxPlaceOutsideParagraphException(nameof(offset), $"Offset {offset} is outside the paragraph's {total} characters.");
-        List<(int Start, int End, int Position)> nested = Nested(xml, runs).Where(one => one.Position == offset).ToList();
+        List<(int Start, int End, int Position)> all = Nested(xml, runs), nested = all.Where(one => one.Position == offset).ToList();
         if (nested.Count == 0) return null;
         int before = Math.Min(nestedBefore, nested.Count);
         int from = before > 0 ? nested[before - 1].End : 0, to = before < nested.Count ? nested[before].Start : xml.Length;
@@ -89,22 +87,24 @@ internal static class DocxNestedPlaces
             if (position != offset || runs[run].start < from || runs[run].end > to || references.Any(one => one.start == runs[run].start)) continue;
             if (runs[run].text.Length > 0 || chosen < 0 || runs[chosen].text.Length == 0) chosen = run;
         }
-        int place;
-        string? look;
-        if (chosen >= 0)
+        int place = chosen >= 0 ? runs[chosen].end : before > 0 ? nested[before - 1].End : nested[0].Start;
+        // at the edge of links whose text counts, nothing shown between the place and the edge: outside them, as at every link's edge
+        int inside = place;
+        foreach (DocxLinks.Link link in Enumerable.Reverse(DocxLinks.Of(xml, runs)))      // from the innermost out
         {
-            // a link whose text ends there: beside it
-            DocxLinks.Link? around = DocxLinks.Of(xml, runs).Where(link => chosen >= link.FirstRun && chosen < link.EndRun && link.TextEnd == offset && link.Start >= from && link.End <= to)
-                .Select(link => (DocxLinks.Link?)link).FirstOrDefault();
-            if (around is null) return DocxRunEditor.Apply(xml, new DocxRunInsertText(chosen, runs[chosen].text.Length, marks));
-            place = around.Value.End;
-            look = DocxLinks.PropertiesOutside(DocxParagraphEditor.RunPropertiesOf(xml.Substring(runs[chosen].start, runs[chosen].end - runs[chosen].start)));
+            if (place <= link.Start || place >= link.End) continue;
+            bool Shows(int start, int end) => runs.Any(run => run.text.Length > 0 && run.start >= start && run.end <= end) || all.Any(one => one.Start >= start && one.End <= end);
+            if (!Shows(place, link.End)) place = link.End;
+            else if (!Shows(link.Start, place)) place = link.Start;
+            else break;
         }
+        if (chosen >= 0 && place == inside) return DocxRunEditor.Apply(xml, new DocxRunInsertText(chosen, runs[chosen].text.Length, marks));
+        string? look;
+        if (chosen >= 0) look = DocxLinks.PropertiesOutside(DocxParagraphEditor.RunPropertiesOf(xml.Substring(runs[chosen].start, runs[chosen].end - runs[chosen].start)));
         else
         {
             // no run of the text there: one with the look of the link's nearest run, as beside a link whose text counts
             (int start, int end, _) = nested[Math.Max(before - 1, 0)];
-            place = before > 0 ? end : start;
             look = LookOf(xml.Substring(start, end - start), isLast: before > 0);
         }
         string prefix = DocxEditXmlTags.Read(xml)[0].Prefix;
@@ -118,6 +118,16 @@ internal static class DocxNestedPlaces
         int run = isLast ? tags.FindLastIndex(IsRun) : tags.FindIndex(IsRun);
         return run < 0 ? null : DocxLinks.PropertiesOutside(DocxParagraphEditor.RunPropertiesOf(element.Substring(tags[run].Start, tags[DocxEditXmlTags.CloseOf(tags, run)].End - tags[run].Start)));
         bool IsRun(DocxEditXmlTag tag) => tag.LocalName == "r" && tag.Prefix == tags[0].Prefix && tag.Kind == DocxEditXmlTagKind.Open;
+    }
+
+    /// <summary>Whether a place of a table's text is its very end: past the links and fields that stand there, when it tells its side.</summary>
+    public static bool IsEndOfTable(DocxTableText table, int place)
+    {
+        if (DocxNestedPlace.OffsetOf(place) < table.Text.Length) return false;
+        if (DocxNestedPlace.NestedBefore(place) is not { } before || table.Paragraphs.Count == 0) return true;
+        DocxTableText.Paragraph last = table.Paragraphs[table.Paragraphs.Count - 1];
+        string xml = table.XmlOf(last);
+        return Nested(xml, DocxRunEditor.Runs(xml)).Count(one => one.Position == last.TextLength) <= before;
     }
 
     /// <summary>
@@ -149,8 +159,9 @@ internal static class DocxNestedPlaces
         // the end first: the links before it keep their offsets. One that takes nothing at its offset is an end like any other
         if (endBefore > 0 && !runsOut && Marked(marked[last], to, endBefore, 1) is { } withEnd) { marked[last] = withEnd; to++; }
         string? withStart = runsIn ? null : Marked(marked[0], from, before ?? 0, 3);
-        // nothing at the start: what stands at the end is after the text, so lines are put in where it shows, once the range is gone
-        if (withStart is null && lines.Count > 1)
+        // nothing at the start: what stands at the end is after the text, so lines are put in where it shows, once the range is gone; a text for a paragraph
+        // that has none too (it would go into the first run there is, past what stands at the end)
+        if (withStart is null && (lines.Count > 1 || (last > 0 && from == 0 && lines[0].Length > 0 && DocxRunEditor.Runs(marked[0]).All(run => run.text.Length == 0))))
             return At(DocxParagraphEditor.ReplaceRange(marked, from, to, [""], runsIn, runsOut).ConvertAll(DocxPlaceMarks.WithoutMade)[0], DocxNestedPlace.Of(from, 0), lines[lines.Count - 1].Length,
                 (xml, at) => DocxParagraphEditor.ReplaceRange([xml], at, at, lines));
         if (before is null || withStart is null) return DocxParagraphEditor.ReplaceRange(marked, from, to, lines, runsIn, runsOut).ConvertAll(DocxPlaceMarks.WithoutMade);

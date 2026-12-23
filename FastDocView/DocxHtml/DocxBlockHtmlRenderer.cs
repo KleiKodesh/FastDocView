@@ -41,6 +41,8 @@ public sealed class DocxBlockHtmlRenderer
     private readonly IReadOnlyDictionary<string, string>? _footnoteHyperlinkTargets;   // footnotes.xml.rels (a note's r:ids point there)
     private readonly IReadOnlyDictionary<string, string>? _endnoteHyperlinkTargets;    // endnotes.xml.rels
     private IReadOnlyDictionary<string, string>? _currentHyperlinkTargets;      // the relationships of the part being rendered
+    /// <summary>The end of the &lt;a&gt; tag of a w:hyperlink's second run and on.</summary>
+    private const string LinkGoesOn = " data-link-goes-on=\"\">";
     private string? _activeLinkOpenTag;                                         // inside a w:hyperlink or a HYPERLINK field result: its <a> tag
     private Fields.WordFieldStack _fields;                                      // complex fields open here (w:fldChar begin … end, w:fldSimple)
 
@@ -491,6 +493,8 @@ public sealed class DocxBlockHtmlRenderer
         if (hasSpan) { html.Append(openTag); _openInline.Add((openTag, "</span>")); }
         // A link is opened inside each run of the link (not around them), so it never crosses a run's span.
         string? linkTag = _activeLinkOpenTag ?? ActiveFieldLink();
+        // the editor has to know which of them are one link: a place between two links is outside both, between two runs of one inside it
+        if (_activeLinkOpenTag is not null && !_activeLinkOpenTag.EndsWith(LinkGoesOn, StringComparison.Ordinal)) _activeLinkOpenTag = _activeLinkOpenTag.Substring(0, _activeLinkOpenTag.Length - 1) + LinkGoesOn;
         if (linkTag is not null) { html.Append(linkTag); _openInline.Add((linkTag, "</a>")); }
         yield return new(RenderRunChildren(run, html, formatting));
         if (linkTag is not null) { html.Append("</a>"); _openInline.RemoveAt(_openInline.Count - 1); }

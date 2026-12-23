@@ -6139,6 +6139,10 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
     | Delete right before it, Backspace right after it | one character of its text; its field is one character | Delete takes the whole link; Backspace selects it (a key typed then takes its place) | the link whole, at once: it is one piece here, as a field is in LibreOffice |
 
     A drawn place inside such a link is no place of the text: refused, told. LibreOffice and Word type there; ours has no such field in the body yet. Text composed with an input method goes to the caret's side as typed text does.
+  - At the edge of a link whose text counts (`[text PAGE]`), the place past the simple field is the link's edge, so outside it (`DocxNestedPlaces.Marked`; the same LibreOffice rule, SwTextAttrNesting). Between the text and the field: in the link.
+  - A range from before a table to its last cell's end takes the table when its end is past what stands there (`DocxNestedPlaces.IsEndOfTable`); an end before such a link leaves the table and the link.
+  - The renderer draws a `w:hyperlink` as an `<a>` in each of its runs. Those after the first have `data-link-goes-on`, so the page knows one link from two side by side; without it a link with its page number was counted as two,
+    and Backspace after it took neither.
   - VS Code's text a line shows but does not hold (injected text) has one model place for both sides, told apart only in the view (`modelLineProjectionData.ts` translateToInputOffset,
     translateToOutputPosition with PositionAffinity), so what is typed there has no side; here the file has two places.
   - The page converts the caret's drawn place at each edit (app `notebookNestedPlaces.ts`), so a key there goes through the service and the paragraph is drawn again, unlike a key in any other paragraph (its speed: not measured).
@@ -6154,7 +6158,7 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
 - Enter in a link where only emptied runs are left on one side makes no link there (`DocxLinks.WithoutEmptied` on both halves).
 - Why the edges are LibreOffice's and not Word's: the user decided on 2026-12-22 that open questions of the editor follow LibreOffice's source; Word
   decides how a saved file must look. Word's own behaviour there, measured, is just above.
-- Checks: `--link-edit` (in `--editing`; `DocxNestedPlaceTest` makes every edit from every side to every side of paragraphs with one or two such links); docx-package-save.yml: the schema, real Word against its own bold on the same words, LibreOffice.
+- Checks: `--link-edit` (in `--editing`; `DocxNestedPlaceTest` makes every edit from every side to every side of paragraphs with one or two such links, and 60,000 random ranges over up to four paragraphs); docx-package-save.yml: the schema, real Word against its own bold on the same words, LibreOffice.
 
 ## Fields in an edited note (2026-12-23)
 

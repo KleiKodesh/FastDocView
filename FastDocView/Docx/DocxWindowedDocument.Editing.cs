@@ -557,7 +557,7 @@ public sealed partial class DocxWindowedDocument
         if (IsTableLocked(endBlock))
         {
             string table = CurrentBlockXmlLocked(endBlock);
-            if (endOffset < TextOfBlock(table).Length && !DocxNestedPlace.IsPastAllAt(endOffset, TextOfBlock(table).Length))
+            if (!DocxNestedPlaces.IsEndOfTable(DocxTableText.Read(table), endOffset))
             {
                 endTable = DocxTableEditor.ReplaceRange(table, 0, endOffset, [""], runsIn: true);
                 lastBlock--;
