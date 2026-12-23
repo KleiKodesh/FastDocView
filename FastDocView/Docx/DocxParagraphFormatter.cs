@@ -183,6 +183,8 @@ public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns 
     /// <summary>Replace All of a plain text: the range replaced holds no match of the find any more, so nobody has to search it again. False: it may
     /// hold some (the new text makes one), or that was not looked into (a table, a block with a note's mark).</summary>
     public bool HasNoMatchLeft { get; init; }
+    /// <summary>Replace: matches left as they were, in content controls whose text is not the user's to change (locked, bound to data, a prompt, a list).</summary>
+    public int LeftOutMatches { get; init; }
     /// <summary>The most [first, last] pairs <see cref="ChangedBlocks"/> carries.</summary>
     public const int MaxChangedBlockRanges = 4096;
 }

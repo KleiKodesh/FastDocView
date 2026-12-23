@@ -1438,6 +1438,9 @@ public sealed partial class DocxWindowedDocument
     /// <summary>Whether a block's bytes are a <c>w:tbl</c> (as <see cref="IsParagraphBlock"/>).</summary>
     internal static bool IsTableBlock(ReadOnlySpan<byte> bytes) => IsBlockTag(bytes, "<w:tbl"u8);
 
+    /// <summary>Whether a block's bytes are a <c>w:sdt</c> (as <see cref="IsParagraphBlock"/>).</summary>
+    internal static bool IsContentControlBlock(ReadOnlySpan<byte> bytes) => IsBlockTag(bytes, "<w:sdt"u8);
+
     private static bool IsBlockTag(ReadOnlySpan<byte> bytes, ReadOnlySpan<byte> open)
         => bytes.Length > open.Length && bytes.StartsWith(open) && bytes[open.Length] is (byte)'>' or (byte)'/' or (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n';
 

@@ -411,7 +411,7 @@ public sealed partial class DocxWindowedDocument
 
     private static (string? Text, int[]? Marks) FindTextOf(WordDocumentBlockKind kind, byte[] bytes, int start, int length)
     {
-        if (kind is not (WordDocumentBlockKind.Paragraph or WordDocumentBlockKind.Table)) return (null, null);
+        if (kind is not (WordDocumentBlockKind.Paragraph or WordDocumentBlockKind.Table or WordDocumentBlockKind.ContentControl)) return (null, null);
         try
         {
             if (kind == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryRead(bytes.AsSpan(start, length), out string? plain)) return (plain, null);
@@ -529,6 +529,7 @@ public sealed partial class DocxWindowedDocument
         private readonly GcMark _gc = FineTimings ? GcMark.Now() : default;
         private int _firstBlock = firstBlock, _next = firstBlock;      // the blocks before _next are in the run
         private bool _changed;
+        private int _leftOut;
         // the blocks really changed, [first, last] pairs (the count kept: old and new numbers are the same); null once past the bound
         private List<int>? _changedRanges = [];
         private long _readTicks, _keptTicks, _addTicks;
@@ -618,10 +619,14 @@ public sealed partial class DocxWindowedDocument
             var held = new List<string> { Encoding.UTF8.GetString(bytes) };
             var heldBytes = new List<byte[]> { bytes };
             List<string> made;
-            if (IsTableBlock(bytes))
+            if (IsTableBlock(bytes) || IsContentControlBlock(bytes))
             {
-                if (lastBlock != block) throw new DocxEditRefusedException("A match running from a table into the text after it is not replaced.");
-                try { made = [ReplaceInTable(held[0], here)]; }
+                if (lastBlock != block) throw new DocxEditRefusedException("A match running from a table or a content control into the text after it is not replaced.");
+                try
+                {
+                    made = [ReplaceInTable(held[0], here, out int leftOut)];
+                    _leftOut += leftOut;
+                }
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(block); }
             }
             else
@@ -660,7 +665,7 @@ public sealed partial class DocxWindowedDocument
             int[]? changedBlocks = _changed ? _changedRanges?.ToArray() : null;
             if (_changed) document.SpliceRunLocked(live, _firstBlock, edit.EndBlock, _builder, _texts.Found());
             if (changedBlocks is not null && live.CanUndo) live.MarkLastChangedBlocks(changedBlocks);
-            return new DocxEditOutcome(_changed, Replaced: edit.Changes.Length) { ChangedBlocks = changedBlocks };
+            return new DocxEditOutcome(_changed, Replaced: edit.Changes.Length - _leftOut) { ChangedBlocks = changedBlocks, LeftOutMatches = _leftOut };
         }
 
         private byte[] BytesOf(int block)
@@ -862,8 +867,22 @@ public sealed partial class DocxWindowedDocument
         return made;
     }
 
-    private static string ReplaceInTable(string tableXml, ReadOnlySpan<DocxTextChange> changes)
+    /// <summary>The changes of a table, or a content control, made. <paramref name="leftOut"/>: those in a control whose text stays as it is (<see cref="DocxTableText.Paragraph.IsLocked"/>).</summary>
+    private static string ReplaceInTable(string tableXml, ReadOnlySpan<DocxTextChange> changes, out int leftOut)
     {
+        leftOut = 0;
+        if (tableXml.Contains("sdtPr", StringComparison.Ordinal))
+        {
+            DocxTableText read = DocxTableText.Read(tableXml);
+            var kept = new List<DocxTextChange>(changes.Length);
+            foreach (DocxTextChange change in changes)
+            {
+                bool isLocked = false;
+                for (int i = read.ParagraphAt(change.Offset), last = read.ParagraphAt(change.EndOffset); i <= last && !isLocked; i++) isLocked = read.Paragraphs[i].IsLocked;
+                if (isLocked) leftOut++; else kept.Add(change);
+            }
+            if (leftOut > 0) changes = kept.ToArray();
+        }
         // The changes inside one cell paragraph are made together, the table read once for them all; one over several paragraphs of a
         // cell is made on its own after those behind it (from the end, so the places before hold).
         for (int end = changes.Length; end > 0;)

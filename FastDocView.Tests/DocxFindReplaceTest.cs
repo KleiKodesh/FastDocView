@@ -18,6 +18,7 @@ public static class DocxFindReplaceTest
         RunOlderJournalPatternChecks();
         RunDocumentChecks();
         RunReplaceEachChecks();
+        RunContentControlChecks();
         RunReplaceEachInParagraphChecks();
         RunTextReaderChecks();
         RunBlockSpansChecks();
@@ -431,6 +432,50 @@ public static class DocxFindReplaceTest
         {
             document.ScanAhead(int.MaxValue);
             TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable && Texts(document).StartsWith("1 two X|Yree-four 1|1 a/b 1#1|last |1", StringComparison.Ordinal), $"the journal replays the replaces: {Texts(document)}");
+        }
+    }
+
+    /// <summary>
+    /// Block-level content controls: found and replaced as a table's cells are, nested ones and tables in them too; the text of a locked one,
+    /// of one bound to data, of a prompt and of a list is found, left as it is and counted - one in a table's cell too.
+    /// </summary>
+    private static void RunContentControlChecks()
+    {
+        string folder = Path.Combine(TestReport.OutputDirectory, "replace-controls");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "controls.docx"), journals = Path.Combine(folder, "journals");
+        if (Directory.Exists(journals)) Directory.Delete(journals, true);
+        static string P(string text) => $"<w:p><w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>";
+        static string Control(string properties, string content) => $"<w:sdt><w:sdtPr>{properties}</w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>";
+        static string Table(string content) => $"<w:tbl><w:tr><w:tc>{content}</w:tc></w:tr></w:tbl>";
+        const string Locked = "<w:lock w:val=\"contentLocked\"/>";
+        WritePackage(path, P("ab") + Control("<w:lock w:val=\"sdtLocked\"/>", P("ab one") + P("two") + Table(P("ab")) + Control("", P("x ab"))) + Control(Locked, P("ab ab") + Control("", P("ab")))
+            + Control("<w:dataBinding w:xpath=\"/a\" w:storeItemID=\"{0}\"/>", P("ab")) + Control("<w:showingPlcHdr/>", P("ab")) + Control("<w:dropDownList><w:listItem w:value=\"ab\"/></w:dropDownList>", P("ab"))
+            + Table(P("ab") + Control(Locked, P("ab"))) + P("last ab"));
+        static string Texts(DocxWindowedDocument document) => string.Join("|", document.FindTexts(0, 1000).Texts.Select(text => text ?? "-")).Replace('\r', '/').Replace('\x07', '#');
+        const string Before = "ab|ab one/two#ab#x ab|ab ab/ab|ab|ab|ab|ab/ab|last ab", After = "Q|Q one/two#Q#x Q|ab ab/ab|ab|ab|ab|Q/ab|last Q";
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            TestReport.Check(Texts(document) == Before, $"a content control's text is searched: {Texts(document)}");
+            foreach (DocxTextFind find in new DocxTextFind[] { new DocxPlainFind("ab", true, false), new DocxExpressionFind("a(b)", true, false) })
+            {
+                TestReport.Check(document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, 100, int.MaxValue).Places.Length == 2 * 13, "every one is found, locked or not");
+                DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, find, new DocxReplaceText("Q", false, false)));
+                TestReport.Check(Texts(document) == After && outcome is { Replaced: 6, LeftOutMatches: 7, HasNoMatchLeft: false }, $"replaced but in the locked ones: {Texts(document)}, {outcome.Replaced} replaced, {outcome.LeftOutMatches} left out");
+                document.Undo();
+                TestReport.Check(Texts(document) == Before, "one undo takes all back");
+            }
+            DocxEditOutcome none = document.ApplyParagraphEdit(2, new DocxParagraphReplaceEach(2, [new(2, 0, 2, 2, "Q")]));
+            TestReport.Check(!none.Changed && none is { Replaced: 0, LeftOutMatches: 1 }, "one in a locked control: nothing is changed, no undo step");
+            document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxPlainFind("ab", true, false), new DocxReplaceText("Q", false, false)));
+        }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable && Texts(document) == After, $"the journal replays it: {Texts(document)}");
         }
     }
 
