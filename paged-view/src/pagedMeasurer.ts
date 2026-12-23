@@ -720,6 +720,7 @@ export class PagedMeasurer {
     }
     /** Its place below the page's top (0 where it lies on a later page still). */
     const lineOffsetOf = (rect: DOMRect) => columnsOn(rect) === 0 ? rect.top - boxTop : 0
+    const goesOn = (rest: Rest): boolean => rest.element !== undefined || rest.text !== undefined || (rest.inner?.some(goesOn) ?? false)
     const restOf = (cell: HTMLTableCellElement, parent: Element = cell): Rest => {
       const isText = [...parent.childNodes].some(node => node.nodeType === Node.TEXT_NODE ? (node as Text).data.trim() !== '' : node instanceof (block.ownerDocument.defaultView ?? globalThis).HTMLElement && /^(SPAN|A|B|I|U|S|EM|STRONG|IMG|BR|SUP|SUB)$/.test(node.tagName))
       if (!isText) for (const child of parent.children) {
@@ -731,7 +732,11 @@ export class PagedMeasurer {
           if (!row) continue
           const rowRects = heights(row), spanning = [...spanningCells(row), ...cellsPastTheirRows(row, one => this.contentPieces(one).some(rect => columnsOn(rect) >= 0))]
           if (spanning.length === 0 && columnsOn(rowRects[0]!) >= 0) return { cell, element: row, lineOffset: lineOffsetOf(rowRects[0]!), ...goesOnAt(row, cell) }
-          return { cell, row, inner: [...row.cells, ...spanning].map(one => restOf(one)), lineOffset: 0 }
+          const inner = [...row.cells, ...spanning].map(one => restOf(one))
+          if (inner.some(goesOn)) return { cell, row, inner, lineOffset: 0 }
+          // all its cells hold stands on the page before, but not all of its height (w:trHeight): the page starts with what is left of it, after its text
+          const textBefore = textRange(texts, row)?.[1] ?? texts.filter(run => row.compareDocumentPosition(run.node) & Node.DOCUMENT_POSITION_PRECEDING).at(-1)?.end ?? 0
+          return { cell, element: row, shownHeight: rowRects.reduce((sum, rect) => columnsOn(rect) < 0 ? sum + rect.height : sum, 0), textBefore, lineOffset: 0 }
         }
         const inside = restOf(cell, child)
         if (inside.element || inside.text !== undefined || inside.inner || inside.shownHeight !== undefined) return inside

@@ -44,6 +44,7 @@ if (!timed) for (const [name, make] of Object.entries(KINDS)) for (const mode of
 }
 else {
   for (const file of ['blocks.ts', 'blocks.html', 'demoViewport.ts']) fs.copyFileSync(path.join(here, 'demo', file), path.join(timed, 'demo', file))
+  process.env.PAGED_VIEW_DEMO_PORT = String(Number(process.env.PAGED_VIEW_DEMO_PORT ?? 5190) + 1)        // (vite.config.ts reads it)
   const other = await serve(timed), limit = 120_000
   const best = async (url, blocks, mode) => {
     let least = null
