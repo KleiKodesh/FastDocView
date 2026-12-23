@@ -194,7 +194,7 @@ internal sealed class DocxNoteFields
     {
         var fields = new DocxNoteFields();
         List<string> stands = paragraphs.Select(fields.Without).ToList();
-        IReadOnlyList<string> edited = DocxNoteEditor.ReplaceRange(fields.WithoutDeleted(stands, offset, endOffset), offset, endOffset, lines);
+        IReadOnlyList<string> edited = fields.ReplacedBesideEnds(fields.WithoutDeleted(stands, offset, endOffset), offset, endOffset, lines);
         return edited.SequenceEqual(stands) ? paragraphs : fields.Restored(edited);
     }
 
@@ -225,6 +225,44 @@ internal sealed class DocxNoteFields
         foreach (int number in gone)
             for (int i = 0; i < left.Count; i++) left[i] = left[i].Replace(EndStand(DocxEditXmlTags.Read(left[i])[0].Prefix, number), "");
         return left;
+    }
+
+    /// <summary>
+    /// <see cref="DocxNoteEditor.ReplaceRange"/>, the text put in where one end of a field that runs over several paragraphs stands outside that field, as at the edge of one in a
+    /// single paragraph (<see cref="DocxLinks.OutsideAt"/>, which does not see such an end: it is a mark between runs, and the text would go on in the run before it).
+    /// </summary>
+    private IReadOnlyList<string> ReplacedBesideEnds(List<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines)
+    {
+        if ((lines.Count == 1 && lines[0].Length == 0) || PlaceBesideEnds(paragraphs[0], offset) is not (>= 0 and var place, var look))
+            return DocxNoteEditor.ReplaceRange(paragraphs, offset, endOffset, lines);
+        List<string> marked = [paragraphs[0].Insert(place, DocxPlaceMarks.Run(DocxEditXmlTags.Read(paragraphs[0])[0].Prefix, look, 2)), .. paragraphs.Skip(1)];
+        int end = paragraphs.Count == 1 ? endOffset + 2 : endOffset;
+        if (paragraphs.Count > 1 || endOffset > offset) marked = [.. DocxNoteEditor.ReplaceRange(marked, offset + 2, end, [""])];
+        return DocxPlaceMarks.Removed([.. DocxNoteEditor.ReplaceRange(marked, offset + 1, offset + 1, lines)], offset, lines[lines.Count - 1].Length);
+    }
+
+    /// <summary>
+    /// Where in the XML text at <paramref name="offset"/> is outside the fields that end or begin there and run over several paragraphs: after the last end, else before the
+    /// first begin (a field that ends in a paragraph it does not begin in ends before one that goes on from it begins), and outside a link that ends or begins there too; with the look it takes. -1: none stands there.
+    /// </summary>
+    private (int Place, string? Look) PlaceBesideEnds(string xml, int offset)
+    {
+        if (!_fields.Any(field => field.Shape is FieldShape.Begin or FieldShape.End)) return (-1, null);
+        List<(int start, int end, string text)> runs = DocxRunEditor.Runs(xml);
+        int place = -1;
+        bool isEnd = false;
+        foreach (DocxEditXmlTag tag in DocxEditXmlTags.Read(xml))
+        {
+            if (tag.LocalName != "proofErr" || NumberOf(xml, tag) is not (>= 0 and var number) || runs.Where(run => run.end <= tag.Start).Sum(run => run.text.Length) != offset) continue;
+            if (_fields[number].Shape == FieldShape.End) (place, isEnd) = (tag.End, true);
+            else if (_fields[number].Shape == FieldShape.Begin && place < 0) place = tag.Start;
+        }
+        if (place < 0) return (-1, null);
+        foreach (DocxLinks.Link link in DocxLinks.Of(xml, runs))      // an outer one before those in it
+            if (link.Start < place && place < link.End && (isEnd ? link.TextEnd : link.TextStart) == offset) { place = isEnd ? link.End : link.Start; break; }
+        int beside = runs.FindLastIndex(run => run.end <= place && run.text.Length > 0);
+        if (beside < 0) beside = runs.FindIndex(run => run.start >= place && run.text.Length > 0);
+        return (place, beside < 0 ? null : DocxLinks.PropertiesOutside(DocxParagraphEditor.RunPropertiesOf(xml.Substring(runs[beside].start, runs[beside].end - runs[beside].start))));
     }
 
     /// <summary>Refuses an edit of paragraphs <paramref name="first"/> to <paramref name="last"/> when one of them is in <see cref="NotEditedIn"/>.</summary>

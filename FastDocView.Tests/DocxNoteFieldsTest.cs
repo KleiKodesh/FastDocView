@@ -123,7 +123,23 @@ public static class DocxNoteFieldsTest
         Check(split.Texts == "aa cd|ef bb" && split.Xml.Contains(open + Run("cd") + "</w:p>") && split.Xml.Contains(Run("ef") + End) && Count(split.Xml, "\"begin\"") == 1 && Count(split.Xml, "\"end\"") == 1,
             "Enter in a field's text: it begins in one paragraph and ends in the next", split);
         var typed = Edited("typed in both", note, enter, Replace(0, 4, 0, 4, "X"), Replace(1, 1, 1, 1, "Y"), Replace(1, 3, 1, 3, "Z"));
-        Check(typed.Texts == "aa cXd|eYfZ bb" && typed.Xml.Contains(open + Run("cXd") + "</w:p>") && Count(typed.Xml, End) == 1, "typed in both paragraphs of the field", typed);
+        Check(typed.Texts == "aa cXd|eYfZ bb" && typed.Xml.Contains(open + Run("cXd") + "</w:p>") && Count(typed.Xml, End) == 1
+            && PairedText(typed.Xml) == "-:aa Z bb ADDIN:cXdeYf", $"typed in both paragraphs of the field, and right after it: {PairedText(typed.Xml)}", typed);
+        // at its two ends the text is outside it, as at a field in one paragraph
+        void Outside(string named, string paired, params DocxNoteStep[] steps)
+        {
+            var made = Edited(named, note, [enter, .. steps]);
+            Check(PairedText(made.Xml) == paired, $"{named}: outside the field: {PairedText(made.Xml)}", made);
+        }
+        Outside("typed on after its end", "-:aa ZW bb ADDIN:cdef", Replace(1, 2, 1, 2, "Z"), Replace(1, 3, 1, 3, "W"));
+        Outside("typed before its beginning", "-:aa Z bb ADDIN:cdef", Replace(0, 3, 0, 3, "Z"));
+        Outside("Enter after its end", "-:aa Q bb ADDIN:cdef", Replace(1, 2, 1, 2, "", ""), Replace(2, 0, 2, 0, "Q"));
+        Outside("Enter before its beginning", "-:aa Q bb ADDIN:cdef", Replace(0, 3, 0, 3, "", ""), Replace(0, 3, 0, 3, "Q"));
+        Outside("lines pasted after its end", "-:aa XYZ bb ADDIN:cdef", Replace(1, 2, 1, 2, "X", "Y", "Z"));
+        Outside("typed over what follows it", "-:aa Zb ADDIN:cdef", Replace(1, 2, 1, 4, "Z"));
+        string first = Paragraph(open + Run("cdef", "<w:rPr><w:b/><w:rStyle w:val=\"Hyperlink\"/></w:rPr>") + End);
+        var alone = Edited("a field alone over two paragraphs", first, Replace(0, 2, 0, 2, "", ""), Replace(0, 0, 0, 0, "X"), Replace(1, 2, 1, 2, "Y"), Replace(0, 0, 0, 0, "", ""));
+        Check(alone.Texts == "|Xcd|efY" && PairedText(alone.Xml) == "-:XY ADDIN:cdef" && Count(alone.Xml, "<w:rStyle ") == 2 && !alone.Xml.Contains("fdv"), $"typed before and after a field alone over two paragraphs: {PairedText(alone.Xml)}", alone);
         var joined = Edited("joined again", note, enter, Replace(0, 5, 1, 0, ""));
         Check(joined.Texts == "aa cdef bb" && joined.Xml.Contains(open + Run("cd") + Run("ef") + End), "the two joined again: one field in one paragraph", joined);
         var three = Edited("a third paragraph", note, enter, Replace(1, 1, 1, 1, "", ""));
@@ -201,6 +217,10 @@ public static class DocxNoteFieldsTest
             var joined = Edited($"{named}, joined", note, enter, Replace(0, 3, 1, 0, ""));
             Check(joined.Texts == "acdefghb" && PairedText(joined.Xml) == $"-:ab {both}:cdef {outer}:gh", $"{named}: joined again: {PairedText(joined.Xml)}", joined);
             var beside = Edited($"{named}, Enter after it", note, Replace(0, 5, 0, 5, "", ""));
+            var after = Edited($"{named}, typed after it", note, enter, Replace(1, 4, 1, 4, "Q"));
+            Check(after.Texts == "acd|efghQb" && PairedText(after.Xml) == $"-:aQb {both}:cdef {outer}:gh", $"{named}: typed right after both: {PairedText(after.Xml)}", after);
+            var between = Edited($"{named}, typed between", note, enter, Replace(1, 2, 1, 2, "Q"));
+            Check(between.Texts == "acd|efQghb" && PairedText(between.Xml) == $"-:ab {both}:cdef {outer}:Qgh", $"{named}: typed after the inner field, in the outer: {PairedText(between.Xml)}", between);
             Check(beside.Texts == "acdef|ghb" && PairedText(beside.Xml) == $"-:ab {both}:cdef {outer}:gh", $"{named}: Enter beside the inner field: {PairedText(beside.Xml)}", beside);
         }
     }
@@ -271,7 +291,7 @@ public static class DocxNoteFieldsTest
     {
         const int Notes = 6000, Steps = 6;
         var wrong = new List<string>();
-        int edits = 0, refused = 0;
+        int edits = 0, refused = 0, put = 0;
         for (int seed = 0; seed < Notes; seed++)
         {
             var random = new Random(seed);
@@ -311,6 +331,10 @@ public static class DocxNoteFieldsTest
                 string expected = string.Join("|", texts.Take(first).Append(texts[first]![..from] + string.Join("|", lines) + texts[last]![to..]).Concat(texts.Skip(last + 1)).Select(text => text ?? "?"));
                 history += $" {first}:{from}-{last}:{to}[{string.Join("|", lines)}]";
                 string before = Note();
+                // text put in between two letters is in no field that only one of them is in (at the note's start and end: in none)
+                char? previous = from > 0 ? texts[first]![from - 1] : null, following = from < texts[first]!.Length ? texts[first]![from] : null;
+                bool isPut = first == last && from == to && (previous >= '\u4E00' || (previous is null && first == 0)) && (following >= '\u4E00' || (following is null && first == paragraphs.Count - 1))
+                    && previous != Object && following != Object;
                 IReadOnlyList<string> made;
                 try { made = DocxNoteFields.WithRange(paragraphs.GetRange(first, last - first + 1), from, to, lines); }
                 catch (DocxEditRefusedException) { refused++; continue; }
@@ -319,12 +343,25 @@ public static class DocxNoteFieldsTest
                 edits++;
                 string now = string.Join("|", DocxNoteEditor.ParagraphTexts(Note()).Select(text => text ?? "?"));
                 List<(char Character, string Fields)> paired = Paired(Note());
+                if (isPut && !paired.Any(one => one.Character == '!'))
+                {
+                    int start = previous is { } character ? paired.FindIndex(one => one.Character == character) + 1 : 0, stop = following is { } letter ? paired.FindIndex(one => one.Character == letter) : paired.Count;
+                    string[] left = previous is null ? [] : fieldsOf[previous.Value].Split('>'), right = following is null ? [] : fieldsOf[following.Value].Split('>');
+                    int common = left.Zip(right).TakeWhile(two => two.First == two.Second).Count();
+                    string inBoth = string.Join(">", left.Take(common));
+                    if (paired.Skip(start).Take(stop - start).Any(one => one.Fields.Length > 0 && one.Fields != inBoth && !inBoth.StartsWith(one.Fields + ">", StringComparison.Ordinal)))
+                    {
+                        wrong.Add($"seed {seed}{history}: put inside a field it is beside, {PairedText(Note())}: {before} -> {Note()}");
+                        break;
+                    }
+                    put++;
+                }
                 if (now == expected && !paired.Any(one => one.Character == '!' || (one.Character >= '\u4E00' && fieldsOf[one.Character] != one.Fields))) continue;
                 wrong.Add($"seed {seed}{history}: \"{now}\" expected \"{expected}\", {PairedText(Note())}: {before} -> {Note()}");
                 break;
             }
         }
-        TestReport.Check(wrong.Count == 0, $"{edits} random edits of {Notes} notes with fields ({refused} refused): the texts and the fields as they should be" + (wrong.Count == 0 ? "" : $", {wrong.Count} not: " + string.Join("\n", wrong.OrderBy(one => one.Length).Take(8))));
+        TestReport.Check(wrong.Count == 0, $"{edits} random edits of {Notes} notes with fields ({refused} refused, {put} of text between two letters): the texts and the fields as they should be" + (wrong.Count == 0 ? "" : $", {wrong.Count} not: " + string.Join("\n", wrong.OrderBy(one => one.Length).Take(8))));
     }
 
     private static void RunSimple()
