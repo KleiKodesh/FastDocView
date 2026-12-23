@@ -120,9 +120,12 @@ export class PagedMeasurer {
   /** The probe emptied: what it held is laid out no more. */
   private clearProbe(): void { this.probed = null; this.probe.textContent = '' }
 
-  /** Measures pages from `start` over `items` (consecutive blocks from start.block) at one page geometry. */
+  /**
+   * Measures pages from `start` over `items` (consecutive blocks from start.block) at one page geometry. `beginsItsPass`: whether a page is laid
+   * out from its own start - the pass ends at the first such one: the places after it are not looked for (in a table each asks for every row).
+   */
   measure(geometry: PageGeometry, sections: PagedSection[], start: PageStart, items: { index: number; html: string }[], isLastItemTheEnd: boolean,
-          givenHeight?: number, previousHtml?: string): MeasuredPass {
+          givenHeight?: number, previousHtml?: string, beginsItsPass?: (start: PageStart) => boolean): MeasuredPass {
     const began = performance.now()
     const box = this.box
     let bodyHeight = givenHeight ?? geometry.bodyHeight
@@ -172,6 +175,7 @@ export class PagedMeasurer {
     let column = 1
     /** The last start was put before what the flow laid out there: the layout from this element on is not used, the next pass begins there. */
     let endsEarly: Element | null = null
+    let isOver = false                                               // the last start begins a pass of its own
     const blocks = box.querySelectorAll<HTMLElement>('.paged-block')
     for (const block of blocks) {
       let first = Number.MAX_SAFE_INTEGER, last = -1
@@ -201,6 +205,7 @@ export class PagedMeasurer {
         if (ownPages.has(block)) start.endsPageBefore = true
         starts.push(start)
         column = first + 1
+        if (beginsItsPass?.(start)) { isOver = true; break }
       }
       // a kept break-only block starts its first page only; the pages after its break start at the next block with content
       if (breakOnly) { column = Math.max(column, first + 1); continue }
@@ -210,12 +215,13 @@ export class PagedMeasurer {
         if (next && compareStarts(next, starts[starts.length - 1]!) > 0) { starts.push({ ...next, endsPageBefore: true }); endsEarly = row; break }
         starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, index === start.block ? start.y0 : 0))
         column++
+        if (beginsItsPass?.(starts[starts.length - 1]!)) { isOver = true; break }
       }
-      if (endsEarly) break
+      if (endsEarly || isOver) break
       const after = this.blockAfterHeaderless(block, starts[starts.length - 1]!, column - 1, columnOf, sections)
       if (after !== null) { starts.push({ ...blockStart(after), endsPageBefore: true }); endsEarly = block.nextElementSibling; break }
     }
-    if (endsEarly) { column = starts.length; isLastItemTheEnd = false }
+    if (endsEarly || isOver) { column = starts.length; isLastItemTheEnd = false }
     // footnote references, per page, with their line
     const footnotes = new Map<number, MeasuredNoteReference[]>()
     for (const block of blocks) {
@@ -1027,13 +1033,13 @@ const withCells = (cells: CutCell[]) => cells.length > 0 ? { cells } : {}
 
 /** The block's text nodes with their offsets (UTF-16, DOM order). */
 export function textNodes(root: HTMLElement): TextRun[] {
-  const runs: TextRun[] = []
+  const runs: TextRun[] = [], hasCopies = root.querySelector('.paged-repeated-header') !== null
   const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   let offset = 0
   for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
     const parent = node.parentElement
     if (parent && (parent.tagName === 'STYLE' || parent.tagName === 'SCRIPT')) continue
-    if (parent?.closest('.paged-repeated-header')) continue          // header rows repeated over a cut row: not the block's text
+    if (hasCopies && parent?.closest('.paged-repeated-header')) continue          // header rows repeated over a cut row: not the block's text
     runs.push({ node, start: offset, end: offset + node.data.length })
     offset += node.data.length
   }
