@@ -1,0 +1,56 @@
+name: Quick build (Linux)
+# A fast first check of a branch: the library and its tests compile (net10.0, Linux), and the harness modes named run on it. Not a proof for a landing:
+# Harness modes (Windows, both frameworks, LibreOffice, fonts) is. Known on Linux: "a save succeeds while another program holds the original" fails.
+on:
+  workflow_dispatch:
+    inputs:
+      modes:
+        description: 'Harness runs after the build, split as in Harness modes: at ";", else a word starting with -- begins a run (e.g. "--editing --find-replace"); empty: only the build'
+        default: ''
+
+concurrency:
+  group: quick-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        run: dotnet build FastDocView.Tests/FastDocView.Tests.csproj -c Release -f net10.0 -o out -p:RunAnalyzers=false -nologo -v q
+      - name: Harness modes
+        if: ${{ inputs.modes }}
+        working-directory: out
+        env:
+          MODES: ${{ inputs.modes }}
+        run: |
+          set -f        # words are split, never globbed
+          failed=0
+          groups=()
+          if [[ $MODES == *";"* ]]; then
+            # ";" splits the runs: each keeps every word, flags such as --skip-synthetic included
+            IFS=';' read -ra parts <<< "$MODES"
+            for part in "${parts[@]}"; do part="${part#"${part%%[![:space:]]*}"}"; part="${part%"${part##*[![:space:]]}"}"; [[ -n $part ]] && groups+=("$part"); done
+          else
+            # a word starting with -- begins a run; the words after it (a list file, a folder) are its arguments
+            current=""
+            for word in $MODES; do
+              if [[ $word == --* && -n $current ]]; then groups+=("$current"); current="$word"; else current="${current:+$current }$word"; fi
+            done
+            [[ -n $current ]] && groups+=("$current")
+          fi
+          for mode in "${groups[@]}"; do
+            echo "===== $mode"
+            dotnet FastDocView.Tests.dll $mode 2>&1 | tee mode.log
+            status=${PIPESTATUS[0]}
+            # as Harness modes: a mode that does not print ALL PASSED has failed
+            if [ "$status" -ne 0 ] || ! grep -q 'ALL PASSED' mode.log; then echo "::error::$mode failed (exit code $status)"; failed=1; fi
+          done
+          exit $failed
