@@ -1,7 +1,8 @@
 import type { PagedSection } from './pagedDocumentSource'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt, startsNewPage } from './pagedGeometry'
-import { blockCells, buildFlow, blockStart, endsWithBreak, headerRowsGiveWay, tablesApartFromTitles, isBreakOnly, innerWidth, placeOffset, compareStarts, type CutCell, type PageStart } from './pagedFlow'
+import { applyWindow, columnsOf, windowOf, type TableColumns, type ColumnsOf, type TableWindow } from './tableWindow'
+import { blockCells, rowTextStarts, buildFlow, blockStart, endsWithBreak, headerRowsGiveWay, tablesApartFromTitles, isBreakOnly, innerWidth, placeOffset, compareStarts, type CutCell, type PageStart } from './pagedFlow'
 
 /** Gap between measurer columns: any positive value works; a page is one column. */
 const COLUMN_GAP = 48
@@ -57,6 +58,8 @@ export type MeasuredKind = typeof MeasuredKind[keyof typeof MeasuredKind]
 export class PagedMeasurer {
   private readonly box: HTMLElement
   private readonly probe: HTMLElement
+  /** Holds `table`. */
+  private readonly tableProbe: HTMLElement
   /** The window the measurer is drawn in (its timers): never the global one. */
   get view(): Window & typeof globalThis { return (this.probe.ownerDocument.defaultView ?? globalThis) as Window & typeof globalThis }
   private readonly range: Range
@@ -83,10 +86,11 @@ export class PagedMeasurer {
     this.probe.className = 'paged-measure-probe'
     this.probe.setAttribute('aria-hidden', 'true')
     Object.assign(this.probe.style, { position: 'fixed', left: '-100000px', top: '0', visibility: 'hidden', contain: 'layout style', direction: 'ltr' } satisfies Partial<CSSStyleDeclaration>)
-    host.append(this.box, this.probe)
+    this.tableProbe = this.probe.cloneNode() as HTMLElement
+    host.append(this.box, this.probe, this.tableProbe)
   }
 
-  dispose(): void { this.box.remove(); this.probe.remove() }
+  dispose(): void { this.box.remove(); this.probe.remove(); this.tableProbe.remove() }
 
   /**
    * The CSS zoom the measurer is drawn at (an ancestor's `zoom`, where a host sets one), read when a
@@ -121,11 +125,70 @@ export class PagedMeasurer {
   private clearProbe(): void { this.probed = null; this.probe.textContent = '' }
 
   /**
+   * The table the last pass was in, laid out whole: the passes over its next pages ask the same places of it, and lay out only the rows they
+   * hold (tableWindow.ts). One table, until a pass starts elsewhere or its text, width or zoom is another. `block`: the box's block it was made for.
+   */
+  private table: { index: number; html: string; width: string; zoom: number; block: HTMLElement | null; clone: HTMLElement; columns: ColumnsOf } | null = null
+  /** The html of the pass's blocks, by index (the table's: whether `table` is still it). */
+  private items: { index: number; html: string }[] = []
+
+  /** What was laid out whole is not asked again (the document or its styles are others). */
+  forgetTable(): void { this.table = null; this.tableProbe.textContent = '' }
+
+  /** `block` laid out whole, when it is. */
+  private wholeOf(block: HTMLElement): HTMLElement | null { return this.probed?.block === block ? this.probed.clone : this.table?.block === block ? this.table.clone : null }
+
+  /**
+   * The columns of the table a page from `start` goes on with under repeated header rows, as in the whole table (buildFlow `columns`): the pass and the
+   * page drawn from it ask the same. Null: another start, or columns that do not depend on the rows.
+   */
+  columnsUnderHeader(start: PageStart, html: string, sections: PagedSection[], geometry: PageGeometry): TableColumns | null {
+    if (!start.repeatsHeader || !/<table[\s>]/.test(html)) return null
+    this.readZoom(this.probe)
+    const at = sectionIndexAt(sections, start.block), width = `${innerWidth(sections[at]!, geometry.bodyWidth, at === sections.length - 1)}px`
+    const known = this.table
+    if (known && known.index === start.block && known.html === html && known.width === width && known.zoom === this.cssZoom) {
+      const table = known.clone.querySelector('table')
+      return table && columnsOf(table, this.cssZoom, known.columns)
+    }
+    this.clearProbe()
+    this.probe.style.width = width
+    buildFlow(this.probe, [{ index: start.block, html }], sections, blockStart(start.block))
+    this.decorate(this.probe)
+    const table = this.probe.querySelector('table'), columns = table && columnsOf(table, this.cssZoom)
+    this.clearProbe()
+    return columns
+  }
+
+  /**
+   * The rows of the table laid out whole (`table`) that a pass from `start` over about `pages` pages lays out: two pages more, for what keeps together
+   * at its end. Null: all of them. Reads the clone alone, so it is asked before the flow is built or after it is laid out.
+   */
+  private windowFrom(start: PageStart, bodyHeight: number, pages: number): TableWindow | null {
+    const { clone, columns } = this.table!, table = clone.querySelector('table')
+    if (!table) return null
+    const box = clone.getBoundingClientRect(), top = box.top, zoom = this.cssZoom
+    let from = start.y0
+    const isUnderHeader = start.repeatsHeader === true && start.y0 === 0
+    if (isUnderHeader) {
+      // (header rows repeated over a whole row: buildFlow leaves the rows between them and it out)
+      const starts = rowTextStarts(clone), text = start.offset < 0.5 ? 0 : start.offset, row = [...table.rows].find(one => headerRowCount(one) > 0 && starts.get(one) === text)
+      if (!row) return null
+      from = (row.getBoundingClientRect().top - top) / zoom
+    }
+    const cells = start.cells ? blockCells(clone) : [], shown = new Set((start.cells ?? []).flatMap(({ cell }) => cells[cell] ? [cells[cell]!.parentElement as HTMLTableRowElement] : []))
+    const to = from + (pages + 2) * bodyHeight + Math.max(0, ...(start.cells ?? []).map(({ up }) => up))
+    if (from < bodyHeight && box.height / zoom <= to) return null                                 // nothing much to leave out
+    return windowOf(table, columns, top, zoom, isUnderHeader ? null : from, to, shown)
+  }
+
+  /**
    * Measures pages from `start` over `items` (consecutive blocks from start.block) at one page geometry. `beginsItsPass`: whether a page is laid
    * out from its own start - the pass ends at the first such one: the places after it are not looked for (in a table each asks for every row).
+   * `pages`: about how many pages are asked for: a pass that starts in a long table lays out the rows of these only (the whole flow without it).
    */
   measure(geometry: PageGeometry, sections: PagedSection[], start: PageStart, items: { index: number; html: string }[], isLastItemTheEnd: boolean,
-          givenHeight?: number, previousHtml?: string, beginsItsPass?: (start: PageStart) => boolean): MeasuredPass {
+          givenHeight?: number, previousHtml?: string, beginsItsPass?: (start: PageStart) => boolean, pages?: number): MeasuredPass {
     const began = performance.now()
     const box = this.box
     let bodyHeight = givenHeight ?? geometry.bodyHeight
@@ -134,12 +197,33 @@ export class PagedMeasurer {
     box.style.width = `${geometry.bodyWidth}px`
     box.style.height = `${bodyHeight}px`
     box.style.columnWidth = `${geometry.bodyWidth}px`
-    buildFlow(box, items, sections, start, previousHtml)
-    this.decorate(box)
+    this.items = items
+    const first = items[0], isInTable = pages !== undefined && first?.index === start.block && start.offset > 0 && /^\s*<table[\s>]/.test(first.html)
+    const width = first ? `${innerWidth(sections[sectionIndexAt(sections, first.index)]!, geometry.bodyWidth, sectionIndexAt(sections, first.index) === sections.length - 1)}px` : ''
+    if (this.table && (this.table.index !== first?.index || this.table.html !== first.html || this.table.width !== width || this.table.zoom !== this.cssZoom || start.offset === 0)) this.forgetTable()
+    let window = isInTable && this.table ? this.windowFrom(start, bodyHeight, pages) : null
+    const underHeader = this.columnsUnderHeader(start, first?.index === start.block ? first.html : '', sections, geometry)
+    this.readZoom(box)
+    buildFlow(box, items, sections, start, previousHtml, undefined, underHeader)
+    const table = isInTable && box.firstElementChild?.matches('.paged-block') ? box.firstElementChild.querySelector<HTMLTableElement>('table:not(.paged-repeated-header, .paged-repeated-header *)') : null
+    if (this.table) this.table.block = table ? box.firstElementChild as HTMLElement : null
+    let isDecorated = false
+    if (table && !this.table) {
+      // the first pass in it: laid out whole, as the host draws it
+      this.decorate(box)
+      isDecorated = true
+      this.probeOf(box.firstElementChild as HTMLElement, start.block, sections, geometry)
+      window = this.windowFrom(start, bodyHeight, pages!)
+    }
+    // (what follows rows left out below is no part of this flow)
+    const below = table && window ? applyWindow(table, window) : []
+    if (below.length > 0) while (box.firstElementChild!.nextElementSibling) box.firstElementChild!.nextElementSibling.remove()
+    // (what the host draws in the rows is not drawn for the ones left out)
+    if (!isDecorated) this.decorate(box)
     const wordMode = sections[sectionIndexAt(sections, start.block)]?.wordCompatibilityMode
     // up to Word 2010 the repeated header rows and the row under them stand on one page even past its bottom margin
     if (start.repeatsHeader && givenHeight === undefined && !headerRowsGiveWay(wordMode)) {
-      const table = box.querySelector('.paged-block table:not(.paged-repeated-header)')
+      const table = box.querySelector('.paged-block table:not(.paged-repeated-header, .paged-repeated-header *)')
       const row = table && [...(table as HTMLTableElement).rows].find(row => !row.classList.contains('paged-row-shown-before') && headerRowCount(row) > 0
         && (start.y0 <= 0 || this.rectOf(row).bottom - this.rectOf(box.querySelector('.paged-cut-rest') ?? table).top > 0.5))
       const needed = row ? this.heightUnderHeader(row, start.y0 > 0 ? Number.POSITIVE_INFINITY : null, wordMode) : 0
@@ -171,6 +255,10 @@ export class PagedMeasurer {
       ownPages.add(table)
     }
 
+    // the pages that end above the rows left out below, and a page more: what keeps together there is seen whole or longer than a page
+    const bound = Math.min(...below.flatMap(row => [...this.rectsOf(row)].map(rect => columnOf(rect)))) - 1
+    if (bound < 1) return this.measure(geometry, sections, start, items, isLastItemTheEnd, givenHeight, previousHtml, beginsItsPass, pages! * 2 + 2)
+    if (below.length > 0) isLastItemTheEnd = false
     const starts: PageStart[] = [start], breaksAnywhere = start.breaksAnywhere === true
     let column = 1
     /** The last start was put before what the flow laid out there: the layout from this element on is not used, the next pass begins there. */
@@ -205,7 +293,7 @@ export class PagedMeasurer {
         if (ownPages.has(block)) start.endsPageBefore = true
         starts.push(start)
         column = first + 1
-        if (beginsItsPass?.(start)) { isOver = true; break }
+        if (starts.length > bound || beginsItsPass?.(start)) { isOver = true; break }
       }
       // a kept break-only block starts its first page only; the pages after its break start at the next block with content
       if (breakOnly) { column = Math.max(column, first + 1); continue }
@@ -215,7 +303,7 @@ export class PagedMeasurer {
         if (next && compareStarts(next, starts[starts.length - 1]!) > 0) { starts.push({ ...next, endsPageBefore: true }); endsEarly = row; break }
         starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, index === start.block ? start.y0 : 0))
         column++
-        if (beginsItsPass?.(starts[starts.length - 1]!)) { isOver = true; break }
+        if (starts.length > bound || beginsItsPass?.(starts[starts.length - 1]!)) { isOver = true; break }
       }
       if (endsEarly || isOver) break
       const after = this.blockAfterHeaderless(block, starts[starts.length - 1]!, column - 1, columnOf, sections)
@@ -498,10 +586,13 @@ export class PagedMeasurer {
     const total = texts.length === 0 ? 0 : texts[texts.length - 1]!.end
     // the smallest offset in [from, to) whose character lies in `column` or later; DOM order follows page order inside a
     // paragraph, a table row that is not split, or one cell
+    const hasRowsBelow = block.querySelector('.paged-row-below') !== null
     const search = (from: number, to: number): number => {
       let low = from, high = to
       while (low < high) {
         const middle = (low + high) >> 1
+        // (in a row left out below: on a later page. One left out above has no box either, and stands before)
+        if (hasRowsBelow && runAt(texts, middle)?.node.parentElement?.closest('.paged-row-below')) { high = middle; continue }
         const rect = this.characterRect(texts, middle) ?? this.characterRectBefore(texts, middle)
         if (rect === null) { low = middle + 1; continue }
         if (inColumn(rect)) high = middle; else low = middle + 1
@@ -520,7 +611,7 @@ export class PagedMeasurer {
     if (rows.length > 0) {
       // a table: the first row with a piece in the column; a row cut by the page is searched cell by cell
       // the block's own table: rows of a table nested in a cell are searched as that cell's text
-      const table = block.querySelector('table:not(.paged-repeated-header)')
+      const table = block.querySelector('table:not(.paged-repeated-header, .paged-repeated-header *)')
       const row = [...rows].find(r => r.closest('table') === table && [...this.rectsOf(r)].some(rect => rect.height > 0 && inColumn(rect)))
       if (row) {
         // cells of earlier rows whose row span reaches this row continue on this page too (LibreOffice tabfrm.cxx:1517-1539,
@@ -584,12 +675,12 @@ export class PagedMeasurer {
     if (best) best = { ...best, offset: insideOffset(best.offset, best.y0) }
     if (best) return { ...best, ...withCells(cells), ...(isPassOfItsOwn ? { beginsPass: true } : {}) }
     // no text there (a picture, an empty cell): the first leaf element laid out in the column
-    const leaves = [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header'))
+    const leaves = [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header, .paged-rows-outside, colgroup'))
     for (let leaf = 0; leaf < leaves.length; leaf++) {
       const rect = this.rectOf(leaves[leaf]!)
       if (rect.height === 0 || !inColumn(rect)) continue
       const y0 = this.probeTop(block, index, sections, geometry, probe => {
-        const probeLeaves = [...probe.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header'))
+        const probeLeaves = [...probe.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header, .paged-rows-outside, colgroup'))
         return (probeLeaves[leaf] ? this.rectOf(probeLeaves[leaf]!) : null)
       }, rect.top - boxTop)
       const above = textAbove ?? texts.filter(run => leaves[leaf]!.compareDocumentPosition(run.node) & Node.DOCUMENT_POSITION_PRECEDING).at(-1)?.end ?? 0
@@ -629,6 +720,7 @@ export class PagedMeasurer {
     }
     /** Its place below the page's top (0 where it lies on a later page still). */
     const lineOffsetOf = (rect: DOMRect) => columnsOn(rect) === 0 ? rect.top - boxTop : 0
+    const goesOn = (rest: Rest): boolean => rest.element !== undefined || rest.text !== undefined || (rest.inner?.some(goesOn) ?? false)
     const restOf = (cell: HTMLTableCellElement, parent: Element = cell): Rest => {
       const isText = [...parent.childNodes].some(node => node.nodeType === Node.TEXT_NODE ? (node as Text).data.trim() !== '' : node instanceof (block.ownerDocument.defaultView ?? globalThis).HTMLElement && /^(SPAN|A|B|I|U|S|EM|STRONG|IMG|BR|SUP|SUB)$/.test(node.tagName))
       if (!isText) for (const child of parent.children) {
@@ -640,7 +732,11 @@ export class PagedMeasurer {
           if (!row) continue
           const rowRects = heights(row), spanning = [...spanningCells(row), ...cellsPastTheirRows(row, one => this.contentPieces(one).some(rect => columnsOn(rect) >= 0))]
           if (spanning.length === 0 && columnsOn(rowRects[0]!) >= 0) return { cell, element: row, lineOffset: lineOffsetOf(rowRects[0]!), ...goesOnAt(row, cell) }
-          return { cell, row, inner: [...row.cells, ...spanning].map(one => restOf(one)), lineOffset: 0 }
+          const inner = [...row.cells, ...spanning].map(one => restOf(one))
+          if (inner.some(goesOn)) return { cell, row, inner, lineOffset: 0 }
+          // all its cells hold stands on the page before, but not all of its height (w:trHeight): the page starts with what is left of it, after its text
+          const textBefore = textRange(texts, row)?.[1] ?? texts.filter(run => row.compareDocumentPosition(run.node) & Node.DOCUMENT_POSITION_PRECEDING).at(-1)?.end ?? 0
+          return { cell, element: row, shownHeight: rowRects.reduce((sum, rect) => columnsOn(rect) < 0 ? sum + rect.height : sum, 0), textBefore, lineOffset: 0 }
         }
         const inside = restOf(cell, child)
         if (inside.element || inside.text !== undefined || inside.inner || inside.shownHeight !== undefined) return inside
@@ -662,10 +758,13 @@ export class PagedMeasurer {
     const whole = this.probeOf(block, index, sections, geometry), wholeTop = this.rectOf(whole).top, wholeTexts = textNodes(whole)
     const numbers = new Map(blockCells(block).map((cell, i) => [cell, i])), wholeCells = blockCells(whole)
     const twinOf = (element: Element, cell: HTMLTableCellElement) => {
-      const at = [...cell.querySelectorAll('*')].indexOf(element)
-      return wholeCells[numbers.get(cell)!]!.querySelectorAll('*')[at]!
+      // (without what a window of rows puts in or changes: tableWindow.ts applyWindow)
+      const own = (root: Element) => [...root.querySelectorAll('*')].filter(one => !one.closest('.paged-rows-outside, colgroup, col'))
+      return own(wholeCells[numbers.get(cell)!]!)[own(cell).indexOf(element)]!
     }
-    const toTop = (list: Rest[]) => { for (const { cell, inner } of list) { wholeCells[numbers.get(cell)!]!.style.verticalAlign = 'top'; if (inner) toTop(inner) } }
+    // (as they were again afterwards: the next pages ask the same clone)
+    const aligned: [HTMLElement, string][] = []
+    const toTop = (list: Rest[]) => { for (const { cell, inner } of list) { const { style } = wholeCells[numbers.get(cell)!]!; aligned.push([wholeCells[numbers.get(cell)!]!, style.verticalAlign]); style.verticalAlign = 'top'; if (inner) toTop(inner) } }
     toTop(rests)
     /** Where a cell goes on, px below the whole block's top; null: nowhere. */
     const placeOf = (rest: Rest): number | null => {
@@ -705,6 +804,7 @@ export class PagedMeasurer {
     const places = rests.map(placeOf).filter(place => place !== null)
     const y0 = places.length > 0 ? Math.max(0, Math.min(...places)) : null
     if (y0 !== null) { collect(rests, y0); holdRows(cutRow); if (found.length === 0) found.push({ cell: numbers.get(cells[0]!)!, up: 0 }) }
+    for (const [cell, value] of aligned) cell.style.verticalAlign = value
     return { y0, offset, textAbove: Math.max(0, ...cells.map(cell => textRange(texts, cell)?.[1] ?? 0)), cells: found.sort((a, b) => a.cell - b.cell), hasMergedCells }
   }
 
@@ -720,7 +820,7 @@ export class PagedMeasurer {
    * row: left to Chromium (not read from Word).
    */
   private rowToMoveWhole(block: HTMLElement, column: number, columnOf: (rect: DOMRect) => number, geometry: PageGeometry, sections: PagedSection[], index: number): HTMLTableRowElement | null {
-    const table = block.querySelector<HTMLTableElement>('table:not(.paged-repeated-header)')
+    const table = block.querySelector<HTMLTableElement>('table:not(.paged-repeated-header, .paged-repeated-header *)')
     if (!table || block.parentElement?.classList.contains('paged-columns')) return null
     const wordMode = sections[sectionIndexAt(sections, index)]?.wordCompatibilityMode
     const pieces = (row: HTMLTableRowElement) => [...this.rectsOf(row)].filter(rect => rect.height > 0)
@@ -744,7 +844,7 @@ export class PagedMeasurer {
   private rowsKeptWith(block: HTMLElement, column: number, columnOf: (rect: DOMRect) => number): HTMLTableRowElement | null {
     const before = block.previousElementSibling as HTMLElement | null
     if (!before?.dataset.block || block.parentElement?.classList.contains('paged-columns')) return null
-    const table = before.querySelector<HTMLTableElement>('table:not(.paged-repeated-header)')
+    const table = before.querySelector<HTMLTableElement>('table:not(.paged-repeated-header, .paged-repeated-header *)')
     if (!table || table.parentElement?.closest('table') || block.matches('.paged-new-page, .paged-break-before, .paged-own-page') || block.firstElementChild?.hasAttribute('data-page-break-before')) return null
     const rows = [...table.rows], onPage = (row: HTMLTableRowElement | undefined) => row !== undefined && [...this.rectsOf(row)].some(rect => rect.height > 0 && columnOf(rect) === column - 1)
     let at = rows.length
@@ -782,7 +882,7 @@ export class PagedMeasurer {
     const index = Number(block.dataset.block)
     if (start.block !== index || start.offset === 0 || start.repeatsHeader || start.breaksAnywhere || !headerRowsGiveWay(sections[sectionIndexAt(sections, index)]?.wordCompatibilityMode)) return null
     const after = block.nextElementSibling as HTMLElement | null
-    const table = block.querySelector<HTMLTableElement>('table:not(.paged-repeated-header)')
+    const table = block.querySelector<HTMLTableElement>('table:not(.paged-repeated-header, .paged-repeated-header *)')
     if (!table || !after?.dataset.block || !table.rows[0]?.hasAttribute('data-header-row')) return null
     const at = [...this.rectsOf(after)].find(rect => rect.width > 0 || rect.height > 0)
     if (!at || columnOf(at) !== column) return null
@@ -793,15 +893,20 @@ export class PagedMeasurer {
 
   /** The height left of `row` below `y0` of the whole block (its probe laid out; as in the pass otherwise). */
   private rowRest(block: HTMLElement, row: HTMLTableRowElement, y0: number): number {
-    if (this.probed?.block !== block) return this.heightOf(row)
-    const rows = (root: HTMLElement) => [...root.querySelectorAll('tr')].filter(one => !one.closest('.paged-repeated-header'))
-    const whole = rows(this.probed.clone)[rows(block).indexOf(row)]
-    return whole ? this.rectOf(whole).bottom - this.rectOf(this.probed.clone).top - y0 : this.heightOf(row)
+    const clone = this.wholeOf(block), whole = clone && wholeRow(block, clone, row)
+    return whole ? this.rectOf(whole).bottom - this.rectOf(clone).top - y0 : this.heightOf(row)
   }
 
   /** The boxes of a cell's last paragraph or table (the cell's own box ends with its rows). */
   private contentPieces(cell: HTMLTableCellElement): DOMRect[] {
     return cell.lastElementChild ? [...this.rectsOf(cell.lastElementChild)].filter(rect => rect.height > 0) : []
+  }
+
+  /** The height of a row, one that is not in the layout (tableWindow.ts) too. */
+  private wholeHeightOf(row: HTMLTableRowElement): number {
+    const block = row.classList.contains('paged-row-outside') ? row.closest<HTMLElement>('.paged-block') : null, clone = block && this.wholeOf(block)
+    const whole = clone && wholeRow(block, clone, row)
+    return whole ? this.rectOf(whole).height : this.heightOf(row)
   }
 
   private heightOf(element: Element): number { return [...this.rectsOf(element)].reduce((sum, rect) => sum + rect.height, 0) }
@@ -812,12 +917,15 @@ export class PagedMeasurer {
    */
   private heightUnderHeader(row: HTMLTableRowElement, rest: number | null, wordMode?: number | null): number {
     const table = row.closest('table')!
-    const headers = [...table.rows].filter(one => one.closest('table') === table).slice(0, headerRowCount(row)).reduce((sum, one) => sum + this.heightOf(one), 0)
+    const headers = [...table.rows].filter(one => one.closest('table') === table).slice(0, headerRowCount(row)).reduce((sum, one) => sum + this.wholeHeightOf(one), 0)
     const whole = rest ?? this.heightOf(row)
     // (one cut although it stays whole: up to Word 2010 Word lost what the paper did not hold; here it goes on under the header rows)
     if (this.staysWhole(row, wordMode) && (rest === null || headerRowsGiveWay(wordMode))) return headers + whole
     const texts = textNodes(row)
-    const first = texts.length > 0 ? this.characterRect(texts, 0) : null
+    // (a first line in a nested table's row that is left out has no box in the pass: tableWindow.ts)
+    const isOutside = texts[0]?.node.parentElement?.closest('.paged-row-outside') != null, block = isOutside ? row.closest<HTMLElement>('.paged-block') : null
+    const clone = block && this.wholeOf(block), twin = clone && wholeRow(block, clone, row)
+    const first = texts.length > 0 ? this.characterRect(twin ? textNodes(twin) : texts, 0) : null
     if (!first) return headers + whole
     const lineHeight = parseFloat(row.ownerDocument.defaultView!.getComputedStyle(texts[0]!.node.parentElement!).lineHeight) || first.height
     return headers + Math.min(whole, Math.max(lineHeight, first.height))
@@ -852,7 +960,7 @@ export class PagedMeasurer {
     const block = this.box.querySelector<HTMLElement>(`.paged-block[data-block="${index}"]`)
     if (!block) return 0
     this.probeTop(block, index, sections, geometry, probe => this.rectOf(probe), 0)
-    return this.probed ? this.rectOf(this.probed.clone).height : 0
+    return this.rectOf(this.wholeOf(block)!).height
   }
 
   /**
@@ -955,10 +1063,13 @@ export class PagedMeasurer {
 
   /** `block` laid out whole in the probe (probeTop). */
   private probeOf(block: HTMLElement, index: number, sections: PagedSection[], geometry: PageGeometry): HTMLElement {
-    let clone = this.probed?.block === block ? this.probed.clone : null
+    let clone = this.wholeOf(block)
+    const isTable = block.firstElementChild?.tagName === 'TABLE' || block.querySelector(':scope > .paged-cut-rest > div > table') !== null
+    const width = `${innerWidth(sections[sectionIndexAt(sections, index)]!, geometry.bodyWidth, sectionIndexAt(sections, index) === sections.length - 1)}px`
+    if (!clone && isTable && this.table && this.table.index === index && this.table.width === width) { this.table.block = block; clone = this.table.clone }
     if (!clone) {
-      const sectionIndex = sectionIndexAt(sections, index)
-      this.probe.style.width = `${innerWidth(sections[sectionIndex]!, geometry.bodyWidth, sectionIndex === sections.length - 1)}px`
+      const probe = isTable ? this.tableProbe : this.probe
+      probe.style.width = width
       clone = block.cloneNode(true) as HTMLElement
       clone.style.marginTop = ''
       // a block that repeats header rows over a cut row: probed as the plain block (its own content, unshifted)
@@ -968,10 +1079,14 @@ export class PagedMeasurer {
       for (const row of clone.querySelectorAll('.paged-row-shown-before')) row.classList.remove('paged-row-shown-before')
       // (nor the part of its cells shown on the page before)
       for (const part of clone.querySelectorAll('.paged-cut-cell, .paged-row-held')) part.classList.remove('paged-cut-cell', 'paged-row-held')
+      // (nor the rows of a table out of this pass's layout; its columns are the whole table's: tableWindow.ts applyWindow)
+      for (const row of clone.querySelectorAll('.paged-rows-outside')) row.remove()
+      for (const row of clone.querySelectorAll('.paged-row-outside')) row.classList.remove('paged-row-outside', 'paged-row-below')
       clone.classList.remove('paged-new-page', 'paged-break-before')
       if (block.parentElement?.classList.contains('paged-columns')) clone.dir = block.parentElement.dir
-      this.probe.replaceChildren(clone)
-      this.probed = { block, clone }
+      probe.replaceChildren(clone)
+      if (isTable) this.table = { index, html: this.items.find(item => item.index === index)?.html ?? '', width, zoom: this.cssZoom, block, clone, columns: new Map() }
+      else this.probed = { block, clone }
       const height = this.rectOf(clone).height
       this.measured[MeasuredKind.SplitProbe]! += height
       this.measuredColumns[MeasuredKind.SplitProbe]! += height
@@ -1017,6 +1132,12 @@ export class PagedMeasurer {
     }
     return null
   }
+}
+
+/** The row of the block laid out whole that `row` of the pass's block is. */
+function wholeRow(block: HTMLElement, clone: HTMLElement, row: HTMLTableRowElement): HTMLTableRowElement | undefined {
+  const rows = (root: HTMLElement) => [...root.querySelectorAll('tr')].filter(one => !one.closest('.paged-repeated-header, .paged-rows-outside'))
+  return rows(clone)[rows(block).indexOf(row)]
 }
 
 export interface TextRun { node: Text; start: number; end: number }
@@ -1065,6 +1186,13 @@ const INLINE_TEXT_TAGS = new Set(['SPAN', 'A', 'B', 'I', 'U', 'S', 'EM', 'STRONG
 /** The offset of a page start at the text at `offset`: text that begins the block's text but not the block (after a picture or empty rows, or the
  * line of a paragraph mark after its break) starts at a place, never at the block's start. */
 const insideOffset = (offset: number, y0: number) => offset > 0 ? offset : placeOffset(0, y0)
+
+/** The text run that holds `offset` (the last one past the end). */
+function runAt(texts: TextRun[], offset: number): TextRun | undefined {
+  let low = 0, high = texts.length - 1
+  while (low < high) { const middle = (low + high + 1) >> 1; if (texts[middle]!.start <= offset) low = middle; else high = middle - 1 }
+  return texts[low]
+}
 
 /** The text offsets [from, to) of an element inside a block whose text runs are `texts`. */
 function textRange(texts: TextRun[], element: Element): [number, number] | null {
