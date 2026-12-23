@@ -385,7 +385,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>A paragraph's list from its direct w:numPr (numId / ilvl, -1 when not set) and its style's: whether a list item, a bullet one, at which level.</summary>
     private (bool IsList, bool IsBullet, int NumId, int Level) ListOfLocked(string? styleId, int numId, int level)
     {
-        (int styleNumId, int styleLevel) = styleId is null ? (-1, -1) : _styles.NumberingOf(styleId);
+        (int styleNumId, int styleLevel) = _styles.NumberingOf(styleId);      // null: the default style
         if (numId < 0) numId = styleNumId;
         if (level < 0) level = styleLevel < 0 ? 0 : styleLevel;
         if (numId <= 0) return (false, false, 0, 0);
