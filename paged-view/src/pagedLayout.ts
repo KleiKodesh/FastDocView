@@ -1,6 +1,6 @@
 import type { PagedDocumentSource, PagedSection } from './pagedDocumentSource'
 import { DEFAULT_SECTION, pageGeometry, sectionColumns, sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
-import { blockStart, compareStarts, isTextOffset, placeOffset, sameCells, sameStart, textBeforeStart, type NoteCarry, type PageStart } from './pagedFlow'
+import { blockStart, compareStarts, isTextOffset, placeOffset, sameCarry, sameCells, sameStart, textBeforeStart, type NoteCarry, type PageStart } from './pagedFlow'
 import { PagedHeaderFooters } from './pagedHeaders'
 import { isSupersededFetchError, type PagedBlockCache } from './pagedBlockCache'
 import { MeasuredKind, type MeasuredNoteReference, type MeasuredPass, type PagedMeasurer } from './pagedMeasurer'
@@ -695,8 +695,8 @@ export class PagedLayout {
     if (following?.kind !== 'run') return false
     const pages = following.run.pages
     while (pages.length > 0 && pages.compareStartAt(0, start) < 0) pages.dropFirst()
-    // (at the same place with other cells of a cut row cut otherwise: another page, laid out again)
-    if (pages.length > 0 && pages.compareStartAt(0, start) === 0 && !sameCells(pages.cellsAt(0), start.cells)) pages.dropFirst()
+    // (at the same place with the cells of a cut row cut otherwise, or with a note going on from another place: another page, laid out again)
+    if (pages.length > 0 && pages.compareStartAt(0, start) === 0 && !(sameCells(pages.cellsAt(0), start.cells) && sameCarry(pages.carryAt(0), start.carry))) pages.dropFirst()
     if (pages.length > 0 && pages.compareStartAt(0, start) === 0) {
       // the empty pages before the joint were counted by the run that reached it (an island starting there cannot see them)
       // (nor whether the page before ends at it)

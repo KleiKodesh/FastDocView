@@ -84,6 +84,8 @@ export const textBeforeStart = (offset: number) => offset < 0.5 ? 0 : Math.ceil(
 export const sameStart = (a: PageStart, b: PageStart) => a.block === b.block && a.offset === b.offset
 /** Whether two starts at the same place of a cut row show the same of every cell. */
 export const sameCells = (a: readonly CutCell[] = [], b: readonly CutCell[] = []) => a.length === b.length && a.every((one, i) => one.cell === b[i]!.cell && Math.abs(one.up - b[i]!.up) < 0.5 && Math.abs((one.rowHeight ?? 0) - (b[i]!.rowHeight ?? 0)) < 0.5)
+/** Whether two starts at the same place go on with the same notes, from the same place in them. */
+export const sameCarry = (a: readonly NoteCarry[] = [], b: readonly NoteCarry[] = []) => a.length === b.length && a.every((one, i) => one.block === b[i]!.block && one.ordinal === b[i]!.ordinal && Math.abs(one.shown - b[i]!.shown) < 0.5)
 /** The cells of a block, those of tables nested in it too, in document order (not the ones of header rows repeated over a cut row). */
 export const blockCells = (block: HTMLElement) => [...block.querySelectorAll<HTMLTableCellElement>('td, th')].filter(cell => !cell.closest('.paged-repeated-header, .paged-rows-outside'))
 export const compareStarts = (a: PageStart, b: PageStart) => a.block !== b.block ? a.block - b.block : a.offset - b.offset
