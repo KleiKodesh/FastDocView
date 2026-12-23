@@ -102,6 +102,7 @@ public static class DocxNoteEditTest
         TestReport.Step("Docx footnote editing: insert, text, delete, numbering, undo, journal, save to footnotes.xml");
         RunTypingBeforeReferenceCheck();
         RunEndnotes();
+        RunAsWordWrites();
         RunEditInPlace();
         DocxNoteFieldsTest.Run();
         RunNotebook(WordIndexMode.Sidecar);
@@ -399,8 +400,8 @@ public static class DocxNoteEditTest
             TestReport.Check(document.NoteProperties(WordDocumentNoteKind.Endnote) == new DocxNoteProperties("sectEnd", "decimal", 5, WordDocumentNoteRestart.Continuous),
                              "the dialog reads back what it set");
             string sectPr = document.BlockXml(document.BlockCount - 1);
-            TestReport.Check(System.Text.RegularExpressions.Regex.IsMatch(sectPr, "<w:sectPr[^>]*><w:footnotePr><w:numFmt w:val=\"hebrew1\"/></w:footnotePr><w:endnotePr><w:pos w:val=\"sectEnd\"/><w:numFmt w:val=\"decimal\"/><w:numStart w:val=\"5\"/></w:endnotePr></w:sectPr>"),
-                             "w:sectPr: w:footnotePr before w:endnotePr, pos / numFmt / numStart as LibreOffice writes them: " + sectPr);
+            TestReport.Check(System.Text.RegularExpressions.Regex.IsMatch(sectPr, "<w:sectPr[^>]*><w:footnotePr><w:numFmt w:val=\"hebrew1\"/></w:footnotePr><w:endnotePr><w:numFmt w:val=\"decimal\"/><w:numStart w:val=\"5\"/></w:endnotePr></w:sectPr>"),
+                             "w:sectPr: w:footnotePr before w:endnotePr, numFmt / numStart as Word writes them, the endnotes' place not there: " + sectPr);
             document.ApplyParagraphEdit(0, new DocxSetNoteProperties(WordDocumentNoteKind.Footnote, "pageBottom", "hebrew2", 1, WordDocumentNoteRestart.Continuous));
             TestReport.Check(Labels(document) == "5:fא,10:e5,20:e6" && document.NoteVersion > 0, "hebrew2: א for 1");
             document.Undo();
@@ -480,6 +481,87 @@ public static class DocxNoteEditTest
         }
         TestReport.Check(FastDocView.DocxHtml.DocxNumberingDefinitions.FormatNumber(1, "chicago") == "*" && FastDocView.DocxHtml.DocxNumberingDefinitions.FormatNumber(4, "chicago") == "§"
                          && FastDocView.DocxHtml.DocxNumberingDefinitions.FormatNumber(6, "chicago") == "††", "chicago note symbols: *, †, ‡, §, then doubled (LibreOffice SYMBOL_CHICAGO)");
+    }
+
+    /// <summary>
+    /// The dialog for the whole document against what real Word wrote for the same change of the same file (scripts/word-note-sections.ps1, runs
+    /// 51418753039 and 51421557817): each section's w:footnotePr / w:endnotePr and settings.xml's, after a save; one undo step each, the file's
+    /// own values not lost.
+    /// </summary>
+    public static void RunAsWordWrites()
+    {
+        TestReport.Step("Docx note properties: the sections and settings.xml as Word writes them");
+        const string FootnoteList = "<w:footnote w:id=\"-1\"/><w:footnote w:id=\"0\"/>", EndnoteList = "<w:endnote w:id=\"-1\"/><w:endnote w:id=\"0\"/>";
+        DocxSetNoteProperties foot(string format, int start = 1, WordDocumentNoteRestart restart = WordDocumentNoteRestart.Continuous, string place = "pageBottom") => new(WordDocumentNoteKind.Footnote, place, format, start, restart);
+        DocxSetNoteProperties end(string format, string place = "docEnd", int start = 1) => new(WordDocumentNoteKind.Endnote, place, format, start, WordDocumentNoteRestart.Continuous);
+        const string BareFoot = "<w:footnotePr>" + FootnoteList + "</w:footnotePr>", BareEnd = "<w:endnotePr>" + EndnoteList + "</w:endnotePr>";
+        (string Name, string File, DocxSetNoteProperties[] Edits, string[] Sections, string Settings)[] cases =
+        [
+            ("start 5", "note-sections-v1", [foot("decimal", 5)], Same("<w:footnotePr><w:numStart w:val=\"5\"/></w:footnotePr>", 4),
+                "<w:footnotePr><w:numStart w:val=\"5\"/>" + FootnoteList + "</w:footnotePr>" + BareEnd),
+            ("start 0", "note-sections-v1", [foot("decimal", 0)], Same("<w:footnotePr><w:numStart w:val=\"0\"/></w:footnotePr>", 4),
+                "<w:footnotePr><w:numStart w:val=\"0\"/>" + FootnoteList + "</w:footnotePr>" + BareEnd),
+            ("below the text, hebrew1, each section (a start of 5 is not written)", "note-sections-v1", [foot("hebrew1", 5, WordDocumentNoteRestart.EachSection, "beneathText")],
+                Same("<w:footnotePr><w:pos w:val=\"beneathText\"/><w:numFmt w:val=\"hebrew1\"/><w:numRestart w:val=\"eachSect\"/></w:footnotePr>", 4),
+                "<w:footnotePr><w:pos w:val=\"beneathText\"/><w:numFmt w:val=\"hebrew1\"/><w:numRestart w:val=\"eachSect\"/>" + FootnoteList + "</w:footnotePr>" + BareEnd),
+            ("endnotes hebrew1", "note-sections-v1", [end("hebrew1")], Same("<w:endnotePr><w:numFmt w:val=\"hebrew1\"/></w:endnotePr>", 4),
+                BareFoot + "<w:endnotePr><w:numFmt w:val=\"hebrew1\"/>" + EndnoteList + "</w:endnotePr>"),
+            ("endnotes at the section's end", "note-sections-v1", [end("lowerRoman", "sectEnd")], Same("", 4), BareFoot + "<w:endnotePr><w:pos w:val=\"sectEnd\"/>" + EndnoteList + "</w:endnotePr>"),
+            ("hebrew1, then the defaults", "note-sections-v1", [foot("hebrew1"), foot("decimal")], Same("", 4), BareFoot + BareEnd),
+            // the file's place of the endnotes stays when their format changes (it was lost: the last section's, which has none, was copied over it)
+            ("a file with the place in settings.xml: endnotes decimal", "note-place-settings-v1", [end("decimal", "sectEnd")], Same("<w:endnotePr><w:numFmt w:val=\"decimal\"/></w:endnotePr>", 3),
+                BareFoot + "<w:endnotePr><w:pos w:val=\"sectEnd\"/><w:numFmt w:val=\"decimal\"/>" + EndnoteList + "</w:endnotePr>"),
+            ("a file with the place in its sections, which Word ignores: endnotes decimal", "note-place-section-v1", [end("decimal")],
+                Same("<w:endnotePr><w:pos w:val=\"sectEnd\"/><w:numFmt w:val=\"decimal\"/></w:endnotePr>", 3), BareFoot + "<w:endnotePr><w:numFmt w:val=\"decimal\"/>" + EndnoteList + "</w:endnotePr>"),
+        ];
+        string folder = Path.Combine(TestReport.OutputDirectory, "note-edit"), sources = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "word-notes"));
+        Directory.CreateDirectory(folder);
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        int number = 0;
+        foreach ((string name, string file, DocxSetNoteProperties[] edits, string[] sections, string settings) in cases)
+        {
+            string path = Path.Combine(folder, $"as-word-{++number}-v1.docx"), journals = Path.Combine(folder, $"as-word-journals-{number}");
+            if (Directory.Exists(journals)) Directory.Delete(journals, true);
+            File.Copy(Path.Combine(sources, file + ".docx"), path, true);
+            (string[] sectionsBefore, string settingsBefore) = NoteElements(path);
+            string wanted = string.Join(" | ", sections) + " || " + settings;
+            using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+            {
+                document.ScanAhead(int.MaxValue);
+                document.AttachJournal(journals);
+                DocxNoteProperties before = document.NoteProperties(edits[0].Kind);
+                TestReport.Check(edits[0].Kind == WordDocumentNoteKind.Footnote || before.Position == (file == "note-place-settings-v1" ? "sectEnd" : "docEnd"), $"{name}: the endnotes' place is read from settings.xml (got {before.Position})");
+                foreach (DocxSetNoteProperties edit in edits) document.ApplyParagraphEdit(0, edit);
+                DocxNoteProperties after = document.NoteProperties(edits[0].Kind);
+                TestReport.Check(document.LiveIndexMatchesFreshScan(out string problem), $"{name}: the index equals a fresh scan's: {problem}");
+                for (int i = 0; i < edits.Length; i++) document.Undo();
+                TestReport.Check(document.NoteProperties(edits[0].Kind) == before && document.Undo() is null, $"{name}: one undo step for each change, the values as before");
+                for (int i = 0; i < edits.Length; i++) document.Redo();
+                TestReport.Check(document.NoteProperties(edits[0].Kind) == after, $"{name}: redone");
+            }
+            using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))        // the journal's
+            {
+                document.ScanAhead(int.MaxValue);
+                document.AttachJournal(journals);
+                document.SaveEdits();
+                (string[] sectionsNow, string settingsNow) = NoteElements(path);
+                string got = string.Join(" | ", sectionsNow) + " || " + settingsNow;
+                TestReport.Check(got == wanted, $"{name}: saved as Word saves it (Word: {wanted}; ours: {got})");
+                foreach (DocxSetNoteProperties _ in edits) document.Undo();
+                document.SaveEdits();
+                (sectionsNow, settingsNow) = NoteElements(path);
+                TestReport.Check(sectionsNow.SequenceEqual(sectionsBefore) && settingsNow == settingsBefore, $"{name}: undone after the save and saved again, the file's own values are back (got {string.Join(" | ", sectionsNow)} || {settingsNow})");
+            }
+        }
+
+        static string[] Same(string xml, int count) => Enumerable.Repeat(xml, count).ToArray();
+        static (string[] Sections, string Settings) NoteElements(string path)
+        {
+            using ZipArchive zip = ZipFile.OpenRead(path);
+            string Of(string part) { using var reader = new StreamReader(zip.GetEntry(part)!.Open()); return reader.ReadToEnd(); }
+            string In(string xml) => string.Concat(System.Text.RegularExpressions.Regex.Matches(xml, "<w:(foot|end)notePr[ >].*?</w:\\1notePr>").Select(m => m.Value)).Replace(" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"", "").Replace(" />", "/>");
+            return (System.Text.RegularExpressions.Regex.Matches(Of("word/document.xml"), "<w:sectPr[ >].*?</w:sectPr>").Select(m => In(m.Value)).ToArray(), In(Of("word/settings.xml")));
+        }
     }
 
     /// <summary>The note labels of a fresh index of the document's current body.</summary>

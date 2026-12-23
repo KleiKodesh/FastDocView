@@ -1079,32 +1079,40 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
-    /// Word's "Footnote and Endnote" dialog, "Apply changes to: Whole document": every block ending a section (its w:sectPr)
-    /// spliced with the kind's new properties, the first splice one undo step and the others joining it. The index follows
-    /// locally: only the sections' note rules change (<see cref="TryIndexSpliceLocked"/> carries each section's record with its
-    /// new rules), the notes' numbers are counted from them when drawn.
+    /// Word's "Footnote and Endnote" dialog, "Apply changes to: Whole document": every block ending a section (its w:sectPr) that has other values
+    /// gets the kind's new ones, and settings.xml the first section's, which is what Word keeps there; an endnote's place is settings.xml's alone
+    /// (scripts/word-note-sections.ps1; LibreOffice reads it there too, writerfilter SettingsTable.cxx LN_CT_EdnProps_pos). One undo step. The index
+    /// follows locally: only the sections' note rules change (<see cref="TryIndexSpliceLocked"/> carries each section's record with its new
+    /// rules), the notes' numbers are counted from them when drawn.
     /// </summary>
     private DocxEditOutcome SetNotePropertiesLocked(DocxSetNoteProperties properties)
     {
         properties.ThrowIfInvalid();
+        properties = properties.AsWordAllows();
         DocxLiveBody live = LiveForEditLocked();
         int[] sectionEnds = _index!.SectionLastBlocks.ToArray();
         if (sectionEnds.Length == 0) throw new DocxEditRefusedException("The document has no section properties to hold its note settings.");
-        bool changed = false;
+        var splices = new List<(int First, int Last, string Xml)>();
         foreach (int block in sectionEnds)
         {
             string current = CurrentBlockXmlLocked(block);
             string edited = DocxNoteEditor.WithNoteProperties(current, properties)
                             ?? throw new DocxEditRefusedException($"Block {block} ends a section but holds no section properties.");
-            if (edited == current) continue;
-            SpliceBlocksLocked(live, block, block, edited, continuesStep: changed, joinable: false);
-            changed = true;
+            if (edited != current) splices.Add((block, block, edited));
         }
-        if (changed) { _notePropertiesEdited = true; NoteContentChangedLocked(); }
+        var parts = new DocxStepParts();
+        string setting = DocxNoteEditor.ElementName(properties.Kind);
+        string? had = SettingLocked(setting), has = DocxNoteEditor.WithSettingsNoteProperties(had, properties);
+        if (has != had) parts.SetSetting(setting, has);
+        bool changed = StepLocked(live, sectionEnds[0], splices, parts);
+        if (changed) NoteContentChangedLocked();
         return new DocxEditOutcome(changed);
     }
 
-    /// <summary>A note kind's properties as the document's last section has them (Word's "Footnote and Endnote" dialog shows them).</summary>
+    /// <summary>
+    /// A note kind's properties as Word's "Footnote and Endnote" dialog shows them for the whole document: the last section's, an endnote's place
+    /// from settings.xml.
+    /// </summary>
     public DocxNoteProperties NoteProperties(WordDocumentNoteKind kind)
     {
         lock (_readLock)
@@ -1114,10 +1122,13 @@ public sealed partial class DocxWindowedDocument
             {
                 if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
                 int[] sectionEnds = _index.SectionLastBlocks;
-                WordDocumentNoteNumberRule rule = WordDocumentNoteNumberRule.Default(kind);
-                if (sectionEnds.Length == 0) return new DocxNoteProperties(DocxSetNoteProperties.DefaultPosition(kind), rule.Format, rule.Start, rule.Restart);
-                return DocxNoteEditor.NotePropertiesOf(CurrentBlockXmlLocked(sectionEnds[sectionEnds.Length - 1]), kind)
-                       ?? new DocxNoteProperties(DocxSetNoteProperties.DefaultPosition(kind), rule.Format, rule.Start, rule.Restart);
+                DocxNoteProperties properties = (sectionEnds.Length == 0 ? null : DocxNoteEditor.NotePropertiesOf(CurrentBlockXmlLocked(sectionEnds[sectionEnds.Length - 1]), kind))
+                                                ?? DocxNoteEditor.SettingsNotePropertiesOf(null, kind);
+                if (kind == WordDocumentNoteKind.Footnote) return properties;
+                string? setting = null;
+                try { setting = SettingLocked(DocxNoteEditor.ElementName(kind)); }
+                catch (DocxEditRefusedException) { }        // a settings part that cannot be edited: the dialog opens with the default place, its OK is refused
+                return properties with { Position = DocxNoteEditor.SettingsNotePropertiesOf(setting, kind).Position };
             }
             finally { _releasableFile?.Release(); }
         }
