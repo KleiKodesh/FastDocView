@@ -158,6 +158,35 @@ try {
       $x + '</w:tbl><w:p/>'
     }
     function Tell([string]$title, $doc) { "$title -> " + ((@($doc.Paragraphs) | Where-Object { $_.Range.Text -like 'r*' } | ForEach-Object { $_.Range.Text.Trim([char]13, [char]7) + ' ' + [math]::Round($_.Format.LeftIndent * 20) }) -join '; ') }
+    # the check's own table, and the same with one thing changed at a time
+    $m = '<w:trPr><w:cnfStyle w:val="100000000000"/></w:trPr>'; $own = '<w:pPr><w:ind w:left="1440" w:leftChars="0"/></w:pPr>'
+    function Row([string]$properties, [string[]]$cells) { "<w:tr>$properties" + (($cells | ForEach-Object { $merge, $ind, $text = $_ -split '\|'; "<w:tc><w:tcPr><w:tcW w:w=`"4000`" w:type=`"dxa`"/>$merge</w:tcPr><w:p>$ind" + $(if ($text) { "<w:r><w:t>$text</w:t></w:r>" }) + '</w:p></w:tc>' }) -join '') + '</w:tr>' }
+    function Whole([string]$style, [string[]]$rows) { "<w:tbl><w:tblPr><w:tblStyle w:val=`"$style`"/><w:tblW w:w=`"8000`" w:type=`"dxa`"/><w:tblLook w:val=`"0660`"/></w:tblPr><w:tblGrid><w:gridCol w:w=`"4000`"/><w:gridCol w:w=`"4000`"/></w:tblGrid>" + ($rows -join '') + '</w:tbl><w:p/>' }
+    $v = '<w:vMerge w:val="restart"/>'; $c = '<w:vMerge/>'; $last = Row '' '||r9c1', '||r9c2'
+    $tables = [ordered]@{
+      'as the check has it'        = (Row $m "|$own|r1c1", '||'), (Row '' "$v|$own|r2c1", '||r2c2'), (Row '' "$c||", '||r3c2'), $last
+      'no mark'                    = (Row '' "|$own|r1c1", '||'), (Row '' "$v|$own|r2c1", '||r2c2'), (Row '' "$c||", '||r3c2'), $last
+      'no units off in row 2'      = (Row $m "|$own|r1c1", '||'), (Row '' "$v||r2c1", '||r2c2'), (Row '' "$c||", '||r3c2'), $last
+      'no units off in row 1'      = (Row $m '||r1c1', '||'), (Row '' "$v|$own|r2c1", '||r2c2'), (Row '' "$c||", '||r3c2'), $last
+      'nothing merged'             = (Row $m "|$own|r1c1", '||'), (Row '' "|$own|r2c1", '||r2c2'), (Row '' '||', '||r3c2'), $last
+      'text in every cell'         = (Row $m "|$own|r1c1", '||r1c2'), (Row '' "$v|$own|r2c1", '||r2c2'), (Row '' "$c||", '||r3c2'), $last
+      'last row marked'            = (Row $m "|$own|r1c1", '||'), (Row '' "$v|$own|r2c1", '||r2c2'), (Row '' "$c||", '||r3c2'), (Row '<w:trPr><w:cnfStyle w:val="010000000000"/></w:trPr>' '||r9c1', '||r9c2')
+      'before the row was put in'  = (Row $m "$v|$own|r2c1", '||r2c2'), (Row '' "$c||", '||r3c2'), $last
+    }
+    foreach ($name in $tables.Keys) {
+      foreach ($around in '', 'before', 'after', 'both') {
+        $table = Whole 'TB' $tables[$name]; $other = Whole 'TC' (Row '' '<w:cnfStyle w:val="001000000000"/>||', '||')
+        $doc = Open ($made + '<w:style w:type="table" w:customStyle="1" w:styleId="TC"><w:name w:val="TC"/><w:tblStylePr w:type="firstCol"><w:pPr><w:ind w:leftChars="300" w:left="720"/></w:pPr></w:tblStylePr></w:style>') '' ($(if ($around -in 'before', 'both') { $other }) + $table + $(if ($around -in 'after', 'both') { $other }))
+        Tell "$name; other tables: $around" $doc; $doc.Close(0)
+      }
+    }
+    foreach ($size in '', '<w:tblPr><w:tblStyleRowBandSize w:val="1"/></w:tblPr>') {
+      foreach ($ind in 'left=720', 'leftChars=300 left=720') {
+        $doc = Open ((Defaults 24 '') + "<w:style w:type=`"table`" w:customStyle=`"1`" w:styleId=`"TS`"><w:name w:val=`"TS`"/>$size<w:tblStylePr w:type=`"band1Horz`"><w:pPr><w:ind $(Attributes $ind)/></w:pPr></w:tblStylePr></w:style>") '' (Merged 'TS' '0400' '. ./. ./. .')
+        Tell "bands, $ind, size [$size]" $doc; $doc.Close(0)
+      }
+    }
+    if ($true) { return }
     foreach ($style in 'TB', 'TT', 'TL') {
       foreach ($rows in '. ./. ./. .', '. ./v ./^ ./. .', 'v ./^ ./. .', '. ./. v/. ^/. .', '. ./v v/^ ^/. .', '. ./v ./^ .', '. ./v ./^ ./. ./. .', 'F. ./v ./^ ./. .', '. ./. ./. ./. .') {
         $doc = Open $made '' (Merged $style '0660' $rows); Tell "$style 0660 $rows" $doc
