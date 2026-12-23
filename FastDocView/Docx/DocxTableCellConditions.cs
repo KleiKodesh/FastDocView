@@ -14,14 +14,18 @@ internal sealed class DocxTableCellConditions
     private static readonly XNamespace W = DocxStyleCascade.W;
     private readonly DocxTableText _text;
     private readonly DocxTableText.Table _table;
+    private readonly DocxStyleCascade _styles;
     private readonly int _look, _rowBand, _columnBand;
     private Dictionary<DocxTableText.Row, DocxTableConditions>? _rows;
 
     /// <summary>The table's style, null for none (a nested table has no part of the outer one's: Word, scripts/word-indent-probe.ps1 -Part cells).</summary>
     public string? StyleId { get; }
 
-    public DocxTableCellConditions(DocxTableText text, DocxTableText.Table table, DocxStyleCascade styles)
+    public DocxTableCellConditions(DocxTableText text, DocxTableText.Table table, DocxStyleCascade styles) : this(text, table, styles, byLookAlone: false) { }
+
+    private DocxTableCellConditions(DocxTableText text, DocxTableText.Table table, DocxStyleCascade styles, bool byLookAlone)
     {
+        _styles = styles;
         (_text, _table) = (text, table);
         XElement? own = Properties(text, table.PropertiesStart, table.PropertiesEnd);
         StyleId = (string?)own?.Element(W + "tblStyle")?.Attribute(W + "val");
@@ -30,7 +34,7 @@ internal sealed class DocxTableCellConditions
         XElement? Last(string name) => layers.Select(layer => layer.Element(W + name)).LastOrDefault(element => element is not null);
         _look = DocxTableConditionOrder.LookBits(Last("tblLook"));
         foreach ((int bit, DocxTableConditions condition) in DocxTableConditionOrder.LookParts)
-            if ((_look & bit) != 0 && !styles.HasTableConditionalPart(StyleId, condition)) _look &= ~bit;
+            if (!byLookAlone && (_look & bit) != 0 && !styles.HasTableConditionalPart(StyleId, condition)) _look &= ~bit;
         _rowBand = Math.Max(1, DocxStyleCascade.TwipsAttribute(Last("tblStyleRowBandSize"), "val") ?? 1);
         _columnBand = Math.Max(1, DocxStyleCascade.TwipsAttribute(Last("tblStyleColBandSize"), "val") ?? 1);
     }
@@ -94,6 +98,13 @@ internal sealed class DocxTableCellConditions
     /// <summary>The parts of the table's style that indent in character units: none for nearly every table.</summary>
     private DocxTableConditions InUnits { get; init; }
 
+    private DocxTableCellConditions? _byLook;
+    /// <summary>
+    /// The parts as Word names them in w:cnfStyle: a first row or column asked for by w:tblLook is one, though the style has no part for it
+    /// (the page counts it as a band then).
+    /// </summary>
+    private DocxTableCellConditions ByLook => _byLook ??= new(_text, _table, _styles, byLookAlone: true);
+
     /// <summary>The marks <paramref name="cells"/> (their paragraphs' w:ind written by an edit) need, as changes to the block's XML.</summary>
     public static List<(int Start, int End, string Xml)> MarksOf(DocxTableText text, IEnumerable<DocxTableText.Cell> cells, DocxStyleCascade styles)
     {
@@ -148,12 +159,12 @@ internal sealed class DocxTableCellConditions
     private static bool TurnsUnitsOff(string xml, int start, int end) => xml.IndexOf("Chars=\"0\"", start, end - start, StringComparison.Ordinal) >= 0;
 
     private void Mark(List<(int Start, int End, string Xml)> changes, DocxTableText.Row row, bool needed) =>
-        Mark(changes, row.PropertiesStart, row.PropertiesEnd, "trPr", () => RowPropertiesPlace(_text, row), Of(row), needed);
+        Mark(changes, row.PropertiesStart, row.PropertiesEnd, "trPr", () => RowPropertiesPlace(_text, row), Of(row), () => ByLook.Of(row), needed);
 
     private void Mark(List<(int Start, int End, string Xml)> changes, DocxTableText.Cell cell, bool needed) =>
-        Mark(changes, cell.PropertiesStart, cell.PropertiesEnd, "tcPr", () => cell.OpenEnd, Of(cell) & ~RowParts, needed);
+        Mark(changes, cell.PropertiesStart, cell.PropertiesEnd, "tcPr", () => cell.OpenEnd, Of(cell) & ~RowParts, () => ByLook.Of(cell) & ~RowParts, needed);
 
-    private void Mark(List<(int Start, int End, string Xml)> changes, int start, int end, string properties, Func<int> place, DocxTableConditions parts, bool needed)
+    private void Mark(List<(int Start, int End, string Xml)> changes, int start, int end, string properties, Func<int> place, DocxTableConditions parts, Func<DocxTableConditions> partsByLook, bool needed)
     {
         needed &= (parts & InUnits) != 0;
         // nothing to write and nothing written: nearly every row and cell
@@ -168,8 +179,9 @@ internal sealed class DocxTableCellConditions
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(held);
         List<int> children = tags[0].Kind == DocxEditXmlTagKind.Open ? DocxEditXmlTags.ChildrenOf(tags, 0) : [];
         List<int> marks = children.Where(child => tags[child].LocalName == "cnfStyle").ToList();
-        // one that names the parts, or none and none needed, stays as it is
-        if (marks.Count == 0 ? !needed : marks.Count == 1 && NamesParts(held, tags[marks[0]], parts, properties == "trPr" ? RowParts : ~RowParts)) return;
+        DocxTableConditions among = properties == "trPr" ? RowParts : ~RowParts;
+        // one that names the parts (Word's own names those of w:tblLook), or none and none needed, stays as it is
+        if (marks.Count == 0 ? !needed : marks.Count == 1 && (NamesParts(held, tags[marks[0]], parts, among) || NamesParts(held, tags[marks[0]], partsByLook(), among))) return;
         if (!needed && marks.Count == children.Count) { changes.Add((start, end, "")); return; }
         if (marks.Count > 0) held = DocxTableEditor.WithoutChildren(held, "cnfStyle");
         // the first child of both (CT_TcPr's sequence; CT_TrPr takes any order)

@@ -139,7 +139,8 @@ internal static partial class DocxTableEditor
         if (besides.Count > 0)
         {
             replacements.AddRange(besides);
-            replacements.Sort((a, b) => a.start.CompareTo(b.start));
+            // what goes in at a place comes before what is replaced from there (a cell's first w:tcPr, its first paragraph)
+            replacements.Sort((a, b) => a.start != b.start ? a.start.CompareTo(b.start) : a.end.CompareTo(b.end));
         }
         return Splice(table.Xml, replacements);
     }

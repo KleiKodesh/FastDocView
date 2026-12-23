@@ -1,7 +1,7 @@
 # Real Word on the harness's indent-chars-*.docx (DocxParagraphFormatEditTest.RunCharacterUnitIndentChecks): each paragraph's text names
 # the indents our edit set, in twips; Word must open the file without repair and give the same ones, in points.
 # Each file must hold as many such paragraphs as the harness has cases: one Word dropped, or a file not written, fails.
-param([hashtable]$Files = @{ 'indent-chars-v1.docx' = 59; 'indent-chars-rows-v1.docx' = 17; 'paragraph-level-indents-v1.docx' = 9; 'indent-chars-default-v1.docx' = 6; 'indent-chars-table-TL-v1.docx' = 6; 'indent-chars-table-TR-v1.docx' = 6 }, [string]$Folder = 'TestOutput\package-save')
+param([hashtable]$Files = @{ 'indent-chars-v1.docx' = 59; 'indent-chars-rows-v1.docx' = 26; 'paragraph-level-indents-v1.docx' = 9; 'paragraph-level-units-v1.docx' = 6; 'indent-chars-default-v1.docx' = 6; 'indent-chars-table-TL-v1.docx' = 6; 'indent-chars-table-TR-v1.docx' = 6 }, [string]$Folder = 'TestOutput\package-save')
 $ErrorActionPreference = 'Stop'
 $word = New-Object -ComObject Word.Application
 try {
