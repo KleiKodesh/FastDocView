@@ -6333,3 +6333,13 @@ A break outside the paragraph (.odt only: fo:break-before column, fo:break-after
 pagedFlow.ts), as LibreOffice asks it: SwFlowFrame::IsPageBreak and IsColBreak (flowfrm.cxx:1304, :1366) take this frame's break before or the previous frame's break
 after. As an element of its own the break was a place a page started at, and the text after it was on no page (randomPagesCheck odt, seeds 7000 and 7005; on master
 bf84d47a too). Behind the last block it begins no page, as no frame follows there to ask. Word's page for that last case: not checked.
+
+## Paged view: a footnote that goes on past its page (2026-12-23, branch pages-layout-rebased)
+
+| | LibreOffice | Ours |
+|---|---|---|
+| Where the rest goes | The next page, whatever section it is of; with none, a page is inserted (SwFrame::GetNextFootnoteLeaf, ftnfrm.cxx:734-815, called with MAKEPAGE_INSERT by SwContentFrame::MoveFootnoteCntFwd, :2893-2929) | The next page start carries it (`PageStart.carry`); on the document's last page a start past the end of the last block, below its bottom: a page with the rest of the note only (`PagedLayout.afterNotes`). On master the rest was on no page |
+| Before a section with its own paper | The same: the next page | The section's first page carries it, the place found again at the new width by its first character (`PagedMeasurer.notePlaceAt`): the line there can repeat a few words, LibreOffice begins the follow at that character |
+| The cut | Between two lines, with widow and orphan control | Between two lines (`PagedMeasurer.noteCut`); no widow or orphan control in notes |
+
+Checked: randomPagesCheck notes, 60 documents (every footnote word whole on exactly one page). Not read from Word: the last page's rest, and the section with another paper.
