@@ -9,16 +9,6 @@
    "cause": "not proved"
   }
  },
- "headers": {
-  "7019": {
-   "problem": "7 words on two pages: w159 on 3,4, w160 on 3,4, w161 on 3,4, w162 on 3,4",
-   "cause": "not proved"
-  },
-  "7061": {
-   "problem": "131 words on no page: w567 w568 w569 w570 w571",
-   "cause": "not proved"
-  }
- },
  "merged": {
   "7022": {
    "problem": "page 15 shows a part of w1076 (-13..4 of 864)",
@@ -80,16 +70,6 @@
  "notes": {
   "7075": {
    "problem": "2 footnote words not on exactly one page: w305 on 3:69 and 15:83, w306 on 3:69 and 15:83",
-   "cause": "not proved"
-  }
- },
- "sequences": {
-  "7076": {
-   "problem": "page 49 shows a part of w2972 (-8..9 of 864)",
-   "cause": "not proved"
-  },
-  "7083": {
-   "problem": "page 26 shows a part of w1581 (-6..11 of 960)",
    "cause": "not proved"
   }
  },
