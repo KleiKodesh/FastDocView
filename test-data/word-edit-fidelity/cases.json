@@ -4609,7 +4609,6 @@
    {
     "op": "noteFormat",
     "at": "noted link words|",
-    "first": " the held",
     "last": "closing",
     "bold": true
    }
@@ -4642,7 +4641,6 @@
    {
     "op": "noteFormat",
     "at": "noted link words|",
-    "first": " the held",
     "last": "closing",
     "clearAll": true
    }
@@ -4675,7 +4673,6 @@
    {
     "op": "noteFormat",
     "at": "noted link words|",
-    "first": " the held",
     "last": "closing",
     "align": "center"
    }

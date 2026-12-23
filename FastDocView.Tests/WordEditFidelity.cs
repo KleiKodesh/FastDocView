@@ -121,9 +121,9 @@ public static class WordEditFidelity
                 DocxEditOutcome made = document.ApplyParagraphEdit(block, new DocxParagraphInsertNote(offset, kind));
                 document.ApplyParagraphEdit(block, new DocxParagraphEditNote(made.NoteOrdinal, [new DocxNoteStep(0, new DocxParagraphReplaceRange(1, 0, 1, [Text("text")]))]));      // typed where the page puts the caret, the note's end (useFastDocViewNoteField.ts endOfNote): after the space its mark is followed by
                 break;
-            case "noteFormat":      // the note of `at`'s paragraph, from the words `first` to the words `last`
+            case "noteFormat":      // the note of `at`'s paragraph, from the words `first` (none: its start) to the words `last`
                 string noteText = document.NoteForEditing(block, 0).Paragraphs[0]!;
-                int from = noteText.IndexOf(Text("first"), StringComparison.Ordinal), until = noteText.IndexOf(Text("last"), StringComparison.Ordinal) + Text("last").Length;
+                int from = op.TryGetProperty("first", out _) ? noteText.IndexOf(Text("first"), StringComparison.Ordinal) : 0, until = noteText.IndexOf(Text("last"), StringComparison.Ordinal) + Text("last").Length;
                 DocxParagraphEdit noteEdit = op.TryGetProperty("align", out JsonElement align) ? new DocxParagraphSetFormat(0, new DocxParagraphFormat { Alignment = align.GetString() }, from, until)
                     : op.TryGetProperty("clearAll", out _) ? new DocxParagraphFormatRange(from, 0, until, new DocxRunFormat(Clear: true), ResetParagraphs: true)
                     : new DocxParagraphFormatRange(from, 0, until, new DocxRunFormat(Bold: true));
