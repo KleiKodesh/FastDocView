@@ -19,7 +19,7 @@ let failures = 0
 try {
   const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
   page.on('pageerror', error => { console.log('page error', error.message); failures++ })
-  page.on('console', message => { if (message.type() === 'error') console.log('console', message.text().slice(0, 300)) })
+  page.on('console', message => { if (message.type() === 'error' || message.text().startsWith('typing')) console.log('console', message.text().slice(0, 300)) })
   await page.goto(vite.resolvedUrls.local[0])
   await page.evaluate(async source => {
     const { PagedView } = await import(source)
@@ -78,6 +78,19 @@ try {
       fresh.dispose()
       const at = now.findIndex((start, i) => start !== wanted[i])
       return at < 0 && now.length === wanted.length ? null : { pages: [now.length, wanted.length], page: at + 1, now: now.slice(Math.max(0, at - 1), at + 3), fresh: wanted.slice(Math.max(0, at - 1), at + 3) }
+    }
+    // `then` runs after the change of the first idle pass from now that `isWanted` takes is applied, before the next pass
+    window.afterStalePass = (view, isWanted, then) => {
+      const layout = view.layout, plan = Object.getPrototypeOf(layout).planStalePass
+      layout.planStalePass = async (...given) => {
+        const pass = await plan.apply(layout, given)
+        if (!pass) return pass
+        return { ...pass, change: () => {
+          const changed = pass.change()
+          if (isWanted(pass)) { delete layout.planStalePass; queueMicrotask(() => then(pass)) }
+          return changed
+        } }
+      }
     }
   }, `/@fs/${path.join(here, '../src/index.ts').replaceAll('\\', '/')}`)
 
@@ -149,8 +162,28 @@ try {
     return isOne(empty) && isOne(emptied) && filled.total > 5 && !wrong ? null : { empty, filled, emptied, wrong }
   }))
 
+  for (const before of [83, 10, 3, 400]) for (const kind of ['insert', 'delete', 'insert and undo']) report(`${kind} ${before} blocks before the end of the first idle pass`, await page.evaluate(async ([before, kind]) => {
+    const blocks = Array.from({ length: 3000 }, (_, i) => ({ words: 12 + i * 7 % 23, breaks: i > 0 && i % 100 === 0 }))
+    const doc = await openText(blocks)
+    await settled(doc.view)
+    await doc.view.goToPage(100)
+    let isEdited = false
+    // a pass that ended well past a page break after the shown pages: the edit's own layout and the shown pages' stop at the break
+    const shownEnd = () => doc.view.shownSpan()?.end ?? 0
+    afterStalePass(doc.view, pass => pass.next % 100 > 12 && pass.next % 100 < 70 && pass.next - pass.next % 100 > shownEnd() + 100, pass => {
+      const at = Math.max(0, pass.next - before)
+      isEdited = pass.next > 0
+      if (kind === 'delete') { doc.edit(at, 2, [{ words: 5 }]); return }
+      const undo = doc.edit(at, 1, [doc.text.blocks[at], { words: 40 }])
+      if (kind === 'insert and undo') afterStalePass(doc.view, () => true, undo)
+    })
+    doc.edit(0, 3000, blocks.map(block => ({ ...block, words: block.words + 3 })), true)
+    const wrong = await compare(doc)
+    return isEdited ? wrong : { wrong, reason: 'no idle pass ran' }
+  }, [before, kind]))
+
   // Footnotes that go on from page to page to the document's end: a note among the first 300 blocks gets longer, and no page after it carries what
-  // it carried before. The passes go on past the changed blocks to the end, and stop there (a page may be laid out again where a step begins)
+  // it carried before. The passes go on past the changed blocks to the end, and stop there
   report('a note carried on that never is as before: laid out to the end, once', await page.evaluate(async () => {
     const doc = await openText(Array.from({ length: 900 }, (_, i) => ({ words: 40, note: i % 2 === 0 && i < 860 ? 10 : 0 })))
     const before = new Set((await settled(doc.view, 120)).filter(start => start.includes('note')))
@@ -161,7 +194,7 @@ try {
     delete measurer.measure
     const carried = after.filter(start => start.includes('note') && parseInt(start) > 300), same = carried.filter(start => before.has(start)).length
     const wrong = await compare(doc, 120)
-    return wrong || carried.length < 20 || same > 0 || measured.length > after.length * 5 ? { wrong, pages: after.length, carried: carried.length, same, passes: measured.length } : null
+    return wrong || carried.length < 20 || same > 0 || measured.length > after.length * 3 ? { wrong, pages: after.length, carried: carried.length, same, passes: measured.length } : null
   }))
 
   // Blocks deleted near the start while the layout goes on further down, where a note goes on to the next page: that note is another block by its
@@ -194,15 +227,46 @@ try {
     return compare(doc)
   }))
 
-  let wrongRounds = 0
+  // Ten seconds of steady typing, then keys with pauses the idle passes start in, over a long range not laid out yet
+  if (option('--typing', 1)) report('steady typing over a long stale range, 50,000 paragraphs', await page.evaluate(async () => {
+    const doc = await openText(Array.from({ length: 50000 }, (_, i) => ({ words: 6 + i * 7 % 23 })))
+    await settled(doc.view, 300)
+    let quietExact = 0, stalePasses = 0
+    const plan = Object.getPrototypeOf(doc.view.layout).planStalePass
+    doc.view.layout.planStalePass = async (...given) => { const pass = await plan.apply(doc.view.layout, given); if (pass) stalePasses++; return pass }
+    const key = async pause => {
+      const began = performance.now()
+      dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }))
+      await doc.change(1, 1, [{ words: 20 + Math.round(began) % 3 }])
+      await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)))
+      const took = performance.now() - began
+      await new Promise(resolve => setTimeout(resolve, Math.max(0, pause - took)))
+      return took
+    }
+    const median = list => Math.round([...list].sort((a, b) => a - b)[list.length >> 1]), most = list => Math.round(Math.max(...list))
+    const calm = [], steady = [], slow = []
+    for (let i = 0; i < 30; i++) calm.push(await key(100))
+    await settled(doc.view, 300)
+    doc.edit(0, 50000, doc.text.blocks.map(block => ({ words: block.words + 3 })), true)
+    for (let i = 0; i < 100; i++) { steady.push(await key(100)); if (doc.view.pageInfo().isExact) quietExact++ }
+    const during = stalePasses
+    for (let i = 0; i < 6; i++) { slow.push(await key(1900)); if (doc.view.pageInfo().isExact) quietExact++ }
+    const after = stalePasses, times = { calm: [median(calm), most(calm)], steady: [median(steady), most(steady)], slow: [median(slow), most(slow)], during, after }
+    const wrong = await compare(doc, 400)
+    console.log('typing ms (median, most) ' + JSON.stringify(times))
+    return wrong || quietExact > 0 || after === during || median(steady) > median(calm) * 1.5 + 5 || median(slow) > median(calm) * 1.5 + 20 ? { wrong, quietExact, times } : null
+  }))
+
+  let wrongRounds = 0, passesSeen = 0
   for (let seed = firstSeed; seed < firstSeed + rounds; seed++) {
-    const { wrong, log } = await page.evaluate(async seed => {
+    const { wrong, log, passes } = await page.evaluate(async seed => {
       let state = seed * 2654435761 >>> 0
       const random = n => { state = (Math.imul(state ^ state >>> 15, 0x2c1b3c6d) + 0x9e3779b9) >>> 0; return Math.floor(state / 2 ** 32 * n) }
       const block = () => ({ words: random(9) === 0 ? 0 : random(60) + (random(20) === 0 ? 700 : 0), breaks: random(60) === 0, note: hasNotes && random(12) === 0 ? 1 + random(40) : 0 }), hasNotes = seed % 2 === 0
       const doc = await openText(Array.from({ length: 900 + random(900) }, block))
       if (random(3) > 0) await settled(doc.view)
       const log = [], undo = []
+      let passes = 0
       for (let step = 0; step < 8; step++) {
         const count = doc.text.blocks.length, first = random(count)
         const kind = random(6)
@@ -214,16 +278,17 @@ try {
         else if (kind === 4) undo.push(doc.edit(first, 1, [block()]))
         else if (undo.length > 0) { const back = undo.pop()(); if (random(2) === 0) back(); else undo.push(back) }      // undone, and here and there made again
         if (random(3) === 0) void doc.view.goToPage(1 + random(200))
-        // on to a random moment: at once, some time, or once the edit is laid out
+        // on to a random moment: at once, some time, or right after an idle pass (none within a second: on)
         const wait = random(3)
         if (wait === 1) await new Promise(resolve => setTimeout(resolve, random(60)))
-        else if (wait === 2) await doc.view.edits
+        else if (wait === 2) await Promise.race([new Promise(resolve => { let n = 1 + random(3); afterStalePass(doc.view, () => --n === 0, () => { passes++; resolve() }) }), new Promise(resolve => setTimeout(resolve, 1000))])
       }
-      return { wrong: await compare(doc), log: log.join(' ') }
+      return { wrong: await compare(doc), log: log.join(' '), passes }
     }, seed)
+    passesSeen += passes
     if (wrong) { wrongRounds++; console.log(`seed ${seed}: ${log}\n  ${JSON.stringify(wrong)}`) }
   }
-  report(`random edits, ${rounds} rounds from seed ${firstSeed}`, wrongRounds > 0 ? { rounds: wrongRounds } : null)
+  report(`random edits, ${rounds} rounds from seed ${firstSeed} (${passesSeen} edits right after an idle pass)`, wrongRounds > 0 ? { rounds: wrongRounds } : null)
 } finally { await browser.close(); await vite.close() }
 console.log(failures === 0 ? 'ALL PASSED' : `${failures} FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)

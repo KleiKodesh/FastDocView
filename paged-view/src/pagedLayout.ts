@@ -83,6 +83,14 @@ export const FOOTNOTE_SEPARATOR_HEIGHT = 18
 /** Footnote layout passes per page before the best consistent one is taken. */
 const MAX_FOOTNOTE_PASSES = 6
 
+/**
+ * Whether the first of `pages`, which begins at the place `start` names, is the page laid out from `start`: not with the cells of a cut row cut
+ * otherwise, with a note going on from another place, or under other rules (header rows repeated above it, lines broken anywhere) - that one is
+ * laid out again.
+ */
+const isSamePage = (pages: PagedPageList, start: PageStart) => sameCells(pages.cellsAt(0), start.cells) && sameCarry(pages.carryAt(0), start.carry)
+  && pages.repeatsHeaderAt(0) === (start.repeatsHeader === true) && pages.breaksAnywhereAt(0) === (start.breaksAnywhere === true)
+
 /** `start` with every block number in it taken through `move`, the notes going on there too (as PagedPageList.pagesAfter). */
 const movedStart = (start: PageStart | null, move: (block: number) => number): PageStart | null =>
   start && { ...start, block: move(start.block), ...(start.carry ? { carry: start.carry.map(note => ({ ...note, block: move(note.block) })) } : {}) }
@@ -228,6 +236,8 @@ export class PagedLayout {
 
   /** Takes a snapshot of the same document; the known block count then extends or trims its last region. */
   restore(snapshot: PagedLayoutSnapshot): void {
+    this.staleNext = null
+    this.changedNotes.clear()
     this.regions = snapshot.regions.map(region => region.kind === 'run' ? { kind: 'run', run: region.run } : { kind: 'gap', gap: { ...region.gap } })
     this.weightPerPage = snapshot.weightPerPage
     this.measuredWeight = snapshot.measuredWeight
@@ -471,6 +481,9 @@ export class PagedLayout {
       this.version++
       const delta = newLast - oldLast
       const move = (block: number) => block > oldLast ? block + delta : block
+      // blocks renumbered, pages measured again: the place the last stale pass ended at is no place of these pages any more
+      this.staleNext = null
+      this.changedNotes = new Set([...this.changedNotes].map(block => move(block > newLast && block <= oldLast ? newLast : block)))
       const moveFirst = (block: number) => block < first ? block : block > oldLast ? block + delta : first
       const moveEnd = (end: number) => end <= first ? end : end > oldLast + 1 ? end + delta : newLast + 1
       const endOf = (next: PageStart) => next.block + (next.offset > 0 ? 1 : 0)
@@ -569,6 +582,98 @@ export class PagedLayout {
 
   /** The block an edit of block `first` is laid out again from (editRestart), or null. */
   blockLaidOutFrom(first: number): number | null { return this.editRestart(first)?.start.block ?? null }
+
+  /**
+   * One pass over changed blocks from `first` on whose pages stand as they were before the change (a Replace All's, laid out when idle):
+   * its pages take the place of the old ones up to where it ends, the old ones after it stay until the next pass takes them, so the document
+   * keeps its length and the reader's place, and each page is laid out once (LibreOffice: a frame not formatted again yet keeps its old
+   * size and place, SwLayAction::FormatContent; input ends the action after a page, and the pages done stay, SwLayAction::CheckIdleEnd).
+   * `from` = the first block measured, `next` = the block the next pass goes on from (-1: the document's end was reached), not laid out to its
+   * end yet when the pass ended inside it. `staleTo` >= 0: the pass's end is not where an old page begins, or that page is another one now
+   * (isSamePage, a changed note going on): the blocks up to that one are to be laid out again, though they did not change.
+   * `isStale`: the blocks changed and not laid out yet. Null: given up (`isWanted`), or no page holds the block.
+   */
+  async planStalePass(first: number, isStale: (block: number) => boolean, isWanted: () => boolean): Promise<{ change: PagedChange; from: number; next: number; staleTo: number } | null> {
+    const kept = this.staleNext
+    this.staleNext = null
+    // right after the pass before: from its last page's end, not from a page before it (a pass of one page with footnotes would never
+    // get past the page before `first`), and with all that is known of that end, not only what the page list holds (beginsPass)
+    const found = this.editRestart(first)
+    const isKept = kept !== null && kept.start.block <= first && this.isAfterPage(kept)
+    const restart = isKept && (found === null || compareStarts(kept.start, found.start) > 0) ? kept : found
+    if (!restart) return null
+    const { run, start } = restart, epoch = this.editEpoch
+    const pass = await this.unlessOvertaken(epoch, this.measurePass(start, true, () => !isWanted()))
+    if (pass === INTERRUPTED || pass === null || pass.pages.length === 0 || epoch !== this.editEpoch || !isWanted()) return null
+    const { next } = pass
+    if (next !== null && compareStarts(next, start) <= 0) {
+      // (never: measurePass goes on from every page. LibreOffice bounds its loops too, layouter.cxx SwLayouter::LoopControl)
+      console.error('PagedLayout: a pass over changed blocks did not go on', { start, next })
+      return null
+    }
+    const after = next === null ? new PagedPageList() : run.pages.pagesAfter(next.block - 1, block => block)
+    while (next !== null && after.length > 0 && after.compareStartAt(0, next) < 0) after.dropFirst()
+    // a note going on at the pass's end that changed: the old pages hold the rest of the old one, wherever it was cut
+    const carried = new Set((next?.carry ?? []).map(({ block }) => block).filter(block => isStale(block) || this.changedNotes.has(block)))
+    const isJoined = next === null || after.length === 0 || (after.compareStartAt(0, next) === 0 && isSamePage(after, next) && carried.size === 0)
+    const change = () => {
+      this.version++
+      let index = 0
+      while (index < run.pages.length && run.pages.compareStartAt(index, start) < 0) index++
+      const oldNext = run.next
+      run.pages.truncate(index)
+      run.next = start
+      const regionIndex = this.regions.findIndex(region => region.kind === 'run' && region.run === run)
+      for (const { block } of start.carry ?? []) this.changedNotes.delete(block)
+      for (const block of this.changedNotes) if (block >= start.block && (next === null || block <= next.block)) this.changedNotes.delete(block)
+      for (const block of carried) this.changedNotes.add(block)
+      if (after.length > 0) {
+        for (const page of pass.pages) run.pages.push(page.start, page.geometry, page.bodyHeight, page.notes, page.lastLineGap)
+        // (as joinFollowing: what only the page before knows)
+        if (isJoined) after.replaceStart(0, { ...after.startAt(0), blanksBefore: next!.blanksBefore, endsPageBefore: next!.endsPageBefore })
+        run.pages.pushAll(after)
+        run.next = oldNext
+        this.staleNext = { run, last: pass.pages[pass.pages.length - 1]!.start, start: next! }
+      } else {
+        // past the run's old end: the blocks between are measured after it
+        const end = oldNext === null ? this.blockCount : oldNext.block + (oldNext.offset > 0 ? 1 : 0)
+        if (next !== null && next.block < end) {
+          const following = this.regions[regionIndex + 1]
+          if (following?.kind === 'gap') following.gap.first = next.block
+          else this.regions.splice(regionIndex + 1, 0, { kind: 'gap', gap: { first: next.block, end } })
+        }
+        this.appendPages(regionIndex, pass.pages, next)
+      }
+      this.prefixCount = -1
+      this.refreshBlockCount()
+      this.lastEditPages = null
+      return true
+    }
+    return { change, from: start.block, next: next === null ? -1 : next.block, staleTo: isJoined ? -1 : after.blockAt(0) }
+  }
+
+  /**
+   * Where the last planStalePass ended: the next one goes on from there, never from a page before it. `last` = the start of its last
+   * page. Dropped by every change of blocks (planBlocksChanged: an edit, an undo, a redo): it names a block by its number.
+   */
+  private staleNext: { run: PagedRun; last: PageStart; start: PageStart } | null = null
+
+  /** The blocks of notes that changed and go on past the last stale pass: an old page that carries one is not joined, whatever it shows of it. */
+  private changedNotes = new Set<number>()
+
+  /** Whether `place.last` is a page of the run now, and no page starts between it and `place.start`. */
+  private isAfterPage({ run, last, start }: { run: PagedRun; last: PageStart; start: PageStart }): boolean {
+    if (!this.regions.some(region => region.kind === 'run' && region.run === run)) return false
+    const { pages } = run
+    let low = 0, high = pages.length
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (pages.compareStartAt(middle, last) < 0) low = middle + 1
+      else high = middle
+    }
+    if (low === pages.length || pages.compareStartAt(low, last) !== 0) return false
+    return low + 1 < pages.length ? pages.compareStartAt(low + 1, start) >= 0 : run.next !== null && sameStart(run.next, start)
+  }
 
   /** A document without a block is one empty page, as Word and LibreOffice show it (their text always has a paragraph). */
   async planEmpty(): Promise<PagedChange> {
@@ -756,8 +861,7 @@ export class PagedLayout {
     if (following?.kind !== 'run') return false
     const pages = following.run.pages
     while (pages.length > 0 && pages.compareStartAt(0, start) < 0) pages.dropFirst()
-    // (at the same place with the cells of a cut row cut otherwise, or with a note going on from another place: another page, laid out again)
-    if (pages.length > 0 && pages.compareStartAt(0, start) === 0 && !(sameCells(pages.cellsAt(0), start.cells) && sameCarry(pages.carryAt(0), start.carry))) pages.dropFirst()
+    if (pages.length > 0 && pages.compareStartAt(0, start) === 0 && !isSamePage(pages, start)) pages.dropFirst()
     if (pages.length > 0 && pages.compareStartAt(0, start) === 0) {
       // the empty pages before the joint were counted by the run that reached it (an island starting there cannot see them)
       // (nor whether the page before ends at it)

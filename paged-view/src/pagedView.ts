@@ -634,6 +634,73 @@ export class PagedView {
   }
 
   /**
+   * The pages a change of the layout replaced are drawn: the scroller told its rows, the rows in view first. `isCurrent`: no later edit has
+   * overtaken the change (that one draws). `name`: for the live test's log.
+   */
+  private async drawChanged(kind: 'edit' | 'dirty' | 'idle', isCurrent: () => boolean, name: string, startedAt: number): Promise<void> {
+    if (this.isDisposed || !isCurrent()) {
+      if (this.deferRowDrawing) { this.deferRowDrawing = false; if (!this.isDisposed) { this.tellRowChanges(); for (const [container, row] of this.attached) this.attachRow(row, container) } }
+      return
+    }
+    // an idle step draws its pages in a task of its own, after the one that laid them out: each stays short (the step's last
+    // pass + apply, then the redraw), as SwLayIdle formats and paints in separate turns of the event loop
+    // a shown-page relayout too (kind 'dirty'): pass + apply + redraw + the host's page hooks in one task made 126-136 ms
+    // frames with 75-89 ms forced layout (run 50671836613) - the pass reads layout, the redraw writes it; in separate tasks
+    // each stays short, as VS Code splits reads and writes (dom.ts scheduleAtNextAnimationFrame, measure before render)
+    if (kind === 'idle' || kind === 'dirty') {
+      await new Promise(resolve => (this.document.defaultView ?? globalThis).setTimeout(resolve))
+      if (this.deferRowDrawing) {
+        // given up below: the rows are told and drawn now all the same (another edit lays out over them next)
+        if (this.isDisposed || !isCurrent()) {
+          this.deferRowDrawing = false
+          if (!this.isDisposed) { this.tellRowChanges(); for (const [container, row] of this.attached) this.attachRow(row, container) }
+          return
+        }
+        await this.tellRowsThenWaitToWrite(name)
+        this.deferRowDrawing = false
+        if (this.isDisposed) return
+        if (!isCurrent()) {
+          this.tellRowChanges()
+          for (const [container, row] of this.attached) this.attachRow(row, container)
+          return
+        }
+      }
+      if (this.isDisposed || !isCurrent()) return
+    }
+    // a page drawn in one row may replace one of a row drawn after it (the rows got fewer): told again once all are drawn
+    // the scroller learns the new rows now, in the same task as they are drawn: size, place and pages in one write
+    this.tellRowChanges()
+    const drawn: HTMLElement[] = this.drawnByEdit = []
+    const drawing = performance.now()
+    // a background relayout draws the rows in view now and the scroller's overscan rows in the next task (they keep their old
+    // size and pages until then, out of view) - as VS Code renders only the viewport's lines (viewLayer.ts renderLines over
+    // the visible range); an edit's own layout draws them all at once
+    const inView = kind === 'edit' ? null : this.rowsInView()
+    const later: [HTMLElement, number][] = []
+    if (inView) this.settleRows()
+    try {
+      for (const [container, row] of this.attached) {
+        if (inView && !inView.has(row)) later.push([container, row])
+        else { this.overscanToDraw?.delete(container); this.attachRow(row, container) }
+      }
+    } finally {
+      this.drawnByEdit = null
+    }
+    if (later.length > 0) this.waitForOverscan(later.map(([container]) => container))
+    this.recoverStableView()
+    if (this.attached.size > 1 || this.rowsDetached) this.tellFilled(drawn)
+    if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
+      performance.measure(`paged redraw ${name} ${drawn.length} pages`, { start: drawing, end: performance.now() })
+    this.rowsDetached = false
+    this.isStalled = false
+    const pumping = performance.now()
+    trace('run end', () => ({ name, ms: Math.round(performance.now() - startedAt), pages: drawn.length }))
+    void this.pump()
+    if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings && performance.now() - pumping > 2)
+      performance.measure(`paged after redraw ${name}`, { start: pumping, end: performance.now() })
+  }
+
+  /**
    * Real edits announced (blocksChanged): an idle step running when one comes gives way to it - LibreOffice's SwLayIdle stops
    * at input and every real action comes first (layact.cxx SwLayAction::IsInterrupt, SwLayIdle's SetInputType).
    */
@@ -757,66 +824,7 @@ export class PagedView {
       } finally {
         this.editsPending--
       }
-      if (this.isDisposed || this.overtaken !== null || this.renumberingCount !== numbering) {
-        if (this.deferRowDrawing) { this.deferRowDrawing = false; if (!this.isDisposed) { this.tellRowChanges(); for (const [container, row] of this.attached) this.attachRow(row, container) } }
-        return
-      }
-      // an idle step draws its pages in a task of its own, after the one that laid them out: each stays short (the step's last
-      // pass + apply, then the redraw), as SwLayIdle formats and paints in separate turns of the event loop
-      // a shown-page relayout too (kind 'dirty'): pass + apply + redraw + the host's page hooks in one task made 126-136 ms
-      // frames with 75-89 ms forced layout (run 50671836613) - the pass reads layout, the redraw writes it; in separate tasks
-      // each stays short, as VS Code splits reads and writes (dom.ts scheduleAtNextAnimationFrame, measure before render)
-      if (kind === 'idle' || kind === 'dirty') {
-        await new Promise(resolve => (this.document.defaultView ?? globalThis).setTimeout(resolve))
-        if (this.deferRowDrawing) {
-          // given up below: the rows are told and drawn now all the same (another edit lays out over them next)
-          if (this.isDisposed || this.overtaken !== null || this.renumberingCount !== numbering) {
-            this.deferRowDrawing = false
-            if (!this.isDisposed) { this.tellRowChanges(); for (const [container, row] of this.attached) this.attachRow(row, container) }
-            return
-          }
-          await this.tellRowsThenWaitToWrite(`${first}-${newLast} ${kind}`)
-          this.deferRowDrawing = false
-          if (this.isDisposed) return
-          if (this.overtaken !== null || this.renumberingCount !== numbering) {
-            this.tellRowChanges()
-            for (const [container, row] of this.attached) this.attachRow(row, container)
-            return
-          }
-        }
-        if (this.isDisposed || this.overtaken !== null || this.renumberingCount !== numbering) return
-      }
-      // a page drawn in one row may replace one of a row drawn after it (the rows got fewer): told again once all are drawn
-      // the scroller learns the new rows now, in the same task as they are drawn: size, place and pages in one write
-      this.tellRowChanges()
-      const drawn: HTMLElement[] = this.drawnByEdit = []
-      const drawing = performance.now()
-      // a background relayout draws the rows in view now and the scroller's overscan rows in the next task (they keep their old
-      // size and pages until then, out of view) - as VS Code renders only the viewport's lines (viewLayer.ts renderLines over
-      // the visible range); an edit's own layout draws them all at once
-      const inView = kind === 'edit' ? null : this.rowsInView()
-      const later: [HTMLElement, number][] = []
-      if (inView) this.settleRows()
-      try {
-        for (const [container, row] of this.attached) {
-          if (inView && !inView.has(row)) later.push([container, row])
-          else { this.overscanToDraw?.delete(container); this.attachRow(row, container) }
-        }
-      } finally {
-        this.drawnByEdit = null
-      }
-      if (later.length > 0) this.waitForOverscan(later.map(([container]) => container))
-      this.recoverStableView()
-      if (this.attached.size > 1 || this.rowsDetached) this.tellFilled(drawn)
-      if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
-        performance.measure(`paged redraw ${first}-${newLast} ${kind} ${drawn.length} pages`, { start: drawing, end: performance.now() })
-      this.rowsDetached = false
-      this.isStalled = false
-      const pumping = performance.now()
-      trace('run end', () => ({ kind, first, oldLast, newLast, reflows, ms: Math.round(performance.now() - startedAt), pages: drawn.length }))
-      void this.pump()
-      if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings && performance.now() - pumping > 2)
-        performance.measure(`paged after redraw ${first}-${newLast} ${kind}`, { start: pumping, end: performance.now() })
+      await this.drawChanged(kind, () => this.overtaken === null && this.renumberingCount === numbering, `${first}-${newLast} ${kind}`, startedAt)
     }
     this.edits = this.edits.then(run, run)
     return this.edits.then(async () => {
@@ -1168,13 +1176,15 @@ export class PagedView {
     // fitted to one frame's budget - as SwLayIdle formats page after page until input comes (SwLayAction::IsInterrupt)
     const reflows = range !== null && this.reflowing.some(one => one.last >= range.first && one.first <= range.last)
     const last = range ? Math.min(range.last, range.first + (reflows ? IDLE_REFLOW_STEP_BLOCKS : this.idleStepBlocks) - 1) : -1
+    // a long range (a Replace All over the book): pass after pass, each from where the one before it ended
+    const isLong = range !== null && !reflows && last < range.last
     const began = performance.now()
     trace('idle step', () => ({ range, last, reflows, quietFor: Math.round(quietFor) }))
     try {
       if (range) {
         this.idleSteps++
         // a bounded step: a long dirty range (a refetch to the document's end) is laid out a part at a time, the rest left dirty
-        await this.cleanDirty(range.first, last, 'idle')
+        if (!isLong || !await this.stalePass(range.first)) await this.cleanDirty(range.first, last, 'idle')
       }
     } catch (error) {
       this.lastError = error
@@ -1185,7 +1195,7 @@ export class PagedView {
         const took = performance.now() - began
         // the next step sized to the budget by this one's cost per block (a step over few blocks tells little: it only grows)
         const blocks = last - range.first + 1
-        if (!reflows) {
+        if (!reflows && !isLong) {
         const fitted = Math.floor(blocks * IDLE_STEP_BUDGET_MS / Math.max(took, 1))
         if (blocks >= this.idleStepBlocks || fitted < this.idleStepBlocks)
           this.idleStepBlocks = Math.max(IDLE_STEP_MIN_BLOCKS, Math.min(IDLE_STEP_MAX_BLOCKS, fitted))
@@ -1201,6 +1211,50 @@ export class PagedView {
     }
     if (this.dirty.length > 0) this.scheduleIdleLayout()
     else this.unwatchInputWhenDone()
+  }
+
+  /**
+   * One idle pass over a long changed range from block `first` on (PagedLayout.planStalePass); false: not possible there. A pass that is done
+   * stays; an edit, input or the shown pages' own layout drops only the one that runs, its blocks dirty still (SwLayAction::CheckIdleEnd:
+   * input ends the action after a page, the pages before it stay). The page count is not exact until no block is dirty.
+   */
+  private stalePass(first: number): Promise<boolean> {
+    const realEditsAtStart = this.realEdits, inputs = this.layout.inputCount()
+    this.editsPending++
+    this.layout.editStarted()
+    const isWanted = () => !this.isDisposed && this.realEdits === realEditsAtStart && this.shownRuns === 0 && this.layout.inputCount() === inputs
+    const run = async (): Promise<boolean> => {
+      const startedAt = performance.now(), numbering = this.renumberingCount
+      let name = `${first} stale`
+      try {
+        if (!isWanted()) return true
+        const isStale = (block: number) => nextIdleRange(this.dirty, block)!.first <= block && nextIdleRange(this.dirty, block)!.last >= block
+        const pass = await this.layout.planStalePass(first, block => this.dirty.length > 0 && isStale(block), isWanted)
+        if (!isWanted()) return true
+        if (pass === null) return false
+        const { from, next, staleTo, change } = pass
+        const to = next < 0 ? Number.MAX_SAFE_INTEGER : next - 1
+        name = `${from}-${to} stale`
+        this.drawOverscanInView()                                  // (as layOutBlocks: they would stand empty until the redraw)
+        this.dirty = takeDirty(this.dirty, from, to).kept
+        this.reflowing = takeDirty(this.reflowing, from, to).kept  // (laid out on the new paper)
+        if (staleTo >= 0) this.addDirty(next, staleTo)
+        const end = staleTo >= 0 ? staleTo + 1 : to
+        for (const [key, element] of [...this.mounted]) {
+          const blocks = this.pageBlocks.get(element)
+          if (blocks && !(blocks.from <= end && blocks.end > from) && !blocks.notes.some(block => block >= from && block <= end)) continue
+          delete element.dataset.pageKey                           // taken out when its row is drawn again (attachRow)
+          this.mounted.delete(key)
+        }
+        this.deferRowDrawing = true
+        this.apply(change)
+      } finally { this.editsPending-- }
+      await this.drawChanged('idle', () => this.overtaken === null && this.renumberingCount === numbering, name, startedAt)
+      return true
+    }
+    const done = this.edits.then(run, run)
+    this.edits = done.then(() => {}, () => {})
+    return done
   }
 
   /** The dirty blocks inside [from, to] taken out and measured again (one blocksChanged over their span), or null. */
