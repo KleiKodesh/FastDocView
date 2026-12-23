@@ -1703,6 +1703,16 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
+    /// <summary>Each section's layout with its headers and footers by part name: their numbers in <see cref="DocxRandomAccessIndex.HeaderFooterParts"/> follow the order they were met in.</summary>
+    private static string[] NamedSections(DocxRandomAccessIndex index)
+    {
+        string Name(int story) => story > 0 ? index.HeaderFooterParts[story - 1] : "-";
+        return index.SectionLayouts.Select(layout => (layout with { FirstBlockIndex = 0, Headers = default }) + " " + string.Join(" ", new[]
+        {
+            layout.Headers.HeaderDefault, layout.Headers.HeaderFirst, layout.Headers.HeaderEven, layout.Headers.FooterDefault, layout.Headers.FooterFirst, layout.Headers.FooterEven,
+        }.Select(Name))).ToArray();
+    }
+
     private bool IndexMatchesFreshScanLocked(byte[] model, out string problem)
     {
         {
@@ -1728,6 +1738,9 @@ public sealed partial class DocxWindowedDocument
             if (!scanned.SectionLastBlocks.SequenceEqual(_index.SectionLastBlocks)
                 || !scanned.SectionFootnoteRules.SequenceEqual(_index.SectionFootnoteRules) || !scanned.SectionEndnoteRules.SequenceEqual(_index.SectionEndnoteRules))
             { problem = $"sections {string.Join(",", _index.SectionLastBlocks)}, a fresh scan {string.Join(",", scanned.SectionLastBlocks)}"; return false; }
+            string[] sections = NamedSections(_index), scannedSections = NamedSections(scanned);
+            for (int i = 0; i < scannedSections.Length; i++)
+                if (sections[i] != scannedSections[i]) { problem = $"section {i} (last block {scanned.SectionLastBlocks[i]}): {sections[i]}, a fresh scan {scannedSections[i]}"; return false; }
             for (int block = 0; block < table.BlockCount; block += 97)
                 if (scanned.EstimatedTextLength(block) != _index.EstimatedTextLength(block)) { problem = $"block {block}: estimated text length differs from a fresh scan's"; return false; }
             if (_index.Records is { } records && records.Check() is { } treeProblem) { problem = "block-record tree: " + treeProblem; return false; }
