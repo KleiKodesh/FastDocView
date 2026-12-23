@@ -6304,6 +6304,8 @@ Ours differs because the document is not held in memory: a step names bytes, and
 - Typing that goes on in the same place after a save is a step of its own (`DocxLiveBody.Pushed`): VS Code's `doSave` closes the element (editStack.ts
   `canAppend` is then false). LibreOffice's `SwUndoInsert::CanGrouping` (unins.cxx) does not ask about a save. Joined, a replay after a crash undid less than the
   live document had: its journal knows only the typing after the save. Note and style steps never join.
+  A save that fails splits nothing here (`MarkSaved` runs after the file is written); VS Code closes the element before it writes, so there it does.
+- Typing in a paragraph that is no heading leaves the host's outline as it is: `IsHeadingBlock`, asked before and after the edit, says so in O(log n).
 Check: `--undo-across-save` (also in `--editing`); the note, style and format history tests run over a big and a held body.
 
 ## Undo and redo tell which blocks they changed (2026-12-23)
