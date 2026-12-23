@@ -21,15 +21,18 @@ public static class DocxFieldWriterTest
         XElement unprefixed = Read("", DocxFieldWriter.Complex("", "SEQ Figure \\* ARABIC", "a <&> b "));
         TestReport.Check(unprefixed.Elements(W + "r").Count() == 5 && (string)unprefixed.Descendants(W + "t").Single() == "a <&> b "
             && (string?)unprefixed.Descendants(W + "t").Single().Attribute(XNamespace.Xml + "space") == "preserve", "a part whose elements have no prefix; a result with marks and a space at its end");
-        foreach (string name in new[] { "Figure", "איור", "my label", "a \"quoted\" one", @"back\slash", "a=b", "" })
+        foreach (string name in new[] { "Figure", "איור", "my label", "a \"quoted\" one", @"back\slash", "a=b", "רש\"י", "רש״י", "" })
         {
             string code = (string)Read("w:", DocxFieldWriter.Complex("w:", $"SEQ {DocxFieldWriter.Argument(name)} \\* ARABIC", "1")).Descendants(W + "instrText").Single();
             WordFieldInstruction read = WordFieldInstruction.Parse(code);
             TestReport.Check(read.Name == "SEQ" && read.Arguments.Count == 1 && read.Arguments[0] == name && read.GeneralFormats.SequenceEqual(["ARABIC"]), $"the argument {(name.Length == 0 ? "(empty)" : name)} is read back");
         }
-        bool isRefused = false;
-        try { DocxFieldWriter.Complex("w:", "QUOTE \u0001", ""); } catch (ArgumentException) { isRefused = true; }
-        TestReport.Check(isRefused, "a character XML forbids is refused");
+        foreach ((string code, string what) in new[] { ("QUOTE \u0001", "a character XML forbids"), ("", "no code"), ("  ", "a blank code"), ("QUOTE \t a", "a tab in the code"), ("QUOTE\na", "a line break in the code"), ("PAGE\r\n", "a line break after the code") })
+        {
+            bool isRefused = false;
+            try { DocxFieldWriter.Complex("w:", code, ""); } catch (ArgumentException) { isRefused = true; }
+            TestReport.Check(isRefused, $"{what} is refused");
+        }
     }
 
     private static XElement Read(string prefix, string runs) =>
