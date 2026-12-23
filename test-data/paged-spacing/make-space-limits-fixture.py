@@ -38,13 +38,13 @@ save('space-stories.docx', p('body one', run=note(1)) + p('body two', run=note(2
      [('header.xml', 'header+xml', f'<w:hdr {W}>{p("header after -200", after=-200)}{p("header two")}</w:hdr>'), ('footnotes.xml', 'footnotes+xml', notes)], '<w:headerReference w:type="default" r:id="rId1"/>')
 
 # contextual spacing over a space past the limits, the space inside a box of two bordered paragraphs, and in the middle of a note
-STYLES = f'<w:styles {W}><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>'
+STYLES = f'<w:styles {W}><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Same"><w:name w:val="Same"/><w:basedOn w:val="Normal"/></w:style></w:styles>'
 def q(text, extra='', before=0, after=0, run=''): return p(text, before, after, run).replace('<w:pPr>', '<w:pPr>' + extra.split('|')[0]).replace('</w:pPr>', (extra.split('|') + [''])[1] + '</w:pPr>')
 BOX = '<w:pBdr>' + ''.join(f'<w:{side} w:val="single" w:sz="8" w:space="4" w:color="auto"/>' for side in ('top', 'left', 'bottom', 'right')) + '</w:pBdr>'
-SAME, NEW = '|<w:contextualSpacing/>', '<w:pageBreakBefore/>'
+SAME, NEW = '<w:pStyle w:val="Same"/>|<w:contextualSpacing/>', '<w:pageBreakBefore/>'
 middle = f'<w:footnotes {W}><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote><w:footnote w:id="1">{p("note one", after=40000, run="<w:r><w:footnoteRef/></w:r>")}{p("note two")}</w:footnote></w:footnotes>'
-save('space-contextual.docx', q('same one', SAME, after=40000) + q('same two', SAME, after=40000) + q('same three', SAME, before=40000) + p('below')
+save('space-contextual.docx', q('same one', SAME, after=40000) + q('same two', SAME, after=40000) + q('same three', SAME, before=40000, after=40000) + p('below')
      + q('box one', NEW + BOX, after=40000) + q('box two', BOX) + p('below the box')
-     + '<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>' + q('cell one', SAME, after=40000) + q('cell two', SAME) + '</w:tc></w:tr></w:tbl>'
+     + '<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>' + q('cell one', SAME, after=40000) + q('cell two', SAME, after=40000) + p('cell three') + '</w:tc></w:tr></w:tbl>'
      + q('with a note', NEW, run=note(1)) + p('end'),
      [('styles.xml', 'styles+xml', STYLES), ('footnotes.xml', 'footnotes+xml', middle)])
