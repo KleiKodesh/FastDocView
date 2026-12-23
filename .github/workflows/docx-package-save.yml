@@ -298,7 +298,7 @@ jobs:
       - name: What Word writes for keys beside a link that holds a field (the source of the sides in DocxLinks)
         shell: pwsh
         run: |
-          $W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+          $ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
           $field = '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGEREF Mark \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>7</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>'
           $link = '<w:hyperlink w:anchor="Mark" w:history="1"><w:r><w:rPr><w:rStyle w:val="Hyperlink"/></w:rPr><w:t xml:space="preserve">Title </w:t></w:r>' + $field + '</w:hyperlink>'
           $linkTextLast = '<w:hyperlink w:anchor="Mark" w:history="1">' + $field + '<w:r><w:rPr><w:rStyle w:val="Hyperlink"/></w:rPr><w:t xml:space="preserve"> Title</w:t></w:r></w:hyperlink>'
@@ -317,8 +317,8 @@ jobs:
                 '[Content_Types].xml' = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>'
                 '_rels/.rels' = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
                 'word/_rels/document.xml.rels' = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'
-                'word/styles.xml' = "<?xml version=`"1.0`" encoding=`"UTF-8`" standalone=`"yes`"?><w:styles $W><w:style w:type=`"paragraph`" w:default=`"1`" w:styleId=`"Normal`"><w:name w:val=`"Normal`"/></w:style><w:style w:type=`"character`" w:styleId=`"Hyperlink`"><w:name w:val=`"Hyperlink`"/><w:rPr><w:color w:val=`"0563C1`"/><w:u w:val=`"single`"/></w:rPr></w:style></w:styles>"
-                'word/document.xml' = "<?xml version=`"1.0`" encoding=`"UTF-8`" standalone=`"yes`"?><w:document $W><w:body><w:p><w:bookmarkStart w:id=`"1`" w:name=`"Mark`"/>$(& $run 'top')<w:bookmarkEnd w:id=`"1`"/></w:p><w:p>$($bodies[$name])</w:p><w:p>$(& $run 'last')</w:p><w:sectPr/></w:body></w:document>"
+                'word/styles.xml' = "<?xml version=`"1.0`" encoding=`"UTF-8`" standalone=`"yes`"?><w:styles $ns><w:style w:type=`"paragraph`" w:default=`"1`" w:styleId=`"Normal`"><w:name w:val=`"Normal`"/></w:style><w:style w:type=`"character`" w:styleId=`"Hyperlink`"><w:name w:val=`"Hyperlink`"/><w:rPr><w:color w:val=`"0563C1`"/><w:u w:val=`"single`"/></w:rPr></w:style></w:styles>"
+                'word/document.xml' = "<?xml version=`"1.0`" encoding=`"UTF-8`" standalone=`"yes`"?><w:document $ns><w:body><w:p><w:bookmarkStart w:id=`"1`" w:name=`"Mark`"/>$(& $run 'top')<w:bookmarkEnd w:id=`"1`"/></w:p><w:p>$($bodies[$name])</w:p><w:p>$(& $run 'last')</w:p><w:sectPr/></w:body></w:document>"
               }
               foreach ($part in $parts.Keys) { $w = New-Object System.IO.StreamWriter($zip.CreateEntry($part).Open()); $w.Write($parts[$part]); $w.Dispose() }
               $zip.Dispose()
