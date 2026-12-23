@@ -6127,8 +6127,22 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
     tell the two sides of such a link: a copy sends them beside it (`SelectionText` startsPastNested, endsPastNested).
   - A cut writes the clipboard, then deletes, as VS Code (`clipboard.ts` registerExecCommandImpl). VS Code's delete is refused only where the whole editor is read-only; ours may be
     for the range, so it is asked first with nothing edited (`DocxWindowedDocument.CheckDelete`: the edit's own code up to the splice).
-  - Not yet: in the page, typing in a paragraph that shows such a link, and a deletion that starts or ends in one, are refused; format and copy work. The service accepts
-    them, but text typed at the link's place always goes before it, whichever side the caret is on.
+  - Edits beside it are told with their side (2026-12-23): `DocxNestedPlace` makes one number of the offset and of how many such links and simple fields at it are before the place, below
+    `DocumentEdge`, so the journal writes it as any other offset (`DocxEditJournal.FormatVersion` has to rise with it: an older version cannot read such a number). `DocxNestedPlaces` puts characters at the place, lets the ordinary edit run beside them, and takes
+    them out again, so links, note marks and looks keep the rules of every edit. What shows nothing (an index entry, a link whose text is all deleted with tracking) is not counted: the page counts what it draws.
+
+    | | LibreOffice (519be9d0) | Word (docx-package-save.yml 51218600818, through COM) | Ours |
+    |---|---|---|---|
+    | Typed, pasted right before it | outside (`txtatr2.cxx` SwTextAttrNesting: DontExpandStartAttr) | outside, in the run before | outside, the same run; with none there, one with the link's run's look less its character style |
+    | Typed, pasted right after it | outside (DontExpand; `ndtxt.cxx` SwTextNode::InsertText, Update) | outside, in a run of its own without the link's style (a link whose text is last and alone gives it the style) | outside, never the link's style |
+    | Enter on either side | the link whole in one paragraph (`ndtxt.cxx` CutImpl) | the same | the same |
+    | Delete right before it, Backspace right after it | one character of its text; its field is one character | Delete takes the whole link; Backspace selects it (a key typed then takes its place) | the link whole, at once: it is one piece here, as a field is in LibreOffice |
+
+    A drawn place inside such a link is no place of the text: refused, told. LibreOffice and Word type there; ours has no such field in the body yet. So is composing with an input method right beside one.
+  - VS Code's text a line shows but does not hold (injected text) has one model place for both sides, told apart only in the view (`modelLineProjectionData.ts` translateToInputOffset,
+    translateToOutputPosition with PositionAffinity), so what is typed there has no side; here the file has two places.
+  - The page converts the caret's drawn place at each edit (app `notebookNestedPlaces.ts`), so a key there goes through the service and the paragraph is drawn again, unlike a key in any other paragraph (its speed: not measured).
+- A simple field that is no link (`w:fldSimple` PAGE) has no length in the body's text either: its sides are told the same way, and it goes with a range it is inside of (it stayed before), as a field's character does in LibreOffice.
 - Runs in a tracked insertion, a content control or a smart tag, in a link too, are still not counted (`NestedRunCount`); so is another simple field's result.
 - The find's byte reader (`DocxParagraphText`) goes into `w:hyperlink` itself and past every simple field but a HYPERLINK one; that, and a link in a link that holds a code or a third link, are left to the full reader.
 - Offsets are counted differently from now on in a paragraph with a link, so `DocxEditJournal.FormatVersion` rose (3 now): another version's journal is told as edits that
@@ -6140,7 +6154,7 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
 - Enter in a link where only emptied runs are left on one side makes no link there (`DocxLinks.WithoutEmptied` on both halves).
 - Why the edges are LibreOffice's and not Word's: the user decided on 2026-12-22 that open questions of the editor follow LibreOffice's source; Word
   decides how a saved file must look. Word's own behaviour there, measured, is just above.
-- Checks: `--link-edit` (in `--editing`); docx-package-save.yml: the schema, real Word against its own bold on the same words, LibreOffice.
+- Checks: `--link-edit` (in `--editing`; `DocxNestedPlaceTest` makes every edit from every side to every side of paragraphs with one or two such links); docx-package-save.yml: the schema, real Word against its own bold on the same words, LibreOffice.
 
 ## Fields in an edited note (2026-12-23)
 
@@ -6176,6 +6190,5 @@ gets is decided from its XML alone, so a journal replayed later makes the same e
   `DocxEditJournal.FormatVersion` has to rise with this. What was edited before is written as before: every place of plain, `w:hyperlink` and simple HYPERLINK paragraphs, replaced and
   formatted, gives the same XML as the paragraph editors alone (`DocxNoteFieldsTest.RunAsBefore`).
 - The body's paragraphs are not changed by this: one holding a field's code is refused as before.
-- Not yet: typing beside a link that holds a field (its side is not told).
 - Checks: `--note-edit` (DocxNoteFieldsTest). Its random check (`RunRandom`) makes about 36,000 edits of 6,000 notes with fields in fields, and compares after each the text the edits count and the fields each letter is
   in, every end paired with its own begin. docx-package-save.yml: Word opens a note with a field split by Enter, alone and inside a link, finds each field with its text in both paragraphs, and keeps it in its own save.

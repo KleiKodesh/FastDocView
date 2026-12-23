@@ -494,7 +494,7 @@ internal sealed class DocxNoteFields
     private static string? FirstTextProperties(string xml, List<DocxEditXmlTag> tags) => FirstTextProperties(xml, tags, -1, tags.Count);
 
     /// <summary>Whether anything between the two tags has a length: text, or a field in it, which is one character when it has no text itself; not a field that shows nothing.</summary>
-    private static bool HasResult(List<DocxEditXmlTag> tags, int from, int to, string xml)
+    internal static bool HasResult(List<DocxEditXmlTag> tags, int from, int to, string xml)
     {
         for (int i = from + 1; i < to; i++)
         {
@@ -547,6 +547,8 @@ internal sealed class DocxNoteFields
 
     // ---- What a field is ----
 
+    /// <summary>Whether the simple field at tags[<paramref name="field"/>] shows something (a page number without a saved result too), not an index entry.</summary>
+    internal static bool IsShown(string xml, List<DocxEditXmlTag> tags, int field) => !IsHidden(DocxEditXmlText.Unescape(AttributeOf(xml, tags[field], "instr") ?? ""));
     private static bool IsHidden(string code) => WordFieldEvaluator.DisplayOf(WordFieldInstruction.Parse(code).Name) == WordFieldDisplay.Hidden;
     private static bool IsHyperlink(string code) => WordFieldInstruction.Parse(code).Name == "HYPERLINK";
 

@@ -76,8 +76,8 @@ internal static class DocxLinks
     }
 
     /// <summary>
-    /// The links left whole (<see cref="HoldsCode"/>), the outermost ones, with their place in the paragraph's text, where they
-    /// have no length: what a deletion over that place takes with it (LibreOffice: such a link is text and fields like any
+    /// The links left whole (<see cref="HoldsCode"/>), the outermost ones, and the simple fields that are no link, with their place in the paragraph's text, where they
+    /// have no length: what a deletion over that place takes with it (LibreOffice: such a link is text and fields, a field one character, like any
     /// other, deleted with the range: sw/source/core/doc/DocumentContentOperationsManager.cxx DeleteRangeImplImpl erases the ends' text and
     /// deletes the paragraphs between whole). <c>IsBalanced</c>: every
     /// field in it starts and ends in it, so nothing outside is left half.
@@ -85,7 +85,7 @@ internal static class DocxLinks
     public static List<(int Start, int End, int Position, bool IsBalanced)> LeftWhole(string xml, List<(int start, int end, string text)> runs)
     {
         var found = new List<(int, int, int, bool)>();
-        if (!MayHold(xml) || (xml.IndexOf("fldChar", StringComparison.Ordinal) < 0 && xml.IndexOf("instrText", StringComparison.Ordinal) < 0 && xml.IndexOf("delText", StringComparison.Ordinal) < 0
+        if (xml.IndexOf("fldSimple", StringComparison.Ordinal) < 0 && (!MayHold(xml) || xml.IndexOf("fldChar", StringComparison.Ordinal) < 0 && xml.IndexOf("instrText", StringComparison.Ordinal) < 0 && xml.IndexOf("delText", StringComparison.Ordinal) < 0
                               && xml.IndexOf("delInstrText", StringComparison.Ordinal) < 0)) return found;
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
         void Add(int parent)
@@ -93,8 +93,9 @@ internal static class DocxLinks
             foreach (int child in DocxEditXmlTags.ChildrenOf(tags, parent))
             {
                 if (IsLink(xml, tags, child)) { Add(child); continue; }
-                if (!IsLinkElement(xml, tags, child)) continue;
-                int close = DocxEditXmlTags.CloseOf(tags, child), start = tags[child].Start, position = 0, depth = 0;
+                bool isEmpty = tags[child].Kind == DocxEditXmlTagKind.Empty;
+                if (!IsLinkElement(xml, tags, child) && (tags[child].LocalName != "fldSimple" || tags[child].Prefix != tags[0].Prefix)) continue;
+                int close = isEmpty ? child : DocxEditXmlTags.CloseOf(tags, child), start = tags[child].Start, position = 0, depth = 0;
                 bool isBalanced = true;
                 foreach ((int runStart, int runEnd, string text) in runs) if (runEnd <= start) position += text.Length;
                 for (int i = child + 1; i < close; i++)

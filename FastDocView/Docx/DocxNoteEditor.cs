@@ -98,6 +98,7 @@ public static class DocxNoteEditor
     /// </summary>
     public static string InsertReference(string paragraphXml, int offset, WordDocumentNoteKind kind, int noteId)
     {
+        if (DocxNestedPlace.IsSided(offset)) return DocxNestedPlaces.At(paragraphXml, offset, 0, (xml, at) => [InsertReference(xml, at, kind, noteId)])[0];
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
         if (tags.Count == 0 || tags[0].LocalName != "p" || tags[0].Kind == DocxEditXmlTagKind.Close)
             throw new DocxEditRefusedException("Notes are put into paragraphs only.");
