@@ -18,9 +18,14 @@ CASES = {
     'table-after': [['L01', PAGE], ('table', [[[['L02']], [['L03']]]]), ['L04']],
     'long': [['L01 ' + LONG + ' L02', PAGE], ['L03'], ['L04']],
     'middle': [['L01', PAGE, 'L02', PAGE], ['L03']],
+    # two in a row at the document's start and inside the text; a page and a column break beside each other
+    'two-start': [[PAGE, PAGE, 'L01'], ['L02']],
+    'two-middle': [['L01', PAGE, PAGE, 'L02'], ['L03']],
+    'mixed': [['L01', PAGE, COLUMN, 'L02'], ['L03', COLUMN, PAGE, 'L04'], ['L05', PAGE], [COLUMN], ['L06']],
 }
 # two text columns: the second break ends the page
-COLUMNS = {'columns': [['L01', COLUMN], ['L02', COLUMN], ['L03'], ['L04']]}
+COLUMNS = {'columns': [['L01', COLUMN], ['L02', COLUMN], ['L03'], ['L04']],
+           'columns-mixed': [['L01', PAGE, COLUMN, 'L02'], ['L03', COLUMN, PAGE, 'L04'], ['L05']]}
 
 # the same text without any formatting of its own (Word's Normal style as it is): the HTML has no span around it
 UNSTYLED = {'unstyled': [['L01'], ['L02', PAGE], ['L03'], ['L04', COLUMN], ['L05']]}
@@ -36,12 +41,17 @@ BLANKS = {'space': [['L01 ', PAGE], ['L02 ', PAGE, 'L03'], ['L04  ', COLUMN, ' L
           'tab': [['L01\t', PAGE], ['L02'], ['\t', PAGE, '\tL03'], ['L04']]}
 INDENTED = {'indent': (-720, [['L01', PAGE], ['L02'], ['L03', PAGE, 'L04'], ['L05']])}
 
-def docx(name, body, columns, is_styled=True, indent=0):
+# a run of blanks alone after the break; a break inside a run ('\f') of a right-to-left paragraph, the text after it begins with a space
+BLANKS['blanks'] = [['L01 ', PAGE, ' '], ['L02']]
+RTL = {'rtl-space': [['L01 \f L02'], ['L03']]}
+
+def docx(name, body, columns, is_styled=True, indent=0, is_rtl=False):
     run = '' if not is_styled else '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="28"/></w:rPr>'
     def text(i):
+        if '\f' in i: return '<w:br w:type="page"/>'.join(map(text, i.split('\f')))
         return '<w:tab/>'.join(f'<w:t xml:space="preserve">{part}</w:t>' if part != part.strip() else f'<w:t>{part}</w:t>' if part else '' for part in i.split('\t'))
     def paragraph(items):
-        return '<w:p><w:pPr><w:spacing w:before="0" w:after="0"/>' + (f'<w:ind w:left="{indent}"/>' if indent else '') + '</w:pPr>' + ''.join(
+        return '<w:p><w:pPr>' + ('<w:bidi/>' if is_rtl else '') + '<w:spacing w:before="0" w:after="0"/>' + (f'<w:ind w:left="{indent}"/>' if indent else '') + '</w:pPr>' + ''.join(
             f'<w:r>{run}<w:br w:type="{i}"/></w:r>' if i in (PAGE, COLUMN) else f'<w:r>{run}{DRAWING}</w:r>' if i == PICTURE else f'<w:r>{run}{text(i)}</w:r>' for i in items) + '</w:p>'
     def block(b):
         if isinstance(b, list): return paragraph(b)
@@ -115,3 +125,4 @@ for case, (indent, body) in {**{k: (0, b) for k, b in BLANKS.items()}, **INDENTE
     # an .odt break is the paragraph's own: the text after it in the same paragraph is a paragraph of its own here
     split = [part for items in body for part in ([items[:2]] + [items[2:]] if len(items) > 2 else [items])]
     odt(f'break-end-{case}-v1', split, indent)
+for case, body in RTL.items(): docx(f'break-end-{case}-v1', body, False, is_rtl=True)
