@@ -189,11 +189,7 @@ async function lost(one, perPass, name) {
 }
 
 /** Seeds that fail for a known reason still open, with exactly what is wrong (fonts differ by system): any other problem of theirs fails the check. */
-const OPEN = {
-  // a word drawn on the page before too, at the foot of a long paragraph with a picture
-  win32: { 1151: 'on more than one page: W022', 2125: 'on more than one page: W016' },
-  linux: { 1062: 'on more than one page: W006', 6047: 'on more than one page: W018' },
-}[process.platform] ?? {}
+const OPEN = { win32: {}, linux: {} }[process.platform] ?? {}
 let failures = 0
 try {
   for (const [name, one] of Object.entries(KNOWN)) for (const perPass of [0, 1]) {

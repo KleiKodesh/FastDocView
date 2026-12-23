@@ -6340,6 +6340,9 @@ Ours differs because the document is not held in memory: a step names bytes, and
 - A save with nothing edited since the last one hands the waiting history on as it is.
 - Cost: no step's bytes are read but text newly gone. `DocxUndoAcrossSaveTest` prints it: 20 edits and a save, 200 times, on 50,000 paragraphs.
 - The journal logs an undo past the save as a body change, as before (`UndoRedoRecord`).
+- Typing that goes on in the same place after a save is a step of its own (`DocxLiveBody.Pushed`): VS Code's `doSave` closes the element (editStack.ts
+  `canAppend` is then false). LibreOffice's `SwUndoInsert::CanGrouping` (unins.cxx) does not ask about a save. Joined, a replay after a crash undid less than the
+  live document had: its journal knows only the typing after the save. Note and style steps never join.
 Check: `--undo-across-save` (also in `--editing`); the note, style and format history tests run over a big and a held body.
 
 ## Pages view: which page a piece of text counts to, and what starts a page after a break (2026-12-23; PAGED_LAYOUT_VERSION 41)
@@ -6362,10 +6365,29 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
   first-line indents), but for a space that begins the text after a break in a right-to-left paragraph: it stands at the line's start now.
   A `<ruby>` is left whole: a break inside one is still at the wrong place in 131.
 - A break, then a run of blanks alone, ends its paragraph too (`endsWithBreak`).
-- A paragraph at a page's top (the document's or a new-page section's first, after a break alone, with a page break before it) that begins
-  with a break leaves that page empty, as Word prints it: `.paged-leading-break`, a mark of no height, keeps Chromium from dropping the break.
-  Told by content only, since the measurer and the page must agree: where the paragraph comes to a page's top only because the page before is
-  exactly full, no page is left empty (Word keeps a line for the break, so it may leave one: not checked).
+- A break, then a line break or blanks and nothing else, is no paragraph of a break alone (`isBreakOnly`): those lines stand on the next page. Taken for one, that page was
+  named by the block after it, drawn without them, and its last lines came again on the page after.
+- How many pages breaks make follows LibreOffice (a Word file is shown by its rules; what is saved follows Word). Its .docx import sets a flag for a break and
+  the next text takes it, so ours does the same (`joinWaitingBreaks`; `DocxBlockHtmlRenderer` writes `data-break-waits` on a .docx break): breaks with nothing
+  between them are one; a paragraph that begins with a break is moved whole, with nothing more after a paragraph that ended with one or with a page break before of its
+  own. Only a section's first paragraph is split there and leaves its page empty (`.paged-leading-break`: a mark of no height keeps Chromium from dropping
+  the break). A page that is exactly full before such a paragraph is followed by no empty page, there as here. .doc and .rtf come in through other code, where every
+  break counts, as in Word. Pages of test-data/paged-breaks (LibreOffice 24.2; Word: word-pdf.yml 51216408329, 51424429896, 51444723570):
+
+  | .docx | LibreOffice, ours | Word |
+  |---|---|---|
+  | break-end-two (two breaks at a paragraph's end; two break paragraphs in a row still leave an empty page) | 5 | 7 |
+  | break-end-two-start (two at the document's start) | 2 | 3 |
+  | break-end-two-middle (two between two words) | 2 | 3 |
+  | break-end-mixed (a page and a column break beside each other) | 4 | 7 |
+  | break-end-leading (paragraphs that begin with a break) | 4 | 6 |
+  | break-end-section-start (two at the start of a new-page section) | 3 | 4 |
+
+  A command that puts in a page break must therefore write each in a paragraph of its own (`wrtsh1.cxx` SwWrtShell::InsertPageBreak splits the paragraph), else a
+  second press shows nothing.
+- break-end-cell-v1.rtf: L07 is on page 2 here, in Word, and in LibreOffice's .doc and .docx; its .rtf reader loses that break. The first paragraph after a table still
+  counts as the table's until its end (`rtfdispatchsymbol.cxx`: RTFKeyword::PAGE ignores a break while the table buffer is on, which only RTFKeyword::PAR lets go); one
+  paragraph further down it breaks. Ours keeps the break.
 - The first letter after a line cut inside a word has two boxes in Chromium, the hyphen at the line's end first: its own is the last (`characterRect`).
   ob_is.doc lost that letter, and with the wide gap a line's place was read from the hyphen. A box that reaches into the next column is the first one's.
 - `layoutGolden.mjs --letters` counts each document's letters on no page and on two (first 60 pages); `test-data/paged-golden/letters.txt` holds what is
@@ -6374,12 +6396,59 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
 | | LibreOffice | Ours | Difference |
 |---|---|---|---|
 | What breaks | an attribute of the paragraph, before or after it (`flowfrm.cxx` `SwFlowFrame::IsPageBreak`) | the mark in the text, `break-before: column` | the same pages; the paragraph stays one here, as in the file |
-| Import | the break is kept for the next text (`DomainMapper.cxx` case 0x0c -> `DomainMapper_Impl::deferBreak`), one flag for page and one for column; the page's wins | each mark breaks | two breaks in a paragraph leave an empty page here, as real Word prints them (run 51216408329): how many the file has is data. LibreOffice's import keeps one; its layout has the empty page when two paragraphs hold one each |
+| Import | the break is kept for the next text (`DomainMapper.cxx` case 0x0c -> `DomainMapper_Impl::deferBreak`), one flag for page and one for column; the page's wins | .docx: the same (`joinWaitingBreaks`); .doc, .rtf: each mark breaks | none (LibreOffice's .doc and .rtf import counts each too) |
 | In a table | the import drops both kinds, but not from .rtf (`deferBreak`: `nTableDepth && !IsRTFImport()`); there the layout ignores the page break (`IsPageBreak`: `IsInTab`), while `IsColBreak` has no such test | both ignored, in every format (`PAGED_FLOW_CSS`: td, th) | a column break in an .rtf cell of a section with columns; what LibreOffice shows there: not checked |
-| In a note | a page break is dropped on import (`DomainMapper.cxx`: `IsInFootOrEndnote`) | not checked | - |
+| In a note, a header, a footer | nothing (`DomainMapper.cxx` lcl_text: `IsInFootOrEndnote`; lcl_utext: `GetFootnoteContext`, `IsInHeaderFooter`) | nothing (`PAGED_FLOW_CSS`: .paged-note, .paged-story); it drew the flow view's dashed rule before | none |
 | Column break, one column | a page break where the document asks for it (`TREAT_SINGLE_COLUMN_BREAK_AS_PAGE_BREAK`), else nothing (`IsColBreak`: no column frame) | a page break; nothing in .odt | none |
-| Page break, several columns | the next page | the next column only | open |
+| Page break, several columns | the next page | the next column only | open (break-end-columns-page-v1.docx; the Layout tab's branch cures it). Until then a .docx's breaks are not joined in several columns (`joinsBreaks`; to be removed with the cure) |
 
-- Checks: `playwright/breakWordsCheck.mjs` (random paragraphs and known cases, both pass sizes, zooms and screen scales) and `breakEndCheck.mjs`;
-  `break-words.yml` runs the first, and lays out 50,000 paragraphs beside the baseline: the same page starts (2273 pages), the whole
+- Checks: `playwright/breakWordsCheck.mjs` (random paragraphs and known cases, both pass sizes, zooms and screen scales) and `breakEndCheck.mjs` (each file's
+  pages beside LibreOffice's), `breakLiftCheck.mjs` (nothing lost or moved by the lift);
+  `break-words.yml` runs them, and lays out 50,000 paragraphs beside the baseline: the same page starts (2273 pages), the whole
   layout 6.6-6.8 s on both sides, the measuring part 2-5 % longer (some 0.2 ms a pass), the page's memory the same (run 51297720928).
+
+## Undo and redo tell which blocks they changed (2026-12-23)
+
+Before: only an undo of a Replace All told its blocks; after any other the host read the whole document again, and the Pages view laid out
+every page from the first one: at the end of 50,000 paragraphs an undo took 11 to 13 s (the app's docs/COMMAND-SPEED.md).
+
+| Step | VS Code (read 2026-12-23, src/vs/editor) | Ours | Difference and reason |
+| --- | --- | --- | --- |
+| The step undone | textModel.ts `_applyUndo` / `_applyRedo`: the stored `TextChange`s turned round -> `_applyUndoRedoEdits` -> `_doApplyEdits`, the function an edit goes through | `DocxLiveBody.Undo` / `Redo` -> `DocxPieceTree.ReplaceWithRun` | Same: one splice |
+| What changed | `_doApplyEdits`: from the change's own range and line breaks - `ModelRawLineChanged` a line edited, `ModelRawLinesDeleted` / `ModelRawLinesInserted` for the rest | `UndoOrRedoToldLocked`: from the step's own bytes - the tree counts the blocks before them (`BlocksBefore`, O(log n)) and the blocks added -> `DocxBlocksChange` First, OldLast, NewLast | One range instead of a list of lines: a step is one splice. The number of blocks is read from the tree, so it holds whatever way the index follows, and for a step from before a save |
+| Several steps | each its own event (`beginDeferredEmit` / `endDeferredEmit` around one step) | `DocxUndoneChange.Then` (`DocxBlocksChange.Add`): touching ranges and steps in place together, others apart, in order | The host asks for all the steps in one call |
+| The view | viewModelImpl.ts `onDidChangeContentOrInjectedText`: `_lines.onModelLineChanged` / `onModelLinesInserted` / `onModelLinesDeleted`; viewLayer.ts `RenderedLinesCollection`: lines above only shift, only changed ones in the window are drawn | the host's 'blocks' change, the one its own edits tell | Same |
+
+LibreOffice (read 2026-12-23, core e0111ec, sw/source/core) has no list of changed paragraphs either: docundo.cxx `UndoManager::impl_DoUndoRedo`
+puts one action round the step (`UnoActionContext`), and the step edits the nodes as an edit does - unins.cxx `SwUndoInsert::UndoImpl`
+`EraseText`, unspnd.cxx `SwUndoSplitNode::UndoImpl` `JoinNext`, unattr.cxx `SwUndoAttr::UndoImpl` the old attributes put back
+(`TmpRollback`). Each node tells its own frames (txtfrm.cxx `SwTextFrame::SwClientNotify`: `InvalidateRange` for text, `Prepare` for a
+style), so only those are laid out again. A page style's undo is wider there too (SwUndoPageDesc.cxx `UndoImpl` -> `ChgPageDesc`). Ours has no
+frame a paragraph listening for its node, so the range is told instead.
+
+What VS Code has no answer for (a line's text is its own; a block's drawing may follow from others), told with the range:
+- A note's text: no body block changed; the range is the block that refers to it.
+- `RenumbersFrom`: the lists in the blocks count otherwise (`DocxListLabelTable.CountsAs`: the list places of the old and the new blocks,
+  each scanned alone), a counted footnote or endnote more or less, or other field counters after the range (`OpenFieldsAt`: SEQ). Blocks from
+  there on are read again where they are; nothing moves. Typing or bold in a list item changes none of these. A step of more than 1 MB and half
+  the body is not scanned for it: taken as renumbering.
+- `IsWhole`: a style others are in changed or was deleted; a w:sectPr came, went or changed. A section's properties hold for all the blocks
+  before it (ECMA-376 17.6.17) - page size, columns, header references, how notes count - so no range from the step on is enough. The
+  header and footer parts themselves are not edited yet; such an edit will be `IsWhole` too.
+  Only a w:sectPr whose bytes differ: typing in a section's last paragraph, which holds an unchanged one, tells that paragraph alone.
+- A style the step itself made, or a rename: no other block; the step's own range.
+- The blocks beside the range (`BesideReach`), only when the first / last block's style, spacing, indents, borders, list, frame or deleted mark
+  differ, or blocks were put in or taken out: borders join, contextual and automatic spacing, a drop cap's or deleted mark's text drawn in the next paragraph.
+  LibreOffice does: tells the previous and next paragraph's frame for spacing, indents, border, shadow and a style change, not for text, characters,
+  alignment or tabs (wsfrm.cxx `SwContentFrame::UpdateAttr_`: InvalidateNextPrt | InvalidatePrevPrt; `UpdateAttrForFormatChange`).
+Known gaps, the same after an ordinary edit:
+- An ordinary edit does not tell the blocks beside it yet (the host counts its range itself); it will come with the edit's reply.
+- REF, NOTEREF and STYLEREF without a stored result are worked out when drawn; one outside the told range that names a changed paragraph keeps its old text until
+  drawn again. LibreOffice does: works all reference fields out again when idle (DocumentTimerManager.cxx `DoIdleJobs`, IdleJob::Fields -> `UpdateRefFields`).
+Still short of Monaco, to be closed (Pages view, end of 50,000 paragraphs, app run 51418912312; every figure in the app's docs/COMMAND-SPEED.md):
+- Undo and redo take 31 to 58 ms from the key to the paint, Monaco 10 to 17 in the same run. What is left is the host's second round trip (it asks for
+  the told blocks again) and its page layout; VS Code's event finds the lines in the same process.
+- In the middle of the document an Enter, its undo and its redo still cost the pages after them: 345 to 2,926 ms (run 51406632619).
+- Not measured: undo of a footnote or endnote in the Pages view; the start of the Pages view and the continuous view since this change.
+Check: `--undo-range` (also in `--editing`): random edits of every kind undone and redone, one to five steps at once, over saves (held and over
+the file); every block outside what was told is drawn before and after and must be the same.

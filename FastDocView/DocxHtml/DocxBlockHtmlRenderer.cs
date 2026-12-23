@@ -928,8 +928,8 @@ public sealed class DocxBlockHtmlRenderer
                     // ST_BrType (17.18.4): page, column, textWrapping (the default); a column break is a marker the paged view breaks at
                     html.Append((string?)child.Attribute(W + "type") switch
                     {
-                        "page" => "<span class=\"page-break\"></span>",
-                        "column" => "<span class=\"column-break\"></span>",
+                        "page" => "<span class=\"page-break\" data-break-waits></span>",
+                        "column" => "<span class=\"column-break\" data-break-waits></span>",
                         _ => "<br>",
                     });
                     break;

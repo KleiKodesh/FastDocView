@@ -138,4 +138,6 @@ for case, (indent, body) in {**{k: (0, b) for k, b in BLANKS.items()}, **INDENTE
     split = [part for items in body for part in ([items[:2]] + [items[2:]] if len(items) > 2 else [items])]
     odt(f'break-end-{case}-v1', split, indent)
 for case, body in RTL.items(): docx(f'break-end-{case}-v1', body, False, is_rtl=True)
+# a page break in two columns with no column break beside it
+docx('break-end-columns-page-v1', [['L01', PAGE, 'L02'], ['L03', PAGE], ['L04']], True)
 for case, body in STARTS.items(): docx(f'break-end-{case}-v1', body, False)

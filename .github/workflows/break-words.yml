@@ -1,7 +1,7 @@
 # Pages view: every word of random paragraphs around page / column breaks is on exactly one page (paged-view/playwright/
 # breakWordsCheck.mjs), at the normal pass size and at one page per pass, at other zooms and screen scales too; and the layout of
 # a 50,000 paragraph document beside the baseline commit's, by turns on one machine (times and the renderer's memory in the log).
-# And break-end-*.docx / .doc / .rtf / .odt on the pages Word prints them on (breakEndCheck.mjs).
+# And break-end-*.docx / .doc / .rtf / .odt on the pages LibreOffice has them on (breakEndCheck.mjs).
 name: Pages view words around breaks
 
 on:
