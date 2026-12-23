@@ -114,19 +114,29 @@ public static class DocxCommentMarksTest
         {
             (string _, int block, DocxParagraphEdit[] edits) = Cases.First(one => one.Name == name);
             string path = Path.Combine(folder, "edge.docx");
+            int number = Array.FindIndex(Expected, one => one.Name == name) + 1;
             File.Copy(made, path, true);
             using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
             {
                 document.ScanAhead(int.MaxValue);
                 foreach (DocxParagraphEdit edit in edits) document.ApplyParagraphEdit(block, edit);
                 document.SaveEdits();
-                File.Copy(path, Path.Combine(folder, $"edge-{Array.FindIndex(Expected, one => one.Name == name) + 1:00}.docx"), true);      // for real Word: word-comments-probe.ps1 -Part answers
+                File.Copy(path, Path.Combine(folder, $"edge-{number:00}.docx"), true);      // for real Word: word-comments-probe.ps1 -Part answers
                 string[] after = Short(Part(path, "word/document.xml")!);
                 string[] changed = after.Skip(block).Take(after.Length - before.Length + 1).Select(Compact).ToArray();
                 TestReport.Check(changed.SequenceEqual(lines), $"{name}: {string.Join(" / ", changed)}" + (changed.SequenceEqual(lines) ? "" : $" (expected {string.Join(" / ", lines)})"));
+            }
+            foreach (bool redone in new[] { false, true })
+            {
+                File.Copy(made, path, true);
+                using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+                document.ScanAhead(int.MaxValue);
+                foreach (DocxParagraphEdit edit in edits) document.ApplyParagraphEdit(block, edit);
                 foreach (DocxParagraphEdit _ in edits) document.Undo();
+                if (redone) foreach (DocxParagraphEdit _ in edits) document.Redo();
                 document.SaveEdits();
-                TestReport.Check(Short(Part(path, "word/document.xml")!).SequenceEqual(before), $"{name}: undone, the body as it was");
+                string[] expected = redone ? Short(Part(Path.Combine(folder, $"edge-{number:00}.docx"), "word/document.xml")!) : before;
+                TestReport.Check(Short(Part(path, "word/document.xml")!).SequenceEqual(expected), $"{name}: {(redone ? "undone and redone, the edited body" : "undone, the body as it was")}");
             }
         }
         Same(Shown(DocxParagraphEditor.ReplaceText(P(Start(1) + Bold("one") + End(1) + Run(" two")), 0, 3, "X")), "<{b}X>[S1][E1]R1< two>", "typed over a bold commented word at the paragraph's start: still bold");
