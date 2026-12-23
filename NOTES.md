@@ -6124,3 +6124,25 @@ sw/source/core/txtnode/ndtxt.cxx.
   own error and the others are read (`ParseSlice`). LibreOffice shows nothing to follow here: the parser's error leaves
   `OOXMLDocument::resolveFastSubStream(NUMBERING)` and `resolve` before the body is read, and `WriterFilter::filter` reports a wrong format.
   Check: `--malformed-xml`.
+
+## Undo across a save, for big documents (2026-12-23)
+
+Before: a document read from its file (the sidecar mode, over 8 MB of document.xml) dropped its undo history at each save, because its
+steps are pieces of the file the save replaces (`SaveLiveLocked`), and a held one that grew past the limit was refused it
+(`AdoptEditHistory`). An autosave before Ctrl+Z made Ctrl+Z do nothing.
+
+| | VS Code | LibreOffice | Ours |
+| --- | --- | --- | --- |
+| Whose history | the model's: undoRedoService.ts holds the elements by resource; the model stays over a save | the document's: `sw::UndoManager` (docundo.cxx) | the open copy's; a save opens a new copy, which takes it over (`TakeEditHistory`, `AdoptEditHistory`) |
+| What a save does | textFileEditorModel.ts `doSave`: `pushStackElement`; `handleSaveSuccess`: `setDirty(false)` | docsh.cxx `SwDocShell::SaveCompleted`: `ResetModified`; docundo.cxx `SetUndoNoModifiedPosition` marks the saved step, `impl_DoUndoRedo` clears the modified flag there again | steps carried over (`DocxLiveBody.Carry`), `MarkSaved` marks the saved step |
+| Text a step took out | in memory: `SingleModelEditStackData.changes` (editStack.ts) | in memory: `SwUndoSaveContent::MoveToUndoNds` (undobj.cxx) moves the nodes to the undo nodes array | in the saved file when it has it; else at most 1 MB in memory, more in one file beside the edit journal |
+| Another file under it | modelService.ts `_createModelData`: a closed model's elements come back only for the same SHA-1; over 20 MB of them dropped at close | not looked at | taken over only by the file with the saved length and write time; no undo once the file changed outside |
+
+Ours differs because the document is not held in memory: a step names bytes, and each save gives them a new place.
+- The history's file: `<journal>.undo-<guid>`, one per open document, deleted on close (`FileOptions.DeleteOnClose`: a crash too on Windows);
+  what a power cut leaves is deleted when a journal is next attached in that folder, but not one in use (it is opened unshared). The
+  journal never reads it. Limit 1 GB; past it, or on a full disk, the save goes on and `TakeEditHistory` gives null: the host tells the user.
+- A held document that grew over the limit keeps what its steps need of its old text in memory (at most the 8 MB it was) until the next save.
+- Cost: no step's bytes are read but text newly gone. `DocxUndoAcrossSaveTest` prints it: 20 edits and a save, 200 times, on 50,000 paragraphs.
+- The journal logs an undo past the save as a body change, as before (`UndoRedoRecord`).
+Check: `--undo-across-save` (also in `--editing`); the note, style and format history tests run over a big and a held body.

@@ -38,17 +38,22 @@ public sealed partial class DocxWindowedDocument
     public bool HasEdits => _live?.HasEdits ?? _edits.HasEdits;
     /// <summary>A journal is attached: the host is editing this document (it is not closed for idling).</summary>
     public bool IsEditing => _journal is not null;
-    /// <summary>A small document's edit history after a save, for the copy the host opens on the saved file (<see cref="TakeEditHistory"/>).</summary>
-    private DocxLiveBody? _savedHistory;
+    /// <summary>The edit history after a save, for the copy the host opens on the saved file (<see cref="TakeEditHistory"/>).</summary>
+    private DocxEditHistory? _savedHistory;
+    /// <summary>A history taken over (<see cref="AdoptEditHistory"/>) that waits for the edited body it goes into: made at the first edit or undo, once the file is indexed.</summary>
+    private DocxCarriedHistory? _carried;
     /// <summary>The main part's relationships when editing began (<see cref="AttachJournal"/>): an overwrite needs the ones the body uses unchanged.</summary>
     private Dictionary<string, (string Type, string Target, string Mode)>? _editedOverRelationships;
-    public bool CanUndo => _live?.CanUndo ?? _edits.CanUndo;
-    public bool CanRedo => _live?.CanRedo ?? _edits.CanRedo;
+    public bool CanUndo => _live?.CanUndo ?? (_edits.CanUndo || _carried is { Undo.Length: > 0 });
+    public bool CanRedo => _live?.CanRedo ?? (_edits.CanRedo || RedoesCarried);
+    /// <summary>The next redo is the taken over history's: no edit was made since (one clears the redo steps).</summary>
+    private bool RedoesCarried => _carried is { Redo.Length: > 0 } && !_edits.HasEdits && !_edits.CanRedo;
 
     /// <summary>The undo and redo steps for a list to go back to one of them (Word's Undo drop-down): the next one first, at most <paramref name="max"/> each.</summary>
     public (DocxEditStep[] Undo, DocxEditStep[] Redo) EditSteps(int max)
     {
-        lock (_readLock) return _live?.Steps(max) ?? ([], []);
+        lock (_readLock) return _live?.Steps(max) ?? (_carried is { } carried
+            ? (carried.Undo.Take(max).Select(splice => splice.Step).ToArray(), carried.Redo.Take(max).Select(splice => splice.Step).ToArray()) : ([], []));
     }
 
     /// <summary>
@@ -77,6 +82,7 @@ public sealed partial class DocxWindowedDocument
                 if (_journal is not null) return DocxEditJournalState.Empty;
                 DocxEditJournal journal = DocxEditJournal.Open(journalFolder, _originalOf?.Path ?? FilePath, index.SourceFileLength, _originalOf?.LastWriteTicksUtc ?? index.SourceLastWriteTicksUtc);
                 _journal = journal;
+                DeleteLeftHistoryFiles(journal.JournalPath);
                 if (IsZipPackage(FilePath))
                 {
                     _editedOverRelationships = DocxOverwriteReferences.Relationships(FilePath, index.DocumentEntry.Name);
@@ -1733,6 +1739,7 @@ public sealed partial class DocxWindowedDocument
         {
             _openedIndex = _index;
             _live = NewLiveBodyLocked(body, _index!);
+            TakeCarriedLocked(_live);
             CaptureDefaultDirectionLocked();    // the first edit: a copy that never attached a journal rescues right too
         }
         else if (_live is null && _builder is null && _index is { } index && _blockReader.Package is not null)
@@ -1762,6 +1769,7 @@ public sealed partial class DocxWindowedDocument
             _live = new DocxLiveBody(DocxOriginalBodyBuffer.OverView(view, view.Length, table, index.BlockStarts), BlockStartsOfInserted, view.Inner);
             _live.Tree.ChangeLock = _readLock;
             _live.StyleSetter = SetCascadeStyle;
+            DocxCarriedHistory? carried = TakeCarriedLocked(_live);
             CaptureDefaultDirectionLocked();
             // run edits held as block overlays go into the edited body, one undo step a block (their own undo order is not
             // kept): each is the typing path's local update (one block replaced, its index shifted). The overlays are dropped
@@ -1786,6 +1794,7 @@ public sealed partial class DocxWindowedDocument
                     // back to the file read through its own reader, the overlays held as before: the index's records over the
                     // edited body's view taken back and the view closed (the package stays open: the new reader owns it)
                     _live = null;
+                    _carried = carried;
                     if (recordsSet) index.DropRecordsOverSpans();
                     UseLiveIndexLocked(index, DocxBlockXmlReader.OverPackage(package, index, _parts));
                     _livePackage = null;
@@ -1799,6 +1808,40 @@ public sealed partial class DocxWindowedDocument
             }
         }
         return _live;
+    }
+
+    /// <summary>The waiting history (<see cref="_carried"/>) put into the edited body just made; returns it.</summary>
+    private DocxCarriedHistory? TakeCarriedLocked(DocxLiveBody live)
+    {
+        if (_carried is not { } carried) return null;
+        _carried = null;
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { live.TakeCarried(carried); }
+        catch { carried.Dispose(); throw; }
+        CarryTicksForTest += System.Diagnostics.Stopwatch.GetTimestamp() - began;
+        return carried;
+    }
+
+    /// <summary>A new file for old text the undo history holds (<see cref="DocxCarriedHistory"/>), beside the edit journal; deleted when closed. Null without a journal.</summary>
+    private Stream? OpenHistoryFile() => _journal is not { } journal ? null
+        : new FileStream(journal.JournalPath + HistoryFileMark + Guid.NewGuid().ToString("N"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.DeleteOnClose);
+
+    /// <summary>For tests: the time spent on making histories ready for the saved file and taking them over, in Stopwatch ticks.</summary>
+    internal static long CarryTicksForTest;
+
+    /// <summary>For tests: <see cref="DocxLiveBody.HeldBytesForTest"/>.</summary>
+    internal (long Bytes, long InFile) HeldHistoryForTest => _live?.HeldBytesForTest ?? default;
+
+    private const string HistoryFileMark = ".undo-";
+
+    /// <summary>Files <see cref="OpenHistoryFile"/> made, of any document, that a power cut left; one in use, here or in another process, is kept (it does not open).</summary>
+    private static void DeleteLeftHistoryFiles(string journalPath)
+    {
+        string folder = Path.GetDirectoryName(journalPath)!;
+        if (!Directory.Exists(folder)) return;      // made by the first record
+        foreach (string file in Directory.GetFiles(folder, "*" + HistoryFileMark + "*"))
+            try { new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose).Dispose(); }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }      // in use
     }
 
     /// <summary>
@@ -2700,12 +2743,21 @@ public sealed partial class DocxWindowedDocument
 
     private int? UndoLocked()
     {
+        if (_live is null && !_edits.CanUndo && _carried is { Undo.Length: > 0 }) CarriedBodyLocked();
         if (_live is not { } live) return _edits.Undo();
         return UndoOrRedoLocked(live, live.NextUndo, undo: true, live.Undo);
     }
 
+    /// <summary>The edited body made for the waiting history; refused (never a silent nothing) while the file is still being indexed.</summary>
+    private void CarriedBodyLocked()
+    {
+        if (LiveLocked() is null) throw new DocxEditRefusedException("The document is still being indexed.");
+        ThrowIfBigBodyChangedOutside();     // no steps over a file replaced since it was opened
+    }
+
     private int? RedoLocked()
     {
+        if (_live is null && RedoesCarried) CarriedBodyLocked();
         if (_live is not { } live) return _edits.Redo();
         return UndoOrRedoLocked(live, live.NextRedo, undo: false, live.Redo);
     }
@@ -2744,13 +2796,17 @@ public sealed partial class DocxWindowedDocument
             ThrowIfBigBodyChangedOutside();
             _undoRedoChangedBlocks = null;
             StartStages();
-            int? block = UndoLocked();
-            changedBlocks = _undoRedoChangedBlocks;
-            Stage("undo");
-            if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalUndo()), () => RedoLocked());
-            Stage("journal");
-            LastEditStages = _stages.ToString();
-            return block;
+            try
+            {
+                int? block = UndoLocked();
+                changedBlocks = _undoRedoChangedBlocks;
+                Stage("undo");
+                if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalUndo()), () => RedoLocked());
+                Stage("journal");
+                LastEditStages = _stages.ToString();
+                return block;
+            }
+            finally { _releasableFile?.Release(); }
         }
     }
 
@@ -2766,13 +2822,17 @@ public sealed partial class DocxWindowedDocument
             ThrowIfBigBodyChangedOutside();
             _undoRedoChangedBlocks = null;
             StartStages();
-            int? block = RedoLocked();
-            changedBlocks = _undoRedoChangedBlocks;
-            Stage("redo");
-            if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalRedo()), () => UndoLocked());
-            Stage("journal");
-            LastEditStages = _stages.ToString();
-            return block;
+            try
+            {
+                int? block = RedoLocked();
+                changedBlocks = _undoRedoChangedBlocks;
+                Stage("redo");
+                if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalRedo()), () => UndoLocked());
+                Stage("journal");
+                LastEditStages = _stages.ToString();
+                return block;
+            }
+            finally { _releasableFile?.Release(); }
         }
     }
 
@@ -2820,35 +2880,45 @@ public sealed partial class DocxWindowedDocument
     internal static int JournalPartBytes = 1 << 20;
 
     /// <summary>
-    /// The edit history of a small document that was just saved (<see cref="SaveEdits"/>), handed to the copy the host
-    /// opens on the saved file (<see cref="AdoptEditHistory"/>), so undo goes on across the save as in VS Code; null for
-    /// a big document, or when taken already.
+    /// The edit history of the document just saved (<see cref="SaveEdits"/>), handed to the copy the host opens on the saved
+    /// file (<see cref="AdoptEditHistory"/>), so undo goes on across the save as in VS Code, for a document and a step of any
+    /// size; null when taken already, when only run edits were made, or when the old text it needs could not be written out.
     /// </summary>
     public DocxEditHistory? TakeEditHistory()
     {
         lock (_readLock)
         {
-            DocxLiveBody? live = _savedHistory;
+            DocxEditHistory? history = _savedHistory;
             _savedHistory = null;
-            return live is null ? null : new DocxEditHistory(live);
+            return history;
         }
     }
 
     /// <summary>
     /// Takes over the history of the copy that saved this file (<see cref="TakeEditHistory"/>): this copy's body must be
-    /// what that one saved, byte for byte, else <see cref="DocxEditRefusedException"/> (the file changed in between).
-    /// Call before <see cref="AttachJournal"/>.
+    /// what that one saved, else <see cref="DocxEditRefusedException"/> (the file changed in between). A body held in memory
+    /// before and after goes on as it is, compared byte for byte; any other takes the steps in at the first edit or undo, once
+    /// indexed, the file being the one saved by its length and write time. Call before <see cref="AttachJournal"/>.
     /// </summary>
     public void AdoptEditHistory(DocxEditHistory history)
     {
         lock (_readLock)
         {
             ThrowIfSavedOver();
-            if (_index is null || _blockReader.Body is not { } body) throw new DocxEditRefusedException("Only a small, indexed document takes an edit history.");
-            if (_live is not null || _journal is not null) throw new InvalidOperationException("The document is already being edited.");
-            if (!body.AsSpan().SequenceEqual(history.Live.Body)) throw new DocxEditRefusedException("The file is not the one the history was saved to.");
+            if (_live is not null || _journal is not null || _carried is not null) throw new InvalidOperationException("The document is already being edited.");
+            if (history.Live is not { } held || _index is null || _blockReader.Body is not { } body)
+            {
+                if (CurrentStamp() != history.SavedStamp)
+                {
+                    history.Dispose();
+                    throw new DocxEditRefusedException("The file is not the one the history was saved to.");
+                }
+                _carried = history.CarriedSteps();
+                return;
+            }
+            if (!body.AsSpan().SequenceEqual(held.Body)) throw new DocxEditRefusedException("The file is not the one the history was saved to.");
             _openedIndex = _index;
-            _live = history.Live;
+            _live = held;
             _live.Tree.ChangeLock = _readLock;     // the history moves to this document: its changes are made under this lock now
             _live.StyleSetter = SetCascadeStyle;
             CaptureDefaultDirectionLocked();
@@ -2897,6 +2967,7 @@ public sealed partial class DocxWindowedDocument
                 (long Length, long Ticks) expected = overwriteChangedFile ? CurrentStamp() : (index.SourceFileLength, index.SourceLastWriteTicksUtc);
                 if (overwriteChangedFile) ThrowIfOverwriteUnsafe(index);
                 ThrowIfBigBodyChangedOutside();
+                if (_carried is not null && _edits.HasEdits) LiveLocked();      // run edits alone: saved with the history that waits
                 if (_live is { } live) return SaveLiveLocked(live, _openedIndex!, overwriteChangedFile ? expected : null);
                 IDocxBlockTable table = _blocks;
                 var editedRanges = _edits.EditedBlocks
@@ -3061,11 +3132,30 @@ public sealed partial class DocxWindowedDocument
         if (styles is not null) parts[_parts.PartNames.Styles!] = styles;
         using NotesSaveParts notes = NotesPartsForSaveLocked(live, opened);
         foreach (var notesPart in notes.Replaced) parts[notesPart.Key] = notesPart.Value;
-        var saved = DocxPackageSave.Save(FilePath, parts,
+        // a big document's history reads the file the save replaces: made ready for the saved one while the old one is there
+        DocxCarriedHistory? carried = null;
+        if (live.IsOverFile)
+        {
+            long began = System.Diagnostics.Stopwatch.GetTimestamp();
+            try { carried = live.Carry(OpenHistoryFile); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }      // the disk is full: the save goes on, without the history (the host is told: null)
+            CarryTicksForTest += System.Diagnostics.Stopwatch.GetTimestamp() - began;
+        }
+        (long Length, long LastWriteTicksUtc) saved;
+        try
+        {
+            saved = DocxPackageSave.Save(FilePath, parts,
                                          expected?.Length ?? opened.SourceFileLength, expected?.Ticks ?? opened.SourceLastWriteTicksUtc, notes.Added);
+        }
+        catch { carried?.Written?.Dispose(); throw; }       // the history stays with this document
         _savedOver = true;
         live.MarkSaved();
-        _savedHistory = live.IsOverFile ? null : live;     // a big document's history reads the old file: not carried to the saved one
+        if (live.IsOverFile)
+        {
+            if (carried is not null) live.CompleteCarried(carried);
+            live.DisposeHeld(carried);
+        }
+        _savedHistory = live.IsOverFile ? carried is null ? null : new DocxEditHistory(null, carried, saved) : new DocxEditHistory(live, null, saved);
         _live = null;       // the file holds the edits now
         try { _journal?.Reset(saved.Length, saved.LastWriteTicksUtc); }
         catch (IOException e) { throw new IOException("The document was saved, but its edit journal could not be cleared: " + e.Message, e); }
@@ -3102,11 +3192,37 @@ public sealed partial class DocxWindowedDocument
     }
 }
 
-/// <summary>A small document's edit history (its body and undo / redo), carried from the copy that saved it to the copy of the saved file.</summary>
-public sealed class DocxEditHistory
+/// <summary>An edit history carried from the copy that saved a document to the copy of the saved file: a small one's body with its undo / redo, or a big one's steps.</summary>
+public sealed class DocxEditHistory : IDisposable
 {
-    internal DocxEditHistory(DocxLiveBody live) => Live = live;
-    internal DocxLiveBody Live { get; }
+    private readonly DocxCarriedHistory? _carried;
+
+    internal DocxEditHistory(DocxLiveBody? live, DocxCarriedHistory? carried, (long Length, long LastWriteTicksUtc) savedStamp)
+    {
+        Live = live;
+        _carried = carried;
+        SavedStamp = savedStamp;
+    }
+
+    internal DocxLiveBody? Live { get; }
+    internal (long Length, long LastWriteTicksUtc) SavedStamp { get; }
+
+    /// <summary>The steps alone (a small document that grew over the limit of the held ones: what they need of its old body stays in memory).</summary>
+    internal DocxCarriedHistory CarriedSteps()
+    {
+        if (_carried is not null) return _carried;
+        DocxCarriedHistory carried = Live!.Carry(() => null);
+        Live.CompleteCarried(carried);
+        Live.DisposeHeld(carried);
+        return carried;
+    }
+
+    /// <summary>For a history no document takes over.</summary>
+    public void Dispose()
+    {
+        _carried?.Dispose();
+        Live?.DisposeHeld();
+    }
 }
 
 /// <summary>The index's block bounds and the piece tree's disagree (<see cref="DocxWindowedDocument.VerifiesTreeBoundsForTest"/>).</summary>

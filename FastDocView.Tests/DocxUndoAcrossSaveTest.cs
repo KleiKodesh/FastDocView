@@ -1,0 +1,311 @@
+using System.IO.Compression;
+using FastDocView.Docx;
+
+namespace FastDocView.Tests;
+
+/// <summary>
+/// Undo goes on across every save, for a document and a step of any size (<see cref="DocxEditHistory"/>), as in VS Code and
+/// LibreOffice: a big document's steps read the file the save replaces, so they are carried over to the saved one.
+/// </summary>
+public static class DocxUndoAcrossSaveTest
+{
+    public static void Run()
+    {
+        TestReport.Step("Undo across a save: big documents");
+        RunBigPaste();
+        RunDeletedText();
+        RunRandom();
+        RunRefusals();
+        RunAutosaveCost();
+    }
+
+    /// <summary>notebook-live 51193182698: 40,000 paragraphs pasted into a big document, saved, then Ctrl+Z, which did nothing.</summary>
+    private static void RunBigPaste()
+    {
+        const int count = 12000, pastedCount = 40000;
+        string path = DocxFormatEditTest.WritePackage("undo-across-save-big-v1.docx", "", Paragraphs(count));
+        string journals = Fresh("undo-across-save-big-journals");
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, IndexesOnDemand = true, CacheDirectory = Fresh("undo-across-save-big-index") };
+        byte[] original = BodyOf(path);
+        DocxEditHistory? history;
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            document.ApplyParagraphEdit(6000, new DocxParagraphReplaceRangeFormatted(3, 6000, 3, Enumerable.Range(0, pastedCount).Select(i => new DocxPastedParagraph(
+                [new DocxPastedRun($"pasted {i} "), new DocxPastedRun("bold", new DocxRunFormat(Bold: true))])).ToArray()));
+            document.SaveEdits();
+            history = document.TakeEditHistory();
+        }
+        TestReport.Check(history is not null, "a saved big document hands its undo history on");
+        if (history is null) return;
+        using (DocxWindowedDocument saved = DocxWindowedDocument.Open(path, policy))
+        {
+            saved.AdoptEditHistory(history);        // as the service does, right after the open: the file not indexed yet
+            TestReport.Check(saved.CanUndo && !saved.HasEdits && saved.EditSteps(5).Undo.Length == 1, "before the saved file is indexed, the step is there to undo");
+            saved.ScanAhead(int.MaxValue);
+            saved.AttachJournal(journals);
+            int? block = saved.Undo();
+            TestReport.Check(block == 6000 && saved.BlockCount == count + 1 && saved.HasEdits && saved.ParagraphText(6000) == "paragraph 6000 of the text", $"undo after the save takes the big paste back ({saved.BlockCount} blocks)");
+            saved.Redo();
+            TestReport.Check(saved.BlockCount == count + pastedCount && !saved.HasEdits, $"redo puts it in again: no edits ({saved.BlockCount} blocks)");
+            saved.Undo();
+            saved.FlushJournalToDisk();
+        }
+        using DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy);
+        recovered.ScanAhead(int.MaxValue);
+        TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable && recovered.BlockCount == count + 1, "the undo past the save replays from the journal after a crash");
+        recovered.SaveEdits();
+        TestReport.Check(BodyOf(path).AsSpan().SequenceEqual(original), "saved again: the document.xml it was before the paste, byte for byte");
+    }
+
+    private static string Paragraphs(int count) => string.Concat(Enumerable.Range(0, count).Select(i => $"<w:p><w:r><w:t>paragraph {i} of the text</w:t></w:r></w:p>"));
+
+    private static string Fresh(string name)
+    {
+        string folder = Path.Combine(TestReport.OutputDirectory, "package-save", name);
+        if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        return folder;
+    }
+
+    private static byte[] BodyOf(string path)
+    {
+        using ZipArchive zip = ZipFile.OpenRead(path);
+        using Stream part = zip.GetEntry("word/document.xml")!.Open();
+        var bytes = new MemoryStream();
+        part.CopyTo(bytes);
+        return bytes.ToArray();
+    }
+
+    /// <summary>
+    /// Old text the saved file no longer has: a short one stays in memory, a long one in a file beside the journal of just its size, gone
+    /// when the document closes. Steps from before one save are undone after the next.
+    /// </summary>
+    private static void RunDeletedText()
+    {
+        const int count = 12000;
+        string path = DocxFormatEditTest.WritePackage("undo-across-save-deleted-v1.docx", "", Paragraphs(count));
+        string journals = Fresh("undo-across-save-deleted-journals");
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, IndexesOnDemand = true, CacheDirectory = Fresh("undo-across-save-deleted-index") };
+        byte[] original = BodyOf(path);
+        int memoryBefore = DocxCarriedHistory.HeldInMemoryBytes;
+        DocxCarriedHistory.HeldInMemoryBytes = 128 << 10;
+        try
+        {
+            DocxEditHistory history;
+            using (DocxWindowedDocument document = Opened(path, policy, journals, null))
+            {
+                document.ApplyParagraphEdit(10, new DocxParagraphReplaceRange(0, 11, 0, [""]));
+                document.SaveEdits();
+                history = document.TakeEditHistory()!;
+            }
+            TestReport.Check(HistoryFiles(journals) == 0, "one deleted paragraph is held in memory: no file");
+            using (DocxWindowedDocument document = Opened(path, policy, journals, history))
+            {
+                document.ApplyParagraphEdit(1000, new DocxParagraphReplaceRange(0, 9000, 0, [""]));
+                document.SaveEdits();
+                history = document.TakeEditHistory()!;
+            }
+            using (DocxWindowedDocument document = Opened(path, policy, journals, history))
+            {
+                long removed = 8000L * 60;
+                long length = Directory.GetFiles(journals, "*.undo-*").Sum(file => new FileInfo(file).Length);
+                TestReport.Check(HistoryFiles(journals) == 1 && length < removed * 2, $"8,000 deleted paragraphs are held in one file beside the journal, of their size ({length} bytes, the document {original.Length})");
+                document.Undo();
+                TestReport.Check(document.ParagraphText(8000) == "paragraph 8001 of the text", "undo after the save brings the deleted paragraphs back");
+                document.SaveEdits();       // the redo steps too are carried over
+                history = document.TakeEditHistory()!;
+            }
+            using (DocxWindowedDocument document = Opened(path, policy, journals, history))
+            {
+                TestReport.Check(HistoryFiles(journals) == 0, "text the saved file has again is held no more");
+                TestReport.Check(document.CanRedo && document.CanUndo, "redo and undo both go on across the save");
+                document.Redo();
+                TestReport.Check(document.ParagraphText(1000) == "paragraph 9001 of the text", "redo after the save deletes them again");
+                (long held, long inFile) = document.HeldHistoryForTest;
+                TestReport.Check(held is > 0 and < 128 << 10 && inFile == 0, $"the saves' old texts are one short text in memory ({held} bytes)");
+                document.Undo();
+                document.Undo();
+                TestReport.Check(!document.CanUndo && document.BlockCount == count + 1, "a step from two saves before is undone");
+                document.SaveEdits();
+                history = document.TakeEditHistory()!;
+            }
+            history.Dispose();
+            TestReport.Check(BodyOf(path).AsSpan().SequenceEqual(original), "all undone and saved: the first document.xml, byte for byte");
+            TestReport.Check(HistoryFiles(journals) == 0, "no history file is left");
+        }
+        finally { DocxCarriedHistory.HeldInMemoryBytes = memoryBefore; }
+    }
+
+    /// <summary>
+    /// Random edits, undos, redos and saves, the document going between big (over the file) and small (held) at any save: after each step the
+    /// text is a model's, and at the end undoing everything gives the first document.xml back.
+    /// </summary>
+    private static void RunRandom()
+    {
+        const int count = 300;
+        string path = DocxFormatEditTest.WritePackage("undo-across-save-random-v1.docx", "", Paragraphs(count));
+        string journals = Fresh("undo-across-save-random-journals"), index = Fresh("undo-across-save-random-index");
+        byte[] original = BodyOf(path);
+        var random = new Random(20261223);
+        int memoryBefore = DocxCarriedHistory.HeldInMemoryBytes;
+        DocxCarriedHistory.HeldInMemoryBytes = 2000;
+        int saves = 0, grew = 0, shrank = 0;
+        string? wrong = null;
+        try
+        {
+            WordIndexPolicy Policy(bool big) => new() { ForcedMode = big ? WordIndexMode.Sidecar : WordIndexMode.InMemory, IndexesOnDemand = big, CacheDirectory = index };
+            bool isBig = true;
+            DocxWindowedDocument document = Opened(path, Policy(true), journals, null);
+            try
+            {
+                string Text() => string.Join("\n", Enumerable.Range(0, document.BlockCount).Select(document.BlockXml));
+                var states = new List<string> { Text() };       // the document.xml at each step of the history; at: where it stands
+                int at = 0;
+                for (int i = 0; i < 400 && wrong is null; i++)
+                {
+                    int choice = random.Next(10);
+                    if (choice < 4)
+                    {
+                        int first = random.Next(document.BlockCount - 1), last = Math.Min(document.BlockCount - 2, first + random.Next(12));
+                        int from = random.Next(document.ParagraphText(first).Length + 1);
+                        int to = random.Next(document.ParagraphText(last).Length + 1);
+                        if (first == last && to < from) to = from;
+                        if (random.Next(3) == 0 && (first < last || to > from))
+                            document.ApplyParagraphEdit(first, new DocxParagraphFormatRange(from, last, to, new DocxRunFormat(Bold: random.Next(2) == 0)));
+                        else document.ApplyParagraphEdit(first, new DocxParagraphReplaceRange(from, last, to, Enumerable.Range(0, 1 + random.Next(20)).Select(line => $"new {i}.{line}").ToArray()));
+                        states.RemoveRange(at + 1, states.Count - at - 1);
+                        // a format that changed nothing makes no step
+                        if (document.EditSteps(int.MaxValue).Undo.Length > at) { states.Add(Text()); at++; }
+                    }
+                    else if (choice < 6 && document.CanUndo) { document.Undo(); at--; }
+                    else if (choice < 8 && document.CanRedo) { document.Redo(); at++; }
+                    else if (choice >= 8 && document.HasEdits)
+                    {
+                        document.SaveEdits();
+                        DocxEditHistory? history = document.TakeEditHistory();
+                        document.Dispose();
+                        if (history is null) { wrong = $"no history at save {saves}"; break; }
+                        bool nextBig = random.Next(3) > 0;
+                        if (nextBig && !isBig) grew++; else if (isBig && !nextBig) shrank++;
+                        document = Opened(path, Policy(isBig = nextBig), journals, history);
+                        saves++;
+                    }
+                    if (at < 0 || at >= states.Count || Text() != states[at]) wrong = $"step {i} (choice {choice}, big {isBig}, {saves} saves)";
+                    else if (document.EditSteps(int.MaxValue) is var steps && (steps.Undo.Length != at || steps.Redo.Length != states.Count - 1 - at))
+                        wrong = $"step {i}: {steps.Undo.Length} to undo, {steps.Redo.Length} to redo, expected {at} and {states.Count - 1 - at}";
+                }
+                while (wrong is null && document.CanUndo) document.Undo();
+                if (wrong is null && document.HasEdits) document.SaveEdits();
+            }
+            finally { document.Dispose(); }
+            TestReport.Check(wrong is null && saves > 20 && grew > 3 && shrank > 3, $"random edits, undos and redos over {saves} saves ({grew} from held to over the file, {shrank} back) match a model {wrong}");
+            TestReport.Check(BodyOf(path).AsSpan().SequenceEqual(original), "all undone and saved: the first document.xml, byte for byte");
+            TestReport.Check(HistoryFiles(journals) == 0, "no history file is left");
+        }
+        finally { DocxCarriedHistory.HeldInMemoryBytes = memoryBefore; }
+    }
+
+    /// <summary>A file changed by another program, a full history file, a failed save, a file a power cut left.</summary>
+    private static void RunRefusals()
+    {
+        const int count = 3000;
+        string path = DocxFormatEditTest.WritePackage("undo-across-save-refused-v1.docx", "", Paragraphs(count));
+        string journals = Fresh("undo-across-save-refused-journals");
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, IndexesOnDemand = true, CacheDirectory = Fresh("undo-across-save-refused-index") };
+        Directory.CreateDirectory(journals);
+        string left = Path.Combine(journals, "other.journal.undo-left"), used = Path.Combine(journals, "other.journal.undo-used");
+        File.WriteAllText(left, "x");
+        int memoryBefore = DocxCarriedHistory.HeldInMemoryBytes;
+        long fileBefore = DocxCarriedHistory.HeldInFileBytes;
+        DocxCarriedHistory.HeldInMemoryBytes = 1000;
+        try
+        {
+            DocxEditHistory? history;
+            using (new FileStream(used, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+            using (DocxWindowedDocument reader = DocxWindowedDocument.Open(path, policy))
+            using (DocxWindowedDocument document = Opened(path, policy, journals, null))
+            {
+                TestReport.Check(!File.Exists(left) && File.Exists(used), "a history file a crash left is deleted at the next edit, one in use is not");
+                document.ApplyParagraphEdit(100, new DocxParagraphReplaceRange(0, 600, 0, [""]));
+                document.SaveEdits();       // while another copy of the file is open to read
+                history = document.TakeEditHistory();
+                TestReport.Check(history is not null, "saved while another window reads the file: the history goes on");
+            }
+            File.Delete(used);
+            using (DocxWindowedDocument document = Opened(path, policy, journals, history))
+            {
+                byte[] saved = File.ReadAllBytes(path);
+                File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(5));
+                bool refused = false;
+                try { document.Undo(); } catch (Exception exception) when (exception is DocxEditRefusedException or WordDocumentSourceChangedException) { refused = true; }
+                TestReport.Check(refused && File.ReadAllBytes(path).AsSpan().SequenceEqual(saved), "the file replaced outside after the save: no undo over it");
+            }
+            TestReport.Check(HistoryFiles(journals) == 0, "its history file is gone with it");
+            using (DocxWindowedDocument document = Opened(path, policy, Fresh("undo-across-save-refused-journals"), null))
+            {
+                document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "a"));
+                document.SaveEdits();
+                history = document.TakeEditHistory();
+            }
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(10));
+            using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+            {
+                bool refused = false;
+                try { document.AdoptEditHistory(history!); } catch (DocxEditRefusedException) { refused = true; }
+                TestReport.Check(refused && !document.CanUndo, "a file that is not the one saved takes no history");
+            }
+            DocxCarriedHistory.HeldInFileBytes = 10000;
+            using (DocxWindowedDocument document = Opened(path, policy, journals, null))
+            {
+                document.ApplyParagraphEdit(100, new DocxParagraphReplaceRange(0, 600, 0, [""]));
+                document.SaveEdits();
+                TestReport.Check(document.TakeEditHistory() is null && HistoryFiles(journals) == 0, "over the file's limit (as on a full disk): saved, no history, no file left");
+            }
+            using (DocxWindowedDocument document = Opened(path, policy, journals, null))
+                TestReport.Check(document.ParagraphText(100) == "paragraph 1100 of the text", "that save is whole");
+        }
+        finally { (DocxCarriedHistory.HeldInMemoryBytes, DocxCarriedHistory.HeldInFileBytes) = (memoryBefore, fileBefore); }
+    }
+
+    /// <summary>Typing with an autosave after each edit in a big book: what the history adds to a save, at the start and after many steps.</summary>
+    private static void RunAutosaveCost()
+    {
+        const int count = 50000, saves = 200;
+        string path = DocxFormatEditTest.WritePackage("undo-across-save-cost-v1.docx", "", Paragraphs(count));
+        string journals = Fresh("undo-across-save-cost-journals");
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, IndexesOnDemand = true, CacheDirectory = Fresh("undo-across-save-cost-index") };
+        var save = new double[saves];
+        var carry = new double[saves];
+        DocxEditHistory? history = null;
+        for (int i = 0; i < saves; i++)
+        {
+            long carryBefore = DocxWindowedDocument.CarryTicksForTest;
+            using DocxWindowedDocument document = Opened(path, policy, journals, history);
+            for (int key = 0; key < 20; key++) document.ApplyParagraphEdit((i * 7919 + key) % count, new DocxParagraphReplaceText(0, 1, "x"));
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            document.SaveEdits();
+            save[i] = watch.Elapsed.TotalMilliseconds;
+            carry[i] = (DocxWindowedDocument.CarryTicksForTest - carryBefore) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            history = document.TakeEditHistory();
+        }
+        static double Median(IEnumerable<double> values) => values.OrderBy(v => v).ElementAt(values.Count() / 2);
+        Console.WriteLine($"   save / the history made ready and taken over, median ms: saves 11-50 {Median(save.Skip(10).Take(40)):0.0} / {Median(carry.Skip(10).Take(40)):0.00}, saves {saves - 39}-{saves} ({saves * 20} steps) {Median(save.Skip(saves - 40)):0.0} / {Median(carry.Skip(saves - 40)):0.00}");
+        using DocxWindowedDocument last = Opened(path, policy, journals, history);
+        TestReport.Check(last.EditSteps(int.MaxValue).Undo.Length == saves * 20, $"{saves} autosaves: every step is still there");
+        TestReport.Check(Median(carry.Skip(saves - 40)) < Median(save.Skip(saves - 40)) / 4, "the history is a small part of a save, after thousands of steps too");
+        while (last.CanUndo) last.Undo();
+        TestReport.Check(last.ParagraphText(0) == "paragraph 0 of the text" && last.ParagraphText(7919) == "paragraph 7919 of the text", "and undone back past the first save");
+    }
+
+    private static DocxWindowedDocument Opened(string path, WordIndexPolicy policy, string journals, DocxEditHistory? history)
+    {
+        DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy);
+        if (history is not null) document.AdoptEditHistory(history);
+        document.ScanAhead(int.MaxValue);
+        document.AttachJournal(journals);
+        return document;
+    }
+
+    private static int HistoryFiles(string journals) => Directory.Exists(journals) ? Directory.GetFiles(journals, "*.undo-*").Length : 0;
+}
