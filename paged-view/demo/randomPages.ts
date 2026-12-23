@@ -261,12 +261,17 @@ function drawnNoteWords(host: HTMLElement): Map<string, string[]> {
 
 const wordsOf = (document: Doc) => document.blocks.flatMap(({ html }) => [...html.matchAll(/w\d+/g)].map(match => match[0]))
 
+function documentOf(kind: Kind, seed: number): Doc {
+  const random = new Random(seed)
+  return randomDocument(random, kind, 2 + random.below(50))
+}
+
 /**
  * Lays a random document out (all its pages drawn) and in passes of other sizes: what is wrong, or []. `timedOut`: what was still being laid
  * out at the time limit - neither right nor wrong. Without end is only a layout with more pages than the document can fill.
  */
 async function checkDocument(kind: Kind, seed: number, only?: Doc): Promise<{ problems: string[]; timedOut: string[]; pages: number; starts: string[]; document: Doc }> {
-  const random = new Random(seed), document = only ?? randomDocument(random, kind, 2 + random.below(50)), problems: string[] = [], timedOut: string[] = []
+  const document = only ?? documentOf(kind, seed), problems: string[] = [], timedOut: string[] = []
   // (every page holds a word, but for the empty ones: at most two for a paragraph or break)
   const mostPages = 10 + document.blocks.flatMap(({ html, notes }) => [html, ...notes?.map(note => note.html) ?? []])
     .reduce((sum, html) => sum + (html.match(/w\d+/g)?.length ?? 0) + 2 * (html.match(/<p|<div|page-break|column-break/g)?.length ?? 0), 0)
@@ -454,7 +459,7 @@ export function writtenDocument(text: string, mode: number | null = 15): Doc {
 }
 const checkWritten = (text: string, mode: number | null) => checkDocument('tables', 1, writtenDocument(text, mode))
 
-;(window as unknown as { __randomPages: unknown }).__randomPages = { checkDocument, checkSequence, checkWritten,
+;(window as unknown as { __randomPages: unknown }).__randomPages = { checkDocument, checkSequence, checkWritten, documentOf,
   /** Lays `document` out and leaves it shown (to look into one). */
   show(document: Doc, pagesPerPass?: number) {
     const host = window.document.getElementById('pages')!

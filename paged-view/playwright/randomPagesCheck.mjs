@@ -91,7 +91,7 @@ for (const kind of kinds) {
       const place = next++, seed = isWritten ? 0 : first + place, mode = place % 2 ? 11 : 15, name = isWritten ? `${WRITTEN[place >> 1]} mode ${mode}` : `${seed}`
       if (beside && !(beside[kind]?.[name]?.state !== 'right')) continue
       const result = await run(slot, ...isWritten ? ['checkWritten', WRITTEN[place >> 1], mode] : isSequence ? ['checkSequence', seed * 7919 + 13, hasPaperChanges] : ['checkDocument', kind, seed * 7919 + 13])
-      const { problems } = result, expected = known[kind]?.[name]
+      const { problems } = result, expected = isSequence && !hasPaperChanges ? undefined : known[kind]?.[name]
       pages += result.pages;
       (results[kind] ??= {})[name] = { state: problems.length > 0 ? 'wrong' : result.timedOut.length > 0 ? 'timed out' : 'right', first: problems[0] ?? result.timedOut[0] ?? '' }
       if (beside) continue

@@ -13,7 +13,7 @@ on:
         description: "First seed, or 'new' (random-known.json is of seed 7000 on)"
         default: '7000'
       base:
-        description: 'A commit to lay the failing documents out with too (which of them are this one's own); empty = none'
+        description: A commit to lay the failing documents out with too, to see which of them only fail here (empty = none)
         default: ''
   push:
     branches: [master, pages-layout-rebased, 'wip/random-check*']
