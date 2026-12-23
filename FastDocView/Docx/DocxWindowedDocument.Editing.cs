@@ -1122,7 +1122,6 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
-    /// <summary>The section (index order, unmerged) holding block <paramref name="blockIndex"/>: the first whose last block is at or after it.</summary>
     /// <summary>The namespace prefix (with its ':') of the first element tag in a body child's XML; "" when it has none.</summary>
     internal static string BodyChildPrefix(string blockXml)
     {
@@ -1135,6 +1134,7 @@ public sealed partial class DocxWindowedDocument
         return colon < 0 ? "" : blockXml.Substring(open + 1, colon - open);
     }
 
+    /// <summary>The section (index order, unmerged) holding block <paramref name="blockIndex"/>: the first whose last block is at or after it.</summary>
     public int SectionOfBlock(int blockIndex)
     {
         lock (_readLock)
@@ -2638,6 +2638,7 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private int? UndoOrRedoLocked(DocxLiveBody live, DocxLiveBody.Splice? splice, bool undo, Func<int?> apply)
     {
+        _undoRedoKind = splice?.Step.Kind ?? DocxEditStepKind.Other;
         if (splice is { Styles: { } named, Removed.Length: 0, Inserted.Length: 0 } && named.All(style => style.Before is not null && style.After is not null) && !ChangesOthers(named))
         {
             int? namedBlock = apply();      // renamed: no block changed
@@ -2703,7 +2704,6 @@ public sealed partial class DocxWindowedDocument
         return result;
     }
 
-    /// <summary>Two w:sectPr the same once their w:footnotePr and w:endnotePr are left out.</summary>
     /// <summary>Two w:sectPr that differ only in what a section's record carries from a new scan: note properties, page size, margins and columns.</summary>
     private static bool SameExceptCarriedProperties(byte[] before, byte[] after)
     {
@@ -2893,6 +2893,9 @@ public sealed partial class DocxWindowedDocument
     /// <summary>The step being undone / redone kept the block count and changed only these blocks (set under the lock, read by its caller there).</summary>
     private int[]? _undoRedoChangedBlocks;
 
+    /// <summary>The kind of the step being undone / redone: read when the body holds it, a history carried over a save too (set and read as the blocks above).</summary>
+    private DocxEditStepKind _undoRedoKind;
+
     /// <summary>Ascending block numbers as [first, last] pairs; null past <see cref="DocxEditOutcome.MaxChangedBlockRanges"/> pairs.</summary>
     internal static int[]? ChangedRangesOf(int[] blocks)
     {
@@ -2926,10 +2929,10 @@ public sealed partial class DocxWindowedDocument
             StartStages();
             try
             {
-                DocxEditStepKind kind = _live?.NextUndo?.Step.Kind ?? DocxEditStepKind.Other;
+                _undoRedoKind = DocxEditStepKind.Other;
                 int? block = UndoLocked();
                 // the kind of the step really taken (none taken: Other)
-                LastUndoRedoKind = block is null ? DocxEditStepKind.Other : kind;
+                LastUndoRedoKind = block is null ? DocxEditStepKind.Other : _undoRedoKind;
                 changedBlocks = _undoRedoChangedBlocks;
                 Stage("undo");
                 if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalUndo()), () => RedoLocked());
@@ -2961,10 +2964,10 @@ public sealed partial class DocxWindowedDocument
             StartStages();
             try
             {
-                DocxEditStepKind kind = _live?.NextRedo?.Step.Kind ?? DocxEditStepKind.Other;
+                _undoRedoKind = DocxEditStepKind.Other;
                 int? block = RedoLocked();
                 // the kind of the step really taken (none taken: Other)
-                LastUndoRedoKind = block is null ? DocxEditStepKind.Other : kind;
+                LastUndoRedoKind = block is null ? DocxEditStepKind.Other : _undoRedoKind;
                 changedBlocks = _undoRedoChangedBlocks;
                 Stage("redo");
                 if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalRedo()), () => UndoLocked());
