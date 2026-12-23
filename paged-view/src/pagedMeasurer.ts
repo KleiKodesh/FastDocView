@@ -228,6 +228,11 @@ export class PagedMeasurer {
     const shown = new Set((start.cells ?? []).flatMap(({ cell }) => whole.cells[cell] ? [whole.cells[cell]!.parentElement as HTMLTableRowElement] : []))
     const to = from + (pages + 1) * bodyHeight + Math.max(0, ...(start.cells ?? []).map(({ up }) => up))
     if (from < bodyHeight && box.height / zoom <= to) return null                                 // nothing much to leave out
+    if (pages === 1 && !isUnderHeader && !start.cells) {
+      // rows that all keep, for more than a page: nothing after it is asked, there is no better place to end it
+      const chain = windowOf(table, tables, top, zoom, from, from + bodyHeight, shown)
+      if (chain && chain.inner.length === 0 && chain.end < whole.rows.length && whole.keptUpTo[chain.first]! >= chain.end) return { ...chain, isChain: true }
+    }
     return windowOf(table, tables, top, zoom, isUnderHeader ? null : from, to, shown, firstRow)
   }
 
@@ -302,7 +307,8 @@ export class PagedMeasurer {
     }
 
     // the pages that end above the rows left out below, and a page more: what keeps together there is seen whole or longer than a page
-    const bound = Math.min(...below.flatMap(row => [...this.rectsOf(row)].map(rect => columnOf(rect)))) - 1
+    // (in rows that all keep the first page alone, whose next one begins above them)
+    const rowsBelow = Math.min(...below.flatMap(row => [...this.rectsOf(row)].map(rect => columnOf(rect)))), bound = window?.isChain ? Math.min(1, rowsBelow) : rowsBelow - 1
     if (bound < 1) return this.measure(geometry, sections, start, items, isLastItemTheEnd, givenHeight, previousHtml, beginsItsPass, pages! * 2 + 2)
     if (below.length > 0) isLastItemTheEnd = false
     const starts: PageStart[] = [start], breaksAnywhere = start.breaksAnywhere === true
@@ -853,7 +859,16 @@ export class PagedMeasurer {
     }
     const places = rests.map(placeOf).filter(place => place !== null)
     const y0 = places.length > 0 ? Math.max(0, Math.min(...places)) : null
-    if (y0 !== null) { collect(rests, y0); holdRows(cutRow); if (found.length === 0) found.push({ cell: numbers.get(cells[0]!)!, up: 0 }) }
+    if (y0 !== null) {
+      collect(rests, y0)
+      holdRows(cutRow)
+      if (found.length === 0) found.push({ cell: numbers.get(cells[0]!)!, up: 0 })
+      const first = cutRow.cells[0] && numbers.get(cutRow.cells[0])
+      if (first !== undefined && heights(cutRow).some(rect => columnsOn(rect) < 0)) {
+        const known = found.find(({ cell }) => cell === first)
+        if (known) known.isCut = true; else found.push({ cell: first, up: 0, isCut: true })
+      }
+    }
     return { y0, offset, textAbove: Math.max(0, ...cells.map(cell => textRange(texts, cell)?.[1] ?? 0)), cells: found.sort((a, b) => a.cell - b.cell), hasMergedCells }
   }
 
@@ -1204,6 +1219,14 @@ class WholeTable {
   /** Every row of the block, those of tables in its cells too; `rows`: of its own table. */
   get allRows(): HTMLTableRowElement[] { return this.once('allRows', () => [...this.clone.querySelectorAll('tr')]) }
   get rows(): HTMLTableRowElement[] { return this.once('rows', () => [...this.clone.querySelector('table')!.rows]) }
+  /** For each row, the first one from it on that does not keep with the next. */
+  get keptUpTo(): Int32Array {
+    return this.once('keptUpTo', () => {
+      const { rows } = this, ends = new Int32Array(rows.length)
+      for (let i = rows.length - 1; i >= 0; i--) ends[i] = !rows[i]!.hasAttribute('data-row-keep') ? i : i + 1 < rows.length ? ends[i + 1]! : rows.length
+      return ends
+    })
+  }
   get cells(): HTMLTableCellElement[] { return this.once('cells', () => blockCells(this.clone)) }
   get texts(): TextRun[] { return this.once('texts', () => textNodes(this.clone)) }
   private get starts() { return this.once('starts', () => rowTextStarts(this.clone)) }

@@ -81,7 +81,9 @@ else {
     say(twice <= once * 3, `${name}: ${(twice / once).toFixed(1)} times as long for twice the rows`)
   }
   const { blocks, mode } = JSON.parse(fs.readFileSync(path.join(here, '../test-data/paged-tables/nested-7002.json'), 'utf8'))
-  await compare('nested tables (the random check\'s document nested 7002)', blocks, mode)
+  // (where the other loses or repeats words - master bf84d47a: 65 pages for these 57 -, its time is no measure: only shown)
+  const mine = await best(own, blocks, mode), theirs = await best(other, blocks, mode)
+  say(mine.isComplete && (mine.starts.length !== theirs.starts.length || mine.milliseconds <= theirs.milliseconds * 1.1), `nested tables (the random check's document nested 7002): ${show(mine)}; the other ${show(theirs)}`)
 }
 await browser.close()
 console.log(failures === 0 ? 'every check passed' : `${failures} failed`)

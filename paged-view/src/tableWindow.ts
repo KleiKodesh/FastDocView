@@ -83,6 +83,8 @@ export interface TableWindow {
   columns: number[]
   width: number
   inner: { row: number; cell: number; table: number; window: TableWindow }[]
+  /** Every row in it keeps with the next: a page ends where it is full, whatever follows. */
+  isChain?: true
 }
 
 const tablesIn = (cell: HTMLTableCellElement) => [...cell.querySelectorAll('table')].filter(table => table.parentElement!.closest('td, th') === cell)
