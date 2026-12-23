@@ -28,8 +28,9 @@ public static class DocxUndoAcrossSaveTest
     {
         foreach (bool big in new[] { true, false })
         {
-            string of = big ? "big" : "held", path = DocxFormatEditTest.WritePackage("is-heading-block-v1.docx", "", string.Concat(Enumerable.Range(0, 400).Select(i =>
-                "<w:p>" + (i % 7 == 3 ? "<w:pPr><w:outlineLvl w:val=\"1\"/></w:pPr>" : "") + (i % 14 == 3 ? "" : $"<w:r><w:t>text {i}</w:t></w:r>") + "</w:p>")));
+            string of = big ? "big" : "held", path = DocxFormatEditTest.WritePackage("is-heading-block-v2.docx",
+                "<w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr></w:style>", string.Concat(Enumerable.Range(0, 400).Select(i =>
+                "<w:p>" + (i % 7 == 3 ? "<w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr>" : "") + (i % 14 == 3 ? "" : $"<w:r><w:t>text {i}</w:t></w:r>") + "</w:p>")));
             var policy = new WordIndexPolicy { ForcedMode = big ? WordIndexMode.Sidecar : WordIndexMode.InMemory, IndexesOnDemand = big, CacheDirectory = Fresh("is-heading-block-index") };
             using DocxWindowedDocument document = Opened(path, policy, Fresh("is-heading-block-journals"), null);
             string Wrong()
@@ -39,13 +40,13 @@ public static class DocxUndoAcrossSaveTest
             }
             string opened = Wrong();
             bool wasHeading = document.IsHeadingBlock(17);
-            document.ApplyParagraphEdit(17, new DocxParagraphReplaceText(0, 0, "typed"));      // an empty one of an outline level: a heading once it has text
+            document.ApplyParagraphEdit(17, new DocxParagraphReplaceText(0, 0, "typed"));      // an empty one of a heading style: a heading once it has text
             string typed = Wrong();
             document.ApplyParagraphEdit(4, new DocxParagraphSplit(0, 2));
             document.ApplyParagraphEdit(10, new DocxParagraphReplaceText(0, document.ParagraphText(10).Length, ""));
             string moved = Wrong();
-            TestReport.Check(opened.EndsWith("wrong: ") && typed.EndsWith("wrong: ") && moved.EndsWith("wrong: "), $"{of}: IsHeadingBlock is what the list of headings says (opened {opened}; typed {typed}; moved {moved})");
-            TestReport.Check(!wasHeading && document.IsHeadingBlock(18), $"{of}: an empty paragraph with an outline level becomes a heading with its first letter");
+            TestReport.Check(!opened.StartsWith("0 ") && opened.EndsWith("wrong: ") && typed.EndsWith("wrong: ") && moved.EndsWith("wrong: "), $"{of}: IsHeadingBlock is what the list of headings says (opened {opened}; typed {typed}; moved {moved})");
+            TestReport.Check(!wasHeading && document.IsHeadingBlock(18), $"{of}: an empty paragraph of a heading style becomes a heading with its first letter");
         }
     }
 
