@@ -9,8 +9,9 @@
 #   numbers: Restart / Continue Numbering over gaps, sub-levels and other lists; a range that starts with a list item; List Paragraph held by the file
 #   cells : a table style's parts for other rows, a nested table, w:cnfStyle left out / after row and cell commands, a style's own list over
 #           w:pPrDefault and a table style, lists on and off where the number lands on the level's own place
+#   merged: a table style's last row under cells merged downwards, and a first row and bands the style has no part for
 #   order : where a style's own list stands among the styles it is based on and those based on it, and over a table style in twips
-param([ValidateSet('all', 'more', 'parts', 'numbers', 'cells', 'order')][string]$Part = 'all')
+param([ValidateSet('all', 'more', 'parts', 'numbers', 'cells', 'order', 'merged')][string]$Part = 'all')
 $ErrorActionPreference = 'Stop'
 $ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 $folder = Join-Path $PWD 'probe-out'; New-Item -ItemType Directory -Force $folder | Out-Null
@@ -130,6 +131,44 @@ try {
         $doc = $word.Documents.Open($file, $false, $false, $false); $p = $doc.Paragraphs.Item(1)
         "{0} {1,-22} -> {2}  {3}; reopened {4}" -f $t, $act, $shown, (Written $p), (Indents $p); $doc.Close(0)
       }
+    }
+    return
+  }
+  if ($Part -eq 'merged') {
+    $made = (Defaults 24 '')
+    foreach ($t in @(@('TB', @('firstRow', 'leftChars=300 left=720'), @('lastRow', 'left=1500')), @('TT', @('firstRow', 'left=720'), @('lastRow', 'left=1500')), @('TL', @('lastRow', 'left=1500')), @('TH', @('band1Horz', 'leftChars=300 left=720')))) {
+      $made += "<w:style w:type=`"table`" w:customStyle=`"1`" w:styleId=`"$($t[0])`"><w:name w:val=`"$($t[0])`"/>"
+      foreach ($part in $t[1..($t.Count - 1)]) { $made += "<w:tblStylePr w:type=`"$($part[0])`"><w:pPr><w:ind $(Attributes $part[1])/></w:pPr></w:tblStylePr>" }
+      $made += '</w:style>'
+    }
+    # rows: '/' between rows, ' ' between cells; v = starts a merge down, ^ = goes on with it, . = a plain cell; F = the row names the first row's part
+    function Merged([string]$style, [string]$look, [string]$rows, [string]$own = '') {
+      $x = "<w:tbl><w:tblPr><w:tblStyle w:val=`"$style`"/><w:tblW w:w=`"5000`" w:type=`"dxa`"/><w:tblLook w:val=`"$look`"/></w:tblPr><w:tblGrid><w:gridCol w:w=`"2500`"/><w:gridCol w:w=`"2500`"/></w:tblGrid>"
+      $r = 0
+      foreach ($row in $rows -split '/') {
+        $r++; $x += '<w:tr>'; if ($row -cmatch 'F') { $x += '<w:trPr><w:cnfStyle w:val="100000000000"/></w:trPr>'; $row = $row.Replace('F', '') }
+        $k = 0
+        foreach ($cell in $row.Trim() -split ' ') {
+          $k++; $merge = switch ($cell) { 'v' { '<w:vMerge w:val="restart"/>' } '^' { '<w:vMerge/>' } }
+          $ind = if ($own -and $r -eq 1) { "<w:pPr><w:ind $(Attributes $own)/></w:pPr>" }
+          $x += "<w:tc><w:tcPr><w:tcW w:w=`"2500`" w:type=`"dxa`"/>$merge</w:tcPr><w:p>$ind" + $(if ($cell -ne '^') { "<w:r><w:t>r$($r)c$k</w:t></w:r>" }) + '</w:p></w:tc>'
+        }
+        $x += '</w:tr>'
+      }
+      $x + '</w:tbl><w:p/>'
+    }
+    function Tell([string]$title, $doc) { "$title -> " + ((@($doc.Paragraphs) | Where-Object { $_.Range.Text -like 'r*' } | ForEach-Object { $_.Range.Text.Trim([char]13, [char]7) + ' ' + [math]::Round($_.Format.LeftIndent * 20) }) -join '; ') }
+    foreach ($style in 'TB', 'TT', 'TL') {
+      foreach ($rows in '. ./. ./. .', '. ./v ./^ ./. .', 'v ./^ ./. .', '. ./. v/. ^/. .', '. ./v v/^ ^/. .', '. ./v ./^ .', '. ./v ./^ ./. ./. .', 'F. ./v ./^ ./. .', '. ./. ./. ./. .') {
+        $doc = Open $made '' (Merged $style '0660' $rows); Tell "$style 0660 $rows" $doc
+        $file = Join-Path $folder "merged-$($script:opened++).docx"; $doc.SaveAs2($file, 16); $doc.Close(0)
+        $doc = $word.Documents.Open($file, $false, $false, $false); Tell '      saved by Word and opened' $doc; $doc.Close(0)
+        $zip = [IO.Compression.ZipFile]::OpenRead($file); $reader = New-Object IO.StreamReader($zip.GetEntry('word/document.xml').Open()); $xml = $reader.ReadToEnd(); $reader.Dispose(); $zip.Dispose()
+        '      ' + (([regex]::Matches($xml, '<w:tr[ >]|<w:cnfStyle w:val="\d+"|<w:vMerge[^>]*>') | ForEach-Object { $_.Value }) -join ' ')
+      }
+    }
+    foreach ($look in '0420', '0020', '0400', '0000') {
+      foreach ($rows in '. ./. ./. .', 'F. ./. ./. .') { foreach ($own in '', 'leftChars=0 left=1000') { $doc = Open $made '' (Merged 'TH' $look $rows $own); Tell "TH $look [$own] $rows" $doc; $doc.Close(0) } }
     }
     return
   }
