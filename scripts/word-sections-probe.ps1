@@ -1,5 +1,5 @@
 # What real Word writes when a section break is inserted, deleted, pasted or made by "Apply to" (app repo: docs/SECTIONS-MILESTONE.md).
-# Each case is made by COM in Word, saved as .docx, and the parts that matter are printed. Prints only; asserts nothing.
+# Each case is made by COM in Word, saved as .docx, and the parts that matter are printed. Prints what Word wrote; fails when a case could not be made.
 # Run in GitHub Actions: word-automation-probe.yml, input script = scripts/word-sections-probe.ps1 -Only <regex of case names>.
 param([string]$Only = '')
 $ErrorActionPreference = 'Stop'
@@ -27,13 +27,31 @@ function Dump([string]$file, [bool]$rsids) {
   } finally { $zip.Dispose() }
 }
 
+# A busy Word rejects calls: they are tried again for a minute (IOleMessageFilter), then the case is made once more in a new Word.
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+[ComImport, Guid("00000016-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IOleMessageFilter {
+  [PreserveSig] int HandleInComingCall(int type, IntPtr caller, int ticks, IntPtr info);
+  [PreserveSig] int RetryRejectedCall(IntPtr callee, int ticks, int rejectType);
+  [PreserveSig] int MessagePending(IntPtr callee, int ticks, int pendingType);
+}
+public class WaitForWord : IOleMessageFilter {
+  [DllImport("ole32.dll")] static extern int CoRegisterMessageFilter(IOleMessageFilter filter, out IOleMessageFilter old);
+  public static int Register() { IOleMessageFilter old; return CoRegisterMessageFilter(new WaitForWord(), out old); }
+  public int HandleInComingCall(int type, IntPtr caller, int ticks, IntPtr info) { return 0; }
+  public int RetryRejectedCall(IntPtr callee, int ticks, int rejectType) { return ticks < 60000 ? 250 : -1; }
+  public int MessagePending(IntPtr callee, int ticks, int pendingType) { return 2; }
+}
+'@
+"message filter: $([WaitForWord]::Register()), apartment $([Threading.Thread]::CurrentThread.GetApartmentState())"
+$script:failed = @()
 $script:sel = $null; $script:word = $null; $script:wordId = 0
 function StartWord {
   $before = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object Id)
   $script:word = New-Object -ComObject Word.Application; $script:word.Visible = $true; $script:word.DisplayAlerts = 0; Start-Sleep 2
   $script:wordId = Get-Process WINWORD | Where-Object Id -notin $before | Select-Object -First 1 -ExpandProperty Id
 }
-# Word at times turns calls down for a while (RPC_E_CALL_REJECTED): the case is then made once more, in a new Word.
 function StopWord {
   try { $script:word.Quit(0) } catch { }
   Start-Sleep 2
@@ -61,6 +79,7 @@ function Case([string]$name, [scriptblock]$make, [switch]$rsids) {
     try { if ($doc) { $doc.Close(0) } } catch { $failed = $true }
     if (-not $failed) { break }
     StopWord
+    if ($try -eq 2) { $script:failed += $name }
   }
   if (Test-Path $file) { Dump $file ([bool]$rsids) }
 }
@@ -159,3 +178,4 @@ try {
   Case 'tracked-delete' { param($d) Caret $d 3 0; InsertBreak 2; $d.Sections.Item(1).PageSetup.LeftMargin = 36; $d.TrackRevisions = $true; SectionStart $d 2; $script:sel.TypeBackspace(); "revisions $($d.Revisions.Count)"; Shown $d }
   Case 'tracked-setup' { param($d) Caret $d 3 0; InsertBreak 2; $d.TrackRevisions = $true; $d.Sections.Item(2).PageSetup.LeftMargin = 36; "revisions $($d.Revisions.Count)" }
 } finally { StopWord }
+if ($script:failed) { throw "$($script:failed.Count) cases failed: $($script:failed -join ', ')" }
