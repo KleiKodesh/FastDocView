@@ -384,7 +384,13 @@ function isEmptyParagraph(root: HTMLElement): boolean {
 export function isBreakOnly(block: HTMLElement): boolean {
   if ((block.textContent ?? '').trim().length > 0) return false
   if (block.querySelector('img, svg, canvas, object, table, hr:not(.section-break)')) return false
-  return [...block.querySelectorAll(BREAKING)].filter(b => !b.closest('td, th')).length === 1
+  const breaks = [...block.querySelectorAll(BREAKING)].filter(b => !b.closest('td, th'))
+  if (breaks.length !== 1) return false
+  // blanks or a line break after the break are lines of the next page: the break is not the paragraph's end
+  const after = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  after.currentNode = breaks[0]!
+  for (let node = after.nextNode(); node; node = after.nextNode()) if (node.nodeType === Node.TEXT_NODE ? /[^\u200B]/.test((node as Text).data) : (node as Element).matches('br')) return false
+  return true
 }
 
 

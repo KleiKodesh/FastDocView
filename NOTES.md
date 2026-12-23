@@ -6362,6 +6362,8 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
   first-line indents), but for a space that begins the text after a break in a right-to-left paragraph: it stands at the line's start now.
   A `<ruby>` is left whole: a break inside one is still at the wrong place in 131.
 - A break, then a run of blanks alone, ends its paragraph too (`endsWithBreak`).
+- A break, then a line break or blanks and nothing else, is no paragraph of a break alone (`isBreakOnly`): those lines stand on the next page. Taken for one, that page was
+  named by the block after it, drawn without them, and its last lines came again on the page after.
 - How many pages breaks make follows LibreOffice (a Word file is shown by its rules; what is saved follows Word). Its .docx import sets a flag for a break and
   the next text takes it, so ours does the same (`joinWaitingBreaks`; `DocxBlockHtmlRenderer` writes `data-break-waits` on a .docx break): breaks with nothing
   between them are one; a paragraph that begins with a break is moved whole, with nothing more after a paragraph that ended with one or with a page break before of its
