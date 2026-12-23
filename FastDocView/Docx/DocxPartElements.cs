@@ -75,6 +75,8 @@ internal static class DocxPartElements
     /// </summary>
     public static MemoryStream With(Stream part, IReadOnlyCollection<Change> changes)
     {
+        HashSet<DocxPartKey> standing = KeysIn(part, changes);
+        part.Position = 0;
         var output = new MemoryStream();
         var reader = new TokenReader(part);
         Root root = ReadRoot(reader, output);
@@ -88,10 +90,12 @@ internal static class DocxPartElements
         {
             due.Remove(change);
             Write(WithoutRootNamespaces(change.Xml!, root));
+            // the one that stood after it, put back too
+            if (change.Key.Value is { } value) PutAll(next => next.Key.Element == change.Key.Element && next.After == value);
         }
         void PutAll(Func<Change, bool> which)
         {
-            foreach (Change change in due.Where(which).OrderBy(change => change.Key.Attribute is null ? OrderOf(change.Key.Element!) : 0).ToList()) Put(change);
+            foreach (Change change in due.Where(change => !standing.Contains(change.Key) && which(change)).OrderBy(change => change.Key.Attribute is null ? OrderOf(change.Key.Element!) : 0).ToList()) if (due.Contains(change)) Put(change);
         }
         if (root.IsEmpty)
         {
@@ -135,6 +139,23 @@ internal static class DocxPartElements
         while (reader.Read()) reader.CopyTo(output);
         output.Position = 0;
         return output;
+    }
+
+    /// <summary>The changes' keys that name an element the part has.</summary>
+    private static HashSet<DocxPartKey> KeysIn(Stream part, IReadOnlyCollection<Change> changes)
+    {
+        var keys = new HashSet<DocxPartKey>();
+        var reader = new TokenReader(part);
+        Root root = ReadRoot(reader, null);
+        while (!root.IsEmpty && reader.Read())
+        {
+            if (reader.Kind == TokenKind.Close) break;
+            if (reader.Kind is TokenKind.Text or TokenKind.Other) continue;
+            Tag tag = Tag.Of(reader.TokenText());
+            foreach (Change change in changes) if (change.Key.Names(tag)) keys.Add(change.Key);
+            reader.SkipElement(null);
+        }
+        return keys;
     }
 
     private sealed record Root(string Namespace, bool IsEmpty, IReadOnlyList<(string Prefix, string Uri)> Namespaces);

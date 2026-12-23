@@ -92,8 +92,9 @@ internal sealed partial class DocxLiveBody
     /// A part or element this history touches: as it stands (<paramref name="Now"/>) and as the file has it (null: none).
     /// <paramref name="After"/>, <paramref name="IsFirst"/>: where an element stood among its kind, for one put back.
     /// <paramref name="IsSetOutside"/>: set outside undo, so the undo stack does not tell whether it is saved.
+    /// <paramref name="TextForElements"/>: a part the file lacks that is there only as long as an element of it is, this its text without them (settings.xml).
     /// </summary>
-    internal sealed record HeldPart(string? Now, string? InFile, DocxPartRegistration? Registration = null, string? After = null, bool IsFirst = false, bool IsSetOutside = false);
+    internal sealed record HeldPart(string? Now, string? InFile, DocxPartRegistration? Registration = null, string? After = null, bool IsFirst = false, bool IsSetOutside = false, string? TextForElements = null);
 
     private Dictionary<DocxPartKey, HeldPart> _parts = [];
 
@@ -157,6 +158,7 @@ internal sealed partial class DocxLiveBody
         {
             HeldPart held = _parts[change.Key];
             _parts[change.Key] = held with { Now = change.Apply(held.Now), Registration = change.Registration ?? held.Registration };
+            FollowElements(change.Key);
         }
     }
 
@@ -169,7 +171,21 @@ internal sealed partial class DocxLiveBody
         (HeldPart before, bool joinedNothing) = (_parts[key], _joinsNothing);
         _parts[key] = before with { Now = xml, IsSetOutside = true, Registration = registration ?? before.Registration };
         _joinsNothing = true;
-        return () => (_parts[key], _joinsNothing) = (before, joinedNothing);
+        FollowElements(key);
+        return () =>
+        {
+            (_parts[key], _joinsNothing) = (before, joinedNothing);
+            FollowElements(key);
+        };
+    }
+
+    /// <summary>After a change of an element: its part, when it is one that is there only for its elements, comes with the first and goes with the last.</summary>
+    private void FollowElements(DocxPartKey element)
+    {
+        var whole = new DocxPartKey(element.PartName);
+        if (!element.IsElement || !_parts.TryGetValue(whole, out HeldPart? part) || part.TextForElements is null) return;
+        bool isNeeded = _parts.Any(other => other.Key.IsElement && other.Key.PartName == element.PartName && other.Value.Now is not null);
+        _parts[whole] = part with { Now = isNeeded ? part.TextForElements : null };
     }
 
     /// <summary>The next change begins a step of its own, whatever it asks.</summary>
