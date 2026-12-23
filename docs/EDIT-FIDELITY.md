@@ -6,7 +6,7 @@ twice from the same file, by the service and by real Word (COM), lets Word save 
 - Cases: `test-data/word-edit-fidelity/cases.json`. Sources: `mixed-v1` (tracked change, comment, bookmark over two paragraphs, content
   control, equation, text box in mc:AlternateContent, footnote, list, field, merged table, section with a header, custom XML, w14
   attributes), `minimal-v1` (nothing but styles), `marks-v1` (marks and properties unlike their neighbours'), `edges-v1` (tracked marks and
-  properties, links and notes at a paragraph's edges), `bold-v1` (a style that is bold itself), `ends-v1` (an empty line and an empty cell a selection comes to), `links-v1` (links at a paragraph's start, middle and end, alone, of two looks, in a note), `cells-v1` (two paragraphs in a cell, a table style with a size, an empty last line), `looks-v1` (direct looks a style or a clearing meets), each as made by
+  properties, links and notes at a paragraph's edges), `bold-v1` (a style that is bold itself), `ends-v1` (an empty line and an empty cell a selection comes to), `links-v1` (links at a paragraph's start, middle and end, alone, of two looks, in a note), `cells-v1` (two paragraphs in a cell, a table style with a size, an empty last line), `looks-v1` (direct looks a style or a clearing meets), `tracked-v1` (paragraphs whose marks, text and properties are tracked, tables with them), each as made by
   `make-sources.py` and again as saved by Word (`-word`, made in the run).
 - Run: docx-package-save.yml, job `edit-fidelity` (every push to master that touches the editing; by hand input `only_fidelity`, `fidelity_cases` =
   a regular expression over the names).
@@ -70,6 +70,8 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
   writing direction (`enter-end-heading`, `enter-next-style`, `enter-next-bidi`); an empty heading too (`edge-enter-empty-heading`).
 - Enter and tracked changes (`edge-enter-*`): the second half's mark stays inserted or deleted, the new one is not; the change of the paragraph's
   properties (`w:pPrChange`) ends in both halves; a mark's `w:rPrChange` stays with the second half, not with a next style.
+- Joins and tracked marks (`tracked-*`): the joined paragraph's mark is the last one's, so its `w:ins` / `w:del` / move mark stays and the first one's goes with
+  its mark; a new row, column or split cell takes no revision of the paragraph it is made like.
 - Joined, or a range replaced from the paragraph's start: the last paragraph's properties when nothing is left of the first (`join-empty-*`,
   `delete-from-start-*`), else the first's (`paste-from-middle-into`). LibreOffice: `sw/source/core/doc/docedt.cxx sw_GetJoinFlags`, which
   differs in one case, a range up to the last paragraph's end (it keeps the first's); Word's is followed.

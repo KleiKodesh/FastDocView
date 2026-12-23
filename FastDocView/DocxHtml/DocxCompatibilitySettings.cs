@@ -57,6 +57,17 @@ public sealed class DocxCompatibilitySettings
     /// </summary>
     public bool HasMirrorMargins { get; }
 
+    /// <summary>w:trackRevisions (ECMA-376 17.15.1.90; CT_OnOff): changes are to be tracked. LibreOffice SettingsTable.cxx:309-311 (m_bRecordChanges), put on the document at :700.</summary>
+    public bool IsTrackingChanges { get; }
+
+    /// <summary>
+    /// w:documentProtection with w:enforcement on (17.15.1.29): what its owner allows to be edited. LibreOffice's import acts on three of w:edit's
+    /// values (writerfilter/dmapper/DocumentProtection.cxx lcl_attribute): readOnly opens the document read only (SettingsTable::GetReadOnly), forms locks
+    /// its form sections (GetProtectForm), trackedChanges keeps the recording on (SettingsTable.cxx:701-709, with w:trackRevisions only); comments it only keeps
+    /// for the export. All four are told here: none of them allows an edit that is not marked.
+    /// </summary>
+    public DocxEditProtection EditProtection { get; }
+
     /// <summary>w:defaultTabStop (ECMA-376 17.15.1.25): the interval of the default tab stops, twips; 720 when absent.</summary>
     public int DefaultTabStopTwips { get; } = 720;
 
@@ -73,6 +84,13 @@ public sealed class DocxCompatibilitySettings
         if (DocxStyleCascade.TwipsAttribute(settingsDocument?.Root?.Element(W + "defaultTabStop"), "val") is > 0 and var tabStop) DefaultTabStopTwips = tabStop;
         if (settingsDocument?.Root?.Element(W + "evenAndOddHeaders") is { } evenAndOdd) HasEvenAndOddHeaders = DocxStyleCascade.IsOn(evenAndOdd.Attribute(W + "val"));
         if (settingsDocument?.Root?.Element(W + "mirrorMargins") is { } mirror) HasMirrorMargins = DocxStyleCascade.IsOn(mirror.Attribute(W + "val"));
+        if (settingsDocument?.Root?.Element(W + "trackRevisions") is { } track) IsTrackingChanges = DocxStyleCascade.IsOn(track.Attribute(W + "val"));
+        if (settingsDocument?.Root?.Element(W + "documentProtection") is { } protection && protection.Attribute(W + "enforcement") is { } enforcement && DocxStyleCascade.IsOn(enforcement))
+            EditProtection = (string?)protection.Attribute(W + "edit") switch
+            {
+                "readOnly" => DocxEditProtection.ReadOnly, "comments" => DocxEditProtection.CommentsOnly,
+                "trackedChanges" => DocxEditProtection.TrackedChangesOnly, "forms" => DocxEditProtection.FormsOnly, _ => DocxEditProtection.None,
+            };
         if (settingsDocument?.Root?.Element(W + "gutterAtTop") is { } gutterAtTop) IsGutterAtTop = DocxStyleCascade.IsOn(gutterAtTop.Attribute(W + "val"));
         XElement? compat = settingsDocument?.Root?.Element(W + "compat");
         if (compat is null) return;
@@ -107,3 +125,6 @@ public sealed class DocxCompatibilitySettings
         PresentOptions = present;
     }
 }
+
+/// <summary>What an enforced w:documentProtection leaves open to editing (<see cref="DocxCompatibilitySettings.EditProtection"/>).</summary>
+public enum DocxEditProtection { None, ReadOnly, CommentsOnly, TrackedChangesOnly, FormsOnly }

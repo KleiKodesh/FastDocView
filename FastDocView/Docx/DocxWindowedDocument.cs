@@ -826,6 +826,12 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     /// <remarks>settings.xml w:mirrorMargins (<see cref="DocxCompatibilitySettings.HasMirrorMargins"/>), read at open.</remarks>
     public bool HasMirrorMargins => _parts.Compatibility.HasMirrorMargins;
 
+    /// <summary>The file asks for changes to be tracked (<see cref="DocxCompatibilitySettings.IsTrackingChanges"/>), read at open. Edits are not marked yet: an editor says so.</summary>
+    public bool IsTrackingChanges => _parts.Compatibility.IsTrackingChanges;
+
+    /// <summary>What the file's owner allows to be edited (<see cref="DocxCompatibilitySettings.EditProtection"/>), read at open. Not enforced here: an editor shows such a file read only.</summary>
+    public DocxEditProtection EditProtection => _parts.Compatibility.EditProtection;
+
     private (bool isRead, string? html) _footnoteSeparator;
 
     /// <summary>The footnotes part's w:type="separator" note rendered once (<see cref="IWordDocumentWithNoteSeparator"/>).</summary>
