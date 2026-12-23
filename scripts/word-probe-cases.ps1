@@ -1,7 +1,10 @@
 # Word for a probe's cases (word-automation-probe.yml), dot-sourced by the probe: . "$PSScriptRoot/word-probe-cases.ps1"
+# Word stays hidden: shown, this unactivated Word turns down every call some seconds after its start, and does so until it is closed; a new
+# one that is shown does it again (runs 51420725298, 51422756027, 51422849320, 51444285892, 51445732967; not seen in a run of a hidden one).
 #   Invoke-WordCase 'name' { param($doc) ... }          a new document handed to the block; its output is printed. A failed case is made again, up to
-#                                                       three times, each time in a new Word (a Word that rejected a call may go on answering with nothing).
+#                                                       three times, each time in a new Word, started once the old one's process is gone.
 #   Invoke-WordCase 'name' { ... } -SaveAs $path        the document saved there as .docx when the block is done
+#   Invoke-WordCase 'name' { ... } -Seconds 120         a try that takes longer has its Word closed, and so fails (90 when not said)
 #   Complete-WordCases                                  last line of the probe: closes Word, prints "CASES made n of m", fails when a case was not made
 # $script:word is the Word in use. What Word refuses on purpose is an answer: catch it in the block and print it with another word than FAILED.
 Add-Type -TypeDefinition @'
@@ -12,12 +15,19 @@ public interface IOleMessageFilter {
   [PreserveSig] int RetryRejectedCall(IntPtr callee, int ticks, int rejectType);
   [PreserveSig] int MessagePending(IntPtr callee, int ticks, int pendingType);
 }
-// a busy Word rejects calls (RPC_E_CALL_REJECTED): each is tried again for a minute
+// a busy Word rejects calls (RPC_E_CALL_REJECTED): each is tried again for so many milliseconds
 public class WaitForWord : IOleMessageFilter {
   [DllImport("ole32.dll")] static extern int CoRegisterMessageFilter(IOleMessageFilter filter, out IOleMessageFilter old);
   public static int Register() { IOleMessageFilter old; return CoRegisterMessageFilter(new WaitForWord(), out old); }
+  public static int Patience = 20000;
+  static System.Threading.Timer limit;
+  // closes the process when the time is up (a call that never returns then fails); 0 seconds: no limit any more
+  public static void Limit(int process, int seconds) {
+    if (limit != null) { limit.Dispose(); limit = null; }
+    if (seconds > 0) limit = new System.Threading.Timer(_ => { try { System.Diagnostics.Process.GetProcessById(process).Kill(); } catch (ArgumentException) { } catch (InvalidOperationException) { } }, null, seconds * 1000, -1);
+  }
   public int HandleInComingCall(int type, IntPtr caller, int ticks, IntPtr info) { return 0; }
-  public int RetryRejectedCall(IntPtr callee, int ticks, int rejectType) { return ticks < 60000 ? 250 : -1; }
+  public int RetryRejectedCall(IntPtr callee, int ticks, int rejectType) { return ticks < Patience ? 250 : -1; }
   public int MessagePending(IntPtr callee, int ticks, int pendingType) { return 2; }
 }
 '@
@@ -27,28 +37,40 @@ $script:word = $null; $script:wordId = 0; $script:casesAsked = 0; $script:casesN
 
 function Start-ProbeWord {
   $before = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object Id)
-  $script:word = New-Object -ComObject Word.Application; $script:word.Visible = $true; $script:word.DisplayAlerts = 0
-  $script:wordId = Get-Process WINWORD | Where-Object Id -notin $before | Select-Object -First 1 -ExpandProperty Id
+  $script:word = New-Object -ComObject Word.Application
+  $script:wordId = [int](Get-Process WINWORD | Where-Object Id -notin $before | Select-Object -First 1 -ExpandProperty Id)
+  if (-not $script:wordId) { throw "No new Word process: this Word is one that was running already ($($before -join ', '))." }
+  $script:word.Visible = $false; $script:word.DisplayAlerts = 0
+  if (-not $script:word.Version) { throw 'The new Word does not answer.' }
+  "Word $($script:word.Version) build $($script:word.Build), process $script:wordId"
 }
-function Stop-ProbeWord {
-  if ($script:word) { try { $script:word.Quit(0) } catch { } }
-  if ($script:wordId) {   # only the one started here
-    $process = Get-Process -Id $script:wordId -ErrorAction SilentlyContinue
-    if ($process -and -not $process.WaitForExit(5000)) { Stop-Process -Id $script:wordId -Force -ErrorAction SilentlyContinue; [void]$process.WaitForExit(5000) }
+function Stop-ProbeWord {   # only the Word started here; returns when its process is gone
+  [WaitForWord]::Limit(0, 0)
+  if (-not $script:wordId) { $script:word = $null; return }
+  $process = Get-Process -Id $script:wordId -ErrorAction SilentlyContinue
+  if ($process) {
+    $patience = [WaitForWord]::Patience; [WaitForWord]::Patience = 2000      # a stuck Word is not asked for long
+    try { $script:word.Quit(0) } catch { } finally { [WaitForWord]::Patience = $patience }
+    if (-not $process.WaitForExit(5000)) {
+      Stop-Process -Id $script:wordId -Force -ErrorAction SilentlyContinue
+      if (-not $process.WaitForExit(15000)) { throw "Word's process $script:wordId does not end." }
+    }
   }
   $script:word = $null; $script:wordId = 0
 }
-function Invoke-WordCase([string]$name, [scriptblock]$make, [string]$SaveAs = '') {
+function Invoke-WordCase([string]$name, [scriptblock]$make, [string]$SaveAs = '', [int]$Seconds = 90) {
   $script:casesAsked++
   "================ CASE $name"
   foreach ($try in 1, 2, 3) {
     try {
       if ($null -eq $script:word) { Start-ProbeWord }
+      [WaitForWord]::Limit($script:wordId, $Seconds)
       $doc = $script:word.Documents.Add()
       if ($null -eq $doc) { throw 'Word gave no document' }
       & $make $doc
       if ($SaveAs) { $doc.SaveAs2($SaveAs, 16) }
       $doc.Close(0)
+      [WaitForWord]::Limit(0, 0)
       "CASE $name made"
       return
     } catch {
