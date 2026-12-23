@@ -554,8 +554,8 @@ public static class DocxParagraphEditor
     }
 
     /// <summary>
-    /// The first paragraph with the later ones' contents (<see cref="JoinedContent"/>) after its own; when nothing is left in it, with the
-    /// properties of <paramref name="lastXml"/>.
+    /// The first paragraph with the later ones' contents (<see cref="JoinedContent"/>) after its own, and the mark of <paramref name="lastXml"/>; when nothing is left
+    /// in it, with all the properties of that one.
     /// </summary>
     private static string JoinContents(string firstXml, IEnumerable<string> contents, string lastXml)
     {
@@ -567,7 +567,7 @@ public static class DocxParagraphEditor
             firstXml = WithPropertiesOf(firstXml, firstTags, lastXml);
             firstTags = ParagraphTags(firstXml);
         }
-        else if (DocxParagraphMark.WithRevisionsOf(firstXml, lastXml) is var marked && !ReferenceEquals(marked, firstXml))
+        else if (DocxParagraphMark.WithMarkOf(firstXml, lastXml) is var marked && !ReferenceEquals(marked, firstXml))
         {
             firstXml = marked;
             firstTags = ParagraphTags(firstXml);

@@ -108,25 +108,40 @@ internal static class DocxParagraphMark
     public static string WithoutRevisions(string properties, string prefix) => SetLook(properties, prefix, LookOf(properties));
 
     /// <summary>
-    /// The paragraph <paramref name="xml"/> with the mark's inserted / deleted / moved of <paramref name="lastXml"/>, the last paragraph joined into it, in
-    /// place of its own: the mark between them is the one that goes, with its author's change; the last one's stays.
+    /// The paragraph <paramref name="xml"/> with the mark of <paramref name="lastXml"/>, the last paragraph joined into it, in place of its own: the mark between
+    /// them is the one that goes, the last one's stays, with its look and its authors' changes. The paragraph's own properties stay, without the tracked change of them, as
+    /// Word leaves them (docs/EDIT-FIDELITY.md, "Paragraph marks").
     /// </summary>
-    public static string WithRevisionsOf(string xml, string lastXml)
+    public static string WithMarkOf(string xml, string lastXml)
     {
-        if (!MayHoldRevisions(xml) && !MayHoldRevisions(lastXml)) return xml;
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml), lastTags = DocxEditXmlTags.Read(lastXml);
         int pPr = PropertiesOf(tags), lastPPr = PropertiesOf(lastTags);
-        (string own, string look, string change, bool hasOthers, _) = pPr < 0 ? ("", "", "", false, false) : Parts(xml, tags, pPr);
-        string revisions = lastPPr < 0 ? "" : Parts(lastXml, lastTags, lastPPr).before;
-        if (string.Equals(own, revisions, StringComparison.Ordinal)) return xml;
-        string inner = revisions + look + change;
-        if (pPr >= 0) return inner.Length > 0 || hasOthers ? Put(xml, tags, pPr, inner) : xml.Remove(tags[pPr].Start, tags[DocxEditXmlTags.CloseOf(tags, pPr)].End - tags[pPr].Start);
-        string prefix = tags[0].Prefix, properties = $"<{prefix}pPr><{prefix}rPr>{revisions}</{prefix}rPr></{prefix}pPr>";
-        return tags[0].Kind != DocxEditXmlTagKind.Empty ? xml.Insert(tags[0].End, properties)
-            : xml.Substring(0, xml.LastIndexOf('/', tags[0].End - 1)).TrimEnd() + ">" + properties + $"</{tags[0].Name}>" + xml.Substring(tags[0].End);
+        string mark = lastPPr < 0 ? "" : InnerMark(lastXml, lastTags, lastPPr);
+        if (pPr < 0)
+        {
+            if (mark.Length == 0) return xml;
+            string prefix = tags[0].Prefix, made = $"<{prefix}pPr><{prefix}rPr>{mark}</{prefix}rPr></{prefix}pPr>";
+            return tags[0].Kind != DocxEditXmlTagKind.Empty ? xml.Insert(tags[0].End, made)
+                : xml.Substring(0, xml.LastIndexOf('/', tags[0].End - 1)).TrimEnd() + ">" + made + $"</{tags[0].Name}>" + xml.Substring(tags[0].End);
+        }
+        int end = tags[DocxEditXmlTags.CloseOf(tags, pPr)].End;
+        string properties = xml.Substring(tags[pPr].Start, end - tags[pPr].Start), kept = WithoutChange(properties);
+        if (kept.Length > 0)
+        {
+            List<DocxEditXmlTag> own = DocxEditXmlTags.Read(kept);
+            if (!string.Equals(InnerMark(kept, own, 0), mark, StringComparison.Ordinal))
+                kept = mark.Length == 0 && !Parts(kept, own, 0).hasOthers ? "" : Put(kept, own, 0, mark);
+        }
+        else if (mark.Length > 0) kept = $"<{tags[0].Prefix}pPr><{tags[0].Prefix}rPr>{mark}</{tags[0].Prefix}rPr></{tags[0].Prefix}pPr>";
+        return string.Equals(kept, properties, StringComparison.Ordinal) ? xml : xml.Substring(0, tags[pPr].Start) + kept + xml.Substring(end);
     }
 
-    private static bool MayHoldRevisions(string xml) => xml.Contains("ins ", StringComparison.Ordinal) || xml.Contains("del ", StringComparison.Ordinal) || xml.Contains("move", StringComparison.Ordinal);
+    /// <summary>What the mark's w:rPr of the w:pPr tags[<paramref name="pPr"/>] holds; "" for none.</summary>
+    private static string InnerMark(string xml, List<DocxEditXmlTag> tags, int pPr)
+    {
+        int mark = MarkOf(tags, pPr);
+        return mark < 0 || tags[mark].Kind == DocxEditXmlTagKind.Empty ? "" : xml.Substring(tags[mark].End, tags[DocxEditXmlTags.CloseOf(tags, mark)].Start - tags[mark].End);
+    }
 
     /// <summary>The <paramref name="properties"/> (a whole w:pPr) without the tracked change of them; "" when nothing is left.</summary>
     public static string WithoutChange(string properties)

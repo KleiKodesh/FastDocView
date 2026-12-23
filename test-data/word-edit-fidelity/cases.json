@@ -1415,6 +1415,26 @@
   ]
  },
  {
+  "name": "join-mark-look-goes",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "join",
+    "at": "unlike its mark|"
+   }
+  ]
+ },
+ {
+  "name": "join-mark-look-stays",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "join",
+    "at": "list second|"
+   }
+  ]
+ },
+ {
   "name": "delete-from-start-into",
   "source": "marks",
   "ops": [
@@ -4970,7 +4990,8 @@
     "at": "cellside|last",
     "command": "InsertColumnsAfter"
    }
-  ]
+  ],
+  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
  },
  {
   "name": "tracked-column-before-inserted-paragraph",
@@ -4981,7 +5002,8 @@
     "at": "celli|ns last",
     "command": "InsertColumnsBefore"
    }
-  ]
+  ],
+  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
  },
  {
   "name": "tracked-row-below-inserted-row",

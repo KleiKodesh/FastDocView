@@ -96,11 +96,24 @@ public static class DocxParagraphMarkTest
                  })
         {
             Is(DocxParagraphEditor.Join(Of("ab", first), Of("cd", last)), P(R("ab") + R("cd"), last.Length == 0 ? "" : $"<w:rPr>{last}</w:rPr>"), "join: " + what);
-            Is(DocxParagraphEditor.Join(Of("ab", first, Italic), Of("cd", last)), P(R("ab") + R("cd"), $"<w:rPr>{last}{Italic}</w:rPr>"), "join with a look: " + what);
+            Is(DocxParagraphEditor.Join(Of("ab", first), Of("cd", last, Italic)), P(R("ab") + R("cd"), $"<w:rPr>{last}{Italic}</w:rPr>"), "join, the last mark has a look: " + what);
+            Is(DocxParagraphEditor.Join(Of("ab", first, Italic), Of("cd", last)), P(R("ab") + R("cd"), last.Length == 0 ? "" : $"<w:rPr>{last}</w:rPr>"), "join, the first mark had a look: " + what);
             string over = DocxParagraphEditor.ReplaceRange([Of("ab", first), Of("xy", deleted), Of("cd", last)], 1, 1, ["-"])[0];
             Is(string.Concat(Regex.Matches(over, "<w:(ins|del|moveTo) [^>]*>").Select(match => match.Value)), last, "typed over three paragraphs: " + what);
         }
         Is(DocxParagraphEditor.Join(P(R("ab"), "<w:jc w:val=\"center\"/>"), Of("cd", inserted)), P(R("ab") + R("cd"), $"<w:jc w:val=\"center\"/><w:rPr>{inserted}</w:rPr>"), "join: the first one's properties, the last one's inserted mark");
+        string look = $"{Italic}<w:rPrChange w:id=\"7\" w:author=\"Reviewer A\" w:date=\"2026-01-02T03:04:00Z\"><w:rPr/></w:rPrChange>", changed = "<w:pPrChange w:id=\"8\" w:author=\"Reviewer A\" w:date=\"2026-01-02T03:04:00Z\"><w:pPr/></w:pPrChange>";
+        Is(DocxParagraphEditor.Join(Of("ab", ""), Of("cd", "", look)), P(R("ab") + R("cd"), $"<w:rPr>{look}</w:rPr>"), "join: the last mark's changed look, its record with it");
+        Is(DocxParagraphEditor.Join(Of("ab", inserted, look), Of("cd", "")), P(R("ab") + R("cd")), "join: the first mark's changed look goes with it");
+        Is(DocxParagraphEditor.Join(P(R("ab"), "<w:jc w:val=\"center\"/>" + changed), Of("cd", "")), P(R("ab") + R("cd"), "<w:jc w:val=\"center\"/>"), "join: the first one's properties, no record of their change");
+        Is(DocxParagraphEditor.Join(P(R("ab"), changed), Of("cd", "")), P(R("ab") + R("cd")), "join: a record alone leaves no empty properties");
+        Is(DocxParagraphEditor.Join(P(R("ab"), "<w:jc w:val=\"center\"/>"), P(R("cd"), "<w:jc w:val=\"right\"/>" + changed)), P(R("ab") + R("cd"), "<w:jc w:val=\"center\"/>"), "join: the last one's changed properties go");
+        foreach (string gap in new[] { "\n", "\t", "\r\n  " })      // XML allows any white space after a name
+        {
+            string broken = inserted.Replace("<w:ins ", "<w:ins" + gap);
+            Is(DocxParagraphEditor.Join(Of("ab", ""), Of("cd", broken)), P(R("ab") + R("cd"), $"<w:rPr>{broken}</w:rPr>"), "join: an inserted mark written over two lines stays");
+            Is(DocxParagraphEditor.Join(Of("ab", broken), Of("cd", "")), P(R("ab") + R("cd")), "join: an inserted mark written over two lines goes");
+        }
 
         string[] holders = [inserted, deleted.Replace("del", "ins"), moved];
         foreach (string revisions in holders)

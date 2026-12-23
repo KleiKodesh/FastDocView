@@ -655,6 +655,62 @@
   "table-new-word": [
     "12 lines, 329AD886B567A5E8, pages 2 / 2"
   ],
+  "tracked-column-after-inserted-paragraph": [
+    "22 lines, C6C7E331BBC17764, pages 3 / 3",
+    "word/document.xml Word:    <tblPr><tblStyle val=\"TableGrid\" /><tblW w=\"13500\" type=\"dxa\" /><tblLook val=\"04A0\" firstRow=\"1\" lastRow=\"0\" firstColumn=\"1\" lastColumn=\"0\" noHBand=\"0\" noVBand=\"1\" /></tblPr>",
+    "word/document.xml Word:    <tblGrid><gridCol w=\"4500\" /><gridCol w=\"4500\" /><gridCol w=\"4500\" /></tblGrid>",
+    "word/document.xml ours:    <tblPr><tblStyle val=\"TableGrid\" /><tblW w=\"0\" type=\"auto\" /><tblLook val=\"04A0\" firstRow=\"1\" lastRow=\"0\" firstColumn=\"1\" lastColumn=\"0\" noHBand=\"0\" noVBand=\"1\" /></tblPr>",
+    "word/document.xml ours:    <tblGrid><gridCol w=\"3000\" /><gridCol w=\"3000\" /><gridCol w=\"3000\" /></tblGrid>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"3000\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"3000\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"3000\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"3000\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"3000\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"3000\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"3000\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"3000\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"3000\" type=\"dxa\" /></tcPr>"
+  ],
+  "tracked-column-after-inserted-paragraph-word": [
+    "22 lines, C6C7E331BBC17764, pages 3 / 3"
+  ],
+  "tracked-column-before-inserted-paragraph": [
+    "22 lines, C6C7E331BBC17764, pages 3 / 3",
+    "word/document.xml Word:    <tblPr><tblStyle val=\"TableGrid\" /><tblW w=\"13500\" type=\"dxa\" /><tblLook val=\"04A0\" firstRow=\"1\" lastRow=\"0\" firstColumn=\"1\" lastColumn=\"0\" noHBand=\"0\" noVBand=\"1\" /></tblPr>",
+    "word/document.xml Word:    <tblGrid><gridCol w=\"4500\" /><gridCol w=\"4500\" /><gridCol w=\"4500\" /></tblGrid>",
+    "word/document.xml ours:    <tblPr><tblStyle val=\"TableGrid\" /><tblW w=\"0\" type=\"auto\" /><tblLook val=\"04A0\" firstRow=\"1\" lastRow=\"0\" firstColumn=\"1\" lastColumn=\"0\" noHBand=\"0\" noVBand=\"1\" /></tblPr>",
+    "word/document.xml ours:    <tblGrid><gridCol w=\"3000\" /><gridCol w=\"3000\" /><gridCol w=\"3000\" /></tblGrid>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"3000\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"3000\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"3000\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"3000\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"3000\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"3000\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"3000\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"3000\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"3000\" type=\"dxa\" /></tcPr>"
+  ],
+  "tracked-column-before-inserted-paragraph-word": [
+    "22 lines, C6C7E331BBC17764, pages 3 / 3"
+  ],
   "type-after-note": [
     "2 lines, A959DA10A8EA7262, pages 2 / 2",
     "word/document.xml Word:   <p><r><t>noted words</t></r><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r><r><t>NEXT after note</t></r></p>",

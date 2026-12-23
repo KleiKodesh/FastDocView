@@ -5992,8 +5992,12 @@ Word's rules, measured by making each edit in real Word and comparing files: `do
 look), `DocxParagraphEditor.Split` / `JoinContents`, `DocxWindowedDocument.NextStyle.cs`. A mark's revisions (w:ins, w:del, w:rPrChange) are not its
 look: kept by a format, not copied to the new mark at Enter; the second half keeps w:ins / w:del, in the next style too (its w:rPrChange goes then).
 A tracked change of the paragraph's properties (w:pPrChange) ends at Enter, in both halves.
-Joined paragraphs keep the last one's w:ins / w:del / move mark (`DocxParagraphMark.WithRevisionsOf`), the first one's own is of the mark that went; a new
-row, column or split cell repeats a paragraph's look, never its revisions (`WithoutRevisions`): nobody made that change.
+Joined paragraphs keep the last one's mark, its look and its authors' changes with it (`DocxParagraphMark.WithMarkOf`); the first one's own went with its mark, and the
+record of its changed properties (w:pPrChange) goes, as in Word (docs/EDIT-FIDELITY.md, run 51424513050). A new row, column or split cell repeats a
+paragraph's look, never its revisions (`WithoutRevisions`): nobody made that change.
+
+With tracking on, Word 16 does some commands without a mark (measured: run 51421859927): a column put in or taken out, cells merged or split, a change of case. They are simply done,
+and Word says nothing about it; so will ours. Rows are marked.
 
 An enforced w:documentProtection (`DocxWindowedDocument.EditProtection`): what it allows is the file's own meaning, so Word decides, not LibreOffice. None of
 its four values allows a change that is not marked, so an editor shows all four read only. LibreOffice's import is looser: readOnly opens read only, forms locks the form

@@ -64,8 +64,9 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
   writing direction (`enter-end-heading`, `enter-next-style`, `enter-next-bidi`); an empty heading too (`edge-enter-empty-heading`).
 - Enter and tracked changes (`edge-enter-*`): the second half's mark stays inserted or deleted, the new one is not; the change of the paragraph's
   properties (`w:pPrChange`) ends in both halves; a mark's `w:rPrChange` stays with the second half, not with a next style.
-- Joins and tracked marks (`tracked-*`): the joined paragraph's mark is the last one's, so its `w:ins` / `w:del` / move mark stays and the first one's goes with
-  its mark; a new row, column or split cell takes no revision of the paragraph it is made like.
+- Joins and marks (`join-mark-look-*`, `tracked-join-*`; run 51424513050): the joined paragraph's mark is the last one's, whole: its look with the `w:rPrChange`, its
+  `w:ins` / `w:del` / move mark. The first one's goes with its mark. The first one's properties stay, but not the record of their change
+  (`w:pPrChange`). A new row, column or split cell takes no revision of the paragraph it is made like.
 - Joined, or a range replaced from the paragraph's start: the last paragraph's properties when nothing is left of the first (`join-empty-*`,
   `delete-from-start-*`), else the first's (`paste-from-middle-into`). LibreOffice: `sw/source/core/doc/docedt.cxx sw_GetJoinFlags`, which
   differs in one case, a range up to the last paragraph's end (it keeps the first's); Word's is followed.
