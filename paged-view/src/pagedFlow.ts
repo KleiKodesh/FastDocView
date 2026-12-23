@@ -247,11 +247,12 @@ export function markRowKeeps(table: HTMLTableElement): void {
   let isAtStart = true
   for (const row of table.rows) {
     const keeps = keepsRow(row) && !allKeep, isHeader = isHeaderRow(row)
-    if (keeps) row.classList.add('paged-row-whole')
     // a keeping row that may split and has a cell merged down is not taken along to the next page: that cell can be cut under it (Split
     // :1366-1385) - but the first rows of a table are what it needs to stand on the page at all (nMinNumOfLines, :3176-3196)
     const isLetGo = !isAtStart && maySplit(row) && [...row.cells].some(cell => cell.rowSpan !== 1)
     if (isHeader || (keeps && !isLetGo)) row.classList.add('paged-row-keep')
+    // (not that row: Chromium's break-inside of a row is asked for its merged cells too, down to their last row)
+    if (keeps && !isLetGo) row.classList.add('paged-row-whole')
     if (!isHeader && !keeps) isAtStart = false
   }
 }
