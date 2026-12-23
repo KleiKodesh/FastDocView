@@ -110,6 +110,9 @@ public static class DocxNoteFieldsTest
         RunNotEdited();
         RunNested();
         RunEmptied();
+        RunStaysEmpty();
+        RunMarksInNested();
+        RunFormatOfNothing();
         RunDrawn();
         RunRandom();
         RunAsBefore();
@@ -243,7 +246,8 @@ public static class DocxNoteFieldsTest
             foreach ((string kind, string open, string shut) in new[] { ("ADDIN", Begin("ADDIN Cited 1"), End), ("a simple ADDIN", "<w:fldSimple w:instr=\" ADDIN Cited \">", "</w:fldSimple>"), ("a link", Begin(Address), End) })
             {
                 var made = Edited($"{kind} with {named}, emptied", Paragraph(Run("a") + open + Run("c") + held + shut + Run("bbb")), Replace(0, 1, 0, 2, ""), Replace(0, 1, 0, 1, "X"));
-                Check(made.Texts == "aXbbb" && made.Xml.Contains(held) && !made.Xml.Contains("ADDIN") && !made.Xml.Contains("HYPERLINK"), $"{kind} with {named}: emptied, it goes, and the next key is where it was typed", made);
+                bool isLink = kind == "a link";
+                Check(made.Texts == "aXbbb" && made.Xml.Contains(held) && !made.Xml.Contains("HYPERLINK") && made.Xml.Contains("ADDIN") != isLink, $"{kind} with {named}: emptied, {(isLink ? "it goes" : "it stays")}, and the next key is where it was typed", made);
             }
         string Marked(string content) => "<w:bookmarkStart w:id=\"7\" w:name=\"Inside\"/>" + content;
         foreach ((string named, string field) in new[]
@@ -261,6 +265,86 @@ public static class DocxNoteFieldsTest
             var gone = Edited($"{named} holding a whole bookmark, deleted", Paragraph(Run("aa") + holding + Run("bb") + "<w:bookmarkStart w:id=\"8\" w:name=\"Other\"/><w:bookmarkEnd w:id=\"8\"/>"), Replace(0, 1, 0, 4, ""));
             Check(gone.Texts == "ab" && !gone.Xml.Contains("Inside") && !gone.Xml.Contains("w:id=\"7\"") && gone.Xml.Contains("Other"), $"{named} holding a whole bookmark: deleted, the bookmark goes with it", gone);
         }
+    }
+
+    /// <summary>A field that is the text in it (ADDIN, FORMTEXT) stays, empty, when its text is deleted, and goes with a deletion past both its ends; a link goes with its text.</summary>
+    private static void RunStaysEmpty()
+    {
+        foreach ((string named, string open, string shut) in new[]
+                 {
+                     ("ADDIN", Begin("ADDIN Cited 1"), End), ("FORMTEXT", Begin("FORMTEXT"), End), ("a simple ADDIN", "<w:fldSimple w:instr=\" ADDIN Cited \">", "</w:fldSimple>"),
+                 })
+        {
+            string note = Paragraph(Run("aa") + open + Run("cd") + shut + Run("bb")), two = Paragraph(Run("aa") + Begin("ADDIN x") + Run("cd")) + Paragraph(Run("ef") + End + Run("bb"));
+            foreach ((string how, int from, int to, string left) in new[] { ("its text", 2, 4, "aabb"), ("its text and what is before it", 1, 4, "abb"), ("its text and what follows", 2, 5, "aab") })
+            {
+                var made = Edited($"{named}, {how} deleted", note, Replace(0, from, 0, to, ""));
+                Check(made.Texts == left && made.Xml.Contains(open + shut), $"{named}: {how} deleted, it stays, empty", made);
+            }
+            var typed = Edited($"{named} emptied by two keys, then typed on after it", note, Replace(0, 3, 0, 4, ""), Replace(0, 2, 0, 3, ""), Replace(0, 3, 0, 3, "X"), Replace(0, 1, 0, 2, ""));
+            Check(typed.Texts == "abXb" && typed.Xml.Contains(open + shut), $"{named}: emptied key by key, the places after it hold, and Backspace beside it takes a letter", typed);
+            var gone = Edited($"{named}, a deletion past both ends", note, Replace(0, 1, 0, 5, ""));
+            Check(gone.Texts == "ab" && !gone.Xml.Contains("instr"), $"{named}: a deletion past both ends takes it", gone);
+            var after = Edited($"{named} emptied, then a deletion past it", note, Replace(0, 2, 0, 4, ""), Replace(0, 1, 0, 3, ""));
+            Check(after.Texts == "ab" && !after.Xml.Contains("instr"), $"{named}: empty, a deletion past it takes it", after);
+            var over = Edited($"{named}, typed over what is before it and its text", note, Replace(0, 1, 0, 4, "X"));
+            Check(over.Texts == "aXbb" && over.Xml.Contains(open + shut), $"{named}: typed over from before it, it stays, empty", over);
+            if (named != "ADDIN") continue;
+            var joined = Edited("ADDIN over two paragraphs, its text deleted", two, Replace(0, 2, 1, 2, ""));
+            Check(joined.Texts == "aabb" && Count(joined.Xml, "\"begin\"") == 1 && Count(joined.Xml, "\"end\"") == 1, "a field over two paragraphs: its text deleted, it stays, empty", joined);
+            var both = Edited("ADDIN over two paragraphs, deleted past both ends", two, Replace(0, 1, 1, 3, ""));
+            Check(both.Texts == "ab" && !both.Xml.Contains("fldChar"), "a field over two paragraphs: a deletion past both ends takes it", both);
+        }
+        var link = Edited("a link's text deleted", Paragraph(Run("aa") + Begin(Address) + Run("cd") + End + Run("bb")), Replace(0, 2, 0, 4, ""));
+        Check(link.Texts == "aabb" && !link.Xml.Contains("instr"), "a link goes with its text", link);
+    }
+
+    /// <summary>A bookmark's one end in the begin or end part of a field that is itself in a field of one character: no mark of the editor's stays, and the bookmark is never left with one end.</summary>
+    private static void RunMarksInNested()
+    {
+        const string start = "<w:bookmarkStart w:id=\"7\" w:name=\"Inside\"/>", end = "<w:bookmarkEnd w:id=\"7\"/>";
+        string inBegin = Begin("ADDIN x").Replace("<w:r><w:instrText", start + "<w:r><w:instrText") + Run("cd") + End, inEnd = Begin("ADDIN x") + Run("cd") + start + End;
+        foreach ((string named, string inner) in new[] { ("in its begin part", inBegin), ("before its end", inEnd), ("in an index entry", Begin("XE y").Replace("<w:r><w:instrText", start + "<w:r><w:instrText") + End + Run("cd")) })
+            foreach ((string kind, string outer) in new[]
+                     {
+                         ("a simple link to update", $"<w:fldSimple w:instr=\" {AddressInAttribute} \" w:dirty=\"1\">{inner}</w:fldSimple>"),
+                         ("a link to update", Begin(Address, " w:dirty=\"1\"") + inner + End), ("REF", Begin("REF Mark") + inner + End), ("a link", Begin(Address) + inner + End),
+                     })
+            {
+                string note = Paragraph(Run("aa") + outer + Run("bb") + end);
+                var typed = Edited($"{kind} around a bookmark's start {named}, typed beside", note, Replace(0, 1, 0, 1, "X"));
+                Check(typed.Xml.Contains(outer), $"{kind} around a bookmark's start {named}: typed beside, as it was", typed);
+                var bold = Edited($"{kind} around a bookmark's start {named}, bold beside", note, new DocxNoteStep(0, new DocxParagraphFormatRange(0, 0, 1, new DocxRunFormat(Bold: true))));
+                Check(bold.Xml.Contains(outer), $"{kind} around a bookmark's start {named}: a format beside, as it was", bold);
+                var gone = Edited($"{kind} around a bookmark's start {named}, deleted", note, Replace(0, 1, 0, typed.Texts.Length - 2, ""));
+                Check(gone.Texts == "ab" && !gone.Xml.Contains("instr") && Count(gone.Xml, start) == 1 && Count(gone.Xml, end) == 1, $"{kind} around a bookmark's start {named}: deleted, the bookmark stays whole", gone);
+            }
+    }
+
+    /// <summary>A format the text has already changes nothing: no undo step, and a run that holds two parts of a field stays one.</summary>
+    private static void RunFormatOfNothing()
+    {
+        const string look = "<w:rPr><w:b/><w:bCs/></w:rPr>";
+        string shared = $"<w:r>{look}<w:t>a</w:t><w:fldChar w:fldCharType=\"begin\"/><w:instrText>ADDIN x</w:instrText><w:fldChar w:fldCharType=\"separate\"/><w:t>bcd</w:t><w:fldChar w:fldCharType=\"end\"/><w:t>e</w:t></w:r>";
+        string page = $"<w:r>{look}<w:t>f</w:t><w:fldChar w:fldCharType=\"begin\"/><w:instrText>PAGE</w:instrText><w:fldChar w:fldCharType=\"separate\"/><w:t>7</w:t><w:fldChar w:fldCharType=\"end\"/><w:t>g</w:t></w:r>";
+        string plain = page.Replace(look, "");
+        var bold = new DocxRunFormat(Bold: true);
+        foreach ((string named, string note, DocxNoteStep step) in new[]
+                 {
+                     ("bold on bold text around a field", $"<w:p>{MarkBold}{shared}</w:p>", new DocxNoteStep(0, new DocxParagraphFormatRange(0, 0, 5, bold))),
+                     ("bold on two bold paragraphs", $"<w:p>{MarkBold}{shared}</w:p><w:p>{MarkBold}{page}</w:p>", new DocxNoteStep(0, new DocxParagraphFormatRange(0, 1, 3, bold))),
+                 })
+        {
+            string path = Path.Combine(Folder, "note-field-same.docx");
+            DocxNoteEditTest.WritePackage(path, "<w:p><w:r><w:t>one</w:t></w:r><w:r><w:footnoteReference w:id=\"1\"/></w:r></w:p>", DocxNoteEditTest.Separators + $"<w:footnote w:id=\"1\">{note}</w:footnote>");
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+            document.ScanAhead(int.MaxValue);
+            bool isChanged = document.ApplyParagraphEdit(0, new DocxParagraphEditNote(0, [step])).Changed;
+            TestReport.Check(!isChanged && !document.CanUndo, $"{named}: no edit, no undo step");
+        }
+        // the second paragraph, only come to, keeps its one run
+        var come = Edited("bold up to a paragraph of one run", Paragraph(Run("aa")) + Paragraph(plain), new DocxNoteStep(0, new DocxParagraphFormatRange(0, 1, 0, bold)));
+        Check(come.Xml.Contains(plain), "a format up to a paragraph's start leaves its one run around a field", come);
     }
 
     /// <summary>The text the page counts in the drawing is the edits' text, whatever the field; a bookmark of the document with the editor's own name stops nothing.</summary>
@@ -310,21 +394,27 @@ public static class DocxNoteFieldsTest
             var random = new Random(seed);
             char next = '\u4E00';      // each letter once in the note
             string Letters() { string made = ""; for (int i = random.Next(1, 4); i > 0; i--) made += next++; return Run(made); }
+            // a bookmark's start in the field's code: its end is at the note's end
+            int marks = 0;
+            string Halved(string begin) => random.Next(2) == 0 ? begin : begin.Replace("<w:r><w:instrText", $"<w:bookmarkStart w:id=\"{100 + marks}\" w:name=\"Half{marks++}\"/><w:r><w:instrText");
             string Content(int depth)
             {
                 string made = "";
                 for (int i = random.Next(1, 4); i > 0; i--)
-                    made += random.Next(depth > 2 ? 5 : 11) switch
+                    made += random.Next(depth > 2 ? 6 : 14) switch
                     {
                         0 or 1 => Letters(),
                         2 => random.Next(2) == 0 ? Field("PAGE", "7") : SimpleField("PAGE", Run("7")),
                         3 => "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText> XE x </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>",
                         4 => "<w:del w:id=\"9\" w:author=\"a\"><w:r><w:delText>old</w:delText></w:r></w:del>",
-                        5 => Begin(Address) + Content(depth + 1) + End,
+                        5 => Halved(Begin("XE x")) + End,
+                        11 => Begin(Address) + Content(depth + 1) + End,
                         6 => SimpleField(AddressInAttribute, Content(depth + 1)),
-                        7 => Begin("ADDIN x") + Content(depth + 1) + End,
+                        7 => Halved(Begin("ADDIN x")) + Content(depth + 1) + End,
                         8 => SimpleField("ADDIN x", Content(depth + 1)),
                         9 => Begin("FORMTEXT") + Content(depth + 1) + End,
+                        12 => SimpleField(AddressInAttribute, Content(depth + 1)).Replace("<w:fldSimple w:instr=\" HYPERLINK", "<w:fldSimple w:dirty=\"1\" w:instr=\" HYPERLINK"),
+                        13 => Begin("REF Mark") + Content(depth + 1) + End,
                         _ => "<w:hyperlink w:anchor=\"Mark\">" + Content(depth + 1) + "</w:hyperlink>",
                     };
                 return made;
@@ -354,6 +444,7 @@ public static class DocxNoteFieldsTest
                 catch (Exception exception) { wrong.Add($"seed {seed}{history}: {exception.GetType().Name} {exception.Message}: {before}"); break; }
                 paragraphs = [.. paragraphs.Take(first), .. made, .. paragraphs.Skip(last + 1)];
                 edits++;
+                if (Note().Contains("fdv")) { wrong.Add($"seed {seed}{history}: a mark of the editor's left: {before} -> {Note()}"); break; }
                 string now = string.Join("|", DocxNoteEditor.ParagraphTexts(Note()).Select(text => text ?? "?"));
                 List<(char Character, string Fields)> paired = Paired(Note());
                 if (isPut && !paired.Any(one => one.Character == '!'))
